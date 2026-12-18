@@ -386,25 +386,45 @@ export function ManagedApp() {
   const cloudEpoch = useRef(0);
   /** Control's last answer about the session didn't come (offline, a timeout): asked again back in the app (AP-921). */
   const noAnswer = useRef(false);
+  const accountHere = useMemo(() => accountOnPhone(PERSONAL_LIST), []);
+  // The account check and the secure store read run together. Compare both before mounting another person's Inbox,
+  // even when a sign-in link or Control's answer came first. A newer sign-in supersedes any answer still waiting.
+  const acceptCloud = useCallback(
+    (session: ControlSession | null) => {
+      const epoch = ++cloudEpoch.current;
+      noAnswer.current = false;
+      void start.cached.then((saved) => {
+        if (epoch !== cloudEpoch.current) return;
+        if (accountHere.seen(session?.account.accountId ?? null, saved?.account.accountId) === 'another') {
+          void clearCloudStatusWidget(WhombatLive);
+          void wipeForAnotherAccount();
+        }
+        setCloud(session);
+      });
+    },
+    [start, accountHere],
+  );
   /**
    * Control's answer about the session (AP-921, AP-922): its session, or a definite signed-out. No answer (offline, a
    * timeout, control down) keeps a session that is shown; without one it is “Couldn’t reach Whombat”.
    */
-  const askCloud = useCallback((answer: Promise<ControlSession | null>) => {
-    const epoch = ++cloudEpoch.current;
-    return awaitSession(answer, {
-      answered(s) {
-        if (epoch !== cloudEpoch.current) return;
-        noAnswer.current = false;
-        setCloud(s);
-      },
-      unreachable() {
-        if (epoch !== cloudEpoch.current) return;
-        noAnswer.current = true;
-        setCloud((c) => (c && typeof c === 'object' ? c : 'unreachable'));
-      },
-    });
-  }, []);
+  const askCloud = useCallback(
+    (answer: Promise<ControlSession | null>) => {
+      const epoch = ++cloudEpoch.current;
+      return awaitSession(answer, {
+        answered(s) {
+          if (epoch !== cloudEpoch.current) return;
+          acceptCloud(s);
+        },
+        unreachable() {
+          if (epoch !== cloudEpoch.current) return;
+          noAnswer.current = true;
+          setCloud((c) => (c && typeof c === 'object' ? c : 'unreachable'));
+        },
+      });
+    },
+    [acceptCloud],
+  );
   const loadCloud = useCallback(() => {
     setCloud('loading');
     askCloud(env.control.session());
@@ -420,23 +440,15 @@ export function ManagedApp() {
     start.key.then(setKey, () => setKey('error'));
     return stop;
   }, [start, askCloud]);
-  // The session for the next start: kept while signed in, forgotten on a definite signed-out (AP-921). The account
-  // signed in here is followed too: your passkey's list goes when it leaves, so the next person's Inbox never shows it.
-  const accountHere = useMemo(() => accountOnPhone(PERSONAL_LIST), []);
+  // The session for the next start is forgotten only on a definite sign-out.
   useEffect(() => {
     if (cloud === null) {
-      accountHere.seen(null);
       void start.kept.clear();
       void clearCloudStatusWidget(WhombatLive);
     } else if (typeof cloud === 'object') {
-      if (accountHere.seen(cloud.account.accountId) === 'another') {
-        void clearCloudStatusWidget(WhombatLive);
-        // Another account took this phone without a sign-out first: the last one's Whombats leave nothing behind.
-        void wipeForAnotherAccount();
-      }
       void start.kept.set(cloud);
     }
-  }, [cloud, start, accountHere]);
+  }, [cloud, start]);
   // Opened with the kept session and control didn't answer: asked again on coming back to the app.
   const signedInNow = cloud !== null && typeof cloud === 'object';
   useEffect(() => {
@@ -507,9 +519,7 @@ export function ManagedApp() {
     verifyOnce(env, verifying).then(
       (s) => {
         if (!live) return;
-        cloudEpoch.current++;
-        noAnswer.current = false;
-        setCloud(s);
+        acceptCloud(s);
         setVerifying(null);
       },
       () => live && setVerifyError(managedCopyHere.signIn.badLink),
@@ -517,7 +527,7 @@ export function ManagedApp() {
     return () => {
       live = false;
     };
-  }, [verifying, env, managedCopyHere.signIn.badLink]);
+  }, [verifying, env, managedCopyHere.signIn.badLink, acceptCloud]);
 
   // The code's token becomes this phone's cloud session (once per token); another account's replaces the one here.
   const redeeming = phone && !phone.error ? phone : null;
@@ -528,13 +538,11 @@ export function ManagedApp() {
     redeemPhoneToken(env.control, link.token).then(
       ({ session, handoffId }) => {
         if (!live) return;
-        cloudEpoch.current++;
-        noAnswer.current = false;
         setVerifying(null);
         if (session.orgs.length > 0) setHandoff({ handoffId, key: link.key, appliance: link.appliance });
         // No organization yet: nothing to let in; the computer stops waiting.
         else void env.control.reportPhoneHandoff(handoffId, { kind: 'signed_in' }).catch(() => {});
-        setCloud(session);
+        acceptCloud(session);
         setPhone(null);
       },
       (e) => live && setPhone((p) => (p === redeeming ? { ...p, error: redeemErrorOf(e) } : p)),
@@ -542,7 +550,7 @@ export function ManagedApp() {
     return () => {
       live = false;
     };
-  }, [redeeming, env]);
+  }, [redeeming, env, acceptCloud]);
 
   const signOut = useCallback(async () => {
     const capped = (work: Promise<void>) =>
@@ -550,6 +558,7 @@ export function ManagedApp() {
     // Persist local sign-out (your passkey's list, kept session and bearer token) before remote cleanup so a process
     // kill mid-sign-out never reopens signed in or with the list; finish remote push removal and session revocation
     // with the captured credentials.
+    cloudEpoch.current++;
     accountHere.signingOut();
     await capped(start.kept.clear());
     const detached = env.detachControl
@@ -606,19 +615,17 @@ export function ManagedApp() {
       }
       if (outcome.kind === 'personal') return outcome.personal;
       const next = accountPasskeyNext(outcome, rawLocale);
-      cloudEpoch.current++;
-      noAnswer.current = false;
       setVerifying(null);
       setPasskeyNote(next.note);
       if (next.stop) setPasskeyStop(next.stop);
       if (next.oweNudge) PASSKEY_NUDGE.owe();
       pendingRoute.set(next.route);
       if (outcome.kind !== 'open') void clearCloudStatusWidget(WhombatLive);
-      setCloud(outcome.session);
+      acceptCloud(outcome.session);
       setPasskeyEpoch((n) => n + 1);
       return undefined;
     },
-    [env, key, rawLocale, communityRegistry],
+    [env, key, rawLocale, communityRegistry, acceptCloud],
   );
   const openCommunity = (device: string) => {
     switchActiveAppliance(communityRegistry, WhombatLive, device);

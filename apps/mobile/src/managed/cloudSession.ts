@@ -133,7 +133,7 @@ export interface AccountOnPhone {
    * A definite state of the session: its account, or null once signed out (loading and no answer aren't one). Says
    * `left` or `another` when the account signed in before has gone, else null.
    */
-  seen(accountId: string | null): 'left' | 'another' | null;
+  seen(accountId: string | null, keptAccountId?: string): 'left' | 'another' | null;
   /** Signing out here: the list goes at once, before anything is sent, so a stop half-way never leaves it behind. */
   signingOut(): void;
 }
@@ -145,16 +145,18 @@ export interface AccountOnPhone {
  * list: a passkey sign-in without an account saved it, and nobody else's account was in between.
  */
 export function accountOnPhone(list: Pick<PersonalPasskeyListStore, 'clear'>): AccountOnPhone {
-  let here: string | null = null;
+  let here: string | null | undefined;
   return {
-    seen(accountId) {
-      const before = here;
+    seen(accountId, keptAccountId) {
+      // The first answer may arrive before React ever renders the session from the secure store.
+      const before = here === undefined ? (keptAccountId ?? null) : here;
       here = accountId;
       if (before === null || before === accountId) return null;
       list.clear();
       return accountId === null ? 'left' : 'another';
     },
     signingOut() {
+      here = null;
       list.clear();
     },
   };

@@ -198,12 +198,25 @@ describe('your passkey’s list when the account signed in here leaves', () => {
     account.signingOut();
     expect(list.get()).toBeNull();
     expect(list.unlinked()).toEqual([]);
-    expect(account.seen(null)).toBe('left');
+    expect(account.seen(null)).toBeNull();
     // Someone else signs in by email or a computer's code.
     expect(account.seen('acc_sam')).toBeNull();
     expect(homes()).toEqual([]);
     // Only the list goes: what else this phone keeps in the same file stays.
     expect(nudge.shows('dev_work', 'endpoint')).toBe(false);
+  });
+
+  it('checks the saved account even when the first server answer wins the race at startup', () => {
+    for (const next of [null, 'acc_sam']) {
+      const { list, homes, account } = phone();
+      list.put(MARA);
+      expect(account.seen(next, 'acc_mara')).toBe(next ? 'another' : 'left');
+      expect(homes()).toEqual([]);
+      // The saved session belongs to startup only. A later sign-in must keep the new list.
+      list.put(SAM);
+      expect(account.seen('acc_sam', 'acc_mara')).toBeNull();
+      expect(homes()).toEqual(SAM.homeBoxes);
+    }
   });
 
   it('goes when control says the session ended, and when another account takes the phone', () => {
