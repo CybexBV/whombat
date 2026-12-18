@@ -60,12 +60,13 @@
   max-width: 100%;
 }
 
-/* The tab's tools: find, All · On · Off, New with the assistant. */
+/* Let the search field shrink at large text sizes so it cannot widen the whole page. */
 .tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
 
 .toolsEnd {

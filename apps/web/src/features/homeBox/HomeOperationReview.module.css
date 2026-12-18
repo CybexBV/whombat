@@ -149,9 +149,10 @@
   margin-left: auto;
 }
 
+/* Leave room above and below wrapped button text. */
 .lg {
   min-height: 44px;
-  padding: 0 20px;
+  padding: 6px 20px;
   border-radius: var(--radius-button-large);
   font-size: 0.9375rem;
 }
