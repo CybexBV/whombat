@@ -163,7 +163,7 @@ export interface HomeWidgetSnapshot {
   expiresAt?: number;
 }
 
-const SCHEME = 'whombat://homebox/';
+const SCHEME = 'whombat-home://homebox/';
 const KEY = /^[A-Za-z0-9_-]{32,64}$/;
 
 /** The Home box's page. */
