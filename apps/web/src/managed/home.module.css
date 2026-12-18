@@ -804,6 +804,14 @@
     display: none;
   }
 
+  .home,
+  .top > button,
+  .accountButton {
+    min-height: 44px;
+    min-width: 44px;
+    justify-content: center;
+  }
+
   .accountButton {
     padding: 4px;
   }
@@ -918,9 +926,10 @@
   }
 }
 
-@media (max-width: 399px) {
+@media (max-width: 430px) {
   .topProducts {
     gap: 8px;
+    padding-inline: 8px;
   }
 }
 
