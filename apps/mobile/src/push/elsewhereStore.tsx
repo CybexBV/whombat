@@ -51,8 +51,25 @@ export type Elsewhere = ElsewhereCounts;
 
 const NO_SENDERS: readonly HomeSender[] = [];
 
-/** The homes that send to this phone, read again whenever the shade changes (a new home may have just sent). */
-function useHomeSenders(shade: readonly ShadeNotification[]): readonly HomeSender[] {
+// Whombat never registers with a home, so its list from the combined app is fixed for this run.
+// While reading it, don't badge a household alert or overwrite Android's saved codes with an empty list.
+const legacy = store<readonly HomeSender[] | null>(NO_SENDERS);
+
+export async function loadLegacyHomeSenders(
+  read: Promise<readonly HomeSender[]>,
+): Promise<readonly HomeSender[]> {
+  legacy.set(null);
+  const senders = await read.catch(() => NO_SENDERS);
+  legacy.set(senders);
+  return senders;
+}
+
+function useLegacyHomeSenders() {
+  return useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
+}
+
+/** Home reads its own registrations again whenever the shade changes (a new home may have just sent). */
+function useLiveHomeSenders(shade: readonly ShadeNotification[]): readonly HomeSender[] {
   const store = useHomeDevice()?.push?.store ?? null;
   const [senders, setSenders] = useState<readonly HomeSender[]>(NO_SENDERS);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `shade` is the word that something new may have come.
@@ -73,6 +90,8 @@ function useHomeSenders(shade: readonly ShadeNotification[]): readonly HomeSende
   return senders;
 }
 
+const useHomeSenders = PRODUCT === 'home' ? useLiveHomeSenders : useLegacyHomeSenders;
+
 /**
  * What waits on this app's other boxes: in Whombat its other Whombats, seen from the open one (`device`); in Whombat
  * Home its other homes, seen from the open one (`home`). The other product's notifications never count.
@@ -82,7 +101,15 @@ export function useElsewhere(device: string | null, home: string | null = null):
   const shade = useSyncExternalStore(marked.subscribe, marked.get, marked.get);
   const senders = useHomeSenders(shade);
   return useMemo(
-    () => elsewhereCounts({ address, shade, whombat: device, home, senders, product: PRODUCT }),
+    () =>
+      elsewhereCounts({
+        address,
+        shade: senders ? shade : [],
+        whombat: device,
+        home,
+        senders: senders ?? NO_SENDERS,
+        product: PRODUCT,
+      }),
     [address, shade, device, home, senders],
   );
 }
@@ -119,7 +146,7 @@ export function usePushHomes(): void {
   const shade = useSyncExternalStore(marked.subscribe, marked.get, marked.get);
   const senders = useHomeSenders(shade);
   useEffect(() => {
-    if (Platform.OS !== 'android' || !address) return;
+    if (Platform.OS !== 'android' || !address || !senders) return;
     const codes = homePushCodesOf(address, senders);
     const key = JSON.stringify(codes);
     if (key === homesSent) return;

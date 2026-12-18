@@ -51,6 +51,7 @@ import { AllWhombatsHost } from '../all/host';
 import { QUERY_CACHE_NAME } from '../data/queryPersist';
 import { deviceBox } from '../data/secureBoxNative';
 import { LookAround } from '../demo/LookAround';
+import { secretHomePhonePushStore } from '../homeBoxApp/notify';
 import { useI18n } from '../i18n';
 import {
   clearCloudStatusWidget,
@@ -60,9 +61,10 @@ import {
 import { forwardHomeLink } from '../navigation/homeForward';
 import { prefetchNavigation } from '../navigation/useNavigationPersistence';
 import { pickApplianceForPushTap } from '../push/elsewhere';
+import { loadLegacyHomeSenders, pushAddress } from '../push/elsewhereStore';
+import { createTapRouter, tapAddress } from '../push/legacyTaps';
 import { phoneNotifications } from '../push/phoneNotifications';
 import { initialNotificationUrl, onNotificationTap } from '../push/taps';
-import { pushAddress } from '../push/useElsewhere';
 import { Screen } from '../ui/headers';
 import { Button, Loading } from '../ui/primitives';
 import { StartHold } from '../ui/StartHold';
@@ -98,6 +100,7 @@ import {
   replaceEndpointKey,
 } from './env';
 import { documentTextFile } from './expoStores';
+import { openHomeProduct } from './homeProductLink';
 import { appUrl, type IncomingLink } from './incoming';
 import type { KitPrinter } from './KitWays';
 import { AccountWhombats, type JoinedWays, JoinedWhombats } from './ManageWhombats';
@@ -246,6 +249,7 @@ function shareSheetPrinter(dialogTitle: string): KitPrinter {
 /** What the app starts loading before its first screen (`startManagedApp`). */
 interface ManagedStart {
   env: ManagedEnvironment;
+  legacySenders: ReturnType<typeof loadLegacyHomeSenders>;
   /** The session kept for the next start (AP-921). */
   kept: CloudSessionStore;
   /** Control's answer about the cloud session: null is signed out; a rejection is no answer. */
@@ -277,7 +281,8 @@ export function startManagedApp(): ManagedStart {
   // Both are handled where they are awaited.
   check.catch(() => {});
   key.catch(() => {});
-  const s: ManagedStart = { env, kept, check, cached: kept.get(), key };
+  const legacySenders = loadLegacyHomeSenders(secretHomePhonePushStore(secureStore).senders());
+  const s: ManagedStart = { env, kept, check, cached: kept.get(), key, legacySenders };
   void s.cached.then((cloud) => {
     s.keptNow = cloud;
     if (cloud) readAhead(cloud);
@@ -312,6 +317,13 @@ function readAhead(cloud: ControlSession) {
 /** The pop-up for a newer app, over whatever screen is open (App.tsx draws it beside the app). */
 export function ManagedUpdatePrompt() {
   return <AppUpdatePrompt control={startManagedApp().env.control} />;
+}
+
+async function readTapAddress(): Promise<string | null> {
+  const current = pushAddress.get();
+  if (current) return current;
+  const saved = await pushStore.get().catch(() => null);
+  return pushAddress.get() ?? saved?.address ?? expoNativePush.token();
 }
 
 export function ManagedApp() {
@@ -442,9 +454,21 @@ export function ManagedApp() {
     setPhone((p) => ({ link, attempt: (p?.attempt ?? 0) + 1, error: null }));
   }, []);
 
-  // Links into the app: a magic link or the computer's sign-in code (signed in or not), a link for the signed-in
-  // tree, or a tapped notification (held until an appliance is open). A Whombat Home link goes on to Whombat Home (or
-  // the browser) before anything here reads it, and a tap is always a Whombat's: Whombat Home delivers its own.
+  const routeTap = useMemo(
+    () =>
+      createTapRouter({
+        senders: start.legacySenders,
+        address: readTapAddress,
+        home: (box) => openHomeProduct({ screen: 'box', box }),
+        whombat(tap) {
+          taps.push(tap);
+          setTapped((cur) => ({ count: cur.count + 1, from: tap.from ?? null }));
+        },
+      }),
+    [start, taps],
+  );
+
+  // Home links and legacy household alerts go on to Home. Whombat taps wait for an open appliance.
   const onUrl = useCallback(
     (url: string | null) => {
       if (!url || forwardHomeLink(url)) return;
@@ -455,13 +479,9 @@ export function ManagedApp() {
         setVerifying(got.token);
       } else if (got.kind === 'phone') startPhone(got.link);
       else if (got.kind === 'link') setLinkIn(got.link);
-      else {
-        const tap = got.tap;
-        taps.push(tap);
-        setTapped((cur) => ({ count: cur.count + 1, from: tap.from ?? null }));
-      }
+      else void routeTap(got.tap);
     },
-    [taps, startPhone],
+    [routeTap, startPhone],
   );
   useEffect(() => {
     phoneNotifications.showWhileOpen();
@@ -926,10 +946,7 @@ function SignedIn({
     handledTap.current = tapped;
     if (route.name === 'open') return;
     let alive = true;
-    void pickApplianceForPushTap(registry, tappedFrom, async () => {
-      const saved = await pushStore.get().catch(() => null);
-      return pushAddress.get() ?? saved?.address ?? (await expoNativePush.token().catch(() => null));
-    }).then((target) => {
+    void pickApplianceForPushTap(registry, tappedFrom, () => tapAddress(readTapAddress)).then((target) => {
       if (!alive || !target) return;
       if (target.device !== registry.lastUsed()) switchActiveAppliance(registry, WhombatLive, target.device);
       setRoute({ name: 'open' });
