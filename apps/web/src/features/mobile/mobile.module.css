@@ -525,6 +525,7 @@
 }
 
 .downloadNote {
+  overflow-wrap: anywhere;
   color: var(--mut);
   font: var(--type-meta);
   line-height: 1.45;
@@ -645,6 +646,19 @@
 
   .actions > * {
     flex: 1 1 auto;
+  }
+}
+
+/* Leave room for the Dutch download label and its icon on the narrowest phones. */
+@media (max-width: 360px) {
+  .downloadRow .downloadButton {
+    padding-inline: 8px;
+    white-space: normal;
+    text-align: center;
+  }
+
+  .downloadButton > svg {
+    flex: none;
   }
 }
 

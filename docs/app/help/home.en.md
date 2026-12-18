@@ -11,7 +11,9 @@ You don’t need an account, a subscription or the Whombat assistant to use it.
 - **Android:** open [app.whombat.com/mobile?app=home](https://app.whombat.com/mobile?app=home) on your phone and download
   the app. If the download says Beta, it’s a test version. You can also use
   [Whombat Home in your browser](https://app.whombat.com/homebox). The first time you install the app, Android asks
-  to allow installs from your browser. Allow it, then open the file. The app tells you when a new version is ready.
+  to allow installs from your browser. Allow it, then open the file. Installing a Beta doesn’t turn on Beta updates.
+  To get alerts for new Beta versions, open a home on Beta as its owner or an admin. Otherwise, check the download
+  page for newer test versions. The app checks for regular releases automatically.
 - **iPhone:** the iPhone app is still in testing and isn’t in the App Store yet. Until it is, open
   [app.whombat.com/homebox](https://app.whombat.com/homebox) in Safari, tap Share, then Add to Home Screen. Whombat Home
   then opens from its own icon. There you can sign in, join with an invite and add a home that has Link. Setting up a

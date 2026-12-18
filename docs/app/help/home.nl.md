@@ -11,7 +11,9 @@ hebt geen account, abonnement of Whombat-assistent nodig.
 - **Android:** open [app.whombat.com/mobile?app=home](https://app.whombat.com/mobile?app=home) op je telefoon en download
   de app. Staat er Beta bij de download? Dan is het een testversie. Je kunt ook
   [Whombat Home in je browser](https://app.whombat.com/homebox) gebruiken. De eerste keer vraagt Android of je browser
-  apps mag installeren. Sta dat toe en open dan het bestand. De app laat weten wanneer er een nieuwe versie klaarstaat.
+  apps mag installeren. Sta dat toe en open dan het bestand. Als je een bèta installeert, krijg je niet
+  vanzelf meldingen over nieuwe bètaversies. Daarvoor open je als eigenaar of beheerder een huis dat op Beta staat.
+  Kijk anders op de downloadpagina voor nieuwe testversies. De app controleert zelf of er een gewone update is.
 - **iPhone:** de iPhone-app wordt nog getest en staat nog niet in de App Store. Tot die tijd open je
   [app.whombat.com/homebox](https://app.whombat.com/homebox) in Safari, tik je op Deel en dan op Zet op beginscherm.
   Whombat Home opent dan vanaf zijn eigen icoon. Daar kun je inloggen, meedoen met een uitnodiging en een huis met Link
