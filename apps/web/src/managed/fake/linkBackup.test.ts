@@ -4,6 +4,7 @@
  */
 import { LINK_BACKUP_INCLUDED_GB, LINK_BACKUP_TRIAL_GB } from '@whombat/protocol';
 import { afterEach, describe, expect, it } from 'vitest';
+import { requestFakeLink } from './signIn';
 import { createFakeWorld } from './world';
 
 const GB = 1_000_000_000;
@@ -13,7 +14,7 @@ afterEach(() => localStorage.clear());
 describe('Link Backup in the fake world', () => {
   it('has the free month’s space without a card, and the included space once paid', async () => {
     const world = await createFakeWorld();
-    await world.control.verifySignIn('a'.repeat(22));
+    await world.control.verifySignIn(await requestFakeLink(world));
     const backup = async () => {
       const read = world.control.linkBackup;
       if (!read) throw new Error('no Link Backup in the fake control');
