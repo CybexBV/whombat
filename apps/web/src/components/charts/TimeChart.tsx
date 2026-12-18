@@ -8,7 +8,6 @@
  * tooltip listing every series in its own words; the keyboard reaches it once and walks it with the arrow keys (focus
  * shows the newest point). Colours are tokens only (AP-1305).
  */
-import { seriesPaths } from '@whombat/client/hosts';
 import {
   type KeyboardEvent,
   type PointerEvent,
@@ -22,6 +21,39 @@ import {
 import { cx } from '../cx';
 import { fitTimeTicks } from './fitTimeTicks';
 import styles from './TimeChart.module.css';
+
+/** SVG line and area path strings for one chart series (mirrors `@whombat/client/hosts`'s `seriesPaths`). */
+export function seriesPaths(
+  values: readonly (number | null | undefined)[],
+  lo: number,
+  hi: number,
+  W: number,
+  H: number,
+): { line: string; area: string } {
+  const n = values.length;
+  if (n === 0 || hi === lo) return { line: '', area: '' };
+  const x = (i: number) => (n === 1 ? W / 2 : (i / (n - 1)) * W);
+  const y = (v: number) => H - ((Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo)) * H;
+  let line = '';
+  let area = '';
+  let run: [number, number][] = [];
+  const flush = () => {
+    const first = run[0];
+    const last = run[run.length - 1];
+    if (!first || !last) return;
+    let seg = run.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('');
+    if (run.length === 1) seg += `L${(first[0] + 0.01).toFixed(2)} ${first[1].toFixed(1)}`;
+    line += seg;
+    area += `${seg}L${last[0].toFixed(1)} ${H}L${first[0].toFixed(1)} ${H}Z`;
+    run = [];
+  };
+  values.forEach((v, i) => {
+    if (v == null || !Number.isFinite(v)) flush();
+    else run.push([x(i), y(v)]);
+  });
+  flush();
+  return { line, area };
+}
 
 export interface TimeSeries {
   key: string;

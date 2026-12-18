@@ -45,9 +45,11 @@ import {
 } from '@whombat/core';
 import { CircleCheck, Mail, Share } from 'lucide-react';
 import {
+  lazy,
   type MutableRefObject,
   memo,
   type ReactNode,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -74,8 +76,12 @@ import { useThreadRuntimeTool } from '../chats/runtime/useChatRuntimeTool';
 import { useSettle } from '../chats/useSettle';
 import { useThreadMarks } from '../chats/useThreadMarks';
 import { outcomeText, refusalText } from '../conversations/refusal';
-import { HomeSuggestion } from '../homeBoxApp/HomeQuestion';
 import { CreatePlanModal, type CreatePlanSource } from '../plans';
+
+const LazyHomeSuggestion = lazy(() =>
+  import('../homeBoxApp/HomeQuestion').then((m) => ({ default: m.HomeSuggestion })),
+);
+
 import { useComposerPrompts } from '../prompts/useComposerPrompts';
 import { usePrompts } from '../prompts/usePrompts';
 import { useSaveAsPrompt } from '../prompts/useSaveAsPrompt';
@@ -940,7 +946,11 @@ function ThreadPaneBody({
             handoffs={
               homeThread || extraHandoffs.length || (jobAtEnd && jobHandoff && conversationId) ? (
                 <>
-                  {homeThread ? <HomeSuggestion key={homeThread.root.id} thread={homeThread} /> : null}
+                  {homeThread ? (
+                    <Suspense fallback={null}>
+                      <LazyHomeSuggestion key={homeThread.root.id} thread={homeThread} />
+                    </Suspense>
+                  ) : null}
                   {extraHandoffs.length ? (
                     <HandoffLines
                       handoffs={extraHandoffs}

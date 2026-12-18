@@ -67,7 +67,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalTitle } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
-import { useLocaleWords } from '../../i18n/words';
+import { useLocaleWords } from '../../i18n/localeWords';
 import { useHomeBoxHere } from '../homeBoxApp/context';
 import c from './HomeControls.module.css';
 import { WholePicker } from './HomeFlowFields';

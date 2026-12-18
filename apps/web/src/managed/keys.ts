@@ -17,7 +17,7 @@ import {
   type Identity,
   identityFromCryptoKeyPair,
 } from '@whombat/secure-channel';
-import { wipeAllBrowserCache } from './browserCache';
+import { wipeAllBrowserCache } from './browserCacheWipe';
 
 const DB = 'whombat-keys';
 const STORE = 'endpoint';

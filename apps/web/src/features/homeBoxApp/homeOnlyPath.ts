@@ -56,6 +56,11 @@ export function homeEntryPageOf(pathname: string): HomeEntryPage | null {
   return word && ENTRY_PAGES.has(word) ? (word as HomeEntryPage) : null;
 }
 
+/** The path of a Home box's own pages (`/homebox/<key>` plus optional `rest`), without loading `@whombat/client/home-box-app`. */
+export function homeBoxUrl(box: string, rest = ''): string {
+  return `${HOME_ENTRY_PATH}/${encodeURIComponent(box)}${rest}`;
+}
+
 /** The home a home's page is about (`/homebox/<key>…`), or null for any other address, Home's own pages included. */
 export function homeBoxKeyOfPath(pathname: string): string | null {
   const m = /^\/homebox\/([^/?#]+)/.exec(pathname);

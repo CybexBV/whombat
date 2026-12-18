@@ -18,7 +18,7 @@ import { useHomeCompare, useHomeCompareMarkRight } from '@whombat/client/home-bo
 import { Check } from 'lucide-react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
-import { useLocaleWords } from '../../i18n/words';
+import { useLocaleWords } from '../../i18n/localeWords';
 import { useHomeApi, useHomeBase } from '../homeBoxApp/context';
 import styles from './HomeSection.module.css';
 import s from './HomeSetup.module.css';

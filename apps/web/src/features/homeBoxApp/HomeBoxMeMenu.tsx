@@ -7,7 +7,6 @@
 import { Link } from '@tanstack/react-router';
 import { initialsFor, toneFor } from '@whombat/avatars';
 import { HumanAvatar } from '@whombat/avatars/react';
-import { THEME_CHOICES, type ThemeChoice } from '@whombat/client';
 import { fillWords, type HomeBoxAppWords, type HomeRole } from '@whombat/client/home-box-app';
 import { accountPageWords } from '@whombat/client/managed';
 import { LANGUAGE_NATIVE_NAMES, type Language, SUPPORTED_LANGUAGES } from '@whombat/core/i18n';
@@ -19,8 +18,8 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { storedLocaleOf } from '../../i18n/locale';
+import { THEME_CHOICES, type ThemeChoice, useThemeWords } from '../../i18n/localeWords';
 import { useWebI18n, useWebLocaleControl } from '../../i18n/provider';
-import { useThemeWords } from '../../i18n/words';
 import { useHomeFrameAccount } from './frameAccount';
 import styles from './HomeBoxShell.module.css';
 

@@ -15,14 +15,15 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
-import { homeBoxPath } from '@whombat/client/home-box-app';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { Providers } from '../../app/providers';
-import { type AppServices, createAppServices } from '../../app/services';
+import { ThemeProvider } from '../../app/theme';
+import { ToastProvider } from '../../components/Toast';
+import { LanguageBoundary, WebI18nProvider } from '../../i18n/provider';
 import type { UnifiedSwitch } from '../unified/unifiedSwitch';
-import { HomeFrameSwitchProvider } from './context';
 import { HomePushKeyProvider } from './HomeNotifyParts';
-import { homeOnlyHub, noWhombatSession } from './homeOnly';
+import { HomeFrameSwitchProvider, HomeHubProvider } from './homeHubContext';
+import { homeOnlyHub } from './homeOnly';
+import { homeBoxUrl } from './homeOnlyPath';
 import type { HomeBoxHub } from './hub';
 import { homeBoxRoutes, homeJoinRoute } from './routes';
 
@@ -35,13 +36,12 @@ function Leave() {
   return null;
 }
 
-function homeOnlyRouter(services: AppServices, initial?: string): AnyRouter {
+function homeOnlyRouter(initial?: string): AnyRouter {
   const root = createRootRoute({ component: Outlet, notFoundComponent: Leave });
   const index = createRoute({ getParentRoute: () => root, path: '/', component: Leave });
   const tree = root.addChildren([index, homeJoinRoute(() => root), homeBoxRoutes(() => root)]);
   return createRouter({
     routeTree: tree,
-    context: { services },
     ...(initial && { history: createMemoryHistory({ initialEntries: [initial] }) }),
     defaultPreloadStaleTime: 0,
   });
@@ -73,22 +73,29 @@ export function HomeOnlyApp({
     const hub =
       given ??
       homeOnlyHub({
-        open: (box, path) => void holder.router?.navigate({ to: homeBoxPath(box, path) }),
+        open: (box, path) => void holder.router?.navigate({ to: homeBoxUrl(box, path) }),
         leave,
       });
-    const services = createAppServices({ session: noWhombatSession(), realtime: null, homeBoxes: hub });
-    holder.router = homeOnlyRouter(services, initial);
-    return { services, router: holder.router };
+    holder.router = homeOnlyRouter(initial);
+    return { hub, router: holder.router };
   });
   return (
     <LeaveContext.Provider value={leave}>
-      <HomeFrameSwitchProvider value={unified ?? null}>
-        <Providers services={made.services}>
-          <HomePushKeyProvider value={pushVapidKey ?? null}>
-            <RouterProvider router={made.router} />
-          </HomePushKeyProvider>
-        </Providers>
-      </HomeFrameSwitchProvider>
+      <HomeHubProvider value={made.hub}>
+        <HomeFrameSwitchProvider value={unified ?? null}>
+          <WebI18nProvider>
+            <ThemeProvider>
+              <ToastProvider>
+                <LanguageBoundary>
+                  <HomePushKeyProvider value={pushVapidKey ?? null}>
+                    <RouterProvider router={made.router} />
+                  </HomePushKeyProvider>
+                </LanguageBoundary>
+              </ToastProvider>
+            </ThemeProvider>
+          </WebI18nProvider>
+        </HomeFrameSwitchProvider>
+      </HomeHubProvider>
     </LeaveContext.Provider>
   );
 }

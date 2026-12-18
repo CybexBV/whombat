@@ -4,7 +4,6 @@
  * in the Inbox's row look with the home's house and name first on its line. A row opens the home's page for it.
  */
 import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
-import { homeBoxName, homeBoxPath } from '@whombat/client/home-box-app';
 import {
   type HomeHealthRead,
   type HomeInboxRow,
@@ -17,7 +16,9 @@ import { type MouseEvent, useEffect, useMemo, useState, useSyncExternalStore } f
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
-import { useHomeBoxEntries, useHomeHub } from '../homeBoxApp/context';
+import { useHomeBoxEntries, useHomeHub } from '../homeBoxApp/homeHubContext';
+import { homeBoxUrl } from '../homeBoxApp/homeOnlyPath';
+import { homeBoxDisplayName } from '../homeBoxApp/lazyHub';
 import styles from '../needsYou/NeedsYouScreen.module.css';
 import own from './allHomes.module.css';
 import unifiedStyles from './unified.module.css';
@@ -105,7 +106,7 @@ export function useAllHomeRows(): readonly HomeInboxRow[] {
   const rows = useMemo(
     () =>
       homes.flatMap((entry) =>
-        homeInboxRows({ box: entry.box, name: homeBoxName(entry) }, health.get(entry.box) ?? null, {
+        homeInboxRows({ box: entry.box, name: homeBoxDisplayName(entry) }, health.get(entry.box) ?? null, {
           now: new Date(),
           locale,
         }),
@@ -124,7 +125,7 @@ const KIND_ICONS = { devices: TriangleAlert, joins: UserPlus, backup: HardDrive,
 /** A home's row in the Inbox's look: its tile, its words, the home first on its line; its title opens the home's page. */
 export function HomeInboxRowView({ row }: { row: HomeInboxRow }) {
   const hub = useHomeHub();
-  const href = homeBoxPath(row.box, row.path);
+  const href = homeBoxUrl(row.box, row.path);
   const headId = `need-${row.key}`;
   const open = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!hub || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;

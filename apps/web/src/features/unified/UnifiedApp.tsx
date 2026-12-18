@@ -13,7 +13,6 @@
  */
 
 import { createClient } from '@whombat/client';
-import { homeBoxName, homeBoxPath } from '@whombat/client/home-box-app';
 import {
   type ApplianceRegistry,
   fingerprintOf,
@@ -43,7 +42,16 @@ import {
   DEFAULT_AGENT_LOOK,
 } from '@whombat/core';
 import { BOX_WEBPUSH_MINOR, protocolAtLeast } from '@whombat/protocol/session';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { type AppServices, createAppServices } from '../../app/services';
 import { currentLocale } from '../../i18n/provider';
 import { ApplianceApp, hostedBoxPush, type PooledApplianceSetup } from '../../managed/ApplianceApp';
@@ -60,7 +68,7 @@ import {
   withHydrationTimeout,
 } from '../../managed/browserCache';
 import { type DirectEnvironment, WEB_CLIENT } from '../../managed/connect';
-import { findEnrolledForIntent, parseHostedOpenIntent } from '../../managed/HostedDirectEnroll';
+import { findEnrolledForIntent, parseHostedOpenIntent } from '../../managed/hostedOpenIntent';
 import type { EndpointKey } from '../../managed/keys';
 import { registryAgents } from '../../managed/knownAgents';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
@@ -77,11 +85,15 @@ import {
   resolvePushFromDevice,
   syncPushWhombatNames,
 } from '../../managed/webPush';
-import { HomeOnlyApp } from '../homeBoxApp/HomeOnlyApp';
-import { readHomePushes } from '../homeBoxApp/homeNotify';
-import { homeBoxKeyOfPath } from '../homeBoxApp/homeOnlyPath';
-import { createHomeBoxHub, type HomeBoxHub, haWhombatConnecting } from '../homeBoxApp/hub';
-import { webHubBasics } from '../homeBoxApp/webHub';
+import { homeBoxKeyOfPath, homeBoxUrl } from '../homeBoxApp/homeOnlyPath';
+import { readHomePushes } from '../homeBoxApp/homePushPeek';
+import type { HomeBoxHub } from '../homeBoxApp/hub';
+import {
+  createLazyHomeBoxHub,
+  haWhombatConnecting,
+  homeBoxDisplayName,
+  type LazyHomeBoxHub,
+} from '../homeBoxApp/lazyHub';
 import { clearSvgCache } from '../messaging/attachmentSource';
 import { clearDrafts } from '../messaging/drafts';
 import { resetUploads } from '../messaging/useUploads';
@@ -89,6 +101,49 @@ import { AllWhombats } from './AllWhombats';
 import { type AllBox, isAllPath } from './allContext';
 import styles from './unified.module.css';
 import type { UnifiedSwitch } from './unifiedSwitch';
+
+const LazyHomeOnlyApp = lazy(() =>
+  import('../homeBoxApp/HomeOnlyApp').then((m) => ({ default: m.HomeOnlyApp })),
+);
+
+function LazyUnifiedHomeOnlyApp({
+  hub,
+  unified,
+  onLeave,
+  pushVapidKey,
+}: {
+  hub: LazyHomeBoxHub;
+  unified: UnifiedSwitch;
+  onLeave: () => void;
+  pushVapidKey?: () => Promise<string | null>;
+}) {
+  const [readyHub, setReadyHub] = useState<HomeBoxHub | null>(() => hub.getReady());
+  useEffect(() => {
+    const existing = hub.getReady();
+    if (existing) {
+      setReadyHub(existing);
+      return;
+    }
+    let live = true;
+    void hub.ensureReady().then((resolved) => {
+      if (live) setReadyHub(resolved);
+    });
+    return () => {
+      live = false;
+    };
+  }, [hub]);
+  if (!readyHub) return null;
+  return (
+    <Suspense fallback={null}>
+      <LazyHomeOnlyApp
+        hub={readyHub}
+        unified={unified}
+        onLeave={onLeave}
+        {...(pushVapidKey && { pushVapidKey })}
+      />
+    </Suspense>
+  );
+}
 
 /**
  * What the app has open: All Whombats, one Whombat, or a Whombat Home box's own pages (`home`, at `/homebox/<key>`: a
@@ -207,7 +262,7 @@ function pushHomeNames(hub: HomeBoxHub | null): PushBoxName[] {
   return hub.entries().flatMap((e) => {
     const push = saved[e.box];
     return push?.device
-      ? [{ device: push.device, name: homeBoxName(e), home: true, endpoint: push.endpoint }]
+      ? [{ device: push.device, name: homeBoxDisplayName(e), home: true, endpoint: push.endpoint }]
       : [];
   });
 }
@@ -898,10 +953,9 @@ export function UnifiedApp({
   // The move asked to hold the person's Whombats before the pool started: it holds them as it starts.
   const holdAskedRef = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: made once, like the name's menu
-  const homeBoxes = useMemo((): HomeBoxHub => {
-    return createHomeBoxHub({
-      ...webHubBasics(),
-      open: (box, path) => selectAndPush({ kind: 'home' }, homeBoxPath(box, path)),
+  const homeBoxes = useMemo((): LazyHomeBoxHub => {
+    return createLazyHomeBoxHub({
+      open: (box, path) => selectAndPush({ kind: 'home' }, homeBoxUrl(box, path)),
       openWhombat: (device, path) => selectAndPush({ kind: 'box', device }, path),
       refresh: () => void poolRef.current?.refresh(),
       whombats: () =>
@@ -1340,7 +1394,7 @@ export function UnifiedApp({
     <div className={styles.shell}>
       <div className={styles.main}>
         {selection.kind === 'home' ? (
-          <HomeOnlyApp
+          <LazyUnifiedHomeOnlyApp
             hub={homeBoxes}
             unified={unified}
             onLeave={leaveHome}

@@ -21,7 +21,7 @@ import {
   type WhombatClient,
 } from '@whombat/client';
 import { DESK_QUERY_KEY, DESK_SCREENS_CHANGED, type DeskApi, deskApi } from '@whombat/client/desk';
-import { type HomeBoxApi, homeBoxApi } from '@whombat/client/home-box/api';
+import type { HomeBoxApi } from '@whombat/client/home-box/api';
 import type { ControlApi, ManagedWhombats, PasskeyPlatform } from '@whombat/client/managed';
 import {
   applyHomeBoxMessage,
@@ -266,6 +266,27 @@ export function createQueryClient(): QueryClient {
   return qc;
 }
 
+function lazyHomeBoxApi(session: ApplianceSession, locale: () => string | undefined): HomeBoxApi {
+  let inner: Promise<HomeBoxApi> | null = null;
+  const load = () => {
+    inner ??= import('@whombat/client/home-box/api')
+      .then((m) => m.homeBoxApi(session, locale))
+      .catch((err) => {
+        inner = null;
+        throw err;
+      });
+    return inner;
+  };
+  return {
+    call: (call, input) => load().then((api) => api.call(call, input)),
+    uploadImport: (input, options) =>
+      load().then((api) => {
+        if (!api.uploadImport) throw new Error('Home import upload unavailable');
+        return api.uploadImport(input, options);
+      }),
+  };
+}
+
 export function createAppServices(options: CreateServicesOptions = {}): AppServices {
   const fixtureOption = options.fixtures ?? fixturesFromEnv();
   const fixtureOptions = typeof fixtureOption === 'object' ? fixtureOption : {};
@@ -332,8 +353,8 @@ export function createAppServices(options: CreateServicesOptions = {}): AppServi
     voice: voiceApi(session),
     // Fixture mode's Whombat takes Bring in's zip itself; a box's session sends it to the box.
     homeBox: fixtures
-      ? { ...homeBoxApi(session, currentLocale), uploadImport: fixtures.homeImportUpload }
-      : homeBoxApi(session, currentLocale),
+      ? { ...lazyHomeBoxApi(session, currentLocale), uploadImport: fixtures.homeImportUpload }
+      : lazyHomeBoxApi(session, currentLocale),
     homeBoxes: options.homeBoxes ?? (fixtures ? fixtures.homeBoxes(fixtureOptions) : null),
   };
 }

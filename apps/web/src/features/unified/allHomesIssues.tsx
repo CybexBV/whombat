@@ -6,13 +6,11 @@
  * opens the home's own page for it; nothing here acts on the house, and nothing adds to a badge (Home sends the
  * household's notifications). A home too old for the read offers its own pages instead, where the person signs in.
  */
-import {
-  type HomeInboxRead,
-  type HomeRouteOpener,
-  type ReadHomeInboxSummaryOptions,
-  readHomeInboxSummary,
+import type {
+  HomeInboxRead,
+  HomeRouteOpener,
+  ReadHomeInboxSummaryOptions,
 } from '@whombat/client/home-box/v2';
-import { homeBoxName, homeBoxPath, homeRouteOpener } from '@whombat/client/home-box-app';
 import type { PasskeyPlatform } from '@whombat/client/managed';
 import { allWhombatsWords } from '@whombat/client/unified';
 import { interpolate } from '@whombat/core/i18n';
@@ -36,7 +34,9 @@ import { useWebI18n } from '../../i18n/provider';
 import { PASSKEYS } from '../../managed/passkeyEnv';
 import { PERSONAL_LIST } from '../../managed/personalPasskey';
 import home from '../home/Home.module.css';
-import { useHomeBoxEntries, useHomeHub, useOpenHomeBox } from '../homeBoxApp/context';
+import { useHomeBoxEntries, useHomeHub, useOpenHomeBox } from '../homeBoxApp/homeHubContext';
+import { homeBoxUrl } from '../homeBoxApp/homeOnlyPath';
+import { homeBoxDisplayName } from '../homeBoxApp/lazyHub';
 import styles from '../needsYou/NeedsYouScreen.module.css';
 import { HomeTag } from './allHomes';
 import homesStyles from './allHomes.module.css';
@@ -76,8 +76,9 @@ function webHomeIssuesDeps(): HomeIssuesDeps {
     list: () => PERSONAL_LIST.get(),
     rpId: personalPasskeyRpIdFor(window.location.hostname),
     platform: PASSKEYS,
-    read: readHomeInboxSummary,
-    openRoute: homeRouteOpener({}),
+    read: (options) => import('@whombat/client/home-box/v2').then((m) => m.readHomeInboxSummary(options)),
+    openRoute: (box, reach) =>
+      import('@whombat/client/home-box-app').then((m) => m.homeRouteOpener({})(box, reach)),
     choice: HOME_ISSUES_CHOICE,
   };
   return pageDeps;
@@ -115,7 +116,7 @@ const nameOf = (box: string, known: ReadonlyMap<string, string>): string => {
   const name = known.get(box);
   if (name) return name;
   try {
-    return homeBoxName({ name: null, fingerprint: fingerprint(box) });
+    return homeBoxDisplayName({ name: null, fingerprint: fingerprint(box) });
   } catch {
     return box.slice(-8);
   }
@@ -363,7 +364,7 @@ function HomeLine({
             : state.kind === 'refused'
               ? t('homeIssues.refused')
               : t('homeIssues.unreachable');
-  const href = homeBoxPath(target.box);
+  const href = homeBoxUrl(target.box);
   // What a screen reader says: the button's own words, then which home (“Check again, on Linden Lane”).
   const on = (words: string) =>
     interpolate(allWhombatsWords(locale).homes.rowOn, { label: words, home: name });
@@ -460,7 +461,7 @@ function HomeIssueRowView({
       <div className={styles.text}>
         <h3 id={headId} className={styles.title}>
           <a
-            href={homeBoxPath(row.box, row.path)}
+            href={homeBoxUrl(row.box, row.path)}
             className={styles.titleLink}
             aria-label={row.label}
             title={row.hint}

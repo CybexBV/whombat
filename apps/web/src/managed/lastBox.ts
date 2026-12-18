@@ -8,7 +8,6 @@
  * Home (`whombat:last-home`), which opening a Whombat never clears. Someone who uses both may choose which product `/`
  * opens (`whombat:start-product`); until they do, the rule above stands.
  */
-import { homeBoxPath } from '@whombat/client/home-box-app';
 import {
   type ApplianceRegistry,
   type LastBox,
@@ -26,8 +25,9 @@ import {
   HOME_VERIFY_PATH,
   HOME_WELCOME_PATH,
   homeBoxKeyOfPath,
+  homeBoxUrl,
 } from '../features/homeBoxApp/homeOnlyPath';
-import { readWebOwnHomeBoxes } from '../features/homeBoxApp/stores';
+import { peekWebOwnHomeBoxes } from '../features/homeBoxApp/ownHomesPeek';
 
 const KEY = 'whombat:last-box';
 /** Whombat Home's own latest selection: the home used last, kept while Whombats are used. */
@@ -120,7 +120,7 @@ export function noteWebLastBox(pathname: string, search = ''): void {
 export function readWebLastHome(): string | null {
   try {
     const raw = storage()?.getItem(LAST_HOME_KEY);
-    return raw && homeBoxKeyOfPath(homeBoxPath(raw)) === raw ? raw : null;
+    return raw && homeBoxKeyOfPath(homeBoxUrl(raw)) === raw ? raw : null;
   } catch {
     return null;
   }
@@ -184,7 +184,7 @@ function startProductHere(): AppProduct | null {
 
 /** The homes this browser keeps, by key. */
 function keptHomes(): string[] {
-  return readWebOwnHomeBoxes().map((b) => b.box);
+  return peekWebOwnHomeBoxes().map((b) => b.box);
 }
 
 /** The home Whombat Home opens: its own last one while it is kept, else the box used last if a home, else the first. */
@@ -202,7 +202,7 @@ function homeToOpen(homes: readonly string[]): string | null {
  */
 export function homeEntryTarget(signedIn: boolean, homes: readonly string[] = keptHomes()): string {
   const home = homeToOpen(homes);
-  if (home) return homeBoxPath(home);
+  if (home) return homeBoxUrl(home);
   return signedIn ? HOME_LIST_PATH : HOME_WELCOME_PATH;
 }
 
@@ -234,7 +234,7 @@ export function webStartPath(registry: ApplianceRegistry, at: StartAt = webStart
     case 'all':
       return '/all';
     case 'home':
-      return homeBoxPath(at.box);
+      return homeBoxUrl(at.box);
     case 'whombat':
       registry.setLastUsed(at.device);
       return '/';
@@ -249,7 +249,7 @@ export function webStartPath(registry: ApplianceRegistry, at: StartAt = webStart
  */
 export function webHomeAtStart(registry: ApplianceRegistry): string | null {
   const at = webStartAt(registry);
-  if (at.kind === 'home') return homeBoxPath(at.box);
+  if (at.kind === 'home') return homeBoxUrl(at.box);
   // Home chosen and no home here yet: its front door, which welcomes.
   return startProductHere() === 'home' ? HOME_ENTRY_PATH : null;
 }
