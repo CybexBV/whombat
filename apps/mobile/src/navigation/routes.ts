@@ -26,7 +26,7 @@ import { INBOX_TAB } from '../data/shell';
 import { mobileTranslator } from '../i18n/translate';
 import { movedPartPath, pageAppPath } from '../settings/pages';
 import { type AccountPage, connectionsScreenUrl, legacyConnectionsTabUrl } from './connectionLinks';
-import { DASH_LINKS, type DashParams, homeBoxScreenUrl, homeJoinScreenUrl } from './homeLinks';
+import { type DashParams, homeBoxScreenUrl, homeJoinScreenUrl } from './homeLinks';
 
 /**
  * The bar's tabs (one-layout-android.md, `data/shell.ts`): Chat, Inbox, Automations, Settings. `ChatRoom` is the Chat
@@ -263,10 +263,11 @@ export type RootStackParamList = DashParams & {
   SettingsUpdates: undefined;
   SettingsHardware: DemoStates | undefined;
   /**
-   * Whombat Home's section, read only: a page pushed over the tabs from Places while a Home box is paired; `tab` the one
-   * open (`rooms`, `devices`, `energy`, `compare`; Rooms by default), `back` the “‹ …” label. A room of the Home box and
-   * one of its devices, `back` naming the page they were opened from. They have no screen id: each opens as a page of its
-   * own, since bringing one already open below back to the top froze the iPhone's screen stack.
+   * Whombat Home's pages, which only Whombat Home's own navigator has (`homeBoxApp/HomeOnlyRoot.tsx`); Whombat
+   * hands their links on (`homeForward.ts`). Home's section: `tab` the one open (`rooms`, `devices`, `energy`,
+   * `compare`; Rooms by default), `back` the “‹ …” label. A room of the Home box and one of its devices, `back` naming
+   * the page they were opened from. They have no screen id: each opens as a page of its own, since bringing one
+   * already open below back to the top froze the iPhone's screen stack.
    */
   Home: { tab?: string; back?: string } | undefined;
   /** `homeBox`: the Home box whose page this is, when it was opened from that Home box's own pages. */
@@ -600,8 +601,6 @@ export function routeForLink(
 export const APP_SCHEME = 'whombat';
 export const LINKING_PREFIXES = [`${APP_SCHEME}://`];
 
-const linkFlag = (v: string) => v === 'true' || v === '1'; // a yes/no in a link's query
-
 export const LINKING_SCREENS = {
   Tabs: {
     screens: {
@@ -651,26 +650,8 @@ export const LINKING_SCREENS = {
   // old Overview's addresses (`connections`, and `dashboard` and `things` before it) open Connections.
   ServersPlace: 'servers',
   ConnectionsPlace: { path: 'connected', alias: ['connections', 'dashboard', 'things'] },
-  // Whombat Home: the place at `home` (`?tab=devices`), a room and a device of the Home box.
-  Home: 'home',
-  HomeRoom: 'home/room/:room',
-  HomeDevice: 'home/device/:device',
-  HomeRule: 'home/automation/:rule',
-  HomeRuleEdit: 'home/automation-edit',
-  HomeSceneEdit: 'home/scene-edit',
-  HomeSwitchOver: 'home/switch-over',
-  HomeBringIn: 'home/bring-in',
-  HomeMapping: 'home/compare/setup',
-  // A Home box of the person's, its settings and People (the web's `/homebox/<key>`), and joining one by an invite.
-  HomeBox: 'homebox/:box',
-  HomeBoxSettings: 'homebox/:box/settings',
-  HomeAlert: 'homebox/:box/alerts/:ref',
-  HomeBoxPeople: 'homebox/:box/people',
-  HomeBoxHandover: 'homebox/:box/handover',
-  HomeBoxAssistance: 'homebox/:box/help',
-  HomeBoxMigrate: { path: 'homebox/:box/migrate', parse: { status: linkFlag, manual: linkFlag } },
-  ...DASH_LINKS,
-  HomeBoxAdd: 'home/join',
+  // Whombat Home's addresses (`home/…`, `homebox/…`) have no screen here: they go on to Whombat Home before the
+  // navigator reads a link (`homeForward.ts`, docs/decisions/product-apps.md).
   Internet: 'internet',
   AuditLog: 'log',
   // Settings' pages (docs/decisions/settings-pages.md): each page's own address, beside the older ones it always had.

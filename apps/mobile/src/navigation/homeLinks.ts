@@ -27,18 +27,6 @@ export type DashParams = {
   HomeBoxWorkflows: { box: string; kind?: 'climate' | 'water' | 'charging'; back?: string };
 };
 
-/** Where those open from a link. */
-export const DASH_LINKS = {
-  HomeBoxDashboards: 'homebox/:box/dashboards',
-  HomeBoxDashboard: 'homebox/:box/dashboards/:dashboard',
-  HomeBoxDashboardEdit: 'homebox/:box/dashboards/:dashboard/edit',
-  HomeBoxChannels: {
-    path: 'homebox/:box/channels',
-    parse: { push: (v: string) => v === 'true' || v === '1' },
-  },
-  HomeBoxWorkflows: 'homebox/:box/workflows',
-} as const;
-
 export type HomeLink =
   | { to: 'box'; box: string; page: HomeBoxPage }
   /** `invite`: the part after `#` when it is an invite; null opens Add a Whombat Home as it is. */

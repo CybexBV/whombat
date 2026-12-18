@@ -32,7 +32,6 @@ import {
 import { useAgentWords } from '../data/useAgent';
 import { usePhoneFinance } from '../data/usePhoneFinance';
 import { useI18n } from '../i18n';
-import { useHomeHere } from '../managed/useHomeBox';
 import { openHref } from '../navigation/hooks';
 import type { RootStackParamList } from '../navigation/routes';
 import { PAGE_ICONS } from '../settings/pageIcons';
@@ -95,8 +94,6 @@ function OneSearchScreen({ navigation, route }: Props) {
   const pages = useSettingsPagesHere();
   // Running is a page where the Whombat runs the assistant's services.
   const services = !!useHostInfo({ params: { burrow: slug } }, { retry: false }).data;
-  // Home among the places while a Home box is paired, as Places lists it.
-  const home = useHomeHere().shown;
 
   const settings = useMemo(
     () => searchSettings({ assistant: words.name, pages, services, locale: rawLocale }),
@@ -116,11 +113,10 @@ function OneSearchScreen({ navigation, route }: Props) {
         assistant: words.Name,
         servers,
         feedback: !!rooms.feedback,
-        home,
         finance,
         locale: rawLocale,
       }),
-    [threads, overview.data?.things, settings, words.Name, servers, rooms.feedback, home, finance, rawLocale],
+    [threads, overview.data?.things, settings, words.Name, servers, rooms.feedback, finance, rawLocale],
   );
   const loading = !rooms.known || chat.isLoading || feedback.isLoading || overview.isLoading;
   const failed =

@@ -124,8 +124,6 @@ export function searchEntries(input: {
   servers?: readonly ServerFacts[];
   /** Whether the Feedback room exists: Places lists it only then. */
   feedback?: boolean;
-  /** Whether a Home box is paired: Places lists Home only then. */
-  home?: boolean;
   /** Whether Finance is a place here: for its owner while it is on. */
   finance?: boolean;
   locale?: string;
@@ -181,7 +179,6 @@ export function searchEntries(input: {
     // Servers once there is one; Connections always, as the Places sheet shows them.
     if (place === 'servers' && !servers.length) continue;
     if (place === 'feedback' && !input.feedback) continue;
-    if (place === 'home' && !input.home) continue;
     if (place === 'finance' && !input.finance) continue;
     out.push({
       key: `place:${place}`,

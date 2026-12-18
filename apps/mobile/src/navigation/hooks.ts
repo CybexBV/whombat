@@ -15,6 +15,7 @@ import { useBurrowSwitch, useManaged } from '../managed/context';
 import { openSignInPage } from '../managed/openSignInPage';
 import { WHATS_NEW_URL } from '../managed/whatsNew';
 import { phoneFinanceUrl } from './financeLinks';
+import { forwardHomeLink } from './homeForward';
 import {
   APP_SCHEME,
   appOrigins,
@@ -54,10 +55,13 @@ const linkingConfig = { screens: LINKING_SCREENS } as unknown as LinkingConfig;
 /**
  * Opens an app link (`whombat://c/general`) in the navigator, as React Navigation's `useLinkTo` does, but through the
  * container's ref so it works from outside a screen too (a notification tap). Action params are stripped as for
- * every incoming link (`stripLinkedActionParams`). False when the navigator isn't up or the link names no screen.
+ * every incoming link (`stripLinkedActionParams`). A Whombat Home link (`whombat://homebox/…`, an old Home page's
+ * `whombat://home/…`) has no screen here and goes on to Whombat Home (`homeForward.ts`). False when the navigator isn't
+ * up or the link names no screen.
  */
 export function openAppUrl(url: string): boolean {
   if (!navigationRef.isReady()) return false;
+  if (forwardHomeLink(url)) return true;
   const path = url.replace(new RegExp(`^${APP_SCHEME}://`, 'i'), '/');
   const parsed = getStateFromPath(path, linkingConfig);
   if (!parsed) return false;
