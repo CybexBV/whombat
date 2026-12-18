@@ -3,6 +3,7 @@
  * - Uses pure discoverable `app.whombat.com` assertion (no `allowCredentialIds` filter so 1Password/iCloud/GPM work).
  * - Falls back once to `whombat.app` only on `personalPasskeyNoneHere`, never on `PasskeyCancelled`.
  * - Reconciles Link device IDs, holds backup keys, and separates Home boxes from the Whombats registry.
+ * - Asks only for the Whombat app's boxes, and opens no home: those are the Home app's.
  */
 import {
   type ApplianceRegistry,
@@ -16,11 +17,10 @@ import {
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EndpointKey, ManagedEnvironment } from './env';
 
-const { signInMock, putListMock, holdBackupMock, homeSignInMock } = vi.hoisted(() => ({
+const { signInMock, putListMock, holdBackupMock } = vi.hoisted(() => ({
   signInMock: vi.fn(),
   putListMock: vi.fn(),
   holdBackupMock: vi.fn(),
-  homeSignInMock: vi.fn(),
 }));
 
 vi.mock('@whombat/client/managed', async (orig) => {
@@ -43,14 +43,6 @@ vi.mock('./passkeyEnv', () => ({
     put: putListMock,
     unlinked: () => [],
   },
-}));
-
-vi.mock('../homeBoxApp/native', () => ({
-  nativeHomeDevice: () => ({ own: { list: () => [] } }),
-}));
-
-vi.mock('../homeBoxApp/personalSignIn', () => ({
-  phoneHomeSignIn: homeSignInMock,
 }));
 
 vi.mock('./enrollSession', () => ({
@@ -152,7 +144,6 @@ const linkBoxes: LinkedBox[] = [
 
 beforeEach(() => {
   vi.resetAllMocks();
-  homeSignInMock.mockResolvedValue(undefined);
 });
 
 describe('openAllWithMobilePasskey', () => {
@@ -187,11 +178,54 @@ describe('openAllWithMobilePasskey', () => {
     });
     expect(registry.get('12D3KooWHome1')).toBeUndefined();
     expect(putListMock).toHaveBeenCalledTimes(1);
+    // The signed list is kept as it came, homes and all, so the Home app's boxes stay on it.
+    expect(putListMock).toHaveBeenCalledWith(sampleResult().list);
     expect(holdBackupMock).toHaveBeenCalledWith('wb-work-1', {
       credentialId: 'cred_unified',
       salt: 'salt',
       key: 'key',
     });
+  });
+
+  it('asks for the Whombat app’s boxes only, names the Whombats it knows, and opens no home', async () => {
+    signInMock.mockResolvedValueOnce(sampleResult());
+    const known = {
+      device: 'wb-known',
+      orgId: 'org_1',
+      name: 'Known',
+      peerId: '12D3KooWKnown',
+      pinSource: 'passkey',
+      enrolled: true,
+      kitPending: false,
+    } as KnownAppliance;
+    const pinned = { ...known, device: 'wb-pinned', peerId: '12D3KooWPinned', enrolled: false };
+    await openAllWithMobilePasskey({
+      env: fakeEnv,
+      keyPair: fakeKeyPair,
+      registry: makeRegistry([known, pinned]),
+      orgId: 'org_1',
+      linkBoxes,
+      locale: 'en',
+    });
+    const [deps] = signInMock.mock.calls[0] as [Record<string, unknown>];
+    expect(deps.scope).toEqual({ app: 'whombat' });
+    expect(deps.whombats).toEqual(['12D3KooWKnown']);
+    expect(deps.home).toBeUndefined();
+    expect(deps.endpoint).toMatchObject({ peerId: '12D3KooWPhone1' });
+  });
+
+  it('shows and counts only the Whombats: a home that didn’t open asks nothing of this app', () => {
+    const res = sampleResult();
+    res.outcomes.push({
+      appliance: '12D3KooWHome2',
+      host: 'birch.whombat.app',
+      kind: 'offline',
+      reason: 'unreachable',
+      homeBox: true,
+    } as PersonalSignIn['outcomes'][number]);
+    const kept = keepMobilePersonalSignedIn(makeRegistry(), 'org_1', res, linkBoxes);
+    expect(kept.needsResult).toBe(false);
+    expect(kept.outcomes.map((o) => o.appliance)).toEqual(['12D3KooWBox1']);
   });
 
   it('falls back once to whombat.app only when no app.whombat.com passkey exists', async () => {

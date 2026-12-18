@@ -8,6 +8,7 @@ import { HOME_APP_EN } from './messages/homeApp';
 import { HOME_BOX_APP_EN } from './messages/homeBoxApp';
 import { HOME_ENTRY_EN } from './messages/homeEntry';
 import { HOME_INBOX_EN } from './messages/homeInbox';
+import { HOME_SIGN_IN_EN } from './messages/homeSignIn';
 import { HOME_WIDGET_EN } from './messages/homeWidget';
 import { MEMBERS_EN } from './messages/members';
 import { PRODUCT_NAV_EN } from './messages/productNav';
@@ -29,6 +30,7 @@ export const EN = {
   ...HOME_ENTRY_EN,
   ...PRODUCT_NAV_EN,
   ...HOME_INBOX_EN,
+  ...HOME_SIGN_IN_EN,
   ...FINANCE_CHAT_EN,
   'language.saveFailed': 'The language didn’t save. Try again.',
   'language.needsUpdate':

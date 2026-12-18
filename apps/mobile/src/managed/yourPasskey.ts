@@ -14,6 +14,7 @@ import {
   type PasskeyPlatform,
   type PersonalSignIn,
   type PersonalSignInOutcome,
+  type PersonalSignInScope,
   PinConflictError,
   passkeyErrorOf,
   personalPasskeyNoneHere,
@@ -61,6 +62,27 @@ export function enrollWaysFor(
 }
 
 /* What a sign-in keeps --------------------------------------------------------------------------------------- */
+
+/** The Whombat app opens Whombats only (docs/decisions/product-apps.md): the list's homes stay closed, and in the list. */
+export const WHOMBAT_SIGN_IN_SCOPE: PersonalSignInScope = Object.freeze({ app: 'whombat' });
+
+/** The Whombats this phone was let in to itself: a hint from control can't make one of them read as a home. */
+export function whombatPeersOf(registry: Pick<ApplianceRegistry, 'list'>): string[] {
+  return registry
+    .list()
+    .filter((a) => a.enrolled)
+    .map((a) => a.peerId);
+}
+
+/**
+ * The sign-in's Whombats. A home among the outcomes (from a sign-in that wasn't scoped to this app) is the Home app's:
+ * the Whombat app neither keeps nor shows it.
+ */
+export function whombatOutcomes<T extends Pick<PersonalSignInOutcome, 'homeBox'>>(
+  outcomes: readonly T[],
+): T[] {
+  return outcomes.filter((o) => !o.homeBox);
+}
 
 /**
  * The record for a Whombat a sign-in with your passkey opened: kept with the Whombats this phone joined (by PeerId, no

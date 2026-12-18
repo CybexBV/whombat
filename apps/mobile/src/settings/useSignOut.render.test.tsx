@@ -1,6 +1,8 @@
 /**
- * Sign out asks first, says when unsent messages would go with it, and is busy while it runs.
+ * Sign out asks first, says when unsent messages would go with it, and is busy while it runs. In Whombat Home it says
+ * the homes stay on the phone.
  */
+import type { AppProduct } from '@whombat/protocol/session';
 import { Alert, type AlertButton } from 'react-native';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { watchUnsent } from '../data/leaveUnsent';
@@ -11,8 +13,8 @@ import { useSignOut } from './useSignOut';
 
 const { t } = mobileTranslator('en');
 
-function SignOutButton({ signOut }: { signOut: () => void }) {
-  const s = useSignOut(signOut, 'en');
+function SignOutButton({ signOut, product }: { signOut: () => void; product?: AppProduct }) {
+  const s = useSignOut(signOut, 'en', product);
   return <Button label="Sign out" busy={s.busy} onPress={s.ask} />;
 }
 
@@ -71,5 +73,23 @@ describe('Sign out', () => {
     expect(signOut).not.toHaveBeenCalled();
     asked.buttons[1]?.onPress?.();
     expect(signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('says in Whombat Home that the homes stay on this phone', async () => {
+    const alert = vi.spyOn(Alert, 'alert');
+    const signOut = vi.fn();
+    const ask = async (product: AppProduct) => {
+      const screen = await renderOnPhone(<SignOutButton signOut={signOut} product={product} />);
+      await screen
+        .buttons()
+        .find((b) => b.label === 'Sign out')
+        ?.press();
+      return lastAsked(alert);
+    };
+    const home = await ask('home');
+    expect(home.title).toBe(t('settings.signOut.title'));
+    expect(home.body).toBe(t('homeEntry.signOutBody'));
+    expect((await ask('whombat')).body).toBe(t('settings.signOut.body'));
+    expect(signOut).not.toHaveBeenCalled();
   });
 });

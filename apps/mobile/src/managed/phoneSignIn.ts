@@ -9,9 +9,13 @@
  *    Already let in there: `signed_in`, and it opens. Otherwise it asks the Whombat to pair (`enroll.pair.request`)
  *    and reports the code, its own fingerprint and the MAC under the QR code's key, so the computer lets it in.
  * 3. “Confirm on your computer”: the fingerprint, large, while the phone polls the pairing until it is decided.
+ *
+ * The Home app takes only its own codes (`/home/auth/phone`) and redeems them as Home's, so control refuses a code made
+ * for the other app. It signs in and pairs with no Whombat, whatever a code names (docs/decisions/product-apps.md).
  */
 import {
   type ApplianceSummary,
+  type ControlAppOptions,
   ControlError,
   type ControlSession,
   type KnownAppliance,
@@ -21,8 +25,9 @@ import {
   pinnedRecord,
   trustDecision,
 } from '@whombat/client/managed';
-import type { EnrollPairRequestInput } from '@whombat/protocol/session';
+import type { AppProduct, EnrollPairRequestInput } from '@whombat/protocol/session';
 import type { z } from 'zod';
+import { PRODUCT } from '../product';
 
 /* The steps and what can go wrong ------------------------------------------------------------------------------ */
 
@@ -158,15 +163,25 @@ const redemptions = new Map<string, Promise<{ session: ControlSession; handoffId
 
 /**
  * One request per token, however often a link arrives (the same app link can be delivered twice); a failed attempt
- * is forgotten so “Try again” asks again.
+ * is forgotten so “Try again” asks again. The Home app (`product`) says so, and control redeems only a code made for
+ * it; the Whombat app's request stays what every control takes.
  */
 export function redeemPhoneToken(
-  control: { redeemPhoneHandoff(token: string): Promise<{ session: ControlSession; handoffId: string }> },
+  control: {
+    redeemPhoneHandoff(
+      token: string,
+      options?: ControlAppOptions,
+    ): Promise<{ session: ControlSession; handoffId: string }>;
+  },
   token: string,
+  product: AppProduct = PRODUCT,
 ): Promise<{ session: ControlSession; handoffId: string }> {
   let p = redemptions.get(token);
   if (!p) {
-    p = control.redeemPhoneHandoff(token);
+    p =
+      product === 'home'
+        ? control.redeemPhoneHandoff(token, { app: 'home' })
+        : control.redeemPhoneHandoff(token);
     redemptions.set(token, p);
     p.catch(() => redemptions.delete(token));
   }
@@ -195,9 +210,11 @@ export function planHandoff(input: {
   known: KnownAppliance | undefined;
   /** This organization's directory (compared with pins, never copied into one; AP-64). */
   directory: readonly ApplianceSummary[];
+  /** The app signing in: the Home app pairs with no Whombat, so a code that names one only signs it in. */
+  product?: AppProduct;
 }): HandoffPlan {
   const { appliance, orgId, known } = input;
-  if (!appliance) return { kind: 'signedIn' };
+  if (!appliance || (input.product ?? PRODUCT) === 'home') return { kind: 'signedIn' };
   const entry = input.directory.find((a) => a.device === appliance.device);
   if (!entry) return { kind: 'notInOrg' };
   if (entry.state === 'retired') return { kind: 'retired' };

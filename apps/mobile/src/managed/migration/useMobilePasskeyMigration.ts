@@ -1,19 +1,11 @@
 /**
  * Live orchestration hook for mobile Guided Passkey Setup / Migration (`apps/mobile/src/managed/migration/`).
- * Connects to enrolled Whombats and Whombat Home boxes to inspect passkeys & backup verification state, unlocks locked
- * boxes via pure discoverable passkey sign-in or native screen/pairing/kit flows, links/creates/adopts the single
- * `app.whombat.com` passkey, verifies backups in one touch (arming on demand if needed), and retires older passkeys
- * safely behind explicit confirmation sheets.
+ * Connects to enrolled Whombats to inspect passkeys & backup verification state, unlocks locked boxes via pure
+ * discoverable passkey sign-in or native screen/pairing/kit flows, links/creates/adopts the single `app.whombat.com`
+ * passkey, verifies backups in one touch (arming on demand if needed), and retires older passkeys safely behind explicit
+ * confirmation sheets. Homes are the Home app's (docs/decisions/product-apps.md): this app opens no session with one and
+ * lists none here, and a link keeps the homes the passkey's list names.
  */
-import { type HomeBoxReach, homeV2Lang } from '@whombat/client/home-box/v2';
-import {
-  createHomeConnection,
-  type HomeConnection,
-  homeRouteOpener,
-  type OwnHomeBox,
-  ownHomeBoxOfLinked,
-  ownLinkHostOf,
-} from '@whombat/client/home-box-app';
 import {
   type ApplianceRegistry,
   type BoxPasskeyLike,
@@ -32,7 +24,6 @@ import {
   type MigrationBackupState,
   type MigrationBoxInput,
   makePersonalPasskey,
-  makePersonalPasskeyOnHome,
   operationReason,
   type Passkey,
   PasskeyCancelled,
@@ -56,9 +47,8 @@ import { KIT_PRF_SALT_V2, KIT_PRF_SALT_V2_B64 } from '@whombat/core/backup';
 
 type KitEnvelope = Awaited<ReturnType<ControlApi['kitEnvelopes']>>[number];
 
-import { HOSTED_APP_RP_ID, PERSONAL_PASSKEY_RP_ID, type PeerIdString } from '@whombat/protocol/session';
+import { HOSTED_APP_RP_ID, PERSONAL_PASSKEY_RP_ID } from '@whombat/protocol/session';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { nativeHomeDevice } from '../../homeBoxApp/native';
 import { useI18n } from '../../i18n';
 import { COMMUNITY_ORG } from '../community';
 import { connectJoinedAppliance, connectManagedAppliance } from '../connectAppliance';
@@ -77,126 +67,10 @@ interface LiveBoxSnapshot {
   hadLegacyPersonal: boolean;
 }
 
-interface LiveHomeSnapshot {
-  enrolled: boolean;
-  reachable: boolean;
-  protocolMinor: number | null;
-}
-
-type HomeWaitResult =
-  | { kind: 'open'; session: NonNullable<ReturnType<HomeConnection['session']>>; apiMinor: number | null }
-  | { kind: 'refused'; reason: string }
-  | { kind: 'offline' };
-
 const SESSION_WAIT_MS = 10_000;
 
 /** Latched in-memory across mounts in this app run so Step 4 remembers retired `whombat.app` keys. */
 let sessionLegacyPeers: string[] = [];
-
-function resolveHomeHost(
-  rec: Pick<OwnHomeBox, 'host'> | null | undefined,
-  linkHost: string | null | undefined,
-): string | null {
-  return ownLinkHostOf(rec?.host) ?? ownLinkHostOf(linkHost);
-}
-
-function openMobileHomeConnection(
-  box: PeerIdString,
-  rec: Pick<OwnHomeBox, 'address' | 'handle' | 'host' | 'device'> | null,
-  host: string | null,
-  locale: string,
-): HomeConnection {
-  const device = nativeHomeDevice();
-  const routes: HomeBoxReach[] = [];
-  if (rec?.address) routes.push({ route: 'home_network', address: rec.address, handle: rec.handle });
-  if (host) routes.push({ route: 'own_link', host, device: rec?.device ?? null });
-  return createHomeConnection({
-    box,
-    reach: () => routes,
-    openRoute: homeRouteOpener({
-      ...(device.webSocket && { webSocket: device.webSocket }),
-      lang: () => locale,
-    }),
-    identity: () => device.identity.get(),
-    appKind: 'phone',
-    appVersion: device.appVersion,
-    lang: () => homeV2Lang(locale),
-    ...(device.crypto && { crypto: device.crypto }),
-  });
-}
-
-function waitForHomeConnection(conn: HomeConnection, timeoutMs = SESSION_WAIT_MS): Promise<HomeWaitResult> {
-  const readNow = (): HomeWaitResult | null => {
-    const st = conn.state();
-    const s = conn.session();
-    if (st.phase === 'open' && s) {
-      return { kind: 'open', session: s, apiMinor: st.api?.minor ?? null };
-    }
-    if (s) {
-      return { kind: 'open', session: s, apiMinor: null };
-    }
-    if (st.phase === 'refused') {
-      return { kind: 'refused', reason: st.refusal.reason };
-    }
-    if (st.phase === 'closed' && st.why === 'removed') {
-      return { kind: 'refused', reason: 'removed' };
-    }
-    return null;
-  };
-  const immediate = readNow();
-  if (immediate) return Promise.resolve(immediate);
-  return new Promise((resolve) => {
-    let closedCount = 0;
-    let settled = false;
-    const finish = (result: HomeWaitResult) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      off();
-      resolve(result);
-    };
-    const timer = setTimeout(() => {
-      finish(readNow() ?? { kind: 'offline' });
-    }, timeoutMs);
-    const off = conn.subscribe(() => {
-      const now = readNow();
-      if (now) {
-        finish(now);
-        return;
-      }
-      const st = conn.state();
-      if (st.phase === 'closed') {
-        closedCount += 1;
-        if (closedCount >= 2 || st.retryAt === null) {
-          finish({ kind: 'offline' });
-        }
-      }
-    });
-  });
-}
-
-async function inspectMobileHomeBox(
-  rec: OwnHomeBox,
-  host: string | null,
-  locale: string,
-): Promise<LiveHomeSnapshot> {
-  const conn = openMobileHomeConnection(rec.box as PeerIdString, rec, host, locale);
-  try {
-    const res = await waitForHomeConnection(conn, SESSION_WAIT_MS);
-    if (res.kind === 'open') {
-      return { enrolled: true, reachable: true, protocolMinor: res.apiMinor };
-    }
-    if (res.kind === 'refused') {
-      if (res.reason === 'unsupported_version') {
-        return { enrolled: true, reachable: true, protocolMinor: 0 };
-      }
-      return { enrolled: false, reachable: true, protocolMinor: null };
-    }
-    return { enrolled: true, reachable: false, protocolMinor: null };
-  } finally {
-    conn.close();
-  }
-}
 
 function migrationBackupProblem(err: unknown, locale: string): string {
   const T = backupPasskeyText(locale);
@@ -378,13 +252,7 @@ export function useMobilePasskeyMigration({
   const [controlPasskeys, setControlPasskeys] = useState<Passkey[] | null>(null);
   const [kitEnvelopes, setKitEnvelopes] = useState<KitEnvelope[] | null>(null);
   const [snapshots, setSnapshots] = useState<Record<string, LiveBoxSnapshot>>({});
-  const [homeSnapshots, setHomeSnapshots] = useState<Record<string, LiveHomeSnapshot>>({});
-  const [linkedHomeBoxes, setLinkedHomeBoxes] = useState<ReadonlySet<string>>(() => {
-    const saved = PERSONAL_LIST.get();
-    return new Set(saved?.homeBoxes ?? []);
-  });
   const [legacyPersonalPeers, setLegacyPersonalPeers] = useState<readonly string[]>(() => sessionLegacyPeers);
-  const [ownHomes, setOwnHomes] = useState<readonly OwnHomeBox[]>(() => nativeHomeDevice().own.list());
   const [inlineEnroll, setInlineEnroll] = useState<MobileDirectEnrollIntent | null>(null);
   const [confirmAction, setConfirmAction] = useState<MigrationConfirmAction | null>(null);
   const [hintMissingOffer, setHintMissingOffer] = useState(false);
@@ -402,8 +270,6 @@ export function useMobilePasskeyMigration({
     const seq = ++refreshSeq.current;
     setLoading(true);
     try {
-      const ownStore = nativeHomeDevice().own;
-      await (ownStore as { ready?: Promise<void> }).ready?.catch(() => {});
       const [acc, key, pks, kits] = await Promise.all([
         env.control.linkAccount?.().catch(() => null) ?? Promise.resolve(null),
         env.control.yourKey?.().catch(() => null) ?? Promise.resolve(null),
@@ -415,37 +281,6 @@ export function useMobilePasskeyMigration({
       setYourKey(key);
       setControlPasskeys(pks);
       setKitEnvelopes(kits);
-
-      const savedList = PERSONAL_LIST.get();
-      if (key && savedList?.record.credentialId === key.credentialId) {
-        const unlinked = new Set(PERSONAL_LIST.unlinked());
-        const persisted = [...(savedList.homeBoxes ?? []), ...savedList.record.appliances].filter(
-          (peer) => !unlinked.has(peer),
-        );
-        setLinkedHomeBoxes((prev) => {
-          const next = new Set<string>();
-          for (const p of prev) if (!unlinked.has(p)) next.add(p);
-          for (const p of persisted) next.add(p);
-          return next;
-        });
-      } else if (!key) {
-        setLinkedHomeBoxes(new Set());
-      }
-
-      // Sync Home box device/host records into the phone's own store so Home boxes matched by address keep device IDs.
-      const currentHomes = ownStore.list();
-      if (acc) {
-        for (const box of acc.boxes) {
-          if (box.kind !== 'homebox') continue;
-          const rec = ownHomeBoxOfLinked(currentHomes, box);
-          const host = ownLinkHostOf(box.host);
-          if (rec && (!rec.device || (host && rec.host !== host))) {
-            ownStore.put({ ...rec, device: box.device, ...(host ? { host } : {}) });
-          }
-        }
-      }
-      const updatedHomes = ownStore.list();
-      setOwnHomes(updatedHomes);
 
       const known = allKnown();
       const targetCred = key?.credentialId ?? null;
@@ -465,29 +300,12 @@ export function useMobilePasskeyMigration({
         seenPeers.add(k.peerId);
       }
 
-      const homesToInspect: Array<{ device: string; rec: OwnHomeBox; host: string | null }> = [];
-      for (const box of acc?.boxes ?? []) {
-        if (box.kind !== 'homebox') continue;
-        const rec = ownHomeBoxOfLinked(updatedHomes, box);
-        const host = resolveHomeHost(rec, box.host);
-        if (rec && (host || rec.address)) {
-          homesToInspect.push({ device: box.device, rec, host });
-        }
-      }
-
-      const [inspectedBoxes, inspectedHomes] = await Promise.all([
-        Promise.all(
-          toInspect.map(
-            async ({ device, known: k }) =>
-              [device, await inspectWhombat(env, registry, joinedRegistry, keyPair, k, targetCred)] as const,
-          ),
+      const inspectedBoxes = await Promise.all(
+        toInspect.map(
+          async ({ device, known: k }) =>
+            [device, await inspectWhombat(env, registry, joinedRegistry, keyPair, k, targetCred)] as const,
         ),
-        Promise.all(
-          homesToInspect.map(
-            async ({ device, rec, host }) => [device, await inspectMobileHomeBox(rec, host, locale)] as const,
-          ),
-        ),
-      ]);
+      );
       if (refreshSeq.current !== seq) return;
       const nextSnaps: Record<string, LiveBoxSnapshot> = {};
       for (const [device, snap] of inspectedBoxes) nextSnaps[device] = snap;
@@ -503,9 +321,6 @@ export function useMobilePasskeyMigration({
         }
         return merged;
       });
-      const nextHomeSnaps: Record<string, LiveHomeSnapshot> = {};
-      for (const [device, snap] of inspectedHomes) nextHomeSnaps[device] = snap;
-      setHomeSnapshots(nextHomeSnaps);
       const observedLegacyPeers = toInspect
         .filter(({ device }) => nextSnaps[device]?.hadLegacyPersonal)
         .map(({ known: k }) => k.peerId);
@@ -520,7 +335,7 @@ export function useMobilePasskeyMigration({
     } finally {
       if (refreshSeq.current === seq) setLoading(false);
     }
-  }, [allKnown, env, joinedRegistry, keyPair, locale, registry]);
+  }, [allKnown, env, joinedRegistry, keyPair, registry]);
 
   useEffect(() => {
     void refresh();
@@ -535,33 +350,8 @@ export function useMobilePasskeyMigration({
     const seenDevices = new Set<string>();
     for (const box of linkAccount?.boxes ?? []) {
       seenDevices.add(box.device);
-      if (box.kind === 'homebox') {
-        const own = ownHomeBoxOfLinked(ownHomes, box);
-        const homeSnap = homeSnapshots[box.device];
-        const hasKey = own !== null && yourKey !== null && linkedHomeBoxes.has(own.box);
-        const enrolled = own !== null && (homeSnap ? homeSnap.enrolled : true);
-        const reachable =
-          homeSnap !== undefined
-            ? homeSnap.reachable
-            : box.state === 'on' || box.state === 'grace' || own !== null;
-        out.push({
-          device: box.device,
-          peerId: own?.box ?? null,
-          name: own?.name || box.name || 'Whombat Home',
-          kind: 'homebox',
-          host: resolveHomeHost(own, box.host),
-          enrolled,
-          reachable,
-          protocolMinor: homeSnap?.protocolMinor ?? null,
-          passkeys:
-            hasKey && yourKey
-              ? [{ id: yourKey.credentialId, name: 'Your Whombats', rpId: HOSTED_APP_RP_ID }]
-              : [],
-          backupState: 'none',
-          legacyRetired: false,
-        });
-        continue;
-      }
+      // A home is the Home app's: its passkey is set up there.
+      if (box.kind === 'homebox') continue;
       const k = knownFor(knownList, box.device, box.host);
       if (k) seenPeers.add(k.peerId);
       const snap = snapshots[box.device];
@@ -603,7 +393,7 @@ export function useMobilePasskeyMigration({
       });
     }
     return out;
-  }, [linkAccount, knownList, ownHomes, snapshots, homeSnapshots, linkedHomeBoxes, yourKey]);
+  }, [linkAccount, knownList, snapshots]);
 
   const summary = useMemo(() => {
     return computeMigrationSummary({
@@ -625,7 +415,7 @@ export function useMobilePasskeyMigration({
     });
   }, [boxInputs, yourKey, controlPasskeys, kitEnvelopes, legacyPersonalPeers, locale]);
 
-  /** Unlocks any already-linked Whombats and Home boxes on this phone via pure discoverable passkey sign-in. */
+  /** Unlocks any already-linked Whombats on this phone via pure discoverable passkey sign-in. */
   const unlockWithPasskey = useCallback(async () => {
     setBusyAction('unlock-passkey');
     setError(null);
@@ -674,7 +464,10 @@ export function useMobilePasskeyMigration({
     [startInlineEnroll],
   );
 
-  /** Links (or creates/adopts/replaces) the single `app.whombat.com` passkey across every connected Whombat and Home box. */
+  /**
+   * Links (or creates/adopts/replaces) the single `app.whombat.com` passkey across every connected Whombat. A link keeps
+   * every box the kept list names, homes too.
+   */
   const runLinkConnected = useCallback(
     async (mode: 'default' | 'replace') => {
       const platform = PASSKEYS;
@@ -687,8 +480,6 @@ export function useMobilePasskeyMigration({
       setNotice(null);
       if (mode === 'default') setHintMissingOffer(false);
       const openedWhombats: ApplianceSession[] = [];
-      const openedHomeConns: HomeConnection[] = [];
-      const linkedHomeIds = new Set<string>();
       const connectionProblems: PersonalLinkOutcome[] = [];
       let linkedOutcomes: PersonalLinkOutcome[] = [];
       let madePersisted = false;
@@ -722,53 +513,7 @@ export function useMobilePasskeyMigration({
           });
         }
 
-        const currentHomes = nativeHomeDevice().own.list();
-        const homeTargets: PersonalPasskeyTarget[] = [];
-        for (const b of summary.boxes) {
-          if (b.kind !== 'homebox' || !b.enrolled || !b.reachable || b.status === 'needs_update') continue;
-          if (onlyUnlinked && b.hasUnifiedKey) continue;
-          const rec = ownHomeBoxOfLinked(currentHomes, b);
-          const host = resolveHomeHost(rec, b.host);
-          if (!rec || (!host && !rec.address)) {
-            connectionProblems.push({
-              appliance: rec?.box ?? b.device,
-              name: b.name,
-              kind: 'offline',
-              reason: 'unreachable',
-              homeBox: true,
-            });
-            continue;
-          }
-          const conn = openMobileHomeConnection(rec.box as PeerIdString, rec, host, locale);
-          openedHomeConns.push(conn);
-          const waited = await waitForHomeConnection(conn, SESSION_WAIT_MS);
-          if (waited.kind === 'open') {
-            homeTargets.push({
-              kind: 'homebox',
-              appliance: rec.box,
-              home: waited.session,
-              name: b.name,
-            });
-          } else if (waited.kind === 'refused') {
-            connectionProblems.push({
-              appliance: rec.box,
-              name: b.name,
-              kind: 'refused',
-              reason: waited.reason === 'unsupported_version' ? 'unsupported' : 'not_allowed',
-              homeBox: true,
-            });
-          } else {
-            connectionProblems.push({
-              appliance: rec.box,
-              name: b.name,
-              kind: 'offline',
-              reason: 'unreachable',
-              homeBox: true,
-            });
-          }
-        }
-
-        const allTargets = [...whombatTargets, ...homeTargets];
+        const allTargets = whombatTargets;
         if (allTargets.length === 0) {
           if (connectionProblems.length > 0) {
             await refresh();
@@ -780,7 +525,6 @@ export function useMobilePasskeyMigration({
 
         let latestList = mode === 'replace' ? null : PERSONAL_LIST.get();
         let yourKeyBind: SetYourKeyBody | null = null;
-        const homeTargetIds = new Set(homeTargets.map((h) => h.appliance));
         const bindAccountId = cloud.account.accountId;
 
         const persistCreatedKey = async (
@@ -798,37 +542,21 @@ export function useMobilePasskeyMigration({
 
         const makeAndLinkAll = async () => {
           const first = allTargets[0];
-          if (!first) return;
-          if (first.kind === 'homebox') {
-            const made = await makePersonalPasskeyOnHome({
-              home: first.home,
-              platform,
-              appliance: first.appliance,
-              name: phoneLabel(locale),
-              rpId: HOSTED_APP_RP_ID,
-              bindAccountId,
-              onPrompt,
-            });
-            latestList = made.list;
-            linkedHomeIds.add(first.appliance);
-            PERSONAL_LIST.put(made.list, [{ appliance: first.appliance, kind: 'linked' }]);
-            await persistCreatedKey(made.list, made.yourKeyBind);
-          } else {
-            const made = await makePersonalPasskey({
-              session: first.session,
-              platform,
-              appliance: first.appliance,
-              endpoint: keyPair.peerId,
-              name: phoneLabel(locale),
-              armBackups: true,
-              rpId: HOSTED_APP_RP_ID,
-              bindAccountId,
-              onPrompt,
-            });
-            latestList = made.list;
-            PERSONAL_LIST.put(made.list, [{ appliance: first.appliance, kind: 'linked' }]);
-            await persistCreatedKey(made.list, made.yourKeyBind);
-          }
+          if (!first || first.kind === 'homebox') return;
+          const made = await makePersonalPasskey({
+            session: first.session,
+            platform,
+            appliance: first.appliance,
+            endpoint: keyPair.peerId,
+            name: phoneLabel(locale),
+            armBackups: true,
+            rpId: HOSTED_APP_RP_ID,
+            bindAccountId,
+            onPrompt,
+          });
+          latestList = made.list;
+          PERSONAL_LIST.put(made.list, [{ appliance: first.appliance, kind: 'linked' }]);
+          await persistCreatedKey(made.list, made.yourKeyBind);
           if (allTargets.length > 1) {
             const linked = await linkPersonalPasskey({
               targets: allTargets,
@@ -846,9 +574,6 @@ export function useMobilePasskeyMigration({
             yourKeyBind = linked.yourKeyBind ?? null;
             linkedOutcomes = linked.outcomes;
             madePersisted = false;
-            for (const o of linked.outcomes) {
-              if (o.kind === 'linked' && homeTargetIds.has(o.appliance)) linkedHomeIds.add(o.appliance);
-            }
             PERSONAL_LIST.put(linked.list, linked.outcomes);
           } else {
             linkedOutcomes = [
@@ -858,7 +583,6 @@ export function useMobilePasskeyMigration({
                 kind: 'linked',
                 passkey: null,
                 backups: 'skipped',
-                ...(first.kind === 'homebox' ? { homeBox: true as const } : {}),
               },
             ];
           }
@@ -893,9 +617,6 @@ export function useMobilePasskeyMigration({
           latestList = linked.list;
           yourKeyBind = linked.yourKeyBind ?? null;
           linkedOutcomes = linked.outcomes;
-          for (const o of linked.outcomes) {
-            if (o.kind === 'linked' && homeTargetIds.has(o.appliance)) linkedHomeIds.add(o.appliance);
-          }
           PERSONAL_LIST.put(linked.list, linked.outcomes);
         }
 
@@ -907,11 +628,6 @@ export function useMobilePasskeyMigration({
             }
             await publishPersonalPasskeyList(env.control, latestList);
           }
-          if (mode === 'replace') {
-            setLinkedHomeBoxes(new Set(linkedHomeIds));
-          } else if (linkedHomeIds.size > 0) {
-            setLinkedHomeBoxes((prev) => new Set([...prev, ...linkedHomeIds]));
-          }
         }
         setHintMissingOffer(false);
         await refresh();
@@ -919,11 +635,6 @@ export function useMobilePasskeyMigration({
         if (failureMsg) setError(failureMsg);
       } catch (err) {
         if (madePersisted) {
-          if (mode === 'replace') {
-            setLinkedHomeBoxes(new Set(linkedHomeIds));
-          } else if (linkedHomeIds.size > 0) {
-            setLinkedHomeBoxes((prev) => new Set([...prev, ...linkedHomeIds]));
-          }
           await refresh();
         } else if (
           (mode === 'default' || mode === 'replace') &&
@@ -939,7 +650,6 @@ export function useMobilePasskeyMigration({
         }
       } finally {
         for (const s of openedWhombats) s.close();
-        for (const c of openedHomeConns) c.close();
         setPrompt(null);
         setBusyAction(null);
       }

@@ -110,6 +110,19 @@ describe('where the Whombat app hands a Whombat Home link on', () => {
       expect(homeForwardUrl(url, UI)).toBeNull();
     expect(homeForwardUrl(`whombat://homebox/${BOX}`, [])).toBeNull();
   });
+
+  it('comes in as a link of its own in the Home app, and opens nothing in the Whombat app', () => {
+    expect(appUrl(`whombat-home://homebox/${BOX}`, UI, 'home')).toEqual({
+      kind: 'link',
+      link: { kind: 'home', home: { to: 'box', box: BOX, page: 'home' }, app: true },
+    });
+    expect(appUrl(`https://app.whombat.com/home/join#${AWAY}`, UI, 'home')).toEqual({
+      kind: 'link',
+      link: { kind: 'home', home: { to: 'join', invite: AWAY }, app: false },
+    });
+    expect(appUrl(`whombat://homebox/${BOX}`, UI, 'whombat')).toBeNull();
+    expect(appUrl(`https://app.whombat.com/home/join#${AWAY}`, UI, 'whombat')).toBeNull();
+  });
 });
 
 describe('where a Whombat Home’s link opens', () => {

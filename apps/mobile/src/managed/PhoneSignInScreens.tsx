@@ -1,16 +1,12 @@
 /**
  * The screens of signing in by the computer's QR code (AP-530…AP-539): the hero of the sign-in screen, the scan
  * button, the scanner set up for sign-in codes, and the progress screen (“Signing you in” → “Asking your Whombat to
- * let this phone in” → “Confirm on your computer”). Thin: what happens and when is `phoneSignIn.ts`.
+ * let this phone in” → “Confirm on your computer”). Thin: what happens and when is `phoneSignIn.ts`. The scanner
+ * takes only this app's sign-in codes: Whombat's in Whombat, Home's in the Home app.
  */
 
 import { SYMBOL_SMALL_PATH, SYMBOL_TRANSFORM } from '@whombat/brand';
-import {
-  type LocalLinkParts,
-  type PhoneSignInLink,
-  parsePhoneSignInLink,
-  readLocalLink,
-} from '@whombat/client/managed';
+import { type LocalLinkParts, type PhoneSignInLink, readLocalLink } from '@whombat/client/managed';
 import ScanQrCode from 'lucide-react-native/icons/scan-qr-code';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Animated, Easing, View } from 'react-native';
@@ -32,6 +28,7 @@ import {
   phoneErrorActions,
 } from './phoneSignIn';
 import { QrScanner } from './QrScanner';
+import { productPhoneSignInLink } from './signInProduct';
 import { ErrorLine, Frame } from './ui';
 
 /* The hero: a computer showing the code, and this phone scanning it --------------------------------------------- */
@@ -231,7 +228,7 @@ export function PhoneScanner({
           onLocalLink(local);
           return null;
         }
-        const link = parsePhoneSignInLink(text, UI_ORIGINS);
+        const link = productPhoneSignInLink(text, UI_ORIGINS);
         if (!link) return T.scanWrong;
         onLink(link);
         return null;
