@@ -4,6 +4,20 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 
 ## Clients (`apps/web`, `apps/mobile`, `packages/client`)
 
+[Whombat and Whombat Home](../decisions/product-apps.md) share a Link account, personal passkey and libraries.
+Each is a separate install. The Expo project builds Whombat (`com.whombat.mobile`) by default and Whombat Home
+(`com.whombat.home`) with `EXPO_PUBLIC_WHOMBAT_PRODUCT=home`. Home has its own version in `home-version.json`.
+Each app owns its local keys, sign-in callbacks, last selection, push registrations, widgets and Android update
+channel. Whombat handles shares. Home owns presence, phone sensors and local home discovery. Each product verifies
+the entire signed passkey list and limits enrolment to its own boxes. Adding an installation leaves other entries intact.
+
+The hosted apps share the origin `app.whombat.com`, the account page and passkey domain. Home starts at
+`/homebox` and opens invitations at `/home/join`. The two products have distinct install manifests. Verified
+links take Home sign-in to `/home/auth/verify` and `/home/auth/phone`. Control binds each one-time link to its
+product. Whombat keeps `/auth/verify` and `/auth/phone`. Android downloads use the same product selection as
+the web page (`/mobile?app=home` for Home). Each app checks the selected package and its signature.
+
+
 The web app (hosted at app.whombat.com, and served by the box on its direct listener) and the
 Android app speak only the encrypted session, through `@whombat/client`, whose reducers apply realtime frames to the
 query cache. On `app.whombat.com`, multiple Whombats connect in parallel through each box's encrypted door (`wss://<name>.whombat.app/v1/direct`, racing Tailscale first) inside a shared `SessionPool` coordinated across browser tabs (`createTabCoordinator`), keeping background sessions interactive-only with `viewing.set(null)` so phone pushes stay active; the name at the top of the sidebar opens the name menu (Several boxes, below), with a count beside the name for what waits on the other boxes (in Chat's unread colours: red means broken) and a corner health dot derived from `home.overview.things`. All Whombats is the one-Whombat app with every Whombat's Chat, Inbox, Search (`⌘K` / `Ctrl+K`), and compact Automations rows in it, each naming its Whombat: it has its own router (`/all`, `/all/inbox`, `/all/automations`, `/all/search`), draws each row inside its own Whombat's providers (`BoxProviders` over that Whombat's pool session, piping realtime events once), merges the lists (`mergeNewestFirst`, `mergeInboxViews`), labels Profile and Settings explicitly per Whombat in the account menu, and opens any other page in that Whombat. Each Whombat's agent is drawn in its own look (an `AgentLookProvider` at the root of a Whombat's screens and around each box's rows; the name menu and the rows badge the Whombat's mark with its agent's head), the app keeps every Whombat's agent name and look in its registry, and when two share a name it asks once on that Whombat's main screen, Pick a name or Keep both ([agent-looks.md](../decisions/agent-looks.md)). One-touch passkey unlock on `app.whombat.com` (and mobile, falling back to `whombat.app`) uses a single `app.whombat.com` personal passkey across all Whombats, Whombat Home boxes, and encrypted backups: account sign-in on `app.whombat.com` uses email magic link (with a quiet “Invited to a Whombat? Unlock with your passkey” link for account-free invited members), Control's non-authoritative `GET/PUT/DELETE /v1/auth/your-key` hint scopes `allowCredentials` / `excludeCredentials` to avoid picker clutter and duplicate keys, and existing owners move off scattered subdomain or legacy passkeys through the visual `/migrate` guided wizard (including a strict-origin `<host>/migrate-handoff` popup bridge, backup verification before `personalPasskey.retireLegacy`, and strictly guarded password-manager cleanup) surfaced from `/whombats` and from a calm in-app notice strip (`PasskeyMigrationBanner`) in the shell's notice slot on both legacy subdomains and `app.whombat.com`. Desktop Web Push works with or without a Link login (using `push.token.set` over each box's encrypted session when signed in without a Control cookie) and carries `from` so clicking a notification switches straight to that Whombat and thread ([unified-app.md](../decisions/unified-app.md)). Visiting a claimed `<name>.whombat.app` page shows a redirect interstitial to `app.whombat.com` (passing a one-time device handoff when enrolled, with an emergency direct fallback) and no longer creates new per-box or `whombat.app` passkeys, while `app.whombat.com` also opens enrolled or invited Whombats without a Link billing account. An index per query cache follows endpoint entries as they are added and removed, so realtime patches
@@ -166,7 +180,7 @@ at its own address and kept with the Whombats the phone joined, and opens one; a
 is said per Whombat. It signs in to no account; the account sign-in keeps its own ways. Sign-in and security
 shows it as one row with Remove, and “Use your passkey on all your Whombats” while others the phone is in lack it; a
 line in the strip offers “Use your passkey here too” (`managed/YourPasskey.tsx`, `managed/yourPasskey.ts`,
-[one-passkey.md](../app/decisions/one-passkey.md)). Android takes shares from other apps and offers a small home-screen status widget (`modules/whombat-live`, RemoteViews) showing the box's name, its last calm status (`homeWidgetStatus` in `packages/client/src/home/greeting.ts`, never naming threads or services) and its saved timestamp formatted at draw time (“as of 14:05” today, “as of yesterday 23:50”, or “as of 21 Nov” older, rolling at midnight without background fetches), updated by the app (`StatusWidgetBridge`) and cleared on sign-out or box removal; a second widget, Whombat Home, shows the favourites of the Whombat Home box opened last (Home API 2.8 or later) and All lights off from a snapshot the app writes while that box is open (`src/live/homeWidget.ts`, `HomeWidgetBridge`), and each tap opens the app with its tile's link and a secret key, so the app does it in the person's own sealed session (`HomeWidgetTaps`; `docs/decisions/home.md` HOM-199, HOM-200); for a box on Home API 2.13 it draws the box's shared view instead (`targets.shared` for its lights, read again on `targets` and before it expires): neutral labels, the time Home was read in its header, tiles that only open the app, and Open Home to refresh once it expired (the snapshot carries `expiresAt`; the native widget hides the tiles from then on and an alarm redraws it at that moment, so it empties while the app is stopped, and the app empties a run-out snapshot as it starts or comes back); the Home widget writes nothing on an iPhone until `HOME_WIDGET_IOS_ACCESS` says its App Group is provisioned and a signed build was checked on an iPhone, and the app works the same without it; the iPhone's share extension and matching WidgetKit home-screen widget both use the app group `group.com.whombat.mobile` and stay gated behind one flag in `apps/mobile/app.config.cjs` until Apple has that group
+[one-passkey.md](../app/decisions/one-passkey.md)). Whombat on Android takes shares from other apps and offers a small home-screen status widget (`modules/whombat-live`, RemoteViews) showing the box's name, its last calm status (`homeWidgetStatus` in `packages/client/src/home/greeting.ts`, never naming threads or services) and its saved timestamp formatted at draw time (“as of 14:05” today, “as of yesterday 23:50”, or “as of 21 Nov” older, rolling at midnight without background fetches), updated by the app (`StatusWidgetBridge`) and cleared on sign-out or box removal. The Whombat Home app’s own widget shows the favourites of the Whombat Home box opened last (Home API 2.8 or later) and All lights off from a snapshot the app writes while that box is open (`src/live/homeWidget.ts`, `HomeWidgetBridge`), and each tap opens the app with its tile's link and a secret key, so the app does it in the person's own sealed session (`HomeWidgetTaps`; `docs/decisions/home.md` HOM-199, HOM-200); for a box on Home API 2.13 it draws the box's shared view instead (`targets.shared` for its lights, read again on `targets` and before it expires): neutral labels, the time Home was read in its header, tiles that only open the app, and Open Home to refresh once it expired (the snapshot carries `expiresAt`; the native widget hides the tiles from then on and an alarm redraws it at that moment, so it empties while the app is stopped, and the app empties a run-out snapshot as it starts or comes back); the Home widget writes nothing on an iPhone until `HOME_WIDGET_IOS_ACCESS` says its App Group is provisioned and a signed build was checked on an iPhone, and the app works the same without it; the iPhone's share extension and matching WidgetKit home-screen widget both use the app group `group.com.whombat.mobile` and stay gated behind one flag in `apps/mobile/app.config.cjs` until Apple has that group
 ([ios-parity.md](../app/decisions/ios-parity.md), [mobile-live.md](../decisions/mobile-live.md)).
 Connections' title is one status sentence true to the worst state (`homeStatus` in
 `packages/client/src/home/greeting.ts`, with what the assistant fixed from Home's `doneToday`). What needs the person is
@@ -218,6 +232,7 @@ directly over the person's sealed app session (`/homebox/<key>` on the web, `hom
 Rooms, Devices, Energy, Automations, Compare, People and Settings (from Home API 2.13 Home, Rooms, Routines, Energy
 and Activity first, below), with its own controls, recovery code, backups, updates and Home Assistant migration (`HomeMigratePage.tsx`, phone `MovePage.tsx`).
 An owner or admin with an open Whombat of their own can ask a private Chat about energy or a device.
+On a phone, the assisted flow opens on the web so review and confirmation share one authenticated tab.
 The app reads a snapshot directly from Home. It previews the destination and exact message, including any
 optional cost or readings, before sharing. Only the app has the two sessions. A proposal returns as
 structured data. The app keeps the target and a single-use review in memory for up to ten minutes, validates
@@ -533,9 +548,9 @@ for a Home box (`kind` homebox) open it there (HOM-119). A browser comes onto a 
 even when the person has Whombats: `modules/whombat-lan` finds `_whombat-homebox._tcp` (or the person types the
 address on its screen) and `joinDirectly` sends the letters to `ws://<address>:4792/letters` (`homeNetworkLettersUrl`,
 HOM-116). Right after, an owner is offered the Home box's own Link (`OwnLinkOffer` in `homeBoxApp/OwnLinkPart.tsx`;
-on the web in `AddBoxDialog.tsx` with `OwnLinkParts.tsx`). Its Home pages open in a Home-only shell
-(`homeBoxApp/HomeOnlyRoot.tsx`, `managed/HomeOnlyPages.tsx`), over an open Whombat when one is (`homeBoxApp/over.tsx`), and Home links (`navigation/homeLinks.ts`) always open there
-(HOM-117, HOM-133); on the web `UnifiedApp.tsx` shows `/homebox/<key>` beside the Whombats in the same way. While the own Link waits for the account, `ownLink.pending` carries its code: the apps show it,
+on the web in `AddBoxDialog.tsx` with `OwnLinkParts.tsx`). The Home app opens the household screens
+through `homeBoxApp/HomeProductApp.tsx` and `HomeOnlyRoot.tsx`. Home links go to this app or to the
+corresponding page on the web. While the own Link waits for the account, `ownLink.pending` carries its code: the apps show it,
 Android confirms it through the account in one press and the web opens the account's Link page for it (HOM-118, HOM-121). On the web the Home boxes
 service is `AppServices.homeBoxes` (`features/homeBoxApp/hub.ts`: over the pool on app.whombat.com, over the one
 Whombat on a page that holds one, `webHub.ts`). A Home box's pages are at `/homebox/<key>` beside the Whombat's
@@ -570,34 +585,17 @@ screens (`held.ts`, `scope.tsx`), whose routes are `HomeBox`, `HomeBoxPeople`, `
 (`homebox/:box`, `home/join`); today's Home screens read it through `managed/useHomeBox.ts`. The demo's made-up Home box opens from the name button
 (`fixtures/homeBoxApp.ts`).
 
-Several boxes ([multi-box.md](../decisions/multi-box.md)): a person's Whombats and Whombat Homes (“homes”) show
-together where they look and check, and act one box at a time. One menu model, `boxMenu`
-(`packages/client/src/unified/boxMenu.ts`), draws the web's name menu everywhere (`app/shell/NameMenu.tsx`, with an
-adapter per place in `WhombatSwitcher.tsx`), the phone's sheet (`sheetView` in `apps/mobile/src/all/model.ts`,
-`WhombatsSheet`) and the name button on the phone's home pages: All Whombats (two or more let-in Whombats), Your
-Whombats, Your homes, Add a box, Manage, Account & billing. A home's line says what the app just saw (the web hub's
-`seen`/`look`; reading the rows opens no session), and each count sits on its own box's row; the name button adds the
-others up. The web menu and app badge count outstanding Home notifications by sender when the menu opens, on return
-and when the service worker shows a notification. The phone counts a home's notifications by the sender code it saved for it (`push/elsewhere.ts`,
-`elsewhereStore.tsx`), the app icon counts every box, and with more than one box the web's service worker and
-Android (`PushNames.kt`) start a notification with its box's name. On iPhone, Link chooses the fixed
-Whombat Home title and wording for a Home alert without a preview. The box name stays on the device.
-Manage your boxes (`/whombats`, web
-`managed/Home.tsx` with `ManageRows.tsx` and `YourHomes.tsx`, phone `ManageWhombatsScreen.tsx`) lists Your Whombats
-and Your homes (`manageHomes` in `@whombat/client/managed`) and, while it shows, each box's health over the person's own
-session to it: `@whombat/client/box-health` reads a Whombat's backups and waiting update from `appliance.status` and
-a home's devices, joins and pause from its `overview` and `joins`. Owners also see the last nightly backup
-and a rolled-back update from `settings`. A backup more than two days old by the home's clock gets an Inbox
-row that opens its Settings. The person's own home
-sessions there come from `useManageHomeReach`, and a home is renamed with its `place.set` (Manage, or the home's own
-Settings), the device's list keeping its order. All Whombats' Inbox adds one row per kind for each home's problems
-(`unified/homeRows.ts`, `homeWatch.ts`: read when the Inbox opens, on the home's `changed` messages and pull to refresh,
-never on a timer or in the background), counted in its badge; the phone's All Whombats has Search with the web's model
-(`unified/allSearch.ts`, `apps/mobile/src/all/AllSearch.tsx`). Your passkey lives on the account page (web
-`AccountPasskey.tsx` on `/account`, phone `AccountScreen.tsx`, over a home's own session for a Home-only person), each
-box's Settings keeping a row that opens it there. The apps open where the person was last: the web by
-`whereToStart` (`managed/last-box.ts`; web `managed/lastBox.ts`), All Whombats with two or more Whombats, else the box
-used last, a home included; the phone keeps the last box across restarts.
+Several boxes ([multi-box.md](../decisions/multi-box.md)). The web name menu and Manage show the
+person’s authorized boxes. The shared model in `packages/client/src/unified/boxMenu.ts` supplies the menu.
+The web can show health over the person’s own sessions, including joins, backups and a pause at home.
+The web service worker routes taps to the box that sent the notification. Each phone app counts its own
+notifications by sender. An iPhone gets a fixed Home alert title from Link when a Home alert has no preview.
+The box name stays on the device.
+
+In Whombat a Home owner can request issue counts in the Inbox. Home checks permission and answers that
+single request. A summary can lead to People or Settings in Home. It gives Whombat no controls or alert
+subscription. Each phone app opens its own last selection. People with both products can choose where the
+hosted app opens. Direct links take precedence over a remembered choice.
 
 The move from Home Assistant ([home.md](../decisions/home.md) HOM-122…HOM-138) is a page of the Home box's own on the
 web and the phone: `/homebox/<key>/migrate` (`features/homeBoxApp/HomeMigratePage.tsx`) and the phone's pushed page

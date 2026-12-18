@@ -35,6 +35,7 @@ decision gets a row in the section it belongs to.
 | LPA-20, LPA-21 | Offline alerts wait out our own outages and come once per account. (`link-per-account.md`) |
 | PAPP-01…PAPP-04 | Whombat and Whombat Home have separate phone apps and web entry points, with one Link plan and passkey. (`product-apps.md`) |
 | PAPP-05…PAPP-06 | Home owns household alerts and actions, and a person can choose to check issues or ask the assistant. (`product-apps.md`) |
+| PAPP-07 | The Home icon uses the Whombat face under a roof on a wood background. (`product-apps.md`) |
 | MBX-01…MBX-09 | Several boxes show together where the person looks and checks, and act one box at a time; a Whombat Home is a home, “box” only where both kinds are meant. (`multi-box.md`) |
 | MBX-20…MBX-31 | The name menu shows each box’s status and counts within its product. (`multi-box.md`, `product-apps.md`) |
 | MBX-40…MBX-69 | The account page manages passkeys across products, and each phone app remembers its own selection. (`multi-box.md`, `product-apps.md`) |
