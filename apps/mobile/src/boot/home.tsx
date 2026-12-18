@@ -3,7 +3,6 @@
  * reaches Whombat's pages or the phone services only Whombat has (sharing into the app, photos for Chat, voice typing),
  * which a Home build leaves out of the app (plugins/with-product-modules.cjs).
  */
-import { DEMO } from '../data/config';
 import type { ProductStart } from './start';
 
 /**
@@ -34,10 +33,8 @@ export function startHome(): ProductStart {
   if (Demo) return { Body: Demo, Beside: null };
   const { HomeProductApp, startHomeProductApp } =
     require('../homeBoxApp/HomeProductApp') as typeof import('../homeBoxApp/HomeProductApp');
-  if (!DEMO) {
-    (require('../homeBoxApp/native') as typeof import('../homeBoxApp/native')).prewarmHomeDevice();
-    startHomeProductApp();
-  }
+  (require('../homeBoxApp/native') as typeof import('../homeBoxApp/native')).prewarmHomeDevice();
+  startHomeProductApp();
   const { HomeWidgetTaps } = require('../live/HomeWidgetTaps') as typeof import('../live/HomeWidgetTaps');
-  return { Body: HomeProductApp, Beside: DEMO ? null : HomeWidgetTaps };
+  return { Body: HomeProductApp, Beside: HomeWidgetTaps };
 }
