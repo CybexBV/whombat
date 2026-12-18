@@ -1,5 +1,7 @@
 /** Cloud identity (MA-03): magic link and session. Grants nothing on an appliance. */
 import {
+  AppProduct,
+  magicLinkPath,
   OwnerPasskeyHandle,
   OwnerPasskeyRecord,
   PasskeyNonce,
@@ -33,14 +35,39 @@ export const MagicLinkRequest = z.strictObject({
    * account get a sign-in link, when the code is active and not bound to another address.
    */
   code: SignupCodeInput.optional(),
+  /**
+   * The app the link is for (4.28): `home` mails Whombat Home's callback (`/home/auth/verify`), which opens the Home
+   * app or Home's web pages. Absent: Whombat's `/auth/verify`, as before. Control keeps it with the token.
+   */
+  app: AppProduct.optional(),
 });
+const LinkToken = z
+  .string()
+  .min(22)
+  .max(128)
+  .regex(/^[A-Za-z0-9_-]+$/);
 export const MagicLinkVerify = z.strictObject({
-  token: z
-    .string()
-    .min(22)
-    .max(128)
-    .regex(/^[A-Za-z0-9_-]+$/),
+  token: LinkToken,
+  /**
+   * The app exchanging the token (4.28; absent: `whombat`). Control answers `link_invalid` when it isn't the app the
+   * link was asked for (`sameAppProduct`), as for a used or expired one, so a link opens only where it was meant to.
+   */
+  app: AppProduct.optional(),
 });
+
+/**
+ * The link a sign-in mail carries: `<hosted UI>/auth/verify#token=…[&next=…]`, Home's at `/home/auth/verify`. The token
+ * and `next` are in the fragment, so they never reach a server log.
+ */
+export function magicLinkUrl(input: {
+  uiUrl: string;
+  token: string;
+  next?: string;
+  app?: AppProduct;
+}): string {
+  const next = input.next ? `&next=${encodeURIComponent(input.next)}` : '';
+  return `${input.uiUrl.replace(/\/+$/, '')}${magicLinkPath(input.app)}#token=${input.token}${next}`;
+}
 
 export const CloudAccount = z.object({
   accountId: AccountId,
@@ -260,7 +287,7 @@ export const PhoneHandoffId = z
   .max(64)
   .regex(/^[A-Za-z0-9_-]+$/);
 /** The one-time token in the QR code (≥ 128 bits, base64url); control stores its hash only. */
-export const PhoneHandoffToken = MagicLinkVerify.shape.token;
+export const PhoneHandoffToken = LinkToken;
 /** A token can be redeemed for 5 minutes; the browser shows a fresh QR code after that. */
 export const PHONE_HANDOFF_TOKEN_TTL_S = 300;
 /** The handoff (and its report) lives 15 minutes from its creation. */
@@ -314,7 +341,18 @@ export const PhoneHandoffView = z.object({
 });
 export type PhoneHandoffView = z.infer<typeof PhoneHandoffView>;
 
-export const PhoneHandoffRedeem = z.strictObject({ token: PhoneHandoffToken });
+/**
+ * Starting a handoff (4.28): `app` is the app the phone signs in to, so the QR code shows that app's callback
+ * (`phoneSignInPath`: `/home/auth/phone` for Home). Absent: Whombat's `/auth/phone`, as an older browser asks.
+ */
+export const PhoneHandoffCreate = z.strictObject({ app: AppProduct.optional() });
+export type PhoneHandoffCreate = z.infer<typeof PhoneHandoffCreate>;
+
+/**
+ * `app` (4.28): the app redeeming the token (absent: `whombat`). Control answers `link_invalid` when it isn't the app
+ * the handoff was made for, as for a used or expired token.
+ */
+export const PhoneHandoffRedeem = z.strictObject({ token: PhoneHandoffToken, app: AppProduct.optional() });
 /** The phone's own cloud session, and the handoff its report goes to. */
 export const PhoneHandoffRedeemed = CloudSession.extend({ handoffId: PhoneHandoffId });
 export type PhoneHandoffRedeemed = z.infer<typeof PhoneHandoffRedeemed>;
@@ -371,7 +409,7 @@ export const authApi = {
     path: '/auth/magic-link',
     auth: 'none',
     summary:
-      'Email a one-time sign-in link (rate-limited per email and IP; always answers ok). Outside `open` signup mode the link only goes to an existing account, an address with an active signup code bound to it, or with a valid `code` (BL-33); anyone else gets no mail, and the answer is the same.',
+      'Email a one-time sign-in link to the app the body names (`magicLinkUrl`; none: Whombat), rate-limited per email and IP; always answers ok. Outside `open` signup mode the link only goes to an existing account, an address with an active signup code bound to it, or with a valid `code` (BL-33); anyone else gets no mail, and the answer is the same.',
     body: MagicLinkRequest,
     response: z.object({ ok: z.literal(true) }),
   }),
@@ -380,7 +418,8 @@ export const authApi = {
     method: 'POST',
     path: '/auth/verify',
     auth: 'none',
-    summary: 'Exchange a magic-link token for a cloud session.',
+    summary:
+      'Exchange a magic-link token for a cloud session (`link_invalid`, 401, when expired, used or asked for the other app).',
     body: MagicLinkVerify,
     response: CloudSession,
   }),
@@ -602,8 +641,8 @@ export const authApi = {
     path: '/auth/phone-handoffs',
     auth: 'session',
     summary:
-      'Start signing a phone in by QR code (CT-190): a one-time token for the QR code (5 minutes) and the handoff the browser watches. Rate-limited per account (`rate_limited`).',
-    body: z.strictObject({}),
+      'Start signing a phone in by QR code (CT-190): a one-time token for the QR code (5 minutes) and the handoff the browser watches, for the app the body names (`PhoneHandoffCreate`; none: Whombat). Rate-limited per account (`rate_limited`).',
+    body: PhoneHandoffCreate,
     response: PhoneHandoffCreated,
     status: 201,
   }),
@@ -622,7 +661,7 @@ export const authApi = {
     path: '/auth/phone-handoffs/redeem',
     auth: 'none',
     summary:
-      'The phone exchanges the QR code’s token for its own cloud session on the same account, once (`link_invalid`, 401, when expired or used; per-network rate limit like `auth.verify`).',
+      'The phone exchanges the QR code’s token for its own cloud session on the same account, once (`link_invalid`, 401, when expired, used or made for the other app; per-network rate limit like `auth.verify`).',
     body: PhoneHandoffRedeem,
     response: PhoneHandoffRedeemed,
   }),

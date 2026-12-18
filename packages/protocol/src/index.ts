@@ -4,6 +4,7 @@
  * allowlist, enrollment). Pure: runs in Node, browsers and Hermes.
  */
 export * from './admission.js';
+export * from './apps.js';
 export * from './bytes.js';
 export * from './claim/index.js';
 export * from './collab.js';
