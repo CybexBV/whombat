@@ -7,6 +7,10 @@ import WidgetKit
 /// updated by the app while it runs (`upsert` / `end`) and by APNs `liveactivity` pushes to the activity's
 /// push token or the push-to-start token. Tokens go to the app as events; it registers them with
 /// `devices.registerLiveActivity` and `devices.update({ liveActivityToken })`.
+///
+/// Both apps have it. What each does is its product's (`LiveProduct`): Whombat has live activities and the status
+/// widget, Whombat Home the Home widget. A call for the other app's part does nothing (a clear still clears), so shared
+/// JavaScript can call it in either app.
 public class WhombatLiveModule: Module {
   /// The tasks below are reached from several threads at once: the functions JavaScript calls run on Swift's
   /// concurrent pool, and `observe` also runs in the `activityUpdates` task. Every read and write of them is
@@ -23,15 +27,21 @@ public class WhombatLiveModule: Module {
     Events("onPush", "onPushToken", "onActivityPushToken", "onPushToStartToken")
 
     OnStartObserving {
-      self.startObserving()
+      if Self.hasLiveActivities { self.startObserving() }
     }
 
     OnStopObserving {
       self.stopObserving()
     }
 
+    /// Live activities: only Whombat has them, where the person allows them.
     Function("isSupported") { () -> Bool in
-      ActivityAuthorizationInfo().areActivitiesEnabled
+      Self.hasLiveActivities && ActivityAuthorizationInfo().areActivitiesEnabled
+    }
+
+    /// Whombat or Whombat Home, as the config plugin built this app.
+    Function("product") { () -> String in
+      LiveProduct.current.rawValue
     }
 
     /// Android keeps tone colors for background pushes; the widget has them built in.
@@ -41,10 +51,11 @@ public class WhombatLiveModule: Module {
       guard let group = Self.statusWidgetAppGroup, let defaults = UserDefaults(suiteName: group),
             defaults.string(forKey: LiveWidgetLocale.key) != locale else { return }
       defaults.set(locale, forKey: LiveWidgetLocale.key)
-      WidgetCenter.shared.reloadTimelines(ofKind: Self.statusWidgetKind)
+      WidgetCenter.shared.reloadTimelines(ofKind: Self.hasStatusWidget ? Self.statusWidgetKind : Self.homeWidgetKind)
     }
 
     AsyncFunction("upsert") { (displayJson: String, burrow: String, attributesJson: String?) async throws -> String? in
+      guard Self.hasLiveActivities else { return nil }
       let display = try Self.decode(WhombatLiveAttributes.ContentState.self, displayJson)
       let content = ActivityContent(state: display, staleDate: nil)
       if let activity = Self.activity(for: display.key) {
@@ -87,6 +98,7 @@ public class WhombatLiveModule: Module {
     }
 
     AsyncFunction("pushToStartToken") { () -> String? in
+      guard Self.hasLiveActivities else { return nil }
       if #available(iOS 17.2, *) {
         return Activity<WhombatLiveAttributes>.pushToStartToken.map(Self.hex)
       }
@@ -94,7 +106,8 @@ public class WhombatLiveModule: Module {
     }
 
     AsyncFunction("setStatusWidget") { (snapshotJson: String) in
-      guard let group = Self.statusWidgetAppGroup,
+      guard Self.hasStatusWidget,
+            let group = Self.statusWidgetAppGroup,
             let defaults = UserDefaults(suiteName: group),
             let data = snapshotJson.data(using: .utf8),
             let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -119,9 +132,11 @@ public class WhombatLiveModule: Module {
     }
 
     /// The Whombat Home widget's snapshot (`apps/mobile/src/live/homeWidget.ts`), in the App Group so the widget reads
-    /// it; without the App Group (the default build) these do nothing and the app sees no snapshot.
+    /// it; without the App Group (the default build), and in Whombat, which has no Home widget, these do nothing and the
+    /// app sees no snapshot.
     AsyncFunction("setHomeWidget") { (snapshotJson: String) in
-      guard let group = Self.statusWidgetAppGroup,
+      guard Self.hasHomeWidget,
+            let group = Self.statusWidgetAppGroup,
             let defaults = UserDefaults(suiteName: group),
             let data = snapshotJson.data(using: .utf8),
             let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -162,7 +177,10 @@ public class WhombatLiveModule: Module {
     }
 
     Function("homeWidget") { () -> String? in
-      guard let group = Self.statusWidgetAppGroup, let defaults = UserDefaults(suiteName: group) else { return nil }
+      guard Self.hasHomeWidget,
+            let group = Self.statusWidgetAppGroup,
+            let defaults = UserDefaults(suiteName: group)
+      else { return nil }
       return defaults.string(forKey: Self.homeWidgetDefaultsKey)
     }
 
@@ -286,20 +304,19 @@ public class WhombatLiveModule: Module {
 
   // MARK: - Helpers
 
-  /// Info.plist key set by the Expo plugin only when the iOS App Group is enabled.
-  private static let statusWidgetAppGroupInfoKey = "WhombatStatusWidgetAppGroup"
   private static let statusWidgetDefaultsKey = "com.whombat.live.widget.status"
   private static let statusWidgetKind = "WhombatStatusWidget"
   private static let homeWidgetDefaultsKey = "com.whombat.live.widget.home"
   private static let homeWidgetKind = "WhombatHomeWidget"
 
-  private static var statusWidgetAppGroup: String? {
-    guard let value = Bundle.main.object(forInfoDictionaryKey: statusWidgetAppGroupInfoKey) as? String else {
-      return nil
-    }
-    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-    return trimmed.isEmpty ? nil : trimmed
-  }
+  /// Whombat's: runs and approvals on the Lock Screen and the status widget. Whombat Home's: the Home widget.
+  private static var hasLiveActivities: Bool { LiveProduct.current == .whombat }
+  private static var hasStatusWidget: Bool { LiveProduct.current == .whombat }
+  private static var hasHomeWidget: Bool { LiveProduct.current == .home }
+
+  /// The App Group the app shares with its widget (`WhombatStatusWidgetAppGroup`, set by the Expo plugin only when the
+  /// iOS App Group is enabled); nil without it.
+  private static var statusWidgetAppGroup: String? { LiveProduct.appGroup }
 
   /// The activity still showing for `key`. An ended one stays in `activities` while its last state is on the Lock
   /// Screen (up to 30 minutes): updating it would show nothing, so a new one is started instead.

@@ -153,12 +153,17 @@ data class StatusWidgetSnapshot(
   }
 }
 
+/** The status widget's saved status. Only Whombat has the widget: Whombat Home saves nothing (a clear still clears). */
 object StatusWidgetStore {
   private const val PREFS = "com.whombat.live.widget"
   private const val KEY = "status"
 
+  /** Whether this app has the status widget: only Whombat. */
+  internal fun hasWidget(product: LiveProduct): Boolean = product == LiveProduct.WHOMBAT
+
   @Synchronized
   fun save(context: Context, json: String): Boolean {
+    if (!hasWidget(LiveProduct.of(context))) return false
     if (StatusWidgetSnapshot.parse(json) == null) return false
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     if (prefs.getString(KEY, null) == json) return false

@@ -14,7 +14,11 @@ internal object LiveLocale {
     if (prefs.getString(KEY, null) == tag) return
     prefs.edit().putString(KEY, tag).apply()
     LiveNotifications.ensureChannels(context)
-    WhombatStatusWidgetProvider.refreshAll(context)
+    // Each app redraws only its own widget, whose empty state is worded here.
+    when (LiveProduct.of(context)) {
+      LiveProduct.WHOMBAT -> WhombatStatusWidgetProvider.refreshAll(context)
+      LiveProduct.HOME -> WhombatHomeWidgetProvider.refreshAll(context)
+    }
   }
 
   fun locale(context: Context, tag: String? = null): Locale {

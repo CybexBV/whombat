@@ -166,7 +166,7 @@ class WhombatHomeWidgetProvider : AppWidgetProvider() {
         for (row in ROWS) views.setViewVisibility(row, View.GONE)
         views.setOnClickPendingIntent(
           R.id.whombat_home_root,
-          linkIntent(context, "${LiveDisplay.SCHEME}://", REQUEST_BASE),
+          linkIntent(context, "${LiveProduct.scheme(context)}://", REQUEST_BASE),
         )
         return views
       }
@@ -216,7 +216,7 @@ class WhombatHomeWidgetProvider : AppWidgetProvider() {
       return views
     }
 
-    /** Opens the app at `url` (the app's own `whombat://` link, which only this app handles). */
+    /** Opens the app at `url` (the app's own `whombat-home://` link, and only in this app's package). */
     private fun linkIntent(context: Context, url: String, requestCode: Int): PendingIntent {
       val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
         .setPackage(context.packageName)

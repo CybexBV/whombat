@@ -10,6 +10,10 @@ import java.lang.ref.WeakReference
  * `WhombatLive` (Android): live activities as ongoing Live Update notifications, driven by the app's
  * realtime updates (`upsert` / `end`) and by FCM data pushes (`WhombatMessagingService`). The JavaScript
  * side is `modules/whombat-live/index.ts`.
+ *
+ * Both apps have it, for their notifications. What each does is its product's (`LiveProduct`): Whombat shows live
+ * activities and keeps the status widget; Whombat Home keeps the Home widget. A call for the other app's part does
+ * nothing (a clear still clears), so shared JavaScript can call it in either app.
  */
 class WhombatLiveModule : Module() {
   private val context: Context
@@ -67,7 +71,10 @@ class WhombatLiveModule : Module() {
       LiveNotifications.endAll(context)
     }
 
-    /** Save the latest calm status for the home-screen widget and refresh active widget instances. */
+    /** Whombat or Whombat Home, as the config plugin built this app. */
+    Function("product") { LiveProduct.of(context).id }
+
+    /** Save the latest calm status for the home-screen widget and refresh active widget instances (Whombat only). */
     AsyncFunction("setStatusWidget") { snapshotJson: String ->
       StatusWidgetStore.save(context, snapshotJson)
     }
@@ -77,7 +84,7 @@ class WhombatLiveModule : Module() {
       StatusWidgetStore.clear(context, applianceId, source)
     }
 
-    /** Save the Whombat Home widget's snapshot (favourites, All lights off) and redraw it. */
+    /** Save the Whombat Home widget's snapshot (favourites, All lights off) and redraw it (Whombat Home only). */
     AsyncFunction("setHomeWidget") { snapshotJson: String ->
       HomeWidgetStore.save(context, snapshotJson)
     }
@@ -87,7 +94,7 @@ class WhombatLiveModule : Module() {
       HomeWidgetStore.clear(context, box)
     }
 
-    /** The Whombat Home widget's saved snapshot, for the app to check a tap's key against. */
+    /** The Whombat Home widget's saved snapshot, for the app to check a tap's key against (none in Whombat). */
     Function("homeWidget") {
       HomeWidgetStore.raw(context)
     }
@@ -114,15 +121,17 @@ class WhombatLiveModule : Module() {
 
     /**
      * A notification FCM itself showed (a managed push while the app was in the background) opens the app with
-     * the message's data as the launch intent's extras: its tap as `whombat://push?…`, once.
+     * the message's data as the launch intent's extras: its tap as the app's own `<scheme>://push?…`, once.
      */
     Function("launchPushTap") {
       val activity = appContext.currentActivity ?: return@Function null
-      consumePushTap(activity.intent)
+      consumePushTap(activity.intent, LiveProduct.scheme(context))
     }
 
     OnNewIntent { intent ->
-      consumePushTap(intent)?.let { url -> runCatching { sendEvent("onPushTap", mapOf("url" to url)) } }
+      consumePushTap(intent, LiveProduct.scheme(context))?.let { url ->
+        runCatching { sendEvent("onPushTap", mapOf("url" to url)) }
+      }
     }
 
     /**
@@ -152,7 +161,7 @@ class WhombatLiveModule : Module() {
     private const val GENERIC_AT_KEY = "genericPushAt"
 
     /** FCM's tray notification put `kind` and `ref` in the launch intent: turn them into the tap URL, once. */
-    fun consumePushTap(intent: Intent?): String? {
+    fun consumePushTap(intent: Intent?, scheme: String): String? {
       val extras = intent?.extras ?: return null
       if (!extras.containsKey("google.message_id")) return null
       val kind = extras.getString("kind") ?: return null
@@ -160,7 +169,7 @@ class WhombatLiveModule : Module() {
       // `from` in these extras is Firebase's own sender id; which Whombat sent it is `sentBy`.
       val from = extras.getString("sentBy")?.ifBlank { null }
       extras.keySet().toList().forEach { intent.removeExtra(it) }
-      return LiveNotifications.pushTapUrl(kind, ref, from)
+      return LiveNotifications.pushTapUrl(scheme, kind, ref, from)
     }
 
     /** A managed push arrived (shown natively): remember when, and tell the app if it runs. */

@@ -23,15 +23,12 @@ data class LiveDisplay(
   val burrow: String,
   val locale: String? = null,
 ) {
-  /** The app screen for this activity (`whombat://runs/1907`, `whombat://approvals/12`). */
-  val url: String
-    get() = if (kind == "run") "$SCHEME://runs/$number" else "$SCHEME://approvals/$number"
+  /** The app screen for this activity, in the app's own scheme (`whombat://runs/1907`, `whombat://approvals/12`). */
+  fun url(scheme: String): String = if (kind == "run") "$scheme://runs/$number" else "$scheme://approvals/$number"
 
   fun ended(): LiveDisplay = copy(ongoing = false, chip = null)
 
   companion object {
-    const val SCHEME = "whombat"
-
     fun parse(json: String, burrow: String): LiveDisplay = fromJson(JSONObject(json), burrow)
 
     fun fromJson(json: JSONObject, burrow: String): LiveDisplay {

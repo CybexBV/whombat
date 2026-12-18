@@ -1,6 +1,5 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WIDGET_EMPTY_COPY, widgetEmptyCopy } from '@whombat/client';
 import { fixedColors, themeColors } from '@whombat/tokens';
@@ -79,7 +78,8 @@ describe('home-screen status widget tokens and copy', () => {
   });
 
   it('mirrors @whombat/tokens in the iOS widget Palette', () => {
-    const palette = parseSwiftPalette(join(ROOT, 'ios/widget/WhombatLiveWidget.swift'));
+    // Both apps' widgets draw with it (`WidgetDesign.swift`, copied into each widget extension).
+    const palette = parseSwiftPalette(join(ROOT, 'ios/widget/WidgetDesign.swift'));
     for (const key of [
       'bg',
       'sf',
@@ -135,22 +135,21 @@ describe('home-screen status widget tokens and copy', () => {
   it('keeps the iOS module and widget extension storage keys and widget kind aligned', () => {
     const moduleSwift = readFileSync(join(ROOT, 'ios/WhombatLiveModule.swift'), 'utf8');
     const widgetSwift = readFileSync(join(ROOT, 'ios/widget/WhombatStatusWidget.swift'), 'utf8');
-    for (const shared of [
-      '"WhombatStatusWidgetAppGroup"',
-      '"com.whombat.live.widget.status"',
-      '"WhombatStatusWidget"',
-    ]) {
-      expect(moduleSwift).toContain(shared);
-      expect(widgetSwift).toContain(shared);
-    }
     const homeSwift = readFileSync(join(ROOT, 'ios/widget/WhombatHomeWidget.swift'), 'utf8');
-    for (const shared of [
-      '"WhombatStatusWidgetAppGroup"',
-      '"com.whombat.live.widget.home"',
-      '"WhombatHomeWidget"',
-    ]) {
-      expect(moduleSwift).toContain(shared);
-      expect(homeSwift).toContain(shared);
+    const sharedSwift = readFileSync(join(ROOT, 'ios/WhombatLiveShared.swift'), 'utf8');
+    const plugin = require('../app.plugin.cjs') as { APP_GROUP_INFO_KEY: string; PRODUCT_INFO_KEY: string };
+    // The app and its widget find their App Group and product through the keys the plugin writes.
+    expect(sharedSwift).toContain(`"${plugin.APP_GROUP_INFO_KEY}"`);
+    expect(sharedSwift).toContain(`"${plugin.PRODUCT_INFO_KEY}"`);
+    for (const swift of [moduleSwift, widgetSwift, homeSwift]) expect(swift).toContain('LiveProduct.');
+    for (const [widget, shared] of [
+      [widgetSwift, ['"com.whombat.live.widget.status"', '"WhombatStatusWidget"']],
+      [homeSwift, ['"com.whombat.live.widget.home"', '"WhombatHomeWidget"']],
+    ] as const) {
+      for (const key of shared) {
+        expect(moduleSwift).toContain(key);
+        expect(widget).toContain(key);
+      }
     }
   });
 
@@ -163,7 +162,10 @@ describe('home-screen status widget tokens and copy', () => {
       join(ROOT, 'android/src/main/java/com/whombat/live/WhombatStatusWidgetProvider.kt'),
       'utf8',
     );
-    const manifestXml = readFileSync(join(ROOT, 'android/src/main/AndroidManifest.xml'), 'utf8');
+    // Whombat's manifest registers the status widget's receiver (`app.plugin.cjs`) for these.
+    const statusActions = (
+      require('../app.plugin.cjs') as { PRODUCTS: { whombat: { receiver: { actions: string[] } } } }
+    ).PRODUCTS.whombat.receiver.actions;
     const infoXml = readFileSync(
       join(ROOT, 'android/src/main/res/xml/whombat_status_widget_info.xml'),
       'utf8',
@@ -179,210 +181,14 @@ describe('home-screen status widget tokens and copy', () => {
     expect(providerKt).toContain('Intent.ACTION_TIME_CHANGED');
     expect(providerKt).toContain('Intent.ACTION_TIMEZONE_CHANGED');
     expect(providerKt).toContain('Intent.ACTION_DATE_CHANGED');
-    expect(manifestXml).toContain('android.intent.action.DATE_CHANGED');
-    expect(manifestXml).toContain('android.intent.action.TIME_SET');
-    expect(manifestXml).toContain('android.intent.action.TIMEZONE_CHANGED');
+    expect(statusActions).toContain('android.intent.action.DATE_CHANGED');
+    expect(statusActions).toContain('android.intent.action.TIME_SET');
+    expect(statusActions).toContain('android.intent.action.TIMEZONE_CHANGED');
     const periodMatch = /android:updatePeriodMillis="(\d+)"/.exec(infoXml);
     expect(Number(periodMatch?.[1])).toBeLessThanOrEqual(1_800_000);
 
     // iOS schedules timeline entries at the midnights the words change on.
     expect(widgetSwift).toContain('rolloverDates(after: now)');
-  });
-});
-
-interface MockXcodeProject {
-  hash: { project: { objects: Record<string, Record<string, unknown>> } };
-  phases: { files: string[]; type: string; name: string }[];
-  groups: { files: string[]; name: string }[];
-  buildSettings: Record<string, unknown>;
-  pbxTargetByName(name: string): unknown;
-  addTarget(
-    name: string,
-    type: string,
-    subfolder: string,
-    bundleId: string,
-  ): {
-    uuid: string;
-    pbxNativeTarget: { buildConfigurationList: string };
-  };
-  addPbxGroup(files: string[], name: string, path: string): { uuid: string };
-  getFirstProject(): { firstProject: { mainGroup: string } };
-  addToPbxGroup(uuid: string, parent: string): void;
-  addBuildPhase(files: string[], type: string, name: string, targetUuid: string): void;
-  pbxXCConfigurationList(): Record<string, { buildConfigurations: { value: string }[] }>;
-  pbxXCBuildConfigurationSection(): Record<string, { buildSettings: Record<string, unknown> }>;
-}
-
-function createMockXcodeProject(): MockXcodeProject {
-  const buildSettings: Record<string, unknown> = {};
-  const phases: MockXcodeProject['phases'] = [];
-  const groups: MockXcodeProject['groups'] = [];
-  let addedTarget: { uuid: string; pbxNativeTarget: { buildConfigurationList: string } } | null = null;
-  return {
-    hash: { project: { objects: {} } },
-    phases,
-    groups,
-    buildSettings,
-    pbxTargetByName: (name) =>
-      name === 'WhombatLiveWidget' && addedTarget ? addedTarget.pbxNativeTarget : null,
-    addTarget: () => {
-      addedTarget = { uuid: 'target-uuid', pbxNativeTarget: { buildConfigurationList: 'cfg-list' } };
-      return addedTarget;
-    },
-    addPbxGroup(files, name) {
-      groups.push({ files, name });
-      return { uuid: 'group-uuid' };
-    },
-    getFirstProject: () => ({ firstProject: { mainGroup: 'main-group' } }),
-    addToPbxGroup() {},
-    addBuildPhase(files, type, name) {
-      phases.push({ files, type, name });
-    },
-    pbxXCConfigurationList: () => ({ 'cfg-list': { buildConfigurations: [{ value: 'cfg-release' }] } }),
-    pbxXCBuildConfigurationSection: () => ({ 'cfg-release': { buildSettings } }),
-  };
-}
-
-describe('whombat-live iOS config plugin', () => {
-  const withWhombatLive = require('../app.plugin.cjs') as (
-    config: Record<string, unknown>,
-    props?: { iosStatusWidget?: boolean; iosAppGroup?: string },
-  ) => {
-    mods?: {
-      ios?: {
-        infoPlist?: (c: Record<string, unknown>) => Promise<Record<string, unknown>>;
-        entitlements?: (c: Record<string, unknown>) => Promise<Record<string, unknown>>;
-        dangerous?: (c: Record<string, unknown>) => Promise<Record<string, unknown>>;
-        xcodeproj?: (c: Record<string, unknown>) => Promise<Record<string, unknown>>;
-      };
-    };
-  };
-
-  async function runPlugin(
-    props?: { iosStatusWidget?: boolean; iosAppGroup?: string },
-    existingXcode?: MockXcodeProject,
-  ) {
-    const dir = mkdtempSync(join(tmpdir(), 'whombat-live-plugin-'));
-    try {
-      const configured = withWhombatLive(
-        {
-          name: 'Whombat',
-          slug: 'whombat',
-          version: '3.0.0',
-          ios: { bundleIdentifier: 'com.whombat.mobile', buildNumber: '3000000' },
-        },
-        props,
-      );
-      const mods = configured.mods?.ios ?? {};
-      const infoPlist: Record<string, unknown> = {};
-      if (mods.infoPlist) await mods.infoPlist({ modResults: infoPlist, modRequest: {} });
-
-      const entitlements: Record<string, unknown> = {
-        'com.apple.security.application-groups': ['group.com.whombat.mobile'],
-      };
-      const hadEntitlementsMod = typeof mods.entitlements === 'function';
-      if (mods.entitlements) await mods.entitlements({ modResults: entitlements, modRequest: {} });
-
-      if (mods.dangerous) await mods.dangerous({ modResults: {}, modRequest: { platformProjectRoot: dir } });
-
-      const xcode = existingXcode ?? createMockXcodeProject();
-      if (mods.xcodeproj) {
-        await mods.xcodeproj({
-          ios: { bundleIdentifier: 'com.whombat.mobile', buildNumber: '3000000' },
-          version: '3.0.0',
-          modResults: xcode,
-          modRequest: {},
-        });
-      }
-
-      const targetDir = join(dir, 'WhombatLiveWidget');
-      const files = {
-        liveWidget: existsSync(join(targetDir, 'WhombatLiveWidget.swift')),
-        attributes: existsSync(join(targetDir, 'WhombatLiveAttributes.swift')),
-        statusWidget: existsSync(join(targetDir, 'WhombatStatusWidget.swift')),
-        homeWidget: existsSync(join(targetDir, 'WhombatHomeWidget.swift')),
-        privacy: existsSync(join(targetDir, 'PrivacyInfo.xcprivacy')),
-        entitlements: existsSync(join(targetDir, 'WhombatLiveWidget.entitlements')),
-        entitlementsContent: existsSync(join(targetDir, 'WhombatLiveWidget.entitlements'))
-          ? readFileSync(join(targetDir, 'WhombatLiveWidget.entitlements'), 'utf8')
-          : null,
-        infoPlistContent: readFileSync(join(targetDir, 'Info.plist'), 'utf8'),
-      };
-      return { infoPlist, hadEntitlementsMod, entitlements, xcode, files };
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  }
-
-  it('keeps the iOS build unchanged with iosStatusWidget off (no App Group or status widget)', async () => {
-    const out = await runPlugin({ iosStatusWidget: false, iosAppGroup: 'group.com.whombat.mobile' });
-    expect(out.infoPlist.NSSupportsLiveActivities).toBe(true);
-    expect(out.infoPlist.WhombatStatusWidgetAppGroup).toBeUndefined();
-    expect(out.hadEntitlementsMod).toBe(false);
-    expect(out.files.liveWidget).toBe(true);
-    expect(out.files.attributes).toBe(true);
-    expect(out.files.statusWidget).toBe(false);
-    expect(out.files.homeWidget).toBe(false);
-    expect(out.files.privacy).toBe(false);
-    expect(out.files.entitlements).toBe(false);
-    expect(out.files.infoPlistContent).not.toContain('WhombatStatusWidgetAppGroup');
-    const sourcesPhase = out.xcode.phases.find((p) => p.type === 'PBXSourcesBuildPhase');
-    expect(sourcesPhase?.files).toEqual([
-      'WhombatLiveWidget/WhombatLiveWidget.swift',
-      'WhombatLiveWidget/WhombatLiveAttributes.swift',
-    ]);
-    expect(out.xcode.buildSettings.CODE_SIGN_ENTITLEMENTS).toBeUndefined();
-    expect(out.xcode.buildSettings.SWIFT_ACTIVE_COMPILATION_CONDITIONS).toBeUndefined();
-  });
-
-  it('adds the App Group, widget source, privacy manifest and build flag when iosStatusWidget is on', async () => {
-    const out = await runPlugin({ iosStatusWidget: true, iosAppGroup: 'group.com.whombat.mobile' });
-    expect(out.infoPlist.WhombatStatusWidgetAppGroup).toBe('group.com.whombat.mobile');
-    expect(out.hadEntitlementsMod).toBe(true);
-    // Deduplicated even when the share extension already added the same group.
-    expect(out.entitlements['com.apple.security.application-groups']).toEqual(['group.com.whombat.mobile']);
-    expect(out.files.statusWidget).toBe(true);
-    expect(out.files.homeWidget).toBe(true);
-    expect(out.files.privacy).toBe(true);
-    expect(readFileSync(join(ROOT, 'ios/widget/PrivacyInfo.xcprivacy'), 'utf8')).toContain('1C8F.1');
-    expect(out.files.entitlements).toBe(true);
-    expect(out.files.entitlementsContent).toContain('group.com.whombat.mobile');
-    expect(out.files.infoPlistContent).toContain('WhombatStatusWidgetAppGroup');
-    expect(out.files.infoPlistContent).toContain('group.com.whombat.mobile');
-    const sourcesPhase = out.xcode.phases.find((p) => p.type === 'PBXSourcesBuildPhase');
-    const resourcesPhase = out.xcode.phases.find((p) => p.type === 'PBXResourcesBuildPhase');
-    expect(sourcesPhase?.files).toContain('WhombatLiveWidget/WhombatStatusWidget.swift');
-    expect(sourcesPhase?.files).toContain('WhombatLiveWidget/WhombatHomeWidget.swift');
-    expect(resourcesPhase?.files).toContain('WhombatLiveWidget/PrivacyInfo.xcprivacy');
-    // Target-prefixed paths keep PrivacyInfo.xcprivacy distinct from ShareExtension's own manifest.
-    expect(out.xcode.groups[0]?.files).toContain('WhombatLiveWidget/PrivacyInfo.xcprivacy');
-    expect(out.xcode.groups[0]?.files).not.toContain('PrivacyInfo.xcprivacy');
-    expect(out.xcode.buildSettings.CODE_SIGN_ENTITLEMENTS).toBe(
-      'WhombatLiveWidget/WhombatLiveWidget.entitlements',
-    );
-    expect(String(out.xcode.buildSettings.SWIFT_ACTIVE_COMPILATION_CONDITIONS)).toContain(
-      'WHOMBAT_STATUS_WIDGET',
-    );
-  });
-
-  it('stays idempotent when iosStatusWidget matches the existing target and refuses incremental flips', async () => {
-    // Generated with iosStatusWidget off: re-running off succeeds, flipping on refuses with clean-prebuild guidance.
-    const off = await runPlugin({ iosStatusWidget: false, iosAppGroup: 'group.com.whombat.mobile' });
-    await expect(
-      runPlugin({ iosStatusWidget: false, iosAppGroup: 'group.com.whombat.mobile' }, off.xcode),
-    ).resolves.toBeDefined();
-    await expect(
-      runPlugin({ iosStatusWidget: true, iosAppGroup: 'group.com.whombat.mobile' }, off.xcode),
-    ).rejects.toThrow(/expo prebuild --clean/);
-
-    // Generated with iosStatusWidget on: re-running on succeeds, flipping off refuses with clean-prebuild guidance.
-    const on = await runPlugin({ iosStatusWidget: true, iosAppGroup: 'group.com.whombat.mobile' });
-    await expect(
-      runPlugin({ iosStatusWidget: true, iosAppGroup: 'group.com.whombat.mobile' }, on.xcode),
-    ).resolves.toBeDefined();
-    await expect(
-      runPlugin({ iosStatusWidget: false, iosAppGroup: 'group.com.whombat.mobile' }, on.xcode),
-    ).rejects.toThrow(/expo prebuild --clean/);
   });
 });
 

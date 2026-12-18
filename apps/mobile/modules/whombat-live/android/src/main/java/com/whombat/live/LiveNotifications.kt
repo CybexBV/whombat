@@ -24,6 +24,9 @@ import androidx.core.content.ContextCompat
  *   the status-bar chip text (`setShortCriticalText`) and the request to be promoted to a Live Update.
  * - Older versions: an ongoing `NotificationCompat` with a progress bar.
  *
+ * Live activities and inbox pushes are Whombat's: in Whombat Home (`LiveProduct.HOME`) only a home's managed pushes
+ * show, on the Home app's own channels.
+ *
  * Each activity is one notification, tagged with its key (`run:<id>`, `approval:<id>`), so the app's
  * realtime updates and data pushes replace the same notification. An ongoing one goes by itself 10 minutes after
  * its last update (every update starts the 10 minutes again), so one nobody updates any more — the app was killed,
@@ -35,6 +38,9 @@ object LiveNotifications {
   private const val GENERIC_TAG = "whombat.push:"
   const val CHANNEL_NEEDS_YOU = "whombat.needs-you"
   const val CHANNEL_UPDATES = "whombat.updates"
+  /** Whombat Home's channels: what at home needs a look now, and the rest a home tells. */
+  const val CHANNEL_HOME_ALERTS = "home.alerts"
+  const val CHANNEL_HOME_UPDATES = "home.updates"
   /** A channel an earlier version made for a house alarm; nothing posts on it now. */
   private const val CHANNEL_ALARM_GONE = "whombat.alarm"
 
@@ -60,10 +66,41 @@ object LiveNotifications {
   private const val RECENT_PREFS = "com.whombat.live.recent"
   private const val RECENT_MS = 24 * 60 * 60 * 1000L
 
+  /** This app's channels, in the order they matter (an approval or a problem at home first). */
+  fun channels(product: LiveProduct): List<String> =
+    when (product) {
+      LiveProduct.WHOMBAT -> listOf(CHANNEL_NEEDS_YOU, CHANNEL_UPDATES, CHANNEL_RUNS)
+      LiveProduct.HOME -> listOf(CHANNEL_HOME_ALERTS, CHANNEL_HOME_UPDATES)
+    }
+
+  /** The channel a managed push of this kind goes to: what waits for a person, or the rest. */
+  fun channelFor(product: LiveProduct, needsYou: Boolean): String =
+    when (product) {
+      LiveProduct.WHOMBAT -> if (needsYou) CHANNEL_NEEDS_YOU else CHANNEL_UPDATES
+      LiveProduct.HOME -> if (needsYou) CHANNEL_HOME_ALERTS else CHANNEL_HOME_UPDATES
+    }
+
   fun ensureChannels(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
     val words = LiveLocale.localized(context)
+    if (LiveProduct.of(context) == LiveProduct.HOME) {
+      manager.createNotificationChannels(
+        listOf(
+          NotificationChannel(
+            CHANNEL_HOME_ALERTS,
+            words.getString(R.string.whombat_home_channel_alerts),
+            NotificationManager.IMPORTANCE_HIGH,
+          ).apply { description = words.getString(R.string.whombat_home_channel_alerts_description) },
+          NotificationChannel(
+            CHANNEL_HOME_UPDATES,
+            words.getString(R.string.whombat_home_channel_updates),
+            NotificationManager.IMPORTANCE_DEFAULT,
+          ).apply { description = words.getString(R.string.whombat_home_channel_updates_description) },
+        ),
+      )
+      return
+    }
     // Re-registering a channel ID updates its name and description and retains the person's settings.
     manager.createNotificationChannels(
       listOf(
@@ -92,9 +129,9 @@ object LiveNotifications {
     return NotificationManagerCompat.from(context).areNotificationsEnabled()
   }
 
-  /** Show or update an activity; an ended display (`ongoing: false`) becomes its dismissible last state. */
+  /** Show or update an activity; an ended display (`ongoing: false`) becomes its dismissible last state (Whombat only). */
   fun show(context: Context, display: LiveDisplay) {
-    if (!canPost(context)) return
+    if (LiveProduct.of(context) != LiveProduct.WHOMBAT || !canPost(context)) return
     ensureChannels(context)
     val notification =
       if (Build.VERSION.SDK_INT >= 36) buildProgressStyle(context, display) else buildCompat(context, display)
@@ -181,7 +218,7 @@ object LiveNotifications {
       }
   }
 
-  /** A Whombat inbox notification (needs you, mention, agent update) that opens its screen. */
+  /** A Whombat inbox notification (needs you, mention, agent update) that opens its screen (Whombat only). */
   fun showInbox(
     context: Context,
     kind: String,
@@ -191,10 +228,10 @@ object LiveNotifications {
     burrow: String,
     notificationId: String?,
   ) {
-    if (!canPost(context)) return
+    if (LiveProduct.of(context) != LiveProduct.WHOMBAT || !canPost(context)) return
     ensureChannels(context)
     val open = Uri.Builder()
-      .scheme(LiveDisplay.SCHEME)
+      .scheme(LiveProduct.scheme(context))
       .authority("open")
       .appendQueryParameter("path", path)
       .appendQueryParameter("burrow", burrow)
@@ -228,8 +265,8 @@ object LiveNotifications {
   /**
    * What a managed push says when it has no preview (an appliance before CT-286, or previews turned off in
    * Settings → Notifications), and always on the lock screen's public version: one line per kind, the same as
-   * `PUSH_TEXT` in `@whombat/client/managed` (checked by `content.test.ts`). A tap opens
-   * `whombat://push?kind=…&ref=…`; the app finds out what happened through its session.
+   * `PUSH_TEXT` in `@whombat/client/managed` (checked by `content.test.ts`). A tap opens the app's own
+   * `<scheme>://push?kind=…&ref=…`; the app finds out what happened through its session.
    */
   val GENERIC_TEXT = mapOf(
     "message" to R.string.whombat_push_message,
@@ -255,10 +292,10 @@ object LiveNotifications {
     "generic" to R.string.whombat_home_push_generic,
   )
 
-  /** `from`: which Whombat sent the push, so a tap opens that one. */
-  fun pushTapUrl(kind: String, ref: String, from: String? = null): String =
+  /** `from`: which Whombat sent the push, so a tap opens that one; `scheme` is this app's own. */
+  fun pushTapUrl(scheme: String, kind: String, ref: String, from: String? = null): String =
     Uri.Builder()
-      .scheme(LiveDisplay.SCHEME)
+      .scheme(scheme)
       .authority("push")
       .appendQueryParameter("kind", kind)
       .appendQueryParameter("ref", ref)
@@ -270,15 +307,17 @@ object LiveNotifications {
    * A managed push (CT-286): its preview (who wrote and where as the title, the start of the message as the text),
    * else “Whombat” and the kind's line. One notification per tag (a thread, an approval): the next one replaces it
    * without sounding again while it still shows. With “hide sensitive content” the lock screen shows the public
-   * version, “Whombat” and the kind's line.
+   * version, “Whombat” and the kind's line. In Whombat Home every push is a home's, so it reads as one.
    */
   fun showGeneric(context: Context, push: ManagedPush) {
     if (!canPost(context)) return
     ensureChannels(context)
+    val product = LiveProduct.of(context)
     val kind = if (GENERIC_TEXT.containsKey(push.kind)) push.kind else "generic"
     val words = LiveLocale.localized(context)
-    // A home's push without a preview reads as a home's: its name (with more than one box) or “Whombat Home”.
-    val home = PushNames.fromHome(PushNames.readHomes(context), push.from, push.title != null)
+    // A home's push reads as a home's: without a preview its name (with more than one box) or “Whombat Home”.
+    val homes = PushNames.readHomes(context)
+    val home = PushNames.readsAsHome(product == LiveProduct.HOME, homes, push.from, push.title != null)
     val generic = words.getString(
       if (home) HOME_GENERIC_TEXT[kind] ?: R.string.whombat_home_push_generic else GENERIC_TEXT.getValue(kind),
     )
@@ -290,7 +329,7 @@ object LiveNotifications {
     val title = push.title?.let { PushNames.titled(PushNames.read(context), push.from, it) } ?: defaultTitle
     val text = push.body ?: generic
     val needsYou = kind == "approval" || kind == "security"
-    val channel = if (needsYou) CHANNEL_NEEDS_YOU else CHANNEL_UPDATES
+    val channel = channelFor(product, needsYou)
     val color = LiveColors.forTone(context, if (needsYou) "warn" else "neutral")
     val category = if (needsYou) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_MESSAGE
     val priority = if (needsYou) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT
@@ -312,7 +351,7 @@ object LiveNotifications {
       .setPublicVersion(lockScreen)
       .setOnlyAlertOnce(true)
       .setAutoCancel(true)
-      .setContentIntent(openIntent(context, pushTapUrl(kind, push.ref, push.from)))
+      .setContentIntent(openIntent(context, pushTapUrl(product.scheme, kind, push.ref, push.from)))
       .addExtras(
         Bundle().apply {
           putString(EXTRA_KIND, kind)
@@ -364,7 +403,7 @@ object LiveNotifications {
       .setAutoCancel(!display.ongoing)
       .setShowWhen(!display.ongoing)
       .setCategory(if (display.kind == "run") Notification.CATEGORY_PROGRESS else Notification.CATEGORY_STATUS)
-      .setContentIntent(openIntent(context, display.url))
+      .setContentIntent(openIntent(context, display.url(LiveProduct.scheme(context))))
       .addExtras(extrasFor(display))
     builder.setTimeoutAfter(if (display.ongoing) LIVE_TIMEOUT_MS else ENDED_TIMEOUT_MS)
     if (display.ongoing && display.chip != null) builder.setShortCriticalText(display.chip)
@@ -381,7 +420,7 @@ object LiveNotifications {
     val words = LiveLocale.localized(context, display.locale)
     for (action in display.actions) {
       val label = actionLabel(words, action) ?: continue
-      val intent = openIntent(context, display.url)
+      val intent = openIntent(context, display.url(LiveProduct.scheme(context)))
       val icon = Icon.createWithResource(context, R.drawable.whombat_live_small)
       builder.addAction(
         Notification.Action.Builder(icon, label, intent)
@@ -409,7 +448,7 @@ object LiveNotifications {
       .setPriority(
         if (display.kind == "approval") NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_LOW,
       )
-      .setContentIntent(openIntent(context, display.url))
+      .setContentIntent(openIntent(context, display.url(LiveProduct.scheme(context))))
       .addExtras(extrasFor(display))
       .setRequestPromotedOngoing(display.ongoing)
     builder.setTimeoutAfter(if (display.ongoing) LIVE_TIMEOUT_MS else ENDED_TIMEOUT_MS)
@@ -426,7 +465,7 @@ object LiveNotifications {
         NotificationCompat.Action.Builder(
           R.drawable.whombat_live_small,
           label,
-          openIntent(context, display.url),
+          openIntent(context, display.url(LiveProduct.scheme(context))),
         )
           .setAuthenticationRequired(action == "approve")
           .build(),
@@ -435,7 +474,7 @@ object LiveNotifications {
     return builder.build()
   }
 
-  /** Opens the app on a deep link (`whombat://runs/1907`); a real activity, so no trampoline. */
+  /** Opens this app on its own deep link (`whombat://runs/1907`); a real activity, so no trampoline. */
   private fun openIntent(context: Context, url: String): PendingIntent {
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
       .setPackage(context.packageName)
