@@ -15,7 +15,7 @@ import { homeBoxAppWords, memoryOwnHomeBoxStore } from '@whombat/client/home-box
 import { FAKE_HOME_BOX, FAKE_HOME_LETTERS } from '@whombat/client/home-box-app/fake';
 import { homeText } from '@whombat/client/managed';
 import { createElement, type ReactNode } from 'react';
-import { Pressable, Text } from 'react-native';
+import { Pressable } from 'react-native';
 import { act } from 'react-test-renderer';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEMO_FRESH_HOME_NAME } from '../fixtures/homeBoxApp';
@@ -24,6 +24,7 @@ import { HomeOnlyRoot } from '../homeBoxApp/HomeOnlyRoot';
 import { HomesSheet } from '../homeBoxApp/HomesSheet';
 import { memoryHomeIdentityStore } from '../homeBoxApp/stores';
 import { renderOnPhone } from '../test/render';
+import { Text } from '../theme/Text';
 import { HomeDemoRoot } from './HomeDemoRoot';
 
 // The demo build with the home nobody has set up yet (`EXPO_PUBLIC_WHOMBAT_HOME=new`), from the demo phone's start.
@@ -75,7 +76,7 @@ vi.mock('../managed/lastBox', async (original) => ({
   notePhoneLastBox: real.lastBox,
 }));
 vi.mock('../managed/AccountScreen', async () => {
-  const { Text } = await import('react-native');
+  const { Text } = await import('../theme/Text');
   return {
     AccountScreen: () => {
       real.account();
