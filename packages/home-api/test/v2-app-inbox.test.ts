@@ -152,8 +152,13 @@ describe('Home API 2.44: the Inbox read', () => {
 
   it('lets a Home box answer the start by version, and close on one it can’t read', () => {
     const { start } = APP_INBOX_EXAMPLES;
-    expect(readAppInboxStart(start, HOME_API)).toEqual({ ok: true });
-    expect(readAppInboxStart({ ...start, api: { major: 2, minor: 60 } }, HOME_API)).toEqual({ ok: true });
+    expect(readAppInboxStart(start, HOME_API)).toEqual({ ok: true, minor: HOME_API.minor });
+    // Both then speak the lower minor.
+    expect(readAppInboxStart({ ...start, api: { major: 2, minor: 60 } }, HOME_API)).toEqual({
+      ok: true,
+      minor: HOME_API.minor,
+    });
+    expect(readAppInboxStart(start, { major: 2, minor: 60 })).toEqual({ ok: true, minor: start.api.minor });
     const refused = (api: { major: number; minor: number }, own = HOME_API) =>
       readAppInboxStart({ ...start, api }, own);
     expect(refused({ major: 2, minor: 43 })).toEqual({

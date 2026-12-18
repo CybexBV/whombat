@@ -135,18 +135,22 @@ export type AppInboxReply = z.infer<typeof AppInboxReply>;
 
 /**
  * What a Home box does with an app's first frame when its `t` is `app_inbox_start`: `ok` when both speak 2.44 or later
- * of the same major, and then it waits for `app_inbox` (`HOME_INBOX_WAIT_SECONDS`, once); otherwise it sends `refused`
- * and closes. `refused: null`: the frame isn't a well-formed `app_inbox_start`, and the Home box closes without an
- * answer.
+ * of the same major, with the minor they then share, and it waits for `app_inbox` (`HOME_INBOX_WAIT_SECONDS`, once);
+ * otherwise it sends `refused` and closes. `refused: null`: the frame isn't a well-formed `app_inbox_start`, and the
+ * Home box closes without an answer.
  */
 export function readAppInboxStart(
   frame: unknown,
   own: HomeApiVersion,
-): { ok: true } | { ok: false; refused: Extract<AppInboxRefused, { reason: 'unsupported_version' }> | null } {
+):
+  | { ok: true; minor: number }
+  | { ok: false; refused: Extract<AppInboxRefused, { reason: 'unsupported_version' }> | null } {
   const parsed = AppInboxStart.safeParse(frame);
   if (!parsed.success) return { ok: false, refused: null };
   const { api } = parsed.data;
-  if (homeInboxSpoken(api) && homeInboxSpoken(own) && api.major === own.major) return { ok: true };
+  if (homeInboxSpoken(api) && homeInboxSpoken(own) && api.major === own.major) {
+    return { ok: true, minor: Math.min(api.minor, own.minor) };
+  }
   const whoMustUpdate =
     api.major !== own.major
       ? api.major < own.major
