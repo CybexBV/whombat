@@ -1,2 +1,4 @@
 - [Whombat and Home] Changing a light, blind or switch that someone else chose first shows when their choice ends,
   and only replaces it when you confirm, on every Home page.
+- [Whombat and Home] If Home Assistant may still run an automation, Home leaves it off and asks the owner to decide.
+- [Whombat and Home] When Home’s clock needs checking, rooms show how long a choice has left and hide unreliable event times.

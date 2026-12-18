@@ -347,6 +347,28 @@ export const HOME_RULES_WORDS = treeCatalogs(
         held: 'Waits to take over: Home’s AI has a suggestion for it that nobody accepted yet',
       },
     },
+    // From Home API 2.45: a Take over Home Assistant didn't confirm stays off until the owner decides.
+    ownership: {
+      title: 'Home Assistant may still run this',
+      why: {
+        refused: 'Home didn’t take this over: Home Assistant refused to switch “{name}” off.',
+        unreachable:
+          'Home didn’t take this over: Home Assistant didn’t answer when Home switched “{name}” off.',
+        not_connected:
+          'Home didn’t take this over: Home Assistant isn’t connected, so Home couldn’t switch “{name}” off.',
+        not_found:
+          'Home didn’t take this over: Home couldn’t find “{name}” in Home Assistant to switch it off.',
+      },
+      check: 'Check “{name}” in Home Assistant and switch it off there first.',
+      next: 'Then switch this on to try again, or take it over anyway.',
+      nextAdmin: 'Then switch this on to try again. Only the owner can take it over anyway.',
+      anyway: 'Take over anyway',
+      dlgTitle: 'Take over while Home Assistant may still run it?',
+      dlg: 'Home Assistant didn’t confirm it switched “{name}” off. If it still runs, Home Assistant and Home both act on it. Switch it off in Home Assistant first.',
+      dlgKeep: 'Not now',
+      ownerOnly: 'Only the owner can take it over while Home Assistant may still run it.',
+      review: 'Home Assistant may still run “{name}”. You’re taking it over anyway.',
+    },
     lock: {
       locked: 'Can’t be changed here',
       text: 'This automation has steps the app can’t show in full. It runs exactly as it came over. You can switch it on or off, or remove it. To change it, make a new one and remove this one.',
@@ -751,6 +773,27 @@ export const HOME_RULES_WORDS = treeCatalogs(
         unsupported: 'Deze kan Thuis niet controleren voor hij overneemt',
         held: 'Wacht met overnemen: de AI van Thuis heeft er een voorstel voor dat nog niemand accepteerde',
       },
+    },
+    ownership: {
+      title: 'Home Assistant voert dit misschien nog uit',
+      why: {
+        refused: 'Thuis heeft dit niet overgenomen: Home Assistant weigerde “{name}” uit te zetten.',
+        unreachable:
+          'Thuis heeft dit niet overgenomen: Home Assistant antwoordde niet toen Thuis “{name}” uitzette.',
+        not_connected:
+          'Thuis heeft dit niet overgenomen: Home Assistant is niet verbonden, dus Thuis kon “{name}” niet uitzetten.',
+        not_found:
+          'Thuis heeft dit niet overgenomen: Thuis kon “{name}” niet vinden in Home Assistant om hem uit te zetten.',
+      },
+      check: 'Controleer “{name}” in Home Assistant en zet hem daar eerst uit.',
+      next: 'Zet deze daarna aan om het opnieuw te proberen, of neem hem toch over.',
+      nextAdmin: 'Zet deze daarna aan om het opnieuw te proberen. Alleen de eigenaar kan hem toch overnemen.',
+      anyway: 'Toch overnemen',
+      dlgTitle: 'Overnemen terwijl Home Assistant hem misschien nog uitvoert?',
+      dlg: 'Home Assistant heeft niet bevestigd dat “{name}” uit staat. Draait hij nog, dan reageren Home Assistant en Thuis er allebei op. Zet hem eerst uit in Home Assistant.',
+      dlgKeep: 'Nu niet',
+      ownerOnly: 'Alleen de eigenaar kan hem overnemen terwijl Home Assistant hem misschien nog uitvoert.',
+      review: 'Home Assistant voert “{name}” misschien nog uit. Je neemt hem toch over.',
     },
     lock: {
       locked: 'Kan hier niet worden gewijzigd',

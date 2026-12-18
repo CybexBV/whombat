@@ -398,6 +398,7 @@ export const HOME_HOUSEHOLD_WORDS = treeCatalogs(
       noReply: 'No reply. Check the reading before trying again.',
       refused: 'Home didn’t allow it. Nothing changed.',
       notSent: 'Nothing was sent.',
+      someoneChose: 'Someone else chose this. Change it in Home on your own phone. Nothing was sent.',
     },
     widget: {
       title: 'Home screen widgets',
@@ -812,6 +813,8 @@ export const HOME_HOUSEHOLD_WORDS = treeCatalogs(
       noReply: 'Geen antwoord. Controleer de meting voordat je het opnieuw probeert.',
       refused: 'Home stond het niet toe. Er is niets gewijzigd.',
       notSent: 'Er is niets verstuurd.',
+      someoneChose:
+        'Iemand anders heeft dit gekozen. Wijzig het in Home op je eigen telefoon. Er is niets verstuurd.',
     },
     widget: {
       title: 'Widgets op je beginscherm',

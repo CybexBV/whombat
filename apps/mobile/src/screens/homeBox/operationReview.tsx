@@ -28,6 +28,7 @@ import {
 import {
   type HomeImportGapsState,
   type HomeOperationReviewState,
+  homeOwnershipReviewNote,
   useHomeImportGaps,
   useHomeOperationReview,
   useHomeRules,
@@ -508,6 +509,11 @@ function SwitchReview({
         {peers.length ? (
           <Text size={14} lh={1.45} color={theme.colors.mut}>
             {w.sheet.group(peers.length)}
+          </Text>
+        ) : null}
+        {ask.ownership ? (
+          <Text size={14} lh={1.45} color={theme.colors.ink2} testID="home-operation-ownership">
+            {homeOwnershipReviewNote(ask.ownership, kit.options.o)}
           </Text>
         ) : null}
       </View>

@@ -460,7 +460,7 @@ export function createFakeRoomPilot(options: {
       if (!hold?.extend || !('at' in hold.end)) return refuse('unsupported');
       proposed = { kind: 'timer', at: iso(Date.parse(hold.end.at) + choice.seconds * 1000) };
     }
-    const r: Review = { review: id('review'), request: input, expires: now + 120_000, proposed };
+    const r: Review = { review: id('review'), request: input, expires: now + 30_000, proposed };
     reviews.set(r.review, r);
     return {
       ok: true,
@@ -471,7 +471,7 @@ export function createFakeRoomPilot(options: {
         expires: iso(r.expires),
         current: hold?.end ?? null,
         proposed,
-        confirm: true,
+        confirm: hold !== null,
       },
     };
   };

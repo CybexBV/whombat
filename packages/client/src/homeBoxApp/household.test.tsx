@@ -8,6 +8,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import {
   type EnergyDiagnostics,
+  HOME_NATIVE_CONTROL_MINOR,
   HOME_TARGETS_MINOR,
   type LogicalTarget,
   type PlansPage,
@@ -76,10 +77,13 @@ function setup(scenario: FakeHouseholdScenario, as: FakeHomePerson = 'member', m
   const calls: { call: string; input: unknown }[] = [];
   const denied = new Set<string>();
   /**
-   * What happens to a call's next use: the network loses it before Home gets it, loses Home's answer, or Home answers
-   * this instead.
+   * What happens to a call's next use: the network loses it before Home gets it, loses Home's answer, Home answers this
+   * instead, or Home's own answer arrives changed.
    */
-  const once = new Map<string, 'lose_before' | 'lose_after' | { answer: unknown }>();
+  const once = new Map<
+    string,
+    'lose_before' | 'lose_after' | { answer: unknown } | { edit: (answer: unknown) => unknown }
+  >();
   const lost = () => new HomeBoxV2Error({ code: 'unreachable', since: new Date(NOW).toISOString() });
   const app = {
     call: ((call: string, input: unknown) => {
@@ -93,6 +97,7 @@ function setup(scenario: FakeHouseholdScenario, as: FakeHomePerson = 'member', m
         return api.call(call as never, input as never).then(() => {
           throw lost();
         });
+      if (trick && 'edit' in trick) return api.call(call as never, input as never).then(trick.edit);
       if (trick) return Promise.resolve(trick.answer);
       return api.call(call as never, input as never);
     }) as typeof api.call,
@@ -604,8 +609,8 @@ describe('a shared view over several pages', () => {
 describe('a tap on the wall that didn’t go through', () => {
   const ref = 'homebox:room:living-room';
 
-  async function wall() {
-    const h = setup('calm');
+  async function wall(minor = HOME_TARGETS_MINOR) {
+    const h = setup('calm', 'member', minor);
     const hook = renderHook(
       () => ({ shared: useSharedTargets(h.here, ref), choice: useSharedChoice(h.here, ref, 'en') }),
       { wrapper: h.wrapper },
@@ -679,6 +684,77 @@ describe('a tap on the wall that didn’t go through', () => {
     const [first, again, fresh] = chooses();
     expect(again).toEqual(first);
     expect(fresh?.request).not.toBe(first?.request);
+  });
+
+  it('never confirms replacing someone’s choice from 2.45: such a review sends nothing, the next tap asks afresh', async () => {
+    const { h, tap, count, chooses } = await wall(HOME_NATIVE_CONTROL_MINOR);
+    // Another resident chose this target between the screen read and the review.
+    h.once.set('targets.review', { edit: (review) => ({ ...(review as object), confirm: true }) });
+    expect(await tap()).toEqual({ ok: false, notice: w.shared.someoneChose });
+    expect([count('targets.review'), count('targets.choose')]).toEqual([1, 0]);
+    // Nothing is pending or kept: once nobody's choice is in the way, the same tile goes as before.
+    expect(await tap()).toEqual({ ok: true, announce: w.shared.waiting });
+    expect([count('targets.review'), count('targets.choose')]).toEqual([2, 1]);
+    expect(chooses()[0]).toMatchObject({ confirmed: true });
+  });
+
+  it('never replaces a choice in effect, at any minor', async () => {
+    const end = { kind: 'timer', at: new Date(NOW + 600_000).toISOString() };
+    for (const minor of [HOME_TARGETS_MINOR, HOME_NATIVE_CONTROL_MINOR]) {
+      const { h, tap, count } = await wall(minor);
+      h.once.set('targets.review', {
+        edit: (review) => ({ ...(review as object), current: end, confirm: false }),
+      });
+      expect(await tap()).toEqual({ ok: false, notice: w.shared.someoneChose });
+      expect(count('targets.choose')).toBe(0);
+    }
+  });
+
+  it('sends nothing for a review of anything but the tap', async () => {
+    type Review = { request: { revision: number; choice: Record<string, unknown> } };
+    const edits: ((r: Review) => Review)[] = [
+      (r) => ({ ...r, request: { ...r.request, revision: r.request.revision + 1 } }),
+      (r) => ({
+        ...r,
+        request: { ...r.request, choice: { kind: 'set', intent: { action: 'power', value: 'x' } } },
+      }),
+      (r) => ({ ...r, request: { ...r.request, choice: { ...r.request.choice, seconds: 600 } } }),
+    ];
+    for (const edit of edits) {
+      const { h, tap, count } = await wall();
+      h.once.set('targets.review', { edit: (review) => edit(review as Review) });
+      expect(await tap()).toEqual({ ok: false, notice: w.shared.notSent });
+      expect(count('targets.choose')).toBe(0);
+    }
+  });
+
+  it('asks nothing for a tile the projection no longer offers at that revision or with that change', async () => {
+    const h = setup('calm');
+    const hook = renderHook(
+      () => ({ shared: useSharedTargets(h.here, ref), choice: useSharedChoice(h.here, ref, 'en') }),
+      { wrapper: h.wrapper },
+    );
+    await waitFor(() => expect(hook.result.current.shared.data).toBeDefined());
+    const { page } = must(hook.result.current.shared.data);
+    const view = sharedScreenView({ kind: 'wall', page, receivedAt: NOW, localNow: NOW, o: O });
+    const free = must(view.tiles.find((t) => t.action));
+    const intent = must(free.action).intent;
+    const stale = [
+      { target: free.target, revision: free.revision - 1, intent },
+      {
+        target: free.target,
+        revision: free.revision,
+        intent: { ...intent, value: !intent.value } as typeof intent,
+      },
+    ];
+    for (const tile of stale) {
+      let out: unknown;
+      await act(async () => {
+        out = await hook.result.current.choice.choose(tile);
+      });
+      expect(out).toEqual({ ok: false, notice: w.shared.notSent });
+    }
+    expect(h.calls.filter((c) => c.call === 'targets.review' || c.call === 'targets.choose')).toEqual([]);
   });
 
   it('keeps pending intact and says noReply when Check again fails, and clears pending once Home advances revision', async () => {

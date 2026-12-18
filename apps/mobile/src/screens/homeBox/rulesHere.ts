@@ -230,7 +230,10 @@ export function useHomeRulesKit(rules: HomeRulesHere | null, o: HomeViewOptions)
   const me = useHomeRulesMe(rules);
   const assistant = useHomeRulesAssistant(rules, me);
   // From 2.28 a switch on waits for its review: each screen with the switch keeps `HomeSwitchReviewSheet` for it.
-  const switching = useHomeRuleSwitch(rules?.app ?? null, { reviews: homeOperationReviewsHere(rules) });
+  const switching = useHomeRuleSwitch(rules?.app ?? null, {
+    reviews: homeOperationReviewsHere(rules),
+    minor: rules?.minor ?? null,
+  });
   const asking = useHomeRulesAsk(assistant);
   const words = assistant ? homeAssistantWords(assistant.name, o.locale) : null;
   const options: HomeRuleRowOptions = {
@@ -240,6 +243,8 @@ export function useHomeRulesKit(rules: HomeRulesHere | null, o: HomeViewOptions)
     switching,
     edit: words && assistant ? { label: words.edit, look: assistant.look } : null,
     agent: assistant?.name ?? null,
+    minor: rules?.minor ?? null,
+    role: rules?.role ?? null,
   };
   return { names, roomOrder, me, assistant, switching, asking, words, options };
 }

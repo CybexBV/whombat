@@ -32,6 +32,7 @@ import {
 import {
   type HomeImportGapsState,
   type HomeOperationReviewState,
+  homeOwnershipReviewNote,
   useHomeImportGaps,
   useHomeOperationReview,
   useHomeScenes,
@@ -318,6 +319,11 @@ function SwitchReview({ r }: { r: HomeRulesHere }) {
         </ModalTitle>
         <p className={op.lead}>{w.sheet.lead}</p>
         {peers.length ? <p className={op.lead}>{w.sheet.group(peers.length)}</p> : null}
+        {ask.ownership ? (
+          <p className={op.lead} data-home-operation-ownership="">
+            {homeOwnershipReviewNote(ask.ownership, r.o)}
+          </p>
+        ) : null}
       </div>
       <div className={op.scroll}>
         <section className={op.part} aria-label={name}>

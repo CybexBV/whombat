@@ -57,6 +57,8 @@ import {
 import {
   type HomeRuleSwitching,
   type HomeRulesAll,
+  homeRuleOwnershipDoubt,
+  homeTakeOverPausedSpoken,
   useHomeMoveAiHolding,
   useHomeRule,
   useHomeRuleDelete,
@@ -123,7 +125,7 @@ import {
   useSceneMediaNames,
 } from './HomeSceneMedia';
 import styles from './HomeSection.module.css';
-import { CheckNeededHere } from './HomeTakeOver';
+import { CheckNeededHere, OwnershipHere, RuleOwnershipNote } from './HomeTakeOver';
 import t from './HomeTakeOver.module.css';
 import {
   HomeWorkshopArea,
@@ -212,10 +214,15 @@ export function HomeRulesProvider({
   }, [eager]);
   // From 2.28 switching on shows what it sends first, to the owners and admins who switch.
   const reviews = !!here && homeOperationReviewsSpoken(here.version) && homeOperationReviewsMay(here.role);
-  const switching = useHomeRuleSwitch(app, { reviews });
+  const minor = here?.version?.minor ?? null;
+  const switching = useHomeRuleSwitch(app, { reviews, minor });
   const canFetch =
     spoken &&
-    (eager || demanded || switching.checkNeeded !== null || switching.review !== null) &&
+    (eager ||
+      demanded ||
+      switching.checkNeeded !== null ||
+      switching.ownershipNeeded !== null ||
+      switching.review !== null) &&
     here?.state.phase !== 'connecting';
   const devices = useHomeDeviceNames(homeBox, canFetch);
   const rules = useHomeRules(app, { enabled: canFetch });
@@ -258,6 +265,7 @@ export function HomeRulesProvider({
       <RulesContext.Provider value={value}>
         {children}
         {value && homeRuleChecksSpoken(here?.version) ? <CheckNeededHere r={value} /> : null}
+        {value && homeTakeOverPausedSpoken(minor) ? <OwnershipHere r={value} /> : null}
         {value && reviews ? <SwitchReviewHere r={value} /> : null}
       </RulesContext.Provider>
     </RulesDemandContext.Provider>
@@ -364,6 +372,8 @@ function RuleRow({ row, first }: { row: HomeRulesAll['rules'][number]; first: bo
   const pending = r.switching.pending.get(row.rule) ?? null;
   const failed = r.switching.failed.has(row.rule);
   const view = homeRuleRowView(row, { ...r.o, switching: pending, failed });
+  // A Take over Home paused (2.45): its own note says why and what next, in place of the problem's or the refusal's.
+  const doubt = homeRuleOwnershipDoubt(row, r.minor);
   // Handed back and not taken yet: the note says where it stands, so the Home Assistant line would only repeat it.
   const ha = row.problem?.problem === 'counterpart' ? null : view.ha;
   const lock = homeRuleLockView(row, r.o);
@@ -428,7 +438,9 @@ function RuleRow({ row, first }: { row: HomeRulesAll['rules'][number]; first: bo
           </span>
         )}
       </div>
-      {view.note ? (
+      {doubt ? (
+        <RuleOwnershipNote r={r} doubt={doubt} />
+      ) : view.note ? (
         <p className={x.note} data-home-rule-note="">
           <Icon icon={TriangleAlert} size={15} />
           <span>{view.note}</span>
@@ -764,8 +776,10 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
   const pending = r.switching.pending.get(rule) ?? null;
   const failed = r.switching.failed.has(rule);
   const busyLine = pending && d ? homeRuleHaLine(d, { ...o, switching: pending }) : null;
-  const failedNote = failed ? rw.note.notTaken : null;
-  const problem = d ? homeRuleProblemNote(d, o) : null;
+  // A Take over Home paused (2.45): its note says why and what next, in place of the refusal's and the problem's.
+  const doubt = d ? homeRuleOwnershipDoubt(d, r.minor) : null;
+  const failedNote = failed && !doubt ? rw.note.notTaken : null;
+  const problem = d && !doubt ? homeRuleProblemNote(d, o) : null;
   const gone = detail.isError && homeAppError(detail.error)?.code === 'not_found';
   const lock = d ? homeRuleLockView(d, o) : null;
   const checkLine = d ? homeRuleCheckLine(d, { ...o, holding }) : null;
@@ -879,6 +893,7 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
                 </Link>
               </p>
             ) : null}
+            {doubt ? <RuleOwnershipNote r={r} doubt={doubt} page /> : null}
             {problem ? (
               <p className={cx(x.note, styles.notice)} data-home-rule-note="">
                 <Icon icon={TriangleAlert} size={15} />
