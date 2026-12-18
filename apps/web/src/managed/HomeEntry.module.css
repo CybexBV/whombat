@@ -1,0 +1,11 @@
+/*
+ * Whombat Home's own pages at `/homebox` (HomeEntry.tsx), beside the account site's styles they share (home.module.css).
+ * Tokens only.
+ */
+
+/* An email or invite field fills its row on a phone, like the button that wraps under it. */
+@media (max-width: 640px) {
+  .field {
+    width: 100%;
+  }
+}

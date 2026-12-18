@@ -34,6 +34,7 @@ import { COPY } from '../i18n/managed';
 import { useWebI18n } from '../i18n/provider';
 import type { ManagedEnvironment } from './connect';
 import { AccountFrame, HomeFlow } from './Home';
+import own from './HomeEntry.module.css';
 import styles from './home.module.css';
 import type { EndpointKey } from './keys';
 import { typedLinkCode } from './LinkAccount';
@@ -218,6 +219,7 @@ function JoinPart({ navigate }: { navigate: (to: string) => void }) {
           <Input
             id={id}
             size="lg"
+            className={own.field}
             autoComplete="off"
             spellCheck={false}
             placeholder={t('pe.home.joinPlaceholder')}
@@ -352,6 +354,7 @@ function HomeWelcome({ env, keyPair, navigate }: HomeEntryProps) {
                 id={id}
                 type="email"
                 size="lg"
+                className={own.field}
                 autoComplete="email"
                 required
                 placeholder={COPY.signIn.email}

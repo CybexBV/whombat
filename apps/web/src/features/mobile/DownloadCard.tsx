@@ -7,10 +7,10 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { SectionLabel } from '../../components/SectionLabel';
 import { formatDownloadSize, MOBILE_TEXT } from './copy';
-import { mobileText } from './homeCopy';
+import { MOBILE_HOME_IPHONE, mobileText } from './homeCopy';
 import styles from './mobile.module.css';
-import { type AppProduct, hasIphoneListing } from './product';
-import { publicMobilePage } from './sources';
+import { type AppProduct, hasIphoneListing, homeWebEntry } from './product';
+import { PUBLIC_MOBILE_PAGE, publicMobilePage } from './sources';
 
 /** Asks for the page's own app's APK (a Home page's loader asks control for Home's). */
 export type DownloadLoader = () => Promise<AndroidDownload | null | 'elsewhere'>;
@@ -60,7 +60,7 @@ export function useAndroidDownload(
  * attachment), its size and what Android asks the first time; then the iPhone app, in testing on TestFlight, with its
  * public link. Give it `download` when the page needs the answer too (the Mobile app page's steps), or
  * `load` and it asks by itself. `app` names the app it offers: Home's card names Whombat Home and, with no iPhone
- * listing to join yet, has no iPhone row.
+ * listing to join yet, tells an iPhone to use Home's web pages from its Home Screen instead.
  */
 export function DownloadCard({
   load,
@@ -129,6 +129,7 @@ export function DownloadCard({
           ) : null}
         </div>
         {ready && <p className={styles.downloadHint}>{t.hint}</p>}
+        {app === 'home' && <HomeIphoneRow elsewhere={state === 'elsewhere'} />}
         {hasIphoneListing(app) && (
           <div className={cx(styles.downloadRow, styles.downloadRowNext)} data-testid="iphone-download">
             <span className={styles.appTile} aria-hidden="true">
@@ -152,5 +153,34 @@ export function DownloadCard({
         )}
       </div>
     </section>
+  );
+}
+
+/**
+ * Whombat Home on an iPhone, while it has no iPhone app to install: its web pages in Safari, added to the Home Screen.
+ * The address is written out for someone reading this on a computer; the button opens it on the phone reading it.
+ */
+function HomeIphoneRow({ elsewhere }: { elsewhere: boolean }) {
+  const t = MOBILE_HOME_IPHONE;
+  const entry = homeWebEntry(window.location.origin, elsewhere ? PUBLIC_MOBILE_PAGE : null);
+  return (
+    <div className={cx(styles.downloadRow, styles.downloadRowNext)} data-testid="iphone-web">
+      <span className={styles.appTile} aria-hidden="true">
+        <Icon icon={Smartphone} size={22} />
+      </span>
+      <div className={styles.downloadText}>
+        <span className={styles.downloadName}>{t.name}</span>
+        <span className={styles.downloadNote}>{t.web(entry.address)}</span>
+      </div>
+      <ButtonLink
+        variant="secondary"
+        size="lg"
+        className={styles.downloadButton}
+        href={entry.href}
+        {...(elsewhere && { target: '_blank', rel: 'noopener noreferrer' })}
+      >
+        {t.open}
+      </ButtonLink>
+    </div>
   );
 }

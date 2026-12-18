@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { type AndroidDownload, type ControlApi, parsePhoneSignInLink } from '@whombat/client/managed';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DownloadCard } from './DownloadCard';
-import { MOBILE_HOME_TEXT } from './homeCopy';
+import { MOBILE_HOME_IPHONE, MOBILE_HOME_TEXT } from './homeCopy';
 import { AccountMobilePage } from './MobilePage';
 import { appLink, PhoneLinkPage, PublicMobilePage, takePhoneLink } from './PhoneLinkPage';
 import { boxAndroidDownload } from './sources';
@@ -75,6 +75,19 @@ describe('Whombat Home’s phone page (/mobile?app=home, signed in)', () => {
     expect(screen.getByText(MOBILE_HOME_TEXT.download.name)).toBeTruthy();
     expect(c.androidDownload).toHaveBeenCalledWith(undefined, { app: 'home' });
     expect(screen.queryByTestId('iphone-download')).toBeNull();
+    expect(document.querySelector('a[href*="testflight"]')).toBeNull();
+  });
+
+  it('tells an iPhone to use Home’s web pages from its Home Screen, at this site’s address', async () => {
+    at('/mobile?app=home');
+    render(<AccountMobilePage control={control(HOME_APK) as unknown as ControlApi} onBack={() => {}} />);
+    const row = await screen.findByTestId('iphone-web');
+    expect(row.textContent).toContain(MOBILE_HOME_IPHONE.name);
+    expect(row.textContent).toContain(`${window.location.host}/homebox`);
+    expect(row.textContent).toContain('Safari');
+    const open = screen.getByRole('link', { name: MOBILE_HOME_IPHONE.open });
+    expect(open.getAttribute('href')).toBe('/homebox');
+    expect(open.getAttribute('target')).toBeNull();
   });
 
   it('never offers Whombat’s APK in Home’s place (an older control answers Whombat’s)', async () => {
@@ -111,6 +124,16 @@ describe('the download card of each app', () => {
     render(<DownloadCard load={boxAndroidDownload} app="home" />);
     const link = await screen.findByRole('link', { name: 'Download for Android' });
     expect(link.getAttribute('href')).toBe('https://app.whombat.com/mobile?app=home');
+    // Its iPhone way is the hosted Home too, never this box's own address.
+    const open = screen.getByRole('link', { name: MOBILE_HOME_IPHONE.open });
+    expect(open.getAttribute('href')).toBe('https://app.whombat.com/homebox');
+    expect(screen.getByTestId('iphone-web').textContent).toContain('app.whombat.com/homebox');
+  });
+
+  it('Whombat’s keeps its TestFlight row and no Home iPhone row', async () => {
+    render(<DownloadCard load={() => Promise.resolve(WHOMBAT_APK)} />);
+    expect(await screen.findByTestId('iphone-download')).toBeTruthy();
+    expect(screen.queryByTestId('iphone-web')).toBeNull();
   });
 });
 
@@ -125,6 +148,10 @@ describe('/home/auth/phone in a browser', () => {
     expect(window.location.pathname).toBe('/home/auth/phone');
     const open = screen.getByRole('link', { name: MOBILE_HOME_TEXT.landing.open });
     expect(open.getAttribute('href')).toBe(`whombat-home://home/auth/phone#${FRAGMENT}`);
+    // An iPhone has no Home app to install: the line sends it to Get the app, where the web way is.
+    expect(screen.getByText(MOBILE_HOME_TEXT.landing.noApp)).toBeTruthy();
+    expect(MOBILE_HOME_TEXT.landing.noApp).toContain('iPhone');
+    expect(screen.getByTestId('iphone-web')).toBeTruthy();
     expect((await screen.findByRole('link', { name: 'Download for Android' })).getAttribute('href')).toBe(
       HOME_APK.url,
     );
@@ -164,5 +191,6 @@ describe('/mobile?app=home signed out', () => {
       HOME_APK.url,
     );
     expect(screen.queryByTestId('iphone-download')).toBeNull();
+    expect(screen.getByTestId('iphone-web')).toBeTruthy();
   });
 });

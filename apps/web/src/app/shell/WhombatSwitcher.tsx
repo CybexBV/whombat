@@ -28,7 +28,9 @@ import {
   useHomeHub,
   useOpenHomeBox,
 } from '../../features/homeBoxApp/context';
+import { useHomeFrameAccount } from '../../features/homeBoxApp/frameAccount';
 import { useHomeSeen, useHomeWaiting } from '../../features/homeBoxApp/HomeBoxMenuRows';
+import { HOME_ADD_PATH } from '../../features/homeBoxApp/homeOnlyPath';
 import type { UnifiedSwitch } from '../../features/unified/unifiedSwitch';
 import { markAgentOf, WhombatMark } from '../../features/unified/WhombatMark';
 import { BOX_MENU_TEXT, SWITCHER_COPY } from '../../i18n/clientWords/managed';
@@ -210,17 +212,27 @@ export function UnifiedSwitcher({
   );
 }
 
+/** Goes to a page of the account site from a page inside it: the site's own address change, which it follows. */
+function openSitePage(path: string): void {
+  window.history.pushState(null, '', path);
+  window.dispatchEvent(new Event('whombat:navigate'));
+}
+
 /**
  * A page that holds one Whombat, with this browser's homes (or one of them open), and a Home-only person's pages: this
- * Whombat, the homes, Add a box. A Home-only person has a way to the page that lists their Whombats instead.
+ * Whombat, the homes, Add a box. A Home-only person has a way to the page that lists their Whombats instead. On the
+ * account site, a Home-only person's Add is Whombat Home's own Add a home, on this site, never Whombat's.
  */
 function OneWhombatMenu({ burrowName, homeBox }: { burrowName: string; homeBox: string | null }) {
-  const { tag: locale } = useWebI18n();
+  const { t, tag: locale } = useWebI18n();
   const managed = useManaged();
   const openHomeBox = useOpenHomeBox();
   const navigate = useNavigate();
   const homes = useHomesInput();
   const words = homeBoxAppWords(locale);
+  // Whombat Home on the account site (`/homebox/<key>`): its pages, its own Add.
+  const siteAccount = useHomeFrameAccount();
+  const homeSite = !managed && siteAccount !== null;
   const whombat = managed?.applianceName ?? burrowName;
   const device = managed?.applianceId ?? 'this';
   const whombats: WhombatPoolSnapshot[] = useMemo(
@@ -236,7 +248,7 @@ function OneWhombatMenu({ burrowName, homeBox }: { burrowName: string; homeBox: 
     seen: homes.seen,
     homeWaiting: homes.homeWaiting,
     // Without the account's frame, Manage is the way back to the person's list: the model words it for what they have.
-    can: { add: true, addHome: true, manage: !managed },
+    can: { add: !homeSite, addHome: true, manage: !managed },
     name: burrowName,
     locale,
   });
@@ -252,6 +264,16 @@ function OneWhombatMenu({ burrowName, homeBox }: { burrowName: string; homeBox: 
         managed
           ? []
           : [
+              ...(homeSite
+                ? [
+                    {
+                      label: t('pe.home.add'),
+                      icon: Plus,
+                      act: () => openSitePage(HOME_ADD_PATH),
+                      hook: 'menu-add',
+                    },
+                  ]
+                : []),
               {
                 label: menu.actions.manage ?? words.session.openWhombats,
                 icon: LayoutGrid,

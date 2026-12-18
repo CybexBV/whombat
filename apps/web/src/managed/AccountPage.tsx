@@ -59,6 +59,8 @@ export interface AccountScreenProps extends Omit<AccountFrameProps, 'children' |
 
 export function AccountScreen(props: AccountScreenProps) {
   const { session, account, checkout, onRetry, onHome, onPhone, onSignOut, onDeleteAccount } = props;
+  // Opened from Whombat Home: the same account, in Home's words where they differ.
+  const home = props.brand === 'home';
   let link: ReactNode;
   if (checkout === 'waiting' || checkout === 'slow')
     link = (
@@ -105,7 +107,7 @@ export function AccountScreen(props: AccountScreenProps) {
           </div>
         )}
         <PlanCard account={account} onPlan={props.onPlan} openPage={props.openPage ?? null} />
-        <p className={styles.about}>{ACCOUNT_TEXT.linkAbout}</p>
+        <p className={styles.about}>{home ? liveT('pe.account.linkAbout') : ACCOUNT_TEXT.linkAbout}</p>
         <LinkBackupCard
           load={props.linkBackup}
           set={props.linkBackupSet}
@@ -123,7 +125,7 @@ export function AccountScreen(props: AccountScreenProps) {
           onClick={onHome}
           iconStart={<Icon icon={ArrowLeft} size={15} />}
         >
-          {props.brand === 'home' ? liveT('pe.home.back') : ACCOUNT_TEXT.back}
+          {home ? liveT('pe.home.back') : ACCOUNT_TEXT.back}
         </Button>
         <h1 className={styles.title}>{ACCOUNT_TEXT.title}</h1>
       </div>
@@ -162,7 +164,9 @@ export function AccountScreen(props: AccountScreenProps) {
           <li className={m.row}>
             <div className={m.rowMain}>
               <span className={m.rowTitle}>{ACCOUNT_TEXT.phone}</span>
-              <span className={m.rowMeta}>{ACCOUNT_TEXT.phoneMeta}</span>
+              <span className={m.rowMeta}>
+                {home ? liveT('pe.account.phoneMeta') : ACCOUNT_TEXT.phoneMeta}
+              </span>
             </div>
             <Button
               variant="secondary"
@@ -192,7 +196,9 @@ export function AccountScreen(props: AccountScreenProps) {
       {props.start}
       {props.passkey}
       <div className={styles.foot}>
-        <span className={styles.footNote}>{ACCOUNT_TEXT.keepsWorking}</span>
+        <span className={styles.footNote}>
+          {home ? liveT('pe.account.keepsWorking') : ACCOUNT_TEXT.keepsWorking}
+        </span>
         <Button variant="link" className={styles.danger} onClick={onDeleteAccount}>
           {ACCOUNT_TEXT.delete}
         </Button>

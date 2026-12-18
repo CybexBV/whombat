@@ -60,6 +60,7 @@ export function MobilePage({
       title={t.title}
       sub={<PhoneAppSub qr={signIn !== null} app={app} />}
       tip={signIn ? t.tip : app === 'home' ? t.public.tip : t.tipSelfHosted}
+      product={app}
     >
       <PhoneAppBody signIn={signIn} whombatName={whombatName} download={download} devices={devices} app={app}>
         <div className={styles.back}>{back}</div>

@@ -28,8 +28,9 @@ export const MOBILE_HOME_TEXT_EN = {
       { title: 'Open the app and tap “Scan the QR code”', body: null },
       { title: 'Point your phone at this code', body: 'Then open your home in the app.' },
     ],
-    /** No iPhone listing for Home yet, so nothing to join instead. */
-    installNone: 'The Android app isn’t published here yet.',
+    /** No iPhone listing for Home yet: an iPhone uses Home's web pages, which Get the app explains. */
+    installNone:
+      'The Android app isn’t published here yet. On an iPhone, use Whombat Home in Safari: see Get the app.',
     qrLabel: 'QR code that signs your phone in to Whombat Home',
     /** Home's code names no box: the phone carries on in the app, where each home lets it in. */
     doneBody: (_whombat: string | null) => liveT('mobileHome.signIn.doneBodyApp'),
@@ -43,6 +44,8 @@ export const MOBILE_HOME_TEXT_EN = {
     title: 'Open this with the Whombat Home app',
     sub: 'This code signs a phone in to Whombat Home. It works in the app, not in a browser.',
     open: 'Open in the Whombat Home app',
+    /** An iPhone has no Home app to install yet: its way is the web pages under Get the app. */
+    noApp: 'No app yet? On Android, install it, then scan the code again. On an iPhone, see Get the app.',
     computer: 'On a computer? This code is for your phone: scan it with the Whombat Home app.',
     tip: 'Once the app is installed, scan the code on your computer again, or come back here and tap Open in the Whombat Home app.',
   },
@@ -52,6 +55,29 @@ export const MOBILE_HOME_TEXT_EN = {
     sub: 'Install the app and open it. Join your home with its invitation, or sign in with your account.',
   },
 } as const;
+
+/**
+ * Whombat Home on an iPhone while it has no iPhone app anyone can install: its web pages, added to the Home Screen from
+ * Safari. Words of their own (Whombat's card has a TestFlight row instead), under `mobileHome.iphone.…`.
+ */
+export const MOBILE_HOME_IPHONE_EN = {
+  name: 'Whombat Home on iPhone',
+  /** `address`: where Home's web pages are, as typed in Safari (`app.whombat.com/homebox`). */
+  web: (address: string) =>
+    `No iPhone app yet. Open ${address} in Safari, tap Share, then Add to Home Screen.`,
+  open: 'Open Whombat Home',
+} as const;
+
+/** The argument names of `MOBILE_HOME_IPHONE`'s template words. */
+export const MOBILE_HOME_IPHONE_PARAMS: Readonly<Record<string, readonly string[]>> = {
+  'mobileHome.iphone.web': ['address'],
+};
+
+export const MOBILE_HOME_IPHONE: typeof MOBILE_HOME_IPHONE_EN = liveWords(
+  MOBILE_HOME_IPHONE_EN,
+  'mobileHome.iphone',
+  MOBILE_HOME_IPHONE_PARAMS,
+);
 
 /** The words of one app's pages: Whombat's shape, any words. */
 export type MobileText = Words<typeof MOBILE_TEXT_EN>;

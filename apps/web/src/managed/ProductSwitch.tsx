@@ -7,7 +7,6 @@ import type { AppProduct } from '@whombat/protocol/session';
 import { useId, useState } from 'react';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { HOME_ENTRY_PATH } from '../features/homeBoxApp/homeOnlyPath';
-import { WhombatMark } from '../features/unified/WhombatMark';
 import { useWebI18n } from '../i18n/provider';
 import homeStyles from './home.module.css';
 import { readWebStartProduct, writeWebStartProduct } from './lastBox';
@@ -55,18 +54,8 @@ export function ProductSwitch({ current, onWhombat, onHome }: ProductSwitchProps
   );
 }
 
-/** Whombat Home's name in the top bar of its own pages: its house mark and its name. */
-export function HomeBrand() {
-  const { t } = useWebI18n();
-  return (
-    <span className={styles.brand}>
-      <span aria-hidden="true">
-        <WhombatMark home name={t('pe.home.name')} />
-      </span>
-      <span>{t('pe.home.name')}</span>
-    </span>
-  );
-}
+/** Whombat Home's name in the top bar of its own pages: its house mark and its name, as its sign-in frame shows it. */
+export { HomeBrand } from '../app/auth/HomeBrand';
 
 /** Whether this browser holds both products: a Whombat it is let in to and a home it keeps. */
 export function useBothProducts(whombats: number): boolean {

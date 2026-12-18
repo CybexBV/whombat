@@ -1,6 +1,6 @@
 /**
  * The web app's English words for the two products' front doors (docs/decisions/product-apps.md): Whombat Home's own
- * pages at `/homebox` (welcome, Your homes, Add a home, its sign-in), the switch between Whombat and Whombat Home for
+ * pages at `/homebox` (welcome, Your homes, Add a home, its sign-in), the account page opened from Home, the switch between Whombat and Whombat Home for
  * someone who uses both, and the product the site opens with. Part of `EN` (`en.ts`); `nl-product-entry.ts` has their
  * Dutch.
  */
@@ -43,4 +43,7 @@ export const EN_PRODUCT_ENTRY = {
   'pe.home.passkeyNone': 'None of the homes on your passkey answered right now.',
   'pe.home.whombatLine': 'Looking for Whombat?',
   'pe.home.whombatOpen': 'Open Whombat',
+  'pe.account.linkAbout': 'Reach your homes from anywhere and get their alerts on your phone.',
+  'pe.account.phoneMeta': 'Whombat Home for Android, or in Safari on iPhone',
+  'pe.account.keepsWorking': 'Your homes keep working at home without an account.',
 } as const;
