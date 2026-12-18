@@ -115,9 +115,11 @@ A connection goes to the box's own ways in order, a quarter second apart (150 ms
 and Tailscale name (each welcome names them), then Whombat's relay by its PeerId without a ticket (the open route, at the
 relay the box's last welcome named in `openRelay`, else `DEFAULT_OPEN_RELAY_URL`), then the door at its own address; on
 cellular the phone moves its private addresses last. A box on Whombat Link also gets the ticketed relay beside them after a
-second. The first to open carries it ([open-speed.md](../app/decisions/open-speed.md),
+second. The first whose Noise handshake completes carries it, the others are given up wherever they are, and that way goes
+first next time (`createDirectConnector`, `createRoutedConnector`; [open-speed.md](../app/decisions/open-speed.md),
 [open-route.md](../decisions/open-route.md) ORT-24…ORT-29). The relay saying it doesn't know the box (4404, 4400 from an
-older relay) moves on to the next way; another identity behind the relay is the identity stop, as on the ticketed relay.
+older relay), or the box closing the stream after the relay's `ready` (busy, an origin it doesn't take), moves on to the
+next way while the others go on; another identity behind the relay is the identity stop, as on the ticketed relay.
 The apps keep each box's `openRelay` with its PeerId (`openRelayMemory`, `rememberingOpenRelay` in
 `@whombat/client/session`), and a box whose welcome says it is a community box isn't asked for at Whombat's relay again.
 Links and the hosted claim reach a box by its PeerId the same way: `/add` takes it from control's `LinkedBox.peerId`
@@ -568,8 +570,11 @@ its Whombat keys (web `features/homeBoxApp/stores.ts`: WebCrypto in IndexedDB, i
 opens its own sealed session with each Home box (`homeBoxApp/connection.ts`), trying its ways in order: over the home
 network on the phone, then the Home box's own Link: Whombat's relay by its PeerId (the open route, with the channel
 preface after `ready`; never with a claim, which only its own address carries), its own-address door 150 ms later, and
-Whombat's ticketed relay when both failed (`homeBoxApp/routes.ts`), opened again when it drops. A Home box that doesn't
-take open streams yet makes the relay answer 4404, which costs only the stagger. The apps open the own Link at the Home box's own
+Whombat's ticketed relay when both failed (`homeBoxApp/routes.ts`), opened again when it drops. A way counts once the Home
+box answered on it (`firstAnsweringPipe`): a relay that doesn't know the Home box (4404), or a Home box that closes the
+stream after `ready`, moves on to the door and then the ticket, with the app's first handshake message sent again there;
+the ways still dialing are given up once it answered, and the door goes first next time when it let the app in last. The
+phone opens the relay with no web origin (`HomeDevice.relaySocket`). The apps open the own Link at the Home box's own
 address only: its owner switches the Link in the Home box's Settings (“Its own Link”: web `HomeBoxSettingsPage.tsx`,
 phone `homeBoxApp/OwnLinkPart.tsx`, its words from `homeBoxApp/ownLink.ts`), the Home box says the address once it has
 one (`ownLink`'s `host`), and the device keeps both in its own list (`ownHomeBoxWithLink`), which is where an

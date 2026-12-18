@@ -207,13 +207,21 @@ export function webSocketHomePipe(socket: WebSocketLike, route: HomeRoute = 'hom
   };
 }
 
-/** Opens a WebSocket and waits until it is open, or rejects when it can't within `timeoutMs`. */
+/**
+ * Opens a WebSocket and waits until it is open, or rejects when it can't within `timeoutMs`, or when `signal` gives it
+ * up (the socket is closed then).
+ */
 export function openWebSocket(
   make: (url: string) => WebSocketLike,
   url: string,
   timeoutMs = 4_000,
+  signal?: AbortSignal,
 ): Promise<WebSocketLike> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error('Given up'));
+      return;
+    }
     let socket: WebSocketLike;
     try {
       socket = make(url);
@@ -222,15 +230,17 @@ export function openWebSocket(
       return;
     }
     socket.binaryType = 'arraybuffer';
-    const timer = setTimeout(() => {
+    const giveUp = (why: string) => {
       cleanup();
       try {
         socket.close();
       } catch {
         // already gone
       }
-      reject(new Error('Home box did not answer'));
-    }, timeoutMs);
+      reject(new Error(why));
+    };
+    const timer = setTimeout(() => giveUp('Home box did not answer'), timeoutMs);
+    const onAbort = () => giveUp('Given up');
     const onOpen = () => {
       cleanup();
       resolve(socket);
@@ -245,10 +255,12 @@ export function openWebSocket(
     };
     const cleanup = () => {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
       target.removeEventListener('open', onOpen);
       target.removeEventListener('error', onFail);
       target.removeEventListener('close', onFail);
     };
+    signal?.addEventListener('abort', onAbort, { once: true });
     target.addEventListener('open', onOpen);
     target.addEventListener('error', onFail);
     target.addEventListener('close', onFail);
@@ -263,6 +275,8 @@ export interface OpenOwnAddressHomePipeOptions {
   claim?: string | null;
   webSocket?: (url: string) => WebSocketLike;
   timeoutMs?: number;
+  /** Gives the dial up (another way let the app in first): the socket is closed. */
+  signal?: AbortSignal;
 }
 
 /** Opens a sealed pipe directly to the Home box's own-address TLS door (`wss://<host>/<channel>`). */
@@ -271,7 +285,7 @@ export async function openOwnAddressHomePipe(
 ): Promise<HomeSealedPipe> {
   const make = options.webSocket ?? defaultWebSocket;
   const url = ownAddressHomeUrl(options.host, options.channel ?? 'app', options.claim);
-  const socket = await openWebSocket(make, url, options.timeoutMs ?? 10_000);
+  const socket = await openWebSocket(make, url, options.timeoutMs ?? 10_000, options.signal);
   return webSocketHomePipe(socket, 'own_link');
 }
 
@@ -359,60 +373,269 @@ export interface HomeOwnLinkTarget {
   /** Relay admission ticket source (when the Home box is in the person's Whombat Link account). */
   ticket?: () => Promise<Ticket>;
   /**
-   * The Home box's PeerId: the open route through Whombat's relay is tried first (not with `claim`, which only its own
-   * address carries).
+   * The Home box's PeerId: the open route through Whombat's relay is tried first, unless its own address let the app in
+   * last (never with `claim`, which only its own address carries).
    */
   peerId?: string | null;
   /** The relay for the open route; the default relay without one. */
   openRelay?: string | null;
 }
 
+/** A way to a Home box's own Link: by its PeerId through the relay, its own address, or the relay with a ticket. */
+type OwnLinkWayName = 'open' | 'door' | 'ticket';
+
+interface OwnLinkWay {
+  way: OwnLinkWayName;
+  open: (signal: AbortSignal) => Promise<HomeSealedPipe>;
+  /** Started only once every way before it failed, never on the stagger (the ticketed relay). */
+  lastResort?: boolean;
+}
+
+/** A way that opened, with what stops listening to it. */
+interface OpenedWay {
+  way: OwnLinkWay;
+  pipe: HomeSealedPipe;
+  offClose: () => void;
+  offData?: () => void;
+}
+
+function stopListening(opened: OpenedWay): void {
+  opened.offClose();
+  opened.offData?.();
+}
+
 /**
- * Starts each attempt `staggerMs` after the one before, or at once when that one failed; the first pipe to open is
- * used and the others are given up (one that opens later is closed). Rejects with the last failure when all failed.
+ * Races `ways` until the Home box answers on one: each starts `staggerMs` after the one before, or at once when that
+ * one failed. The pipe given back opens with the first way that opens, but counts as answered only once the Home box's
+ * first bytes come back on it, because a relay says `ready` before the Home box looked at the stream, and the box may
+ * still close it then (busy, an origin it doesn't take, not taking open streams: 4429, 4403, 4404). Until then the
+ * caller's bytes are kept, and a way closed before its answer is only a way that didn't work: the caller's bytes go
+ * again on the next way that opens, and the ways still dialing go on. Once the Home box answered, the others are given
+ * up wherever they are. Rejects when every way failed before one opened; the pipe closes as unreachable when every way
+ * failed after.
  */
-function firstPipe(
-  attempts: readonly ((signal: AbortSignal) => Promise<HomeSealedPipe>)[],
-  staggerMs: number,
+function firstAnsweringPipe(
+  ways: readonly OwnLinkWay[],
+  options: {
+    staggerMs: number;
+    signal?: AbortSignal;
+    /** The way the app got in on: the Home box answered there and the app wrote on (its handshake completed). */
+    onLetIn?: (way: OwnLinkWayName) => void;
+  },
 ): Promise<HomeSealedPipe> {
   return new Promise((resolve, reject) => {
     const tries: AbortController[] = [];
+    const spares: OpenedWay[] = [];
+    const sent: Uint8Array[] = [];
+    const early: Uint8Array[] = [];
+    const dataListeners = new Set<(bytes: Uint8Array) => void>();
+    const closeListeners = new Set<(why: TunnelClosedWhy) => void>();
+    let current: OpenedWay | null = null;
+    let answered: OwnLinkWay | null = null;
+    let told = false;
+    let given = false;
+    let ended = false;
     let next = 0;
     let failed = 0;
-    let settled = false;
+    let lastError: unknown = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const end = (why: TunnelClosedWhy) => {
+      if (ended) return;
+      ended = true;
+      clearTimeout(timer);
+      options.signal?.removeEventListener('abort', onAbort);
+      for (const t of tries) t.abort();
+      for (const held of [current, ...spares]) {
+        if (!held) continue;
+        stopListening(held);
+        void held.pipe.close().catch(() => {});
+      }
+      current = null;
+      spares.length = 0;
+      sent.length = 0;
+      if (!given) {
+        reject(lastError instanceof Error ? lastError : new Error('The Home box’s own Link didn’t answer'));
+        return;
+      }
+      for (const listener of [...closeListeners]) listener(why);
+      closeListeners.clear();
+      dataListeners.clear();
+    };
+    const onAbort = () => {
+      lastError = new Error('Given up');
+      end('closed');
+    };
+
+    const failOne = (error: unknown) => {
+      if (error) lastError = error;
+      failed += 1;
+      if (failed === ways.length) end('unreachable');
+      else start();
+    };
+
+    const letIn = (way: OwnLinkWay) => {
+      answered = way;
+      clearTimeout(timer);
+      sent.length = 0;
+      for (const t of tries) t.abort();
+      for (const spare of spares.splice(0)) {
+        stopListening(spare);
+        void spare.pipe.close().catch(() => {});
+      }
+    };
+
+    /** `opened` carries the caller's bytes from now on: those so far go again (its handshake's first message). */
+    const use = (opened: OpenedWay) => {
+      current = opened;
+      opened.offData = opened.pipe.onData((bytes) => {
+        if (ended || opened !== current) return;
+        if (!answered) letIn(opened.way);
+        if (dataListeners.size === 0) early.push(bytes);
+        else for (const listener of [...dataListeners]) listener(bytes);
+      });
+      for (const bytes of sent) void opened.pipe.send(bytes).catch(() => {});
+      if (!given) {
+        given = true;
+        resolve(pipe);
+      }
+    };
+
+    const closed = (opened: OpenedWay, why: TunnelClosedWhy) => {
+      if (ended) return;
+      stopListening(opened);
+      if (opened === current) {
+        if (answered) {
+          end(why);
+          return;
+        }
+        // Closed before the Home box answered: this way didn't work; the next one that opens takes over.
+        current = null;
+        failOne(new Error('The Home box closed this way before it answered'));
+        const spare = spares.shift();
+        if (!ended && spare) use(spare);
+        return;
+      }
+      const at = spares.indexOf(opened);
+      if (at >= 0) spares.splice(at, 1);
+      failOne(new Error('The Home box closed this way before it was used'));
+    };
+
+    const arrived = (way: OwnLinkWay, wayPipe: HomeSealedPipe) => {
+      if (ended || answered) {
+        void wayPipe.close().catch(() => {});
+        return;
+      }
+      let placed = false;
+      let gone = false;
+      const opened: OpenedWay = { way, pipe: wayPipe, offClose: () => {} };
+      opened.offClose = wayPipe.onClose((why) => {
+        if (placed) closed(opened, why);
+        else gone = true;
+      });
+      if (gone) {
+        // Closed already (a pipe tells a late listener at once).
+        failOne(new Error('The Home box closed this way before it was used'));
+        return;
+      }
+      placed = true;
+      if (current) spares.push(opened);
+      else use(opened);
+    };
+
     const start = () => {
       clearTimeout(timer);
-      const attempt = attempts[next];
-      if (settled || !attempt) return;
+      const way = ways[next];
+      if (ended || answered || !way) return;
+      if (way.lastResort && failed < next) return;
       next += 1;
-      const controller = new AbortController();
-      tries.push(controller);
-      attempt(controller.signal).then(
-        (pipe) => {
-          if (settled) {
-            void pipe.close().catch(() => {});
-            return;
-          }
-          settled = true;
-          clearTimeout(timer);
-          for (const t of tries) if (t !== controller) t.abort();
-          resolve(pipe);
-        },
+      const attempt = new AbortController();
+      tries.push(attempt);
+      let opening: Promise<HomeSealedPipe>;
+      try {
+        opening = way.open(attempt.signal);
+      } catch (error) {
+        opening = Promise.reject(error);
+      }
+      opening.then(
+        (wayPipe) => arrived(way, wayPipe),
         (error: unknown) => {
-          if (settled) return;
-          failed += 1;
-          if (failed === attempts.length) {
-            settled = true;
-            clearTimeout(timer);
-            reject(error);
-          } else start();
+          if (ended || answered) return;
+          failOne(error);
         },
       );
-      if (next < attempts.length) timer = setTimeout(start, staggerMs);
+      const following = ways[next];
+      if (following && !following.lastResort) timer = setTimeout(start, options.staggerMs);
     };
+
+    const pipe: HomeSealedPipe = {
+      route: 'own_link',
+      async send(bytes) {
+        if (ended) throw new Error('Home box closed the connection');
+        if (answered && current) {
+          if (!told) {
+            told = true;
+            options.onLetIn?.(answered.way);
+          }
+          return current.pipe.send(bytes);
+        }
+        // Kept until the Home box answers, for the next way should this one close first.
+        sent.push(bytes);
+        // A way that closes meanwhile is replaced, not the caller's failure.
+        if (current) void current.pipe.send(bytes).catch(() => {});
+      },
+      onData(listener) {
+        dataListeners.add(listener);
+        while (early.length > 0) {
+          const bytes = early.shift();
+          if (bytes) listener(bytes);
+        }
+        return () => {
+          dataListeners.delete(listener);
+        };
+      },
+      onClose(listener) {
+        if (ended) {
+          listener('closed');
+          return () => {};
+        }
+        closeListeners.add(listener);
+        return () => {
+          closeListeners.delete(listener);
+        };
+      },
+      async close() {
+        end('closed');
+      },
+    };
+
+    if (ways.length === 0) {
+      end('unreachable');
+      return;
+    }
+    if (options.signal?.aborted) {
+      onAbort();
+      return;
+    }
+    options.signal?.addEventListener('abort', onAbort, { once: true });
     start();
   });
+}
+
+/**
+ * The own-Link way that let the app in last, per Home box, when it was its own address (the open route is first
+ * otherwise): a Home box that refuses open streams doesn't make each connection start there again.
+ */
+const ownLinkDoorFirst = new Set<string>();
+
+function rememberOwnLinkWay(box: string, way: OwnLinkWayName): void {
+  ownLinkDoorFirst.delete(box);
+  if (way !== 'door') return;
+  ownLinkDoorFirst.add(box);
+  if (ownLinkDoorFirst.size > REMEMBERED_ROUTES_MAX) {
+    const oldest = ownLinkDoorFirst.values().next().value;
+    if (oldest !== undefined) ownLinkDoorFirst.delete(oldest);
+  }
 }
 
 export interface HomeOwnLinkOptions {
@@ -430,7 +653,9 @@ export interface HomeOwnLinkOptions {
 
 /**
  * Opens a Home box channel over its own Link: the open route by its PeerId first and its own address a moment later
- * (`HOME_ROUTE_STAGGER_MS`, not after the relay said no), the first to open used; the ticketed relay when both failed.
+ * (`HOME_ROUTE_STAGGER_MS`, not after the relay said no), the ticketed relay when both failed; the first way the Home box
+ * answers on is used (`firstAnsweringPipe`), and the others are given up. The own address goes first when it let the
+ * app in last.
  */
 export async function openHomeOwnLinkPipe(
   target: HomeOwnLinkTarget,
@@ -444,55 +669,66 @@ export async function openHomeOwnLinkPipe(
 ): Promise<HomeSealedPipe> {
   const channel = options.channel ?? 'app';
   const timeoutMs = options.timeoutMs ?? 10_000;
-  let lastError: unknown = null;
 
-  const attempts: ((signal: AbortSignal) => Promise<HomeSealedPipe>)[] = [];
+  const raced: OwnLinkWay[] = [];
   const peerId = target.peerId;
   if (peerId && !target.claim) {
-    attempts.push((signal) =>
-      openOpenRelayHomePipe({
-        peerId,
-        ...(target.openRelay ? { url: target.openRelay } : {}),
-        channel,
-        ...(options.relaySocket ? { socket: options.relaySocket } : {}),
-        timeoutMs,
-        signal,
-      }),
-    );
+    raced.push({
+      way: 'open',
+      open: (signal) =>
+        openOpenRelayHomePipe({
+          peerId,
+          ...(target.openRelay ? { url: target.openRelay } : {}),
+          channel,
+          ...(options.relaySocket ? { socket: options.relaySocket } : {}),
+          timeoutMs,
+          signal,
+        }),
+    });
   }
   const host = target.host;
   if (host) {
-    attempts.push(() =>
-      openOwnAddressHomePipe({
-        host,
-        channel,
-        ...(target.claim ? { claim: target.claim } : {}),
-        ...(options.ownAddressSocket ? { webSocket: options.ownAddressSocket } : {}),
-        timeoutMs,
-      }),
-    );
-  }
-  if (attempts.length > 0) {
-    try {
-      return await firstPipe(attempts, HOME_ROUTE_STAGGER_MS);
-    } catch (error) {
-      lastError = error;
-    }
-  }
-
-  if (target.ticket) {
-    return await openRelayHomePipe({
-      ticket: target.ticket,
-      channel,
-      ...(options.relaySocket ? { socket: options.relaySocket } : {}),
-      timeoutMs,
-      ...(options.signal ? { signal: options.signal } : {}),
+    raced.push({
+      way: 'door',
+      open: (signal) =>
+        openOwnAddressHomePipe({
+          host,
+          channel,
+          ...(target.claim ? { claim: target.claim } : {}),
+          ...(options.ownAddressSocket ? { webSocket: options.ownAddressSocket } : {}),
+          timeoutMs,
+          signal,
+        }),
     });
   }
-
-  throw lastError instanceof Error
-    ? lastError
-    : new Error('No own address or relay ticket available for the Home box’s own Link');
+  // Which goes first matters only when both are there.
+  const choosing = peerId && raced.length > 1 ? peerId : null;
+  if (choosing && ownLinkDoorFirst.has(choosing)) raced.reverse();
+  const ways = [...raced];
+  const ticket = target.ticket;
+  if (ticket) {
+    ways.push({
+      way: 'ticket',
+      lastResort: true,
+      open: (signal) =>
+        openRelayHomePipe({
+          ticket,
+          channel,
+          ...(options.relaySocket ? { socket: options.relaySocket } : {}),
+          timeoutMs,
+          signal,
+        }),
+    });
+  }
+  if (ways.length === 0)
+    throw new Error('No own address or relay ticket available for the Home box’s own Link');
+  return await firstAnsweringPipe(ways, {
+    staggerMs: HOME_ROUTE_STAGGER_MS,
+    ...(options.signal ? { signal: options.signal } : {}),
+    onLetIn: (way) => {
+      if (choosing && way !== 'ticket') rememberOwnLinkWay(choosing, way);
+    },
+  });
 }
 
 export interface HomeRouteOpenerOptions {
@@ -543,8 +779,10 @@ export function preferredHomeRouteKey(box: string, networkKey: string | null | u
 export function clearRememberedHomeRoutes(box?: string): void {
   if (!box) {
     rememberedHomeRoutes.clear();
+    ownLinkDoorFirst.clear();
     return;
   }
+  ownLinkDoorFirst.delete(box);
   const prefix = `${box}|`;
   for (const k of rememberedHomeRoutes.keys()) {
     if (k.startsWith(prefix)) rememberedHomeRoutes.delete(k);

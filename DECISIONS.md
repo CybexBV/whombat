@@ -167,7 +167,7 @@ decision gets a row in the section it belongs to.
 | ORT-18…ORT-20 | An open stream gets no more than a door session: no host, the hosted app or a native app only, the door's claim and trust rules. (`open-route.md`) |
 | ORT-21, ORT-22 | The welcome names the open route's relay to every device; the box counts sessions per way in and app build, in memory. (`open-route.md`) |
 | ORT-23 | Links to a box's own page stay until app.whombat.com has a page for them. (`open-route.md`) |
-| ORT-24, ORT-25 | The apps try the open route after the home network and Tailscale and before the door; a refusal there means the next way, another box behind it the identity stop. (`open-route.md`) |
+| ORT-24, ORT-25 | The apps try the open route after the home network and Tailscale, before the door; a way counts after its handshake, a refusal means the next way, another box the identity stop. (`open-route.md`) |
 | ORT-26…ORT-29 | The apps remember each box's open relay, reach it by PeerId from every hosted way in, try it first for a Home box, and the hosted page's CSP allows it. (`open-route.md`) |
 | SPK-01…SPK-08 | One shared passkey signs in, opens every Whombat of the person and unlocks the backups. (`shared-passkey.md`) |
 | OPK-01…OPK-17 | Your own passkey under app.whombat.com (keeping whombat.app for older passkeys) opens every Whombat you own or joined; each checks it itself, and holds the backup key. (`one-passkey.md`) |

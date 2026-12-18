@@ -38,7 +38,7 @@ export interface HomePasskeySignInInput {
   /** This phone's Home stores, key and passkeys (`nativeHomeDevice()`). */
   device: Pick<
     HomeDevice,
-    'own' | 'identity' | 'appVersion' | 'phoneName' | 'webSocket' | 'crypto' | 'passkeys'
+    'own' | 'identity' | 'appVersion' | 'phoneName' | 'webSocket' | 'relaySocket' | 'crypto' | 'passkeys'
   >;
   /** This phone's platform, as the homes list it. */
   platform: EndpointPlatform;

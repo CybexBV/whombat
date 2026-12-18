@@ -57,6 +57,7 @@ export function connectHomeBox(
     reach: () => latest.current.entry?.reach ?? [],
     openRoute: homeRouteOpener({
       ...(device.webSocket && { webSocket: device.webSocket }),
+      ...(device.relaySocket && { ownLink: { relaySocket: device.relaySocket } }),
     }),
     network: currentHomeNetwork,
     identity: () => device.identity.get(),

@@ -13,6 +13,7 @@ import type {
 } from '@whombat/client/home-box-app';
 import type { FakeHomeApp } from '@whombat/client/home-box-app/fake';
 import type { PasskeyPlatform, PersonalPasskeyListStore } from '@whombat/client/managed';
+import type { RelaySocketFactory } from '@whombat/client/session';
 import type { InitiatorOptions, WebSocketLike } from '@whombat/secure-channel';
 import { createContext, useContext } from 'react';
 import { useHomeBoxScope } from './here';
@@ -27,6 +28,11 @@ export interface HomeDevice {
   phoneName: (locale?: string | null) => string;
   /** A WebSocket to the Home box on the home network; absent where the phone can't open one (a test). */
   webSocket?: (url: string) => WebSocketLike;
+  /**
+   * A WebSocket to Whombat's relay for the Home box's own Link, with no web origin as every socket of the app; absent
+   * where the phone can't open one (a test).
+   */
+  relaySocket?: RelaySocketFactory;
   /** The phone's own AEAD for the sealed session, when it checked out. */
   crypto?: InitiatorOptions['crypto'];
   /**

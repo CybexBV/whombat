@@ -34,10 +34,16 @@ const DIRECT: DirectAddresses = {
 };
 
 /**
- * What answers at a socket URL. A relay (`whombat-relay.v1`): `ready` and then the box with that PeerId, or a close
- * code after the hello, or nothing. A direct listener: the box (fast-open v2), a close code, or nothing.
+ * What answers at a socket URL, after `afterMs` when given. A relay (`whombat-relay.v1`): `ready` and then the box with
+ * that PeerId, `ready` and then a box that closes the stream with `refuse` before its handshake (it admits a stream only
+ * after the relay's `ready`), a close code after the hello, or nothing. A direct listener: the box (fast-open v2), a
+ * close code, or nothing.
  */
-type Answer = { peer: string } | { close: number; reason?: string } | 'silent';
+type Answer =
+  | { peer: string; afterMs?: number }
+  | { refuse: number; afterMs?: number }
+  | { close: number; reason?: string }
+  | 'silent';
 
 function world(answers: Record<string, Answer>) {
   const opened: { url: string; protocol: string | string[]; sent: unknown[]; closed: () => boolean }[] = [];
@@ -60,20 +66,26 @@ function world(answers: Record<string, Answer>) {
           ? DIRECT_SUBPROTOCOL_V2_INTERACTIVE
           : '';
       if (answer === 'silent') return;
-      queueMicrotask(() => {
+      const open = () => {
         // A direct listener refuses at once; a relay refuses after the hello.
         if (!relay && 'close' in answer) return this.emit('close', { code: answer.close });
+        if (this.readyState === 3) return;
         this.readyState = 1;
         this.emit('open', {});
-      });
+      };
+      if (!relay && 'afterMs' in answer && answer.afterMs) setTimeout(open, answer.afterMs);
+      else queueMicrotask(open);
     }
+    /** Settles when the stream closes, from either end. */
+    ended = new Promise<void>((resolve) => this.addEventListener('close', () => resolve()));
     send(data: string | Uint8Array) {
       if (typeof data !== 'string') return;
       const hello = JSON.parse(data) as { t: string };
       this.sent.push(hello);
       const answer = answers[this.url] ?? 'silent';
       if (hello.t !== 'hello' || answer === 'silent') return;
-      queueMicrotask(() => {
+      const reply = () => {
+        if (this.readyState === 3) return;
         if ('close' in answer) {
           this.readyState = 3;
           return this.emit('close', { code: answer.close, reason: answer.reason ?? '' });
@@ -88,10 +100,21 @@ function world(answers: Record<string, Answer>) {
           }),
         });
         this.emit('message', { data: JSON.stringify({ t: 'ready' }) });
-      });
+        // The box looks at the stream only now, and closes it.
+        if ('refuse' in answer)
+          queueMicrotask(() => {
+            this.readyState = 3;
+            this.emit('close', { code: answer.refuse, reason: '' });
+          });
+      };
+      if ('afterMs' in answer && answer.afterMs) setTimeout(reply, answer.afterMs);
+      else queueMicrotask(reply);
     }
     close() {
+      if (this.readyState === 3) return;
       this.readyState = 3;
+      // As a browser's: the close event comes after the call.
+      queueMicrotask(() => this.emit('close', { code: 1000 }));
     }
     addEventListener(type: string, l: (e: unknown) => void) {
       let set = this.listeners.get(type);
@@ -116,15 +139,21 @@ function world(answers: Record<string, Answer>) {
     abort: () => {},
   };
   // The "secure channel" checks the pin against whoever answered behind the socket it runs on.
-  const streams = new Map<ByteStreamLike, string>();
+  const streams = new Map<ByteStreamLike, Socket>();
   const secure: SecureChannelPort<string> = {
     byteStream: (socket) => {
       const stream = { ...plain };
-      streams.set(stream, (socket as unknown as Socket).url);
+      streams.set(stream, socket as unknown as Socket);
       return stream;
     },
     async openInitiator(o) {
-      const answer = answers[streams.get(o.stream) ?? ''];
+      const socket = streams.get(o.stream);
+      const answer = answers[socket?.url ?? ''];
+      // A stream the box closed before it answered: the handshake's read ends.
+      if (answer && answer !== 'silent' && 'refuse' in answer) {
+        await socket?.ended;
+        throw new Error('the stream ended');
+      }
       if (
         !answer ||
         answer === 'silent' ||
@@ -146,7 +175,10 @@ function world(answers: Record<string, Answer>) {
     secureByteStream: () => plain,
   };
   const socket = (url: string, protocol: string | string[]) => new Socket(url, protocol);
-  const connector = (routes: () => readonly ConnectRoute[], extra: { staggerMs?: number } = {}) =>
+  const connector = (
+    routes: () => readonly ConnectRoute[],
+    extra: { staggerMs?: number; onRoute?: (route: ConnectRoute) => void } = {},
+  ) =>
     createDirectConnector({
       routes,
       secure,
@@ -265,6 +297,88 @@ describe('the open route among the box’s ways', () => {
     const error = await c.connect(request()).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ConnectError);
     expect((error as ConnectError).reason).toBe('offline');
+  });
+
+  it('counts the open route only once the box let it in: a refusal after `ready` moves on to the door', async () => {
+    const door: ConnectRoute = { way: 'tailscale', socket: DOOR, web: 'https://home.whombat.app/' };
+    for (const refuse of [RELAY_CLOSE.rateLimited, RELAY_CLOSE.forbidden]) {
+      const w = world({ [WORKER]: { refuse }, [DOOR]: { peer: BOX } });
+      const used: ConnectRoute[] = [];
+      const direct = w.connector(() => [openRelayRoute(WORKER), door], {
+        staggerMs: 60_000,
+        onRoute: (r) => used.push(r),
+      });
+      let relayed = 0;
+      const ways: string[] = [];
+      const c = createRoutedConnector({
+        direct,
+        relay: {
+          connect: async () => {
+            relayed += 1;
+            return {} as WireConnection;
+          },
+        },
+        relayAfterMs: 60_000,
+        onWay: (way) => ways.push(way),
+      });
+      await expect(c.connect(request())).resolves.toBeDefined();
+      expect(w.opened.map((o) => o.url)).toEqual([WORKER, DOOR]);
+      expect(used).toEqual([door]);
+      expect({ ways, relayed }).toEqual({ ways: ['direct'], relayed: 0 });
+      // The next connection starts at the door that let it in, not at the open route again.
+      await expect(c.connect(request())).resolves.toBeDefined();
+      expect(w.opened.map((o) => o.url)).toEqual([WORKER, DOOR, DOOR]);
+    }
+  });
+
+  it('keeps dialing the door it started when the box refuses the open route after `ready`', async () => {
+    const w = world({
+      [WORKER]: { refuse: RELAY_CLOSE.rateLimited, afterMs: 50 },
+      [DOOR]: { peer: BOX, afterMs: 60 },
+    });
+    const c = w.connector(
+      () => [openRelayRoute(WORKER), { way: 'tailscale', socket: DOOR, web: 'https://home.whombat.app/' }],
+      { staggerMs: 20 },
+    );
+    const opening = c.connect(request());
+    await vi.advanceTimersByTimeAsync(80);
+    await expect(opening).resolves.toBeDefined();
+    expect(w.opened.map((o) => o.url)).toEqual([WORKER, DOOR]);
+  });
+
+  it('gives up the door it is still dialing once the open route’s handshake completed', async () => {
+    const w = world({ [WORKER]: { peer: BOX, afterMs: 50 }, [DOOR]: 'silent' });
+    const c = w.connector(
+      () => [openRelayRoute(WORKER), { way: 'tailscale', socket: DOOR, web: 'https://home.whombat.app/' }],
+      { staggerMs: 20 },
+    );
+    const opening = c.connect(request());
+    await vi.advanceTimersByTimeAsync(50);
+    await expect(opening).resolves.toBeDefined();
+    expect(w.opened.map((o) => o.url)).toEqual([WORKER, DOOR]);
+    expect(w.opened[0]?.closed()).toBe(false);
+    expect(w.opened[1]?.closed()).toBe(true);
+  });
+
+  it('keeps the identity stop behind the relay when the ticketed relay races it', async () => {
+    const other = '12D3KooWOtherBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
+    const w = world({ [WORKER]: { peer: other }, [DOOR]: { peer: BOX } });
+    let relayed = 0;
+    const c = createRoutedConnector({
+      direct: w.connector(
+        () => [openRelayRoute(WORKER), { way: 'tailscale', socket: DOOR, web: 'https://home.whombat.app/' }],
+        { staggerMs: 60_000 },
+      ),
+      relay: {
+        connect: async () => {
+          relayed += 1;
+          return {} as WireConnection;
+        },
+      },
+      relayAfterMs: 60_000,
+    });
+    await expect(c.connect(request())).rejects.toMatchObject({ reason: 'identity_mismatch' });
+    expect(relayed).toBe(0);
   });
 
   it('gives an organization’s ticketed relay its turn at once when the open route and the door fail', async () => {

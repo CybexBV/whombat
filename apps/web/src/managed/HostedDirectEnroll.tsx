@@ -625,7 +625,7 @@ export function AccountFreeEntryScreen({
               size="lg"
               autoComplete="off"
               spellCheck={false}
-              placeholder="https://home.whombat.app/invite#…"
+              placeholder="https://app.whombat.com/join#…"
               value={linkInput}
               onChange={(e) => {
                 setLinkInput(e.target.value);

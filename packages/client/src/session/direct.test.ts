@@ -96,8 +96,7 @@ function network(answers: Record<string, Answer>) {
       for (const l of [...(this.listeners.get(type) ?? [])]) l(event);
     }
   }
-  // The "secure channel" checks the pin against whoever answered at the URL the socket opened.
-  let current = '';
+  // The "secure channel" checks the pin against whoever answered at the URL its socket opened.
   const plain: ByteStreamLike = {
     read: () => new Promise(() => {}),
     write: () => true,
@@ -105,13 +104,15 @@ function network(answers: Record<string, Answer>) {
     close: async () => {},
     abort: () => {},
   };
+  const streams = new Map<ByteStreamLike, string>();
   const secure: SecureChannelPort<string> = {
     byteStream: (socket) => {
-      current = (socket as unknown as Socket).url;
-      return plain;
+      const stream = { ...plain };
+      streams.set(stream, (socket as unknown as Socket).url);
+      return stream;
     },
     async openInitiator(o) {
-      const answer = answers[current];
+      const answer = answers[streams.get(o.stream) ?? ''];
       if (
         !answer ||
         answer === 'silent' ||
