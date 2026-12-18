@@ -78,6 +78,9 @@ type SceneDraftInput = HomeCallInput<'scenes.draft'>;
 
 export type FakeRulesAnswer = { ok: true; output: unknown } | { ok: false; error: HomeError };
 
+/** Why Home Assistant didn't confirm it stopped a rule's counterpart (Home API 2.45). */
+export type CounterpartWhy = Extract<NonNullable<RuleRow['problem']>, { problem: 'counterpart' }>['why'];
+
 type DemoCaller = {
   role: 'owner' | 'admin' | 'member';
   name: string;
@@ -104,6 +107,11 @@ export interface FakeHomeRules {
    * over, and the Home Assistant automation it takes over with others.
    */
   setCheck(rule: string, fields: Pick<RuleRow, 'editable' | 'check' | 'group'>): void;
+  /**
+   * Leaves a rule's Take over as a Home box at 2.45 leaves one Home Assistant didn't confirm (tests and fixture mode):
+   * off, with its first counterpart as its problem for the owner to decide. Nothing for a rule without one.
+   */
+  pauseTakeOver(rule: string, why: CounterpartWhy): void;
   /** The rules as the routine workshop (Home API 2.21) reads and makes them: a made rule is switched off. */
   workshop: {
     get(rule: string): { name: string; on: boolean; body: RuleBody } | null;
@@ -1412,6 +1420,16 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
     setCheck(rule, fields) {
       const r = rules.get(rule);
       if (r) rules.set(rule, { ...r, ...fields });
+    },
+    pauseTakeOver(rule, why) {
+      const r = rules.get(rule);
+      const entity = r?.takesOver[0]?.entity;
+      if (!r || !entity) return;
+      rules.set(rule, {
+        ...r,
+        on: false,
+        problem: { problem: 'counterpart', ownerDecides: true, entity, why },
+      });
     },
     workshop: {
       get(rule) {

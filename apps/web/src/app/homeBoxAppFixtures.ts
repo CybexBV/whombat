@@ -116,6 +116,13 @@ export const HOME_DASHBOARDS_FIXTURE_KEY = 'whombat:fixture-home-dashboards';
  */
 export const HOME_SAFETY_NOW_FIXTURE_KEY = 'whombat:fixture-home-safety-now';
 
+/**
+ * `paused`: Home paused Good night's Take over (Home API 2.45): Home Assistant refused to switch its “Good night” off,
+ * so the automation stays off and its note says why, until someone switches it on to try again or the owner takes it
+ * over anyway. Without it no Take over waits for the owner, as before.
+ */
+export const HOME_TAKEOVER_FIXTURE_KEY = 'whombat:fixture-home-takeover';
+
 /** The fixture Whombat's device, as the name's menu knows it. */
 export const FIXTURE_WHOMBAT_DEVICE = 'fixture-whombat';
 
@@ -153,6 +160,17 @@ function homeSafetyNowFixture(): boolean {
     return typeof localStorage !== 'undefined' && localStorage.getItem(HOME_SAFETY_NOW_FIXTURE_KEY) === 'on';
   } catch {
     return false;
+  }
+}
+
+/** Whether the fixture home starts with Good night's Take over paused for the owner (`paused`). */
+export function homeTakeOverFixture(): 'paused' | undefined {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(HOME_TAKEOVER_FIXTURE_KEY) === 'paused'
+      ? 'paused'
+      : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -302,6 +320,11 @@ export interface FixtureHomeBoxHubOptions {
   clock?: 'trusted' | 'untrusted';
   /** Whether people start on a dashboard; `HOME_DASHBOARDS_FIXTURE_KEY` by default. */
   dashboards?: 'none' | 'family' | 'many';
+  /**
+   * `paused`: Good night's Take over waits for the owner; `HOME_TAKEOVER_FIXTURE_KEY` by default, none when neither
+   * names it.
+   */
+  takeOver?: 'paused' | false;
   /** The handover rehearsal's story; `HOME_HANDOVER_FIXTURE_KEY` by default, none when neither names one. */
   handover?: FakeHandoverScenario | false;
   /** How long the made-up rehearsal takes to answer (tests make it 0). */
@@ -337,6 +360,11 @@ export function fixtureHomeBoxHub(
     ...(held !== undefined && { held }),
     ...(clock !== undefined && { clock }),
   });
+  const takeOver = options.takeOver === false ? undefined : (options.takeOver ?? homeTakeOverFixture());
+  if (takeOver === 'paused') {
+    const night = app.rules.rows().find((row) => row.name === 'Good night');
+    if (night) app.rules.pauseTakeOver(night.rule, 'refused');
+  }
   // One rehearsal for the page's life: a reload starts its story again.
   const handoverStory =
     options.handover === false ? undefined : (options.handover ?? homeHandoverFixtureScenario());
