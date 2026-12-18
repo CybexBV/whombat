@@ -23,6 +23,7 @@ import {
   PasskeyCancelled,
   PasskeyError,
   type PasskeyPlatform,
+  PersonalPasskeyUnusable,
   passkeyErrorText,
   passkeyName,
   type RecoveryKit,
@@ -87,7 +88,10 @@ export interface PasskeySignIn {
 
 /** A failure of a passkey ceremony, said in the screen's error line; null when the person just closed the prompt. */
 function passkeyFailureText(error: unknown): string | null {
-  return error instanceof PasskeyCancelled ? null : passkeyErrorText(error);
+  if (error instanceof PasskeyCancelled) return null;
+  // A browser that can't ask for passkeys at all says so, also when your passkey's sign-in is what asked it.
+  const cause = error instanceof PersonalPasskeyUnusable ? error.cause : null;
+  return passkeyErrorText(cause instanceof PasskeyError && cause.code === 'unsupported' ? cause : error);
 }
 
 export function SignInScreen({
