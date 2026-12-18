@@ -3,7 +3,7 @@ import { LINK_PRICE_TEXT } from '@whombat/protocol';
 import { type OwnAddressSummary, TAILSCALE_OFF } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { OperationError } from '../session/managed-ops';
-import type { ApplianceSession } from '../session/types';
+import { type ApplianceSession, OutcomeUnknownError } from '../session/types';
 import { linkOfferSentence } from './link-offer';
 import type { KnownAppliance } from './registry';
 import {
@@ -29,6 +29,7 @@ import {
   reachChoiceText,
   reachText,
   readReach,
+  setOpenFromAnywhere,
   tailscalePageName,
   tailscaleRowView,
   timeLeft,
@@ -55,6 +56,55 @@ describe('readReach', () => {
     await expect(readReach(failed)).rejects.toBeInstanceOf(OperationError);
     const s = sessionAnswering(200, { link: link({ state: 'on' }), ownAddress: null, tailscale: null });
     await expect(readReach(s)).resolves.toMatchObject({ link: { state: 'on' } });
+  });
+});
+
+describe('setOpenFromAnywhere', () => {
+  const own = (reachable: boolean): OwnAddressSummary => ({
+    host: 'maple.whombat.app',
+    url: 'https://maple.whombat.app/',
+    state: 'ready',
+    reachable,
+    certificateEndsAt: null,
+    watch: { lastCheckAt: null, missed: [], foreign: [] },
+  });
+  /** A session that answers each op as `answers` says; one that throws loses its answer. */
+  function sessionOf(answers: Record<string, () => { status: number; body: unknown }>): ApplianceSession {
+    return { invoke: async (op: string) => answers[op]?.() } as unknown as ApplianceSession;
+  }
+  const nowOff = () => ({
+    status: 200,
+    body: { link: link({ state: 'on' }), ownAddress: own(false), tailscale: null },
+  });
+
+  it('gives what the box answered, and nothing on its refusal', async () => {
+    const answered = sessionOf({
+      'ownAddress.reach.set': () => ({ status: 200, body: { ownAddress: own(false) } }),
+    });
+    await expect(setOpenFromAnywhere(answered, false)).resolves.toMatchObject({ reachable: false });
+    // A refusal is the box's answer: not read again, even when the state happens to look like the change.
+    const refused = sessionOf({
+      'ownAddress.reach.set': () => ({ status: 403, body: { error: { code: 'forbidden', message: 'x' } } }),
+      'reach.get': nowOff,
+    });
+    await expect(setOpenFromAnywhere(refused, false)).resolves.toBeNull();
+  });
+
+  it('reads the state again when the answer was lost with the route it came by', async () => {
+    const lost = sessionOf({
+      'ownAddress.reach.set': () => {
+        throw new OutcomeUnknownError('ownAddress.reach.set', 'req_1');
+      },
+      'reach.get': nowOff,
+    });
+    await expect(setOpenFromAnywhere(lost, false)).resolves.toMatchObject({ reachable: false });
+    await expect(setOpenFromAnywhere(lost, true)).resolves.toBeNull();
+    const gone = sessionOf({
+      'ownAddress.reach.set': () => {
+        throw new OutcomeUnknownError('ownAddress.reach.set', 'req_2');
+      },
+    });
+    await expect(setOpenFromAnywhere(gone, false)).resolves.toBeNull();
   });
 });
 

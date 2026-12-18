@@ -21,7 +21,8 @@
  * says it takes them, the box also declares `open`. The relay then hands it clients that named the box by its PeerId
  * without a ticket, as `incoming{session, class, src, open, origin?}` or a standby `ready` with the same members. They
  * spend the door's `web` budget, and their bytes (Noise, as for any app session) go to the door as visitors at it, with
- * the address and page origin the relay saw.
+ * the address and page origin the relay saw. When the box stops taking them, none joins from then on, and those joined
+ * end a moment later (`OPEN_STREAMS_END_AFTER_MS`), so the answer to the change that withdrew them still goes out.
  */
 import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from 'node:dns';
 import { Agent as HttpsAgent } from 'node:https';
@@ -51,6 +52,7 @@ import { nodeWebSocketByteStream } from '@whombat/secure-channel/node';
 import WebSocket from 'ws';
 import { Outage } from '../outage';
 import { type BoxLinkLogger, isManagerUnreachableError } from '../types';
+import { endAfterGrace, type GraceEnd } from './follow';
 import { RelayDuplex } from './stream';
 
 export type RelayStatus = 'stopped' | 'connecting' | 'connected' | 'backoff';
@@ -215,6 +217,8 @@ export interface RelayClientOptions {
   tlsOptions?: { ca?: string | Buffer; rejectUnauthorized?: boolean };
   /** Optional predicate identifying transient manager-unreachable errors (defaults to `isManagerUnreachableError`). */
   isManagerUnreachable?: (err: unknown) => boolean;
+  /** Open streams already joined end this long after the box stops taking them. Default `OPEN_STREAMS_END_AFTER_MS`. */
+  openEndAfterMs?: number;
 }
 
 /** The lease of one control connection: the ticket the relay holds it under, when it would end, the renewal on its way. */
@@ -240,6 +244,13 @@ function expiryOf(ticket: AdmissionTicket): number {
 
 /** How long an outage of the control plane is expected before it is a warning: a restart of it. */
 export const RELAY_OUTAGE_GRACE_MS = 5 * 60_000;
+
+/**
+ * How long open streams already joined run on after the box stops taking them. The owner who turns Open from anywhere
+ * off from a device that came in by the open route gets the answer on that stream before it ends; short enough that off
+ * is off. New open streams are refused at once.
+ */
+export const OPEN_STREAMS_END_AFTER_MS = 2_500;
 const NETWORK_DOWN = new Set([
   'ECONNREFUSED',
   'ECONNRESET',
@@ -343,6 +354,8 @@ export class RelayClient {
   private readonly openSockets = new Set<WebSocket>();
   /** Bumped each time open streams are withdrawn, so an open dial already in flight never joins after withdrawal. */
   private openGeneration = 0;
+  /** Ends the open streams joined a moment after they were withdrawn, unless the box takes them again by then. */
+  private readonly openEnd: GraceEnd;
   private declaredLabel: string | null = null;
   /** The PeerId the box last declared open streams for: what the door is asked again while no ticket is at hand. */
   private openPid: string | null = null;
@@ -389,6 +402,11 @@ export class RelayClient {
   private readonly reach: Outage;
 
   constructor(private readonly options: RelayClientOptions) {
+    this.openEnd = endAfterGrace({
+      delayMs: options.openEndAfterMs ?? OPEN_STREAMS_END_AFTER_MS,
+      wanted: () => this.takesOpenNow(),
+      end: () => this.closeOpenSockets(),
+    });
     this.httpsAgent = new HttpsAgent({
       keepAlive: false,
       maxCachedSessions: 16,
@@ -443,6 +461,7 @@ export class RelayClient {
     this.controlTicket = null;
     for (const ws of this.data) ws.close(1001, 'stopping');
     this.data.clear();
+    this.openEnd.cancel();
     this.openSockets.clear();
     this.httpsAgent.destroy();
     this.dns.clear();
@@ -763,11 +782,27 @@ export class RelayClient {
     });
   }
 
-  /** The box stopped taking open streams: those joined end too, and their clients try their next way in. */
+  /**
+   * The box stopped taking open streams: none joins from now on, and those joined end a moment later (4404), unless the
+   * box takes them again by then. The change that withdrew them may have come in on one of them (the owner turning Open
+   * from anywhere off away from home), and its answer goes out first. Their apps then try their next way in.
+   */
   private endOpenStreams(): void {
     this.openGeneration += 1;
+    if (this.openSockets.size > 0) this.openEnd.soon();
+  }
+
+  private closeOpenSockets(): void {
     for (const ws of [...this.openSockets]) ws.close(RELAY_CLOSE.applianceOffline, 'open route withdrawn');
     this.openSockets.clear();
+  }
+
+  /** Whether the box takes open streams now, read as `refresh` reads it: the ticket at hand, else the PeerId it declared. */
+  private takesOpenNow(): boolean {
+    if (this.stopped) return false;
+    const ticket = this.ticket ?? this.controlTicket;
+    if (ticket) return this.wanted(ticket).includes('open');
+    return this.openPid !== null && this.options.door?.takesOpen?.(this.openPid) === true;
   }
 
   /** Closes the control connection to open a new one at once; app sessions run on (their data connections stay). */
@@ -854,7 +889,9 @@ export class RelayClient {
       this.declaredOn.set(ws, accepts);
       this.declaredLabel = ticketLabel(ticket.ticket);
       this.openPid = accepts.includes('open') ? ticketPeerId(ticket.ticket) : null;
-      if (!accepts.includes('open')) this.endOpenStreams();
+      // Taken again before the streams joined earlier ended: they run on.
+      if (accepts.includes('open')) this.openEnd.cancel();
+      else this.endOpenStreams();
       ws.send(
         JSON.stringify(
           RelayHello.parse({
@@ -1190,7 +1227,7 @@ export class RelayClient {
               lostRace.add(other);
               other.terminate();
             }
-          // Open streams were withdrawn while this dial was in flight: close it like those already joined.
+          // Open streams were withdrawn while this dial was in flight: close it at once, before it carried anything.
           if (open && openWithdrawn()) {
             this.stats.openRefused += 1;
             ws.close(RELAY_CLOSE.applianceOffline, 'open route withdrawn');

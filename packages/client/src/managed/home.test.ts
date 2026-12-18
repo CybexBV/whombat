@@ -279,9 +279,7 @@ describe('the menu under a box’s name', () => {
     );
     expect(rows.map((r) => r.name)).toEqual(['Cabin', 'Studio']);
     expect(rows[0]).toMatchObject({ url: null, text: whombatLinkText('en').boxStarting, tone: 'warn' });
-    expect(rows[1]).toMatchObject({
-      url: 'https://cedar-lark-meadow.box.whombat.app/#passkey',
-      text: 'cedar-lark-meadow.box.whombat.app',
-    });
+    // A Whombat that is fine says so the way every row does, never by its address.
+    expect(rows[1]).toMatchObject({ url: 'https://cedar-lark-meadow.box.whombat.app/#passkey', text: null });
   });
 });

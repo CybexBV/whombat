@@ -4,7 +4,7 @@
  * Link on and off and the owner's Open from anywhere (`ownAddress.reach.set`). `undefined` while asked the first time;
  * `null` on a box before Link (`unknown_op`) or one that couldn't say.
  */
-import { linkPollMs, readReach, whombatLinkErrorText } from '@whombat/client/managed';
+import { linkPollMs, readReach, setOpenFromAnywhere, whombatLinkErrorText } from '@whombat/client/managed';
 import { type ApplianceSession, sessionOps } from '@whombat/client/session';
 import type { ReachGetOutput } from '@whombat/protocol/session';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -17,7 +17,7 @@ export interface Reach {
   turnOff: () => Promise<boolean>;
   /** The owner's choices for email through Whombat Link (4.15): whether it saved. */
   setMail: (change: { offline?: boolean; notifications?: boolean }) => Promise<boolean>;
-  /** Open from anywhere, on or off: whether it saved. */
+  /** Open from anywhere, on or off: whether the box has it so (read again when the answer was lost on the way). */
   setOpen: (on: boolean) => Promise<boolean>;
   /** Open from anywhere is being changed. */
   openBusy: boolean;
@@ -101,11 +101,9 @@ export function useReach(session: ApplianceSession | null | undefined): Reach {
       const seq = ++reqSeqRef.current;
       setOpenBusy(true);
       try {
-        const out = await sessionOps.ownAddressReachSet(session, on);
-        if (reqSeqRef.current === seq) setReach((r) => (r ? { ...r, ownAddress: out.ownAddress } : r));
-        return true;
-      } catch {
-        return false;
+        const own = await setOpenFromAnywhere(session, on);
+        if (own && reqSeqRef.current === seq) setReach((r) => (r ? { ...r, ownAddress: own } : r));
+        return own !== null;
       } finally {
         setOpenBusy(false);
       }

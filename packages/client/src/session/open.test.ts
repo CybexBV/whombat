@@ -12,6 +12,7 @@ import {
   type OpenRelayStorage,
   openRelayMemory,
   openRelayRoute,
+  openRelayUrlOf,
   rememberingOpenRelay,
 } from './open';
 import { createSecureSession } from './secure';
@@ -407,6 +408,25 @@ describe('where the open route opens', () => {
     expect(openRelayRoute(null).socket).toBe(DEFAULT_OPEN_RELAY_URL);
     expect(openRelayRoute('ws://relay.example/v1/connect').socket).toBe(DEFAULT_OPEN_RELAY_URL);
     expect(openRelayRoute('wss://relay.example/elsewhere').socket).toBe(DEFAULT_OPEN_RELAY_URL);
+  });
+
+  it('keeps only a relay on Whombat’s own relay hosts and standard port, whatever a box names (ORT-33)', () => {
+    expect(openRelayUrlOf(DEFAULT_OPEN_RELAY_URL)).toBe(DEFAULT_OPEN_RELAY_URL);
+    expect(openRelayUrlOf(WORKER)).toBe(WORKER);
+    expect(openRelayUrlOf('wss://w2.eu.relay.whombat.com:443/v1/connect')).not.toBeNull();
+    for (const url of [
+      'wss://relay.example.com/v1/connect',
+      'wss://evilrelay.whombat.com/v1/connect',
+      'wss://relay.whombat.com.example.com/v1/connect',
+      'wss://whombat.com/v1/connect',
+      'wss://w1.relay.whombat.com:8443/v1/connect',
+    ])
+      expect(openRelayUrlOf(url)).toBeNull();
+    // A box that names another server is neither remembered nor dialed: the default relay stays.
+    const memory = openRelayMemory();
+    memory.set(BOX, 'wss://relay.example.com/v1/connect');
+    expect(memory.get(BOX)).toBeNull();
+    expect(openRelayRoute('wss://relay.example.com/v1/connect').socket).toBe(DEFAULT_OPEN_RELAY_URL);
   });
 
   it('hears the relay from each welcome of a session', async () => {

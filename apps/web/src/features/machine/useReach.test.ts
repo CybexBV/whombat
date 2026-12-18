@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
-import { type ApplianceSession, sessionOps } from '@whombat/client/session';
+import { type ApplianceSession, OperationError, sessionOps } from '@whombat/client/session';
 import type { ReachGetOutput } from '@whombat/protocol/session';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useReach } from './useReach';
@@ -78,7 +78,7 @@ describe('useReach: Open from anywhere', () => {
     managedMock.readReach.mockResolvedValue({ link: { state: 'on' }, ownAddress: own, tailscale: null });
     const set = vi.spyOn(sessionOps, 'ownAddressReachSet');
     set.mockResolvedValueOnce({ ownAddress: { ...own, reachable: false } } as never);
-    set.mockRejectedValueOnce(new Error('refused'));
+    set.mockRejectedValueOnce(new OperationError('ownAddress.reach.set', 403, 'forbidden', 'refused'));
     const session = {} as ApplianceSession;
     const { result, unmount } = renderHook(() => useReach(session));
     await act(async () => {
