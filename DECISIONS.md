@@ -427,7 +427,7 @@ decision gets a row in the section it belongs to.
 | HOM-153 | Whombat Home installs with Whombat Link on by default and claims directly on `/add` over its own address, with no Whombat appliance needed. (`home.md`) |
 | HOM-154 | Passkey setup defaults to creating a new passkey when no saved passkey list exists yet, with a visible toggle to use an existing passkey instead. (`home.md`) |
 | HOM-155 | Whombat-to-Whombat-Home linking is removed across server, client, web, and mobile; no Whombat carries or reaches a Home box. (`home.md`) |
-| HOM-156 | The move from Home Assistant lists what the person's own Whombats reach, asked by the app over its sessions; an address and token stay the fallback. (`home.md`) |
+| HOM-156 | Start Home Assistant setup with its address and token. Search through a Whombat only when the person asks. (`home.md`, `product-apps.md`) |
 | HOM-157 | Home API 2.7 brings Whombat's remote help to the Home box: six owner calls in Whombat's shapes, granted by a Home person, with the own Link's state. (`home.md`) |
 | HOM-158 | Turning remote help on is confirmed with the owner's passkey on the Home box, its challenge naming the box; a dialog when they have none there. (`home.md`) |
 | HOM-159 | Remote help on a Home box needs its own Link (`link_off`), refuses in Whombat's words, and answers visits and command lines in pieces that fit one frame. (`home.md`) |
