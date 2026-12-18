@@ -20,6 +20,7 @@
     "./secure-channel": "./src/session/secure-channel.ts",
     "./managed": "./src/managed/index.ts",
     "./managed/react": "./src/managed/react.ts",
+    "./managed/session-hooks": "./src/managed/session-hooks.ts",
     "./signins": "./src/signins/index.ts",
     "./storage": "./src/storage/expiring.ts",
     "./work-fixtures": "./src/fixtures/work.ts",
