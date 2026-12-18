@@ -1,6 +1,19 @@
 /** `@whombat/protocol/session` — session protocol v1 (MA-08, MA-09) inside the Noise channel. */
 
 export {
+  APP_IDENTITIES,
+  APP_LINK_PATHS,
+  APP_SIGN_IN_PATHS,
+  AppProduct,
+  appForLinkPath,
+  appOpensLinkPath,
+  appProductOf,
+  DEFAULT_APP_PRODUCT,
+  magicLinkPath,
+  phoneSignInPath,
+  sameAppProduct,
+} from '../apps.js';
+export {
   DEFAULT_EDITION,
   EDITION_PARTS,
   EDITIONS,

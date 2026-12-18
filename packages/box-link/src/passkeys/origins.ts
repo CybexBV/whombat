@@ -24,7 +24,10 @@ export type PasskeySessionTransport =
       page: { origin: string; secureContext: boolean } | null;
     };
 
-/** The origins a box passkey of `rpId` (the box's own host) may carry: that host's page and the Android release app. */
+/**
+ * The origins a box passkey of `rpId` (the box's own host) may carry: that host's page and the Android apps (Whombat and
+ * Whombat Home, both signed with the release key).
+ */
 export function boxPasskeyOrigins(rpId: string): string[] {
   return [ownAddressOrigin(rpId), ...PASSKEY_ANDROID_ORIGINS];
 }
