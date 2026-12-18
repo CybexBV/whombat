@@ -4,6 +4,7 @@ import { FINANCE_CHAT_EN } from './messages/financeChat';
 import { FINANCE_INVOICES_EN } from './messages/financeInvoices';
 import { FINANCE_PAYMENTS_EN } from './messages/financePayments';
 import { FINANCE_TODO_EN } from './messages/financeTodo';
+import { HOME_APP_EN } from './messages/homeApp';
 import { HOME_BOX_APP_EN } from './messages/homeBoxApp';
 import { HOME_ENTRY_EN } from './messages/homeEntry';
 import { HOME_WIDGET_EN } from './messages/homeWidget';
@@ -21,6 +22,7 @@ export const EN = {
   ...FINANCE_PAYMENTS_EN,
   ...FINANCE_INVOICES_EN,
   ...HOME_BOX_APP_EN,
+  ...HOME_APP_EN,
   ...HOME_WIDGET_EN,
   ...HOME_ENTRY_EN,
   ...FINANCE_CHAT_EN,

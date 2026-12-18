@@ -9,7 +9,7 @@
  * (`moveOutside.tsx`), People (who may come in, and how), from Home API 2.8 the person's own phone
  * messages (this phone, their phones and browsers, what they hear about), for the owner of a Home box at Home API 2.7
  * remote help (Whombat support let in for a while, once its own Link is on), from 2.8 voice assistants, this Home box (its version and its key,
- * the whole key a tap away) and the person's role here.
+ * the whole key a tap away), the person's role here and, in the Home app, the app's own version and What’s new.
  */
 import { homeMaintenanceSpoken, homeRulesSpoken } from '@whombat/client/home-box';
 import {
@@ -30,6 +30,7 @@ import { Card, LinkRow, Row } from '../managed/ui';
 import { homeBoxMe } from '../managed/useHomeBox';
 import type { RemoteHelpHere } from '../managed/useRemoteHelpHere';
 import { useAppNavigation } from '../navigation/hooks';
+import { IS_HOME } from '../product';
 import { PlaceSettingsCard } from '../screens/homeBox/HomeManageModals';
 import { HomeLearningSettings } from '../screens/homeBox/HomeTeaching';
 import { HouseholdSettingsPart } from '../screens/homeBox/HouseholdSettings';
@@ -46,6 +47,7 @@ import { HomeCameraAccessPart } from './CameraAccessPart';
 import { HomeConnectionLine } from './ConnectionLine';
 import { useHomeDevice } from './device';
 import { HomeAlarmSetupPart } from './HomeAlarmSetupPart';
+import { HomeAppAboutPart } from './HomeAppAboutPart';
 import { type HomeBoxHere, useHomeBoxScope } from './here';
 import { HomeMoveSettingsRow } from './moveOutside';
 import { HomeNotifyPart } from './NotifyPart';
@@ -183,6 +185,8 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
           </View>
         </Card>
       ) : null}
+      {/* The Home app's own version, What’s new in Whombat Home and privacy: the Whombat app has its own About. */}
+      {IS_HOME ? <HomeAppAboutPart /> : null}
     </SettingsPage>
   );
 }

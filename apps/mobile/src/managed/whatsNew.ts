@@ -1,26 +1,34 @@
 /**
- * “What’s new” on the phone: the web app's page of what changed in Whombat lately (public on the hosted app, so the
- * phone opens it in the browser), its row in About, and the one-time “Whombat updated” notice after an update. What
- * this phone saw last is kept per Whombat in the secure store; a store that can't be read shows nothing.
+ * “What’s new” on the phone: the web app's page of what changed lately (public on the hosted app, so the phone opens it
+ * in the browser), Whombat's or Whombat Home's (`?app=home`), its row in About, and the one-time “Whombat updated”
+ * notice after a Whombat's update. What this phone saw last is kept per Whombat in the secure store; a store that can't
+ * be read shows nothing.
  */
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import {
   onSessionReopen,
-  WHATS_NEW_PATH,
+  whatsNewAppText,
   whatsNewNotice,
+  whatsNewPathFor,
   whatsNewSeenKey,
-  whatsNewText,
   whatsNewTold,
 } from '@whombat/client/managed';
 import type { ApplianceStatus } from '@whombat/client/session';
+import type { AppProduct } from '@whombat/protocol/session';
 import type { KeyValueStore } from '../lib/kv';
 import { UI_ORIGINS } from './config';
 
-export const WHATS_NEW_URL = `${UI_ORIGINS[0] ?? 'https://app.whombat.com'}${WHATS_NEW_PATH}`;
+/** `app`'s What's new on the hosted app: Whombat's page, or Whombat Home's. */
+export function whatsNewUrl(app: AppProduct = 'whombat'): string {
+  return `${UI_ORIGINS[0] ?? 'https://app.whombat.com'}${whatsNewPathFor(app)}`;
+}
 
-/** About's row under the updates. */
-export function whatsNewRow(locale?: string | null) {
-  const text = whatsNewText(locale);
+/** Whombat's What's new: what a Whombat's update brought, wherever the phone tells of it. */
+export const WHATS_NEW_URL = whatsNewUrl('whombat');
+
+/** About's row under the updates, for `app`'s What's new (Whombat's when none is named). */
+export function whatsNewRow(locale?: string | null, app: AppProduct = 'whombat') {
+  const text = whatsNewAppText(app, locale);
   return { title: text.link, body: text.linkMeta, label: `${text.link}. ${text.linkMeta}` } as const;
 }
 

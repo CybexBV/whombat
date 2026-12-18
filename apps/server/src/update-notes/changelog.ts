@@ -49,16 +49,52 @@ export function releaseDate(release: string | null | undefined): string | null {
   return m ? (m[1] as string) : null;
 }
 
+/** The app a point's tag names (`[Home]`, `[Whombat and Home]`, `[Both]`), or null when its brackets name none. */
+function audienceOfTag(tag: string): 'whombat' | 'home' | 'both' | null {
+  const words = tag
+    .trim()
+    .toLowerCase()
+    .replace(/\bwhombat\s+home\b/g, 'home')
+    .split(/\s*(?:,|&|\+|\/|\band\b)\s*/)
+    .filter(Boolean);
+  if (!words.length) return null;
+  let whombat = false;
+  let home = false;
+  for (const word of words) {
+    if (word === 'both') {
+      whombat = true;
+      home = true;
+    } else if (word === 'whombat') whombat = true;
+    else if (word === 'home') home = true;
+    else return null;
+  }
+  return whombat && home ? 'both' : home ? 'home' : 'whombat';
+}
+
 /**
- * The changelog's days, newest first as written. Only the part people read: what follows its first `---` is the note
- * for those who keep it.
+ * A point as this Whombat tells it, or null for one about Whombat Home alone. A point may start with the app it is about
+ * (`[Home] …` for Whombat Home, `[Whombat and Home] …` or `[Both] …` for both apps); one without a tag, or with
+ * `[Whombat]`, is Whombat's, as every point was before Home had an app of its own. The tag itself is never told. Kept in
+ * step with the apps' reader (`changelogPointAudience` in `@whombat/client/managed`), which the server doesn't load.
+ */
+export function whombatPoint(point: string): string | null {
+  const tag = /^\[([^\]\n]{1,40})\]\s*/.exec(point);
+  const audience = tag ? audienceOfTag(tag[1] as string) : null;
+  if (!tag || !audience) return point;
+  return audience === 'home' ? null : point.slice(tag[0].length);
+}
+
+/**
+ * The changelog's days, newest first as written, with the points this Whombat tells (`whombatPoint`). Only the part
+ * people read: what follows its first `---` is the note for those who keep it.
  */
 export function parseChangelog(markdown: string): ChangelogDay[] {
   const out: ChangelogDay[] = [];
   let current: ChangelogDay | null = null;
   let point: string[] | null = null;
   const endPoint = () => {
-    if (current && point?.length) current.points.push(point.join(' ').replace(/\s+/g, ' ').trim());
+    const told = current && point?.length ? whombatPoint(point.join(' ').replace(/\s+/g, ' ').trim()) : null;
+    if (current && told) current.points.push(told);
     point = null;
   };
   for (const line of markdown.split('\n')) {
