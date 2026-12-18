@@ -295,7 +295,9 @@ the combined installer with `--keep-guests`.
   on their own Whombats. The Whombat Home app opens that choice on app.whombat.com and checks the Home box’s
   progress on return. The Whombat that reaches it makes the Home box a token of its own there, named “Whombat Home · ” and the
   home's name, and changes nothing else in Home Assistant; when that Whombat also reaches Home Assistant's
-  configuration folder, Home reads it too. Bring in: one page of what comes in (rooms by floor, devices, the routines
+  configuration folder, Home reads it too. Otherwise the owner or admin can choose “Add the folder as a zip”
+  on Bring in. Choose a zip of Home Assistant's configuration folder, not a backup archive. It goes directly to
+  the Home box. Never ask for the file in chat. Check the preview before pressing Bring in. It shows what comes in (rooms by floor, devices, the routines
   Home makes from Home Assistant's automations, off until Take over, and scenes as buttons in their rooms) and what
   stays in Home Assistant; then a page of Home's guesses, each counting as right unless someone changes it (Change).
   A person without favourites gets the lights and scenes of their Home Assistant start page; favourites someone already

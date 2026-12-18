@@ -31,8 +31,8 @@ Assistant before they switch it off.
 
 ## One Bring in from both sources
 
-- `import.preview` from `{kind: 'zip', …, combineLive: true}` reads the zip of Home Assistant's folder (from the
-  person's Whombat over SSH, `ha-files.ts`) and the Home box's own connection, and makes one preview of both: the
+- `import.preview` from `{kind: 'zip', …, combineLive: true}` reads the zip of Home Assistant's folder (chosen on the
+  device or read by the person's Whombat over SSH, `ha-files.ts`) and the Home box's own connection, and makes one preview of both: the
   connection's registries, states and automations, and the folder's YAML entities and start choices. Without a working
   connection that is `home_assistant` `not_connected`.
 - The folder stays optional: `{kind: 'home_assistant'}` reads the connection alone, and a zip without `combineLive` the
@@ -126,10 +126,11 @@ The web and the phone app move a home over in the same three steps, Connect, Bri
 (`docs/design-handoff/home-migrate/`), with the same calls and words (`@whombat/client/home-box-app`'s `homeMove*`).
 They need 2.23: below it the move says the Home box updates itself first and offers nothing else.
 
-- Connect tests each Home Assistant the person's Whombats reach (`ha.candidates`) and chooses the only one that works;
-  an address and an administrator's token is the fallback, the same `homeAssistant.set`.
-- Bring in is one page from `import.preview`, with Home Assistant's folder (`combineLive`) whenever a Whombat reaches
-  it, else the connection alone. A preview that went stale is read again quietly and shown before `import.commit`; there
+- Connect opens with the address and an administrator's token (`homeAssistant.set`). On request the website
+  tests Home Assistants the person's Whombats reach (`ha.candidates`) and offers the working connections.
+- Bring in shows one preview from `import.preview`. The app can include a configuration folder (`combineLive`)
+  from a zip the person selects or from the Whombat they chose. Otherwise it reads the connection alone.
+  A preview that went stale is read again quietly and shown before `import.commit`; there
   is no deadline. Home's guesses count as right, each with Change. The person's `favourites` are read before and after
   the commit for one line about them. Right after the commit the app sends `migration.set` `shadow` unless Take over
   has started, so Home only reads until Take over; the app never offers that pause as a choice.

@@ -616,9 +616,11 @@ web and the phone: `/homebox/<key>/migrate` (`features/homeBoxApp/HomeMigratePag
 pictures are the phone's). Connect (web `HomeMigrateConnect.tsx`, phone `MoveConnect.tsx`) takes the address and an
 administrator's token. Only on request does the web app look for a Home Assistant the person's Whombats reach.
 The phone opens that page in a browser and checks the move's progress again on return. Bring in (`HomeMigrateBringIn.tsx`, phone `MoveBringIn.tsx`) is one page of the rooms by floor, the devices,
-the routines Home makes (off until Take over) and what stays in Home Assistant, read with the folder when the person asks for assistance and a Whombat
-reaches it and again quietly when the read went stale; after it a page of Home's guesses, each counting as right with
-Change beside it, and one line about the person's favourites. Bring in pauses control by itself until Take over. Take
+the routines Home makes (off until Take over) and what stays in Home Assistant. An owner or admin can include
+the configuration folder through a Whombat they asked for help, or pick a zip on the phone or computer.
+The app sends a picked file over the sealed session to that Home box. It keeps the file in memory while the
+page is open so it can refresh a stale preview. Bring in requires a separate confirmation. The next page shows
+Home's guesses with Change beside each one and a line about the person's favourites. Bring in pauses control by itself until Take over. Take
 over (`HomeMigrateTakeOver.tsx`, phone `MoveTakeOver.tsx`) is one button that runs control, each room group and the
 energy manager in turn (`useHomeMoveTakeOver`, client-side, a row each: Waiting, Switching…, Done or Needs a look with
 Try again), then shows what Home runs with Hand back per room and Hand back everything, asked once. What still needs
