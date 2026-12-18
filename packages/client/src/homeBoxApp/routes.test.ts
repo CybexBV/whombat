@@ -217,7 +217,34 @@ describe('own_link pipes (own address & relay)', () => {
     await pipe.close();
   });
 
-  it('falls back from a failing own address to the relay in openHomeOwnLinkPipe and homeRouteOpener', async () => {
+  /** A relay that takes a ticketed hello (`ready`) and knows nobody by PeerId (4404) unless `open` says it does. */
+  const relayAt = (attempted: string[], open: 'ready' | 4404) => (url: string, protocol: string) => {
+    attempted.push(`relay:${url}`);
+    const s = makeFakeSocket({
+      protocol,
+      onSend: (data) => {
+        if (typeof data !== 'string') return;
+        const hello = JSON.parse(data) as { to?: string };
+        attempted.push(hello.to ? `hello:to=${hello.to}` : 'hello:ticket');
+        queueMicrotask(() => {
+          if (hello.to && open === 4404) return s.emitClose(4404, '');
+          s.emitMessage(
+            JSON.stringify({
+              t: 'welcome',
+              v: 1,
+              conn: 'conn_0002',
+              maxMessage: 65_536,
+              heartbeatMs: 15_000,
+            }),
+          );
+          s.emitMessage(JSON.stringify({ t: 'ready' }));
+        });
+      },
+    });
+    return s;
+  };
+
+  it('tries the open route by the Home box’s PeerId, then its own address, then the ticketed relay', async () => {
     const attempted: string[] = [];
     const opener = homeRouteOpener({
       ownLink: {
@@ -229,40 +256,63 @@ describe('own_link pipes (own address & relay)', () => {
           attempted.push(`own:${url}`);
           return makeFakeSocket({ failOnOpen: true }) as unknown as WebSocketLike;
         },
-        relaySocket: (url, protocol) => {
-          attempted.push(`relay:${url}`);
-          const s = makeFakeSocket({
-            protocol,
-            onSend: (data) => {
-              if (typeof data === 'string') {
-                queueMicrotask(() => {
-                  s.emitMessage(
-                    JSON.stringify({
-                      t: 'welcome',
-                      v: 1,
-                      conn: 'conn_0002',
-                      maxMessage: 65_536,
-                      heartbeatMs: 15_000,
-                    }),
-                  );
-                  s.emitMessage(JSON.stringify({ t: 'ready' }));
-                });
-              }
-            },
-          });
-          return s;
-        },
+        relaySocket: relayAt(attempted, 4404),
       },
     });
 
     const pipe = await opener('12D3KooWBox', { route: 'own_link', host: 'linden.whombat.app' });
     expect(pipe.route).toBe('own_link');
     expect(attempted).toEqual([
+      'relay:wss://relay.whombat.com/v1/connect',
+      'hello:to=12D3KooWBox',
       'own:wss://linden.whombat.app/app',
       'relay:wss://relay.example.com/v1/connect',
+      'hello:ticket',
     ]);
     await pipe.close();
 
     await expect(openHomeOwnLinkPipe({})).rejects.toThrow(/No own address or relay ticket/);
+  });
+
+  it('uses the open route when the relay knows the Home box, with the channel preface after ready and no door', async () => {
+    const attempted: string[] = [];
+    const relaySockets: ReturnType<typeof makeFakeSocket>[] = [];
+    const relay = relayAt(attempted, 'ready');
+    const pipe = await openHomeOwnLinkPipe(
+      { peerId: '12D3KooWBox', host: 'linden.whombat.app' },
+      {
+        channel: 'app',
+        ownAddressSocket: (url) => {
+          attempted.push(`own:${url}`);
+          return makeFakeSocket({}) as unknown as WebSocketLike;
+        },
+        relaySocket: (url, protocol) => {
+          const s = relay(url, protocol);
+          relaySockets.push(s);
+          return s;
+        },
+      },
+    );
+    expect(attempted).toEqual(['relay:wss://relay.whombat.com/v1/connect', 'hello:to=12D3KooWBox']);
+    const binary = relaySockets[0]?.sent.filter((x): x is Uint8Array => x instanceof Uint8Array) ?? [];
+    expect(decoder.decode(binary[0])).toBe(homeRelayPreface('app'));
+    await pipe.close();
+  });
+
+  it('claims at the own address only: the claim secret never goes the open route', async () => {
+    const attempted: string[] = [];
+    const pipe = await openHomeOwnLinkPipe(
+      { peerId: '12D3KooWBox', host: 'linden.whombat.app', claim: 'abcdef' },
+      {
+        channel: 'letters',
+        ownAddressSocket: (url) => {
+          attempted.push(`own:${url}`);
+          return makeFakeSocket({}) as unknown as WebSocketLike;
+        },
+        relaySocket: relayAt(attempted, 'ready'),
+      },
+    );
+    expect(attempted).toEqual(['own:wss://linden.whombat.app/letters?claim=abcdef']);
+    await pipe.close();
   });
 });

@@ -2,8 +2,9 @@
  * The ways an app opens its sealed session's pipe to a Home box (docs/decisions/home.md):
  * - On the phone, a WebSocket straight to the Home box's app port on the home network (`ws://<ip>:4792/app`);
  * - Through one of the person's Whombats (`tunnel.open`, `tunnel.send`, `homebox:<tunnel>`);
- * - Directly through the Home box's own Link: either its own-address TLS door (`wss://<host>/<channel>`)
- *   or Whombat's relay (`whombat-relay.v1` + the `whombat-home/2 <channel>\n` channel preface).
+ * - Directly through the Home box's own Link: Whombat's relay by the Home box's PeerId without a ticket (the open route,
+ *   Whombat open-route.md), its own-address TLS door (`wss://<host>/<channel>`) a moment later, or Whombat's relay with
+ *   a ticket; both relay ways write the `whombat-home/2 <channel>\n` channel preface after `ready`.
  */
 import {
   HOME_BOX_PORTS,
@@ -16,6 +17,7 @@ import type { WebSocketLike } from '@whombat/secure-channel';
 import type { HomeBoxReach } from '../homeBox/v2/boxes';
 import type { HomeRouteOpener, HomeSealedPipe } from '../homeBox/v2/session';
 import { dialRelay, type RelaySocket, type RelaySocketFactory, type Ticket } from '../session/connector';
+import { openRelayRoute } from '../session/open';
 
 const encoder = new TextEncoder();
 const OPEN = 1;
@@ -310,7 +312,45 @@ export async function openRelayHomePipe(options: OpenRelayHomePipeOptions): Prom
   }
 }
 
-/** How to reach a Home box directly via its own Link: its own address, a relay ticket, or both. */
+export interface OpenOpenRelayHomePipeOptions {
+  /** The Home box's PeerId: the relay hands the stream to the box that carries it. */
+  peerId: string;
+  /** The relay to open it at; the default relay without one. */
+  url?: string | null;
+  channel?: HomeChannel;
+  socket?: RelaySocketFactory;
+  class?: 'interactive' | 'bulk';
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+/**
+ * Opens a sealed pipe to a Home box through Whombat's relay by its PeerId, without a ticket (the open route, Whombat
+ * open-route.md), then writes the channel preface (`whombat-home/2 <channel>\n`) as on the ticketed relay. A relay that
+ * doesn't know the Home box by that PeerId (4404) fails it, and the next way is tried.
+ */
+export async function openOpenRelayHomePipe(options: OpenOpenRelayHomePipeOptions): Promise<HomeSealedPipe> {
+  const pipe = await dialRelay(
+    options.socket ?? defaultRelaySocket,
+    {
+      url: openRelayRoute(options.url).socket,
+      to: options.peerId,
+      class: options.class ?? 'interactive',
+      timeoutMs: options.timeoutMs ?? 10_000,
+      signal: options.signal ?? new AbortController().signal,
+    },
+    (socket) => webSocketHomePipe(socket as unknown as WebSocketLike, 'own_link'),
+  );
+  try {
+    await pipe.send(encoder.encode(homeRelayPreface(options.channel ?? 'app')));
+    return pipe;
+  } catch (error) {
+    await pipe.close().catch(() => {});
+    throw error;
+  }
+}
+
+/** How to reach a Home box directly via its own Link: the open route, its own address, a relay ticket. */
 export interface HomeOwnLinkTarget {
   /** Own address hostname (`linden.whombat.app`) or origin URL (`wss://…`, `https://…`). */
   host?: string | null;
@@ -318,6 +358,61 @@ export interface HomeOwnLinkTarget {
   claim?: string | null;
   /** Relay admission ticket source (when the Home box is in the person's Whombat Link account). */
   ticket?: () => Promise<Ticket>;
+  /**
+   * The Home box's PeerId: the open route through Whombat's relay is tried first (not with `claim`, which only its own
+   * address carries).
+   */
+  peerId?: string | null;
+  /** The relay for the open route; the default relay without one. */
+  openRelay?: string | null;
+}
+
+/**
+ * Starts each attempt `staggerMs` after the one before, or at once when that one failed; the first pipe to open is
+ * used and the others are given up (one that opens later is closed). Rejects with the last failure when all failed.
+ */
+function firstPipe(
+  attempts: readonly ((signal: AbortSignal) => Promise<HomeSealedPipe>)[],
+  staggerMs: number,
+): Promise<HomeSealedPipe> {
+  return new Promise((resolve, reject) => {
+    const tries: AbortController[] = [];
+    let next = 0;
+    let failed = 0;
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const start = () => {
+      clearTimeout(timer);
+      const attempt = attempts[next];
+      if (settled || !attempt) return;
+      next += 1;
+      const controller = new AbortController();
+      tries.push(controller);
+      attempt(controller.signal).then(
+        (pipe) => {
+          if (settled) {
+            void pipe.close().catch(() => {});
+            return;
+          }
+          settled = true;
+          clearTimeout(timer);
+          for (const t of tries) if (t !== controller) t.abort();
+          resolve(pipe);
+        },
+        (error: unknown) => {
+          if (settled) return;
+          failed += 1;
+          if (failed === attempts.length) {
+            settled = true;
+            clearTimeout(timer);
+            reject(error);
+          } else start();
+        },
+      );
+      if (next < attempts.length) timer = setTimeout(start, staggerMs);
+    };
+    start();
+  });
 }
 
 export interface HomeOwnLinkOptions {
@@ -333,7 +428,10 @@ export interface HomeOwnLinkOptions {
   timeoutMs?: number;
 }
 
-/** Opens a Home box channel over its own Link, trying its own address first and falling back to the relay. */
+/**
+ * Opens a Home box channel over its own Link: the open route by its PeerId first and its own address a moment later
+ * (`HOME_ROUTE_STAGGER_MS`, not after the relay said no), the first to open used; the ticketed relay when both failed.
+ */
 export async function openHomeOwnLinkPipe(
   target: HomeOwnLinkTarget,
   options: {
@@ -348,15 +446,35 @@ export async function openHomeOwnLinkPipe(
   const timeoutMs = options.timeoutMs ?? 10_000;
   let lastError: unknown = null;
 
-  if (target.host) {
-    try {
-      return await openOwnAddressHomePipe({
-        host: target.host,
+  const attempts: ((signal: AbortSignal) => Promise<HomeSealedPipe>)[] = [];
+  const peerId = target.peerId;
+  if (peerId && !target.claim) {
+    attempts.push((signal) =>
+      openOpenRelayHomePipe({
+        peerId,
+        ...(target.openRelay ? { url: target.openRelay } : {}),
+        channel,
+        ...(options.relaySocket ? { socket: options.relaySocket } : {}),
+        timeoutMs,
+        signal,
+      }),
+    );
+  }
+  const host = target.host;
+  if (host) {
+    attempts.push(() =>
+      openOwnAddressHomePipe({
+        host,
         channel,
         ...(target.claim ? { claim: target.claim } : {}),
         ...(options.ownAddressSocket ? { webSocket: options.ownAddressSocket } : {}),
         timeoutMs,
-      });
+      }),
+    );
+  }
+  if (attempts.length > 0) {
+    try {
+      return await firstPipe(attempts, HOME_ROUTE_STAGGER_MS);
     } catch (error) {
       lastError = error;
     }
@@ -473,6 +591,9 @@ export function homeRouteOpener(options: HomeRouteOpenerOptions): HomeRouteOpene
       const resolved = (await options.ownLink?.resolve?.(box, reach)) ?? null;
       const host = resolved?.host ?? reach.host ?? null;
       const target: HomeOwnLinkTarget = {
+        // The Home box's key is its PeerId: the open route is tried first.
+        peerId: resolved?.peerId ?? box,
+        ...(resolved?.openRelay ? { openRelay: resolved.openRelay } : {}),
         ...(host ? { host } : {}),
         ...(resolved?.ticket ? { ticket: resolved.ticket } : {}),
       };
