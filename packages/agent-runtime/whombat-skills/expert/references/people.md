@@ -81,6 +81,8 @@ device is lost, and the person's own profile.
   Whombat Link and Link Backup, and Your passkey (set up, add or remove the one passkey that opens all their boxes;
   each box's Settings has a row that opens it there). Inside a home, the name at the bottom (web) or Settings → You
   (the Whombat Home app) has theme, language, the account and Sign out.
+- If a browser says it couldn’t sign out, its sign-in key may still work. Choose Try now and check that the
+  sign-in page appears before handing over the browser.
 - Each app opens where the person left it: Whombat in All Whombats with two or more Whombats, otherwise the Whombat
   used last; Whombat Home in the home used last. On the web a person with only homes lands in their home.
 - Profile (`you.profile`): name, title and photo, seen by everyone here. Look and language (`you.look`): theme

@@ -4,9 +4,10 @@
  * sessions to the Whombat made by the page that offers it (the box's own page, or the hosted app's pairing), and what it
  * keeps per Whombat in this browser (that it's in screen mode, and its screen once added).
  */
+
 import { displayEnrolApi, screenApi } from '@whombat/client/desk';
 import type { ApplianceSession } from '@whombat/client/session';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '../components/Button';
 import { screenDeviceLabel } from '../features/screens/screenMode/model';
 import { type ScreenModeDeps, ScreenModePage } from '../features/screens/screenMode/ScreenMode';
@@ -18,6 +19,7 @@ import {
   type EndpointKeyUnavailableReason,
   loadOrCreateEndpointKey,
 } from './keys';
+import { SignOutFailedGate } from './SignOutFailedGate';
 import { readScreenMode, writeScreenMode } from './screenModeStore';
 import { ConnectionGate } from './screens';
 
@@ -33,7 +35,7 @@ export function ScreenModeRoot({
   onLeave: () => void;
 }) {
   const [key, setKey] = useState<EndpointKey | null>(null);
-  const [noKey, setNoKey] = useState<EndpointKeyUnavailableReason | null>(null);
+  const [noKey, setNoKey] = useState<EndpointKeyUnavailableReason | 'forgetFailed' | null>(null);
   const [round, setRound] = useState(0);
   useEffect(() => {
     void round;
@@ -47,6 +49,12 @@ export function ScreenModeRoot({
       live = false;
     };
   }, [round]);
+  const forgetScreen = useCallback(() => {
+    void deleteEndpointKey('screen').then(
+      () => setRound((n) => n + 1),
+      () => setNoKey('forgetFailed'),
+    );
+  }, []);
   const deps = useMemo<ScreenModeDeps | null>(() => {
     if (!key) return null;
     const open = (as: 'enrol' | 'screen') => {
@@ -73,23 +81,20 @@ export function ScreenModeRoot({
       // A removed screen's key was revoked: a new one to become a screen again.
       onRemoved: () => {
         setKey(null);
-        void deleteEndpointKey('screen').then(() => setRound((n) => n + 1));
+        forgetScreen();
       },
     };
-  }, [key, connect, whombat, onLeave]);
+  }, [key, connect, whombat, onLeave, forgetScreen]);
   // Said, as on the person's own sign-in: an older software key isn't used here, and the screen starts again only when
   // someone chooses to forget it.
+  if (noKey === 'forgetFailed') return <SignOutFailedGate onRetry={forgetScreen} />;
   if (noKey === 'weakKey')
     return (
       <ConnectionGate
         title={COPY.connection.weakKeyTitle}
         text={COPY.connection.weakKey}
         actions={
-          <Button
-            variant="primary"
-            size="lg"
-            onClick={() => void deleteEndpointKey('screen').then(() => setRound((n) => n + 1))}
-          >
+          <Button variant="primary" size="lg" onClick={forgetScreen}>
             {COPY.connection.weakKeyForget}
           </Button>
         }

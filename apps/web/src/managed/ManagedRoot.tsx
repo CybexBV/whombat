@@ -126,6 +126,7 @@ import { PASSKEY_NUDGE, PASSKEYS, webAuthnExists } from './passkeyEnv';
 import { signInFailure } from './passkeys';
 import { PERSONAL_LIST } from './personalPasskey';
 import { createOpening, prepareOpening } from './prepareOpening';
+import { SignOutFailedGate } from './SignOutFailedGate';
 import {
   ConnectionGate,
   DeleteAccountScreen,
@@ -182,7 +183,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   const [cloud, setCloud] = useState<ControlSession | null | 'loading'>(
     () => cloudSessionCache.read() ?? 'loading',
   );
-  const [key, setKey] = useState<EndpointKey | null | 'unsupported' | 'weakKey'>(null);
+  const [key, setKey] = useState<EndpointKey | null | 'unsupported' | 'weakKey' | 'forgetFailed'>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   // “Look around without a Whombat” from the sign-in page (docs/app/decisions/look-around.md); Leave comes back.
   const [lookAround, setLookAround] = useState(false);
@@ -302,7 +303,12 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
 
   // Set up again after this browser was removed (AP-39): the revoked key is discarded and a new one made.
   const rekey = useCallback(async () => {
-    await deleteEndpointKey();
+    try {
+      await deleteEndpointKey();
+    } catch {
+      setKey('forgetFailed');
+      return;
+    }
     setKey(await loadOrCreateEndpointKey().catch(() => 'unsupported' as const));
   }, []);
 
@@ -481,6 +487,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   // Home's sign-in page without its link (opened again, or the link's fragment lost): Home's front door.
   if (url.pathname === HOME_VERIFY_PATH) return <ReplaceTo to={HOME_ENTRY_PATH} />;
   if (cloud === 'loading' || key === null) return null;
+  if (key === 'forgetFailed') return <SignOutFailedGate onRetry={() => void rekey()} />;
   if (key === 'weakKey')
     return (
       <ConnectionGate

@@ -11,3 +11,4 @@
 - [Home] You can include a zip of Home Assistant’s configuration folder from your phone or computer and review it before bringing it in.
 - Remote help tells you when you’ll need your shared passkey to confirm.
 - If your browser can’t ask for a passkey, sign-in explains how to continue.
+- If your browser can’t forget its sign-in, Whombat tells you and lets you try again.
