@@ -11,8 +11,8 @@ import type { ProductStart } from './start';
 
 /** From index.ts, before anything else: shares from other apps (AP-715) are held from the start, before anyone signs in. */
 export function bootWhombat(): void {
-  // Whombat bundles daily Inbox paintings and alternate agent looks; Home builds omit `boot/whombat.tsx` and keep
-  // only Dusty's own art.
+  // Whombat registers Dusty's art, daily Inbox paintings and alternate agent looks; Home omits `boot/whombat.tsx`
+  // and bundles none of the assistant's WebP art.
   registerAvatarArt({
     figure(pose, look) {
       const daily = require('../avatars/dailyFiles') as typeof import('../avatars/dailyFiles');

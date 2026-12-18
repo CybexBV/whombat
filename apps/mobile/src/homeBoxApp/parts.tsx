@@ -11,15 +11,7 @@ import { View } from 'react-native';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { HomeMark, mixColor, useHomeTint } from '../ui/HomeMark';
-import {
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Globe,
-  KeyRound,
-  type LucideIcon,
-  Smartphone,
-} from '../ui/icons';
+import { Check, ChevronDown, ChevronUp, Globe, KeyRound, type LucideIcon, Smartphone } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
 import { WhombatLogo } from '../ui/WhombatLogo';
 

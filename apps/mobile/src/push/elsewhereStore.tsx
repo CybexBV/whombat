@@ -70,27 +70,29 @@ function useLegacyHomeSenders() {
 /** Home reads its own registrations again whenever the shade changes (a new home may have just sent). */
 const useHomeSenders: (shade: readonly ShadeNotification[]) => readonly HomeSender[] | null =
   process.env.EXPO_PUBLIC_WHOMBAT_PRODUCT === 'home'
-    ? (shade) => {
+    ? (() => {
         const { useHomeDevice } = require('../homeBoxApp/device') as typeof import('../homeBoxApp/device');
-        const store = useHomeDevice()?.push?.store ?? null;
-        const [senders, setSenders] = useState<readonly HomeSender[]>(NO_SENDERS);
-        // biome-ignore lint/correctness/useExhaustiveDependencies: `shade` is the word that something new may have come.
-        useEffect(() => {
-          if (!store) return;
-          let live = true;
-          store.senders().then(
-            (next) => {
-              if (!live) return;
-              setSenders((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
-            },
-            () => {},
-          );
-          return () => {
-            live = false;
-          };
-        }, [store, shade]);
-        return senders;
-      }
+        return function useLiveHomeSenders(shade: readonly ShadeNotification[]): readonly HomeSender[] {
+          const store = useHomeDevice()?.push?.store ?? null;
+          const [senders, setSenders] = useState<readonly HomeSender[]>(NO_SENDERS);
+          // biome-ignore lint/correctness/useExhaustiveDependencies: `shade` is the word that something new may have come.
+          useEffect(() => {
+            if (!store) return;
+            let live = true;
+            store.senders().then(
+              (next) => {
+                if (!live) return;
+                setSenders((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
+              },
+              () => {},
+            );
+            return () => {
+              live = false;
+            };
+          }, [store, shade]);
+          return senders;
+        };
+      })()
     : useLegacyHomeSenders;
 
 /**

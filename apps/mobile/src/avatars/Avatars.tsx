@@ -9,7 +9,6 @@ import { memo } from 'react';
 import { type ImageStyle, View, type ViewStyle } from 'react-native';
 import { useTheme } from '../theme/theme';
 import { GitBranch, type LucideIcon, MessageSquare, Workflow } from '../ui/icons';
-import { dustyAvatarSource } from './dustyFiles';
 import { HumanAvatar, type HumanAvatarProps } from './HumanAvatar';
 import { registeredAvatarArt } from './lookResolver';
 import { usePhotoSource } from './photo';
@@ -50,14 +49,13 @@ export const WhombatAvatar = memo(function WhombatAvatar({
   style,
 }: WhombatAvatarProps) {
   const around = useAgentLook();
-  if (silhouette)
-    return <View style={[{ width: size, height: size }, style]} importantForAccessibility="no" />;
+  const source = silhouette
+    ? null
+    : (registeredAvatarArt()?.avatar(state, size, crop, look ?? around) ?? null);
+  if (!source) return <View style={[{ width: size, height: size }, style]} importantForAccessibility="no" />;
   return (
     <PictureView
-      source={
-        registeredAvatarArt()?.avatar(state, size, crop, look ?? around) ??
-        dustyAvatarSource(state, size, crop)
-      }
+      source={source}
       // A row's margins, never `overflow: scroll`, which images don't take.
       style={[{ width: size, height: size }, style as ImageStyle | undefined]}
       contentFit="contain"

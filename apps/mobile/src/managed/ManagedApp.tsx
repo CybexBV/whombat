@@ -51,7 +51,6 @@ import { AllWhombatsHost } from '../all/host';
 import { QUERY_CACHE_NAME } from '../data/queryPersist';
 import { deviceBox } from '../data/secureBoxNative';
 import { LookAround } from '../demo/LookAround';
-import { secretHomePhonePushStore } from '../push/homePushStore';
 import { useI18n } from '../i18n';
 import {
   clearCloudStatusWidget,
@@ -62,6 +61,7 @@ import { forwardHomeLink } from '../navigation/homeForward';
 import { prefetchNavigation } from '../navigation/useNavigationPersistence';
 import { pickApplianceForPushTap } from '../push/elsewhere';
 import { loadLegacyHomeSenders, pushAddress } from '../push/elsewhereStore';
+import { secretHomePhonePushStore } from '../push/homePushStore';
 import { createTapRouter, tapAddress } from '../push/legacyTaps';
 import { phoneNotifications } from '../push/phoneNotifications';
 import { initialNotificationUrl, onNotificationTap } from '../push/taps';

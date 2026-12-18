@@ -39,6 +39,7 @@ import { fitTicks } from './chartTicks';
 import type { ChartSwatch, HostReadout } from './hostStatus';
 
 export { fitTicks };
+
 import { personInitial } from './serviceSlots';
 import { type LinkRun, linkRun, type PhoneThingTab } from './thingPage';
 

@@ -21,9 +21,11 @@ function leftOut(name: 'homeOnly' | 'workOnly'): string[] {
   return [...list.matchAll(/'([^']+)'/g)].map((m) => m[1] ?? '');
 }
 
-/** Whombat Home's own start, pages, phone services and key: never in Whombat. */
+/** Whombat Home's own start, pages, phone services, demo and key: never in Whombat. */
 const HOME_CODE = [
   'src/boot/home.tsx',
+  'src/demo/HomeDemoRoot.tsx',
+  'src/demo/HomeDemoHomes.ts',
   'src/homeBoxApp/',
   'src/homePresence/',
   'src/live/HomeWidgetTaps.tsx',
@@ -35,6 +37,7 @@ const WHOMBAT_CODE = [
   'src/boot/whombat.tsx',
   'src/managed/ManagedApp.tsx',
   'src/managed/ApplianceRoot.tsx',
+  'src/managed/usePush.ts',
   'src/navigation/RootNavigator.tsx',
   'src/navigation/ShareIntentBridge.tsx',
   'src/navigation/routes.ts',
@@ -43,11 +46,18 @@ const WHOMBAT_CODE = [
   'src/screens/feedback.ts',
   'src/all/',
   'src/voice/',
-  'src/demo/',
+  'src/demo/DemoRoot.tsx',
+  'src/demo/LookAround.tsx',
+  'src/demo/CommunityDemo.tsx',
+  'src/demo/session.ts',
   'src/avatars/dailyFiles.ts',
+  'src/avatars/dustyFiles.ts',
+  'src/avatars/figureFiles.ts',
+  'src/avatars/files.ts',
   'src/avatars/lookFiles.ts',
   'src/data/shareInbox.ts',
   'src/data/dashboard.ts',
+  'src/data/hostStatus.ts',
   'src/data/nativeMenu.ts',
   'src/managed/HostCharts.tsx',
   'src/managed/BackupsOverview.tsx',
@@ -75,10 +85,10 @@ function filesOf(from: string, spec: string): string[] {
 }
 
 /** What a file loads when it runs: imports that aren't types only, `export … from`, `require(…)` and `import(…)`. */
-function loads(file: string, product?: AppProduct): string[] {
+function loads(file: string, product?: AppProduct, release = false): string[] {
   // Comment lines go first: a comment that names a module loads nothing.
   const source = readFileSync(file, 'utf8').replace(/^\s*(?:\/\/|\/?\*).*$/gm, '');
-  const code = product ? keptFor(source, product) : source;
+  const code = product ? keptFor(source, product, { release }) : source;
   const specs: string[] = [];
   for (const m of code.matchAll(/^\s*(?:import|export)\s+(type\s+)?([^;]*?)\s*from\s*['"]([^'"]+)['"]/gms)) {
     const clause = (m[2] ?? '').trim();
@@ -105,7 +115,12 @@ interface Walk {
 }
 
 /** The app's own files and the modules they load, from `entries`, following this build’s side of each product switch. */
-function walk(entries: string[], product?: AppProduct, skip: (spec: string) => boolean = () => false): Walk {
+function walk(
+  entries: string[],
+  product?: AppProduct,
+  skip: (spec: string) => boolean = () => false,
+  release = false,
+): Walk {
   const files = new Map<string, string | null>();
   const modules = new Map<string, string>();
   const queue = entries.map((e) => join(APP, e)).filter((f) => existsSync(f));
@@ -113,7 +128,7 @@ function walk(entries: string[], product?: AppProduct, skip: (spec: string) => b
   while (queue.length > 0) {
     const file = queue.shift() as string;
     const here = relative(APP, file);
-    for (const spec of loads(file, product)) {
+    for (const spec of loads(file, product, release)) {
       if (skip(spec)) continue;
       if (!spec.startsWith('.')) {
         if (!modules.has(spec)) modules.set(spec, here);
@@ -191,7 +206,9 @@ describe('each app loads only its own code', () => {
   });
 
   it('keeps fixture and demo modules out of the release Home product entry', () => {
-    const w = walk(['src/homeBoxApp/HomeProductApp.tsx'], 'home');
-    expect(reached(w, ['src/fixtures/', 'src/demo/'], workOnly)).toEqual([]);
+    const entry = walk(['src/homeBoxApp/HomeProductApp.tsx'], 'home', undefined, true);
+    expect(reached(entry, ['src/fixtures/', 'src/demo/'], workOnly)).toEqual([]);
+    const boot = walk(['src/boot/home.tsx'], 'home', undefined, true);
+    expect(reached(boot, ['src/fixtures/', 'src/demo/'], workOnly)).toEqual([]);
   });
 });

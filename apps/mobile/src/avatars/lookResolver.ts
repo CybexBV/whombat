@@ -1,7 +1,7 @@
 /**
- * Optional product hook for avatar art (`DustyFigure`, `WhombatAvatar`).
- * Whombat registers its daily paintings and alternate agent looks at startup (`boot/whombat.tsx`), while Whombat Home
- * falls back directly to Dusty's figures and bust art without bundling Whombat-only art assets.
+ * Optional product hook for assistant avatar art (`DustyFigure`, `WhombatAvatar`).
+ * Whombat registers Dusty's art, daily paintings and alternate agent looks at startup (`boot/whombat.tsx`), while
+ * Whombat Home (which has no assistant) leaves it unset so Home builds bundle no assistant WebP art.
  */
 import type { AvatarCrop, AvatarLook, FaceState } from '@whombat/avatars';
 import type { DailyFigure } from '@whombat/avatars/daily';
