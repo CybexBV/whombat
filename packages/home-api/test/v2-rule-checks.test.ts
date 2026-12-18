@@ -21,6 +21,19 @@ const person = (role: 'owner' | 'admin' | 'member') => ({ who: 'person', role })
 const ROWS = Object.values(RULE_CHECK_ROWS);
 
 describe('Home API 2.14: rule checks', () => {
+  it('only lets the owner acknowledge uncertain control explicitly from 2.45', () => {
+    const input = { rule: RULE_CHECK_ROWS.wind.rule, on: true, confirmOwnership: true };
+    expect(readCall('home_box', 'rules.switch', input, 44, 45).ok).toBe(false);
+    expect(readCall('home_box', 'rules.switch', input, 45, 44).ok).toBe(false);
+    expect(readCall('home_box', 'rules.switch', { ...input, on: false }, 45, 45).ok).toBe(false);
+    expect(readCall('home_box', 'rules.switch', input, 45, 45)).toMatchObject({ ok: true, input });
+    expect(askerRefusal('rules.switch', person('admin'), input)).toEqual({
+      code: 'not_allowed',
+      need: 'owner',
+    });
+    expect(askerRefusal('rules.switch', person('owner'), input)).toBeNull();
+  });
+
   it('is 2.14: the check is an admin’s to read, and taking over anyway the owner’s', () => {
     expect(HOME_RULE_CHECKS_MINOR).toBe(14);
     const { input } = CALL_EXAMPLES['rules.check'];

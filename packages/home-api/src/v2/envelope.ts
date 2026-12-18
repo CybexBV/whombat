@@ -49,7 +49,7 @@ import {
   type SceneSet,
   sceneSetsUse28,
 } from './rules.js';
-import { SharedTargetsInput } from './targets.js';
+import { HOME_NATIVE_CONTROL_MINOR, SharedTargetsInput } from './targets.js';
 import { HOME_WATER_FLOW_MINOR, waterFlowInputAt } from './workflows-water-flow.js';
 
 export { HOME_CALL_NAME_RE, HomeCallNameText } from '../envelope.js';
@@ -103,6 +103,13 @@ export function readCall(
     if (sets && sceneSetsUse28(sets)) {
       return { ok: false, error: { code: 'invalid_input', paths: ['sets'] } };
     }
+  }
+  if (
+    call === 'rules.switch' &&
+    'confirmOwnership' in parsed.data &&
+    (agreedMinor < HOME_NATIVE_CONTROL_MINOR || !parsed.data.on)
+  ) {
+    return { ok: false, error: { code: 'invalid_input', paths: ['confirmOwnership'] } };
   }
   if (call === 'rules.switch' && agreedMinor < HOME_RULE_CHECKS_MINOR) {
     if ((parsed.data as { anyway?: boolean }).anyway !== undefined) {

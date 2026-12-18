@@ -618,6 +618,8 @@ export const RuleProblem = z.discriminatedUnion('problem', [
   z.object({ problem: z.literal('needs_place') }),
   z.object({
     problem: z.literal('counterpart'),
+    /** 2.45. A paused takeover, even if an earlier handback also failed. */
+    ownerDecides: z.literal(true).optional(),
     entity: HaCounterpartId,
     why: z.enum(['not_connected', 'unreachable', 'refused', 'not_found']),
   }),
@@ -734,7 +736,7 @@ export const RuleSaveInput = z.strictObject({ draft: RuleDraftId });
 /**
  * Switch a rule on or off. Home asks Home Assistant to stop the counterparts first. Uncertain ownership leaves
  * the affected rules off and answers `home_assistant`. From 2.45, only an owner who has seen this problem may
- * take over the same rules and counterparts with `anyway`. Accepting an unmatched check before the problem
+ * take over the same rules and counterparts with `confirmOwnership`. Accepting an unmatched check before the problem
  * appeared cannot settle ownership. When switched off, Home stops locally and asks Home Assistant to resume
  * what it used to run. From 2.14 a rule in a `group` switches with the group and an unmatched check answers
  * `check_needed` unless the owner says `anyway` (`rule-checks.ts`).
@@ -743,13 +745,15 @@ export const RuleSwitchInput = z.strictObject({
   rule: RuleId,
   on: z.boolean(),
   anyway: z.boolean().optional(),
+  /** 2.45. Accept possible simultaneous control by Home Assistant after Home has raised the problem. */
+  confirmOwnership: z.literal(true).optional(),
 });
 
 /** The least role `rules.switch` needs for this input: taking over without a matched check (`anyway`) is the owner's. */
 export function rulesSwitchNeed(input: unknown): 'owner' | 'admin' {
-  return typeof input === 'object' && input !== null && (input as { anyway?: unknown }).anyway === true
-    ? 'owner'
-    : 'admin';
+  if (typeof input !== 'object' || input === null) return 'admin';
+  const ask = input as { anyway?: unknown; confirmOwnership?: unknown };
+  return ask.anyway === true || ask.confirmOwnership === true ? 'owner' : 'admin';
 }
 
 /** Delete a rule: switched off first, so its counterparts in Home Assistant are on again. */

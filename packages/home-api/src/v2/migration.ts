@@ -277,6 +277,8 @@ export type TakeOverState = z.infer<typeof TakeOverState>;
 
 /** What kept Home Assistant from switching: which of Home's rules, its counterpart, and why (as a rule's problem). */
 export const TakeOverProblem = z.object({
+  /** 2.45. This is a paused takeover. It requires a decision, even on a previously completed move. */
+  ownerDecides: z.literal(true).optional(),
   rule: RuleId,
   entity: HaCounterpartId,
   why: z.enum(['not_connected', 'unreachable', 'refused', 'not_found']),

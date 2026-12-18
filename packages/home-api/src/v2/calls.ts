@@ -844,7 +844,7 @@ export const HOME_CALLS = {
   /**
    * From 2.14 the owner's with `anyway` (taking over without a matched check, `rule-checks.ts`). From 2.28 switching on
    * names the review the person saw and answers the grant it stored. From 2.45 an owner may also confirm
-   * the unresolved ownership problem Home showed for this exact switch with `anyway`.
+   * the unresolved ownership problem Home showed for this exact switch with `confirmOwnership`.
    */
   'rules.switch': {
     ...read(RuleSwitchReviewedInput, RuleSwitchOutput),
