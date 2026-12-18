@@ -7,7 +7,7 @@
  */
 import { accountPageWords, type ControlApi, ControlError } from '@whombat/client/managed';
 import { type ReactNode, useState } from 'react';
-import { Pressable } from 'react-native';
+import { Linking, Pressable } from 'react-native';
 import { act } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryStore, STORAGE_KEYS } from '../lib/kv';
@@ -137,6 +137,17 @@ beforeEach(() => {
 });
 afterEach(async () => {
   for (const drawn of drawing.splice(0)) await drawn.unmount();
+});
+
+it('keeps the Home account page when opening billing on Android', async () => {
+  const open = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  try {
+    const { drawn } = await draw();
+    await button(drawn, A.billing).press();
+    expect(open).toHaveBeenCalledWith(expect.stringMatching(/\/account\?app=home$/));
+  } finally {
+    open.mockRestore();
+  }
 });
 
 describe('Delete account on the Account screen', () => {

@@ -26,3 +26,4 @@
 - [Home] If Android can’t open the browser for a question or a Home Assistant move, you can try again.
 - [Home] You can download Whombat Home for Android from the website. Test versions are marked Beta.
 - [Home] You can close the passkey prompt and try again without getting a connection warning.
+- [Home] On Android, opening billing takes you to your Whombat Home account page.

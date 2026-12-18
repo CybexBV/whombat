@@ -16,6 +16,7 @@ import {
 import { type ComponentType, useEffect, useState } from 'react';
 import { BackHandler, Linking, View } from 'react-native';
 import { useI18n } from '../i18n';
+import { IS_HOME } from '../product';
 import { SettingsPage } from '../settings/SettingsPageFrame';
 import { useSignOut } from '../settings/useSignOut';
 import { ExternalLink } from '../ui/icons';
@@ -157,7 +158,7 @@ function Account({ from }: { from?: { back: string; onBack: () => void } }) {
               title={words.billing}
               body={words.billingMeta}
               label={words.billing}
-              onPress={() => void Linking.openURL(accountSiteUrl('/account'))}
+              onPress={() => void Linking.openURL(accountSiteUrl(IS_HOME ? '/account?app=home' : '/account'))}
             />
           ) : null}
         </Card>
