@@ -13,7 +13,7 @@ import { monoFigureParts } from '@whombat/client/i18n';
 import { type ReactNode, useState } from 'react';
 import { type AccessibilityActionEvent, type GestureResponderEvent, View } from 'react-native';
 import Svg, { Circle, Line, Path, Text as SvgText, TSpan } from 'react-native-svg';
-import { fitTicks } from '../data/dashboard';
+import { fitTicks } from '../data/chartTicks';
 import {
   areaPath,
   bandAtX,
@@ -30,6 +30,9 @@ import {
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
+import { swatchColor } from '../ui/swatchColor';
+
+export { swatchColor };
 
 const AXIS_FONT = textMetrics({ size: 11, family: 'mono' }).fontFamily;
 const AXIS_PLAIN_FONT = textMetrics({ size: 11, family: 'sans' }).fontFamily;
@@ -51,23 +54,6 @@ function axisFigures(word: string): ReactNode {
 }
 /** An axis letter's width (11 DM Mono, 0.6em). */
 const AXIS_CHAR = 6.6;
-
-type Theme = ReturnType<typeof useTheme>;
-
-/** A swatch's colour in this theme: a chart colour, or the warning, serious or muted ink; none is muted. */
-export function swatchColor(theme: Theme, swatch: HostSwatch): string {
-  switch (swatch) {
-    case 'warn':
-      return theme.colors.warn;
-    case 'bad':
-      return theme.colors.bad;
-    case 'mut':
-    case null:
-      return theme.colors.mut;
-    default:
-      return theme.chart[swatch];
-  }
-}
 
 /** A swatch's colour in this theme. */
 function useSwatch(): (swatch: HostSwatch) => string {

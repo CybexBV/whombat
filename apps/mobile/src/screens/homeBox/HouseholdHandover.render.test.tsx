@@ -45,7 +45,7 @@ import { HouseholdSettingsPart } from './HouseholdSettings';
 vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));
 // The move's Home Assistant mark is drawn with react-native-svg, which a test doesn't load.
 vi.mock('../../ui/BrandMark', () => ({ BrandMark: () => null }));
-vi.mock('../../navigation/hooks', () => ({
+vi.mock('../../navigation/appNavigation', () => ({
   useAppNavigation: () => ({ navigate: () => {}, goBack: () => {}, canGoBack: () => true }),
 }));
 // The page's frame (its back row, the Places button and the room at the bottom) is every page's; drawn plainly here.

@@ -9,7 +9,6 @@ import { pushFromCode } from '@whombat/client/managed';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 import { type ShadeNotification, WhombatLive } from '../../modules/whombat-live';
-import { useHomeDevice } from '../homeBoxApp/device';
 import { PRODUCT } from '../product';
 import {
   type ElsewhereCounts,
@@ -69,28 +68,30 @@ function useLegacyHomeSenders() {
 }
 
 /** Home reads its own registrations again whenever the shade changes (a new home may have just sent). */
-function useLiveHomeSenders(shade: readonly ShadeNotification[]): readonly HomeSender[] {
-  const store = useHomeDevice()?.push?.store ?? null;
-  const [senders, setSenders] = useState<readonly HomeSender[]>(NO_SENDERS);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `shade` is the word that something new may have come.
-  useEffect(() => {
-    if (!store) return;
-    let live = true;
-    store.senders().then(
-      (next) => {
-        if (!live) return;
-        setSenders((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
-      },
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [store, shade]);
-  return senders;
-}
-
-const useHomeSenders = PRODUCT === 'home' ? useLiveHomeSenders : useLegacyHomeSenders;
+const useHomeSenders: (shade: readonly ShadeNotification[]) => readonly HomeSender[] | null =
+  process.env.EXPO_PUBLIC_WHOMBAT_PRODUCT === 'home'
+    ? (shade) => {
+        const { useHomeDevice } = require('../homeBoxApp/device') as typeof import('../homeBoxApp/device');
+        const store = useHomeDevice()?.push?.store ?? null;
+        const [senders, setSenders] = useState<readonly HomeSender[]>(NO_SENDERS);
+        // biome-ignore lint/correctness/useExhaustiveDependencies: `shade` is the word that something new may have come.
+        useEffect(() => {
+          if (!store) return;
+          let live = true;
+          store.senders().then(
+            (next) => {
+              if (!live) return;
+              setSenders((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
+            },
+            () => {},
+          );
+          return () => {
+            live = false;
+          };
+        }, [store, shade]);
+        return senders;
+      }
+    : useLegacyHomeSenders;
 
 /**
  * What waits on this app's other boxes: in Whombat its other Whombats, seen from the open one (`device`); in Whombat

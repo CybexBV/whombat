@@ -32,7 +32,7 @@ import { useTheme } from '../theme/theme';
 import { FileIcon, type LucideIcon, Printer, Square, SquareCheck, UserKey } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
-import { Tag } from './BackupsOverview';
+import { Tag } from './Tag';
 import {
   backupPhoneText,
   initialKitWays,

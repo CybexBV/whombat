@@ -41,7 +41,7 @@ import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import type { RootStackParamList } from '../navigation/routes';
 import { HomeCard, HomeCardHead, HomeSmallButton, useHomeOptions } from '../screens/homeBox/parts';
-import { SettingsPage } from '../settings/SettingsPages';
+import { SettingsPage } from '../settings/SettingsPageFrame';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Cable, ChevronDown, ChevronUp } from '../ui/icons';

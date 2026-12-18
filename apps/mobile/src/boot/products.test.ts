@@ -24,22 +24,34 @@ function leftOut(name: 'homeOnly' | 'workOnly'): string[] {
 /** Whombat Home's own start, pages, phone services and key: never in Whombat. */
 const HOME_CODE = [
   'src/boot/home.tsx',
-  'src/homeBoxApp/HomeProductApp.tsx',
-  'src/homeBoxApp/HomeOnlyRoot.tsx',
-  'src/homeBoxApp/native.ts',
+  'src/homeBoxApp/',
   'src/homePresence/',
   'src/live/HomeWidgetTaps.tsx',
   'src/managed/HomeOnlyPages.tsx',
-  'src/screens/homeBox/HomeScreen.tsx',
+  'src/screens/homeBox/',
 ];
-/** Whombat's own start, its managed app, navigator, demo world and share capture: never in Whombat Home. */
+/** Whombat's own start, its managed app, navigator, demo world, work areas and art: never in Whombat Home. */
 const WHOMBAT_CODE = [
   'src/boot/whombat.tsx',
   'src/managed/ManagedApp.tsx',
   'src/managed/ApplianceRoot.tsx',
   'src/navigation/RootNavigator.tsx',
   'src/navigation/ShareIntentBridge.tsx',
-  'src/demo/DemoRoot.tsx',
+  'src/navigation/routes.ts',
+  'src/navigation/hooks.ts',
+  'src/settings/SettingsPages.tsx',
+  'src/screens/feedback.ts',
+  'src/all/',
+  'src/voice/',
+  'src/demo/',
+  'src/avatars/dailyFiles.ts',
+  'src/avatars/lookFiles.ts',
+  'src/data/shareInbox.ts',
+  'src/data/dashboard.ts',
+  'src/data/nativeMenu.ts',
+  'src/managed/HostCharts.tsx',
+  'src/managed/BackupsOverview.tsx',
+  'src/ui/places.tsx',
 ];
 
 const EXTENSIONS = [
@@ -176,5 +188,10 @@ describe('each app loads only its own code', () => {
     const w = walk(['src/boot/home.tsx'], 'home');
     expect(w.files.has('src/homePresence/tasks.ts')).toBe(true);
     expect(reached(w, WHOMBAT_CODE, workOnly)).toEqual([]);
+  });
+
+  it('keeps fixture and demo modules out of the release Home product entry', () => {
+    const w = walk(['src/homeBoxApp/HomeProductApp.tsx'], 'home');
+    expect(reached(w, ['src/fixtures/', 'src/demo/'], workOnly)).toEqual([]);
   });
 });

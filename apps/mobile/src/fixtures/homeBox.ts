@@ -14,6 +14,7 @@ import {
   type FakeHomeBoxWorld,
   fakeHomeBoxApi,
 } from '@whombat/client/home-box/fake';
+import { registerDemoHomeBox } from '../managed/useHomeBox';
 
 export interface DemoHomeBox {
   api: HomeBoxApi;
@@ -65,3 +66,5 @@ export function demoHomeBox(options: { owner: string; now?: () => Date }): DemoH
   demo = made;
   return made;
 }
+
+registerDemoHomeBox(demoHomeBox);

@@ -23,10 +23,28 @@ import {
 import type { FinanceArchiveFolder } from '@whombat/core/contracts';
 import type { ConversationFilesTarget } from '../data/files';
 import { INBOX_TAB } from '../data/shell';
-import { mobileTranslator } from '../i18n/translate';
 import { movedPartPath, pageAppPath } from '../settings/pages';
 import { type AccountPage, connectionsScreenUrl, legacyConnectionsTabUrl } from './connectionLinks';
 import { type DashParams, homeBoxScreenUrl, homeJoinScreenUrl } from './homeLinks';
+import {
+  APP_SCHEME,
+  backButtonLabel,
+  notificationUrl,
+  type PushTap,
+  parsePushTapUrl,
+  pushTapUrl,
+  urlFromPushData,
+} from './pushTapUrl';
+
+export {
+  APP_SCHEME,
+  backButtonLabel,
+  notificationUrl,
+  type PushTap,
+  parsePushTapUrl,
+  pushTapUrl,
+  urlFromPushData,
+};
 
 /**
  * The bar's tabs (one-layout-android.md, `data/shell.ts`): Chat, Inbox, Automations, Settings. `ChatRoom` is the Chat
@@ -598,7 +616,6 @@ export function routeForLink(
 }
 
 /** Deep links (`whombat://approvals/12`) for notifications and the settings "open" actions. */
-export const APP_SCHEME = 'whombat';
 export const LINKING_PREFIXES = [`${APP_SCHEME}://`];
 
 export const LINKING_SCREENS = {
@@ -1389,31 +1406,6 @@ export function parseNotificationUrl(url: string | null | undefined): OpenedNoti
   };
 }
 
-/** The URL an inbox notification should open, for platforms where the app builds it (iOS taps). */
-export function notificationUrl(input: {
-  path: string;
-  burrow: string;
-  notificationId: string | null;
-}): string {
-  const q = [
-    `path=${encodeURIComponent(input.path)}`,
-    `burrow=${encodeURIComponent(input.burrow)}`,
-    ...(input.notificationId ? [`notification=${encodeURIComponent(input.notificationId)}`] : []),
-  ];
-  return `${APP_SCHEME}://open?${q.join('&')}`;
-}
-
-/**
- * A tapped managed push (content-free, MA-10): `whombat://push?kind=…&ref=…`. It names only a generic kind and an
- * opaque ref; what to open is decided from the session (`pushTarget` in `@whombat/client/managed`).
- */
-export interface PushTap {
-  kind: string;
-  ref: string;
-  /** Which Whombat sent it, as this phone's code for it (`pushFromCode`); absent from an older control. */
-  from?: string;
-}
-
 /**
  * Where a managed push's tap goes when the Whombat names no screen for it (`push.resolve` answered `not_found`, or
  * couldn't be asked): a push about the Whombat itself (`security`: the desk screen asking to unlock, a passkey made)
@@ -1422,60 +1414,4 @@ export interface PushTap {
 export function pushTapFallback(kind: string): 'whombat' | 'inbox' {
   if (kind === 'security') return 'whombat';
   return 'inbox';
-}
-
-export function pushTapUrl(tap: PushTap): string {
-  const from = tap.from ? `&from=${encodeURIComponent(tap.from)}` : '';
-  return `${APP_SCHEME}://push?kind=${encodeURIComponent(tap.kind)}&ref=${encodeURIComponent(tap.ref)}${from}`;
-}
-
-export function parsePushTapUrl(url: string | null | undefined): PushTap | null {
-  const prefix = `${APP_SCHEME}://push?`;
-  if (!url?.startsWith(prefix)) return null;
-  const params = new Map<string, string>();
-  for (const pair of url.slice(prefix.length).split('&')) {
-    const [k, v] = queryPair(pair);
-    if (k) params.set(queryPart(k), queryPart(v));
-  }
-  const kind = params.get('kind');
-  const ref = params.get('ref');
-  // The ref is opaque, 22–43 base64url characters (CT-32); anything else is not ours.
-  if (!kind || !/^[a-z]{1,20}$/.test(kind) || !ref || !/^[A-Za-z0-9_-]{22,43}$/.test(ref)) return null;
-  // Which Whombat sent it: 22 base64url characters; anything else is left out and the tap opens on the open Whombat.
-  const from = params.get('from');
-  return { kind, ref, ...(from && /^[A-Za-z0-9_-]{22}$/.test(from) ? { from } : {}) };
-}
-
-/** iOS: the URL for a tapped push's data, or null when it is not a Whombat push. */
-export function urlFromPushData(data: unknown): string | null {
-  if (!data || typeof data !== 'object') return null;
-  // A managed Whombat's APNs push carries `w: {kind, ref, from}` (control's generic alert).
-  const w = (data as { w?: unknown }).w;
-  if (w && typeof w === 'object') {
-    const { kind, ref, from } = w as Record<string, unknown>;
-    if (typeof kind === 'string' && typeof ref === 'string') {
-      const url = pushTapUrl({ kind, ref, ...(typeof from === 'string' && from ? { from } : {}) });
-      return parsePushTapUrl(url) ? url : null;
-    }
-  }
-  const { path, burrow, notificationId } = data as Record<string, unknown>;
-  if (typeof path !== 'string' || !path) return null;
-  return notificationUrl({
-    path,
-    burrow: typeof burrow === 'string' ? burrow : '',
-    notificationId: typeof notificationId === 'string' && notificationId ? notificationId : null,
-  });
-}
-
-/**
- * What TalkBack says for a “‹ …” button: “Back to Inbox”, or just “Back” when the button names no place
- * (its label is “Back” itself).
- */
-export function backButtonLabel(label: string, locale?: string): string {
-  const place = label.trim();
-  const { t } = mobileTranslator(locale);
-  const back = t('managed.back');
-  return !place || place.toLowerCase() === 'back' || place === back
-    ? back
-    : t('navigation.backTo', { place });
 }

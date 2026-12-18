@@ -5,21 +5,15 @@
  * before Home changes anything. The phone only opens that page, after saying what happens there, and reads the home
  * again when the person is back. Whombat has no Home: under a suggestion it says where it is reviewed.
  */
-import {
-  type HomeAskStart,
-  type HomeThread,
-  homeMayAsk,
-  homeQuestionWords,
-  homeSuggestionNote,
-} from '@whombat/client/home-box-app';
-import type { ApplianceSession } from '@whombat/client/session';
+import { type HomeAskStart, homeMayAsk, homeQuestionWords } from '@whombat/client/home-box-app';
 import { useI18n } from '../i18n';
-import { Text } from '../theme/Text';
-import { useTheme } from '../theme/theme';
+import { HomeSuggestion } from '../ui/HomeSuggestion';
 import { Button } from '../ui/primitives';
 import { HomeWebHandoffSheet } from './HomeQuestionHandoff';
 import { useHomeBoxScope } from './here';
 import { useHomeWebHandoff } from './questionHost';
+
+export { HomeSuggestion };
 
 /** Home → the website's page of the same home, where the person asks their own Whombat in private Chat. */
 export function HomeAsk({ start }: { start: HomeAskStart }) {
@@ -35,19 +29,4 @@ export function HomeAsk({ start }: { start: HomeAskStart }) {
       <HomeWebHandoffSheet web={web} />
     </>
   );
-}
-
-/**
- * Under a reply that suggests a change to a home, in Whombat: where the person reviews it. Only the app or tab that
- * asked holds the review, and Whombat holds none.
- */
-export function HomeSuggestion({ thread }: { thread: HomeThread; session?: ApplianceSession }) {
-  const { rawLocale } = useI18n();
-  const theme = useTheme();
-  const note = homeSuggestionNote(thread, rawLocale);
-  return note ? (
-    <Text size={14} color={theme.colors.mut}>
-      {note}
-    </Text>
-  ) : null;
 }

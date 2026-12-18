@@ -5,7 +5,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { Platform } from 'react-native';
 import { mobileTranslator } from '../i18n';
-import { showFailure, showNotice } from '../screens/feedback';
+import { showFailure, showNotice } from './feedback';
 
 /** Copies `text`; `copied` is said where the system doesn't say it itself. False when the copy failed. */
 export async function copyToClipboard(

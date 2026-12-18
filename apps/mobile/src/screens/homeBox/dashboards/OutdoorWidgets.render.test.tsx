@@ -10,7 +10,7 @@ import { renderOnPhone } from '../../../test/render';
 import { OutdoorWidgets } from './OutdoorWidgets';
 import type { DashCtx } from './sections';
 
-vi.mock('../../../navigation/hooks', () => ({
+vi.mock('../../../navigation/appNavigation', () => ({
   useAppNavigation: () => ({ navigate: () => {}, goBack: () => {}, canGoBack: () => true }),
 }));
 

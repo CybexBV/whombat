@@ -49,10 +49,10 @@ vi.mock('../ui/BrandMark', () => ({ BrandMark: () => null }));
 vi.mock('../ui/place', () => ({ PlaceState: () => null }));
 // The Whombat mark is drawn with react-native-svg, which a test doesn't load.
 vi.mock('../ui/WhombatLogo', () => ({ WhombatLogo: () => null }));
-vi.mock('../navigation/hooks', () => ({
+vi.mock('../navigation/appNavigation', () => ({
   useAppNavigation: () => ({ navigate: () => {}, goBack: () => {}, canGoBack: () => true }),
 }));
-vi.mock('../settings/SettingsPages', async () => {
+vi.mock('../settings/SettingsPageFrame', async () => {
   const { createElement } = await import('react');
   const { Text, View } = await import('react-native');
   return {

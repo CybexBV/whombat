@@ -9,7 +9,7 @@ import { useI18n } from '../i18n';
 import { boxLocale, MOBILE_LANGUAGES } from '../i18n/locale';
 import { usePhoneFrame } from '../managed/phoneFrame';
 import { Card, LinkRow, Row } from '../managed/ui';
-import { useAppNavigation } from '../navigation/hooks';
+import { useAppNavigation } from '../navigation/appNavigation';
 import { useSignOut } from '../settings/useSignOut';
 import { type ThemePreference, themePreferences } from '../theme/preference';
 import { Text } from '../theme/Text';

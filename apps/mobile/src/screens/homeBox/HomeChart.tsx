@@ -10,13 +10,13 @@ import { type History, homeChartDay } from '@whombat/client/home-box';
 import { useState } from 'react';
 import { View } from 'react-native';
 import Svg, { Line, Path, Text as SvgText, TSpan } from 'react-native-svg';
-import { fitTicks } from '../../data/dashboard';
+import { fitTicks } from '../../data/chartTicks';
 import { type HomeChartPlan, homeEndLabels } from '../../data/homeSection';
 import { areaPath, linePath } from '../../data/hostStatus';
-import { swatchColor } from '../../managed/HostCharts';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { textMetrics } from '../../theme/type';
+import { swatchColor } from '../../ui/swatchColor';
 
 const MONO = textMetrics({ size: 11, family: 'mono' }).fontFamily;
 const SANS = textMetrics({ size: 12.5, family: 'sans' }).fontFamily;

@@ -3,11 +3,34 @@
  * Home: no home's pages, key, alerts or widget, and none of the phone services only Home has (who's home, the home
  * network, the battery), which a Whombat build leaves out of the app (plugins/with-product-modules.cjs).
  */
+import type { DailyFigure } from '@whombat/avatars/daily';
+import type { FigureName } from '@whombat/avatars/figures';
+import { registerAvatarArt } from '../avatars/lookResolver';
 import { DEMO } from '../data/config';
 import type { ProductStart } from './start';
 
 /** From index.ts, before anything else: shares from other apps (AP-715) are held from the start, before anyone signs in. */
 export function bootWhombat(): void {
+  // Whombat bundles daily Inbox paintings and alternate agent looks; Home builds omit `boot/whombat.tsx` and keep
+  // only Dusty's own art.
+  registerAvatarArt({
+    figure(pose, look) {
+      const daily = require('../avatars/dailyFiles') as typeof import('../avatars/dailyFiles');
+      if (pose in daily.DAILY_FILES) return daily.dailyFileFor(pose as DailyFigure, look);
+      return (require('../avatars/figureLooks') as typeof import('../avatars/figureLooks')).figureFileFor(
+        pose as FigureName,
+        look,
+      );
+    },
+    avatar(state, size, crop, look) {
+      return (require('../avatars/files') as typeof import('../avatars/files')).avatarSource(
+        state,
+        size,
+        crop,
+        look,
+      );
+    },
+  });
   (
     require('../navigation/ShareIntentBridge') as typeof import('../navigation/ShareIntentBridge')
   ).startShareCapture();

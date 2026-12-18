@@ -41,7 +41,7 @@ vi.mock('../ui/keyboard', () => ({
 }));
 vi.mock('../ui/WhombatLogo', () => ({ WhombatLogo: () => null }));
 vi.mock('../avatars/Avatars', () => ({ HumanAvatar: () => null, WhombatAvatar: () => null }));
-vi.mock('../navigation/hooks', () => ({
+vi.mock('../navigation/appNavigation', () => ({
   useAppNavigation: () => ({ navigate: vi.fn(), goBack: vi.fn(), canGoBack: () => true }),
 }));
 // The page's frame as its words and a Back button named for where it goes.

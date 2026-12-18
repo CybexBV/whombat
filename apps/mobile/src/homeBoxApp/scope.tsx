@@ -29,7 +29,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useSyncExternalStore } from
 import { useI18n } from '../i18n';
 import { HomeWidgetBridge } from '../live/HomeWidgetBridge';
 import { notePhoneLastBox } from '../managed/lastBox';
-import { useAppNavigation } from '../navigation/hooks';
+import { useAppNavigation } from '../navigation/appNavigation';
 import { HomeAppSensorsHere } from './appSensorsHere';
 import type { HomeDevice } from './device';
 import { useHomeDevice } from './device';

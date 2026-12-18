@@ -36,7 +36,7 @@ vi.mock('../../ui/places', () => ({ PlacesButton: () => null }));
 vi.mock('../../ui/place', () => ({ PlaceState: () => null }));
 vi.mock('expo-document-picker', () => ({ getDocumentAsync: vi.fn() }));
 vi.mock('../../managed/expoFiles', () => ({ expoFileApi: {} }));
-vi.mock('../../navigation/hooks', () => ({
+vi.mock('../../navigation/appNavigation', () => ({
   useAppNavigation: () => ({ navigate: vi.fn(), goBack: vi.fn(), push: vi.fn(), canGoBack: () => true }),
 }));
 vi.mock('../../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));

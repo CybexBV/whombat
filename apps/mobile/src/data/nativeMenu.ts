@@ -10,8 +10,11 @@ import { mobileTranslator } from '../i18n/translate';
 import type { FileAction, FileActionKind } from './files';
 import { type MessageActionKind, type MessageMenu, messageAction } from './messageActions';
 import type { NotifyOption } from './notify';
+import { type NativeMenuItem, type NativeMenuSpec, plainMenu } from './plainMenu';
 import { reactionName } from './reactions';
 import { isThreadTitleAction, type ThreadTitleActionId, threadTitleMenuItems } from './threadTitle';
+
+export { type NativeMenuItem, type NativeMenuSpec, plainMenu };
 
 /** Each action's SF Symbol: the one Apple's own apps use for it. */
 export const ACTION_SYMBOLS: Record<MessageActionKind, string> = {
@@ -50,30 +53,6 @@ const MORE = 'more';
 
 export function moreReactions(locale?: string): string {
   return mobileTranslator(locale).t('data.nativeMenu.moreReactions');
-}
-
-/** One line of a menu (`whombat-menu`'s `MenuSpec.Item`). */
-export interface NativeMenuItem {
-  id: string;
-  title: string;
-  /** A quiet line under the title. */
-  subtitle?: string | null;
-  /** An SF Symbol. */
-  icon?: string | null;
-  destructive?: boolean;
-  disabled?: boolean;
-  /** Ticked: the one chosen in its group. */
-  checked?: boolean;
-  /** A submenu: its groups, a line between them; the line itself is then no pick. */
-  children?: NativeMenuItem[][] | null;
-}
-
-/** What `whombat-menu` reads (its `MenuSpec`). */
-export interface NativeMenuSpec {
-  title: string | null;
-  reactions: { id: string; value: string; mine: boolean; label: string }[] | null;
-  more: NativeMenuItem | null;
-  sections: NativeMenuItem[][];
 }
 
 export function nativeMenuSpec(
@@ -128,11 +107,6 @@ export function parseNativeMenuPick(id: string): NativeMenuPick | null {
   if (id.startsWith(REACT) && id.length > REACT.length)
     return { kind: 'react', value: id.slice(REACT.length) };
   return id in GROUP_OF ? { kind: 'action', action: id as MessageActionKind } : null;
-}
-
-/** A menu of groups with a line between them, under a quiet title (a file's name) or none. */
-export function plainMenu(sections: NativeMenuItem[][], title: string | null = null): NativeMenuSpec {
-  return { title, reactions: null, more: null, sections: sections.filter((s) => s.length > 0) };
 }
 
 function actionItem(kind: MessageActionKind, locale?: string): NativeMenuItem {

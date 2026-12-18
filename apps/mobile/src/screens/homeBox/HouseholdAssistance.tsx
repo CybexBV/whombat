@@ -44,7 +44,7 @@ import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'rea
 import { AccessibilityInfo, findNodeHandle, ScrollView, View } from 'react-native';
 import { useHomeAssistance } from '../../homeBoxApp/device';
 import { type HomeRole, useHomeBoxScope } from '../../homeBoxApp/here';
-import { useAppNavigation } from '../../navigation/hooks';
+import { useAppNavigation } from '../../navigation/appNavigation';
 import { Text } from '../../theme/Text';
 import { TextInput } from '../../theme/TextInput';
 import { useTheme } from '../../theme/theme';

@@ -7,7 +7,7 @@ import { settingsListWords } from '@whombat/client';
 import type { ReactNode, RefObject } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useI18n } from '../i18n';
-import { useAppNavigation } from '../navigation/hooks';
+import { useAppNavigation } from '../navigation/appNavigation';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { BackBar, Screen } from '../ui/headers';

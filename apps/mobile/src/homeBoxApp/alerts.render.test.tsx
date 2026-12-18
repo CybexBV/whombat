@@ -55,7 +55,7 @@ vi.mock('../managed/expoFiles', () => ({ expoFileApi: {} }));
 vi.mock('../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));
 /** Where a tapped notification sent the phone. Each draw gets a new navigation, as an unsettled navigator may hand out. */
 const routed = vi.hoisted(() => [] as unknown[][]);
-vi.mock('../navigation/hooks', () => ({
+vi.mock('../navigation/appNavigation', () => ({
   useAppNavigation: () => ({
     navigate: (...to: unknown[]) => void routed.push(to),
     goBack: vi.fn(),
@@ -77,7 +77,7 @@ vi.mock('../managed/ui', async () => {
   };
 });
 // The page's frame (title, Back, scrolling) is Settings' own; here it only holds the page.
-vi.mock('../settings/SettingsPages', async () => {
+vi.mock('../settings/SettingsPageFrame', async () => {
   const { createElement } = await import('react');
   const { Text, View } = await import('react-native');
   return {

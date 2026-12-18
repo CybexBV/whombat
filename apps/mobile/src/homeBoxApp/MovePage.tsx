@@ -22,7 +22,7 @@ import { useMemo } from 'react';
 import { View } from 'react-native';
 import { toasts } from '../data/toast';
 import { useI18n } from '../i18n';
-import { useAppNavigation } from '../navigation/hooks';
+import { useAppNavigation } from '../navigation/appNavigation';
 import { HomeCard, useHomeOptions } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';

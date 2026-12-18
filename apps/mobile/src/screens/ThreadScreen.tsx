@@ -73,7 +73,7 @@ import { ChatView } from './ChatView';
 type Props = NativeStackScreenProps<RootStackParamList, 'Thread'>;
 
 const HomeSuggestion = lazy(() =>
-  import('../homeBoxApp/HomeQuestion').then((m) => ({ default: m.HomeSuggestion })),
+  import('../ui/HomeSuggestion').then((m) => ({ default: m.HomeSuggestion })),
 );
 
 export function ThreadScreen({ route, navigation }: Props) {

@@ -40,7 +40,7 @@ import {
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { toasts } from '../data/toast';
-import { useAppNavigation } from '../navigation/hooks';
+import { useAppNavigation } from '../navigation/appNavigation';
 import { HomeDiscoverySheet } from '../screens/homeBox/HomeDiscoverySheet';
 import { HomeCard } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';

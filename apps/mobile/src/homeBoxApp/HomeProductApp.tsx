@@ -32,7 +32,7 @@ import { createMobileEnvironment, type ManagedEnvironment } from '../managed/env
 import { documentTextFile } from '../managed/expoStores';
 import { HomeOnlyPages } from '../managed/HomeOnlyPages';
 import { lastHomeStart, useOnlyHomesStart } from '../managed/homeStart';
-import { appUrl } from '../managed/incoming';
+import { homeAppUrl } from '../managed/incomingHome';
 import { keepPhoneLastBoxIn, notePhoneLastBox } from '../managed/lastBox';
 import { PhoneProgressScreen } from '../managed/PhoneSignInScreens';
 import { PASSKEYS } from '../managed/passkeyEnv';
@@ -236,7 +236,7 @@ export function HomeProductApp() {
   const onUrl = useCallback(
     (url: string | null) => {
       if (!url) return;
-      const got = homeAppUrlOf(appUrl(url, UI_ORIGINS));
+      const got = homeAppUrlOf(homeAppUrl(url, UI_ORIGINS));
       if (!got) return;
       if (got.kind === 'magic') {
         setVerifyError(null);

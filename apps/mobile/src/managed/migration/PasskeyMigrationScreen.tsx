@@ -19,7 +19,7 @@ import CloudOff from 'lucide-react-native/icons/cloud-off';
 import Fingerprint from 'lucide-react-native/icons/fingerprint-pattern';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
-import { HomeMark } from '../../homeBoxApp/parts';
+import { HomeMark } from '../../ui/HomeMark';
 import { useI18n, useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';

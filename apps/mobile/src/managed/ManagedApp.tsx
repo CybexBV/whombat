@@ -51,7 +51,7 @@ import { AllWhombatsHost } from '../all/host';
 import { QUERY_CACHE_NAME } from '../data/queryPersist';
 import { deviceBox } from '../data/secureBoxNative';
 import { LookAround } from '../demo/LookAround';
-import { secretHomePhonePushStore } from '../homeBoxApp/notify';
+import { secretHomePhonePushStore } from '../push/homePushStore';
 import { useI18n } from '../i18n';
 import {
   clearCloudStatusWidget,

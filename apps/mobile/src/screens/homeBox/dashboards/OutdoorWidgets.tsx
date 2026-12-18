@@ -23,7 +23,7 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useHomeAlarmPlace } from '../../../homeBoxApp/alarmHere';
 import { useHomeBoxScope } from '../../../homeBoxApp/here';
-import { useAppNavigation } from '../../../navigation/hooks';
+import { useAppNavigation } from '../../../navigation/appNavigation';
 import { Text } from '../../../theme/Text';
 import { useTheme } from '../../../theme/theme';
 import {

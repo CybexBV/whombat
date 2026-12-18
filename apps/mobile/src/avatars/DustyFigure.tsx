@@ -13,8 +13,8 @@ import { memo } from 'react';
 import { View } from 'react-native';
 import Svg, { Defs, Ellipse, RadialGradient, Stop } from 'react-native-svg';
 import { useTheme } from '../theme/theme';
-import { DAILY_FILES, dailyFileFor } from './dailyFiles';
-import { figureFileFor } from './figureFiles';
+import { FIGURE_FILES } from './figureFiles';
+import { registeredAvatarArt } from './lookResolver';
 
 export type ShownFigure = FigureName | DailyFigure;
 
@@ -64,11 +64,7 @@ export const DustyFigure = memo(function DustyFigure({
         />
       </Svg>
       <PictureView
-        source={
-          pose in DAILY_FILES
-            ? dailyFileFor(pose as DailyFigure, shown)
-            : figureFileFor(pose as FigureName, shown)
-        }
+        source={registeredAvatarArt()?.figure(pose, shown) ?? FIGURE_FILES[pose as FigureName]}
         style={{ width, height }}
         contentFit="contain"
         accessible={false}

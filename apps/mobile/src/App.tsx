@@ -15,7 +15,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { ProductStart } from './boot/start';
 import { sweepUploadCopies } from './data/uploadCopies';
 import { noteEndingsAfterFirstFrame } from './errors/nativeErrorNotes';
-import { MobileI18nProvider } from './i18n/provider';
+import { MobileI18nProvider } from './i18n/mobileProvider';
 import { sharedFiles } from './lib/sharedCache';
 import { secureStore } from './lib/storage';
 import { PageBoundary } from './navigation/PageBoundary';
@@ -29,7 +29,9 @@ LAUNCH.start();
 // Builds made with EXPO_PUBLIC_WHOMBAT_HARNESS_URL (never a shipped build) run the on-device secure-session
 // harness instead of the app (AP-25).
 const HARNESS_URL = process.env.EXPO_PUBLIC_WHOMBAT_HARNESS_URL;
-const Harness = HARNESS_URL ? require('./managed/DeviceHarness').DeviceHarness : null;
+const Harness = process.env.EXPO_PUBLIC_WHOMBAT_HARNESS_URL
+  ? (require('./managed/DeviceHarness') as typeof import('./managed/DeviceHarness')).DeviceHarness
+  : null;
 // The app this build is for, and nothing of the other one. The product is fixed when the app is built
 // (`src/product.ts`): Expo writes it into this condition, so a release bundle holds only its own app's start. What the
 // first screen needs starts loading now, while the fonts load (AP-920).

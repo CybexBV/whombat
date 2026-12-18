@@ -16,7 +16,7 @@
 import { type PhoneSignInLink, parseMagicLinkUrl, parsePhoneSignInLink } from '@whombat/client/managed';
 import { APP_IDENTITIES } from '@whombat/protocol/session';
 import { type HomeLink, homeLinkOf } from '../navigation/homeLinks';
-import { type PushTap, parsePushTapUrl } from '../navigation/routes';
+import { type PushTap, parsePushTapUrl } from '../navigation/pushTapUrl';
 
 /** The Home app's own URL scheme, `whombat-home`. */
 export const HOME_APP_SCHEME = APP_IDENTITIES.home.scheme;

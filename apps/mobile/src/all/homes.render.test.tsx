@@ -48,7 +48,7 @@ vi.mock('@whombat/client/home-box/v2', async (original) => ({
   },
 }));
 const open = vi.fn();
-vi.mock('../homeBoxApp/over', () => ({ useOpenHomePages: () => open }));
+vi.mock('../managed/homeProductLink', () => ({ openHomeProduct: open }));
 
 const { HomeInboxSection } = await import('./homes');
 

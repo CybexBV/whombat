@@ -5,7 +5,7 @@
  */
 import type { AppProduct } from '@whombat/protocol/session';
 import { View } from 'react-native';
-import { HomeMark } from '../homeBoxApp/parts';
+import { HomeMark } from '../ui/HomeMark';
 import { useI18n } from '../i18n';
 import { mobileTranslator } from '../i18n/translate';
 import { PRODUCT } from '../product';

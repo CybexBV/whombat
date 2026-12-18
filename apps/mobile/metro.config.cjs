@@ -8,8 +8,11 @@ const { getDefaultConfig } = require('expo/metro-config');
 const projectRoot = __dirname;
 const workspaceRoot = path.resolve(projectRoot, '../..');
 const config = getDefaultConfig(projectRoot);
+const PRODUCT = process.env.EXPO_PUBLIC_WHOMBAT_PRODUCT === 'home' ? 'home' : 'whombat';
 
 config.watchFolders = [workspaceRoot];
+// Separate Metro's transform cache per product so switching between Whombat and Home never reuses stale branches.
+config.cacheVersion = `${config.cacheVersion ?? '1'}-product-${PRODUCT}`;
 // The preview's browser runtimes become data-URL modules (metro-transformer.cjs). The avatars' WebP pictures are plain
 // image assets, `require()`d from the workspace's `@whombat/avatars`.
 config.transformer.babelTransformerPath = require.resolve('./metro-transformer.cjs');
@@ -65,21 +68,48 @@ const SHIMS = {
  */
 const ZOD_LOCALES = /[\\/]zod[\\/]v4[\\/](classic|core)[\\/][^\\/]+$/;
 
+// Native modules excluded from each app by `plugins/with-product-modules.cjs`: fail loudly at bundle time too so an
+// accidental transitive import cannot ship a broken reference to device.
+const HOME_ONLY_NATIVE = ['expo-location', 'expo-task-manager', 'whombat-lan', 'whombat-battery'];
+const WORK_ONLY_NATIVE = ['expo-image-picker', 'expo-share-intent', 'whombat-voice'];
+const EXCLUDED_NATIVE = PRODUCT === 'home' ? WORK_ONLY_NATIVE : HOME_ONLY_NATIVE;
+
+function checkExcludedNative(moduleName, resolvedPath, originPath) {
+  for (const excluded of EXCLUDED_NATIVE) {
+    const bareMatch = moduleName === excluded || moduleName.startsWith(`${excluded}/`);
+    const localMatch =
+      typeof resolvedPath === 'string' &&
+      excluded.startsWith('whombat-') &&
+      resolvedPath.replace(/\\/g, '/').includes(`/apps/mobile/modules/${excluded}/`);
+    if (bareMatch || localMatch) {
+      throw new Error(
+        `Product "${PRODUCT}" cannot bundle excluded native module "${excluded}" (imported from ${originPath}).`,
+      );
+    }
+  }
+}
+
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  checkExcludedNative(moduleName, null, context.originModulePath);
   if (SHIMS[moduleName]) return { type: 'sourceFile', filePath: SHIMS[moduleName] };
   if (moduleName === '../locales/index.js' && ZOD_LOCALES.test(context.originModulePath))
     return { type: 'sourceFile', filePath: path.join(projectRoot, 'shims/zod-locales.js') };
   const resolve = upstream ?? context.resolveRequest;
   const singleton = SINGLETONS.some((name) => moduleName === name || moduleName.startsWith(`${name}/`));
   const from = singleton ? { ...context, originModulePath: fromApp } : context;
+  let result;
   try {
-    return resolve(from, moduleName, platform);
+    result = resolve(from, moduleName, platform);
   } catch (error) {
     // The contracts' sources name the file tsc emits (`./edition.js` is edition.ts, contracts CT-01); Metro only
     // looks for the .js file.
     if (!/^\.\.?\/.*\.js$/.test(moduleName)) throw error;
-    return resolve(from, moduleName.replace(/\.js$/, '.ts'), platform);
+    result = resolve(from, moduleName.replace(/\.js$/, '.ts'), platform);
   }
+  if (result && result.type === 'sourceFile') {
+    checkExcludedNative(moduleName, result.filePath, context.originModulePath);
+  }
+  return result;
 };
 
 module.exports = config;

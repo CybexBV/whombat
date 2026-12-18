@@ -68,14 +68,14 @@ vi.mock('../ui/place', () => ({ PlaceState: () => null }));
 vi.mock('../ui/clipboard', () => ({ copyToClipboard: vi.fn(async () => true) }));
 // The Whombat mark on a way in's tile is drawn with react-native-svg, which a test doesn't load.
 vi.mock('../ui/WhombatLogo', () => ({ WhombatLogo: () => null }));
-vi.mock('../navigation/hooks', () => ({
+vi.mock('../navigation/appNavigation', () => ({
   useAppNavigation: () => ({ navigate: () => {}, goBack: () => {}, canGoBack: () => true }),
 }));
 // Remote help asks only while its screen is in front: here it always is. A command line's files are the phone's own.
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 vi.mock('../managed/remoteHelpFiles', () => ({ transcriptFiles: {} }));
 // The pages' frame (back bar and scrolling) is every settings page's; drawn here as its title, lead and parts alone.
-vi.mock('../settings/SettingsPages', async () => {
+vi.mock('../settings/SettingsPageFrame', async () => {
   const { createElement } = await import('react');
   const { Text, View } = await import('react-native');
   return {

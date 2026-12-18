@@ -4,6 +4,7 @@
  * the made-up Home box. The app's root provides it (`native.ts` on a phone, `fixtures/homeBoxApp.ts` in the demo); a test provides
  * its own. Without it there is no Home box on this phone.
  */
+import type { WhombatHomeApi } from '@whombat/client/home-box/v2';
 import type {
   HomeAssistanceSource,
   HomeHandoverRehearsal,
@@ -45,6 +46,8 @@ export interface HomeDevice {
     whombat: { device: string; name: string };
     handover?: HomeHandoverRehearsal | null;
     assistance?: HomeAssistanceSource | null;
+    /** Made-up Whombat source for the Home Assistant move in demo/fixture builds; absent on a real phone. */
+    moveWhombat?: { api: WhombatHomeApi; folder: (connection: string) => Promise<Uint8Array> } | null;
   } | null;
 }
 

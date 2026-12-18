@@ -42,7 +42,7 @@ import { DashboardsManagePage } from './ManageScreen';
 import { type DashCtx, DashSections } from './sections';
 
 vi.mock('../../../ui/haptics', () => ({ haptic: vi.fn() }));
-vi.mock('../../../navigation/hooks', () => ({
+vi.mock('../../../navigation/appNavigation', () => ({
   useAppNavigation: () => ({ navigate: () => {}, goBack: () => {}, canGoBack: () => true }),
 }));
 // The page's frame is every page's; drawn plainly here, its back row as a button named by its words.

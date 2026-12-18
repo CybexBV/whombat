@@ -5,7 +5,7 @@
  */
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
-import { urlFromPushData } from '../navigation/routes';
+import { urlFromPushData } from '../navigation/pushTapUrl';
 import { pushPayload } from './iosPayload';
 
 function urlFromResponse(response: Notifications.NotificationResponse | null): string | null {

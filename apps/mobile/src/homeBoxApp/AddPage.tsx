@@ -38,7 +38,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { useI18n, useMobileT } from '../i18n';
 import { ErrorLine, Field } from '../managed/ui';
-import { SettingsPage } from '../settings/SettingsPages';
+import { SettingsPage } from '../settings/SettingsPageFrame';
 import { Text } from '../theme/Text';
 import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
