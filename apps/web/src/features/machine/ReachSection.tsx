@@ -43,7 +43,7 @@ export function ReachSection({ onTailscale }: { onTailscale?: () => void }) {
   const { locale, T, C } = useReachWords();
   const r = reach.reach;
   if (!r) return null;
-  // The own address has its own section (ADDRESS) right below: here only that it comes with Link.
+  // A box with its own address keeps it out of sight: people reach it at app.whombat.com, so no address row.
   const address = r.ownAddress ? null : addressRowView(r, { locale });
   const tailscale = tailscaleRowView(r.tailscale, locale);
   return (

@@ -56,7 +56,6 @@ import { HardwareSummary } from './HardwareSection';
 import { HostStatusSection } from './HostStatus';
 import { MailSection, useMailHere } from './MailSection';
 import { NetworkSection } from './NetworkSection';
-import { OwnAddressCard } from './OwnAddressCard';
 import { openSignInPage } from './openSignInPage';
 import { ChannelRow, ReachCard } from './ReachCard';
 import { RemoteHelpSummary } from './RemoteHelpSection';
@@ -306,20 +305,26 @@ function NeedsYouRow({
 
 /**
  * Network and access on a Whombat: NETWORK (cable, Wi‑Fi; See hardware opens the machine), REACH — this phone's
- * connection with the Whombat's fingerprint, Whombat Link, its address — the box's own ADDRESS, TAILSCALE once (REACH
- * leaves its row to it where the Whombat answers it), and a community box's mail server under More options.
+ * connection with the Whombat's fingerprint and Whombat Link — TAILSCALE once (REACH leaves its row to it where the
+ * Whombat answers it), and a community box's mail server under More options.
  */
 export function ManagedNetwork() {
   const { rawLocale } = useI18n();
   const navigation = useAppNavigation();
   const managed = useManagedOrThrow();
-  const { status, reload } = useApplianceStatus();
+  const { status } = useApplianceStatus();
   const machine = useMachineHere();
   const reach = usePhoneReach(managed.session);
   const tailscale = useTailscaleHere();
   const mail = useMailHere();
   const T = managedText(rawLocale);
   const page = settingsPageWords('', rawLocale).network.title;
+  // The address the box reports is what the next connection dials, also when it moved while this phone was connected.
+  const seen = managed.ownAddressSeen;
+  const own = status?.ownAddress;
+  useEffect(() => {
+    if (own) seen?.(own);
+  }, [seen, own]);
   return (
     <>
       <NetworkSection
@@ -327,7 +332,7 @@ export function ManagedNetwork() {
         onHardware={() => navigation.navigate('WhombatHardware', { back: page })}
         onRepoint={() => navigation.navigate('RepointServers')}
       />
-      {/* How it is reached: this phone's connection, Whombat Link, its address. The licence shows nothing. */}
+      {/* How it is reached: this phone's connection and Whombat Link. The licence shows nothing. */}
       <ReachCard
         session={managed.session}
         reach={reach}
@@ -338,8 +343,6 @@ export function ManagedNetwork() {
           meta: `${T.connected} · ${T.fingerprint(managed.applianceFingerprint)}`,
         }}
       />
-      {/* The box's own address (own-address.md): what it is, with Copy and Change. */}
-      {status?.ownAddress ? <OwnAddressCard own={status.ownAddress} onChanged={reload} /> : null}
       <TailscaleSection
         here={tailscale}
         second={!!reach.reach?.link && linkRowView(reach.reach.link, { offerLink: OFFER_LINK }).keep !== null}

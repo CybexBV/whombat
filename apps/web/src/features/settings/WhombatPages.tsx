@@ -54,7 +54,6 @@ import {
   NetworkSection,
   TailscaleSection,
 } from '../machine';
-import { OwnAddressSection } from '../machine/OwnAddressSection';
 import { ReachSection } from '../machine/ReachSection';
 import { useReach } from '../machine/useReach';
 import { ScreensTab } from '../screens/ScreensTab';
@@ -282,10 +281,8 @@ export function NetworkPage({ burrow }: { burrow: string }) {
     <PartBody>
       {/* The cable and Wi‑Fi. */}
       <NetworkSection burrow={burrow} onHardware={() => go('hardware', 'hardware')} />
-      {/* How it is reached: Whombat Link, its address and Tailscale, which is right below. */}
+      {/* How it is reached: Whombat Link and Tailscale, which is right below. */}
       {managed ? <ReachSection onTailscale={() => go('network', 'tailscale')} /> : null}
-      {/* The box's own address, its switch and its certificate watch (it shows nothing without one). */}
-      {managed ? <OwnAddressSection /> : null}
       {/* Reach this Whombat over Tailscale: a box's session only. */}
       {managed ? <TailscaleSection /> : null}
       {/* The person's own mail server on a community box. */}
