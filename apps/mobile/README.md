@@ -259,7 +259,7 @@ pnpm --filter @whombat/mobile publish:ios                  # production; HEAD; -
 ```
 
 Each app needs its own App Store Connect record and provisioning for its bundle and extensions.
-The Mac keeps separate checkouts (`~/Code/Whombat-publish` and `~/Code/WhombatHome-publish`).
+The Mac keeps separate checkouts (`~/Code/Whombat-publish` and `~/whombat-home-ios-publish`).
 It keeps archives, source maps and crash symbols in `testflight/`, `sourcemaps/` and `dsyms/` under
 `~/whombat-ios-build` or `~/whombat-home-ios-build`. Match a support report by app, build number and revision.
 Run one archive at a time because the signing keychain is shared.

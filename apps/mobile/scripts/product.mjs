@@ -8,7 +8,7 @@ export const product =
         bundle: 'com.whombat.home',
         slug: 'whombat-home',
         versionFile: 'apps/mobile/home-version.json',
-        checkout: 'Code/WhombatHome-publish',
+        checkout: 'whombat-home-ios-publish',
       }
     : {
         id: 'whombat',

@@ -154,8 +154,8 @@ it('refuses another app, version or signer even when reusing an existing APK', (
 });
 
 it.each([
-  [undefined, 'Whombat', 'whombat', '4.2.3'],
-  ['home', 'WhombatHome', 'whombat-home', '1.0.0'],
+  [undefined, 'Code/Whombat-publish', 'whombat', '4.2.3'],
+  ['home', 'whombat-home-ios-publish', 'whombat-home', '1.0.0'],
 ] as const)(
   'forwards the selected iOS app and version through upload and finish (%s)',
   (product, checkout, slug, version) => {
@@ -168,7 +168,7 @@ it.each([
     }
     const commands = read('commands');
     const selector = `EXPO_PUBLIC_WHOMBAT_PRODUCT=${product ?? 'whombat'}`;
-    expect(commands).toContain(`cd Code/${checkout}-publish && ${selector} node`);
+    expect(commands).toContain(`cd ${checkout} && ${selector} node`);
     expect(commands).toContain('--upload-only');
     expect(commands).toContain(`${selector} node ${slug}-ios-build/finish/${version}-`);
     expect(commands).toContain(`--finish --env prod --version ${version}`);
@@ -184,7 +184,7 @@ it('checks the Home archive before export and keeps its crash symbols under its 
 Object.defineProperty(process, 'platform', { value: 'darwin' });
 globalThis.fetch = async (url, { method }) => {
   const replies = {
-    '/v1/apps?filter[bundleId]=com.whombat.home': [{ id: 'home' }],
+    '/v1/apps?filter[bundleId]=com.whombat.home': [],
     '/v1/apps/home/betaGroups?limit=200': [{ id: 'group', attributes: { name: 'Whombat Home' } }],
     '/v1/betaGroups/group/betaTesters?limit=200': [],
     '/v1/users?limit=200': [],

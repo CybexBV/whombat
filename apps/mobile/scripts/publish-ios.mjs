@@ -215,7 +215,7 @@ async function publish() {
   const api = client(keyId, issuerId, readFileSync(keyPath));
 
   const app = (await api('GET', `/v1/apps?filter[bundleId]=${BUNDLE}`)).data[0];
-  if (!app) throw new Error(`App Store Connect has no app ${BUNDLE}: create it there (Apps → +)`);
+  if (!app && !check) throw new Error(`App Store Connect has no app ${BUNDLE}: create it there (Apps → +)`);
   // --finish runs from a copy outside the checkout: the publisher names the version.
   const version = finish
     ? flag('version', '')
@@ -229,7 +229,7 @@ async function publish() {
       `${version} (${buildNumber}) is already on TestFlight: bump ${product.versionFile}'s version`,
     );
 
-  await testers(api, app);
+  if (!check) await testers(api, app);
   const keychain = await identity(api, config);
   if (setup) return;
 
