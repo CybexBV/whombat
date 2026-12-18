@@ -19,10 +19,11 @@ import java.net.URL
 import java.util.Locale
 
 /**
- * A newer app, told while Whombat isn't open (update-check.md): every few hours Android runs `UpdateCheckJob`, which
+ * A newer app, told while the app isn't open (update-check.md): every few hours Android runs `UpdateCheckJob`, which
  * asks control which APK it hands out (the same public `downloads/android` the app asks while open) and, when it is
- * newer than this build, posts one notification for that version. Tapping it opens the app, whose pop-up offers the
- * update. A version the pop-up already showed, or one already notified, isn't notified again.
+ * newer than this build, posts one notification for that version, in the words of this app (Whombat or Whombat Home,
+ * `updateWords`). Tapping it opens the app, whose pop-up offers the update. A version the pop-up already showed, or one
+ * already notified, isn't notified again.
  *
  * What it remembers sits in the app's own preferences: the address to ask (the app hands it over at every start), the
  * newest version notified and the newest the pop-up showed.
@@ -118,10 +119,11 @@ object UpdateWatch {
     val words = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
       setLocale(if (locale.language == "nl") locale else Locale.UK)
     })
+    val ids = updateWords(context.packageName)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       manager.createNotificationChannel(
-        NotificationChannel(CHANNEL, words.getString(R.string.whombat_updater_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
-          description = words.getString(R.string.whombat_updater_description)
+        NotificationChannel(CHANNEL, words.getString(ids.channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
+          description = words.getString(ids.description)
         },
       )
     }
@@ -139,8 +141,8 @@ object UpdateWatch {
       .takeIf { it != 0 } ?: context.applicationInfo.icon
     val notification = NotificationCompat.Builder(context, CHANNEL)
       .setSmallIcon(small)
-      .setContentTitle(words.getString(R.string.whombat_updater_title))
-      .setContentText(words.getString(R.string.whombat_updater_body, version))
+      .setContentTitle(words.getString(ids.title))
+      .setContentText(words.getString(ids.body, version))
       .setContentIntent(tap)
       .setAutoCancel(true)
       .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)

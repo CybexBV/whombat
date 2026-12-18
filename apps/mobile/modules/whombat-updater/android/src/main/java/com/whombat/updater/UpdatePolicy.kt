@@ -6,12 +6,35 @@ import java.security.MessageDigest
 
 internal data class PublishedUpdate(val version: String, val versionCode: Long)
 
+private const val HOME_PACKAGE = "com.whombat.home"
+
 /** An absent selector always means Whombat, in the request and in a reply from an older control. */
 internal fun matchesProduct(packageName: String, app: Any?): Boolean = when (packageName) {
-  "com.whombat.home" -> app == "home"
+  HOME_PACKAGE -> app == "home"
   "com.whombat.mobile" -> app == null || app == "whombat"
   else -> false
 }
+
+/** The string resources of the background notification and its channel. */
+internal data class UpdateWords(val channel: Int, val description: Int, val title: Int, val body: Int)
+
+/** Each app names itself in its own update notification, so Whombat Home never says “Whombat”. */
+internal fun updateWords(packageName: String): UpdateWords =
+  if (packageName == HOME_PACKAGE) {
+    UpdateWords(
+      R.string.whombat_updater_channel,
+      R.string.whombat_updater_home_description,
+      R.string.whombat_updater_home_title,
+      R.string.whombat_updater_body,
+    )
+  } else {
+    UpdateWords(
+      R.string.whombat_updater_channel,
+      R.string.whombat_updater_description,
+      R.string.whombat_updater_title,
+      R.string.whombat_updater_body,
+    )
+  }
 
 /** The background job runs without JavaScript. Validate the response even when we asked for the right app. */
 internal fun publishedUpdate(body: String, packageName: String): PublishedUpdate? {
