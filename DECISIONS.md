@@ -744,7 +744,7 @@ decision gets a row in the section it belongs to.
 | OR-17, OR-19, OR-20, OR-23, OR-26, OR-40, OR-42, OR-43 | The image is built from the folders beside `appliance/`, each build from a narrow copy of its files. (`one-repo.md`) |
 | OR-18, OR-21, OR-22, OR-44…OR-57, OR-63, OR-64 | A release is one commit of `main`, and the candidate plans what it ships before it builds. (`one-repo.md`) |
 | OR-58…OR-62 | The appliance's harness tests a Whombat the way people set one up today. (`one-repo.md`) |
-| BR-01…BR-12 | Whombat’s face and Whombat Home’s house share an arch and fill 68% of their icon tiles. Each app uses its own mark. (`brand.md`) |
+| BR-01…BR-13 | Whombat uses a smiling wombat with its head tilted and Whombat Home uses a house, each filling 68% of the icon width. (`brand.md`) |
 | PD-01…PD-51 | One painted Dusty, in still pictures, one per state; the council's elders painted too, each in its maker's colours and all at one size. (`painted-dusty.md`) | John, 2026-11-28, after testing a painted kit of Dusty; 2026-11-29 for the cards' place and the day off. |
 | B-03…B-05 | ⌘K on macOS, Ctrl K elsewhere; mobile shows the same live state as desktop; screens that are not mocked follow the nearest mocked pattern, quietly. | Agreed at kickoff. |
 | I18N-01…I18N-17 | English and Dutch through one catalog-free engine and one stored language preference. (`i18n.md`) | Multi-language support across every Whombat surface without breaking contracts, Nix caching or privacy. |

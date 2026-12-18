@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 18 December 2026
 
+- The wombat on the app icon now tilts its head and smiles.
 - Whombat has a new wombat face and Whombat Home has a matching house, with larger symbols on the app icons.
 - The timer options, rules and power filter on a Home dashboard are easier to tap on your phone.
 
