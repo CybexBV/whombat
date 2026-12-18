@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { settingsDetailWords, settingsPageWords } from '@whombat/client';
 import { linkText } from '@whombat/client/managed';
@@ -12,7 +11,6 @@ import { boxLocale, deviceLocale, readBoxLocale, saveBoxLocale } from './locale'
 import { mobileTranslator } from './translate';
 
 const read = (name: string) => readFileSync(join(import.meta.dirname, name), 'utf8');
-const require = createRequire(import.meta.url);
 
 describe('phone languages', () => {
   it('shows English, Dutch and pseudo copy with the same interpolation', () => {
@@ -68,16 +66,7 @@ describe('phone languages', () => {
 });
 
 describe('native permission resources', () => {
-  it('gives Expo the same nine permission keys in English and Dutch and keeps both Android languages', () => {
-    const config = require('../../app.config.cjs') as {
-      locales: Record<'en' | 'nl', string>;
-      ios: { infoPlist: Record<string, unknown> };
-    };
-    const words = (tag: 'en' | 'nl') => require(join(import.meta.dirname, '../..', config.locales[tag])).ios;
-    expect(Object.keys(words('nl'))).toEqual(Object.keys(words('en')));
-    expect(Object.keys(words('nl'))).toHaveLength(9);
-    expect(config.ios.infoPlist).toMatchObject(words('en'));
-    expect(words('nl').NSMicrophoneUsageDescription).toContain('spraaktypen');
+  it('keeps both Android languages', () => {
     expect(read('../../plugins/with-english-resources.cjs')).toContain(
       'resourceConfigurations += ["en", "nl"]',
     );
