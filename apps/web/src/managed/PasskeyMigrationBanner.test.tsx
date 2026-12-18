@@ -29,7 +29,7 @@ vi.mock('../app/providers', () => ({ useAppServices: () => services.current }));
 
 // A browser that can make the one passkey here; the setup only records what it was asked.
 const setup = vi.hoisted(() => ({
-  input: null as null | { armBackups?: boolean; appliance?: string; onDone?: () => void },
+  input: null as null | { armBackups?: boolean; appliance?: string; control?: unknown; onDone?: () => void },
   way: 'link' as 'link' | 'make',
   run: vi.fn(async () => true),
 }));
@@ -234,6 +234,8 @@ describe('inside app.whombat.com', () => {
     expect(ops.backupStatus).not.toHaveBeenCalled();
     expect(c.yourKey).not.toHaveBeenCalled();
     expect(c.kitEnvelopes).not.toHaveBeenCalled();
+    // Their own passkey only: no backups armed, and nothing written to an account at control.
+    expect(setup.input).toMatchObject({ armBackups: false, appliance: PEER, control: null });
 
     setup.run.mockImplementationOnce(async () => {
       ops.passkeysList.mockResolvedValue({ passkeys: [OLD_BOX, UNIFIED] });
@@ -242,7 +244,6 @@ describe('inside app.whombat.com', () => {
     });
     await userEvent.click(screen.getByRole('button', { name: B.memberSetupAction }));
     expect(setup.run).toHaveBeenCalledOnce();
-    expect(setup.input).toMatchObject({ armBackups: false, appliance: PEER });
     await waitFor(() => expect(screen.queryByTestId('passkey-migration-banner')).toBeNull());
   });
 

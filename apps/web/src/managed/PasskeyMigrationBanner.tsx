@@ -372,7 +372,8 @@ function MemberPasskeyLine({
     armBackups: false,
     // Their passkeys here are older ones: make one, unless this browser already keeps their list for app.whombat.com.
     hasExistingKey: false,
-    control: managed.control ?? null,
+    // Nothing at control: the account signed in in this browser may be the Whombat's person's, not the member's.
+    control: null,
     onDone: state.refresh,
   });
   return (
