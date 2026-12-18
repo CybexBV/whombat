@@ -4,10 +4,17 @@
  * (`pushFromCode`: the box's id keyed with the phone's push address), so the app knows the open box's code and, for the
  * sheet's rows, each other's: a home's by the id the phone saved when it gave the home its token. A notification
  * without a code (an older control, a self-hosted push) or read before the phone knows its address counts as the open
- * Whombat's, as every notification did before. Pure.
+ * Whombat's, as every notification did before.
+ *
+ * Each app counts and names only its own product's boxes (product-apps.md PAPP-05): Whombat leaves a household alert
+ * out of its counts and names, even one an older home still sends to it, and Whombat Home leaves a Whombat's out.
+ * Pure.
  */
 import { type ApplianceRegistry, type KnownAppliance, pushFromCode } from '@whombat/client/managed';
 import type { ShadeNotification } from '../../modules/whombat-live';
+
+/** Which app counts: Whombat (its Whombats) or Whombat Home (its homes). */
+export type PushProduct = 'whombat' | 'home';
 
 /** What waits on one other Whombat: how many notifications, and whether one asks for an approval. */
 export interface Waiting {
@@ -73,8 +80,8 @@ export interface ElsewhereCounts {
 const NO_CODE = '';
 
 /**
- * What waits where, seen from the open place: a Whombat (`whombat`), or a home's pages (`home`) over the Whombat they
- * opened from. Inside a home, the Whombat under it is one of the other boxes: what it sent counts too.
+ * What waits where, seen from the open place: a Whombat (`whombat`) in the Whombat app, or a home (`home`) in Whombat
+ * Home. Each app counts only its own product's boxes: Whombat's never a home's, Home's never a Whombat's.
  */
 export function elsewhereCounts(input: {
   address: string | null;
@@ -82,31 +89,37 @@ export function elsewhereCounts(input: {
   whombat: string | null;
   home?: string | null;
   senders: readonly HomeSender[];
+  product: PushProduct;
 }): ElsewhereCounts {
-  const { address } = input;
-  const homeDevice = (box: string) => input.senders.find((s) => s.box === box)?.device ?? null;
+  const { address, product } = input;
+  const homeApp = product === 'home';
+  const homeDevice = (box: string) =>
+    homeApp ? (input.senders.find((s) => s.box === box)?.device ?? null) : null;
   if (!address) return { here: null, of: () => null, ofHome: () => null, total: 0, homes: 0, homeDevice };
   const homeCode = (box: string) => {
     const sender = input.senders.find((s) => s.box === box);
     return sender ? pushFromCode(address, sender.device) : null;
   };
-  const home = input.home ?? null;
-  const here =
-    home !== null
+  const homeCodes = new Set(input.senders.map((s) => pushFromCode(address, s.device)));
+  // A household alert is Home's, a Whombat's alert is Whombat's: the other product's never count here.
+  const ours = input.shade.filter((n) => !n.from || homeCodes.has(n.from) === homeApp);
+  const home = homeApp ? (input.home ?? null) : null;
+  const here = homeApp
+    ? home !== null
       ? (homeCode(home) ?? NO_CODE)
-      : input.whombat
-        ? pushFromCode(address, input.whombat)
-        : NO_CODE;
-  const waiting = waitingElsewhere(input.shade, here);
+      : NO_CODE
+    : input.whombat
+      ? pushFromCode(address, input.whombat)
+      : NO_CODE;
+  const waiting = waitingElsewhere(ours, here);
   const at = (code: string | null) => (code && code !== here ? (waiting.get(code) ?? null) : null);
-  let homes = 0;
-  for (const s of input.senders) homes += at(homeCode(s.box))?.count ?? 0;
+  const total = totalWaiting(waiting);
   return {
     here: here === NO_CODE ? null : here,
-    of: (device) => at(pushFromCode(address, device)),
-    ofHome: (box) => at(homeCode(box)),
-    total: totalWaiting(waiting),
-    homes,
+    of: (device) => (homeApp ? null : at(pushFromCode(address, device))),
+    ofHome: (box) => (homeApp ? at(homeCode(box)) : null),
+    total,
+    homes: homeApp ? total : 0,
     homeDevice,
   };
 }

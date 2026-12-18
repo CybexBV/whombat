@@ -78,35 +78,61 @@ describe('pickApplianceForPushTap', () => {
   });
 });
 
-describe('what waits on each box, homes kept apart', () => {
+describe('what waits on each box, each app counting its own', () => {
   const address = 'fcm-token-of-this-phone';
   const code = (device: string) => pushFromCode(address, device);
-  const senders = [{ box: 'hbx_linden', device: 'wb-home-linden' }];
+  const senders = [
+    { box: 'hbx_linden', device: 'wb-home-linden' },
+    { box: 'hbx_cabin', device: 'wb-home-cabin' },
+  ];
   const shade = [
     n('a', { from: code('dev_burrow') }),
     n('b', { from: code('dev_office') }),
     n('c', { from: code('wb-home-linden') }),
     n('d', { from: code('wb-home-linden') }),
+    n('e', { from: code('wb-home-cabin') }),
   ];
 
-  it('puts a home’s notifications on the home’s row, not on a Whombat’s', () => {
-    const counts = elsewhereCounts({ address, shade, whombat: 'dev_burrow', senders });
+  it('in Whombat counts the other Whombats and never a home’s alert, even one an older home still sends here', () => {
+    const counts = elsewhereCounts({ address, shade, whombat: 'dev_burrow', senders, product: 'whombat' });
     expect(counts.of('dev_office')?.count).toBe(1);
-    expect(counts.ofHome('hbx_linden')?.count).toBe(2);
     expect(counts.of('dev_burrow')).toBeNull();
-    expect(counts.total).toBe(3);
-    expect(counts.homes).toBe(2);
-  });
-
-  it('inside a home counts every Whombat, the one under its pages too, and not the home', () => {
-    const counts = elsewhereCounts({ address, shade, whombat: 'dev_burrow', home: 'hbx_linden', senders });
-    expect(counts.of('dev_burrow')?.count).toBe(1);
     expect(counts.ofHome('hbx_linden')).toBeNull();
-    expect(counts.total).toBe(2);
+    expect(counts.homeDevice('hbx_linden')).toBeNull();
+    expect(counts.total).toBe(1);
+    expect(counts.homes).toBe(0);
+    // A home's pages don't open in Whombat: asking from one changes nothing.
+    expect(
+      elsewhereCounts({
+        address,
+        shade,
+        whombat: 'dev_burrow',
+        home: 'hbx_linden',
+        senders,
+        product: 'whombat',
+      }).total,
+    ).toBe(1);
   });
 
-  it('with no box open (a home’s own pages) counts every box’s, for the app icon', () => {
-    expect(elsewhereCounts({ address, shade, whombat: null, senders }).total).toBe(4);
+  it('in Whombat Home counts the other homes and never a Whombat’s', () => {
+    const counts = elsewhereCounts({
+      address,
+      shade,
+      whombat: null,
+      home: 'hbx_linden',
+      senders,
+      product: 'home',
+    });
+    expect(counts.ofHome('hbx_cabin')?.count).toBe(1);
+    expect(counts.ofHome('hbx_linden')).toBeNull();
+    expect(counts.of('dev_office')).toBeNull();
+    expect(counts.homeDevice('hbx_cabin')).toBe('wb-home-cabin');
+    expect(counts.total).toBe(1);
+    expect(counts.homes).toBe(1);
+  });
+
+  it('with no home open counts every home’s, for Whombat Home’s icon', () => {
+    expect(elsewhereCounts({ address, shade, whombat: null, senders, product: 'home' }).total).toBe(3);
   });
 
   it('names each box for the phone’s notifications only with more than one box', () => {

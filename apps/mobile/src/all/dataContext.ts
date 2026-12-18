@@ -6,7 +6,6 @@ import type { InboxRow, NeedsYouButton, NeedsYouListView } from '@whombat/client
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
 import type { HomeSeverity, NeedsYouItem } from '@whombat/core';
 import { createContext, useContext, useMemo } from 'react';
-import { useAllHomeInboxCount } from './homeCount';
 import type { ScopeValue } from './scope';
 
 /** One Whombat's Chat in All Whombats. */
@@ -62,17 +61,15 @@ export function useAllData(): AllData | null {
 }
 
 /**
- * The tabs' badges in All Whombats: every Whombat's together, and the homes' while the Inbox shows them; null while All
- * Whombats is off.
+ * The tabs' badges in All Whombats: every Whombat's together; null while All Whombats is off. A home's issues never
+ * count here: Whombat Home owns the household's badge.
  */
 export function useAllCounts(): { chat: number; inbox: { count: number; tone: HomeSeverity | null } } | null {
   const data = useAllData();
-  // The homes' rows count while the Inbox shows them, as a Whombat's Needs you does.
-  const homes = useAllHomeInboxCount();
   return useMemo(() => {
     if (!data) return null;
     let chat = 0;
-    let count = homes;
+    let count = 0;
     let tone: HomeSeverity | null = null;
     for (const c of data.chats.values()) chat += c.unread;
     for (const i of data.inboxes.values()) {
@@ -80,5 +77,5 @@ export function useAllCounts(): { chat: number; inbox: { count: number; tone: Ho
       if (i.badge.tone === 'bad' || (i.badge.tone && !tone)) tone = i.badge.tone;
     }
     return { chat, inbox: { count, tone } };
-  }, [data, homes]);
+  }, [data]);
 }
