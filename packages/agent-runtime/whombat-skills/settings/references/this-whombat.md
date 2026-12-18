@@ -12,7 +12,7 @@ How the box is doing, what needs you there, and what the assistant keeps running
 
 ## Settings → Network and access (`appliance.network`)
 
-The cable and Wi-Fi, Whombat Link, this Whombat’s own address, Tailscale and the mail server.
+The cable and Wi-Fi, Whombat Link, Tailscale and the mail server.
 
 - Link this Whombat to your account — `account.link` · theirs: send them there
 - Look up whose account a link code is — `account.link.lookup` · theirs: send them there
@@ -32,10 +32,7 @@ The cable and Wi-Fi, Whombat Link, this Whombat’s own address, Tailscale and t
 - Turn Whombat Link off — `link.off` · change, always asks
 - Turn Whombat Link on — `link.on` · change, always asks
 - Read which other Whombats share this Whombat Link account — `link.whombats` · read
-- Check whether a name is free for this Whombat’s address — `ownAddress.check` · read
 - Turn reaching this Whombat’s page from anywhere on or off — `ownAddress.reach.set` · change, always asks
-- Change this Whombat’s address — `ownAddress.rename` · change, always asks
-- Read this Whombat’s own address and its certificate — `ownAddress.status` · theirs: send them there
 - Read how this Whombat is reached: Whombat Link, its address and Tailscale — `reach.get` · read
 
 ## Settings → Voice and devices (`appliance.hardware`)
