@@ -190,7 +190,7 @@ export function phoneCommunityText(locale?: string) {
       scan: t('community.phoneCommunityText.start.scan'),
       address: t('community.phoneCommunityText.start.address'),
       addressHint: t('community.phoneCommunityText.start.addressHint'),
-      placeholder: 'name.whombat.app',
+      placeholder: '192.168.1.20',
       go: t('community.phoneCommunityText.start.go'),
       bad: t('community.phoneCommunityText.start.bad'),
       signIn: t('community.phoneCommunityText.start.signIn'),

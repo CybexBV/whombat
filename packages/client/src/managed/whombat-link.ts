@@ -1,6 +1,6 @@
 /**
  * Whombat Link in both apps (Whombat docs/decisions/whombat-link.md, LNK-06, LNK-40…LNK-44): how a box is reached
- * (Link, its own address, Tailscale) in Settings → This Whombat → Reach, turning Link on (the code the person types at
+ * (Link, Tailscale) in Settings → This Whombat → Reach, turning Link on (the code the person types at
  * the account site) or off, “Keep Whombat Link” while the free month runs or Link ends, the update channel, the
  * Link-ended banner with “Turn on Tailscale”, the one-time Link offer
  * on the setup of a box without Link, and the boxes this device knows for the switcher. Pure: the apps draw it.
@@ -79,7 +79,7 @@ export function reachChoiceText(locale?: string | null, offer?: LinkOffer | null
       tag: w.easy.tag,
       price: linkOfferSentence(offer, locale),
       more: w.easy.more,
-      points: [e.one, e.two, e.three, e.four, e.five, e.six],
+      points: [e.one, e.two, e.three, e.four, e.five],
     },
     expert: {
       kind: w.expert.kind,
@@ -110,7 +110,6 @@ export function reachText(locale?: string | null, offer?: LinkOffer | null) {
       account: (email: string) => interpolate(w.link.account, { email }),
       grace: (date: string) => interpolate(w.link.grace, { date }),
     },
-    address: w.address,
     tailscale: {
       ...w.tailscale,
       on: (name: string) => interpolate(w.tailscale.on, { name }),
@@ -323,23 +322,6 @@ export function tailscaleRowView(t: TailscaleStatus | null, locale?: string | nu
   if (t.state === 'needs_sign_in' || t.state === 'needs_approval' || t.state === 'starting')
     return { tone: 'warn', title: r.signIn, on: false };
   return { tone: t.state === 'error' ? 'bad' : 'mut', title: r.off, on: false };
-}
-
-/**
- * Reach's address line: the own address; while Link starts or runs, that it is coming; else that it comes with Link.
- * `offerLink: false` (the iPhone, where Link can't be turned on): no line while there is no address coming, because
- * “it gets one when Whombat Link is on” points at something the app doesn't offer.
- */
-export function addressRowView(
-  reach: ReachGetOutput,
-  options: { offerLink?: boolean; locale?: string | null } = {},
-): { title: string; meta: string } | null {
-  const a = reachText(options.locale).address;
-  if (reach.ownAddress) return { title: ownAddressText(reach.ownAddress.url), meta: a.title };
-  if (!reach.link) return null;
-  const coming = reach.link.state === 'starting' || reach.link.state === 'on' || reach.link.state === 'grace';
-  if (coming) return { title: a.coming, meta: a.comingMeta };
-  return options.offerLink === false ? null : { title: a.none, meta: a.noneMeta };
 }
 
 export interface LinkBannerView {

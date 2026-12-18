@@ -175,7 +175,7 @@ export function addText(locale?: string | null) {
   return {
     ...w,
     confirmName: (name: string) => interpolate(w.confirmName, { name }),
-    gets: [w.gets.one, w.gets.two, w.gets.three],
+    gets: [w.gets.one, w.gets.two],
     doneTitle: (name: string) => interpolate(w.doneTitle, { name }),
     /** The lines that name the kind, for a code a Whombat Home box shows. */
     home: { ...w.home, showing: (code: string) => interpolate(w.home.showing, { code }) },
