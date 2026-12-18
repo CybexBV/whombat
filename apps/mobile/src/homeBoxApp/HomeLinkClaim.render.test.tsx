@@ -10,6 +10,7 @@ import {
   type JoinThroughOutcome,
   memoryOwnHomeBoxStore,
 } from '@whombat/client/home-box-app';
+import { openRelayMemory } from '@whombat/client/session';
 import { act } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { renderOnPhone } from '../test/render';
@@ -51,7 +52,7 @@ const BOX = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
 const FINGERPRINT = 'NHZRP-4ZBFM-2NR2L-4L5XF-4M4GB';
 const TARGET = { device: 'wb-home-new', host: 'maple-otter-river.whombat.app', claim: 'kxmprt' };
 
-function deviceWith(passkeys: boolean): HomeDevice {
+function deviceWith(passkeys: boolean, extra: Partial<HomeDevice> = {}): HomeDevice {
   return {
     own: memoryOwnHomeBoxStore(),
     identity: { get: async () => ({}) as never },
@@ -59,6 +60,7 @@ function deviceWith(passkeys: boolean): HomeDevice {
     phoneName: () => 'Pixel 9 · Android app',
     demo: null,
     ...(passkeys && { passkeys: {} as never }),
+    ...extra,
   };
 }
 
@@ -67,8 +69,10 @@ async function draw(input: {
   passkeys?: boolean;
   waiting?: boolean;
   locale?: string;
+  target?: typeof TARGET & { peerId?: string };
+  deviceExtra?: Partial<HomeDevice>;
 }) {
-  const device = deviceWith(input.passkeys ?? false);
+  const device = deviceWith(input.passkeys ?? false, input.deviceExtra);
   const calls = { open: vi.fn(), back: vi.fn() };
   const join = vi.fn(async (given: JoinDirectInput) => {
     if (input.waiting)
@@ -77,7 +81,7 @@ async function draw(input: {
   });
   const screen = await renderOnPhone(
     <HomeLinkClaim
-      target={TARGET}
+      target={input.target ?? TARGET}
       defaultName="Noor"
       device={device}
       join={join}
@@ -141,6 +145,28 @@ describe('claiming a home of the account’s Link', () => {
     expect(calls.open).toHaveBeenCalledWith(BOX);
   });
 
+  it('passes peerId, expectedHomeBoxPeerId, relaySocket and openRelays when target carries peerId', async () => {
+    const relaySocket = vi.fn() as never;
+    const openRelays = openRelayMemory();
+    const { join, field, press } = await draw({
+      outcome: CLAIMED,
+      target: { ...TARGET, peerId: BOX },
+      deviceExtra: { relaySocket, openRelays },
+    });
+    await act(async () => field('The six letters on its screen').props.onChangeText('kxm prt'));
+    await press('Claim it');
+    expect(join).toHaveBeenCalledWith(
+      expect.objectContaining({
+        expectedHomeBoxPeerId: BOX,
+        transport: expect.objectContaining({
+          ownLink: { peerId: BOX, host: TARGET.host, claim: TARGET.claim },
+          relaySocket,
+          openRelays,
+        }),
+      }),
+    );
+  });
+
   it('offers your passkey there first where the phone has one, then opens it', async () => {
     const { screen, calls, field, press } = await draw({ outcome: CLAIMED, passkeys: true });
     await act(async () => field('The six letters on its screen').props.onChangeText('KXMPRT'));
@@ -150,6 +176,28 @@ describe('claiming a home of the account’s Link', () => {
     await press('Use your passkey here');
     await press('Open Maple Otter');
     expect(calls.open).toHaveBeenCalledWith(BOX);
+  });
+
+  it('passes peerId, expectedHomeBoxPeerId, relaySocket and openRelays when target carries peerId', async () => {
+    const relaySocket = vi.fn() as never;
+    const openRelays = openRelayMemory();
+    const { join, field, press } = await draw({
+      outcome: CLAIMED,
+      target: { ...TARGET, peerId: BOX },
+      deviceExtra: { relaySocket, openRelays },
+    });
+    await act(async () => field('The six letters on its screen').props.onChangeText('kxm prt'));
+    await press('Claim it');
+    expect(join).toHaveBeenCalledWith(
+      expect.objectContaining({
+        expectedHomeBoxPeerId: BOX,
+        transport: expect.objectContaining({
+          ownLink: { peerId: BOX, host: TARGET.host, claim: TARGET.claim },
+          relaySocket,
+          openRelays,
+        }),
+      }),
+    );
   });
 
   it('says wrong letters and clears them, keeping nothing', async () => {
