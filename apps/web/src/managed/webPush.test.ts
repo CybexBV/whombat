@@ -4,6 +4,7 @@ import type { ApplianceSession } from '@whombat/client/session';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BOX_LINK_PUSH_HANDLE,
+  clearPushWhombatNames,
   createBoxLinkWebPush,
   createBoxWebPush,
   HOME_PUSH_ICON,
@@ -263,5 +264,54 @@ describe('each Whombat’s agent on its notifications', () => {
     const here = pushIconPath('penny', window.location.origin);
     expect(here).toMatch(/^\/[^/].*\.webp$/);
     expect(pushIconPath('penny', 'https://elsewhere.example')).toBeNull();
+  });
+});
+
+describe('signing out of either product', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'serviceWorker');
+    localStorage.clear();
+  });
+
+  it('makes the worker forget every box’s name, picture and home, and puts this person’s notifications away', async () => {
+    const controller = { postMessage: vi.fn() };
+    const active = { postMessage: vi.fn() };
+    const shown = [{ close: vi.fn() }, { close: vi.fn() }];
+    const getRegistration = vi.fn(async () => ({ active, getNotifications: async () => shown }));
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { controller, getRegistration },
+    });
+    localStorage.setItem('whombat:push-devices', JSON.stringify({ dev_1: 'ctl_1' }));
+    clearPushWhombatNames();
+    await vi.waitFor(() => expect(shown[1]?.close).toHaveBeenCalledOnce());
+    for (const worker of [controller, active]) {
+      expect(worker.postMessage).toHaveBeenCalledWith({ type: 'whombats', names: {}, icons: {} });
+      expect(worker.postMessage).toHaveBeenCalledWith({ type: 'homes', homes: [] });
+    }
+    expect(getRegistration).toHaveBeenCalledWith('/sw.js');
+    expect(shown[0]?.close).toHaveBeenCalledOnce();
+    expect(readPushDeviceMapSync()).toEqual({});
+  });
+
+  it('reaches the worker through its registration on a page it doesn’t control yet, once', async () => {
+    const active = { postMessage: vi.fn() };
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        controller: null,
+        getRegistration: async () => ({ active, getNotifications: async () => [] }),
+      },
+    });
+    clearPushWhombatNames();
+    await vi.waitFor(() => expect(active.postMessage).toHaveBeenCalledTimes(2));
+  });
+
+  it('finishes where service workers are blocked', () => {
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { controller: null, getRegistration: async () => Promise.reject(new DOMException('blocked')) },
+    });
+    expect(() => clearPushWhombatNames()).not.toThrow();
   });
 });

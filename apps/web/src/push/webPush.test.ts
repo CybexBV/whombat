@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   getExistingSubscription,
   isPushSupported,
+  registerServiceWorker,
   resetServiceWorkerLanguageForTests,
+  SERVICE_WORKER_SCOPE,
   serviceWorkerUrl,
   setServiceWorkerLanguage,
 } from './webPush';
@@ -50,6 +52,21 @@ describe('registerServiceWorker / getExistingSubscription', () => {
   });
 });
 
+describe('the one service worker for both products', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetServiceWorkerLanguageForTests();
+  });
+
+  it('registers for the whole origin, so a Home page shares Whombat’s registration and subscription', async () => {
+    const register = vi.fn(async () => ({}));
+    vi.stubGlobal('navigator', { ...navigator, serviceWorker: { register } });
+    await registerServiceWorker();
+    expect(register).toHaveBeenCalledWith('/sw.js', { scope: SERVICE_WORKER_SCOPE });
+    expect(SERVICE_WORKER_SCOPE).toBe('/');
+  });
+});
+
 describe('the service worker’s language', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -69,7 +86,7 @@ describe('the service worker’s language', () => {
     const w = fakeWorker();
     await setServiceWorkerLanguage('en');
     expect(w.postMessage).toHaveBeenCalledWith({ type: 'locale', lang: 'en' });
-    expect(w.register).toHaveBeenCalledWith('/sw.js');
+    expect(w.register).toHaveBeenCalledWith('/sw.js', { scope: '/' });
   });
 
   it('tells it once per change, with the language in its address', async () => {
@@ -77,7 +94,7 @@ describe('the service worker’s language', () => {
     await setServiceWorkerLanguage('nl-NL');
     await setServiceWorkerLanguage('nl');
     expect(w.postMessage).toHaveBeenCalledTimes(1);
-    expect(w.register).toHaveBeenCalledWith('/sw.js?lang=nl');
+    expect(w.register).toHaveBeenCalledWith('/sw.js?lang=nl', { scope: '/' });
     expect(serviceWorkerUrl()).toBe('/sw.js?lang=nl');
     // An unknown language gets the English address.
     expect(serviceWorkerUrl('fr')).toBe('/sw.js');

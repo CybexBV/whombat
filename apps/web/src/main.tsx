@@ -6,6 +6,7 @@ import './app/fonts/fonts.css';
 import './app/global.css';
 import { AppBoundary, showBootFailure } from './app/boot/AppBoundary';
 import { reloadOnPreloadError } from './app/boot/reloadOnce';
+import { watchInstallIdentity } from './install/installIdentity';
 
 // A tab still open on an earlier release asks for code files the new release replaced: it reloads once to get the
 // current ones, before any of the imports below can fail.
@@ -44,6 +45,10 @@ function wantsDutchEarly(): boolean {
  * through the relay). Each loads only its own code.
  */
 async function start(target: HTMLElement) {
+  // The hosted app is two products on one origin: on Home's pages the browser installs Whombat Home, elsewhere Whombat.
+  // The box's own page is only ever its Whombat.
+  if (import.meta.env.VITE_FIXTURES || import.meta.env.VITE_WHOMBAT_TARGET === 'hosted')
+    watchInstallIdentity();
   // A shared link's page (share-links.md): its own small page, before anything of the app or its session loads.
   if (
     /^\/s\/shr_/.test(window.location.pathname) &&
