@@ -53,6 +53,7 @@ import { OrDivider, PhoneHero, PhoneScanner, ScanButton } from './PhoneSignInScr
 import { QrScanner } from './QrScanner';
 import { ScreenWayRow } from './ScreenSignInScreens';
 import { type SetupLinkWays, submitPastedSetupLink } from './setupLinkStep';
+import { signInEmailPlaceholder } from './signInEmail';
 import { signInWords } from './signInWords';
 import { Card, ErrorLine, Field, Frame, Note, Row } from './ui';
 
@@ -234,7 +235,7 @@ export function SignInScreen({
           label={signInHere.email}
           value={email}
           onChangeText={setEmail}
-          placeholder="you@company.com"
+          placeholder={signInEmailPlaceholder(rawLocale)}
           keyboardType="email-address"
           autoCapitalize="none"
           autoCorrect={false}

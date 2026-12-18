@@ -2,7 +2,7 @@ import type { MessageValue } from '@whombat/core/i18n';
 
 /**
  * The words that keep the two apps apart: Whombat's one way to Whombat Home (the menu, Manage and the first screen),
- * and the sign-in words the Whombat Home app says in place of Whombat's.
+ * and the sign-in words and name the Whombat Home app shows in place of Whombat's.
  */
 export const PRODUCT_NAV_EN = {
   'productNav.homeApp.title': 'Whombat Home',
@@ -15,6 +15,8 @@ export const PRODUCT_NAV_EN = {
   'productNav.homeSignIn.scanSub':
     'On your computer, open Whombat Home in your browser and sign in. Then scan the code it shows for your phone.',
   'productNav.homeSignIn.scanTip': 'One scan signs this phone in. You confirm it on your computer.',
+  'productNav.homeSignIn.emailPlaceholder': 'you@example.com',
+  'productNav.homeBrand.name': 'Whombat Home',
 };
 
 export const PRODUCT_NAV_NL: Record<keyof typeof PRODUCT_NAV_EN, MessageValue> = {
@@ -28,4 +30,6 @@ export const PRODUCT_NAV_NL: Record<keyof typeof PRODUCT_NAV_EN, MessageValue> =
   'productNav.homeSignIn.scanSub':
     'Open Whombat Home in de browser op je computer en log in. Scan daarna de code die hij voor je telefoon laat zien.',
   'productNav.homeSignIn.scanTip': 'Met één scan log je in op deze telefoon. Bevestig op je computer.',
+  'productNav.homeSignIn.emailPlaceholder': 'jij@example.com',
+  'productNav.homeBrand.name': 'Whombat Home',
 };
