@@ -1,6 +1,6 @@
 /** The hosted app, with an empty account and no boxes. The two apps share the account, never a sign-in code. */
 import { expect, type Page, test } from '@playwright/test';
-import { fake } from './support';
+import { fake, requestProductLink } from './support';
 
 const products = {
   home: {
@@ -32,30 +32,6 @@ async function expectDownload(page: Page, app: Product) {
   );
 }
 
-async function requestLink(page: Page, app: Product) {
-  const product = products[app];
-  await page.goto(product.entry);
-  if (app === 'home') {
-    await expect(page.getByTestId('home-entry-welcome')).toBeVisible();
-    await expect(page).toHaveURL('/homebox/welcome');
-    const form = page.getByTestId('home-entry-signin');
-    await form.locator('input[type=email]').fill('mara@example.com');
-    await form.getByRole('button', { name: 'Email me a link' }).click();
-  } else {
-    await page.getByLabel('Email').fill('mara@example.com');
-    await page.getByRole('button', { name: 'Email me a link' }).click();
-  }
-  await expect.poll(() => fake<string | null>(page, 'lastLink')).not.toBeNull();
-  const link = new URL(await fake<string>(page, 'lastLink'), page.url());
-  expect(link.origin).toBe(new URL(page.url()).origin);
-  expect(link.pathname).toBe(product.verify);
-  expect(link.search).toBe('');
-  const fragment = new URLSearchParams(link.hash.slice(1));
-  expect(fragment.get('token')).toMatch(/^[\w-]{22,}$/);
-  expect(fragment.get('next')).toBe(app === 'home' ? '/homebox' : null);
-  return link;
-}
-
 async function confirmLink(page: Page, path: string, hash: string) {
   await page.goto(path + hash);
   const confirm = page.getByRole('button', { name: 'Sign in', exact: true });
@@ -72,7 +48,7 @@ for (const app of ['home', 'whombat'] as const) {
   test(`${app}: the other email callback refuses the link and the original still signs in`, async ({
     page,
   }) => {
-    const link = await requestLink(page, app);
+    const link = await requestProductLink(page, app);
     await confirmLink(page, other.verify, link.hash);
     await expect(page.getByRole('button', { name: 'Ask for a new link' })).toBeVisible();
     expect(await fake<number>(page, 'verifyCalls')).toBe(1);
@@ -112,7 +88,7 @@ for (const app of ['home', 'whombat'] as const) {
   test(`${app}: a signed-in account gets a one-use QR code for just this app, without pairing a box`, async ({
     page,
   }) => {
-    const link = await requestLink(page, app);
+    const link = await requestProductLink(page, app);
     await confirmLink(page, product.verify, link.hash);
     await expect.poll(async () => (await fake<{ signedIn: boolean }>(page, 'state')).signedIn).toBe(true);
     await page.goto(product.mobile);

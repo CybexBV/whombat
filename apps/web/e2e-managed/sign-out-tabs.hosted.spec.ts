@@ -5,7 +5,7 @@
  * policy, in every tab.
  */
 import { expect, type Page, test } from '@playwright/test';
-import { fake, fresh, signIn } from './support';
+import { fake, fresh, requestProductLink, signIn } from './support';
 
 /** Marks the page as it is now: a page that starts again loses the mark. */
 const mark = (page: Page) => page.evaluate(() => Object.assign(window, { __beforeSignOut: true }));
@@ -71,25 +71,34 @@ test('signing out in one tab starts the other tabs of both products again, signe
   await home.close();
 });
 
-test('a sign-in still going on in another tab keeps its link', async ({ page, context }) => {
-  await signIn(page, { nearby: [] });
-  // Another sign-in link, opened but not used yet: its secret has left the address for the page.
-  const other = await context.newPage();
-  await other.goto(`/auth/verify#token=${'k'.repeat(32)}`);
-  await expect(other.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
-  await expect(other).toHaveURL(/\/auth\/verify$/);
-  await mark(other);
+for (const app of ['home', 'whombat'] as const) {
+  test(`an unfinished ${app} sign-in in another tab keeps its link`, async ({ page, context }) => {
+    const other = await context.newPage();
+    const link = await requestProductLink(other, app);
+    await signIn(page, { nearby: [] });
+    // The sign-in link has been opened but not used. Only this tab still holds the token.
+    await other.goto(link.href);
+    const confirm = other.getByRole('button', { name: 'Sign in', exact: true });
+    await expect(confirm).toBeVisible();
+    await expect(other).toHaveURL(link.pathname);
+    await mark(other);
+    await page.getByTestId('account-menu').click();
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByRole('heading', { name: 'Sign in to Whombat' })).toBeVisible();
 
-  await page.getByTestId('account-menu').click();
-  await page.getByRole('button', { name: 'Sign out' }).click();
-  await expect(page.getByRole('heading', { name: 'Sign in to Whombat' })).toBeVisible();
-
-  await page.waitForTimeout(500);
-  expect(await kept(other)).toBe(true);
-  await other.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(other.getByRole('heading', { name: /^(Your Whombats?|Add your Whombat)$/ })).toBeVisible();
-  await other.close();
-});
+    expect(await kept(other)).toBe(true);
+    expect(await fake<number>(other, 'verifyCalls')).toBe(0);
+    await confirm.click();
+    if (app === 'home') {
+      await expect(other.getByTestId('home-entry-list')).toBeVisible();
+      await expect(other).toHaveURL('/homebox/homes');
+    } else {
+      await expect(other.getByRole('heading', { name: /^(Your Whombats?|Add your Whombat)$/ })).toBeVisible();
+    }
+    expect(await fake<number>(other, 'verifyCalls')).toBe(1);
+    await other.close();
+  });
+}
 
 test.afterEach(() => {
   expect(violations).toEqual([]);
