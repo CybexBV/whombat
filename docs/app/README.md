@@ -1,7 +1,7 @@
 # The apps
 
 Whombat's clients, which were the whombat-app repository until it moved here (`docs/decisions/one-repo.md`): the web
-app (`apps/web`), the Expo app (`apps/mobile`, Android first), the Feedback widget (`apps/widget`),
+app (`apps/web`), the two Expo apps (`apps/mobile`, Android and iPhone), the Feedback widget (`apps/widget`),
 the shared client session and transport layer (`packages/client`), design tokens, avatars and brand
 (`packages/{tokens,avatars,brand}`) and the visual tooling (`tools/visual`). This folder holds the app's own documents
 and decisions (`decisions/`, AP- codes); paths below are relative to the repository root.

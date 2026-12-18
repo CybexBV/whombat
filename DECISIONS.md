@@ -33,12 +33,14 @@ decision gets a row in the section it belongs to.
 | LPA-01…LPA-05, LPA-30 | Link is one subscription per account: €4 a month for up to 3 boxes, €1.50 for each one more, earlier prices kept and shown; control says the price and the apps word it. (`link-per-account.md`) |
 | LPA-10…LPA-17, LPA-22…LPA-25, LPA-31 | Link Backup, the owner's choice, keeps an encrypted copy of the boxes' backups at Hetzner, add-only, deleted 30 days after it ends. (`link-per-account.md`) |
 | LPA-20, LPA-21 | Offline alerts wait out our own outages and come once per account. (`link-per-account.md`) |
+| PAPP-01…PAPP-04 | Whombat and Whombat Home have separate phone apps and web entry points, with one Link plan and passkey. (`product-apps.md`) |
+| PAPP-05…PAPP-06 | Home owns household alerts and actions, and a person can choose to check issues or ask the assistant. (`product-apps.md`) |
 | MBX-01…MBX-09 | Several boxes show together where the person looks and checks, and act one box at a time; a Whombat Home is a home, “box” only where both kinds are meant. (`multi-box.md`) |
-| MBX-20…MBX-31 | One name menu for every box on web and phone; a box's line says what was just seen, and each count sits on the row of the box it belongs to. (`multi-box.md`) |
-| MBX-40…MBX-69 | Manage your boxes lists Your Whombats and Your homes with each box's health; your passkey lives on the account page; the apps open on the box used last. (`multi-box.md`) |
+| MBX-20…MBX-31 | The name menu shows each box’s status and counts within its product. (`multi-box.md`, `product-apps.md`) |
+| MBX-40…MBX-69 | The account page manages passkeys across products, and each phone app remembers its own selection. (`multi-box.md`, `product-apps.md`) |
 | MBX-80…MBX-103 | All Whombats' Inbox shows a home's problems, read only while it shows; the phone's All Whombats has Search. (`multi-box.md`) |
 | MBX-120…MBX-129 | Link's words say boxes; the old Whombat-to-home link is gone from the apps; a renamed home keeps its place. (`multi-box.md`) |
-| MBX-140…MBX-144 | Owners see Home backup and update health in Manage and a late backup in the Inbox. All three apps identify Home notifications. (`multi-box.md`) |
+| MBX-140…MBX-144 | Owners can check Home backup and update health, and Home alerts name the home that sent them. (`multi-box.md`, `product-apps.md`) |
 | ENV-11, ENV-12, ENV-14…ENV-16, ENV-22 | The installer and Settings → Reach ask Easy (Link) or Expert (Tailscale); app.whombat.com opens each Whombat. (`one-environment.md`) |
 | ENV-17…ENV-19 | Every control or relay deploy dumps the database first; `candidate` ships to Beta, `promote` to Production. (`one-environment.md`) |
 
@@ -390,7 +392,7 @@ decision gets a row in the section it belongs to.
 | HOM-113 | The own Link's account code reaches the owner in `ownLink.pending` and on the Home box's screen. (`home.md`) |
 | HOM-115 | The Home box orders and renews its own address's certificate by ACME TLS-ALPN-01, and names the address only once it serves it. (`home.md`) |
 | HOM-116 | The phone claims a Home box straight on Wi-Fi (“This phone”, its first choice), naming no Whombat, then offers its own Link. (`home.md`) |
-| HOM-117 | The phone opens a Home box on Home-only pages with or without a Whombat; “Add a Whombat Home” first, and “Turn on its own Link to get updates.” (`home.md`) |
+| HOM-117 | The Whombat Home phone app opens a home on the local network or over its own Link. (`home.md`, `product-apps.md`) |
 | HOM-118 | The apps show the own Link's code; Android adds it to the account in one press, the iPhone shows the code only. (`home.md`) |
 | HOM-119 | With no Whombat the web opens a Home box at `/homebox/<key>` by its own address, and account rows for a Home box open there. (`home.md`) |
 | HOM-120 | An invite opens on the web without a Whombat; a new browser of someone already on the Home box signs in with their passkey instead. (`home.md`) |
@@ -721,7 +723,7 @@ decision gets a row in the section it belongs to.
 | AP-10200…AP-10208 | Backups shows one card per place, at home and away from home, under a summary that says how safe it is. (`docs/app/decisions/backup-place-cards.md`) | `docs/app/decisions/backup-place-cards.md` |
 | AP-9724…AP-9728 | The demo world opens without a Whombat and says on every screen that it is a demo. (`docs/app/decisions/look-around.md`) | `docs/app/decisions/look-around.md` |
 | AP-9740…AP-9768 | The Android app keeps its connection and saved copy reliable on poor networks. (`docs/app/decisions/android-council.md`) | `docs/app/decisions/android-council.md` |
-| AP-10240…AP-10245 | Android phones follow Beta when one of their Whombats does; Production gets a new app only with each promote. (`docs/app/decisions/app-channels.md`) | `docs/app/decisions/app-channels.md` |
+| AP-10240…AP-10245 | Each Android app follows Beta when one of its own boxes does. (`docs/app/decisions/app-channels.md`) | `docs/app/decisions/app-channels.md` |
 | AP-10209…AP-10211 | Counts of what waits on a Whombat are neutral, said once per row and left off All Whombats; red means broken. (`docs/app/decisions/whombat-switcher.md`) | `docs/app/decisions/whombat-switcher.md` |
 | AP-10182…AP-10191 | Manage your Whombats is one page for every account, where each Whombat is opened, renamed, forgotten or removed, with Your homes after them. (`docs/app/decisions/account-home.md`) | `docs/app/decisions/account-home.md` |
 | AP-9960…AP-9967 | About says where things go and fits about one screen. (`docs/app/decisions/about-page.md`) | `docs/app/decisions/about-page.md` |
