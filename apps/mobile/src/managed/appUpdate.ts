@@ -9,15 +9,28 @@
  * now. It was an hour for the life of the process, so a phone left in the background only saw a new build after
  * the app was closed. Pure: control and the clock are injected, so the rule and the cache are unit-tested.
  */
-import type { AndroidDownload, AppChannel } from '@whombat/client/managed';
+import { type AndroidDownload, buildNumberOfVersion, type ControlApi } from '@whombat/client/managed';
+import { sameAppProduct } from '@whombat/protocol/session';
+import { PRODUCT } from '../product';
 import { currentAppChannel, onAppChannel } from './appChannel';
 
 /** How long an answer (or a failure) counts: asked again after it, at most this often. */
 export const UPDATE_CHECK_FRESH_MS = 5 * 60_000;
 
+// Old control versions return Whombat without an app selector, even when asked for Home.
+export function isOwnDownload(apk: AndroidDownload): boolean {
+  return (
+    sameAppProduct(PRODUCT, apk.app) &&
+    apk.versionCode > 0 &&
+    buildNumberOfVersion(apk.version) === apk.versionCode
+  );
+}
+
 /** A published APK newer than this build: its `versionCode` above ours. Unknown on either side: no. */
 export function newerAppPublished(published: AndroidDownload | null, ownBuild: number | undefined): boolean {
-  return !!published && ownBuild !== undefined && published.versionCode > ownBuild;
+  return (
+    !!published && isOwnDownload(published) && ownBuild !== undefined && published.versionCode > ownBuild
+  );
 }
 
 export interface UpdateCheckState {
@@ -49,7 +62,7 @@ export const UPDATE_UNASKED: UpdateCheckState = {
 export function createUpdateCheck(
   fetch: () => Promise<AndroidDownload | null>,
   now: () => number = Date.now,
-): UpdateCheck {
+): UpdateCheck & { changeChannel(): void } {
   let state = UPDATE_UNASKED;
   let askedAt: number | null = null;
   let pending: Promise<AndroidDownload | null> | null = null;
@@ -65,19 +78,28 @@ export function createUpdateCheck(
         return Promise.resolve(state.published);
       askedAt = now();
       set({ checking: true });
-      pending = fetch().then(
+      const request = fetch().then(
         (published) => {
+          if (pending !== request) return null;
           pending = null;
           set({ published, answered: true, checking: false, failed: false });
           return published;
         },
         () => {
+          if (pending !== request) return null;
           pending = null;
           set({ checking: false, failed: true });
           return state.published;
         },
       );
+      pending = request;
       return pending;
+    },
+    changeChannel() {
+      // Neither a cached Beta build nor a late reply belongs to the new channel, even if its first check fails.
+      pending = null;
+      state = UPDATE_UNASKED;
+      void this.get(true);
     },
     state: () => state,
     subscribe(listener) {
@@ -88,24 +110,22 @@ export function createUpdateCheck(
 }
 
 /** What the check asks: control's public download list (the control client), on the phone's channel. */
-export interface AppUpdateSource {
-  androidDownload(channel?: AppChannel): Promise<AndroidDownload | null>;
-}
+export type AppUpdateSource = Pick<ControlApi, 'androidDownload'>;
 
 const checks = new WeakMap<object, UpdateCheck>();
 
 /**
  * The one check per control client (it outlives a session: switching Whombats doesn't ask again). It asks for the
- * channel the phone follows (`appChannel.ts`), and again at once when the phone moves to the other one, after an ask
- * already out, so the answer is the new channel's.
+ * channel the phone follows and asks again at once when the phone moves to the other one.
  */
 export function updateCheckFor(control: AppUpdateSource): UpdateCheck {
   let check = checks.get(control);
   if (!check) {
-    const made = createUpdateCheck(() => control.androidDownload(currentAppChannel()));
-    onAppChannel(() => {
-      void made.get().then(() => made.get(true));
+    const made = createUpdateCheck(async () => {
+      const apk = await control.androidDownload(currentAppChannel(), { app: PRODUCT });
+      return apk && isOwnDownload(apk) ? apk : null;
     });
+    onAppChannel(() => made.changeChannel());
     check = made;
     checks.set(control, check);
   }
@@ -134,5 +154,5 @@ export function updateToAnnounce(
   update: AndroidDownload | null,
   seen: number | null,
 ): AndroidDownload | null {
-  return update && seen !== null && update.versionCode > seen ? update : null;
+  return update && isOwnDownload(update) && seen !== null && update.versionCode > seen ? update : null;
 }

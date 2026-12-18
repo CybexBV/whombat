@@ -11,6 +11,7 @@
  * foreground are injected, so the steps are unit-tested.
  */
 import type { AndroidDownload } from '@whombat/client/managed';
+import { isOwnDownload } from './appUpdate';
 import { managedCopy } from './copy';
 
 export type InstallFailure = 'network' | 'verify' | 'signature' | 'failed';
@@ -61,6 +62,7 @@ const IDLE: InstallState = { step: 'idle' };
 
 export function createAppInstaller(updater: Updater, foreground: Foreground): AppInstaller {
   let state: InstallState = IDLE;
+  let stagedDigest: string | null = null;
   /** The download finished while the app was in the background: Android won't show the installer from there. */
   let afterForeground = false;
   const listeners = new Set<() => void>();
@@ -111,7 +113,15 @@ export function createAppInstaller(updater: Updater, foreground: Foreground): Ap
     async start(apk) {
       const s = state;
       if (s.step === 'downloading' || s.step === 'installing') return;
-      if ((s.step === 'ready' || s.step === 'allow') && s.versionCode === apk.versionCode)
+      if (!isOwnDownload(apk)) {
+        set({ step: 'failed', versionCode: apk.versionCode, reason: 'verify' });
+        return;
+      }
+      if (
+        (s.step === 'ready' || s.step === 'allow') &&
+        s.versionCode === apk.versionCode &&
+        stagedDigest === apk.sha256
+      )
         return install(s.versionCode, s.path);
       set({ step: 'downloading', versionCode: apk.versionCode, received: 0, total: apk.size });
       let path: string;
@@ -128,6 +138,7 @@ export function createAppInstaller(updater: Updater, foreground: Foreground): Ap
         });
         return;
       }
+      stagedDigest = apk.sha256;
       await install(apk.versionCode, path);
     },
   };

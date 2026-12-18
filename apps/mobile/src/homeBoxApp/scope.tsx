@@ -35,6 +35,7 @@ import type { HomeDevice } from './device';
 import { useHomeDevice } from './device';
 import { type HomeBoxes, useHomeBoxes } from './entries';
 import { forgetHomeOnPhone } from './forget';
+import { HomeAppChannel } from './HomeAppChannel';
 import { type HeldHomeBox, holdHomeBox } from './held';
 import { type HomeBoxHere, HomeBoxHereContext, type HomeRole } from './here';
 import { HomeMoveAiDoneHere } from './moveAiDone';
@@ -254,6 +255,7 @@ function Here({
         <HomeWidgetBridge box={held.box} connection={held.connection} name={name} locale={rawLocale} />
       )}
       <QueryClientProvider client={held.queryClient}>
+        {device.demo ? null : <HomeAppChannel here={value} />}
         {children}
         <HomeMoveAiDoneHere here={value} />
         {/* This phone's battery reports, only while its own sharing holds and the app is in front. */}

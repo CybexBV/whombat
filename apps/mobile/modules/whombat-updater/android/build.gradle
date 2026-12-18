@@ -17,4 +17,7 @@ android {
 dependencies {
   // FileProvider: the downloaded APK goes to Android's installer as a content:// URI (android-self-update.md AP-813).
   implementation 'androidx.core:core:1.13.1'
+  testImplementation 'junit:junit:4.13.2'
+  // Android's JSONObject is a stub on the local JVM.
+  testImplementation 'org.json:json:20180813'
 }
