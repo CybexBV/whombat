@@ -492,7 +492,7 @@ export function HomeDiscoverySheet({
                 onValueChange={setShowIgnored}
                 accessibilityLabel={dw.showIgnored}
                 {...switchColors(theme, showIgnored)}
-                style={{ minHeight: TARGET }}
+                style={{ minHeight: 48 }}
               />
             </View>
           </>
@@ -768,7 +768,7 @@ function ManualAddPanel({ here, locale }: { here: HomeBoxHere; locale?: string |
               onValueChange={setSleeps}
               accessibilityLabel={dw.manualSleeps}
               {...switchColors(theme, sleeps)}
-              style={{ minHeight: TARGET }}
+              style={{ minHeight: 48 }}
             />
           </View>
         </>
