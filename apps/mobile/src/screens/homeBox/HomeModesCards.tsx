@@ -4,8 +4,9 @@
  * share it, the person's own sharing switch with what it shares, home or away by hand, and “Use this phone's location”:
  * the phone watches a circle around the home and tells it only home or away. Only when the Home box speaks 2.8.
  *
- * The location and its background task load only when the person turns it on or it is on already, so a page that never
- * uses them (and the screen's tests) doesn't load the phone's location module.
+ * The location comes from this phone's part of Home (`homeBoxApp/phoneLocation.ts`): the phone's own geofencing, whose
+ * module loads only when the person turns it on or it is on already, or the demo's circles in memory, which never reach
+ * the phone.
  */
 
 import type { HomeViewOptions } from '@whombat/client/home-box';
@@ -21,7 +22,6 @@ import {
   homePresenceView,
   type PlaceMode,
   type PresenceState,
-  readGeofenceTargets,
 } from '@whombat/client/home-box-app';
 import {
   useHomeMode,
@@ -30,13 +30,12 @@ import {
   useHomePresence,
   useHomePresenceChanges,
 } from '@whombat/client/home-box-app/react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Switch, View } from 'react-native';
+import { useHomeDevice } from '../../homeBoxApp/device';
 import type { HomeBoxHere } from '../../homeBoxApp/here';
 import { Face } from '../../homeBoxApp/parts';
-import { HOME_GEOFENCE_FILE } from '../../homePresence/file';
-import type { HomeLocationAccess } from '../../homePresence/phone';
-import { documentTextFile } from '../../managed/expoStores';
+import { type HomeLocationAccess, homePhoneLocation } from '../../homeBoxApp/phoneLocation';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { DoorOpen, House, type LucideIcon, Luggage, Moon } from '../../ui/icons';
@@ -51,15 +50,6 @@ const MODE_ICONS: Record<PlaceMode, LucideIcon> = {
   holiday: Luggage,
 };
 const STATE_DOT: Record<PresenceState, 'ok' | 'off'> = { home: 'ok', away: 'off', unknown: 'off' };
-
-function phone(): typeof import('../../homePresence/phone') {
-  return require('../../homePresence/phone') as typeof import('../../homePresence/phone');
-}
-function geofence() {
-  return (
-    require('../../homePresence/runtime') as typeof import('../../homePresence/runtime')
-  ).homeGeofence();
-}
 
 /** The two cards; nothing on a Home box before 2.8. `onSettings` opens the Home box's Settings (its location). */
 export function HomeModesCards({
@@ -314,7 +304,7 @@ const ACCESS_WORDS: Record<
   unavailable: 'unavailable',
 };
 
-/** “Use this phone's location”: the circle around the home, watched by the phone's own geofencing. */
+/** “Use this phone's location”: the circle around the home, watched by the phone's geofencing (the demo's: memory). */
 function LocationPart({
   here,
   o,
@@ -329,6 +319,8 @@ function LocationPart({
   const theme = useTheme();
   const words = homeModesWords(o.locale);
   const w = words.location;
+  const device = useHomeDevice();
+  const location = useMemo(() => homePhoneLocation(device), [device]);
   const open = here.state.phase === 'open';
   const place = useHomePlace(
     here.app,
@@ -348,11 +340,11 @@ function LocationPart({
 
   const box = here.box;
   const read = useCallback(async () => {
-    // Only a phone that watches a home loads the location module to look.
-    const has = (await readStored()).find((t) => t.box === box) ?? null;
+    // Only a phone that watches a home asks what it may do with its location.
+    const has = await location.watched(box);
     setTarget(has);
-    if (has) setAccess(await phone().homeLocationAccess());
-  }, [box]);
+    if (has) setAccess(await location.access());
+  }, [box, location]);
   useEffect(() => {
     void read();
   }, [read]);
@@ -361,40 +353,36 @@ function LocationPart({
   useEffect(() => {
     if (!target) return;
     if (!sharing) {
-      void geofence()
-        .stop(box)
-        .then(() => setTarget(null));
+      void location.stop(box).then(() => setTarget(null));
       return;
     }
     if (
       centre &&
       (centre.latitude !== target.centre.latitude || centre.longitude !== target.centre.longitude)
     )
-      void geofence()
-        .start(box, centre, target.radiusM)
-        .then(
-          (next) => {
-            setProblem(null);
-            setTarget(next);
-          },
-          (err) => setProblem(problemOf(err)),
-        );
-  }, [sharing, centre, target, box, problemOf]);
+      void location.start(box, centre, target.radiusM).then(
+        (next) => {
+          setProblem(null);
+          setTarget(next);
+        },
+        (err) => setProblem(problemOf(err)),
+      );
+  }, [sharing, centre, target, box, problemOf, location]);
 
   const turn = async (on: boolean) => {
     setBusy(true);
     setProblem(null);
     try {
       if (!on) {
-        await geofence().stop(box);
+        await location.stop(box);
         setTarget(null);
         return;
       }
       if (!centre) return;
-      const allowed = await phone().askHomeLocation();
+      const allowed = await location.ask();
       setAccess(allowed);
       if (allowed !== 'always') return;
-      setTarget(await geofence().start(box, centre));
+      setTarget(await location.start(box, centre));
     } catch (err) {
       setProblem(problemOf(err));
     } finally {
@@ -406,7 +394,7 @@ function LocationPart({
     setBusy(true);
     setProblem(null);
     try {
-      setTarget(await geofence().start(box, centre, metres));
+      setTarget(await location.start(box, centre, metres));
     } catch (err) {
       setProblem(problemOf(err));
     } finally {
@@ -453,7 +441,7 @@ function LocationPart({
           </Text>
           {settingsFix ? (
             <View style={{ flexDirection: 'row' }}>
-              <HomeSmallButton label={w.openSettings} onPress={() => phone().openHomeLocationSettings()} />
+              <HomeSmallButton label={w.openSettings} onPress={() => location.openSettings()} />
             </View>
           ) : null}
         </View>
@@ -490,13 +478,4 @@ function LocationPart({
       ) : null}
     </View>
   );
-}
-
-/** The homes this phone watches, read from the file without loading the location module. */
-async function readStored(): Promise<GeofenceTarget[]> {
-  try {
-    return readGeofenceTargets(documentTextFile(HOME_GEOFENCE_FILE).read());
-  } catch {
-    return [];
-  }
 }

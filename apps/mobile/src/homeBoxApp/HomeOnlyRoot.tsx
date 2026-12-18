@@ -4,6 +4,11 @@
  * Home box by its own ways: on the home network, or through its own Link at its own address. No Whombat is under these
  * pages and none is asked: they stand on the Home box's own session (`HomeBoxScope`) and a burrow of the person alone
  * for their name, the clock and the time zone. Back from the first page goes to the Home app's first screen.
+ *
+ * Whombat Home's demo build (`demo/HomeDemoRoot.tsx`) opens its made-up homes in this same navigator, on the demo's
+ * device. What the navigator does with the phone itself is for the phone's own device alone: the demo's pages read no
+ * notification in the shade, set no app icon count, have no account or account page, note no home used last and offer
+ * no hand-off to the website.
  */
 import {
   createNavigationContainerRef,
@@ -33,7 +38,7 @@ import {
 import { type HomeDevice, HomeDeviceContext } from './device';
 import { HomeLanguageProvider } from './homeLanguage';
 import { type HomeOnlyStart, homeOnlyBurrow, homeOnlyRoutes } from './homeOnly';
-import { HomeChatHost } from './questionHost';
+import { HomeChatHost, HomeWebHostProvider } from './questionHost';
 import {
   HomeAlertScreen,
   HomeBoxAddScreen,
@@ -57,6 +62,9 @@ import {
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
+/** No website for the demo's made-up homes: their pages offer no hand-off, so no browser opens a Whombat page. */
+const NO_WEBSITE = { origin: null };
+
 export function HomeOnlyRoot({
   start,
   device,
@@ -65,21 +73,23 @@ export function HomeOnlyRoot({
   onBack,
 }: {
   start: HomeOnlyStart;
-  /** This phone's key for Home and its own list of Home boxes. */
+  /** This phone's key for Home and its own list of Home boxes; the demo's made-up ones in the demo build. */
   device: HomeDevice;
-  /** The person's Whombat account, to add a Home box's own Link to it; null on a phone signed in to none. */
+  /** The person's Whombat account, to add a Home box's own Link to it; null on a phone signed in to none (the demo). */
   account: HomeAccount | null;
   /** The person's name, the one they give a Home box when they join. */
   name: string;
   /** Leaves the home's pages, for the Home app's first screen. */
   onBack: () => void;
 }) {
+  // The phone's own device, never the demo's: only it reaches the shade, the icon, the account and the home used last.
+  const onPhone = !device.demo;
+  const latest = useRef({ onBack, onPhone });
+  latest.current = { onBack, onPhone };
   // Leaving the home's pages: the next start is the Home app's first screen.
-  const onBackRef = useRef(onBack);
-  onBackRef.current = onBack;
   const [leave] = useState(() => () => {
-    notePhoneLastBox(null);
-    onBackRef.current();
+    if (latest.current.onPhone) notePhoneLastBox(null);
+    latest.current.onBack();
   });
   const theme = useTheme();
   const { rawLocale } = useI18n();
@@ -120,16 +130,20 @@ export function HomeOnlyRoot({
   }, [navRef, leave]);
 
   // The pages have their own query cache and language, and no Whombat client: nothing here waits for a Whombat.
-  return (
+  const pages = (
     <HomeChatHost>
       <HomeLanguageProvider>
         <QueryClientProvider client={queryClient}>
           <BurrowContextsProvider value={burrow}>
             <HomeDeviceContext.Provider value={device}>
               {/* No Whombat's tabs are under these pages: the shade is read and the app icon counted here. */}
-              <ElsewhereBridge />
-              <IconBadge />
-              <HomeAccountContext.Provider value={account}>
+              {onPhone ? (
+                <>
+                  <ElsewhereBridge />
+                  <IconBadge />
+                </>
+              ) : null}
+              <HomeAccountContext.Provider value={onPhone ? account : null}>
                 <NavigationContainer ref={navRef} theme={navTheme} initialState={initialState}>
                   <Stack.Navigator
                     screenOptions={{
@@ -146,7 +160,7 @@ export function HomeOnlyRoot({
                     <Stack.Screen name="HomeBoxHandover" component={HomeBoxHandoverScreen} />
                     <Stack.Screen name="HomeBoxWorkflows" component={HomeBoxWorkflowsScreen} />
                     <Stack.Screen name="HomeBoxAssistance" component={HomeBoxAssistanceScreen} />
-                    <Stack.Screen name="Account" component={AccountScreen} />
+                    {onPhone ? <Stack.Screen name="Account" component={AccountScreen} /> : null}
                     <Stack.Screen name="HomeBoxMigrate" component={HomeBoxMigrateScreen} />
                     <Stack.Screen name="HomeBoxChannels" component={HomeBoxChannelsScreen} />
                     <Stack.Screen name="HomeRoom" component={HomeRoomScreen} />
@@ -174,6 +188,7 @@ export function HomeOnlyRoot({
       </HomeLanguageProvider>
     </HomeChatHost>
   );
+  return onPhone ? pages : <HomeWebHostProvider value={NO_WEBSITE}>{pages}</HomeWebHostProvider>;
 }
 
 /**

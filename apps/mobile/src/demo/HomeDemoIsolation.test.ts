@@ -3,8 +3,9 @@
  * condition on `EXPO_PUBLIC_WHOMBAT_MODE` written where it is used in `boot/home.tsx`, which Expo turns into a constant
  * that leaves a release bundle without the demo; in a demo build the phone's who's-home tasks and reports never start.
  * Nothing else loads the demo's files, and they load none of the phone's own Home, account, Control, notifications,
- * widget, location or tasks. The demo's pages are the Home-only navigator's pages, so a page added there shows here too.
- * A static read of the sources, as `boot/products.test.ts` reads them.
+ * widget, location or tasks. The demo's homes open in the Home-only navigator itself, so a page added there shows here
+ * too; what that navigator does with the phone stays out for the demo's device (`HomeDemoRoot.render.test.tsx`). A
+ * static read of the sources, as `boot/products.test.ts` reads them.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -81,13 +82,14 @@ const DEMO_FILES = readdirSync(join(APP, 'src/demo'))
   .map((name) => `src/demo/${name}`);
 
 /**
- * What the phone's own Home is: its key and list, the real app and its navigator (which reads the shade and sets the
- * icon's count), the account and Control, notifications, the widget, who's home, the stores, the phone's own modules,
- * and Whombat's demo world.
+ * What the phone's own Home is: its key and list, the real app and its first screen, the account and its page, Control,
+ * the home used last, notifications and the shade, the widget, who's home and the phone's location, the stores, the
+ * phone's own modules, and Whombat's demo world.
  */
 const REAL = [
-  /\/homeBoxApp\/(?:native|HomeProductApp|HomeOnlyRoot|HomeAccountRoot|HomeWelcome)$/,
-  /\/managed\/(?:HomeOnlyPages|env|cloudSession|secureStore|usePush|watchAppUpdates|AppUpdatePrompt|AccountScreen)$/,
+  /\/homeBoxApp\/(?:native|HomeProductApp|HomeAccountRoot|HomeWelcome|phoneHomes)$/,
+  /\/managed\/(?:HomeOnlyPages|env|cloudSession|secureStore|usePush|watchAppUpdates|AppUpdatePrompt)$/,
+  /\/managed\/(?:AccountScreen|lastBox)$/,
   /\/push\//,
   /\/live\//,
   /\/homePresence\//,
@@ -131,11 +133,7 @@ describe('Whombat Home’s demo build', () => {
 
   it('loads none of the phone’s own Home, account, notifications, widget, location or tasks itself', () => {
     expect(DEMO_FILES).toEqual(
-      expect.arrayContaining([
-        'src/demo/HomeDemoRoot.tsx',
-        'src/demo/HomeDemoPages.tsx',
-        'src/demo/HomeDemoHomes.ts',
-      ]),
+      expect.arrayContaining(['src/demo/HomeDemoRoot.tsx', 'src/demo/HomeDemoHomes.ts']),
     );
     const found = DEMO_FILES.flatMap((file) =>
       specifiers(read(file))
@@ -145,11 +143,11 @@ describe('Whombat Home’s demo build', () => {
     expect(found).toEqual([]);
   });
 
-  it('has every page a home’s own pages have, but the account’s', () => {
-    const pages = (file: string) =>
-      [...read(file).matchAll(/<Stack\.Screen\s+name="([A-Za-z]+)"/g)].map((m) => m[1]);
-    const home = pages('src/homeBoxApp/HomeOnlyRoot.tsx');
-    expect(home.length).toBeGreaterThan(10);
-    expect(pages('src/demo/HomeDemoPages.tsx')).toEqual(home.filter((name) => name !== 'Account'));
+  it('opens its homes in Home’s own navigator, with no copy of it', () => {
+    expect(specifiers(read('src/demo/HomeDemoRoot.tsx'))).toContain('../homeBoxApp/HomeOnlyRoot');
+    const copies = DEMO_FILES.filter((file) =>
+      /createNativeStackNavigator|<Stack\.Screen\b/.test(read(file)),
+    );
+    expect(copies).toEqual([]);
   });
 });

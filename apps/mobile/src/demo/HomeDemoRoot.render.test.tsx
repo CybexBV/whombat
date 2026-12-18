@@ -2,20 +2,27 @@
  * Whombat Home's demo build, drawn: it opens Linden Lane, the made-up home, as Home opens a phone's only home; the home
  * switcher lists Linden Lane and Birch Row (the home nobody has set up yet) and opens either; Back on the first page
  * goes to Home's first screen, which lists both and opens each; Add a Whombat Home finds only the made-up home and
- * shows its made-up letters. None of it reaches the phone's own key, homes, account, Control, notification shade, app
- * icon count, home network, location or tasks.
+ * shows its made-up letters. None of it reaches the phone's own key, homes, account or its page, Control, notification
+ * shade, app icon count, home used last, website, home network, location or tasks. The pages are the app's own
+ * navigator (`HomeOnlyRoot`), which still does all of that for the phone's own device.
  *
  * The navigator is a stand-in that draws the page on top, and a home's pages are stand-ins naming the page and the
- * home: their own tests draw them. The switcher, the first screen's list and Add are the app's own.
+ * home (Settings says whether it may hand off to the website): their own tests draw them. The switcher, the first
+ * screen's list and Add are the app's own.
  */
-import { homeBoxAppWords } from '@whombat/client/home-box-app';
+
+import { homeBoxAppWords, memoryOwnHomeBoxStore } from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX, FAKE_HOME_LETTERS } from '@whombat/client/home-box-app/fake';
 import { homeText } from '@whombat/client/managed';
 import { createElement, type ReactNode } from 'react';
 import { Pressable, Text } from 'react-native';
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { act } from 'react-test-renderer';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEMO_FRESH_HOME_NAME } from '../fixtures/homeBoxApp';
+import type { HomeDevice } from '../homeBoxApp/device';
+import { HomeOnlyRoot } from '../homeBoxApp/HomeOnlyRoot';
 import { HomesSheet } from '../homeBoxApp/HomesSheet';
+import { memoryHomeIdentityStore } from '../homeBoxApp/stores';
 import { renderOnPhone } from '../test/render';
 import { HomeDemoRoot } from './HomeDemoRoot';
 
@@ -37,7 +44,10 @@ const real = vi.hoisted(() => ({
   startHomeProductApp: vi.fn(),
   createMobileEnvironment: vi.fn(),
   shade: vi.fn(),
-  badge: vi.fn(async () => {}),
+  count: vi.fn(() => ({ total: 2 })),
+  badge: vi.fn(async (_count: number) => {}),
+  lastBox: vi.fn(),
+  account: vi.fn(),
   geofence: vi.fn(),
   tasks: vi.fn(),
   upkeep: vi.fn(),
@@ -58,7 +68,21 @@ vi.mock('../push/useElsewhere', () => ({
     real.shade();
     return null;
   },
+  useElsewhere: real.count,
 }));
+vi.mock('../managed/lastBox', async (original) => ({
+  ...(await original<typeof import('../managed/lastBox')>()),
+  notePhoneLastBox: real.lastBox,
+}));
+vi.mock('../managed/AccountScreen', async () => {
+  const { Text } = await import('react-native');
+  return {
+    AccountScreen: () => {
+      real.account();
+      return createElement(Text, null, 'Account page');
+    },
+  };
+});
 vi.mock('expo-notifications', () => ({ setBadgeCountAsync: real.badge }));
 vi.mock('../homePresence/runtime', () => ({
   homeGeofence: real.geofence,
@@ -160,9 +184,20 @@ vi.mock('@react-navigation/native-stack', async () => {
 });
 vi.mock('../navigation/hooks', () => ({ useAppNavigation: () => nav.current }));
 
-// A home's pages: stand-ins naming the page and the home. Its Home page has the home switcher open, and a way back.
+// A home's pages: stand-ins naming the page and the home. Its Home page has the home switcher open, and a way back;
+// its Settings say whether a hand-off to the website (the move from Home Assistant's) would open one.
 vi.mock('../homeBoxApp/screens', async () => {
   const { HomeBoxAddPage } = await import('../homeBoxApp/AddPage');
+  const { useHomeWebHandoff } = await import('../homeBoxApp/questionHost');
+  function Settings({ route }: { route: { params: { box: string } } }) {
+    const web = useHomeWebHandoff({ box: route.params.box, home: 'Linden Lane', page: { kind: 'move' } });
+    return createElement(
+      'View',
+      null,
+      createElement(Text, null, `HomeBoxSettings ${route.params.box}`),
+      createElement(Text, null, web.handoff ? 'website: offered' : 'website: none'),
+    );
+  }
   const page =
     (name: string) =>
     ({ route }: { route: { params?: { box?: string } } }) =>
@@ -189,6 +224,7 @@ vi.mock('../homeBoxApp/screens', async () => {
     // The app's own Add page, as the real screen draws it.
     HomeBoxAddScreen: ({ navigation }: { navigation: StandInNavigation }) =>
       createElement(HomeBoxAddPage, { onOpen: (box: string) => navigation.replace('HomeBox', { box }) }),
+    HomeBoxSettingsScreen: Settings,
     ...Object.fromEntries(
       [
         'HomeAlertScreen',
@@ -197,7 +233,6 @@ vi.mock('../homeBoxApp/screens', async () => {
         'HomeBoxHandoverScreen',
         'HomeBoxMigrateScreen',
         'HomeBoxPeopleScreen',
-        'HomeBoxSettingsScreen',
         'HomeBoxWorkflowsScreen',
         'HomeBringInScreen',
         'HomeDeviceScreen',
@@ -270,6 +305,17 @@ function button(drawn: Drawn, label: string) {
 /** Every home's page the stand-ins drew: `HomeBox <key>`. */
 const homePage = (texts: string[]) => texts.find((t) => t.startsWith('HomeBox ')) ?? null;
 
+/** Goes to a page as a page of the home would, in the stand-in navigator. */
+async function go(name: string, params?: Record<string, unknown>) {
+  await act(async () => {
+    nav.current?.navigate(name, params);
+  });
+}
+
+beforeEach(() => {
+  for (const spy of Object.values(real)) spy.mockClear();
+});
+
 describe('Whombat Home’s demo build', () => {
   it('opens the made-up home, switches between both demo homes and adds only the made-up one, offline', async () => {
     const drawn = await renderOnPhone(<HomeDemoRoot />);
@@ -301,8 +347,54 @@ describe('Whombat Home’s demo build', () => {
     await button(drawn, S.addHome).press();
     await until(drawn, (t) => t.some((line) => line.includes(FAKE_HOME_LETTERS)));
 
-    // Nothing of the phone's own ran.
+    // A home's Settings offer no hand-off to the website, and there is no account page to go to.
+    await go('HomeBoxSettings', { box: FAKE_HOME_BOX.key });
+    expect(drawn.texts()).toEqual(
+      expect.arrayContaining([`HomeBoxSettings ${FAKE_HOME_BOX.key}`, 'website: none']),
+    );
+    await go('Account');
+    expect(drawn.texts()).not.toContain('Account page');
+
+    // Nothing of the phone's own ran: no shade, icon count, account or home used last, however often the pages closed.
     for (const [what, spy] of Object.entries(real)) expect(spy, what).not.toHaveBeenCalled();
+    await drawn.unmount();
+  });
+});
+
+describe('Whombat Home’s own navigator on the phone’s own device', () => {
+  it('reads the shade, counts the icon, has the account page and the website, and notes leaving', async () => {
+    const phone: HomeDevice = {
+      own: memoryOwnHomeBoxStore(),
+      identity: memoryHomeIdentityStore(),
+      appVersion: 'test',
+      phoneName: () => 'Phone',
+      demo: null,
+    };
+    const onBack = vi.fn();
+    const drawn = await renderOnPhone(
+      <HomeOnlyRoot
+        start={{ screen: 'box', box: FAKE_HOME_BOX.key, page: 'settings' }}
+        device={phone}
+        account={null}
+        name=""
+        onBack={onBack}
+      />,
+    );
+    await drawn.settle();
+    expect(drawn.texts()).toEqual(
+      expect.arrayContaining([`HomeBoxSettings ${FAKE_HOME_BOX.key}`, 'website: offered']),
+    );
+    expect(real.shade).toHaveBeenCalled();
+    expect(real.badge).toHaveBeenCalledWith(2);
+
+    await go('Account');
+    expect(drawn.texts()).toContain('Account page');
+
+    // Leaving the pages: the next start is Home's first screen.
+    await go('Tabs');
+    await drawn.settle();
+    expect(real.lastBox).toHaveBeenCalledWith(null);
+    expect(onBack).toHaveBeenCalledTimes(1);
     await drawn.unmount();
   });
 });

@@ -6,15 +6,20 @@
  * top switches between them, as in the app, and Back on a home's first page goes to Home's first screen, which lists
  * both and adds one with the made-up letters.
  *
- * None of it is the phone's own: the key and the list of homes live in memory, and a restart starts again. It starts
- * none of the real app's account, Control, notification shade, app icon count, widget, location or tasks, and links and
- * tapped notifications open nothing. `boot/home.tsx` loads this file only in a demo build, never in a release bundle.
+ * A home's pages are the app's own navigator (`homeBoxApp/HomeOnlyRoot.tsx`) on the demo's device, so every page the
+ * app has shows here too, and the navigator leaves out what it does with the phone itself for that device.
+ *
+ * None of it is the phone's own: the key, the list of homes and the circles “Use this phone's location” watches live in
+ * memory, and a restart starts again. It starts none of the real app's account, Control, notification shade, app icon
+ * count, widget, location or tasks, offers no hand-off to the website, and a tapped notification opens nothing.
+ * `boot/home.tsx` loads this file only in a demo build, never in a release bundle.
  */
 import { homeBoxAppWords, type OwnHomeBox, type OwnHomeBoxStore } from '@whombat/client/home-box-app';
 import { manageHomes } from '@whombat/client/managed';
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { demoHomeDevice } from '../fixtures/homeBoxApp';
 import type { HomeDevice } from '../homeBoxApp/device';
+import { HomeOnlyRoot } from '../homeBoxApp/HomeOnlyRoot';
 import type { HomeView } from '../homeBoxApp/homeEntry';
 import type { HomeOnlyStart } from '../homeBoxApp/homeOnly';
 import { PhoneYourHomes } from '../homeBoxApp/PhoneYourHomes';
@@ -24,7 +29,6 @@ import { mobileTranslator } from '../i18n/translate';
 import { Frame } from '../managed/ui';
 import { Button } from '../ui/primitives';
 import { homeDemoKept } from './HomeDemoHomes';
-import { HomeDemoPages } from './HomeDemoPages';
 
 export function HomeDemoRoot({ device: given }: { device?: HomeDevice } = {}) {
   const [device] = useState(() => given ?? demoHomeDevice());
@@ -37,12 +41,13 @@ export function HomeDemoRoot({ device: given }: { device?: HomeDevice } = {}) {
   const toWelcome = useCallback(() => setView({ name: 'welcome' }), []);
   if (view.name === 'homes')
     return (
-      <HomeDemoPages
+      <HomeOnlyRoot
         // A home opened from the first screen opens its pages afresh there.
         key={JSON.stringify(view.start)}
         start={view.start}
         device={device}
         // No account: the person types their name when they join a home.
+        account={null}
         name=""
         onBack={toWelcome}
       />
