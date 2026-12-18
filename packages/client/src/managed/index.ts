@@ -4,6 +4,7 @@
  * the appliance registry, push registration and taps, and the words of those journeys.
  */
 export * from './account-page';
+export * from './app-product';
 export * from './backup-cards';
 export * from './backup-look';
 export * from './backup-offsite';
@@ -43,6 +44,7 @@ export * from './passkey-banner';
 export * from './passkey-migration';
 export * from './passkey-setup';
 export * from './passkeys';
+export * from './personal-passkey-scope';
 export * from './personal-passkeys';
 export * from './phone-handoff';
 export * from './pin';
