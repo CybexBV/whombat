@@ -2,16 +2,15 @@
  * Which Whombat Home the phone talks to (docs/decisions/home.md): on a Home box's own pages (`HomeBoxScope`) the
  * person's sealed session with that Home box; elsewhere this Whombat's `homeBox.call` through its session, in the
  * language the app speaks, or the demo world's made-up Home box (`fixtures/homeBox.ts`). Whether the Home place shows,
- * and the Home screens' live updates: the session's `homebox:` topic while a Home screen is open and a Home box is
- * paired, or in the demo the made-up box's own messages, put in the query cache as the session's are; a Home box's own
- * pages hear theirs in its session (`homeBoxApp/held.ts`). The rest is `@whombat/client/home-box` and `home-box/react`,
- * as on the web.
+ * and the Home screens' live updates: a Home box's own pages hear theirs in its session (`homeBoxApp/held.ts`), and in
+ * the demo world the made-up box's own messages go into the query cache as a session's would. Nothing here needs a
+ * Whombat client, so the Home app's pages, which have none, draw. The rest is `@whombat/client/home-box` and
+ * `home-box/react`, as on the web.
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { type BoxStatus, type HomeBoxApi, homeBoxApi } from '@whombat/client/home-box';
-import { useHomeBoxLive, useHomeBoxStatus } from '@whombat/client/home-box/react';
+import { useHomeBoxStatus } from '@whombat/client/home-box/react';
 import { applyHomeBoxMessage } from '@whombat/client/query';
-import { useMe } from '@whombat/client/react';
 import { useEffect, useMemo, useRef } from 'react';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { useIsOwner } from '../data/role';
@@ -89,18 +88,18 @@ export function useHomeHere(): HomeHere {
 const demoLive: { users: number; stop: (() => void) | null } = { users: 0, stop: null };
 
 /**
- * The Home screens' live values: the `homebox:` topic while one is open and a Home box is paired (leaving or unpairing
- * stops it at once), and in the demo the made-up box's messages. Once the status says nothing is paired (another
- * device unpaired, or this one), every Home read still in memory goes, so nothing of Home stays on the phone.
+ * The Home screens' live values outside a Home box's own pages, which hear theirs in its session: in the demo world
+ * the made-up box's messages while a Home screen is open and it is paired. A Whombat pairs with no Home box, so no
+ * Whombat topic is asked for and no Whombat client is needed. Once the status says nothing is paired (another device
+ * unpaired, or this one), every Home read still in memory goes, so nothing of Home stays on the phone.
  */
 export function useHomeLive(here: HomeHere): void {
-  const { me, clock, currentBootstrap } = useBurrowBase();
+  const { me, clock } = useBurrowBase();
   const inBox = useHomeBoxScope() !== null;
   const demo = useDemoHome() && !inBox;
   const qc = useQueryClient();
   const paired = here.box !== null && !inBox;
   const unpaired = here.status.data?.paired === false && !inBox;
-  useHomeBoxLive(currentBootstrap().burrow.id, paired && !demo);
   useEffect(() => {
     if (!demo || !paired) return;
     // Home and a room or device above it each ask; the made-up box's messages go into the cache once, as the session's.
@@ -121,11 +120,12 @@ export function useHomeLive(here: HomeHere): void {
   }, [unpaired, qc]);
 }
 
-/** The person's name on this Whombat, as the Home box writes who set a value (the demo's own person there). */
+/** The person's name on the current home, or the demo world's person in fixture tests; never makes a live Who am I call. */
 export function useHomeMe(): string | null {
+  const scope = useHomeBoxScope();
   const { mode, me } = useBurrowBase();
-  const account = useMe(mode === 'fixtures' ? null : {}).data?.account.name;
-  return mode === 'fixtures' ? (me?.name ?? null) : (account ?? me?.name ?? null);
+  if (scope) return homeBoxMe(scope);
+  return mode === 'fixtures' ? (me?.name ?? null) : null;
 }
 
 /** The name a shared Home box writes for this person, so a change of their own reads “You set …”. */
