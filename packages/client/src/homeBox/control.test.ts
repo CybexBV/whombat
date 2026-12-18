@@ -11,6 +11,7 @@ import {
   type HomeControlSend,
   type HomeControlTarget,
   homeControlSettingView,
+  homeHeldFits,
   homePauseCardView,
   homeRangeText,
   homeRowControls,
@@ -446,6 +447,35 @@ describe('sending, within the limit per device', () => {
     // Another device has its own limit.
     p.tap(SETPOINT, 21);
     expect(sent.at(-1)?.value).toBe(21);
+  });
+});
+
+describe('Home’s held answer to a control (Home API 2.45)', () => {
+  const held = {
+    value: 'living-blind.position',
+    request: 'wTapBlind0001',
+    intent: { action: 'position', value: 80 },
+  } as const;
+  const sent = { value: held.value, request: held.request, set: 80 };
+
+  it('fits only the control this app sent: its value, its request and the change the person made', () => {
+    expect(homeHeldFits(held, sent)).toBe(true);
+    expect(homeHeldFits(held, { ...sent, request: 'wTapBlind0002' })).toBe(false);
+    expect(homeHeldFits(held, { ...sent, value: 'living-blind.move' })).toBe(false);
+    expect(homeHeldFits(held, { ...sent, set: 20 })).toBe(false);
+  });
+
+  it('reads a switch as power, Stop as stop and a figure as itself, and nothing else', () => {
+    const on = { ...held, intent: { action: 'power', value: true } } as const;
+    expect(homeHeldFits(on, { ...sent, set: true })).toBe(true);
+    expect(homeHeldFits(on, { ...sent, set: false })).toBe(false);
+    expect(homeHeldFits(on, { ...sent, set: 1 })).toBe(false);
+    const stop = { ...held, intent: { action: 'stop', value: 'stop' } } as const;
+    expect(homeHeldFits(stop, { ...sent, set: 'stop' })).toBe(true);
+    expect(homeHeldFits(stop, { ...sent, set: 80 })).toBe(false);
+    // A state's word or a colour has no target intent of its own: never offered for review.
+    expect(homeHeldFits(held, { ...sent, set: 'open' })).toBe(false);
+    expect(homeHeldFits(held, { ...sent, set: { hue: 20, saturation: 50 } })).toBe(false);
   });
 });
 

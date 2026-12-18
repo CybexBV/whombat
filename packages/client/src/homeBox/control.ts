@@ -24,6 +24,7 @@ import {
   type ValueId,
   type ValueRange,
 } from '@whombat/home-api';
+import type { TargetIntent } from '@whombat/home-api/v2';
 import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { HOME_RULES_WORDS } from '../i18n/messages/homeBoxRules';
@@ -924,7 +925,10 @@ export const CONTROL_PACE_MS = 600;
 export const CONTROL_PER_DEVICE = 8;
 export const CONTROL_WINDOW_MS = 5000;
 
-/** A new request id, made once per control sent; sent again only after a lost answer. */
+/**
+ * A new request id, made once per control sent. A control whose answer was lost is never sent again by itself: Home may
+ * have it, so the page reads what Home has and the person decides.
+ */
 export function newControlRequest(): RequestId {
   const bytes = new Uint8Array(16);
   const c = (globalThis as { crypto?: { getRandomValues?: (a: Uint8Array) => Uint8Array } }).crypto;
@@ -932,6 +936,25 @@ export function newControlRequest(): RequestId {
   else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
   return `w${[...bytes].map((b) => alphabet[b % alphabet.length]).join('')}`;
+}
+
+/**
+ * Whether Home's `held` answer (Home API 2.45) is for exactly the control this app sent: the same value and request, and
+ * the change the person made as Home's target intent (a switch's on or off, a figure, Stop). Only such an answer may open
+ * Home's review; any other is said under the value and nothing more is sent.
+ */
+export function homeHeldFits(
+  held: { value: string; request: string; intent: TargetIntent },
+  sent: { value: string; request: string; set: ControlValue },
+): boolean {
+  if (held.value !== sent.value || held.request !== sent.request) return false;
+  const { intent } = held;
+  const set = sent.set;
+  if (typeof set === 'boolean') return intent.action === 'power' && intent.value === set;
+  if (set === 'stop') return intent.action === 'stop';
+  if (typeof set === 'number')
+    return intent.action !== 'power' && intent.action !== 'stop' && intent.value === set;
+  return false;
 }
 
 export interface HomeControlSend {
