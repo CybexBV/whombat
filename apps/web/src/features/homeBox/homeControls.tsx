@@ -3,7 +3,7 @@
  * of choices, the line under a value and the note under a row, and the card every Home page starts with while control
  * is paused. A control never shows ahead of the device: what was asked stays hollow until the device reports it.
  *
- * From Home API 2.45 a control that would replace someone's choice is held by Home and opens Home's review here, on
+ * From Home API 2.46 a control that would replace someone's choice is held by Home and opens Home's review here, on
  * whichever page it was tapped: only Confirm sends it.
  */
 
@@ -112,7 +112,7 @@ export function HomeControlsProvider({
 const NO_FOCUS = { current: null };
 
 /**
- * Home's review of a control it held (2.45): the current and proposed ends in Home's words, and Confirm. Cancel and
+ * Home's review of a control it held (2.46): the current and proposed ends in Home's words, and Confirm. Cancel and
  * Escape leave the other choice as it is and give focus back to the control that was tapped.
  */
 function HeldReview({ o: given }: { o: HomeViewOptions | undefined }) {

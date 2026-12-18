@@ -51,7 +51,7 @@ const upperFirst = (s: string) => (s ? s[0]?.toLocaleUpperCase() + s.slice(1) : 
 /* What the person looking may do now ------------------------------------------------------------------------------ */
 
 /**
- * Why a control this app sent didn't go, said in a word under the value until the next control. From Home API 2.45
+ * Why a control this app sent didn't go, said in a word under the value until the next control. From Home API 2.46
  * Home's engine may hold one: another choice stands (`held`, which Home's review may replace), protection holds it
  * (`protected`), or Home is checking it first (`not_now`).
  */
@@ -939,7 +939,7 @@ export function newControlRequest(): RequestId {
 }
 
 /**
- * Whether Home's `held` answer (Home API 2.45) is for exactly the control this app sent: the same value and request, and
+ * Whether Home's `held` answer (Home API 2.46) is for exactly the control this app sent: the same value and request, and
  * the change the person made as Home's target intent (a switch's on or off, a figure, Stop). Only such an answer may open
  * Home's review; any other is said under the value and nothing more is sent.
  */

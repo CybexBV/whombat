@@ -617,7 +617,7 @@ export type UpdatesChannelSetInput = z.infer<typeof UpdatesChannelSetInput>;
 export { HomeOverview };
 
 export const HOME_CALLS = {
-  /** From 2.45 every target Home controls is changed through `targets.review` and `targets.choose` (`native-control.ts`). */
+  /** From 2.46 every target Home controls is changed through `targets.review` and `targets.choose` (`native-control.ts`). */
   targets: { ...read(TargetsInput, TargetsPage), since: HOME_TARGETS_MINOR },
   'targets.shared': {
     ...read(SharedTargetsInput, SharedTargetsPage),
@@ -810,7 +810,7 @@ export const HOME_CALLS = {
     changes: 'home_records',
   },
   /**
-   * Control, as 1.2: everyone may control, a screen what it shows; only the owner pauses it. From 2.45 a value a target
+   * Control, as 1.2: everyone may control, a screen what it shows; only the owner pauses it. From 2.46 a value a target
    * names goes through Home's engine as that target's unconfirmed `set`, and answers `held` when it sent nothing.
    */
   control: { ...read(ControlInput, ControlOutput), screens: true, changes: 'devices' },
@@ -843,7 +843,7 @@ export const HOME_CALLS = {
   'rules.save': { ...read(RuleSaveReviewedInput, RuleSaveOutput), ...admin, changes: 'rules', since: RULES },
   /**
    * From 2.14 the owner's with `anyway` (taking over without a matched check, `rule-checks.ts`). From 2.28 switching on
-   * names the review the person saw and answers the grant it stored. From 2.45 an owner may also confirm
+   * names the review the person saw and answers the grant it stored. From 2.46 an owner may also confirm
    * the unresolved ownership problem Home showed for this exact switch with `confirmOwnership`.
    */
   'rules.switch': {

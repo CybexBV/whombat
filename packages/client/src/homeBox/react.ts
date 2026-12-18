@@ -415,7 +415,7 @@ export function useHomeControlRefusals(): ReadonlyMap<string, HomeControlRefusal
 }
 
 /**
- * A control Home's engine held (Home API 2.45, `held` with `confirmation_required`): sending it would replace someone's
+ * A control Home's engine held (Home API 2.46, `held` with `confirmation_required`): sending it would replace someone's
  * choice, so nothing was sent. `receivedAt` is this device's clock, only to measure time passed since.
  */
 export interface HomeHeldControl {
@@ -510,7 +510,7 @@ function heldStore(qc: QueryClient): HeldStore {
 }
 
 /**
- * The control Home held for the person's review (2.45), and what its review may say under the value afterwards: the
+ * The control Home held for the person's review (2.46), and what its review may say under the value afterwards: the
  * page that shows Home's review draws it (`host`), takes it (`claim`), sends the choice only on Confirm and then
  * `done`s it.
  */
@@ -565,7 +565,7 @@ export function homeWriteBegins(qc: QueryClient, write: Pick<HomeWrite, 'value' 
 export type HomeHeldAnswer = 'review' | 'said';
 
 /**
- * Takes Home's `held` answer (2.45) to one write; null when `error` isn't one. Nothing was sent, and nothing is ever sent
+ * Takes Home's `held` answer (2.46) to one write; null when `error` isn't one. Nothing was sent, and nothing is ever sent
  * again by itself. The value says why. Only a `review` write (one target, never a group or several values at once) whose
  * answer would replace someone's choice is offered to Home's review, and only when the answer is for exactly this write
  * (value, request and change), it is still the value's newest, and a review is drawn.
@@ -610,7 +610,7 @@ const isMoving = (set: LastSet | null | undefined) => set?.state === 'waiting' |
  * until the device reports it, and is sent once: after a lost answer it says so under the value and the pages read
  * what Home has, and the person decides. Only a read is ever asked again by itself. A refusal is said under the value
  * (`useHomeControlRefusals`), only for the value's newest control; `paused` also tells every page that control is
- * paused. From 2.45 a control Home's engine held is offered to Home's review (`homeHeldAnswer`). `me` is the person's
+ * paused. From 2.46 a control Home's engine held is offered to Home's review (`homeHeldAnswer`). `me` is the person's
  * name on this Whombat, as the Home box writes who set a value.
  */
 export function useHomeControl(api: HomeBoxApi | null, me: string | null | undefined) {
@@ -695,7 +695,7 @@ export function useHomeControl(api: HomeBoxApi | null, me: string | null | undef
           return;
         }
         ownSet(() => before ?? null);
-        // From 2.45 Home's engine may hold a control: nothing was sent, and it is never sent again by itself.
+        // From 2.46 Home's engine may hold a control: nothing was sent, and it is never sent again by itself.
         if (homeHeldAnswer(qc, e, { value: target.value, request, set: value }, true)) return;
         if (e?.code === 'paused') {
           say('paused');

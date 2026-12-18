@@ -15,7 +15,6 @@ import {
   type ControlApi,
   ControlError,
   type ControlSession,
-  claimSecretOfPath,
   createRegistry,
   LINK_JOURNEY_STEPS,
   LINK_OPEN_FALLBACK_MS,
@@ -30,11 +29,13 @@ import {
   linkAccountErrorText,
   linkAddBoxLine,
   linkBoxClaimUrl,
+  linkBoxOpenUrl,
   linkCheckoutBusyText,
   linkCountryGuess,
   linkCountryOptions,
   linkCountryReady,
   linkDiscountLine,
+  linkedWhombatClaim,
   linkHomeOf,
   linkJoinLine,
   linkNeedsBox,
@@ -222,8 +223,18 @@ export type LinkAddress =
   | { kind: 'waiting'; stage: LinkAddressStage }
   | { kind: 'slow' }
   | { kind: 'ready'; url: string; claim: boolean; button: boolean }
-  | { kind: 'home_claim'; device: string; host: string; claim: string }
-  | { kind: 'whombat_claim'; device: string; host: string; claim: string; fallbackUrl: string };
+  | { kind: 'home_claim'; device: string; host: string; claim: string; peerId?: string }
+  | {
+      kind: 'whombat_claim';
+      device: string;
+      /** Control's PeerId for the box: the claim reaches it by the open route. */
+      peerId: string | null;
+      /** Its own address when the claim link is on it (the door, and an older control's only way). */
+      host: string | null;
+      claim: string;
+      /** Its claim page, when it has an address to open. */
+      fallbackUrl: string | null;
+    };
 
 /**
  * While a new Whombat is linked, the link page is the setup's first step: the box's page that opens next carries on
@@ -537,8 +548,8 @@ function openInThisTab(url: string) {
 }
 
 /**
- * Once a Whombat is linked: waits for its own address (`pollLinkAddress`), and stops when the page closes or the step
- * changes. A Whombat nobody set up yet (an Easy box links before its setup asks for one) opens by itself on its claim:
+ * Once a Whombat is linked: waits for its own address, or for a Whombat control names by its PeerId only for its claim
+ * link (`pollLinkAddress`), and stops when the page closes or the step changes. A Whombat nobody set up yet (an Easy box links before its setup asks for one) opens by itself on its claim:
  * its claim link when control has it, so only the four letters on its screen are left to type, with the account's name
  * and email in the fragment, which never reaches a server, and the mark that the setup's count goes on from here. The
  * button shows only if the page is still here a while later (the browser didn't go). A Whombat set up already isn't
@@ -578,11 +589,13 @@ function useLinkAddress(
         if (out.claim) {
           const parsed = parseHomeClaimUrl(out.url);
           if (parsed) {
+            const peerId = out.box.peerId ?? parsed.peerId;
             setAddress({
               kind: 'home_claim',
               device: out.box.device,
               host: parsed.host,
               claim: parsed.claim,
+              ...(peerId ? { peerId } : {}),
             });
             return;
           }
@@ -617,25 +630,16 @@ function useLinkAddress(
           inlineWhombatClaim && host ? `/?open=${encodeURIComponent(host)}` : withPasskeyAsk(out.url);
         return setAddress({ kind: 'ready', url: target, claim: false, button: true });
       }
-      const fallbackUrl = `${out.url}${ownClaimPrefillHash({ name, email, fromLink: true })}`;
-      if (inlineWhombatClaim && out.box.host) {
-        try {
-          const parsedUrl = new URL(out.url);
-          const secret = claimSecretOfPath(parsedUrl.pathname);
-          if (secret) {
-            setAddress({
-              kind: 'whombat_claim',
-              device: out.box.device,
-              host: parsedUrl.hostname.toLowerCase(),
-              claim: secret,
-              fallbackUrl,
-            });
-            return;
-          }
-        } catch {
-          // Fall through to legacy external open if URL cannot be parsed.
-        }
+      // Its claim page, only on its own address: a claim link control gave beside no matching address opens nothing.
+      const page = linkBoxClaimUrl(out.box) ?? linkBoxOpenUrl(out.box);
+      const fallbackUrl = page ? `${page}${ownClaimPrefillHash({ name, email, fromLink: true })}` : null;
+      // Claimed here, by its PeerId when control names one (its own address only for an older control).
+      const inline = inlineWhombatClaim ? linkedWhombatClaim(out.box) : null;
+      if (inline) {
+        setAddress({ kind: 'whombat_claim', ...inline, fallbackUrl });
+        return;
       }
+      if (!fallbackUrl) return setAddress({ kind: 'slow' });
       setAddress({ kind: 'ready', url: fallbackUrl, claim: true, button: false });
       fallback = setTimeout(
         () => live && setAddress({ kind: 'ready', url: fallbackUrl, claim: true, button: true }),
@@ -715,6 +719,7 @@ export function LinkCodeFlow({
     device: string;
     host: string;
     claim: string;
+    peerId?: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -734,7 +739,13 @@ export function LinkCodeFlow({
         const claimUrl = box ? linkBoxClaimUrl(box) : null;
         const parsed = parseHomeClaimUrl(claimUrl);
         if (box && parsed) {
-          setResumeClaim({ device: box.device, host: parsed.host, claim: parsed.claim });
+          const peerId = box.peerId ?? parsed.peerId;
+          setResumeClaim({
+            device: box.device,
+            host: parsed.host,
+            claim: parsed.claim,
+            ...(peerId ? { peerId } : {}),
+          });
         }
       })
       .catch(() => {});
@@ -806,6 +817,7 @@ export function LinkCodeFlow({
         keyPair={keyPair}
         registry={activeRegistry}
         device={address.device}
+        peerId={address.peerId}
         host={address.host}
         claim={address.claim}
         fallbackUrl={address.fallbackUrl}
@@ -824,6 +836,7 @@ export function LinkCodeFlow({
         device={activeClaim.device}
         host={activeClaim.host}
         claim={activeClaim.claim}
+        {...(activeClaim.peerId ? { peerId: activeClaim.peerId } : {})}
         initialName={session?.account.name ?? ''}
         control={control}
         onOpenHome={openHome}

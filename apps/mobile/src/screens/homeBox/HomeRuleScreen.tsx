@@ -366,7 +366,7 @@ function RulePage({
   const pending = switching.pending.get(detail.rule) ?? null;
   const failed = switching.failed.has(detail.rule);
   const rowView = homeRuleRowView(row, { ...o, names, agent: assistant?.name ?? null, failed });
-  // A Take over Home paused (2.45): its own note says why and what next, in place of the problem's or the refusal's.
+  // A Take over Home paused (2.46): its own note says why and what next, in place of the problem's or the refusal's.
   const doubt = homeRuleOwnershipDoubt(row, options.minor);
   const waiting = pending ? homeRuleHaLine(row, { ...o, switching: pending }) : null;
   const onWord = detail.on ? w.page.on : w.page.off;

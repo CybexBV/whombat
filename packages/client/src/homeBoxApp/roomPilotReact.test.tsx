@@ -163,7 +163,7 @@ describe('the room-first page', () => {
   });
 
   it('keeps the switch and Resume while Home’s clock isn’t set, but not Extend, which Home refuses then', async () => {
-    const h = setup('wall', 'member', 45, 'untrusted');
+    const h = setup('wall', 'member', 46, 'untrusted');
     await ready(h);
     expect(light(h, LAMP)).toMatchObject({
       resume: true,

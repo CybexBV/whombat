@@ -26,7 +26,7 @@ function row(over: Partial<Row> = {}): Row {
 }
 
 describe('a Take over Home paused for the owner', () => {
-  it('is spoken from 2.45', () => {
+  it('is spoken from 2.46', () => {
     expect(homeTakeOverPausedSpoken(NOW)).toBe(true);
     expect(homeTakeOverPausedSpoken(NOW - 1)).toBe(false);
     expect(homeTakeOverPausedSpoken(null)).toBe(false);
@@ -43,7 +43,7 @@ describe('a Take over Home paused for the owner', () => {
     expect(homeRuleOwnershipDoubt(row({ takesOver: [] }), NOW)?.name).toBe(ENTITY);
   });
 
-  it('is nothing below 2.45, on a rule that runs, for another problem, or for a hand back', () => {
+  it('is nothing below 2.46, on a rule that runs, for another problem, or for a hand back', () => {
     expect(homeRuleOwnershipDoubt(row(), NOW - 1)).toBeNull();
     expect(homeRuleOwnershipDoubt(row({ on: true }), NOW)).toBeNull();
     expect(homeRuleOwnershipDoubt(row({ problem: { problem: 'needs_place' } }), NOW)).toBeNull();

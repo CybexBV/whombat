@@ -1,17 +1,18 @@
 /**
  * The open route on the box's relay client (docs/decisions/open-route.md): `open` is declared only while the box's own
  * ticket carries its PeerId and the door takes open streams; a ticket that stops carrying it un-declares them and ends
- * those joined; an open stream (by `incoming` or a standby `ready`) spends the door's `web` budget and reaches the door
+ * those joined a moment later, so the answer to the change still goes out on them; an open stream (by `incoming` or a standby `ready`) spends the door's `web` budget and reaches the door
  * with its class, address and page origin; anything else is refused. Against a small relay of its own.
  */
 import { createServer, type Server } from 'node:http';
 import type { ByteStream } from '@whombat/secure-channel';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type WebSocket from 'ws';
 import { WebSocketServer } from 'ws';
 import { silentBoxLinkLogger } from '../types';
 import {
   type AdmissionTicket,
+  endAfterGrace,
   RelayClient,
   type RelayDoorPort,
   type RelayOpenStream,
@@ -157,11 +158,15 @@ afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c();
 });
 
-/** A relay and a client whose manager hands tickets carrying `claims()` (read at each ticket). */
+/**
+ * A relay and a client whose manager hands tickets carrying `claims()` (read at each ticket). Open streams joined end
+ * `openEndAfterMs` after they were withdrawn: short here, unless a test looks at the wait.
+ */
 async function start(
   port: RelayDoorPort | undefined,
   claims: () => Record<string, unknown>,
   setup: (relay: MiniRelay) => void = () => {},
+  openEndAfterMs = 20,
 ) {
   const relay = new MiniRelay();
   setup(relay);
@@ -185,6 +190,7 @@ async function start(
     backoff: { baseMs: 5, maxMs: 20 },
     ticketWarmAheadMs: 0,
     renewAheadMs: 0,
+    openEndAfterMs,
   });
   cleanups.push(() => client.stop());
   client.start();
@@ -363,6 +369,89 @@ describe('declaring open streams', () => {
     expect(d.got).toHaveLength(0);
     expect(client.stats.openStreams).toBe(0);
     expect(client.stats.openRefused).toBe(1);
+  });
+});
+
+describe('open streams joined when the box stops taking them', () => {
+  it('carry the answer to that change for a moment, then end with 4404; new ones are refused at once', async () => {
+    const d = door();
+    // Long enough for the answer below to go out on any machine; the stream's end is waited for, never slept on.
+    const { relay, client } = await start(d.port, () => ({ pid: PEER }), undefined, 1_000);
+    relay.send({
+      t: 'incoming',
+      session: 'sess-owner001',
+      class: 'interactive',
+      src: '203.0.113.9',
+      open: true,
+    });
+    await waitFor(() => d.got.length === 1);
+    const joined = relay.dataOf('sess-owner001') as WebSocket;
+    let code: number | null = null;
+    const ended = new Promise<number>((resolve) =>
+      joined.once('close', (c) => {
+        code = c;
+        resolve(c);
+      }),
+    );
+
+    // The owner turns Open from anywhere off over this very stream.
+    d.state.on = false;
+    await client.refresh();
+    const answer = new Promise<string>((resolve) => joined.once('message', (m) => resolve(String(m))));
+    d.got[0]?.stream.write(Buffer.from('reach.set answered'));
+    expect(await answer).toBe('reach.set answered');
+    expect(code).toBeNull();
+
+    // A new visitor isn't let in meanwhile: the box declared anew without `open`.
+    await waitFor(() => relay.controls.length === 2 && client.status === 'connected');
+    expect(relay.accepts()).toBeUndefined();
+    relay.send({
+      t: 'incoming',
+      session: 'sess-late0001',
+      class: 'interactive',
+      src: '203.0.113.10',
+      open: true,
+    });
+    await waitFor(() => relay.refused.includes('sess-late0001'));
+
+    expect(await ended).toBe(4404);
+    await waitFor(() => d.state.open === 0);
+  });
+
+  it('end only when the box still doesn’t take them once the wait is over', () => {
+    vi.useFakeTimers();
+    try {
+      let wanted = false;
+      let ends = 0;
+      const end = endAfterGrace({
+        wanted: () => wanted,
+        end: () => {
+          ends += 1;
+        },
+        delayMs: 2_500,
+      });
+      end.soon();
+      // A second withdrawal during the wait doesn't start another one.
+      vi.advanceTimersByTime(2_000);
+      end.soon();
+      vi.advanceTimersByTime(499);
+      expect(ends).toBe(0);
+      vi.advanceTimersByTime(1);
+      expect(ends).toBe(1);
+
+      // Taken again within the wait: nothing ends, whether the owner turns it back on or the box declares it again.
+      end.soon();
+      wanted = true;
+      vi.advanceTimersByTime(2_500);
+      expect(ends).toBe(1);
+      wanted = false;
+      end.soon();
+      end.cancel();
+      vi.advanceTimersByTime(2_500);
+      expect(ends).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

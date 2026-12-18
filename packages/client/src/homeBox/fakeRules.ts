@@ -78,7 +78,7 @@ type SceneDraftInput = HomeCallInput<'scenes.draft'>;
 
 export type FakeRulesAnswer = { ok: true; output: unknown } | { ok: false; error: HomeError };
 
-/** Why Home Assistant didn't confirm it stopped a rule's counterpart (Home API 2.45). */
+/** Why Home Assistant didn't confirm it stopped a rule's counterpart (Home API 2.46). */
 export type CounterpartWhy = Extract<NonNullable<RuleRow['problem']>, { problem: 'counterpart' }>['why'];
 
 type DemoCaller = {
@@ -108,7 +108,7 @@ export interface FakeHomeRules {
    */
   setCheck(rule: string, fields: Pick<RuleRow, 'editable' | 'check' | 'group'>): void;
   /**
-   * Leaves a rule's Take over as a Home box at 2.45 leaves one Home Assistant didn't confirm (tests and fixture mode):
+   * Leaves a rule's Take over as a Home box at 2.46 leaves one Home Assistant didn't confirm (tests and fixture mode):
    * off, with its first counterpart as its problem for the owner to decide. Nothing for a rule without one.
    */
   pauseTakeOver(rule: string, why: CounterpartWhy): void;

@@ -69,7 +69,7 @@ export const HOME_HEALTH_FIXTURE_KEY = 'whombat:fixture-home-health';
 export const HOME_ROOM_FIXTURE_KEY = 'whombat:fixture-home-room';
 
 /**
- * Where the visual checks and a reviewer pick a story of Home's engine holding a control (Home API 2.45,
+ * Where the visual checks and a reviewer pick a story of Home's engine holding a control (Home API 2.46,
  * `FAKE_HELD_SCENARIOS`): `another`, another resident chose the kitchen's Ceiling and Garden blind and the living
  * room's Front blind until 22:15, so a switch, slider or Stop on them opens Home's review and only Confirm sends it.
  * Without it every control goes through as before.
@@ -77,7 +77,7 @@ export const HOME_ROOM_FIXTURE_KEY = 'whombat:fixture-home-room';
 export const HOME_HELD_FIXTURE_KEY = 'whombat:fixture-home-held';
 
 /**
- * `untrusted`: the made-up Home box's calendar clock isn't set (Home API 2.45), so the living room's story and a held
+ * `untrusted`: the made-up Home box's calendar clock isn't set (Home API 2.46), so the living room's story and a held
  * control say so and ends read as the time left. Without it the clock is left out, as before.
  */
 export const HOME_CLOCK_FIXTURE_KEY = 'whombat:fixture-home-clock';
@@ -117,7 +117,7 @@ export const HOME_DASHBOARDS_FIXTURE_KEY = 'whombat:fixture-home-dashboards';
 export const HOME_SAFETY_NOW_FIXTURE_KEY = 'whombat:fixture-home-safety-now';
 
 /**
- * `paused`: Home paused Good night's Take over (Home API 2.45): Home Assistant refused to switch its “Good night” off,
+ * `paused`: Home paused Good night's Take over (Home API 2.46): Home Assistant refused to switch its “Good night” off,
  * so the automation stays off and its note says why, until someone switches it on to try again or the owner takes it
  * over anyway. Without it no Take over waits for the owner, as before.
  */

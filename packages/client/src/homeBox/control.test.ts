@@ -450,7 +450,7 @@ describe('sending, within the limit per device', () => {
   });
 });
 
-describe('Home’s held answer to a control (Home API 2.45)', () => {
+describe('Home’s held answer to a control (Home API 2.46)', () => {
   const held = {
     value: 'living-blind.position',
     request: 'wTapBlind0001',

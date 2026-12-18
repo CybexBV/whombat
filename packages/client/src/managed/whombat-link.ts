@@ -1,6 +1,6 @@
 /**
  * Whombat Link in both apps (Whombat docs/decisions/whombat-link.md, LNK-06, LNK-40…LNK-44): how a box is reached
- * (Link, Tailscale) in Settings → This Whombat → Reach, turning Link on (the code the person types at
+ * (Link, Open from anywhere, Tailscale) in Settings → This Whombat → Reach, turning Link on (the code the person types at
  * the account site) or off, “Keep Whombat Link” while the free month runs or Link ends, the update channel, the
  * Link-ended banner with “Turn on Tailscale”, the one-time Link offer
  * on the setup of a box without Link, and the boxes this device knows for the switcher. Pure: the apps draw it.
@@ -9,9 +9,11 @@
  * turning it on, the price and the account site are left out.
  */
 import { formatLocaleOf, interpolate } from '@whombat/core/i18n';
+import { linkActive } from '@whombat/core/link';
 import type { LinkState } from '@whombat/protocol';
 import type {
   LinkSummary,
+  OwnAddressSummary,
   ReachGetOutput,
   TailscaleStatus,
   UpdatesChannelOutput,
@@ -22,7 +24,6 @@ import { OperationError, sessionOps } from '../session/managed-ops';
 import type { ApplianceSession } from '../session/types';
 import type { ApplianceSummary } from './control';
 import { type LinkOffer, linkOfferSentence } from './link-offer';
-import { ownAddressText } from './own-address';
 import type { KnownAppliance } from './registry';
 
 export type { LinkSummary, ReachGetOutput, UpdatesChannelOutput } from '@whombat/protocol/session';
@@ -39,6 +40,28 @@ export async function readReach(session: ApplianceSession): Promise<ReachGetOutp
   } catch (error) {
     if (unknownOp(error)) return null;
     throw error;
+  }
+}
+
+/**
+ * Turns Open from anywhere on or off (`ownAddress.reach.set`): what the box has now, or null when it didn't change.
+ * Turning it off can end the route this device came in by, so an answer lost on the way is no failure by itself: once
+ * the session is back, what the box says now decides. The box's own refusal is final.
+ */
+export async function setOpenFromAnywhere(
+  session: ApplianceSession,
+  on: boolean,
+): Promise<OwnAddressSummary | null> {
+  try {
+    return (await sessionOps.ownAddressReachSet(session, on)).ownAddress;
+  } catch (error) {
+    if (error instanceof OperationError) return null;
+  }
+  try {
+    const now = (await readReach(session))?.ownAddress;
+    return now?.reachable === on ? now : null;
+  } catch {
+    return null;
   }
 }
 
@@ -110,6 +133,8 @@ export function reachText(locale?: string | null, offer?: LinkOffer | null) {
       account: (email: string) => interpolate(w.link.account, { email }),
       grace: (date: string) => interpolate(w.link.grace, { date }),
     },
+    /** Open from anywhere: the owner's switch for reaching the box away from home without Tailscale. */
+    open: w.open,
     tailscale: {
       ...w.tailscale,
       on: (name: string) => interpolate(w.tailscale.on, { name }),
@@ -237,7 +262,13 @@ export interface LinkRowView {
  */
 export function linkRowView(
   link: LinkSummary,
-  options: { offerLink: boolean; now?: number; locale?: string | null },
+  options: {
+    offerLink: boolean;
+    now?: number;
+    locale?: string | null;
+    /** False while Open from anywhere is off: the on-row then promises no reach from anywhere. */
+    openFromAnywhere?: boolean;
+  },
 ): LinkRowView {
   const t = reachText(options.locale).link;
   const { offerLink, locale } = options;
@@ -275,7 +306,7 @@ export function linkRowView(
     case 'on': {
       const trial = link.trialEndsAt && Date.parse(link.trialEndsAt) > now ? link.trialEndsAt : null;
       const lines = [
-        trial ? t.trial(day(trial, locale)) : t.onMeta,
+        trial ? t.trial(day(trial, locale)) : options.openFromAnywhere === false ? t.onMetaClosed : t.onMeta,
         offerLink && link.email ? t.account(link.email) : null,
       ].filter(Boolean);
       return {
@@ -306,6 +337,32 @@ export function linkRowView(
         action: offerLink ? 'on' : null,
       };
   }
+}
+
+export interface OpenRowView {
+  on: boolean;
+  tone: 'ok' | 'mut';
+  title: string;
+  meta: string;
+}
+
+/**
+ * Open from anywhere, the owner's switch (`ownAddress.reach.set`). On, the person's apps reach the box away from home
+ * through Whombat's relay by its PeerId and at its own address; off, away from home only Tailscale does, for the owner's
+ * own apps too: app.whombat.com dials a Whombat Link box on those two ways and Tailscale only, and the words promise the
+ * phone no more than that. Both ways come with Link and the box's own address, so the row is there only while Link runs
+ * and the box has one; null otherwise.
+ */
+export function openRowView(
+  reach: Pick<ReachGetOutput, 'link' | 'ownAddress'> | null | undefined,
+  locale?: string | null,
+): OpenRowView | null {
+  const own = reach?.ownAddress;
+  if (!own || !reach.link || !linkActive(reach.link.state)) return null;
+  const t = reachText(locale).open;
+  return own.reachable
+    ? { on: true, tone: 'ok', title: t.title, meta: t.on }
+    : { on: false, tone: 'mut', title: t.title, meta: t.off };
 }
 
 export interface TailscaleRowView {
@@ -495,8 +552,6 @@ export interface KnownBoxRow {
   device: string;
   name: string;
   here: boolean;
-  /** Where it opens on the web (its own address or its Tailscale page), or null when this device knows none. */
-  web: string | null;
   meta: string;
 }
 
@@ -507,14 +562,14 @@ export function knownBoxesText(locale?: string | null) {
     here: w.here,
     unnamed: w.unnamed,
     notIn: w.notIn,
-    web: (host: string) => host,
-    noAddress: w.noAddress,
+    onDevice: w.onDevice,
   } as const;
 }
 
 /**
  * The switcher's rows from the boxes this device remembers (its registry), not an account's list: the open one first,
- * then the others by name. Each says where it opens.
+ * then the others by name. Each says whether this device opens it: the open one, one it is let in to, or one to set it
+ * up on first. Never an address: the app opens every box itself, by its key.
  */
 export function knownBoxRows(
   known: readonly KnownAppliance[],
@@ -523,14 +578,12 @@ export function knownBoxRows(
 ): KnownBoxRow[] {
   const t = knownBoxesText(locale);
   const rows = known.map((a): KnownBoxRow => {
-    const web = a.ownAddress ?? a.direct?.routes?.find((r) => r.web?.startsWith('https://'))?.web ?? null;
     const here = a.device === current;
     return {
       device: a.device,
       name: a.name ?? t.unnamed,
       here,
-      web,
-      meta: here ? t.here : !a.enrolled ? t.notIn : web ? ownAddressText(web) : t.noAddress,
+      meta: here ? t.here : !a.enrolled ? t.notIn : t.onDevice,
     };
   });
   return [

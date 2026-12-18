@@ -44,7 +44,9 @@ themselves (`packages/client` `linkPriceWords`, the built-in prices when control
 on or in grace the runtime also gives the manager the box's name through `link.on` whenever it is named or renamed, so
 the account site shows it (`LinkService.tellName`; the manager sends only a name control lacks, once control says Link
 still runs). `reach.get`
-answers Link, the own address and Tailscale in one; `link.whombats` the account's other Whombats for the menu under the
+answers Link, the own address and Tailscale in one, and the address's `reachable` is the owner's Open from anywhere,
+the row under Link in Network and access while Link runs (`ownAddress.reach.set`, asked first before it goes off;
+[own-address.md](../decisions/own-address.md) OWA-58); `link.whombats` the account's other Whombats for the menu under the
 box's name (the manager forwards the device op while Link runs; the runtime keeps the answer a minute and answers none
 when it can't tell); `updates.channel.get/set` pass the update channel to and from the
 manager (the helper keeps it). Grace is one Inbox item and one push asking to turn on Tailscale and to check the backup
@@ -103,8 +105,9 @@ a full set with the person's own passkeys (below; never a member's). The certifi
 
 **Open route** ([open-route.md](../decisions/open-route.md)): a client reaches the box through the relay by its PeerId,
 without a ticket. The relay client declares `open` in its control hello only while its ticket's `pid` is the box's own
-PeerId and the owner lets visitors in at the address (`OwnAddressService.takesOpen`); when either stops it says hello
-anew without it and ends the open streams it holds. An open stream arrives as an `incoming` or a standby `ready` with
+PeerId and the owner's Open from anywhere is on (`OwnAddressService.takesOpen`); when either stops it says hello
+anew without it, refuses new open streams at once and ends those it holds 2.5 s later unless it takes them again by
+then (`OPEN_STREAMS_END_AFTER_MS`), so the answer to an owner who turned it off over one still goes out. An open stream arrives as an `incoming` or a standby `ready` with
 `open`, the visitor's address (`src`) and the page's origin as the relay checked it (none for a native app). It takes a
 `web` slot of the door's budget and goes to the door's listener (`DirectListener.acceptOpen`), which counts it in the same
 per-address sockets, upgrade rate and handshakes, lets in only a native app or the hosted app's origin, and starts the
@@ -230,7 +233,10 @@ app build in memory (`session/route-counts.ts`), logs them once a day and answer
   membership's `role` (and a member's `access`, and `admin` for an admin) for an app at minor 24 or later. An owner's app below minor 24 gets no
   event about a channel (`aboutChannel`, by the subscriber's `protocolMinor`). A member makes, links, lists and removes
   passkeys of their own (`personalPasskey.*`, `passkeys.list`, `passkey.remove`, each on their own account only); they
-  let the member's devices in, never arm the backups and are never declared to control.
+  let the member's devices in, never arm the backups and are never declared to control. A member signed in at an older
+  own address moves to app.whombat.com with these alone: a device link of their own (`enroll.link.create`) lets a
+  browser there in, which makes their passkey under `app.whombat.com` by the open route
+  ([one-passkey.md](../decisions/one-passkey.md) OPK-19); `personalPasskey.retireLegacy` stays the person's.
 - **The enrollment budget** (20 a minute per device key) holds for every request of a device that isn't enrolled and
   for every enrollment-channel request of one that is.
 - **Requests** go through an allowlisted dispatcher (`managed/dispatcher.ts`) into the handlers in-process (the

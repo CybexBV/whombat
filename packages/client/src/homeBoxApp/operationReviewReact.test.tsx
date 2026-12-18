@@ -182,7 +182,7 @@ describe('the switch from 2.28', () => {
   });
 });
 
-describe('Take over anyway from 2.45', () => {
+describe('Take over anyway from 2.46', () => {
   const ENTITY = 'automation.evening_lights';
   const DOUBT = { rule: RULE, entity: ENTITY, name: 'Evening lights', why: 'refused' as const };
   const since = '2026-12-07T00:00:00+01:00';
@@ -286,7 +286,7 @@ describe('Take over anyway from 2.45', () => {
     expect(hook.result.current.review).toEqual({ rule: RULE, anyway: false, approve: false });
   });
 
-  it('below 2.45 a counterpart problem asks nothing more', async () => {
+  it('below 2.46 a counterpart problem asks nothing more', async () => {
     const { hook } = seeded([row({ check: checking })], HOME_NATIVE_CONTROL_MINOR - 1);
     act(() => hook.result.current.askOwnership(RULE));
     expect(hook.result.current.ownershipNeeded).toBeNull();

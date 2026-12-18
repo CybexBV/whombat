@@ -130,6 +130,7 @@ export * from './native-control.js';
 export * from './notify.js';
 export * from './online-services.js';
 export * from './online-sign-in.js';
+export * from './open-route.js';
 export * from './operation-reviews.js';
 export * from './passkeys.js';
 export * from './people.js';

@@ -1198,7 +1198,7 @@ export function dashboardSaveRefusalForMinor(
  * older ones (`rule_not_editable` from `rules.draft`, `check_needed` from `rules.switch`): an older asker hears those as
  * `unsupported_version`, the Home box's own version, so its app says to update and changes nothing. Below 2.28 an error
  * has no `operation`: the same error without why. Below 2.32 its `operation` names 2.32's option problems as
- * `unknown_option`. Below 2.45 `held` (a `control` Home's engine didn't send) is `unsupported_version`.
+ * `unknown_option`. Below 2.46 `held` (a `control` Home's engine didn't send) is `unsupported_version`.
  */
 export function errorForMinor(error: HomeError, minor: number, homeBox: HomeApiVersion): HomeError {
   if (error.code === 'held' && minor < HOME_NATIVE_CONTROL_MINOR)

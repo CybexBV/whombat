@@ -134,8 +134,6 @@ export function homeText(locale?: string | null) {
       labelFor: (name: string) => interpolate(w.rename.labelFor, { name }),
       away: (name: string) => interpolate(w.rename.away, { name }),
     },
-    /** A Whombat this page doesn't open: one an older organization linked at its own address. */
-    elsewhere: w.elsewhere,
     /** Control hasn't heard from it for a while (it asks control about once an hour). */
     quiet: (ago: string) => interpolate(w.quiet, { ago }),
     emptyTitle: w.emptyTitle,
@@ -188,7 +186,6 @@ export function boxMenuText(locale?: string | null) {
   return {
     ...w,
     label: (name: string) => interpolate(w.label, { name }),
-    opensElsewhere: (name: string) => interpolate(w.opensElsewhere, { name }),
   } as const;
 }
 
@@ -290,7 +287,7 @@ export interface HomeRow {
     | { kind: 'here' }
     | { kind: 'app' }
     | { kind: 'home'; box: string }
-    | { kind: 'home_claim'; device: string; claimUrl: string }
+    | { kind: 'home_claim'; device: string; claimUrl: string; peerId?: string }
     | null;
   /** True when a reachable Link Whombat is not unlocked in this device yet (shows Unlock in-app). */
   locked?: boolean;
@@ -428,29 +425,30 @@ export function homeRows(input: {
       continue;
     }
     const online = a.lastSeenAt !== null && now / 1000 - a.lastSeenAt < SWITCHER_ONLINE_S;
-    const seen = a.ownAddress
-      ? words.elsewhere
-      : online
-        ? copy.appliances.online
-        : a.lastSeenAt !== null
-          ? copy.appliances.offline(agoText(a.lastSeenAt, now, locale))
-          : copy.appliances.neverSeen;
+    const seen = online
+      ? copy.appliances.online
+      : a.lastSeenAt !== null
+        ? copy.appliances.offline(agoText(a.lastSeenAt, now, locale))
+        : copy.appliances.neverSeen;
     // Devices removed from it that it hasn't been told about yet: its owners should open it so it hears.
     const untold = a.revocationsPending > 0 ? copy.appliances.pendingRevocations(a.revocationsPending) : null;
+    // One linked at its own address takes no device in through this organization: a device let in there already
+    // opens it (`homeRowActions`), others are added from one of those.
+    const setUpHere = !a.ownAddress;
     rows.push({
       device: a.device,
       kind: 'whombat',
       name: nameOf(k, a.name) ?? a.device,
-      tone: untold ? 'warn' : a.ownAddress ? 'mut' : online ? 'ok' : 'mut',
+      tone: untold ? 'warn' : online ? 'ok' : 'mut',
       text: untold ? `${seen} · ${untold}` : seen,
       host: null,
-      open: a.ownAddress ? null : { kind: 'here' },
+      open: setUpHere ? { kind: 'here' } : null,
       openedLast: false,
       link: null,
       appliance: a,
       known: k ?? null,
       retired: false,
-      letIn: !a.ownAddress && !k?.enrolled,
+      letIn: setUpHere && !k?.enrolled,
     });
   }
   // A Whombat this device is let in to that neither list has: one it joined, or one let in by its address alone.
@@ -506,7 +504,12 @@ export function linkHomeRow(
     open: key
       ? { kind: 'home', box: key }
       : claimUrl
-        ? { kind: 'home_claim', device: box.device, claimUrl }
+        ? {
+            kind: 'home_claim',
+            device: box.device,
+            claimUrl,
+            ...(box.peerId ? { peerId: box.peerId } : {}),
+          }
         : line.opens
           ? { kind: 'unlock', host: box.host ?? '' }
           : null,
@@ -615,7 +618,8 @@ export interface BoxMenuRow {
   device: string;
   name: string;
   tone: HomeTone;
-  text: string;
+  /** How it is doing in words, or null while it is fine: the menu then says its state as on every row. Never its host. */
+  text: string | null;
   /** Its own address, while that opens it. */
   url: string | null;
 }
@@ -634,7 +638,7 @@ export function boxMenuRows(
         device: w.device,
         name: w.name ?? whombatLinkText(locale).yourWhombatTitle,
         tone: line.tone,
-        text: line.text ?? w.host ?? '',
+        text: line.text,
         url: line.opens ? whombatUrl(w.host) : null,
       };
     })

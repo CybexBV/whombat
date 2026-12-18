@@ -12,8 +12,12 @@ import {
   personalSetupAfter,
   setUpPersonalPasskeyHere,
 } from '@whombat/client/managed';
-import type { ApplianceSession } from '@whombat/client/session';
-import { HOSTED_APP_RP_ID, personalPasskeyRpIdFor } from '@whombat/protocol/session';
+import { type ApplianceSession, sessionOps } from '@whombat/client/session';
+import {
+  HOSTED_APP_RP_ID,
+  type PersonalPasskeyList,
+  personalPasskeyRpIdFor,
+} from '@whombat/protocol/session';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PERSONAL_PASSKEY_TEXT } from '../i18n/clientWords/managed';
 import { currentLocale } from '../i18n/provider';
@@ -79,17 +83,19 @@ const PROMPTS: Record<PersonalPasskeyStep, () => string> = {
   unlock: () => PERSONAL_PASSKEY_TEXT.prompts.unlock,
 };
 
-/**
- * Sets your passkey up on this Whombat: the person's own passkey first (linked with one touch); a dismissed prompt,
- * none to pick or one that opens no Whombat turns the action into “Make my passkey”. `armBackups` for the Whombat's own
- * person (never a member).
- */
-export function usePersonalPasskeySetup(input: {
+/** What every setup of your passkey here needs. */
+interface SetupHere {
   session: ApplianceSession | null;
   /** The Whombat's PeerId as this page pinned it. */
   appliance: string;
   /** This browser's key's PeerId. */
   endpoint: string | null;
+  onDone?: (way: 'linked' | 'made') => void;
+}
+
+/** The Whombat's own person: their backups armed, and the account at control told which passkey is theirs. */
+export interface PersonSetupInput extends SetupHere {
+  member?: false;
   armBackups: boolean;
   /** Whether the account already has a unified `app.whombat.com` passkey (`false`: start on make). */
   hasExistingKey?: boolean | null;
@@ -97,22 +103,77 @@ export function usePersonalPasskeySetup(input: {
   credentialId?: string | null;
   /** Control client, used to save the account's `yourKey` hint after creating/linking under `app.whombat.com`. */
   control?: Partial<Pick<ControlApi, 'session' | 'setYourKey'>> | null;
-  onDone?: (way: 'linked' | 'made') => void;
-}): PersonalSetup {
-  const { session, appliance, endpoint, armBackups, hasExistingKey, credentialId, control, onDone } = input;
+}
+
+/**
+ * A member of the Whombat: their own passkey and nothing of the person's (docs/decisions/one-passkey.md). The browser may be
+ * the person's too, with their account signed in at control and their list kept here, so nothing at control is read or
+ * written, no backups are armed, and the kept list is used or replaced only when the box names its passkey as this
+ * member's.
+ */
+export interface MemberSetupInput extends SetupHere {
+  member: true;
+  armBackups?: never;
+  hasExistingKey?: never;
+  credentialId?: never;
+  control?: never;
+}
+
+/** The account this session acts as on the Whombat. */
+function accountOf(session: ApplianceSession): string | null {
+  const s = typeof session.state === 'function' ? session.state() : null;
+  return s?.status === 'open' ? (s.info.account?.id ?? null) : null;
+}
+
+/**
+ * Sets your passkey up on this Whombat: the person's own passkey first (linked with one touch); a dismissed prompt,
+ * none to pick or one that opens no Whombat turns the action into “Make my passkey”. A member's starts on “Make my
+ * passkey” unless the list this browser keeps is of a passkey the box names as theirs, and “I already have a passkey”
+ * still links the one they have (its list comes from the box then).
+ */
+export function usePersonalPasskeySetup(input: PersonSetupInput | MemberSetupInput): PersonalSetup {
+  const { session, appliance, endpoint, onDone } = input;
+  const member = input.member === true;
+  // A member's setup takes nothing of the person's, whatever a caller hands it.
+  const armBackups = member ? false : (input.armBackups ?? false);
+  const hasExistingKey = member ? null : input.hasExistingKey;
+  const credentialId = member ? null : input.credentialId;
+  const control = member ? null : input.control;
   const userPicked = useRef(false);
   // Prefer linking the person's existing passkey unless we explicitly know the account has none yet, so a second
-  // Whombat or fresh browser never silently creates a duplicate passkey.
+  // Whombat or fresh browser never silently creates a duplicate passkey. A member's waits on what the box says.
   const [way, setWay] = useState<'link' | 'make'>(() =>
-    hasExistingKey === false && !PERSONAL_LIST.get() ? 'make' : 'link',
+    member || (hasExistingKey === false && !PERSONAL_LIST.get()) ? 'make' : 'link',
   );
   const [busy, setBusy] = useState(false);
   const [prompt, setPrompt] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // A member's passkeys as the box names them (null until it answered): the only ones whose kept list is theirs.
+  const [own, setOwn] = useState<ReadonlySet<string> | null>(null);
+  useEffect(() => {
+    if (!member || !session) return;
+    let live = true;
+    void sessionOps.passkeysList(session).then(
+      (list) => {
+        const me = accountOf(session);
+        if (live) setOwn(new Set(list.passkeys.filter((p) => p.accountId === me).map((p) => p.id)));
+      },
+      () => live && setOwn(new Set()),
+    );
+    return () => {
+      live = false;
+    };
+  }, [member, session]);
+  const ownList = useCallback(
+    (kept: PersonalPasskeyList | null) => (kept && own?.has(kept.record.credentialId) ? kept : null),
+    [own],
+  );
   useEffect(() => {
     if (userPicked.current || busy) return;
-    if (hasExistingKey === false && !PERSONAL_LIST.get()) setWay('make');
-  }, [hasExistingKey, busy]);
+    if (member) {
+      if (ownList(PERSONAL_LIST.get())) setWay('link');
+    } else if (hasExistingKey === false && !PERSONAL_LIST.get()) setWay('make');
+  }, [member, ownList, hasExistingKey, busy]);
   const run = useCallback(async () => {
     if (!session || !endpoint) return false;
     setBusy(true);
@@ -126,6 +187,7 @@ export function usePersonalPasskeySetup(input: {
         control?.setYourKey && pageRpId === HOSTED_APP_RP_ID
           ? ((await control.session?.().catch(() => null))?.account.accountId ?? null)
           : null;
+      const kept = PERSONAL_LIST.get();
       const done = await setUpPersonalPasskeyHere({
         session,
         platform: PASSKEYS,
@@ -136,12 +198,19 @@ export function usePersonalPasskeySetup(input: {
         ...(pageRpId && { rpId: pageRpId }),
         ...(credentialId ? { credentialId, excludeCredentialIds: [credentialId] } : {}),
         ...(bindAccountId ? { bindAccountId } : {}),
-        list: PERSONAL_LIST.get(),
+        // Making one takes no kept list. Linking does: one of another passkey than the touch names is ignored, and a
+        // member's own (made on another Whombat, not linked here yet) still carries its Whombats.
+        list: way === 'link' ? kept : member ? null : kept,
         way,
         onPrompt: (step) => setPrompt(PROMPTS[step]()),
       });
-      PERSONAL_LIST.put(done.list, [{ appliance, kind: 'linked' }]);
-      if (pageRpId === HOSTED_APP_RP_ID && done.yourKeyBind) {
+      // A member never replaces a kept list of another passkey: it may be the Whombat's person's.
+      const now = PERSONAL_LIST.get();
+      if (!member || !now || now.record.credentialId === done.list.record.credentialId) {
+        PERSONAL_LIST.put(done.list, [{ appliance, kind: 'linked' }]);
+      }
+      if (member) setOwn((was) => new Set([...(was ?? []), done.list.record.credentialId]));
+      if (control && pageRpId === HOSTED_APP_RP_ID && done.yourKeyBind) {
         void bindYourKey(control, done.yourKeyBind);
       }
       onDone?.(done.way);
@@ -157,7 +226,7 @@ export function usePersonalPasskeySetup(input: {
       setBusy(false);
       setPrompt(null);
     }
-  }, [session, endpoint, appliance, armBackups, credentialId, control, way, onDone]);
+  }, [session, endpoint, appliance, armBackups, credentialId, control, member, way, onDone]);
   const again = useCallback(() => {
     userPicked.current = true;
     setWay('link');

@@ -718,7 +718,7 @@ function lastReplyRow(c: Ctx): HouseholdRow | null {
           : fill(c.w.home.replyAt, { value, time: whenText(c, f.at) });
     tone = 'sage';
   } else if (f.status === 'pending') detail = c.w.home.replyWaiting;
-  // Home API 2.45: sent to a device that never reports back, so no reading will come.
+  // Home API 2.46: sent to a device that never reports back, so no reading will come.
   else if (f.status === 'no_feedback') {
     detail = c.w.home.replyNone;
     tone = 'sage';

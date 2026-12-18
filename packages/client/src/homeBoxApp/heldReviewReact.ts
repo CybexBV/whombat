@@ -1,5 +1,5 @@
 /**
- * Home's review of a held control in React (Home API 2.45; `./heldReview`). Works in React DOM and React Native, so the
+ * Home's review of a held control in React (Home API 2.46; `./heldReview`). Works in React DOM and React Native, so the
  * web and the phone act the same: when Home's engine held one of this app's controls because it would replace someone's
  * choice, ask Home's review of that same change once, show it, and send `targets.choose` only when the person confirms.
  *

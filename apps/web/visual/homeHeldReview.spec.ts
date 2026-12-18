@@ -1,5 +1,5 @@
 /**
- * Home's review of a control Home's one engine held (Home API 2.45, docs/contracts/home-targets.md “Native control”),
+ * Home's review of a control Home's one engine held (Home API 2.46, docs/contracts/home-targets.md “Native control”),
  * and the room's notice while Home's clock isn't set, drawn by the web's own Home components in fixture mode, in both
  * themes, at the desktop's 1440 and a phone's 390, then at 320 with text at 200 %. Teo, a member, on the design's
  * evening (12 December, 22:01:30 in Amsterdam). The made-up Home box's stories (`whombat:fixture-home-held` = `another`,

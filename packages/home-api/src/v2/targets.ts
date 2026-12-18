@@ -1,5 +1,5 @@
 /**
- * Home API 2.13. Home resolves a stable target to its physical channels, never by list position. From 2.45 every
+ * Home API 2.13. Home resolves a stable target to its physical channels, never by list position. From 2.46 every
  * target Home controls is changed through it (`native-control.ts`): no policy to pick, the page's clock, `no_feedback`.
  */
 import { z } from 'zod';
@@ -20,8 +20,8 @@ import { HomeWidgetRef, parseHomeWidgetRef } from '../widgets.js';
 
 export const HOME_TARGETS_MINOR = 13;
 /** The minor of major 2 that controls every target through Home's one engine (`native-control.ts`). */
-export const HOME_NATIVE_CONTROL_MINOR = 45;
-/** From 2.45, whether Home's calendar time is trusted now. Timers count on Home's own clock either way. */
+export const HOME_NATIVE_CONTROL_MINOR = 46;
+/** From 2.46, whether Home's calendar time is trusted now. Timers count on Home's own clock either way. */
 export const TargetClock = z.enum(['trusted', 'untrusted']);
 export type TargetClock = z.infer<typeof TargetClock>;
 export const TargetId = z.string().regex(/^ht_[a-z2-7]{16}$/);
@@ -169,7 +169,7 @@ export const TargetIntent = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('current'), value: z.number().nonnegative() }),
 ]);
 export type TargetIntent = z.infer<typeof TargetIntent>;
-/** From 2.45 `no_feedback`: sent to a device that never reports back; below 2.45 it reads `unknown`. */
+/** From 2.46 `no_feedback`: sent to a device that never reports back; below 2.46 it reads `unknown`. */
 const Feedback = z.discriminatedUnion('status', [
   z.strictObject({
     status: z.enum(['pending', 'not_confirmed', 'failed', 'superseded', 'unknown', 'no_feedback']),
@@ -268,7 +268,7 @@ export const TargetPermissions = z.strictObject({
   manageAccess: z.boolean(),
   pauseHome: z.boolean(),
   shareSelf: z.boolean(),
-  /** Only for an asker from 2.13 to 2.44, to whom a box at 2.45 or later always says `pilot`. Gone from 2.45. */
+  /** Only for an asker from 2.13 to 2.45, to whom a box at 2.46 or later always says `pilot`. Gone from 2.46. */
   policy: z.enum(['existing', 'pilot']).optional(),
 });
 export type TargetPermissions = z.infer<typeof TargetPermissions>;
@@ -278,7 +278,7 @@ export const TargetsPage = z
     permissions: TargetPermissions,
     at: Timestamp,
     expires: Timestamp,
-    /** From 2.45, always: whether Home's calendar time is trusted. Left out below 2.45. */
+    /** From 2.46, always: whether Home's calendar time is trusted. Left out below 2.46. */
     clock: TargetClock.optional(),
     targets: z.array(LogicalTarget).max(50),
     next: Cursor.nullable(),

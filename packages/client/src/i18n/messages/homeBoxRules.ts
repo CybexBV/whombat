@@ -347,7 +347,7 @@ export const HOME_RULES_WORDS = treeCatalogs(
         held: 'Waits to take over: Home’s AI has a suggestion for it that nobody accepted yet',
       },
     },
-    // From Home API 2.45: a Take over Home Assistant didn't confirm stays off until the owner decides.
+    // From Home API 2.46: a Take over Home Assistant didn't confirm stays off until the owner decides.
     ownership: {
       title: 'Home Assistant may still run this',
       why: {

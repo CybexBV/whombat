@@ -1,5 +1,5 @@
 /**
- * Home's review of a control it held, on the phone (Home API 2.45; `@whombat/client/home-box-app`'s `heldReview`): a
+ * Home's review of a control it held, on the phone (Home API 2.46; `@whombat/client/home-box-app`'s `heldReview`): a
  * switch, slider or Stop anywhere in the Home section that would replace someone's choice sends nothing, and this sheet
  * shows Home's current and proposed ends with Confirm, the way a pilot room reviews a light. Only Confirm sends it;
  * Cancel leaves the other choice as it is. Every Home screen's scope (`HomeBoxScope`) has one; the screen in front takes

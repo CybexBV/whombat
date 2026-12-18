@@ -24,6 +24,7 @@ import { joinHomeBoxByInviteOverPipe, joinHomeBoxOverPipe } from '../homeBox/v2/
 import type { HomeSealedPipe } from '../homeBox/v2/session';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { RelaySocketFactory } from '../session/connector';
+import type { OpenRelayMemory } from '../session/open';
 import {
   type HomeOwnLinkTarget,
   type OpenHomeNetworkLettersOptions,
@@ -115,6 +116,7 @@ export interface DirectLettersTransport {
   openPipe?: () => Promise<HomeSealedPipe>;
   ownAddressSocket?: (url: string) => WebSocketLike;
   relaySocket?: RelaySocketFactory;
+  openRelays?: OpenRelayMemory;
   timeoutMs?: number;
 }
 
@@ -126,6 +128,7 @@ async function openDirectLettersPipe(transport: DirectLettersTransport): Promise
       channel: 'letters',
       ownAddressSocket: transport.ownAddressSocket,
       relaySocket: transport.relaySocket,
+      openRelays: transport.openRelays,
       timeoutMs: transport.timeoutMs,
     });
   }
@@ -142,6 +145,10 @@ export interface JoinDirectInput {
   joiner: { kind: 'phone' | 'browser'; device: string };
   as?: 'join' | 'recover';
   recoveryCode?: string;
+  /** Claim secret sent inside Noise on Home API 2.45+ (defaults to `transport.ownLink.claim`). */
+  claim?: string;
+  /** Pins the Home box's PeerId in Noise XX (defaults to `transport.ownLink.peerId` on the open route). */
+  expectedHomeBoxPeerId?: PeerIdString;
   onWaiting?: (waiting: { until: string; code: string; home: string }) => void;
   lang?: () => string | null | undefined;
   signal?: AbortSignal;
@@ -162,6 +169,9 @@ export async function joinDirectly(input: JoinDirectInput): Promise<JoinThroughO
   const stopWatching = watchAbort(pipe, input.signal);
   let waiting: { box: PeerIdString; home: string; until: string } | null = null;
   try {
+    const expectedHomeBoxPeerId =
+      input.expectedHomeBoxPeerId ?? (input.transport.ownLink?.peerId as PeerIdString | undefined);
+    const claim = input.claim ?? input.transport.ownLink?.claim ?? undefined;
     const outcome = await joinHomeBoxOverPipe({
       pipe,
       appIdentity: input.identity,
@@ -171,6 +181,8 @@ export async function joinDirectly(input: JoinDirectInput): Promise<JoinThroughO
       link: null,
       ...(input.as && { as: input.as }),
       ...(input.recoveryCode && { recoveryCode: input.recoveryCode }),
+      ...(claim && { claim }),
+      ...(expectedHomeBoxPeerId && { expectedHomeBoxPeerId }),
       waitTimeoutMs: (JOIN_WAIT_SECONDS + 15) * 1000,
       onWaiting: (frame, box) => {
         waiting = { box: box.homeBoxPeerId, home: box.homeBoxName, until: frame.until };

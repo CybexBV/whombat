@@ -47,12 +47,28 @@ function accountWith(box: Partial<LinkedBox>): LinkAccount {
 }
 
 describe('the claim of an unclaimed home', () => {
-  it('comes from the claim link control gave, at the home’s own address', () => {
+  it('comes from the claim link control gave, at the home’s own address (keeping peerId from control or #p=)', () => {
     expect(homeClaimTargetOf({ device: 'wb-home-1', claimUrl: `https://${HOST}/c/kxmprt` })).toEqual({
       device: 'wb-home-1',
       host: HOST,
       claim: 'kxmprt',
     });
+    expect(
+      homeClaimTargetOf({ device: 'wb-home-1', claimUrl: `https://${HOST}/c/kxmprt`, peerId: BOX }),
+    ).toEqual({
+      device: 'wb-home-1',
+      host: HOST,
+      claim: 'kxmprt',
+      peerId: BOX,
+    });
+    expect(homeClaimTargetOf({ device: 'wb-home-1', claimUrl: `https://${HOST}/c/kxmprt#p=${BOX}` })).toEqual(
+      {
+        device: 'wb-home-1',
+        host: HOST,
+        claim: 'kxmprt',
+        peerId: BOX,
+      },
+    );
   });
 
   it('is none for a link that isn’t a claim link', () => {
@@ -86,17 +102,20 @@ describe('waiting for the added Home box', () => {
     };
   };
 
-  it('claims it once control gives its claim link', async () => {
+  it('claims it once control gives its claim link (preserving peerId when control has it)', async () => {
     const answers = [
       accountWith({ state: 'starting', host: null }),
-      accountWith({ claimUrl: `https://${HOST}/c/kxmprt` }),
+      accountWith({ claimUrl: `https://${HOST}/c/kxmprt`, peerId: BOX }),
     ];
     const got = await waitForHomeClaim({
       device: 'wb-home-1',
       load: async () => answers.shift() ?? accountWith({}),
       ...clock(),
     });
-    expect(got).toEqual({ kind: 'claim', target: { device: 'wb-home-1', host: HOST, claim: 'kxmprt' } });
+    expect(got).toEqual({
+      kind: 'claim',
+      target: { device: 'wb-home-1', host: HOST, claim: 'kxmprt', peerId: BOX },
+    });
   });
 
   it('finds a Home box set up already in the person’s list', async () => {

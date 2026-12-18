@@ -3,7 +3,7 @@
  * API 1.2: a row's name opens the device while its switch switches, a switch waits for the device before it shows on,
  * the pause shows on every page and greys the controls, and an owner pauses and lets control go on in Settings.
  * Which control a value gets, the words and the pacing are the client's (packages/client/src/homeBox/control.test.ts).
- * From Home API 2.45 a control Home's engine holds sends nothing: Home's review opens, and only Confirm sends.
+ * From Home API 2.46 a control Home's engine holds sends nothing: Home's review opens, and only Confirm sends.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -95,7 +95,7 @@ describe('Home’s controls', () => {
     expect(within(ceiling).queryByText(W.control.waiting)).toBeNull();
   });
 
-  it('a control Home holds opens Home’s review, and only Confirm sends the choice, once (Home API 2.45)', async () => {
+  it('a control Home holds opens Home’s review, and only Confirm sends the choice, once (Home API 2.46)', async () => {
     const user = userEvent.setup();
     const services = fixtureServices({ homeBoxes: 'owner' });
     const hub = services.homeBoxes as ReturnType<typeof fixtureHomeBoxHub>;

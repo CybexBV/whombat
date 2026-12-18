@@ -60,7 +60,7 @@ export const OwnAddressSummary = z.object({
   url: OwnAddressUrl,
   /** `ready`: a valid certificate is being served. */
   state: OwnAddressState,
-  /** The owner's switch “Reach my Whombat's page from anywhere” (on unless an owner turned it off). */
+  /** The owner's switch Open from anywhere: the door and the open route (on unless an owner turned it off). */
   reachable: z.boolean(),
   certificateEndsAt: Timestamp.nullable(),
   /**

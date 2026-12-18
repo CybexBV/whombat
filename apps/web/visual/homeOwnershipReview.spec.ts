@@ -1,5 +1,5 @@
 /**
- * A Take over Home paused (Home API 2.45, docs/decisions/home.md): Home Assistant refused to switch its “Good night”
+ * A Take over Home paused (Home API 2.46, docs/decisions/home.md): Home Assistant refused to switch its “Good night”
  * off, so Home left the automation Good night off for the owner to decide (`whombat:fixture-home-takeover` = `paused`,
  * apps/web/src/app/homeBoxAppFixtures.ts). Drawn by the web's own Home components in fixture mode, in both themes, at
  * the desktop's 1440 and a phone's 390, then at 320 with text at 200 %.

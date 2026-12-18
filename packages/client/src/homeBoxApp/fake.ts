@@ -174,13 +174,13 @@ export interface FakeHomeAppOptions {
    */
   household?: FakeHouseholdScenario;
   /**
-   * A story of Home's one engine holding a control (Home API 2.45, `./fakeHeldControl`): `another`, another resident
+   * A story of Home's one engine holding a control (Home API 2.46, `./fakeHeldControl`): `another`, another resident
    * chose the kitchen's ceiling light and garden blind and the living room's front blind, so a control on them sends
    * nothing and opens Home's review. Without it every control goes through as before.
    */
   held?: FakeHeldScenario;
   /**
-   * `untrusted`: Home's calendar clock isn't set (Home API 2.45). The living room's pages and a held control say so,
+   * `untrusted`: Home's calendar clock isn't set (Home API 2.46). The living room's pages and a held control say so,
    * and the apps show ends as the time left. Without it the made-up home leaves its clock out.
    */
   clock?: TargetClock;
@@ -654,7 +654,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   const roomPilot = roomStory
     ? createFakeRoomPilot({ scenario: roomStory, now, ...(options.clock && { clock: options.clock }) })
     : null;
-  // Home's one engine holds a control on someone else's choice from 2.45; an older box has nothing that holds it.
+  // Home's one engine holds a control on someone else's choice from 2.46; an older box has nothing that holds it.
   const held =
     options.held && reportedApi.minor >= HOME_NATIVE_CONTROL_MINOR
       ? createFakeHeldControl({
@@ -1185,7 +1185,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (!discovered.ok) return refuse(discovered.error);
         return discovered.output as HomeCallOutput<N>;
       }
-      // A control Home's engine holds, and Home's review and choice of that same change (2.45), ahead of the move's
+      // A control Home's engine holds, and Home's review and choice of that same change (2.46), ahead of the move's
       // own `control`, which only counts what a pause refused.
       const holding = held?.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
       if (holding) {

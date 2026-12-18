@@ -96,13 +96,12 @@ export function RowMark({ row, tone }: { row: HomeRow; tone: HomeRow['tone'] }) 
   );
 }
 
-export function Line({ text, host }: { text: string | null; host: string | null }) {
-  if (!text && !host) return null;
+/** A row's line under its name. Never the box's address: people open every Whombat here, not at its address. */
+export function Line({ text }: { text: string | null }) {
+  if (!text) return null;
   return (
     <span className={styles.meta}>
-      {text && <span>{text}</span>}
-      {text && host && <span aria-hidden="true">·</span>}
-      {host && <span className={styles.host}>{host}</span>}
+      <span>{text}</span>
     </span>
   );
 }
@@ -205,7 +204,7 @@ export function OnlyWhombat(props: RowProps) {
           <>
             <div className={styles.heroText}>
               <span className={styles.heroName}>{row.name}</span>
-              <Line text={view.text} host={row.link ? null : row.host} />
+              <Line text={view.text} />
               <Health words={view.health} />
               <Purpose known={row.known} />
             </div>
@@ -259,7 +258,7 @@ export function WhombatRow(props: RowProps & { lead: boolean }) {
               {row.name}
               {row.openedLast && <span className={styles.tag}>{HOME_TEXT.openedLast}</span>}
             </span>
-            <Line text={view.text} host={row.link ? null : row.host} />
+            <Line text={view.text} />
             <Health words={view.health} />
             <Purpose known={row.known} />
           </div>

@@ -1,5 +1,5 @@
 /**
- * The made-up Home box's held controls (`./fakeHeldControl`, Home API 2.45) keep to the contract the apps read: `held`,
+ * The made-up Home box's held controls (`./fakeHeldControl`, Home API 2.46) keep to the contract the apps read: `held`,
  * the review and the choice parse as Home's own answers, only a confirmed choice sends the control, once, and the clock
  * story says `untrusted` everywhere Home says it. The apps' review itself is tested in `./heldReview.test.ts`.
  */
@@ -43,7 +43,7 @@ async function ceilingOn(app: App): Promise<boolean | undefined> {
   return ceiling?.main?.reading?.on;
 }
 
-describe('the made-up Home box’s held controls (Home API 2.45)', () => {
+describe('the made-up Home box’s held controls (Home API 2.46)', () => {
   it('holds a control on another’s choice, and sends it only when the person confirms, once', async () => {
     const app = createFakeHomeApp({ as: 'member', now: () => NOW, held: 'another' });
     expect(await ceilingOn(app)).toBe(true);

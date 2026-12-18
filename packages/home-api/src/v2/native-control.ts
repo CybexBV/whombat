@@ -1,27 +1,27 @@
 /**
- * Home API 2.45: one way to control the home (docs/contracts/home-targets.md, “Native control”). Every write a person
+ * Home API 2.46: one way to control the home (docs/contracts/home-targets.md, “Native control”). Every write a person
  * makes by hand goes through the Home box's one engine, the same that runs routines, so a resident's choice, a wall
  * switch's or equipment protection can't be undone by a tap somewhere else in the app.
  *
- * - `targets.review` and `targets.choose` are how a person changes a target. From 2.45 Home offers them for every
+ * - `targets.review` and `targets.choose` are how a person changes a target. From 2.46 Home offers them for every
  *   target it controls (a light, a blind, a plug, …), in every room. `permissions.policy` is gone: there is no other
- *   path to pick. An asker below 2.45 still reads `policy`, always `pilot` (`targetsPageForMinor`).
+ *   path to pick. An asker below 2.46 still reads `policy`, always `pilot` (`targetsPageForMinor`).
  * - `control` stays for every value. On a value a target names (its `channels`), Home handles it as that target's
  *   `set` (the review and the choice, unconfirmed, under the control's request id), so it answers as before when Home
  *   would ask nothing. When Home would ask to confirm (`confirmation_required`: someone else's choice, a wall switch's
  *   or one of unknown origin would be replaced), or can't take it now (`protection`, `other_writer`, `waiting`,
  *   `changed`, `stale`), it sends nothing and answers `held` (`HeldError`) with the target, its revision and the
- *   control as a target intent, so the app can ask Home's review and let the person confirm. Below 2.45 `held` reads
+ *   control as a target intent, so the app can ask Home's review and let the person confirm. Below 2.46 `held` reads
  *   as `unsupported_version` (`errorForMinor`): an older app changes nothing. A value no target names keeps 1.2's
  *   `control` as it was.
  * - Group actions and scenes (`lights.off`, `scenes.apply`, a dashboard's “All off”) keep their calls and answers. The
  *   engine leaves out a target whose hold they would replace; `lights.results` says `held` for it.
  * - Home's calendar clock may be untrusted (no network after a restart). Manual control still works: timers run on
  *   Home's own clock, which keeps counting. A page says which it is (`TargetsPage.clock`); while `untrusted`, the app
- *   shows an end as the time left from Home's own time, never as a time of day. Below 2.45 the box leaves `clock` out
+ *   shows an end as the time left from Home's own time, never as a time of day. Below 2.46 the box leaves `clock` out
  *   and says a timed end isn't known.
  * - A device that can't report back (no feedback channel) ends its decision `no_feedback`: sent, never confirmed, the
- *   target's state `inferred`. Below 2.45 it reads `unknown`.
+ *   target's state `inferred`. Below 2.46 it reads `unknown`.
  */
 import { z } from 'zod';
 import { Name, Timestamp, ValueId } from '../common.js';
@@ -42,7 +42,7 @@ import {
 export { HOME_NATIVE_CONTROL_MINOR };
 
 /**
- * Why a `control` on a target's value sent nothing (from 2.45). `confirmation_required`: ask `targets.review` with
+ * Why a `control` on a target's value sent nothing (from 2.46). `confirmation_required`: ask `targets.review` with
  * `{target, revision, choice: {kind: 'set', intent}}`, show its ends and send `targets.choose` only after the person
  * confirms. Any other problem: nothing to confirm now; read the target again. `name` is the target's, for the review;
  * `at` is Home's time when it answered and `clock` whether that time is trusted, so the review's ends read right without
@@ -95,7 +95,7 @@ function decisionForMinor(decision: TargetDecision | null, minor: number): Targe
   return { ...decision, result: { ...decision.result, feedback: { status: 'unknown' } } };
 }
 
-/** A timed end in Home's own clock reads as a time of day below 2.45: while that clock is untrusted, say not known. */
+/** A timed end in Home's own clock reads as a time of day below 2.46: while that clock is untrusted, say not known. */
 function endForMinor(end: HoldEnd, untrusted: boolean): HoldEnd {
   return untrusted && 'at' in end ? { kind: 'unknown' } : end;
 }
@@ -110,7 +110,7 @@ function targetForMinor(t: LogicalTarget, minor: number, untrusted: boolean): Lo
 }
 
 /**
- * A `targets` page as an asker at `minor` of major 2 may read it. From 2.45: no `policy`. Below: `policy` is `pilot`
+ * A `targets` page as an asker at `minor` of major 2 may read it. From 2.46: no `policy`. Below: `policy` is `pilot`
  * (one engine, nothing else to pick), no `clock`, `no_feedback` reads `unknown`, and while Home's clock is untrusted a
  * timed end reads not known and can't be extended.
  */
@@ -126,7 +126,7 @@ export function targetsPageForMinor(page: TargetsPage, minor: number): TargetsPa
   };
 }
 
-/** A `targets.choose` answer as an asker at `minor` of major 2 may read it: below 2.45 `no_feedback` reads `unknown`. */
+/** A `targets.choose` answer as an asker at `minor` of major 2 may read it: below 2.46 `no_feedback` reads `unknown`. */
 export function targetChoiceForMinor(result: TargetChoiceResult, minor: number): TargetChoiceResult {
   if (result.status !== 'accepted') return result;
   const decision = decisionForMinor(result.decision, minor);

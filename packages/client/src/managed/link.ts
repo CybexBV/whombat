@@ -8,7 +8,8 @@
 
 import { LINK_COUNTRIES, linkSoldIn } from '@whombat/control-contracts';
 import { interpolate, type MessageVars } from '@whombat/core/i18n';
-import { LINK_TRIAL_BOXES_MAX, normalizeLinkCode } from '@whombat/protocol';
+import { LINK_TRIAL_BOXES_MAX, normalizeLinkCode, OwnAddressClaimUrl } from '@whombat/protocol';
+import { PeerIdString } from '@whombat/protocol/session';
 import { clientTree } from '../i18n/catalog';
 import { LINK_ACCOUNT_WORDS } from '../i18n/messages/hostManaged/linkAccount';
 import {
@@ -588,9 +589,39 @@ export function linkBoxClaimUrl(box: Pick<LinkedBox, 'host' | 'state' | 'claimUr
   return box.claimUrl.startsWith(`https://${box.host}/c/`) ? box.claimUrl : null;
 }
 
+/** How the account site claims a Whombat it just linked, inside app.whombat.com. */
+export interface LinkedWhombatClaim {
+  device: string;
+  /** The claim link's six letters: the box takes a claim on the open route or at its door only with them. */
+  claim: string;
+  /** The box's PeerId, as control names it: the claim reaches the box through the relay by it (the open route). */
+  peerId: string | null;
+  /** The box's own address, when the claim link is on it: its door beside the open route, and an older control's only way. */
+  host: string | null;
+}
+
+/**
+ * The claim of a linked Whombat nobody set up yet, as the account site runs it itself: the letters of the claim link
+ * control gave (its address carries nothing else the claim needs), and how to reach the box: by its PeerId when control
+ * names one, so its own address isn't needed; else, from an older control, at its own address. Null while Link doesn't
+ * run, without a claim link, for a Whombat Home box (its own claim flow takes the claim link) and with no way to it.
+ */
+export function linkedWhombatClaim(
+  box: Pick<LinkedBox, 'device' | 'host' | 'state' | 'claimUrl' | 'peerId' | 'kind'>,
+): LinkedWhombatClaim | null {
+  if (box.kind === 'homebox' || (box.state !== 'on' && box.state !== 'grace')) return null;
+  if (!box.claimUrl || !OwnAddressClaimUrl.safeParse(box.claimUrl).success) return null;
+  const claim = box.claimUrl.slice(-6);
+  const peerId = box.peerId && PeerIdString.safeParse(box.peerId).success ? box.peerId : null;
+  const host = linkBoxClaimUrl(box) ? box.host : null;
+  return peerId || host ? { device: box.device, claim, peerId, host } : null;
+}
+
 /**
  * The linked Whombat's page once it has one, or why the wait ended. `claim`: nobody set it up yet (it has no name, or
- * control gave its claim link), so the page opens on its claim; `url` is then the claim link when control has it.
+ * control gave its claim link), so the page opens on its claim; `url` is then the claim link when control has it. A
+ * Whombat control names by its PeerId is ready to claim with its claim link alone (`linkedWhombatClaim`): its own
+ * address isn't waited for.
  */
 export async function pollLinkAddress(input: {
   device: string;
@@ -612,7 +643,7 @@ export async function pollLinkAddress(input: {
     if (!live()) return 'stopped';
     const box = account?.boxes.find((b) => b.device === input.device);
     const open = box ? linkBoxOpenUrl(box) : null;
-    const claimUrl = box ? linkBoxClaimUrl(box) : null;
+    const claimUrl = box ? (linkBoxClaimUrl(box) ?? (linkedWhombatClaim(box) ? box.claimUrl : null)) : null;
     if (box && claimUrl) return { url: claimUrl, box, claim: true };
     const last = now() - started + LINK_ADDRESS_POLL_EVERY_MS > LINK_ADDRESS_POLL_FOR_MS;
     input.onStage?.(box && open ? 'page' : 'address');

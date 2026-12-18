@@ -317,8 +317,8 @@ describe('a pilot room on the phone', () => {
   });
 
   it('says plainly when the room has no lights yet, and offers Try again when Home can’t be reached', async () => {
-    // Through 2.44 a box could explicitly ask for the empty lights page.
-    const empty = await drawRoom(hereFor('empty', 'member', 44).here);
+    // Through 2.45 a box could explicitly ask for the empty lights page.
+    const empty = await drawRoom(hereFor('empty', 'member', 45).here);
     await empty.until(() => empty.texts().includes(w.state.emptyTitle));
     expect(empty.texts()).toContain(w.state.emptyLine);
     expect(empty.labels()).not.toContain(w.night.title);
@@ -354,8 +354,8 @@ describe('a pilot room on the phone', () => {
     await room.screen.unmount();
   });
 
-  it('keeps device controls reachable on 2.45 when the target list is empty', async () => {
-    const { here, sent } = hereFor('empty', 'member', 45);
+  it('keeps device controls reachable on 2.46 when the target list is empty', async () => {
+    const { here, sent } = hereFor('empty', 'member', 46);
     const room = await drawRoom(here);
     await room.until(() => room.texts().includes('Living room') && room.pressables('switch').length > 0);
     expect(room.pressables('tab')).toEqual([]);

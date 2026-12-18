@@ -23,9 +23,9 @@ const page = TargetsPage.parse(CALL_EXAMPLES.targets.output);
 const blind = LogicalTarget.parse(fixtures.blind);
 const now = Date.parse(page.at);
 
-describe('Home API 2.45: native control', () => {
+describe('Home API 2.46: native control', () => {
   it('is this version’s newest minor', () => {
-    expect(HOME_NATIVE_CONTROL_MINOR).toBe(45);
+    expect(HOME_NATIVE_CONTROL_MINOR).toBe(46);
     expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_NATIVE_CONTROL_MINOR);
   });
 
@@ -85,7 +85,7 @@ describe('Home API 2.45: native control', () => {
   it('tells an older asker unsupported_version for held, so its app changes nothing', () => {
     const held = HomeError.parse(fixtures.held);
     expect(errorForMinor(held, HOME_NATIVE_CONTROL_MINOR, HOME_API)).toEqual(held);
-    for (const minor of [13, 44])
+    for (const minor of [13, 44, 45])
       expect(errorForMinor(held, minor, HOME_API)).toEqual({
         code: 'unsupported_version',
         homeBox: HOME_API,
@@ -97,24 +97,24 @@ describe('Home API 2.45: native control', () => {
     const decision = TargetDecision.parse(fixtures.noFeedback);
     const lamp = page.targets[0] as LogicalTarget;
     const current = TargetsPage.parse({ ...page, targets: [{ ...lamp, decision }] });
-    const older = answerForMinor('targets', current, 44);
+    const older = answerForMinor('targets', current, 45);
     expect(older.permissions.policy).toBe('pilot');
     expect(older.clock).toBeUndefined();
     expect(older.targets[0]?.decision?.result).toMatchObject({ feedback: { status: 'unknown' } });
     expect(TargetsPage.safeParse(older).success).toBe(true);
-    // At 2.45 nothing of the older shape comes back, even from a page that still had a policy.
+    // At 2.46 nothing of the older shape comes back, even from a page that still had a policy.
     const withPolicy = { ...current, permissions: { ...current.permissions, policy: 'existing' as const } };
-    expect(answerForMinor('targets', withPolicy, 45).permissions.policy).toBeUndefined();
-    expect(answerForMinor('targets', current, 45)).toEqual(current);
+    expect(answerForMinor('targets', withPolicy, 46).permissions.policy).toBeUndefined();
+    expect(answerForMinor('targets', current, 46)).toEqual(current);
   });
 
   it('says a timed end isn’t known to an older asker while Home’s clock is untrusted', () => {
     const untrusted = TargetsPage.parse({ ...page, clock: 'untrusted', targets: [blind] });
-    const older = answerForMinor('targets', untrusted, 44);
+    const older = answerForMinor('targets', untrusted, 45);
     expect(older.targets[0]?.hold).toMatchObject({ end: { kind: 'unknown' }, extend: false, resume: true });
     expect(TargetsPage.safeParse(older).success).toBe(true);
-    // From 2.45 the end stays in Home's own clock: the app shows the time left.
-    expect(answerForMinor('targets', untrusted, 45).targets[0]?.hold?.end).toEqual(blind.hold?.end);
+    // From 2.46 the end stays in Home's own clock: the app shows the time left.
+    expect(answerForMinor('targets', untrusted, 46).targets[0]?.hold?.end).toEqual(blind.hold?.end);
   });
 
   it('maps no_feedback in a choice’s answer for an older asker', () => {
@@ -123,8 +123,8 @@ describe('Home API 2.45: native control', () => {
       ...CALL_EXAMPLES['targets.choose'].output,
       decision,
     });
-    expect(answerForMinor('targets.choose', accepted, 45)).toEqual(accepted);
-    const older = answerForMinor('targets.choose', accepted, 44);
+    expect(answerForMinor('targets.choose', accepted, 46)).toEqual(accepted);
+    const older = answerForMinor('targets.choose', accepted, 45);
     expect(older).toMatchObject({ decision: { result: { feedback: { status: 'unknown' } } } });
     expect(TargetChoiceResult.safeParse(older).success).toBe(true);
   });

@@ -286,8 +286,8 @@ type SharedTried =
  * again and says so; nothing is repeated by itself. Pending targets show “Waiting for a reading” until Check again.
  *
  * Nobody at a shared screen may replace a resident's choice: a review that would replace a choice in effect (`current`),
- * or from 2.45 one that asks for a resident's yes (`confirm`, which Home asks only to replace a choice), sends nothing,
- * and the screen says to change it from one's own phone. Below 2.45 every review asks for the yes the screen's own
+ * or from 2.46 one that asks for a resident's yes (`confirm`, which Home asks only to replace a choice), sends nothing,
+ * and the screen says to change it from one's own phone. Below 2.46 every review asks for the yes the screen's own
  * confirm line gave, as before. A tap the projection no longer offers (another revision or change), or a review of
  * anything but the tap (another target, revision, request or change, or with a duration or a proposal added), sends
  * nothing either, and the projection is read again.

@@ -1,5 +1,5 @@
 /**
- * Home's one engine holding a control on the made-up Home box (Home API 2.45, docs/contracts/home-targets.md “Native
+ * Home's one engine holding a control on the made-up Home box (Home API 2.46, docs/contracts/home-targets.md “Native
  * control”), for fixture mode, the visual checks and tests. In the `another` story another resident chose the
  * kitchen's ceiling light, its garden blind and the living room's front blind until fourteen minutes past the minute
  * the story starts (22:15 on the design's evening). A switch, slider or Stop on them sends nothing: Home answers `held`

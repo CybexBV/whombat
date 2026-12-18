@@ -1,9 +1,9 @@
 import { LINK_OFFER_DEFAULT } from '@whombat/control-contracts';
 import { LINK_PRICE_TEXT } from '@whombat/protocol';
-import { TAILSCALE_OFF } from '@whombat/protocol/session';
+import { type OwnAddressSummary, TAILSCALE_OFF } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { OperationError } from '../session/managed-ops';
-import type { ApplianceSession } from '../session/types';
+import { type ApplianceSession, OutcomeUnknownError } from '../session/types';
 import { linkOfferSentence } from './link-offer';
 import type { KnownAppliance } from './registry';
 import {
@@ -25,9 +25,11 @@ import {
   linkPageText,
   linkPollMs,
   linkRowView,
+  openRowView,
   reachChoiceText,
   reachText,
   readReach,
+  setOpenFromAnywhere,
   tailscalePageName,
   tailscaleRowView,
   timeLeft,
@@ -57,6 +59,55 @@ describe('readReach', () => {
   });
 });
 
+describe('setOpenFromAnywhere', () => {
+  const own = (reachable: boolean): OwnAddressSummary => ({
+    host: 'maple.whombat.app',
+    url: 'https://maple.whombat.app/',
+    state: 'ready',
+    reachable,
+    certificateEndsAt: null,
+    watch: { lastCheckAt: null, missed: [], foreign: [] },
+  });
+  /** A session that answers each op as `answers` says; one that throws loses its answer. */
+  function sessionOf(answers: Record<string, () => { status: number; body: unknown }>): ApplianceSession {
+    return { invoke: async (op: string) => answers[op]?.() } as unknown as ApplianceSession;
+  }
+  const nowOff = () => ({
+    status: 200,
+    body: { link: link({ state: 'on' }), ownAddress: own(false), tailscale: null },
+  });
+
+  it('gives what the box answered, and nothing on its refusal', async () => {
+    const answered = sessionOf({
+      'ownAddress.reach.set': () => ({ status: 200, body: { ownAddress: own(false) } }),
+    });
+    await expect(setOpenFromAnywhere(answered, false)).resolves.toMatchObject({ reachable: false });
+    // A refusal is the box's answer: not read again, even when the state happens to look like the change.
+    const refused = sessionOf({
+      'ownAddress.reach.set': () => ({ status: 403, body: { error: { code: 'forbidden', message: 'x' } } }),
+      'reach.get': nowOff,
+    });
+    await expect(setOpenFromAnywhere(refused, false)).resolves.toBeNull();
+  });
+
+  it('reads the state again when the answer was lost with the route it came by', async () => {
+    const lost = sessionOf({
+      'ownAddress.reach.set': () => {
+        throw new OutcomeUnknownError('ownAddress.reach.set', 'req_1');
+      },
+      'reach.get': nowOff,
+    });
+    await expect(setOpenFromAnywhere(lost, false)).resolves.toMatchObject({ reachable: false });
+    await expect(setOpenFromAnywhere(lost, true)).resolves.toBeNull();
+    const gone = sessionOf({
+      'ownAddress.reach.set': () => {
+        throw new OutcomeUnknownError('ownAddress.reach.set', 'req_2');
+      },
+    });
+    await expect(setOpenFromAnywhere(gone, false)).resolves.toBeNull();
+  });
+});
+
 describe('linkRowView', () => {
   it('offers turning Link on when off, but not on the iPhone', () => {
     const off = linkRowView(link({}), { offerLink: true, now: NOW });
@@ -71,6 +122,16 @@ describe('linkRowView', () => {
     // What Link gives is no price: the iPhone says it too.
     expect(ios.more).toBe(true);
     expect(linkRowView(link({ state: 'on' }), { offerLink: true, now: NOW }).more).toBe(false);
+    // With Open from anywhere off, the on-row doesn't promise reach from anywhere.
+    const open = linkRowView(link({ state: 'on' }), { offerLink: false, now: NOW, locale: 'en' }).meta;
+    const closed = linkRowView(link({ state: 'on' }), {
+      offerLink: false,
+      now: NOW,
+      locale: 'en',
+      openFromAnywhere: false,
+    }).meta;
+    expect(closed).not.toBe(open);
+    expect(closed).not.toMatch(/anywhere/i);
   });
 
   it('shows the code and where to type it while Link starts, never on the iPhone', () => {
@@ -161,6 +222,31 @@ describe('linkRowView', () => {
     expect(ended).toMatchObject({ tone: 'bad', title: reachText('en').link.ended, action: null });
     expect(ended.meta).toContain('Tailscale');
     expect(ended.meta).not.toContain('app.whombat.com');
+  });
+});
+
+describe('openRowView', () => {
+  const own = (reachable: boolean): OwnAddressSummary => ({
+    host: 'maple.whombat.app',
+    url: 'https://maple.whombat.app/',
+    state: 'ready',
+    reachable,
+    certificateEndsAt: null,
+    watch: { lastCheckAt: null, missed: [], foreign: [] },
+  });
+  it('says what the switch gives while Link runs and the box has its own address', () => {
+    const on = openRowView({ link: link({ state: 'on' }), ownAddress: own(true) });
+    expect(on).toMatchObject({ on: true, tone: 'ok', meta: reachText('en').open.on });
+    const off = openRowView({ link: link({ state: 'grace' }), ownAddress: own(false) }, 'nl');
+    expect(off).toMatchObject({ on: false, tone: 'mut', title: reachText('nl').open.title });
+    expect(off?.meta).toBe(reachText('nl').open.off);
+  });
+  it('is not there without its own address, or while Link is off or ended', () => {
+    expect(openRowView({ link: link({ state: 'on' }), ownAddress: null })).toBeNull();
+    expect(openRowView({ link: link({ state: 'off' }), ownAddress: own(true) })).toBeNull();
+    expect(openRowView({ link: link({ state: 'ended' }), ownAddress: own(true) })).toBeNull();
+    expect(openRowView({ link: null, ownAddress: own(true) })).toBeNull();
+    expect(openRowView(null)).toBeNull();
   });
 });
 
@@ -281,7 +367,7 @@ describe('knownBoxRows', () => {
     kitPending: false,
     ...over,
   });
-  it('lists this device’s boxes, the open one first, with where each opens', () => {
+  it('lists this device’s boxes, the open one first, each saying whether it opens here, never its address', () => {
     const rows = knownBoxRows(
       [
         box('b', { name: 'Zoo', ownAddress: 'https://zoo1.box.whombat.app/' }),
@@ -293,12 +379,12 @@ describe('knownBoxRows', () => {
     expect(rows.map((r) => r.device)).toEqual(['a', 'c', 'b']);
     expect(rows[0]?.meta).toBe(knownBoxesText('en').here);
     expect(rows[1]?.meta).toBe(knownBoxesText('en').notIn);
-    expect(rows[2]).toMatchObject({ web: 'https://zoo1.box.whombat.app/', meta: 'zoo1.box.whombat.app' });
+    expect(rows[2]?.meta).toBe(knownBoxesText('en').onDevice);
   });
 });
 
 describe('the switcher from this device’s boxes (LNK-43)', () => {
-  it('lists the boxes it is let in to, each saying where it opens', async () => {
+  it('lists the boxes it is let in to, each saying it opens here', async () => {
     const { switcherRows } = await import('./switcher');
     const known: KnownAppliance[] = [
       {
@@ -339,7 +425,7 @@ describe('the switcher from this device’s boxes (LNK-43)', () => {
     });
     expect(rows.map((r) => [r.name, r.meta])).toEqual([
       ['Home', 'This Whombat'],
-      ['Cabin', 'maple-otter-river.box.whombat.app'],
+      ['Cabin', 'On this device'],
     ]);
   });
 });

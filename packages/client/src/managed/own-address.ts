@@ -233,7 +233,7 @@ export function ownAddressWords(locale?: string | null) {
       passkeyAdding: s.passkeyAdding,
       passkeyNoWebAuthn: s.passkeyNoWebAuthn,
     },
-    /** At app.whombat.com; `addressElsewhere` is the list of Whombats for one set up at its own address. */
+    /** At app.whombat.com: linking a Whombat set up at its own address with a code. */
     hosted: { ...w.hosted, left: (time: string) => interpolate(w.hosted.left, { time }) },
   } as const;
 }

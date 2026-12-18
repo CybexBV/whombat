@@ -52,6 +52,8 @@ export type HomeSessionState =
       home?: { name: string };
       /** Initial start-screen reads delivered with `app_welcome` (Home API 2.18+). */
       start?: AppWelcomeStart;
+      /** The relay worker's open-route URL named in `app_welcome` (Home API 2.45+). */
+      openRelay?: string;
     }
   /** The Home box said no (`app_refused`); a passkey may let a new device in (`unknown_key`). */
   | { state: 'refused'; refusal: AppRefused }

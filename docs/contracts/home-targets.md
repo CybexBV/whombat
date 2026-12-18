@@ -78,11 +78,11 @@ an older call.
   the next request's `after`. Bind cursors to caller and scope. If a single answer cannot fit,
   return `too_big`.
 
-## Native control (2.45)
+## Native control (2.46)
 
-From 2.45 Home's one engine runs every target. There is no policy and no mode to choose:
+From 2.46 Home's one engine runs every target. There is no policy and no mode to choose:
 `targets` leaves `permissions.policy` out and answers for every room and target kind,
-lights, blinds, plugs, heating and the rest. `HOME_NATIVE_CONTROL_MINOR` is 45.
+lights, blinds, plugs, heating and the rest. `HOME_NATIVE_CONTROL_MINOR` is 46.
 
 - `control` on a value bound to a target is an unconfirmed `set` of that target, with the
   control's request ID. Home answers as before when it sends. When it sends nothing it answers
@@ -102,7 +102,7 @@ lights, blinds, plugs, heating and the rest. `HOME_NATIVE_CONTROL_MINOR` is 45.
 - Feedback `no_feedback` means Home sent to a device that never reports back. It is neither a
   confirmation nor a failure.
 
-For an asker at 2.13 to 2.44 use `answerForMinor` and `errorForMinor`. `targets` says
+For an asker at 2.13 to 2.45 use `answerForMinor` and `errorForMinor`. `targets` says
 `policy: 'pilot'` and no `clock`. With an `untrusted` clock a timed end reads `unknown` and
 extend is off. `no_feedback` reads `unknown`. `held` becomes `unsupported_version` with
 `whoMustUpdate: 'whombat'`, so an older app's control sends nothing and asks for an update.
@@ -123,5 +123,5 @@ pnpm exec vitest run packages/home-api/test/v2-targets.test.ts packages/home-api
 Import `TARGET_CALL_EXAMPLES` and `TARGET_FIXTURES` from `@whombat/home-api/v2/examples`.
 Check that the 2.12 answer has no report, a second bulb confirms 25 seconds later on the same
 batch, an interrupted handover keeps the hold, and a private field fails the shared schema.
-`TARGET_FIXTURES.blind`, `held` and `noFeedback` are the 2.45 examples.
+`TARGET_FIXTURES.blind`, `held` and `noFeedback` are the 2.46 examples.
 No box, migration or physical trial is needed.

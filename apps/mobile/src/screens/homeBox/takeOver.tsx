@@ -4,7 +4,7 @@
  * Assistant (`check_needed`); the owner is asked, and the ask says why it waits. And a rule the app can't change. Words
  * and views are `@whombat/client/home-box`'s; colours only from the theme.
  *
- * From 2.45 a Take over Home Assistant didn't confirm stays off for the owner: the rule's note says why and what to
+ * From 2.46 a Take over Home Assistant didn't confirm stays off for the owner: the rule's note says why and what to
  * check in Home Assistant first, and only the owner may take it over anyway, after its own ask. That yes is apart from
  * the check's: each is asked for (`useHomeRuleSwitch`), and the review still shows what it sends.
  */
@@ -60,7 +60,7 @@ export function askTakeOverAnyway(
 }
 
 /**
- * What Take over anyway asks first when Home Assistant may still run the rule (2.45); yes goes on to the check's own ask
+ * What Take over anyway asks first when Home Assistant may still run the rule (2.46); yes goes on to the check's own ask
  * when one waits, and then to the review.
  */
 export function askOwnershipAnyway(
@@ -89,7 +89,7 @@ export function askOwnershipAnyway(
 /**
  * A switch on refused until the rule's check is done (`check_needed`), or on a Home box without checks while a hold
  * keeps it back: the owner is asked whether to take it over anyway; anyone else hears that only the owner can. From
- * 2.45 the same goes for a Take over anyway while Home Assistant may still run the rule (`ownershipNeeded`).
+ * 2.46 the same goes for a Take over anyway while Home Assistant may still run the rule (`ownershipNeeded`).
  */
 export function useHomeCheckNeeded(
   switching: HomeRuleSwitching,
@@ -171,7 +171,7 @@ export function useHomeCheckNeeded(
 }
 
 /**
- * The note of a rule whose Take over Home paused (2.45), read whole by a screen reader: why Home didn't take it over,
+ * The note of a rule whose Take over Home paused (2.46), read whole by a screen reader: why Home didn't take it over,
  * what to check in Home Assistant first and what next; Take over anyway under it for the owner, which asks first.
  */
 export function HomeOwnershipNote({

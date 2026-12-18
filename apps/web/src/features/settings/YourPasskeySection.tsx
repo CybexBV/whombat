@@ -142,12 +142,15 @@ export function PasskeyRows({
   list,
   onChanged,
   member = false,
+  accountTheirs = false,
 }: {
   here: PasskeyHere;
   list: PasskeysList | null;
   /** The list changed: read it again. */
   onChanged: () => void;
   member?: boolean;
+  /** The account signed in at control is this person's own (the account page), not maybe another's in this browser. */
+  accountTheirs?: boolean;
 }) {
   const { session, pageRpId } = here;
   const { locale } = useWebI18n();
@@ -157,9 +160,12 @@ export function PasskeyRows({
   const canCreateHere = pageRpId === HOSTED_APP_RP_ID;
   const [note, setNote] = useState<string | null>(null);
   const [yourKey, setYourKey] = useState<YourKeyHint | null | undefined>(undefined);
+  // Inside a Whombat, a member's account signed in at control may be another person's in a shared browser: their rows
+  // then leave control, the kept list and the other Whombats here alone.
+  const shared = member && !accountTheirs;
   useEffect(() => {
     let live = true;
-    if (canCreateHere && here.control?.yourKey) {
+    if (!shared && canCreateHere && here.control?.yourKey) {
       void here.control.yourKey().then(
         (k) => live && setYourKey(k),
         () => live && setYourKey(null),
@@ -170,20 +176,28 @@ export function PasskeyRows({
     return () => {
       live = false;
     };
-  }, [canCreateHere, here.control]);
-  const ps = usePersonalPasskeySetup({
+  }, [shared, canCreateHere, here.control]);
+  const setup = {
     session,
     appliance: here.appliance,
     endpoint: here.endpoint,
-    armBackups: !member,
-    hasExistingKey: yourKey === undefined ? null : yourKey !== null,
-    credentialId: yourKey?.credentialId ?? null,
-    control: here.control,
     onDone: () => {
       setNote(PERSONAL_PASSKEY_TEXT.done.linked);
       onChanged();
     },
-  });
+  };
+  const ps = usePersonalPasskeySetup(
+    shared
+      ? { ...setup, member: true }
+      : {
+          ...setup,
+          // Only the Whombat's own person arms its backups.
+          armBackups: !member,
+          hasExistingKey: yourKey === undefined ? null : yourKey !== null,
+          credentialId: yourKey?.credentialId ?? null,
+          control: here.control,
+        },
+  );
   const me = accountOf(session);
   const myAllPasskeys = (list?.passkeys ?? []).filter((p) => p.accountId === me);
   const classified = classifyBoxPasskeys(myAllPasskeys);
@@ -197,9 +211,12 @@ export function PasskeyRows({
     name: here.name,
     endpoint: here.endpoint,
     owner: !member,
-    linkedHere: pageRpId === HOSTED_APP_RP_ID && hasHere,
-    control: here.control ?? here.personalPasskeys,
-    hub: here.hub,
+    // Inside a Whombat a member links their passkey one Whombat at a time: the other Whombats here may be another's.
+    linkedHere: !shared && pageRpId === HOSTED_APP_RP_ID && hasHere,
+    control: shared ? null : (here.control ?? here.personalPasskeys),
+    hub: shared ? null : here.hub,
+    // Where the account is theirs (the account page), their own kept list is theirs to replace even as a member there.
+    replaceList: !member || accountTheirs,
   });
   const missingNames = [
     ...everywhere.missing.map((m) => m.name ?? signInWords.unnamedWhombat),
@@ -209,7 +226,7 @@ export function PasskeyRows({
     if (!window.confirm(here.words?.removeConfirm ?? P.removeConfirm)) return;
     try {
       await sessionOps.passkeyRemove(session, id);
-      if (yourKey?.credentialId === id && yourKey.appliancesCount <= 1) {
+      if (!shared && yourKey?.credentialId === id && yourKey.appliancesCount <= 1) {
         void here.control?.clearYourKey?.().catch(() => {});
         setYourKey(null);
       }
@@ -363,7 +380,8 @@ export function YourPasskeySection({
 } = {}) {
   const { session, managed } = useAppServices();
   const onPage = usePersonalPasskeyPage();
-  const atAccount = Boolean(managed?.control && !managed.page);
+  // The account signed in at control may be another person's: a member keeps their passkey here.
+  const atAccount = Boolean(!member && managed?.control && !managed.page);
   const [list, setList] = useState<PasskeysList | null>(null);
   const load = useCallback(() => {
     if (atAccount) return;

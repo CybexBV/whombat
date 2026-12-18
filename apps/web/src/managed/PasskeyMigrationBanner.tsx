@@ -3,12 +3,14 @@
  * screen). Two places show it:
  *
  * - A Whombat's older own address (`home.whombat.app`): that address and its separate passkeys are going away. The
- *   person who still has older passkeys is sent to the guided switch at app.whombat.com; everyone else (already
- *   switched, or invited) is offered this Whombat in app.whombat.com. It shows there whatever was chosen before,
- *   because the address itself is going away; “Later” hides it for this browser session only.
+ *   person who still has older passkeys is sent to the guided switch at app.whombat.com; a member without a passkey
+ *   for app.whombat.com is handed over there with a one-time device link of their own, to make one; everyone else
+ *   (already switched) is offered this Whombat in app.whombat.com. It shows there whatever was chosen before, because
+ *   the address itself is going away; “Later” hides it for this browser session only.
  * - app.whombat.com: for the Whombat's person while this Whombat or the account still has older passkeys, no passkey
  *   at all yet, or backups not yet checked with the one passkey. Gone by itself once everything is on one passkey.
- *   Never for an invited member.
+ *   For a member whose passkeys here are all older ones, it makes (or links) their own passkey in place: only theirs,
+ *   arming no backups. The guided switch is the person's: it moves the account, backup keys and backup checks.
  *
  * While it shows (or is still checking), the other passkey prompts in the slot wait, so two never stack.
  */
@@ -18,6 +20,7 @@ import {
   type PasskeyBannerFacts,
   type PasskeyBannerMode,
   passkeyBannerMode,
+  personalPasskeyWords,
   readLocalLink,
 } from '@whombat/client/managed';
 import { type ApplianceSession, sessionOps } from '@whombat/client/session';
@@ -28,6 +31,7 @@ import type { ManagedContext } from '../app/services';
 import { Icon } from '../components/Icon';
 import { currentLocale } from '../i18n/provider';
 import styles from './PasskeyMigrationBanner.module.css';
+import { usePersonalPasskeySetup } from './personalPasskey';
 
 export { bannerBackupState, type PasskeyBannerFacts, type PasskeyBannerMode, passkeyBannerMode };
 
@@ -37,9 +41,18 @@ const LATER_KEY = 'whombat:passkey-banner-later';
 const VISIBILITY_RECHECK_MIN_MS = 60_000;
 const BANNER_CHECK_TIMEOUT_MS = 10_000;
 
+/** The lines that are about one Whombat: its older address, and a member's own passkey on it. */
+const PER_WHOMBAT: ReadonlySet<PasskeyBannerMode> = new Set([
+  'legacyMigrate',
+  'legacyMove',
+  'memberMove',
+  'memberSetup',
+]);
+
 function laterKey(appliance: string, mode: PasskeyBannerMode): string {
-  // On app.whombat.com, the move to one passkey applies across the whole account; on a legacy subdomain, per box.
-  const scope = mode === 'legacyMigrate' || mode === 'legacyMove' ? appliance : 'account';
+  // On app.whombat.com, the move to one passkey applies across the whole account; on a legacy subdomain, and for a
+  // member's own passkey (made per Whombat), per box.
+  const scope = PER_WHOMBAT.has(mode) ? appliance : 'account';
   return `${scope}|${mode}`;
 }
 
@@ -74,6 +87,8 @@ export interface PasskeyMigrationBannerState {
   /** The older own address, on one. */
   host: string | null;
   later(): void;
+  /** Reads again now (after a member made their passkey here, say). */
+  refresh(): void;
 }
 
 function accountOf(session: ApplianceSession): string | null {
@@ -112,8 +127,9 @@ export function usePasskeyMigrationBanner({
         ? null
         : 'unified';
   const appliance = managed?.applianceId ?? '';
-  const control = place === 'unified' ? managed?.control : undefined;
-  const skip = place === null || onSettings || (place === 'unified' && member);
+  // The account's facts at control are its person's; a member's line reads only their own passkeys here.
+  const control = place === 'unified' && !member ? managed?.control : undefined;
+  const skip = place === null || onSettings;
   // Tag the resolved mode with its `(session, place)` so leaving Settings or switching Whombats flips `checking`
   // synchronously on the first render (never flashing older passkey nudges or the previous Whombat's banner),
   // while `visibilitychange` refreshes on the same target stay flicker-free.
@@ -158,10 +174,10 @@ export function usePasskeyMigrationBanner({
       );
     }, BANNER_CHECK_TIMEOUT_MS);
     void (async () => {
-      const ownerFacts = !member;
       const [list, backup, yourKey, controlPasskeys, kitEnvelopes] = await Promise.all([
-        ownerFacts ? sessionOps.passkeysList(session).catch(() => null) : Promise.resolve(null),
-        ownerFacts ? sessionOps.backupStatus(session).catch(() => null) : Promise.resolve(null),
+        sessionOps.passkeysList(session).catch(() => null),
+        // Backups are the person's: a member's line never reads them.
+        member ? Promise.resolve(null) : sessionOps.backupStatus(session).catch(() => null),
         control?.yourKey
           ? control.yourKey().then(
               (k) => k ?? null,
@@ -206,6 +222,7 @@ export function usePasskeyMigrationBanner({
       rememberLater(laterKey(appliance, mode));
       setLaterTick((n) => n + 1);
     },
+    refresh: () => setLook((n) => n + 1),
   };
 }
 
@@ -215,8 +232,14 @@ export interface PasskeyMigrationBannerViewProps {
   mode: PasskeyBannerMode;
   /** The older own address, for the two legacy lines. */
   host?: string | null;
-  /** The button is working (making a link to app.whombat.com). */
+  /** The button is working (making a link to app.whombat.com, or a member's passkey). */
   busy?: boolean;
+  /** What the device asks for, or what went wrong, in place of the line's body (a member's passkey). */
+  note?: string | null;
+  /** A member's passkey here: linked from one they have, or made (the default). */
+  way?: 'link' | 'make';
+  /** A member's passkey here: switch to the other way (use the one they have, or make one). */
+  onOther?: () => void;
   /** Where the button goes when it is a link (the guided switch at app.whombat.com from an older address). */
   href?: string;
   onAction?: () => void;
@@ -229,20 +252,34 @@ export function PasskeyMigrationBannerView({
   mode,
   host,
   busy = false,
+  note,
+  way = 'make',
   href,
   onAction,
+  onOther,
   onLater,
   locale,
 }: PasskeyMigrationBannerViewProps) {
   const titleId = useId();
   const W = unifiedWords(locale ?? currentLocale()).passkeyBanner;
+  const setupWords = personalPasskeyWords(locale ?? currentLocale()).setup;
   const where = host ?? 'whombat.app';
   const words: Record<PasskeyBannerMode, { title: string; body: string; action: string }> = {
     legacyMigrate: { title: W.legacyTitle(where), body: W.legacyBody, action: W.legacyAction },
     legacyMove: { title: W.moveTitle(where), body: W.moveBody, action: busy ? W.moveBusy : W.moveAction },
+    memberMove: {
+      title: W.moveTitle(where),
+      body: W.memberMoveBody,
+      action: busy ? W.moveBusy : W.memberMoveAction,
+    },
     switch: { title: W.switchTitle, body: W.switchBody, action: W.switchAction },
     finish: { title: W.finishTitle, body: W.finishBody, action: W.finishAction },
     setup: { title: W.setupTitle, body: W.setupBody, action: W.setupAction },
+    memberSetup: {
+      title: W.memberSetupTitle,
+      body: W.memberSetupBody,
+      action: way === 'link' ? W.memberUseAction : W.memberSetupAction,
+    },
   };
   const w = words[mode];
   const actionInner = (
@@ -265,7 +302,7 @@ export function PasskeyMigrationBannerView({
         <strong id={titleId} className={styles.title}>
           {w.title}
         </strong>
-        <span className={styles.body}>{w.body}</span>
+        <span className={styles.body}>{note ?? w.body}</span>
       </p>
       <div className={styles.actions}>
         {href ? (
@@ -284,6 +321,17 @@ export function PasskeyMigrationBannerView({
             {actionInner}
           </button>
         )}
+        {mode === 'memberSetup' && onOther ? (
+          <button
+            type="button"
+            className={styles.other}
+            disabled={busy}
+            onClick={onOther}
+            data-testid="passkey-migration-banner-other"
+          >
+            {way === 'link' ? setupWords.makeInstead : setupWords.again}
+          </button>
+        ) : null}
         <button
           type="button"
           className={styles.later}
@@ -320,7 +368,41 @@ export async function openInAppTarget(
   }
 }
 
-/** The line, wired: the button goes to the switch, or opens this Whombat in app.whombat.com. */
+/**
+ * A member's own passkey in app.whombat.com, made (or linked from one they have) in place: one touch, arming nothing
+ * and taking nothing of the person's. “I already have a passkey” links one they made on another Whombat or device
+ * instead of making a second. Made or linked, the line reads again and goes.
+ */
+function MemberPasskeyLine({
+  state,
+  session,
+  managed,
+}: {
+  state: PasskeyMigrationBannerState;
+  session: ApplianceSession;
+  managed: ManagedContext;
+}) {
+  const ps = usePersonalPasskeySetup({
+    session,
+    appliance: managed.appliancePeerId,
+    endpoint: managed.devicePeerId ?? null,
+    member: true,
+    onDone: state.refresh,
+  });
+  return (
+    <PasskeyMigrationBannerView
+      mode="memberSetup"
+      busy={ps.busy}
+      note={ps.problem ?? ps.prompt}
+      way={ps.way}
+      onAction={() => void ps.run()}
+      onOther={ps.way === 'make' ? ps.again : ps.makeNew}
+      onLater={state.later}
+    />
+  );
+}
+
+/** The line, wired: the button goes to the switch, opens this Whombat in app.whombat.com, or makes a member's passkey. */
 export function PasskeyMigrationBanner({
   state,
   session,
@@ -342,7 +424,8 @@ export function PasskeyMigrationBanner({
         onLater={state.later}
       />
     );
-  if (mode === 'legacyMove')
+  if (mode === 'memberSetup') return <MemberPasskeyLine state={state} session={session} managed={managed} />;
+  if (mode === 'legacyMove' || mode === 'memberMove')
     return (
       <PasskeyMigrationBannerView
         mode={mode}

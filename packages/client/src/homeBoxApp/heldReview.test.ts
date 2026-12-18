@@ -1,5 +1,5 @@
 /**
- * Home's review of a held control (Home API 2.45): shown only when Home answered exactly the review asked for, for the
+ * Home's review of a held control (Home API 2.46): shown only when Home answered exactly the review asked for, for the
  * change the person made, with Home's own ends, as time left while Home's clock isn't set, and never sent once it
  * expired.
  */

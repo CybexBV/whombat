@@ -58,7 +58,12 @@ export function connectHomeBox(
     reach: () => latest.current.entry?.reach ?? [],
     openRoute: homeRouteOpener({
       ...(device.webSocket && { webSocket: device.webSocket }),
-      ...(device.relaySocket && { ownLink: { relaySocket: device.relaySocket } }),
+      ...((device.relaySocket || device.openRelays) && {
+        ownLink: {
+          ...(device.relaySocket && { relaySocket: device.relaySocket }),
+          ...(device.openRelays && { openRelays: device.openRelays }),
+        },
+      }),
     }),
     network: currentHomeNetwork,
     identity: () => device.identity.get(),
@@ -66,6 +71,7 @@ export function connectHomeBox(
     appVersion: device.appVersion,
     lang: () => homeV2Lang(latest.current.locale),
     keepaliveMs: 45_000,
+    ...(device.openRelays && { openRelays: device.openRelays }),
     ...(device.crypto && { crypto: device.crypto }),
   });
 }
@@ -261,7 +267,7 @@ function Here({
         {device.demo ? null : <HomeAppChannel here={value} />}
         {children}
         <HomeMoveAiDoneHere here={value} />
-        {/* Home's review of a control it held (Home API 2.45), on whichever Home page it was tapped. */}
+        {/* Home's review of a control it held (Home API 2.46), on whichever Home page it was tapped. */}
         <HomeHeldReviewHere here={value} />
         {/* This phone's battery reports, only while its own sharing holds and the app is in front. */}
         {device.demo ? null : <HomeAppSensorsHere here={value} />}

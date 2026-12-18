@@ -5,7 +5,7 @@ import { treeCatalogs } from '../tree';
  * docs/design-handoff/home-room/): what each light reads now, why, until when routines wait, Resume, Extend,
  * switching a light, and Good night's preview and result for each light. Plain words a resident understands, in English
  * and informal-“je” Dutch, for the web and the phone. `{n}` and `{N}` are number words (“two”, “Two”). From Home API
- * 2.45 also Home's review when a control elsewhere would replace a choice, and times while Home's clock isn't set:
+ * 2.46 also Home's review when a control elsewhere would replace a choice, and times while Home's clock isn't set:
  * `untimed` says what happened without a time of day, which Home can't vouch for then.
  */
 export const HOME_ROOM_WORDS = treeCatalogs(

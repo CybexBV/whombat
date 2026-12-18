@@ -3,7 +3,7 @@
  * one tap on a tile, and “All lights off”. A tile shows what the device reports: the answer to a tap and the Home box's
  * live values go into the favourites' read, never what was asked. A tap is sent once and never again by itself, also
  * when its answer was lost. Works in React DOM and React Native. From 2.40 a scene's tile whose player steps ask the
- * person asks first, as every scene button does (`mediaScenesReact.ts`). From 2.45 a tile's value Home's engine held may
+ * person asks first, as every scene button does (`mediaScenesReact.ts`). From 2.46 a tile's value Home's engine held may
  * open Home's review (`heldReviewReact.ts`); a scene and “All lights off” never do.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -100,7 +100,7 @@ const APPLIED_MS = 2500;
  * and never again by itself: a lost answer reads the favourites again and says it didn't go, and the person decides.
  * Only the newest tap says how it went. Opening a device is the screen's. From 2.40 (`options.minor`) a scene whose
  * player steps ask the person opens `ask` first; `answer` sends it with their yes, without those steps, or not at all.
- * Without `options` a tap never asks and never says yes, as below 2.40. From 2.45 a light, switch or blind Home's engine
+ * Without `options` a tap never asks and never says yes, as below 2.40. From 2.46 a light, switch or blind Home's engine
  * held is offered to Home's review, and the tile says nothing more; a scene never asks for one.
  */
 export function useHomeFavouriteAct(api: HomeAppApi | null, options?: HomeScenePressOptions) {

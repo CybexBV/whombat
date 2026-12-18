@@ -233,11 +233,16 @@ export {
  * session opens and no way in is added. An older Home box is never asked. On the person's own connection,
  * `notify.devices` can name the app receiving each alert so they can tell two installations apart.
  *
- * 2.45 is native control (`native-control.ts`): every target Home controls is changed through `targets.review` and
+ * 2.45 adds open-route fields (`open-route.ts`): `app_welcome.openRelay` names the relay worker the Home box takes
+ * open streams on so apps reach it directly instead of the default relay, and `join_start.claim` carries the unclaimed
+ * Home box's six-letter claim secret inside the encrypted letters channel so claims run over the open route without
+ * exposing the secret to the relay.
+ *
+ * 2.46 is native control (`native-control.ts`): every target Home controls is changed through `targets.review` and
  * `targets.choose`, in every room, with no policy to pick. A `control` on a target's value goes through the same engine
  * and, when Home would ask to confirm replacing someone's choice or can't take it now, sends nothing and answers `held`
  * so the app can show Home's review. Pages say whether Home's clock is trusted (`clock`), and a device that can't
  * report back ends `no_feedback`. Group actions and scenes leave a held target as it is. An older app still reads
  * `policy` (`pilot`), hears `held` as `unsupported_version` and sends nothing past a hold.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 45 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 46 };

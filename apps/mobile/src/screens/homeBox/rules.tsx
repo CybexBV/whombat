@@ -373,7 +373,7 @@ export interface HomeRuleRowOptions {
   edit: { label: string; look: AgentLook | null } | null;
   /** The assistant's name for the notes' “Ask Dusty to change it”. */
   agent: string | null;
-  /** The Home box's minor and the person's role: from 2.45 a Take over Home paused says so, with the owner's way out. */
+  /** The Home box's minor and the person's role: from 2.46 a Take over Home paused says so, with the owner's way out. */
   minor?: number | null;
   role?: string | null;
 }
@@ -405,7 +405,7 @@ export function HomeRuleRow({
   const pending = switching.pending.get(row.rule) ?? null;
   const failed = switching.failed.has(row.rule);
   const view = homeRuleRowView(row, { ...o, names, agent, failed });
-  // A Take over Home paused (2.45): its own note says why and what next, in place of the problem's or the refusal's.
+  // A Take over Home paused (2.46): its own note says why and what next, in place of the problem's or the refusal's.
   const doubt = homeRuleOwnershipDoubt(row, options.minor);
   const waitingLine = pending ? homeRuleHaLine(row, { ...o, switching: pending }) : null;
   // A rule kept from working says so in its note; the Home Assistant line would only contradict it.

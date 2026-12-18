@@ -215,7 +215,7 @@ export const HomeErrorShape = z.discriminatedUnion('code', [
     code: z.literal('move_ai'),
     problem: z.enum(['learning_off', 'signed_out', 'low_memory', 'busy', 'no_home_assistant', 'not_running']),
   }),
-  // Home API 2.45: a `control` on a target's value that Home's engine didn't send (a screen's, through this Whombat).
+  // Home API 2.46: a `control` on a target's value that Home's engine didn't send (a screen's, through this Whombat).
   z.object({
     code: z.literal('held'),
     value: HomeValueId,

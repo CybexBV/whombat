@@ -260,7 +260,7 @@ export const WHOLE_HOME_GROUP = 'whole-home';
 
 /**
  * Where one part of Take over stands: `waiting` for the step before it, `ready`, `switching` or `handing_back` while it
- * goes, `taken`, or `needs_look` when Home Assistant couldn't confirm it stopped an automation. From 2.45
+ * goes, `taken`, or `needs_look` when Home Assistant couldn't confirm it stopped an automation. From 2.46
  * Home leaves that part off and shows the problem. A person can retry or hand back. Only an owner can take
  * over despite uncertain ownership through `rules.switch`. Home never retries that takeover by itself.
  */
@@ -277,7 +277,7 @@ export type TakeOverState = z.infer<typeof TakeOverState>;
 
 /** What kept Home Assistant from switching: which of Home's rules, its counterpart, and why (as a rule's problem). */
 export const TakeOverProblem = z.object({
-  /** 2.45. This is a paused takeover. It requires a decision, even on a previously completed move. */
+  /** 2.46. This is a paused takeover. It requires a decision, even on a previously completed move. */
   ownerDecides: z.literal(true).optional(),
   rule: RuleId,
   entity: HaCounterpartId,

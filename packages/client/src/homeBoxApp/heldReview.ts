@@ -1,5 +1,5 @@
 /**
- * Home's review when a control would replace someone's choice (Home API 2.45, docs/contracts/home-targets.md “Native
+ * Home's review when a control would replace someone's choice (Home API 2.46, docs/contracts/home-targets.md “Native
  * control”). A tap on a switch, a slider or a blind's Stop anywhere in the app goes to Home as `control`; Home's one
  * engine sends nothing and answers `held` when it would ask the person to confirm. The app then asks Home's review of
  * the same change and shows it the way a pilot room shows a light's review: the current end, Home's proposed end, and

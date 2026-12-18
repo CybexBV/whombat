@@ -282,7 +282,7 @@ export const TARGET_FIXTURES = {
   },
   inferred: { ...lamp, state: { ...lamp.state, basis: 'inferred' } },
   refused: { status: 'refused', problem: 'changed' },
-  /** 2.45: a blind another resident moved, which a `control` can't replace without the person's confirmation. */
+  /** 2.46: a blind another resident moved, which a `control` can't replace without the person's confirmation. */
   blind: {
     ...lamp,
     target: 'ht_livingblindaaaaa',

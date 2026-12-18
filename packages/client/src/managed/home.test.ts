@@ -96,6 +96,26 @@ describe('the home’s rows', () => {
     expect(rows.map((r) => r.device)).toEqual(['dev_home', 'dev_old']);
     expect(rows[1]).toMatchObject({ open: { kind: 'here' }, text: 'Online', tone: 'ok' });
   });
+  it('one linked at its own address says how it is doing, lets no new device in, and opens where it is let in', () => {
+    const barn: ApplianceSummary = {
+      device: 'dev_barn',
+      orgId: 'org_1',
+      name: 'Barn',
+      state: 'claimed',
+      contentPeerId: 'peer',
+      lastSeenAt: s - 30,
+      revocationsPending: 0,
+      ownAddress: true,
+    };
+    const [row] = homeRows({ account: null, hosted: [barn], lastOpened: null, now });
+    expect(row).toMatchObject({ text: 'Online', tone: 'ok', open: null, letIn: false, host: null });
+    expect(homeRowActions(row as NonNullable<typeof row>, { owner: null, opensHere: true }).open).toBe(false);
+    const known = { device: 'dev_barn', enrolled: true } as KnownAppliance;
+    const [inHere] = homeRows({ account: null, hosted: [barn], known: [known], lastOpened: null, now });
+    expect(homeRowActions(inHere as NonNullable<typeof inHere>, { owner: true, opensHere: true }).open).toBe(
+      true,
+    );
+  });
   it('this device’s Whombats: matched by id or address, a joined one listed once, a retired one last', () => {
     const rec = (patch: Partial<KnownAppliance>): KnownAppliance => ({
       device: 'dev_x',
@@ -259,9 +279,7 @@ describe('the menu under a box’s name', () => {
     );
     expect(rows.map((r) => r.name)).toEqual(['Cabin', 'Studio']);
     expect(rows[0]).toMatchObject({ url: null, text: whombatLinkText('en').boxStarting, tone: 'warn' });
-    expect(rows[1]).toMatchObject({
-      url: 'https://cedar-lark-meadow.box.whombat.app/#passkey',
-      text: 'cedar-lark-meadow.box.whombat.app',
-    });
+    // A Whombat that is fine says so the way every row does, never by its address.
+    expect(rows[1]).toMatchObject({ url: 'https://cedar-lark-meadow.box.whombat.app/#passkey', text: null });
   });
 });

@@ -1,5 +1,5 @@
 /**
- * A Take over Home Assistant didn't confirm, from Home API 2.45 (`HOME_NATIVE_CONTROL_MINOR`; docs/decisions/home.md):
+ * A Take over Home Assistant didn't confirm, from Home API 2.46 (`HOME_NATIVE_CONTROL_MINOR`; docs/decisions/home.md):
  * when Home Assistant refused, lacked or didn't answer for one of a rule's counterparts, or wasn't connected, Home can't
  * tell whether Home Assistant still runs it. Home leaves the rule (and every rule that switches with it) off, shows the
  * counterpart in doubt as the rule's `counterpart` problem, and never tries again by itself. The person switches it on
@@ -8,7 +8,7 @@
  * Taking it over anyway is its own yes, apart from taking over before a check is done (`check_needed`): the app
  * asks about each separately and sends only the decisions the owner made (`rulesReact.ts`).
  *
- * Below 2.45 Home kept trying by itself, and the rule's note says so as before. Pure: the web and the phone read the
+ * Below 2.46 Home kept trying by itself, and the rule's note says so as before. Pure: the web and the phone read the
  * same words.
  */
 import { HOME_NATIVE_CONTROL_MINOR, type RuleRow } from '@whombat/home-api/v2';
@@ -23,7 +23,7 @@ const words = (o: HomeViewOptions) => homeRulesWords(o.locale).ownership;
 
 type Why = Extract<NonNullable<RuleRow['problem']>, { problem: 'counterpart' }>['why'];
 
-/** Whether a Home box leaves a Take over Home Assistant didn't confirm for the owner (2.45 or later). */
+/** Whether a Home box leaves a Take over Home Assistant didn't confirm for the owner (2.46 or later). */
 export function homeTakeOverPausedSpoken(minor: number | null | undefined): boolean {
   return typeof minor === 'number' && minor >= HOME_NATIVE_CONTROL_MINOR;
 }
@@ -40,7 +40,7 @@ export interface HomeRuleOwnershipDoubt {
 
 /**
  * Whether Home showed this rule's Take over paused because Home Assistant may still run its counterpart: the rule is off
- * and shows a `counterpart` problem, on a Home box at 2.45 or later. A counterpart Home last switched off itself is a
+ * and shows a `counterpart` problem, on a Home box at 2.46 or later. A counterpart Home last switched off itself is a
  * hand back Home Assistant didn't take, which the rule's own note tells; that one is no doubt about who runs it.
  */
 export function homeRuleOwnershipDoubt(

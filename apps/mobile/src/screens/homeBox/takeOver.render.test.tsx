@@ -1,8 +1,8 @@
 /**
- * A Take over Home Assistant didn't confirm, on the phone (Home API 2.45): the automation's row says why Home left it
+ * A Take over Home Assistant didn't confirm, on the phone (Home API 2.46): the automation's row says why Home left it
  * off and what to check in Home Assistant first, in place of the note that Home keeps trying; the owner alone gets
  * Take over anyway, which asks first and then opens the review; an admin hears it is the owner's; a member reads why
- * without a way out; a Home box below 2.45 shows its note as before. The rows are invented; words come from the shared
+ * without a way out; a Home box below 2.46 shows its note as before. The rows are invented; words come from the shared
  * tree.
  */
 import { homeRulesWords, NO_RULE_NAMES } from '@whombat/client/home-box';
@@ -28,7 +28,7 @@ afterEach(() => vi.restoreAllMocks());
 const R = homeRulesWords('en');
 const STAMP = { at: '2026-12-01T09:00:00+01:00', by: 'Robin Example' } as const;
 const ENTITY = 'automation.evening_lights';
-// What the rule's note said below 2.45: Home Assistant should run it again, and Home keeps trying.
+// What the rule's note said below 2.46: Home Assistant should run it again, and Home keeps trying.
 const KEEPS_TRYING = homeFill(R.note.counterpart.refused, { name: 'Evening lights (HA)' });
 
 function row(fields: Partial<RuleRow> = {}): RuleRow {
@@ -133,7 +133,7 @@ describe('A Take over Home paused, on the phone', () => {
     expect(joined(dutch.texts())).toContain(homeRuleOwnershipView(doubt, 'owner', { locale: 'nl' }).title);
   });
 
-  it('below 2.45 shows the rule’s note as before', async () => {
+  it('below 2.46 shows the rule’s note as before', async () => {
     const sw = switching();
     const drawn = await renderOnPhone(
       <HomeRuleRow

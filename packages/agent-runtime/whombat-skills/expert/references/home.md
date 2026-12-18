@@ -118,7 +118,7 @@ the combined installer with `--keep-guests`.
   shows what Home will do and until when, and asks once. Good night in the room's head shows which lights will go off
   and which already are, then reports per light: confirmed off, still waiting, already off, offline or not confirmed.
   Check again only reads; it never sends twice. Other rooms keep the usual page.
-- From Home 2.45 every room with a light Home sets opens that way. A switch, slider or Stop anywhere in the app that
+- From Home 2.46 every room with a light Home sets opens that way. A switch, slider or Stop anywhere in the app that
   would replace someone else's choice (a resident's, the wall's) sends nothing: Home shows when that choice ends and
   what changes, and only Confirm sends it. The value says “Another choice stands: nothing was sent” until then. While
   the Home box's clock isn't set, ends show as time left. A light that never reports back says it was sent.

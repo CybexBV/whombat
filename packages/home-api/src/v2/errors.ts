@@ -10,8 +10,8 @@
  * help's (`remote-help.ts`). 2.14's `rule_not_editable` and `check_needed` answer older calls (`rules.draft`,
  * `rules.switch`), so an asker below 2.14 hears them as `unsupported_version` (`errorForMinor`). 2.28 adds no word: a
  * save or switch an operation refuses answers `invalid_input`, `not_controllable` or `expired` as before, with the
- * problem in `operation`, which an asker below 2.28 doesn't hear. 2.45's `held` answers 1.2's `control`, so an asker
- * below 2.45 hears it as `unsupported_version` and its app changes nothing.
+ * problem in `operation`, which an asker below 2.28 doesn't hear. 2.46's `held` answers 1.2's `control`, so an asker
+ * below 2.46 hears it as `unsupported_version` and its app changes nothing.
  */
 import { z } from 'zod';
 import { DeviceId, Name, RuleId, Timestamp, ValueId } from '../common.js';
@@ -278,7 +278,7 @@ export const HomeError = z.discriminatedUnion('code', [
   /** From 2.14, a call of the AI move changed nothing (`MOVE_AI_CALL_PROBLEMS`). */
   z.object({ code: z.literal('move_ai'), problem: MoveAiCallProblem }),
   /**
-   * From 2.45, a `control` on a target's value sent nothing: Home would ask the person to confirm replacing a choice
+   * From 2.46, a `control` on a target's value sent nothing: Home would ask the person to confirm replacing a choice
    * (`confirmation_required`), or can't take it now (`native-control.ts`).
    */
   HeldError,

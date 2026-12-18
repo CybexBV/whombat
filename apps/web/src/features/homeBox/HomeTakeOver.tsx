@@ -4,7 +4,7 @@
  * (`check_needed`). The owner is asked whether to take it over anyway, and the ask says why it waits; an admin hears it
  * is the owner's.
  *
- * From 2.45 a Take over Home Assistant didn't confirm stays off for the owner: the rule's note says why and what to
+ * From 2.46 a Take over Home Assistant didn't confirm stays off for the owner: the rule's note says why and what to
  * check in Home Assistant first, and only the owner may take it over anyway, after its own ask. That yes is apart from
  * the check's: each is asked for (`useHomeRuleSwitch`), and the review still shows what it sends.
  */
@@ -108,7 +108,7 @@ export function CheckNeededHere({ r }: { r: HomeRulesHere }) {
 }
 
 /**
- * A rule whose Take over Home paused (2.45): why Home didn't take it over, what to check in Home Assistant first, and
+ * A rule whose Take over Home paused (2.46): why Home didn't take it over, what to check in Home Assistant first, and
  * for the owner Take over anyway, which asks first. `page`: on the rule's page, framed as its other notes there.
  */
 export function RuleOwnershipNote({
@@ -149,7 +149,7 @@ export function RuleOwnershipNote({
 }
 
 /**
- * A Take over anyway on a rule whose Take over Home paused (2.45), from any page: the owner is asked whether to take
+ * A Take over anyway on a rule whose Take over Home paused (2.46), from any page: the owner is asked whether to take
  * it over though Home Assistant may still run it; anyone else hears that only the owner can. Yes goes on to the
  * check's own ask when one waits, and then to the review.
  */

@@ -686,7 +686,7 @@ describe('a tap on the wall that didn’t go through', () => {
     expect(fresh?.request).not.toBe(first?.request);
   });
 
-  it('never confirms replacing someone’s choice from 2.45: such a review sends nothing, the next tap asks afresh', async () => {
+  it('never confirms replacing someone’s choice from 2.46: such a review sends nothing, the next tap asks afresh', async () => {
     const { h, tap, count, chooses } = await wall(HOME_NATIVE_CONTROL_MINOR);
     // Another resident chose this target between the screen read and the review.
     h.once.set('targets.review', { edit: (review) => ({ ...(review as object), confirm: true }) });

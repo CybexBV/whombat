@@ -1,9 +1,13 @@
 /**
  * Pure decision logic for the in-app passkey migration banner (`PasskeyMigrationBanner` on web and mobile).
  * Decides whether a Whombat or account still has older passkeys, no passkey yet, or unverified backups, and returns
- * the calm banner mode (`legacyMigrate`, `legacyMove`, `switch`, `finish`, `setup`, or `null` when done).
+ * the calm banner mode (`legacyMigrate`, `legacyMove`, `switch`, `finish`, `setup`, a member's `memberMove` and
+ * `memberSetup`, or `null` when done).
+ *
+ * A member gets only the part of the move that is theirs: a sign-in passkey of their own at app.whombat.com. The
+ * guided switch moves the Whombat's person's account, backup keys and backup checks, which a member doesn't have.
  */
-import type { PasskeySummary } from '@whombat/protocol/session';
+import { type PasskeySummary, UNIFIED_APP_MINOR } from '@whombat/protocol/session';
 import type { sessionOps } from '../session/managed-ops';
 import type { ControlApi, Passkey, YourKeyHint } from './control';
 import { classifyBoxPasskeys, computeMigrationSummary, type MigrationBackupState } from './passkey-migration';
@@ -12,14 +16,18 @@ import { classifyBoxPasskeys, computeMigrationSummary, type MigrationBackupState
 export type PasskeyBannerMode =
   /** An older own address, its person still has older passkeys: the guided switch at app.whombat.com. */
   | 'legacyMigrate'
-  /** An older own address, already switched or invited: open this Whombat in app.whombat.com. */
+  /** An older own address, already switched, or a member who has a passkey for app.whombat.com: open it there. */
   | 'legacyMove'
+  /** An older own address, a member without a passkey for app.whombat.com: open it there and make theirs. */
+  | 'memberMove'
   /** Unified app (`app.whombat.com` / phone), older passkeys still in use: switch to one passkey. */
   | 'switch'
   /** Unified app, the one passkey is here but older ones or a backup check remain. */
   | 'finish'
   /** Unified app, no passkey anywhere yet: a welcoming first setup. */
-  | 'setup';
+  | 'setup'
+  /** Unified app, a member whose passkeys here are all older ones: make (or link) their own here. */
+  | 'memberSetup';
 
 export type BannerBackupStatus = Awaited<ReturnType<typeof sessionOps.backupStatus>>;
 export type BannerKitEnvelope = Awaited<ReturnType<ControlApi['kitEnvelopes']>>[number];
@@ -70,10 +78,26 @@ function kitRef(k: BannerKitEnvelope) {
   };
 }
 
+/**
+ * A member's line: their own passkey only. On the older address, one without a passkey for app.whombat.com is sent
+ * there to make one; in app.whombat.com, one whose passkeys here are all older ones makes theirs. A member with no
+ * passkey at all there is offered one by “Use your passkey here too”, as anyone who joined there.
+ */
+function memberBannerMode(f: PasskeyBannerFacts): PasskeyBannerMode | null {
+  // A Whombat not yet updated for app.whombat.com can't take a passkey made there: nothing to do from here yet.
+  if (f.protocolMinor != null && f.protocolMinor < UNIFIED_APP_MINOR)
+    return f.place === 'legacy' ? 'legacyMove' : null;
+  const classified = f.mine ? classifyBoxPasskeys(f.mine) : null;
+  if (f.place === 'legacy')
+    return classified && classified.unified.length === 0 ? 'memberMove' : 'legacyMove';
+  if (!classified) return null;
+  return classified.unified.length === 0 && classified.allLegacy.length > 0 ? 'memberSetup' : null;
+}
+
 /** Which banner mode to show, or null for none. Pure: web and mobile hooks read the facts, this decides. */
 export function passkeyBannerMode(f: PasskeyBannerFacts): PasskeyBannerMode | null {
-  if (f.place === 'unified' && f.member) return null;
-  if (f.place === 'legacy' && (f.member || f.mine === null)) return 'legacyMove';
+  if (f.member) return memberBannerMode(f);
+  if (f.place === 'legacy' && f.mine === null) return 'legacyMove';
   if (f.mine === null) return null;
   const classified = classifyBoxPasskeys(f.mine);
   const unifiedIds = classified.unified.map((p) => p.id);

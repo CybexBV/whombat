@@ -167,7 +167,7 @@ export interface HomeRuleSwitchReview {
   anyway: boolean;
   approve: boolean;
   /**
-   * From 2.45: the owner takes it over though Home Assistant may still run this counterpart; the review says so beside
+   * From 2.46: the owner takes it over though Home Assistant may still run this counterpart; the review says so beside
    * what it sends.
    */
   ownership?: HomeRuleOwnershipDoubt;
@@ -175,15 +175,15 @@ export interface HomeRuleSwitchReview {
 
 /**
  * What a Take over anyway says yes to. `check`: taking over before the check is done, or past a hold (`check_needed`).
- * `ownership` (from 2.45): taking over though Home Assistant may still run a counterpart, once Home showed it. Each is
- * its own yes; `true` is `check` alone, as before 2.45.
+ * `ownership` (from 2.46): taking over though Home Assistant may still run a counterpart, once Home showed it. Each is
+ * its own yes; `true` is `check` alone, as before 2.46.
  */
 export interface HomeRuleAnyway {
   check?: boolean;
   ownership?: boolean;
 }
 
-/** From 2.45, a Take over anyway waiting for the owner's yes that Home Assistant may still run the counterpart. */
+/** From 2.46, a Take over anyway waiting for the owner's yes that Home Assistant may still run the counterpart. */
 export interface HomeRuleOwnershipNeeded extends HomeRuleOwnershipDoubt {
   /** The rule switched. */
   asked: string;
@@ -202,7 +202,7 @@ export interface HomeRuleSwitching {
   checkNeeded: HomeRuleCheckNeeded | null;
   /**
    * Switches a rule (from 2.14 with its whole group). `anyway`: the owner takes it over before its check is done; only
-   * said to a Home box at 2.14 or later. From 2.28 switching on first shows what it sends (`review`). From 2.45 a Home
+   * said to a Home box at 2.14 or later. From 2.28 switching on first shows what it sends (`review`). From 2.46 a Home
    * box checks `confirmOwnership` separately. The app asks about each outstanding decision
    * (`ownershipNeeded`, or `checkNeeded` for a check the rows show isn't matched) and sends nothing.
    */
@@ -210,11 +210,11 @@ export interface HomeRuleSwitching {
   /** Forgets the refusal until the check matches (the person kept checking, or took it over anyway). */
   clearCheckNeeded(): void;
   /**
-   * From 2.45: the Take over anyway asking the owner first whether to take it over though Home Assistant may still run
+   * From 2.46: the Take over anyway asking the owner first whether to take it over though Home Assistant may still run
    * the counterpart Home showed; null otherwise.
    */
   ownershipNeeded: HomeRuleOwnershipNeeded | null;
-  /** From 2.45: the owner's Take over anyway on a rule whose Take over Home paused: asks first (`ownershipNeeded`). */
+  /** From 2.46: the owner's Take over anyway on a rule whose Take over Home paused: asks first (`ownershipNeeded`). */
   askOwnership(rule: string): void;
   /** Forgets that ask without switching anything. */
   clearOwnershipNeeded(): void;
@@ -234,7 +234,7 @@ export interface HomeRuleSwitching {
 export interface HomeRuleSwitchOptions {
   /** The Home box takes reviews (2.28 or later, `homeOperationReviewsSpoken`): switching on shows them first. */
   reviews?: boolean;
-  /** The Home box's minor: from 2.45 a Take over anyway also asks about what Home Assistant may still run. */
+  /** The Home box's minor: from 2.46 a Take over anyway also asks about what Home Assistant may still run. */
   minor?: number | null;
 }
 

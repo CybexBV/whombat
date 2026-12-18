@@ -57,7 +57,7 @@ function open(
 type RowFields = Parameters<Hub['app']['rules']['setCheck']>[1];
 
 /**
- * Good night as Home leaves it from 2.45 when Home Assistant didn't confirm it switched the counterpart off: off, with
+ * Good night as Home leaves it from 2.46 when Home Assistant didn't confirm it switched the counterpart off: off, with
  * that counterpart as its problem. The made-up Home box doesn't pause a Take over itself, so the row is set so.
  */
 function pauseTakeOver(hub: Hub, why: 'refused' | 'unreachable') {

@@ -372,7 +372,7 @@ function RuleRow({ row, first }: { row: HomeRulesAll['rules'][number]; first: bo
   const pending = r.switching.pending.get(row.rule) ?? null;
   const failed = r.switching.failed.has(row.rule);
   const view = homeRuleRowView(row, { ...r.o, switching: pending, failed });
-  // A Take over Home paused (2.45): its own note says why and what next, in place of the problem's or the refusal's.
+  // A Take over Home paused (2.46): its own note says why and what next, in place of the problem's or the refusal's.
   const doubt = homeRuleOwnershipDoubt(row, r.minor);
   // Handed back and not taken yet: the note says where it stands, so the Home Assistant line would only repeat it.
   const ha = row.problem?.problem === 'counterpart' ? null : view.ha;
@@ -776,7 +776,7 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
   const pending = r.switching.pending.get(rule) ?? null;
   const failed = r.switching.failed.has(rule);
   const busyLine = pending && d ? homeRuleHaLine(d, { ...o, switching: pending }) : null;
-  // A Take over Home paused (2.45): its note says why and what next, in place of the refusal's and the problem's.
+  // A Take over Home paused (2.46): its note says why and what next, in place of the refusal's and the problem's.
   const doubt = d ? homeRuleOwnershipDoubt(d, r.minor) : null;
   const failedNote = failed && !doubt ? rw.note.notTaken : null;
   const problem = d && !doubt ? homeRuleProblemNote(d, o) : null;

@@ -41,7 +41,6 @@ export const HOME_WORDS = treeCatalogs(
       more: 'More for {name}',
       remove: 'Remove from Whombat Link',
       removeMeta: 'No device reaches it from away any more',
-      elsewhere: 'Opens at its own address',
       quiet: 'Not heard from since {ago}',
       online: 'Online',
       retired: 'Retired · it can’t be opened any more',
@@ -190,7 +189,6 @@ export const HOME_WORDS = treeCatalogs(
       all: 'All Whombats',
       add: 'Add a box',
       label: '{name}. Your Whombats',
-      opensElsewhere: '{name}, opens at its own address',
     },
   },
   {
@@ -228,7 +226,6 @@ export const HOME_WORDS = treeCatalogs(
       more: 'Meer voor {name}',
       remove: 'Uit Whombat Link halen',
       removeMeta: 'Geen apparaat bereikt hem nog van buitenaf',
-      elsewhere: 'Opent op zijn eigen adres',
       quiet: 'Niets meer van gehoord sinds {ago}',
       online: 'Online',
       retired: 'Buiten gebruik · hij kan niet meer geopend worden',
@@ -379,7 +376,6 @@ export const HOME_WORDS = treeCatalogs(
       all: 'Alle Whombats',
       add: 'Box toevoegen',
       label: '{name}. Jouw Whombats',
-      opensElsewhere: '{name}, opent op zijn eigen adres',
     },
   },
 );

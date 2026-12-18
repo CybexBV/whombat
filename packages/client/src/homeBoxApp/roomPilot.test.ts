@@ -92,22 +92,22 @@ describe('roomPage', () => {
   });
 });
 
-describe('Home API 2.45', () => {
+describe('Home API 2.46', () => {
   const read = (p: TargetsPage) => ({ room: 'living-room', pages: [{ page: p, receivedAt: NOW }] });
 
   it('shows the pilot page for every room with a light Home controls, whatever an older policy said', async () => {
     const page = await livingRoomPage();
     const existing = { ...page, permissions: { ...page.permissions, policy: 'existing' as const } };
-    expect(roomPage(45, read(page))).toBe('pilot');
-    expect(roomPage(45, read(existing))).toBe('pilot');
+    expect(roomPage(46, read(page))).toBe('pilot');
+    expect(roomPage(46, read(existing))).toBe('pilot');
     // No light, or only lights Home can't set: the room's existing page, whose controls Home holds just the same.
-    expect(roomPage(45, read({ ...page, targets: [] }))).toBe('existing');
+    expect(roomPage(46, read({ ...page, targets: [] }))).toBe('existing');
     const blindOnly = page.targets
       .filter((t) => t.kind !== 'light')
       .map((t) => ({ ...t, kind: 'blind' as const }));
-    expect(roomPage(45, read({ ...page, targets: blindOnly }))).toBe('existing');
+    expect(roomPage(46, read({ ...page, targets: blindOnly }))).toBe('existing');
     const unsupported = page.targets.map((t) => ({ ...t, unavailable: 'unsupported' as const }));
-    expect(roomPage(45, read({ ...page, targets: unsupported }))).toBe('existing');
+    expect(roomPage(46, read({ ...page, targets: unsupported }))).toBe('existing');
   });
 
   it('says how long is left while Home’s clock isn’t set', async () => {
@@ -133,7 +133,7 @@ describe('Home API 2.45', () => {
     const input = {
       room: 'living-room',
       roomName: 'Living room',
-      minor: 45,
+      minor: 46,
       targets: read(held),
       memory: EMPTY_ROOM_MEMORY,
       localNow: NOW,
@@ -163,7 +163,7 @@ describe('Home API 2.45', () => {
       return {
         room: 'living-room',
         roomName: 'Living room',
-        minor: 45,
+        minor: 46,
         targets: read(page),
         memory: { ...EMPTY_ROOM_MEMORY, ...fake.roomPilot?.seed() },
         localNow: NOW,
@@ -250,7 +250,7 @@ describe('Home API 2.45', () => {
       roomPilotView({
         room: 'living-room',
         roomName: 'Living room',
-        minor: 45,
+        minor: 46,
         targets: read({ ...page, clock, targets: [target] }),
         memory: EMPTY_ROOM_MEMORY,
         localNow: NOW,
@@ -340,7 +340,7 @@ describe('Home API 2.45', () => {
     const view = roomPilotView({
       room: 'living-room',
       roomName: 'Living room',
-      minor: 45,
+      minor: 46,
       targets: read(sent),
       memory: EMPTY_ROOM_MEMORY,
       localNow: NOW,

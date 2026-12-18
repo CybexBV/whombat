@@ -259,15 +259,6 @@
   color: var(--bad);
 }
 
-/* The address gives way first on a narrow screen (its start says which Whombat it is). */
-.meta > .host {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .hero {
   display: flex;
   align-items: center;

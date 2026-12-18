@@ -9,7 +9,7 @@
  * (`./roomPilotMemory`). Nothing is inferred from a rule, a name or the phone's clock, a receipt is never a reading,
  * and the legacy `switched` total never counts as confirmation.
  *
- * From Home API 2.45 (native control) there is no policy to pick: every room with a light Home controls gets this page.
+ * From Home API 2.46 (native control) there is no policy to pick: every room with a light Home controls gets this page.
  * While Home's calendar clock isn't set an end reads as the time left on Home's own clock, never a time of day; what
  * happened keeps its source and its result but no time of day or date, and nothing that judges the time (Extend) is
  * offered. Local control (a switch, Resume) stays.
@@ -144,7 +144,7 @@ export function roomHomeNow(targets: RoomTargets, localNow: number): number {
 }
 
 /**
- * The policy Home reports for this person on a Home box from 2.13 to 2.44. From 2.45 Home controls every target the
+ * The policy Home reports for this person on a Home box from 2.13 to 2.45. From 2.46 Home controls every target the
  * same way, so there is no policy: `pilot`, its one way.
  */
 export function roomPolicy(minor: number | null, targets: RoomTargets | null): RoomPolicy | null {
@@ -154,9 +154,9 @@ export function roomPolicy(minor: number | null, targets: RoomTargets | null): R
 }
 
 /**
- * Which page a room gets. From 2.13 to 2.44: the pilot's when Home reports the pilot policy and the room has lights (or
+ * Which page a room gets. From 2.13 to 2.45: the pilot's when Home reports the pilot policy and the room has lights (or
  * nothing at all, which the pilot says plainly); the existing policy, and a pilot room with only other things in it,
- * keep the existing room page. From 2.45: this page when the room has a light Home controls itself; any other room
+ * keep the existing room page. From 2.46: this page when the room has a light Home controls itself; any other room
  * keeps its existing page, whose controls Home's engine checks (a `held` answer opens Home's review there).
  */
 export function roomPage(minor: number | null, targets: RoomTargets | null): RoomPolicy | null {
@@ -168,7 +168,7 @@ export function roomPage(minor: number | null, targets: RoomTargets | null): Roo
   return all.length === 0 || all.some((t) => t.kind === 'light') ? 'pilot' : 'existing';
 }
 
-/** Whether Home's calendar clock is set, from 2.45; an older box doesn't say, and its times are shown as they are. */
+/** Whether Home's calendar clock is set, from 2.46; an older box doesn't say, and its times are shown as they are. */
 export function roomClock(targets: RoomTargets): TargetClock {
   return targets.pages.some(({ page }) => page.clock === 'untrusted') ? 'untrusted' : 'trusted';
 }
@@ -729,7 +729,7 @@ export interface RoomPilotView {
   count: string;
   /** The owner's pause or a paused restore: shown above the room, nothing is sent while it lasts. */
   notice: string | null;
-  /** From 2.45, while Home's clock isn't set: why ends read as the time left (and nothing past has a time). */
+  /** From 2.46, while Home's clock isn't set: why ends read as the time left (and nothing past has a time). */
   clock: string | null;
   paused: boolean;
   /** Whether the room's read is current: actions are offered only then. */

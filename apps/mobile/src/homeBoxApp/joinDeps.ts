@@ -95,7 +95,12 @@ export function phoneJoinDeps(input: { device: HomeDevice; locale: () => string 
       return inviteDirectly({
         transport: address
           ? { homeNetwork: { address, ...(device.webSocket && { webSocket: device.webSocket }) } }
-          : { ownLink: { host }, ...(device.webSocket && { ownAddressSocket: device.webSocket }) },
+          : {
+              ownLink: { peerId: invite.box, host },
+              ...(device.webSocket && { ownAddressSocket: device.webSocket }),
+              ...(device.relaySocket && { relaySocket: device.relaySocket }),
+              ...(device.openRelays && { openRelays: device.openRelays }),
+            },
         invite,
         identity: await device.identity.get(),
         joiner: { kind: 'phone', device: device.phoneName(locale()) },
@@ -172,6 +177,9 @@ async function signInNearby(
     lang: homeV2Lang(locale()),
     device: device.phoneName(locale()),
     makePasskey: maker.make,
+    ...(device.openRelays && {
+      onWelcome: ({ openRelay }) => device.openRelays?.set(input.box, openRelay),
+    }),
     ...(device.crypto && { crypto: device.crypto }),
   }).catch(() => null);
   if (!session) return { ok: false, reason: 'unreachable' };

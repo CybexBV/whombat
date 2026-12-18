@@ -11,10 +11,10 @@
  * its own, so a late reply reads 25 seconds later even under a frozen test clock. The two Good night reads follow the
  * Home controller's room replay (`room-replay.json`, `pending` then `late`).
  *
- * `clock` is what Home API 2.45's pages say of Home's calendar clock: `untrusted` while it isn't set (the room's ends
+ * `clock` is what Home API 2.46's pages say of Home's calendar clock: `untrusted` while it isn't set (the room's ends
  * then read as the time left). Then, as Home's engine does, a pause can't be extended (its later end would be judged
  * against that clock) while a switch and Resume, which need only Home's own order, still go through. Without it the pages
- * leave it out, as a box below 2.45 does.
+ * leave it out, as a box below 2.46 does.
  */
 import {
   HOME_TARGETS_MINOR,

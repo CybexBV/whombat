@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * A control Home's engine held (Home API 2.45), from the tap to Home's choice: the control is sent once and never
+ * A control Home's engine held (Home API 2.46), from the tap to Home's choice: the control is sent once and never
  * again, the value says nothing was sent, Home's review is asked once, and only Confirm sends `targets.choose`, once.
  * Cancel and a lost answer send nothing more; a protected value gets no review at all; two reviews drawn at once (stacked
  * screens) ask Home once, in the one in front. Only Home's answer to exactly that tap opens a review and only exactly the

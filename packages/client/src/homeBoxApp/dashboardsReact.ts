@@ -5,7 +5,7 @@
  * once with its own request id and never again by itself, also when its answer was lost; the answer's reading goes
  * straight into every dashboard read, and the Home box's live values keep them current after. Works in React DOM and
  * React Native. From 2.40 a scene's button whose player steps ask the person asks first, as every scene button does
- * (`mediaScenesReact.ts`). From 2.45 one value Home's engine held may open Home's review (`heldReviewReact.ts`).
+ * (`mediaScenesReact.ts`). From 2.46 one value Home's engine held may open Home's review (`heldReviewReact.ts`).
  */
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { DeviceRow, Reading } from '@whombat/home-api';
@@ -346,7 +346,7 @@ type ControlWent = 'done' | 'review' | { readOnly: string };
  * page. A light brought in from Home Assistant's dashboards (`move-…`) is never sent: it is only shown (`read_only`).
  * From 2.40 (`options.minor`) a scene whose player steps ask the person opens `ask` first; `answer` sends it with their
  * yes, without those steps, or not at all. Without `options` a tap never asks and never says yes, as below 2.40. From
- * 2.45 a single value Home's engine held is offered to Home's review, and the tap says nothing more; several values, a
+ * 2.46 a single value Home's engine held is offered to Home's review, and the tap says nothing more; several values, a
  * scene and All lights off never ask for a review and never confirm anything.
  */
 export function useHomeDashboardAct(
