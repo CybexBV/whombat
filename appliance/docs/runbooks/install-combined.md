@@ -68,8 +68,11 @@ and erase it with that product's own installer, or choose another disk.
    Clearing the guest volumes can take hours if the drive has to write every byte.
 4. Remove the sticks and restart. The host starts both installers by itself. Each installs its product and switches
    off, and the host starts the product. Leave the machine on while Ctrl+Alt+F3 says either product is installing.
-5. Set each product up as you would alone: Whombat's claim code is on its screen (Ctrl+Alt+F1), Whombat Home's setup
-   on its own (F2).
+5. Set up each product on its own screen. On the same network, press **Ctrl+Alt+F1** and follow the instructions
+   for Whombat in the [Whombat app](https://app.whombat.com/mobile) or at [app.whombat.com/claim](https://app.whombat.com/claim).
+   Press **Ctrl+Alt+F2** for Whombat Home. Get the [Whombat Home app](https://app.whombat.com/mobile?app=home)
+   and enter the letters from that screen. You can set up Home without an account. If you use Link for both,
+   sign in with the same account in each app. The two boxes share your plan.
 
 ## 3. Living with it
 

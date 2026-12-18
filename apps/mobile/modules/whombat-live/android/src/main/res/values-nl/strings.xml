@@ -34,9 +34,13 @@
   <string name="whombat_home_push_backup">De back-ups van je huis vragen aandacht</string>
   <string name="whombat_home_push_security">Je huis vraagt aandacht</string>
   <string name="whombat_home_push_generic">Er vraagt iets thuis aandacht</string>
+  <string name="whombat_home_channel_alerts">Vraagt aandacht</string>
+  <string name="whombat_home_channel_alerts_description">Iets thuis dat je nodig heeft, zoals een probleem met je Home-box.</string>
+  <string name="whombat_home_channel_updates">Van je huis</string>
+  <string name="whombat_home_channel_updates_description">Berichten van je automatiseringen en nieuws over updates en back-ups.</string>
   <string name="whombat_home_widget_label">Whombat Home</string>
   <string name="whombat_home_widget_description">Je favorieten in Whombat Home en Alle lampen uit, met één tik.</string>
-  <string name="whombat_home_widget_empty">Open Whombat Home in de app om hier je favorieten te zien.</string>
+  <string name="whombat_home_widget_empty">Open Whombat Home om hier je favorieten te zien.</string>
   <string name="whombat_home_widget_preview_box">Thuis</string>
   <string name="whombat_home_widget_preview_lights_off">Alle lampen uit</string>
   <string name="whombat_home_widget_preview_lamp">Keukenlamp</string>

@@ -17,6 +17,7 @@
  */
 import { canonicalJson, sha256Bytes } from '@whombat/core/audit';
 import { z } from 'zod';
+import { ZONE_APPLE_APP_SITE_ASSOCIATION, ZONE_ASSET_LINKS } from '../apps.js';
 import { base64urlEncode } from '../bytes.js';
 import { OWN_ADDRESS_ZONES, OwnAddressHost, ownAddressLabelOf, ownAddressOrigin } from '../own-address.js';
 import { PeerIdString } from './common.js';
@@ -312,24 +313,11 @@ export type PersonalPasskeyRetireLegacyOutput = z.infer<typeof PersonalPasskeyRe
 
 /* The zone's own address (OPK-12) ----------------------------------------------------------------------------- */
 
-/** `https://whombat.app/.well-known/assetlinks.json`: the Android app may use your passkey. */
-export const PERSONAL_PASSKEY_ASSET_LINKS = Object.freeze([
-  Object.freeze({
-    relation: Object.freeze(['delegate_permission/common.get_login_creds']),
-    target: Object.freeze({
-      namespace: 'android_app' as const,
-      package_name: 'com.whombat.mobile',
-      sha256_cert_fingerprints: Object.freeze([
-        '85:C4:44:97:C5:F5:0E:D1:DF:5E:A9:35:C9:E5:45:4C:06:7B:9E:1B:18:79:21:AB:F2:EA:25:CB:8F:60:66:D3',
-      ]),
-    }),
-  }),
-]);
+/** `https://whombat.app/.well-known/assetlinks.json`: both Android apps (Whombat and Whombat Home) may use your passkey. */
+export const PERSONAL_PASSKEY_ASSET_LINKS = ZONE_ASSET_LINKS;
 
-/** `https://whombat.app/.well-known/apple-app-site-association`: the iPhone app may use your passkey; no links. */
-export const PERSONAL_PASSKEY_APPLE_ASSOCIATION = Object.freeze({
-  webcredentials: Object.freeze({ apps: Object.freeze(['4R8P9MTF9T.com.whombat.mobile']) }),
-});
+/** `https://whombat.app/.well-known/apple-app-site-association`: both iPhone apps may use your passkey; no links. */
+export const PERSONAL_PASSKEY_APPLE_ASSOCIATION = ZONE_APPLE_APP_SITE_ASSOCIATION;
 
 /**
  * `https://whombat.app/.well-known/webauthn` (related origins): the account site may use your passkey, to open a

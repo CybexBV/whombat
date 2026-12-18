@@ -15,15 +15,22 @@ import org.json.JSONObject
  * preview (`title`, `body`), the notification's `tag` and `clear` (`ManagedPush`). An explicit `preview: false`
  * takes precedence over the preview text in either format.
  *
+ * Whombat Home (`LiveProduct.HOME`) shows only a home's managed pushes: a Whombat's `payload` (its runs, approvals and
+ * inbox) is work, which stays in Whombat.
+ *
  * The debug build's `DebugPushReceiver` calls the same entry point, so pushes can be tested with adb
  * without Firebase.
  */
 object WhombatPush {
   private const val TAG = "WhombatLive"
 
-  /** Returns false when the message is not a Whombat push (no `payload` key, no managed `kind`/`ref`). */
+  /**
+   * Returns false when the message is not a push for this app (no `payload` key, no managed `kind`/`ref`, or a Whombat's
+   * `payload` reaching Whombat Home).
+   */
   fun handle(context: Context, data: Map<String, String>): Boolean {
     val raw = data["payload"]
+    if (raw != null && !showsPayload(LiveProduct.of(context))) return false
     if (raw == null) {
       // A managed Whombat's push (control's data-only FCM message, CL-120): kind, ref, its preview and tag.
       val push = ManagedPush.from(data) ?: return false
@@ -70,6 +77,9 @@ object WhombatPush {
     )
     WhombatLiveModule.emitPush(payload.toString())
   }
+
+  /** Whether this app shows a Whombat's own data pushes (live activities and inbox): only Whombat does. */
+  internal fun showsPayload(product: LiveProduct): Boolean = product == LiveProduct.WHOMBAT
 
   internal fun inboxText(payload: JSONObject, dataPreview: String?, getString: (Int) -> String): Pair<String, String> {
     if (!hidesPreview(payload, dataPreview)) return payload.optString("title") to payload.optString("body")

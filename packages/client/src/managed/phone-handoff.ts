@@ -1,6 +1,7 @@
 /**
  * Signing a phone in by QR code (CT-190, AP-520): the signed-in browser asks control for a handoff and shows
- * `<hosted UI>/auth/phone#t=<token>&k=<key>&d=<device>&p=<PeerId>` as a QR code. The phone redeems the token for its own
+ * `<hosted UI>/auth/phone#t=<token>&k=<key>&d=<device>&p=<PeerId>` as a QR code (Home's: `/home/auth/phone#…`, for
+ * a handoff made with `app: 'home'`; each app takes only its own). The phone redeems the token for its own
  * cloud session, pins the Whombat the code names (like an add-a-device link, AP-66), asks it to pair and reports the
  * pairing code back through control. The report carries an HMAC under `k`, a key that exists only in the QR code and
  * in the browser that made it, so control (which relays the report) can't swap in another device's code. The browser
@@ -10,9 +11,11 @@
  */
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { APP_IDENTITIES, type AppProduct, phoneSignInPath } from '@whombat/protocol/session';
 import { uiLinkParts } from './links';
 import { isPeerId } from './pin';
 
+/** Whombat's QR sign-in page; Home's is `phoneSignInPath('home')`, `/home/auth/phone`. */
 export const PHONE_SIGNIN_PATH = '/auth/phone';
 
 /** How often the browser asks control how the handoff is going. */
@@ -74,26 +77,35 @@ export function newPhoneHandoffKey(): string {
   return base64url(bytes);
 }
 
-/** What the browser shows as the QR code. `appliance` names the open Whombat (the browser's pin, never the directory). */
+/**
+ * What the browser shows as the QR code. `appliance` names the open Whombat (the browser's pin, never the directory).
+ * `app: 'home'` for a handoff made for the Home app: its page, which only the Home app opens.
+ */
 export function phoneSignInLink(
   uiOrigin: string,
   input: { token: string; key: string; appliance: { device: string; peerId: string } | null },
+  app: AppProduct = 'whombat',
 ): string {
   const params = new URLSearchParams({ t: input.token, k: input.key });
   if (input.appliance) {
     params.set('d', input.appliance.device);
     params.set('p', input.appliance.peerId);
   }
-  return `${uiOrigin.replace(/\/+$/, '')}${PHONE_SIGNIN_PATH}#${params.toString()}`;
+  return `${uiOrigin.replace(/\/+$/, '')}${phoneSignInPath(app)}#${params.toString()}`;
 }
 
 /**
- * A phone sign-in link, from the hosted UI (one of `uiOrigins`) or the app's own `whombat://auth/phone#…`; null for
- * anything else, a malformed token or key, or a Whombat without a valid identity.
+ * A phone sign-in link for `app`, from the hosted UI (one of `uiOrigins`) or the app's own `whombat://auth/phone#…`
+ * (Home: `whombat-home://home/auth/phone#…`); null for the other app's, anything else, a malformed token or key, or a
+ * Whombat without a valid identity.
  */
-export function parsePhoneSignInLink(text: string, uiOrigins: readonly string[]): PhoneSignInLink | null {
-  const parts = uiLinkParts(text, uiOrigins);
-  if (!parts || parts.path.replace(/\/+$/, '') !== PHONE_SIGNIN_PATH) return null;
+export function parsePhoneSignInLink(
+  text: string,
+  uiOrigins: readonly string[],
+  app: AppProduct = 'whombat',
+): PhoneSignInLink | null {
+  const parts = uiLinkParts(text, uiOrigins, APP_IDENTITIES[app].scheme);
+  if (!parts || parts.path.replace(/\/+$/, '') !== phoneSignInPath(app)) return null;
   const token = parts.fragment.get('t');
   const key = parts.fragment.get('k');
   if (!token || !TOKEN.test(token) || !key || !KEY.test(key)) return null;

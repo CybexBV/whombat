@@ -31,7 +31,8 @@ device is lost, and the person's own profile.
   when it was last seen. A new device gets in with a code shown on it, typed on a device that is already in (the
   fingerprints must match), from the box's screen, or with the recovery kit.
 - Your passkey: sign in to app.whombat.com with your email magic link, then one passkey under app.whombat.com unlocks
-  every Whombat, Whombat Home box, and backup you have — on the web and in the phone apps. Invited members without an
+  every Whombat, Whombat Home box, and backup you have — on the web and in the phone apps. Each phone app opens only
+  its own kind with it: the Whombat app your Whombats, the Whombat Home app your homes. Invited members without an
   account use the quiet passkey unlock link on the sign-in page. Existing users with older per-Whombat passkeys can
   consolidate them at app.whombat.com/migrate. Their device or password manager keeps the passkey. Until they have,
   a short line at the top of app.whombat.com (and of a Whombat's older `<name>.whombat.app` address, which is being
@@ -40,33 +41,51 @@ device is lost, and the person's own profile.
 - Recovery kit: if they lose every signed-in device and can't get to the Whombat's screen, the kit lets a device back
   in. A printout or a file kept offline; anyone holding it can let a device in. A new kit needs the recovery key from
   the current one, which stops working once the new one is confirmed.
-- The apps: the unified web app at app.whombat.com and the Android and iPhone apps. Every Whombat opens inside
+- The apps: the web app at app.whombat.com and two phone apps, each for Android and iPhone. The Whombat app is for
+  Whombats: Chat, the Inbox, automations, servers and settings. The Whombat Home app is for homes: dashboards, rooms,
+  routines, the home's alerts, Who's home and the home widget. Each phone app is installed on its own and has its own
+  sign-in, notifications, permissions and updates; both use the same account, Whombat Link subscription and passkey.
+  Someone with only a home never needs the Whombat app, and the other way round. Every Whombat opens inside
   app.whombat.com through its own end-to-end encrypted connection (each box's `<name>.whombat.app` address redirects
-  back to app.whombat.com, keeping an emergency direct option).
+  back to app.whombat.com, keeping an emergency direct option); a home opens there on its own pages
+  (app.whombat.com/homebox).
+- Homes are no longer in the Whombat phone app: they open in the Whombat Home app. The person installs it and comes in
+  as the same person there (their passkey, an invite made for them, or the owner's recovery code at home); nothing on
+  the home changes and nothing moves between the apps (`references/home.md`, “Moving from the Whombat app”).
 - Several boxes (Whombats and Whombat Homes, “homes”): the name at the top of the sidebar (on the phone, the name
-  button at the top, also on a home's pages) opens the name menu: “All Whombats” (with two or more Whombats), then
-  Your Whombats and Your homes, each with what waits there, then “Add a box”, “Manage your boxes” (“Manage your
-  Whombats” with Whombats only) and Account & billing. A count beside the name adds up what waits on the other boxes.
+  button at the top) opens the name menu of the product the person is in: in Whombat, “All Whombats” (with two or
+  more Whombats) and Your Whombats; in Whombat Home, Your homes; each with what waits there, then “Add a box”,
+  “Manage your boxes” (“Manage your Whombats” with Whombats only) and Account & billing. On app.whombat.com someone
+  with both kinds can switch between Whombat and Whombat Home. A count beside the name adds up what waits on the other
+  boxes of the same product.
   A home's line says what the app just saw: Online, On your home network, Only on your home network (its own Link is
   off, so a browser can't reach it), or Can't reach it · last seen. Each Whombat can have a purpose and a colour; any
   box can be renamed by its owner (a home also by its admins).
 - All Whombats shows every Whombat's Chat, Inbox, Automations and Search together (Search on the phone too), each row
-  naming its Whombat. Its Inbox also shows a home's problems, one row each: devices that need a look, people waiting
-  to join (the owner's), control that's paused; a tap opens that home. A home's backup and update problems come as
-  that home's own notifications instead.
-- Manage your boxes (app.whombat.com/whombats, and the same page in the phone app) lists Your Whombats and Your homes.
+  naming its Whombat. On the web its Inbox also shows a home's problems, one row each: devices that need a look,
+  people waiting to join (the owner's), control that's paused; a tap opens that home. In the Whombat phone app this
+  is the owner's choice and off until they turn it on: then, while the Inbox is open, it asks each of their homes for
+  a short summary (people waiting to join, a late backup, devices that need a look, control paused), which takes a
+  touch of their passkey, gives only the home's name and counts, never control, and opens the Whombat Home app to act.
+  A home too old to answer gets a link to its overview on the web. The Inbox never sends an alert. After the update,
+  the Whombat app may still get a home's alerts through its old entry until the person removes it in that home's
+  Phone messages (`references/home.md`, “Moving from the Whombat app”).
+- Manage your boxes (app.whombat.com/whombats) lists Your Whombats and Your homes; on the phone each app lists its own.
   A Whombat: Open (or Unlock) and Settings, its backups (“Backed up today 03:12”, “Backups failing”) and “Update
   waiting”, and ⋯ for Rename and Purpose and colour (owners), its own page (emergency), Forget on this browser (or
   phone) and Remove from Whombat Link. A home: Settings and Open, “2 devices need a look” when any do, and ⋯ for Rename
   (owners and admins), Forget on this browser/phone and Remove from Whombat Link (then no device reaches it from away).
-  “Add a box” takes the code on the new box's screen, a Whombat or a home alike, and says what one more box adds to
-  the Link price before the person confirms (not on an iPhone).
+  On the web, “Add a box” takes the code on the new box's screen, a Whombat or a home alike, and says what one more
+  box adds to the Link price before the person confirms; on the phone each app adds its own kind (and names no price
+  on an iPhone).
 - The account page (app.whombat.com/account; the phone's Settings → Account) holds what is the person's: their email,
   Whombat Link and Link Backup, and Your passkey (set up, add or remove the one passkey that opens all their boxes;
   each box's Settings has a row that opens it there). Inside a home, the name at the bottom (web) or Settings → You
-  (phone) has theme, language, the account and Sign out.
-- The apps open where the person was last: All Whombats with two or more Whombats, otherwise the box used last; a
-  person with only homes lands in their home.
+  (the Whombat Home app) has theme, language, the account and Sign out.
+- If a browser says it couldn’t sign out, its sign-in key may still work. Choose Try now and check that the
+  sign-in page appears before handing over the browser.
+- Each app opens where the person left it: Whombat in All Whombats with two or more Whombats, otherwise the Whombat
+  used last; Whombat Home in the home used last. On the web a person with only homes lands in their home.
 - Profile (`you.profile`): name, title and photo, seen by everyone here. Look and language (`you.look`): theme
   (light, dark or auto) and language (English or Dutch), which the app, you, notifications and emails use. Their time
   zone sets the times they see, else this Whombat's.
@@ -118,3 +137,6 @@ device is lost, and the person's own profile.
   app.whombat.com passkey and retire older passkeys, or tap “Use your passkey on all your Whombats” in Settings →
   Sign-in and security.
 - “The times are wrong” → `me.getPreferences`: their time zone, else this Whombat's.
+- “My homes are gone from my phone” or “Whombat doesn't show my house any more” → homes open in the Whombat Home
+  app now. Say how to get it and sign in there (`references/home.md`, “Moving from the Whombat app”); their home and
+  everything on it is unchanged.

@@ -70,7 +70,7 @@ import { useTheme } from '../../app/theme';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
-import { useThemeWords } from '../../i18n/words';
+import { useThemeWords } from '../../i18n/localeWords';
 import { SceneAskDialog, useHomeScenePressOptions, useSceneMediaNames } from '../homeBox/HomeSceneMedia';
 import { type HomeBoxHere, useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
 import { canSwitchLights } from './DashboardLights';

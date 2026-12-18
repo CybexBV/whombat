@@ -2,9 +2,14 @@
  * The magic link (AP-20): control mails `<hosted UI>/auth/verify#token=…&next=…` — the token in the fragment, so
  * it never reaches a server log. The web reads it from its own address; the phone app receives the same URL
  * through its app link (or `whombat://auth/verify#token=…`). A token is exchanged exactly once.
+ *
+ * A link asked for with `app: 'home'` opens Home's own page, `/home/auth/verify#…` (the Home app's own scheme:
+ * `whombat-home://home/auth/verify#…`). Each app reads only its own, so a link always comes back to the app that
+ * asked for it.
  */
 import { isSafeNext } from '@whombat/control-contracts';
-import { type ControlApi, ControlError, type ControlSession } from './control';
+import { APP_IDENTITIES, type AppProduct, magicLinkPath } from '@whombat/protocol/session';
+import { type ControlApi, type ControlAppOptions, ControlError, type ControlSession } from './control';
 import { COPY } from './copy';
 
 export interface MagicLink {
@@ -13,9 +18,15 @@ export interface MagicLink {
   next: string;
 }
 
-/** The fragment of `/auth/verify` (`#token=…&next=…`); null for any other path or without a token. */
-export function readVerifyFragment(loc: { pathname: string; hash: string }): MagicLink | null {
-  if (loc.pathname.replace(/\/+$/, '') !== '/auth/verify') return null;
+/**
+ * The fragment of `app`'s sign-in link page (`/auth/verify#token=…&next=…`, Home's `/home/auth/verify`); null for any
+ * other path or without a token.
+ */
+export function readVerifyFragment(
+  loc: { pathname: string; hash: string },
+  app: AppProduct = 'whombat',
+): MagicLink | null {
+  if (loc.pathname.replace(/\/+$/, '') !== magicLinkPath(app)) return null;
   const params = new URLSearchParams(loc.hash.replace(/^#/, ''));
   const token = params.get('token');
   if (!token) return null;
@@ -25,20 +36,29 @@ export function readVerifyFragment(loc: { pathname: string; hash: string }): Mag
 }
 
 /**
- * A magic link as a URL string: `https://<ui>/auth/verify#token=…`, or the app's own `whombat://auth/verify#…`.
- * `uiOrigins` limits the https links accepted to the hosted UI's origins.
+ * A magic link of `app` as a URL string: `https://<ui>/auth/verify#token=…`, or the app's own `whombat://auth/verify#…`
+ * (Home: `…/home/auth/verify#…` and `whombat-home://home/auth/verify#…`). `uiOrigins` limits the https links accepted
+ * to the hosted UI's origins. The other app's link is null.
  */
-export function parseMagicLinkUrl(url: string, uiOrigins: readonly string[]): MagicLink | null {
+export function parseMagicLinkUrl(
+  url: string,
+  uiOrigins: readonly string[],
+  app: AppProduct = 'whombat',
+): MagicLink | null {
   const hashAt = url.indexOf('#');
   const hash = hashAt >= 0 ? url.slice(hashAt) : '';
   const beforeHash = hashAt >= 0 ? url.slice(0, hashAt) : url;
-  const custom = /^whombat:\/\/(\/?auth\/verify)\/?(\?.*)?$/.exec(beforeHash);
-  if (custom) return readVerifyFragment({ pathname: '/auth/verify', hash });
+  const path = magicLinkPath(app);
+  const scheme = `${APP_IDENTITIES[app].scheme}://`;
+  if (beforeHash.startsWith(scheme)) {
+    const rest = beforeHash.slice(scheme.length).replace(/\?.*$/, '').replace(/\/+$/, '');
+    return `/${rest.replace(/^\/+/, '')}` === path ? readVerifyFragment({ pathname: path, hash }, app) : null;
+  }
   const m = /^(https?:\/\/[^/?#]+)(\/[^?#]*)?/.exec(beforeHash);
   if (!m?.[1]) return null;
   const origin = m[1].toLowerCase();
   if (!uiOrigins.some((o) => o.replace(/\/+$/, '').toLowerCase() === origin)) return null;
-  return readVerifyFragment({ pathname: m[2] ?? '/', hash });
+  return readVerifyFragment({ pathname: m[2] ?? '/', hash }, app);
 }
 
 /**
@@ -53,14 +73,25 @@ export function signInErrorText(error: unknown): string {
   return COPY.signIn.failed;
 }
 
-const verifications = new Map<string, Promise<ControlSession>>();
+type Verifier = Pick<ControlApi, 'verifySignIn'>;
+const verifications = new WeakMap<Verifier, Map<string, Promise<ControlSession>>>();
 
-/** Exchanges a magic-link token once; a second caller gets the same answer. */
-export function verifyOnce(env: { control: Pick<ControlApi, 'verifySignIn'> }, token: string) {
-  let p = verifications.get(token);
+/**
+ * Exchanges a magic-link token once; a second caller gets the same answer. The Home app passes `app: 'home'`: control
+ * exchanges a link only in the app it was asked for.
+ */
+export function verifyOnce(env: { control: Verifier }, token: string, options?: ControlAppOptions) {
+  // A refusal by one app leaves the link usable in the other, even in the same browser tab.
+  const key = `${options?.app ?? 'whombat'}:${token}`;
+  let tokens = verifications.get(env.control);
+  if (!tokens) {
+    tokens = new Map();
+    verifications.set(env.control, tokens);
+  }
+  let p = tokens.get(key);
   if (!p) {
-    p = env.control.verifySignIn(token);
-    verifications.set(token, p);
+    p = options?.app ? env.control.verifySignIn(token, options) : env.control.verifySignIn(token);
+    tokens.set(key, p);
   }
   return p;
 }

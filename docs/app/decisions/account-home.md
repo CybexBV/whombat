@@ -34,7 +34,9 @@ phone app and signing out. Deleting the account sits apart at the bottom, never 
 ## AP-9777 The account's menu
 
 The top bar has the logo (back to the home) and the account: its initial and email, opening Account and billing, Phone
-app and Sign out. On a phone only the initial shows.
+app and Sign out. On a phone only the initial shows. When both products are available, the switch names both.
+On narrow screens the logo can show just the symbol and the switch can move below it. Each control in the phone
+header has at least 44 pixels of space in both directions.
 
 ## AP-9778 A Whombat's line says nothing it can't know
 

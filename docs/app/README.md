@@ -1,10 +1,36 @@
 # The apps
 
 Whombat's clients, which were the whombat-app repository until it moved here (`docs/decisions/one-repo.md`): the web
-app (`apps/web`), the Expo app (`apps/mobile`, Android first), the Feedback widget (`apps/widget`),
+app (`apps/web`), the two Expo apps (`apps/mobile`, Android and iPhone), the Feedback widget (`apps/widget`),
 the shared client session and transport layer (`packages/client`), design tokens, avatars and brand
 (`packages/{tokens,avatars,brand}`) and the visual tooling (`tools/visual`). This folder holds the app's own documents
 and decisions (`decisions/`, AP- codes); paths below are relative to the repository root.
+
+## Two phone apps
+
+Whombat and Whombat Home are separate phone apps, built from the one Expo project in `apps/mobile`
+([product-apps.md](../decisions/product-apps.md)). They share the account, the Whombat Link subscription, the passkey
+and the libraries, and nothing else on the phone.
+
+| | Whombat | Whombat Home |
+|---|---|---|
+| For | Whombats: Chat, the Inbox, automations, servers, settings | Homes: dashboards, rooms, routines, the home's alerts, Who's home, the widget |
+| Android package and iOS bundle | `com.whombat.mobile` | `com.whombat.home` |
+| Version | `apps/web/package.json` (`app-vX.Y.Z`) | `apps/mobile/home-version.json` (`home-app-vX.Y.Z`) |
+| On the web | `app.whombat.com` | `app.whombat.com/homebox` |
+| Android download | `app.whombat.com/mobile` | `app.whombat.com/mobile?app=home` |
+
+Building either one: [apps/mobile/README.md](../../apps/mobile/README.md). Publishing: [publishing.md](publishing.md).
+
+- **Help for people:** [help/home.en.md](help/home.en.md), [help/whombat.en.md](help/whombat.en.md) and their Dutch
+  pages ([help/home.nl.md](help/home.nl.md), [help/whombat.nl.md](help/whombat.nl.md)): getting each app, signing in,
+  moving a home from the Whombat app, permissions, the account and support.
+- **Store text:** [store/](store/README.md): each app's listing in English and Dutch, and the answers for the stores'
+  privacy forms.
+- **What each app sends where:** [privacy-and-security.md](privacy-and-security.md), section 9.
+
+The assistant explains the apps from its own pages, `people.md` and `home.md` in
+`packages/agent-runtime/whombat-skills/expert/references/`: change them together with these.
 
 ## Open source
 
@@ -39,7 +65,8 @@ pnpm e2e:managed                 # the hosted app's journeys against the in-brow
 pnpm --filter @whombat/web e2e:hosted   # the hosted build under its strict CSP, same fake world
 pnpm e2e:box                     # the box's own page against the fake world's community box
 pnpm app:release                 # the box's page as one checksummed archive (publishing.md)
-ANDROID_HOME=$HOME/Android/Sdk pnpm --filter @whombat/mobile android:apk   # debug APK
+ANDROID_HOME=$HOME/Android/Sdk pnpm --filter @whombat/mobile android:apk   # debug APK (Whombat)
+ANDROID_HOME=$HOME/Android/Sdk EXPO_PUBLIC_WHOMBAT_PRODUCT=home pnpm --filter @whombat/mobile android:apk   # Whombat Home
 # on-device secure-session harness: apps/mobile/scripts/device-harness/README.md
 ```
 
@@ -56,6 +83,7 @@ page claims it when nobody has (the four letters on its screen, the person's acc
 server of your own), and the person's other devices come in with the links and QR codes it makes (`/add-device`).
 
 The contracts (`@whombat/core`, `@whombat/protocol`, …) are workspace packages: the apps build against their sources.
-The app's version is `apps/web/package.json`'s. Set `TMPDIR` if `/tmp` is small, and use free ports (`WEB_PORT`,
+The web app's and the Whombat phone app's version is `apps/web/package.json`'s; Whombat Home's is
+`apps/mobile/home-version.json`'s. Set `TMPDIR` if `/tmp` is small, and use free ports (`WEB_PORT`,
 `WEB_VISUAL_PORT`, …) when other instances run. Third-party licence list: `pnpm notices` (`--check` to verify). Working in
 public: `docs/decisions/public-copy.md`.

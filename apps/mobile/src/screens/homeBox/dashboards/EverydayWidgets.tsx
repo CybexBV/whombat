@@ -50,7 +50,7 @@ import HeartPulse from 'lucide-react-native/icons/heart-pulse';
 import { type ReactNode, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useHomeBoxScope } from '../../../homeBoxApp/here';
-import { useAppNavigation } from '../../../navigation/hooks';
+import { useAppNavigation } from '../../../navigation/appNavigation';
 import { Text } from '../../../theme/Text';
 import { TextInput } from '../../../theme/TextInput';
 import { useTheme } from '../../../theme/theme';

@@ -1,9 +1,10 @@
 import SwiftUI
 import WidgetKit
 
-/// The Whombat Home widget's snapshot, written by the app into the shared App Group
-/// (`apps/mobile/src/live/homeWidget.ts`): the Home box's name, the person's favourites with their states and the
-/// words to show, all in the app's language. The widget draws it as it is and never reads anything itself.
+/// The Whombat Home widget's snapshot, written by Whombat Home into the App Group it shares with this widget
+/// (`group.com.whombat.home`, from `apps/mobile/src/live/homeWidget.ts`): the Home box's name, the person's favourites
+/// with their states and the words to show, all in the app's language. The widget draws it as it is and never reads
+/// anything itself.
 struct HomeWidgetData: Decodable {
   struct Tile: Decodable {
     let name: String
@@ -13,12 +14,17 @@ struct HomeWidgetData: Decodable {
     let hint: String
     let url: String
 
-    /// Only the app's own `whombat://homebox/…` links: nothing in a snapshot opens anything else.
-    var link: URL? {
-      guard url.hasPrefix("whombat://homebox/") else { return nil }
-      return URL(string: url)
-    }
+    var link: URL? { HomeWidgetData.ownLink(url) }
   }
+
+  /// Only the app's own `whombat-home://homebox/…` links: nothing in a snapshot opens anything else, or another app.
+  static func ownLink(_ url: String) -> URL? {
+    guard url.hasPrefix("\(LiveProduct.current.scheme)://homebox/") else { return nil }
+    return URL(string: url)
+  }
+
+  /// The Home box's page (the header and any tap outside a tile), or the app's start without one.
+  var openLink: URL? { HomeWidgetData.ownLink(open) }
 
   let v: Int
   let box: String
@@ -53,7 +59,7 @@ private struct HomeWidgetWords {
   let sampleSceneState: String
 
   static let english = Self(
-    noSnapshot: "Open Whombat Home in the app to show your favourites here.",
+    noSnapshot: "Open Whombat Home to show your favourites here.",
     description: "Your favourites in Whombat Home and All lights off, one tap each.",
     sampleBox: "Home",
     sampleLightsOff: "All lights off",
@@ -66,7 +72,7 @@ private struct HomeWidgetWords {
   static let byLanguage: [String: Self] = [
     "en": english,
     "nl": Self(
-      noSnapshot: "Open Whombat Home in de app om hier je favorieten te zien.",
+      noSnapshot: "Open Whombat Home om hier je favorieten te zien.",
       description: "Je favorieten in Whombat Home en Alle lampen uit, met één tik.",
       sampleBox: "Thuis",
       sampleLightsOff: "Alle lampen uit",
@@ -108,15 +114,10 @@ struct WhombatHomeEntry: TimelineEntry {
 }
 
 struct WhombatHomeProvider: TimelineProvider {
-  private static let appGroupInfoKey = "WhombatStatusWidgetAppGroup"
-  private static let defaultAppGroup = "group.com.whombat.mobile"
   private static let defaultsKey = "com.whombat.live.widget.home"
 
   private static func read() -> HomeWidgetData? {
-    let group = (Bundle.main.object(forInfoDictionaryKey: appGroupInfoKey) as? String)
-      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-      .flatMap { $0.isEmpty ? nil : $0 } ?? defaultAppGroup
-    guard let raw = UserDefaults(suiteName: group)?.string(forKey: defaultsKey),
+    guard let raw = LiveProduct.sharedDefaults?.string(forKey: defaultsKey),
           let bytes = raw.data(using: .utf8),
           let data = try? JSONDecoder().decode(HomeWidgetData.self, from: bytes),
           data.v == 1,
@@ -191,7 +192,7 @@ private struct WhombatHomeWidgetView: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    .widgetURL(URL(string: (entry.data?.open).flatMap { $0.isEmpty ? nil : $0 } ?? "whombat://"))
+    .widgetURL(entry.data?.openLink ?? URL(string: "\(LiveProduct.current.scheme)://"))
     .homeWidgetSurface(Palette.bg)
   }
 

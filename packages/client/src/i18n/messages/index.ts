@@ -49,6 +49,7 @@ import { HOME_EVERYDAY_WORDS } from './homeEveryday';
 import { HOME_FLOWS_WORDS } from './homeFlows';
 import { HOME_GROUP_ACTIONS_WORDS } from './homeGroupActions';
 import { HOME_GROUPS_WORDS } from './homeGroups';
+import { HOME_HANDOFF_WORDS } from './homeHandoff';
 import { HOME_HANDOVER_WORDS } from './homeHandover';
 import { HOME_HEALTH_WORDS } from './homeHealth';
 import { HOME_HOUSEHOLD_WORDS } from './homeHousehold';
@@ -59,6 +60,7 @@ import { HOME_MEDIA_WORDS } from './homeMedia';
 import { HOME_MEDIA_SCENE_WORDS } from './homeMediaScenes';
 import { HOME_MODES_WORDS } from './homeModes';
 import { HOME_MOVE_WORDS } from './homeMove';
+import { HOME_MOVE_FILE_WORDS } from './homeMoveFile';
 import { HOME_NOTIFY_WORDS } from './homeNotify';
 import { HOME_ONLINE_WORDS } from './homeOnline';
 import { HOME_ONLINE_SIGN_IN_WORDS } from './homeOnlineSignIn';
@@ -87,6 +89,7 @@ import { REMOTE_HELP_CLIENT_WORDS } from './remoteHelp';
 import { HERMES_WORDS_TREE, THIS_WHOMBAT_WORDS, WHOMBAT_NAME_WORDS } from './thisWhombat';
 import { UNIFIED_WORDS } from './unified';
 import { VAULT_ROW_WORDS } from './vaultRow';
+import { WHATS_NEW_APPS_WORDS } from './whatsNewApps';
 
 const AREAS = [
   DESK_WORDS,
@@ -166,13 +169,16 @@ const AREAS = [
   HOME_WORKFLOWS_WORDS,
   HOME_OPERATION_WORDS,
   HOME_MOVE_WORDS,
+  HOME_MOVE_FILE_WORDS,
   HOME_QUESTION_WORDS,
+  HOME_HANDOFF_WORDS,
   HOME_RECOVERY_WORDS,
   HOME_DEVICE_SETUP_WORDS,
   HOME_DISCOVERY_WORDS,
   HOME_TEACHING_WORDS,
   HOME_EVERYDAY_WORDS,
   FINANCE_STANDING_WORDS,
+  WHATS_NEW_APPS_WORDS,
   ...CHAT_WORK_AREAS,
   ...CONNECTIONS_HOSTS_AREAS,
   ...HOST_MANAGED_AREAS,

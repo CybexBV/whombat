@@ -7,7 +7,7 @@ import { useHomeMoveAiDone } from '@whombat/client/home-box-app/react';
 import { useEffect } from 'react';
 import { toasts } from '../data/toast';
 import { useI18n } from '../i18n';
-import { useAppNavigation } from '../navigation/hooks';
+import { useAppNavigation } from '../navigation/appNavigation';
 import type { HomeBoxHere } from './here';
 
 /** How many What still needs Home Assistant pages show, by Home box. */

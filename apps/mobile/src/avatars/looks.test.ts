@@ -2,7 +2,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CARD_FILES, cardFileFor } from './cardFiles';
 import { DAILY_FILES, dailyFileFor } from './dailyFiles';
-import { FIGURE_FILES, figureFileFor } from './figureFiles';
+import { FIGURE_FILES } from './figureFiles';
+import { figureFileFor } from './figureLooks';
 import { AVATAR_FILES, avatarSource, SMALL_AVATAR_FILE } from './files';
 import { VOICE_FILES, voiceFileFor } from './voiceFiles';
 

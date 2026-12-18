@@ -214,8 +214,19 @@ describe('the first ten minutes', () => {
     const owner = everydaySetupView(setup({ owner: true }));
     expect(owner.steps[0]).toMatchObject({ id: 'phone', state: 'now', act: { kind: 'people' } });
     expect(everydaySetupView(setup()).steps[0]?.act).toBeNull();
-    expect(owner.steps[0]?.line).toContain('send yourself an invite');
-    expect(everydaySetupView(setup()).steps[0]?.line).toContain('ask the owner for an invite');
+    expect(owner.steps[0]?.line).toContain('invite');
+    expect(everydaySetupView(setup()).steps[0]?.line).toContain('owner');
+  });
+
+  it('sends someone already in the home to Whombat Home as themselves, never to the box’s letters', () => {
+    // The letters join as a new person: an existing person signs in with their passkey or opens an invite in their name.
+    for (const locale of ['en', 'nl'] as const)
+      for (const owner of [true, false]) {
+        const line = everydaySetupView(setup({ owner, locale })).steps[0]?.line ?? '';
+        expect(line).toContain('Whombat Home');
+        expect(line).toContain('passkey');
+        expect(line).not.toContain('letters');
+      }
   });
 
   it('chooses the lamp’s room right there, from the home’s rooms', () => {

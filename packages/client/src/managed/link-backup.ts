@@ -6,6 +6,7 @@
 import { formatLocaleOf, interpolate } from '@whombat/core/i18n';
 import { formatBytes } from '@whombat/core/text';
 import { LINK_BACKUP_INCLUDED_GB, LINK_BACKUP_KEEP_AFTER_END_DAYS } from '@whombat/protocol';
+import type { AppProduct } from '@whombat/protocol/session';
 import { clientTree } from '../i18n/catalog';
 import { LINK_ACCOUNT_WORDS } from '../i18n/messages/hostManaged/linkAccount';
 import { offsiteLinkUsage } from './backup-offsite';
@@ -48,15 +49,17 @@ export function linkBackupLinkRuns(account: Pick<LinkAccount, 'plan' | 'boxes'>)
 /**
  * The account's Link Backup as its row shows it; null when Whombat Link doesn't offer it (nothing is shown). `linkRuns`
  * (`linkBackupLinkRuns`): without it there is no *Turn on*, only the line that Link Backup comes with Whombat Link.
+ * `app: 'home'`: the account page opened from Whombat Home, which speaks of homes.
  */
 export function linkBackupView(
   backup: LinkBackupAccount,
-  options: { now?: number; locale?: string | null; linkRuns?: boolean } = {},
+  options: { now?: number; locale?: string | null; linkRuns?: boolean; app?: AppProduct } = {},
 ): LinkBackupView | null {
   const { locale } = options;
   const linkRuns = options.linkRuns !== false;
   if (!backup.available && backup.state === 'off') return null;
   const w = clientTree(locale, LINK_ACCOUNT_WORDS).backup;
+  const off = options.app === 'home' ? w.home.off : w.off;
   const size = (n: number) => formatBytes(n, locale);
   // “12.3 GB of 50 GB used”: the same words as a box's Settings → Backups.
   const usage = interpolate(w.on, { usage: offsiteLinkUsage(backup, locale) });
@@ -65,12 +68,12 @@ export function linkBackupView(
       ? usage
       : backup.state === 'read_only' && backup.deleteAt !== null
         ? interpolate(w.readOnly, { day: dayMonth(backup.deleteAt, locale) })
-        : interpolate(w.off, { quota: size(backup.quotaBytes || LINK_BACKUP_INCLUDED_GB * 1_000_000_000) });
+        : interpolate(off, { quota: size(backup.quotaBytes || LINK_BACKUP_INCLUDED_GB * 1_000_000_000) });
   // A box that left the account or was retired keeps its copies until their delete date: said, and listed last.
   const spaces = [...backup.spaces]
     .sort((a, b) => Number(a.deleteAt !== undefined) - Number(b.deleteAt !== undefined) || b.bytes - a.bytes)
     .map((s) => {
-      const name = s.deviceName ?? w.unnamed;
+      const name = s.deviceName ?? (s.boxKind === 'homebox' ? w.unnamedHome : w.unnamed);
       if (s.deleteAt !== undefined)
         return interpolate(w.spaceGone, { name, size: size(s.bytes), day: dayMonth(s.deleteAt, locale) });
       return s.lastWriteAt === null
@@ -93,14 +96,18 @@ export function linkBackupView(
   };
 }
 
-/** The row's other words: what turning it on does, the terms to tick, and what turning it off means. */
-export function linkBackupText(locale?: string | null) {
+/**
+ * The row's other words: what turning it on does, the terms to tick, and what turning it off means (`app: 'home'`: in
+ * Whombat Home's words).
+ */
+export function linkBackupText(locale?: string | null, app?: AppProduct) {
   const w = clientTree(locale, LINK_ACCOUNT_WORDS);
+  const words = app === 'home' ? w.backup.home : w.backup;
   return {
-    lead: w.backup.lead,
+    lead: words.lead,
     turnOn: w.backup.turnOn,
     turnOff: w.backup.turnOff,
-    offLead: interpolate(w.backup.offLead, { days: LINK_BACKUP_KEEP_AFTER_END_DAYS }),
+    offLead: interpolate(words.offLead, { days: LINK_BACKUP_KEEP_AFTER_END_DAYS }),
     cancel: w.backup.cancel,
     termsAgree: w.termsAgree,
     termsLink: w.termsLink,

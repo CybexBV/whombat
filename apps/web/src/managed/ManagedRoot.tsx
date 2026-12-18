@@ -16,14 +16,10 @@
 
 import {
   ADD_DEVICE_PATH,
-  APPLIANCE_TERMS_VERSION,
   type ApplianceRegistry,
   type ApplianceSummary,
-  type ClaimRequest,
+  type ControlApi,
   type ControlSession,
-  claimAppliance,
-  claimErrorText,
-  claimRefusalOf,
   computerSetupLinkTarget,
   createRegistry,
   deleteAccountErrorKey,
@@ -38,15 +34,12 @@ import {
   holdGoogleConnect,
   hostedOrgOf,
   isManagedConnectionReturn,
-  isNotNearby,
   isRetired,
   journeyDevice,
   type KnownAppliance,
   linkCodeOf,
   linkHomeOf,
   linkPagePath,
-  type NearbyClaimStep,
-  nearbyClaimStep,
   openDecision,
   type PasskeySignInOutcome,
   type PersonalSignIn,
@@ -71,27 +64,38 @@ import {
   WHATS_NEW_PATH,
   withConnectError,
 } from '@whombat/client/managed';
-import { useDirectoryEntry, useLeaveWhenGone, useOpenWhenLetIn } from '@whombat/client/managed/react';
+import { useDirectoryEntry, useLeaveWhenGone, useOpenWhenLetIn } from '@whombat/client/managed/session-hooks';
 import { type ApplianceSession, type ConnectionState, createSecureSession } from '@whombat/client/session';
 import { managedGoogleRedirectPath } from '@whombat/core/domain';
+import type { AppProduct } from '@whombat/protocol/session';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { clearOpenTimings } from '../app/openTiming';
 import { ThemeProvider } from '../app/theme';
 import { Button } from '../components/Button';
-import { isHomeBoxPagePath, isHomeOnlyPath } from '../features/homeBoxApp/homeOnlyPath';
-import { webHomePersonalSignIn } from '../features/homeBoxApp/webHub';
+import {
+  HOME_ENTRY_PATH,
+  HOME_PHONE_PATH,
+  HOME_VERIFY_PATH,
+  HOME_WELCOME_PATH,
+  homeEntryPageOf,
+  isHomeBoxPagePath,
+  isHomeOnlyPath,
+  isHomeProductPath,
+  openedFromHome,
+  withFromHome,
+} from '../features/homeBoxApp/homeOnlyPath';
+import { controlAndroidDownload } from '../features/mobile/androidDownload';
 import { isAllPath } from '../features/unified/allContext';
-import { PASSKEY_COPY, WHOMBAT_LINK_TEXT } from '../i18n/clientWords/managed';
-import { claimantLocale } from '../i18n/locale';
+import { PASSKEY_COPY } from '../i18n/clientWords/managed';
 import { COPY, connectingTitle, finishingText } from '../i18n/managed';
-import { useWebI18n, useWebLocaleControl, WebI18nProvider } from '../i18n/provider';
-import { ApplianceApp } from './ApplianceApp';
-import { wipeAllBrowserCache } from './browserCache';
+import { useWebI18n, WebI18nProvider } from '../i18n/provider';
+import { wipeAllBrowserCache } from './browserCacheWipe';
+import { ClaimFlow } from './ClaimFlow';
 import { type ManagedEnvironment, WEB_CLIENT } from './connect';
 import { forgetOnThisBrowser } from './forgetHere';
 import { HomeOnlyFramed } from './HomeOnlyFramed';
-import { findEnrolledForIntent, type HostedOpenIntent, parseHostedOpenIntent } from './HostedDirectEnroll';
 import { forgetHeld, held } from './held';
+import { findEnrolledForIntent, type HostedOpenIntent, parseHostedOpenIntent } from './hostedOpenIntent';
 import {
   browserLabel,
   deleteEndpointKey,
@@ -100,32 +104,32 @@ import {
   loadOrCreateEndpointKey,
 } from './keys';
 import { registryAgents } from './knownAgents';
-import { noteWebLastBox, webHomeAtOpen, webHomeAtStart, webStartPath } from './lastBox';
+import { noteWebLastBox, webHomeAtOpen, webHomeAtStart, webStartPath, whombatStartPath } from './lastBox';
 import {
   AccountMobilePage,
+  ApplianceApp,
   BringBackFlow,
   cloudSessionCache,
+  DeepLinkFlow,
   DemoWorld,
+  HomeEntry,
   HomeFlow,
   LazyLegalRoute,
   LEGAL_PATHS,
   LinkSignedOutScreen,
   LinkWhombatScreen,
+  lazyWebHomePersonalSignIn,
   PhoneLinkPage,
   PublicMobilePage,
+  RecoverFlow,
   WhatsNewPage,
 } from './lazyManaged';
-import { DeepLinkFlow, RecoverFlow } from './ManagedFlows';
 import { PASSKEY_NUDGE, PASSKEYS, webAuthnExists } from './passkeyEnv';
 import { signInFailure } from './passkeys';
 import { PERSONAL_LIST } from './personalPasskey';
 import { createOpening, prepareOpening } from './prepareOpening';
+import { SignOutFailedGate } from './SignOutFailedGate';
 import {
-  ClaimFoundScreen,
-  ClaimLookingScreen,
-  ClaimNoneScreen,
-  ClaimPickScreen,
-  ClaimRefusalNotice,
   ConnectionGate,
   DeleteAccountScreen,
   IdentityStopScreen,
@@ -161,11 +165,33 @@ import { clearPushWhombatNames, localPushStore } from './webPush';
 /** Manage your Whombats: every Whombat of the account, and the way back from any journey. */
 const WHOMBATS = '/whombats';
 
-/** The magic link's fragment (`#token=…&next=…`), when this page is `/auth/verify`. */
+/**
+ * The magic link's fragment (`#token=…&next=…`), when this page is `/auth/verify`, or Whombat Home's
+ * `/home/auth/verify` (`app: 'home'`): a link asked for from Home's pages, which signs in to Home and goes back there.
+ */
 export function readVerifyFragment(
   loc: Pick<Location, 'pathname' | 'hash'> = window.location,
-): { token: string; next: string } | null {
+): { token: string; next: string; app?: AppProduct } | null {
+  // Only Home's own page carries Home's link: Whombat's `/auth/verify` is never read as Home's.
+  const home = loc.pathname.replace(/\/+$/, '') === HOME_VERIFY_PATH ? readFragment(loc, 'home') : null;
+  if (home) return { token: home.token, next: home.next === '/' ? HOME_ENTRY_PATH : home.next, app: 'home' };
   return readFragment(loc);
+}
+
+/**
+ * Emails the signed-out adding page's sign-in link, which comes back to the page with the code. Opened from Whombat Home
+ * (`?app=home`) it is Home's link: it signs in to Home only, and the page it comes back to is still Home's.
+ */
+export function requestAddLink(
+  control: Pick<ControlApi, 'requestSignInLink'>,
+  search: string,
+  email: string,
+  code: string | null,
+): Promise<void> {
+  const next = linkPagePath(code, linkHomeOf(search));
+  return openedFromHome(search)
+    ? control.requestSignInLink(email, withFromHome(next), undefined, { app: 'home' })
+    : control.requestSignInLink(email, next);
 }
 
 export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
@@ -175,7 +201,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   const [cloud, setCloud] = useState<ControlSession | null | 'loading'>(
     () => cloudSessionCache.read() ?? 'loading',
   );
-  const [key, setKey] = useState<EndpointKey | null | 'unsupported' | 'weakKey'>(null);
+  const [key, setKey] = useState<EndpointKey | null | 'unsupported' | 'weakKey' | 'forgetFailed'>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   // “Look around without a Whombat” from the sign-in page (docs/app/decisions/look-around.md); Leave comes back.
   const [lookAround, setLookAround] = useState(false);
@@ -242,19 +268,41 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   // The token leaves the address bar at once, but is used only when the person taps Sign in: mail scanners (Microsoft
   // 365's among them) open every link in a browser that runs the page, and would use the one-time link up first.
   useEffect(() => {
-    if (verify) window.history.replaceState(null, '', '/auth/verify');
+    if (verify)
+      window.history.replaceState(null, '', verify.app === 'home' ? HOME_VERIFY_PATH : '/auth/verify');
   }, [verify]);
   const [verifying, setVerifying] = useState(false);
+  // Opening a second email link in this tab can change only the fragment. The router watches paths,
+  // so read that link here too. Each new token still needs its own tap on Sign in.
+  useEffect(() => {
+    const onHashChange = () => {
+      const incoming = readVerifyFragment();
+      if (!incoming) return;
+      // A pending exchange belongs to the old page. Its reply must not navigate away from the new prompt.
+      if (verifying) {
+        window.location.reload();
+        return;
+      }
+      setVerifyError(null);
+      setVerify(incoming);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [verifying]);
   const signInWithLink = useCallback(() => {
     if (!verify) return;
     setVerifying(true);
     setVerifyError(null);
-    // One request per one-use token, however often it's asked for.
-    verifyOnce(env, verify.token).then(
+    // One request per one-use token, however often it's asked for. Home's link signs in to Home and goes back there.
+    const home = verify.app === 'home';
+    verifyOnce(env, verify.token, home ? { app: 'home' } : undefined).then(
       (s) => {
         cloudSessionCache.write(s);
         setCloud(s);
-        navigate((verify.next === '/' && webHomeAtStart(createRegistry(s.account.accountId))) || verify.next);
+        navigate(
+          (!home && verify.next === '/' && webHomeAtStart(createRegistry(s.account.accountId))) ||
+            verify.next,
+        );
         setVerify(null);
         setVerifying(false);
       },
@@ -265,14 +313,20 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     );
   }, [verify, env, navigate]);
   const askForNewLink = useCallback(() => {
+    const home = verify?.app === 'home';
     setVerify(null);
     setVerifyError(null);
-    navigate('/');
-  }, [navigate]);
+    navigate(home ? HOME_WELCOME_PATH : '/');
+  }, [navigate, verify]);
 
   // Set up again after this browser was removed (AP-39): the revoked key is discarded and a new one made.
   const rekey = useCallback(async () => {
-    await deleteEndpointKey();
+    try {
+      await deleteEndpointKey();
+    } catch {
+      setKey('forgetFailed');
+      return;
+    }
     setKey(await loadOrCreateEndpointKey().catch(() => 'unsupported' as const));
   }, []);
 
@@ -306,7 +360,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
             openEnroll: (t) => openEnrollSession(env, { ...t, key: endpointKey }),
             openPersonalEnroll: (t) => openWebPersonalEnroll(env, endpointKey, activeReg(), t),
             // The list's Home boxes open with the same touch, at their own addresses.
-            personalHome: webHomePersonalSignIn(endpointKey.identity),
+            personalHome: lazyWebHomePersonalSignIn(endpointKey.identity),
             // Only once the Whombat is asked: until then the screen that started it says what fails.
             onStep: (step, appliance) => {
               if (step === 'signing_in') picked = true;
@@ -404,6 +458,8 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   useEffect(() => noteWebLastBox(url.pathname, url.search), [url.pathname, url.search]);
 
   const signOut = useCallback(async () => {
+    // Signing out on Whombat Home's pages (or a shared page opened from them) comes back to Home's front door.
+    const fromHome = isHomeProductPath(window.location.pathname) || openedFromHome(window.location.search);
     cloudSessionCache.clearLocal();
     void wipeAllBrowserCache();
     await env.control.signOut().catch(() => {});
@@ -416,11 +472,12 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     setPendingDirectIntent(null);
     setCloud(null);
     void wipeAllBrowserCache();
-    navigate('/');
+    navigate(fromHome ? HOME_ENTRY_PATH : '/');
   }, [env, navigate]);
 
-  // The Android APK, public (CT-191): the phone sign-in link's landing offers it too.
-  const loadAndroid = useCallback(() => env.control.androidDownload(), [env]);
+  // The Android APK, public (CT-191): the phone sign-in link's landing offers it too. Whombat Home has its own app.
+  const loadAndroid = useMemo(() => controlAndroidDownload(env.control, 'whombat'), [env]);
+  const loadHomeAndroid = useMemo(() => controlAndroidDownload(env.control, 'home'), [env]);
 
   // What's new opened as a page of its own (the phone's link, an address typed in). Inside the app the router shows it
   // in the shell, and going back and forward there must never close the app for it.
@@ -432,6 +489,8 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   if (whatsNewPage && url.pathname === WHATS_NEW_PATH) return <WhatsNewPage />;
   // A phone sign-in QR code opened in a browser: public, and never redeemed here; its fragment stays on this page.
   if (url.pathname === PHONE_SIGNIN_PATH) return <PhoneLinkPage loadDownload={loadAndroid} />;
+  // The Whombat Home app's sign-in QR code opened in a browser: the same, with Home's app to get.
+  if (url.pathname === HOME_PHONE_PATH) return <PhoneLinkPage app="home" loadDownload={loadHomeAndroid} />;
   // The waitlist and invite codes went with open sign-up (Whombat Link, LNK-31): their old links show the sign-in.
   if (verify)
     return (
@@ -440,9 +499,13 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
         busy={verifying}
         onSignIn={signInWithLink}
         onNewLink={askForNewLink}
+        {...(verify.app && { product: verify.app })}
       />
     );
+  // Home's sign-in page without its link (opened again, or the link's fragment lost): Home's front door.
+  if (url.pathname === HOME_VERIFY_PATH) return <ReplaceTo to={HOME_ENTRY_PATH} />;
   if (cloud === 'loading' || key === null) return null;
+  if (key === 'forgetFailed') return <SignOutFailedGate onRetry={() => void rekey()} />;
   if (key === 'weakKey')
     return (
       <ConnectionGate
@@ -508,17 +571,43 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       />
     );
   }
+  // Whombat Home's own pages (`/homebox`, its list, Add a home, its welcome): signed in or not.
+  const homeEntry = homeEntryPageOf(url.pathname);
+  if (homeEntry)
+    return (
+      <HomeEntry
+        page={homeEntry}
+        env={env}
+        session={cloud}
+        keyPair={key}
+        search={url.search}
+        navigate={navigate}
+        {...(cloud && { signOut: () => void signOut() })}
+      />
+    );
+  const fromHome = openedFromHome(url.search);
+  // The phone page opened from Home: the Whombat Home app, signed in or not (the QR code signs the phone in to Home).
+  if (url.pathname === '/mobile' && fromHome)
+    return cloud ? (
+      <AccountMobilePage app="home" control={env.control} onBack={() => navigate(HOME_ENTRY_PATH)} />
+    ) : (
+      <PublicMobilePage
+        app="home"
+        loadDownload={loadHomeAndroid}
+        onSignIn={() => navigate(HOME_WELCOME_PATH)}
+      />
+    );
   // “Mobile app” signed out: the download for anyone.
   if (!cloud && url.pathname === '/mobile')
     return <PublicMobilePage loadDownload={loadAndroid} onSignIn={() => navigate('/')} />;
-  // Adding a Whombat signed out: the code and an email address in one form.
+  // Adding a Whombat signed out: the code and an email address in one form. From Home, the link signs in to Home and
+  // comes back to the same page, which then goes back to Home.
   if (!cloud && (url.pathname === '/add' || url.pathname === '/link'))
     return (
       <LinkSignedOutScreen
         initialCode={linkCodeOf(url.search)}
-        onSend={(email, code) =>
-          env.control.requestSignInLink(email, linkPagePath(code, linkHomeOf(url.search)))
-        }
+        onSend={(email, code) => requestAddLink(env.control, url.search, email, code)}
+        {...(fromHome && { product: 'home' as const })}
       />
     );
   if (!cloud) {
@@ -833,6 +922,11 @@ function SignedIn({
       onAccount={() => navigate('/account')}
       onPhone={() => navigate('/mobile')}
       onSignOut={signOut}
+      products={{
+        current: null,
+        onWhombat: () => navigate(whombatStartPath(registry)),
+        onHome: () => navigate(HOME_ENTRY_PATH),
+      }}
     />
   );
   if (path === WHOMBATS) return manage;
@@ -1372,140 +1466,6 @@ function GoogleFinish({
 function GoTo({ navigate, to }: { navigate: (to: string) => void; to: string }) {
   useEffect(() => navigate(to), [navigate, to]);
   return null;
-}
-
-/* Claim (CC-09, CC-13, AP-47, AP-50): the box on this network and its letters, or the card ---------------------- */
-
-type ClaimStep = NearbyClaimStep | { kind: 'looking' };
-
-/**
- * The claim at this site (CC-09, CC-13), kept in phase 1 of Whombat Link for a Whombat on the release before it, which
- * still registers at control: found on this network, its letters. The card's claim and the business plan's refusals
- * went with Link (LNK-31, LNK-35): a refusal says what it is, without a way to a plan.
- */
-function ClaimFlow({
-  env,
-  orgId,
-  keyPair,
-  cloud,
-  onClaimed,
-}: {
-  env: ManagedEnvironment;
-  orgId: string;
-  keyPair: EndpointKey;
-  cloud: ControlSession;
-  onClaimed: (device: string, name: string | null, peerId: string, accountId: string) => void;
-}) {
-  // Its words are read as it draws: it draws again when the visitor switches language.
-  useWebI18n();
-  const localeControl = useWebLocaleControl();
-  const [step, setStep] = useState<ClaimStep>({ kind: 'looking' });
-  /** Bumped by “Look again”: asks `claims.nearby` once more. */
-  const [search, setSearch] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [refused, setRefused] = useState<string | null>(null);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `search` is “Look again”: each bump asks once more.
-  useEffect(() => {
-    let live = true;
-    // Unclaimed boxes on this network (CC-04). Anything that goes wrong here means: we couldn't find it (CC-13).
-    const done = (next: ClaimStep) => {
-      if (!live) return;
-      setStep((s) => (s.kind === 'looking' ? next : s));
-    };
-    env.control.nearbyClaims(orgId).then(
-      (boxes) => done(nearbyClaimStep(boxes)),
-      () => done({ kind: 'none' }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [env, orgId, search]);
-
-  const go = (next: ClaimStep) => {
-    setError(null);
-    setRefused(null);
-    setStep(next);
-  };
-
-  const onClaim = async (request: ClaimRequest, typedName: string): Promise<void> => {
-    setBusy(true);
-    setError(null);
-    setRefused(null);
-    try {
-      const r = await claimAppliance({
-        control: env.control,
-        orgId,
-        request,
-        openSession: (t) =>
-          openEnrollSession(env, { orgId, device: t.device, peerId: t.peerId, key: keyPair }),
-        // The claim button stays disabled until the terms are ticked (LC-18).
-        terms: { version: APPLIANCE_TERMS_VERSION },
-        clientPeerId: keyPair.peerId,
-        account: { name: cloud.account.name ?? typedName, email: cloud.account.email },
-        endpoint: { label: browserLabel(), platform: 'web' },
-        // The claimant's own language becomes the new account's, never one this browser kept for another box (a box
-        // that predates languages ignores it).
-        locale: claimantLocale(localeControl?.chosenLocale() ?? null),
-      });
-      // Only now, with the appliance's confirmation checked, is its PeerId pinned (CC-07).
-      onClaimed(r.device, null, r.peerId, r.accountId);
-    } catch (e) {
-      if (isNotNearby(e)) {
-        // The box isn't on this network (any more): we couldn't find it; look again (CC-13).
-        setStep({ kind: 'none' });
-        return;
-      }
-      const refusal = claimRefusalOf(e);
-      if (refusal) {
-        setRefused(
-          refusal.kind === 'billing'
-            ? WHOMBAT_LINK_TEXT.claimNoPlan
-            : refusal.kind === 'trial_used'
-              ? COPY.claim.trialUsed
-              : refusal.allowed === null || refusal.allowed === undefined
-                ? COPY.claim.errors.devices_allowed_reached
-                : COPY.claim.errors.devices_allowed(refusal.allowed),
-        );
-        return;
-      }
-      setError(claimErrorText(e, request.method));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const common = {
-    askName: !cloud.account.name,
-    busy,
-    error,
-    notice: refused ? <ClaimRefusalNotice text={refused} /> : null,
-    onClaim: (r: ClaimRequest, name: string) => void onClaim(r, name),
-  };
-  const lookAgain = () => {
-    go({ kind: 'looking' });
-    setSearch((n) => n + 1);
-  };
-  if (step.kind === 'looking') return <ClaimLookingScreen />;
-  if (step.kind === 'found')
-    return (
-      <ClaimFoundScreen
-        key={step.box.device}
-        {...common}
-        box={step.box}
-        onNotThisOne={() => go({ kind: 'none' })}
-      />
-    );
-  if (step.kind === 'pick')
-    return (
-      <ClaimPickScreen
-        boxes={step.boxes}
-        onPick={(box) => go({ kind: 'found', box })}
-        onNone={() => go({ kind: 'none' })}
-      />
-    );
-  return <ClaimNoneScreen onLookAgain={lookAgain} />;
 }
 
 /* Recovery kit over the app channel -------------------------------------------------------------------------- */

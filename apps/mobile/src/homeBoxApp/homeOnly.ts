@@ -1,78 +1,128 @@
 /**
- * What a Home box's own pages stand on (docs/decisions/home.md), as a Home box opens on its own, with or without a
- * Whombat: the Home screens were made inside a Whombat and read its burrow (the person's name, the clock, the time zone)
- * and its client. Here there is none, so they get a burrow of the person alone and a client whose session never opens:
- * every read of a Home box goes through the Home box's own session (`HomeBoxScope`), never through these.
+ * What a Home box's own pages stand on (docs/decisions/home.md), as a Home box opens on its own: where they start, and
+ * a burrow of the person alone for the Home screens' name, clock and time zone. There is no Whombat client: every read
+ * of a Home box goes through the Home box's own session (`HomeBoxScope`).
  */
-import { createClient, type WhombatClient } from '@whombat/client';
-import type { ApplianceSession, ConnectionState } from '@whombat/client/session';
 import type { Bootstrap } from '@whombat/core';
 import type { BurrowContexts } from '../data/BurrowProvider';
 import { peopleFrom, viewerOf } from '../data/people';
 import { createNowStore } from '../lib/now';
 import { deviceTimeZone, resolveTimeZone } from '../lib/time';
+import type { HomeBoxPlace } from '../navigation/homeBoxPlaces';
+import type { RootStackParamList } from '../navigation/routes';
 
 /**
- * Where the Home-only pages start: adding a Home box (with an invite link), or one Home box's Home page (or its Settings
- * or People, over its Home page).
+ * Where the Home-only pages start: adding a Home box (with an invite link), or one Home box's Home page, or a page of
+ * it over its Home page (`page`: Settings, People, a dashboard, a room, …, as a link names them).
  */
 export type HomeOnlyStart =
   | { screen: 'add'; invite?: string }
-  | { screen: 'box'; box: string; page?: 'settings' | 'people' };
+  | { screen: 'box'; box: string; page?: HomeBoxPlace };
+
+/** The Home-only navigator's pages a start opens, by name with their params. */
+type StartScreens = Pick<
+  RootStackParamList,
+  | 'HomeBoxAdd'
+  | 'HomeBox'
+  | 'HomeBoxSettings'
+  | 'HomeBoxPeople'
+  | 'HomeBoxHandover'
+  | 'HomeAlert'
+  | 'HomeBoxWorkflows'
+  | 'HomeBoxAssistance'
+  | 'HomeBoxMigrate'
+  | 'HomeBoxChannels'
+  | 'HomeMapping'
+  | 'HomeBoxDashboards'
+  | 'HomeBoxDashboard'
+  | 'HomeBoxDashboardEdit'
+  | 'HomeRoom'
+  | 'HomeDevice'
+  | 'HomeRule'
+  | 'HomeRuleEdit'
+>;
+export type HomeOnlyRoute = {
+  [N in keyof StartScreens]: { name: N; params: StartScreens[N] };
+}[keyof StartScreens];
 
 /** The first page of the Home-only pages, as the navigator names it. */
-export function homeOnlyFirstRoute(
-  start: HomeOnlyStart,
-):
-  | { name: 'HomeBoxAdd'; params: { invite?: string } | undefined }
-  | { name: 'HomeBox'; params: { box: string } } {
-  return start.screen === 'box'
-    ? { name: 'HomeBox', params: { box: start.box } }
-    : { name: 'HomeBoxAdd', params: start.invite ? { invite: start.invite } : undefined };
+export function homeOnlyFirstRoute(start: HomeOnlyStart): HomeOnlyRoute {
+  return homeOnlyRoutes(start)[0] as HomeOnlyRoute;
 }
 
-/** The pages the Home-only pages open with, the last on top: a Home box's Settings or People go over its Home page. */
-export function homeOnlyRoutes(
-  start: HomeOnlyStart,
-): (
-  | ReturnType<typeof homeOnlyFirstRoute>
-  | { name: 'HomeBoxSettings' | 'HomeBoxPeople'; params: { box: string } }
-)[] {
-  const first = homeOnlyFirstRoute(start);
-  if (start.screen !== 'box' || !start.page) return [first];
-  return [
-    first,
-    { name: start.page === 'settings' ? 'HomeBoxSettings' : 'HomeBoxPeople', params: { box: start.box } },
-  ];
-}
-
-const CLOSED: ConnectionState = { status: 'closed', reason: 'offline' };
-const NOT_HERE = () => Promise.reject(new Error('No Whombat here'));
-
-/** A Whombat session that never opens: the Home-only pages have no Whombat, and nothing may wait for one. */
-export function noWhombatSession(): ApplianceSession {
-  return {
-    state: () => CLOSED,
-    onState: () => () => {},
-    onNotice: () => () => {},
-    connect: () => {},
-    reconnectNow: () => {},
-    close: () => {},
-    supports: () => false,
-    call: NOT_HERE,
-    invoke: NOT_HERE,
-    status: NOT_HERE,
-    subscribe: () => ({ setTopics: () => {}, close: () => {} }),
-    openResource: NOT_HERE,
-    upload: NOT_HERE,
-    openCollab: () => null,
-    openConsole: () => null,
-  };
-}
-
-/** A client over that session, for the parts of the Home screens that ask a Whombat (they hear it isn't there). */
-export function noWhombatClient(): WhombatClient {
-  return createClient({ session: noWhombatSession() });
+/**
+ * The pages the Home-only pages open with, the last on top. A page under a home goes over its Home page, so back goes
+ * there (a dashboard's editor over the dashboard, an automation's over the automation, the handover over Settings). A
+ * dashboard's page and a tab are the Home page itself.
+ */
+export function homeOnlyRoutes(start: HomeOnlyStart): HomeOnlyRoute[] {
+  if (start.screen === 'add')
+    return [{ name: 'HomeBoxAdd', params: start.invite ? { invite: start.invite } : undefined }];
+  const { box, page } = start;
+  const home: HomeOnlyRoute = { name: 'HomeBox', params: { box } };
+  if (!page) return [home];
+  if (page === 'settings') return [home, { name: 'HomeBoxSettings', params: { box } }];
+  if (page === 'people') return [home, { name: 'HomeBoxPeople', params: { box } }];
+  const homeBox = box;
+  switch (page.at) {
+    case 'start':
+      return [{ name: 'HomeBox', params: { box, page: page.page } }];
+    case 'tab':
+      return [{ name: 'HomeBox', params: { box, tab: page.tab } }];
+    case 'handover':
+      return [
+        home,
+        { name: 'HomeBoxSettings', params: { box } },
+        { name: 'HomeBoxHandover', params: { box } },
+      ];
+    case 'alert':
+      return [home, { name: 'HomeAlert', params: { box, ref: page.ref } }];
+    case 'workflows':
+      return [home, { name: 'HomeBoxWorkflows', params: { box, ...(page.kind && { kind: page.kind }) } }];
+    case 'help':
+      return [home, { name: 'HomeBoxAssistance', params: { box, start: page.start } }];
+    case 'migrate':
+      return [
+        home,
+        {
+          name: 'HomeBoxMigrate',
+          params: {
+            box,
+            ...(page.step && { step: page.step }),
+            ...(page.status && { status: true }),
+            ...(page.manual && { manual: true }),
+          },
+        },
+      ];
+    case 'channels':
+      return [home, { name: 'HomeBoxChannels', params: { box, ...(page.push && { push: true }) } }];
+    case 'compareSetup':
+      return [home, { name: 'HomeMapping', params: { homeBox } }];
+    case 'dashboards':
+      return [home, { name: 'HomeBoxDashboards', params: { box } }];
+    case 'dashboard':
+    case 'dashboardEdit': {
+      const params = { box, dashboard: page.dashboard, ...(page.page && { page: page.page }) };
+      const dashboard: HomeOnlyRoute = { name: 'HomeBoxDashboard', params };
+      return page.at === 'dashboard'
+        ? [home, dashboard]
+        : [home, dashboard, { name: 'HomeBoxDashboardEdit', params }];
+    }
+    case 'room':
+      return [home, { name: 'HomeRoom', params: { room: page.room, homeBox } }];
+    case 'device':
+      return [home, { name: 'HomeDevice', params: { device: page.device, homeBox } }];
+    case 'rule':
+      return [home, { name: 'HomeRule', params: { rule: page.rule, homeBox } }];
+    case 'ruleEdit':
+      return page.rule
+        ? [
+            home,
+            { name: 'HomeRule', params: { rule: page.rule, homeBox } },
+            { name: 'HomeRuleEdit', params: { rule: page.rule, homeBox } },
+          ]
+        : [home, { name: 'HomeRuleEdit', params: { homeBox } }];
+  }
 }
 
 /**

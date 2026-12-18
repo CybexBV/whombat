@@ -1,0 +1,53 @@
+/**
+ * What the account screens' frame (`ui.tsx`) shows of the app it is in. Whombat's build: Whombat's logo at the top and
+ * Dusty beside a tip. Whombat Home's build: Home's logo at the top, as Home's own pages on the web show it, and a tip
+ * as a plain note beside Home's mark: Home works without an assistant, so nobody speaks it.
+ */
+import type { AppProduct } from '@whombat/protocol/session';
+import { View } from 'react-native';
+import { useI18n } from '../i18n';
+import { mobileTranslator } from '../i18n/translate';
+import { PRODUCT } from '../product';
+import { Text } from '../theme/Text';
+import { useTheme } from '../theme/theme';
+import { HomeMark } from '../ui/HomeMark';
+import { WhombatLogo } from '../ui/WhombatLogo';
+
+/** The app's logo, its name drawn in, at the top of a frame without a Back button. */
+export function FrameBrand({ product = PRODUCT }: { product?: AppProduct }) {
+  const { rawLocale } = useI18n();
+  if (product !== 'home') return <WhombatLogo variant="lockup" height={23} label="Whombat" />;
+  const name = mobileTranslator(rawLocale).t('productNav.homeBrand.name');
+  return <WhombatLogo product="home" variant="lockup" height={23} label={name} />;
+}
+
+/** Whombat Home's tip: the same note on `sf2`, beside Home's mark and without a speech bubble's corner. */
+export function HomeTip({ text }: { text: string }) {
+  const theme = useTheme();
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        paddingHorizontal: 22,
+        paddingTop: 28,
+      }}
+    >
+      <HomeMark size={40} />
+      <View
+        style={{
+          flex: 1,
+          paddingVertical: 10,
+          paddingHorizontal: 14,
+          borderRadius: 16,
+          backgroundColor: theme.colors.sf2,
+        }}
+      >
+        <Text size={13.5} lh={1.45} color={theme.colors.ink2}>
+          {text}
+        </Text>
+      </View>
+    </View>
+  );
+}

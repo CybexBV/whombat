@@ -43,16 +43,42 @@ import {
   type ScopedCache,
 } from '@whombat/client/session';
 import type { ResourceBlobStore, StoredResourceBlob } from '@whombat/client/web';
-import { wipeAllWebHomeStartSnapshots } from '../features/homeBoxApp/startCache';
+import {
+  addLocalWipeAllListener,
+  addRefusalListener,
+  BLOB_STORE,
+  boxEpoch,
+  broadcastWipe,
+  browserCacheAvailable,
+  browserStorageScope,
+  bumpBoxEpoch,
+  clearBoxBrowserCache,
+  deleteLocalBoxBrowserCache,
+  ensureKeyInvalidationListener,
+  getOrCreateCacheKey,
+  getWipeAllEpoch,
+  openDataDb,
+  queueBrowserCacheWipe,
+  registerBrowserCacheMemoryHooks,
+  resetBrowserCacheKeyForTests,
+  runTx,
+  SNAPSHOT_STORE,
+  warmBrowserCacheKey,
+  watchBrowserCacheWipe,
+  whenBrowserCacheWipesSettled,
+  wipeAllBrowserCache,
+} from './browserCacheWipe';
 
-const KEY_DB = 'whombat-cache-keys';
-const KEY_STORE = 'keys';
-const KEY_ID = 'aes-gcm-v1';
-
-const DATA_DB = 'whombat-cache-v1';
-const SNAPSHOT_STORE = 'snapshots';
-const BLOB_STORE = 'blobs';
-const WIPE_CHANNEL = 'whombat:browser-cache';
+export {
+  browserCacheAvailable,
+  browserStorageScope,
+  clearBoxBrowserCache,
+  resetBrowserCacheKeyForTests,
+  warmBrowserCacheKey,
+  watchBrowserCacheWipe,
+  whenBrowserCacheWipesSettled,
+  wipeAllBrowserCache,
+};
 
 /** Maximum age of a persisted snapshot or image blob before it is ignored and discarded. */
 export const BROWSER_CACHE_MAX_AGE_MS = 7 * 24 * 3600_000;
@@ -124,53 +150,10 @@ interface EncryptedBlobRecord {
   savedAt: number;
 }
 
-type WipeMessage = (
-  | { type: 'wipe_all' }
-  | { type: 'clear_box'; storageScope: string }
-  | { type: 'refused_read'; storageScope: string; endpoint: string }
-) & { sender?: string };
-
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-/** Per-tab sender identifier so BroadcastChannel messages never echo back asynchronously into the same tab. */
-const TAB_SENDER_ID =
-  typeof globalThis.crypto?.randomUUID === 'function'
-    ? globalThis.crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-/** Stable per-Whombat storage namespace binding org, appliance identity, and this browser's key. */
-export function browserStorageScope(orgId: string, appliancePeerId: string, devicePeerId: string): string {
-  return [orgId, appliancePeerId, devicePeerId].map((p) => encodeURIComponent(p)).join('/');
-}
-
-function cryptoAvailable(): boolean {
-  return typeof indexedDB !== 'undefined' && Boolean(globalThis.crypto?.subtle);
-}
-
-/** Whether this environment supports encrypted IndexedDB browser caching. */
-export function browserCacheAvailable(): boolean {
-  return cryptoAvailable();
-}
-
-/**
- * Start loading the non-extractable AES-GCM cache key in the background so `hydrateBrowserSnapshot`
- * does not wait for a separate IndexedDB open after the endpoint key resolves. Never creates a key.
- */
-export function warmBrowserCacheKey(): void {
-  void getOrCreateCacheKey(false);
-}
-
-let cachedKeyPromise: Promise<CryptoKey | null> | null = null;
-let activeWipeListener: BroadcastChannel | null = null;
-/** Monotonic epochs incremented on any local or cross-tab wipe so in-flight writes/hydrations abort safely. */
-let wipeAllEpoch = 0;
-const clearBoxEpochs = new Map<string, number>();
-/** Synchronous same-tab listeners invoked on `wipeAllBrowserCache()` so active savers stop immediately. */
-const localWipeAllListeners = new Set<() => void>();
-// Only the endpoint name crosses tabs. Keep query arguments and answers private.
-const refusalListeners = new Set<(scope: string, endpoint: string) => void>();
 const awaitingRefresh = new WeakSet<Query>();
-let pendingWipe: Promise<void> = Promise.resolve();
 /** Short-lived one-shot handoff so `readBrowserCachedScope` and `hydrateBrowserSnapshot` don't decrypt twice. */
 const PREFETCH_TTL_MS = 5_000;
 const prefetchedSnapshots = new Map<
@@ -217,151 +200,14 @@ function clearDecryptedState(): void {
   heldReads.clear();
 }
 
-function boxEpoch(storageScope: string): number {
-  return clearBoxEpochs.get(storageScope) ?? 0;
-}
-
-function bumpBoxEpoch(storageScope: string): void {
-  clearBoxEpochs.set(storageScope, boxEpoch(storageScope) + 1);
-  deletePrefetchedSnapshot(storageScope);
-  heldReads.delete(storageScope);
-}
-
-function ensureKeyInvalidationListener(): void {
-  if (activeWipeListener || typeof BroadcastChannel === 'undefined') return;
-  try {
-    const ch = new BroadcastChannel(WIPE_CHANNEL);
-    ch.onmessage = (ev: MessageEvent<WipeMessage>) => {
-      if (!ev.data || ev.data.sender === TAB_SENDER_ID) return;
-      if (ev.data.type === 'wipe_all') {
-        wipeAllEpoch += 1;
-        cachedKeyPromise = null;
-        clearDecryptedState();
-      } else if (ev.data.type === 'clear_box' && typeof ev.data.storageScope === 'string') {
-        bumpBoxEpoch(ev.data.storageScope);
-      } else if (
-        ev.data.type === 'refused_read' &&
-        typeof ev.data.storageScope === 'string' &&
-        POLICY.endpoints.has(ev.data.endpoint)
-      ) {
-        bumpBoxEpoch(ev.data.storageScope);
-        for (const listener of refusalListeners) listener(ev.data.storageScope, ev.data.endpoint);
-      }
-    };
-    activeWipeListener = ch;
-  } catch {
-    // Environments without BroadcastChannel still wipe on the active tab.
-  }
-}
-
-function openKeyDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(KEY_DB, 1);
-    req.onupgradeneeded = () => {
-      if (!req.result.objectStoreNames.contains(KEY_STORE)) req.result.createObjectStore(KEY_STORE);
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-function openDataDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DATA_DB, 1);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(SNAPSHOT_STORE)) db.createObjectStore(SNAPSHOT_STORE);
-      if (!db.objectStoreNames.contains(BLOB_STORE)) {
-        const blobs = db.createObjectStore(BLOB_STORE);
-        blobs.createIndex('by_scope', 'scope', { unique: false });
-        blobs.createIndex('by_saved', 'savedAt', { unique: false });
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-function runTx<T>(
-  openDb: () => Promise<IDBDatabase>,
-  storeName: string,
-  mode: IDBTransactionMode,
-  fn: (store: IDBObjectStore) => IDBRequest<T>,
-): Promise<T> {
-  return openDb().then(
-    (db) =>
-      new Promise<T>((resolve, reject) => {
-        const tx = db.transaction(storeName, mode);
-        let req: IDBRequest<T>;
-        try {
-          req = fn(tx.objectStore(storeName));
-        } catch (err) {
-          db.close();
-          reject(err);
-          return;
-        }
-        tx.oncomplete = () => {
-          db.close();
-          resolve(req.result);
-        };
-        tx.onabort = tx.onerror = () => {
-          db.close();
-          reject(tx.error ?? new Error('IndexedDB transaction failed'));
-        };
-      }),
-  );
-}
-
-/** Load or generate the non-extractable AES-GCM-256 key used to seal all browser cache records. */
-async function getOrCreateCacheKey(
-  createIfMissing: boolean,
-  expectedWipeEpoch?: number,
-): Promise<CryptoKey | null> {
-  if (!cryptoAvailable()) return null;
-  ensureKeyInvalidationListener();
-  const startWipe = expectedWipeEpoch ?? wipeAllEpoch;
-  if (wipeAllEpoch !== startWipe) return null;
-  if (cachedKeyPromise) {
-    const existing = await cachedKeyPromise;
-    if (wipeAllEpoch !== startWipe) return null;
-    if (existing || !createIfMissing) return existing;
-    cachedKeyPromise = null;
-  }
-  const load = (async (): Promise<CryptoKey | null> => {
-    try {
-      const existing = await runTx<CryptoKey | undefined>(openKeyDb, KEY_STORE, 'readonly', (s) =>
-        s.get(KEY_ID),
-      );
-      if (wipeAllEpoch !== startWipe) return null;
-      if (existing) return existing;
-      if (!createIfMissing) return null;
-      const generated = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
-        'encrypt',
-        'decrypt',
-      ]);
-      if (wipeAllEpoch !== startWipe) return null;
-      // Race-safe write: if another tab generated a key concurrently, adopt the stored key.
-      const winner = await runTx<CryptoKey | undefined>(openKeyDb, KEY_STORE, 'readwrite', (s) => {
-        const req = s.get(KEY_ID);
-        req.onsuccess = () => {
-          if (!req.result && wipeAllEpoch === startWipe) s.put(generated, KEY_ID);
-        };
-        return req;
-      });
-      if (wipeAllEpoch !== startWipe) return null;
-      return winner ?? generated;
-    } catch {
-      return null;
-    }
-  })();
-  cachedKeyPromise = load;
-  const key = await load;
-  if (!key || wipeAllEpoch !== startWipe) {
-    if (cachedKeyPromise === load) cachedKeyPromise = null;
-    return null;
-  }
-  return key;
-}
+registerBrowserCacheMemoryHooks({
+  clearAll: clearDecryptedState,
+  clearBox: (storageScope) => {
+    deletePrefetchedSnapshot(storageScope);
+    heldReads.delete(storageScope);
+  },
+  isRefusalEndpoint: (endpoint) => POLICY.endpoints.has(endpoint),
+});
 
 async function sealBytes(
   key: CryptoKey,
@@ -393,143 +239,6 @@ async function openBytes(
   } catch {
     return null;
   }
-}
-
-function broadcastWipe(msg: WipeMessage): void {
-  try {
-    if (typeof BroadcastChannel === 'undefined') return;
-    const ch = new BroadcastChannel(WIPE_CHANNEL);
-    ch.postMessage({ ...msg, sender: TAB_SENDER_ID } satisfies WipeMessage);
-    ch.close();
-  } catch {
-    // Local deletion still completed even if BroadcastChannel is unavailable.
-  }
-}
-
-/**
- * Listen for cache wipes triggered by another tab (sign-out, Forget, revocation, or permission change).
- * Ignores messages sent by this same tab so local clears never echo back asynchronously.
- * Returns an unsubscribe cleanup function.
- */
-export function watchBrowserCacheWipe(
-  onWipe: (msg: { type: 'wipe_all' } | { type: 'clear_box'; storageScope: string }) => void,
-): () => void {
-  if (typeof BroadcastChannel === 'undefined') return () => {};
-  try {
-    const ch = new BroadcastChannel(WIPE_CHANNEL);
-    ch.onmessage = (ev: MessageEvent<WipeMessage>) => {
-      if (!ev.data || ev.data.sender === TAB_SENDER_ID) return;
-      if (ev.data.type === 'wipe_all') {
-        wipeAllEpoch += 1;
-        cachedKeyPromise = null;
-        clearDecryptedState();
-        onWipe({ type: 'wipe_all' });
-      } else if (ev.data.type === 'clear_box' && typeof ev.data.storageScope === 'string') {
-        bumpBoxEpoch(ev.data.storageScope);
-        onWipe({ type: 'clear_box', storageScope: ev.data.storageScope });
-      }
-    };
-    return () => ch.close();
-  } catch {
-    return () => {};
-  }
-}
-
-/**
- * Cryptographically wipe the entire browser cache across all Whombats: deletes the non-extractable
- * AES-GCM key, clears every IndexedDB store, stops same-tab savers immediately, and notifies other tabs.
- * Used on sign-out and Forget.
- */
-export async function wipeAllBrowserCache(): Promise<void> {
-  wipeAllEpoch += 1;
-  cachedKeyPromise = null;
-  clearDecryptedState();
-  for (const fn of [...localWipeAllListeners]) {
-    try {
-      fn();
-    } catch {
-      // Never let a listener prevent the cryptographic wipe.
-    }
-  }
-  broadcastWipe({ type: 'wipe_all' });
-  void wipeAllWebHomeStartSnapshots();
-  if (typeof indexedDB === 'undefined') return;
-  const run = Promise.allSettled([
-    runTx(openKeyDb, KEY_STORE, 'readwrite', (s) => s.delete(KEY_ID)),
-    openDataDb().then(
-      (db) =>
-        new Promise<void>((resolve, reject) => {
-          const tx = db.transaction([SNAPSHOT_STORE, BLOB_STORE], 'readwrite');
-          tx.objectStore(SNAPSHOT_STORE).clear();
-          tx.objectStore(BLOB_STORE).clear();
-          tx.oncomplete = () => {
-            db.close();
-            resolve();
-          };
-          tx.onabort = tx.onerror = () => {
-            db.close();
-            reject(tx.error ?? new Error('clear failed'));
-          };
-        }),
-    ),
-  ]).then(() => {});
-  pendingWipe = pendingWipe.then(() => run);
-  await run;
-}
-
-/** Delete persisted snapshot and image blob entries for one scope locally without wiping other healthy tabs. */
-async function deleteLocalBoxBrowserCache(storageScope: string): Promise<void> {
-  deletePrefetchedSnapshot(storageScope);
-  heldReads.delete(storageScope);
-  if (typeof indexedDB === 'undefined') return;
-  const run = openDataDb()
-    .then(
-      (db) =>
-        new Promise<void>((resolve, reject) => {
-          const tx = db.transaction([SNAPSHOT_STORE, BLOB_STORE], 'readwrite');
-          tx.objectStore(SNAPSHOT_STORE).delete(storageScope);
-          const idx = tx.objectStore(BLOB_STORE).index('by_scope');
-          const curReq = idx.openCursor(IDBKeyRange.only(storageScope));
-          curReq.onsuccess = () => {
-            const cursor = curReq.result;
-            if (!cursor) return;
-            cursor.delete();
-            cursor.continue();
-          };
-          tx.oncomplete = () => {
-            db.close();
-            resolve();
-          };
-          tx.onabort = tx.onerror = () => {
-            db.close();
-            reject(tx.error ?? new Error('clear box failed'));
-          };
-        }),
-    )
-    .catch(() => {});
-  pendingWipe = pendingWipe.then(() => run);
-  await run;
-}
-
-/**
- * Delete all persisted snapshot and image blob entries for one Whombat storage scope and notify other tabs.
- * Used on per-box revocation, permission change, account mismatch, or Forget.
- */
-export async function clearBoxBrowserCache(storageScope: string): Promise<void> {
-  bumpBoxEpoch(storageScope);
-  broadcastWipe({ type: 'clear_box', storageScope });
-  await deleteLocalBoxBrowserCache(storageScope);
-}
-
-/** Wait for all in-flight asynchronous wipes started by this tab to finish (for deterministic tests). */
-export function whenBrowserCacheWipesSettled(): Promise<void> {
-  return pendingWipe;
-}
-
-/** Reset cached key promise in tests that delete IndexedDB databases directly. */
-export function resetBrowserCacheKeyForTests(): void {
-  cachedKeyPromise = null;
-  clearDecryptedState();
 }
 
 /* Query & ETag allowlist / trimming ------------------------------------------------------------------ */
@@ -633,7 +342,7 @@ async function removeStoredSnapshot(
   startWipe: number,
   startBox: number,
 ): Promise<boolean> {
-  const current = () => wipeAllEpoch === startWipe && boxEpoch(storageScope) === startBox;
+  const current = () => getWipeAllEpoch() === startWipe && boxEpoch(storageScope) === startBox;
   if (!current() || typeof indexedDB === 'undefined') return false;
   try {
     await runTx(openDataDb, SNAPSHOT_STORE, 'readwrite', (s) => s.delete(storageScope));
@@ -660,24 +369,24 @@ export async function saveBrowserSnapshot(input: {
   now?: number;
   expectedWipeEpoch?: number;
 }): Promise<boolean> {
-  const startWipe = input.expectedWipeEpoch ?? wipeAllEpoch;
-  if (wipeAllEpoch !== startWipe) return false;
+  const startWipe = input.expectedWipeEpoch ?? getWipeAllEpoch();
+  if (getWipeAllEpoch() !== startWipe) return false;
   if (changesUnconfirmed(input.queryClient)) return false;
   const startBox = boxEpoch(input.storageScope);
   const { json, kept } = buildWebSnapshot({ ...input, previous: heldReads.get(input.storageScope) });
   if (!json) return removeStoredSnapshot(input.storageScope, startWipe, startBox);
   const key = await getOrCreateCacheKey(true, startWipe);
-  if (!key || wipeAllEpoch !== startWipe || boxEpoch(input.storageScope) !== startBox) return false;
+  if (!key || getWipeAllEpoch() !== startWipe || boxEpoch(input.storageScope) !== startBox) return false;
   const savedAt = input.now ?? Date.now();
   const aad = `whombat:snapshot:v1:${input.storageScope}`;
   const { iv, ct } = await sealBytes(key, encoder.encode(json), aad);
-  if (wipeAllEpoch !== startWipe || boxEpoch(input.storageScope) !== startBox) return false;
+  if (getWipeAllEpoch() !== startWipe || boxEpoch(input.storageScope) !== startBox) return false;
   const rec: EncryptedSnapshotRecord = { iv, ct, savedAt };
   try {
     return await openDataDb().then(
       (db) =>
         new Promise<boolean>((resolve, reject) => {
-          if (wipeAllEpoch !== startWipe || boxEpoch(input.storageScope) !== startBox) {
+          if (getWipeAllEpoch() !== startWipe || boxEpoch(input.storageScope) !== startBox) {
             db.close();
             resolve(false);
             return;
@@ -686,7 +395,7 @@ export async function saveBrowserSnapshot(input: {
           tx.objectStore(SNAPSHOT_STORE).put(rec, input.storageScope);
           tx.oncomplete = () => {
             db.close();
-            if (wipeAllEpoch === startWipe && boxEpoch(input.storageScope) === startBox)
+            if (getWipeAllEpoch() === startWipe && boxEpoch(input.storageScope) === startBox)
               heldReads.set(input.storageScope, kept);
             resolve(true);
           };
@@ -737,7 +446,7 @@ export async function readBrowserCachedScope(input: {
   expectedAccountId?: string | null;
   now?: number;
 }): Promise<CacheScope | null> {
-  const startWipe = wipeAllEpoch;
+  const startWipe = getWipeAllEpoch();
   const startBox = boxEpoch(input.storageScope);
   const [key, rec] = await Promise.all([
     getOrCreateCacheKey(false),
@@ -745,12 +454,13 @@ export async function readBrowserCachedScope(input: {
       s.get(input.storageScope),
     ).catch(() => undefined),
   ]);
-  if (!key || !rec || wipeAllEpoch !== startWipe || boxEpoch(input.storageScope) !== startBox) return null;
+  if (!key || !rec || getWipeAllEpoch() !== startWipe || boxEpoch(input.storageScope) !== startBox)
+    return null;
   const now = input.now ?? Date.now();
   if (now - rec.savedAt > BROWSER_CACHE_MAX_AGE_MS || rec.savedAt > now + 60_000) return null;
   const aad = `whombat:snapshot:v1:${input.storageScope}`;
   const plain = await openBytes(key, rec.iv, rec.ct, aad);
-  if (!plain || wipeAllEpoch !== startWipe || boxEpoch(input.storageScope) !== startBox) return null;
+  if (!plain || getWipeAllEpoch() !== startWipe || boxEpoch(input.storageScope) !== startBox) return null;
   try {
     const parsed = JSON.parse(decoder.decode(plain)) as PersistedWebSnapshot;
     if (
@@ -799,7 +509,7 @@ export async function hydrateBrowserSnapshot(input: {
   session?: ApplianceSession;
   now?: number;
 }): Promise<HydratedBrowserCache | null> {
-  const startWipe = wipeAllEpoch;
+  const startWipe = getWipeAllEpoch();
   const startBox = boxEpoch(input.storageScope);
   const now = input.now ?? Date.now();
   let parsed: PersistedWebSnapshot | null = null;
@@ -817,7 +527,8 @@ export async function hydrateBrowserSnapshot(input: {
         s.get(input.storageScope),
       ).catch(() => undefined),
     ]);
-    if (!key || !rec || wipeAllEpoch !== startWipe || boxEpoch(input.storageScope) !== startBox) return null;
+    if (!key || !rec || getWipeAllEpoch() !== startWipe || boxEpoch(input.storageScope) !== startBox)
+      return null;
     if (now - rec.savedAt > BROWSER_CACHE_MAX_AGE_MS || rec.savedAt > now + 60_000) {
       void deleteLocalBoxBrowserCache(input.storageScope);
       return null;
@@ -828,7 +539,7 @@ export async function hydrateBrowserSnapshot(input: {
       void deleteLocalBoxBrowserCache(input.storageScope);
       return null;
     }
-    if (wipeAllEpoch !== startWipe || boxEpoch(input.storageScope) !== startBox) return null;
+    if (getWipeAllEpoch() !== startWipe || boxEpoch(input.storageScope) !== startBox) return null;
     try {
       parsed = JSON.parse(decoder.decode(plain)) as PersistedWebSnapshot;
     } catch {
@@ -1006,11 +717,11 @@ export function createBrowserBlobStore(input: {
   const now = input.now ?? Date.now;
   // Tie this blob store instance to the wipe epoch at mount so a full wipe during sign-out or Forget
   // permanently prevents in-flight or late image responses from recreating the cache key or writing blobs.
-  const createdWipeEpoch = wipeAllEpoch;
+  const createdWipeEpoch = getWipeAllEpoch();
 
   return {
     async get(resourceKey: string): Promise<StoredResourceBlob | null> {
-      if (wipeAllEpoch !== createdWipeEpoch) return null;
+      if (getWipeAllEpoch() !== createdWipeEpoch) return null;
       const activeScope = getScope();
       if (!activeScope) return null;
       const dbKey = `${storageScope}\n${resourceKey}`;
@@ -1020,7 +731,7 @@ export function createBrowserBlobStore(input: {
           () => undefined,
         ),
       ]);
-      if (!key || !rec || wipeAllEpoch !== createdWipeEpoch) return null;
+      if (!key || !rec || getWipeAllEpoch() !== createdWipeEpoch) return null;
       const t = now();
       if (t - rec.savedAt > BROWSER_CACHE_MAX_AGE_MS || rec.savedAt > t + 60_000) {
         void runTx(openDataDb, BLOB_STORE, 'readwrite', (s) => s.delete(dbKey)).catch(() => {});
@@ -1028,7 +739,7 @@ export function createBrowserBlobStore(input: {
       }
       const aad = `whombat:blob:v1:${storageScope}:${resourceKey}`;
       const plain = await openBytes(key, rec.iv, rec.ct, aad);
-      if (!plain || wipeAllEpoch !== createdWipeEpoch) return null;
+      if (!plain || getWipeAllEpoch() !== createdWipeEpoch) return null;
       const unpacked = unpackBlobPayload(plain);
       if (!unpacked) return null;
       const s = unpacked.header.scope;
@@ -1046,17 +757,17 @@ export function createBrowserBlobStore(input: {
 
     async put(resourceKey: string, value: StoredResourceBlob): Promise<void> {
       const startWipe = createdWipeEpoch;
-      if (wipeAllEpoch !== startWipe) return;
+      if (getWipeAllEpoch() !== startWipe) return;
       const startBox = boxEpoch(storageScope);
       const activeScope = getScope();
       if (!activeScope) return;
       if (previewKind(value.meta.contentType) !== 'image') return;
       const key = await getOrCreateCacheKey(true, startWipe);
-      if (!key || wipeAllEpoch !== startWipe || boxEpoch(storageScope) !== startBox) return;
+      if (!key || getWipeAllEpoch() !== startWipe || boxEpoch(storageScope) !== startBox) return;
       const payload = packBlobPayload(activeScope, value);
       const aad = `whombat:blob:v1:${storageScope}:${resourceKey}`;
       const { iv, ct } = await sealBytes(key, payload, aad);
-      if (wipeAllEpoch !== startWipe || boxEpoch(storageScope) !== startBox) return;
+      if (getWipeAllEpoch() !== startWipe || boxEpoch(storageScope) !== startBox) return;
       const rec: EncryptedBlobRecord = {
         scope: storageScope,
         iv,
@@ -1069,7 +780,7 @@ export function createBrowserBlobStore(input: {
         const written = await openDataDb().then(
           (db) =>
             new Promise<boolean>((resolve, reject) => {
-              if (wipeAllEpoch !== startWipe || boxEpoch(storageScope) !== startBox) {
+              if (getWipeAllEpoch() !== startWipe || boxEpoch(storageScope) !== startBox) {
                 db.close();
                 resolve(false);
                 return;
@@ -1130,7 +841,7 @@ export function startBrowserSnapshotPersistence(input: {
   getScope: () => CacheScope | null;
   getLocale: () => string | undefined;
 }): () => void {
-  const createdWipeEpoch = wipeAllEpoch;
+  const createdWipeEpoch = getWipeAllEpoch();
   let firstSuccessAt: number | null = null;
   const savedPrimaryEndpoints = new Set<string>();
   let pendingPrimary = false;
@@ -1143,7 +854,7 @@ export function startBrowserSnapshotPersistence(input: {
   const isBootWindow = () => firstSuccessAt === null || Date.now() - firstSuccessAt < 3_000;
 
   const flush = () => {
-    if (stopped || wipeAllEpoch !== createdWipeEpoch || inFlight || dirtyRev === savedRev) return;
+    if (stopped || getWipeAllEpoch() !== createdWipeEpoch || inFlight || dirtyRev === savedRev) return;
     const scope = input.getScope();
     if (!scope) return;
     // A change made here still waits for the box: saved once it is answered (`offChanges`), not as if confirmed.
@@ -1167,14 +878,14 @@ export function startBrowserSnapshotPersistence(input: {
       })
       .finally(() => {
         inFlight = false;
-        if (!stopped && wipeAllEpoch === createdWipeEpoch && dirtyRev !== savedRev && !timer) {
+        if (!stopped && getWipeAllEpoch() === createdWipeEpoch && dirtyRev !== savedRev && !timer) {
           schedule(pendingPrimary ? 15 : isBootWindow() ? 40 : 5_000, false);
         }
       });
   };
 
   const schedule = (delayMs: number, resetExisting: boolean) => {
-    if (stopped || wipeAllEpoch !== createdWipeEpoch) return;
+    if (stopped || getWipeAllEpoch() !== createdWipeEpoch) return;
     if (timer) {
       if (!resetExisting) return;
       clearTimeout(timer);
@@ -1203,14 +914,14 @@ export function startBrowserSnapshotPersistence(input: {
     const scope = input.storageScope;
     bumpBoxEpoch(scope);
     const removed = removeStoredSnapshot(scope, createdWipeEpoch, boxEpoch(scope));
-    pendingWipe = pendingWipe.then(async () => {
+    queueBrowserCacheWipe(async () => {
       await removed;
     });
   };
 
   ensureKeyInvalidationListener();
   const onRefusal = (scope: string, endpoint: string) => {
-    if (scope !== input.storageScope || wipeAllEpoch !== createdWipeEpoch) return;
+    if (scope !== input.storageScope || getWipeAllEpoch() !== createdWipeEpoch) return;
     let affected = false;
     for (const q of input.queryClient.getQueryCache().getAll()) {
       if (parseKey(q.queryKey)?.endpointId !== endpoint) continue;
@@ -1220,10 +931,10 @@ export function startBrowserSnapshotPersistence(input: {
     input.session.clearEtags?.();
     if (affected || inFlight) forgetStoredRead(false);
   };
-  refusalListeners.add(onRefusal);
+  const offRefusal = addRefusalListener(onRefusal);
 
   const offCache = input.queryClient.getQueryCache().subscribe((ev) => {
-    if (stopped || wipeAllEpoch !== createdWipeEpoch) return;
+    if (stopped || getWipeAllEpoch() !== createdWipeEpoch) return;
     if (ev.type !== 'updated' || (ev.action.type !== 'success' && ev.action.type !== 'error')) return;
     if (ev.action.type === 'success' && !ev.action.manual) awaitingRefresh.delete(ev.query);
     const verdict = savedReadVerdict(POLICY, ev.query);
@@ -1262,7 +973,7 @@ export function startBrowserSnapshotPersistence(input: {
 
   // A save that waited for the box to answer a change made here goes once every such change is answered.
   const offChanges = input.queryClient.getMutationCache().subscribe((ev) => {
-    if (stopped || wipeAllEpoch !== createdWipeEpoch || ev.type !== 'updated') return;
+    if (stopped || getWipeAllEpoch() !== createdWipeEpoch || ev.type !== 'updated') return;
     if (dirtyRev !== savedRev && !changesUnconfirmed(input.queryClient))
       schedule(isBootWindow() ? 40 : 5_000, false);
   });
@@ -1277,8 +988,8 @@ export function startBrowserSnapshotPersistence(input: {
   const stop = () => {
     if (stopped) return;
     stopped = true;
-    localWipeAllListeners.delete(stop);
-    refusalListeners.delete(onRefusal);
+    offLocalWipe();
+    offRefusal();
     offCache();
     offChanges();
     if (timer) {
@@ -1288,7 +999,7 @@ export function startBrowserSnapshotPersistence(input: {
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onHide);
     if (typeof window !== 'undefined') window.removeEventListener('pagehide', onPageHide);
   };
-  localWipeAllListeners.add(stop);
+  const offLocalWipe = addLocalWipeAllListener(stop);
 
   return stop;
 }

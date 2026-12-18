@@ -7,20 +7,23 @@ import { createLink } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import { useAppServices } from '../../app/providers';
 import { ButtonLink } from '../../components/Button';
+import { controlAndroidDownload, type DownloadLoader } from './androidDownload';
 import { MOBILE_TEXT } from './copy';
-import { type DownloadLoader, useAndroidDownload } from './DownloadCard';
+import { useAndroidDownload } from './DownloadCard';
 import { PhoneAppBody } from './MobilePage';
 import styles from './mobile.module.css';
-import { boxAndroidDownload, FIXTURE_DOWNLOAD, phoneSignInDeps } from './sources';
+import type { AppProduct } from './product';
+import { boxAndroidDownload, fixtureDownload, phoneSignInDeps } from './sources';
 import type { PhoneSignInDeps } from './usePhoneSignIn';
 
 const RouterButtonLink = createLink(ButtonLink);
 
 /**
  * What the page needs from the open Whombat: signing a phone in to it (a box with control behind it; null where the app
- * signs in with email), its name, and where the Android download is asked.
+ * signs in with email), its name, and where the Android download is asked. For Whombat Home (`app: 'home'`) the code
+ * signs the Home app in to the account only, naming no Whombat, and the download is Home's.
  */
-export function usePhoneAppSources(): {
+export function usePhoneAppSources(app: AppProduct = 'whombat'): {
   signIn: PhoneSignInDeps | null;
   whombatName: string | null;
   loadDownload: DownloadLoader;
@@ -30,18 +33,23 @@ export function usePhoneAppSources(): {
   const signIn = useMemo(
     () =>
       control && managed
-        ? phoneSignInDeps(control, session, { device: managed.applianceId, peerId: managed.appliancePeerId })
+        ? phoneSignInDeps(
+            control,
+            session,
+            { device: managed.applianceId, peerId: managed.appliancePeerId },
+            app,
+          )
         : null,
-    [control, managed, session],
+    [control, managed, session, app],
   );
   const loadDownload = useMemo<DownloadLoader>(
     () =>
       control
-        ? () => control.androidDownload()
+        ? controlAndroidDownload(control, app)
         : fixtures
-          ? () => Promise.resolve(FIXTURE_DOWNLOAD)
+          ? () => Promise.resolve(fixtureDownload(app))
           : boxAndroidDownload,
-    [control, fixtures],
+    [control, fixtures, app],
   );
   return { signIn, whombatName: managed?.applianceName ?? null, loadDownload };
 }

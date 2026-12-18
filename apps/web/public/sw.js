@@ -21,6 +21,11 @@
  * cache (a worker has no `localStorage`). The page also sends `{type: 'whombats', names, icons}`, each box's name and
  * picture by the code its pushes carry (with more than one box), and `{type: 'homes', homes}`, which codes are the homes'
  * this browser takes messages from, whose pushes without a preview read as a home's.
+ *
+ * One origin holds two products, Whombat and Whombat Home, each installable as its own app, and this one worker (scope
+ * `/`) with this browser's one subscription serves both. A home's push shows the house and Home's badge, and its tap
+ * opens Home's pages (`/homebox?push=…`); a tap goes to a window of its own product (an installed Home or Whombat, or a
+ * tab on its pages), never into the other product's window, and opens one when there is none.
  */
 
 const GENERIC_TEXT = {
@@ -81,7 +86,26 @@ function homeLinesFor(language) {
 }
 
 /** A home's pushes carry the house (the page's `HOME_PUSH_ICON`). */
-const HOME_ICON = '/home-192.png';
+const HOME_ICON = '/home-icon-192.png';
+
+/**
+ * The small mark in the status bar: Whombat's face, or for a home's push Home's (the roof over the face, the same file
+ * as Home's Android notification icon). White on transparent; the browser uses its shape only.
+ */
+const BADGE = '/badge-96.png';
+const HOME_BADGE = '/home-badge-96.png';
+
+/**
+ * Home's pages on this origin: its start page and its homes (`/homebox…`), its invitation and its own sign-in pages. The
+ * same paths as the page's `HOME_WEB_PAGES` and Home's app links (`APP_LINK_PATHS.home`), checked by `sw.test.ts`.
+ */
+const HOME_START = '/homebox';
+const HOME_PAGES = ['/homebox', '/home/join', '/home/auth/verify', '/home/auth/phone'];
+
+/** The product a page of this origin belongs to: Home's pages, else Whombat's. */
+function productOfPath(pathname) {
+  return HOME_PAGES.includes(pathname) || pathname.startsWith(`${HOME_START}/`) ? 'home' : 'whombat';
+}
 
 /** Control's text when the appliance sent no preview (control `GENERIC_ALERT`). */
 const CONTROL_GENERIC = { title: 'Whombat', body: 'Whombat needs you' };
@@ -279,8 +303,14 @@ async function currentLanguage() {
 
 /** Whether a push carries no preview: its own flag, else control's fixed text from before the flag. */
 function withoutPreview(payload, title, body) {
-  if (payload.preview === false || payload.generic === true) return true;
-  return !title || (title === CONTROL_GENERIC.title && body === CONTROL_GENERIC.body);
+  if (!title || payload.preview === false || payload.generic === true) return true;
+  if (payload.preview === true) return false;
+  // Older senders used either one fixed fallback or the fixed English line for that kind.
+  return (
+    title === CONTROL_GENERIC.title &&
+    (body === CONTROL_GENERIC.body ||
+      (Object.hasOwn(GENERIC_TEXT, payload.kind) && body === GENERIC_TEXT[payload.kind]))
+  );
 }
 
 /** What a managed push says: its preview, else “Whombat” and the kind's line. */
@@ -305,11 +335,12 @@ async function showManaged(payload) {
     typeof payload.from === 'string' && /^[A-Za-z0-9_-]{16,43}$/.test(payload.from) ? payload.from : null;
   let title = text.title;
   let body = text.body;
-  let icon = '/icon-192.png';
   const rawTitle = typeof payload.title === 'string' ? payload.title : '';
   const rawBody = typeof payload.body === 'string' ? payload.body : '';
   const preview = !withoutPreview(payload, rawTitle, rawBody);
   const home = from !== null && (await storedHomes()).includes(from);
+  // A home's push is Home's, with its house; everything else is Whombat's, with its face.
+  let icon = home ? HOME_ICON : '/icon-192.png';
   if (home && !preview) {
     // A home's own backups, updates and box problems come without a preview and hold nothing private: its name (with
     // more than one box) or “Whombat Home”, a home's line for the kind, and the house.
@@ -320,8 +351,7 @@ async function showManaged(payload) {
     body = kind !== 'title' && Object.hasOwn(lines, kind) ? lines[kind] : lines.generic;
     icon = HOME_ICON;
   }
-  // Which box it is from (a Whombat: its name and agent's picture; a home: its name and the house) only where previews
-  // show: without one, nothing says it.
+  // Only a preview may show the Whombat name and agent picture alongside the sender.
   if (from && preview) {
     const names = await storedWhombats();
     const boxName = typeof names[from] === 'string' ? names[from].trim() : '';
@@ -332,13 +362,15 @@ async function showManaged(payload) {
     if (typeof icons[from] === 'string') icon = icons[from];
   }
   const query = `push=${encodeURIComponent(kind)}&ref=${encodeURIComponent(payload.ref)}${from ? `&from=${encodeURIComponent(from)}` : ''}`;
+  // A home's tap opens Home's pages, which open the home by its code; a Whombat's opens Whombat's start.
+  const product = home ? 'home' : 'whombat';
   await self.registration.showNotification(title, {
     body,
     tag,
     renotify: false,
-    data: { path: `/?${query}` },
+    data: { path: `${home ? HOME_START : '/'}?${query}`, product },
     icon,
-    badge: home ? '/home-badge-96.png' : '/badge-96.png',
+    badge: home ? HOME_BADGE : BADGE,
   });
   // The open pages count what waits on each box from what shows: something new does.
   if (from) {
@@ -380,7 +412,7 @@ async function showRouted(payload) {
     tag: payload.notificationId || payload.path || undefined,
     data: { path: payload.path || '/' },
     icon: '/icon-192.png',
-    badge: '/badge-96.png',
+    badge: BADGE,
   });
 }
 
@@ -420,21 +452,75 @@ self.addEventListener('message', (event) => {
   }
 });
 
+/**
+ * Which product a tapped notification is: what it says, else its address, else (one shown before products) whether the
+ * code it carries is a home's.
+ */
+async function tapProduct(data, url) {
+  if (data?.product === 'home' || data?.product === 'whombat') return data.product;
+  if (productOfPath(url.pathname) === 'home') return 'home';
+  const from = url.searchParams.get('from');
+  return from && (await storedHomes()).includes(from) ? 'home' : 'whombat';
+}
+
+/** Where a tap opens: a page of this origin only, and a home's on Home's pages. */
+function tapPath(product, url) {
+  if (url.origin !== self.location.origin) return '/';
+  if (product === 'home' && productOfPath(url.pathname) !== 'home') return `${HOME_START}${url.search}`;
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+/** Whether an open window shows `product`'s pages on this origin. */
+function windowOf(client, product) {
+  try {
+    const url = new URL(client.url);
+    return url.origin === self.location.origin && productOfPath(url.pathname) === product;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Opens a tap in its product: the most recently used window on that product's pages, brought forward and moved to the
+ * tap; a window of the other product is never taken over. Without one (or when it can't be moved), a new window, which
+ * an installed app of that product opens where the browser does that.
+ */
+async function openTap(data) {
+  let url;
+  try {
+    url = new URL(typeof data?.path === 'string' ? data.path : '/', self.location.origin);
+  } catch {
+    url = new URL('/', self.location.origin);
+  }
+  const product = await tapProduct(data, url);
+  const path = tapPath(product, url);
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const client of windows) {
+    if (!windowOf(client, product) || !('focus' in client) || !('navigate' in client)) continue;
+    try {
+      const focused = (await client.focus()) || client;
+      await focused.navigate(path);
+      return;
+    } catch {
+      // Gone, or a page this worker doesn't control yet: the next window, else a new one.
+    }
+  }
+  await self.clients.openWindow(path);
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const path = event.notification.data?.path || '/';
-  event.waitUntil(
-    (async () => {
-      const clientsList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      for (const client of clientsList) {
-        const url = new URL(client.url);
-        if (url.origin === self.location.origin && 'focus' in client) {
-          await client.focus();
-          if ('navigate' in client) await client.navigate(path);
-          return;
-        }
-      }
-      await self.clients.openWindow(path);
-    })(),
-  );
+  event.waitUntil(openTap(event.notification.data));
+});
+
+/**
+ * The worker holds no pages or files, so a new one takes over at once (taps then go where this version says) and the
+ * pages open now get it as their controller (their messages reach it from the first visit).
+ */
+self.addEventListener('install', (event) => {
+  event.waitUntil(self.skipWaiting());
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
 });

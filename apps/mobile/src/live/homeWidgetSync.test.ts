@@ -397,7 +397,7 @@ describe('a tap on the widget', () => {
   const saved = JSON.stringify(
     homeWidgetSnapshot({ box: BOX, boxName: 'Home', key: KEY, rows: [lamp(true)], locale: 'en-GB' }),
   );
-  const lightsUrl = `whombat://homebox/${BOX}?widget=lights&key=${KEY}`;
+  const lightsUrl = `whombat-home://homebox/${BOX}?widget=lights&key=${KEY}`;
 
   function deps(box: ReturnType<typeof fakeConnection>) {
     const release = vi.fn();
@@ -431,7 +431,7 @@ describe('a tap on the widget', () => {
     const box = fakeConnection();
     box.open();
     const d = deps(box);
-    const url = `whombat://homebox/${BOX}?widget=${encodeURIComponent('v:dev_lamp.on')}&key=${KEY}&to=off`;
+    const url = `whombat-home://homebox/${BOX}?widget=${encodeURIComponent('v:dev_lamp.on')}&key=${KEY}&to=off`;
     expect(await runHomeWidgetTap(url, d.deps)).toBe('done');
     expect(box.call).toHaveBeenCalledWith('control', {
       device: 'dev_lamp',
@@ -440,16 +440,16 @@ describe('a tap on the widget', () => {
       request: 'req_00000001',
     });
     expect(d.said[0]).toContain('Kitchen lamp');
-    const stale = `whombat://homebox/${BOX}?widget=${encodeURIComponent('v:dev_lamp.on')}&key=${KEY}&to=on`;
+    const stale = `whombat-home://homebox/${BOX}?widget=${encodeURIComponent('v:dev_lamp.on')}&key=${KEY}&to=on`;
     expect(await runHomeWidgetTap(stale, d.deps)).toBe('ignored');
   });
 
   it('does nothing for a link without the widget’s key', async () => {
     const box = fakeConnection();
     const d = deps(box);
-    const url = `whombat://homebox/${BOX}?widget=lights&key=${'x'.repeat(43)}`;
+    const url = `whombat-home://homebox/${BOX}?widget=lights&key=${'x'.repeat(43)}`;
     expect(await runHomeWidgetTap(url, d.deps)).toBe('ignored');
-    expect(await runHomeWidgetTap(`whombat://homebox/${BOX}`, d.deps)).toBe('ignored');
+    expect(await runHomeWidgetTap(`whombat-home://homebox/${BOX}`, d.deps)).toBe('ignored');
     expect(d.deps.hold).not.toHaveBeenCalled();
     expect(d.said).toEqual([]);
   });
@@ -477,7 +477,7 @@ describe('a tap on the widget', () => {
     box.call.mockRejectedValueOnce(new HomeBoxV2Error({ code: 'not_found' } as never));
     const d = deps(box);
     const gone = await runHomeWidgetTap(
-      `whombat://homebox/${BOX}?widget=${encodeURIComponent('v:dev_lamp.on')}&key=${KEY}&to=off`,
+      `whombat-home://homebox/${BOX}?widget=${encodeURIComponent('v:dev_lamp.on')}&key=${KEY}&to=off`,
       d.deps,
     );
     expect(gone).toBe('failed');
@@ -509,7 +509,7 @@ describe('a tap on the widget', () => {
       ...d.deps,
       saved: () => JSON.stringify(homeWidgetSnapshot({ box: BOX, boxName: 'Home', key: KEY, rows: [film] })),
     };
-    const url = `whombat://homebox/${BOX}?widget=${encodeURIComponent('s:scn_film')}&key=${KEY}`;
+    const url = `whombat-home://homebox/${BOX}?widget=${encodeURIComponent('s:scn_film')}&key=${KEY}`;
     expect(await runHomeWidgetTap(url, tap)).toBe('done');
     expect(await runHomeWidgetTap(url, tap)).toBe('done');
     expect(box.call.mock.calls).toEqual([

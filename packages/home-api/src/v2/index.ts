@@ -71,6 +71,7 @@ export * from '../widgets.js';
 export * from './alarm.js';
 export * from './alarm-model.js';
 export * from './alarm-setup.js';
+export * from './app-inbox.js';
 export * from './app-sensors.js';
 export * from './app-session.js';
 export * from './build-reference.js';

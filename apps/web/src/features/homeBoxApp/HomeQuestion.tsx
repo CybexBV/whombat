@@ -1,4 +1,8 @@
-/** The browser mediates private Chat and Home. Neither box opens a connection to the other. */
+/**
+ * The browser mediates private Chat and Home. Neither box opens a connection to the other. One tab holds both sessions
+ * and the reviewed question, in memory only: Whombat Home on a phone opens this page for it (docs/decisions/
+ * product-apps.md), and no other tab, storage or address ever carries a review.
+ */
 import { useNavigate } from '@tanstack/react-router';
 import {
   dismissHomeOffer,
@@ -9,6 +13,7 @@ import {
   homeMayAsk,
   homeOffer,
   homeQuestionWords,
+  homeSuggestionNote,
 } from '@whombat/client/home-box-app';
 import {
   type HomeAskProps,
@@ -17,8 +22,8 @@ import {
   useHomeReview,
 } from '@whombat/client/home-box-app/react';
 import { chatThreadHref } from '@whombat/core';
-import { useState, useSyncExternalStore } from 'react';
-import { useAppServices } from '../../app/providers';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useAppServices, useAppServicesOrNull } from '../../app/appServicesContext';
 import { Button } from '../../components/Button';
 import { Modal, ModalTitle } from '../../components/Modal';
 import { useWebI18n } from '../../i18n/provider';
@@ -26,6 +31,8 @@ import ds from '../homeBox/HomeDiscovery.module.css';
 import { type HomeBoxHere, useHomeBoxEntries, useHomeBoxHere, useHomeHub } from './context';
 import home from './HomePeoplePage.module.css';
 import s from './HomeQuestion.module.css';
+import type { HomeBoxHub } from './hub';
+import { ensureHomeBoxHubReady, getReadyHomeBoxHub } from './lazyHub';
 
 /** One of a Home question's choices as a labelled select. */
 export function HomeQuestionPicker({ picker, disabled }: { picker: HomePicker; disabled?: boolean }) {
@@ -137,19 +144,20 @@ export function HomeAsk({ start }: { start: HomeAskStart }) {
  */
 export function useHomeAskChats(here: HomeBoxHere) {
   const navigate = useNavigate();
-  const { managed, session, queries, queryClient } = useAppServices();
+  const services = useAppServicesOrNull();
   const { hub } = here;
   // A Whombat's own page has the same router for Home and Chat and no pool. Read its own cache
   // here, never put a Whombat's identity into the Home page's separate query cache.
-  const local = managed?.page?.kind === 'box' && !managed.unified ? managed : null;
+  const local =
+    services?.managed?.page?.kind === 'box' && !services.managed.unified ? services.managed : null;
   const sources = (): readonly HomeChatSource[] => {
-    if (!local) return hub.assistantSources?.() ?? [];
-    const me = queryClient.getQueryData(queries.me.get().queryKey);
-    if (me?.memberships[0]?.role !== 'owner' || session.state().status !== 'open') return [];
+    if (!local || !services) return hub.assistantSources?.() ?? [];
+    const me = services.queryClient.getQueryData(services.queries.me.get().queryKey);
+    if (me?.memberships[0]?.role !== 'owner' || services.session.state().status !== 'open') return [];
     return [
       {
         device: local.applianceId,
-        session,
+        session: services.session,
         owner: true,
         name: local.applianceName ?? local.applianceFingerprint,
       },
@@ -237,8 +245,9 @@ export function HomeSuggestion({ thread }: { thread: HomeThread }) {
       />
     );
   if (!offer) {
-    const card = thread.replies.at(-1)?.card;
-    return card?.kind === 'pill' && card.homeProposal ? <p className={ds.muted}>{w.expired}</p> : null;
+    // Only the tab that asked holds the review: another tab, or this one after a reload, says where it is.
+    const note = homeSuggestionNote(thread, tag);
+    return note ? <p className={ds.muted}>{note}</p> : null;
   }
   return (
     <div className={ds.rowActions}>
@@ -261,14 +270,34 @@ export function HomeSuggestion({ thread }: { thread: HomeThread }) {
 function Review({ offer, close }: { offer: HomeOffer; close: () => void }) {
   const hub = useHomeHub();
   const { tag } = useWebI18n();
-  const { client } = useAppServices();
-  const entry = useHomeBoxEntries(hub).find((e) => e.box === offer.box && e.state === 'ready');
-  const { review, w, result, busy, confirm } = useHomeReview(
-    offer,
-    client.session,
-    entry ? (hub?.connection(entry.box) ?? null) : null,
-    tag,
-  );
+  const w = homeQuestionWords(tag);
+  const syncReady = getReadyHomeBoxHub(hub);
+  const [loaded, setLoaded] = useState<{ forHub: HomeBoxHub; ready: HomeBoxHub } | null>(null);
+  const [failedHub, setFailedHub] = useState<HomeBoxHub | null>(null);
+  const [busy, setBusy] = useState(false);
+  const readyHub = syncReady ?? (loaded?.forHub === hub ? loaded.ready : null);
+  const failed = hub !== null && failedHub === hub;
+  const waiting = Boolean(hub && !readyHub && !failed);
+
+  // Wait for a lazy hub to load before calling `useHomeReview`, which fails closed on a null connection.
+  useEffect(() => {
+    if (!hub || syncReady) return;
+    let live = true;
+    void ensureHomeBoxHubReady(hub).then(
+      (resolved) => {
+        if (!live) return;
+        if (resolved) setLoaded({ forHub: hub, ready: resolved });
+        else setFailedHub(hub);
+      },
+      () => {
+        if (live) setFailedHub(hub);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [hub, syncReady]);
+
   return (
     <Modal
       open
@@ -277,46 +306,83 @@ function Review({ offer, close }: { offer: HomeOffer; close: () => void }) {
       }}
     >
       <ModalTitle>{w.review}</ModalTitle>
-      <div className={ds.stack}>
-        {result ? (
-          <div role="status">{result}</div>
-        ) : review ? (
-          <>
-            <div>
-              {review.home} · {review.by}
-            </div>
-            <strong>{review.device}</strong>
-            <div style={{ whiteSpace: 'pre-line' }} className={ds.muted}>
-              {review.now}
-            </div>
-            {review.rule ? (
-              <>
-                <strong>{review.rule}</strong>
-                <div>{review.says}</div>
-              </>
-            ) : null}
-            <strong>{review.change}</strong>
-          </>
-        ) : (
+      {waiting ? (
+        <div className={ds.stack}>
           <div role="status">{w.checking}</div>
-        )}
-        <div className={home.dialogActions}>
-          <Button size="lg" className={home.dialogButton} variant="secondary" disabled={busy} onClick={close}>
-            {result ? w.close : w.dismiss}
-          </Button>
-          {review && !result ? (
-            <Button
-              size="lg"
-              className={home.dialogButton}
-              variant="primary"
-              disabled={busy}
-              onClick={() => void confirm()}
-            >
-              {busy ? w.loading : review.confirmLabel}
+          <div className={home.dialogActions}>
+            <Button size="lg" className={home.dialogButton} variant="secondary" onClick={close}>
+              {w.dismiss}
             </Button>
-          ) : null}
+          </div>
         </div>
-      </div>
+      ) : (
+        <ReviewBody hub={failed ? null : readyHub} offer={offer} close={close} onBusy={setBusy} />
+      )}
     </Modal>
+  );
+}
+
+function ReviewBody({
+  hub,
+  offer,
+  close,
+  onBusy,
+}: {
+  hub: HomeBoxHub | null;
+  offer: HomeOffer;
+  close: () => void;
+  onBusy: (busy: boolean) => void;
+}) {
+  const { tag } = useWebI18n();
+  const { client } = useAppServices();
+  const entry = useHomeBoxEntries(hub).find((e) => e.box === offer.box && e.state === 'ready');
+  const box = entry?.box ?? null;
+  const connection = useMemo(() => (hub && box ? hub.connection(box) : null), [hub, box]);
+  const { review, w, result, busy, confirm } = useHomeReview(offer, client.session, connection, tag);
+  useEffect(() => {
+    onBusy(busy);
+    return () => onBusy(false);
+  }, [busy, onBusy]);
+  return (
+    <div className={ds.stack}>
+      {result ? (
+        <div role="status">{result}</div>
+      ) : review ? (
+        <>
+          <div>
+            {review.home} · {review.by}
+          </div>
+          <strong>{review.device}</strong>
+          <div style={{ whiteSpace: 'pre-line' }} className={ds.muted}>
+            {review.now}
+          </div>
+          {review.rule ? (
+            <>
+              <strong>{review.rule}</strong>
+              <div>{review.says}</div>
+            </>
+          ) : null}
+          <strong>{review.change}</strong>
+        </>
+      ) : (
+        <div role="status">{w.checking}</div>
+      )}
+      <div className={home.dialogActions}>
+        <Button size="lg" className={home.dialogButton} variant="secondary" disabled={busy} onClick={close}>
+          {result ? w.close : w.dismiss}
+        </Button>
+        {review && !result ? (
+          <Button
+            size="lg"
+            className={home.dialogButton}
+            variant="primary"
+            disabled={busy}
+            onClick={() => void confirm()}
+          >
+            {busy ? w.loading : review.confirmLabel}
+          </Button>
+        ) : null}
+      </div>
+    </div>
   );
 }

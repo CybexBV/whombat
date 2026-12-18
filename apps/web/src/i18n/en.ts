@@ -10,8 +10,11 @@ import type { MessageCatalog } from '@whombat/core/i18n';
 import { EN_ACTIONS } from './en-actions';
 import { EN_CHAT_WORK } from './en-chat-work';
 import type { EN_FINANCE } from './en-finance';
+import { EN_HOME_ISSUES } from './en-home-issues';
 import { EN_MEMBERS } from './en-members';
+import { EN_MOBILE_HOME } from './en-mobile-home';
 import type { EN_PIXEL } from './en-pixel';
+import { EN_PRODUCT_ENTRY } from './en-product-entry';
 import type { EN_SERVERS } from './en-servers';
 import { EN_VAULT } from './en-vault';
 
@@ -3073,9 +3076,12 @@ export const EN_BOOT = {
   'fin.place': 'Finance',
   // @end
   ...EN_MEMBERS,
+  ...EN_MOBILE_HOME,
   ...EN_VAULT,
   ...EN_ACTIONS,
   ...EN_CHAT_WORK,
+  ...EN_HOME_ISSUES,
+  ...EN_PRODUCT_ENTRY,
 } as const satisfies MessageCatalog;
 
 /** Every key of the web app's words: the page's own and those of its parts. */

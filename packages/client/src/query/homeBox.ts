@@ -11,7 +11,7 @@
  *   mapping and the shadow week's check read again, new settings what the Home box reads.
  * - Unknown future `kind`s are skipped cleanly.
  */
-import type { QueryClient, QueryKey } from '@tanstack/query-core';
+import type { InfiniteData, QueryClient, QueryKey } from '@tanstack/query-core';
 import {
   type BoxStatus,
   type Compare,
@@ -427,24 +427,33 @@ function patchValuesInCache(
     { call: 'room' },
   );
 
-  // 3. Devices list: patch visible rows in place; calmly refresh filtered `differs` lists when compare shifts.
+  // 3. Devices list: patch visible rows in place; calmly refresh filtered `differs` lists when compare shifts. A read
+  // of `devices` is one answer or, where a picker reads on, its pages. A read of another shape is left as it is: a throw
+  // here would keep this message from every read patched after it.
   let differsFilterStale = false;
-  patchLiveEndpoint<DevicesList>(
+  const patchRows = (list: DevicesList, differs: boolean): DevicesList => {
+    if (!Array.isArray(list?.rows)) return list;
+    let rowsChanged = false;
+    const rows = list.rows.map((row) => {
+      const next = patchDeviceRow(row, byValue, at);
+      if (next !== row) {
+        rowsChanged = true;
+        if (next.compare !== row.compare && differs) differsFilterStale = true;
+      }
+      return next;
+    });
+    return rowsChanged ? { ...list, rows } : list;
+  };
+  patchLiveEndpoint<DevicesList | InfiniteData<DevicesList>>(
     qc,
     'homeBox',
     (d, key) => {
-      let rowsChanged = false;
-      const rows = d.rows.map((row) => {
-        const next = patchDeviceRow(row, byValue, at);
-        if (next !== row) {
-          rowsChanged = true;
-          if (next.compare !== row.compare && key.query.differs === true) {
-            differsFilterStale = true;
-          }
-        }
-        return next;
-      });
-      return rowsChanged ? { ...d, rows } : d;
+      const differs = key.query.differs === true;
+      if (d === null || typeof d !== 'object') return d;
+      if (!('pages' in d)) return patchRows(d, differs);
+      if (!Array.isArray(d.pages)) return d;
+      const pages = d.pages.map((page) => patchRows(page, differs));
+      return pages.some((page, i) => page !== d.pages[i]) ? { ...d, pages } : d;
     },
     { call: 'devices' },
   );

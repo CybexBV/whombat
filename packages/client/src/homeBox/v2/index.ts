@@ -4,6 +4,7 @@
  */
 export * from './app-session';
 export * from './boxes';
+export * from './inbox';
 export * from './join';
 export * from './passkey';
 export type * from './session';

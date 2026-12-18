@@ -88,17 +88,14 @@ export function reachKey(known: readonly KnownAppliance[]): string {
  * How a row opens on this phone:
  * - `directory`: an older organization's Whombat, checked against this phone's pin first;
  * - `known`: the record this phone keeps (enrolled, or pinned and waiting for its pairing);
- * - `home`: a Whombat Home box this phone already joined (opens its own Home pages);
- * - `claimHome`: an unclaimed Whombat Home box in the account (opens Add a Whombat Home);
- * - `unlock`: a locked Whombat Link box or Whombat Home box (opens the in-app Unlock sheet).
- * Null: nothing opens it now.
+ * - `unlock`: a locked Whombat Link box (opens the in-app Unlock sheet);
+ * - `address`: a Link box this phone isn't let in to yet, at its own address.
+ * Null: nothing opens it here. A home never opens in Whombat: Whombat Home is its app.
  */
 export type RowOpenWay =
   | { kind: 'directory'; appliance: ApplianceSummary }
   | { kind: 'known'; known: KnownAppliance }
-  | { kind: 'home'; box: string }
-  | { kind: 'claimHome'; device: string }
-  | { kind: 'unlock'; host: string; homebox: boolean }
+  | { kind: 'unlock'; host: string }
   | { kind: 'address'; host: string }
   | null;
 
@@ -106,14 +103,12 @@ export function rowOpenWay(
   row: Pick<HomeRow, 'retired' | 'appliance' | 'open' | 'known' | 'link' | 'host' | 'kind' | 'device'>,
   joined: (known: KnownAppliance) => boolean,
 ): RowOpenWay {
-  if (row.retired) return null;
-  if (row.open?.kind === 'home') return { kind: 'home', box: row.open.box };
-  if (row.open?.kind === 'home_claim') return { kind: 'claimHome', device: row.device };
+  if (row.retired || row.kind === 'homebox') return null;
+  if (row.open?.kind === 'home' || row.open?.kind === 'home_claim') return null;
   if (row.appliance && row.open?.kind === 'here') return { kind: 'directory', appliance: row.appliance };
   if (row.known?.enrolled) return { kind: 'known', known: row.known };
-  // A locked Link box (Whombat or Whombat Home) opens the in-app Unlock sheet instead of bouncing to pairing alone.
-  if (row.open?.kind === 'unlock')
-    return { kind: 'unlock', host: row.open.host, homebox: row.kind === 'homebox' };
+  // A locked Link box opens the in-app Unlock sheet instead of bouncing to pairing alone.
+  if (row.open?.kind === 'unlock') return { kind: 'unlock', host: row.open.host };
   if (row.link && row.host && row.open?.kind === 'url') return { kind: 'address', host: row.host };
   // Pinned for the account and waiting to be let in: its pairing. A joined one that was let out joins again.
   if (row.known && !joined(row.known)) return { kind: 'known', known: row.known };
@@ -122,7 +117,7 @@ export function rowOpenWay(
 
 /** A row as the phone shows it: what it offers, how it opens, its line and the dot on its mark. */
 export interface PhoneRowView {
-  actions: HomeRowActions & { unlock: boolean; claim: boolean };
+  actions: HomeRowActions & { unlock: boolean };
   way: RowOpenWay;
   line: { tone: HomeTone; text: string | null };
   /** The mark's dot: null on a retired Whombat. */
@@ -140,19 +135,16 @@ export function phoneRowView(
   const way = rowOpenWay(row, joined);
   const offers = homeRowActions(row, { owner: reach?.owner ?? null, opensHere: true });
   const unlock = !row.retired && way?.kind === 'unlock';
-  const claim = !row.retired && way?.kind === 'claimHome';
   // Legacy non-Link org boxes and pinned-awaiting-pairing boxes still say "Let this phone in".
   const letIn =
     !row.retired &&
     !unlock &&
-    !claim &&
     (row.letIn || way?.kind === 'address' || (way?.kind === 'known' && !way.known.enrolled));
   const actions: PhoneRowView['actions'] = {
     ...offers,
-    open: offers.open && !letIn && !unlock && !claim && way !== null,
+    open: offers.open && !letIn && !unlock && way !== null,
     letIn,
     unlock,
-    claim,
   };
   const baseLine = homeRowLine(row, reach?.open === true, locale);
   const line = unlock

@@ -1,10 +1,12 @@
 /**
- * The phone app (AP-27), mirroring the web's `ManagedRoot`:
+ * The Whombat app (AP-27), mirroring the web's `ManagedRoot`:
  * cloud sign-in by the computer's QR code (AP-530: one scan signs in and asks the Whombat open there to let this
  * phone in) or by magic link (the link `<ui>/auth/verify#token=…` opens the app; its token is exchanged exactly
  * once), the first-run organization, the appliance list, claim, pairing, the recovery kit from This Whombat — and once an appliance
  * is open and this phone is trusted there, the regular app over an end-to-end session with it (`ApplianceRoot`).
- * Notification taps are held until an appliance is open, then resolved through its session.
+ * Notification taps are held until an appliance is open, then resolved through its session. Whombat Home is an app of
+ * its own (docs/decisions/product-apps.md): this one opens no home's pages, reads none of its keys and hands on a Home
+ * link it still receives (`forwardHomeLink`).
  */
 
 import {
@@ -26,7 +28,6 @@ import {
   type NearbyClaimStep,
   openDecision,
   type PasskeySignInOutcome,
-  type PersonalHomeSignIn,
   type PhoneSignInLink,
   pairingFingerprint,
   passkeyCopy,
@@ -50,21 +51,20 @@ import { AllWhombatsHost } from '../all/host';
 import { QUERY_CACHE_NAME } from '../data/queryPersist';
 import { deviceBox } from '../data/secureBoxNative';
 import { LookAround } from '../demo/LookAround';
-import type { HomeOnlyStart } from '../homeBoxApp/homeOnly';
-import { nativeHomeDevice } from '../homeBoxApp/native';
-import { holdHomePhoneTap, homeBoxOfPhoneTap } from '../homeBoxApp/notify';
-import { homePagesOver } from '../homeBoxApp/over';
 import { useI18n } from '../i18n';
 import {
   clearCloudStatusWidget,
   clearDepartingStatusWidget,
   switchActiveAppliance,
 } from '../live/statusWidget';
+import { forwardHomeLink } from '../navigation/homeForward';
 import { prefetchNavigation } from '../navigation/useNavigationPersistence';
 import { pickApplianceForPushTap } from '../push/elsewhere';
+import { loadLegacyHomeSenders, pushAddress } from '../push/elsewhereStore';
+import { secretHomePhonePushStore } from '../push/homePushStore';
+import { createTapRouter, tapAddress } from '../push/legacyTaps';
 import { phoneNotifications } from '../push/phoneNotifications';
 import { initialNotificationUrl, onNotificationTap } from '../push/taps';
-import { pushAddress } from '../push/useElsewhere';
 import { Screen } from '../ui/headers';
 import { Button, Loading } from '../ui/primitives';
 import { StartHold } from '../ui/StartHold';
@@ -81,7 +81,7 @@ import {
   knownCommunityBoxes,
 } from './CommunityApp';
 import { ConnectAiScreen } from './ConnectAi';
-import { awaitSession, type CloudSessionStore, cloudSessionStore } from './cloudSession';
+import { accountOnPhone, awaitSession, type CloudSessionStore, cloudSessionStore } from './cloudSession';
 import { COMMUNITY_REGISTRY, phoneCommunityText } from './community';
 import { APP_BUILD, CONTROL_URL, UI_ORIGINS } from './config';
 import { connectManagedAppliance } from './connectAppliance';
@@ -100,17 +100,14 @@ import {
   replaceEndpointKey,
 } from './env';
 import { documentTextFile } from './expoStores';
-import { HomeOnlyPages } from './HomeOnlyPages';
-import { signedInHomeLink, useSignedOutHomeLinks } from './homeLinkOpen';
-import { lastHomeStart, useOnlyHomesStart } from './homeStart';
+import { openHomeProduct } from './homeProductLink';
 import { appUrl, type IncomingLink } from './incoming';
 import type { KitPrinter } from './KitWays';
-import { keepPhoneLastBoxIn, notePhoneLastBox, readPhoneLastBox } from './lastBox';
 import { AccountWhombats, type JoinedWays, JoinedWhombats } from './ManageWhombats';
 import { unlockInSignedInAccount } from './MobilePersonalSignIn';
 import { MobileMigrationRoute } from './migration/MobileMigrationRoute';
 import { PhoneProgressScreen } from './PhoneSignInScreens';
-import { PASSKEY_NUDGE, PASSKEYS } from './passkeyEnv';
+import { PASSKEY_NUDGE, PASSKEYS, PERSONAL_LIST } from './passkeyEnv';
 import { type PhoneFrame, PhoneFrameContext } from './phoneFrame';
 import { wipeForAnotherAccount } from './phoneParts';
 import { accountPasskeyNext, type OpenPersonalEnroll, phonePasskeySignIn } from './phonePasskeySignIn';
@@ -145,6 +142,7 @@ import { preloadedStorage } from './stores';
 import { expoNativePush, pushStore } from './usePush';
 import { watchAppUpdates } from './watchAppUpdates';
 import { useYourPasskeySignIn } from './YourPasskeySignIn';
+import { whombatPeersOf } from './yourPasskey';
 
 type Route =
   | { name: 'appliances' }
@@ -177,8 +175,6 @@ type Route =
   | { name: 'deleteAccount' }
   /** After a scan of the computer's QR code: let this phone in to the Whombat it names (AP-530). */
   | { name: 'phone'; handoff: PhoneHandoff }
-  /** A Whombat Home without a Whombat: adding one, or a home none of the person's Whombats carries. */
-  | { name: 'homes'; start: HomeOnlyStart }
   /** Guided 4-step passkey setup / migration wizard. */
   | { name: 'migrate' }
   | { name: 'open' };
@@ -253,6 +249,7 @@ function shareSheetPrinter(dialogTitle: string): KitPrinter {
 /** What the app starts loading before its first screen (`startManagedApp`). */
 interface ManagedStart {
   env: ManagedEnvironment;
+  legacySenders: ReturnType<typeof loadLegacyHomeSenders>;
   /** The session kept for the next start (AP-921). */
   kept: CloudSessionStore;
   /** Control's answer about the cloud session: null is signed out; a rejection is no answer. */
@@ -284,7 +281,8 @@ export function startManagedApp(): ManagedStart {
   // Both are handled where they are awaited.
   check.catch(() => {});
   key.catch(() => {});
-  const s: ManagedStart = { env, kept, check, cached: kept.get(), key };
+  const legacySenders = loadLegacyHomeSenders(secretHomePhonePushStore(secureStore).senders());
+  const s: ManagedStart = { env, kept, check, cached: kept.get(), key, legacySenders };
   void s.cached.then((cloud) => {
     s.keptNow = cloud;
     if (cloud) readAhead(cloud);
@@ -321,6 +319,13 @@ export function ManagedUpdatePrompt() {
   return <AppUpdatePrompt control={startManagedApp().env.control} />;
 }
 
+async function readTapAddress(): Promise<string | null> {
+  const current = pushAddress.get();
+  if (current) return current;
+  const saved = await pushStore.get().catch(() => null);
+  return pushAddress.get() ?? saved?.address ?? expoNativePush.token();
+}
+
 export function ManagedApp() {
   const { rawLocale, tClient } = useI18n();
   const passkeyCopyHere = passkeyCopy(rawLocale);
@@ -333,15 +338,10 @@ export function ManagedApp() {
    * Community Whombats this phone joined with a link (AP-5471): no cloud account, so a registry of their own. The last
    * one used opens at start, before control answers (it has nothing to say about them).
    */
-  const communityRegistry = useMemo(() => {
-    keepPhoneLastBoxIn(storage());
-    return createRegistry(COMMUNITY_REGISTRY, storage());
-  }, []);
+  const communityRegistry = useMemo(() => createRegistry(COMMUNITY_REGISTRY, storage()), []);
   const [community, setCommunity] = useState<CommunityRoute | null>(() => {
     const last = communityRegistry.lastUsed();
-    return last && communityRegistry.get(last)?.enrolled && readPhoneLastBox()?.kind !== 'home'
-      ? { name: 'open' }
-      : null;
+    return last && communityRegistry.get(last)?.enrolled ? { name: 'open' } : null;
   });
   // The session kept from the last run first (AP-921), while control is asked. `unreachable`: control didn't answer at
   // start and nothing was kept — the saved sign-in stays; this is not a sign-out.
@@ -355,8 +355,6 @@ export function ManagedApp() {
   const [manageJoined, setManageJoined] = useState(false);
   // The demo world from the first screen (look-around.md); Leave comes back here.
   const [lookAround, setLookAround] = useState(false);
-  /** The Home-only pages without an account: a Whombat Home this phone adds or joined itself; the one used last at start. */
-  const [homes, setHomes] = useState<HomeOnlyStart | null>(() => lastHomeStart());
   const [verifying, setVerifying] = useState<string | null>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const taps = useMemo(() => createPushTaps(), []);
@@ -388,25 +386,45 @@ export function ManagedApp() {
   const cloudEpoch = useRef(0);
   /** Control's last answer about the session didn't come (offline, a timeout): asked again back in the app (AP-921). */
   const noAnswer = useRef(false);
+  const accountHere = useMemo(() => accountOnPhone(PERSONAL_LIST), []);
+  // The account check and the secure store read run together. Compare both before mounting another person's Inbox,
+  // even when a sign-in link or Control's answer came first. A newer sign-in supersedes any answer still waiting.
+  const acceptCloud = useCallback(
+    (session: ControlSession | null) => {
+      const epoch = ++cloudEpoch.current;
+      noAnswer.current = false;
+      void start.cached.then((saved) => {
+        if (epoch !== cloudEpoch.current) return;
+        if (accountHere.seen(session?.account.accountId ?? null, saved?.account.accountId) === 'another') {
+          void clearCloudStatusWidget(WhombatLive);
+          void wipeForAnotherAccount();
+        }
+        setCloud(session);
+      });
+    },
+    [start, accountHere],
+  );
   /**
    * Control's answer about the session (AP-921, AP-922): its session, or a definite signed-out. No answer (offline, a
    * timeout, control down) keeps a session that is shown; without one it is “Couldn’t reach Whombat”.
    */
-  const askCloud = useCallback((answer: Promise<ControlSession | null>) => {
-    const epoch = ++cloudEpoch.current;
-    return awaitSession(answer, {
-      answered(s) {
-        if (epoch !== cloudEpoch.current) return;
-        noAnswer.current = false;
-        setCloud(s);
-      },
-      unreachable() {
-        if (epoch !== cloudEpoch.current) return;
-        noAnswer.current = true;
-        setCloud((c) => (c && typeof c === 'object' ? c : 'unreachable'));
-      },
-    });
-  }, []);
+  const askCloud = useCallback(
+    (answer: Promise<ControlSession | null>) => {
+      const epoch = ++cloudEpoch.current;
+      return awaitSession(answer, {
+        answered(s) {
+          if (epoch !== cloudEpoch.current) return;
+          acceptCloud(s);
+        },
+        unreachable() {
+          if (epoch !== cloudEpoch.current) return;
+          noAnswer.current = true;
+          setCloud((c) => (c && typeof c === 'object' ? c : 'unreachable'));
+        },
+      });
+    },
+    [acceptCloud],
+  );
   const loadCloud = useCallback(() => {
     setCloud('loading');
     askCloud(env.control.session());
@@ -422,21 +440,12 @@ export function ManagedApp() {
     start.key.then(setKey, () => setKey('error'));
     return stop;
   }, [start, askCloud]);
-  // The session for the next start: kept while signed in, forgotten on a definite signed-out (AP-921).
-  const prevAccountId = useRef<string | null>(null);
+  // The session for the next start is forgotten only on a definite sign-out.
   useEffect(() => {
     if (cloud === null) {
-      prevAccountId.current = null;
       void start.kept.clear();
       void clearCloudStatusWidget(WhombatLive);
     } else if (typeof cloud === 'object') {
-      const nextAccountId = cloud.account.accountId;
-      if (prevAccountId.current && prevAccountId.current !== nextAccountId) {
-        void clearCloudStatusWidget(WhombatLive);
-        // Another account took this phone without a sign-out first: the last one's Whombats leave nothing behind.
-        void wipeForAnotherAccount();
-      }
-      prevAccountId.current = nextAccountId;
       void start.kept.set(cloud);
     }
   }, [cloud, start]);
@@ -456,11 +465,24 @@ export function ManagedApp() {
     setPhone((p) => ({ link, attempt: (p?.attempt ?? 0) + 1, error: null }));
   }, []);
 
-  // Links into the app: a magic link or the computer's sign-in code (signed in or not), a link for the signed-in
-  // tree, or a tapped notification (held until an appliance is open).
+  const routeTap = useMemo(
+    () =>
+      createTapRouter({
+        senders: start.legacySenders,
+        address: readTapAddress,
+        home: (box) => openHomeProduct({ screen: 'box', box }),
+        whombat(tap) {
+          taps.push(tap);
+          setTapped((cur) => ({ count: cur.count + 1, from: tap.from ?? null }));
+        },
+      }),
+    [start, taps],
+  );
+
+  // Home links and legacy household alerts go on to Home. Whombat taps wait for an open appliance.
   const onUrl = useCallback(
     (url: string | null) => {
-      if (!url) return;
+      if (!url || forwardHomeLink(url)) return;
       const got = appUrl(url, UI_ORIGINS);
       if (!got) return;
       if (got.kind === 'magic') {
@@ -468,26 +490,9 @@ export function ManagedApp() {
         setVerifying(got.token);
       } else if (got.kind === 'phone') startPhone(got.link);
       else if (got.kind === 'link') setLinkIn(got.link);
-      else {
-        const tap = got.tap;
-        const toWhombat = () => {
-          taps.push(tap);
-          setTapped((cur) => ({ count: cur.count + 1, from: tap.from ?? null }));
-        };
-        if (!tap.from) return toWhombat();
-        // A message from one of the person's Whombat Home boxes opens that Home box's pages, over what shows now.
-        void homeBoxOfPhoneTap(
-          nativeHomeDevice().push,
-          tap.from,
-          async () => pushAddress.get() ?? (await expoNativePush.token().catch(() => null)),
-        ).then((box) => {
-          if (!box) return toWhombat();
-          holdHomePhoneTap({ box, kind: tap.kind, ref: tap.ref });
-          if (!homePagesOver.open({ screen: 'box', box })) setHomes({ screen: 'box', box });
-        }, toWhombat);
-      }
+      else void routeTap(got.tap);
     },
-    [taps, startPhone],
+    [routeTap, startPhone],
   );
   useEffect(() => {
     phoneNotifications.showWhileOpen();
@@ -507,15 +512,6 @@ export function ManagedApp() {
     };
   }, [onUrl]);
 
-  // A Whombat Home's link with no account signed in: its own pages, over the joined Whombat shown now, else by themselves.
-  const takeLink = useCallback(() => setLinkIn(null), []);
-  useSignedOutHomeLinks(linkIn, {
-    showing: community?.name === 'open',
-    signedOut: cloud === null,
-    taken: takeLink,
-    openHomes: setHomes,
-  });
-
   // One request per one-use token, however often this runs.
   useEffect(() => {
     if (!verifying) return;
@@ -523,9 +519,7 @@ export function ManagedApp() {
     verifyOnce(env, verifying).then(
       (s) => {
         if (!live) return;
-        cloudEpoch.current++;
-        noAnswer.current = false;
-        setCloud(s);
+        acceptCloud(s);
         setVerifying(null);
       },
       () => live && setVerifyError(managedCopyHere.signIn.badLink),
@@ -533,7 +527,7 @@ export function ManagedApp() {
     return () => {
       live = false;
     };
-  }, [verifying, env, managedCopyHere.signIn.badLink]);
+  }, [verifying, env, managedCopyHere.signIn.badLink, acceptCloud]);
 
   // The code's token becomes this phone's cloud session (once per token); another account's replaces the one here.
   const redeeming = phone && !phone.error ? phone : null;
@@ -544,13 +538,11 @@ export function ManagedApp() {
     redeemPhoneToken(env.control, link.token).then(
       ({ session, handoffId }) => {
         if (!live) return;
-        cloudEpoch.current++;
-        noAnswer.current = false;
         setVerifying(null);
         if (session.orgs.length > 0) setHandoff({ handoffId, key: link.key, appliance: link.appliance });
         // No organization yet: nothing to let in; the computer stops waiting.
         else void env.control.reportPhoneHandoff(handoffId, { kind: 'signed_in' }).catch(() => {});
-        setCloud(session);
+        acceptCloud(session);
         setPhone(null);
       },
       (e) => live && setPhone((p) => (p === redeeming ? { ...p, error: redeemErrorOf(e) } : p)),
@@ -558,13 +550,16 @@ export function ManagedApp() {
     return () => {
       live = false;
     };
-  }, [redeeming, env]);
+  }, [redeeming, env, acceptCloud]);
 
   const signOut = useCallback(async () => {
     const capped = (work: Promise<void>) =>
       Promise.race([work.catch(() => {}), new Promise<void>((ok) => setTimeout(ok, 3000))]);
-    // Persist local sign-out (kept session and bearer token) before remote cleanup so a process kill mid-sign-out
-    // never reopens signed in; finish remote push removal and session revocation with the captured credentials.
+    // Persist local sign-out (your passkey's list, kept session and bearer token) before remote cleanup so a process
+    // kill mid-sign-out never reopens signed in or with the list; finish remote push removal and session revocation
+    // with the captured credentials.
+    cloudEpoch.current++;
+    accountHere.signingOut();
     await capped(start.kept.clear());
     const detached = env.detachControl
       ? await Promise.race([
@@ -580,27 +575,16 @@ export function ManagedApp() {
     await capped(clearCloudStatusWidget(WhombatLive));
     if (detached) await capped(detached.signOut());
     setCloud(null);
-  }, [env, start]);
+  }, [env, start, accountHere]);
 
-  // What is the person's, for the Account screen and a home's Settings, wherever they open.
+  // What is the person's, for the Account screen and Settings, wherever they open.
   const account = cloud && typeof cloud === 'object' ? cloud.account : null;
   const frame = useMemo<PhoneFrame>(
     () => ({
       account: account ? { email: account.email, control: env.control, signOut: () => void signOut() } : null,
-      onSignIn: () => {
-        setHomes(null);
-        setCloudSignIn(true);
-      },
+      onSignIn: () => setCloudSignIn(true),
     }),
     [account, env, signOut],
-  );
-  useEffect(() => {
-    if (community?.name === 'open') notePhoneLastBox(null);
-  }, [community?.name]);
-  // Signed out with only homes: the first one, once per run.
-  const onlyHomes = !homes && !community && !communityRegistry.list().some((a) => a.enrolled);
-  useOnlyHomesStart(cloud !== 'loading', cloud === null && onlyHomes, (box) =>
-    setHomes((now) => now ?? { screen: 'box', box }),
   );
 
   // Set up again after this phone was removed (AP-39): the revoked key is discarded and a new one made.
@@ -609,7 +593,7 @@ export function ManagedApp() {
   }, []);
 
   const runPasskey = useCallback(
-    async (openPersonalEnroll?: OpenPersonalEnroll, personalHome?: PersonalHomeSignIn) => {
+    async (openPersonalEnroll?: OpenPersonalEnroll) => {
       if (!key || key === 'error') return;
       let outcome: PasskeySignInOutcome;
       try {
@@ -620,7 +604,7 @@ export function ManagedApp() {
           (name) => setPasskeyOpening({ name }),
           rawLocale,
           openPersonalEnroll,
-          personalHome,
+          whombatPeersOf(communityRegistry),
         );
       } catch (error) {
         const code = passkeyErrorOf(error);
@@ -631,19 +615,17 @@ export function ManagedApp() {
       }
       if (outcome.kind === 'personal') return outcome.personal;
       const next = accountPasskeyNext(outcome, rawLocale);
-      cloudEpoch.current++;
-      noAnswer.current = false;
       setVerifying(null);
       setPasskeyNote(next.note);
       if (next.stop) setPasskeyStop(next.stop);
       if (next.oweNudge) PASSKEY_NUDGE.owe();
       pendingRoute.set(next.route);
       if (outcome.kind !== 'open') void clearCloudStatusWidget(WhombatLive);
-      setCloud(outcome.session);
+      acceptCloud(outcome.session);
       setPasskeyEpoch((n) => n + 1);
       return undefined;
     },
-    [env, key, rawLocale],
+    [env, key, rawLocale, communityRegistry, acceptCloud],
   );
   const openCommunity = (device: string) => {
     switchActiveAppliance(communityRegistry, WhombatLive, device);
@@ -670,8 +652,6 @@ export function ManagedApp() {
     registry: communityRegistry,
     fallback: runPasskey,
     onOpen: openCommunity,
-    // A sign-in that let this phone in at Home boxes only opens the first on its own pages.
-    onOpenHome: (box) => setHomes({ screen: 'box', box }),
   });
   const restartSignedIn = (route: Route) => {
     pendingRoute.set(route);
@@ -790,13 +770,6 @@ export function ManagedApp() {
         text={managedCopyHere.connection.unsupported}
       />
     );
-  // A Whombat Home needs no Whombat and no account: its pages, from the first screen, the joined list or a link.
-  if (!cloud && homes)
-    return (
-      <PhoneFrameContext.Provider value={frame}>
-        <HomeOnlyPages start={homes} control={null} name={null} onBack={() => setHomes(null)} />
-      </PhoneFrameContext.Provider>
-    );
   // A new install starts with “Join a Whombat” (LNK-44): no cloud sign-in is needed to use one. A phone signed in
   // through the cloud kept its session and never sees this; signing in that way stays one tap away.
   if (!cloud && !cloudSignIn && lookAround) return <LookAround onLeave={() => setLookAround(false)} />;
@@ -821,7 +794,6 @@ export function ManagedApp() {
         onAddress={communityEntry.onAddress}
         onSignIn={() => setCloudSignIn(true)}
         onLookAround={() => setLookAround(true)}
-        onHomes={setHomes}
         {...(PASSKEYS && { onYourPasskey: yourPasskey.run })}
       />
     );
@@ -872,8 +844,6 @@ export function ManagedApp() {
         joined={joined}
         note={passkeyNote}
         onNoteSeen={() => setPasskeyNote(null)}
-        homes={homes}
-        onHomesTaken={() => setHomes(null)}
         {...(PASSKEYS && { onPasskey: yourPasskey.run })}
       />
     </PhoneFrameContext.Provider>
@@ -901,8 +871,6 @@ function SignedIn({
   joined,
   note,
   onNoteSeen,
-  homes,
-  onHomesTaken,
   onPasskey,
 }: {
   env: ManagedEnvironment;
@@ -930,9 +898,6 @@ function SignedIn({
   /** What the list says after a passkey that couldn't open a Whombat. */
   note: string | null;
   onNoteSeen: () => void;
-  /** A Home box opened from a notification tap while signed in without an open Whombat. */
-  homes: HomeOnlyStart | null;
-  onHomesTaken: () => void;
   /** “Use a passkey” on Set up this device (PK-04): the same sign-in as the signed-out screen. */
   onPasskey?: () => Promise<void>;
 }) {
@@ -947,23 +912,12 @@ function SignedIn({
     if (handoff) return { name: 'phone', handoff };
     const pending = pendingRoute.take();
     if (pending) return pending;
-    const home = lastHomeStart();
-    if (home) return { name: 'homes', start: home };
     const last = registry.lastUsed();
     const known = last ? registry.get(last) : undefined;
     if (!known) return { name: 'appliances' };
     return known.enrolled ? { name: 'open' } : { name: 'pair', device: known.device };
   });
   const [, bump] = useState(0);
-  // A Whombat opening is the box used last; someone with only homes starts in theirs, once the phone's list is read.
-  useEffect(() => {
-    if (route.name === 'open') notePhoneLastBox(null);
-  }, [route.name]);
-  const [firstRoute] = useState(route);
-  const onlyHomes = firstRoute.name === 'appliances' && !registry.list().some((a) => a.enrolled);
-  useOnlyHomesStart(true, onlyHomes, (box) =>
-    setRoute((now) => (now === firstRoute ? { name: 'homes', start: { screen: 'box', box } } : now)),
-  );
 
   // Why the list opened in place of a Whombat (AP-696): shown until the list is left.
   const [gone, setGone] = useState<{ device: string; reason: GoneReason; name: string | null } | null>(null);
@@ -1000,10 +954,7 @@ function SignedIn({
     handledTap.current = tapped;
     if (route.name === 'open') return;
     let alive = true;
-    void pickApplianceForPushTap(registry, tappedFrom, async () => {
-      const saved = await pushStore.get().catch(() => null);
-      return pushAddress.get() ?? saved?.address ?? (await expoNativePush.token().catch(() => null));
-    }).then((target) => {
+    void pickApplianceForPushTap(registry, tappedFrom, () => tapAddress(readTapAddress)).then((target) => {
       if (!alive || !target) return;
       if (target.device !== registry.lastUsed()) switchActiveAppliance(registry, WhombatLive, target.device);
       setRoute({ name: 'open' });
@@ -1041,15 +992,6 @@ function SignedIn({
     setRoute({ name: 'phone', handoff });
   }, [handoff]);
 
-  // A Home box opened from a notification tap while signed in without an open Whombat.
-  const homesTaken = useRef(onHomesTaken);
-  homesTaken.current = onHomesTaken;
-  useEffect(() => {
-    if (!homes) return;
-    homesTaken.current();
-    setRoute({ name: 'homes', start: homes });
-  }, [homes]);
-
   // A link opened the app: a link that sets this phone up (checked against its pin first), a link naming an appliance
   // (MR-45) to that Whombat and then its path, a burrow page (AP-366) to the
   // Whombat last used and then its path (each link is used once).
@@ -1075,13 +1017,6 @@ function SignedIn({
       pushConnectReturn({ device: known.device, back: asStarted(linkIn.back, started), entry: linkIn.entry });
       return setRoute({ name: 'open' });
     }
-    // A Whombat Home's page or invite: its own pages, over the Whombat shown now, else by themselves.
-    if (linkIn.kind === 'home') {
-      const next = signedInHomeLink(linkIn);
-      // Over the Whombat shown now: it stays where it is.
-      if (next.name === 'homes') setRoute(next);
-      return;
-    }
     if (linkIn.kind === 'path') {
       const last = registry.lastUsed();
       const lastKnown = last ? registry.get(last) : undefined;
@@ -1090,6 +1025,8 @@ function SignedIn({
       links.push(linkIn.path);
       return setRoute({ name: 'open' });
     }
+    // A Whombat Home's link went on to Whombat Home before it got here (`forwardHomeLink`).
+    if (linkIn.kind !== 'appliance') return;
     const { device, path } = linkIn;
     const known = registry.get(device);
     const openIt = (k: KnownAppliance) => {
@@ -1173,6 +1110,10 @@ function SignedIn({
   };
   const toAppliances = () => setRoute({ name: 'appliances' });
   const toMigrate = () => setRoute({ name: 'migrate' });
+  const backToList = () => {
+    bump((n) => n + 1);
+    toAppliances();
+  };
   const onSignedInPasskey = PASSKEYS
     ? () =>
         unlockInSignedInAccount({
@@ -1185,12 +1126,9 @@ function SignedIn({
             joined.registry.setLastUsed(null);
             openKnown(k);
           },
-          onOpenedHome: (box) => setRoute({ name: 'homes', start: { screen: 'box', box } }),
+          // A home opens in Whombat Home: here the list shows what the passkey opened.
           onIdentityChanged: (device) => setRoute({ name: 'identityChanged', device }),
-          onDone: () => {
-            bump((n) => n + 1);
-            toAppliances();
-          },
+          onDone: backToList,
           ...(onPasskey && { fallback: onPasskey }),
         })
     : onPasskey;
@@ -1228,21 +1166,11 @@ function SignedIn({
         note={note}
         onOpenDirectory={open}
         onOpenKnown={openKnown}
-        onOpenHome={(start) => setRoute({ name: 'homes', start })}
         onMigrate={toMigrate}
         onForgotten={() => setGone(null)}
         onClaim={(found) => setRoute(found ? { name: 'claim', found } : { name: 'claim' })}
         onDeleteAccount={() => setRoute({ name: 'deleteAccount' })}
         onSignOut={signOut}
-      />
-    );
-  if (route.name === 'homes')
-    return (
-      <HomeOnlyPages
-        start={route.start}
-        control={env.control}
-        name={cloud.account.name ?? null}
-        onBack={toAppliances}
       />
     );
   if (route.name === 'deleteAccount')

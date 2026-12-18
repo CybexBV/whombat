@@ -77,19 +77,18 @@ describe('Places (phone-shell-final.md)', () => {
     ]);
   });
 
-  it('shows Home only while a Home box is paired, after Automations and before Files, opening its page', () => {
-    expect(sheetPlaces({ servers: false, connections: true })).not.toContain('home');
-    expect(sheetPlaces({ servers: false, connections: true, home: false })).not.toContain('home');
-    const shown = sheetPlaces({ servers: false, connections: true, home: true });
-    expect(shown.slice(shown.indexOf('automations'), shown.indexOf('automations') + 3)).toEqual([
+  it('has no Whombat Home place: Home is an app of its own, and its pages are none of Whombat’s', () => {
+    const all = sheetPlaces({ servers: true, connections: true, feedback: true, finance: true });
+    expect(all).not.toContain('home');
+    expect(PLACES).not.toContain('home');
+    for (const screen of ['Home', 'HomeRoom', 'HomeDevice', 'HomeBox', 'HomeMapping'])
+      expect(placeOfScreen(screen)).toBeNull();
+    // Automations is followed by Finance, then Files, with nothing of Home between them.
+    expect(all.slice(all.indexOf('automations'), all.indexOf('automations') + 3)).toEqual([
       'automations',
-      'home',
+      'finance',
       'files',
     ]);
-    expect(placeRoute('home', 'Chat')).toEqual({ kind: 'page', name: 'Home', params: { back: 'Chat' } });
-    for (const screen of ['Home', 'HomeRoom', 'HomeDevice'] as const)
-      expect(placeOfScreen(screen)).toBe('home');
-    expect(placeLine('home', 'Neo')).toBeTruthy();
   });
 
   it('opens Finance as a page from Places, only while the phone shows it, before Files', () => {

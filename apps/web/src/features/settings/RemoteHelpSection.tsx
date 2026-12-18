@@ -17,14 +17,14 @@ import {
 import { type RemoteHelpModel, useRemoteHelp } from '@whombat/client/react';
 import { Eye, SquareTerminal, Wrench } from 'lucide-react';
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
-import { useAppServices } from '../../app/providers';
+import { useAppServices } from '../../app/appServicesContext';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { StatusDot } from '../../components/StatusDot';
-import { REMOTE_HELP_TEXT, REMOTE_HELP_WORDS } from '../../i18n/clientWords';
+import { REMOTE_HELP_TEXT, REMOTE_HELP_WORDS } from '../../i18n/clientWords/managed';
 import { currentLocale } from '../../i18n/provider';
 import { saveBlob } from '../../lib/saveBlob';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';

@@ -1,0 +1,7 @@
+/* Whombat Home's logo: the package draws it in `--logo`; this only holds it in its row. Tokens only. */
+
+.brand {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}

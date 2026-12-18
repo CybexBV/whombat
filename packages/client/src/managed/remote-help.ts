@@ -25,7 +25,9 @@ import {
 import { interpolate } from '@whombat/core/i18n';
 import { daysAgo, formatClock, formatDate } from '@whombat/core/text';
 import {
+  HOSTED_APP_RP_ID,
   passkeyRemoteHelpChallengeBase64url,
+  personalPasskeyRpIdFor,
   type RemoteHelpStep,
   type RemoteHelpVisit,
   remoteHelpTranscriptName,
@@ -141,7 +143,10 @@ export function remoteHelpApi(
       const me = s.status === 'open' ? s.info.account?.id : null;
       if (!me) return null;
       try {
-        const here = (rpId: string | undefined) => (where.boxHost ? rpId === where.boxHost : !rpId);
+        // A shared passkey names its domain explicitly. Older keys name the box host or omit the hosted domain.
+        const domain = where.boxHost ? personalPasskeyRpIdFor(where.boxHost) : HOSTED_APP_RP_ID;
+        const here = (rpId: string | undefined) =>
+          rpId === domain || (where.boxHost ? rpId === where.boxHost : !rpId);
         return (await sessionOps.passkeysList(session)).passkeys.some(
           (p) => p.accountId === me && here(p.rpId),
         );

@@ -1,14 +1,22 @@
 import type { MessageValue } from '@whombat/core/i18n';
 import type { EN } from './en';
+import { ACCOUNT_DELETE_NL } from './messages/accountDelete';
 import { DATA_NL } from './messages/data';
 import { FINANCE_NL } from './messages/finance';
 import { FINANCE_CHAT_NL } from './messages/financeChat';
 import { FINANCE_INVOICES_NL } from './messages/financeInvoices';
 import { FINANCE_PAYMENTS_NL } from './messages/financePayments';
 import { FINANCE_TODO_NL } from './messages/financeTodo';
+import { HOME_APP_NL } from './messages/homeApp';
 import { HOME_BOX_APP_NL } from './messages/homeBoxApp';
+import { HOME_ENTRY_NL } from './messages/homeEntry';
+import { HOME_INBOX_NL } from './messages/homeInbox';
+import { HOME_LINK_NL } from './messages/homeLink';
+import { HOME_RECOVER_NL } from './messages/homeRecover';
+import { HOME_SIGN_IN_NL } from './messages/homeSignIn';
 import { HOME_WIDGET_NL } from './messages/homeWidget';
 import { MEMBERS_NL } from './messages/members';
+import { PRODUCT_NAV_NL } from './messages/productNav';
 import { SCREENS_NL } from './messages/screens';
 import { SETTINGS_NL } from './messages/settings';
 
@@ -22,7 +30,15 @@ export const NL = {
   ...FINANCE_PAYMENTS_NL,
   ...FINANCE_INVOICES_NL,
   ...HOME_BOX_APP_NL,
+  ...HOME_APP_NL,
   ...HOME_WIDGET_NL,
+  ...HOME_ENTRY_NL,
+  ...HOME_LINK_NL,
+  ...PRODUCT_NAV_NL,
+  ...HOME_INBOX_NL,
+  ...HOME_SIGN_IN_NL,
+  ...HOME_RECOVER_NL,
+  ...ACCOUNT_DELETE_NL,
   ...FINANCE_CHAT_NL,
   'language.saveFailed': 'De taal is niet opgeslagen. Probeer het opnieuw.',
   'language.needsUpdate':
@@ -397,7 +413,6 @@ export const NL = {
   'places.line.servers': 'Je servers en hoe ze erbij staan',
   'places.line.connections': 'Wat er gekoppeld is en hoe het ervoor staat',
   'places.line.automations': 'Plannen en schema’s',
-  'places.line.home': 'Kamers, apparaten en energie thuis',
   'home.chartBoth': 'Beide',
   'home.dayLeft': 'nog {count}',
   'places.line.files': 'Bestanden die in je gesprekken zijn gedeeld',

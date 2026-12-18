@@ -3,10 +3,13 @@ import {
   appChannelOf,
   currentAppChannel,
   noteBoxChannel,
+  noteHomeChannel,
   onAppChannel,
   readBoxChannels,
   withBoxChannel,
 } from './appChannel';
+
+vi.mock('../product', () => ({ IS_HOME: false, PRODUCT: 'whombat', APP_ID: 'com.whombat.mobile' }));
 
 function memory() {
   const data = new Map<string, string>();
@@ -22,6 +25,13 @@ describe('the app channel', () => {
     expect(appChannelOf({})).toBe('production');
     expect(appChannelOf({ account: { a: 'production' } })).toBe('production');
     expect(appChannelOf({ account: { a: 'production' }, community: { c: 'development' } })).toBe('beta');
+  });
+
+  it('ignores a Home channel even if the same storage has a Home record', () => {
+    const storage = memory();
+    storage.setItem('whombat.home-beta', JSON.stringify(['a']));
+    noteHomeChannel('a', 'beta');
+    expect(currentAppChannel(storage)).toBe('production');
   });
 
   it('forgets Whombats that left the registry, and writes nothing when nothing changed', () => {

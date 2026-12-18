@@ -8,7 +8,7 @@ export default defineConfig(
       test: {
         globalSetup: ['../../scripts/vitest-temp-root.ts'],
         name: '@whombat/box-link',
-        include: ['src/**/*.test.ts'],
+        include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
       },
     }),
   ),

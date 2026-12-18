@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import type { ControlApi } from '@whombat/client/managed';
 import { describe, expect, it, vi } from 'vitest';
 import { MOBILE_TEXT } from '../../features/mobile/copy';
+import { MOBILE_HOME_TEXT } from '../../features/mobile/homeCopy';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
 /** A box's services: a Whombat open, with control behind it. */
@@ -51,6 +52,27 @@ describe('/mobile (AP-521) and Settings → Phone app (settings-phone-link.md SP
     const app = renderApp('/mobile', services);
     expect(await screen.findByRole('heading', { name: 'Phone app', level: 1 })).toBeTruthy();
     expect(app.location()).toBe('/settings?tab=security&part=phone');
+  });
+
+  it('with a Whombat open, /mobile?app=home stays Home’s page: a code for the Home app that names no Whombat', async () => {
+    const services = fixtureServices();
+    const control = {
+      createPhoneHandoff: vi.fn(async () => ({
+        handoffId: 'ph_0123456789',
+        token: 'token_token_token_token_1',
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      })),
+      phoneHandoff: vi.fn(() => new Promise(() => {})),
+      androidDownload: vi.fn(async () => null),
+    } as unknown as ControlApi;
+    services.managed = managedServices(control);
+    const app = renderApp('/mobile?app=home', services);
+    expect(await screen.findByRole('heading', { name: MOBILE_HOME_TEXT.title, level: 1 })).toBeTruthy();
+    expect(app.location()).toBe('/mobile?app=home');
+    expect(await screen.findByRole('img', { name: MOBILE_HOME_TEXT.signIn.qrLabel })).toBeTruthy();
+    expect(control.createPhoneHandoff).toHaveBeenCalledWith({ app: 'home' });
+    expect(control.androidDownload).toHaveBeenCalledWith(undefined, { app: 'home' });
+    expect(screen.queryByText(/Burrow HQ/)).toBeNull();
   });
 
   it('without a Whombat open, /mobile keeps its own page', async () => {

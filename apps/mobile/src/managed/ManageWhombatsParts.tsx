@@ -1,14 +1,13 @@
 /**
- * The pieces Your Whombats and Your homes share on the phone's Manage page: a tone's colour, the 44dp square button,
- * the ⋯ menu (iOS's own on an iPhone, a sheet elsewhere), a box's name typed in its row, what a box just said of its
- * health, and the one Add a box row that opens the choice of a Whombat or a Whombat Home in place.
+ * The pieces of the phone's Manage page: a tone's colour, the 44dp square button, the ⋯ menu (iOS's own on an iPhone,
+ * a sheet elsewhere), a Whombat's name typed in its row, what a Whombat just said of its health, and the Add a Whombat
+ * row.
  */
-import { homeBoxAppWords } from '@whombat/client/home-box-app';
 import { type HealthWord, homeText } from '@whombat/client/managed';
+import { unifiedWords } from '@whombat/client/unified';
 import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 import type { NativeMenuSpec } from '../data/nativeMenu';
-import { AddBoxOption } from '../homeBoxApp/AddBoxChoice';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
 import { TextInput } from '../theme/TextInput';
@@ -198,28 +197,11 @@ export function NameEdit({
   );
 }
 
-/**
- * Add a box, on a dashed row: a tap opens the choice in place, a Whombat or a Whombat Home. Where the phone can't add
- * a home here, the row adds a Whombat at once. `quiet` for a person with only homes: one calm row at the end.
- */
-export function AddBoxRow({
-  onWhombat,
-  onHome,
-  open: openAtFirst = false,
-  hint,
-}: {
-  onWhombat: () => void;
-  onHome: (() => void) | null;
-  /** The choice shows from the start (nothing to list yet: adding a box is the page). */
-  open?: boolean;
-  hint: string;
-}) {
+/** Add a Whombat, on a dashed row: the page's lead with nothing to list, else its quiet last row. */
+export function AddBoxRow({ onWhombat, hint }: { onWhombat: () => void; hint: string }) {
   const theme = useTheme();
   const { rawLocale } = useI18n();
-  const w = homeText(rawLocale);
-  const words = homeBoxAppWords(rawLocale).addBox;
-  const [choosing, setChoosing] = useState(openAtFirst);
-  const choose = onHome !== null;
+  const label = unifiedWords(rawLocale).switcher.add;
   return (
     <View
       style={{
@@ -231,12 +213,11 @@ export function AddBoxRow({
       }}
     >
       <Touchable
-        onPress={choose ? () => setChoosing((v) => !v) : onWhombat}
+        onPress={onWhombat}
         feedback="wash"
         accessibilityRole="button"
-        accessibilityLabel={w.add}
+        accessibilityLabel={label}
         accessibilityHint={hint}
-        {...(choose && { accessibilityState: { expanded: choosing } })}
         testID="manage-add"
         style={{
           minHeight: 70,
@@ -262,19 +243,13 @@ export function AddBoxRow({
         </View>
         <View style={{ flex: 1, gap: 2 }}>
           <Text size={15} weight={500}>
-            {w.add}
+            {label}
           </Text>
           <Text size={13} color={theme.colors.mut}>
             {hint}
           </Text>
         </View>
       </Touchable>
-      {choose && choosing ? (
-        <View accessibilityLabel={words.lead}>
-          <AddBoxOption title={words.whombat} line={words.whombatLine} onPress={onWhombat} inset={18} />
-          <AddBoxOption home title={words.home} line={words.homeLine} onPress={onHome} inset={18} />
-        </View>
-      ) : null}
     </View>
   );
 }

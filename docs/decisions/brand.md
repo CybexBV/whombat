@@ -59,13 +59,13 @@ usage rules).
   share an arch. Both have an outlined Bricolage Grotesque name and use the same ink and paper.
   The artwork fills 68% of a tile’s width, including the visible 72 dp of an Android launcher icon.
   At 32 px and below the small symbols keep the eyes and nose or the round window and open doorway.
-  Each draws as one even-odd path in `@whombat/brand`. The app shared by both products keeps the wombat.
+  Each draws as one even-odd path in `@whombat/brand`. Each app uses its own portrait.
   Home has its own mark on its pages, box entries, widgets and alerts. Personal box initials and agent
   pictures still tell individual Whombats apart. The logo package overrides older marks in the screen mocks.
-  The export script renders both sets of files for `/brand`, the shared app icons, email and web previews.
+  The export script renders both sets of files for `/brand`, the two apps’ icons, email and web previews.
   The Home box carries the Home artwork offline for its own screen and installer.
 
 - **BR-13 Whombat uses the revised Option C face.** John chose the tilted head with the smile centred
-  under the nose. The shared app uses that face, including on both the regular and themed Android
+  under the nose. The Whombat app uses that face, including on both the regular and themed Android
   launcher icons. Small symbols at 32 px and below use larger eyes and a simple nose without the smile.
   The Home house, both wordmarks, colours and 68% icon width stay the same.

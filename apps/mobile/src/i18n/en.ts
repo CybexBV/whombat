@@ -1,12 +1,20 @@
+import { ACCOUNT_DELETE_EN } from './messages/accountDelete';
 import { DATA_EN } from './messages/data';
 import { FINANCE_EN } from './messages/finance';
 import { FINANCE_CHAT_EN } from './messages/financeChat';
 import { FINANCE_INVOICES_EN } from './messages/financeInvoices';
 import { FINANCE_PAYMENTS_EN } from './messages/financePayments';
 import { FINANCE_TODO_EN } from './messages/financeTodo';
+import { HOME_APP_EN } from './messages/homeApp';
 import { HOME_BOX_APP_EN } from './messages/homeBoxApp';
+import { HOME_ENTRY_EN } from './messages/homeEntry';
+import { HOME_INBOX_EN } from './messages/homeInbox';
+import { HOME_LINK_EN } from './messages/homeLink';
+import { HOME_RECOVER_EN } from './messages/homeRecover';
+import { HOME_SIGN_IN_EN } from './messages/homeSignIn';
 import { HOME_WIDGET_EN } from './messages/homeWidget';
 import { MEMBERS_EN } from './messages/members';
+import { PRODUCT_NAV_EN } from './messages/productNav';
 import { SCREENS_EN } from './messages/screens';
 import { SETTINGS_EN } from './messages/settings';
 
@@ -20,7 +28,15 @@ export const EN = {
   ...FINANCE_PAYMENTS_EN,
   ...FINANCE_INVOICES_EN,
   ...HOME_BOX_APP_EN,
+  ...HOME_APP_EN,
   ...HOME_WIDGET_EN,
+  ...HOME_ENTRY_EN,
+  ...HOME_LINK_EN,
+  ...PRODUCT_NAV_EN,
+  ...HOME_INBOX_EN,
+  ...HOME_SIGN_IN_EN,
+  ...HOME_RECOVER_EN,
+  ...ACCOUNT_DELETE_EN,
   ...FINANCE_CHAT_EN,
   'language.saveFailed': 'The language didn’t save. Try again.',
   'language.needsUpdate':
@@ -390,7 +406,6 @@ export const EN = {
   'places.line.servers': 'Your servers and how they are',
   'places.line.connections': 'What’s connected and how it is',
   'places.line.automations': 'Plans and schedules',
-  'places.line.home': 'Rooms, devices and energy at home',
   // Whombat Home's section on the phone: a chart's one label where Home's and Home Assistant's lines end on the same
   // value, and a Compare day's short count where the week is seven narrow days.
   'home.chartBoth': 'Both',

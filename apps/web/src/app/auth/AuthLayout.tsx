@@ -1,12 +1,15 @@
 import type { FigureName } from '@whombat/avatars/figures';
 import { WhombatAvatar } from '@whombat/avatars/react';
 import { WhombatLogo } from '@whombat/brand/logo';
+import type { AppProduct } from '@whombat/protocol/session';
 import type { ReactNode } from 'react';
 import { DustyFigure } from '../../components/DustyFigure';
+import { isHomeProductPath, openedFromHome } from '../../features/homeBoxApp/homeOnlyPath';
 import ob from '../../features/onboarding/OnboardingScreen.module.css';
 import { LanguageSwitch } from '../../i18n/LanguageSwitch';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './AuthLayout.module.css';
+import { HOME_APP_ICON, HomeBrand } from './HomeBrand';
 
 /** A step of a setup this page is part of, in the aside, as onboarding shows them. */
 export interface AuthStep {
@@ -29,20 +32,39 @@ export interface AuthLayoutProps {
    * problem). Decorative: the page's words say what it is.
    */
   figure?: FigureName;
+  /**
+   * The product the page belongs to. Whombat Home's pages carry its name and its icon, never Whombat's logo or Dusty
+   * (Whombat's assistant, whom Home doesn't have). Absent: the product the address says.
+   */
+  product?: AppProduct;
   children?: ReactNode;
+}
+
+/**
+ * The product a page's address belongs to: Whombat Home's own pages and sign-in links (`/homebox…`, `/home/…`), and a
+ * page both share opened from Home (`?app=home`: adding by code, the account, the phone page); else Whombat.
+ */
+export function productOfAddress(pathname: string, search: string): AppProduct {
+  return isHomeProductPath(pathname) || openedFromHome(search) ? 'home' : 'whombat';
+}
+
+function productHere(): AppProduct {
+  if (typeof window === 'undefined') return 'whombat';
+  return productOfAddress(window.location.pathname, window.location.search);
 }
 
 /**
  * Frame for the pages outside a burrow (sign-in, magic-link landing, mobile info). Not mocked: it
  * follows the onboarding screen — side aside with the logo and Dusty's tip, a centred column with a
- * mono kicker, a 44px title and a 17px sub.
+ * mono kicker, a 44px title and a 17px sub. Whombat Home's pages have Home's name and its icon in the aside.
  */
-export function AuthLayout({ kicker, title, sub, tip, steps, figure, children }: AuthLayoutProps) {
+export function AuthLayout({ kicker, title, sub, tip, steps, figure, product, children }: AuthLayoutProps) {
   const { t } = useWebI18n();
+  const home = (product ?? productHere()) === 'home';
   return (
-    <div className={styles.page}>
+    <div className={styles.page} data-product={home ? 'home' : 'whombat'}>
       <aside className={styles.aside}>
-        <WhombatLogo variant="lockup" height={23} label="Whombat" />
+        {home ? <HomeBrand /> : <WhombatLogo variant="lockup" height={23} label="Whombat" />}
         {steps?.length ? (
           <ol
             className={`${ob.steps} ${styles.stepList}`}
@@ -72,7 +94,13 @@ export function AuthLayout({ kicker, title, sub, tip, steps, figure, children }:
             ))}
           </ol>
         ) : null}
-        {figure ? (
+        {home ? (
+          // Home's tip comes from Home itself: its app icon where Whombat's pages show Dusty.
+          <div className={styles.tip}>
+            <img className={styles.tipHome} src={HOME_APP_ICON} alt="" width={64} height={64} />
+            <p className={styles.bubble}>{tip}</p>
+          </div>
+        ) : figure ? (
           // The aside is too narrow for the bubble beside a standing Dusty: it sits above him, its corner at his head.
           <div className={styles.tipStanding}>
             <p className={styles.bubble}>{tip}</p>

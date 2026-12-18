@@ -122,13 +122,15 @@ try {
       writeFileSync(`${base}-rounded.svg`, square(product, color, ICON_FRACTION, brandColors[tone], true));
       for (const size of [512, 1024]) writeFileSync(`${base}-${size}.png`, await png(tile, size));
     }
-    const tile = square(product, paper, ICON_FRACTION, ink);
-    writeFileSync(join(web, home ? 'home-192.png' : 'icon-192.png'), await png(tile, 192));
+    // Home's app and web install icons and its push badge are its own app's: `export-home-icons.ts` writes them.
+    if (!home) {
+      writeFileSync(join(web, 'icon-192.png'), await png(square(product, paper, ICON_FRACTION, ink), 192));
+      writeFileSync(
+        join(web, 'badge-96.png'),
+        await png(square(product, '#fff', 0.84, undefined, false, true), 96),
+      );
+    }
     writeFileSync(join(web, home ? 'home-favicon.svg' : 'favicon.svg'), faviconSvg(brandColors, product));
-    writeFileSync(
-      join(web, home ? 'home-badge-96.png' : 'badge-96.png'),
-      await png(square(product, '#fff', 0.84, undefined, false, true), 96),
-    );
     writeFileSync(
       join(drawable, home ? 'whombat_home_widget_logo.xml' : 'whombat_widget_logo.xml'),
       androidSmallIconXml(product, true),

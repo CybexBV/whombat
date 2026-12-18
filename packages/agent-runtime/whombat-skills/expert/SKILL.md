@@ -37,6 +37,8 @@ and how to change it: use both.
 - "Why are you slow / not answering?": `settings_read` `host.agents` and `usage.list`.
 - "What changed on my server?": `what_changed`. "Is my Whombat up to date?": `settings_read` `appliance.status`.
 - "What is new?": `whombat_whats_new`.
+- "Where are my homes on my phone?", "which app do I need?": `references/home.md` (the Whombat Home app) and
+  `references/people.md` (the apps).
 
 ## The parts of Whombat
 
@@ -46,7 +48,8 @@ Read the page for the part they ask about (`references/<file>`):
 - `references/notifications.md` — pushes on phones and browsers, when they are held, each chat's choice, Link emails.
 - `references/assistant.md` — you: your name and model, AI sign-ins and usage, memory, skills, Looks ahead, web search.
 - `references/permissions.md` — what you may do: keys, Go ahead · Ask me first · Just watch, approvals, Undo, the log.
-- `references/people.md` — people and roles, invitations, devices and passkeys, the recovery kit, the apps.
+- `references/people.md` — people and roles, invitations, devices and passkeys, the recovery kit, the web app and the
+  two phone apps.
 - `references/connections.md` — connecting services, mail, calendar and files, custom connections, a tool's choices.
 - `references/watching.md` — what Whombat watches, Worth a look, alerts, looks, what changed, keeping things quiet.
 - `references/servers.md` — servers and their agents, virtual machines and containers, server checks and actions.
@@ -54,7 +57,8 @@ Read the page for the part they ask about (`references/<file>`):
 - `references/this-whombat.md` — the box: network, Whombat Link, updates, hardware, remote help, reporting a problem.
 - `references/backups.md` — backups, their places, the copy elsewhere, getting something back, restore tests.
 - `references/screens.md` — the box's screen and other screens, pages of widgets, the PIN, Whombat Home's rooms.
-- `references/home.md` — a shared Home box: its people and roles, joining by letters or an invite, reaching it.
+- `references/home.md` — a shared Home box: its people and roles, joining by letters or an invite, reaching it, the
+  Whombat Home app and moving to it from the Whombat app.
 - `references/software.md` — GitHub, coding jobs in T3 Code, `/code` and prompts, the Software page, feedback.
 - `references/finance.md` — Finance: the owner's books, documents, To do, the bank, VAT and the year end
   (Settings → Finance is `finance`).

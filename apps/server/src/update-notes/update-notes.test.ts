@@ -4,7 +4,7 @@
  */
 import { UPDATE_NOTE_MAX, type UpdateNoteFacts } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { changelogBetween, headingDate, parseChangelog, releaseDate } from './changelog';
+import { changelogBetween, headingDate, parseChangelog, releaseDate, whombatPoint } from './changelog';
 import {
   boxChanges,
   cleanNote,
@@ -87,6 +87,44 @@ describe('the changelog between two releases', () => {
       '27 November 2026',
     ]);
     expect(changelogBetween(days, 'whombat-20261127.1', 'not-a-release')).toEqual([]);
+  });
+});
+
+describe('the changelog’s points for Whombat and for Home', () => {
+  const days = parseChangelog(`# What's new in Whombat
+
+## 18 December 2026
+
+- [Home] Scenes can dim the lights slowly.
+- [Whombat and Home] Your passkey opens both
+  apps.
+- [Whombat] Servers show their disks.
+- [Beta] Tags that name no app stay as written.
+
+## 17 December 2026
+
+- [Whombat Home] Cameras show live pictures.
+`);
+
+  it('tells Whombat’s points and the shared ones without their tags, never one about Home alone', () => {
+    expect(whombatPoint('[Home] Scenes.')).toBeNull();
+    expect(whombatPoint('[Both] Sign-in.')).toBe('Sign-in.');
+    expect(whombatPoint('Chats load faster.')).toBe('Chats load faster.');
+    expect(days.map((d) => d.points)).toEqual([
+      [
+        'Your passkey opens both apps.',
+        'Servers show their disks.',
+        '[Beta] Tags that name no app stay as written.',
+      ],
+      [],
+    ]);
+  });
+
+  it('leaves a day with only Home’s points out of an update’s note', () => {
+    expect(changelogBetween(days, 'whombat-20261217.1', 'whombat-20261218.1').map((d) => d.day)).toEqual([
+      '18 December 2026',
+    ]);
+    expect(changelogBetween(days, null, 'whombat-20261217.2')).toEqual([]);
   });
 });
 

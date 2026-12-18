@@ -55,7 +55,7 @@ import { type ReactNode, useId, useMemo, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalTitle } from '../../components/Modal';
-import { useLocaleWords } from '../../i18n/words';
+import { useLocaleWords } from '../../i18n/localeWords';
 import c from './HomeControls.module.css';
 import op from './HomeOperationReview.module.css';
 import styles from './HomeSection.module.css';

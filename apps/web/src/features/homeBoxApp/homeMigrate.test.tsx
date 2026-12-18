@@ -19,9 +19,12 @@ import { useHomeOverview } from '@whombat/client/home-box/react';
 import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
 import type { HomeConnection } from '@whombat/client/home-box-app';
 import {
+  askHomeMoveLook,
+  forgetHomeMoveLook,
   homeEntitiesWords,
   homeLedgerWords,
   homeMaintenanceReviewWords,
+  homeMoveFileWords,
   homeMoveFill,
   homeMoveWords,
 } from '@whombat/client/home-box-app';
@@ -38,16 +41,18 @@ import { HomeMigratePage } from './HomeMigratePage';
 import { HomeMigrateCard } from './HomeMigrateParts';
 
 const W = homeMoveWords('en');
+const FW = homeMoveFileWords('en');
 
 // The made-up Whombat can offer only the Home Assistants it can't use (`world.noneWorks`), or a second one that works
-// (`world.twoWork`).
-const world = vi.hoisted(() => ({ noneWorks: false, twoWork: false }));
+// (`world.twoWork`). `world.candidates` counts how often the move asked a Whombat for them.
+const world = vi.hoisted(() => ({ noneWorks: false, twoWork: false, candidates: 0 }));
 vi.mock('@whombat/client/home-box-app/fake', async (load) => {
   const fake = await load<typeof import('@whombat/client/home-box-app/fake')>();
   return {
     ...fake,
     fakeWhombatHomeCall: (...args: Parameters<typeof fake.fakeWhombatHomeCall>) => {
       const answer = fake.fakeWhombatHomeCall(...args);
+      if (args[1] === 'ha.candidates') world.candidates++;
       if (!(world.noneWorks || world.twoWork) || args[1] !== 'ha.candidates' || !answer.ok) return answer;
       const { candidates } = answer.output as { candidates: { test: { state: string } }[] };
       if (world.noneWorks)
@@ -76,6 +81,8 @@ function services(as: 'owner' | 'admin' | 'member', migration: FakeMigrationScen
 afterEach(() => {
   world.noneWorks = false;
   world.twoWork = false;
+  world.candidates = 0;
+  forgetHomeMoveLook();
   localStorage.removeItem(HOME_MIGRATION_FIXTURE_KEY);
   localStorage.removeItem('whombat:fixture-home-api');
 });
@@ -267,6 +274,13 @@ const shown = (text: string) => (document.body.textContent ?? '').includes(text)
 
 const NO_WHOMBATS: readonly never[] = [];
 
+/** The person picked their Home Assistant through one of their Whombats on this Home box, before the page drew. */
+function Asked() {
+  const here = useHomeBoxHere();
+  useState(() => here && askHomeMoveLook(here.box));
+  return null;
+}
+
 /**
  * The person's Whombats as a page opens before their sessions do: none answers and the app still looks, until the test
  * calls `connect`, or `none` (no Whombat of theirs answers after all). `Late` goes before the page, as it changes the
@@ -308,6 +322,10 @@ describe('Connect and Bring in', () => {
     const user = userEvent.setup();
     page('owner', 'not_started');
     await found('[data-home-migrate-step="connect"]');
+    // It opens on the address and a token, and asks the person's Whombats nothing until they pick one of theirs.
+    await found('[data-home-migrate-ha-url]');
+    expect(world.candidates).toBe(0);
+    await user.click(await found('[data-home-migrate-from-whombats]'));
     // The one that works is chosen by itself, with no radio; the one that can't be used says why.
     await found('[data-home-migrate-ha-state="works"]');
     const cant = await found('[data-home-migrate-ha-state="cant_use"]');
@@ -341,6 +359,7 @@ describe('Connect and Bring in', () => {
     world.twoWork = true;
     page('owner', 'not_started');
     await found('[data-home-migrate-step="connect"]');
+    await user.click(await found('[data-home-migrate-from-whombats]'));
     await waitFor(() =>
       expect(document.querySelectorAll('[role="radio"][data-home-migrate-ha-state="works"]')).toHaveLength(2),
     );
@@ -356,9 +375,11 @@ describe('Connect and Bring in', () => {
   });
 
   it('lists the Home Assistants none of which can be used, with Test again, the address and no Continue', async () => {
+    const user = userEvent.setup();
     world.noneWorks = true;
     page('owner', 'not_started');
     await found('[data-home-migrate-step="connect"]');
+    await user.click(await found('[data-home-migrate-from-whombats]'));
     const cant = await found('[data-home-migrate-ha-state="cant_use"]');
     // Each says why; none can be chosen, and nothing goes on from here.
     expect(cant.textContent).toContain(W.connect.notAdmin.split('{')[0]);
@@ -376,6 +397,7 @@ describe('Connect and Bring in', () => {
       <>
         <late.Late />
         <InHomeBox>
+          <Asked />
           <HomeMigratePage />
         </InHomeBox>
       </>,
@@ -405,6 +427,95 @@ describe('Connect and Bring in', () => {
     await found('[data-home-migrate-card="devices"]');
     expect(shown(W.bringIn.readLive.split('{')[0] ?? '')).toBe(true);
     expect(shown(W.bringIn.read.split('{')[0] ?? '')).toBe(false);
+  });
+
+  /** The session with every zip it sends recorded: what the call said of it and how many bytes went. */
+  function sendingZips(connection: HomeConnection, sent: { from: unknown; bytes: number }[]): HomeConnection {
+    const made = new WeakMap<HomeAppSession, HomeAppSession>();
+    const recording = (session: HomeAppSession): HomeAppSession =>
+      new Proxy(session, {
+        get(target, key) {
+          if (key === 'callWithBytes' && target.callWithBytes) {
+            const send = target.callWithBytes.bind(target) as (...args: unknown[]) => Promise<unknown>;
+            return (call: string, input: { from: unknown }, bytes: Uint8Array, ...rest: unknown[]) => {
+              sent.push({ from: input.from, bytes: bytes.byteLength });
+              return send(call, input, bytes, ...rest);
+            };
+          }
+          const value = Reflect.get(target, key);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+    return new Proxy(connection, {
+      get(target, key) {
+        if (key === 'session')
+          return () => {
+            const session = target.session();
+            if (!session) return null;
+            const known = made.get(session) ?? recording(session);
+            made.set(session, known);
+            return known;
+          };
+        const value = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  }
+
+  /** A made-up zip as a person makes one of the configuration folder (the made-up Home box reads any). */
+  const ZIP = new Uint8Array([0x50, 0x4b, 0x05, 0x06, ...new Array(18).fill(0)]);
+
+  it('adds Home Assistant’s folder as a zip from this computer, with no Whombat, and brings in nothing by it', async () => {
+    const user = userEvent.setup();
+    const sent: { from: unknown; bytes: number }[] = [];
+    renderIn(
+      services('admin', 'bring_in'),
+      <InHomeBox wrap={(c) => sendingZips(c, sent)}>
+        <HomeMigratePage />
+      </InHomeBox>,
+    );
+    await found('[data-home-migrate-card="devices"]');
+    const part = await found('[data-home-migrate-file]');
+    expect(part.textContent).toContain(FW.line);
+    expect(shown(W.bringIn.readLive.split('{')[0] ?? '')).toBe(true);
+    const input = part.querySelector('[data-home-migrate-file-input]') as HTMLInputElement;
+    expect(input.accept).toContain('.zip');
+    await user.upload(input, new File([ZIP], 'config.zip', { type: 'application/zip' }));
+    await waitFor(() => expect(shown(homeMoveFill(FW.read, { name: 'config.zip' }))).toBe(true), {
+      timeout: 5_000,
+    });
+    // One read of both, the zip whole and only to this Home box; the page shows it and still waits for Bring in.
+    expect(sent).toEqual([
+      { from: expect.objectContaining({ kind: 'zip', combineLive: true }), bytes: ZIP.length },
+    ]);
+    expect(shown(W.bringIn.read.split('{')[0] ?? '')).toBe(true);
+    expect(document.querySelector('[data-home-migrate-step="bring_in"]')).not.toBeNull();
+    expect(document.querySelector('[data-home-migrate-primary="bring-in"]')).not.toBeNull();
+    await user.click(await found('[data-home-migrate-file-leave-out]'));
+    await waitFor(() => expect(shown(W.bringIn.read.split('{')[0] ?? '')).toBe(false), { timeout: 5_000 });
+    expect((await found('[data-home-migrate-file]')).textContent).toContain(FW.line);
+    expect(document.querySelector('[data-home-migrate-file-leave-out]')).toBeNull();
+  });
+
+  it('says why a file didn’t come in, sends nothing of it, and keeps what Home read', async () => {
+    const user = userEvent.setup();
+    const sent: { from: unknown; bytes: number }[] = [];
+    renderIn(
+      services('owner', 'bring_in'),
+      <InHomeBox wrap={(c) => sendingZips(c, sent)}>
+        <HomeMigratePage />
+      </InHomeBox>,
+    );
+    const part = await found('[data-home-migrate-file]');
+    const input = part.querySelector('[data-home-migrate-file-input]') as HTMLInputElement;
+    // Named as a zip, but a tar inside: Home Assistant's own backups aren't what Bring in opens.
+    const tar = new TextEncoder().encode('homeassistant.tar.gz'.padEnd(512, '\0'));
+    await user.upload(input, new File([tar], 'backup.zip', { type: 'application/zip' }));
+    await waitFor(() => expect(shown(FW.problems.not_zip)).toBe(true), { timeout: 5_000 });
+    expect(part.querySelector('[role="alert"]')?.textContent).toBe(FW.problems.not_zip);
+    expect(sent).toEqual([]);
+    expect(document.querySelector('[data-home-migrate-card="devices"]')).not.toBeNull();
+    expect(part.querySelector('[data-home-migrate-file-choose]')?.textContent).toBe(FW.another);
   });
 
   it('says nothing of Home Assistant’s calls the Home box doesn’t count, and each kind it counted', async () => {
@@ -448,9 +559,9 @@ describe('Connect and Bring in', () => {
   it('connects Home Assistant by its address and a token for someone with no Whombat of theirs', async () => {
     const user = userEvent.setup();
     page('admin', 'not_started');
-    // No Whombat reaches one: the lead says none, and the form is one press away.
-    await user.click(await found('[data-home-migrate-manual]'));
+    // With no Whombat of theirs the page is the form, with nothing to pick from.
     await user.type(await found('[data-home-migrate-ha-url]'), 'http://homeassistant.local:8123');
+    expect(document.querySelector('[data-home-migrate-from-whombats]')).toBeNull();
     await user.type(await found('[data-home-migrate-ha-token]'), 'example-ha-admin-token-0000');
     await user.click(await enabled('[data-home-migrate-primary="connect"]'));
     await found('[data-home-migrate-step="bring_in"]');
@@ -735,7 +846,13 @@ describe('Rooms and Settings', () => {
   function Card() {
     const here = useHomeBoxHere();
     const overview = useHomeOverview(here?.state.phase === 'open' ? here.api : null);
-    return here && overview.data ? <HomeMigrateCard here={here} overview={overview.data} /> : null;
+    // The mark says Rooms has what the card decides from.
+    return here && overview.data ? (
+      <>
+        <span data-test-rooms-read="" />
+        <HomeMigrateCard here={here} overview={overview.data} />
+      </>
+    ) : null;
   }
 
   it('says on Rooms that Home only reads, with Go on for an owner', async () => {
@@ -750,7 +867,7 @@ describe('Rooms and Settings', () => {
     expect(card.querySelector('[data-home-migrate-card-open]')?.textContent).toBe(W.goOn);
   });
 
-  it('keeps the person’s Whombats open while the card asks them, before the move starts', async () => {
+  it('asks the person’s Whombats nothing before the move starts until they asked, then keeps them open', async () => {
     let held = 0;
     const counted = new WeakSet<object>();
     function Count() {
@@ -765,11 +882,28 @@ describe('Rooms and Settings', () => {
       }
       return null;
     }
+    const view = renderIn(
+      services('owner', 'not_started'),
+      <>
+        <Count />
+        <InHomeBox>
+          <Card />
+        </InHomeBox>
+      </>,
+    );
+    await found('[data-test-rooms-read]');
+    expect(document.querySelector('[data-home-migrate-card]')).toBeNull();
+    expect(held).toBe(0);
+    expect(world.candidates).toBe(0);
+    view.unmount();
+
+    // Once the person asked to look through their Whombats here, the card asks them and keeps them open meanwhile.
     renderIn(
       services('owner', 'not_started'),
       <>
         <Count />
         <InHomeBox>
+          <Asked />
           <Card />
         </InHomeBox>
       </>,

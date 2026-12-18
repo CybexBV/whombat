@@ -33,6 +33,7 @@ import { type LayoutChangeEvent, ScrollView, View } from 'react-native';
 import { type HomeHouseholdTab, homeHouseholdTabOf, homeTabOf } from '../../data/homeSection';
 import { HomeConnectionLine } from '../../homeBoxApp/ConnectionLine';
 import { useHomeDevice } from '../../homeBoxApp/device';
+import { HomeNameButton } from '../../homeBoxApp/HomeNameButton';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { HomeMoveCard } from '../../homeBoxApp/moveOutside';
 import { HomePasskeySignInPart } from '../../homeBoxApp/PasskeyPart';
@@ -44,11 +45,9 @@ import { useTheme } from '../../theme/theme';
 import { BackBar, Screen } from '../../ui/headers';
 import { House, Settings as SettingsIcon } from '../../ui/icons';
 import { PlaceState } from '../../ui/place';
-import { PlacesButton } from '../../ui/places';
 import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
-import { HomeNameButton } from '../../ui/whombatButton';
 import { ActivityTab } from './ActivityTab';
 import { AutomationsTab } from './AutomationsTab';
 import { CompareTab } from './CompareTab';
@@ -218,9 +217,7 @@ export function HomeScreen({ navigation, route }: Props) {
                 onPress={() => navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name })}
               />
             </View>
-          ) : (
-            <PlacesButton current="home" here={w.section.placeName} />
-          )
+          ) : undefined
         }
       />
       <ScrollView

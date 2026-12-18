@@ -15,23 +15,28 @@ the combined installer with `--keep-guests`.
 
 ## How it works
 
-- The shared app icon shows a smiling wombat with its head tilted. Look for the house with an arched doorway to find
-  Whombat Home in the list of boxes or on the Home widget.
+- The Whombat app icon shows a smiling wombat with its head tilted. Look for the house with an arched doorway to find
+  Whombat Home on your phone, in the list of boxes or on the Home widget.
 
 - A notification without a preview identifies Whombat Home. When you have several boxes,
   Android and the web can also show the home's name. iPhone uses the general Whombat Home title.
+- On the phone a home opens in the Whombat Home app, its own app beside Whombat's (“The Whombat Home app” below).
+  The home's alerts and badge, sharing the phone's location for Who's home, Phone battery and the home widget belong
+  to that app; the Whombat app has none of them. One exception after the update: a Whombat app that got a home's
+  alerts keeps getting them through its old entry in Phone messages until the person removes it (its badge doesn't
+  count them).
 - The Home box keeps its own list of people: one owner, admins and members. Members read and control the home; admins
   also set it up (what it reads, Compare, Bring in and migration from Home Assistant); only the owner invites, approves
   joins, changes roles and removes people or their ways in. The owner can't leave.
-- Each person's app talks to the Home box over its own sealed connection. At home the phone app reaches it straight on
+- Each person's app talks to the Home box over its own sealed connection. At home the Whombat Home app reaches it straight on
   the home network; elsewhere phones and browsers connect straight to the Home box's own address through Whombat Link.
   A Home box always opens on its own pages (`/homebox/<key>`), never inside a Whombat appliance's pages, and is never
   linked to or carried by a Whombat appliance.
-- In the apps the Home box is a “home”: its own row with a house under Your homes in the name menu and on Manage your
-  boxes. Opening it shows Home (rooms, devices, energy, Compare), People and Settings; at the bottom is the person as
+- In Whombat Home, on the phone and on the web, the Home box is a “home”: its own row with a house under Your homes in
+  the name menu and on Manage your boxes. Opening it shows Home (rooms, devices, energy, Compare), People and Settings; at the bottom is the person as
   the Home box knows them, their name and role there, which opens a menu with People, theme, language, the account and
   Sign out (on the phone: the home's Settings → You). Owners and admins rename it in its Settings or on Manage your
-  boxes. Its problems (devices that need a look, joins waiting, control paused) also show in All Whombats' Inbox. The owner sees a red count on People while someone
+  boxes. On the web its problems (devices that need a look, joins waiting, control paused) also show in All Whombats' Inbox; the Whombat phone app shows a summary only when the owner turns that on. The owner sees a red count on People while someone
   waits to join.
 - Home shows your rooms by floor and how many lights are on. Search for a room, fold a floor or switch between a
   grid and a list. A bulb opens the room’s lights. Turn all off asks first and covers the whole home, even if you
@@ -81,18 +86,24 @@ the combined installer with `--keep-guests`.
   lights whose names don't match up. Edit adds it under the chips'
   “All off” list and removes it like any item. An app or Home box at 2.15 has no All off and at most 48 lights a section.
 - Adding a new Whombat Home: during installation the default choice is Whombat Link (with Home network only as an
-  offline option). On first boot with Whombat Link on, its screen shows an 8-letter code. On `app.whombat.com/add` (or
-  Add a box in the app), entering that 8-letter code adds the box to the account, waits for its web address, and opens
+  offline option). On first boot with Whombat Link on, its screen shows an 8-letter code. Enter it at
+  `app.whombat.com/homebox/add`, or on Android choose “My Home box shows eight letters” in Whombat Home.
+  Adding the box to the account waits for its web address and opens
   the 6-letter claim step in the same flow. The first person to claim becomes the owner and can set up their passkey
-  right away. For a Home box installed as Home network only, the phone app on the same Wi-Fi finds it directly (or takes
+  right away. For a Home box installed as Home network only, the Whombat Home app on the same Wi-Fi finds it directly (or takes
   its home IP address), claims it with its 6 letters, and offers to turn on Whombat Link afterward.
 - Anyone joining later waits up to ten minutes for the owner's yes and reads a short code to the owner, who approves it
   in People. An owner's invite link adds a phone or browser; while the Home box's own Link is on, the invite carries its
   own address and works from anywhere.
+- To open an existing home in Whombat Home on a new phone, use your passkey or an invite for your existing
+  profile. This keeps your role, dashboards and favourites. Joining with the six letters alone starts a new profile.
+  An owner who has lost access can join the Home box's Wi-Fi network and choose Add a Whombat Home → I’m the owner
+  and have the recovery code. Enter the six letters on the box and the private code in the app. Other ways in stay.
+  Never ask for the recovery code in a message.
 - Your passkey (the same one that opens your Whombats) opens your Home boxes too. Right after claiming or joining, the
   app defaults to creating a passkey when this device has none saved yet, or linking your existing passkey when it does,
-  with a button right there to switch between the two (and “Not now” to skip). Signing in with that passkey on a new
-  phone or browser opens your Whombats and Home boxes together in one touch. At home without the internet, “Sign in with
+  with a button right there to switch between the two (and “Not now” to skip). Signing in with that passkey in a new
+  browser opens your Whombats and Home boxes together in one touch; in the Whombat Home app it opens your homes. At home without the internet, “Sign in with
   your passkey” on the Home box's notice signs a new device in directly; the Home box checks the passkey itself. A
   passkey is one way in; the phones and browsers it signed in are listed under it in People and don't use up the 16.
 - Removing someone, or one of their ways in, touches nobody else.
@@ -210,7 +221,7 @@ the combined installer with `--keep-guests`.
   automations someone is there. Who's home lists the people who share it (Home, Away or Not known yet, and since when).
   Nobody shares until they turn on “Share whether I'm home” themselves; nobody can turn it on for someone else, and
   turning it off forgets it at once. Others see only Home or Away, never where someone is. Once sharing, the person can
-  tap “I'm home” or “I'm away”, and on the phone turn on “Use this phone's location”: the phone watches a circle around
+  tap “I'm home” or “I'm away”, and in the Whombat Home app turn on “Use this phone's location”: the phone watches a circle around
   the home (150 m unless they pick 100 m to 1 km) and tells the home only Home or Away when they arrive or leave. It needs
   location “Always” and the home's location in Settings (an admin sets it).
 - Scenes: buttons on a room's page and, for the whole home, on Rooms; pressing one sets its devices, not while control
@@ -243,10 +254,10 @@ the combined installer with `--keep-guests`.
   and use a linked passkey that supports encryption. Keep the file somewhere safe outside the box and keep
   the written code. The kit and backup are separate files. To restore, connect the backup location,
   select a copy, then use the code or open the kit with the same passkey. In a browser, use the same passkey
-  site you used to save it. The phone app accepts both sites. Check the names and fingerprints before moving
+  site you used to save it. The Whombat Home app accepts both sites. Check the names and fingerprints before moving
   to another Home. Control stays paused after a restore. Turn off the old box before resuming on the new one.
   Never ask for a recovery code in chat.
-- The phone's Whombat Home widget (Android; on iPhone once the app's shared storage is switched on): the person's
+- The Whombat Home app's widget (Android; on iPhone once the app's shared storage is switched on): the person's
   favourites on the Home box they opened last (four, or eight on a big widget) with their states, and All lights off.
   A tap opens the app and does it at once (a light switches to the other side of what the tile shows, a scene is set);
   a number or a colour only opens Home. It shows what the app saw last, so it is up to date after Home was open. It
@@ -283,13 +294,15 @@ the combined installer with `--keep-guests`.
   device. If a device Home learned stops working after an update, open Settings → Learning devices.
   Review the proposed repair and its permissions, or restore a version that worked. Check fresh readings
   before trying a control. Only the owner can apply a repair or restore a version.
-- Migrate from Home Assistant on Home 2.23 or later, in the web app and the phone app alike (owners and admins only):
-  three steps, Connect, Bring in and Take over. Connect: Home tests each Home Assistant that a Home Assistant
-  connection on one of the person's own Whombats reaches and chooses the only one that works by itself; with several the person picks one, and
-  one Home can't use says why. “Enter an address and token instead” takes its URL and a long-lived administrator access
-  token. The Whombat that reaches it makes the Home box a token of its own there, named “Whombat Home · ” and the
+- Migrate from Home Assistant on Home 2.23 or later, on Home's web pages and in the Whombat Home app alike (owners and admins only):
+  three steps, Connect, Bring in and Take over. Connect takes the address and a long-lived administrator
+  access token directly. If the person asks to pick one their Whombats reach, the website checks the connections
+  on their own Whombats. The Whombat Home app opens that choice on app.whombat.com and checks the Home box’s
+  progress on return. The Whombat that reaches it makes the Home box a token of its own there, named “Whombat Home · ” and the
   home's name, and changes nothing else in Home Assistant; when that Whombat also reaches Home Assistant's
-  configuration folder, Home reads it too. Bring in: one page of what comes in (rooms by floor, devices, the routines
+  configuration folder, Home reads it too. Otherwise the owner or admin can choose “Add the folder as a zip”
+  on Bring in. Choose a zip of Home Assistant's configuration folder, not a backup archive. It goes directly to
+  the Home box. Never ask for the file in chat. Check the preview before pressing Bring in. It shows what comes in (rooms by floor, devices, the routines
   Home makes from Home Assistant's automations, off until Take over, and scenes as buttons in their rooms) and what
   stays in Home Assistant; then a page of Home's guesses, each counting as right unless someone changes it (Change).
   A person without favourites gets the lights and scenes of their Home Assistant start page; favourites someone already
@@ -397,10 +410,57 @@ the combined installer with `--keep-guests`.
   owners and admins can review maintenance jobs and what each step does. Only the owner can confirm one.
   A confirmation doesn't prove a backup succeeded or that the home can run independently.
 
+## The Whombat Home app
+
+- Whombat Home is its own phone app, for Android and iPhone, beside the Whombat app. It needs no Whombat, no assistant
+  and no account: at home it reaches the Home box on the Wi-Fi, also without the internet. Away from home it needs the
+  Home box's own Link. The download page, app.whombat.com/mobile (for Home app.whombat.com/mobile?app=home), says how
+  to get each app. If Home has no Production download yet, the page can offer a Beta version. Explain that it’s a
+  test version and the person can also use the web. Installing a Beta leaves the update channel alone. The Android
+  app follows Beta when the owner or an admin opens a home on Beta. Otherwise it checks for regular releases.
+  For a newer test version, check the download page while it still offers Beta.
+- Until the iPhone app is out, an iPhone opens app.whombat.com/homebox in Safari and adds it to the Home Screen. Setting
+  up a home without Link, joining with the letters, the owner's recovery code and “Use this phone's location” need the
+  app, so for now they work only on Android.
+- Ways in on a new phone: “Sign in with your passkey” (the same passkey as for Whombats), an invite the owner made for
+  that person, the owner's recovery code with the six letters at home (“I’m the owner and have the recovery code”), or,
+  only for someone new to the home, the letters on the Home box's screen with the owner's yes.
+- What it may ask for: notifications (the home's alerts), the camera (only to scan a QR code: a Matter device's code
+  or the sign-in code on a computer), the local network (to find the Home box and talk to it directly) and location
+  (only after “Use this phone's location”; the home hears only Home or Away, never where they are). It never asks for
+  the microphone or the photos. Saying no to any of them leaves the home's controls working.
+- One account and one Whombat Link subscription cover Whombats and homes together (app.whombat.com/account). The
+  iPhone app sells nothing and names no price.
+
+### Moving from the Whombat app
+
+Homes no longer open in the Whombat phone app. Nothing was moved or deleted: the home, its people, rooms, routines,
+dashboards and favourites stay on the Home box, and the Whombat app keeps its own data. The Whombat Home app makes a
+new key of its own; the apps never pass keys or sign-ins to each other.
+
+1. Install Whombat Home and open it.
+2. “Sign in with your passkey”. That opens the home as the same person, with their role, dashboards and favourites.
+3. Without a passkey, ask the owner for an invite for the existing person. An owner can make a new invite for
+   themselves in People on any phone or browser that still opens the home.
+4. An owner who has lost access can use “I’m the owner and have the recovery code” under Add a Whombat Home.
+   On the same Wi-Fi as the box, enter the six letters and the private recovery code in the app. Never ask for
+   that code in chat. If there is no way back in, offer to tell the Whombat Team (`report_to_whombat_team`).
+   Never suggest resetting the home or joining with the letters alone.
+5. Allow notifications. Who's home needs the location set up again: if the phone told the home when the person
+   arrives or leaves, turn on “Use this phone's location” in Whombat Home (location “Always”). Turn Phone battery on
+   again if they used it. The home widget is Whombat Home's now: add it again on Android; there is no iPhone widget yet.
+6. Until it is removed, the Whombat app's old entry keeps getting the home's alerts. First check that an alert arrives
+   in Whombat Home. Then, in Settings → Phone messages → Your phones and browsers, remove only the entry that shows
+   Whombat app and this phone's name (Remove, then Stop messages). That stops only its alerts: ways in, other phones
+   and the Whombat app's own notifications stay. Never remove every Whombat entry: two phones can have the same name,
+   and another phone may get its only alerts there. An older Home box may not show the app: leave the entries until
+   it has updated.
+
 ## Asking a Whombat about Home
 
-A Home owner or admin with their own Whombat open in the app can choose **Ask my Whombat** on Energy or a device, or
-**New with my Whombat** in Automations. Home works without any of this.
+A Home owner or admin who also has their own Whombat can choose **Ask my Whombat** on Energy or a device, or
+**New with my Whombat** in Automations. Home works without any of this. In the Whombat Home app these continue on
+app.whombat.com, where the person is signed in to both, and the whole review happens in that one browser tab.
 Choose the destination and check the whole message before **Share and ask**. The private Chat keeps the message
 and its AI provider receives it. Only the preview goes there. Never ask for a password, token or device address.
 
@@ -409,16 +469,16 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
 - For a change the person picks one control in the app. Clarify what they want in this thread. You can suggest an
   on/off, open/closed or numeric value. An automation can set it at a local time, sunrise or sunset on chosen days.
   More complex rules belong in the automation editor.
-- **Review in Home** checks the suggestion on the same phone or browser. Only the person can confirm a change.
+- **Review in Home** checks the suggestion in the same browser tab. Only the person can confirm a change.
   For an automation they read Home’s own description and choose **Save switched off**, then turn it on separately
   in Automations. You cannot see the outcome. Never say you operated a device or saved an automation.
-- Review is good for one use for ten minutes. Closing the app or reloading, losing access, pausing control or a
+- Review is good for one use for ten minutes. Closing the tab or reloading, losing access, pausing control or a
   change to the device can prevent review. Check Home before asking again if a response was lost.
 
 ## Where it is
 
-- Adding a Home box: `app.whombat.com/add` (enter the 8-letter code from the box's screen), or Add a box in the phone
-  app on the same Wi-Fi for an offline box.
+- For a Home box with Link, use the eight letters at `app.whombat.com/homebox/add` or in Whombat Home on
+  Android. For an offline box, choose Add a Whombat Home in the app on the same Wi-Fi.
 - The Home box's own pages: the name menu → its row; People for invites, joins, roles and removing; Settings for its
   name, key, own Link, updates, Home Assistant migration and remote help.
 - The move: Home's Rooms card, or the Home box's Settings (owners and admins): the Migrate from Home Assistant row
@@ -433,16 +493,17 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
 
 ## When something seems wrong
 
-- “This phone (or browser) isn’t one of your ways into … yet” → the Home box doesn't know this device. Make an invite for
-  yourself in its People on a phone or browser it does know and open it on this one, or join it from this phone on the
-  same Wi-Fi with Add a box (the owner says yes). Trying again doesn't help. When the person's passkey already opens it,
-  “Sign in with your passkey” there lets this device in.
+- “This phone (or browser) isn’t one of your ways into … yet” → the Home box doesn't know this device. When the person's
+  passkey already opens it, “Sign in with your passkey” there lets this device in. Otherwise make an invite for
+  yourself in its People on a phone or browser it does know and open it on this one; a member asks the owner for an
+  invite in their name. Trying again doesn't help. Joining with the letters (Add a box, the owner says yes) is only for
+  someone new: it makes a new person, without the role, favourites and dashboards of the one they were.
 - “Someone else changed this dashboard” → another person saved it first; theirs opens, so make the change again.
   “This dashboard got too big to save” → take out a page or some sections, then Done again.
 - “Can't reach the Home box” → its own Link is off (or has no address yet), the phone isn't on the home network, or the
   Home box is off. The page keeps the last values and tries again by itself; Try again tries at once.
 - “The invite has no address” → the owner switches on the Home box's own Link and makes a new invite, or the person uses
-  it on the home network with the phone app.
+  it on the home network with the Whombat Home app.
 - “It says waiting for the owner's yes” → the owner must approve the join in People within ten minutes; after that, join
   again.
 - “I don't see the Home box in my menu” → the person hasn't claimed or joined it from this device, or their join is still
@@ -458,14 +519,17 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
   over anyway from the automation's page.
 - “I get no messages from the Home box” → its own Link is off (Settings says so; the owner turns it on), the phone or
   browser is off in Phone messages, the kind of message is switched off there, or the phone's own settings block
-  Whombat's notifications (Open settings).
+  Whombat Home's notifications (Open settings).
+- “I get the home's alerts twice” or “in the Whombat app” → the Whombat app's old entry in Phone messages still gets
+  them. Once an alert arrives in Whombat Home, remove only the entry that shows Whombat app and this phone's name. It
+  takes away no way in.
 - “I don't see Automations” → the Home box is older than Home 2.1; update it.
 - “I don't see Favourites, All lights off or Wall screen” → the Home box is older than Home 2.8; update it.
 - “All lights off says some didn't answer” → those lights didn't report back in time; they may still go off. Hovering
   the line on the web names them. While control is paused, nothing is switched off and the line says who paused it.
 - “I don't see the mode or Who's home” → the Home box is older than Home 2.8; update it.
 - “My phone doesn't say when I'm home” → the person must share whether they're home, turn on “Use this phone's location”
-  and allow location “Always” (with precise location on). Without the home's location in Settings the phone can't
+  in the Whombat Home app and allow location “Always” (with precise location on). Without the home's location in Settings the phone can't
   tell; an admin sets it. On a locked iPhone the news can wait until the phone is unlocked and the app opens.
 - “Good night left a light on” → open the room: Right now says which light, why (often the wall switch) and when
   routines take over again; Turn off there, or Resume to let routines decide. A light that says Waiting or Offline
@@ -479,7 +543,7 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
 - “Home Assistant won't connect during migration” → check the URL is reachable from the Home box on the home network and
   that the long-lived access token belongs to a Home Assistant administrator account.
 - “My Home Assistant isn't in the list” → the list shows only Home Assistant connections on the person's own Whombats
-  that the app is signed in to, once those Whombats have taken the update. Connect Home Assistant in that Whombat's
+  that app.whombat.com is signed in to (the Whombat Home app opens this step there), once those Whombats have taken the update. Connect Home Assistant in that Whombat's
   Connections and press Test again, or enter its address and a token yourself.
 - “My Matter device won't add” → the message under the steps says why: the code was mistyped, the device wasn't
   found on the network (plug it in near the router, reset it), or it can only be added over Bluetooth: add it to Apple

@@ -17,7 +17,7 @@ import {
   type Identity,
   identityFromCryptoKeyPair,
 } from '@whombat/secure-channel';
-import { wipeAllBrowserCache } from './browserCache';
+import { wipeAllBrowserCache } from './browserCacheWipe';
 
 const DB = 'whombat-keys';
 const STORE = 'endpoint';
@@ -169,7 +169,12 @@ export async function loadOrCreateEndpointKey(
 
 /** “Forget this browser”: the key goes; every appliance will treat this browser as new. */
 export async function deleteEndpointKey(slot: string = KEY): Promise<void> {
-  await Promise.allSettled([tx('readwrite', (s) => s.delete(slot)), wipeAllBrowserCache()]);
+  // Cache cleanup is best effort. A key that still grants access must leave sign-out open for retry.
+  const [deletion] = await Promise.allSettled([
+    tx('readwrite', (s) => s.delete(slot)),
+    wipeAllBrowserCache(),
+  ]);
+  if (deletion.status === 'rejected') throw deletion.reason;
   // Other tabs may still hold the deleted key and an open authenticated session in memory.
   try {
     const channel = new BroadcastChannel(KEY_CHANNEL);

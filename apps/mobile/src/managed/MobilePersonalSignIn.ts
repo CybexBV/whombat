@@ -1,10 +1,10 @@
 /**
- * Unified one-touch personal passkey sign-in on mobile for signed-in accounts (`AccountWhombats` and
+ * Unified one-touch personal passkey sign-in in the Whombat app for signed-in accounts (`AccountWhombats` and
  * `useMobilePasskeyMigration`): runs a pure discoverable `app.whombat.com` assertion (no `allowCredentials` filter so
  * password managers like 1Password, iCloud Keychain, and Google Password Manager intercept cleanly), falls back once to
- * `whombat.app` only if no `app.whombat.com` passkey exists on this phone, persists opened Whombats into the account's
- * registry (reconciling Link device IDs and holding backup keys from PRF), and keeps Home boxes in the phone's own Home
- * list.
+ * `whombat.app` only if no `app.whombat.com` passkey exists on this phone, and persists opened Whombats into the
+ * account's registry (reconciling Link device IDs and holding backup keys from PRF). It opens Whombats only: the list's
+ * homes are the Home app's (docs/decisions/product-apps.md), stay closed here and stay in the list it keeps.
  */
 import {
   type ApplianceRegistry,
@@ -19,12 +19,16 @@ import {
   signInWithPersonalPasskey,
 } from '@whombat/client/managed';
 import { HOSTED_APP_RP_ID, PERSONAL_PASSKEY_RP_ID } from '@whombat/protocol/session';
-import { nativeHomeDevice } from '../homeBoxApp/native';
-import { phoneHomeSignIn } from '../homeBoxApp/personalSignIn';
 import { openEnrollSession } from './enrollSession';
 import { type EndpointKey, type ManagedEnvironment, PHONE_PLATFORM, phoneLabel } from './env';
 import { PASSKEYS, PERSONAL_LIST } from './passkeyEnv';
-import { enrollWaysFor, ownAddressOf } from './yourPasskey';
+import {
+  enrollWaysFor,
+  ownAddressOf,
+  WHOMBAT_SIGN_IN_SCOPE,
+  whombatOutcomes,
+  whombatPeersOf,
+} from './yourPasskey';
 
 const PERSONAL_OPEN_DEADLINE_MS = 15_000;
 
@@ -72,8 +76,9 @@ function openMobilePersonalEnroll(
 
 /**
  * Persists every opened Whombat from a personal-passkey sign-in into `registry`, reconciles Control's device ID when
- * `linkBoxes` are known, saves the signed list in `PERSONAL_LIST`, and holds each Whombat's backup key from PRF. Home
- * boxes it opened (`homes`, their PeerIds) are kept in the phone's own Home list, never in the Whombats' registry.
+ * `linkBoxes` are known, saves the whole signed list in `PERSONAL_LIST`, and holds each Whombat's backup key from PRF. A
+ * home among the outcomes (`homes`, their PeerIds; only from a sign-in that wasn't scoped to this app) is never put in
+ * the Whombats' registry, nor counted or shown.
  */
 export function keepMobilePersonalSignedIn(
   registry: ApplianceRegistry,
@@ -92,14 +97,11 @@ export function keepMobilePersonalSignedIn(
   const opened: string[] = [];
   const homes: string[] = [];
   const pinConflicts: { device: string; appliance: string; host: string | null }[] = [];
-  const outcomes = [...result.outcomes];
-  for (let i = 0; i < result.outcomes.length; i++) {
-    const outcome = result.outcomes[i];
+  for (const o of result.outcomes) if (o.kind === 'open' && o.homeBox) homes.push(o.appliance);
+  const outcomes = whombatOutcomes(result.outcomes);
+  for (let i = 0; i < outcomes.length; i++) {
+    const outcome = outcomes[i];
     if (outcome?.kind !== 'open') continue;
-    if (outcome.homeBox) {
-      homes.push(outcome.appliance);
-      continue;
-    }
     const existing =
       registry.list().find((a) => a.peerId === outcome.appliance) ?? registry.get(outcome.appliance);
     const own = ownAddressOf(outcome.host) ?? existing?.ownAddress ?? null;
@@ -152,9 +154,6 @@ export async function openAllWithMobilePasskey(input: {
   onStep?: (step: 'signing_in' | 'opening') => void;
 }): Promise<{ result: PersonalSignIn; kept: ReturnType<typeof keepMobilePersonalSignedIn> }> {
   if (!PASSKEYS) throw new PasskeyError('unsupported');
-  const home = await phoneHomeSignIn(nativeHomeDevice(), input.keyPair.identity, input.locale ?? 'en').catch(
-    () => undefined,
-  );
   const deps = {
     control: input.env.control,
     platform: PASSKEYS,
@@ -165,7 +164,8 @@ export async function openAllWithMobilePasskey(input: {
     },
     openEnroll: (target: { appliance: string; host: string | null }) =>
       openMobilePersonalEnroll(input.env, input.keyPair, input.registry, input.orgId, target),
-    ...(home && { home }),
+    scope: WHOMBAT_SIGN_IN_SCOPE,
+    whombats: whombatPeersOf(input.registry),
     ...(input.onStep && { onStep: input.onStep }),
   };
   let result: PersonalSignIn;
@@ -202,7 +202,6 @@ export async function unlockInSignedInAccount(input: {
   orgId: string;
   locale: string;
   onOpenedWhombat: (known: KnownAppliance) => void;
-  onOpenedHome: (box: string) => void;
   onIdentityChanged?: (device: string) => void;
   onDone: () => void;
   fallback?: () => Promise<void>;
@@ -226,10 +225,6 @@ export async function unlockInSignedInAccount(input: {
     }
     if (kept.pinConflicts[0] && input.onIdentityChanged) {
       input.onIdentityChanged(kept.pinConflicts[0].device);
-      return;
-    }
-    if (kept.homes[0]) {
-      input.onOpenedHome(kept.homes[0]);
       return;
     }
     input.onDone();

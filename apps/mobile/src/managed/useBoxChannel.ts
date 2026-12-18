@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { readUpdatesChannel } from '@whombat/client/managed';
 import type { ApplianceSession } from '@whombat/client/session';
 import { useEffect, useRef } from 'react';
+import { IS_HOME } from '../product';
 import { noteBoxChannel } from './appChannel';
 import { PHONE_PLATFORM } from './env';
 
@@ -33,7 +34,7 @@ export function useBoxChannel({
   const channel = useQuery({
     queryKey: ['whombat', 'updates.channel'],
     queryFn: () => readUpdatesChannel(session),
-    enabled: open && PHONE_PLATFORM === 'android',
+    enabled: !IS_HOME && open && PHONE_PLATFORM === 'android',
     staleTime: 5 * 60_000,
     retry: false,
   }).data?.channel;

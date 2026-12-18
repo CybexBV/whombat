@@ -1,6 +1,6 @@
 # Sharing the Whombat platform
 
-Whombat and Whombat Home each work alone. One app can open both. The owner can lose internet access,
+Whombat and Whombat Home each work alone. The phone apps are separate. The web apps share sign-in. The owner can lose internet access,
 stop using Link or switch off the other box without stopping local work. Share implementations at build time.
 Keep authority, keys, data and recovery on the box that owns them.
 

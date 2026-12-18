@@ -71,7 +71,9 @@ import { HomeBoxClaimFlow, homeLinkJourney } from '../features/homeBoxApp/HomeBo
 import { webOwnHomeBoxes } from '../features/homeBoxApp/stores';
 import { WhyMultipleWhombats } from '../features/unified/PurposePicker';
 import { ADD_TEXT, BOX_SETUP_TEXT, OWN_NAME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
+import { liveT } from '../i18n/live';
 import { currentLocale } from '../i18n/provider';
+import { rememberBillingProduct } from './billingReturn';
 import type { ManagedEnvironment } from './connect';
 import type { EndpointKey } from './keys';
 import styles from './managed.module.css';
@@ -114,11 +116,17 @@ function CodeField({ value, onChange }: { value: string; onChange: (v: string) =
 export function LinkSignedOutScreen({
   initialCode,
   onSend,
+  product,
 }: {
   initialCode: string | null;
   /** Emails the sign-in link that comes back to `/link?code=…`. */
   onSend: (email: string, code: string | null) => Promise<void>;
+  /** Opened from Whombat Home: Home's frame and words (a home's code, Home's tip), never Whombat's. */
+  product?: 'home';
 }) {
+  const home = product === 'home';
+  const kicker = home ? ADD_TEXT.home.kicker : ADD_TEXT.kicker;
+  const tip = home ? liveT('pe.home.verifyTip') : T.tip;
   const [code, setCode] = useState(initialCode ?? '');
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState<string | null>(null);
@@ -143,7 +151,13 @@ export function LinkSignedOutScreen({
   };
   if (sent)
     return (
-      <AuthLayout kicker={ADD_TEXT.kicker} title={T.sentTitle} sub={T.sent(sent)} tip={T.tip}>
+      <AuthLayout
+        kicker={kicker}
+        title={T.sentTitle}
+        sub={T.sent(sent)}
+        tip={tip}
+        {...(product && { product })}
+      >
         <div className={styles.actions}>
           <Button variant="link" onClick={() => setSent(null)}>
             {T.again}
@@ -152,7 +166,13 @@ export function LinkSignedOutScreen({
       </AuthLayout>
     );
   return (
-    <AuthLayout kicker={ADD_TEXT.kicker} title={T.linkTitle} sub={T.signedOutSub} tip={T.tip}>
+    <AuthLayout
+      kicker={kicker}
+      title={home ? liveT('pe.home.addTitle') : T.linkTitle}
+      sub={home ? liveT('pe.home.addCodeSignedOut') : T.signedOutSub}
+      tip={tip}
+      {...(product && { product })}
+    >
       <form className={styles.form} onSubmit={(e) => void submit(e)}>
         <CodeField value={code} onChange={setCode} />
         <Field label={T.email}>
@@ -342,7 +362,7 @@ export function LinkCodeScreen(props: LinkCodeScreenProps) {
         kicker={journey?.kicker ?? kicker}
         title={T.doneTitle(name)}
         sub={<span role="status">{sub}</span>}
-        tip={T.tip}
+        tip={home ? liveT('pe.home.verifyTip') : T.tip}
         {...(journey && { steps: journey.steps })}
       >
         {address && address.kind !== 'slow' && (ready === null || ready.claim) && (
@@ -401,7 +421,7 @@ export function LinkCodeScreen(props: LinkCodeScreenProps) {
               ? ADD_TEXT.home.showing(lookup.code)
               : T.showing(lookup.code)
         }
-        tip={T.tip}
+        tip={home ? liveT('pe.home.verifyTip') : T.tip}
         {...(journey && { steps: journey.steps })}
       >
         {!lookup.linked && (
@@ -583,6 +603,7 @@ function WebAddressRow({
 export function goToStripe(url: string, alsoOrigins: readonly string[] | undefined) {
   const to = billingRedirectUrl(url, alsoOrigins);
   if (!to) throw new Error('not a Stripe page');
+  rememberBillingProduct();
   window.location.assign(to);
 }
 

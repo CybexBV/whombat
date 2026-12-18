@@ -18,10 +18,8 @@ import type { ConnectionState } from '@whombat/client/session';
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
 import { type ReactNode, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import { ActivityIndicator, View } from 'react-native';
-import { useAllSnapshots, useAllWhombats } from '../all/host';
 import { useBurrowName } from '../data/BurrowProvider';
 import { useIsOwner } from '../data/role';
-import { demoHaFolder, demoWhombatHomeApi } from '../fixtures/homeBoxApp';
 import { useI18n } from '../i18n';
 import { useManaged } from '../managed/context';
 import { HomeCard } from '../screens/homeBox/parts';
@@ -109,8 +107,6 @@ export function useMoveWhombats(): { whombats: HomeMigrateWhombat[]; looking: bo
   const device = useHomeDevice();
   const managed = useManaged();
   const owner = useIsOwner();
-  const all = useAllWhombats();
-  const pool = useAllSnapshots();
   const burrowName = useBurrowName();
   const protocol = useSessionProtocol();
   const { rawLocale } = useI18n();
@@ -126,45 +122,31 @@ export function useMoveWhombats(): { whombats: HomeMigrateWhombat[]; looking: bo
   const demo = !managed ? (device?.demo ?? null) : null;
   const current = managed?.applianceId ?? null;
   const name = managed?.applianceName?.trim() || burrowName || current;
-  const others = pool
-    .filter((p) => p.device !== current)
-    .map((p) => `${p.device}:${p.name}:${p.status}:${p.viewerRole ?? ''}`)
-    .join(',');
   const looking = useHomeMoveLooking(
     !demo &&
       moveWhombatsLooking({
         open: managed ? { owner, state } : null,
-        pool: all?.on ? pool : null,
+        pool: null,
         current,
       }),
   );
-  // `others`, `protocol`, `state` and the open Whombat's facts stand for what is asked: the list is made again only
-  // when one changes, so each Whombat's question isn't asked again on every render.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the keys cover `pool` and `all`
+  // `protocol`, `state` and the open Whombat's facts stand for what is asked: the list is made again only when one
+  // changes, so each Whombat's question isn't asked again on every render.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `protocol.minor` and `state` cover session readiness
   const whombats = useMemo(() => {
-    if (demo)
+    if (demo?.moveWhombat)
       return [
         {
           device: demo.whombat.device,
           name: demo.whombat.name,
-          api: demoWhombatHomeApi(demo.app),
-          folder: demoHaFolder,
+          api: demo.moveWhombat.api,
+          folder: demo.moveWhombat.folder,
         },
       ];
     const sources: HaWhombatSource[] = [];
     if (managed && current && name) sources.push({ device: current, name, owner, session: managed.session });
-    for (const p of pool) {
-      if (p.device === current) continue;
-      const mine = p.viewerRole === 'owner';
-      sources.push({
-        device: p.device,
-        name: p.name,
-        owner: mine,
-        session: mine && p.status === 'open' ? (all?.scopeOf(p.device)?.session ?? null) : null,
-      });
-    }
     return haHandOverWhombats(sources, () => locale.current);
-  }, [demo, managed?.session, current, name, owner, others, protocol?.minor, state, all]);
+  }, [demo, managed?.session, current, name, owner, protocol?.minor, state]);
   return { whombats, looking };
 }
 

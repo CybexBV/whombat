@@ -103,6 +103,7 @@ import { HOME_MIGRATION_MINOR } from './migration.js';
 import { HOME_MOVE_AI_MINOR, type MoveAiDecided } from './move-ai.js';
 import { HOME_MOVE_AI_OUTCOMES_MINOR } from './move-ai-outcomes.js';
 import { HOME_MOVE_IN_MINOR } from './move-in.js';
+import { HOME_NOTIFY_APP_MINOR } from './notify.js';
 import { HOME_ONLINE_SIGN_IN_MINOR, onlineWithoutSignIn } from './online-sign-in.js';
 import { HOME_OPERATION_REVIEWS_MINOR } from './operation-reviews.js';
 import type { HomeRole } from './people.js';
@@ -1072,6 +1073,10 @@ export function answerForMinor<N extends HomeCallName>(
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
+  if (call === 'notify.devices' && minor < HOME_NOTIFY_APP_MINOR) {
+    const list = given as HomeCallOutput<'notify.devices'>;
+    return { ...list, devices: list.devices.map(({ app: _app, ...device }) => device) } as HomeCallOutput<N>;
+  }
   const before242 =
     minor < HOME_ONLINE_SIGN_IN_MINOR && call === 'online'
       ? (onlineWithoutSignIn(given as HomeCallOutput<'online'>) as HomeCallOutput<N>)

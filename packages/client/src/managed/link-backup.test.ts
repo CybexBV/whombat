@@ -1,3 +1,4 @@
+import { LINK_BACKUP_KEEP_AFTER_END_DAYS } from '@whombat/protocol';
 import { describe, expect, it } from 'vitest';
 import type { LinkBackupAccount } from './control';
 import { linkBackupLinkRuns, linkBackupText, linkBackupView } from './link-backup';
@@ -159,5 +160,46 @@ describe('Link Backup on the account page', () => {
       { locale: 'nl' },
     );
     expect(nl?.spaces[0]).toContain('9 januari');
+  });
+
+  it('from Whombat Home: the same account setting in Home’s words, its homes and not Whombats', () => {
+    for (const [locale, homes] of [
+      ['en', 'homes'],
+      ['nl', 'huizen'],
+    ] as const) {
+      const view = linkBackupView(backup(), { locale, app: 'home' });
+      expect(view).toMatchObject({ action: 'on', tone: 'mut' });
+      expect(view?.line).toMatch(/50\sGB/);
+      expect(view?.line).toContain(homes);
+      const text = linkBackupText(locale, 'home');
+      const said = [view?.line, text.lead, text.offLead].join(' ');
+      expect(said).not.toMatch(/Whombats/);
+      // Turning it off stops every box of the account, not only the homes: it names the account.
+      expect(text.offLead).not.toContain(homes);
+      expect(text.offLead).toContain(String(LINK_BACKUP_KEEP_AFTER_END_DAYS));
+      // Whombat's own page keeps its words.
+      expect(linkBackupView(backup(), { locale })?.line).toMatch(/Whombats/);
+    }
+  });
+
+  it('a Home box without a name is named as a Whombat Home', () => {
+    const v = linkBackupView(
+      backup({
+        state: 'on',
+        spaces: [
+          {
+            id: 'lbs_home_box',
+            kind: 'blobs',
+            device: 'dev_home_box',
+            deviceName: null,
+            boxKind: 'homebox',
+            bytes: 2_000_000,
+            lastWriteAt: null,
+          },
+        ],
+      }),
+      { locale: 'en' },
+    );
+    expect(v?.spaces[0]).toMatch(/^A Whombat Home · /);
   });
 });

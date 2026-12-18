@@ -1,22 +1,20 @@
 /**
  * The screens of signing in by the computer's QR code (AP-530…AP-539): the hero of the sign-in screen, the scan
  * button, the scanner set up for sign-in codes, and the progress screen (“Signing you in” → “Asking your Whombat to
- * let this phone in” → “Confirm on your computer”). Thin: what happens and when is `phoneSignIn.ts`.
+ * let this phone in” → “Confirm on your computer”). Thin: what happens and when is `phoneSignIn.ts`. The scanner
+ * takes only this app's sign-in codes: Whombat's in Whombat, Home's in the Home app.
  */
 
-import { SYMBOL_HEIGHT, SYMBOL_SMALL_PATH, SYMBOL_TRANSFORM, SYMBOL_WIDTH } from '@whombat/brand';
-import {
-  type LocalLinkParts,
-  type PhoneSignInLink,
-  parsePhoneSignInLink,
-  readLocalLink,
-} from '@whombat/client/managed';
+import { SYMBOL_HEIGHT, SYMBOL_TRANSFORM, SYMBOL_WIDTH, symbolPath } from '@whombat/brand';
+import { type LocalLinkParts, type PhoneSignInLink, readLocalLink } from '@whombat/client/managed';
+import type { AppProduct } from '@whombat/protocol/session';
 import ScanQrCode from 'lucide-react-native/icons/scan-qr-code';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Animated, Easing, View } from 'react-native';
 import Svg, { G, Path, Rect } from 'react-native-svg';
 import { DustyMoment } from '../avatars/DustyMoment';
 import { useI18n } from '../i18n';
+import { PRODUCT } from '../product';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Check, X } from '../ui/icons';
@@ -32,6 +30,7 @@ import {
   phoneErrorActions,
 } from './phoneSignIn';
 import { QrScanner } from './QrScanner';
+import { productPhoneSignInLink } from './signInProduct';
 import { ErrorLine, Frame } from './ui';
 
 /* The hero: a computer showing the code, and this phone scanning it --------------------------------------------- */
@@ -80,8 +79,29 @@ function useReducedMotion(): boolean {
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
 
+/** How wide the mark in the code's quiet middle is drawn (its 7 × 7 modules are 21 wide). */
+const CODE_MARK_WIDTH = 20;
+
+/**
+ * The mark in the middle of the computer's code, centred on (`cx`, `cy`): the app's own small symbol, Whombat's face in
+ * Whombat and Home's house in Whombat Home, as each frame draws it at the top of the screen.
+ */
+function CodeMark({ cx, cy, product }: { cx: number; cy: number; product: AppProduct }) {
+  const theme = useTheme();
+  const scale = CODE_MARK_WIDTH / SYMBOL_WIDTH;
+  return (
+    <G
+      transform={`translate(${cx - CODE_MARK_WIDTH / 2} ${cy - (SYMBOL_HEIGHT * scale) / 2}) scale(${scale})`}
+    >
+      <G transform={SYMBOL_TRANSFORM}>
+        <Path d={symbolPath(product, true)} fillRule="evenodd" fill={theme.colors.logo} />
+      </G>
+    </G>
+  );
+}
+
 /** The sign-in screen's picture: the computer's “Mobile app” page with its code, and this phone in front. */
-export function PhoneHero() {
+export function PhoneHero({ product = PRODUCT }: { product?: AppProduct } = {}) {
   const theme = useTheme();
   const c = theme.colors;
   const reduced = useReducedMotion();
@@ -110,7 +130,6 @@ export function PhoneHero() {
   // The phone's viewfinder: 40 × 40 at (226, 92).
   const lineY = sweep.interpolate({ inputRange: [0, 1], outputRange: [96, 128] });
   const qr = { x: 104, y: 44, size: 63 };
-  const mark = 20 / SYMBOL_WIDTH;
   return (
     <View
       accessibilityElementsHidden
@@ -129,13 +148,7 @@ export function PhoneHero() {
         <G transform={`translate(${qr.x} ${qr.y}) scale(${qr.size / 21})`}>
           <Path d={QR_PATH} fill={c.ink} />
         </G>
-        <G
-          transform={`translate(${qr.x + qr.size / 2 - 10} ${qr.y + qr.size / 2 - (SYMBOL_HEIGHT * mark) / 2}) scale(${mark})`}
-        >
-          <G transform={SYMBOL_TRANSFORM}>
-            <Path d={SYMBOL_SMALL_PATH} fillRule="evenodd" fill={c.logo} />
-          </G>
-        </G>
+        <CodeMark cx={qr.x + qr.size / 2} cy={qr.y + qr.size / 2} product={product} />
         <Path d="M36 146 H234 L226 154 H44 Z" fill={c.line2} />
         <Rect x={32} y={140} width={206} height={7} rx={3.5} fill={c.sf} stroke={c.line2} strokeWidth={1.5} />
         {/* This phone */}
@@ -233,7 +246,7 @@ export function PhoneScanner({
           onLocalLink(local);
           return null;
         }
-        const link = parsePhoneSignInLink(text, UI_ORIGINS);
+        const link = productPhoneSignInLink(text, UI_ORIGINS);
         if (!link) return T.scanWrong;
         onLink(link);
         return null;
@@ -430,6 +443,7 @@ export function PhoneProgressScreen({
   onAction,
   onLink,
   onCancel,
+  product = PRODUCT,
 }: {
   view: PhoneSignInView;
   signedIn: boolean;
@@ -437,6 +451,7 @@ export function PhoneProgressScreen({
   onLink: (link: PhoneSignInLink) => void;
   /** Stops waiting (not offered while the token is being exchanged, which is quick and can't be undone). */
   onCancel?: () => void;
+  product?: AppProduct;
 }) {
   const { rawLocale } = useI18n();
   const T = managedCopy(rawLocale).phone;
@@ -464,8 +479,9 @@ export function PhoneProgressScreen({
       setScanning(true);
     } else onAction(a);
   };
-  // The phone couldn't reach the Whombat: Dusty holds up the unplugged cable above the words.
-  const unreachable = view.kind === 'failed' && view.error === 'whombatUnreachable';
+  // The phone couldn't reach the Whombat: Dusty holds up the unplugged cable above the words. Dusty is Whombat's
+  // assistant, so Whombat Home says it in words alone.
+  const unreachable = product !== 'home' && view.kind === 'failed' && view.error === 'whombatUnreachable';
   return (
     <Frame
       kicker={T.kicker}

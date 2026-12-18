@@ -1,114 +1,339 @@
 /**
- * The person's homes in All Whombats' Inbox on the phone (docs/decisions/multi-box.md): while the Inbox shows, each home
- * this phone is on is held over the person's own sealed session (the same one its pages share), read once it is open,
- * again when the home says something the Inbox shows changed or the person pulls to refresh, and let go when the Inbox
- * goes. In the background the session rests, so nothing is read there. Its problems become at most one row per kind,
- * drawn in the Inbox's row look with the home's house and name first on its line; a tap opens the home's page for it.
+ * The person's homes in Whombat's Inbox on the phone, the open Whombat's and All Whombats' alike
+ * (docs/contracts/home-inbox.md, product-apps.md PAPP-05): one “At home” section under the Inbox's groups.
+ *
+ * Off until the person turns it on here; then each home has its own Check. A Check is one read: the person's passkey
+ * confirms it, the home answers its name and a few counts, and the channel closes. Nothing is read when the Inbox opens,
+ * in the background or on a timer, and nothing a read found stays once the Inbox stops showing, the app goes to the
+ * background, the person turns it off or the home doesn't answer as its owner's. The rows only open the home's page:
+ * nothing here acts on the house, counts in a badge or sends a push. Whombat Home keeps the household's alerts.
  */
-import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
-import { homeBoxName } from '@whombat/client/home-box-app';
-import {
-  type HomeHealthRead,
-  type HomeHealthWatch,
-  type HomeInboxRow,
-  homeInboxCount,
-  homeInboxRows,
-  watchHomeHealth,
-} from '@whombat/client/unified';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View } from 'react-native';
-import { useHomeDevice } from '../homeBoxApp/device';
-import { useHomeBoxes } from '../homeBoxApp/entries';
-import { holdHomeBox } from '../homeBoxApp/held';
-import { useOpenHomePages } from '../homeBoxApp/over';
-import { connectHomeBox } from '../homeBoxApp/scope';
-import { useI18n } from '../i18n';
+import { type HomeInboxRead, readHomeInboxSummary } from '@whombat/client/home-box/v2';
+import type { HomeInboxRow } from '@whombat/client/unified';
+import { formatClock } from '@whombat/core';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { AppState, View } from 'react-native';
+import { useI18n, useMobileT } from '../i18n';
+import { deviceTimeZone } from '../lib/time';
+import { openHomeProduct } from '../managed/homeProductLink';
+import { Section } from '../screens/home/Section';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
+import { OneCard } from '../ui/assistant';
 import { tint } from '../ui/glanceColors';
+import { useHomeTint } from '../ui/HomeMark';
 import { ChevronRight, HardDrive, type LucideIcon, Pause, TriangleAlert, UserPlus } from '../ui/icons';
+import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
 import { WhombatLogo } from '../ui/WhombatLogo';
-import { homeInboxCounted as counted } from './homeCount';
+import { homeInboxEnv } from './homeInboxEnv';
+import {
+  checkAfter,
+  type HomeCheck,
+  type HomeInboxTarget,
+  homeInboxSigner,
+  homeInboxTargets,
+  homeIssueRows,
+  homeWebUrl,
+} from './homeIssues';
 
-/** A home the Inbox can read: one the person is on, with a way to reach it now. */
-function readable(entry: HomeBoxEntry): boolean {
-  return entry.state === 'ready' && entry.reach.length > 0;
-}
+const IDLE: HomeCheck = { state: 'idle' };
 
-export interface AllHomeRows {
-  rows: readonly HomeInboxRow[];
-  /** Reads every home again (pull to refresh); one whose session is down is tried again. */
-  refresh(): void;
+export interface HomeInbox {
+  /** The homes the person's passkey opens that the Inbox may ask; none without a passkey on this phone. */
+  targets: readonly HomeInboxTarget[];
+  /** The person turned it on here. */
+  on: boolean;
+  checks: ReadonlyMap<string, HomeCheck>;
+  turnOn(): void;
+  turnOff(): void;
+  /** One read of one home, started by the person: at most one touch, never two at once for a home. */
+  check(box: string): void;
+  openWeb(box: string): void;
 }
 
 /**
- * The homes' rows while `showing` (the Inbox is the screen in front): their sessions are held only then, and what was
- * read goes when it stops, so nothing of a home stays on the phone.
+ * The homes while `showing` (the Inbox is the screen in front). The list and the choice are read again each time it
+ * shows, so a home the person's list dropped, or another person signing in, never keeps a row.
  */
-export function useAllHomeRows(showing: boolean): AllHomeRows {
-  const device = useHomeDevice();
-  const { entries } = useHomeBoxes();
-  const { rawLocale } = useI18n();
-  const homes = useMemo(() => entries.filter(readable), [entries]);
-  const boxes = homes.map((e) => e.box).join('\n');
-  const latest = useRef({ homes, locale: rawLocale });
-  latest.current = { homes, locale: rawLocale };
-  const [health, setHealth] = useState<ReadonlyMap<string, HomeHealthRead>>(new Map());
-  const watches = useRef<HomeHealthWatch[]>([]);
+export function useHomeInbox(showing: boolean): HomeInbox {
+  const env = useMemo(homeInboxEnv, []);
+  const [version, bump] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => env.choice.subscribe(bump), [env]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `version` is the word that the choice changed.
+  const { list, targets, on } = useMemo(() => {
+    const list = showing && env.passkeys ? env.list.get() : null;
+    const targets = list ? homeInboxTargets(list, env.list.unlinked()) : [];
+    return { list, targets, on: targets.length > 0 && env.choice.on(list?.record.userHandle) };
+  }, [env, showing, version]);
+  const latest = useRef({ list, targets, on, showing });
+  latest.current = { list, targets, on, showing };
+  const [checks, setChecks] = useState<ReadonlyMap<string, HomeCheck>>(new Map());
+  const running = useRef(new Map<string, AbortController>());
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the holds follow which homes there are (`boxes`), not each new entry object.
+  // Leaving the Inbox or turning it off stops every read and forgets what they found.
   useEffect(() => {
-    if (!showing || !device) return;
-    const held = latest.current.homes.map((entry) => {
-      // Each home's session reads its newest entry and language at every try, as its pages' does.
-      const ref = {
-        get current() {
-          return {
-            entry: latest.current.homes.find((e) => e.box === entry.box) ?? null,
-            locale: latest.current.locale,
-          };
-        },
-      };
-      const hold = holdHomeBox(entry.box, () => connectHomeBox(entry.box, device, ref));
-      const watch = watchHomeHealth(hold.connection, (read) =>
-        setHealth((cur) => {
-          if (cur.get(entry.box) === read) return cur;
-          const next = new Map(cur);
-          next.set(entry.box, read);
-          return next;
-        }),
-      );
-      return { hold, watch };
-    });
-    watches.current = held.map((h) => h.watch);
+    if (!showing || !on) return;
+    const reads = running.current;
     return () => {
-      watches.current = [];
-      for (const h of held) {
-        h.watch.stop();
-        h.hold.release();
-      }
-      setHealth(new Map());
+      for (const controller of reads.values()) controller.abort();
+      reads.clear();
+      setChecks(new Map());
     };
-  }, [showing, device, boxes]);
+  }, [showing, on]);
 
-  const rows = useMemo(
-    () =>
-      homes.flatMap((entry) =>
-        homeInboxRows({ box: entry.box, name: homeBoxName(entry) }, health.get(entry.box) ?? null, {
-          now: new Date(),
-          locale: rawLocale,
-        }),
-      ),
-    [homes, health, rawLocale],
-  );
-  const count = homeInboxCount(rows);
-  useEffect(() => counted.set(count), [count]);
-  useEffect(() => () => counted.set(0), []);
-  const refresh = useCallback(() => {
-    for (const w of watches.current) w.refresh();
+  // In the background the Inbox doesn't show: what was found goes. A read waiting for the touch carries on, since the
+  // passkey's own prompt can send the app there.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next !== 'background') return;
+      setChecks((cur) => {
+        const kept = new Map([...cur].filter(([, c]) => c.state === 'checking'));
+        return kept.size === cur.size ? cur : kept;
+      });
+    });
+    return () => sub.remove();
   }, []);
-  return { rows, refresh };
+
+  const check = useCallback(
+    (box: string) => {
+      const now = latest.current;
+      const target = now.targets.find((t) => t.box === box);
+      if (!now.showing || !now.on || !now.list || !target || !env.passkeys || running.current.has(box))
+        return;
+      const controller = new AbortController();
+      running.current.set(box, controller);
+      const put = (next: HomeCheck) =>
+        setChecks((cur) => {
+          const map = new Map(cur);
+          map.set(box, next);
+          return map;
+        });
+      put({ state: 'checking' });
+      void readHomeInboxSummary({
+        box,
+        reach: [{ route: 'own_link', host: target.host }],
+        openRoute: env.openRoute,
+        sign: homeInboxSigner(env.passkeys, now.list.record.credentialId),
+        signal: controller.signal,
+        ...(env.crypto ? { crypto: env.crypto } : {}),
+      })
+        // It never throws; should it, the home reads as out of reach rather than checking forever.
+        .catch((): HomeInboxRead => ({ kind: 'unreachable' }))
+        .then((read) => {
+          // Dropped meanwhile (the Inbox left, it was turned off): the answer goes unseen.
+          if (running.current.get(box) !== controller) return;
+          running.current.delete(box);
+          put(checkAfter(read, new Date()));
+        });
+    },
+    [env],
+  );
+
+  const owner = list?.record.userHandle ?? null;
+  return {
+    targets,
+    on,
+    checks,
+    turnOn: useCallback(() => {
+      if (owner) env.choice.set(owner, true);
+    }, [env, owner]),
+    turnOff: useCallback(() => {
+      if (owner) env.choice.set(owner, false);
+    }, [env, owner]),
+    check,
+    openWeb: useCallback(
+      (box: string) => {
+        if (env.uiOrigin) env.openWeb(homeWebUrl(env.uiOrigin, box));
+      },
+      [env],
+    ),
+  };
+}
+
+/** The Inbox's “At home” section: the offer while it is off, else each home with its Check and what it found. */
+export function HomeInboxSection({ showing }: { showing: boolean }) {
+  const inbox = useHomeInbox(showing);
+  const { t } = useMobileT();
+  const theme = useTheme();
+  if (inbox.targets.length === 0) return null;
+  return (
+    <Section label={t('homeInbox.heading')}>
+      <OneCard>
+        {inbox.on ? (
+          <>
+            {inbox.targets.map((target, i) => (
+              <HomeChecked
+                key={target.box}
+                target={target}
+                several={inbox.targets.length > 1}
+                first={i === 0}
+                check={inbox.checks.get(target.box) ?? IDLE}
+                onCheck={() => inbox.check(target.box)}
+                onWeb={() => inbox.openWeb(target.box)}
+              />
+            ))}
+            <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.line, paddingHorizontal: 4 }}>
+              <Button
+                label={t('homeInbox.turnOff')}
+                variant="quiet"
+                accessibilityHint={t('homeInbox.turnOffHint')}
+                onPress={inbox.turnOff}
+                style={{ alignSelf: 'flex-start', borderWidth: 0 }}
+              />
+            </View>
+          </>
+        ) : (
+          <HomeLine
+            title={t('homeInbox.offer.title')}
+            body={t('homeInbox.offer.body')}
+            first
+            action={{ label: t('homeInbox.offer.turnOn'), onPress: inbox.turnOn }}
+          />
+        )}
+      </OneCard>
+    </Section>
+  );
+}
+
+/** One home: its line, and under it the rows of what a check found. */
+function HomeChecked({
+  target,
+  several,
+  first,
+  check,
+  onCheck,
+  onWeb,
+}: {
+  target: HomeInboxTarget;
+  several: boolean;
+  first: boolean;
+  check: HomeCheck;
+  onCheck: () => void;
+  onWeb: () => void;
+}) {
+  const { t } = useMobileT();
+  const { rawLocale } = useI18n();
+  const found = check.state === 'found' ? check : null;
+  const name = found?.home ?? (several ? t('homeInbox.homeKey', { key: target.short }) : t('homeInbox.home'));
+  const rows = useMemo(
+    () => (found ? homeIssueRows({ box: target.box, name: found.home }, found.issues, rawLocale) : []),
+    [found, target.box, rawLocale],
+  );
+  const time = found ? formatClock(found.at, deviceTimeZone()) : '';
+  const checkLabel = t('homeInbox.checkLabel', { home: name });
+  let body: string;
+  let action: HomeLineAction | null;
+  switch (check.state) {
+    case 'checking':
+      body = t('homeInbox.checking');
+      action = { label: t('homeInbox.check'), spoken: checkLabel, onPress: onCheck, busy: true };
+      break;
+    case 'found':
+      body = rows.length ? t('homeInbox.checked', { time }) : t('homeInbox.nothing', { time });
+      action = { label: t('homeInbox.checkAgain'), onPress: onCheck };
+      break;
+    case 'older':
+      body = check.who === 'whombat' ? t('homeInbox.olderApp') : t('homeInbox.olderHome');
+      action = {
+        label: t('homeInbox.web'),
+        hint: t('homeInbox.webHint', { home: name }),
+        onPress: onWeb,
+      };
+      break;
+    case 'refused':
+      body = t('homeInbox.refused');
+      action = { label: t('homeInbox.check'), spoken: checkLabel, onPress: onCheck };
+      break;
+    case 'unreachable':
+      body = t('homeInbox.unreachable');
+      action = { label: t('homeInbox.tryAgain'), onPress: onCheck };
+      break;
+    default:
+      body = t('homeInbox.idle');
+      action = { label: t('homeInbox.check'), spoken: checkLabel, onPress: onCheck };
+  }
+  return (
+    <>
+      <HomeLine title={name} body={body} first={first} action={action} />
+      {rows.map((row) => (
+        <HomeInboxRowItem key={row.key} row={row} first={false} />
+      ))}
+    </>
+  );
+}
+
+interface HomeLineAction {
+  label: string;
+  /** What a screen reader says for the button, where its label alone doesn't name the home. */
+  spoken?: string;
+  hint?: string;
+  busy?: boolean;
+  onPress: () => void;
+}
+
+/** A home's line in the Inbox's row look: Home's symbol on its wood tone, the words, and its one button at the end. */
+function HomeLine({
+  title,
+  body,
+  first,
+  action,
+}: {
+  title: string;
+  body: string;
+  first: boolean;
+  action: HomeLineAction | null;
+}) {
+  const theme = useTheme();
+  const wood = useHomeTint(theme.colors.sf);
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 11,
+        paddingVertical: 11,
+        paddingLeft: 14,
+        paddingRight: 10,
+        minHeight: 52,
+        borderTopWidth: first ? 0 : 1,
+        borderTopColor: theme.colors.line,
+      }}
+    >
+      <View
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={{
+          width: 28,
+          height: 28,
+          borderRadius: 9,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: wood,
+        }}
+      >
+        <WhombatLogo product="home" height={14} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Text size={14.5} weight={600} lh={1.35} numberOfLines={2}>
+          {title}
+        </Text>
+        <Text size={13} lh={1.35} color={theme.colors.mut} accessibilityLiveRegion="polite">
+          {body}
+        </Text>
+      </View>
+      {action ? (
+        <Button
+          label={action.label}
+          variant="secondary"
+          busy={action.busy}
+          accessibilityLabel={action.spoken}
+          accessibilityHint={action.hint}
+          onPress={action.onPress}
+        />
+      ) : null}
+    </View>
+  );
 }
 
 const KIND_ICONS: Record<HomeInboxRow['kind'], LucideIcon> = {
@@ -124,18 +349,17 @@ function pageOf(path: HomeInboxRow['path']): { page?: 'people' | 'settings' } {
 }
 
 /**
- * A home's row in the Inbox's look: its tile, its words, the home's house and name first on its line, a chevron; the
- * whole row opens the home's page (Rooms with its Needs a look card and pause card, People, or Settings for its
- * backups). It has nothing to swipe.
+ * One thing a home said needs the owner, in the Inbox's row look: its tile, its words, the home's house and name first
+ * on its line, a chevron; the whole row opens the home's page for it (Rooms, People, or Settings for its backups) in
+ * Whombat Home, or on the web where that isn't on this phone. It has nothing to swipe.
  */
 export function HomeInboxRowItem({ row, first }: { row: HomeInboxRow; first: boolean }) {
   const theme = useTheme();
-  const open = useOpenHomePages();
   const color = row.tone === 'warn' ? theme.colors.warn : theme.chart.chart1;
   const Icon = KIND_ICONS[row.kind];
   return (
     <Touchable
-      onPress={() => open({ screen: 'box', box: row.box, ...pageOf(row.path) })}
+      onPress={() => openHomeProduct({ screen: 'box', box: row.box, ...pageOf(row.path) })}
       feedback="wash"
       accessibilityRole="button"
       accessibilityLabel={row.label}

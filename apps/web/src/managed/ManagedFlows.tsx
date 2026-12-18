@@ -8,7 +8,7 @@ import {
   openDecision,
   recoverAppliance,
 } from '@whombat/client/managed';
-import { useDirectoryEntry } from '@whombat/client/managed/react';
+import { useDirectoryEntry } from '@whombat/client/managed/session-hooks';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { COPY } from '../i18n/managed';

@@ -2,16 +2,29 @@
   "applinks": {
     "details": [
       {
+        "appIDs": ["4R8P9MTF9T.com.whombat.home"],
+        "components": [
+          { "/": "/homebox" },
+          { "/": "/homebox/*" },
+          { "/": "/home/join" },
+          { "/": "/home/auth/verify" },
+          { "/": "/home/auth/phone" }
+        ]
+      },
+      {
         "appIDs": ["4R8P9MTF9T.com.whombat.mobile"],
         "components": [
+          { "/": "/homebox", "exclude": true },
+          { "/": "/homebox/*", "exclude": true },
+          { "/": "/home/join", "exclude": true },
+          { "/": "/home/auth/verify", "exclude": true },
+          { "/": "/home/auth/phone", "exclude": true },
           { "/": "/auth/verify" },
           { "/": "/auth/phone" },
           { "/": "/appliances/*" },
           { "/": "/connect/*" },
           { "/": "/invitations/accept" },
           { "/": "/claim" },
-          { "/": "/home/join" },
-          { "/": "/homebox/*" },
           { "/": "/pr/*" },
           { "/": "/runs/*" },
           { "/": "/automations/*" },
@@ -37,6 +50,6 @@
     ]
   },
   "webcredentials": {
-    "apps": ["4R8P9MTF9T.com.whombat.mobile"]
+    "apps": ["4R8P9MTF9T.com.whombat.mobile", "4R8P9MTF9T.com.whombat.home"]
   }
 }

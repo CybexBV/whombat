@@ -11,6 +11,8 @@
  *   deletes the encrypted snapshot.
  * - While the app is in the background the connection rests after a short grace (`pauseInBackground`), and returning to
  *   the foreground after a long pause or switching networks probes liveness immediately.
+ * - The demo's made-up phone (`device.demo`) keeps its homes in memory alone and in a pool of its own: it never reads,
+ *   writes, prefetches or deletes a snapshot in the phone's encrypted store, and no keystore key is made for it.
  */
 import type { QueryClient } from '@tanstack/react-query';
 import { HOME_BOX_STATUS_KEY } from '@whombat/client/home-box/react';
@@ -19,6 +21,7 @@ import {
   clearRememberedHomeRoutes,
   type HomeApiVersion,
   type HomeConnection,
+  type HomeStartSnapshot,
   seedHomeStartCache,
   seedHomeStartSnapshot,
 } from '@whombat/client/home-box-app';
@@ -27,6 +30,7 @@ import { QUERY_ROOT } from '@whombat/client/query';
 import { AppState } from 'react-native';
 import { WAKE_CHECK_AFTER_MS } from '../managed/background';
 import { type AppStateSource, pauseInBackground } from '../managed/backgroundPause';
+import type { HomeDevice } from './device';
 import { subscribeHomeNetwork } from './network';
 import { type PausableHomeConnection, pausableHomeConnection } from './pausable';
 import {
@@ -76,10 +80,49 @@ export interface HoldHomeBoxOptions {
   readonly appState?: AppStateSource;
   /** Override idle warm retention (ms) for tests; 0 closes immediately on last release. */
   readonly idleMs?: number;
+  /** Whose phone holds the home: the phone's own (absent, or a real device), or the demo's made-up one. */
+  readonly device?: HeldOn;
 }
+
+/** The device a hold is on, as far as the start snapshots go: only whether it is the demo's. */
+export type HeldOn = Pick<HomeDevice, 'demo'> | null | undefined;
+
+/** Where a device keeps its homes' start snapshots. */
+interface StartStore {
+  /** The phone's own encrypted store: its wipe drops every held home. */
+  readonly onPhone: boolean;
+  load(box: string, nowMs: number): Promise<HomeStartSnapshot | null>;
+  save(box: string, qc: QueryClient, options: { api?: HomeApiVersion; nowMs?: number }): Promise<void>;
+  clear(box: string): Promise<void>;
+  prefetch(box: string): void;
+}
+
+const ON_THE_PHONE: StartStore = {
+  onPhone: true,
+  load: loadHomeStartSnapshot,
+  save: saveHomeStartSnapshot,
+  clear: clearHomeStartSnapshot,
+  prefetch: prefetchHomeStartSnapshot,
+};
+
+/** The demo's made-up homes open at once from memory: nothing of theirs is kept, read or deleted on the phone. */
+const NOWHERE: StartStore = {
+  onPhone: false,
+  load: async () => null,
+  save: async () => {},
+  clear: async () => {},
+  prefetch: () => {},
+};
+
+const storeOf = (device: HeldOn): StartStore => (device?.demo ? NOWHERE : ON_THE_PHONE);
+
+/** The pool slot of a home: the demo's made-up phone never shares a session or cache with the phone's own. */
+const slotOf = (box: string, store: StartStore) => (store.onPhone ? box : `demo|${box}`);
 
 interface Kept {
   box: string;
+  slot: string;
+  store: StartStore;
   connection: PausableHomeConnection;
   queryClient: QueryClient;
   users: number;
@@ -116,14 +159,14 @@ function disposeKept(k: Kept, wipeDisk: boolean): void {
     clearTimeout(k.saveTimer);
     k.saveTimer = null;
   }
-  if (kept.get(k.box) === k) kept.delete(k.box);
+  if (kept.get(k.slot) === k) kept.delete(k.slot);
   k.stop();
   k.connection.close();
   k.queryClient.clear();
   k.metaListeners.clear();
   if (wipeDisk) {
     clearRememberedHomeRoutes(k.box);
-    void clearHomeStartSnapshot(k.box);
+    void k.store.clear(k.box);
   }
 }
 
@@ -143,8 +186,11 @@ function scheduleIdleEvict(k: Kept): void {
 }
 
 function getOrCreateKept(box: string, make: () => HomeConnection, options: HoldHomeBoxOptions = {}): Kept {
-  ensureWipeHook();
-  const existing = kept.get(box);
+  const store = storeOf(options.device);
+  // Only the phone's own store has a wipe to follow; the demo never wakes it.
+  if (store.onPhone) ensureWipeHook();
+  const slot = slotOf(box, store);
+  const existing = kept.get(slot);
   if (existing && !existing.disposed) {
     if (existing.idleTimer) {
       clearTimeout(existing.idleTimer);
@@ -162,6 +208,8 @@ function getOrCreateKept(box: string, make: () => HomeConnection, options: HoldH
   let open = initial.phase === 'open';
   const made: Kept = {
     box,
+    slot,
+    store,
     connection,
     queryClient,
     users: 0,
@@ -186,7 +234,7 @@ function getOrCreateKept(box: string, make: () => HomeConnection, options: HoldH
     made.saveTimer = setTimeout(() => {
       made.saveTimer = null;
       if (made.disposed || connection.state().phase !== 'open') return;
-      void saveHomeStartSnapshot(box, queryClient, {
+      void store.save(box, queryClient, {
         ...(made.lastApi ? { api: made.lastApi } : {}),
         nowMs: now().getTime(),
       });
@@ -215,7 +263,7 @@ function getOrCreateKept(box: string, make: () => HomeConnection, options: HoldH
   }
 
   // Hydrate encrypted start snapshot asynchronously for instant first paint before the handshake finishes.
-  void loadHomeStartSnapshot(box, now().getTime()).then((snap) => {
+  void store.load(box, now().getTime()).then((snap) => {
     if (!snap || made.disposed) return;
     const st = connection.state();
     if (st.phase === 'refused' || (st.phase === 'closed' && st.why === 'removed')) return;
@@ -245,7 +293,7 @@ function getOrCreateKept(box: string, make: () => HomeConnection, options: HoldH
       made.openedAt = null;
       queryClient.clear();
       clearRememberedHomeRoutes(box);
-      void clearHomeStartSnapshot(box);
+      void store.clear(box);
       notifyMeta();
       if (made.users <= 0) disposeKept(made, true);
       open = false;
@@ -310,7 +358,7 @@ function getOrCreateKept(box: string, make: () => HomeConnection, options: HoldH
     offState();
   };
 
-  kept.set(box, made);
+  kept.set(slot, made);
   return made;
 }
 
@@ -319,19 +367,23 @@ function getOrCreateKept(box: string, make: () => HomeConnection, options: HoldH
  * (e.g. on switcher tap before the sheet finishes dismissing).
  */
 export function warmHomeBox(box: string, make: () => HomeConnection, options: HoldHomeBoxOptions = {}): void {
-  prefetchHomeStartSnapshot(box);
+  storeOf(options.device).prefetch(box);
   const k = getOrCreateKept(box, make, options);
   if (k.users <= 0) scheduleIdleEvict(k);
 }
 
-/** Immediately closes a Home box's warm connection, clears its cache, and deletes its encrypted snapshot. */
-export function dropHomeBox(box: string): void {
-  const k = kept.get(box);
+/**
+ * Immediately closes a Home box's warm connection on that device, clears its cache, and deletes its encrypted snapshot
+ * (on the phone's own device; the demo's made-up phone has none).
+ */
+export function dropHomeBox(box: string, device?: HeldOn): void {
+  const store = storeOf(device);
+  const k = kept.get(slotOf(box, store));
   if (k) {
     disposeKept(k, true);
   } else {
     clearRememberedHomeRoutes(box);
-    void clearHomeStartSnapshot(box);
+    void store.clear(box);
   }
 }
 
@@ -372,7 +424,7 @@ export function holdHomeBox(
       if (released) return;
       released = true;
       mine.users = Math.max(0, mine.users - 1);
-      if (mine.users > 0 || kept.get(box) !== mine) return;
+      if (mine.users > 0 || kept.get(mine.slot) !== mine) return;
       const st = mine.connection.state();
       if (st.phase === 'refused' || (st.phase === 'closed' && st.why === 'removed')) {
         disposeKept(mine, true);

@@ -1,9 +1,9 @@
 /**
  * What a box's own address answers besides the page itself:
  *
- * - `/.well-known/assetlinks.json`: the contracts' statements (`BOX_ASSET_LINKS`), cached a day, before any claim check
- *   and never a redirect, so Android's verifier can read them from the box's own host.
- * - `/.well-known/apple-app-site-association`: 404. The iPhone app never names a box's host.
+ * - `/.well-known/assetlinks.json`: the contracts' statements for both apps (`BOX_ASSET_LINKS`), cached a day, before
+ *   any claim check and never a redirect, so Android's verifier can read them from the box's own host.
+ * - `/.well-known/apple-app-site-association`: 404. Neither iPhone app (Whombat, Whombat Home) names a box's host.
  * - `/robots.txt`: nothing but the well-known files.
  * - Every answer carries the page's Content-Security-Policy as a header (`contentSecurityPolicy({box: true})`): the page
  *   talks only to its own origin. No HSTS header: `.app` is preloaded.

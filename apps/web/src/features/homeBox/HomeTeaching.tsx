@@ -31,7 +31,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalTitle } from '../../components/Modal';
 import { Toggle } from '../../components/Toggle';
-import { useLocaleWords } from '../../i18n/words';
+import { useLocaleWords } from '../../i18n/localeWords';
 import { HomeBrandMark } from './HomeBrandMark';
 import ds from './HomeDiscovery.module.css';
 import h from './HomeSection.module.css';

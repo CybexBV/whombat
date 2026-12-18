@@ -32,7 +32,7 @@ import { ArrowRight, LayoutTemplate, Undo2 } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
-import { useLocaleWords } from '../../i18n/words';
+import { useLocaleWords } from '../../i18n/localeWords';
 import c from './HomeControls.module.css';
 import { useEditorChoices, ValuePicker } from './HomeRuleEditorFields';
 import x from './HomeRules.module.css';

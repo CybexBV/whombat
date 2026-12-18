@@ -11,14 +11,18 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
 import {
+  forgetHomeMoveLook,
   type HomeOverview,
   homeAppApi,
   homeBoxName,
   homeBoxStatus,
   homeConnectionView,
   homeEntitiesWords,
+  homeHandoffWords,
   homeLedgerWords,
   homeMaintenanceReviewWords,
+  homeMoveFileWords,
+  homeMoveFill,
   homeMoveWords,
   homeOperationWords,
   homePowers,
@@ -29,20 +33,25 @@ import {
   createFakeHomeApp,
   type FakeHomePerson,
   type FakeMigrationScenario,
+  fakeHaFolderZip,
+  fakeWhombatHomeCall,
 } from '@whombat/client/home-box-app/fake';
 import { makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import { type ReactNode, useState } from 'react';
 import { act } from 'react-test-renderer';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../data/config';
+import { demoHaFolder, demoWhombatHomeApi } from '../fixtures/homeBoxApp';
 import { renderOnPhone } from '../test/render';
 import { type HomeDevice, HomeDeviceContext } from './device';
 import { type HomeBoxHere, HomeBoxHereProvider, useHomeBoxScope } from './here';
 import { HomeBoxMovePage, type MoveGo } from './MovePage';
 import { HomeMoveCard } from './moveOutside';
 import { moveWhombatsLooking } from './moveParts';
+import { HomeWebHostProvider } from './questionHost';
+import type { HomeWebOpener } from './questionHostWeb';
 import { HomeBoxSettingsPage } from './SettingsPage';
 import { HomeBoxScope } from './scope';
 import { memoryHomeIdentityStore } from './stores';
@@ -79,7 +88,7 @@ const nav = vi.hoisted(() => ({
   setParams: vi.fn(),
   canGoBack: () => true,
 }));
-vi.mock('../navigation/hooks', () => ({ useAppNavigation: () => nav }));
+vi.mock('../navigation/appNavigation', () => ({ useAppNavigation: () => nav }));
 // The page's bar is every page's: drawn as its back button (by its words) and what stands at its right.
 vi.mock('../ui/headers', async () => {
   const { createElement } = await import('react');
@@ -96,7 +105,7 @@ vi.mock('../ui/headers', async () => {
   };
 });
 // Settings' frame is every settings page's; drawn here as its title and parts alone.
-vi.mock('../settings/SettingsPages', async () => {
+vi.mock('../settings/SettingsPageFrame', async () => {
   const { createElement } = await import('react');
   const { Text, View } = await import('react-native');
   return {
@@ -128,16 +137,23 @@ vi.mock('../managed/ui', async () => {
     Row: ({ title }: { title: string }) => createElement(Text, null, title),
   };
 });
+// The zip the person chooses with the phone's file chooser for Bring in (`picked.next`; null: they backed out).
+const picked = vi.hoisted(() => ({
+  next: null as null | { name: string; size: number | null; read: (limit: number) => Promise<Uint8Array> },
+}));
+vi.mock('./moveFilePick', () => ({ pickHomeMoveZip: async () => picked.next }));
 // The person's other Whombats: none here.
 vi.mock('../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));
 // The made-up Whombat can offer only the Home Assistants it can't use (`world.noneWorks`), or a second one that works
 // (`world.twoWork`).
-const world = vi.hoisted(() => ({ noneWorks: false, twoWork: false }));
+// `candidates` counts how often a Whombat was asked which Home Assistants it reaches.
+const world = vi.hoisted(() => ({ noneWorks: false, twoWork: false, candidates: 0 }));
 vi.mock('@whombat/client/home-box-app/fake', async (load) => {
   const fake = await load<typeof import('@whombat/client/home-box-app/fake')>();
   return {
     ...fake,
     fakeWhombatHomeCall: (...args: Parameters<typeof fake.fakeWhombatHomeCall>) => {
+      if (args[1] === 'ha.candidates') world.candidates += 1;
       const answer = fake.fakeWhombatHomeCall(...args);
       if (!(world.noneWorks || world.twoWork) || args[1] !== 'ha.candidates' || !answer.ok) return answer;
       const { candidates } = answer.output as { candidates: { test: { state: string } }[] };
@@ -157,6 +173,15 @@ vi.mock('@whombat/client/home-box-app/fake', async (load) => {
 });
 
 const W = homeMoveWords('en');
+const HW = homeHandoffWords('en');
+const FW = homeMoveFileWords('en');
+
+// The person's request to look through their Whombats lives in the app's memory: each test starts without it.
+beforeEach(() => {
+  forgetHomeMoveLook();
+  world.candidates = 0;
+  picked.next = null;
+});
 const LW = homeLedgerWords('en');
 const EW = homeEntitiesWords('en');
 const RW = homeMaintenanceReviewWords('en');
@@ -299,7 +324,11 @@ function hereFor(as: FakeHomePerson, migration?: FakeMigrationScenario, minor?: 
     identity: memoryHomeIdentityStore(),
     appVersion: 'test',
     phoneName: () => 'Phone',
-    demo: { app: fake, whombat: HOME_WHOMBAT },
+    demo: {
+      app: fake,
+      whombat: HOME_WHOMBAT,
+      moveWhombat: { api: demoWhombatHomeApi(fake), folder: demoHaFolder },
+    },
   };
   return { here, fake, device };
 }
@@ -313,14 +342,34 @@ function Moving({ start = {} }: { start?: MoveGo }) {
 async function drawMove(
   { here, device }: ReturnType<typeof hereFor>,
   start: MoveGo = {},
-  options: { noWhombat?: boolean } = {},
+  options: { noWhombat?: boolean; web?: { origin: string; opener: HomeWebOpener } } = {},
 ) {
   return renderOnPhone(
-    <HomeDeviceContext.Provider value={options.noWhombat ? { ...device, demo: null } : device}>
-      <HomeBoxHereProvider value={here}>{inWhombat(<Moving start={start} />)}</HomeBoxHereProvider>
-    </HomeDeviceContext.Provider>,
+    <HomeWebHostProvider value={options.web ?? { origin: null }}>
+      <HomeDeviceContext.Provider value={options.noWhombat ? { ...device, demo: null } : device}>
+        <HomeBoxHereProvider value={here}>{inWhombat(<Moving start={start} />)}</HomeBoxHereProvider>
+      </HomeDeviceContext.Provider>
+    </HomeWebHostProvider>,
     { inner: createFixtureFetch() },
   );
+}
+
+/** A browser that opens nothing: what it was asked to open, and the person closing it. */
+function standInBrowser() {
+  const opened: string[] = [];
+  let close = () => {};
+  const opener: HomeWebOpener = {
+    platform: 'ios',
+    browser: (url) => {
+      opened.push(url);
+      return new Promise((resolve) => {
+        close = () => resolve({ type: 'cancel' });
+      });
+    },
+    system: async () => {},
+    watch: () => ({ remove: () => {} }),
+  };
+  return { opener, opened, close: () => close() };
 }
 
 it('forgets the previous home’s role and session time when the route changes to an offline box', async () => {
@@ -407,9 +456,14 @@ describe('Connect and Bring in on the phone', () => {
     const moving = hereFor('owner', 'not_started');
     const screen = await drawMove(moving);
 
-    // Connect: the one that works is chosen by itself; the steps show, with Later in the bar.
+    // Connect opens on the address and token, and asks no Whombat until the person picks one theirs reach.
+    await until(screen, () => has(screen, 'home-move-ha-url'));
+    expect(world.candidates).toBe(0);
+    await tap(screen, 'home-move-from-whombats');
+    // Then the one that works is chosen by itself; the steps show, with Later in the bar.
     await until(screen, () => has(screen, 'home-move-connect'));
     await until(screen, () => has(screen, 'home-move-ha-works'));
+    expect(world.candidates).toBeGreaterThan(0);
     expect(screen.texts()).toContain(W.connect.leadOne);
     // No radio: the one that can't be used stays in sight with why.
     expect(has(screen, 'home-move-ha-cant_use')).toBe(true);
@@ -464,6 +518,8 @@ describe('Connect and Bring in on the phone', () => {
     world.twoWork = true;
     try {
       const screen = await drawMove(hereFor('owner', 'not_started'));
+      await until(screen, () => has(screen, 'home-move-from-whombats'));
+      await tap(screen, 'home-move-from-whombats');
       await until(screen, () => radios(screen).length === 3);
       expect(screen.texts()).toContain(W.connect.leadMany);
       const checked = () => radios(screen).map((r) => !!r.props.accessibilityState?.checked);
@@ -484,6 +540,8 @@ describe('Connect and Bring in on the phone', () => {
     world.noneWorks = true;
     try {
       const screen = await drawMove(hereFor('owner', 'not_started'));
+      await until(screen, () => has(screen, 'home-move-from-whombats'));
+      await tap(screen, 'home-move-from-whombats');
       await until(screen, () => has(screen, 'home-move-ha-cant_use'));
       expect(has(screen, 'home-move-ha-works')).toBe(false);
       expect(screen.texts()).toContain(W.connect.leadCant);
@@ -500,10 +558,9 @@ describe('Connect and Bring in on the phone', () => {
   it('connects Home Assistant by its address and a token on a phone with no Whombat of the person’s', async () => {
     const moving = hereFor('admin', 'not_started');
     const screen = await drawMove(moving, {}, { noWhombat: true });
-    await until(screen, () => has(screen, 'home-move-connect'));
-    expect(screen.texts()).toContain(W.connect.leadNone);
-    await press(screen, W.connect.manualNone);
+    // The address and token are the page itself: nothing to look for first.
     await until(screen, () => has(screen, 'home-move-ha-url'));
+    expect(screen.texts()).not.toContain(W.connect.leadNone);
     await act(async () => {
       byId(screen, 'home-move-ha-url')?.props.onChangeText('http://homeassistant.local:8123');
       byId(screen, 'home-move-ha-token')?.props.onChangeText('example-ha-admin-token-0000');
@@ -511,6 +568,113 @@ describe('Connect and Bring in on the phone', () => {
     await press(screen, W.continue);
     await until(screen, () => moving.fake.migration.migration().homeAssistant !== null);
     await until(screen, () => has(screen, 'home-move-bring-in'));
+    await screen.unmount();
+  });
+
+  it('adds Home Assistant’s folder as a zip from this phone, with no Whombat, and brings in nothing by it', async () => {
+    const moving = hereFor('admin', 'bring_in');
+    // The made-up Home Assistant's own folder, zipped as a person would on their computer.
+    const reached = fakeWhombatHomeCall(moving.fake, 'ha.candidates', {});
+    const ha = reached.ok ? (reached.output as { candidates: { connection: string }[] }).candidates[0] : null;
+    const zip = await fakeHaFolderZip(ha?.connection ?? '');
+    const read = vi.fn(async (limit: number) => zip.subarray(0, limit));
+    picked.next = { name: 'config.zip', size: zip.byteLength, read };
+    const sent: unknown[] = [];
+    const real = moving.here.app;
+    moving.here.app = {
+      ...real,
+      callWithBytes: ((call: string, input: unknown, bytes: Uint8Array, ...rest: unknown[]) => {
+        sent.push((input as { from: unknown }).from);
+        return (real.callWithBytes as (...a: unknown[]) => Promise<unknown>)(call, input, bytes, ...rest);
+      }) as typeof real.callWithBytes,
+    };
+    const screen = await drawMove(moving, { step: 'bring_in' }, { noWhombat: true });
+    await until(screen, () => has(screen, 'home-move-file'), 10_000);
+    expect(screen.texts()).toContain(FW.line);
+    expect(screen.texts().some((t) => t.startsWith(W.bringIn.readLive.split('{')[0] ?? ''))).toBe(true);
+    await tap(screen, 'home-move-file-choose');
+    const line = homeMoveFill(FW.read, { name: 'config.zip' });
+    await until(screen, () => screen.texts().includes(line));
+    // One read of both: Home's own connection beside the zip, which went whole to this Home box and no further.
+    expect(sent).toEqual([
+      expect.objectContaining({ kind: 'zip', combineLive: true, bytes: zip.byteLength }),
+    ]);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(screen.texts().some((t) => t.startsWith(W.bringIn.read.split('{')[0] ?? ''))).toBe(true);
+    // Choosing it only shows it: nothing came in, and Bring in is still the person's press.
+    expect(moving.fake.migration.migration().takeOver).toBeNull();
+    expect(screen.buttons().some((b) => /^Bring in \d+ devices?$/.test(b.label))).toBe(true);
+    await tap(screen, 'home-move-file-leave-out');
+    await until(screen, () => screen.texts().includes(FW.line));
+    expect(has(screen, 'home-move-file-leave-out')).toBe(false);
+    await screen.unmount();
+  }, 20_000);
+
+  it('says why a file didn’t come in, sends nothing of it, and keeps what Home read', async () => {
+    const tar = new TextEncoder().encode('homeassistant.tar.gz'.padEnd(512, '\0'));
+    picked.next = { name: 'backup.tar', size: tar.byteLength, read: async (limit) => tar.subarray(0, limit) };
+    const moving = hereFor('owner', 'bring_in');
+    let bytes = 0;
+    const real = moving.here.app;
+    moving.here.app = {
+      ...real,
+      callWithBytes: ((...args: unknown[]) => {
+        bytes += 1;
+        return (real.callWithBytes as (...a: unknown[]) => Promise<unknown>)(...args);
+      }) as typeof real.callWithBytes,
+    };
+    const screen = await drawMove(moving, { step: 'bring_in' }, { noWhombat: true });
+    await until(screen, () => has(screen, 'home-move-file'), 10_000);
+    await tap(screen, 'home-move-file-choose');
+    await until(screen, () => screen.texts().includes(FW.problems.not_zip));
+    expect(bytes).toBe(0);
+    expect(has(screen, 'home-move-devices')).toBe(true);
+    expect(screen.buttons().some((b) => b.label === FW.another)).toBe(true);
+    // Backing out of the chooser changes nothing.
+    picked.next = null;
+    await tap(screen, 'home-move-file-choose');
+    expect(screen.texts()).toContain(FW.problems.not_zip);
+    await screen.unmount();
+  }, 20_000);
+
+  it('opens the website at this move for a Whombat’s Home Assistant, and opens where the move stands once back', async () => {
+    const moving = hereFor('owner', 'not_started');
+    const browser = standInBrowser();
+    const origin = 'https://app.example.com';
+    const screen = await drawMove(moving, {}, { noWhombat: true, web: { origin, opener: browser.opener } });
+    await until(screen, () => has(screen, 'home-move-from-whombats'));
+    await tap(screen, 'home-move-from-whombats');
+    // What happens there first, and nothing opens before the person says so.
+    await until(screen, () => screen.texts().includes(HW.private));
+    expect(screen.texts()).toContain(HW.back);
+    expect(browser.opened).toEqual([]);
+    await press(screen, HW.open);
+    // Only the page's address: the home and the move, nothing else.
+    expect(browser.opened).toEqual([`${origin}/homebox/${moving.here.box}/migrate`]);
+    // On the website the person's Whombat handed Home Assistant over: the Home box moved on to Bring in.
+    await act(async () => {
+      await moving.here.app.call('homeAssistant.set', {
+        connection: { url: 'http://homeassistant.local:8123', token: 'example-ha-admin-token-0000' },
+      });
+      await moving.here.app.call('migration.set', {
+        do: 'home_assistant',
+        through: 'Home Whombat',
+        ha: null,
+      });
+      await moving.here.app.call('migration.set', { do: 'step', step: 'bring_in' });
+    });
+    await act(async () => browser.close());
+    await until(screen, () => has(screen, 'home-move-bring-in'));
+    // The phone asked no Whombat itself, and started nothing on its return.
+    expect(world.candidates).toBe(0);
+    expect(moving.fake.migration.migration()).toMatchObject({ state: 'setting_up', step: 'bring_in' });
+    await screen.unmount();
+  });
+
+  it('offers no website without one to open, and leaves the address and token', async () => {
+    const screen = await drawMove(hereFor('admin', 'not_started'), {}, { noWhombat: true });
+    await until(screen, () => has(screen, 'home-move-ha-url'));
+    expect(has(screen, 'home-move-from-whombats')).toBe(false);
     await screen.unmount();
   });
 
@@ -650,7 +814,8 @@ describe('What still needs Home Assistant on the phone', () => {
     expect(screen.buttons().find((b) => submit(b.label))?.disabled).toBe(true);
     await tap(screen, 'home-move-start-over-sure');
     await press(screen, submit);
-    await until(screen, () => has(screen, 'home-move-connect'), 10_000);
+    await until(screen, () => has(screen, 'home-move-connect-manual'), 10_000);
+    await tap(screen, 'home-move-from-whombats');
     // Start over keeps the Home Assistant: going on with it takes the move to Bring in on the Home box too.
     expect(moving.fake.migration.migration()).toMatchObject({
       state: 'not_started',

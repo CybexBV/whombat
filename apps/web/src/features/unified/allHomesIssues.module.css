@@ -1,0 +1,41 @@
+/* What needs the person at home, in a Whombat's Inbox (docs/contracts/home-inbox.md): the Inbox's own card and rows. */
+
+/* Off: one quiet line under the list, its button beside the words. */
+.offer {
+  margin: 0;
+}
+
+/* The card's head holds Turn off, centred beside the title, in the head's 52px. */
+.head {
+  align-items: center;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+/* The line under the head: what a check does. */
+.line {
+  margin: 0;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink2);
+  font: 400 13.5px / 1.45 var(--font-sans);
+}
+
+/* A home's own row: Home's symbol on Home's wood tone, as on a home's mark. */
+.houseTile {
+  background: color-mix(in srgb, var(--room-wall) 16%, var(--sf));
+}
+
+/* Open, for a home that can't answer here: a link drawn as the Inbox's button. */
+.linkButton,
+.linkButton:hover {
+  text-decoration: none;
+}
+
+/* On a narrow page the Inbox's buttons fill their row; Turn on and Turn off stay their own size beside the words. */
+@media (max-width: 600px) {
+  .offer > button,
+  .head > button {
+    flex: none;
+  }
+}

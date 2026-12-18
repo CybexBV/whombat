@@ -14,18 +14,11 @@ import {
   writeOwnHomeBoxes,
 } from '@whombat/client/home-box-app';
 import { type EndpointKey, loadOrCreateEndpointKey } from '../../managed/keys';
+import { HOME_KEY_SLOT, OWN_HOME_BOXES_KEY, SAME_PAGE_HOME_BOXES_EVENT } from './ownHomesPeek';
 
-/** The key's slot in the browser's key store: apart from the one it uses with its Whombats. */
-export const HOME_KEY_SLOT = 'home';
+export { HOME_KEY_SLOT, OWN_HOME_BOXES_KEY };
 
-/** Where the Home boxes this browser joined are listed. */
-export const OWN_HOME_BOXES_KEY = 'whombat:home-boxes';
-
-/**
- * Told on this page when one of its lists changed the stored one: the browser's `storage` event reaches only its other
- * tabs, and a sign-in at the account keeps a Home box in a list of its own that the name's menu must see at once.
- */
-const SAME_PAGE_EVENT = 'whombat:home-boxes-changed';
+const SAME_PAGE_EVENT = SAME_PAGE_HOME_BOXES_EVENT;
 
 /** This browser's own key for Home, made the first time it is asked for. */
 export function webHomeIdentity(

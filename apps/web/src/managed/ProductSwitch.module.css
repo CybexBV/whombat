@@ -1,0 +1,76 @@
+/*
+ * The switch between Whombat and Whombat Home in the account site's top bar (docs/decisions/product-apps.md): the
+ * soft segmented control's look (components/SegmentedControl), as links. Tokens only.
+ */
+
+.switch {
+  display: flex;
+  gap: 0;
+  margin: 0 auto 0 24px;
+  padding: 3px;
+  border-radius: var(--radius-segmented);
+  background: var(--sf2);
+}
+
+.item {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 5px 11px;
+  border-radius: var(--radius-small);
+  color: var(--mut);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.item:hover {
+  color: var(--ink);
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.item[aria-current="page"] {
+  background: var(--sf);
+  color: var(--ink);
+  box-shadow: var(--shadow-segment-lift);
+}
+
+.start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+@media (max-width: 640px) {
+  .switch {
+    margin-left: 12px;
+  }
+
+  .item {
+    min-height: 44px;
+    padding: 5px 9px;
+  }
+}
+
+/* The narrowest phones: the bar's own spacing sits between the logo and the switch (home.module.css). */
+@media (max-width: 399px) {
+  .switch {
+    margin-left: 0;
+  }
+
+  .item {
+    padding-inline: 6px;
+  }
+}
+
+/* A page of Home's own, marked for the browser journeys: it adds no box of its own to the layout. */
+.page {
+  display: contents;
+}

@@ -23,10 +23,28 @@ import {
 import type { FinanceArchiveFolder } from '@whombat/core/contracts';
 import type { ConversationFilesTarget } from '../data/files';
 import { INBOX_TAB } from '../data/shell';
-import { mobileTranslator } from '../i18n/translate';
 import { movedPartPath, pageAppPath } from '../settings/pages';
 import { type AccountPage, connectionsScreenUrl, legacyConnectionsTabUrl } from './connectionLinks';
-import { DASH_LINKS, type DashParams, homeBoxScreenUrl, homeJoinScreenUrl } from './homeLinks';
+import { type DashParams, homeBoxScreenUrl, homeJoinScreenUrl } from './homeLinks';
+import {
+  APP_SCHEME,
+  backButtonLabel,
+  notificationUrl,
+  type PushTap,
+  parsePushTapUrl,
+  pushTapUrl,
+  urlFromPushData,
+} from './pushTapUrl';
+
+export {
+  APP_SCHEME,
+  backButtonLabel,
+  notificationUrl,
+  type PushTap,
+  parsePushTapUrl,
+  pushTapUrl,
+  urlFromPushData,
+};
 
 /**
  * The bar's tabs (one-layout-android.md, `data/shell.ts`): Chat, Inbox, Automations, Settings. `ChatRoom` is the Chat
@@ -263,10 +281,11 @@ export type RootStackParamList = DashParams & {
   SettingsUpdates: undefined;
   SettingsHardware: DemoStates | undefined;
   /**
-   * Whombat Home's section, read only: a page pushed over the tabs from Places while a Home box is paired; `tab` the one
-   * open (`rooms`, `devices`, `energy`, `compare`; Rooms by default), `back` the “‹ …” label. A room of the Home box and
-   * one of its devices, `back` naming the page they were opened from. They have no screen id: each opens as a page of its
-   * own, since bringing one already open below back to the top froze the iPhone's screen stack.
+   * Whombat Home's pages, which only Whombat Home's own navigator has (`homeBoxApp/HomeOnlyRoot.tsx`); Whombat
+   * hands their links on (`homeForward.ts`). Home's section: `tab` the one open (`rooms`, `devices`, `energy`,
+   * `compare`; Rooms by default), `back` the “‹ …” label. A room of the Home box and one of its devices, `back` naming
+   * the page they were opened from. They have no screen id: each opens as a page of its own, since bringing one
+   * already open below back to the top froze the iPhone's screen stack.
    */
   Home: { tab?: string; back?: string } | undefined;
   /** `homeBox`: the Home box whose page this is, when it was opened from that Home box's own pages. */
@@ -597,10 +616,7 @@ export function routeForLink(
 }
 
 /** Deep links (`whombat://approvals/12`) for notifications and the settings "open" actions. */
-export const APP_SCHEME = 'whombat';
 export const LINKING_PREFIXES = [`${APP_SCHEME}://`];
-
-const linkFlag = (v: string) => v === 'true' || v === '1'; // a yes/no in a link's query
 
 export const LINKING_SCREENS = {
   Tabs: {
@@ -651,26 +667,8 @@ export const LINKING_SCREENS = {
   // old Overview's addresses (`connections`, and `dashboard` and `things` before it) open Connections.
   ServersPlace: 'servers',
   ConnectionsPlace: { path: 'connected', alias: ['connections', 'dashboard', 'things'] },
-  // Whombat Home: the place at `home` (`?tab=devices`), a room and a device of the Home box.
-  Home: 'home',
-  HomeRoom: 'home/room/:room',
-  HomeDevice: 'home/device/:device',
-  HomeRule: 'home/automation/:rule',
-  HomeRuleEdit: 'home/automation-edit',
-  HomeSceneEdit: 'home/scene-edit',
-  HomeSwitchOver: 'home/switch-over',
-  HomeBringIn: 'home/bring-in',
-  HomeMapping: 'home/compare/setup',
-  // A Home box of the person's, its settings and People (the web's `/homebox/<key>`), and joining one by an invite.
-  HomeBox: 'homebox/:box',
-  HomeBoxSettings: 'homebox/:box/settings',
-  HomeAlert: 'homebox/:box/alerts/:ref',
-  HomeBoxPeople: 'homebox/:box/people',
-  HomeBoxHandover: 'homebox/:box/handover',
-  HomeBoxAssistance: 'homebox/:box/help',
-  HomeBoxMigrate: { path: 'homebox/:box/migrate', parse: { status: linkFlag, manual: linkFlag } },
-  ...DASH_LINKS,
-  HomeBoxAdd: 'home/join',
+  // Whombat Home's addresses (`home/…`, `homebox/…`) have no screen here: they go on to Whombat Home before the
+  // navigator reads a link (`homeForward.ts`, docs/decisions/product-apps.md).
   Internet: 'internet',
   AuditLog: 'log',
   // Settings' pages (docs/decisions/settings-pages.md): each page's own address, beside the older ones it always had.
@@ -898,6 +896,12 @@ export function financeWebUrl(path: string, origin: string): string | null {
 export function appScreenUrlForPath(path: string): string | null {
   const [beforeHash = ''] = path.split('#');
   const [pathname = '', search = ''] = beforeHash.split('?');
+  // An owner's invite to a Whombat Home (`/home/join#…`): Add a Whombat Home with it filled in.
+  const join = homeJoinScreenUrl(pathname, search, path.split('#')[1]);
+  if (join) return join;
+  // Home owns its query. Only forward the fields its destination reads, even in a message about a thread or approval.
+  const homeBox = homeBoxScreenUrl(pathname, search);
+  if (homeBox) return homeBox;
   const query = queryOf(search);
   const base = `${APP_SCHEME}://`;
   const anchor = anchorOfPath(path);
@@ -925,15 +929,10 @@ export function appScreenUrlForPath(path: string): string | null {
     ['connection', 'found', 'connect_error'].some((k) => query.has(k))
   )
     return connectionsScreenUrl(search);
-  // An owner's invite to a Whombat Home (`/home/join#…`): Add a Whombat Home with it filled in.
-  const join = homeJoinScreenUrl(pathname, search, path.split('#')[1]);
-  if (join) return join;
   const place = placeScreenUrl(pathname, query);
   if (place) return place;
   const home = homePageScreenUrl(pathname);
   if (home) return home;
-  const homeBox = homeBoxScreenUrl(pathname);
-  if (homeBox) return homeBox;
   const hash = path.split('#')[1];
   const settingsTab = settingsTabScreenUrl(pathname, search, hash);
   if (settingsTab) return settingsTab;
@@ -1407,31 +1406,6 @@ export function parseNotificationUrl(url: string | null | undefined): OpenedNoti
   };
 }
 
-/** The URL an inbox notification should open, for platforms where the app builds it (iOS taps). */
-export function notificationUrl(input: {
-  path: string;
-  burrow: string;
-  notificationId: string | null;
-}): string {
-  const q = [
-    `path=${encodeURIComponent(input.path)}`,
-    `burrow=${encodeURIComponent(input.burrow)}`,
-    ...(input.notificationId ? [`notification=${encodeURIComponent(input.notificationId)}`] : []),
-  ];
-  return `${APP_SCHEME}://open?${q.join('&')}`;
-}
-
-/**
- * A tapped managed push (content-free, MA-10): `whombat://push?kind=…&ref=…`. It names only a generic kind and an
- * opaque ref; what to open is decided from the session (`pushTarget` in `@whombat/client/managed`).
- */
-export interface PushTap {
-  kind: string;
-  ref: string;
-  /** Which Whombat sent it, as this phone's code for it (`pushFromCode`); absent from an older control. */
-  from?: string;
-}
-
 /**
  * Where a managed push's tap goes when the Whombat names no screen for it (`push.resolve` answered `not_found`, or
  * couldn't be asked): a push about the Whombat itself (`security`: the desk screen asking to unlock, a passkey made)
@@ -1440,60 +1414,4 @@ export interface PushTap {
 export function pushTapFallback(kind: string): 'whombat' | 'inbox' {
   if (kind === 'security') return 'whombat';
   return 'inbox';
-}
-
-export function pushTapUrl(tap: PushTap): string {
-  const from = tap.from ? `&from=${encodeURIComponent(tap.from)}` : '';
-  return `${APP_SCHEME}://push?kind=${encodeURIComponent(tap.kind)}&ref=${encodeURIComponent(tap.ref)}${from}`;
-}
-
-export function parsePushTapUrl(url: string | null | undefined): PushTap | null {
-  const prefix = `${APP_SCHEME}://push?`;
-  if (!url?.startsWith(prefix)) return null;
-  const params = new Map<string, string>();
-  for (const pair of url.slice(prefix.length).split('&')) {
-    const [k, v] = queryPair(pair);
-    if (k) params.set(queryPart(k), queryPart(v));
-  }
-  const kind = params.get('kind');
-  const ref = params.get('ref');
-  // The ref is opaque, 22–43 base64url characters (CT-32); anything else is not ours.
-  if (!kind || !/^[a-z]{1,20}$/.test(kind) || !ref || !/^[A-Za-z0-9_-]{22,43}$/.test(ref)) return null;
-  // Which Whombat sent it: 22 base64url characters; anything else is left out and the tap opens on the open Whombat.
-  const from = params.get('from');
-  return { kind, ref, ...(from && /^[A-Za-z0-9_-]{22}$/.test(from) ? { from } : {}) };
-}
-
-/** iOS: the URL for a tapped push's data, or null when it is not a Whombat push. */
-export function urlFromPushData(data: unknown): string | null {
-  if (!data || typeof data !== 'object') return null;
-  // A managed Whombat's APNs push carries `w: {kind, ref, from}` (control's generic alert).
-  const w = (data as { w?: unknown }).w;
-  if (w && typeof w === 'object') {
-    const { kind, ref, from } = w as Record<string, unknown>;
-    if (typeof kind === 'string' && typeof ref === 'string') {
-      const url = pushTapUrl({ kind, ref, ...(typeof from === 'string' && from ? { from } : {}) });
-      return parsePushTapUrl(url) ? url : null;
-    }
-  }
-  const { path, burrow, notificationId } = data as Record<string, unknown>;
-  if (typeof path !== 'string' || !path) return null;
-  return notificationUrl({
-    path,
-    burrow: typeof burrow === 'string' ? burrow : '',
-    notificationId: typeof notificationId === 'string' && notificationId ? notificationId : null,
-  });
-}
-
-/**
- * What TalkBack says for a “‹ …” button: “Back to Inbox”, or just “Back” when the button names no place
- * (its label is “Back” itself).
- */
-export function backButtonLabel(label: string, locale?: string): string {
-  const place = label.trim();
-  const { t } = mobileTranslator(locale);
-  const back = t('managed.back');
-  return !place || place.toLowerCase() === 'back' || place === back
-    ? back
-    : t('navigation.backTo', { place });
 }

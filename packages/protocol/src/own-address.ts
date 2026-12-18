@@ -7,6 +7,7 @@
  * `OwnAddressHost` are in the relay's, the device API's and the manager socket's schemas.
  */
 import { z } from 'zod';
+import { type AssetLinkStatement, HOSTED_ASSET_LINKS } from './apps.js';
 
 /**
  * A label's shape: starts with a letter, ends with a letter or digit, lower-case letters, digits and single hyphens
@@ -109,36 +110,14 @@ export function ownAddressOrigin(host: string): string {
   return `https://${host}`;
 }
 
-/** One Digital Asset Links statement (`/.well-known/assetlinks.json`). */
-export interface AssetLinkStatement {
-  readonly relation: readonly string[];
-  readonly target: {
-    readonly namespace: 'android_app';
-    readonly package_name: string;
-    readonly sha256_cert_fingerprints: readonly string[];
-  };
-}
+export type { AssetLinkStatement } from './apps.js';
 
 /**
- * `/.well-known/assetlinks.json` as every box serves it on its own address: both relations, the Android app signed with
- * the release key, no `include`. The same statements as apps/web/public/.well-known/assetlinks.json (a test checks), so
- * the Android app can use a box's passkeys and open its links.
+ * `/.well-known/assetlinks.json` as every box serves it on its own address: both relations, both apps (Whombat and
+ * Whombat Home) signed with the release key, no `include`. The same statements as apps/web/public/.well-known/
+ * assetlinks.json (a test checks), so the apps can use a box's passkeys and open its links.
  */
-export const BOX_ASSET_LINKS: readonly AssetLinkStatement[] = Object.freeze([
-  Object.freeze({
-    relation: Object.freeze([
-      'delegate_permission/common.handle_all_urls',
-      'delegate_permission/common.get_login_creds',
-    ]),
-    target: Object.freeze({
-      namespace: 'android_app' as const,
-      package_name: 'com.whombat.mobile',
-      sha256_cert_fingerprints: Object.freeze([
-        '85:C4:44:97:C5:F5:0E:D1:DF:5E:A9:35:C9:E5:45:4C:06:7B:9E:1B:18:79:21:AB:F2:EA:25:CB:8F:60:66:D3',
-      ]),
-    }),
-  }),
-]);
+export const BOX_ASSET_LINKS: readonly AssetLinkStatement[] = HOSTED_ASSET_LINKS;
 /** How long a browser or Android may keep `BOX_ASSET_LINKS` (`cache-control: public, max-age=…`). */
 export const BOX_ASSET_LINKS_MAX_AGE_S = 86_400;
 

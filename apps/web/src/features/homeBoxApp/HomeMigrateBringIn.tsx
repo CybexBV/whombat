@@ -1,6 +1,8 @@
 /**
  * Step 2 of Migrate from Home Assistant: Bring in, on one page. Home reads Home Assistant by itself as the page opens
- * (with its configuration folder where a Whombat reads it) and shows what comes in and what stays; Bring in reads again
+ * (with its configuration folder where a Whombat reads it, once the person picked their Home Assistant through one) and
+ * shows what comes in and what stays. Under it, quietly, the person can add the folder as a zip from this computer:
+ * Home reads it beside its own connection and shows it, and nothing comes in until Bring in. Bring in reads again
  * first when the read got too old. Where the Home box counts them, it also says which of Home Assistant's calls Home
  * can't make yet. Brought in shows the rooms by floor with Home's guesses in place: each counts as right, with Change
  * beside it. Until Take over, Home only reads.
@@ -17,6 +19,8 @@ import {
   homeMoveBringInView,
   homeMoveBroughtInView,
   homeMoveFavouritesLine,
+  homeMoveFileShown,
+  homeMoveFileView,
   homeMoveFreshLine,
   homeMoveHead,
 } from '@whombat/client/home-box-app';
@@ -27,6 +31,7 @@ import {
   useHomeMoveBringIn,
   useHomeMoveBroughtIn,
   useHomeMoveFavourites,
+  useHomeMoveLook,
   useHomeReviewCheck,
 } from '@whombat/client/home-box-app/react';
 import {
@@ -35,14 +40,18 @@ import {
   CircleHelp,
   CircleMinus,
   Eye,
+  Folder,
+  FolderCheck,
+  FolderInput,
   Home as HomeIcon,
   Info,
   RefreshCw,
   Star,
   TriangleAlert,
+  X,
   Zap,
 } from 'lucide-react';
-import { Fragment, type ReactNode, useId, useMemo, useState } from 'react';
+import { type ChangeEvent, Fragment, type ReactNode, useId, useMemo, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { ImportOperationsNote } from '../homeBox/HomeOperationReview';
@@ -61,17 +70,29 @@ import {
   Split,
   useMoveWhombats,
 } from './HomeMigrateBits';
+import { NO_WHOMBATS } from './homeMigrateLook';
 
 /* Bring in ---------------------------------------------------------------------------------------------------------- */
 
 export function BringInScreen({ ctx }: { ctx: MoveCtx }) {
   const { here, o, w, m: mig } = ctx;
-  const { whombats, looking } = useMoveWhombats(here);
+  // The person's Whombats are asked for the folder only once the person picked a Home Assistant through one.
+  const look = useHomeMoveLook(here.box);
+  const found = useMoveWhombats(here, look.asked);
+  const whombats = look.asked ? found.whombats : NO_WHOMBATS;
+  const looking = look.asked && found.looking;
   const overview = useHomeOverview(here.api);
   const bring = useHomeMoveBringIn(here.app, { whombats, looking, migration: mig, locale: o.locale ?? null });
   const p = bring.preview;
   const view = p ? homeMoveBringInView(p, overview.data, o) : null;
   const again = mig.takeOver !== null;
+  const file = homeMoveFileShown({
+    api: here.state.phase === 'open' ? here.state.api : here.version,
+    role: ctx.role,
+    bytes: !!here.app?.callWithBytes,
+    preview: p,
+    held: bring.file.held,
+  });
   const submit = () =>
     bring.commit.mutate(undefined, {
       onSuccess: (out) => {
@@ -150,6 +171,13 @@ export function BringInScreen({ ctx }: { ctx: MoveCtx }) {
             </div>
             {/* What the read counted of Home Assistant's calls; only a Home box from 2.28 says, else nothing shows. */}
             <ImportOperationsNote answer={p} locale={o.locale ?? null} />
+            {file ? (
+              <FilePart
+                file={bring.file}
+                locale={o.locale ?? null}
+                still={bring.commit.isPending || bring.reading}
+              />
+            ) : null}
           </>
         ) : null}
       </div>
@@ -158,11 +186,96 @@ export function BringInScreen({ ctx }: { ctx: MoveCtx }) {
         back={() => ctx.go({ step: 'connect' })}
         primary={
           view ? (
-            <Primary busy={bring.commit.isPending || bring.reading} onClick={submit} testid="bring-in">
+            <Primary
+              busy={bring.commit.isPending || bring.reading || bring.file.busy}
+              onClick={submit}
+              testid="bring-in"
+            >
               {bring.commit.isPending ? w.bringIn.bringing : view.submit}
             </Primary>
           ) : null
         }
+      />
+    </div>
+  );
+}
+
+/**
+ * Home Assistant's configuration folder as a zip from this computer, quietly under what comes in: chosen with the
+ * browser's file chooser, read by Home beside its own connection and shown. Nothing is brought in by choosing it.
+ */
+function FilePart({
+  file,
+  locale,
+  still,
+}: {
+  file: ReturnType<typeof useHomeMoveBringIn>['file'];
+  locale: string | null;
+  /** Bring in or a read is under way: nothing to choose meanwhile. */
+  still: boolean;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const view = homeMoveFileView(file.state, locale);
+  const picked = (event: ChangeEvent<HTMLInputElement>) => {
+    const chosen = event.currentTarget.files?.[0] ?? null;
+    // The same file can be chosen again after it was fixed.
+    event.currentTarget.value = '';
+    if (!chosen) return;
+    file.choose({
+      name: chosen.name,
+      size: chosen.size,
+      read: async (limit) => new Uint8Array(await chosen.slice(0, limit).arrayBuffer()),
+    });
+  };
+  return (
+    <div className={m.file} data-home-migrate-file="">
+      <Quiet icon={file.held ? FolderCheck : Folder}>{view.line}</Quiet>
+      {view.busy ? (
+        <p className={m.quiet} role="status">
+          <Spin />
+          <span>{view.busy}</span>
+        </p>
+      ) : null}
+      {view.problem ? (
+        <Note warn icon={TriangleAlert}>
+          {view.problem}
+        </Note>
+      ) : null}
+      {still || (!view.choose && !view.leaveOut) ? null : (
+        <div className={m.linkrow}>
+          {view.choose ? (
+            <button
+              type="button"
+              className={m.qlink}
+              onClick={() => input.current?.click()}
+              data-home-migrate-file-choose=""
+            >
+              <Icon icon={FolderInput} size={16} />
+              {view.choose}
+            </button>
+          ) : null}
+          {view.leaveOut ? (
+            <button
+              type="button"
+              className={m.qlink}
+              onClick={file.leaveOut}
+              data-home-migrate-file-leave-out=""
+            >
+              <Icon icon={X} size={16} />
+              {view.leaveOut}
+            </button>
+          ) : null}
+        </div>
+      )}
+      <input
+        ref={input}
+        type="file"
+        accept=".zip,application/zip,application/x-zip-compressed"
+        hidden
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={picked}
+        data-home-migrate-file-input=""
       />
     </div>
   );

@@ -1,9 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { WhombatClient } from '@whombat/client';
 import { forgetAppliance, pushFromCode } from '@whombat/client/managed';
 import type { ApplianceSession } from '@whombat/client/session';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SIGNED_OUT_KEY, watchSignOutElsewhere } from '../app/boot/signedOutElsewhere';
 import {
   BOX_LINK_PUSH_HANDLE,
+  clearPushWhombatNames,
   createBoxLinkWebPush,
   createBoxWebPush,
   HOME_PUSH_ICON,
@@ -14,6 +18,8 @@ import {
   readPushDeviceMapSync,
   resolvePushFromDevice,
   syncPushWhombatNames,
+  WORKER_BOX_ENTRIES,
+  WORKER_CACHE,
 } from './webPush';
 
 describe('the saved push registration when local storage can’t be reached (AP-594)', () => {
@@ -263,5 +269,94 @@ describe('each Whombat’s agent on its notifications', () => {
     const here = pushIconPath('penny', window.location.origin);
     expect(here).toMatch(/^\/[^/].*\.webp$/);
     expect(pushIconPath('penny', 'https://elsewhere.example')).toBeNull();
+  });
+});
+
+describe('signing out of either product', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'serviceWorker');
+    Reflect.deleteProperty(globalThis, 'caches');
+    localStorage.clear();
+  });
+
+  it('starts the browser’s other tabs and windows of either product again, never this one', () => {
+    const restart = vi.fn();
+    const stop = watchSignOutElsewhere(window, { restart });
+    clearPushWhombatNames();
+    const mark = localStorage.getItem(SIGNED_OUT_KEY);
+    expect(mark).toBeTruthy();
+    // This page heard its own sign-out; another page that started before it starts again.
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    expect(restart).not.toHaveBeenCalled();
+    stop();
+    localStorage.setItem(SIGNED_OUT_KEY, 'mark-before-0000');
+    const other = watchSignOutElsewhere(window, { restart });
+    window.dispatchEvent(new StorageEvent('storage', { key: SIGNED_OUT_KEY, newValue: mark }));
+    other();
+    expect(restart).toHaveBeenCalledOnce();
+  });
+
+  it('empties what the worker kept of the boxes even when no worker runs, and keeps its language', async () => {
+    const entries = new Map<string, string>([
+      ['/__whombat-locale', 'nl'],
+      ...WORKER_BOX_ENTRIES.map((entry) => [entry, '{"code":"Linden Lane"}'] as [string, string]),
+    ]);
+    const cache = { delete: vi.fn(async (entry: string) => entries.delete(entry)) };
+    Object.defineProperty(globalThis, 'caches', {
+      configurable: true,
+      value: { has: async (name: string) => name === WORKER_CACHE, open: async () => cache },
+    });
+    clearPushWhombatNames();
+    await vi.waitFor(() => expect([...entries.keys()]).toEqual(['/__whombat-locale']));
+  });
+
+  it('names the worker’s own cache and entries', () => {
+    const source = readFileSync(resolve(import.meta.dirname, '../../public/sw.js'), 'utf8');
+    expect(source).toContain(`const LOCALE_CACHE = '${WORKER_CACHE}';`);
+    for (const name of ['WHOMBATS_ENTRY', 'ICONS_ENTRY', 'HOMES_ENTRY'])
+      expect(WORKER_BOX_ENTRIES).toContain(source.match(new RegExp(`const ${name} = '([^']+)';`))?.[1]);
+    expect(WORKER_BOX_ENTRIES).toHaveLength(3);
+  });
+
+  it('makes the worker forget every box’s name, picture and home, and puts this person’s notifications away', async () => {
+    const controller = { postMessage: vi.fn() };
+    const active = { postMessage: vi.fn() };
+    const shown = [{ close: vi.fn() }, { close: vi.fn() }];
+    const getRegistration = vi.fn(async () => ({ active, getNotifications: async () => shown }));
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { controller, getRegistration },
+    });
+    localStorage.setItem('whombat:push-devices', JSON.stringify({ dev_1: 'ctl_1' }));
+    clearPushWhombatNames();
+    await vi.waitFor(() => expect(shown[1]?.close).toHaveBeenCalledOnce());
+    for (const worker of [controller, active]) {
+      expect(worker.postMessage).toHaveBeenCalledWith({ type: 'whombats', names: {}, icons: {} });
+      expect(worker.postMessage).toHaveBeenCalledWith({ type: 'homes', homes: [] });
+    }
+    expect(getRegistration).toHaveBeenCalledWith('/sw.js');
+    expect(shown[0]?.close).toHaveBeenCalledOnce();
+    expect(readPushDeviceMapSync()).toEqual({});
+  });
+
+  it('reaches the worker through its registration on a page it doesn’t control yet, once', async () => {
+    const active = { postMessage: vi.fn() };
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        controller: null,
+        getRegistration: async () => ({ active, getNotifications: async () => [] }),
+      },
+    });
+    clearPushWhombatNames();
+    await vi.waitFor(() => expect(active.postMessage).toHaveBeenCalledTimes(2));
+  });
+
+  it('finishes where service workers are blocked', () => {
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { controller: null, getRegistration: async () => Promise.reject(new DOMException('blocked')) },
+    });
+    expect(() => clearPushWhombatNames()).not.toThrow();
   });
 });

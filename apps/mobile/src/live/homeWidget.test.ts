@@ -151,9 +151,10 @@ describe('a tap', () => {
       key: KEY,
       to: 'off',
     });
-    expect(parseHomeWidgetTap(`whombat://homebox/${BOX}`)).toBeNull();
-    expect(parseHomeWidgetTap(`whombat://homebox/${BOX}?widget=lights`)).toBeNull();
-    expect(parseHomeWidgetTap(`whombat://homebox/${BOX}?widget=lights&key=short`)).toBeNull();
+    expect(parseHomeWidgetTap(`whombat-home://homebox/${BOX}`)).toBeNull();
+    expect(parseHomeWidgetTap(`whombat-home://homebox/${BOX}?widget=lights`)).toBeNull();
+    expect(parseHomeWidgetTap(`whombat-home://homebox/${BOX}?widget=lights&key=short`)).toBeNull();
+    expect(parseHomeWidgetTap(`whombat://homebox/${BOX}?widget=lights&key=${KEY}`)).toBeNull();
     expect(parseHomeWidgetTap(`https://example.com/homebox/${BOX}?widget=lights&key=${KEY}`)).toBeNull();
   });
 

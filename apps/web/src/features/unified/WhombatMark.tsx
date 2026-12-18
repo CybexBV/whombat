@@ -1,19 +1,23 @@
 import { WhombatAvatar } from '@whombat/avatars/react';
 import { WhombatLogo } from '@whombat/brand/logo';
-import { agentLookBackground } from '@whombat/client';
 import {
   unifiedWords,
   type WhombatHealthTone,
   type WhombatPoolSnapshot,
   whombatLetter,
 } from '@whombat/client/unified';
-import { type AgentLook, type BurrowAccent, DEFAULT_AGENT_LOOK } from '@whombat/core';
+import { type AgentLook, agentLookCharacter, type BurrowAccent, DEFAULT_AGENT_LOOK } from '@whombat/core';
 import { Layers } from 'lucide-react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './unified.module.css';
 import { accentClassName } from './WhombatPill';
+
+/** The chip behind the agent's picture (mirrors `@whombat/client`'s `agentLookBackground`). */
+function agentLookBackground(look?: AgentLook | null): string {
+  return `color-mix(in srgb, ${agentLookCharacter(look ?? DEFAULT_AGENT_LOOK).accent} 14%, transparent)`;
+}
 
 /** A Whombat's agent as its mark's badge shows it. */
 export interface MarkAgent {

@@ -9,7 +9,7 @@
  * (`moveOutside.tsx`), People (who may come in, and how), from Home API 2.8 the person's own phone
  * messages (this phone, their phones and browsers, what they hear about), for the owner of a Home box at Home API 2.7
  * remote help (Whombat support let in for a while, once its own Link is on), from 2.8 voice assistants, this Home box (its version and its key,
- * the whole key a tap away) and the person's role here.
+ * the whole key a tap away), the person's role here and, in the Home app, the app's own version and What’s new.
  */
 import { homeMaintenanceSpoken, homeRulesSpoken } from '@whombat/client/home-box';
 import {
@@ -29,12 +29,12 @@ import { RemoteHelpSection } from '../managed/RemoteHelpSection';
 import { Card, LinkRow, Row } from '../managed/ui';
 import { homeBoxMe } from '../managed/useHomeBox';
 import type { RemoteHelpHere } from '../managed/useRemoteHelpHere';
-import { useAppNavigation } from '../navigation/hooks';
+import { useAppNavigation } from '../navigation/appNavigation';
 import { PlaceSettingsCard } from '../screens/homeBox/HomeManageModals';
 import { HomeLearningSettings } from '../screens/homeBox/HomeTeaching';
 import { HouseholdSettingsPart } from '../screens/homeBox/HouseholdSettings';
 import { ControlPart } from '../settings/HomeControlPart';
-import { SettingsPage } from '../settings/SettingsPages';
+import { SettingsPage } from '../settings/SettingsPageFrame';
 import { useSettingsScroll } from '../settings/settingsScroll';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -56,6 +56,12 @@ import { UpdatesPart } from './UpdatesPart';
 import { useKeepHomeName } from './useKeepHomeName';
 import { HomeVoicePart, homeVoiceShown } from './VoicePart';
 import { HomeYouPart } from './YouPart';
+
+// The native version and installer belong only to the standalone Home app.
+const HomeAppAboutPart =
+  process.env.EXPO_PUBLIC_WHOMBAT_PRODUCT === 'home'
+    ? (require('./HomeAppAboutPart') as typeof import('./HomeAppAboutPart')).HomeAppAboutPart
+    : null;
 
 export function HomeBoxSettingsPage({ back }: { back?: string }) {
   const here = useHomeBoxScope();
@@ -183,6 +189,8 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
           </View>
         </Card>
       ) : null}
+      {/* The Home app's own version, What’s new in Whombat Home and privacy: the Whombat app has its own About. */}
+      {HomeAppAboutPart ? <HomeAppAboutPart /> : null}
     </SettingsPage>
   );
 }

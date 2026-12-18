@@ -1,9 +1,12 @@
-/** PK-04 on the phone: the shared flow with Credential Manager, this phone's key and label, and its registry file. */
+/**
+ * Your passkey in the Whombat app: the shared flow with Credential Manager, this phone's key and label, and its
+ * registry file. It lets this phone in at Whombats only; the passkey's homes are the Home app's
+ * (docs/decisions/product-apps.md).
+ */
 import {
   createRegistry,
   PasskeyError,
   type PasskeySignInOutcome,
-  type PersonalHomeSignIn,
   passkeyCopy,
   passkeySignIn,
 } from '@whombat/client/managed';
@@ -13,6 +16,7 @@ import { switchActiveAppliance } from '../live/statusWidget';
 import { openEnrollSession } from './enrollSession';
 import { type EndpointKey, type ManagedEnvironment, PHONE_PLATFORM, phoneLabel } from './env';
 import { PASSKEYS } from './passkeyEnv';
+import { WHOMBAT_SIGN_IN_SCOPE } from './yourPasskey';
 
 export type OpenPersonalEnroll = (target: {
   appliance: string;
@@ -27,8 +31,8 @@ export function phonePasskeySignIn(
   onOpening: (name: string | null) => void,
   locale?: string | null,
   openPersonalEnroll?: OpenPersonalEnroll,
-  /** The Home boxes of your passkey's list, from the phone's own Home stores. */
-  personalHome?: PersonalHomeSignIn,
+  /** The Whombats this phone was let in to without an account, besides the account's records. */
+  whombats?: readonly string[],
 ): Promise<PasskeySignInOutcome> {
   if (!PASSKEYS) return Promise.reject(new PasskeyError('unsupported'));
   return passkeySignIn({
@@ -44,7 +48,8 @@ export function phonePasskeySignIn(
     },
     openEnroll: (t) => openEnrollSession(env, keyPair, t),
     ...(openPersonalEnroll && { openPersonalEnroll }),
-    ...(personalHome && { personalHome }),
+    scope: WHOMBAT_SIGN_IN_SCOPE,
+    ...(whombats && { whombats }),
     onStep: (step, appliance) => {
       if (step === 'opening') onOpening(appliance?.name ?? null);
     },

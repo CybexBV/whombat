@@ -21,7 +21,9 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { cx } from '../components/cx';
 import { Icon } from '../components/Icon';
+import { FROM_HOME, openedFromHome } from '../features/homeBoxApp/homeOnlyPath';
 import { ACCOUNT_TEXT, HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
+import { liveT } from '../i18n/live';
 import { currentLocale } from '../i18n/provider';
 import { AccountFrame, type AccountFrameProps } from './Home';
 import styles from './home.module.css';
@@ -52,10 +54,14 @@ export interface AccountScreenProps extends Omit<AccountFrameProps, 'children' |
   linkBackupSet?: ((body: LinkBackupSetBody) => Promise<LinkBackupAccount>) | undefined;
   /** Your passkey, set up and managed here for all your boxes; absent where this page can't reach them. */
   passkey?: ReactNode;
+  /** Which product the site opens with, for someone who uses both. */
+  start?: ReactNode;
 }
 
 export function AccountScreen(props: AccountScreenProps) {
   const { session, account, checkout, onRetry, onHome, onPhone, onSignOut, onDeleteAccount } = props;
+  // Opened from Whombat Home: the same account, in Home's words where they differ.
+  const home = props.brand === 'home';
   let link: ReactNode;
   if (checkout === 'waiting' || checkout === 'slow')
     link = (
@@ -102,11 +108,12 @@ export function AccountScreen(props: AccountScreenProps) {
           </div>
         )}
         <PlanCard account={account} onPlan={props.onPlan} openPage={props.openPage ?? null} />
-        <p className={styles.about}>{ACCOUNT_TEXT.linkAbout}</p>
+        <p className={styles.about}>{home ? liveT('pe.account.linkAbout') : ACCOUNT_TEXT.linkAbout}</p>
         <LinkBackupCard
           load={props.linkBackup}
           set={props.linkBackupSet}
           linkRuns={linkBackupLinkRuns(account)}
+          {...(home && { product: 'home' as const })}
         />
       </>
     );
@@ -120,7 +127,7 @@ export function AccountScreen(props: AccountScreenProps) {
           onClick={onHome}
           iconStart={<Icon icon={ArrowLeft} size={15} />}
         >
-          {ACCOUNT_TEXT.back}
+          {home ? liveT('pe.home.back') : ACCOUNT_TEXT.back}
         </Button>
         <h1 className={styles.title}>{ACCOUNT_TEXT.title}</h1>
       </div>
@@ -159,7 +166,9 @@ export function AccountScreen(props: AccountScreenProps) {
           <li className={m.row}>
             <div className={m.rowMain}>
               <span className={m.rowTitle}>{ACCOUNT_TEXT.phone}</span>
-              <span className={m.rowMeta}>{ACCOUNT_TEXT.phoneMeta}</span>
+              <span className={m.rowMeta}>
+                {home ? liveT('pe.account.phoneMeta') : ACCOUNT_TEXT.phoneMeta}
+              </span>
             </div>
             <Button
               variant="secondary"
@@ -186,15 +195,26 @@ export function AccountScreen(props: AccountScreenProps) {
           </li>
         </ul>
       </section>
+      {props.start}
       {props.passkey}
       <div className={styles.foot}>
-        <span className={styles.footNote}>{ACCOUNT_TEXT.keepsWorking}</span>
+        <span className={styles.footNote}>
+          {home ? liveT('pe.account.keepsWorking') : ACCOUNT_TEXT.keepsWorking}
+        </span>
         <Button variant="link" className={styles.danger} onClick={onDeleteAccount}>
           {ACCOUNT_TEXT.delete}
         </Button>
       </div>
     </AccountFrame>
   );
+}
+
+/**
+ * The account page's address once back from Checkout: the same page, still Whombat Home's when Home opened it, and
+ * nothing else the address carried (the payment page may add its own parameters, and a reload must not wait again).
+ */
+export function addressAfterCheckout(loc: Pick<Location, 'pathname' | 'search'>): string {
+  return openedFromHome(loc.search) ? `${loc.pathname}?${FROM_HOME}` : loc.pathname;
 }
 
 /**
@@ -211,6 +231,8 @@ export function AccountFlow({
   onWhombats,
   onDeleteAccount,
   passkey,
+  start,
+  brand,
 }: {
   control: ControlApi;
   session: ControlSession;
@@ -221,6 +243,10 @@ export function AccountFlow({
   onWhombats?: () => void;
   onDeleteAccount: () => void;
   passkey?: ReactNode;
+  /** Which product the site opens with, for someone who uses both. */
+  start?: ReactNode;
+  /** Opened from Whombat Home: its brand, and the way back leads there. */
+  brand?: 'home';
 }) {
   const [account, setAccount] = useState<LinkAccount | null | 'error'>(null);
   const [checkout, setCheckout] = useState<'waiting' | 'slow' | 'done' | null>(() =>
@@ -244,7 +270,7 @@ export function AccountFlow({
         if (out === 'timeout') return setCheckout('slow');
         setCheckout('done');
         // The address no longer says it came back from Checkout (a reload doesn't wait again).
-        window.history.replaceState(null, '', window.location.pathname);
+        window.history.replaceState(null, '', addressAfterCheckout(window.location));
       });
     } else
       load().then(
@@ -285,6 +311,8 @@ export function AccountFlow({
       linkBackup={control.linkBackup}
       linkBackupSet={control.linkBackupSet}
       passkey={passkey}
+      start={start}
+      {...(brand && { brand })}
     />
   );
 }

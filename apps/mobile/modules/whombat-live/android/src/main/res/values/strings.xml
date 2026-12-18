@@ -34,9 +34,13 @@
   <string name="whombat_home_push_backup">Your home’s backups need a look</string>
   <string name="whombat_home_push_security">Your home needs a look</string>
   <string name="whombat_home_push_generic">Something at home needs a look</string>
+  <string name="whombat_home_channel_alerts">Needs a look</string>
+  <string name="whombat_home_channel_alerts_description">Something at home that needs you, like a problem with your Home box.</string>
+  <string name="whombat_home_channel_updates">From your home</string>
+  <string name="whombat_home_channel_updates_description">Messages from your automations, and news about updates and backups.</string>
   <string name="whombat_home_widget_label">Whombat Home</string>
   <string name="whombat_home_widget_description">Your favourites in Whombat Home and All lights off, one tap each.</string>
-  <string name="whombat_home_widget_empty">Open Whombat Home in the app to show your favourites here.</string>
+  <string name="whombat_home_widget_empty">Open Whombat Home to show your favourites here.</string>
   <string name="whombat_home_widget_preview_box">Home</string>
   <string name="whombat_home_widget_preview_lights_off">All lights off</string>
   <string name="whombat_home_widget_preview_lamp">Kitchen lamp</string>

@@ -20,6 +20,7 @@ import {
 } from '@whombat/client/managed';
 import { type ApplianceSession, sessionOps } from '@whombat/client/session';
 import { BOX_WEBPUSH_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { announceSignOut } from '../app/boot/signedOutElsewhere';
 
 const KEY = 'whombat:push';
 const DEVICE_MAP_KEY = 'whombat:push-devices';
@@ -304,7 +305,7 @@ export function pushIconPath(
 const PUSH_ICON_SIZE = 48;
 
 /** A home's pushes carry a house in place of an agent's picture (a path on this page's origin). */
-export const HOME_PUSH_ICON = '/home-192.png';
+export const HOME_PUSH_ICON = '/home-icon-192.png';
 
 /** A box whose pushes the service worker names: a Whombat (its agent's picture) or a home (the house). */
 export interface PushBoxName {
@@ -363,11 +364,56 @@ export function pushBoxNames(
   return { names, icons };
 }
 
-/** Clears cached Whombat labels and pictures in the service worker on sign-out so the next user never sees them. */
+/**
+ * Where the service worker keeps what the page told it (`public/sw.js`: `LOCALE_CACHE` and its entries). The page
+ * reaches the same cache, so a sign-out empties it even when no worker is running to hear the message.
+ */
+export const WORKER_CACHE = 'whombat-sw-locale';
+/** The entries of `WORKER_CACHE` that name boxes: their names, their pictures and which codes are homes'. */
+export const WORKER_BOX_ENTRIES: readonly string[] = [
+  '/__whombat-whombats',
+  '/__whombat-whombat-icons',
+  '/__whombat-homes',
+];
+
+/** Empties the worker's kept names, pictures and homes; the language stays (it isn't the person's). */
+async function forgetWorkerCopies(): Promise<void> {
+  if (typeof caches === 'undefined') return;
+  if (!(await caches.has(WORKER_CACHE))) return;
+  const cache = await caches.open(WORKER_CACHE);
+  await Promise.all(WORKER_BOX_ENTRIES.map((entry) => cache.delete(entry)));
+}
+
+/**
+ * Signing out, in either product (one origin, one browser): the service worker forgets each box's name and picture and
+ * which codes are homes', and the notifications this browser still shows are put away, so the next person here sees
+ * none of them. Told to the worker that controls the page and to the active one, which a page it doesn't control yet
+ * (the first visit, a hard reload) reaches only through its registration; what it kept is emptied from here too. Both
+ * products' sign-outs come here once the account's token and the browser's list are gone, so the browser's other tabs
+ * and windows of either product start again signed out from here as well.
+ */
 export function clearPushWhombatNames(): void {
   clearPushDeviceMap();
-  if (typeof navigator === 'undefined') return;
-  navigator.serviceWorker?.controller?.postMessage({ type: 'whombats', names: {}, icons: {} });
+  announceSignOut();
+  void forgetWorkerCopies().catch(() => {
+    // Storage blocked: nothing was kept there.
+  });
+  const workers = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker;
+  if (!workers) return;
+  const forget = (worker: ServiceWorker | null | undefined) => {
+    worker?.postMessage({ type: 'whombats', names: {}, icons: {} });
+    worker?.postMessage({ type: 'homes', homes: [] });
+  };
+  const controller = workers.controller;
+  forget(controller);
+  void (async () => {
+    const registration = await workers.getRegistration?.('/sw.js');
+    if (!registration) return;
+    if (registration.active && registration.active !== controller) forget(registration.active);
+    for (const shown of await registration.getNotifications()) shown.close();
+  })().catch(() => {
+    // Blocked service workers: nothing was kept or shown through them.
+  });
 }
 
 /**

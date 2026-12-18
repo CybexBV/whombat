@@ -1,6 +1,6 @@
 /**
- * A Whombat Home on its own on the phone: where its own pages start, the stand-ins they stand on (a Whombat session
- * that never opens, a burrow of the person alone), which homes Your Whombats opens there and the Whombats it lends them
+ * A Whombat Home on its own on the phone: where its own pages start, what they stand on (a burrow of the person
+ * alone), which homes Your Whombats opens there and the Whombats it lends them
  * for the last way in, which way Add a Whombat Home takes first and who is offered the own Link after it, which Home box
  * on the Wi-Fi the person's passkey may sign in at, what the own
  * Link's part says about the person's account, and how control's link calls become the account's.
@@ -10,13 +10,7 @@ import { homeBoxAppWords, homeBoxOpens } from '@whombat/client/home-box-app';
 import { describe, expect, it, vi } from 'vitest';
 import { homeAccountOf, ownLinkAccountView } from './account';
 import { knownNearbyPeer, offersOwnLink } from './addFlow';
-import {
-  homeOnlyBurrow,
-  homeOnlyFirstRoute,
-  homeOnlyRoutes,
-  noWhombatClient,
-  noWhombatSession,
-} from './homeOnly';
+import { homeOnlyBurrow, homeOnlyFirstRoute, homeOnlyRoutes } from './homeOnly';
 
 const S = homeBoxAppWords('en').standalone.phone;
 const BOX = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
@@ -55,15 +49,6 @@ describe('the Home-only pages', () => {
       { name: 'HomeBoxPeople', params: { box: BOX } },
     ]);
     expect(homeOnlyRoutes({ screen: 'add' })).toEqual([{ name: 'HomeBoxAdd', params: undefined }]);
-  });
-
-  it('have no Whombat: its session never opens and every call is refused at once', async () => {
-    const session = noWhombatSession();
-    expect(session.state().status).toBe('closed');
-    session.connect();
-    expect(session.state().status).toBe('closed');
-    await expect(session.invoke('me.get', {})).rejects.toThrow();
-    await expect(noWhombatClient().me.get()).rejects.toThrow();
   });
 
   it('give the Home screens a burrow of the person alone: their name, the clock and a time zone', () => {

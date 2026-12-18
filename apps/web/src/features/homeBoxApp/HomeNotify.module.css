@@ -44,3 +44,55 @@
   font-size: 13px;
   color: var(--mut);
 }
+
+/* When messages may come twice: under the list, calm. */
+.twice {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--mut);
+}
+
+/* Asking before another phone or browser stops: as People's own question. */
+.dialog {
+  width: min(100%, 480px);
+  padding: 22px 24px 20px;
+  border-radius: var(--radius-card-large);
+  background: var(--sf);
+}
+
+.dialogTitle {
+  margin: 0 0 6px;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.dialogLine {
+  margin: 0 0 14px;
+  color: var(--ink2);
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+
+.dialogError {
+  margin: 0;
+  color: var(--bad);
+  font: var(--type-small);
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.dialogButton {
+  font-size: 14.5px;
+}
+
+.dangerFill {
+  border-color: var(--bad);
+  background: var(--bad);
+}

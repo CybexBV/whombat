@@ -1,10 +1,4 @@
-import {
-  createNavigationContainerRef,
-  getActionFromState,
-  getStateFromPath,
-  type NavigationProp,
-  useNavigation,
-} from '@react-navigation/native';
+import { getActionFromState, getStateFromPath } from '@react-navigation/native';
 import { WHATS_NEW_PATH } from '@whombat/client/managed';
 import type { LinkRef } from '@whombat/core';
 import { useCallback } from 'react';
@@ -14,34 +8,22 @@ import { UI_ORIGINS } from '../managed/config';
 import { useBurrowSwitch, useManaged } from '../managed/context';
 import { openSignInPage } from '../managed/openSignInPage';
 import { WHATS_NEW_URL } from '../managed/whatsNew';
+import { type AppNavigation, navigateTo, navigationRef, useAppNavigation } from './appNavigation';
 import { phoneFinanceUrl } from './financeLinks';
+import { forwardHomeLink } from './homeForward';
 import {
   APP_SCHEME,
   appOrigins,
   appScreenUrlForPath,
   financeWebUrl,
   LINKING_SCREENS,
-  type RootStackParamList,
-  type Route,
   routeForLink,
   stripLinkedActionParams,
   urlTarget,
   webUrlForLink,
 } from './routes';
 
-export type AppNavigation = NavigationProp<RootStackParamList>;
-
-/** The app's one navigation container, for what lives outside it (notification taps, the share bridge). */
-export const navigationRef = createNavigationContainerRef<RootStackParamList>();
-
-export function useAppNavigation(): AppNavigation {
-  return useNavigation<AppNavigation>();
-}
-
-export function navigateTo(navigation: AppNavigation, route: Route): void {
-  // The union is exhaustive over the stack's routes; TypeScript cannot pair name and params itself.
-  (navigation.navigate as (name: string, params: unknown) => void)(route.name, route.params);
-}
+export { type AppNavigation, navigateTo, navigationRef, useAppNavigation };
 
 /** The web app's origins whose links open the app's screens (AP-709). */
 export const APP_ORIGINS = appOrigins(UI_ORIGINS);
@@ -54,10 +36,13 @@ const linkingConfig = { screens: LINKING_SCREENS } as unknown as LinkingConfig;
 /**
  * Opens an app link (`whombat://c/general`) in the navigator, as React Navigation's `useLinkTo` does, but through the
  * container's ref so it works from outside a screen too (a notification tap). Action params are stripped as for
- * every incoming link (`stripLinkedActionParams`). False when the navigator isn't up or the link names no screen.
+ * every incoming link (`stripLinkedActionParams`). A Whombat Home link (`whombat://homebox/…`, an old Home page's
+ * `whombat://home/…`) has no screen here and goes on to Whombat Home (`homeForward.ts`). False when the navigator isn't
+ * up or the link names no screen.
  */
 export function openAppUrl(url: string): boolean {
   if (!navigationRef.isReady()) return false;
+  if (forwardHomeLink(url)) return true;
   const path = url.replace(new RegExp(`^${APP_SCHEME}://`, 'i'), '/');
   const parsed = getStateFromPath(path, linkingConfig);
   if (!parsed) return false;

@@ -38,7 +38,6 @@ import { useTheme } from '../../theme/theme';
 import { textMetrics } from '../../theme/type';
 import { BackBar, Screen } from '../../ui/headers';
 import { Eye } from '../../ui/icons';
-import { PlacesButton } from '../../ui/places';
 import { Button, Chip } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import {
@@ -200,11 +199,7 @@ export function HomeMappingScreen({ navigation, route }: Props) {
   const pending = changes.map.length;
   return (
     <Screen>
-      <BackBar
-        label={route.params?.back ?? w.back}
-        onPress={goBack}
-        right={<PlacesButton current="home" here={w.title} />}
-      />
+      <BackBar label={route.params?.back ?? w.back} onPress={goBack} />
       {!box ? (
         <View style={{ paddingHorizontal: HOME_SIDE }}>
           {here.status.isLoading || here.status.isError ? (

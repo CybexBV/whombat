@@ -29,12 +29,13 @@ import { type ReactNode, useEffect, useMemo, useRef, useSyncExternalStore } from
 import { useI18n } from '../i18n';
 import { HomeWidgetBridge } from '../live/HomeWidgetBridge';
 import { notePhoneLastBox } from '../managed/lastBox';
-import { useAppNavigation } from '../navigation/hooks';
+import { useAppNavigation } from '../navigation/appNavigation';
 import { HomeAppSensorsHere } from './appSensorsHere';
 import type { HomeDevice } from './device';
 import { useHomeDevice } from './device';
 import { type HomeBoxes, useHomeBoxes } from './entries';
 import { forgetHomeOnPhone } from './forget';
+import { HomeAppChannel } from './HomeAppChannel';
 import { type HeldHomeBox, holdHomeBox } from './held';
 import { type HomeBoxHere, HomeBoxHereContext, type HomeRole } from './here';
 import { HomeMoveAiDoneHere } from './moveAiDone';
@@ -89,7 +90,8 @@ export function HomeBoxScope({ box, children }: { box: string; children: ReactNo
       held: holdHomeBox(
         box,
         () => connectHomeBox(box, device, latest),
-        device.demo ? { idleMs: 0 } : undefined,
+        // The demo's made-up homes stay in memory alone: nothing of them is kept on the phone.
+        device.demo ? { device, idleMs: 0 } : { device },
       ),
     };
   }
@@ -254,6 +256,7 @@ function Here({
         <HomeWidgetBridge box={held.box} connection={held.connection} name={name} locale={rawLocale} />
       )}
       <QueryClientProvider client={held.queryClient}>
+        {device.demo ? null : <HomeAppChannel here={value} />}
         {children}
         <HomeMoveAiDoneHere here={value} />
         {/* This phone's battery reports, only while its own sharing holds and the app is in front. */}

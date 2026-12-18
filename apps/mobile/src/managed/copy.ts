@@ -6,10 +6,12 @@
 
 import { clientTranslator } from '@whombat/client/i18n';
 import { claimStepKicker, managedCopyText, managedText as sharedStatus } from '@whombat/client/managed';
-import { versionRefusalCopy } from '@whombat/protocol/session';
+import { type AppProduct, versionRefusalCopy } from '@whombat/protocol/session';
 import { mobileTranslator } from '../i18n/translate';
+import { PRODUCT } from '../product';
 
-export function managedCopy(locale?: string) {
+/** The words in `locale`, for the app this build is (`product`: the update pop-up names Whombat or Whombat Home). */
+export function managedCopy(locale?: string, product: AppProduct = PRODUCT) {
   const { t } = mobileTranslator(locale);
   const { t: shared } = clientTranslator(locale);
   const SHARED = managedCopyText(locale);
@@ -251,8 +253,8 @@ export function managedCopy(locale?: string) {
         t('managed2.copy.availableMeta', { version, mb: Math.max(1, Math.round(size / 1_000_000)) }),
       /** The row's button: downloads the APK. */
       install: t('copy.copy.update.install'),
-      /** The pop-up when a newer build is out, once per version (update-check.md). */
-      newTitle: t('copy.copy.update.newTitle'),
+      /** The pop-up when a newer build is out, once per version (update-check.md), naming this app. */
+      newTitle: t(product === 'home' ? 'homeApp.update.newTitle' : 'copy.copy.update.newTitle'),
       /** “Version 3.155.0 (37 MB) is ready. It takes a minute, and you stay signed in.” */
       newLead: (version: string, size: number) =>
         t('managed2.copy.newLead', { version, mb: Math.max(1, Math.round(size / 1_000_000)) }),

@@ -49,8 +49,8 @@ import { cx } from '../../components/cx';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
+import { useLocaleWords } from '../../i18n/localeWords';
 import { useWebI18n } from '../../i18n/provider';
-import { useLocaleWords } from '../../i18n/words';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
 import { HomeAlarmSetupHere } from '../homeBox/HomeAlarmSetup';
 import hb from '../homeBox/HomeBox.module.css';
@@ -71,6 +71,7 @@ import s from './HomePeoplePage.module.css';
 import { HomePresenceInputsCard, homePresenceInputsShown } from './HomePresenceInputs';
 import { canRenameHome, HomeRenameButton } from './HomeRename';
 import { HomeVoiceCard, homeVoiceShown } from './HomeVoice';
+import { HomeWhatsNewRow } from './HomeWhatsNewRow';
 import { PendingCode, useOwnLinkSwitch } from './OwnLinkParts';
 import { pageHomePasskeyRpId } from './passkey';
 
@@ -196,6 +197,8 @@ function Settings({ here }: { here: HomeBoxHere }) {
                 ) : null}
               </>
             ) : null}
+            {/* What changed in Whombat Home lately: everyone's, whatever their role. */}
+            <HomeWhatsNewRow />
           </dl>
         </section>
         {teaching ? <LearningRow teaching={teaching} /> : null}

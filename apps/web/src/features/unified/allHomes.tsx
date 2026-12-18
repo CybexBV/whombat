@@ -6,7 +6,6 @@
 
 import { WhombatLogo } from '@whombat/brand/logo';
 import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
-import { homeBoxName, homeBoxPath } from '@whombat/client/home-box-app';
 import {
   type HomeHealthRead,
   type HomeInboxRow,
@@ -19,7 +18,10 @@ import { type MouseEvent, useEffect, useMemo, useState, useSyncExternalStore } f
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
-import { useHomeBoxEntries, useHomeHub } from '../homeBoxApp/context';
+import { useHomeBoxEntries, useHomeHub } from '../homeBoxApp/homeHubContext';
+import { homeBoxUrl } from '../homeBoxApp/homeOnlyPath';
+import type { HomeBoxHub } from '../homeBoxApp/hub';
+import { ensureHomeBoxHubReady, getReadyHomeBoxHub, homeBoxDisplayName } from '../homeBoxApp/lazyHub';
 import styles from '../needsYou/NeedsYouScreen.module.css';
 import own from './allHomes.module.css';
 import unifiedStyles from './unified.module.css';
@@ -52,6 +54,19 @@ const counted = (() => {
   };
 })();
 
+/**
+ * The homes All Whombats' Inbox reads over the browser's own sessions to them: their rows come from there, so the
+ * passkey's At home card leaves them out.
+ */
+export function useAllHomeRowBoxes(): readonly string[] {
+  const entries = useHomeBoxEntries(useHomeHub());
+  const key = entries
+    .filter(readable)
+    .map((e) => e.box)
+    .join('\n');
+  return useMemo(() => (key ? key.split('\n') : []), [key]);
+}
+
 /** What the homes' rows add to All Whombats' Inbox count now. */
 export function useAllHomeInboxCount(): number {
   return useSyncExternalStore(counted.subscribe, counted.get, counted.get);
@@ -71,22 +86,39 @@ export function useAllHomeRows(): readonly HomeInboxRow[] {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the watches follow which homes there are (`boxes`), not each new entry object.
   useEffect(() => {
-    if (!hub) return;
-    const watches = homes.flatMap((entry) => {
-      const connection = hub.connection(entry.box);
-      if (!connection) return [];
-      return [
-        watchHomeHealth(connection, (read) =>
-          setHealth((cur) => {
-            if (cur.get(entry.box) === read) return cur;
-            const next = new Map(cur);
-            next.set(entry.box, read);
-            return next;
-          }),
-        ),
-      ];
-    });
+    if (!hub || homes.length === 0) return;
+    let live = true;
+    const watches: { stop(): void }[] = [];
+    const attach = (target: HomeBoxHub) => {
+      if (!live) return;
+      for (const entry of homes) {
+        const connection = target.connection(entry.box);
+        if (!connection) continue;
+        watches.push(
+          watchHomeHealth(connection, (read) =>
+            setHealth((cur) => {
+              if (cur.get(entry.box) === read) return cur;
+              const next = new Map(cur);
+              next.set(entry.box, read);
+              return next;
+            }),
+          ),
+        );
+      }
+    };
+    const ready = getReadyHomeBoxHub(hub);
+    if (ready) {
+      attach(ready);
+    } else {
+      void ensureHomeBoxHubReady(hub).then(
+        (resolved) => {
+          if (resolved) attach(resolved);
+        },
+        () => {},
+      );
+    }
     return () => {
+      live = false;
       for (const w of watches) w.stop();
     };
   }, [hub, boxes]);
@@ -94,7 +126,7 @@ export function useAllHomeRows(): readonly HomeInboxRow[] {
   const rows = useMemo(
     () =>
       homes.flatMap((entry) =>
-        homeInboxRows({ box: entry.box, name: homeBoxName(entry) }, health.get(entry.box) ?? null, {
+        homeInboxRows({ box: entry.box, name: homeBoxDisplayName(entry) }, health.get(entry.box) ?? null, {
           now: new Date(),
           locale,
         }),
@@ -113,7 +145,7 @@ const KIND_ICONS = { devices: TriangleAlert, joins: UserPlus, backup: HardDrive,
 /** A home's row in the Inbox's look: its tile, its words, the home first on its line; its title opens the home's page. */
 export function HomeInboxRowView({ row }: { row: HomeInboxRow }) {
   const hub = useHomeHub();
-  const href = homeBoxPath(row.box, row.path);
+  const href = homeBoxUrl(row.box, row.path);
   const headId = `need-${row.key}`;
   const open = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!hub || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;

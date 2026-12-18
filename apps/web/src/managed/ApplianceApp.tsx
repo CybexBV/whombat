@@ -62,7 +62,7 @@ import { App } from '../app/App';
 import { type AppServices, createAppServices, type ManagedContext } from '../app/services';
 import { Button } from '../components/Button';
 import type { HomeBoxHub } from '../features/homeBoxApp/hub';
-import { singleWhombatHomeBoxHub } from '../features/homeBoxApp/webHub';
+import { lazySingleWhombatHomeBoxHub } from '../features/homeBoxApp/lazyHub';
 import { clearSvgCache } from '../features/messaging/attachmentSource';
 import { clearDrafts } from '../features/messaging/drafts';
 import { resetUploads } from '../features/messaging/useUploads';
@@ -842,7 +842,7 @@ function createSetup(input: {
   const services = createAppServices({
     session: raw,
     resourceStore: createBrowserBlobStore({ storageScope, getScope: activeScope }),
-    homeBoxes: input.homeBoxes ?? singleWhombatHomeBoxHub(),
+    homeBoxes: input.homeBoxes ?? lazySingleWhombatHomeBoxHub(),
     managed: {
       applianceId: appliance.device,
       applianceName: appliance.name,

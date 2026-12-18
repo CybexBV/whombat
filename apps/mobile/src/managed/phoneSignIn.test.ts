@@ -134,10 +134,33 @@ describe('the token', () => {
     expect(a).toBe(b);
     expect(calls).toBe(2);
   });
+
+  it('is redeemed as Home’s in the Home app, and as before in the Whombat app', async () => {
+    const asked: unknown[] = [];
+    const control = {
+      redeemPhoneHandoff: async (_token: string, ...options: unknown[]) => {
+        asked.push(options);
+        return { session, handoffId: 'ph_1' };
+      },
+    };
+    await redeemPhoneToken(control, 'tok_home_0123456789abcdefgh', 'home');
+    await redeemPhoneToken(control, 'tok_work_0123456789abcdefgh', 'whombat');
+    expect(asked).toEqual([[{ app: 'home' }], []]);
+  });
 });
 
 describe('the Whombat in the code', () => {
   const appliance = { device: 'dev_1', peerId: PEER };
+
+  it('in the Home app only signs in, whatever Whombat the code names', () => {
+    expect(
+      planHandoff({ appliance, orgId: 'org_1', known: undefined, directory: [entry()], product: 'home' }),
+    ).toEqual({ kind: 'signedIn' });
+    expect(
+      planHandoff({ appliance, orgId: 'org_1', known: undefined, directory: [entry()], product: 'whombat' })
+        .kind,
+    ).toBe('pair');
+  });
 
   it('pins a new Whombat from the code (as an add-a-device link) and asks to be let in', () => {
     const plan = planHandoff({ appliance, orgId: 'org_1', known: undefined, directory: [entry()] });

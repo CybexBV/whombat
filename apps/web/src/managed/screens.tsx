@@ -23,6 +23,7 @@ import {
   PasskeyCancelled,
   PasskeyError,
   type PasskeyPlatform,
+  PersonalPasskeyUnusable,
   passkeyErrorText,
   passkeyName,
   type RecoveryKit,
@@ -41,6 +42,7 @@ import {
 } from '@whombat/client/managed';
 import { type ApplianceSession, OperationError, sessionOps } from '@whombat/client/session';
 import { unifiedWords } from '@whombat/client/unified';
+import type { AppProduct } from '@whombat/protocol/session';
 import { ArrowRight } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { AuthLayout } from '../app/auth/AuthLayout';
@@ -57,10 +59,12 @@ import {
   PASSKEY_COPY,
   SIGN_IN_NEW_TEXT,
 } from '../i18n/clientWords/managed';
+import { liveT } from '../i18n/live';
 import { COPY, pairingOffText } from '../i18n/managed';
 import { currentLocale, useWebI18n } from '../i18n/provider';
 import { saveBlob } from '../lib/saveBlob';
 import { ConnectionGate } from './ConnectionGate';
+import { ErrorLine, Field } from './FormFields';
 import { KeepWayBack, type KitChoices, KitPrintSheet, startingKitChoices } from './KitScreen';
 import { browserLabel } from './keys';
 import { noteKitSaved } from './kitRecord';
@@ -68,34 +72,7 @@ import { LettersInput } from './LettersInput';
 import styles from './managed.module.css';
 import { PERSONAL_LIST } from './personalPasskey';
 
-export function ErrorLine({ text }: { text: string | null }) {
-  return text ? (
-    <p className={styles.error} role="alert">
-      {text}
-    </p>
-  ) : null;
-}
-
-export function Field({
-  label,
-  children,
-  hint,
-}: {
-  label: string;
-  children: (id: string) => ReactNode;
-  hint?: string;
-}) {
-  const id = useId();
-  return (
-    <div className={styles.field}>
-      <label className={styles.label} htmlFor={id}>
-        {label}
-      </label>
-      {children(id)}
-      {hint && <span className={styles.hint}>{hint}</span>}
-    </div>
-  );
-}
+export { ErrorLine, Field };
 
 /* Sign in ------------------------------------------------------------------------------------------------ */
 
@@ -111,7 +88,10 @@ export interface PasskeySignIn {
 
 /** A failure of a passkey ceremony, said in the screen's error line; null when the person just closed the prompt. */
 function passkeyFailureText(error: unknown): string | null {
-  return error instanceof PasskeyCancelled ? null : passkeyErrorText(error);
+  if (error instanceof PasskeyCancelled) return null;
+  // A browser that can't ask for passkeys at all says so, also when your passkey's sign-in is what asked it.
+  const cause = error instanceof PersonalPasskeyUnusable ? error.cause : null;
+  return passkeyErrorText(cause instanceof PasskeyError && cause.code === 'unsupported' ? cause : error);
 }
 
 export function SignInScreen({
@@ -352,15 +332,25 @@ export function VerifyScreen({
   busy,
   onSignIn,
   onNewLink,
+  product,
 }: {
   error: string | null;
   busy: boolean;
   onSignIn: () => void;
   onNewLink: () => void;
+  /** The product the link signs in to: Whombat Home's link says so. */
+  product?: AppProduct;
 }) {
   const t = COPY.signIn;
+  const home = product === 'home';
   return (
-    <AuthLayout kicker={t.kicker} title={t.title} sub={error ?? t.linkSub} tip={t.tip}>
+    <AuthLayout
+      kicker={t.kicker}
+      title={home ? liveT('pe.home.signInTitle') : t.title}
+      sub={error ?? t.linkSub}
+      tip={home ? liveT('pe.home.verifyTip') : t.tip}
+      product={home ? 'home' : 'whombat'}
+    >
       <div className={styles.form}>
         <div className={styles.actions}>
           {error ? (

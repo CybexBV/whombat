@@ -8,9 +8,11 @@
  * it*, *Talk to {assistant} about it*, *Remind me tomorrow* and *Stop watching this*; a long press opens the same. A tap
  * opens its sheet with every button (with two pages, its page on the right); what the assistant is on opens its thread;
  * a heads-up its place. Live through `home.changed`; pull to refresh. Above it all, once, the notice when another of the
- * owner's Whombats' agents has this one's name.
+ * owner's Whombats' agents has this one's name; under the groups, the person's homes, checked only when they ask
+ * (`all/homes.tsx`).
  */
 
+import { useIsFocused } from '@react-navigation/native';
 import type { NeedsYouButton, NeedsYouGlyph, NeedsYouListGroupView, NeedsYouListRow } from '@whombat/client';
 import { needsYouApprovalCard, needsYouWords, teamReportWords } from '@whombat/client';
 import { useHomeOverview, useStartChat } from '@whombat/client/react';
@@ -27,6 +29,7 @@ import {
   useState,
 } from 'react';
 import { Platform, ScrollView, useWindowDimensions, View } from 'react-native';
+import { HomeInboxSection } from '../all/homes';
 import { rowOn } from '../all/model';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
 import { startedChatRoute } from '../data/chatRoom';
@@ -117,6 +120,8 @@ export function NeedsYouScreen() {
   );
   const navigation = useAppNavigation();
   const list = usePaneRole() === 'list';
+  // The person's homes are checked only while the Inbox is the screen in front.
+  const showing = useIsFocused();
   // On an iPhone the list runs on under iOS's tab bar and ends above it.
   const bottomRoom = useBottomRoom();
   const [open, setOpen] = useState<NeedsYouItem | null>(null);
@@ -260,6 +265,7 @@ export function NeedsYouScreen() {
               ))}
             </>
           )}
+          {home.isPending ? null : <HomeInboxSection showing={showing} />}
         </View>
       </ScrollView>
       {settled ? (

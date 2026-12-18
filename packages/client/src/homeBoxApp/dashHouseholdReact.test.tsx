@@ -3,11 +3,11 @@
  * The household board in React: a Home box below 2.39 is asked nothing, a change is sent once with the week the cards
  * read and its answer replaces the board, and a refusal is said on the card. Facts, not sentences.
  */
-import { QueryClientProvider } from '@tanstack/react-query';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { notifyManager, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { DASHBOARD_PLANNER_BOARD } from '@whombat/home-api/v2/examples';
 import { createElement, type ReactNode } from 'react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { dashHouseholdWords } from '../i18n/messages/dashHousehold';
 import type { HomeAppApi } from './api';
@@ -43,6 +43,12 @@ function setup(minor: number, answer: (input: Record<string, unknown>) => unknow
 }
 
 describe('the household board in React', () => {
+  afterEach(async () => {
+    // A refusal refetches the board. Finish its queued notifications before jsdom closes.
+    await act(() => new Promise<void>((resolve) => notifyManager.schedule(resolve)));
+    cleanup();
+  });
+
   it('asks a Home box below 2.39 nothing', () => {
     const { hook, calls } = setup(38, () => DASHBOARD_PLANNER_BOARD);
     expect(hook.result.current.state).toBe('older');
@@ -80,7 +86,7 @@ describe('the household board in React', () => {
   });
 
   it('says a refusal on the card', async () => {
-    const { hook } = setup(39, (input) => {
+    const { hook, calls } = setup(39, (input) => {
       if (input.op === 'read') return DASHBOARD_PLANNER_BOARD;
       throw new HomeBoxV2Error({ code: 'full', what: 'dashboards' });
     });
@@ -88,6 +94,7 @@ describe('the household board in React', () => {
     await act(async () => {
       await hook.result.current.send({ op: 'timer.add', name: 'Tea', seconds: 60 });
     });
+    await waitFor(() => expect(calls.map((call) => call.op)).toEqual(['read', 'timer.add', 'read']));
     expect(hook.result.current.notice).toEqual({ text: dashHouseholdWords('en').refused.full, alert: true });
   });
 });

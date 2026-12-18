@@ -54,6 +54,8 @@ phone or browser on `app.whombat.com` gives its own push token or Web Push subsc
 returning Control's device ID); the box keeps it on the device's endpoint and registers it at control while Link runs
 (`link/push-tokens.ts`), and pushes go to that handle. Removing a device releases its handle only
 when no other enrolment uses it. A late registration answer is kept only for the same person, phone and token.
+Control marks visible Web Push messages with a preview flag. Without a preview the browser shows the product’s
+localised message for that kind of alert. A clear only closes a previously displayed notification.
 Email through Link
 (`link/mail.ts`, [link-email.md](../decisions/link-email.md)): the owner's two choices (told when the box goes offline,
 on; notification emails through Link, off) are kept on the box, signed (`link.mail_set`) and told to control whenever it

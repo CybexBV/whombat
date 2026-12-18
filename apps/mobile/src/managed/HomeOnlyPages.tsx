@@ -1,7 +1,7 @@
 /**
- * A Home box's own pages as the managed app opens them (docs/decisions/home.md): this phone's own key for Home and its
- * own list of Home boxes, the person's account when they are signed in to one (to add a Home box's own Link to it),
- * and their name. The pages load only when opened, as a Whombat's pages do.
+ * A Home box's own pages as the app opens them (docs/decisions/home.md): this phone's own key for Home and its own list
+ * of Home boxes, the person's account when they are signed in to one (to add a Home box's own Link to it), and their
+ * name. The pages load only when opened.
  */
 import type { ControlApi } from '@whombat/client/managed';
 import { useMemo } from 'react';

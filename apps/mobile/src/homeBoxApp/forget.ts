@@ -2,24 +2,30 @@
  * Unified Home removal on the phone: clears the home-screen widget, unregisters phone notifications (or marks a pending
  * unregister when no session is open / the box is unreachable), stops geofencing immediately, and removes the local
  * Home record. Used by both People's Forget action and Manage your Whombats' Remove action.
+ *
+ * The demo's made-up homes never reached the phone's widget, notifications or encrypted start snapshots, and watch only
+ * the demo's circles in memory: forgetting one there changes the demo's own state and nothing of the phone's.
  */
 import type { HomeAppApi } from '@whombat/client/home-box-app';
 import { WhombatLive } from '../../modules/whombat-live';
 import type { HomeDevice } from './device';
 import { dropHomeBox } from './held';
 import { forgetHomePhonePush } from './notify';
+import { homePhoneLocation } from './phoneLocation';
 
 export function forgetHomeOnPhone(
   box: string,
   options: { device: HomeDevice; app?: HomeAppApi | null },
 ): void {
-  void WhombatLive.clearHomeWidget(box).catch(() => {});
-  void forgetHomePhonePush(options.device.push, options.app ?? null, box);
-  // Stop who's-home geofencing immediately (loaded lazily because it brings in location modules).
-  void (require('../homePresence/runtime') as typeof import('../homePresence/runtime'))
-    .homeGeofence()
+  const { device } = options;
+  if (!device.demo) {
+    void WhombatLive.clearHomeWidget(box).catch(() => {});
+    void forgetHomePhonePush(device.push, options.app ?? null, box);
+  }
+  // Who's home from this phone stops at once (the phone's geofencing loads only now: it brings in location modules).
+  void homePhoneLocation(device)
     .stop(box)
     .catch(() => {});
-  options.device.own.remove(box);
-  dropHomeBox(box);
+  device.own.remove(box);
+  dropHomeBox(box, device);
 }

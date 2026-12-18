@@ -58,7 +58,7 @@ const nav = vi.hoisted(() => {
     },
   };
 });
-vi.mock('../../navigation/hooks', () => ({ useAppNavigation: () => nav.navigation }));
+vi.mock('../../navigation/appNavigation', () => ({ useAppNavigation: () => nav.navigation }));
 
 const W = homeCamerasWords('en');
 const NW = homeCamerasWords('nl');

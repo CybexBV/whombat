@@ -3,9 +3,11 @@ import { NativePushToken, nativePushTokenComplete, PushTokenSetInput } from '@wh
 import { describe, expect, it } from 'vitest';
 import { CALL_EXAMPLES, NOTIFY_STATES, NOTIFY_TOKENS, PEOPLE_2_8_LIVE } from '../src/v2/examples.js';
 import {
+  answerForMinor,
   askerRefusal,
   HOME_API,
   HOME_CALLS,
+  HOME_NOTIFY_APP_MINOR,
   HOME_NOTIFY_MINOR,
   HOME_REMOTE_HELP_MINOR,
   HomeLiveMessage,
@@ -82,6 +84,20 @@ describe('Home API 2.8: per-person phone notifications', () => {
     for (const bad of invalidTokens) {
       expect(HomePushToken.safeParse(bad).success).toBe(false);
     }
+  });
+
+  it('names the receiving app from 2.44 and still reads devices from an older box', () => {
+    const old = NotifyDevicesOutput.parse(CALL_EXAMPLES['notify.devices'].output);
+    expect(old.devices[0]).not.toHaveProperty('app');
+    for (const app of ['home', 'whombat', 'browser']) {
+      const current = NotifyDevicesOutput.parse({ ...old, devices: [{ ...old.devices[0], app }] });
+      expect(current.devices[0]?.app).toBe(app);
+      expect(answerForMinor('notify.devices', current, HOME_NOTIFY_APP_MINOR - 1)).toEqual(old);
+      expect(answerForMinor('notify.devices', current, HOME_NOTIFY_APP_MINOR)).toEqual(current);
+    }
+    expect(
+      NotifyDevicesOutput.safeParse({ ...old, devices: [{ ...old.devices[0], app: 'unknown' }] }).success,
+    ).toBe(false);
   });
 
   it('says when the box’s own Link is off (token kept locally, no pushes sent)', () => {

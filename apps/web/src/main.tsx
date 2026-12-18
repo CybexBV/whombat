@@ -6,6 +6,8 @@ import './app/fonts/fonts.css';
 import './app/global.css';
 import { AppBoundary, showBootFailure } from './app/boot/AppBoundary';
 import { reloadOnPreloadError } from './app/boot/reloadOnce';
+import { watchSignOutElsewhere } from './app/boot/signedOutElsewhere';
+import { watchInstallIdentity } from './install/installIdentity';
 
 // A tab still open on an earlier release asks for code files the new release replaced: it reloads once to get the
 // current ones, before any of the imports below can fail.
@@ -44,6 +46,10 @@ function wantsDutchEarly(): boolean {
  * through the relay). Each loads only its own code.
  */
 async function start(target: HTMLElement) {
+  // The hosted app is two products on one origin: on Home's pages the browser installs Whombat Home, elsewhere Whombat.
+  // The box's own page is only ever its Whombat.
+  if (import.meta.env.VITE_FIXTURES || import.meta.env.VITE_WHOMBAT_TARGET === 'hosted')
+    watchInstallIdentity();
   // A shared link's page (share-links.md): its own small page, before anything of the app or its session loads.
   if (
     /^\/s\/shr_/.test(window.location.pathname) &&
@@ -53,6 +59,10 @@ async function start(target: HTMLElement) {
     await startSharedPage(target, { fixtures: Boolean(import.meta.env.VITE_FIXTURES) });
     return;
   }
+  // Signing out in another tab or window of either product starts this page again, signed out, where it is; before
+  // anything below opens a session, so a sign-out while this page starts is never missed.
+  if (import.meta.env.VITE_WHOMBAT_TARGET === 'hosted' && !import.meta.env.VITE_FIXTURES)
+    watchSignOutElsewhere();
   // A tapped message from a Whombat Home box opens that Home box's pages, before any app reads the address.
   if (/[?&]push=/.test(window.location.search)) {
     await import('./features/homeBoxApp/homeNotify').then(

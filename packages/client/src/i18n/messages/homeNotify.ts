@@ -2,8 +2,9 @@ import { treeCatalogs } from '../tree';
 
 /**
  * Phone messages from a Home box (Home API 2.8; docs/decisions/home.md): the person's own section in the Home box's
- * Settings, on the web and the phone. This phone or browser on or off, their other phones and browsers, what they want
- * to hear about, and what it takes while the box's own Link is off.
+ * Settings, on the web and the phone. This phone or browser on or off, their other phones and browsers (with the app each
+ * one gets them in, when the Home box says, and what removing another one stops), what they want to hear about, and what
+ * it takes while the box's own Link is off.
  */
 export const HOME_NOTIFY_WORDS = treeCatalogs(
   'homeNotify',
@@ -17,7 +18,7 @@ export const HOME_NOTIFY_WORDS = treeCatalogs(
       waiting: 'On. Messages come once {home}’s own Link is on.',
       off: 'Off. Turn on to get messages from {home} here.',
       registering: 'Turning on…',
-      deniedPhone: 'Notifications for Whombat are off in this phone’s settings.',
+      deniedPhone: 'Notifications for Whombat Home are off in this phone’s settings.',
       deniedBrowser: 'This browser blocks notifications from this page. Allow them in its site settings.',
       unavailablePhone: 'This phone can’t get notifications.',
       unavailableBrowser: 'This browser can’t get notifications here.',
@@ -30,11 +31,31 @@ export const HOME_NOTIFY_WORDS = treeCatalogs(
     devices: 'Your phones and browsers',
     devicesNone: 'None yet.',
     thisOne: 'This one',
+    thisApp: 'This app',
+    apps: {
+      home: 'Whombat Home app',
+      whombat: 'Whombat app',
+      browser: 'Browser',
+    },
     waits: 'Waits for its own Link',
     added: 'Added {date}',
+    twice:
+      'Getting messages twice? A phone may also still get them in the Whombat app. Check which of these you still use.',
     remove: 'Remove',
     removeLabel: 'Remove {name}',
+    removeAppLabel: 'Remove {name}, {app}',
     removeFailed: 'Couldn’t remove it. Try again.',
+    stop: {
+      title: 'Stop messages on {name}?',
+      home: '{name} stops getting messages from {home} in the Whombat Home app.',
+      whombat: '{name} stops getting messages from {home} in the Whombat app.',
+      browser: '{name} stops getting messages from {home} in that browser.',
+      unknown: '{name} stops getting messages from {home}.',
+      stays: 'Its way in, its other messages and the rest of this list stay as they are.',
+      again: 'If it opens {home} again, it may turn them back on.',
+      go: 'Stop messages',
+      cancel: 'Cancel',
+    },
     what: 'What you hear about',
     kinds: {
       rules: 'Automation messages',
@@ -58,7 +79,7 @@ export const HOME_NOTIFY_WORDS = treeCatalogs(
       waiting: 'Aan. Berichten komen zodra de eigen Link van {home} aan staat.',
       off: 'Uit. Zet aan om berichten van {home} hier te krijgen.',
       registering: 'Aanzetten…',
-      deniedPhone: 'Meldingen voor Whombat staan uit in de instellingen van deze telefoon.',
+      deniedPhone: 'Meldingen voor Whombat Home staan uit in de instellingen van deze telefoon.',
       deniedBrowser:
         'Deze browser blokkeert meldingen van deze pagina. Sta ze toe in de instellingen van de site.',
       unavailablePhone: 'Deze telefoon kan geen meldingen krijgen.',
@@ -73,11 +94,31 @@ export const HOME_NOTIFY_WORDS = treeCatalogs(
     devices: 'Je telefoons en browsers',
     devicesNone: 'Nog geen.',
     thisOne: 'Deze',
+    thisApp: 'Deze app',
+    apps: {
+      home: 'Whombat Home-app',
+      whombat: 'Whombat-app',
+      browser: 'Browser',
+    },
     waits: 'Wacht op zijn eigen Link',
     added: 'Toegevoegd {date}',
+    twice:
+      'Krijg je berichten dubbel? Een telefoon krijgt ze misschien ook nog in de Whombat-app. Kijk welke je hiervan nog gebruikt.',
     remove: 'Verwijderen',
     removeLabel: '{name} verwijderen',
+    removeAppLabel: '{name}, {app} verwijderen',
     removeFailed: 'Verwijderen lukte niet. Probeer het opnieuw.',
+    stop: {
+      title: 'Geen berichten meer op {name}?',
+      home: '{name} krijgt geen berichten van {home} meer in de Whombat Home-app.',
+      whombat: '{name} krijgt geen berichten van {home} meer in de Whombat-app.',
+      browser: '{name} krijgt geen berichten van {home} meer in die browser.',
+      unknown: '{name} krijgt geen berichten van {home} meer.',
+      stays: 'Zijn toegang, zijn andere berichten en de rest van deze lijst blijven zoals ze zijn.',
+      again: 'Wordt {home} daar weer geopend, dan kunnen ze weer aangaan.',
+      go: 'Berichten stoppen',
+      cancel: 'Annuleren',
+    },
     what: 'Waar je over hoort',
     kinds: {
       rules: 'Berichten van automatiseringen',

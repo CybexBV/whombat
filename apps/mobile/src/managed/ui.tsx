@@ -1,8 +1,12 @@
 import type { FigureName } from '@whombat/avatars/figures';
+import type { AppProduct } from '@whombat/protocol/session';
 import type { ReactNode } from 'react';
 import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { WhombatAvatar } from '../avatars/Avatars';
 import { DustyFigure } from '../avatars/DustyFigure';
+import { useI18n } from '../i18n';
+import { mobileTranslator } from '../i18n/translate';
+import { PRODUCT } from '../product';
 import { Text } from '../theme/Text';
 import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
@@ -15,7 +19,7 @@ import { RowChevron } from '../ui/ListRow';
 import { SectionLabel, StatusDot } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { Touchable } from '../ui/Touchable';
-import { WhombatLogo } from '../ui/WhombatLogo';
+import { FrameBrand, HomeTip } from './productFrame';
 
 export function Frame({
   kicker,
@@ -34,13 +38,20 @@ export function Frame({
   tip?: string;
   /** Dusty standing beside the tip in place of his head (the sign-in screen's welcome). */
   tipFigure?: FigureName;
-  back?: { label: string; onPress: () => void };
+  /**
+   * `label` names the place back goes to (“‹ Your homes”, read as “Back to Your homes”). Leave it out where back
+   * abandons this step instead: the button then says the app's own Back, and a screen reader never hears “Back to
+   * Cancel”.
+   */
+  back?: { label?: string; onPress: () => void };
   /** A picture between the logo and the kicker (the sign-in screen's, AP-530). */
   hero?: ReactNode;
   children?: ReactNode;
 }) {
   const bottomRoom = useBottomRoom();
   const theme = useTheme();
+  const { rawLocale } = useI18n();
+  const backLabel = back ? (back.label ?? mobileTranslator(rawLocale).t('managed.back')) : '';
   return (
     <Screen>
       <KeyboardAvoidingView style={{ flex: 1 }}>
@@ -49,10 +60,10 @@ export function Frame({
           contentContainerStyle={{ paddingBottom: 32 + bottomRoom }}
         >
           {back ? (
-            <BackBar label={back.label} onPress={back.onPress} />
+            <BackBar label={backLabel} onPress={back.onPress} />
           ) : (
             <View style={{ flexDirection: 'row', paddingHorizontal: 22, paddingTop: 18 }}>
-              <WhombatLogo variant="lockup" height={23} label="Whombat" />
+              <FrameBrand />
             </View>
           )}
           {hero ? <View style={{ paddingHorizontal: 22, paddingTop: 22 }}>{hero}</View> : null}
@@ -86,11 +97,21 @@ const TIP_FIGURE_MIN_SCREEN = 640;
 /**
  * The agent's tip, as on the web's sign-in aside (app one-agent.md AP-4954, AP-4996): Dusty, before a Whombat
  * and its agent exist — these screens come before both. Decorative: the bubble's words say it. With `figure` he stands
- * beside it, the bubble at his head, where the screen is tall enough.
+ * beside it, the bubble at his head, where the screen is tall enough. Whombat Home's build has no assistant to speak
+ * it: there the tip is Home's plain note.
  */
-export function Tip({ text, figure }: { text: string; figure?: FigureName }) {
+export function Tip({
+  text,
+  figure,
+  product = PRODUCT,
+}: {
+  text: string;
+  figure?: FigureName;
+  product?: AppProduct;
+}) {
   const theme = useTheme();
   const { height } = useWindowDimensions();
+  if (product === 'home') return <HomeTip text={text} />;
   const standing = figure && height >= TIP_FIGURE_MIN_SCREEN ? figure : null;
   return (
     <View

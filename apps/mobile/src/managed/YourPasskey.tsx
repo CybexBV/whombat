@@ -1,9 +1,10 @@
 /**
- * Your passkey in the phone app (Whombat docs/decisions/one-passkey.md, docs/app/decisions/one-passkey.md): setting it
+ * Your passkey in the Whombat app (Whombat docs/decisions/one-passkey.md, docs/app/decisions/one-passkey.md): setting it
  * up on the open Whombat (the person's own passkey first, a new one only when they picked none), linking it to every
- * other Whombat this phone is in, and to the person's Home boxes, with one touch, its row in Sign-in and security with Remove (only the caller's own: a
- * member sees theirs), “Use your passkey here too” in the strip, and the screens of a sign-in with it.
- * The steps are the shared client's; the phone's own logic is `yourPasskey.ts`.
+ * other Whombat this phone is in with one touch, its row in Sign-in and security with Remove (only the caller's own: a
+ * member sees theirs), “Use your passkey here too” in the strip, and the screens of a sign-in with it. Homes are the
+ * Home app's (docs/decisions/product-apps.md): this app opens no session with one, and a link keeps the homes the list
+ * names. The steps are the shared client's; the phone's own logic is `yourPasskey.ts`.
  */
 import { createClient, myRoleIn } from '@whombat/client';
 import {
@@ -37,22 +38,17 @@ import { HOSTED_APP_RP_ID, protocolAtLeast, UNIFIED_APP_MINOR } from '@whombat/p
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, View } from 'react-native';
 import { useIsOwner } from '../data/role';
-import { useHomeLinkTargets } from '../homeBoxApp/passkeyLink';
 import { mobileTranslator, useI18n } from '../i18n';
-import { Text } from '../theme/Text';
-import { useTheme } from '../theme/theme';
-import { Button, Loading } from '../ui/primitives';
+import { Button } from '../ui/primitives';
 import { useManagedOrThrow } from './context';
-import { loadEndpointKey, phoneLabel } from './env';
+import { phoneLabel } from './env';
 import { PASSKEYS, PERSONAL_LIST, PERSONAL_NUDGE } from './passkeyEnv';
-import { Card, Frame, Row } from './ui';
-import {
-  missingPasskey,
-  type PersonalOutcomeRow,
-  personalPasskeyHere,
-  phonePersonalProblem,
-  yourPasskeyText,
-} from './yourPasskey';
+import { Card, Row } from './ui';
+
+export { YourPasskeyProgressScreen, YourPasskeyResultScreen } from './YourPasskeyScreens';
+
+import { RowNote } from './YourPasskeyScreens';
+import { missingPasskey, personalPasskeyHere, phonePersonalProblem, yourPasskeyText } from './yourPasskey';
 
 /** The account a session acts as on its Whombat, once it is open. */
 function accountOf(state: ConnectionState): string | null {
@@ -171,21 +167,10 @@ async function ownerThere(session: ApplianceSession): Promise<boolean> {
   }
 }
 
-/** This phone's Whombat key, to prove on a Home box the touch that names it; null when it isn't the session's. */
-async function phoneWhombatKey(endpoint: string) {
-  try {
-    const key = await loadEndpointKey();
-    return key.peerId === endpoint ? key.identity : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
- * The other Whombats this phone is in without your passkey (by the list it keeps), and the person's Home boxes it
- * doesn't name yet, and one touch that links it on all of them and on this one: each other Whombat over a session of its
- * own, closed afterwards, each Home box over the person's own session with it (the touch names this phone's Whombat key,
- * so each gets that key's proof); one that doesn't answer is “not reached yet” while the rest link.
+ * The other Whombats this phone is in without your passkey (by the list it keeps), and one touch that links it on all
+ * of them and on this one: each other Whombat over a session of its own, closed afterwards; one that doesn't answer is
+ * “not reached yet” while the rest link. The new list keeps every box the kept one names, homes too.
  */
 function useLinkEverywhere(input: {
   whombats: ManagedWhombats;
@@ -206,7 +191,6 @@ function useLinkEverywhere(input: {
   const [busy, setBusy] = useState(false);
   const [prompt, setPrompt] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
-  const homes = useHomeLinkTargets(PERSONAL_LIST, linkedHere && !!PASSKEYS, epoch);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `epoch` reads the kept list again after a link.
   useEffect(() => {
     if (!linkedHere || !PASSKEYS || !whombats.connect) {
@@ -236,14 +220,11 @@ function useLinkEverywhere(input: {
     };
   }, [whombats, appliance, linkedHere, epoch]);
   const run = async () => {
-    if (!PASSKEYS || missing.length + homes.missing.length === 0) return;
+    if (!PASSKEYS || missing.length === 0) return;
     setBusy(true);
     setSaid(null);
     const opened: ApplianceSession[] = [];
-    let releaseHomes = () => {};
     try {
-      const atHome = await homes.open();
-      releaseHomes = atHome.release;
       const others = missing.flatMap((m) => {
         const s = whombats.connect?.(m.known.device) ?? null;
         if (!s) return [];
@@ -263,7 +244,6 @@ function useLinkEverywhere(input: {
             }),
           ),
         )),
-        ...atHome.targets,
       ];
       const [hint, cloudSession] = await Promise.all([
         input.control?.yourKey?.().catch(() => null),
@@ -273,7 +253,6 @@ function useLinkEverywhere(input: {
         targets,
         platform: PASSKEYS,
         endpoint,
-        ...(atHome.targets.length > 0 && { endpointKey: await phoneWhombatKey(endpoint) }),
         name: phoneLabel(rawLocale),
         rpId: HOSTED_APP_RP_ID,
         list: PERSONAL_LIST.get(),
@@ -292,28 +271,14 @@ function useLinkEverywhere(input: {
       setSaid(phonePersonalProblem(error, rawLocale));
     } finally {
       for (const s of opened) s.close();
-      releaseHomes();
       setBusy(false);
       setPrompt(null);
     }
   };
-  // The Whombats first, then the Home boxes, by name.
-  const names = [...missing.map((m) => m.name), ...homes.missing.map((h) => h.name)];
-  return { missing: names, busy, prompt, said, run };
+  return { missing: missing.map((m) => m.name), busy, prompt, said, run };
 }
 
 /* Settings → Sign-in and security → PASSKEYS ----------------------------------------------------------------- */
-
-/** A line under a row: what the phone asks for now, what went wrong, or what it did. */
-function RowNote({ text }: { text: string | null | undefined }) {
-  const theme = useTheme();
-  if (!text) return null;
-  return (
-    <Text size={13} lh={1.4} color={theme.colors.ink2} accessibilityLiveRegion="polite">
-      {text}
-    </Text>
-  );
-}
 
 /**
  * Your passkey's rows: “Your passkey · Opens every Whombat you’re in” with Remove (from this
@@ -581,107 +546,4 @@ export function usePersonalNudge(input: {
   };
 }
 
-/* Signing in with it ---------------------------------------------------------------------------------------- */
-
-/**
- * “Sign in with your passkey”: one touch opens every Whombat you're in. What failed is said in `onError`'s line;
- * a dismissed prompt says nothing.
- */
-export function YourPasskeyButton({
-  onPress,
-  onError,
-  variant = 'secondary',
-}: {
-  onPress: () => Promise<void>;
-  onError: (text: string | null) => void;
-  variant?: 'primary' | 'secondary';
-}) {
-  const { rawLocale } = useI18n();
-  const [busy, setBusy] = useState(false);
-  return (
-    <Button
-      label={personalPasskeyWords(rawLocale).signIn.use}
-      variant={variant}
-      size="lg"
-      wrap
-      busy={busy}
-      accessibilityHint={passkeyCopy(rawLocale).signInHint}
-      onPress={() => {
-        setBusy(true);
-        onError(null);
-        onPress()
-          .catch((e: unknown) => onError(phonePersonalProblem(e, rawLocale)))
-          .finally(() => setBusy(false));
-      }}
-    />
-  );
-}
-
-/** While the phone signs in with your passkey and opens the Whombats of its list. */
-export function YourPasskeyProgressScreen({ step }: { step: 'signing_in' | 'opening' }) {
-  const { rawLocale } = useI18n();
-  const W = personalPasskeyWords(rawLocale);
-  const P = yourPasskeyText(rawLocale);
-  return (
-    <Frame title={step === 'opening' ? P.opening : W.signIn.signingIn}>
-      <Loading />
-    </Frame>
-  );
-}
-
-/**
- * How a sign-in with your passkey went, per Whombat, when something didn't open: Continue into those that did (or the
- * account), Try again for the rest, or another way in.
- */
-export function YourPasskeyResultScreen({
-  title,
-  text,
-  rows,
-  onContinue,
-  onAgain,
-  onOtherWay,
-}: {
-  title: string;
-  text: string | null;
-  rows: readonly PersonalOutcomeRow[];
-  onContinue: (() => void) | null;
-  onAgain: () => Promise<void>;
-  onOtherWay: () => void;
-}) {
-  const { rawLocale } = useI18n();
-  const P = yourPasskeyText(rawLocale);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  return (
-    <Frame title={title} sub={text}>
-      <Card>
-        {rows.map((r, i) => (
-          <Row
-            key={r.appliance}
-            first={i === 0}
-            dot={r.state === 'open' ? 'ok' : r.state === 'offline' ? 'warn' : 'bad'}
-            dotLabel={r.text}
-            title={r.name}
-            body={r.text}
-          />
-        ))}
-      </Card>
-      <RowNote text={problem} />
-      {onContinue ? <Button label={P.continue} size="lg" disabled={busy} onPress={onContinue} /> : null}
-      <Button
-        label={P.again}
-        variant={onContinue ? 'secondary' : 'primary'}
-        size="lg"
-        busy={busy}
-        onPress={() => {
-          setBusy(true);
-          setProblem(null);
-          onAgain()
-            .catch((e: unknown) => setProblem(phonePersonalProblem(e, rawLocale)))
-            .finally(() => setBusy(false));
-        }}
-      />
-      <Button label={P.otherWay} variant="quiet" disabled={busy} onPress={onOtherWay} />
-    </Frame>
-  );
-}
+export { YourPasskeyButton } from './YourPasskeyButton';

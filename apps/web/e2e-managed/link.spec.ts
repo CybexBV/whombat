@@ -57,7 +57,10 @@ test('signed out, the box’s code and an email: the link comes back to /link, w
   await expect(page.getByText(/Whombat Link · Free month · until /)).toBeVisible();
   const row = page.locator('[data-link-state="on"]');
   await expect(row).toContainText('Home');
-  await expect(row).toContainText('calm-otter-reef.whombat.app');
+  await expect(row.getByRole('button', { name: 'Unlock Home' })).toBeVisible();
+  await expect(row).not.toContainText('calm-otter-reef.whombat.app');
+  await row.getByRole('button', { name: 'More for Home' }).click();
+  await expect(row.getByRole('link')).toHaveAttribute('href', 'https://calm-otter-reef.whombat.app/#passkey');
   // The account's Link org is in the session now; it is never the hosted list's organization.
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Your Whombat', exact: true })).toBeVisible();
@@ -117,13 +120,29 @@ test('a fourth Whombat in the free month asks for a card; Checkout comes back an
   await expect(page).toHaveURL(/\/billing$/);
 });
 
+test('Checkout from Home returns to Home in this tab only once', async ({ page }) => {
+  await signInNew(page);
+  await page.goto(`/link?code=${await fake<string>(page, 'linkCode', 'Office')}`);
+  await agree(page);
+  await page.getByRole('button', { name: 'Add it' }).click();
+  await expect(page.getByRole('heading', { name: /is added$/ })).toBeVisible();
+  await page.goto('/account?app=home');
+  await liveIn(page);
+  await page.getByRole('button', { name: 'Add a card' }).click();
+  await expect(page).toHaveURL(/\/billing\?app=home$/, { timeout: 20_000 });
+  await expect(page.getByRole('button', { name: 'Back to your homes' })).toBeVisible();
+  await page.goto('/billing');
+  await expect(account(page)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Back to your homes' })).toHaveCount(0);
+});
+
 test('Subscribe from the account, a free account, Included, Manage only with a card', async ({ page }) => {
   await signInNew(page);
   await page.goto('/account');
   await expect(page.getByText('Not subscribed')).toBeVisible();
   await expect(page.getByText('Your first month is free.', { exact: false })).toBeVisible();
   // Nothing to pay for before a Whombat is linked: the free month starts with the first one, never with Subscribe.
-  await expect(page.getByText('Add a Whombat to start your free month.')).toBeVisible();
+  await expect(page.locator('[data-row="needs-box"]')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Subscribe' })).toHaveCount(0);
   await page.goto(`/link?code=${await fake<string>(page, 'linkCode', 'Home')}`);
   await agree(page);

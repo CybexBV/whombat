@@ -5,32 +5,11 @@
 import { type CommitResult, type LookFixOutcome, problemText } from '@whombat/client';
 import { licenceRefusalText } from '@whombat/client/managed';
 import { useMemo } from 'react';
-import { Alert, Platform, ToastAndroid } from 'react-native';
-import { showToast } from '../data/toast';
+import { Alert } from 'react-native';
 import { mobileTranslator, useI18n } from '../i18n';
+import { showFailure, showHeldBack, showNotice } from '../ui/feedback';
 
-/**
- * A short, non-modal note that something went through where the screen doesn't show it (a nudge posted in a lane):
- * Android's toast; on iPhone the app's own toast, which goes by itself, since iOS has no toast and an alert to tap away
- * after every small success isn't how an iPhone app confirms one.
- */
-export function showNotice(text: string): void {
-  if (Platform.OS === 'android') ToastAndroid.show(text, ToastAndroid.SHORT);
-  else showToast(text);
-}
-
-/**
- * Something the person did didn't go through: an alert they tap away, so it can't flash by unseen as a toast can.
- * `showNotice` is only for successes.
- */
-export function showFailure(text: string, locale?: string | null): void {
-  Alert.alert(mobileTranslator(locale).t('screens2.feedback.failedTitle'), text);
-}
-
-/** A change held back (a key it needs, a person's OK first): its title and why, in an alert. */
-export function showHeldBack(text: { title: string; body: string }): void {
-  Alert.alert(text.title, text.body);
-}
+export { showFailure, showHeldBack, showNotice };
 
 /**
  * A change that didn't go through: one held back (a key it needs, a person's OK first) says why in its own alert, any

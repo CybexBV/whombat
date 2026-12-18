@@ -25,11 +25,14 @@ export function LinkBackupCard({
   load,
   set,
   linkRuns,
+  product,
 }: {
   load?: (() => Promise<LinkBackupAccount>) | undefined;
   set?: ((body: LinkBackupSetBody) => Promise<LinkBackupAccount>) | undefined;
   /** The account's Link runs (`linkBackupLinkRuns`): only then can Link Backup be turned on. */
   linkRuns: boolean;
+  /** The account page opened from Whombat Home: the same setting, in Home's words. */
+  product?: 'home';
 }) {
   const [backup, setBackup] = useState<LinkBackupAccount | null>(null);
   const [step, setStep] = useState<'on' | 'off' | null>(null);
@@ -47,9 +50,11 @@ export function LinkBackupCard({
       live = false;
     };
   }, [load]);
-  const view = backup ? linkBackupView(backup, { locale: currentLocale(), linkRuns }) : null;
+  const view = backup
+    ? linkBackupView(backup, { locale: currentLocale(), linkRuns, ...(product && { app: product }) })
+    : null;
   if (!view || !set) return null;
-  const T = linkBackupText(currentLocale());
+  const T = linkBackupText(currentLocale(), product);
   const change = async (on: boolean) => {
     setBusy(true);
     setError(null);

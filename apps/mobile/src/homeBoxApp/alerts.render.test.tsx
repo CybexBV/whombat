@@ -6,13 +6,16 @@
  * screen reader's focus lands on that line; an older Home box is never asked and nothing is
  * sent while the Home box can't be reached. Presence inputs ask yes or no and can't be allowed without sharing. Quiet
  * hours turn on with a window in this phone's time zone. A tap is handed only to the Home box it came from, opens once
- * in the session it was tapped in, and a late answer opens nothing after that session ends or the pages close.
+ * in the session it was tapped in, and a late answer opens nothing after that session ends or the pages close. The
+ * person's phones and browsers say which app gets the messages, and removing one other than this app asks first.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import {
   type HomeAppApi,
   type HomeConnection,
+  type HomeNotifyDevice,
   homeAlertsWords,
+  homeNotifyWords,
   type OpenedAlert,
 } from '@whombat/client/home-box-app';
 import { makeHomeBoxQueryClient, seedHomeAlert } from '@whombat/client/home-box-app/react';
@@ -55,7 +58,7 @@ vi.mock('../managed/expoFiles', () => ({ expoFileApi: {} }));
 vi.mock('../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));
 /** Where a tapped notification sent the phone. Each draw gets a new navigation, as an unsettled navigator may hand out. */
 const routed = vi.hoisted(() => [] as unknown[][]);
-vi.mock('../navigation/hooks', () => ({
+vi.mock('../navigation/appNavigation', () => ({
   useAppNavigation: () => ({
     navigate: (...to: unknown[]) => void routed.push(to),
     goBack: vi.fn(),
@@ -77,7 +80,7 @@ vi.mock('../managed/ui', async () => {
   };
 });
 // The page's frame (title, Back, scrolling) is Settings' own; here it only holds the page.
-vi.mock('../settings/SettingsPages', async () => {
+vi.mock('../settings/SettingsPageFrame', async () => {
   const { createElement } = await import('react');
   const { Text, View } = await import('react-native');
   return {
@@ -497,6 +500,118 @@ describe('quiet hours on the phone', () => {
       });
       await until(screen, () => box.of('notify.settings.set').length === 1);
       expect(box.of('notify.settings.set')[0]?.input.quiet).toMatchObject({ from: '22:00', to: '07:00' });
+    } finally {
+      await screen.unmount();
+    }
+  });
+});
+
+describe.each<Theme>(['light', 'dark'])('your phones and browsers on the phone, %s', (theme) => {
+  const NW = homeNotifyWords('en');
+  const since = '2026-12-03T10:00:00Z';
+  const settings = {
+    rules: true,
+    deviceProblems: true,
+    boxProblems: true,
+    urgent: true,
+    link: true,
+    quiet: null,
+  };
+  /** This app, and the Whombat app that had the same name before; the Home box says which app each one is. */
+  const mine = (app: boolean): HomeNotifyDevice[] => [
+    {
+      way: 'way_here',
+      name: 'Pixel 9',
+      platform: 'fcm',
+      thisOne: true,
+      registered: true,
+      since,
+      ...(app && { app: 'home' as const }),
+    },
+    {
+      way: 'way_old',
+      name: 'Pixel 9',
+      platform: 'fcm',
+      thisOne: false,
+      registered: true,
+      since,
+      ...(app && { app: 'whombat' as const }),
+    },
+  ];
+  const drawList = async (devices: HomeNotifyDevice[]) => {
+    const box = homeBox({
+      'notify.devices': () => ({ devices, link: true }),
+      'notify.settings': () => settings,
+      'notify.unregister': () => ({ removed: true }),
+    });
+    const here = hereOf(box.app);
+    const screen = await draw(theme, <HomeNotifyPart here={here} />, here);
+    await until(screen, () => hasId(screen, 'homebox-notify-device-way_old'));
+    return { box, screen };
+  };
+
+  it('names the app of each, marks this app, and says why messages may come twice', async () => {
+    const { screen } = await drawList(mine(true));
+    try {
+      const texts = screen.texts().join(' | ');
+      expect(texts).toContain(NW.apps.home);
+      expect(texts).toContain(NW.apps.whombat);
+      expect(texts).toContain(NW.thisApp);
+      expect(hasId(screen, 'homebox-notify-twice')).toBe(true);
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it('asks before another one stops, saying which, and sends its way only on Stop messages', async () => {
+    const { box, screen } = await drawList(mine(true));
+    try {
+      await press(screen, 'Remove Pixel 9, Whombat app');
+      expect(hasId(screen, 'homebox-notify-stop')).toBe(true);
+      expect(screen.texts().join(' ')).toContain(NW.stop.stays);
+      expect(box.of('notify.unregister')).toHaveLength(0);
+      await press(screen, NW.stop.cancel);
+      expect(hasId(screen, 'homebox-notify-stop')).toBe(false);
+      expect(box.of('notify.unregister')).toHaveLength(0);
+
+      await press(screen, 'Remove Pixel 9, Whombat app');
+      await press(screen, NW.stop.go);
+      await until(screen, () => box.of('notify.unregister').length === 1);
+      expect(box.of('notify.unregister').map((s) => s.input)).toEqual([{ way: 'way_old' }]);
+      await until(screen, () => !hasId(screen, 'homebox-notify-stop'));
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it('takes this app off at once, as its switch does', async () => {
+    const { box, screen } = await drawList(mine(true));
+    try {
+      await press(screen, 'Remove Pixel 9, Whombat Home app');
+      expect(hasId(screen, 'homebox-notify-stop')).toBe(false);
+      await until(screen, () => box.of('notify.unregister').length === 1);
+      expect(box.of('notify.unregister')[0]?.input).toEqual({});
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it('shows an older Home box’s rows as before, guesses no app, and still asks before another one stops', async () => {
+    const { box, screen } = await drawList(mine(false));
+    try {
+      const texts = screen.texts().join(' | ');
+      expect(texts).toContain(NW.thisOne);
+      expect(texts).not.toContain(NW.apps.whombat);
+      expect(hasId(screen, 'homebox-notify-twice')).toBe(false);
+      // Both are named Pixel 9 on Android: only the Home box's own mark tells which is this one.
+      const removes = screen.all('Pressable').filter((n) => n.props.accessibilityLabel === 'Remove Pixel 9');
+      expect(removes).toHaveLength(2);
+      await act(async () => {
+        removes[1]?.props.onPress?.({});
+      });
+      await screen.settle();
+      expect(hasId(screen, 'homebox-notify-stop')).toBe(true);
+      expect(box.of('notify.unregister')).toHaveLength(0);
     } finally {
       await screen.unmount();
     }

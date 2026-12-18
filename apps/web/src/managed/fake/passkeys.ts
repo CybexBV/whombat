@@ -5,7 +5,11 @@
  * the authenticator data a registration's JSON carries, for the PK-07 setting.
  */
 import { base64urlDecode } from '@whombat/protocol';
-import type { OwnerPasskeyRecord } from '@whombat/protocol/session';
+import {
+  isPersonalPasskeyRpId,
+  type OwnerPasskeyRecord,
+  PERSONAL_PASSKEY_RP_ID,
+} from '@whombat/protocol/session';
 
 export interface FakeControlPasskey {
   id: string;
@@ -72,4 +76,14 @@ export function passkeySummary(
     ...(p.ownerHandle && { ownerHandle: p.ownerHandle, publicKey: p.publicKey }),
     ...(p.rpId && { rpId: p.rpId }),
   };
+}
+
+/**
+ * The RP ID a Whombat's `personalPasskey.begin` answers: the one the app asked for when it is one of your passkey's
+ * (`app.whombat.com` from the hosted app), else `whombat.app`, as the real Whombat chooses it.
+ */
+export function personalRpIdOf(requested: unknown): string {
+  return typeof requested === 'string' && isPersonalPasskeyRpId(requested)
+    ? requested
+    : PERSONAL_PASSKEY_RP_ID;
 }

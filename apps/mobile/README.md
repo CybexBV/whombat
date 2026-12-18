@@ -1,7 +1,14 @@
 # @whombat/mobile
 
-Whombat for phones: Expo SDK 57 / React Native 0.86 (new architecture, Hermes), Android first, iOS kept
-buildable (DECISIONS D-08). A Whombat is one person's, with one agent (Whombat one-person.md OP-01, one-agent.md
+One Expo project builds Whombat and Whombat Home for Android and iPhone (Expo SDK 57, React Native 0.86, Hermes).
+Set `EXPO_PUBLIC_WHOMBAT_PRODUCT=home` when building Home and starting its Metro server. Without it, you get Whombat.
+
+| App | Android package and iOS bundle | Scheme | Version | Release tag |
+|---|---|---|---|---|
+| Whombat | `com.whombat.mobile` | `whombat://` | `apps/web/package.json` | `app-vX.Y.Z` |
+| Whombat Home | `com.whombat.home` | `whombat-home://` | `apps/mobile/home-version.json` | `home-app-vX.Y.Z` |
+
+A Whombat is one person's, with one agent (Whombat one-person.md OP-01, one-agent.md
 OA-01): the tabs are **Chat** (your Chat and Feedback room with the agent, software work included), **Inbox**,
 **Overview**, **Automations** and **Settings**,
 which opens, as on the web, on **Often used** (Notifications on a Whombat and the theme for this phone)
@@ -16,7 +23,7 @@ progress, an approval that needs you) come from `modules/whombat-live`.
 
 ```
 index.ts                 polyfills (crypto.getRandomValues) → registerRootComponent(App)
-app.config.cjs, eas.json Expo config (package com.whombat.mobile, scheme whombat://), EAS profiles
+app.config.cjs, eas.json Expo config for the selected app, EAS profiles
 metro.config.cjs         pnpm workspace: watch the repo, package exports, singleton React / Query / svg, inline
                          requires for the app's own modules, zod with English only (docs/decisions/android-slim.md)
 scripts/                 build-android.mjs (local Gradle build), publish-apk.mjs (a release APK where control hands
@@ -83,6 +90,15 @@ $ANDROID_HOME/platform-tools/adb -s emulator-5610 install -r apps/mobile/build/w
 $ANDROID_HOME/platform-tools/adb -s emulator-5610 shell am start -n com.whombat.mobile/.MainActivity
 ```
 
+For Home, run both commands with the same selector. Run one Android build at a time in each checkout.
+The build script regenerates the native project when the product or its version changes.
+
+```sh
+EXPO_PUBLIC_WHOMBAT_PRODUCT=home pnpm --filter @whombat/mobile android:apk --metro-port 8196
+# → apps/mobile/build/whombat-home-debug.apk
+EXPO_PUBLIC_WHOMBAT_PRODUCT=home pnpm --filter @whombat/mobile start --port 8196 --clear
+```
+
 The debug app loads its bundle from the emulator's host (`10.0.2.2:<metro port>`), with Fast Refresh.
 Without Metro it falls back to nothing, so use a release build for a standalone APK:
 
@@ -112,16 +128,22 @@ adb -s emulator-5610 emu kill                           # shut it down
 
 ### The demo world
 
-A demo build (`EXPO_PUBLIC_WHOMBAT_MODE=fixtures`) runs the mock world in the app, on an in-memory box: a real secure
-session (`createFakeSession`) whose operations `@whombat/fixtures`' `createFixtureFetch()` answers, plus the mobile
-inbox, the mobile mock's approval moment (Approve → APPROVED · DEPLOYING with Undo), and the agent's replies (Neo, in
-this world) that "think" for 1.6 s and arrive as realtime events. Nothing leaves the phone, and there is nothing to
-sign out of.
+A Whombat demo build (`EXPO_PUBLIC_WHOMBAT_MODE=fixtures`) runs the mock world in the app, on an in-memory box: a real
+secure session (`createFakeSession`) whose operations `@whombat/fixtures`' `createFixtureFetch()` answers, plus the
+mobile inbox, the mobile mock's approval moment (Approve → APPROVED · DEPLOYING with Undo), and the agent's replies
+(Neo, in this world) that "think" for 1.6 s and arrive as realtime events. Nothing leaves the phone, and there is
+nothing to sign out of.
 
-For a first-use rehearsal, set both `EXPO_PUBLIC_WHOMBAT_MODE=fixtures` and `EXPO_PUBLIC_WHOMBAT_HOME=new`
-when starting Metro. Open **Birch Row** in the Home switcher. The demo phone claims an empty home with rooms
-and can find a lamp, a door sensor and a plug there. Restarting the app resets the rehearsal. The normal demo
-home, **Linden Lane**, stays available.
+Whombat Home has a demo build too: set both `EXPO_PUBLIC_WHOMBAT_PRODUCT=home` and `EXPO_PUBLIC_WHOMBAT_MODE=fixtures`
+when starting Metro (`src/demo/HomeDemoRoot.tsx`). It works offline, on made-up homes kept in memory, and opens
+**Linden Lane** with its rooms, devices, routines and dashboards. It opens none of the phone's own homes, key or
+account, starts no Control session, notification reader, widget or who's-home task, and has nothing to sign in to.
+Back on Linden Lane's Home page shows Home's first screen with the demo homes. **Add a Whombat Home** there finds
+only the made-up home and shows its letters.
+
+For a first-use rehearsal, also set `EXPO_PUBLIC_WHOMBAT_HOME=new`. Tap the home's name at the top of its Home page
+and open **Birch Row**. The demo phone claims this empty home with rooms and can find a lamp, a door sensor and a plug
+there. Restarting the app resets the rehearsal. **Linden Lane** stays in the same list and on Home's first screen.
 
 ## A Whombat (cloud sign-in, end-to-end sessions)
 
@@ -201,17 +223,27 @@ above.
 
 ### Publishing for production
 
-There is one app for everyone (Whombat `docs/decisions/one-environment.md`): both publish scripts build for production
-(`--env prod`, the default: `api.whombat.com` and `app.whombat.com`). The APK and its `latest.json` go into
-production control's downloads folder; the iPhone app goes to TestFlight (below). Control hands out an Android app on
-two channels (`docs/app/decisions/app-channels.md`): `latest.json` is Production and `beta.json` Beta. The maintainers'
-tools put every published build in Beta and the app of each release that reaches Production in Production; the phone
-follows Beta when one of its Whombats does.
+Both publishers use `--env prod` by default (`api.whombat.com` and `app.whombat.com`). Build Android and
+iPhone from the same commit for each app. Bump that app's version before publishing. Release tooling keeps
+separate tags, publication records and promotions. A web deployment can run on its own.
+
+Give each Android app its own output directory. The publisher writes `android/latest.json` and
+`android/whombat-<version>.apk` or `android/whombat-home-<version>.apk` there. It refuses to overwrite a record
+for the other app. Release tooling sends that pair to the selected app's Beta channel. Production takes the
+tested APK on promotion. Each app follows Beta when one of its own boxes does.
 
 ```sh
-pnpm --filter @whombat/mobile publish:apk --dir <production control's DOWNLOADS_DIR>
+pnpm --filter @whombat/mobile publish:apk --dir "$WHOMBAT_OUTPUT"
 pnpm --filter @whombat/mobile publish:ios
+EXPO_PUBLIC_WHOMBAT_PRODUCT=home pnpm --filter @whombat/mobile publish:apk --dir "$HOME_OUTPUT"
+EXPO_PUBLIC_WHOMBAT_PRODUCT=home pnpm --filter @whombat/mobile publish:ios
 ```
+
+Both apps use the same Android release key. The Firebase file (`GOOGLE_SERVICES_JSON`, default
+`~/.config/whombat/firebase/google-services.json`) needs a client for the selected package. The publisher checks
+the APK's package and version with `aapt` and its signature with `apksigner` against the website's
+`assetlinks.json`. These checks also apply to `--skip-build`, which reads `build/whombat-release.apk` or
+`build/whombat-home-release.apk`.
 
 The published APK is for `arm64-v8a`, the phones' architecture, so nobody downloads the emulator's libraries;
 `--arch all` adds x86_64 for an emulator.
@@ -232,14 +264,20 @@ target: `WHOMBAT_IOS_MAC=user@host`, or that line in `~/.config/whombat/ios/mac`
 pnpm --filter @whombat/mobile publish:ios                  # production; HEAD; --rev <commit> for another
 ```
 
-It copies the commit to the Mac's own checkout (`~/Code/Whombat-publish`), prebuilds, archives and uploads it, and waits
+Each app needs its own App Store Connect record and provisioning for its bundle and extensions.
+The Mac keeps separate checkouts (`~/Code/Whombat-publish` and `~/whombat-home-ios-publish`).
+It keeps archives, source maps and crash symbols in `testflight/`, `sourcemaps/` and `dsyms/` under
+`~/whombat-ios-build` or `~/whombat-home-ios-build`. Match a support report by app, build number and revision.
+Run one archive at a time because the signing keychain is shared.
+
+The publisher copies the commit, prebuilds, archives, checks the signed app's bundle and version, uploads it and waits
 until App Store Connect has processed the build: about 6 minutes, 25 when the Mac builds from scratch, so run it in the
-background. The internal TestFlight group “Whombat” gets every build, and an iPhone with TestFlight's Automatic Updates
-on installs it by itself. A production build also joins the external group “Public” (the public link), and waits
-there until someone submits it for Apple’s review in App Store Connect. A version uploads once (its build number is the
-APK's `versionCode`): bump `apps/web/package.json` first. `--upload-only` stops once Apple has the upload, and
-`--finish` (same `--rev`) does only the wait and the “Public” group, from a copy of the script outside the Mac's
-checkout, so the next publish can build there meanwhile. Nobody needs to be at the Mac: an App Store Connect API key (Admin)
+background. Each app’s internal TestFlight group (“Whombat” or “Whombat Home”) gets every build. TestFlight
+installs it on iPhones with Automatic Updates on. A production build also joins that app’s external group “Public”
+and waits for someone to submit it for Apple’s review. A version uploads once. Its build number is the APK's
+`versionCode`. Use `--upload-only` to stop after the upload, then `--finish` with the same `--rev` and
+`EXPO_PUBLIC_WHOMBAT_PRODUCT` to wait for processing and add the build to “Public”. This runs from a separate
+copy of the script so the next build can start. An App Store Connect API key (Admin)
 is in its `~/.config/whombat/ios/` (`asc.json` and `AuthKey_<keyId>.p8`), and the script signs from a keychain of its own with an
 Apple Development certificate it makes and renews through that key (`--setup` does only that, the group and its
 testers).
@@ -253,7 +291,8 @@ rsync -az --delete --filter=':- .gitignore' --exclude node_modules --exclude /ap
   --exclude /apps/mobile/android/ --exclude /tmp/ --exclude /dist-release/ ./ "$WHOMBAT_IOS_MAC":Code/Whombat/
 ```
 
-Then, on the Mac, `pnpm install` at `~/Code/Whombat` and:
+Then, on the Mac, run `pnpm install` at `~/Code/Whombat`. The following example is for Whombat.
+For Home, export `EXPO_PUBLIC_WHOMBAT_PRODUCT=home` before prebuild and use the generated workspace and scheme.
 
 ```sh
 cd apps/mobile

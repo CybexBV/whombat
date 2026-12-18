@@ -35,10 +35,10 @@ vi.mock('../ui/places', () => ({ PlacesButton: () => null }));
 vi.mock('../ui/place', () => ({ PlaceState: () => null }));
 vi.mock('expo-document-picker', () => ({ getDocumentAsync: vi.fn() }));
 vi.mock('../managed/expoFiles', () => ({ expoFileApi: {} }));
-vi.mock('../navigation/hooks', () => ({ useAppNavigation: () => nav }));
+vi.mock('../navigation/appNavigation', () => ({ useAppNavigation: () => nav }));
 vi.mock('../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));
 // The pages' frame (back bar and scrolling) is every settings page's; drawn here as its title and parts alone.
-vi.mock('../settings/SettingsPages', async () => {
+vi.mock('../settings/SettingsPageFrame', async () => {
   const { createElement } = await import('react');
   const { Text, View } = await import('react-native');
   return {

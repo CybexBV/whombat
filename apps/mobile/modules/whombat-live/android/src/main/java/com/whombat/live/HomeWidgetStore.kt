@@ -17,6 +17,7 @@ data class HomeWidgetTile(
  * What the app last wrote for the Whombat Home widget (`apps/mobile/src/live/homeWidget.ts`): the Home box's name, the
  * person's favourites with their states and the words to show, all in the app's language. The widget draws it as it
  * is and never reads anything itself; a tap opens the link of its tile, which the app checks against this snapshot.
+ * Only Whombat Home has the widget, so its links are `whombat-home://homebox/…`.
  */
 data class HomeWidgetSnapshot(
   val box: String,
@@ -47,14 +48,14 @@ data class HomeWidgetSnapshot(
     private const val VERSION = 1
     private const val TILES_MAX = 8
 
-    /** Only `whombat://homebox/…` links of the app itself: nothing in a snapshot opens anything else. */
-    private fun ownLink(url: String): Boolean = url.startsWith("${LiveDisplay.SCHEME}://homebox/")
+    /** Only `<scheme>://homebox/…` links of the app itself: nothing in a snapshot opens anything else, or another app. */
+    private fun ownLink(url: String, scheme: String): Boolean = url.startsWith("$scheme://homebox/")
 
-    private fun tile(obj: JSONObject?): HomeWidgetTile? {
+    private fun tile(obj: JSONObject?, scheme: String): HomeWidgetTile? {
       obj ?: return null
       val name = obj.optString("name").trim()
       val url = obj.optString("url").trim()
-      if (name.isEmpty() || !ownLink(url)) return null
+      if (name.isEmpty() || !ownLink(url, scheme)) return null
       return HomeWidgetTile(
         name = name,
         place = obj.optString("place").trim().takeIf { it.isNotEmpty() && !obj.isNull("place") },
@@ -65,16 +66,17 @@ data class HomeWidgetSnapshot(
       )
     }
 
-    fun parse(json: String): HomeWidgetSnapshot? {
+    /** The snapshot, with only links in this app's own `scheme`; null when it isn't one. */
+    fun parse(json: String, scheme: String): HomeWidgetSnapshot? {
       val obj = runCatching { JSONObject(json) }.getOrNull() ?: return null
       if (obj.optInt("v", 0) != VERSION) return null
       val box = obj.optString("box").trim()
       val boxName = obj.optString("boxName").trim()
       val open = obj.optString("open").trim()
-      val lightsOff = tile(obj.optJSONObject("lightsOff")) ?: return null
-      if (box.isEmpty() || boxName.isEmpty() || !ownLink(open)) return null
+      val lightsOff = tile(obj.optJSONObject("lightsOff"), scheme) ?: return null
+      if (box.isEmpty() || boxName.isEmpty() || !ownLink(open, scheme)) return null
       val list = obj.optJSONArray("tiles") ?: return null
-      val tiles = (0 until minOf(list.length(), TILES_MAX)).mapNotNull { tile(list.optJSONObject(it)) }
+      val tiles = (0 until minOf(list.length(), TILES_MAX)).mapNotNull { tile(list.optJSONObject(it), scheme) }
       return HomeWidgetSnapshot(
         box = box,
         boxName = boxName,
@@ -89,14 +91,21 @@ data class HomeWidgetSnapshot(
   }
 }
 
-/** The Whombat Home widget's snapshot, in the app's own private storage (no other app reads its key). */
+/**
+ * The Whombat Home widget's snapshot, in the app's own private storage (no other app reads its key). Only Whombat Home
+ * keeps one: in Whombat, which has no Home widget, nothing is saved or read back (a clear still clears).
+ */
 object HomeWidgetStore {
   private const val PREFS = "com.whombat.live.widget"
   private const val KEY = "home"
 
+  /** Whether this app has the Home widget: only Whombat Home. */
+  internal fun hasWidget(product: LiveProduct): Boolean = product == LiveProduct.HOME
+
   @Synchronized
   fun save(context: Context, json: String): Boolean {
-    if (HomeWidgetSnapshot.parse(json) == null) return false
+    if (!hasWidget(LiveProduct.of(context))) return false
+    if (HomeWidgetSnapshot.parse(json, LiveProduct.scheme(context)) == null) return false
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     if (prefs.getString(KEY, null) == json) return false
     prefs.edit().putString(KEY, json).apply()
@@ -111,7 +120,7 @@ object HomeWidgetStore {
     val existing = prefs.getString(KEY, null) ?: return false
     val only = box?.trim().orEmpty()
     if (only.isNotEmpty()) {
-      val current = HomeWidgetSnapshot.parse(existing)
+      val current = HomeWidgetSnapshot.parse(existing, LiveProduct.scheme(context))
       if (current != null && current.box != only) return false
     }
     prefs.edit().remove(KEY).apply()
@@ -121,7 +130,9 @@ object HomeWidgetStore {
 
   @Synchronized
   fun raw(context: Context): String? =
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+    if (!hasWidget(LiveProduct.of(context))) null
+    else context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
 
-  fun read(context: Context): HomeWidgetSnapshot? = raw(context)?.let { HomeWidgetSnapshot.parse(it) }
+  fun read(context: Context): HomeWidgetSnapshot? =
+    raw(context)?.let { HomeWidgetSnapshot.parse(it, LiveProduct.scheme(context)) }
 }

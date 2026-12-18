@@ -15,7 +15,6 @@ import {
   useRouterState,
 } from '@tanstack/react-router';
 import { membersWords } from '@whombat/client';
-import { homeBoxAppWords } from '@whombat/client/home-box-app';
 import { useBootstrap, useChannels, useTheAgent } from '@whombat/client/react';
 import {
   boxMenu,
@@ -58,8 +57,7 @@ import { appPlaceWords, CHAT_WORDS, PLACES_WORDS, SEARCH_WORDS } from '../../i18
 import { useInboxSplit } from '../chats/inboxNav';
 import { SubjectChip } from '../chats/SubjectChip';
 import { AppLink } from '../files/AppLink';
-import { useHomeHub } from '../homeBoxApp/context';
-import { HomeRowMark, useHomeRows } from '../homeBoxApp/HomeBoxMenuRows';
+import { HomeRowMark, useHomeBoxEntries, useHomeHub, useHomeSeen } from '../homeBoxApp/homeHubContext';
 import { ThreadPane } from '../messaging/ThreadPane';
 import { useNow } from '../messaging/useRoom';
 import { AllAutomationsScreen } from './AllAutomations';
@@ -442,19 +440,32 @@ function searchShortcut(): string {
 function AllHomeBoxes() {
   const hub = useHomeHub();
   const { tag } = useWebI18n();
-  const rows = useHomeRows(null);
+  const entries = useHomeBoxEntries(hub);
+  const seen = useHomeSeen(hub);
+  const menu = useMemo(
+    () =>
+      boxMenu({
+        whombats: [],
+        homes: entries,
+        place: { kind: 'all' },
+        app: 'web',
+        seen,
+        locale: tag,
+      }),
+    [entries, seen, tag],
+  );
+  const rows = menu.homes;
   // All Whombats is where the person looks across their boxes: the browser opens its session with each home here, so
   // its row says how it is now.
   useEffect(() => {
     hub?.look?.();
   }, [hub]);
   if (!hub || !rows.length) return null;
-  const w = homeBoxAppWords(tag).menu;
   return (
     <section aria-labelledby="all-whombats-homes" data-all-homeboxes="">
       <div className={sidebarStyles.label}>
         <h2 id="all-whombats-homes" className={sidebarStyles.labelText}>
-          {w.homes}
+          {menu.lists.homes}
         </h2>
       </div>
       {rows.map((r) => {

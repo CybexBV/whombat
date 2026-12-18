@@ -1,13 +1,16 @@
 /**
  * Search when one of its reads fails: the settings and places it finds still show, with a calm note and Try again, and
- * Try again asks for the chat rooms again too (without them the chats are never read).
+ * Try again asks for the chat rooms again too (without them the chats are never read). Whombat Home is an app of its
+ * own: Search finds no Home place, even where the demo world's made-up Home box is paired.
  */
+import { homeBoxWords } from '@whombat/client/home-box';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ComponentProps, ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../data/config';
 import { searchCopy } from '../data/search';
+import { demoHomeBox } from '../fixtures/homeBox';
 import { renderOnPhone } from '../test/render';
 import { SearchScreen } from './SearchScreen';
 
@@ -71,5 +74,29 @@ describe('Search with a read that failed', () => {
       ?.press();
     await phone.settle();
     expect(roomReads).toBeGreaterThan(before);
+  });
+});
+
+describe('Search in Whombat', () => {
+  it('finds no Whombat Home place, even with the demo’s Home box paired', async () => {
+    demoHomeBox({ owner: 'Mara' }).reset('paired');
+    const home = homeBoxWords('en').section.placeName;
+    const navigation = {
+      canGoBack: () => true,
+      goBack: vi.fn(),
+      navigate: vi.fn(),
+      setParams: vi.fn(),
+      dispatch: vi.fn(),
+    } as unknown as ComponentProps<typeof SearchScreen>['navigation'];
+    const phone = await renderOnPhone(
+      <BurrowProvider slug={FIXTURE_BURROW} mode="fixtures" clock={() => new Date()} renderState={() => null}>
+        <SearchScreen route={{ key: 's', name: 'Search', params: { q: home } }} navigation={navigation} />
+      </BurrowProvider>,
+      { inner: createFixtureFetch(), open: true },
+    );
+    for (let i = 0; i < 4; i++) await phone.settle();
+    expect(phone.texts()).not.toContain(copy.groups.places);
+    expect(phone.buttons().some((b) => b.label === home || b.label.startsWith(`${home},`))).toBe(false);
+    await phone.unmount();
   });
 });

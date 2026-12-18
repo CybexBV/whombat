@@ -50,6 +50,29 @@ export async function fresh(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Sign in to Whombat' })).toBeVisible();
 }
 
+export async function requestProductLink(page: Page, app: 'home' | 'whombat') {
+  await page.goto(app === 'home' ? '/homebox' : '/');
+  if (app === 'home') {
+    await expect(page.getByTestId('home-entry-welcome')).toBeVisible();
+    await expect(page).toHaveURL('/homebox/welcome');
+    const form = page.getByTestId('home-entry-signin');
+    await form.locator('input[type=email]').fill('mara@example.com');
+    await form.getByRole('button', { name: 'Email me a link' }).click();
+  } else {
+    await page.getByLabel('Email').fill('mara@example.com');
+    await page.getByRole('button', { name: 'Email me a link' }).click();
+  }
+  await expect.poll(() => fake<string | null>(page, 'lastLink')).not.toBeNull();
+  const link = new URL(await fake<string>(page, 'lastLink'), page.url());
+  expect(link.origin).toBe(new URL(page.url()).origin);
+  expect(link.pathname).toBe(app === 'home' ? '/home/auth/verify' : '/auth/verify');
+  expect(link.search).toBe('');
+  const fragment = new URLSearchParams(link.hash.slice(1));
+  expect(fragment.get('token')).toMatch(/^[\w-]{22,}$/);
+  expect(fragment.get('next')).toBe(app === 'home' ? '/homebox' : null);
+  return link;
+}
+
 /** Opens a mailed sign-in link and taps Sign in: the link is used on a tap, never on opening. */
 export async function openSignInLink(page: Page, link: string): Promise<void> {
   await page.goto(link);

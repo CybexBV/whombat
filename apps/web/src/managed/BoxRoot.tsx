@@ -84,7 +84,7 @@ import {
   clearBoxBrowserCache,
   warmBrowserCacheKey,
   wipeAllBrowserCache,
-} from './browserCache';
+} from './browserCacheWipe';
 import { WEB_CLIENT } from './connect';
 import {
   deleteEndpointKey,
@@ -98,6 +98,7 @@ import {
 import styles from './managed.module.css';
 import { PASSKEYS } from './passkeyEnv';
 import { personalPasskeyHere, spendPasskeyAsk, takePasskeyAsk } from './personalPasskey';
+import { SignOutFailedGate } from './SignOutFailedGate';
 import { screenModeOn, startScreenMode } from './screenModeStore';
 import {
   ConnectionGate,
@@ -243,22 +244,6 @@ type Phase =
   | { kind: 'open'; key: EndpointKey; known: KnownAppliance; box: DirectIdentity | null }
   /** *Use as a screen* (desk-display-web.md AP-5961): this browser shows the box's screen for everyone. */
   | { kind: 'screen'; known: KnownAppliance };
-
-/** Isolated gate so catalog updates never re-render BoxRoot while the session is open. */
-function SignOutFailedGate({ onRetry }: { onRetry: () => void }) {
-  const { t } = useWebI18n();
-  return (
-    <ConnectionGate
-      title={t('box.signOutFailedTitle')}
-      text={t('box.signOutFailedText')}
-      actions={
-        <Button variant="primary" size="lg" onClick={onRetry}>
-          {COPY.connection.retry}
-        </Button>
-      }
-    />
-  );
-}
 
 /** Dedicated popup bridge path used by `app.whombat.com/migrate` to pull a 1-time device token from a subdomain. */
 function isMigrateHandoffPath(): boolean {

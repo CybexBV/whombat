@@ -7,22 +7,23 @@ import android.app.job.JobInfo
 import android.app.job.JobScheduler
 import android.content.ComponentName
 import android.content.Context
-import android.content.res.Configuration
-import java.util.Locale
 import android.content.Intent
 import android.content.pm.PackageInfo
+import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 
 /**
- * A newer app, told while Whombat isn't open (update-check.md): every few hours Android runs `UpdateCheckJob`, which
+ * A newer app, told while the app isn't open (update-check.md): every few hours Android runs `UpdateCheckJob`, which
  * asks control which APK it hands out (the same public `downloads/android` the app asks while open) and, when it is
- * newer than this build, posts one notification for that version. Tapping it opens the app, whose pop-up offers the
- * update. A version the pop-up already showed, or one already notified, isn't notified again.
+ * newer than this build, posts one notification for that version, in the words of this app (Whombat or Whombat Home,
+ * `updateWords`). Tapping it opens the app, whose pop-up offers the update. A version the pop-up already showed, or one
+ * already notified, isn't notified again.
  *
  * What it remembers sits in the app's own preferences: the address to ask (the app hands it over at every start), the
  * newest version notified and the newest the pop-up showed.
@@ -42,8 +43,13 @@ object UpdateWatch {
   private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
   /** Keeps the address to ask and makes sure the check is scheduled (kept over restarts of the phone). */
+  @Synchronized
   fun watch(context: Context, url: String) {
-    prefs(context).edit().putString(KEY_URL, url).apply()
+    val p = prefs(context)
+    if (p.getString(KEY_URL, null) != url) {
+      p.edit().putString(KEY_URL, url).apply()
+      NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+    }
     val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
     if (scheduler.getPendingJob(JOB_ID)?.intervalMillis == EVERY_MS) return
     val job =
@@ -59,6 +65,7 @@ object UpdateWatch {
   fun seen(context: Context): Long = prefs(context).getLong(KEY_SEEN, 0)
 
   /** The pop-up showed this version: no notification for it any more, and one already posted goes. */
+  @Synchronized
   fun markSeen(context: Context, versionCode: Long) {
     val p = prefs(context)
     if (versionCode > p.getLong(KEY_SEEN, 0)) p.edit().putLong(KEY_SEEN, versionCode).apply()
@@ -69,7 +76,17 @@ object UpdateWatch {
   fun check(context: Context) {
     val p = prefs(context)
     val url = p.getString(KEY_URL, null) ?: return
-    val published = fetch(url) ?: return
+    val selectors = Uri.parse(url).getQueryParameters("app")
+    if (selectors.size > 1 || !matchesProduct(context.packageName, selectors.singleOrNull())) return
+    val published = fetch(url, context.packageName) ?: return
+    announce(context, url, published)
+  }
+
+  @Synchronized
+  private fun announce(context: Context, url: String, published: PublishedUpdate) {
+    val p = prefs(context)
+    // A home may have been removed or switched to Production while the Beta request was in flight.
+    if (p.getString(KEY_URL, null) != url) return
     val own = ownVersionCode(context)
     val announced = maxOf(p.getLong(KEY_NOTIFIED, 0), p.getLong(KEY_SEEN, 0))
     if (published.versionCode <= own || published.versionCode <= announced) return
@@ -78,9 +95,7 @@ object UpdateWatch {
     if (notify(context, published.version)) p.edit().putLong(KEY_NOTIFIED, published.versionCode).apply()
   }
 
-  private class Published(val version: String, val versionCode: Long)
-
-  private fun fetch(url: String): Published? {
+  private fun fetch(url: String, packageName: String): PublishedUpdate? {
     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
       connectTimeout = 15_000
       readTimeout = 15_000
@@ -89,10 +104,7 @@ object UpdateWatch {
     return try {
       if (connection.responseCode !in 200..299) return null
       val body = connection.inputStream.bufferedReader().use { it.readText() }
-      val android = JSONObject(body).optJSONObject("android") ?: return null
-      val version = android.optString("version").takeIf { it.isNotBlank() } ?: return null
-      val code = android.optLong("versionCode", 0)
-      if (code <= 0) null else Published(version, code)
+      publishedUpdate(body, packageName)
     } catch (e: Exception) {
       null
     } finally {
@@ -107,10 +119,11 @@ object UpdateWatch {
     val words = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
       setLocale(if (locale.language == "nl") locale else Locale.UK)
     })
+    val ids = updateWords(context.packageName)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       manager.createNotificationChannel(
-        NotificationChannel(CHANNEL, words.getString(R.string.whombat_updater_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
-          description = words.getString(R.string.whombat_updater_description)
+        NotificationChannel(CHANNEL, words.getString(ids.channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
+          description = words.getString(ids.description)
         },
       )
     }
@@ -124,12 +137,12 @@ object UpdateWatch {
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
     // The status-bar mark the push notifications use (whombat-live), else the app's icon.
-    val small = context.resources.getIdentifier("whombat_live_small", "drawable", context.packageName)
+    val small = context.resources.getIdentifier(updateIcon(context.packageName), "drawable", context.packageName)
       .takeIf { it != 0 } ?: context.applicationInfo.icon
     val notification = NotificationCompat.Builder(context, CHANNEL)
       .setSmallIcon(small)
-      .setContentTitle(words.getString(R.string.whombat_updater_title))
-      .setContentText(words.getString(R.string.whombat_updater_body, version))
+      .setContentTitle(words.getString(ids.title))
+      .setContentText(words.getString(ids.body, version))
       .setContentIntent(tap)
       .setAutoCancel(true)
       .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)

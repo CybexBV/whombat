@@ -1,9 +1,11 @@
 /**
  * The pop-up for a newer app (update-check.md): when the app finds a newer APK than this build, a sheet says so once
- * for that version, with Update (the same in-app download and install as the Settings card) and Later. Later, or
- * closing it, holds until the next version; the Settings card and the tab's dot stay. Showing it also clears the
- * notification the background check may have posted for that version. Android only, and only in a build that
- * remembers what it showed (`whombat-updater`).
+ * for that version, naming this app (Whombat or Whombat Home), with Update (the same in-app download and install as
+ * the Settings card) and Later. Later, or closing it, holds until the next version; the Settings card and the tab's dot
+ * stay. Showing it also clears the notification the background check may have posted for that version. When the build
+ * it offers is no longer the one on offer (the phone moved to the other channel, or that build was taken back), the
+ * sheet goes, so it never installs a build nobody offers any more. Android only, and only in a build that remembers
+ * what it showed (`whombat-updater`).
  */
 
 import type { AndroidDownload } from '@whombat/client/managed';
@@ -25,13 +27,21 @@ export function AppUpdatePrompt({ control }: { control: AppUpdateSource }) {
   const update = useAppUpdate(control);
   const [shown, setShown] = useState<AndroidDownload | null>(null);
   useEffect(() => {
-    if (shown) return;
+    if (shown) {
+      if (!stillOffered(shown, update)) setShown(null);
+      return;
+    }
     const next = updateToAnnounce(update, WhombatUpdater.updateSeen());
     if (!next) return;
     WhombatUpdater.markUpdateSeen(next.versionCode);
     setShown(next);
   }, [update, shown]);
   return shown ? <UpdateSheet update={shown} onClose={() => setShown(null)} /> : null;
+}
+
+/** Whether the build a sheet shows is still the one on offer: the same file, not merely a newer version number. */
+export function stillOffered(shown: AndroidDownload, update: AndroidDownload | null): boolean {
+  return update !== null && update.versionCode === shown.versionCode && update.sha256 === shown.sha256;
 }
 
 function UpdateSheet({ update, onClose }: { update: AndroidDownload; onClose: () => void }) {

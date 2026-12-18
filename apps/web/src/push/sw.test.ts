@@ -2,13 +2,35 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { homePushText, pushText } from '@whombat/client/managed';
+import { APP_LINK_PATHS } from '@whombat/protocol';
 import { describe, expect, it, vi } from 'vitest';
+import { HOME_WEB_PAGES, webProductOfPath } from '../install/webProduct';
+
+/** An open window of this origin (or another), as `clients.matchAll` gives it. */
+interface Page {
+  url: string;
+  postMessage: ReturnType<typeof vi.fn>;
+  focus?: ReturnType<typeof vi.fn>;
+  navigate?: ReturnType<typeof vi.fn>;
+}
+
+/** A window the worker can bring forward and move: `navigate` fails for one it doesn't control. */
+function page(path: string, origin = 'https://app.example', controlled = true): Page {
+  const self: Page = { url: `${origin}${path}`, postMessage: vi.fn() };
+  self.focus = vi.fn(async () => self);
+  self.navigate = vi.fn(async (to: string) => {
+    if (!controlled) throw new TypeError('not controlled');
+    return { ...self, url: new URL(to, origin).href };
+  });
+  return self;
+}
 
 /** `public/sw.js` in a fake worker scope: what it shows and closes for a push (AP-808). */
 function worker(url = '/sw.js') {
   const listeners = new Map<string, (event: unknown) => void>();
   const shown: Array<{ title: string; options: Record<string, unknown> }> = [];
-  const pages: Array<{ url: string; postMessage: ReturnType<typeof vi.fn> }> = [];
+  const pages: Page[] = [];
+  const opened: string[] = [];
   const open = [{ tag: 't:thread', close: vi.fn() }];
   const self = {
     addEventListener: (type: string, fn: (event: unknown) => void) => listeners.set(type, fn),
@@ -19,7 +41,15 @@ function worker(url = '/sw.js') {
       getNotifications: async ({ tag }: { tag: string }) => open.filter((n) => n.tag === tag),
     },
     location: { origin: 'https://app.example', href: `https://app.example${url}` },
-    clients: { matchAll: async () => pages, openWindow: async () => null },
+    clients: {
+      matchAll: async () => pages,
+      openWindow: async (url: string) => {
+        opened.push(url);
+        return null;
+      },
+      claim: vi.fn(async () => {}),
+    },
+    skipWaiting: vi.fn(async () => {}),
   };
   const source = readFileSync(resolve(import.meta.dirname, '../../public/sw.js'), 'utf8');
   runInNewContext(source, { self, Object, URL, encodeURIComponent });
@@ -43,7 +73,30 @@ function worker(url = '/sw.js') {
     });
     await done;
   };
-  return { push, message, shown, open, source, pages };
+  /** Taps a notification that carries `data`, as the browser does. */
+  const click = async (data: unknown) => {
+    let done: Promise<unknown> = Promise.resolve();
+    const close = vi.fn();
+    listeners.get('notificationclick')?.({
+      notification: { data, close },
+      waitUntil: (p: Promise<unknown>) => {
+        done = p;
+      },
+    });
+    await done;
+    return close;
+  };
+  /** Starts the lifecycle event `type` (`install`, `activate`). */
+  const lifecycle = async (type: string) => {
+    let done: Promise<unknown> = Promise.resolve();
+    listeners.get(type)?.({
+      waitUntil: (p: Promise<unknown>) => {
+        done = p;
+      },
+    });
+    await done;
+  };
+  return { push, message, click, lifecycle, shown, open, opened, source, pages, self };
 }
 
 describe('the web push worker', () => {
@@ -81,7 +134,7 @@ describe('the web push worker', () => {
           body: 'The deploy is done.',
           tag: 't:thread',
           renotify: false,
-          data: { path: '/?push=message&ref=r1' },
+          data: { path: '/?push=message&ref=r1', product: 'whombat' },
         }),
       },
     ]);
@@ -198,7 +251,9 @@ describe('a push without a preview', () => {
   it('shows the box’s own push as it came when previews are on', async () => {
     const w = worker();
     await w.push({ ...secret, kind: 'mention', path: '/c/general', notificationId: 'n3', burrow: 'b' });
-    expect(w.shown.map((s) => [s.title, s.options.body])).toEqual([[secret.title, secret.body]]);
+    expect(w.shown.map((s) => [s.title, s.options.body, s.options.badge])).toEqual([
+      [secret.title, secret.body, '/badge-96.png'],
+    ]);
   });
 
   it('carries `from` in click URL and prefixes the Whombat name only when previews are enabled', async () => {
@@ -217,7 +272,7 @@ describe('a push without a preview', () => {
       title: 'Helpdesk · Dusty in #support',
       options: expect.objectContaining({
         body: 'New ticket waiting.',
-        data: { path: `/?push=approval&ref=r10&from=${fromCode}` },
+        data: { path: `/?push=approval&ref=r10&from=${fromCode}`, product: 'whombat' },
       }),
     });
 
@@ -234,7 +289,7 @@ describe('a push without a preview', () => {
       title: 'Whombat',
       options: expect.objectContaining({
         body: pushText().approval,
-        data: { path: `/?push=approval&ref=r11&from=${fromCode}` },
+        data: { path: `/?push=approval&ref=r11&from=${fromCode}`, product: 'whombat' },
       }),
     });
   });
@@ -284,6 +339,25 @@ describe('a home’s push without a preview', () => {
   const office = 'BCDEFGHIJKLMNOPQRSTUVW';
   const boxProblem = { kind: 'backup', ref: 'r40', from: linden, preview: false };
 
+  it.each(['en', 'nl'])('handles older per-kind pushes and explicit previews in %s', async (language) => {
+    const w = worker(`/sw.js?lang=${language}`);
+    const icon = '/assets/penny-idle-160-1a2b3c4d.webp';
+    await w.message({ type: 'whombats', names: { [office]: 'Office' }, icons: { [office]: icon } });
+    await w.message({ type: 'homes', homes: [linden] });
+    for (const kind of ['backup', 'security', 'run', 'update'] as const) {
+      const alert = { title: 'Whombat', body: pushText()[kind], kind, ref: kind };
+      await w.push({ ...alert, from: linden });
+      await w.push({ ...alert, from: office });
+      // A real preview can happen to say the same words as an old generic push.
+      await w.push({ ...alert, from: office, preview: true });
+      expect(w.shown.slice(-3).map((s) => [s.title, s.options.body, s.options.icon])).toEqual([
+        ['Whombat Home', homePushText(language)[kind], '/home-icon-192.png'],
+        ['Whombat', pushText(language)[kind], '/icon-192.png'],
+        ['Office · Whombat', alert.body, icon],
+      ]);
+    }
+  });
+
   it('says a home’s words with the house, never “your Whombat”, with one box too', async () => {
     const w = worker();
     await w.message({ type: 'homes', homes: [linden] });
@@ -291,18 +365,20 @@ describe('a home’s push without a preview', () => {
     await w.push({ ...boxProblem, kind: 'mention', ref: 'r41' });
     // A Whombat's push without a preview keeps its own words.
     await w.push({ ...boxProblem, from: office, ref: 'r42' });
-    expect(w.shown.map((s) => [s.title, s.options.body, s.options.icon])).toEqual([
-      ['Whombat Home', homePushText().backup, '/home-192.png'],
-      ['Whombat Home', homePushText().generic, '/home-192.png'],
-      ['Whombat', pushText().backup, '/icon-192.png'],
+    expect(w.shown.map((s) => [s.title, s.options.body, s.options.icon, s.options.badge])).toEqual([
+      ['Whombat Home', homePushText().backup, '/home-icon-192.png', '/home-badge-96.png'],
+      ['Whombat Home', homePushText().generic, '/home-icon-192.png', '/home-badge-96.png'],
+      ['Whombat', pushText().backup, '/icon-192.png', '/badge-96.png'],
     ]);
-    expect(w.shown.map((s) => s.options.badge)).toEqual([
-      '/home-badge-96.png',
-      '/home-badge-96.png',
-      '/badge-96.png',
-    ]);
-    // The tap still opens the home by the code it came with.
-    expect(w.shown[0]?.options.data).toEqual({ path: `/?push=backup&ref=r40&from=${linden}` });
+    // The tap opens Home's pages, which open the home by the code it came with.
+    expect(w.shown[0]?.options.data).toEqual({
+      path: `/homebox?push=backup&ref=r40&from=${linden}`,
+      product: 'home',
+    });
+    expect(w.shown[2]?.options.data).toEqual({
+      path: `/?push=backup&ref=r42&from=${office}`,
+      product: 'whombat',
+    });
   });
 
   it('tells the open pages something new shows, so they count what waits on each box again', async () => {
@@ -329,9 +405,114 @@ describe('a home’s push without a preview', () => {
     await w.push({ title: 'Front door', body: 'Opened at 22:10', kind: 'run', ref: 'r43', from: linden });
     await w.message({ type: 'homes', homes: [] });
     await w.push({ ...boxProblem, ref: 'r44' });
-    expect(w.shown.map((s) => [s.title, s.options.body])).toEqual([
-      ['Front door', 'Opened at 22:10'],
-      ['Whombat', pushText().backup],
+    expect(w.shown.map((s) => [s.title, s.options.body, s.options.icon, s.options.badge])).toEqual([
+      // A home's push is Home's, with the house and Home's badge, also with its preview.
+      ['Front door', 'Opened at 22:10', '/home-icon-192.png', '/home-badge-96.png'],
+      ['Whombat', pushText().backup, '/icon-192.png', '/badge-96.png'],
     ]);
+  });
+
+  it('carries Home’s small mark: the file Home’s Android notifications use, served beside Whombat’s', () => {
+    const publicDir = resolve(import.meta.dirname, '../../public');
+    const badge = readFileSync(resolve(publicDir, 'home-badge-96.png'));
+    expect(badge).toEqual(
+      readFileSync(resolve(import.meta.dirname, '../../../mobile/assets/home-notification-icon.png')),
+    );
+    expect([badge.readUInt32BE(16), badge.readUInt32BE(20)]).toEqual([96, 96]);
+    expect(badge).not.toEqual(readFileSync(resolve(publicDir, 'badge-96.png')));
+  });
+});
+
+describe('a tap on one origin with two products', () => {
+  const linden = 'ABCDEFGHIJKLMNOPQRSTUV';
+  const office = 'BCDEFGHIJKLMNOPQRSTUVW';
+
+  it('knows Home’s pages as the page and Home’s app links do', () => {
+    const { source } = worker();
+    const block = source.slice(
+      source.indexOf('const HOME_PAGES = '),
+      source.indexOf('];', source.indexOf('const HOME_PAGES = ')),
+    );
+    expect([...block.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual([...HOME_WEB_PAGES]);
+    // Home's app links: its exact pages and everything under `/homebox/`.
+    const links = APP_LINK_PATHS.home;
+    expect(links.filter((p) => !p.includes('*')).sort()).toEqual([...HOME_WEB_PAGES].sort());
+    expect(links).toContain('/homebox/*');
+    expect(webProductOfPath('/homebox/k1/rooms')).toBe('home');
+  });
+
+  it('opens a home’s message in the Home tab, never in the Whombat tab beside it', async () => {
+    const w = worker();
+    const whombat = page('/chat');
+    const home = page('/homebox/k1');
+    w.pages.push(whombat, home);
+    await w.message({ type: 'homes', homes: [linden] });
+    await w.push({ kind: 'backup', ref: 'r50', from: linden, preview: false });
+    const close = await w.click(w.shown[0]?.options.data);
+    expect(close).toHaveBeenCalledOnce();
+    expect(whombat.focus).not.toHaveBeenCalled();
+    expect(home.focus).toHaveBeenCalledOnce();
+    expect(home.navigate).toHaveBeenCalledWith(`/homebox?push=backup&ref=r50&from=${linden}`);
+    expect(w.opened).toEqual([]);
+  });
+
+  it('opens a Whombat’s message in the Whombat tab, never in the Home tab beside it', async () => {
+    const w = worker();
+    const home = page('/homebox/k1');
+    const whombat = page('/inbox');
+    w.pages.push(home, whombat);
+    await w.message({ type: 'homes', homes: [linden] });
+    await w.push({ title: 'Penny', body: 'Filed.', kind: 'message', ref: 'r51', from: office });
+    await w.click(w.shown[0]?.options.data);
+    expect(home.focus).not.toHaveBeenCalled();
+    expect(whombat.navigate).toHaveBeenCalledWith(`/?push=message&ref=r51&from=${office}`);
+  });
+
+  it('opens a new window of the product when only the other product is open', async () => {
+    const w = worker();
+    const whombat = page('/chat');
+    w.pages.push(whombat);
+    await w.message({ type: 'homes', homes: [linden] });
+    await w.push({ kind: 'security', ref: 'r52', from: linden, preview: false });
+    await w.click(w.shown[0]?.options.data);
+    expect(whombat.focus).not.toHaveBeenCalled();
+    expect(w.opened).toEqual([`/homebox?push=security&ref=r52&from=${linden}`]);
+  });
+
+  it('opens a new window when the product’s window can’t be moved, and ignores other origins', async () => {
+    const w = worker();
+    const elsewhere = page('/homebox/k1', 'https://elsewhere.example');
+    const stale = page('/homebox/k1', 'https://app.example', false);
+    w.pages.push(elsewhere, stale);
+    await w.click({ path: '/homebox?push=run&ref=r53', product: 'home' });
+    expect(elsewhere.focus).not.toHaveBeenCalled();
+    expect(w.opened).toEqual(['/homebox?push=run&ref=r53']);
+  });
+
+  it('sends a home’s message shown before products to Home’s pages, by the code it carries', async () => {
+    const w = worker();
+    await w.message({ type: 'homes', homes: [linden] });
+    await w.click({ path: `/?push=backup&ref=r54&from=${linden}` });
+    await w.click({ path: `/?push=message&ref=r55&from=${office}` });
+    expect(w.opened).toEqual([
+      `/homebox?push=backup&ref=r54&from=${linden}`,
+      `/?push=message&ref=r55&from=${office}`,
+    ]);
+  });
+
+  it('opens a box’s own address on this origin only', async () => {
+    const w = worker();
+    await w.click({ path: '/c/general' });
+    await w.click({ path: 'https://elsewhere.example/phish' });
+    await w.click(undefined);
+    expect(w.opened).toEqual(['/c/general', '/', '/']);
+  });
+
+  it('takes over at once and becomes the open pages’ worker, so their messages reach it', async () => {
+    const w = worker();
+    await w.lifecycle('install');
+    await w.lifecycle('activate');
+    expect(w.self.skipWaiting).toHaveBeenCalledOnce();
+    expect(w.self.clients.claim).toHaveBeenCalledOnce();
   });
 });

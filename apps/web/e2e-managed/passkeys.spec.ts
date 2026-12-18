@@ -1,13 +1,16 @@
 /**
- * Passkeys that open a Whombat (Whombat passkeys.md PK-04…PK-10, passkeys.md AP-785…): Chrome's virtual authenticator
- * (CDP `WebAuthn`, CTAP2, internal, resident keys, user verification) against the fake control and Whombat, which check
- * the client data, challenge and user handle as the real ones do (without the signature).
+ * Your passkey (one-passkey.md, unified-app.md, passkeys.md): one passkey under `app.whombat.com` that the Whombat
+ * keeps and checks itself, Control keeping only its hint and the signed list.
+ * Chrome's virtual authenticator (CDP `WebAuthn`, CTAP2, internal, resident keys, user verification, PRF) against the
+ * fake control and Whombat, which check the client data, challenge and user handle as the real ones do (without the
+ * signature or the RP ID hash).
  */
 import { type CDPSession, expect, type Locator, type Page, test } from '@playwright/test';
 import { BACKUP_PASSKEY_HREF, passkeyUserHandleBase64url } from '@whombat/protocol/session';
+import { hostedPasskeyBox } from './hostedPasskeyBox';
 import { claimAndSaveKit, fake, fresh, signIn } from './support';
 
-async function authenticator(page: Page, hasPrf = true): Promise<CDPSession> {
+async function authenticator(page: Page): Promise<CDPSession> {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('WebAuthn.enable');
   await cdp.send('WebAuthn.addVirtualAuthenticator', {
@@ -16,7 +19,7 @@ async function authenticator(page: Page, hasPrf = true): Promise<CDPSession> {
       transport: 'internal',
       hasResidentKey: true,
       hasUserVerification: true,
-      hasPrf,
+      hasPrf: true,
       isUserVerified: true,
       automaticPresenceSimulation: true,
     },
@@ -25,23 +28,17 @@ async function authenticator(page: Page, hasPrf = true): Promise<CDPSession> {
 }
 
 /**
- * No passkeys in the email field's autofill: the virtual authenticator answers a conditional request at once, so tests
- * of the button turn it off.
+ * Signed in with a claimed Whombat and its recovery kit. Whombat Link gives it its own address
+ * (`<name>.whombat.app`), where it makes and checks your passkey and where a new device reaches it.
  */
-async function noAutofill(page: Page) {
-  await page.addInitScript(() => {
-    Object.defineProperty(window.PublicKeyCredential, 'isConditionalMediationAvailable', {
-      value: async () => false,
-    });
-  });
-}
-
 async function setup(page: Page) {
   await fresh(page);
   await fake(page, 'reset');
   await page.reload();
   await signIn(page);
-  return claimAndSaveKit(page);
+  const c = await claimAndSaveKit(page);
+  await hostedPasskeyBox(page, c.device);
+  return c;
 }
 
 /**
@@ -66,13 +63,41 @@ async function newDevice(page: Page) {
   await expect(page.getByRole('heading', { name: 'Sign in to Whombat' })).toBeVisible();
 }
 
+/** The sign-in page's way in with your passkey, without an account session. */
+const unlock = (page: Page) => page.getByRole('button', { name: /Unlock with your passkey$/ });
+
 /** Sign-in and security: your phones and computers, and PASSKEYS. */
 const devices = '/settings?tab=security';
 /** How it’s doing: NEEDS YOU. */
 const status = '/settings?tab=status';
 
-/** A credential saved before shared passkeys: the actual browser credential and both services' legacy records. */
-async function legacyPasskey(page: Page, device: string) {
+interface World {
+  appliances: Record<string, { endpoints: Record<string, unknown> }>;
+  yourKey?: { credentialId: string } | null;
+  personalLists?: Record<string, { record: { appliances: string[] } }>;
+}
+
+/** Control's hint of your passkey (never a way in by itself) and the signed list it keeps of it. */
+async function controlKnows(page: Page) {
+  const world = await fake<World>(page, 'state');
+  const id = world.yourKey?.credentialId ?? null;
+  return { id, list: id ? (world.personalLists?.[id]?.record.appliances ?? []) : [] };
+}
+
+interface BoxPasskey {
+  id: string;
+  rpId?: string;
+  removed?: boolean;
+  lastUsedAt: string | null;
+}
+const live = async (page: Page, device: string) =>
+  (await fake<BoxPasskey[]>(page, 'passkeys', device)).filter((p) => !p.removed);
+
+/**
+ * A credential saved before the one passkey: a passkey for this Whombat alone (its own user handle, the page's RP ID)
+ * and both services' records of it.
+ */
+async function olderPasskey(page: Page, device: string) {
   const peer = await page.evaluate((device) => {
     const key = Object.keys(localStorage).find((key) => key.startsWith('whombat:appliances:'));
     return key
@@ -117,6 +142,7 @@ async function legacyPasskey(page: Page, device: string) {
     { device, handle: passkeyUserHandleBase64url(peer) },
   );
   await page.reload();
+  return peer;
 }
 
 /** A passkey notice is a line of its own under “You haven’t signed in to Claude…”, never drawn over it. */
@@ -128,10 +154,11 @@ async function expectBelowSignInNotice(page: Page, notice: Locator) {
   expect(above && box && box.y >= above.y + above.height - 1).toBe(true);
 }
 
-test('add a passkey in Devices, then a new device opens the Whombat with one touch', async ({ page }) => {
+test('set up your passkey in Devices, then a new device opens the Whombat with one touch', async ({
+  page,
+}) => {
   const c = await setup(page);
   await authenticator(page);
-  await noAutofill(page);
   await page.goto(devices);
   const section = page.getByRole('region', { name: 'PASSKEYS' });
   await expect(section.getByText('Set up your passkey', { exact: true })).toBeVisible();
@@ -139,82 +166,53 @@ test('add a passkey in Devices, then a new device opens the Whombat with one tou
   await section.getByRole('button', { name: 'Passkey details', exact: true }).click();
   await expect(section.getByRole('switch', { name: 'Only passkeys that stay on one device' })).toBeVisible();
   await section.getByRole('button', { name: 'Set up my passkey', exact: true }).click();
-  await expect(page.getByText(/Your passkey (is ready|is saved)/).first()).toBeVisible();
+  await expect(section).toContainText('Your passkey is ready');
   await expect(section.getByText('Not used yet', { exact: false })).toBeVisible();
   await expect(section.getByText('On one device', { exact: true })).toBeVisible();
-  // Having one says so, and setup offers to reuse it everywhere.
+  // Having one says so, and setup offers to check it everywhere.
   await expect(section.getByText('Passkey ready', { exact: true })).toBeVisible();
   await expect(section.getByRole('button', { name: 'Set up my passkey', exact: true })).toHaveCount(0);
   await expect(section.getByRole('button', { name: 'Check my passkey', exact: true })).toBeVisible();
-  // The Whombat first, then control (PK-06): both keep it.
-  expect(await fake<unknown[]>(page, 'passkeys', c.device)).toHaveLength(1);
-  expect(await fake<unknown[]>(page, 'controlPasskeys')).toHaveLength(1);
+  // The Whombat keeps it under app.whombat.com; control keeps only its hint and the list naming the Whombat.
+  const kept = await live(page, c.device);
+  expect(kept.map((p) => p.rpId)).toEqual(['app.whombat.com']);
+  const known = await controlKnows(page);
+  expect(known.id).toBe(kept[0]?.id);
+  expect(known.list).toHaveLength(1);
+  expect(await fake<unknown[]>(page, 'controlPasskeys')).toHaveLength(0);
 
-  // Backed up and no passkey holds the backups' key yet: “one touch more”, with the touch right there.
+  // Backed up and the passkey doesn't hold the backups' key yet: “one touch more”, with the touch right there.
   await fake(page, 'backup', c.device, 'protected');
   await page.goto(devices);
   await expect(section.getByText('Finish setting up your passkey', { exact: true })).toBeVisible({
     timeout: 20_000,
   });
   await expect(section.getByRole('button', { name: 'Finish setup', exact: true })).toBeVisible();
-  // How it’s doing says it's set, and the touch is the one thing that needs you.
+  // How it’s doing says it, and the touch is the one thing that needs you.
   await page.goto(status);
-  // On the page itself: the Settings list beside it names what needs you too.
   await expect(
     page
       .locator('[data-settings-pane="status"]')
       .getByText('Finish setting up your passkey', { exact: true }),
-  ).toBeVisible({
-    timeout: 20_000,
-  });
+  ).toBeVisible({ timeout: 20_000 });
   await expect(
     page.locator('[data-needs-you]').getByRole('button', { name: 'Finish setup', exact: true }),
   ).toHaveCount(1);
 
   await newDevice(page);
-  const before = Object.keys(
-    (await fake<{ appliances: Record<string, { endpoints: Record<string, unknown> }> }>(page, 'state'))
-      .appliances[c.device]?.endpoints ?? {},
-  );
-  await expect(page.getByRole('button', { name: 'Sign in with a passkey' })).toBeVisible();
-  await expect(page.getByLabel('Email')).toHaveAttribute('autocomplete', 'username webauthn');
-  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
-  // Straight into the Whombat: no list, no setup, no pairing.
+  const before = Object.keys((await fake<World>(page, 'state')).appliances[c.device]?.endpoints ?? {});
+  await expect(page.getByLabel('Email')).toHaveAttribute('autocomplete', 'email');
+  await unlock(page).click();
+  // Straight into the Whombat: no list, no setup, no pairing, no account.
   await expect(page.locator('[data-screen]').first()).toBeVisible({ timeout: 20_000 });
-  const after = (
-    await fake<{ appliances: Record<string, { endpoints: Record<string, unknown> }> }>(page, 'state')
-  ).appliances[c.device]?.endpoints;
-  expect(Object.keys(after ?? {})).toHaveLength(before.length + 1);
-  await page.goto(devices);
-  await page.getByRole('button', { name: 'Passkey details', exact: true }).click();
-  await expect(
-    page.getByRole('region', { name: 'PASSKEYS' }).getByText('Set up this device', { exact: false }),
-  ).toBeVisible();
-});
-
-test('a passkey sign-in on the subscription’s page comes back to it, as the email’s link does', async ({
-  page,
-}) => {
-  await setup(page);
-  await authenticator(page);
-  await noAutofill(page);
-  await page.goto(devices);
-  const section = page.getByRole('region', { name: 'PASSKEYS' });
-  await section.getByRole('button', { name: 'Set up my passkey', exact: true }).click();
-  await expect(page.getByText(/Your passkey (is ready|is saved)/).first()).toBeVisible();
-  await newDevice(page);
-  // Keep Whombat Link on a box opens the account site's subscription page, often signed out.
-  await page.goto('/account');
-  await expect(page.getByRole('heading', { name: 'Sign in to Whombat' })).toBeVisible();
-  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
-  await expect(page.getByRole('heading', { name: 'Account' })).toBeVisible({ timeout: 20_000 });
-  await expect(page).toHaveURL(/\/account$/);
+  const after = (await fake<World>(page, 'state')).appliances[c.device]?.endpoints ?? {};
+  expect(Object.keys(after)).toHaveLength(before.length + 1);
+  expect((await live(page, c.device))[0]?.lastUsedAt).not.toBeNull();
 });
 
 test('no passkey and backups waiting show one setup action; it sets up all three uses', async ({ page }) => {
   const c = await setup(page);
   await authenticator(page);
-  await noAutofill(page);
   await page.goto(devices);
   await expect(page.getByRole('region', { name: 'PASSKEYS' })).toBeVisible();
   await fake(page, 'backup', c.device, 'protected');
@@ -225,10 +223,9 @@ test('no passkey and backups waiting show one setup action; it sets up all three
   await expect(needs).not.toContainText('No passkey yet');
   await needs.getByRole('button', { name: 'Set up my passkey', exact: true }).click();
   await expect(page.getByText('Passkey ready', { exact: true })).toBeVisible();
-  expect(await fake<unknown[]>(page, 'controlPasskeys')).toHaveLength(1);
-  expect(
-    (await fake<{ removed?: boolean }[]>(page, 'passkeys', c.device)).filter((key) => !key.removed),
-  ).toHaveLength(1);
+  const kept = await live(page, c.device);
+  expect(kept).toHaveLength(1);
+  expect((await controlKnows(page)).id).toBe(kept[0]?.id);
   // Through the Settings list, not a reload: the fake box keeps its backups' passkey key in memory only.
   await page
     .getByRole('navigation', { name: 'Settings pages' })
@@ -240,55 +237,48 @@ test('no passkey and backups waiting show one setup action; it sets up all three
   await expect(page.getByRole('button', { name: 'Finish setup', exact: true })).toHaveCount(0);
 });
 
-test('removing local access relinks the account passkey without creating another', async ({ page }) => {
+test('removing local access links your passkey again without making another', async ({ page }) => {
   const c = await setup(page);
   await authenticator(page);
-  await noAutofill(page);
   await page.goto(devices);
   const section = page.getByRole('region', { name: 'PASSKEYS' });
   await section.getByRole('button', { name: 'Set up my passkey', exact: true }).click();
   await expect(section.getByText('Passkey ready', { exact: true })).toBeVisible();
-  const accountKeys = await fake<{ id: string }[]>(page, 'controlPasskeys');
-  expect(accountKeys).toHaveLength(1);
+  const yours = (await controlKnows(page)).id;
+  expect(yours).toBeTruthy();
   await section.getByRole('button', { name: 'Passkey details', exact: true }).click();
   page.once('dialog', (dialog) => void dialog.accept());
   await section.getByRole('button', { name: /^Remove / }).click();
-  await expect(section.getByText('Finish setting up your passkey', { exact: true })).toBeVisible();
-  await expect(section.getByRole('button', { name: 'Set up my passkey', exact: true })).toHaveCount(0);
-  expect((await fake<{ id: string }[]>(page, 'controlPasskeys')).map((key) => key.id)).toEqual(
-    accountKeys.map((key) => key.id),
-  );
+  await expect(section.getByText('Passkey ready', { exact: true })).toHaveCount(0);
+  expect(await live(page, c.device)).toHaveLength(0);
+  // Control's hint still names it: setup links that passkey here again.
+  expect((await controlKnows(page)).id).toBe(yours);
   await page.evaluate(() => {
     navigator.credentials.create = async () => {
-      throw new Error('Local removal must reuse the account passkey');
+      throw new Error('Local removal must reuse your passkey');
     };
   });
-  await section.getByRole('button', { name: 'Finish setup', exact: true }).click();
+  await section.getByRole('button', { name: 'Set up my passkey', exact: true }).click();
   await expect(section.getByText('Passkey ready', { exact: true })).toBeVisible();
-  expect(
-    (await fake<{ id: string; removed?: boolean }[]>(page, 'passkeys', c.device))
-      .filter((key) => !key.removed)
-      .map((key) => key.id),
-  ).toEqual(accountKeys.map((key) => key.id));
-  expect((await fake<{ id: string }[]>(page, 'controlPasskeys')).map((key) => key.id)).toEqual(
-    accountKeys.map((key) => key.id),
-  );
+  expect((await live(page, c.device)).map((p) => p.id)).toEqual([yours]);
+  expect((await controlKnows(page)).id).toBe(yours);
 });
 
-test('one shared passkey replaces the old credential and is reused for backups and repeated setup', async ({
-  page,
-}) => {
+test('an older passkey stays beside your passkey, which a repeated setup reuses', async ({ page }) => {
   const c = await setup(page);
   await authenticator(page);
-  await noAutofill(page);
-  await legacyPasskey(page, c.device);
+  await olderPasskey(page, c.device);
   await page.goto(devices);
   const section = page.getByRole('region', { name: 'PASSKEYS' });
   await section.getByRole('button', { name: 'Finish setup', exact: true }).click();
-  await expect(section).toContainText('You can delete their old items');
-  const one = await fake<{ id: string; owner?: unknown }[]>(page, 'controlPasskeys');
-  expect(one).toHaveLength(1);
-  expect(one[0]?.owner).toBeTruthy();
+  await expect(section).toContainText('Your passkey is ready');
+  // The older one still opens the Whombat until the move to one passkey retires it (`/migrate`).
+  const both = await live(page, c.device);
+  expect(both.map((p) => p.rpId ?? null).sort()).toEqual(['app.whombat.com', null]);
+  const yours = both.find((p) => p.rpId === 'app.whombat.com')?.id;
+  expect((await controlKnows(page)).id).toBe(yours);
+  const older = await fake<{ id: string }[]>(page, 'controlPasskeys');
+  expect(older).toHaveLength(1);
   await page.evaluate(() => {
     const get = navigator.credentials.get.bind(navigator.credentials);
     let requests = 0;
@@ -299,52 +289,30 @@ test('one shared passkey replaces the old credential and is reused for backups a
       return get(options);
     };
     navigator.credentials.create = async () => {
-      throw new Error('Setup must reuse the shared passkey');
+      throw new Error('Setup must reuse your passkey');
     };
   });
   await section.getByRole('button', { name: 'Passkey details', exact: true }).click();
   await section.getByRole('button', { name: 'Check my passkey', exact: true }).click();
   await expect(section.getByRole('button', { name: 'Check my passkey', exact: true })).toBeEnabled();
   await expect(section).toContainText('Your passkey is ready');
-  expect(await page.evaluate(() => (window as unknown as { passkeyRequests: number }).passkeyRequests)).toBe(
-    1,
-  );
-  expect(await fake(page, 'controlPasskeys')).toEqual(one);
-  await page.evaluate(() => {
-    const get = navigator.credentials.get.bind(navigator.credentials);
-    navigator.credentials.get = (options) => get(options);
-  });
-  await fake(page, 'backup', c.device, 'protected');
-  await page.goto(devices);
-  await page.evaluate(() => {
-    const get = navigator.credentials.get.bind(navigator.credentials);
-    let requests = 0;
-    Object.defineProperty(window, 'finishRequests', { get: () => requests });
-    navigator.credentials.get = async (options) => {
-      requests++;
-      if (requests > 1) throw new Error('Finish setup must save and verify backups with one prompt');
-      return get(options);
-    };
-    navigator.credentials.create = async () => {
-      throw new Error('Finish setup must reuse the shared passkey');
-    };
-  });
-  await section.getByRole('button', { name: 'Finish setup', exact: true }).click();
-  await expect(section).toContainText('Your backups have been checked');
-  expect(await page.evaluate(() => (window as unknown as { finishRequests: number }).finishRequests)).toBe(1);
-  expect((await fake<{ id: string }[]>(page, 'controlPasskeys')).map((p) => p.id)).toEqual(
-    one.map((p) => p.id),
-  );
+  expect(
+    await page.evaluate(() => (window as unknown as { passkeyRequests: number }).passkeyRequests),
+  ).toBeLessThanOrEqual(1);
+  expect(await fake(page, 'controlPasskeys')).toEqual(older);
+  expect((await live(page, c.device)).map((p) => p.id).sort()).toEqual(both.map((p) => p.id).sort());
 });
 
-test('cancelling setup keeps the key; Finish saves and checks backups in one prompt', async ({ page }) => {
+test('cancelling Finish keeps the key; Finish then saves and checks the backups with your passkey', async ({
+  page,
+}) => {
   const c = await setup(page);
   await authenticator(page);
-  await noAutofill(page);
   await page.goto(devices);
   const section = page.getByRole('region', { name: 'PASSKEYS' });
   await section.getByRole('button', { name: 'Set up my passkey', exact: true }).click();
   await expect(section).toContainText('Your passkey is ready');
+  const yours = (await controlKnows(page)).id;
   await fake(page, 'backup', c.device, 'protected');
   await page.goto(devices);
   await page.evaluate(() => {
@@ -352,7 +320,7 @@ test('cancelling setup keeps the key; Finish saves and checks backups in one pro
     const prompt = { requests: 0, cancelAt: 1, hold: false, release: () => {} };
     Object.assign(window, { passkeyPrompt: prompt });
     navigator.credentials.create = async () => {
-      throw new Error('Must reuse the shared passkey');
+      throw new Error('Must reuse your passkey');
     };
     navigator.credentials.get = async (options) => {
       prompt.requests++;
@@ -367,7 +335,7 @@ test('cancelling setup keeps the key; Finish saves and checks backups in one pro
   await section.getByRole('button', { name: 'Finish setup', exact: true }).click();
   await expect(section).toContainText('The check stopped');
   await expect(section).toContainText('existing access has been kept');
-  expect(await fake<unknown[]>(page, 'controlPasskeys')).toHaveLength(1);
+  expect((await live(page, c.device)).map((p) => p.id)).toEqual([yours]);
   expect(
     await page.evaluate(
       () => (window as unknown as { passkeyPrompt: { requests: number } }).passkeyPrompt.requests,
@@ -382,49 +350,20 @@ test('cancelling setup keeps the key; Finish saves and checks backups in one pro
     prompt.hold = true;
   });
   await section.getByRole('button', { name: 'Finish setup', exact: true }).click();
+  // Each prompt is announced before the browser asks (which Whombat, what the touch is for), the button held.
   await expect(section).toContainText('Whombat 1 of 1');
-  await expect(section).toContainText('check access');
+  await expect(section).toContainText('Touch your passkey');
   await expect(section.getByRole('button', { name: 'Checking your passkey…', exact: true })).toBeDisabled();
-  await page.evaluate(() =>
-    (window as unknown as { passkeyPrompt: { release: () => void } }).passkeyPrompt.release(),
-  );
-  await expect(section).toContainText('Your backups have been checked');
-  expect(
-    await page.evaluate(
-      () => (window as unknown as { passkeyPrompt: { requests: number } }).passkeyPrompt.requests,
-    ),
-  ).toBe(1);
-  expect(await fake<unknown[]>(page, 'controlPasskeys')).toHaveLength(1);
-});
-
-test('the autofill failing on load says nothing; the button says why (AP-804)', async ({ page }) => {
-  // A browser without a passkey provider: the email field's conditional request fails at once.
-  await page.addInitScript(() => {
-    Object.defineProperty(window.PublicKeyCredential, 'isConditionalMediationAvailable', {
-      value: async () => true,
-    });
-    const asked = { count: 0 };
-    Object.assign(window, { passkeyAsked: asked });
-    Object.defineProperty(navigator.credentials, 'get', {
-      value: async () => {
-        asked.count++;
-        throw new DOMException('Resident credentials are not supported at this time.', 'NotSupportedError');
-      },
-    });
+  await page.evaluate(() => {
+    const prompt = (window as unknown as { passkeyPrompt: { hold: boolean; release: () => void } })
+      .passkeyPrompt;
+    prompt.hold = false;
+    prompt.release();
   });
-  await setup(page);
-  await newDevice(page);
-  await expect(page.getByLabel('Email')).toHaveAttribute('autocomplete', 'username webauthn');
-  // The email field's autofill asked and failed: only then is “says nothing” worth checking.
-  await expect
-    .poll(() =>
-      page.evaluate(() => (window as unknown as { passkeyAsked: { count: number } }).passkeyAsked.count),
-    )
-    .toBeGreaterThan(0);
-  await expect(page.getByText('Passkeys don’t work here', { exact: false })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
-  await expect(page.getByText('Passkeys don’t work here', { exact: false })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Sign in to Whombat' })).toBeVisible();
+  // Saving the key and checking it is a fresh touch each (unit-tested in backup-passkey.test.ts).
+  await expect(section).toContainText('Your backups have been checked');
+  expect((await live(page, c.device)).map((p) => p.id)).toEqual([yours]);
+  expect((await controlKnows(page)).id).toBe(yours);
 });
 
 /** Where the only setup action shows, with its line there: How it’s doing's NEEDS YOU and the Inbox. */
@@ -434,22 +373,21 @@ const ENTRIES = {
 } as const;
 
 // Status (which also walks to Backups' line) and the Inbox (its own needs-you item); Sign-in and security's Finish
-// setup and its cancellation are the shared-passkey and cancelling tests above.
+// setup and its cancellation are the cancelling test above.
 for (const entry of ['Status', 'Inbox'] as const) {
   test(`the only setup action reuses the same flow and preserves cancellation in ${entry}`, async ({
     page,
   }) => {
     const c = await setup(page);
     await authenticator(page);
-    await noAutofill(page);
-    await legacyPasskey(page, c.device);
+    await olderPasskey(page, c.device);
     await page.goto(devices);
     await expect(page.getByRole('region', { name: 'PASSKEYS' })).toBeVisible();
     await fake(page, 'backup', c.device, 'protected');
     await page.goto(ENTRIES[entry].path);
     if (entry === 'Inbox') {
       await expect(page.locator('[data-needs-you-item]').first()).toBeVisible();
-      // The fake box serves the fixture Inbox, so give its query the real passkey ask.
+      // The fake box serves the fixture Inbox, so give its query the real passkey ask, again after each refetch.
       const patched = await page.evaluate((href) => {
         const qc = window.__WHOMBAT__?.services.queryClient;
         if (!qc) throw new Error('The app has not opened');
@@ -465,14 +403,19 @@ for (const entry of ['Status', 'Inbox'] as const) {
           actions: [{ id: 'passkey', label: 'Set up my passkey', style: 'primary', kind: 'open', href }],
           href,
         };
-        const queries = qc.getQueryCache().findAll({ queryKey: ['whombat', 'home.overview'] });
-        for (const q of queries)
-          qc.setQueryData(q.queryKey, {
-            ...(q.state.data as object),
-            needsYou: [item],
-            needsYouList: [item],
-          });
-        return queries.length;
+        const overview = () => qc.getQueryCache().findAll({ queryKey: ['whombat', 'home.overview'] });
+        const patch = () => {
+          for (const q of overview()) {
+            const data = q.state.data as { needsYou?: { id: string }[] } | undefined;
+            if (data && !data.needsYou?.some((i) => i.id === item.id))
+              qc.setQueryData(q.queryKey, { ...data, needsYou: [item], needsYouList: [item] });
+          }
+        };
+        patch();
+        qc.getQueryCache().subscribe((event) => {
+          if (event.type === 'updated' && event.action.type === 'success') patch();
+        });
+        return overview().length;
       }, BACKUP_PASSKEY_HREF);
       expect(patched).toBeGreaterThan(0);
     }
@@ -500,8 +443,10 @@ for (const entry of ['Status', 'Inbox'] as const) {
         page.locator('[data-backup-passkey]').getByRole('button', { name: 'Finish setup', exact: true }),
       ).toBeVisible();
     }
-    expect(await fake<unknown[]>(page, 'passkeys', c.device)).toHaveLength(1);
+    // Dismissed: nothing was made, and the older passkey is kept.
+    expect(await live(page, c.device)).toHaveLength(1);
     expect(await fake<unknown[]>(page, 'controlPasskeys')).toHaveLength(1);
+    expect((await controlKnows(page)).id).toBeNull();
   });
 }
 
@@ -512,17 +457,43 @@ test('a browser without WebAuthn offers no passkey (AP-804)', async ({ page }) =
   });
   await fresh(page);
   await expect(page.getByLabel('Email')).toHaveAttribute('autocomplete', 'email');
-  await expect(page.getByRole('button', { name: 'Sign in with a passkey' })).toHaveCount(0);
+  await expect(unlock(page)).toHaveCount(0);
   await expect(page.getByText('Passkeys don’t work here', { exact: false })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Email me a link' })).toBeEnabled();
 });
 
-test('a passkey sign-in that stopped halfway leaves the passkey on the pairing screen (AP-806)', async ({
+test('a browser without a passkey provider says nothing on load; the button says why', async ({ page }) => {
+  await page.addInitScript(() => {
+    const asked = { count: 0 };
+    Object.assign(window, { passkeyAsked: asked });
+    Object.defineProperty(navigator.credentials, 'get', {
+      value: async () => {
+        asked.count++;
+        throw new DOMException('Resident credentials are not supported at this time.', 'NotSupportedError');
+      },
+    });
+  });
+  await setup(page);
+  await newDevice(page);
+  await expect(unlock(page)).toBeEnabled();
+  // Nothing asks the browser before the person does.
+  expect(
+    await page.evaluate(() => (window as unknown as { passkeyAsked: { count: number } }).passkeyAsked.count),
+  ).toBe(0);
+  await expect(page.getByText('Passkeys don’t work here', { exact: false })).toHaveCount(0);
+  await unlock(page).click();
+  await expect(page.getByText('Passkeys don’t work here', { exact: false })).toBeVisible();
+  expect(
+    await page.evaluate(() => (window as unknown as { passkeyAsked: { count: number } }).passkeyAsked.count),
+  ).toBe(1);
+  await expect(page.getByRole('heading', { name: 'Sign in to Whombat' })).toBeVisible();
+});
+
+test('a passkey sign-in the Whombat stopped halfway says so and opens it when tried again', async ({
   page,
 }) => {
-  await setup(page);
+  const c = await setup(page);
   await authenticator(page);
-  await noAutofill(page);
   await page.goto(devices);
   await page
     .getByRole('region', { name: 'PASSKEYS' })
@@ -530,15 +501,17 @@ test('a passkey sign-in that stopped halfway leaves the passkey on the pairing s
     .click();
   await expect(page.getByText(/Your passkey (is ready|is saved)/).first()).toBeVisible();
   await newDevice(page);
-  // The Whombat answers what the app has no words for: pinned from the passkey, not let in (John's Firefox).
+  // The Whombat answers what the app has no words for (John's Firefox): this device isn't let in there.
   await fake(page, 'passkeyEnrollDown', true);
-  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
-  await expect(page.getByText('That didn’t work. Try again.')).toBeVisible({ timeout: 20_000 });
-  await page.getByRole('button', { name: 'Set up this device another way' }).click();
-  await expect(page.getByRole('heading', { name: 'Let this device in' })).toBeVisible();
+  await unlock(page).click();
+  await expect(page.getByText('burrow-hq.whombat.app', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('button', { name: 'Sign in another way' })).toBeVisible();
+  const before = Object.keys((await fake<World>(page, 'state')).appliances[c.device]?.endpoints ?? {});
   await fake(page, 'passkeyEnrollDown', false);
-  await page.getByRole('button', { name: 'Use a passkey' }).click();
+  await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.locator('[data-screen]').first()).toBeVisible({ timeout: 20_000 });
+  const after = (await fake<World>(page, 'state')).appliances[c.device]?.endpoints ?? {};
+  expect(Object.keys(after)).toHaveLength(before.length + 1);
 });
 
 test('a challenge not bound to this device is refused before the authenticator is asked (PK-03)', async ({
@@ -546,7 +519,6 @@ test('a challenge not bound to this device is refused before the authenticator i
 }) => {
   await setup(page);
   await authenticator(page);
-  await noAutofill(page);
   await page.goto(devices);
   await page
     .getByRole('region', { name: 'PASSKEYS' })
@@ -555,66 +527,49 @@ test('a challenge not bound to this device is refused before the authenticator i
   await expect(page.getByText(/Your passkey (is ready|is saved)/).first()).toBeVisible();
   await fake(page, 'passkeyChallenge', 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
   await newDevice(page);
-  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  await page.evaluate(() => {
+    const get = navigator.credentials.get.bind(navigator.credentials);
+    const asked = { count: 0 };
+    Object.assign(window, { passkeyAsked: asked });
+    navigator.credentials.get = (options) => {
+      asked.count++;
+      return get(options);
+    };
+  });
+  await unlock(page).click();
   await expect(page.getByText('so nothing was signed', { exact: false })).toBeVisible();
+  expect(
+    await page.evaluate(() => (window as unknown as { passkeyAsked: { count: number } }).passkeyAsked.count),
+  ).toBe(0);
   await expect(page.getByRole('heading', { name: 'Sign in to Whombat' })).toBeVisible();
 });
 
-test('the email field’s autofill offers the passkey: picking it opens the Whombat (conditional mediation)', async ({
+test('an owner without a passkey is offered one line for it, until it is set up or put off', async ({
   page,
 }) => {
-  const c = await setup(page);
+  await setup(page);
   await authenticator(page);
-  await page.goto(devices);
-  await page
-    .getByRole('region', { name: 'PASSKEYS' })
-    .getByRole('button', { name: 'Set up my passkey', exact: true })
-    .click();
-  await expect(page.getByText(/Your passkey (is ready|is saved)/).first()).toBeVisible();
-  // No “Sign in” screen to wait for: the virtual authenticator picks the offered passkey by itself.
-  await forgetThisDevice(page);
+  await page.goto('/');
+  const line = page.getByTestId('passkey-migration-banner');
+  await expect(line).toHaveAttribute('data-mode', 'setup', { timeout: 20_000 });
+  await expectBelowSignInNotice(page, line);
+  // One line speaks for passkeys: no second nudge beside it.
+  await expect(page.getByTestId('passkey-nudge')).toHaveCount(0);
+  await expect(page.getByTestId('personal-passkey-nudge')).toHaveCount(0);
+  await line.getByTestId('passkey-migration-banner-later').click();
+  await expect(line).toHaveCount(0);
+  await page.reload();
   await expect(page.locator('[data-screen]').first()).toBeVisible({ timeout: 20_000 });
-  const passkeys = await fake<{ lastUsedAt: string | null }[]>(page, 'passkeys', c.device);
-  expect(passkeys[0]?.lastUsedAt).not.toBeNull();
-});
-
-test('control refusing the new passkey removes it on the Whombat again (PK-06)', async ({ page }) => {
-  const c = await setup(page);
-  await authenticator(page);
-  await fake(page, 'controlPasskeyDown', true);
+  await expect(line).toHaveCount(0);
+  // Set up in Settings: the line has nothing left to offer, even in a new browser session.
   await page.goto(devices);
   const section = page.getByRole('region', { name: 'PASSKEYS' });
   await section.getByRole('button', { name: 'Set up my passkey', exact: true }).click();
-  await expect(
-    section.getByText('Your Whombat saved the passkey but Whombat’s servers didn’t'),
-  ).toBeVisible();
-  const kept = await fake<{ removed: boolean }[]>(page, 'passkeys', c.device);
-  expect(kept.map((p) => p.removed)).toEqual([true]);
-  await expect(section.getByText('Set up your passkey', { exact: true })).toBeVisible();
-});
-
-test('the nudge uses the same full passkey setup, or Not now for good (PK-10)', async ({ page }) => {
-  const c = await setup(page);
-  await authenticator(page);
-  const endpoint = Object.keys(
-    (await fake<{ appliances: Record<string, { endpoints: Record<string, unknown> }> }>(page, 'state'))
-      .appliances[c.device]?.endpoints ?? {},
-  )[0] as string;
-  // As if this browser had just been let in by pairing (`PASSKEY_NUDGE.due`).
-  await page.evaluate(
-    ([device, peer]) =>
-      localStorage.setItem('whombat:passkey-nudge', JSON.stringify({ [`${device}|${peer}`]: 'due' })),
-    [c.device, endpoint] as const,
-  );
+  await expect(section.getByText('Passkey ready', { exact: true })).toBeVisible();
+  await page.evaluate(() => sessionStorage.clear());
   await page.goto('/');
-  const nudge = page.getByTestId('passkey-nudge');
-  await expect(nudge).toContainText('One passkey to sign in');
-  await expectBelowSignInNotice(page, nudge);
-  await nudge.getByRole('button', { name: 'Set up my passkey', exact: true }).click();
-  await expect(nudge).toHaveCount(0);
-  await page.reload();
   await expect(page.locator('[data-screen]').first()).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId('passkey-nudge')).toHaveCount(0);
+  await expect(line).toHaveCount(0);
 });
 
 test('a device a passkey let in is told on the person’s other devices, under the other notices (PK-09)', async ({
@@ -632,7 +587,7 @@ test('a device a passkey let in is told on the person’s other devices, under t
   await fake(page, 'passkeySignInElsewhere', c.device);
   await page.goto('/');
   const told = page.getByTestId('passkey-new-device');
-  await expect(told).toContainText('New device signed in with a passkey: Pixel 9 · Android app');
+  await expect(told).toContainText('Pixel 9 · Android app');
   await expectBelowSignInNotice(page, told);
   await told.getByRole('link', { name: 'Review' }).click();
   await expect(page.getByRole('region', { name: 'PASSKEYS' })).toBeVisible();

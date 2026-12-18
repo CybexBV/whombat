@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Publishes the iPhone app to TestFlight, as publish-apk.mjs publishes the Android one (ios-build.md AP-5802): the
-// internal group “Whombat” gets every build, and an iPhone with TestFlight's automatic updates installs it by itself.
+// selected app's internal group gets every build, and an iPhone with TestFlight's automatic updates installs it by itself.
 // A production build also joins the external group “Public” (the public link's testers), without a review request.
 //
 //   pnpm --filter @whombat/mobile publish:ios [--env prod] [--rev <commit>]   # production
@@ -12,10 +12,10 @@
 // The two halves let a publisher hand the Mac to the next publish while Apple processes this one (5 to 20 minutes).
 //
 // On Linux it copies the commit (default HEAD) to the Mac that builds it and runs itself there: WHOMBAT_IOS_MAC, else the
-// first line of ~/.config/whombat/ios/mac, an ssh target (`user@host`). The checkout ~/Code/Whombat-publish on the
-// Mac is its own, its generated ios/ and node_modules stay. On the
+// first line of ~/.config/whombat/ios/mac, an ssh target (`user@host`). Each app has its own checkout, generated
+// ios/ and node_modules on the Mac. On the
 // Mac it installs, prebuilds, archives, uploads and waits until App Store Connect has processed the build. A build
-// number goes up only with the version (app.config.cjs), so a version is published once: bump apps/web/package.json.
+// number goes up only with the version (app.config.cjs), so bump the selected app's version first.
 //
 // Nobody needs to be at the Mac: an App Store Connect API key with Admin access, in ~/.config/whombat/ios/ (asc.json
 // {keyId, issuerId} and AuthKey_<keyId>.p8), lets Xcode make the profiles and sign for the App Store in Apple's cloud,
@@ -48,15 +48,18 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { product, versionCodeOf } from './product.mjs';
 
 const mobile = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repo = resolve(mobile, '../..');
+const buildRoot = `${product.slug}-ios-build`;
+const buildDir = join(homedir(), buildRoot);
 
 /** How many builds' symbols stay on the Mac: a few weeks of them, each some hundred megabytes. */
 const SYMBOLS_KEPT = 30;
 
 /**
- * The archive's dSYMs, kept per build beside the source maps (`~/whombat-ios-build/dsyms/<build>-<rev>/`) before the
+ * The archive's dSYMs, kept per build beside the source maps (`dsyms/<build>-<rev>/`) before the
  * next publish removes the archive: what iOS reports about a crash in native code names a binary's UUID and an offset
  * (src/errors/diagnostics.ts), and only that build's dSYM turns them into the code's names. Never stops a publish.
  */
@@ -64,7 +67,7 @@ function keepSymbols(archive, name) {
   try {
     const from = join(archive, 'dSYMs');
     if (!existsSync(from)) return;
-    const all = join(homedir(), 'whombat-ios-build/dsyms');
+    const all = join(buildDir, 'dsyms');
     const to = join(all, name);
     rmSync(to, { recursive: true, force: true });
     mkdirSync(all, { recursive: true });
@@ -98,10 +101,10 @@ const envName = flag('env', 'prod');
 if (!setup && !ENVIRONMENTS[envName]) throw new Error('--env must be prod (the default)');
 
 const TEAM = '4R8P9MTF9T';
-const BUNDLE = 'com.whombat.mobile';
-const GROUP = 'Whombat';
+const BUNDLE = product.bundle;
+const GROUP = product.name;
 const PUBLIC_GROUP = 'Public';
-const CHECKOUT = 'Code/Whombat-publish';
+const CHECKOUT = product.checkout;
 // macOS's LibreSSL: a .p12 from Homebrew's OpenSSL 3 or later is protected in a way `security import` can't read.
 const OPENSSL = '/usr/bin/openssl';
 
@@ -133,7 +136,7 @@ function forward() {
   const mac = buildMac();
   const rev = output('git', ['-C', repo, 'rev-parse', '--verify', `${flag('rev', 'HEAD')}^{commit}`]).trim();
   if (finish) return forwardFinish(mac, rev);
-  // Two publishes would build in the same checkout.
+  // The signing keychain search list is shared by both apps. Keep archive builds serial.
   const busy = spawnSync('ssh', [mac, 'pgrep -f "[p]ublish-ios.mjs"'], { encoding: 'utf8' });
   if (busy.status === 0) throw new Error(`another publish is running on ${mac} (pid ${busy.stdout.trim()})`);
 
@@ -145,6 +148,15 @@ function forward() {
   const copy = mkdtempSync(join(process.env.TMPDIR || tmpdir(), 'publish-ios-'));
   try {
     run('sh', ['-c', 'git -C "$1" archive "$2" | tar -x -C "$3"', 'sh', repo, rev, copy]);
+    // A publisher from before the split ignores the selector and would upload Whombat.
+    if (
+      product.id === 'home' &&
+      (!existsSync(join(copy, product.versionFile)) ||
+        !existsSync(join(copy, 'apps/mobile/scripts/product.mjs')))
+    )
+      throw new Error('This revision cannot publish Whombat Home');
+    if (!setup && !existsSync(join(copy, 'apps/mobile/scripts/verify-ios-archive.mjs')))
+      throw new Error('This revision cannot verify the signed app’s permissions');
     writeFileSync(join(copy, '.source-rev'), `${rev}\n`);
     run('rsync', [
       '-az',
@@ -163,29 +175,35 @@ function forward() {
   }
   console.log(`${rev.slice(0, 9)} copied to ${mac}:${CHECKOUT}`);
   // The environment goes along by name, so the Mac builds for the one chosen here, the default included.
-  const kept = args.filter((a, i) => a !== '--rev' && args[i - 1] !== '--rev');
-  const forwarded = (kept.includes('--env') || setup ? kept : ['--env', envName, ...kept]).join(' ');
+  const forwarded = setup
+    ? '--setup'
+    : `--env ${envName}${check ? ' --check' : uploadOnly ? ' --upload-only' : ''}`;
   run('ssh', [
     mac,
     'export PATH=$HOME/.local/bin:/opt/homebrew/opt/node@24/bin:/opt/homebrew/bin:$PATH LANG=en_US.UTF-8 ' +
       'WHOMBAT_GUARDS_REQUIRED=1 SCAN_FORBID_FILE=$HOME/.config/whombat/ios/forbid.txt; ' +
-      `cd ${CHECKOUT} && node apps/mobile/scripts/publish-ios.mjs ${forwarded}`,
+      `cd ${CHECKOUT} && EXPO_PUBLIC_WHOMBAT_PRODUCT=${product.id} node apps/mobile/scripts/publish-ios.mjs ${forwarded}`,
   ]);
 }
 
-// The wait for Apple's processing needs only this script and the App Store Connect key: it runs from a copy of its own
-// on the Mac, so the next publish can copy its commit into the Mac's checkout and build there meanwhile. The copy's
-// name doesn't match the busy check above.
+// Wait from a private copy outside the checkout. The next upload can replace the checkout
+// meanwhile, and the waiter's filename doesn't match the busy check.
 function forwardFinish(mac, rev) {
-  const version = JSON.parse(output('git', ['-C', repo, 'show', `${rev}:apps/web/package.json`])).version;
-  const remote = `whombat-ios-build/finish/${version}-${process.pid}.mjs`;
-  run('ssh', [mac, 'mkdir -p whombat-ios-build/finish']);
-  run('rsync', ['-a', fileURLToPath(import.meta.url), `${mac}:${remote}`]);
-  run('ssh', [
-    mac,
-    'export PATH=$HOME/.local/bin:/opt/homebrew/opt/node@24/bin:/opt/homebrew/bin:$PATH LANG=en_US.UTF-8; ' +
-      `node ${remote} --finish --env ${envName} --version ${version}; rc=$?; rm -f ${remote}; exit $rc`,
-  ]);
+  const version = JSON.parse(output('git', ['-C', repo, 'show', `${rev}:${product.versionFile}`])).version;
+  versionCodeOf(version);
+  const remote = `${buildRoot}/finish/${version}-${process.pid}`;
+  run('ssh', [mac, `mkdir -p ${remote}`]);
+  try {
+    run('rsync', ['-a', fileURLToPath(import.meta.url), `${mac}:${remote}/finish.mjs`]);
+    run('rsync', ['-a', join(mobile, 'scripts/product.mjs'), `${mac}:${remote}/`]);
+    run('ssh', [
+      mac,
+      'export PATH=$HOME/.local/bin:/opt/homebrew/opt/node@24/bin:/opt/homebrew/bin:$PATH LANG=en_US.UTF-8; ' +
+        `EXPO_PUBLIC_WHOMBAT_PRODUCT=${product.id} node ${remote}/finish.mjs --finish --env ${envName} --version ${version}`,
+    ]);
+  } finally {
+    run('ssh', [mac, `rm -rf ${remote}`]);
+  }
 }
 
 async function publish() {
@@ -199,37 +217,39 @@ async function publish() {
   const api = client(keyId, issuerId, readFileSync(keyPath));
 
   const app = (await api('GET', `/v1/apps?filter[bundleId]=${BUNDLE}`)).data[0];
-  if (!app) throw new Error(`App Store Connect has no app ${BUNDLE}: create it there (Apps → +)`);
+  if (!app && !check) throw new Error(`App Store Connect has no app ${BUNDLE}: create it there (Apps → +)`);
   // --finish runs from a copy outside the checkout: the publisher names the version.
   const version = finish
     ? flag('version', '')
-    : JSON.parse(readFileSync(join(repo, 'apps/web/package.json'), 'utf8')).version;
-  const m = /^(\d{1,4})\.(\d{1,3})\.(\d{1,3})$/.exec(version);
-  if (!setup && !m) throw new Error(`the app version ${version} (apps/web/package.json) isn't X.Y.Z`);
-  // app.config.cjs's buildNumber, the Android versionCode (AP-259).
-  const buildNumber = m ? String(Number(m[1]) * 1_000_000 + Number(m[2]) * 1_000 + Number(m[3])) : '';
+    : JSON.parse(readFileSync(join(repo, product.versionFile), 'utf8')).version;
+  const buildNumber = String(versionCodeOf(version));
   const uploaded = () =>
     api('GET', `/v1/builds?filter[app]=${app.id}&filter[version]=${buildNumber}&limit=1`);
   if (finish) return processed(api, app, version, buildNumber, uploaded);
   if (!setup && !check && (await uploaded()).data.length)
     throw new Error(
-      `${version} (${buildNumber}) is already on TestFlight: bump apps/web/package.json's version`,
+      `${version} (${buildNumber}) is already on TestFlight: bump ${product.versionFile}'s version`,
     );
 
-  await testers(api, app);
+  if (!check) await testers(api, app);
   const keychain = await identity(api, config);
   if (setup) return;
 
   const source = existsSync(join(repo, '.source-rev'))
     ? readFileSync(join(repo, '.source-rev'), 'utf8').trim()
     : '';
-  console.log(`Building Whombat ${version} (${buildNumber}) ${source.slice(0, 9)} for ${envName}`);
+  console.log(`Building ${product.name} ${version} (${buildNumber}) ${source.slice(0, 9)} for ${envName}`);
   // The bundle's source map, kept per build on the Mac: an error the app tells its Whombat names lines of the bundle,
   // and this turns them back into the code's (src/errors/errorNotes.ts).
-  const maps = join(homedir(), 'whombat-ios-build/sourcemaps');
+  const maps = join(buildDir, 'sourcemaps');
   mkdirSync(maps, { recursive: true });
+  // Metro caches the inlined Expo environment under the temporary directory.
+  const temp = join(buildDir, 'tmp');
+  mkdirSync(temp, { recursive: true });
   const env = {
     ...process.env,
+    TMPDIR: temp,
+    EXPO_PUBLIC_WHOMBAT_PRODUCT: product.id,
     EXPO_PUBLIC_WHOMBAT_CONTROL_URL: ENVIRONMENTS[envName].control,
     EXPO_PUBLIC_WHOMBAT_UI_URL: ENVIRONMENTS[envName].ui,
     SOURCEMAP_FILE: join(maps, `${buildNumber}-${source.slice(0, 9) || 'local'}.map`),
@@ -241,8 +261,14 @@ async function publish() {
   });
   run('pod', ['install'], { cwd: join(mobile, 'ios'), env });
 
-  const out = join(homedir(), 'whombat-ios-build/testflight');
-  rmSync(join(out, 'Whombat.xcarchive'), { recursive: true, force: true });
+  // Expo derives both names from the display name during the clean prebuild.
+  const workspaces = readdirSync(join(mobile, 'ios')).filter((name) => name.endsWith('.xcworkspace'));
+  if (workspaces.length !== 1) throw new Error('Expected one Expo workspace after prebuild');
+  const workspace = workspaces[0];
+  const scheme = workspace.slice(0, -'.xcworkspace'.length);
+  const out = join(buildDir, 'testflight');
+  const archive = join(out, `${scheme}.xcarchive`);
+  rmSync(archive, { recursive: true, force: true });
   rmSync(join(out, 'export'), { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   const auth = [
@@ -257,15 +283,15 @@ async function publish() {
   listed(keychain, () =>
     xcodebuild(join(out, 'archive.log'), [
       '-workspace',
-      'Whombat.xcworkspace',
+      workspace,
       '-scheme',
-      'Whombat',
+      scheme,
       '-configuration',
       'Release',
       '-destination',
       'generic/platform=iOS',
       '-archivePath',
-      join(out, 'Whombat.xcarchive'),
+      archive,
       '-derivedDataPath',
       join(out, 'dd'),
       ...auth,
@@ -273,16 +299,29 @@ async function publish() {
       'archive',
     ]),
   );
+  // Xcode uploads according to the signed archive, independently of our App Store Connect lookup.
+  const archived = JSON.parse(
+    output('plutil', ['-extract', 'ApplicationProperties', 'json', '-o', '-', join(archive, 'Info.plist')]),
+  );
+  if (
+    archived.CFBundleIdentifier !== BUNDLE ||
+    archived.CFBundleShortVersionString !== version ||
+    archived.CFBundleVersion !== buildNumber
+  )
+    throw new Error(`Archive does not match ${BUNDLE} ${version} (${buildNumber})`);
+  // --finish runs from a standalone copy without the project or the archive.
+  const { verifyIosArchive } = await import('./verify-ios-archive.mjs');
+  verifyIosArchive(archive, archived);
   // Nothing the repository must never hold again is in the archive (scripts/scan-artifacts.sh with the guard list the
   // publishing machine sent, SCAN_FORBID_FILE; required).
-  const scan = spawnSync('bash', [join(repo, 'scripts/scan-artifacts.sh'), join(out, 'Whombat.xcarchive')], {
+  const scan = spawnSync('bash', [join(repo, 'scripts/scan-artifacts.sh'), archive], {
     stdio: 'inherit',
     env: { ...process.env, WHOMBAT_GUARDS_REQUIRED: '1' },
   });
   if (scan.status !== 0) throw new Error('the archive holds a forbidden text: not uploaded');
-  keepSymbols(join(out, 'Whombat.xcarchive'), `${buildNumber}-${source.slice(0, 9) || 'local'}`);
+  keepSymbols(archive, `${buildNumber}-${source.slice(0, 9) || 'local'}`);
   if (check) {
-    console.log(`Whombat ${version} (${buildNumber}) archived and signed; --check uploads nothing`);
+    console.log(`${product.name} ${version} (${buildNumber}) archived and signed; --check uploads nothing`);
     return;
   }
   writeFileSync(
@@ -299,7 +338,7 @@ async function publish() {
   xcodebuild(join(out, 'export.log'), [
     '-exportArchive',
     '-archivePath',
-    join(out, 'Whombat.xcarchive'),
+    archive,
     '-exportPath',
     join(out, 'export'),
     '-exportOptionsPlist',
@@ -308,7 +347,7 @@ async function publish() {
   ]);
   if (uploadOnly) {
     console.log(
-      `Whombat ${version} (${buildNumber}) uploaded; --finish waits for App Store Connect to process it`,
+      `${product.name} ${version} (${buildNumber}) uploaded; --finish waits for App Store Connect to process it`,
     );
     return;
   }
@@ -339,7 +378,7 @@ async function processed(api, app, version, buildNumber, uploaded) {
     if (state === 'VALID') {
       const detail = await api('GET', `/v1/builds/${build.id}/buildBetaDetail`);
       console.log(
-        `Whombat ${version} (${buildNumber}) is on TestFlight for the “${GROUP}” group ` +
+        `${product.name} ${version} (${buildNumber}) is on TestFlight for the “${GROUP}” group ` +
           `(${detail.data.attributes.internalBuildState}); iPhones with automatic updates install it by themselves`,
       );
       if (envName === 'prod') await toPublic(api, app, build);

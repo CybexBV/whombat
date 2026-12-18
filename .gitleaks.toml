@@ -7,6 +7,12 @@
 useDefault = true
 
 [[allowlists]]
+description = "Made-up sign-in token in the Home link tests"
+condition = "AND"
+regexes = ['''^tok_0123456789abcdefABCDEF$''']
+paths = ['''^apps/mobile/src/managed/incomingHome\.test\.ts$''']
+
+[[allowlists]]
 description = "Conformance vectors and their generator: development keys derived from public seeds, dummy secrets"
 paths = [
   '''^contracts/vectors/''',

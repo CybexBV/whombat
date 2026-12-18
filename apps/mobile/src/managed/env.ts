@@ -145,12 +145,7 @@ export function createMobileEnvironment(
   NetInfo.addEventListener((n) => {
     currentNet = n;
   });
-  // Warm Home box identity, list, and encrypted start snapshots off the critical path.
-  try {
-    (require('../homeBoxApp/native') as typeof import('../homeBoxApp/native')).prewarmHomeDevice();
-  } catch {
-    // Non-native test runtimes.
-  }
+  // Neither app's own part is read here: Whombat Home warms its key and homes at its own start (`boot/home.tsx`).
   const currentNetKey = () => (currentNet ? networkKey(currentNet) : undefined);
   return {
     control,

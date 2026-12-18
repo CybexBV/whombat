@@ -89,6 +89,7 @@ import { useBurrowContext, useNow } from '../messaging/useRoom';
 import { MenuButton } from '../things/manage/MenuButton';
 import { useThingLinkProps } from '../things/prefetch';
 import { useThingCard } from '../things/useKnownThings';
+import { HomeIssues } from '../unified/allHomesIssues';
 import { PurposePromptBanner } from '../unified/PurposePicker';
 import styles from './NeedsYouScreen.module.css';
 
@@ -275,6 +276,8 @@ export function NeedsYouScreen({ burrow }: NeedsYouScreenProps) {
               ))}
             </>
           )}
+          {/* What needs the person at home, when they turned it on: its own card, never in this Whombat's count. */}
+          <HomeIssues />
         </div>
       </div>
       {settled ? (

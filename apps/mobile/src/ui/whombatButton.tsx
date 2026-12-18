@@ -1,16 +1,15 @@
 /**
  * The open Whombat in a tab's top row (docs/app/decisions/whombat-switcher.md, multi-box.md): its first letter in a round
  * mark, its name and a chevron, between the title and Search; with All Whombats on, the layers mark and “All Whombats”.
- * A tap opens the sheet of boxes. A count on it says how much waits on the person's other boxes, homes included (the
- * notifications they sent, `push/elsewhere.ts`): the sheet's rows added up, so it is clear when to switch; All
- * Whombats lists every Whombat's own and counts only the homes'. The first time All Whombats opens, a quiet hint under
- * the name says where to switch. A home's pages have the same button (`HomeNameButton`): the house, the home's name,
- * the count and the chevron.
+ * A tap opens the sheet of Whombats. A count on it says how much waits on the person's other Whombats (the
+ * notifications they sent, `push/elsewhere.ts`): the sheet's rows added up, so it is clear when to switch; All Whombats
+ * lists every Whombat's own, so it counts none. Homes have their own app and their own badge
+ * (docs/decisions/product-apps.md): nothing a home sent counts here. The first time All Whombats opens, a quiet hint
+ * under the name says where to switch.
  * Where the row is narrow or the text large, the mark alone stands for it. On every Whombat the app opens, joined with
- * an account or without one (a community box lists the Whombats this phone joined); in the demo world its one Whombat,
- * whose sheet lists the made-up Whombat Home box it links. The mark is the Whombat's agent's head on a wash of the
- * Whombat's colour (its letter until the agent is known): the name beside it already says which Whombat it is, and a
- * letter under a head was hidden by it.
+ * an account or without one (a community box lists the Whombats this phone joined); in the demo world its one Whombat.
+ * The mark is the Whombat's agent's head on a wash of the Whombat's colour (its letter until the agent is known): the
+ * name beside it already says which Whombat it is, and a letter under a head was hidden by it.
  */
 import type { AvatarLook } from '@whombat/avatars/looks';
 import { agentLookAccent } from '@whombat/client';
@@ -18,17 +17,11 @@ import type { SyncStorage } from '@whombat/client/managed';
 import { nameButtonLabel, showsSwitchHint, unifiedWords } from '@whombat/client/unified';
 import { agentLookOf, type BurrowAccent, burrowAccentOf } from '@whombat/core';
 import type { NativeTheme } from '@whombat/tokens';
-import { type ReactNode, useEffect, useState } from 'react';
-import { Platform, useWindowDimensions, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Platform, View } from 'react-native';
 import { useAllOn, useAllSnapshots } from '../all/host';
 import { WhombatAvatar } from '../avatars/Avatars';
-import { useBurrowAgent, useBurrowName } from '../data/BurrowProvider';
-import { useHomeDevice } from '../homeBoxApp/device';
-import { useHomeBoxes } from '../homeBoxApp/entries';
-import { useHomeBoxScope } from '../homeBoxApp/here';
-import { useHomeSwitcher } from '../homeBoxApp/over';
-import { HomeMark } from '../homeBoxApp/parts';
-import { noteHomeSeen } from '../homeBoxApp/SwitchRows';
+import { useBurrowAgent, useBurrowBase, useBurrowName } from '../data/BurrowProvider';
 import { useI18n, useMobileT } from '../i18n';
 import { useManaged } from '../managed/context';
 import { sendPushNames, useElsewhere } from '../push/elsewhereStore';
@@ -36,37 +29,31 @@ import { WhombatsSheet } from '../settings/WhombatsSheet';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { tint } from './glanceColors';
-import { ChevronDown, Layers, X } from './icons';
-import { usePageFrame } from './screenShape';
+import { Layers, X } from './icons';
+import {
+  NameFace as Face,
+  NAME_BUTTON_TARGET as SHELL_TARGET,
+  NAME_BUTTON_TARGET_STYLE as TARGET,
+  useCompactName,
+} from './nameButtonFace';
 import { Touchable } from './Touchable';
-
-/**
- * The smallest target, 44pt on iPhone and 48dp on Android, as the shell's (`places.tsx`): said here too, so a home's
- * pages draw the button without the Places menu.
- */
-const SHELL_TARGET = Platform.OS === 'ios' ? 44 : 48;
-
-/** Below this page width, or above this text size, the mark stands alone. */
-const NARROW_PAGE = 360;
-const LARGE_TEXT = 1.3;
 
 export function WhombatButton() {
   const managed = useManaged();
-  const demo = useHomeDevice()?.demo ?? null;
+  // The demo world runs on its in-memory box: no Whombat is opened there, and its one Whombat is the burrow shown.
+  const demo = useBurrowBase().mode === 'fixtures';
   if (managed) return <Button />;
   return demo ? <DemoButton /> : null;
 }
 
-/** The demo world's Whombat: its name and mark, opening the sheet with the made-up Home box it links. */
+/** The demo world's Whombat: its name and mark, opening the sheet with its one Whombat. */
 function DemoButton() {
   const { rawLocale } = useI18n();
   const w = unifiedWords(rawLocale).switcher;
-  const page = usePageFrame();
-  const { fontScale } = useWindowDimensions();
   const agentHere = useBurrowAgent();
   const [open, setOpen] = useState(false);
   const name = useBurrowName()?.trim() || '';
-  const compact = page.right - page.left < NARROW_PAGE || fontScale > LARGE_TEXT;
+  const compact = useCompactName();
   return (
     <>
       <Touchable
@@ -113,33 +100,25 @@ function Button() {
   const { t } = useMobileT();
   const w = unifiedWords(rawLocale).switcher;
   const agentHere = useBurrowAgent();
-  const page = usePageFrame();
-  const { fontScale } = useWindowDimensions();
   const [open, setOpen] = useState(false);
   const elsewhere = useElsewhere(managed?.applianceId ?? null);
   const all = useAllOn();
   const pool = useAllSnapshots();
   const own = useWhombatName();
-  const homes = useHomeBoxes().entries;
+  const compact = useCompactName();
   const hint = useSwitchHint(
     all && showsSwitchHint({ whombats: pool.length, place: { kind: 'all' }, seen: false }),
   );
-  usePushNames(homes, elsewhere.homeDevice);
+  usePushNames();
   if (!managed) return null;
   const name = all ? w.allWhombats : (own ?? managed.applianceId);
   const currentKnown = managed.whombats.known(managed.applianceId);
   const currentAccent = currentKnown?.purpose || currentKnown?.accent ? burrowAccentOf(currentKnown) : null;
-  const compact = page.right - page.left < NARROW_PAGE || fontScale > LARGE_TEXT;
-  // The sheet's rows added up: All Whombats lists every Whombat's own, so only the homes' count there.
-  const waiting = all ? elsewhere.homes : elsewhere.total;
+  // The sheet's rows added up, the other Whombats only: All Whombats lists every Whombat's own, so none count there.
+  const waiting = all ? 0 : Math.max(0, elsewhere.total - elsewhere.homes);
   const agent = !all && agentHere ? { name: agentHere.name, look: agentLookOf(agentHere) } : null;
   const spokenName = agent ? t('all.withAgent', { whombat: name, agent: agent.name }) : name;
-  const label = nameButtonLabel({
-    name: spokenName,
-    count: waiting,
-    boxes: homes.length > 0,
-    locale: rawLocale,
-  });
+  const label = nameButtonLabel({ name: spokenName, count: waiting, boxes: false, locale: rawLocale });
   return (
     <View>
       <Touchable
@@ -165,53 +144,6 @@ function Button() {
       {hint.shown ? <SwitchHint text={w.switchHint} close={w.switchHintClose} onClose={hint.close} /> : null}
       <WhombatsSheet visible={open} onClose={() => setOpen(false)} />
     </View>
-  );
-}
-
-/**
- * A home's name at the top of its pages (multi-box.md): the house, its name, what waits on the person's other boxes and
- * a chevron, opening the same sheet as a Whombat's button. While the home's session is open the phone remembers it as
- * last seen, so the sheet can say when that was.
- */
-export function HomeNameButton({ box, name }: { box: string; name: string }) {
-  const theme = useTheme();
-  const { rawLocale } = useI18n();
-  const page = usePageFrame();
-  const { fontScale } = useWindowDimensions();
-  const [open, setOpen] = useState(false);
-  const switcher = useHomeSwitcher();
-  const elsewhere = useElsewhere(null, box);
-  const phase = useHomeBoxScope()?.state.phase ?? null;
-  useEffect(() => {
-    if (phase !== 'open') return;
-    noteHomeSeen(box);
-    return () => noteHomeSeen(box);
-  }, [phase, box]);
-  // Seen from the home, every other box counts, the Whombat under its pages too. Over a Whombat the place under the
-  // pages draws the sheet (with the Whombats); by themselves, the pages draw it.
-  const waiting = elsewhere.total;
-  const compact = page.right - page.left < NARROW_PAGE || fontScale > LARGE_TEXT;
-  return (
-    <>
-      <Touchable
-        onPress={() => (switcher ? switcher.open() : setOpen(true))}
-        feedback="fade"
-        ringRadius={SHELL_TARGET / 2}
-        accessibilityRole="button"
-        accessibilityLabel={nameButtonLabel({ name, count: waiting, boxes: true, locale: rawLocale })}
-        accessibilityState={{ expanded: open }}
-        testID="home-name-button"
-        style={TARGET}
-      >
-        <Face
-          mark={<HomeMark size={26} ring={theme.colors.sf2} />}
-          name={name}
-          compact={compact}
-          waiting={waiting}
-        />
-      </Touchable>
-      {switcher ? null : <WhombatsSheet visible={open} onClose={() => setOpen(false)} home={box} />}
-    </>
   );
 }
 
@@ -299,20 +231,11 @@ function SwitchHint({ text, close, onClose }: { text: string; close: string; onC
 let listed: Promise<readonly { device: string; name: string }[]> | null = null;
 
 /**
- * Android names the box a notification came from when there is more than one: the person's Whombats, listed once each
- * time the app starts, and the homes that send to this phone. The sheet says them again whenever it lists.
+ * Android names the Whombat a notification came from when there is more than one: the person's Whombats, listed once
+ * each time the app starts. The sheet says them again whenever it lists.
  */
-function usePushNames(
-  homes: readonly { box: string; name: string | null }[],
-  homeDevice: (box: string) => string | null,
-) {
+function usePushNames() {
   const whombats = useManaged()?.whombats ?? null;
-  const named = homes.flatMap((h) => {
-    const device = homeDevice(h.box);
-    return device && h.name ? [{ device, name: h.name }] : [];
-  });
-  const key = JSON.stringify(named);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for the homes' names and ids.
   useEffect(() => {
     if (Platform.OS !== 'android' || !whombats) return;
     let live = true;
@@ -331,72 +254,14 @@ function usePushNames(
     listed = asked;
     asked.then(
       (list) => {
-        if (live) sendPushNames(list, named);
+        if (live) sendPushNames(list, []);
       },
       () => {},
     );
     return () => {
       live = false;
     };
-  }, [whombats, key]);
-}
-
-/** The button's 44 pt (48 dp) target around its face. */
-const TARGET = {
-  minHeight: SHELL_TARGET,
-  minWidth: SHELL_TARGET,
-  justifyContent: 'center',
-  alignItems: 'center',
-} as const;
-
-/**
- * What the button shows: on an `sf2` pill the mark, the name, what waits elsewhere and the chevron, each beside the
- * other so nothing covers the chevron; compact, the mark alone with the count at its top end.
- */
-function Face({
-  mark,
-  name,
-  compact,
-  waiting,
-}: {
-  mark: ReactNode;
-  name: string;
-  compact: boolean;
-  waiting: number;
-}) {
-  const theme = useTheme();
-  return (
-    <View
-      style={{
-        height: 34,
-        borderRadius: 17,
-        paddingLeft: 4,
-        paddingRight: compact ? 4 : 10,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        backgroundColor: compact ? undefined : theme.colors.sf2,
-      }}
-    >
-      {mark}
-      {compact ? null : (
-        <>
-          <Text
-            size={14}
-            weight={600}
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.3}
-            style={{ maxWidth: 112 }}
-          >
-            {name}
-          </Text>
-          {waiting > 0 ? <Count count={waiting} /> : null}
-          <ChevronDown size={14} color={theme.colors.mut} strokeWidth={2.25} />
-        </>
-      )}
-      {compact && waiting > 0 ? <Count count={waiting} floating /> : null}
-    </View>
-  );
+  }, [whombats]);
 }
 
 /**
@@ -568,36 +433,6 @@ export function AllMark({ size = 26 }: { size?: number }) {
       }}
     >
       <Layers size={Math.round(size * 0.5)} color={theme.colors.ink2} strokeWidth={1.9} />
-    </View>
-  );
-}
-
-/**
- * What waits elsewhere: a mono count on an `ink` pill, the colours of Chat's unread count (news, not trouble). On the
- * pill it sits after the name; `floating`, at the mark's top end, ringed in the page's colour. Decorative.
- */
-function Count({ count, floating = false }: { count: number; floating?: boolean }) {
-  const theme = useTheme();
-  return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={{
-        minWidth: 20,
-        height: 20,
-        paddingHorizontal: 5,
-        borderRadius: 10,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: theme.colors.ink,
-        ...(floating
-          ? { position: 'absolute', top: -4, right: -4, borderWidth: 2, borderColor: theme.colors.bg }
-          : null),
-      }}
-    >
-      <Text size={10.5} weight={700} mono color={theme.colors.btnfg} maxFontSizeMultiplier={1}>
-        {count > 99 ? '99+' : String(count)}
-      </Text>
     </View>
   );
 }

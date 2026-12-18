@@ -19,9 +19,6 @@ import androidx.core.app.NotificationManagerCompat
  * that turns it back on.
  */
 object Delivery {
-  /** The channels in the order they matter: an approval waiting first. */
-  private val CHANNELS =
-    listOf(LiveNotifications.CHANNEL_NEEDS_YOU, LiveNotifications.CHANNEL_UPDATES, LiveNotifications.CHANNEL_RUNS)
 
   /** `Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS` (public from API 36.1). */
   private const val ACTION_PROMOTION_SETTINGS = "android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS"
@@ -48,7 +45,8 @@ object Delivery {
   private fun channels(context: Context, manager: NotificationManager?): List<Map<String, Any>> {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || manager == null) return emptyList()
     LiveNotifications.ensureChannels(context)
-    return CHANNELS.mapNotNull { id ->
+    // This app's own channels, in the order they matter: an approval waiting (or a problem at home) first.
+    return LiveNotifications.channels(LiveProduct.of(context)).mapNotNull { id ->
       val channel = manager.getNotificationChannel(id) ?: return@mapNotNull null
       val groupBlocked =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
@@ -63,11 +61,12 @@ object Delivery {
 
   /**
    * `NotificationManager.canPostPromotedNotifications()`, Android 16 QPR1+; looked up by name, since the build's SDK
-   * may be older than the method. Null where there is no such choice: the method is missing, or this phone has no
-   * settings page to turn it back on with (some makers leave it out).
+   * may be older than the method. Null where there is no such choice: the method is missing, this phone has no
+   * settings page to turn it back on with (some makers leave it out), or the app has no Live Updates (Whombat Home).
    */
   private fun liveUpdatesAllowed(context: Context, manager: NotificationManager?): Boolean? {
     if (Build.VERSION.SDK_INT < 36 || manager == null) return null
+    if (LiveProduct.of(context) != LiveProduct.WHOMBAT) return null
     if (promotionSettings(context).resolveActivity(context.packageManager) == null) return null
     return runCatching {
       NotificationManager::class.java.getMethod("canPostPromotedNotifications").invoke(manager) as? Boolean

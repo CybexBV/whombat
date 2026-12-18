@@ -1,6 +1,8 @@
 /**
  * Step 2 of Migrate from Home Assistant on the phone: Bring in, on one page. Home reads Home Assistant by itself as the
- * page opens (with its configuration folder where a Whombat reads it) and shows what comes in and what stays; Bring in
+ * page opens (with its configuration folder where a Whombat reads it, once the person picked their Home Assistant through
+ * one) and shows what comes in and what stays. Under it, quietly, the person can add the folder as a zip from this
+ * phone: Home reads it beside its own connection and shows it, and nothing comes in until Bring in. Bring in
  * reads again first when the read got too old. Brought in shows the rooms by floor with Home's guesses in place: each
  * counts as right, with Change beside it. Until Take over, Home only reads. Under the routines, what the read counted of
  * calls without an exact Home operation (a Home box that says so).
@@ -9,32 +11,37 @@ import { homeWhereFrom } from '@whombat/client/home-box';
 import { useHomeDevices, useHomeOverview } from '@whombat/client/home-box/react';
 import {
   type HomeMoveCard,
+  type HomeMoveFileSource,
   type HomeMoveFloorView,
   type HomeMoveGuessView,
   homeMoveBringInView,
   homeMoveBroughtInView,
   homeMoveFavouritesLine,
+  homeMoveFileShown,
+  homeMoveFileView,
   homeMoveFreshLine,
   homeMoveHead,
 } from '@whombat/client/home-box-app';
 import {
+  type HomeMigrateWhombat,
   useHomeDevicePlace,
   useHomeImportReview,
   useHomeMigrationSet,
   useHomeMoveBringIn,
   useHomeMoveBroughtIn,
   useHomeMoveFavourites,
+  useHomeMoveLook,
   useHomeReviewCheck,
 } from '@whombat/client/home-box-app/react';
 import { Fragment, useMemo, useState } from 'react';
 import { View } from 'react-native';
-import { useAppNavigation } from '../navigation/hooks';
+import { useAppNavigation } from '../navigation/appNavigation';
 import { HomeImportOperationsNote } from '../screens/homeBox/operationReview';
 import { HomeCard } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { tint } from '../ui/glanceColors';
-import { Check, Eye, Info, RefreshCw, TriangleAlert } from '../ui/icons';
+import { Check, Eye, Folder, FolderCheck, FolderInput, Info, RefreshCw, TriangleAlert, X } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { MoveFrame } from './moveFrame';
 import {
@@ -42,6 +49,7 @@ import {
   type MoveCtx,
   MoveHead,
   MoveIcon,
+  MoveLink,
   MoveNote,
   MoveQuiet,
   MoveReading,
@@ -54,14 +62,29 @@ import { Choices, SelectField } from './parts';
 
 /* Bring in ---------------------------------------------------------------------------------------------------------- */
 
+/** None of the person's Whombats, the same list every time, while the move may not ask them. */
+const NO_WHOMBATS: readonly HomeMigrateWhombat[] = [];
+
 export function BringInScreen({ ctx }: { ctx: MoveCtx }) {
   const { here, o, w, m: mig } = ctx;
-  const { whombats, looking } = useMoveWhombats();
+  // The person's Whombats are asked for the folder only once the person picked a Home Assistant through one.
+  const look = useHomeMoveLook(here.box);
+  const found = useMoveWhombats();
+  const whombats = look.asked ? found.whombats : NO_WHOMBATS;
+  const looking = look.asked && found.looking;
   const overview = useHomeOverview(here.api);
   const bring = useHomeMoveBringIn(here.app, { whombats, looking, migration: mig, locale: o.locale ?? null });
   const p = bring.preview;
   const view = p ? homeMoveBringInView(p, overview.data, o) : null;
   const again = mig.takeOver !== null;
+  const version = here.state.phase === 'open' ? here.state.api : (here.version ?? null);
+  const file = homeMoveFileShown({
+    api: version,
+    role: ctx.role,
+    bytes: !!here.app?.callWithBytes,
+    preview: p,
+    held: bring.file.held,
+  });
   const submit = () =>
     bring.commit.mutate(undefined, {
       onSuccess: (out) => {
@@ -81,7 +104,7 @@ export function BringInScreen({ ctx }: { ctx: MoveCtx }) {
           <Button
             label={bring.commit.isPending ? w.bringIn.bringing : view.submit}
             size="lg"
-            busy={bring.commit.isPending || bring.reading}
+            busy={bring.commit.isPending || bring.reading || bring.file.busy}
             onPress={submit}
           />
         ) : null
@@ -119,9 +142,72 @@ export function BringInScreen({ ctx }: { ctx: MoveCtx }) {
           {view.routines ? <RowsCard icon="zap" card={view.routines} testID="home-move-routines" /> : null}
           <HomeImportOperationsNote answer={p} locale={o.locale ?? null} />
           <RowsCard icon="dash" card={view.leftOut} testID="home-move-left-out" />
+          {file ? (
+            <FilePart
+              file={bring.file}
+              locale={o.locale ?? null}
+              still={bring.commit.isPending || bring.reading}
+            />
+          ) : null}
         </>
       ) : null}
     </MoveFrame>
+  );
+}
+
+/**
+ * Home Assistant's configuration folder as a zip from this phone, quietly under what comes in: chosen with the
+ * system's file chooser, read by Home beside its own connection and shown. Nothing is brought in by choosing it.
+ */
+function FilePart({
+  file,
+  locale,
+  still,
+}: {
+  file: ReturnType<typeof useHomeMoveBringIn>['file'];
+  locale: string | null;
+  /** Bring in or a read is under way: nothing to choose meanwhile. */
+  still: boolean;
+}) {
+  const view = homeMoveFileView(file.state, locale);
+  const choose = async () => {
+    let source: HomeMoveFileSource | null = null;
+    try {
+      source = await (await import('./moveFilePick')).pickHomeMoveZip();
+    } catch {
+      // The chooser didn't open: nothing was chosen, and the page stays as it was.
+    }
+    if (source) file.choose(source);
+  };
+  const links = still ? null : (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 20 }}>
+      {view.choose ? (
+        <MoveLink
+          label={view.choose}
+          icon={FolderInput}
+          before
+          onPress={() => void choose()}
+          testID="home-move-file-choose"
+        />
+      ) : null}
+      {view.leaveOut ? (
+        <MoveLink
+          label={view.leaveOut}
+          icon={X}
+          before
+          onPress={file.leaveOut}
+          testID="home-move-file-leave-out"
+        />
+      ) : null}
+    </View>
+  );
+  return (
+    <View testID="home-move-file" style={{ gap: 6 }}>
+      <MoveQuiet icon={file.held ? FolderCheck : Folder} text={view.line} />
+      {view.busy ? <MoveReading text={view.busy} /> : null}
+      {view.problem ? <MoveNote warn icon={TriangleAlert} text={view.problem} /> : null}
+      {links}
+    </View>
   );
 }
 

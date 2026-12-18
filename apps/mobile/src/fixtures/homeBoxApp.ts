@@ -93,6 +93,7 @@ export function demoHomeDevice(whombatName = 'Home Whombat'): HomeDevice {
       handover: createFakeHandover({ scenario: 'ready', delayMs: 150 }),
       // Optional help for the reading lamp, off at first, for Mara as the owner; as slow as the rehearsal.
       assistance: createFakeAssistance({ scenario: 'ready', role: 'owner', delayMs: 150 }),
+      moveWhombat: { api: demoWhombatHomeApi(demoHomeApp(whombatName)), folder: demoHaFolder },
     },
   };
   return device;
