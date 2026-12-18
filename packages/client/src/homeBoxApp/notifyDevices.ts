@@ -11,12 +11,12 @@ import type { NotifyDeviceRow } from '@whombat/home-api/v2';
 import { fillWords, type HomeNotifyWords } from './words';
 
 /** The app a phone or browser gets a Home box's messages in, as the Home box knows it from its registration. */
-export type HomeNotifyDeviceApp = 'home' | 'whombat' | 'browser';
+export type HomeNotifyDeviceApp = NonNullable<NotifyDeviceRow['app']>;
 
 const APPS: readonly string[] = ['home', 'whombat', 'browser'] satisfies readonly HomeNotifyDeviceApp[];
 
 /** A row of `notify.devices`, with the app its registration names when the Home box says. */
-export type HomeNotifyDevice = NotifyDeviceRow & { app?: HomeNotifyDeviceApp };
+export type HomeNotifyDevice = NotifyDeviceRow;
 
 /** The app a row names; null when the Home box doesn't say, or names one this app doesn't know. */
 export function homeNotifyDeviceApp(device: Pick<HomeNotifyDevice, 'app'>): HomeNotifyDeviceApp | null {
