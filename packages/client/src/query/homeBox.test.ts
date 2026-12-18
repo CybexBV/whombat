@@ -219,6 +219,7 @@ describe('applyHomeBoxMessage — live cache patching and unpair cleanup', () =>
     const oddKey = homeBoxQueryKey('devices', { names: true });
     qc.setQueryData(pagedKey, { pages: [list], pageParams: [null] });
     qc.setQueryData(oddKey, list.rows);
+    qc.setQueryData(homeBoxQueryKey('devices', { for: 'empty' }), null);
     qc.setQueryData(homeBoxQueryKey('energy'), await api.call('energy', {}));
 
     const nextAt = '2026-12-12T14:36:00+01:00';

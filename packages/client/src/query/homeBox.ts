@@ -449,6 +449,7 @@ function patchValuesInCache(
     'homeBox',
     (d, key) => {
       const differs = key.query.differs === true;
+      if (d === null || typeof d !== 'object') return d;
       if (!('pages' in d)) return patchRows(d, differs);
       if (!Array.isArray(d.pages)) return d;
       const pages = d.pages.map((page) => patchRows(page, differs));
