@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { buildNumberOfVersion } from '@whombat/client/managed';
+import { brandColors } from '@whombat/tokens';
 import type { AndroidConfig } from 'expo/config-plugins';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -17,6 +18,7 @@ type Config = {
   version: string;
   android: {
     package: string;
+    adaptiveIcon: { backgroundColor: string };
     versionCode: number;
     intentFilters: {
       autoVerify: boolean;
@@ -112,6 +114,14 @@ function nativeConfig(product: string) {
 
 describe.each(variants)('$product build', ({ product, app, id, version }) => {
   const isHome = product === 'home';
+  it('uses burrow ink behind both Android launcher layers', () => {
+    expect(app.android.adaptiveIcon.backgroundColor).toBe(brandColors.ink);
+    expect(app.plugins).toContainEqual([
+      './plugins/with-launcher-icon.cjs',
+      expect.objectContaining({ background: brandColors.ink }),
+    ]);
+  });
+
   it('uses the same identity for push, Android, iOS and the matching widget group', async () => {
     try {
       vi.stubEnv('EXPO_PUBLIC_WHOMBAT_PRODUCT', product);

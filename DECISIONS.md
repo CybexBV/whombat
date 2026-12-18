@@ -35,7 +35,7 @@ decision gets a row in the section it belongs to.
 | LPA-20, LPA-21 | Offline alerts wait out our own outages and come once per account. (`link-per-account.md`) |
 | PAPP-01…PAPP-04 | Whombat and Whombat Home have separate phone apps and web entry points, with one Link plan and passkey. (`product-apps.md`) |
 | PAPP-05…PAPP-06 | Home owns household alerts and actions, and a person can choose to check issues or ask the assistant. (`product-apps.md`) |
-| PAPP-07 | Use the Whombat Home portrait for Home installs and household alerts. (`product-apps.md`) |
+| PAPP-07 | Both app icons use burrow ink behind their paper symbols. Home uses the house for installs and alerts. (`product-apps.md`) |
 | PAPP-08…PAPP-10 | Scope enrolment, sign-in links, downloads and release notes to the selected product. (`product-apps.md`) |
 | PAPP-11…PAPP-13 | Both web apps share sign-out and push delivery. Home uses one authenticated web tab for assisted setup and review. (`product-apps.md`) |
 | PAPP-14…PAPP-15 | Home links keep their page. A person can stop alerts for one app on a device and keep access. (`product-apps.md`) |

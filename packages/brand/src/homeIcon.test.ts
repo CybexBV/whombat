@@ -1,13 +1,12 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
-import { brandColors, councilRoomColors } from '@whombat/tokens';
+import { brandColors } from '@whombat/tokens';
 import { describe, expect, it } from 'vitest';
 import {
   HOME_ICON_RENDERS,
   HOME_LAUNCHER_DP,
   HOME_LAUNCHER_FILES,
   HOME_TILE_FRACTION,
-  type HomeIconPalette,
   homeIconSvg,
   homeLauncherForegroundXml,
   homeLauncherMonochromeXml,
@@ -23,12 +22,6 @@ import {
 const repoFile = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url));
 const repoDir = (path: string) => readdirSync(new URL(`../../../${path}`, import.meta.url));
 const STALE = 'stale: run `pnpm --filter @whombat/brand export-home-icons`';
-const PALETTE: HomeIconPalette = {
-  tile: councilRoomColors.light.wood,
-  mark: brandColors.paper,
-  ink: brandColors.ink,
-  paper: brandColors.paper,
-};
 
 /** Width, height and colour type of a PNG (2: RGB, 6: RGB with alpha). */
 function pngHeader(png: Buffer) {
@@ -66,7 +59,7 @@ function outlinePoints(): (readonly [number, number])[] {
 describe('Whombat Home icon', () => {
   it('has its generated files committed up to date', () => {
     expect(repoFile(HOME_LAUNCHER_FILES.foreground).toString(), STALE).toBe(
-      homeLauncherForegroundXml(PALETTE),
+      homeLauncherForegroundXml(brandColors),
     );
     expect(repoFile(HOME_LAUNCHER_FILES.monochrome).toString(), STALE).toBe(homeLauncherMonochromeXml());
     for (const render of HOME_ICON_RENDERS) {
@@ -91,21 +84,25 @@ describe('Whombat Home icon', () => {
     expect(found.sort(), STALE).toEqual(made.sort());
   });
 
-  it('shows Home’s portrait on the wood tile, unlike Whombat’s icon', () => {
-    const tile = homeIconSvg(HOME_ICON_RENDERS[0] as (typeof HOME_ICON_RENDERS)[number], PALETTE);
+  it('shows Home’s house on the same ink background as Whombat', () => {
+    const tile = homeIconSvg(HOME_ICON_RENDERS[0] as (typeof HOME_ICON_RENDERS)[number], brandColors);
     expect(tile).toContain(HOME_SYMBOL_PATH);
-    expect(tile).toContain(`fill="${PALETTE.tile}"`);
-    expect(homeLauncherForegroundXml(PALETTE)).toContain(HOME_SYMBOL_PATH);
-    expect(homeLauncherForegroundXml(PALETTE)).not.toContain(SYMBOL_PATH);
-    const home = cornerColor(repoFile('apps/mobile/assets/home-icon.png'));
-    expect(home).toBe(PALETTE.tile);
-    expect(home).not.toBe(cornerColor(repoFile('apps/mobile/assets/icon.png')));
+    expect(tile).toContain(`fill="${brandColors.ink}"`);
+    expect(homeLauncherForegroundXml(brandColors)).toContain(HOME_SYMBOL_PATH);
+    expect(homeLauncherForegroundXml(brandColors)).not.toContain(SYMBOL_PATH);
+    const whombat = cornerColor(repoFile('apps/mobile/assets/icon.png'));
+    expect(whombat).toBe(brandColors.ink);
+    for (const render of HOME_ICON_RENDERS) {
+      if (render.tile) {
+        for (const file of render.files) expect(cornerColor(repoFile(file)), file).toBe(whombat);
+      }
+    }
   });
 
   it('draws the small symbol where only the alpha counts', () => {
     const badge = HOME_ICON_RENDERS.find((r) => r.files.includes('apps/web/public/home-badge-96.png'));
     expect(badge?.files).toContain('apps/mobile/assets/home-notification-icon.png');
-    const svg = homeIconSvg(badge as (typeof HOME_ICON_RENDERS)[number], PALETTE);
+    const svg = homeIconSvg(badge as (typeof HOME_ICON_RENDERS)[number], brandColors);
     expect(svg).toContain(HOME_SYMBOL_SMALL_PATH);
     expect(svg).not.toContain('<rect');
     expect(homeLauncherMonochromeXml()).toContain(HOME_SYMBOL_SMALL_PATH);
