@@ -604,7 +604,7 @@ export interface LinkedWhombatClaim {
  * The claim of a linked Whombat nobody set up yet, as the account site runs it itself: the letters of the claim link
  * control gave (its address carries nothing else the claim needs), and how to reach the box: by its PeerId when control
  * names one, so its own address isn't needed; else, from an older control, at its own address. Null while Link doesn't
- * run, without a claim link, for a Whombat Home box (its claim travels in its door's address) and with no way to it.
+ * run, without a claim link, for a Whombat Home box (its own claim flow takes the claim link) and with no way to it.
  */
 export function linkedWhombatClaim(
   box: Pick<LinkedBox, 'device' | 'host' | 'state' | 'claimUrl' | 'peerId' | 'kind'>,

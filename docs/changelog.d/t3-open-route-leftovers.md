@@ -2,5 +2,5 @@
   invited can open your Whombat away from home.
 - Lists of your Whombats no longer show their web address.
 - A member whose passkey only works on the Whombat's old address can make one for app.whombat.com themselves.
-- [Home] Invitations and setting up a new Home box work away from home without the box's own address, and the apps
-  open your Home box through the quicker relay.
+- [Home] The apps open your Home box, accept its invitations and set up a new Home box through Whombat's quicker
+  relay.

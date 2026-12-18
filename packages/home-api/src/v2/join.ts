@@ -223,8 +223,6 @@ export const JoinFrame = z.discriminatedUnion('t', [
     code: InviteCode,
     joiner: Joiner,
     link: JoinLink.nullable(),
-    /** From 2.45: the unclaimed Home box's claim secret, carried inside Noise when claiming over the open route. */
-    claim: HomeClaimSecret.optional(),
   }),
   JoinDone,
   JoinRefused,
