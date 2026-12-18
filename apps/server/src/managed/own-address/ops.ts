@@ -3,8 +3,8 @@
  *
  * - `ownAddress.status {}` (any of the person's devices): the address, its certificate, the owner's switch and the
  *   certificate watch; null on a box without one.
- * - `ownAddress.reach.set {on}` (the person): “Reach my Whombat's page from anywhere”. Off, the box takes only the
- *   certificate authority's validations from the door, so renewals go on.
+ * - `ownAddress.reach.set {on}` (the person): Open from anywhere, in Network and access. Off, the box takes only the
+ *   certificate authority's validations from the door, so renewals go on, and no open streams through the relay.
  * - `ownAddress.check {label}` and `ownAddress.rename {label}`: kept for apps that still offer to change the address's
  *   name. Names are no longer chosen or changed (own-address.md OWA-56), so the box answers without asking control and
  *   changes nothing.

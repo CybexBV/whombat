@@ -139,7 +139,7 @@ export const applianceState = pgTable('appliance_state', {
    * it has false. True: it is claimed only on a page it served, joined without code pairing, and never reports the claim.
    */
   sharedRouteOff: boolean('shared_route_off'),
-  /** The owner's switch “Reach my Whombat's page from anywhere”: browsers through the door (on unless turned off). */
+  /** The owner's switch Open from anywhere: the door and the relay's open streams (on unless turned off). */
   ownAddressReach: boolean('own_address_reach').notNull().default(true),
   /** When the box was linked to the person's Whombat account by its code, and the account's email then. */
   accountLinkedAt: ts('account_linked_at'),

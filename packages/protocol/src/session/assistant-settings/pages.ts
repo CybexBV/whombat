@@ -89,7 +89,7 @@ export const SETTINGS_PAGES = {
   'appliance.network': {
     where: 'Settings → Network and access',
     path: 'settings?tab=appliance#network',
-    about: 'the cable and Wi-Fi, Whombat Link, Tailscale and the mail server',
+    about: 'the cable and Wi-Fi, Whombat Link, Open from anywhere, Tailscale and the mail server',
   },
   'appliance.hardware': {
     where: 'Settings → Voice and devices',
@@ -301,7 +301,7 @@ export const SETTINGS_PAGES_NL: Record<SettingsPageId, Pick<SettingsPage, 'where
   },
   'appliance.network': {
     where: 'Instellingen → Netwerk en toegang',
-    about: 'de kabel en Wi-Fi, Whombat Link, Tailscale en de mailserver',
+    about: 'de kabel en Wi-Fi, Whombat Link, Overal openen, Tailscale en de mailserver',
   },
   'appliance.hardware': {
     where: 'Instellingen → Spraak en apparaten',
