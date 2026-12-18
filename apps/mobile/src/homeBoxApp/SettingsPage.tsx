@@ -30,7 +30,6 @@ import { Card, LinkRow, Row } from '../managed/ui';
 import { homeBoxMe } from '../managed/useHomeBox';
 import type { RemoteHelpHere } from '../managed/useRemoteHelpHere';
 import { useAppNavigation } from '../navigation/hooks';
-import { IS_HOME } from '../product';
 import { PlaceSettingsCard } from '../screens/homeBox/HomeManageModals';
 import { HomeLearningSettings } from '../screens/homeBox/HomeTeaching';
 import { HouseholdSettingsPart } from '../screens/homeBox/HouseholdSettings';
@@ -47,7 +46,6 @@ import { HomeCameraAccessPart } from './CameraAccessPart';
 import { HomeConnectionLine } from './ConnectionLine';
 import { useHomeDevice } from './device';
 import { HomeAlarmSetupPart } from './HomeAlarmSetupPart';
-import { HomeAppAboutPart } from './HomeAppAboutPart';
 import { type HomeBoxHere, useHomeBoxScope } from './here';
 import { HomeMoveSettingsRow } from './moveOutside';
 import { HomeNotifyPart } from './NotifyPart';
@@ -58,6 +56,12 @@ import { UpdatesPart } from './UpdatesPart';
 import { useKeepHomeName } from './useKeepHomeName';
 import { HomeVoicePart, homeVoiceShown } from './VoicePart';
 import { HomeYouPart } from './YouPart';
+
+// The native version and installer belong only to the standalone Home app.
+const HomeAppAboutPart =
+  process.env.EXPO_PUBLIC_WHOMBAT_PRODUCT === 'home'
+    ? (require('./HomeAppAboutPart') as typeof import('./HomeAppAboutPart')).HomeAppAboutPart
+    : null;
 
 export function HomeBoxSettingsPage({ back }: { back?: string }) {
   const here = useHomeBoxScope();
@@ -186,7 +190,7 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
         </Card>
       ) : null}
       {/* The Home app's own version, What’s new in Whombat Home and privacy: the Whombat app has its own About. */}
-      {IS_HOME ? <HomeAppAboutPart /> : null}
+      {HomeAppAboutPart ? <HomeAppAboutPart /> : null}
     </SettingsPage>
   );
 }
