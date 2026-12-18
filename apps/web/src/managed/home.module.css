@@ -31,6 +31,11 @@
   outline-offset: 4px;
 }
 
+/* The logo's symbol alone, for a narrow bar that also holds the product switch (below). */
+.brandSymbol {
+  display: none;
+}
+
 .column {
   display: flex;
   flex-direction: column;
@@ -70,12 +75,15 @@
 
 .accountMenu {
   position: relative;
+  /* A long email gives way (it ends in “…”) before anything in the bar is pushed off the page. */
+  min-width: 0;
 }
 
 .accountButton {
   display: flex;
   align-items: center;
   gap: 9px;
+  max-width: 100%;
   min-height: 38px;
   padding: 4px 10px 4px 4px;
   border: 1px solid var(--line);
@@ -107,6 +115,7 @@
 }
 
 .chevron {
+  flex: none;
   color: var(--mut);
 }
 
@@ -880,5 +889,79 @@
   /* The account menu's rows take a whole finger on a phone. */
   .menuItem {
     min-height: 44px;
+  }
+}
+
+/*
+ * The bar of someone who uses both products holds the switch between them too. Where the full logo, the switch and the
+ * account no longer fit side by side, the logo keeps only its symbol (the switch beside it names both products; the
+ * link keeps its name), then the spacing tightens, and where even that is too wide the switch takes a row of its own.
+ * Each width is the widest the row needs, Sign in in Dutch included.
+ */
+@media (max-width: 539px) {
+  .topProductsHome .brandLockup {
+    display: none;
+  }
+
+  .topProductsHome .brandSymbol {
+    display: block;
+  }
+}
+
+@media (max-width: 479px) {
+  .topProducts .brandLockup {
+    display: none;
+  }
+
+  .topProducts .brandSymbol {
+    display: block;
+  }
+}
+
+@media (max-width: 399px) {
+  .topProducts {
+    gap: 8px;
+  }
+}
+
+@media (max-width: 359px) {
+  .topProductsSignIn {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    height: auto;
+    min-height: 56px;
+    padding-block: 8px;
+  }
+
+  .topProductsSignIn > nav {
+    order: 1;
+    flex: 1 0 100%;
+    margin: 0;
+  }
+
+  .topProductsSignIn > nav > a {
+    flex: 1;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 319px) {
+  .topProducts {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    height: auto;
+    min-height: 56px;
+    padding-block: 8px;
+  }
+
+  .topProducts > nav {
+    order: 1;
+    flex: 1 0 100%;
+    margin: 0;
+  }
+
+  .topProducts > nav > a {
+    flex: 1;
+    justify-content: center;
   }
 }
