@@ -84,7 +84,7 @@ import {
   clearBoxBrowserCache,
   warmBrowserCacheKey,
   wipeAllBrowserCache,
-} from './browserCache';
+} from './browserCacheWipe';
 import { WEB_CLIENT } from './connect';
 import {
   deleteEndpointKey,

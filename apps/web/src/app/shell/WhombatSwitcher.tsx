@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { WhombatLogo } from '@whombat/brand/logo';
-import { homeBoxAppWords } from '@whombat/client/home-box-app';
 import {
   ADD_PAGE_PATH,
   accountSiteUrl,
@@ -22,20 +21,21 @@ import {
 } from '@whombat/client/unified';
 import { LayoutGrid, Plus } from 'lucide-react';
 import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useHomeFrameAccount } from '../../features/homeBoxApp/frameAccount';
 import {
   useHomeBoxEntries,
   useHomeFrameSwitch,
   useHomeHub,
+  useHomeSeen,
+  useHomeWaiting,
   useOpenHomeBox,
-} from '../../features/homeBoxApp/context';
-import { useHomeFrameAccount } from '../../features/homeBoxApp/frameAccount';
-import { useHomeSeen, useHomeWaiting } from '../../features/homeBoxApp/HomeBoxMenuRows';
+} from '../../features/homeBoxApp/homeHubContext';
 import { HOME_ADD_PATH } from '../../features/homeBoxApp/homeOnlyPath';
 import type { UnifiedSwitch } from '../../features/unified/unifiedSwitch';
 import { markAgentOf, WhombatMark } from '../../features/unified/WhombatMark';
 import { BOX_MENU_TEXT, SWITCHER_COPY } from '../../i18n/clientWords/managed';
 import { useWebI18n } from '../../i18n/provider';
-import { useAppServices, useManaged } from '../providers';
+import { useAppServices, useManaged } from '../appServicesContext';
 import styles from './AssistantSidebar.module.css';
 import { useAppBadge } from './appBadge';
 import { type MenuAct, NameMenu } from './NameMenu';
@@ -229,8 +229,6 @@ function OneWhombatMenu({ burrowName, homeBox }: { burrowName: string; homeBox: 
   const openHomeBox = useOpenHomeBox();
   const navigate = useNavigate();
   const homes = useHomesInput();
-  const words = homeBoxAppWords(locale);
-  // Whombat Home on the account site (`/homebox/<key>`): its pages, its own Add.
   const siteAccount = useHomeFrameAccount();
   const homeSite = !managed && siteAccount !== null;
   const whombat = managed?.applianceName ?? burrowName;
@@ -275,7 +273,7 @@ function OneWhombatMenu({ burrowName, homeBox }: { burrowName: string; homeBox: 
                   ]
                 : []),
               {
-                label: menu.actions.manage ?? words.session.openWhombats,
+                label: menu.actions.manage ?? unifiedWords(locale).switcher.manageHomes,
                 icon: LayoutGrid,
                 act: () => void navigate({ to: '/' }),
                 hook: 'home-only-whombats',

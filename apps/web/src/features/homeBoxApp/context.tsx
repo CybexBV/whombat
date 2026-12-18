@@ -5,7 +5,6 @@
  * serves both. The Home box's reads live in a query cache of its own, dropped when the person leaves it.
  */
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useMatch, useNavigate } from '@tanstack/react-router';
 import type { HomeBoxApi } from '@whombat/client/home-box';
 import { HOME_BOX_STATUS_KEY } from '@whombat/client/home-box/react';
 import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
@@ -27,23 +26,31 @@ import {
   seedHomeStartSnapshot,
 } from '@whombat/client/home-box-app';
 import { useHomeConnectionState, useHomeLive } from '@whombat/client/home-box-app/react';
-import { QUERY_ROOT } from '@whombat/client/query';
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useAppServicesOrNull } from '../../app/appServicesContext';
 import {
-  createContext,
-  type ReactNode,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react';
-import { useAppServices, useAppServicesOrNull } from '../../app/providers';
-import type { ManagedContext } from '../../app/services';
-import type { UnifiedSwitch } from '../unified/unifiedSwitch';
+  HomeFrameSwitchProvider,
+  HomeHubProvider,
+  homeBoxOpener,
+  useHomeBoxEntries,
+  useHomeBurrow,
+  useHomeFrameSwitch,
+  useHomeHub,
+  useOpenHomeBox,
+} from './homeHubContext';
 import type { HomeBoxHub } from './hub';
 import { clearWebHomeStartSnapshot, loadWebHomeStartSnapshot, saveWebHomeStartSnapshot } from './startCache';
+
+export {
+  HomeFrameSwitchProvider,
+  HomeHubProvider,
+  homeBoxOpener,
+  useHomeBoxEntries,
+  useHomeBurrow,
+  useHomeFrameSwitch,
+  useHomeHub,
+  useOpenHomeBox,
+};
 
 export interface HomeBoxHere {
   box: string;
@@ -111,87 +118,15 @@ export function useHomeAssistance(): HomeAssistanceSource | null {
 /** The Home screens' calls: the open Home box's, else the Whombat's own Home. */
 export function useHomeApi(): HomeBoxApi {
   const here = useHomeBoxHere();
-  const { homeBox } = useAppServices();
-  return here?.api ?? homeBox;
+  const services = useAppServicesOrNull();
+  if (here) return here.api;
+  if (!services) throw new Error('useHomeApi must be used inside HomeBoxProvider or <Providers>');
+  return services.homeBox;
 }
 
 /** Where Home's pages start: `/homebox/<key>` in a shared Home box, `/home` on a Whombat's own Home. */
 export function useHomeBase(): string {
   return useHomeBoxHere()?.base ?? '/home';
-}
-
-/** The open Whombat's burrow, where there is one: the Home box's pages aren't inside a Whombat's. */
-export function useHomeBurrow(): string {
-  const match = useMatch({ from: '/_burrow', shouldThrow: false }) as
-    | { context?: { burrow?: string } }
-    | undefined;
-  const { burrowMemory } = useAppServices();
-  return match?.context?.burrow ?? burrowMemory.get() ?? '';
-}
-
-/** The app's Home boxes service, or null where there is none. */
-export function useHomeHub(): HomeBoxHub | null {
-  return useAppServicesOrNull()?.homeBoxes ?? null;
-}
-
-const HomeFrameSwitchContext = createContext<UnifiedSwitch | null>(null);
-
-/**
- * Around a Home box's own pages on app.whombat.com: the person's Whombats as the app holds them, so the name's menu
- * there lists them (and its way back goes to them). Absent where the app holds none.
- */
-export const HomeFrameSwitchProvider = HomeFrameSwitchContext.Provider;
-
-/** The person's Whombats around a Home box's own pages, or null where the app holds none. */
-export function useHomeFrameSwitch(): UnifiedSwitch | null {
-  return useContext(HomeFrameSwitchContext);
-}
-
-/**
- * Where a Home box's pages open from the page the person is on (`docs/decisions/home.md`): a Home box works on its own,
- * so it always opens on its own pages at `/homebox/<key>`, never inside a Whombat's. `app` the app opens them (the
- * hosted app holding the person's Whombats, which leaves the Whombat's pages for them); `here` this page's own router
- * has them (the Home box's own pages already, or a page that holds one Whombat at its own address).
- */
-export function homeBoxOpener(managed: Pick<ManagedContext, 'unified' | 'page'> | null): 'app' | 'here' {
-  if (!managed) return 'here';
-  return managed.unified || managed.page?.kind !== 'box' ? 'app' : 'here';
-}
-
-/** Opens a Home box's own pages (`rest`: a page under it, `/people`), as `homeBoxOpener` says. */
-export function useOpenHomeBox(): (box: string, rest?: string) => void {
-  const navigate = useNavigate();
-  const services = useAppServices();
-  return useCallback(
-    (box: string, rest = '') => {
-      const hub = services.homeBoxes;
-      const managed = services.managed;
-      if (homeBoxOpener(managed) === 'here') {
-        void navigate({ to: homeBoxPath(box, rest) } as never);
-        return;
-      }
-      if (hub && managed?.unified) {
-        hub.open(box, rest);
-        return;
-      }
-      // The hosted app holding one Whombat: its pages are this Whombat's, so the app itself goes to the Home box's.
-      window.history.pushState(null, '', homeBoxPath(box, rest));
-      window.dispatchEvent(new Event('whombat:navigate'));
-    },
-    [navigate, services],
-  );
-}
-
-const NO_ENTRIES: readonly HomeBoxEntry[] = [];
-const nothing = () => () => {};
-
-/** The person's Home boxes, kept current. */
-export function useHomeBoxEntries(hub: HomeBoxHub | null): readonly HomeBoxEntry[] {
-  return useSyncExternalStore(
-    hub ? hub.subscribe : nothing,
-    () => hub?.entries() ?? NO_ENTRIES,
-    () => hub?.entries() ?? NO_ENTRIES,
-  );
 }
 
 /**
@@ -220,7 +155,7 @@ export function HomeBoxProvider({
   const [hydrated, setHydrated] = useState(() =>
     qc
       .getQueryCache()
-      .findAll({ queryKey: [QUERY_ROOT, 'homeBox'] })
+      .findAll({ queryKey: [HOME_BOX_STATUS_KEY[0], 'homeBox'] })
       .some((q) => q.state.data !== undefined),
   );
   const [hydratedApi, setHydratedApi] = useState<HomeApiVersion | null>(null);
@@ -266,7 +201,7 @@ export function HomeBoxProvider({
     if (state.phase === 'open' && !wasOpen) {
       const openNow = openNowRef.current ?? Date.now();
       void qc.invalidateQueries({
-        queryKey: [QUERY_ROOT, 'homeBox'],
+        queryKey: [HOME_BOX_STATUS_KEY[0], 'homeBox'],
         predicate: (query) => (query.state.dataUpdatedAt ?? 0) < openNow,
       });
     }
@@ -334,7 +269,7 @@ export function HomeBoxProvider({
       const key = event.query.queryKey;
       if (
         Array.isArray(key) &&
-        key[0] === QUERY_ROOT &&
+        key[0] === HOME_BOX_STATUS_KEY[0] &&
         key[1] === 'homeBox' &&
         typeof key[2] === 'object' &&
         key[2] !== null &&

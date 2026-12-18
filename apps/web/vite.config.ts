@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { buildNumberOfVersion } from '../../packages/client/src/managed/build';
 import { bootPreload } from './boot-preload';
+import { codeSplitting, splitChunkName } from './code-splitting';
 import { fixtureChunks } from './fixture-chunks';
 import { hostedHardening, sandboxHeaders } from './hosted';
 import { precompress } from './precompress';
@@ -44,59 +45,7 @@ export function themeNoFlash(): Plugin {
   };
 }
 
-const NODE_MODULES = (names: string) => new RegExp(`[\\\\/]node_modules[\\\\/](?:${names})[\\\\/]`);
-
-/**
- * Chunks (docs/decisions/web-efficiency.md). The libraries change only when a dependency or the contracts move, so
- * each is a chunk of its own the browser keeps across app releases: React, the router, the query cache, zod, the
- * contracts (`@whombat/core`, `@whombat/protocol`) and the canvas editor's (canvases only). Everything else the first
- * page runs (`isBoot`: what `src/main.tsx` and the page's root import without waiting) is one `app` chunk; the
- * screens are lazy routes, and what several of them share is merged into chunks of at least 20 kB. Only the first
- * page's code goes in `app` and `contracts`, so a merge never brings a screen's code into what the page preloads; the
- * contracts the screens alone use are `contracts-more`.
- */
-export function codeSplitting(isBoot: (id: string) => boolean) {
-  const contracts = /[\\/]packages[\\/](?:core|protocol)[\\/]src[\\/]/;
-  return {
-    groups: [
-      { name: 'react', test: NODE_MODULES('react|react-dom|scheduler'), priority: 40 },
-      {
-        name: 'router',
-        test: NODE_MODULES('@tanstack[\\\\/](?:react-router|router-core|history|react-store|store)'),
-        priority: 40,
-      },
-      { name: 'query', test: NODE_MODULES('@tanstack[\\\\/](?:query-core|react-query)'), priority: 40 },
-      { name: 'zod', test: NODE_MODULES('zod'), priority: 40 },
-      // Stable crypto/transport and icon libraries rarely change across releases; keep them separately cached.
-      {
-        name: 'crypto',
-        test: NODE_MODULES(
-          '@noble|@libp2p|@chainsafe|multiformats|uint8arrays|fflate|it-[a-z-]+|cborg|protons-runtime|@scure',
-        ),
-        priority: 38,
-      },
-      { name: 'icons', test: NODE_MODULES('lucide-react'), priority: 38 },
-      // The contracts are workspace packages: their sources under packages/.
-      { name: 'contracts', test: (id: string) => contracts.test(id) && isBoot(id), priority: 30 },
-      { name: 'contracts-more', test: (id: string) => contracts.test(id) && !isBoot(id), priority: 30 },
-      // The canvas editor's libraries (Tiptap, ProseMirror, Yjs, Hocuspocus): only canvases load them.
-      {
-        name: 'editor',
-        test: NODE_MODULES('@tiptap|prosemirror-[a-z-]+|yjs|y-protocols|lib0'),
-        priority: 30,
-      },
-      // `isBoot` holds everything the roots import already; only Vite's helpers would come along otherwise.
-      { name: 'app', test: isBoot, includeDependenciesRecursively: false, priority: 20 },
-      {
-        name: 'shared',
-        minShareCount: 2,
-        entriesAware: true,
-        entriesAwareMergeThreshold: 20_000,
-        priority: 10,
-      },
-    ],
-  };
-}
+export { codeSplitting, splitChunkName };
 
 /**
  * The modules the first page runs: `roots` and everything they import statically, read from the module graph once it
@@ -125,8 +74,6 @@ export function bootModules(roots: readonly string[]): { plugin: Plugin; has: (i
   // all of `app` before it knows which page it is.
   return { plugin, has: (id) => !id.startsWith('\0') && modules.has(id) };
 }
-
-const sharedName = (name: string | undefined) => (name?.startsWith('shared~') ? 'shared' : null);
 
 const APP_PACKAGE = fileURLToPath(new URL('./package.json', import.meta.url));
 const FIXTURE_MODE = fileURLToPath(new URL('./src/app/fixtureMode.ts', import.meta.url));
@@ -356,9 +303,9 @@ export default defineConfig(({ mode, command }) => {
           // then a module can run before one it reads from: a blank page (`styles` still undefined). Rolldown then
           // keeps every module running in source order, for about 4% more gzip (docs/app/decisions/web-efficiency.md).
           strictExecutionOrder: true,
-          // Shared chunks are named after every screen that uses them; `shared-<hash>` is enough.
-          chunkFileNames: (chunk) => `assets/${sharedName(chunk.name) ?? '[name]'}-[hash].js`,
-          assetFileNames: (asset) => `assets/${sharedName(asset.names[0]) ?? '[name]'}-[hash][extname]`,
+          // `entriesAware` chunks are named after every entry that uses them; `<group>-<hash>` keeps tar paths short.
+          chunkFileNames: (chunk) => `assets/${splitChunkName(chunk.name) ?? '[name]'}-[hash].js`,
+          assetFileNames: (asset) => `assets/${splitChunkName(asset.names[0]) ?? '[name]'}-[hash][extname]`,
         },
       },
     },

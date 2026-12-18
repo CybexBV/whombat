@@ -33,14 +33,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AuthLayout } from '../app/auth/AuthLayout';
 import { Button } from '../components/Button';
 import { StatusDot } from '../components/StatusDot';
-import { HOME_KEY_SLOT, readWebOwnHomeBoxes } from '../features/homeBoxApp/stores';
-import { webHomePersonalSignIn } from '../features/homeBoxApp/webHub';
+import { HOME_KEY_SLOT, peekWebOwnHomeBoxes } from '../features/homeBoxApp/ownHomesPeek';
 import { COPY } from '../i18n/managed';
 import { useWebI18n } from '../i18n/provider';
 import { type ConnectTarget, type ManagedEnvironment, WEB_CLIENT } from './connect';
-import type { HostedOpenIntent } from './HostedDirectEnroll';
+import type { HostedOpenIntent } from './hostedOpenIntent';
 import { browserLabel, type EndpointKey, loadOrCreateEndpointKey } from './keys';
 import { webStartPath } from './lastBox';
+import { lazyWebHomePersonalSignIn } from './lazyHomePasskey';
 import styles from './managed.module.css';
 import { PASSKEYS } from './passkeyEnv';
 import { PERSONAL_LIST } from './personalPasskey';
@@ -296,7 +296,7 @@ export async function openAllWithPersonalPasskey(input: {
     endpoint: { peerId: touchKey.peerId, label: browserLabel(), platform: 'web' as const },
     openEnroll: (target: { appliance: string; host: string | null }) =>
       openWebPersonalEnroll(input.env, input.keyPair, input.registry, target),
-    home: webHomePersonalSignIn(touchKey.identity),
+    home: lazyWebHomePersonalSignIn(touchKey.identity),
     // The sign-in tells the list's boxes apart by what this browser was let in to itself.
     whombats: input.registry.list().map((a) => a.peerId),
     ...(input.scope && { scope: input.scope }),
@@ -415,7 +415,7 @@ export function WebPersonalResultScreen({
 export function nameOfBox(registry: ApplianceRegistry, peer: string): string | null {
   return (
     registry.list().find((a) => a.peerId === peer)?.name ??
-    readWebOwnHomeBoxes().find((b) => b.box === peer)?.name ??
+    peekWebOwnHomeBoxes().find((b) => b.box === peer)?.name ??
     null
   );
 }

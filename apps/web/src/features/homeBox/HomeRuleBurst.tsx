@@ -14,7 +14,7 @@ import { TriangleAlert } from 'lucide-react';
 import { useId } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
-import { useLocaleWords } from '../../i18n/words';
+import { useLocaleWords } from '../../i18n/localeWords';
 import b from './HomeRuleBurst.module.css';
 import x from './HomeRules.module.css';
 import styles from './HomeSection.module.css';

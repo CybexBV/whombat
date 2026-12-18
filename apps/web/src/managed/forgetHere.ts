@@ -3,7 +3,7 @@
  * its held links and its push handle. The Whombat itself and the account are untouched.
  */
 import { type ApplianceRegistry, forgetAppliance } from '@whombat/client/managed';
-import { browserStorageScope, clearBoxBrowserCache } from './browserCache';
+import { browserStorageScope, clearBoxBrowserCache } from './browserCacheWipe';
 import { forgetHeldFor } from './held';
 import { localPushStore } from './webPush';
 

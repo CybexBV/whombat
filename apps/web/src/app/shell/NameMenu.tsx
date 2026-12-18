@@ -21,7 +21,7 @@ import {
 import { type KeyboardEvent, type ReactNode, useId, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
-import { HomeRowMark } from '../../features/homeBoxApp/HomeBoxMenuRows';
+import { HomeRowMark } from '../../features/homeBoxApp/homeHubContext';
 import { labelWithAgent, type MarkAgent, WhombatMark } from '../../features/unified/WhombatMark';
 import styles from './AssistantSidebar.module.css';
 

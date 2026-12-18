@@ -24,7 +24,7 @@ import { useHomeCompareMap, useHomeMapping } from '@whombat/client/home-box/reac
 import { type ReactNode, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useToast } from '../../components/Toast';
-import { useLocaleWords } from '../../i18n/words';
+import { useLocaleWords } from '../../i18n/localeWords';
 import { useHomeApi } from '../homeBoxApp/context';
 import styles from './HomeSection.module.css';
 import s from './HomeSetup.module.css';

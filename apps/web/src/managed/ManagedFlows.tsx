@@ -8,12 +8,12 @@ import {
   openDecision,
   recoverAppliance,
 } from '@whombat/client/managed';
-import { useDirectoryEntry } from '@whombat/client/managed/react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { COPY } from '../i18n/managed';
 import type { ManagedEnvironment } from './connect';
 import { browserLabel, type EndpointKey } from './keys';
+import { useDirectoryEntry } from './managedHooks';
 import {
   ConnectionGate,
   type IdentityStop,

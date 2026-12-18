@@ -1,4 +1,3 @@
-import { homeBoxPath } from '@whombat/client/home-box-app';
 import {
   type ApplianceRegistry,
   type ControlSession,
@@ -21,33 +20,33 @@ import {
   HOME_JOIN_PATH,
   HOME_LIST_PATH,
   HOME_MOBILE_PATH,
+  homeBoxUrl,
   isHomeOnlyPath,
   openedFromHome,
 } from '../features/homeBoxApp/homeOnlyPath';
-import { AccountMobilePage } from '../features/mobile';
 import { isAllPath } from '../features/unified/allContext';
-import { UnifiedApp } from '../features/unified/UnifiedApp';
 import { COPY } from '../i18n/managed';
 import { useWebI18n } from '../i18n/provider';
-import { AccountPasskeySection } from './AccountPasskey';
-import { wipeAllBrowserCache } from './browserCache';
+import { wipeAllBrowserCache } from './browserCacheWipe';
 import type { DirectEnvironment, ManagedEnvironment } from './connect';
 import { forgetOnThisBrowser } from './forgetHere';
-import { AccountFlow, HomeFlow } from './Home';
 import { HomeOnlyFramed, siteHomeAccount } from './HomeOnlyFramed';
-import {
-  AccountFreeEntryScreen,
-  findEnrolledForIntent,
-  HostedDirectEnroll,
-  type HostedOpenIntent,
-  parseHostedOpenIntent,
-} from './HostedDirectEnroll';
 import { forgetHeld } from './held';
+import { findEnrolledForIntent, type HostedOpenIntent, parseHostedOpenIntent } from './hostedOpenIntent';
 import type { EndpointKey } from './keys';
-import { LinkCodeFlow } from './LinkAccount';
 import { webHomeAtOpen, whombatStartPath } from './lastBox';
-import { PasskeyMigrationPage } from './migration/PasskeyMigrationPage';
-import { StartProductChoiceIfBoth } from './ProductSwitch';
+import {
+  AccountFlow,
+  AccountFreeEntryScreen,
+  AccountMobilePage,
+  AccountPasskeySection,
+  HomeFlow,
+  HostedDirectEnroll,
+  LinkCodeFlow,
+  PasskeyMigrationPage,
+  StartProductChoiceIfBoth,
+  UnifiedApp,
+} from './lazyManaged';
 import { PERSONAL_LIST } from './personalPasskey';
 import { reconcileLinkBoxes } from './reconcileLinkBoxes';
 import { DeleteAccountScreen } from './screens';
@@ -587,7 +586,7 @@ export function accountRoute({
         {...(env.billingRedirectOrigins && { billingRedirectOrigins: env.billingRedirectOrigins })}
         onAccount={() => navigate(fromHome ? HOME_ENTRY_PATH : '/')}
         {...(onOpenBox && { onOpenBox })}
-        onOpenHome={(box) => navigate(homeBoxPath(box))}
+        onOpenHome={(box) => navigate(homeBoxUrl(box))}
         onInvite={() => navigate(HOME_JOIN_PATH)}
         onPhone={() => navigate(fromHome ? HOME_MOBILE_PATH : '/mobile')}
       />

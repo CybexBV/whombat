@@ -42,9 +42,9 @@ import {
   Zap,
 } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useAppServices } from '../../app/providers';
+import { useManaged } from '../../app/appServicesContext';
 import side from '../../app/shell/AssistantSidebar.module.css';
-import { ShellLayout } from '../../app/shell/ShellLayout';
+import { ShellFrame } from '../../app/shell/ShellFrame';
 import { WhombatSwitcher } from '../../app/shell/WhombatSwitcher';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
@@ -74,20 +74,20 @@ export function HomeBoxShell() {
   const hub = useHomeHub();
   const entries = useHomeBoxEntries(hub);
   const entry = entries.find((e) => e.box === box) ?? null;
-  const services = useAppServices();
+  const managed = useManaged();
   const { tag } = useWebI18n();
   const w = homeBoxAppWords(tag);
   // Inside a Whombat's pages on app.whombat.com: the app opens the Home box's own pages at this address instead.
-  const handOver = homeBoxOpener(services.managed) === 'app';
+  const handOver = homeBoxOpener(managed) === 'app';
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   useEffect(() => {
     if (!handOver) return;
     const base = homeBoxPath(box);
     const rest = (pathname.startsWith(base) ? pathname.slice(base.length) : '') + window.location.search;
-    if (hub && services.managed?.unified) hub.open(box, rest);
+    if (hub && managed?.unified) hub.open(box, rest);
     else window.dispatchEvent(new Event('whombat:navigate'));
-  }, [handOver, hub, box, pathname, services.managed]);
+  }, [handOver, hub, box, pathname, managed]);
 
   const connection = useMemo(() => (hub && entry ? hub.connection(entry.box) : null), [hub, entry]);
   const name = entry ? homeBoxName(entry) : w.nav.home;
@@ -124,7 +124,7 @@ export function HomeBoxShell() {
       <Notice tone="bad" line={w.session.notFound} />
     );
   return (
-    <ShellLayout
+    <ShellFrame
       sidebar={
         <HomeBoxSidebar
           box={box}
@@ -155,7 +155,7 @@ export function HomeBoxShell() {
         <Notice tone="bad" line={w.session.notFound} />
       )}
       {household ? <HouseholdTabs base={base} pathname={pathname} /> : null}
-    </ShellLayout>
+    </ShellFrame>
   );
 }
 

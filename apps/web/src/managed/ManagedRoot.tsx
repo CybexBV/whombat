@@ -63,7 +63,6 @@ import {
   WHATS_NEW_PATH,
   withConnectError,
 } from '@whombat/client/managed';
-import { useDirectoryEntry, useLeaveWhenGone, useOpenWhenLetIn } from '@whombat/client/managed/react';
 import { type ApplianceSession, type ConnectionState, createSecureSession } from '@whombat/client/session';
 import { managedGoogleRedirectPath } from '@whombat/core/domain';
 import type { AppProduct } from '@whombat/protocol/session';
@@ -83,19 +82,17 @@ import {
   openedFromHome,
   withFromHome,
 } from '../features/homeBoxApp/homeOnlyPath';
-import { webHomePersonalSignIn } from '../features/homeBoxApp/webHub';
 import { isAllPath } from '../features/unified/allContext';
 import { PASSKEY_COPY } from '../i18n/clientWords/managed';
 import { COPY, connectingTitle, finishingText } from '../i18n/managed';
 import { useWebI18n, WebI18nProvider } from '../i18n/provider';
-import { ApplianceApp } from './ApplianceApp';
-import { wipeAllBrowserCache } from './browserCache';
+import { wipeAllBrowserCache } from './browserCacheWipe';
 import { ClaimFlow } from './ClaimFlow';
 import { type ManagedEnvironment, WEB_CLIENT } from './connect';
 import { forgetOnThisBrowser } from './forgetHere';
 import { HomeOnlyFramed } from './HomeOnlyFramed';
-import { findEnrolledForIntent, type HostedOpenIntent, parseHostedOpenIntent } from './HostedDirectEnroll';
 import { forgetHeld, held } from './held';
+import { findEnrolledForIntent, type HostedOpenIntent, parseHostedOpenIntent } from './hostedOpenIntent';
 import {
   browserLabel,
   deleteEndpointKey,
@@ -107,8 +104,10 @@ import { registryAgents } from './knownAgents';
 import { noteWebLastBox, webHomeAtOpen, webHomeAtStart, webStartPath, whombatStartPath } from './lastBox';
 import {
   AccountMobilePage,
+  ApplianceApp,
   BringBackFlow,
   cloudSessionCache,
+  DeepLinkFlow,
   DemoWorld,
   HomeEntry,
   HomeFlow,
@@ -116,11 +115,13 @@ import {
   LEGAL_PATHS,
   LinkSignedOutScreen,
   LinkWhombatScreen,
+  lazyWebHomePersonalSignIn,
   PhoneLinkPage,
   PublicMobilePage,
+  RecoverFlow,
   WhatsNewPage,
 } from './lazyManaged';
-import { DeepLinkFlow, RecoverFlow } from './ManagedFlows';
+import { useDirectoryEntry, useLeaveWhenGone, useOpenWhenLetIn } from './managedHooks';
 import { PASSKEY_NUDGE, PASSKEYS, webAuthnExists } from './passkeyEnv';
 import { signInFailure } from './passkeys';
 import { PERSONAL_LIST } from './personalPasskey';
@@ -335,7 +336,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
             openEnroll: (t) => openEnrollSession(env, { ...t, key: endpointKey }),
             openPersonalEnroll: (t) => openWebPersonalEnroll(env, endpointKey, activeReg(), t),
             // The list's Home boxes open with the same touch, at their own addresses.
-            personalHome: webHomePersonalSignIn(endpointKey.identity),
+            personalHome: lazyWebHomePersonalSignIn(endpointKey.identity),
             // Only once the Whombat is asked: until then the screen that started it says what fails.
             onStep: (step, appliance) => {
               if (step === 'signing_in') picked = true;

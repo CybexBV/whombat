@@ -10,8 +10,6 @@
  * that carries the session. The Home pages are Whombat Home's own screens, reading the Home box through its session.
  */
 import { type AnyRoute, createRoute, notFound, redirect, useSearch } from '@tanstack/react-router';
-import { HOME_TABS } from '@whombat/client/home-box/api';
-import { homeBoxPath } from '@whombat/client/home-box-app';
 import {
   HomeAlertScreen,
   HomeAssistanceScreen,
@@ -30,9 +28,10 @@ import {
 } from '../../app/routing/lazyScreens';
 import { useSearchUpdate } from '../../app/routing/navigation';
 import type { HomeSearch, HomeView } from '../homeBox/homeParts';
-import { homeTabOf, validateHomeSearch } from '../homeBox/search';
-import { useHomeBurrow } from './context';
+import { homeTabOf, isHomeTab, validateHomeSearch } from '../homeBox/search';
 import { moveSearchOf } from './HomeMigrateSearch';
+import { useHomeBurrow } from './homeHubContext';
+import { homeBoxUrl } from './homeOnlyPath';
 
 function HomeBoxPage({ view }: { view: HomeView }) {
   const burrow = useHomeBurrow();
@@ -212,7 +211,7 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     path: 'bring-in',
     beforeLoad: ({ params }) => {
       const { box } = params as { box: string };
-      throw redirect({ href: homeBoxPath(box, '/migrate'), replace: true });
+      throw redirect({ href: homeBoxUrl(box, '/migrate'), replace: true });
     },
   });
 
@@ -257,7 +256,7 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     path: 'dashboards/bring-in',
     beforeLoad: ({ params }) => {
       const { box } = params as { box: string };
-      throw redirect({ href: homeBoxPath(box, '/dashboards'), replace: true });
+      throw redirect({ href: homeBoxUrl(box, '/dashboards'), replace: true });
     },
   });
 
@@ -285,7 +284,7 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     validateSearch: validateHomeSearch,
     beforeLoad: ({ params }) => {
       const { tab: name } = params as { box: string; tab: string };
-      if (!(HOME_TABS as readonly string[]).includes(name)) throw notFound();
+      if (!isHomeTab(name)) throw notFound();
     },
     component: withScreens([HomeSectionScreen], function HomeBoxTabRoute() {
       const { tab: name } = tab.useParams() as { tab: string };
@@ -318,7 +317,7 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     path: 'automations/switch-over',
     beforeLoad: ({ params }) => {
       const { box } = params as { box: string };
-      throw redirect({ href: homeBoxPath(box, '/migrate'), replace: true });
+      throw redirect({ href: homeBoxUrl(box, '/migrate'), replace: true });
     },
   });
 

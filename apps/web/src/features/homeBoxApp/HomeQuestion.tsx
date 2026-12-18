@@ -23,7 +23,7 @@ import {
 } from '@whombat/client/home-box-app/react';
 import { chatThreadHref } from '@whombat/core';
 import { useState, useSyncExternalStore } from 'react';
-import { useAppServices } from '../../app/providers';
+import { useAppServices, useAppServicesOrNull } from '../../app/appServicesContext';
 import { Button } from '../../components/Button';
 import { Modal, ModalTitle } from '../../components/Modal';
 import { useWebI18n } from '../../i18n/provider';
@@ -142,19 +142,20 @@ export function HomeAsk({ start }: { start: HomeAskStart }) {
  */
 export function useHomeAskChats(here: HomeBoxHere) {
   const navigate = useNavigate();
-  const { managed, session, queries, queryClient } = useAppServices();
+  const services = useAppServicesOrNull();
   const { hub } = here;
   // A Whombat's own page has the same router for Home and Chat and no pool. Read its own cache
   // here, never put a Whombat's identity into the Home page's separate query cache.
-  const local = managed?.page?.kind === 'box' && !managed.unified ? managed : null;
+  const local =
+    services?.managed?.page?.kind === 'box' && !services.managed.unified ? services.managed : null;
   const sources = (): readonly HomeChatSource[] => {
-    if (!local) return hub.assistantSources?.() ?? [];
-    const me = queryClient.getQueryData(queries.me.get().queryKey);
-    if (me?.memberships[0]?.role !== 'owner' || session.state().status !== 'open') return [];
+    if (!local || !services) return hub.assistantSources?.() ?? [];
+    const me = services.queryClient.getQueryData(services.queries.me.get().queryKey);
+    if (me?.memberships[0]?.role !== 'owner' || services.session.state().status !== 'open') return [];
     return [
       {
         device: local.applianceId,
-        session,
+        session: services.session,
         owner: true,
         name: local.applianceName ?? local.applianceFingerprint,
       },
