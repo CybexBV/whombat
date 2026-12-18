@@ -597,7 +597,10 @@ person’s authorized boxes. The shared model in `packages/client/src/unified/bo
 The web can show health over the person’s own sessions, including joins, backups and a pause at home.
 The web service worker routes taps to the box that sent the notification. Each phone app counts its own
 notifications by sender. An iPhone gets a fixed Home alert title from Link when a Home alert has no preview.
-The box name stays on the device.
+The box name stays on the device. A Home box at 2.44 names each known app in the person's own list of
+notification destinations. It sends neither tokens nor provider handles in the list. An installation of the
+combined app can still receive alerts until that person stops delivery to it in Phone messages. This leaves
+access and other devices unchanged.
 
 In the Inbox of one or all Whombats the person can turn on Home checks. Each check asks for the owner's
 passkey and reads [one summary](../contracts/home-inbox.md) over a pinned channel without opening a session

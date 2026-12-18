@@ -38,7 +38,7 @@ decision gets a row in the section it belongs to.
 | PAPP-07 | The Home icon uses the Whombat face under a roof on a wood background. (`product-apps.md`) |
 | PAPP-08…PAPP-10 | Scope enrolment, sign-in links, downloads and release notes to the selected product. (`product-apps.md`) |
 | PAPP-11…PAPP-13 | Both web apps share sign-out and push delivery. Home uses one authenticated web tab for assisted setup and review. (`product-apps.md`) |
-| PAPP-14 | Home links keep their page, including dashboards and the restricted wall view. (`product-apps.md`) |
+| PAPP-14…PAPP-15 | Home links keep their page. A person can stop alerts for one app on a device and keep access. (`product-apps.md`) |
 | MBX-01…MBX-09 | Several boxes show together where the person looks and checks, and act one box at a time; a Whombat Home is a home, “box” only where both kinds are meant. (`multi-box.md`) |
 | MBX-20…MBX-31 | The name menu shows each box’s status and counts within its product. (`multi-box.md`, `product-apps.md`) |
 | MBX-40…MBX-69 | The account page manages passkeys across products, and each phone app remembers its own selection. (`multi-box.md`, `product-apps.md`) |

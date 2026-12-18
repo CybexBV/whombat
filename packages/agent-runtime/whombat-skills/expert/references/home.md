@@ -81,8 +81,9 @@ the combined installer with `--keep-guests`.
   lights whose names don't match up. Edit adds it under the chips'
   “All off” list and removes it like any item. An app or Home box at 2.15 has no All off and at most 48 lights a section.
 - Adding a new Whombat Home: during installation the default choice is Whombat Link (with Home network only as an
-  offline option). On first boot with Whombat Link on, its screen shows an 8-letter code. On `app.whombat.com/add` (or
-  Add a box in the Whombat Home app), entering that 8-letter code adds the box to the account, waits for its web address, and opens
+  offline option). On first boot with Whombat Link on, its screen shows an 8-letter code. Enter it at
+  `app.whombat.com/homebox/add`, or on Android choose “My Home box shows eight letters” in Whombat Home.
+  Adding the box to the account waits for its web address and opens
   the 6-letter claim step in the same flow. The first person to claim becomes the owner and can set up their passkey
   right away. For a Home box installed as Home network only, the Whombat Home app on the same Wi-Fi finds it directly (or takes
   its home IP address), claims it with its 6 letters, and offers to turn on Whombat Link afterward.
@@ -425,16 +426,16 @@ new key of its own; the apps never pass keys or sign-ins to each other.
 
 1. Install Whombat Home and open it.
 2. “Sign in with your passkey”. That opens the home as the same person, with their role, dashboards and favourites.
-3. No passkey: on a phone or browser the home still knows (app.whombat.com/homebox, another phone), make an invite for
-   yourself in People and open it in Whombat Home. A member without a passkey asks the owner for an invite in their
-   name. Never join with the letters instead: that makes a new person.
-4. Then allow notifications again, turn on “Use this phone's location” and Phone battery again if they used them,
-   and add the widget again. Once alerts reach Whombat Home, the old entry for this phone can go from the home's
-   Settings → Phone messages (Your phones and browsers), and the old app's way in from People → You.
-
-An owner whose only way in was the Whombat app and who has no passkey can't get back in from Whombat Home by
-themselves: say so plainly and offer to tell the Whombat Team (`report_to_whombat_team`). Never suggest resetting the
-Home box or joining with the letters for them.
+3. Without a passkey, ask the owner for an invite for the existing person. An owner can make a new invite for
+   themselves in People on any phone or browser that still opens the home.
+4. An owner who has lost access can use “I’m the owner and have the recovery code” under Add a Whombat Home.
+   On the same Wi-Fi as the box, enter the six letters and the private recovery code in the app. Never ask for
+   that code in chat. If there is no way back in, offer to tell the Whombat Team (`report_to_whombat_team`).
+   Never suggest resetting the home or joining with the letters alone.
+5. Allow notifications and turn on location or Phone battery again if needed. Set up the widget again.
+   Check that alerts reach Whombat Home. If alerts arrive twice, open Settings → Phone messages → Your phones
+   and browsers. Check the app and device before removing the old Whombat alert destination. Keep the person's
+   ways in. Two phones can have the same name.
 
 ## Asking a Whombat about Home
 
@@ -457,8 +458,8 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
 
 ## Where it is
 
-- Adding a Home box: `app.whombat.com/add` (enter the 8-letter code from the box's screen), or Add a box in the Whombat
-  Home app on the same Wi-Fi for an offline box.
+- For a Home box with Link, use the eight letters at `app.whombat.com/homebox/add` or in Whombat Home on
+  Android. For an offline box, choose Add a Whombat Home in the app on the same Wi-Fi.
 - The Home box's own pages: the name menu → its row; People for invites, joins, roles and removing; Settings for its
   name, key, own Link, updates, Home Assistant migration and remote help.
 - The move: Home's Rooms card, or the Home box's Settings (owners and admins): the Migrate from Home Assistant row
