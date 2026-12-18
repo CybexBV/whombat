@@ -341,6 +341,7 @@ export function useHomeCompareMap(api: HomeBoxApi | null) {
 
 interface RefusalEntry {
   refusal: HomeControlRefusal;
+  hold?: Pick<HeldError, 'target' | 'revision'>;
   until: number;
 }
 
@@ -363,13 +364,26 @@ class RefusalStore {
 
   get = () => this.snapshot;
 
-  set(value: ValueId, refusal: HomeControlRefusal): void {
-    this.entries.set(value, { refusal, until: Date.now() + REFUSAL_SHOWN_MS });
+  set(value: ValueId, refusal: HomeControlRefusal, held?: HeldError): void {
+    const hold = held && refusal === 'held' ? { target: held.target, revision: held.revision } : undefined;
+    this.entries.set(value, { refusal, hold, until: Date.now() + REFUSAL_SHOWN_MS });
     this.changed();
   }
 
   clear(value: ValueId): void {
     if (this.entries.delete(value)) this.changed();
+  }
+
+  /** Stop and Position can share one hold. Once replaced, neither should say it still stands. */
+  accepted(held: HeldError): void {
+    let changed = false;
+    for (const [value, entry] of this.entries) {
+      if (entry.hold?.target === held.target && entry.hold.revision <= held.revision) {
+        this.entries.delete(value);
+        changed = true;
+      }
+    }
+    if (changed) this.changed();
   }
 
   private changed(): void {
@@ -520,8 +534,8 @@ export function useHomeHeldControl() {
       done(control: HomeHeldControl, refusal: HomeControlRefusal | null) {
         const { value, request } = control.held;
         if (held.isNewest(value, request)) {
-          if (refusal) refusals.set(value as ValueId, refusal);
-          else refusals.clear(value as ValueId);
+          if (refusal) refusals.set(value as ValueId, refusal, control.held);
+          else refusals.accepted(control.held);
         }
         held.clear(control);
       },
@@ -575,7 +589,7 @@ export function homeHeldAnswer(
     return say('failed');
   const h = parsed.data;
   if (!heldNeedsReview(h)) return say(h.problem === 'protection' ? 'protected' : 'not_now');
-  say('held');
+  if (newest) refusalStore(qc).set(write.value as ValueId, 'held', h);
   if (!review || !newest || !homeHeldFits(h, write)) return 'said';
   return held.offer({ held: h, receivedAt: Date.now() }) ? 'review' : 'said';
 }

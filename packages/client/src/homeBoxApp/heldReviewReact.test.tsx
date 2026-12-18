@@ -185,6 +185,23 @@ describe('a held control', () => {
     expect(calls('control')).toHaveLength(1);
   });
 
+  it('clears a cancelled Stop on the same blind when a later position replaces that hold', async () => {
+    const { hook, calls } = stand();
+    const stop = { ...BLIND, value: 'living-blind.stop' as HomeControlTarget['value'], control: 'stop' };
+    act(() => hook.result.current.control.tap(stop, 'stop'));
+    await waitFor(() => expect(hook.result.current.held.view).not.toBeNull());
+    act(() => hook.result.current.held.cancel());
+    expect(hook.result.current.refusals.get(stop.value)).toBe('held');
+    act(() => hook.result.current.control.tap(BLIND, 60));
+    await waitFor(() => expect(hook.result.current.held.view).not.toBeNull());
+    await act(async () => {
+      expect(await hook.result.current.held.confirm()).toBe('accepted');
+    });
+    expect(hook.result.current.refusals.get(stop.value)).toBeUndefined();
+    expect(hook.result.current.refusals.get(BLIND.value)).toBeUndefined();
+    expect(calls('targets.choose')).toHaveLength(1);
+  });
+
   it('leaves the other choice as it is on Cancel', async () => {
     const { hook, calls } = stand();
     act(() => hook.result.current.control.tap(BLIND, 80));

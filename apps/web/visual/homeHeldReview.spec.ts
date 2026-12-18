@@ -347,8 +347,9 @@ for (const theme of THEMES) {
         },
         width,
       );
-      // Nothing was sent: the light is still on behind the review.
-      await expect(sw).toHaveAttribute('aria-checked', 'true');
+      // A modal hides the page behind it from the accessibility tree. Inspect the
+      // switch in the DOM while the dialog is open, then use its accessible role again.
+      await expect(row.locator('[role="switch"]')).toHaveAttribute('aria-checked', 'true');
       await shot(page, testInfo, `held-light-review-${at}`);
       if (!HAS_MOCK)
         testInfo.annotations.push({ type: 'note', description: 'no design reference here to compare' });
