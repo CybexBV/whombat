@@ -195,6 +195,11 @@ export function useBurrow(): BurrowContextValue {
   return useMemo(() => ({ ...base, bootstrap }), [base, bootstrap]);
 }
 
+/** The time zone the burrow's times read in, or null outside a burrow (a Home part that also shows without one). */
+export function useBurrowTimeZone(): string | null {
+  return useContext(BaseContext)?.timeZone ?? null;
+}
+
 /** The Whombat's own name (its burrow's), or null outside a burrow. */
 export function useBurrowName(): string | null {
   return useContext(BootstrapContext)?.burrow.name ?? null;

@@ -126,6 +126,7 @@ export * from './mode.js';
 export * from './move-ai.js';
 export * from './move-ai-outcomes.js';
 export * from './move-in.js';
+export * from './native-control.js';
 export * from './notify.js';
 export * from './online-services.js';
 export * from './online-sign-in.js';

@@ -327,6 +327,12 @@ read instead, and a second tap gets the first tap's answer. What this visit pres
 leave the cache at once, so the page falls back to what Home still lets them read. Other rooms, older boxes
 and boxes that answer `existing` keep the room page as it was. In fixture mode `whombat:fixture-home-room` picks the
 made-up living room's story (`fakeRoomPilot.ts`).
+From Home API 2.45 ([contract](../contracts/home-targets.md#native-control-245)) Home's one engine runs every target
+and `targets` has no policy: a room with a light Home sets opens room-first, every other room keeps its page. Every
+ordinary control (room rows, a device's Set it here, dashboards, wall) still goes through `useHomeControl`; when Home
+answers `held`, nothing was sent, the value says so, and `heldReviewReact.ts` asks Home's review of the same change
+once and shows it (web `homeControls.tsx`, phone `screens/homeBox/HeldReviewSheet.tsx`, mounted once per Home box).
+Only Confirm sends `targets.choose`. While Home's clock is unset (`clock: 'untrusted'`), ends read as time left.
 From Home API 2.13, Home's built-in dashboard reads the cached or live overview once. The shared views in
 `homeBoxApp/dashboardHome.ts` group rooms by floor and use the whole home's light count. The dashboard adds no
 per-room reads on open. The app asks before switching all lights off and keeps cached and paused views read-only.

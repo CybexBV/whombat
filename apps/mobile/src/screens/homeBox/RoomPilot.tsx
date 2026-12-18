@@ -26,7 +26,15 @@ import { View } from 'react-native';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
-import { Armchair, CircleAlert, CirclePause, History, type LucideIcon, MoonStar } from '../../ui/icons';
+import {
+  Armchair,
+  CircleAlert,
+  CirclePause,
+  Clock3,
+  History,
+  type LucideIcon,
+  MoonStar,
+} from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
 import { HomeDot, HomeTitle } from './parts';
 import { LightsCard, RightNow, StateCard, Timeline } from './RoomPilotCards';
@@ -229,6 +237,7 @@ export function RoomPilotSection({
       <Tabs tab={tab} onTab={setTab} label={roomName} w={w} />
       {view?.notice ? <PilotNotice icon={CirclePause} text={view.notice} /> : null}
       {notice ? <PilotNotice icon={CircleAlert} text={notice} /> : null}
+      {view?.clock ? <PilotNotice icon={Clock3} text={view.clock} /> : null}
       {top}
       {problem ? (
         <StateCard problem={problem} w={w} busy={busy !== null} onRetry={() => void pilot.retry()} />

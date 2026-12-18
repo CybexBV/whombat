@@ -420,6 +420,9 @@ export const HOME_BOX_WORDS = treeCatalogs(
       refusedPaused: 'Paused: nothing was sent',
       noAnswer: 'Doesn’t answer',
       failed: 'That didn’t work. Try again.',
+      held: 'Another choice stands: nothing was sent',
+      protected: 'Protected: nothing was sent',
+      notNow: 'Home is checking it: nothing was sent',
       notConfirmedNote: {
         light: 'The light didn’t report back, so it may not have switched.',
         blind: 'The blind didn’t report back, so it may not have moved.',
@@ -1006,6 +1009,9 @@ export const HOME_BOX_WORDS = treeCatalogs(
       refusedPaused: 'Gepauzeerd: er is niets verstuurd',
       noAnswer: 'Antwoordt niet',
       failed: 'Dat lukte niet. Probeer het opnieuw.',
+      held: 'Er geldt een andere keuze: er is niets verstuurd',
+      protected: 'Beveiligd: er is niets verstuurd',
+      notNow: 'Thuis controleert het: er is niets verstuurd',
       notConfirmedNote: {
         light: 'De lamp meldde niets terug, dus hij is misschien niet geschakeld.',
         blind: 'De zonwering meldde niets terug, dus die is misschien niet bewogen.',

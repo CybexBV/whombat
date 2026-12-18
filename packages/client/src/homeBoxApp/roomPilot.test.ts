@@ -82,6 +82,100 @@ describe('roomPage', () => {
   });
 });
 
+describe('Home API 2.45', () => {
+  const read = (p: TargetsPage) => ({ room: 'living-room', pages: [{ page: p, receivedAt: NOW }] });
+
+  it('shows the pilot page for every room with a light Home controls, whatever an older policy said', async () => {
+    const page = await livingRoomPage();
+    const existing = { ...page, permissions: { ...page.permissions, policy: 'existing' as const } };
+    expect(roomPage(45, read(page))).toBe('pilot');
+    expect(roomPage(45, read(existing))).toBe('pilot');
+    // No light, or only lights Home can't set: the room's existing page, whose controls Home holds just the same.
+    expect(roomPage(45, read({ ...page, targets: [] }))).toBe('existing');
+    const blindOnly = page.targets
+      .filter((t) => t.kind !== 'light')
+      .map((t) => ({ ...t, kind: 'blind' as const }));
+    expect(roomPage(45, read({ ...page, targets: blindOnly }))).toBe('existing');
+    const unsupported = page.targets.map((t) => ({ ...t, unavailable: 'unsupported' as const }));
+    expect(roomPage(45, read({ ...page, targets: unsupported }))).toBe('existing');
+  });
+
+  it('says how long is left while Home’s clock isn’t set', async () => {
+    const page = await livingRoomPage();
+    const lamp = page.targets.find((t) => t.kind === 'light');
+    if (!lamp) throw new Error('no light');
+    const held: TargetsPage = {
+      ...page,
+      clock: 'untrusted',
+      targets: [
+        {
+          ...lamp,
+          hold: {
+            origin: 'another',
+            scope: 'target',
+            end: { kind: 'timer', at: new Date(Date.parse(page.at) + 25 * 60_000).toISOString() },
+            resume: true,
+            extend: false,
+          },
+        },
+      ],
+    };
+    const input = {
+      room: 'living-room',
+      roomName: 'Living room',
+      minor: 45,
+      targets: read(held),
+      memory: EMPTY_ROOM_MEMORY,
+      localNow: NOW,
+      o: { locale: 'en', timeZone: 'Europe/Amsterdam' },
+    };
+    const view = roomPilotView(input);
+    expect(view.clock).toBe('Home’s clock isn’t set, so times show how long is left.');
+    expect(view.lights[0]?.end).toMatch(/^(Routines resume in|Choice for) 25 minutes( more)?$/);
+    const trusted = roomPilotView({ ...input, targets: read({ ...held, clock: 'trusted' }) });
+    expect(trusted.clock).toBeNull();
+    expect(trusted.lights[0]?.end).not.toContain('minutes');
+  });
+
+  it('reads a light that never reports back as sent, not as a failure', async () => {
+    const page = await livingRoomPage();
+    const lamp = page.targets.find((t) => t.kind === 'light');
+    if (!lamp?.channels.power) throw new Error('no light');
+    const at = new Date(NOW - 60_000).toISOString();
+    const sent: TargetsPage = {
+      ...page,
+      targets: [
+        {
+          ...lamp,
+          decision: {
+            request: 'req-no-feedback',
+            at,
+            requested: { action: 'power', value: true },
+            reason: 'manual',
+            result: {
+              kind: 'chosen',
+              chosen: { action: 'power', value: true },
+              channel: lamp.channels.power,
+              feedback: { status: 'no_feedback' },
+            },
+          },
+        },
+      ],
+    };
+    const view = roomPilotView({
+      room: 'living-room',
+      roomName: 'Living room',
+      minor: 45,
+      targets: read(sent),
+      memory: EMPTY_ROOM_MEMORY,
+      localNow: NOW,
+      o: { locale: 'en', timeZone: 'Europe/Amsterdam' },
+    });
+    const row = view.activity.find((r) => r.key === 'decision:req-no-feedback');
+    expect(row).toMatchObject({ detail: 'Sent. This light doesn’t report back.', tone: null, glyph: 'bulb' });
+  });
+});
+
 describe('Home’s clock', () => {
   it('runs from each page’s own time, so a phone whose clock is off still reads Home’s times', async () => {
     const page = await livingRoomPage();

@@ -2,6 +2,9 @@
  * Home's controls (docs/design-handoff/home-controls/): a switch, a slider, minus and plus, a blind's Stop and a row
  * of choices, the line under a value and the note under a row, and the card every Home page starts with while control
  * is paused. A control never shows ahead of the device: what was asked stays hollow until the device reports it.
+ *
+ * From Home API 2.45 a control that would replace someone's choice is held by Home and opens Home's review here, on
+ * whichever page it was tapped: only Confirm sends it.
  */
 
 import { Link } from '@tanstack/react-router';
@@ -20,6 +23,7 @@ import {
   type HomeStopView,
   type HomeSwitchView,
   type HomeValueControlRowView,
+  type HomeViewOptions,
   kelvinHex,
   type PairedBox,
   type PauseState,
@@ -28,6 +32,8 @@ import {
   snapToRange,
 } from '@whombat/client/home-box';
 import { useHomeControl, useHomeControlRefusals } from '@whombat/client/home-box/react';
+import { homeRoomWords } from '@whombat/client/home-box-app';
+import { useHeldReview } from '@whombat/client/home-box-app/react';
 import { ArrowLeftRight, Pause, Square, TriangleAlert } from 'lucide-react';
 import {
   createContext,
@@ -44,8 +50,10 @@ import {
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalTitle } from '../../components/Modal';
-import { useHomeApi, useHomeBase } from '../homeBoxApp/context';
+import { useWebI18n } from '../../i18n/provider';
+import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
 import c from './HomeControls.module.css';
+import { ReviewSheet } from './HomeRoomPilotSheets';
 import styles from './HomeSection.module.css';
 
 type Actions = ReturnType<typeof useHomeControl>;
@@ -59,6 +67,8 @@ const NOTHING: Actions = { tap() {}, drag() {}, release() {}, step() {} };
 const WATCHING: HomeControls = { ctx: { switching: false, paused: false, reachable: true }, act: NOTHING };
 
 const ControlsContext = createContext<HomeControls>(WATCHING);
+/** Whether a provider above already shows Home's review: a page's own provider inside the section's shows none. */
+const ReviewAbove = createContext(false);
 
 /**
  * What every Home page's controls share: whether the Home box switches (1.2, `switching`), whether control is paused,
@@ -68,16 +78,20 @@ export function HomeControlsProvider({
   box,
   pause,
   me,
+  o,
   children,
 }: {
   box: PairedBox;
   pause: PauseState | null | undefined;
   me: string | null;
+  /** The home's language and time zone, for Home's review of a held control; the page's language without. */
+  o?: HomeViewOptions;
   children: ReactNode;
 }) {
   const homeBox = useHomeApi();
   const refusals = useHomeControlRefusals();
   const act = useHomeControl(homeBox, me);
+  const reviewAbove = useContext(ReviewAbove);
   const switching = box.mode === 'switching';
   const paused = pause?.paused === true;
   const reachable = box.link.state === 'connected';
@@ -85,7 +99,40 @@ export function HomeControlsProvider({
     () => ({ ctx: { switching, paused, reachable, me, refusals }, act }),
     [switching, paused, reachable, me, refusals, act],
   );
-  return <ControlsContext.Provider value={value}>{children}</ControlsContext.Provider>;
+  return (
+    <ControlsContext.Provider value={value}>
+      <ReviewAbove.Provider value={true}>
+        {children}
+        {reviewAbove ? null : <HeldReview o={o} />}
+      </ReviewAbove.Provider>
+    </ControlsContext.Provider>
+  );
+}
+
+const NO_FOCUS = { current: null };
+
+/**
+ * Home's review of a control it held (2.45): the current and proposed ends in Home's words, and Confirm. Cancel and
+ * Escape leave the other choice as it is and give focus back to the control that was tapped.
+ */
+function HeldReview({ o: given }: { o: HomeViewOptions | undefined }) {
+  const here = useHomeBoxHere();
+  const { tag } = useWebI18n();
+  const o = useMemo(() => given ?? { locale: tag }, [given, tag]);
+  const held = useHeldReview(here?.app ?? null, o);
+  if (!held.view) return null;
+  return (
+    <ReviewSheet
+      open
+      kind="set"
+      view={held.view}
+      busy={held.busy}
+      words={homeRoomWords(o.locale)}
+      after={NO_FOCUS}
+      onClose={held.cancel}
+      onConfirm={() => void held.confirm()}
+    />
+  );
 }
 
 export function useHomeControls(): HomeControls {

@@ -32,6 +32,7 @@ import {
   type ValueId,
   wantedReading,
 } from '@whombat/home-api';
+import { type HeldError, heldNeedsReview } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { patchLiveEndpoint } from '../query/cache';
 import { patchHomePause, patchHomeValue } from '../query/homeBox';
@@ -395,6 +396,86 @@ export function useHomeControlRefusals(): ReadonlyMap<string, HomeControlRefusal
   return useSyncExternalStore(store.subscribe, store.get, store.get);
 }
 
+/**
+ * A control Home's engine held (Home API 2.45, `held` with `confirmation_required`): sending it would replace someone's
+ * choice, so nothing was sent. `receivedAt` is this device's clock, only to measure time passed since.
+ */
+export interface HomeHeldControl {
+  held: HeldError;
+  receivedAt: number;
+}
+
+/**
+ * The one held control waiting for the person's review, per query client (so per Home box), only in memory. One review
+ * takes it (`claim`), so a page drawn twice, or two stacked screens, ask Home once and show one review.
+ */
+class HeldStore {
+  private current: HomeHeldControl | null = null;
+  private readonly claimed = new WeakSet<HomeHeldControl>();
+  private readonly listeners = new Set<() => void>();
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  get = () => this.current;
+
+  claim(held: HomeHeldControl): boolean {
+    if (this.current !== held || this.claimed.has(held)) return false;
+    this.claimed.add(held);
+    return true;
+  }
+
+  offer(held: HomeHeldControl): void {
+    this.current = held;
+    for (const l of this.listeners) l();
+  }
+
+  clear(held: HomeHeldControl): void {
+    if (this.current !== held) return;
+    this.current = null;
+    for (const l of this.listeners) l();
+  }
+}
+
+const heldStores = new WeakMap<QueryClient, HeldStore>();
+function heldStore(qc: QueryClient): HeldStore {
+  let store = heldStores.get(qc);
+  if (!store) {
+    store = new HeldStore();
+    heldStores.set(qc, store);
+  }
+  return store;
+}
+
+/**
+ * The control Home held for the person's review (2.45), and what its review may say under the value afterwards: the
+ * page that shows Home's review asks for it, sends the choice only on Confirm and then `done`s it.
+ */
+export function useHomeHeldControl() {
+  const qc = useQueryClient();
+  const held = heldStore(qc);
+  const refusals = refusalStore(qc);
+  const current = useSyncExternalStore(held.subscribe, held.get, held.get);
+  return useMemo(
+    () => ({
+      held: current,
+      /** Takes the held control for one review: true once, false for every other review asking. */
+      claim: (control: HomeHeldControl) => held.claim(control),
+      /** Closes this review. `refusal` says under the value why nothing changed; null clears the value's word. */
+      done(control: HomeHeldControl, refusal: HomeControlRefusal | null) {
+        if (refusal) refusals.set(control.held.value as ValueId, refusal);
+        else refusals.clear(control.held.value as ValueId);
+        held.clear(control);
+      },
+    }),
+    [current, held, refusals],
+  );
+}
+
 /** Whether a call failed on the way (a dropped session) rather than being answered: then it goes once more. */
 function lostOnTheWay(error: unknown): boolean {
   return !(error instanceof HomeBoxError);
@@ -415,6 +496,7 @@ const isMoving = (set: LastSet | null | undefined) => set?.state === 'waiting' |
 export function useHomeControl(api: HomeBoxApi | null, me: string | null | undefined) {
   const qc = useQueryClient();
   const store = refusalStore(qc);
+  const held = heldStore(qc);
   const meRef = useRef(me);
   meRef.current = me;
   const apiRef = useRef(api);
@@ -494,6 +576,15 @@ export function useHomeControl(api: HomeBoxApi | null, me: string | null | undef
           return;
         }
         ownSet(() => before ?? null);
+        // From 2.45 Home's engine may hold a control: nothing was sent, and it is never sent again by itself.
+        const h = (e as { code: string } | null)?.code === 'held' ? (e as unknown as HeldError) : null;
+        if (h) {
+          if (heldNeedsReview(h)) {
+            store.set(target.value, 'held');
+            held.offer({ held: h, receivedAt: Date.now() });
+          } else store.set(target.value, h.problem === 'protection' ? 'protected' : 'not_now');
+          return;
+        }
         if (e?.code === 'paused') {
           store.set(target.value, 'paused');
           patchHomePause(qc, { paused: true, since: e.since, by: e.by });
@@ -504,7 +595,7 @@ export function useHomeControl(api: HomeBoxApi | null, me: string | null | undef
         }
       }
     },
-    [qc, store, waitFor],
+    [qc, store, held, waitFor],
   );
 
   const pacer = useMemo(() => new HomeControlPacer((s) => void send(s)), [send]);

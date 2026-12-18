@@ -215,6 +215,30 @@ export const HomeErrorShape = z.discriminatedUnion('code', [
     code: z.literal('move_ai'),
     problem: z.enum(['learning_off', 'signed_out', 'low_memory', 'busy', 'no_home_assistant', 'not_running']),
   }),
+  // Home API 2.45: a `control` on a target's value that Home's engine didn't send (a screen's, through this Whombat).
+  z.object({
+    code: z.literal('held'),
+    value: HomeValueId,
+    request: HomeRequestId,
+    target: z.string().regex(/^ht_[a-z2-7]{16}$/),
+    revision: z.number().int().min(0),
+    name: HomeName,
+    intent: z.object({
+      action: z.string().regex(/^[a-z]{1,16}$/),
+      value: z.union([z.boolean(), z.number(), z.string().max(16)]),
+    }),
+    at: HomeTimestamp,
+    clock: z.enum(['trusted', 'untrusted']),
+    problem: z.enum([
+      'changed',
+      'protection',
+      'other_writer',
+      'waiting',
+      'stale',
+      'needs_plan',
+      'confirmation_required',
+    ]),
+  }),
 ]);
 
 /** Input of `homeBox.call`: matches `@whombat/home-api` `HomeCall`. */

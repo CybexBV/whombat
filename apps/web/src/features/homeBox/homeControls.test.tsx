@@ -3,11 +3,13 @@
  * API 1.2: a row's name opens the device while its switch switches, a switch waits for the device before it shows on,
  * the pause shows on every page and greys the controls, and an owner pauses and lets control go on in Settings.
  * Which control a value gets, the words and the pacing are the client's (packages/client/src/homeBox/control.test.ts).
+ * From Home API 2.45 a control Home's engine holds sends nothing: Home's review opens, and only Confirm sends.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { homeBoxWords } from '@whombat/client/home-box';
-import { homeBoxPath } from '@whombat/client/home-box-app';
+import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
+import { homeBoxPath, homeRoomWords } from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
 import { describe, expect, it } from 'vitest';
 import type { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
@@ -91,5 +93,66 @@ describe('Home’s controls', () => {
     await user.click(sw);
     expect(sw.getAttribute('aria-checked')).toBe(was);
     expect(within(ceiling).queryByText(W.control.waiting)).toBeNull();
+  });
+
+  it('a control Home holds opens Home’s review, and only Confirm sends the choice, once (Home API 2.45)', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ homeBoxes: 'owner' });
+    const hub = services.homeBoxes as ReturnType<typeof fixtureHomeBoxHub>;
+    const session = hub.app.session;
+    const real = session.call.bind(session);
+    const sent: { call: string; input: Record<string, unknown> }[] = [];
+    const at = new Date().toISOString();
+    session.call = (async (call: string, input: Record<string, unknown>) => {
+      if (call === 'control') {
+        sent.push({ call, input });
+        throw new HomeBoxV2Error({
+          code: 'held',
+          value: `${input.device}.${input.control}`,
+          request: input.request,
+          target: 'ht_kitchenceilingaa',
+          revision: 3,
+          name: 'Ceiling',
+          intent: { action: 'power', value: input.value },
+          at,
+          clock: 'trusted',
+          problem: 'confirmation_required',
+        } as never);
+      }
+      if (call === 'targets.review') {
+        sent.push({ call, input });
+        return {
+          status: 'review',
+          review: 'rv-ceiling-1',
+          request: input,
+          expires: new Date(Date.parse(at) + 600_000).toISOString(),
+          current: { kind: 'session' },
+          proposed: null,
+          confirm: true,
+        };
+      }
+      if (call === 'targets.choose') {
+        sent.push({ call, input });
+        return {
+          status: 'accepted',
+          request: input.request,
+          target: 'ht_kitchenceilingaa',
+          revision: 4,
+          decision: null,
+          hold: null,
+        };
+      }
+      return real(call as never, input as never);
+    }) as typeof session.call;
+    renderApp(`${BASE}/rooms/kitchen`, services);
+    const ceiling = await row('kitchen-ceiling');
+    await user.click(within(ceiling).getByRole('switch', { name: 'Ceiling' }));
+    const review = await screen.findByRole('dialog', { name: 'Turn off · Ceiling' });
+    expect(within(review).getByText(homeRoomWords('en').review.held)).toBeTruthy();
+    expect(sent.map((s) => s.call)).toEqual(['control', 'targets.review']);
+    await user.click(within(review).getByRole('button', { name: 'Turn off' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent.map((s) => s.call)).toEqual(['control', 'targets.review', 'targets.choose']);
+    expect(sent[2]?.input).toMatchObject({ review: 'rv-ceiling-1', confirmed: true });
   });
 });

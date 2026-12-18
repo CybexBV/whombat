@@ -1,0 +1,97 @@
+/**
+ * Home's review of a control it held, on the phone (Home API 2.45; `@whombat/client/home-box-app`'s `heldReview`): a
+ * switch, slider or Stop anywhere in the Home section that would replace someone's choice sends nothing, and this sheet
+ * shows Home's current and proposed ends with Confirm, the way a pilot room reviews a light. Only Confirm sends it;
+ * Cancel leaves the other choice as it is. Every Home screen's scope (`HomeBoxScope`) has one; the screen in front takes
+ * the review, so it shows once.
+ */
+
+import { homeDeviceTimeZone, homeRoomWords } from '@whombat/client/home-box-app';
+import { useHeldReview } from '@whombat/client/home-box-app/react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useBurrowTimeZone } from '../../data/BurrowProvider';
+import type { HomeBoxHere } from '../../homeBoxApp/here';
+import { useI18n } from '../../i18n';
+import { type AppNavigation, useAppNavigation } from '../../navigation/appNavigation';
+import { Power } from '../../ui/icons';
+import { Sheet } from '../../ui/sheet';
+import { Ends, Frame, Hint } from './RoomPilotSheets';
+import { PilotActions, PilotButton } from './roomPilotParts';
+
+export function HomeHeldReviewHere({ here }: { here: HomeBoxHere }) {
+  // The scope also draws without a burrow (a demo home): then the phone's own time zone.
+  const { rawLocale } = useI18n();
+  const zone = useBurrowTimeZone();
+  const [now, setNow] = useState(() => new Date());
+  const o = useMemo(
+    () => ({ locale: rawLocale, now, timeZone: zone ?? homeDeviceTimeZone() }),
+    [rawLocale, now, zone],
+  );
+  const w = homeRoomWords(o.locale);
+  const held = useHeldReview(here.app, o, useInFront());
+  const showing = held.view !== null;
+  // Time left and the review's expiry move on while it shows.
+  useEffect(() => {
+    if (!showing) return;
+    const timer = setInterval(() => setNow(new Date()), 15_000);
+    return () => clearInterval(timer);
+  }, [showing]);
+  // The last review stays drawn while the sheet slides away.
+  const last = useRef(held.view);
+  if (held.view) last.current = held.view;
+  const view = held.view ?? last.current;
+  // Nothing is drawn until Home first holds a control.
+  if (!view) return null;
+  return (
+    <Sheet
+      visible={held.view !== null}
+      onClose={held.cancel}
+      label={view.title}
+      closeLabel={w.act.close}
+      dismissible={!held.busy}
+      maxHeight="90%"
+    >
+      <Frame icon={Power} title={view.title} sub={view.sub} close={w.act.close} onClose={held.cancel}>
+        <Ends
+          rows={[
+            [w.review.resumes, view.current],
+            [w.review.after, view.proposed],
+          ]}
+        />
+        <Hint text={view.hint} />
+        <PilotActions top={24}>
+          <PilotButton label={w.act.cancel} onPress={held.cancel} grow disabled={held.busy} />
+          <PilotButton
+            label={view.confirm}
+            spoken={view.title}
+            kind="primary"
+            grow
+            busy={held.busy}
+            disabled={held.busy}
+            onPress={() => void held.confirm()}
+          />
+        </PilotActions>
+      </Frame>
+    </Sheet>
+  );
+}
+
+/**
+ * Whether this screen is the one in front: every Home screen has its own scope, and only the one in front takes Home's
+ * review (iOS shows no sheet over a screen behind another). A navigation that can't say counts as in front.
+ */
+function useInFront(): boolean {
+  const navigation: Partial<Pick<AppNavigation, 'isFocused' | 'addListener'>> = useAppNavigation();
+  const [inFront, setInFront] = useState(() => navigation.isFocused?.() ?? true);
+  useEffect(() => {
+    if (!navigation.isFocused || !navigation.addListener) return;
+    setInFront(navigation.isFocused());
+    const focus = navigation.addListener('focus', () => setInFront(true));
+    const blur = navigation.addListener('blur', () => setInFront(false));
+    return () => {
+      focus();
+      blur();
+    };
+  }, [navigation]);
+  return inFront;
+}

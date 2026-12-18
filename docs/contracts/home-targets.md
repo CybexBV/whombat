@@ -78,16 +78,50 @@ an older call.
   the next request's `after`. Bind cursors to caller and scope. If a single answer cannot fit,
   return `too_big`.
 
+## Native control (2.45)
+
+From 2.45 Home's one engine runs every target. There is no policy and no mode to choose:
+`targets` leaves `permissions.policy` out and answers for every room and target kind,
+lights, blinds, plugs, heating and the rest. `HOME_NATIVE_CONTROL_MINOR` is 45.
+
+- `control` on a value bound to a target is an unconfirmed `set` of that target, with the
+  control's request ID. Home answers as before when it sends. When it sends nothing it answers
+  the error `held`: `value`, `request`, `target`, `revision`, `name`, `intent`, Home's `at`,
+  `clock` and one `problem`. `confirmation_required` means the change would replace someone's
+  choice. The app asks `targets.review` with that target, revision and intent and a new request ID,
+  shows the current and proposed ends, and sends `targets.choose` only on Confirm.
+  `protection`, `changed`, `other_writer`, `waiting`, `stale` and `needs_plan` have no review.
+  Paused and restored boxes still answer `paused`, an offline device `unreachable`, and a value
+  nobody may set `not_controllable`. `held` is never resent by itself.
+- A value without a target, groups and scenes work as before. Their steps leave a held target
+  alone; `lights.results` says `held` with no command ID. A Whombat's screens get `held` too,
+  through their Whombat, and have no review. Physical wall switches stay independent.
+- `clock` is `trusted` or `untrusted` on every page and on `held`. While it is `untrusted` the
+  apps show ends as time left on Home's clock, never as a time of day. Relative timers keep
+  running on Home's monotonic clock without internet or Link.
+- Feedback `no_feedback` means Home sent to a device that never reports back. It is neither a
+  confirmation nor a failure.
+
+For an asker at 2.13 to 2.44 use `answerForMinor` and `errorForMinor`. `targets` says
+`policy: 'pilot'` and no `clock`. With an `untrusted` clock a timed end reads `unknown` and
+extend is off. `no_feedback` reads `unknown`. `held` becomes `unsupported_version` with
+`whoMustUpdate: 'whombat'`, so an older app's control sends nothing and asks for an update.
+Its pilot room still reviews through `targets.review`. Refuse that older asker's timed choice with
+`untrusted_clock` while Home's clock is untrusted. Below 2.13 there is no review: a control Home
+holds answers `unsupported_version` the same way, so no older app replaces a resident's hold.
+
 ## Offline verification
 
 From the Whombat checkout with Node 24, run in order
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm exec vitest run packages/home-api/test/v2-targets.test.ts packages/home-api/test/v2-roundtrip.test.ts
+pnpm exec vitest run packages/home-api/test/v2-targets.test.ts packages/home-api/test/v2-roundtrip.test.ts \
+  packages/home-api/test/v2-native-control.test.ts
 ```
 
 Import `TARGET_CALL_EXAMPLES` and `TARGET_FIXTURES` from `@whombat/home-api/v2/examples`.
 Check that the 2.12 answer has no report, a second bulb confirms 25 seconds later on the same
 batch, an interrupted handover keeps the hold, and a private field fails the shared schema.
+`TARGET_FIXTURES.blind`, `held` and `noFeedback` are the 2.45 examples.
 No box, migration or physical trial is needed.

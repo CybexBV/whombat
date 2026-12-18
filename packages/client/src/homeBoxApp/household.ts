@@ -672,7 +672,7 @@ function decisionFeedback(
       at: string;
       reading: { kind: string; value?: number; unit?: string; on?: boolean; open?: boolean; state?: string };
     }
-  | { status: 'held' | 'pending' | 'not_confirmed' | 'failed' | 'superseded' | 'unknown' } {
+  | { status: 'held' | 'pending' | 'not_confirmed' | 'failed' | 'superseded' | 'unknown' | 'no_feedback' } {
   if (d.result.kind === 'held') return { status: 'held' };
   const f = d.result.feedback;
   if (f.status === 'confirmed') {
@@ -718,7 +718,11 @@ function lastReplyRow(c: Ctx): HouseholdRow | null {
           : fill(c.w.home.replyAt, { value, time: whenText(c, f.at) });
     tone = 'sage';
   } else if (f.status === 'pending') detail = c.w.home.replyWaiting;
-  else detail = c.w.home.replyMissed;
+  // Home API 2.45: sent to a device that never reports back, so no reading will come.
+  else if (f.status === 'no_feedback') {
+    detail = c.w.home.replyNone;
+    tone = 'sage';
+  } else detail = c.w.home.replyMissed;
   return {
     id: `reply:${latest.target}`,
     glyph: KIND_GLYPH[latest.kind],

@@ -152,7 +152,8 @@ describe('Home API 2.44: the Inbox read', () => {
 
   it('lets a Home box answer the start by version, and close on one it can’t read', () => {
     const { start } = APP_INBOX_EXAMPLES;
-    expect(readAppInboxStart(start, HOME_API)).toEqual({ ok: true, minor: HOME_API.minor });
+    // The example is 2.44's: a newer Home box answers it at 2.44.
+    expect(readAppInboxStart(start, HOME_API)).toEqual({ ok: true, minor: start.api.minor });
     // Both then speak the lower minor.
     expect(readAppInboxStart({ ...start, api: { major: 2, minor: 60 } }, HOME_API)).toEqual({
       ok: true,

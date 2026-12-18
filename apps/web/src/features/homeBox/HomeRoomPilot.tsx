@@ -281,6 +281,12 @@ export function RoomPilotPage({
               {view.notice ?? notice}
             </p>
           ) : null}
+          {view.clock ? (
+            <p className={s.notice} data-home-clock="">
+              <Icon icon={Clock3} size={18} />
+              {view.clock}
+            </p>
+          ) : null}
           {page === 'activity' ? (
             <div className={cx(s.grid, s.feed)}>
               <Hero

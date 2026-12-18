@@ -72,7 +72,7 @@ import { RULE_CHECK_CALL_EXAMPLES, RULE_CHECK_ERRORS, RULE_CHECK_REFUSED } from 
 import { RULE_CALL_EXAMPLES, RULE_LIVE_EXAMPLES, RULE_REFUSED } from './rules-examples.js';
 import { RULES_HELPERS_CALL_EXAMPLES, RULES_HELPERS_REFUSED } from './rules-helpers-examples.js';
 import { WORKSHOP_CALL_EXAMPLES, WORKSHOP_REFUSED } from './rules-workshop-examples.js';
-import { TARGET_CALL_EXAMPLES } from './target-examples.js';
+import { TARGET_CALL_EXAMPLES, TARGET_FIXTURES } from './target-examples.js';
 import { VOICE_CALL_EXAMPLES, VOICE_REFUSED } from './voice-examples.js';
 import { WORKFLOW_CALL_EXAMPLES, WORKFLOWS_REFUSED } from './workflows-examples.js';
 
@@ -867,6 +867,7 @@ export const ERROR_EXAMPLES = {
   rule_not_editable: RULE_CHECK_ERRORS.ruleNotEditable,
   check_needed: RULE_CHECK_ERRORS.checkNeeded,
   move_ai: MOVE_AI_ERRORS.moveAi,
+  held: TARGET_FIXTURES.held,
 } as const satisfies { [C in HomeErrorCode]: { code: C; [field: string]: unknown } };
 
 /** One live message of every kind. */
