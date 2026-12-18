@@ -20,9 +20,11 @@ import {
   type PasskeysList,
   sessionOps,
 } from '@whombat/client/session';
+import type { WhombatPoolSnapshot } from '@whombat/client/unified';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
+import { ToastProvider } from '../components/Toast';
 import { homeOnlyHub } from '../features/homeBoxApp/homeOnly';
 import type { HomeBoxHub } from '../features/homeBoxApp/hub';
 import { pageHomePasskeyRpId } from '../features/homeBoxApp/passkey';
@@ -40,6 +42,12 @@ import { PERSONAL_LIST } from './personalPasskey';
 
 /** The account page's place for your passkey: `/account#your-passkey` scrolls to it. */
 export const ACCOUNT_PASSKEY_ID = 'your-passkey';
+
+/**
+ * The account page holds no pool of open Whombats, so it has no snapshots: always this same empty list, because a store
+ * read whose answer is new each time draws the rows again and again until the page stops.
+ */
+const NO_SNAPSHOTS: readonly WhombatPoolSnapshot[] = [];
 
 function openSession(
   env: ManagedEnvironment,
@@ -143,18 +151,22 @@ export function AccountPasskeySection({
         {a.nothingHere}
       </p>
     );
+  // The account page has no Whombat's app around it, so this section brings its own toasts: your passkey's rows say
+  // “Removed” in one.
   return (
-    <section
-      className={styles.section}
-      aria-labelledby="account-passkey"
-      id={ACCOUNT_PASSKEY_ID}
-      data-account-passkey-section=""
-    >
-      <h2 id="account-passkey" className={styles.sectionLabel}>
-        {a.section}
-      </h2>
-      {body}
-    </section>
+    <ToastProvider>
+      <section
+        className={styles.section}
+        aria-labelledby="account-passkey"
+        id={ACCOUNT_PASSKEY_ID}
+        data-account-passkey-section=""
+      >
+        <h2 id="account-passkey" className={styles.sectionLabel}>
+          {a.section}
+        </h2>
+        {body}
+      </section>
+    </ToastProvider>
   );
 }
 
@@ -216,7 +228,7 @@ function WhombatPasskey({
   const unified = useMemo<UnifiedSwitch>(
     () => ({
       subscribe: () => () => {},
-      snapshots: () => [],
+      snapshots: () => NO_SNAPSHOTS,
       openAll: () => navigate('/all'),
       open: (device) => navigate(`/?box=${encodeURIComponent(device)}`),
       targets: () =>
