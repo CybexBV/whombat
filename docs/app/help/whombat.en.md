@@ -24,14 +24,24 @@ real.
 
 ## Your homes are in Whombat Home now
 
-Homes no longer open in the Whombat app. Install [Whombat Home](home.en.md) and sign in there with your passkey. Your
-home and everything on it stays as it was. Nothing moves between the two apps, and the Whombat app keeps working as
-before. A Home Assistant connection on your Whombat keeps working too.
+Homes no longer open in the Whombat app. Install [Whombat Home](home.en.md) and come in as yourself: sign in with your
+passkey, or open an invite the owner made in your name. If you’re the owner and nothing else lets you in, use your
+recovery code at home. Don’t join with only the six letters on the Home box: that makes you a new person in the home.
+[Coming from the Whombat app](home.en.md#coming-from-the-whombat-app) has each step.
+
+Your home and everything on it stays as it was. Nothing moves between the two apps, and the Whombat app keeps working
+as before. A Home Assistant connection on your Whombat keeps working too.
+
+- **Alerts.** After the update, the Whombat app can still get your home’s alerts. Once an alert arrives in Whombat
+  Home, open the home’s Settings → Phone messages and remove the Whombat app entry for this phone. Remove only that
+  one: your ways into the home and your other phones stay as they are.
+- **Who’s home.** If your phone told the home when you arrive or leave, turn on Use this phone’s location again in
+  Whombat Home. On iPhone this waits until the app is out.
+- **Widget.** The home widget is part of Whombat Home now. Add it again from there. It’s on Android for now.
 
 If you own a home, the Whombat app can show what needs you there in your Inbox: people waiting to join, a late
 backup, devices that need a look, or paused control. It’s off until you turn it on. Each check asks for your passkey,
-and your Whombat gets only the home’s name and counts. A tap opens Whombat Home. Your home’s alerts come only from
-Whombat Home, so you never get them twice.
+and your Whombat gets only the home’s name and counts. A tap opens Whombat Home. The Inbox never sends you an alert.
 
 ## What the app asks for
 

@@ -26,15 +26,26 @@ is echt.
 
 ## Je huizen staan nu in Whombat Home
 
-Huizen openen niet meer in de Whombat-app. Installeer [Whombat Home](home.nl.md) en log daar in met je passkey. Je
-huis en alles erop blijft zoals het was. Er gaat niets over van de ene app naar de andere, en de Whombat-app werkt
+Huizen openen niet meer in de Whombat-app. Installeer [Whombat Home](home.nl.md) en kom binnen als jezelf: log in met
+je passkey, of open een uitnodiging die de eigenaar op jouw naam maakte. Ben je de eigenaar en laat niets anders je
+binnen, gebruik dan thuis je herstelcode. Doe niet mee met alleen de zes letters op de Home-box: dan word je een nieuw
+persoon in het huis. [Van de Whombat-app naar Whombat Home](home.nl.md#van-de-whombat-app-naar-whombat-home) zet elke
+stap op een rij.
+
+Je huis en alles erop blijft zoals het was. Er gaat niets over van de ene app naar de andere, en de Whombat-app werkt
 gewoon door. Een koppeling met Home Assistant op je Whombat blijft ook werken.
+
+- **Meldingen.** Na de update kan de Whombat-app de meldingen van je huis nog krijgen. Komt er een melding binnen in
+  Whombat Home? Open dan bij het huis Instellingen → Berichten op je telefoon en verwijder de regel van de Whombat-app
+  op deze telefoon. Verwijder alleen die: je toegangen tot het huis en je andere telefoons blijven zoals ze zijn.
+- **Wie is er thuis.** Liet je telefoon het huis weten wanneer je komt of gaat? Zet Locatie van deze telefoon
+  gebruiken dan opnieuw aan in Whombat Home. Op de iPhone wacht dat tot de app er is.
+- **Widget.** De widget van je huis hoort nu bij Whombat Home. Zet hem daar opnieuw neer. Voorlopig alleen op Android.
 
 Ben je eigenaar van een huis, dan kan de Whombat-app in je Inbox laten zien wat daar op je wacht: mensen die willen
 meedoen, een back-up die te laat is, apparaten om even naar te kijken of bediening die op pauze staat. Dat staat uit
 tot je het aanzet. Elke keer vraagt het om je passkey, en je Whombat krijgt alleen de naam van het huis en de
-aantallen. Een tik opent Whombat Home. De meldingen van je huis komen alleen van Whombat Home, dus je krijgt ze nooit
-dubbel.
+aantallen. Een tik opent Whombat Home. De Inbox stuurt je nooit een melding.
 
 ## Waar de app om vraagt
 

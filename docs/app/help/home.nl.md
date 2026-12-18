@@ -15,7 +15,8 @@ hebt geen account, abonnement of Whombat-assistent nodig.
   [app.whombat.com/homebox](https://app.whombat.com/homebox) in Safari, tik je op Deel en dan op Zet op beginscherm.
   Whombat Home opent dan vanaf zijn eigen icoon. Daar kun je inloggen, meedoen met een uitnodiging en een huis met Link
   toevoegen. Een huis zonder Link instellen, thuis meedoen met de zes letters en de herstelcode van de eigenaar gaan
-  alleen in de app: gebruik daar voorlopig een Android-telefoon voor.
+  alleen in de app: gebruik daar voorlopig een Android-telefoon voor. Tot de app er is, kan een iPhone het huis niet
+  laten weten wanneer je komt of gaat.
 
 Whombat Home en de Whombat-app zijn twee aparte apps. Je kunt de een, de ander of allebei op dezelfde telefoon hebben.
 Elke app heeft een eigen icoon, eigen inlog, eigen meldingen en eigen instellingen.
@@ -60,12 +61,15 @@ Whombat-app.
    Een Whombat Home toevoegen en daarna op Ik ben de eigenaar en heb de herstelcode. Typ de zes letters op het scherm
    van de Home-box en de herstelcode die je opschreef. Deze telefoon wordt een van je toegangen, als dezelfde eigenaar.
    Je andere toegangen blijven.
-4. Sta meldingen opnieuw toe. Zet Locatie van deze telefoon gebruiken en Batterij van je telefoon weer aan als je
-   die gebruikte, en zet de widget opnieuw neer.
-5. Open bij het huis Instellingen → Berichten op je telefoon. Onder Je telefoons en browsers zie je bij elke regel de
-   app en het apparaat. Kijk of Whombat Home op deze telefoon aanstaat. Komt er een melding binnen in Whombat Home?
-   Verwijder dan de oude Whombat-regel van deze telefoon, zodat je niet elke melding twee keer krijgt. Laat je
-   toegangen zoals ze zijn.
+4. Sta meldingen toe. Liet je telefoon het huis weten wanneer je komt of gaat? Stel dat dan opnieuw in: zet bij Wie
+   is er thuis Locatie van deze telefoon gebruiken aan en sta locatie Altijd toe. Zet Batterij van je telefoon weer aan
+   als je die gebruikte. Zet op Android de widget opnieuw neer vanuit Whombat Home. Op de iPhone is er nog geen widget.
+5. Open bij het huis Instellingen → Berichten op je telefoon en kijk of Deze telefoon aanstaat. Tot je hem
+   verwijdert, krijgt de oude regel van de Whombat-app de meldingen van het huis ook. Wacht tot er een melding
+   binnenkomt in Whombat Home. Zoek dan onder Je telefoons en browsers de regel met Whombat-app en de naam van deze
+   telefoon, tik op Verwijderen en daarna op Berichten stoppen. Verwijder alleen die: je toegangen, je andere
+   telefoons en de eigen meldingen van de Whombat-app blijven. Staat er bij de regels geen app, dan is de Home-box
+   ouder: laat ze staan tot hij is bijgewerkt.
 
 Doe niet mee met alleen de zes letters. Dan word je een nieuw persoon in het huis, zonder je rol, dashboards en
 favorieten.
@@ -89,8 +93,9 @@ Whombat Home vraagt nooit om je microfoon of je foto’s, en leest je beweging e
 ## Meldingen
 
 Bij het huis kies je in Instellingen → Berichten op je telefoon welke telefoons en browsers de meldingen van je huis
-krijgen en waar je over hoort. Bij elke regel zie je de app en het apparaat. Een regel die de Whombat-app eerder maakte,
-blijft meldingen krijgen tot je hem verwijdert. Meldingen bereiken je telefoon alleen zolang de eigen Link van het huis
+krijgen en waar je over hoort. Bij elke regel zie je het apparaat en, als de Home-box het weet, de app. Een regel die
+de Whombat-app eerder maakte, blijft meldingen krijgen tot je hem verwijdert. Een regel verwijderen stopt alleen zijn
+meldingen en neemt nooit een toegang weg. Meldingen bereiken je telefoon alleen zolang de eigen Link van het huis
 aanstaat.
 
 ## Je account en Whombat Link

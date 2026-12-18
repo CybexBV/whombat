@@ -15,7 +15,7 @@ You don’t need an account, a subscription or the Whombat assistant to use it.
   [app.whombat.com/homebox](https://app.whombat.com/homebox) in Safari, tap Share, then Add to Home Screen. Whombat Home
   then opens from its own icon. There you can sign in, join with an invite and add a home that has Link. Setting up a
   home without Link, joining at home with the six letters and the owner’s recovery code need the app: use an Android
-  phone for those for now.
+  phone for those for now. Until the app is out, an iPhone can’t tell the home when you arrive or leave.
 
 Whombat Home and the Whombat app are two separate apps. You can have one, the other or both on the same phone. Each
 has its own icon, sign-in, notifications and settings.
@@ -58,11 +58,14 @@ app.
    **The owner, and nothing else opens your home?** Go home and join the same Wi-Fi as the Home box. Tap Add a
    Whombat Home, then I’m the owner and have the recovery code. Type the six letters on the Home box’s screen and the
    recovery code you wrote down. This phone becomes one of your ways in, as the same owner. Your other ways in stay.
-4. Allow notifications again. Turn on Use this phone’s location and Phone battery again if you used them, and add
-   the widget again.
-5. Open the home’s Settings → Phone messages. Under Your phones and browsers, each entry shows its app and device.
-   Check that Whombat Home on this phone is chosen. Once an alert arrives in Whombat Home, remove the old Whombat entry
-   for this phone, so you don’t get every alert twice. Leave your ways in as they are.
+4. Allow notifications. If your phone told the home when you arrive or leave, set that up again: in Who’s home, turn
+   on Use this phone’s location and allow location Always. Turn Phone battery on again if you used it. On Android, add
+   the widget again from Whombat Home. There’s no iPhone widget yet.
+5. Open the home’s Settings → Phone messages and check that This phone is on. Until you remove it, the Whombat app’s
+   old entry keeps getting the home’s alerts too. Wait until an alert arrives in Whombat Home. Then, under Your phones
+   and browsers, find the entry that shows Whombat app and this phone’s name, tap Remove, then Stop messages. Remove
+   only that one: your ways in, your other phones and the Whombat app’s own notifications stay. If the entries don’t
+   show their app, the Home box is older: leave them until it has updated.
 
 Don’t join with only the six letters. That makes you a new person in the home, without your role, dashboards and
 favourites.
@@ -86,8 +89,9 @@ Whombat Home never asks for your microphone or your photos, and it doesn’t rea
 ## Alerts
 
 In the home’s Settings → Phone messages you choose which phones and browsers get your home’s alerts, and what you
-hear about. Each entry shows its app and device. An entry the Whombat app made earlier keeps getting alerts until you
-remove it. Alerts reach your phone only while the home’s own Link is on.
+hear about. Each entry shows its device and, when the Home box knows it, its app. An entry the Whombat app made
+earlier keeps getting alerts until you remove it. Removing an entry stops only its alerts and never takes away a way
+in. Alerts reach your phone only while the home’s own Link is on.
 
 ## Your account and Whombat Link
 

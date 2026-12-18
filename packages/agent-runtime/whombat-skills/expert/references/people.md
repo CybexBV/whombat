@@ -49,9 +49,9 @@ device is lost, and the person's own profile.
   app.whombat.com through its own end-to-end encrypted connection (each box's `<name>.whombat.app` address redirects
   back to app.whombat.com, keeping an emergency direct option); a home opens there on its own pages
   (app.whombat.com/homebox).
-- Homes are no longer in the Whombat phone app: they open in the Whombat Home app. The person installs it and signs
-  in there; nothing on the home changes and nothing moves between the apps (`references/home.md`, “Moving from the
-  Whombat app”).
+- Homes are no longer in the Whombat phone app: they open in the Whombat Home app. The person installs it and comes in
+  as the same person there (their passkey, an invite made for them, or the owner's recovery code at home); nothing on
+  the home changes and nothing moves between the apps (`references/home.md`, “Moving from the Whombat app”).
 - Several boxes (Whombats and Whombat Homes, “homes”): the name at the top of the sidebar (on the phone, the name
   button at the top) opens the name menu of the product the person is in: in Whombat, “All Whombats” (with two or
   more Whombats) and Your Whombats; in Whombat Home, Your homes; each with what waits there, then “Add a box”,
@@ -67,8 +67,9 @@ device is lost, and the person's own profile.
   is the owner's choice and off until they turn it on: then, while the Inbox is open, it asks each of their homes for
   a short summary (people waiting to join, a late backup, devices that need a look, control paused), which takes a
   touch of their passkey, gives only the home's name and counts, never control, and opens the Whombat Home app to act.
-  A home too old to answer gets a link to its overview on the web. The home's alerts themselves come only from the
-  Whombat Home app, never twice.
+  A home too old to answer gets a link to its overview on the web. The Inbox never sends an alert. After the update,
+  the Whombat app may still get a home's alerts through its old entry until the person removes it in that home's
+  Phone messages (`references/home.md`, “Moving from the Whombat app”).
 - Manage your boxes (app.whombat.com/whombats) lists Your Whombats and Your homes; on the phone each app lists its own.
   A Whombat: Open (or Unlock) and Settings, its backups (“Backed up today 03:12”, “Backups failing”) and “Update
   waiting”, and ⋯ for Rename and Purpose and colour (owners), its own page (emergency), Forget on this browser (or
