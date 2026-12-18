@@ -74,11 +74,23 @@ import {
 import { useDirectoryEntry, useLeaveWhenGone, useOpenWhenLetIn } from '@whombat/client/managed/react';
 import { type ApplianceSession, type ConnectionState, createSecureSession } from '@whombat/client/session';
 import { managedGoogleRedirectPath } from '@whombat/core/domain';
+import type { AppProduct } from '@whombat/protocol/session';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { clearOpenTimings } from '../app/openTiming';
 import { ThemeProvider } from '../app/theme';
 import { Button } from '../components/Button';
-import { isHomeBoxPagePath, isHomeOnlyPath } from '../features/homeBoxApp/homeOnlyPath';
+import {
+  HOME_ENTRY_PATH,
+  HOME_PHONE_PATH,
+  HOME_VERIFY_PATH,
+  HOME_WELCOME_PATH,
+  homeEntryPageOf,
+  isHomeBoxPagePath,
+  isHomeOnlyPath,
+  isHomeProductPath,
+  openedFromHome,
+  withFromHome,
+} from '../features/homeBoxApp/homeOnlyPath';
 import { webHomePersonalSignIn } from '../features/homeBoxApp/webHub';
 import { isAllPath } from '../features/unified/allContext';
 import { PASSKEY_COPY, WHOMBAT_LINK_TEXT } from '../i18n/clientWords/managed';
@@ -100,12 +112,13 @@ import {
   loadOrCreateEndpointKey,
 } from './keys';
 import { registryAgents } from './knownAgents';
-import { noteWebLastBox, webHomeAtOpen, webHomeAtStart, webStartPath } from './lastBox';
+import { noteWebLastBox, webHomeAtOpen, webHomeAtStart, webStartPath, whombatStartPath } from './lastBox';
 import {
   AccountMobilePage,
   BringBackFlow,
   cloudSessionCache,
   DemoWorld,
+  HomeEntry,
   HomeFlow,
   LazyLegalRoute,
   LEGAL_PATHS,
@@ -161,10 +174,16 @@ import { clearPushWhombatNames, localPushStore } from './webPush';
 /** Manage your Whombats: every Whombat of the account, and the way back from any journey. */
 const WHOMBATS = '/whombats';
 
-/** The magic link's fragment (`#token=…&next=…`), when this page is `/auth/verify`. */
+/**
+ * The magic link's fragment (`#token=…&next=…`), when this page is `/auth/verify`, or Whombat Home's
+ * `/home/auth/verify` (`app: 'home'`): a link asked for from Home's pages, which signs in to Home and goes back there.
+ */
 export function readVerifyFragment(
   loc: Pick<Location, 'pathname' | 'hash'> = window.location,
-): { token: string; next: string } | null {
+): { token: string; next: string; app?: AppProduct } | null {
+  // Only Home's own page carries Home's link: Whombat's `/auth/verify` is never read as Home's.
+  const home = loc.pathname.replace(/\/+$/, '') === HOME_VERIFY_PATH ? readFragment(loc, 'home') : null;
+  if (home) return { token: home.token, next: home.next === '/' ? HOME_ENTRY_PATH : home.next, app: 'home' };
   return readFragment(loc);
 }
 
@@ -242,19 +261,24 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   // The token leaves the address bar at once, but is used only when the person taps Sign in: mail scanners (Microsoft
   // 365's among them) open every link in a browser that runs the page, and would use the one-time link up first.
   useEffect(() => {
-    if (verify) window.history.replaceState(null, '', '/auth/verify');
+    if (verify)
+      window.history.replaceState(null, '', verify.app === 'home' ? HOME_VERIFY_PATH : '/auth/verify');
   }, [verify]);
   const [verifying, setVerifying] = useState(false);
   const signInWithLink = useCallback(() => {
     if (!verify) return;
     setVerifying(true);
     setVerifyError(null);
-    // One request per one-use token, however often it's asked for.
-    verifyOnce(env, verify.token).then(
+    // One request per one-use token, however often it's asked for. Home's link signs in to Home and goes back there.
+    const home = verify.app === 'home';
+    verifyOnce(env, verify.token, home ? { app: 'home' } : undefined).then(
       (s) => {
         cloudSessionCache.write(s);
         setCloud(s);
-        navigate((verify.next === '/' && webHomeAtStart(createRegistry(s.account.accountId))) || verify.next);
+        navigate(
+          (!home && verify.next === '/' && webHomeAtStart(createRegistry(s.account.accountId))) ||
+            verify.next,
+        );
         setVerify(null);
         setVerifying(false);
       },
@@ -265,10 +289,11 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     );
   }, [verify, env, navigate]);
   const askForNewLink = useCallback(() => {
+    const home = verify?.app === 'home';
     setVerify(null);
     setVerifyError(null);
-    navigate('/');
-  }, [navigate]);
+    navigate(home ? HOME_WELCOME_PATH : '/');
+  }, [navigate, verify]);
 
   // Set up again after this browser was removed (AP-39): the revoked key is discarded and a new one made.
   const rekey = useCallback(async () => {
@@ -404,6 +429,8 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   useEffect(() => noteWebLastBox(url.pathname, url.search), [url.pathname, url.search]);
 
   const signOut = useCallback(async () => {
+    // Signing out on Whombat Home's pages (or a shared page opened from them) comes back to Home's front door.
+    const fromHome = isHomeProductPath(window.location.pathname) || openedFromHome(window.location.search);
     cloudSessionCache.clearLocal();
     void wipeAllBrowserCache();
     await env.control.signOut().catch(() => {});
@@ -416,11 +443,12 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     setPendingDirectIntent(null);
     setCloud(null);
     void wipeAllBrowserCache();
-    navigate('/');
+    navigate(fromHome ? HOME_ENTRY_PATH : '/');
   }, [env, navigate]);
 
-  // The Android APK, public (CT-191): the phone sign-in link's landing offers it too.
+  // The Android APK, public (CT-191): the phone sign-in link's landing offers it too. Whombat Home has its own app.
   const loadAndroid = useCallback(() => env.control.androidDownload(), [env]);
+  const loadHomeAndroid = useCallback(() => env.control.androidDownload(undefined, { app: 'home' }), [env]);
 
   // What's new opened as a page of its own (the phone's link, an address typed in). Inside the app the router shows it
   // in the shell, and going back and forward there must never close the app for it.
@@ -432,6 +460,8 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   if (whatsNewPage && url.pathname === WHATS_NEW_PATH) return <WhatsNewPage />;
   // A phone sign-in QR code opened in a browser: public, and never redeemed here; its fragment stays on this page.
   if (url.pathname === PHONE_SIGNIN_PATH) return <PhoneLinkPage loadDownload={loadAndroid} />;
+  // The Whombat Home app's sign-in QR code opened in a browser: the same, with Home's app to get.
+  if (url.pathname === HOME_PHONE_PATH) return <PhoneLinkPage app="home" loadDownload={loadHomeAndroid} />;
   // The waitlist and invite codes went with open sign-up (Whombat Link, LNK-31): their old links show the sign-in.
   if (verify)
     return (
@@ -440,8 +470,11 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
         busy={verifying}
         onSignIn={signInWithLink}
         onNewLink={askForNewLink}
+        {...(verify.app && { product: verify.app })}
       />
     );
+  // Home's sign-in page without its link (opened again, or the link's fragment lost): Home's front door.
+  if (url.pathname === HOME_VERIFY_PATH) return <ReplaceTo to={HOME_ENTRY_PATH} />;
   if (cloud === 'loading' || key === null) return null;
   if (key === 'weakKey')
     return (
@@ -508,17 +541,47 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       />
     );
   }
+  // Whombat Home's own pages (`/homebox`, its list, Add a home, its welcome): signed in or not.
+  const homeEntry = homeEntryPageOf(url.pathname);
+  if (homeEntry)
+    return (
+      <HomeEntry
+        page={homeEntry}
+        env={env}
+        session={cloud}
+        keyPair={key}
+        search={url.search}
+        navigate={navigate}
+        {...(cloud && { signOut: () => void signOut() })}
+      />
+    );
+  const fromHome = openedFromHome(url.search);
+  // The phone page opened from Home: the Whombat Home app, signed in or not (the QR code signs the phone in to Home).
+  if (url.pathname === '/mobile' && fromHome)
+    return cloud ? (
+      <AccountMobilePage app="home" control={env.control} onBack={() => navigate(HOME_ENTRY_PATH)} />
+    ) : (
+      <PublicMobilePage
+        app="home"
+        loadDownload={loadHomeAndroid}
+        onSignIn={() => navigate(HOME_WELCOME_PATH)}
+      />
+    );
   // “Mobile app” signed out: the download for anyone.
   if (!cloud && url.pathname === '/mobile')
     return <PublicMobilePage loadDownload={loadAndroid} onSignIn={() => navigate('/')} />;
-  // Adding a Whombat signed out: the code and an email address in one form.
+  // Adding a Whombat signed out: the code and an email address in one form. From Home, the link signs in to Home and
+  // comes back to the same page, which then goes back to Home.
   if (!cloud && (url.pathname === '/add' || url.pathname === '/link'))
     return (
       <LinkSignedOutScreen
         initialCode={linkCodeOf(url.search)}
-        onSend={(email, code) =>
-          env.control.requestSignInLink(email, linkPagePath(code, linkHomeOf(url.search)))
-        }
+        onSend={(email, code) => {
+          const next = linkPagePath(code, linkHomeOf(url.search));
+          return fromHome
+            ? env.control.requestSignInLink(email, withFromHome(next), undefined, { app: 'home' })
+            : env.control.requestSignInLink(email, next);
+        }}
       />
     );
   if (!cloud) {
@@ -833,6 +896,11 @@ function SignedIn({
       onAccount={() => navigate('/account')}
       onPhone={() => navigate('/mobile')}
       onSignOut={signOut}
+      products={{
+        current: null,
+        onWhombat: () => navigate(whombatStartPath(registry)),
+        onHome: () => navigate(HOME_ENTRY_PATH),
+      }}
     />
   );
   if (path === WHOMBATS) return manage;

@@ -24,4 +24,12 @@ describe('the magic link fragment', () => {
           ?.next,
       ).toBe('/');
   });
+
+  it('reads Whombat Home’s link on its own page, and goes back to Home', () => {
+    expect(
+      readVerifyFragment({ pathname: '/home/auth/verify', hash: '#token=abc&next=%2Fhomebox%2Fhomes' }),
+    ).toEqual({ token: 'abc', next: '/homebox/homes', app: 'home' });
+    expect(readVerifyFragment({ pathname: '/home/auth/verify', hash: '#token=abc' })?.next).toBe('/homebox');
+    expect(readVerifyFragment({ pathname: '/auth/verify', hash: '#token=abc' })?.app).toBeUndefined();
+  });
 });

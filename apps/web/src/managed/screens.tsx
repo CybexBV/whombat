@@ -41,6 +41,7 @@ import {
 } from '@whombat/client/managed';
 import { type ApplianceSession, OperationError, sessionOps } from '@whombat/client/session';
 import { unifiedWords } from '@whombat/client/unified';
+import type { AppProduct } from '@whombat/protocol/session';
 import { ArrowRight } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { AuthLayout } from '../app/auth/AuthLayout';
@@ -57,6 +58,7 @@ import {
   PASSKEY_COPY,
   SIGN_IN_NEW_TEXT,
 } from '../i18n/clientWords/managed';
+import { liveT } from '../i18n/live';
 import { COPY, pairingOffText } from '../i18n/managed';
 import { currentLocale, useWebI18n } from '../i18n/provider';
 import { saveBlob } from '../lib/saveBlob';
@@ -352,15 +354,24 @@ export function VerifyScreen({
   busy,
   onSignIn,
   onNewLink,
+  product,
 }: {
   error: string | null;
   busy: boolean;
   onSignIn: () => void;
   onNewLink: () => void;
+  /** The product the link signs in to: Whombat Home's link says so. */
+  product?: AppProduct;
 }) {
   const t = COPY.signIn;
+  const home = product === 'home';
   return (
-    <AuthLayout kicker={t.kicker} title={t.title} sub={error ?? t.linkSub} tip={t.tip}>
+    <AuthLayout
+      kicker={t.kicker}
+      title={home ? liveT('pe.home.signInTitle') : t.title}
+      sub={error ?? t.linkSub}
+      tip={home ? liveT('pe.home.verifyTip') : t.tip}
+    >
       <div className={styles.form}>
         <div className={styles.actions}>
           {error ? (

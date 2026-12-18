@@ -23,18 +23,23 @@ import {
 } from '@whombat/client/managed';
 import { type ApplianceSession, ConnectError, createSecureSession } from '@whombat/client/session';
 import { unifiedWords } from '@whombat/client/unified';
-import { HOSTED_APP_RP_ID, PERSONAL_PASSKEY_RP_ID, personalPasskeyRpIdFor } from '@whombat/protocol/session';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import {
+  type AppProduct,
+  HOSTED_APP_RP_ID,
+  PERSONAL_PASSKEY_RP_ID,
+  personalPasskeyRpIdFor,
+} from '@whombat/protocol/session';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AuthLayout } from '../app/auth/AuthLayout';
 import { Button } from '../components/Button';
 import { StatusDot } from '../components/StatusDot';
-import { readWebOwnHomeBoxes } from '../features/homeBoxApp/stores';
+import { HOME_KEY_SLOT, readWebOwnHomeBoxes } from '../features/homeBoxApp/stores';
 import { webHomePersonalSignIn } from '../features/homeBoxApp/webHub';
 import { COPY } from '../i18n/managed';
 import { useWebI18n } from '../i18n/provider';
 import { type ConnectTarget, type ManagedEnvironment, WEB_CLIENT } from './connect';
 import type { HostedOpenIntent } from './HostedDirectEnroll';
-import { browserLabel, type EndpointKey } from './keys';
+import { browserLabel, type EndpointKey, loadOrCreateEndpointKey } from './keys';
 import { webStartPath } from './lastBox';
 import styles from './managed.module.css';
 import { PASSKEYS } from './passkeyEnv';
@@ -241,6 +246,33 @@ export function usePreparedPersonalSignIn(
   return useMemo(() => ({ take, refresh: load }), [take, load]);
 }
 
+/**
+ * Which boxes of your passkey's list a sign-in opens (`@whombat/client/managed` `PersonalSignInScope`): Whombat Home's
+ * pages open homes only. Left out, the combined site opens every box of the list, as it always has.
+ */
+export interface WebPersonalScope {
+  app: AppProduct;
+  /** Boxes of the other product the person approved for one integration just now, by PeerId. */
+  integration?: readonly string[];
+}
+
+/** This browser's own key for Home, loaded while `active`; null until it is there (or where it can't be made). */
+export function useWebHomeKey(active: boolean): EndpointKey | null {
+  const [key, setKey] = useState<EndpointKey | null>(null);
+  useEffect(() => {
+    if (!active) return;
+    let live = true;
+    loadOrCreateEndpointKey({ slot: HOME_KEY_SLOT }).then(
+      (k) => live && setKey((prev) => (prev?.peerId === k.peerId ? prev : k)),
+      () => live && setKey(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [active]);
+  return key;
+}
+
 /** Runs `signInWithPersonalPasskey` under `app.whombat.com` from `HomeFlow` or invited-member unlock. */
 export async function openAllWithPersonalPasskey(input: {
   env: ManagedEnvironment;
@@ -251,23 +283,31 @@ export async function openAllWithPersonalPasskey(input: {
   prepared?: PreparedPersonalSignIn | null;
   /** Optional `app.whombat.com` credential id filter (omitted for discoverable sign-in so password managers intercept). */
   allowCredentialIds?: readonly string[];
+  /** The product signing in; left out on the combined site's own sign-in. */
+  scope?: WebPersonalScope;
+  /** This browser's Home key: with Home's scope the touch names it, and each home is opened with it. */
+  homeKey?: EndpointKey;
 }): Promise<{ result: PersonalSignIn; kept: ReturnType<typeof keepWebPersonalSignedIn> }> {
-  const result = await signInWithPersonalPasskey(
-    {
-      control: input.env.control,
-      platform: PASSKEYS,
-      endpoint: { peerId: input.keyPair.peerId, label: browserLabel(), platform: 'web' },
-      openEnroll: (target) => openWebPersonalEnroll(input.env, input.keyPair, input.registry, target),
-      home: webHomePersonalSignIn(input.keyPair.identity),
-    },
-    {
-      rpId: HOSTED_APP_RP_ID,
-      ...(input.prepared ? { prepared: input.prepared } : {}),
-      ...(input.allowCredentialIds && input.allowCredentialIds.length > 0
-        ? { allowCredentialIds: input.allowCredentialIds }
-        : {}),
-    },
-  );
+  const homeScoped = input.scope?.app === 'home' && input.homeKey;
+  const touchKey = homeScoped && input.homeKey ? input.homeKey : input.keyPair;
+  const deps = {
+    control: input.env.control,
+    platform: PASSKEYS,
+    endpoint: { peerId: touchKey.peerId, label: browserLabel(), platform: 'web' as const },
+    openEnroll: (target: { appliance: string; host: string | null }) =>
+      openWebPersonalEnroll(input.env, input.keyPair, input.registry, target),
+    home: webHomePersonalSignIn(touchKey.identity),
+    // The sign-in tells the list's boxes apart by what this browser was let in to itself.
+    whombats: input.registry.list().map((a) => a.peerId),
+    ...(input.scope && { scope: input.scope }),
+  };
+  const result = await signInWithPersonalPasskey(deps, {
+    rpId: HOSTED_APP_RP_ID,
+    ...(input.prepared ? { prepared: input.prepared } : {}),
+    ...(input.allowCredentialIds && input.allowCredentialIds.length > 0
+      ? { allowCredentialIds: input.allowCredentialIds }
+      : {}),
+  });
   const kept = keepWebPersonalSignedIn(input.registry, result, input.linkBoxes);
   return { result, kept };
 }

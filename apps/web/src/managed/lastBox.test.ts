@@ -86,3 +86,80 @@ describe('the box used last on the web', () => {
     expect(webStartPath(registry([]).reg)).toBe('/');
   });
 });
+
+describe('each product’s own start on the web', () => {
+  /** A fresh copy of the module: the page counts as just opened at `/`. */
+  const fresh = async () => {
+    vi.resetModules();
+    return import('./lastBox');
+  };
+  const KEY_TWO = `12D3KooW${'B'.repeat(44)}`;
+  const other: OwnHomeBox = { ...own, box: KEY_TWO, name: 'Second home' };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('keeps the home used last while a Whombat is used, and Whombat’s own pick never opens a home', async () => {
+    const lb = await fresh();
+    keepHomes([other, own]);
+    lb.noteWebLastBox(homeBoxPath(HOME));
+    lb.noteWebLastBox('/chat');
+    expect(lb.readWebLastBox()).toBeNull();
+    expect(lb.readWebLastHome()).toBe(HOME);
+    expect(lb.homeEntryTarget(true)).toBe(homeBoxPath(HOME));
+    const one = registry(['dev_one']);
+    expect(lb.whombatStartPath(one.reg)).toBe('/');
+    expect(one.setLastUsed).toHaveBeenCalledWith('dev_one');
+    expect(lb.whombatStartPath(registry(['dev_one', 'dev_two']).reg)).toBe('/all');
+    expect(lb.whombatStartPath(registry([]).reg)).toBe('/whombats');
+  });
+
+  it('sends Home’s front door to its list or its welcome without a home here, and skips its own pages', async () => {
+    const lb = await fresh();
+    expect(lb.homeEntryTarget(true)).toBe('/homebox/homes');
+    expect(lb.homeEntryTarget(false)).toBe('/homebox/welcome');
+    keepHomes([other]);
+    window.localStorage.setItem('whombat:last-home', HOME);
+    // The home used last is gone from this browser: the first it keeps.
+    expect(lb.homeEntryTarget(false)).toBe(homeBoxPath(KEY_TWO));
+    lb.noteWebLastBox(homeBoxPath(KEY_TWO));
+    lb.noteWebLastBox('/homebox/homes');
+    lb.noteWebLastBox('/homebox/add');
+    expect(lb.readWebLastBox()).toEqual({ kind: 'home', box: KEY_TWO });
+  });
+
+  it('opens the product the person chose at `/`, and where they were last until they choose', async () => {
+    const lb = await fresh();
+    keepHomes([own]);
+    const two = registry(['dev_one', 'dev_two']).reg;
+    expect(lb.readWebStartProduct()).toBeNull();
+    expect(lb.webStartPath(two)).toBe('/all');
+    lb.writeWebStartProduct('home');
+    expect(lb.webStartPath(two)).toBe(homeBoxPath(HOME));
+    expect(lb.webHomeAtOpen(two)).toBe(homeBoxPath(HOME));
+    lb.writeWebStartProduct('whombat');
+    lb.noteWebLastBox(homeBoxPath(HOME));
+    expect(lb.webStartPath(registry(['dev_one']).reg)).toBe('/');
+    expect(lb.webStartPath(registry([]).reg)).toBe('/');
+    lb.writeWebStartProduct(null);
+    expect(lb.readWebStartProduct()).toBeNull();
+  });
+
+  it('opens Home’s front door for a Home default with no home here yet, also signed out', async () => {
+    const lb = await fresh();
+    lb.writeWebStartProduct('home');
+    expect(lb.webHomeAtOpen(registry([]).reg, true)).toBe('/homebox');
+    expect(lb.webStartPath(registry([]).reg)).toBe('/homebox');
+  });
+
+  it('keeps opening Whombat in its installed window, whatever the browser’s default', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      (query: string) => ({ matches: query === '(display-mode: standalone)' }) as MediaQueryList,
+    );
+    const lb = await fresh();
+    keepHomes([own]);
+    lb.writeWebStartProduct('home');
+    expect(lb.webStartPath(registry(['dev_one', 'dev_two']).reg)).toBe('/all');
+    expect(lb.webHomeAtOpen(registry(['dev_one']).reg)).toBeNull();
+  });
+});

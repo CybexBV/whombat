@@ -227,6 +227,8 @@ function suspended<P extends object>(Inner: ComponentType<P>) {
 export const DemoWorld = lazy(() => import('./DemoWorld').then((m) => ({ default: m.DemoWorld })));
 export const BringBackFlow = lazy(() => import('./BringBack').then((m) => ({ default: m.BringBackFlow })));
 export const HomeFlow = suspended(lazy(() => import('./Home').then((m) => ({ default: m.HomeFlow }))));
+/** Whombat Home's own pages at `/homebox`: its front door, Your homes, Add a home and the welcome. */
+export const HomeEntry = suspended(lazy(() => import('./HomeEntry').then((m) => ({ default: m.HomeEntry }))));
 /** A Whombat Home box's own pages where this browser has no Whombat (docs/decisions/home.md). */
 export const HomeOnlyApp = suspended(
   lazy(() => import('../features/homeBoxApp/HomeOnlyApp').then((m) => ({ default: m.HomeOnlyApp }))),
@@ -265,12 +267,9 @@ export const LazyLegalRoute = suspended(
   ),
 );
 
+/** What's new as a public page (`/settings/whats-new`, Home's with `?app=home`): each product's own notes. */
 export const WhatsNewPage = suspended(
   lazy(() =>
-    Promise.all([import('../features/whatsNew/changelog'), import('../legal/LegalPage')]).then(
-      ([changelog, legal]) => ({
-        default: () => <legal.LegalPage text={changelog.WHATS_NEW_MARKDOWN} governing={false} />,
-      }),
-    ),
+    import('../features/whatsNew/WhatsNewPublicPage').then((m) => ({ default: m.WhatsNewPublicPage })),
   ),
 );
