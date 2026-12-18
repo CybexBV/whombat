@@ -63,6 +63,7 @@ import {
   WHATS_NEW_PATH,
   withConnectError,
 } from '@whombat/client/managed';
+import { useDirectoryEntry, useLeaveWhenGone, useOpenWhenLetIn } from '@whombat/client/managed/session-hooks';
 import { type ApplianceSession, type ConnectionState, createSecureSession } from '@whombat/client/session';
 import { managedGoogleRedirectPath } from '@whombat/core/domain';
 import type { AppProduct } from '@whombat/protocol/session';
@@ -121,7 +122,6 @@ import {
   RecoverFlow,
   WhatsNewPage,
 } from './lazyManaged';
-import { useDirectoryEntry, useLeaveWhenGone, useOpenWhenLetIn } from './managedHooks';
 import { PASSKEY_NUDGE, PASSKEYS, webAuthnExists } from './passkeyEnv';
 import { signInFailure } from './passkeys';
 import { PERSONAL_LIST } from './personalPasskey';

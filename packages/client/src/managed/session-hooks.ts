@@ -1,22 +1,14 @@
 /**
- * Session and directory React hooks for `ManagedRoot` and `ManagedFlows`.
- *
- * Mirrors `useLeaveWhenGone`, `useOpenWhenLetIn`, and `useDirectoryEntry` from `@whombat/client/managed/react`
- * without importing the `@whombat/client/managed/react` barrel (which also re-exports `useManageHomeReach` and
- * pulls Home box client code into hosted boot under `strictExecutionOrder: true`).
+ * Standalone session and directory React hooks for managed apps (`@whombat/client/managed/session-hooks`):
+ * leaving a Whombat that can't be opened any more, opening one that let this device in already, and a Whombat's
+ * directory entry. Kept separate from `@whombat/client/managed/react` so hosted boot can import them without
+ * evaluating the barrel's Home-specific re-exports.
  */
-import {
-  type ApplianceSummary,
-  type ControlApi,
-  type GoneReason,
-  goneOf,
-  letInAlready,
-} from '@whombat/client/managed';
-import type { ApplianceSession, ConnectionState } from '@whombat/client/session';
 import { useEffect, useRef, useState } from 'react';
-
-/** A Whombat's directory entry as the hook gives it: null while loading. */
-export type DirectoryEntry = ApplianceSummary | null | 'missing' | 'unreachable';
+import type { ApplianceSession, ConnectionState } from '../session/types';
+import type { ApplianceSummary, ControlApi } from './control';
+import { letInAlready } from './pairing';
+import { type GoneReason, goneOf } from './retired';
 
 /** Calls `onGone` when control ends `session` for good because its Whombat can't be opened any more. */
 export function useLeaveWhenGone(session: ApplianceSession | null, onGone: (reason: GoneReason) => void) {
@@ -50,6 +42,9 @@ export function useOpenWhenLetIn(session: ApplianceSession | null, onIn: (accoun
     return session.onState(check);
   }, [session]);
 }
+
+/** A Whombat's directory entry as the hook gives it: null while loading. */
+export type DirectoryEntry = ApplianceSummary | null | 'missing' | 'unreachable';
 
 /** This organization's directory entry for a Whombat (null while loading). Compared with pins, never pinned. */
 export function useDirectoryEntry(

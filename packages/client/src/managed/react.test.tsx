@@ -3,7 +3,12 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ApplianceSession, ConnectionState, SessionInfo } from '../session/types';
 import type { ApplianceSummary } from './control';
-import { useDirectoryEntry, useLeaveWhenGone, useOpenWhenLetIn } from './react';
+import {
+  useDirectoryEntry as barrelUseDirectoryEntry,
+  useLeaveWhenGone as barrelUseLeaveWhenGone,
+  useOpenWhenLetIn as barrelUseOpenWhenLetIn,
+} from './react';
+import { useDirectoryEntry, useLeaveWhenGone, useOpenWhenLetIn } from './session-hooks';
 
 /** A session whose state the test moves. */
 function sessionAt(initial: ConnectionState) {
@@ -42,6 +47,12 @@ const summary = (device: string): ApplianceSummary => ({
 });
 
 describe('the managed app’s shared hooks', () => {
+  it('re-exports the standalone session hooks from the managed react barrel without duplicating them', () => {
+    expect(barrelUseLeaveWhenGone).toBe(useLeaveWhenGone);
+    expect(barrelUseOpenWhenLetIn).toBe(useOpenWhenLetIn);
+    expect(barrelUseDirectoryEntry).toBe(useDirectoryEntry);
+  });
+
   it('leaves a Whombat once control says it is retired or gone', () => {
     const { session, move } = sessionAt({ status: 'connecting', attempt: 1 });
     const onGone = vi.fn();

@@ -236,6 +236,7 @@ describe('Vite entries-aware codeSplitting and chunk naming', () => {
     expect(testNonBootWorkScreen('/repo/apps/web/src/features/screens/ScreensPage.tsx')).toBe(true);
     expect(testBootPkg('/repo/packages/client/src/managed/manage-home-reach.ts')).toBe(false);
     expect(testBootPkg('/repo/packages/client/src/managed/react.ts')).toBe(false);
+    expect(testBootPkg('/repo/packages/client/src/managed/session-hooks.ts')).toBe(true);
     expect(testWorkScreen('/repo/apps/web/src/features/screens/ScreensPage.tsx')).toBe(false);
 
     expect(testHomeScreen('/repo/apps/web/src/features/homeBox/HomeSection.tsx')).toBe(true);
