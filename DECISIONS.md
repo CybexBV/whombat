@@ -158,6 +158,11 @@ decision gets a row in the section it belongs to.
 | BX-01…BX-10 | **No recovery kit at the claim; the box's screen lets a device in** with six letters and the claim's CPace exchange. (`signin-at-box.md`) |
 | PK-* | **Passkeys** open a Whombat on a new device, verified by the Whombat itself. (`passkeys.md`) |
 | OWA-* | **Own address**: each Whombat's page at its own address, TLS on the box. (`own-address.md`) |
+| ORT-01…ORT-04, ORT-08 | **The open route**: a client reaches a box through the relay by its PeerId, without a ticket, and the box admits it as a visitor at its door. (`open-route.md`) |
+| ORT-05…ORT-07 | Control signs the box's PeerId into its ticket behind a switch; the box takes open streams only while it does; relay first, switch last. (`open-route.md`) |
+| ORT-09, ORT-10 | The box tells its devices where it takes open streams; control's list of an account's boxes carries each box's PeerId. (`open-route.md`) |
+| ORT-11, ORT-12 | Device links and invitations may open on app.whombat.com while the box is on the open route; the screen's claim link stays at its own address. (`open-route.md`) |
+| ORT-13, ORT-14 | The door stays until nothing uses it, and nothing about who reaches a box through the open route is logged. (`open-route.md`) |
 | SPK-01…SPK-08 | One shared passkey signs in, opens every Whombat of the person and unlocks the backups. (`shared-passkey.md`) |
 | OPK-01…OPK-17 | Your own passkey under app.whombat.com (keeping whombat.app for older passkeys) opens every Whombat you own or joined; each checks it itself, and holds the backup key. (`one-passkey.md`) |
 | RH-* | **Remote help** is the person's to grant and stop; every step lands in their record. (`remote-help.md`) |
