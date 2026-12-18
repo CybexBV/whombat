@@ -12,3 +12,4 @@
 - Remote help tells you when you’ll need your shared passkey to confirm.
 - If your browser can’t ask for a passkey, sign-in explains how to continue.
 - If your browser can’t forget its sign-in, Whombat tells you and lets you try again.
+- After adding a Whombat, you can open your account even while it checks your passkey.
