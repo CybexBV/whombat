@@ -7,11 +7,13 @@
  * Dusty's pictures) draws nothing.
  */
 
+import { homeBoxWords } from '@whombat/client/home-box';
 import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
 import { I18nProvider } from '@whombat/client/i18n/react';
 import { Component, type ReactNode } from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { demoHomeDevice } from '../fixtures/homeBoxApp';
 import { dropAllHeldHomeBoxes } from '../homeBoxApp/held';
 import { memoryStore } from '../lib/kv';
 import { ThemeProvider } from '../theme/theme';
@@ -236,12 +238,22 @@ async function drawHomeDemo() {
       });
     expect(failed.error?.message ?? null).toBeNull();
   };
+  /** Waits until every call in `sent()` was answered, one way or the other, and the pages drew what came of it. */
+  const answered = async (sent: () => unknown[]) => {
+    for (let seen = -1; seen !== sent().length; ) {
+      seen = sent().length;
+      await act(async () => {
+        await Promise.allSettled(sent());
+      });
+    }
+    await settle();
+  };
   const unmount = async () => {
     await act(async () => {
       (renderer as ReactTestRenderer | null)?.unmount();
     });
   };
-  return { texts, labels, until, press, switchNamed, go, back, settle, unmount };
+  return { texts, labels, until, press, switchNamed, go, back, settle, answered, unmount };
 }
 
 const top = () => nav.routes.at(-1);
@@ -250,6 +262,7 @@ const box = FAKE_HOME_BOX.key;
 afterEach(() => {
   failed.error = null;
   dropAllHeldHomeBoxes();
+  vi.restoreAllMocks();
 });
 
 describe('Whombat Home’s demo build, its real pages without a Whombat', () => {
@@ -269,11 +282,26 @@ describe('Whombat Home’s demo build, its real pages without a Whombat', () => 
       expect(top()).toMatchObject({ name: 'HomeRoom', params: { room: 'kitchen', homeBox: box } });
       await drawn.until(() => drawn.switchNamed('Dining table') !== undefined);
 
-      // A light switched here goes to the home and comes back from it over the home's own session.
+      // A light switched here goes to the home once and comes back from it over the home's own session. The home's
+      // live value can show it on before the home has answered, so the row is read again once the answer is in.
+      const session = demoHomeDevice().demo?.app.session;
+      if (!session) throw new Error('the demo has no made-up home');
+      const sent = vi.spyOn(session, 'call');
+      const controls = () =>
+        sent.mock.calls.flatMap(([call], i) => (call === 'control' ? [sent.mock.results[i]?.value] : []));
       expect(drawn.switchNamed('Dining table')?.props.accessibilityState).toMatchObject({ checked: false });
+      expect(drawn.texts()).toContain('3 of 4 on');
       await drawn.press((label) => label === 'Dining table', 'switch');
       await drawn.until(() => drawn.switchNamed('Dining table')?.props.accessibilityState?.checked === true);
-      expect(drawn.switchNamed('Dining table')?.props.accessibilityState).toMatchObject({ busy: false });
+      await drawn.answered(controls);
+      expect(controls()).toHaveLength(1);
+      await expect(controls()[0]).resolves.toMatchObject({ outcome: 'confirmed' });
+      expect(drawn.switchNamed('Dining table')?.props.accessibilityState).toMatchObject({
+        checked: true,
+        busy: false,
+      });
+      expect(drawn.texts()).toContain('4 of 4 on');
+      expect(drawn.texts()).not.toContain(homeBoxWords('en').control.failed);
 
       // A device of the room, its own page.
       await drawn.press((label) => label === 'Dishwasher', 'button');
