@@ -205,8 +205,12 @@ export function useWebLinkEverywhere(input: {
         list: PERSONAL_LIST.get(),
         onPrompt,
       });
-      PERSONAL_LIST.put(linked.list, linked.outcomes);
-      if (control) void publishPersonalPasskeyList(control, linked.list);
+      // A browser can be shared: someone who isn't this Whombat's person never replaces a kept list of another passkey.
+      const kept = PERSONAL_LIST.get();
+      if (owner || !kept || kept.record.credentialId === linked.list.record.credentialId) {
+        PERSONAL_LIST.put(linked.list, linked.outcomes);
+        if (control) void publishPersonalPasskeyList(control, linked.list);
+      }
       setSaid(personalPasskeyOutcomeWords([...linked.outcomes, ...away], locale));
       setEpoch((n) => n + 1);
     } catch (error) {
