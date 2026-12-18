@@ -94,9 +94,12 @@ export function useWebLinkEverywhere(input: {
   control?: Pick<ControlApi, 'personalPasskeyPut'> | null;
   /** The person's Home boxes; without it only Whombats are linked. */
   hub?: HomeBoxHub | null;
+  /** This browser's kept list is the person's to replace (default: only when they're this Whombat's person). */
+  replaceList?: boolean;
 }): WebLinkEverywhereState {
   const { locale } = useWebI18n();
   const { unified, session, appliance, name, endpoint, owner, linkedHere, control } = input;
+  const replaceList = input.replaceList ?? owner;
   const hub = input.hub ?? null;
   const [epoch, setEpoch] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -207,7 +210,7 @@ export function useWebLinkEverywhere(input: {
       });
       // A browser can be shared: someone who isn't this Whombat's person never replaces a kept list of another passkey.
       const kept = PERSONAL_LIST.get();
-      if (owner || !kept || kept.record.credentialId === linked.list.record.credentialId) {
+      if (replaceList || !kept || kept.record.credentialId === linked.list.record.credentialId) {
         PERSONAL_LIST.put(linked.list, linked.outcomes);
         if (control) void publishPersonalPasskeyList(control, linked.list);
       }
@@ -220,7 +223,7 @@ export function useWebLinkEverywhere(input: {
       setBusy(false);
       setPrompt(null);
     }
-  }, [appliance, control, endpoint, homes, hub, locale, missing, name, owner, session]);
+  }, [appliance, control, endpoint, homes, hub, locale, missing, name, owner, replaceList, session]);
 
   return { missing, homes, busy, prompt, said, run };
 }

@@ -215,6 +215,8 @@ export function PasskeyRows({
     linkedHere: !shared && pageRpId === HOSTED_APP_RP_ID && hasHere,
     control: shared ? null : (here.control ?? here.personalPasskeys),
     hub: shared ? null : here.hub,
+    // Where the account is theirs (the account page), their own kept list is theirs to replace even as a member there.
+    replaceList: !member || accountTheirs,
   });
   const missingNames = [
     ...everywhere.missing.map((m) => m.name ?? signInWords.unnamedWhombat),

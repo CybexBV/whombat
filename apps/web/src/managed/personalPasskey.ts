@@ -198,8 +198,9 @@ export function usePersonalPasskeySetup(input: PersonSetupInput | MemberSetupInp
         ...(pageRpId && { rpId: pageRpId }),
         ...(credentialId ? { credentialId, excludeCredentialIds: [credentialId] } : {}),
         ...(bindAccountId ? { bindAccountId } : {}),
-        // A member's ceremony never carries a list of someone else's passkey.
-        list: member ? ownList(kept) : kept,
+        // Making one takes no kept list. Linking does: one of another passkey than the touch names is ignored, and a
+        // member's own (made on another Whombat, not linked here yet) still carries its Whombats.
+        list: way === 'link' ? kept : member ? null : kept,
         way,
         onPrompt: (step) => setPrompt(PROMPTS[step]()),
       });
@@ -225,7 +226,7 @@ export function usePersonalPasskeySetup(input: PersonSetupInput | MemberSetupInp
       setBusy(false);
       setPrompt(null);
     }
-  }, [session, endpoint, appliance, armBackups, credentialId, control, member, ownList, way, onDone]);
+  }, [session, endpoint, appliance, armBackups, credentialId, control, member, way, onDone]);
   const again = useCallback(() => {
     userPicked.current = true;
     setWay('link');

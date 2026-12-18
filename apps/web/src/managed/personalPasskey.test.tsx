@@ -143,6 +143,26 @@ describe('a member setting up their passkey here', () => {
     expect(PERSONAL_LIST.get()?.record.userHandle).toBe(linked.record.userHandle);
   });
 
+  it('links with their own kept list from another Whombat once they pick their passkey', async () => {
+    // Made on another Whombat, so this box doesn't name it yet: it starts on make, and linking still carries the list.
+    const mine = listOf('cred_member');
+    PERSONAL_LIST.put(mine);
+    ops.passkeysList.mockResolvedValue({ passkeys: [] });
+    touch.setUp.mockResolvedValue({
+      way: 'linked',
+      passkey: boxKey('cred_member'),
+      list: listOf('cred_member'),
+      yourKeyBind: null,
+    });
+    const { result } = memberSetup();
+    expect(result.current.way).toBe('make');
+    act(() => result.current.again());
+    await act(async () => {
+      await result.current.run();
+    });
+    expect(touch.setUp.mock.calls[0]?.[0]).toMatchObject({ way: 'link', list: mine });
+  });
+
   it('keeps their list when the browser had none', async () => {
     ops.passkeysList.mockResolvedValue({ passkeys: [] });
     const mine = listOf('cred_member');

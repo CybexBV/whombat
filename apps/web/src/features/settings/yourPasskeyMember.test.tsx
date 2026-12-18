@@ -153,6 +153,6 @@ describe('a member’s passkey rows', () => {
     rows(control, true);
     await waitFor(() => expect(control.yourKey).toHaveBeenCalled());
     expect(setup.input).toMatchObject({ armBackups: false, control });
-    expect(everywhere.input).toMatchObject({ linkedHere: true, owner: false });
+    expect(everywhere.input).toMatchObject({ linkedHere: true, owner: false, replaceList: true });
   });
 });
