@@ -40,7 +40,8 @@ device is lost, and the person's own profile.
   phased out) offers the switch; it goes away by itself once everything is on one passkey, and “Later” hides it until
   the browser is closed. The switch is the owner's. An invited member only moves their own passkey: on the older
   address “Continue at app.whombat.com” signs that browser in there, where “Make a passkey for app.whombat.com” makes
-  theirs (nothing of the owner's, no backups).
+  theirs, or “I already have a passkey” uses one they made elsewhere (nothing of the owner's, no backups, also on a
+  computer the owner shares).
 - Recovery kit: if they lose every signed-in device and can't get to the Whombat's screen, the kit lets a device back
   in. A printout or a file kept offline; anyone holding it can let a device in. A new kit needs the recovery key from
   the current one, which stops working once the new one is confirmed.

@@ -20,6 +20,7 @@ import {
   type PasskeyBannerFacts,
   type PasskeyBannerMode,
   passkeyBannerMode,
+  personalPasskeyWords,
   readLocalLink,
 } from '@whombat/client/managed';
 import { type ApplianceSession, sessionOps } from '@whombat/client/session';
@@ -237,6 +238,8 @@ export interface PasskeyMigrationBannerViewProps {
   note?: string | null;
   /** A member's passkey here: linked from one they have, or made (the default). */
   way?: 'link' | 'make';
+  /** A member's passkey here: switch to the other way (use the one they have, or make one). */
+  onOther?: () => void;
   /** Where the button goes when it is a link (the guided switch at app.whombat.com from an older address). */
   href?: string;
   onAction?: () => void;
@@ -253,11 +256,13 @@ export function PasskeyMigrationBannerView({
   way = 'make',
   href,
   onAction,
+  onOther,
   onLater,
   locale,
 }: PasskeyMigrationBannerViewProps) {
   const titleId = useId();
   const W = unifiedWords(locale ?? currentLocale()).passkeyBanner;
+  const setupWords = personalPasskeyWords(locale ?? currentLocale()).setup;
   const where = host ?? 'whombat.app';
   const words: Record<PasskeyBannerMode, { title: string; body: string; action: string }> = {
     legacyMigrate: { title: W.legacyTitle(where), body: W.legacyBody, action: W.legacyAction },
@@ -316,6 +321,17 @@ export function PasskeyMigrationBannerView({
             {actionInner}
           </button>
         )}
+        {mode === 'memberSetup' && onOther ? (
+          <button
+            type="button"
+            className={styles.other}
+            disabled={busy}
+            onClick={onOther}
+            data-testid="passkey-migration-banner-other"
+          >
+            {way === 'link' ? setupWords.makeInstead : setupWords.again}
+          </button>
+        ) : null}
         <button
           type="button"
           className={styles.later}
@@ -353,8 +369,9 @@ export async function openInAppTarget(
 }
 
 /**
- * A member's own passkey in app.whombat.com, made (or linked from one they have) in place: one touch, arming nothing.
- * Made, the line reads again and goes.
+ * A member's own passkey in app.whombat.com, made (or linked from one they have) in place: one touch, arming nothing
+ * and taking nothing of the person's. “I already have a passkey” links one they made on another Whombat or device
+ * instead of making a second. Made or linked, the line reads again and goes.
  */
 function MemberPasskeyLine({
   state,
@@ -369,11 +386,7 @@ function MemberPasskeyLine({
     session,
     appliance: managed.appliancePeerId,
     endpoint: managed.devicePeerId ?? null,
-    armBackups: false,
-    // Their passkeys here are older ones: make one, unless this browser already keeps their list for app.whombat.com.
-    hasExistingKey: false,
-    // Nothing at control: the account signed in in this browser may be the Whombat's person's, not the member's.
-    control: null,
+    member: true,
     onDone: state.refresh,
   });
   return (
@@ -383,6 +396,7 @@ function MemberPasskeyLine({
       note={ps.problem ?? ps.prompt}
       way={ps.way}
       onAction={() => void ps.run()}
+      onOther={ps.way === 'make' ? ps.again : ps.makeNew}
       onLater={state.later}
     />
   );

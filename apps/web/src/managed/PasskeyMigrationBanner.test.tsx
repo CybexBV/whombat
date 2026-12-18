@@ -5,7 +5,7 @@
  */
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ACCOUNT_SITE_URL } from '@whombat/client/managed';
+import { ACCOUNT_SITE_URL, personalPasskeyWords } from '@whombat/client/managed';
 import { unifiedWords } from '@whombat/client/unified';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ManagedContext } from '../app/services';
@@ -29,9 +29,17 @@ vi.mock('../app/providers', () => ({ useAppServices: () => services.current }));
 
 // A browser that can make the one passkey here; the setup only records what it was asked.
 const setup = vi.hoisted(() => ({
-  input: null as null | { armBackups?: boolean; appliance?: string; control?: unknown; onDone?: () => void },
+  input: null as null | {
+    member?: boolean;
+    armBackups?: boolean;
+    appliance?: string;
+    control?: unknown;
+    onDone?: () => void;
+  },
   way: 'link' as 'link' | 'make',
   run: vi.fn(async () => true),
+  again: vi.fn(),
+  makeNew: vi.fn(),
 }));
 vi.mock('./personalPasskey', () => ({
   canCreatePersonalPasskeyHere: () => true,
@@ -43,8 +51,8 @@ vi.mock('./personalPasskey', () => ({
       problem: null,
       prompt: null,
       run: setup.run,
-      again: vi.fn(),
-      makeNew: vi.fn(),
+      again: setup.again,
+      makeNew: setup.makeNew,
     };
   },
 }));
@@ -54,6 +62,7 @@ const { PasskeyNotices } = await import('./PasskeyNotices');
 const { openInAppTarget, passkeyBannerMode } = await import('./PasskeyMigrationBanner');
 
 const B = unifiedWords('en').passkeyBanner;
+const S = personalPasskeyWords('en').setup;
 
 const session = {
   state: () => ({ status: 'open', info: { account: { id: ME }, protocol: { minor: 200 } } }),
@@ -215,9 +224,14 @@ describe('inside app.whombat.com', () => {
   });
 
   it('shows nothing to an invited member without passkeys, whose own passkey prompt stays', async () => {
-    show(managedAt('unified', { control: control() as never }), { member: true });
+    const c = control();
+    show(managedAt('unified', { control: c as never }), { member: true });
     expect(await screen.findByTestId('personal-passkey-nudge')).toBeTruthy();
     expect(screen.queryByTestId('passkey-migration-banner')).toBeNull();
+    // Their own passkey only: the account signed in at control in this browser may be the person's.
+    expect(setup.input).toMatchObject({ member: true, appliance: PEER });
+    expect(setup.input?.control).toBeUndefined();
+    expect(c.yourKey).not.toHaveBeenCalled();
   });
 
   it('makes a member’s own passkey here when theirs are older ones, arming nothing, and goes once made', async () => {
@@ -235,7 +249,11 @@ describe('inside app.whombat.com', () => {
     expect(c.yourKey).not.toHaveBeenCalled();
     expect(c.kitEnvelopes).not.toHaveBeenCalled();
     // Their own passkey only: no backups armed, and nothing written to an account at control.
-    expect(setup.input).toMatchObject({ armBackups: false, appliance: PEER, control: null });
+    expect(setup.input).toMatchObject({ member: true, appliance: PEER });
+    expect(setup.input?.control).toBeUndefined();
+    // One they made on another Whombat or device can be picked instead of making a second.
+    await userEvent.click(screen.getByRole('button', { name: S.again }));
+    expect(setup.again).toHaveBeenCalledOnce();
 
     setup.run.mockImplementationOnce(async () => {
       ops.passkeysList.mockResolvedValue({ passkeys: [OLD_BOX, UNIFIED] });

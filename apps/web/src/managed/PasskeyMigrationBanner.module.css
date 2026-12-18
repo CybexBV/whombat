@@ -1,8 +1,8 @@
 /*
  * The move to one passkey, as a line in the shell's notice slot: the slot's own rhythm (full width, a hairline under
  * it), a faint warm wash of the brand colour so it reads as more than a plain grey notice, a small key emblem, a bold
- * title with a short line beside it, one solid pill and a quiet “Later”. On a phone the words wrap under the title and
- * the buttons sit on their own row, each 44px tall. Only `@whombat/tokens` variables.
+ * title with a short line beside it, one solid pill (a member's other way beside it) and a quiet “Later”. On a phone
+ * the words wrap under the title and the buttons sit on their own row, each 44px tall. Only `@whombat/tokens` variables.
  */
 
 .banner {
@@ -111,7 +111,31 @@
   color: var(--ink);
 }
 
+/* A member's other way (“I already have a passkey”): as quiet as Later, a shade darker as it is a real choice. */
+.other {
+  min-height: 32px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink2);
+  font: 500 13px var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.other:hover:not(:disabled) {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+.other:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
 .action:focus-visible,
+.other:focus-visible,
 .later:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
@@ -144,6 +168,7 @@
   }
 
   .actions {
+    flex-wrap: wrap;
     width: 100%;
     padding-left: 42px;
   }
@@ -151,6 +176,7 @@
 
 @media (max-width: 720px), (pointer: coarse) {
   .action,
+  .other,
   .later {
     min-height: var(--size-touch-target);
   }
