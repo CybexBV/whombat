@@ -155,6 +155,8 @@ function forward() {
         !existsSync(join(copy, 'apps/mobile/scripts/product.mjs')))
     )
       throw new Error('This revision cannot publish Whombat Home');
+    if (!setup && !existsSync(join(copy, 'apps/mobile/scripts/verify-ios-archive.mjs')))
+      throw new Error('This revision cannot verify the signed app’s permissions');
     writeFileSync(join(copy, '.source-rev'), `${rev}\n`);
     run('rsync', [
       '-az',
@@ -307,6 +309,9 @@ async function publish() {
     archived.CFBundleVersion !== buildNumber
   )
     throw new Error(`Archive does not match ${BUNDLE} ${version} (${buildNumber})`);
+  // --finish runs from a standalone copy without the project or the archive.
+  const { verifyIosArchive } = await import('./verify-ios-archive.mjs');
+  verifyIosArchive(archive, archived);
   // Nothing the repository must never hold again is in the archive (scripts/scan-artifacts.sh with the guard list the
   // publishing machine sent, SCAN_FORBID_FILE; required).
   const scan = spawnSync('bash', [join(repo, 'scripts/scan-artifacts.sh'), archive], {
