@@ -7,7 +7,6 @@ import type { ApplianceSession } from '../session/types';
 import { linkOfferSentence } from './link-offer';
 import type { KnownAppliance } from './registry';
 import {
-  addressRowView,
   BOX_APP_STEPS,
   boxClaimSteps,
   boxSetupAiKicker,
@@ -295,26 +294,6 @@ describe('knownBoxRows', () => {
     expect(rows[0]?.meta).toBe(knownBoxesText('en').here);
     expect(rows[1]?.meta).toBe(knownBoxesText('en').notIn);
     expect(rows[2]).toMatchObject({ web: 'https://zoo1.box.whombat.app/', meta: 'zoo1.box.whombat.app' });
-  });
-});
-
-describe('addressRowView', () => {
-  it('says the address is coming while Link runs, and that it comes with Link where Link is offered', () => {
-    const base = { ownAddress: null, tailscale: null };
-    expect(addressRowView({ ...base, link: link({ state: 'on' }) })?.title).toBe(
-      reachText('en').address.coming,
-    );
-    expect(addressRowView({ ...base, link: link({ state: 'off' }) })?.title).toBe(
-      reachText('en').address.none,
-    );
-    expect(addressRowView({ ...base, link: null })).toBeNull();
-    // Where Link isn’t offered (the iPhone), “it comes with Link” is left out.
-    const plain = { offerLink: false };
-    expect(addressRowView({ ...base, link: link({ state: 'off' }) }, plain)).toBeNull();
-    expect(addressRowView({ ...base, link: link({ state: 'ended' }) }, plain)).toBeNull();
-    expect(addressRowView({ ...base, link: link({ state: 'starting' }) }, plain)?.title).toBe(
-      reachText('en').address.coming,
-    );
   });
 });
 

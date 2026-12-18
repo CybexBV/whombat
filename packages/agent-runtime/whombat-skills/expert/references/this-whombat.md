@@ -89,8 +89,6 @@ Whombat Team.
 - You can’t turn remote help on, read the help code, approve support or download what support did.
 - You never type a password or a code for the person: a Wi-Fi password goes on a card, a mail server's password
   and an account link code on the page.
-- An address can change 3 times a year, only with Whombat Link on. The old one works 30 days; their single
-  app.whombat.com passkey keeps working across the change.
 - Tailscale signs the box out after a few months unless key expiry is turned off in Tailscale’s admin console.
 - Going back from Beta to Production keeps the current version until Production has a newer one.
 - The Whombat Android app follows the channel: a phone with a Whombat on Beta gets every new app build, otherwise only
