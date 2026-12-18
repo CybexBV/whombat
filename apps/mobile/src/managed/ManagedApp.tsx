@@ -81,7 +81,7 @@ import {
   knownCommunityBoxes,
 } from './CommunityApp';
 import { ConnectAiScreen } from './ConnectAi';
-import { awaitSession, type CloudSessionStore, cloudSessionStore } from './cloudSession';
+import { accountOnPhone, awaitSession, type CloudSessionStore, cloudSessionStore } from './cloudSession';
 import { COMMUNITY_REGISTRY, phoneCommunityText } from './community';
 import { APP_BUILD, CONTROL_URL, UI_ORIGINS } from './config';
 import { connectManagedAppliance } from './connectAppliance';
@@ -107,7 +107,7 @@ import { AccountWhombats, type JoinedWays, JoinedWhombats } from './ManageWhomba
 import { unlockInSignedInAccount } from './MobilePersonalSignIn';
 import { MobileMigrationRoute } from './migration/MobileMigrationRoute';
 import { PhoneProgressScreen } from './PhoneSignInScreens';
-import { PASSKEY_NUDGE, PASSKEYS } from './passkeyEnv';
+import { PASSKEY_NUDGE, PASSKEYS, PERSONAL_LIST } from './passkeyEnv';
 import { type PhoneFrame, PhoneFrameContext } from './phoneFrame';
 import { wipeForAnotherAccount } from './phoneParts';
 import { accountPasskeyNext, type OpenPersonalEnroll, phonePasskeySignIn } from './phonePasskeySignIn';
@@ -420,24 +420,23 @@ export function ManagedApp() {
     start.key.then(setKey, () => setKey('error'));
     return stop;
   }, [start, askCloud]);
-  // The session for the next start: kept while signed in, forgotten on a definite signed-out (AP-921).
-  const prevAccountId = useRef<string | null>(null);
+  // The session for the next start: kept while signed in, forgotten on a definite signed-out (AP-921). The account
+  // signed in here is followed too: your passkey's list goes when it leaves, so the next person's Inbox never shows it.
+  const accountHere = useMemo(() => accountOnPhone(PERSONAL_LIST), []);
   useEffect(() => {
     if (cloud === null) {
-      prevAccountId.current = null;
+      accountHere.seen(null);
       void start.kept.clear();
       void clearCloudStatusWidget(WhombatLive);
     } else if (typeof cloud === 'object') {
-      const nextAccountId = cloud.account.accountId;
-      if (prevAccountId.current && prevAccountId.current !== nextAccountId) {
+      if (accountHere.seen(cloud.account.accountId) === 'another') {
         void clearCloudStatusWidget(WhombatLive);
         // Another account took this phone without a sign-out first: the last one's Whombats leave nothing behind.
         void wipeForAnotherAccount();
       }
-      prevAccountId.current = nextAccountId;
       void start.kept.set(cloud);
     }
-  }, [cloud, start]);
+  }, [cloud, start, accountHere]);
   // Opened with the kept session and control didn't answer: asked again on coming back to the app.
   const signedInNow = cloud !== null && typeof cloud === 'object';
   useEffect(() => {
@@ -548,8 +547,10 @@ export function ManagedApp() {
   const signOut = useCallback(async () => {
     const capped = (work: Promise<void>) =>
       Promise.race([work.catch(() => {}), new Promise<void>((ok) => setTimeout(ok, 3000))]);
-    // Persist local sign-out (kept session and bearer token) before remote cleanup so a process kill mid-sign-out
-    // never reopens signed in; finish remote push removal and session revocation with the captured credentials.
+    // Persist local sign-out (your passkey's list, kept session and bearer token) before remote cleanup so a process
+    // kill mid-sign-out never reopens signed in or with the list; finish remote push removal and session revocation
+    // with the captured credentials.
+    accountHere.signingOut();
     await capped(start.kept.clear());
     const detached = env.detachControl
       ? await Promise.race([
@@ -565,7 +566,7 @@ export function ManagedApp() {
     await capped(clearCloudStatusWidget(WhombatLive));
     if (detached) await capped(detached.signOut());
     setCloud(null);
-  }, [env, start]);
+  }, [env, start, accountHere]);
 
   // What is the person's, for the Account screen and Settings, wherever they open.
   const account = cloud && typeof cloud === 'object' ? cloud.account : null;

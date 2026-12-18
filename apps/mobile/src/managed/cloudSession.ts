@@ -9,11 +9,12 @@
  * What is kept is what the screens show: the account (id, email, name) and its organizations (id, name) — never
  * the token or anything secret. The token sits next to it in the same keystore; the kept session admits nothing by
  * itself (a Whombat needs this phone's key and its enrollment there, the relay needs control's ticket), and sign-out,
- * a definite signed-out and deleting the account forget it.
+ * a definite signed-out and deleting the account forget it. Your passkey's list goes when that account leaves the
+ * phone too (`accountOnPhone`).
  *
- * Pure: the secure store and the answer are passed in.
+ * Pure: the secure store, the list and the answer are passed in.
  */
-import type { ControlOrg, ControlSession } from '@whombat/client/managed';
+import type { ControlOrg, ControlSession, PersonalPasskeyListStore } from '@whombat/client/managed';
 import type { SecretStore } from './keys';
 
 export const CLOUD_SESSION_KEY = 'whombat.cloud-session';
@@ -123,5 +124,38 @@ export function awaitSession(
   return () => {
     live = false;
     clearTimeout(timer);
+  };
+}
+
+/** The account signed in on this phone, followed through the cloud session (`accountOnPhone`). */
+export interface AccountOnPhone {
+  /**
+   * A definite state of the session: its account, or null once signed out (loading and no answer aren't one). Says
+   * `left` or `another` when the account signed in before has gone, else null.
+   */
+  seen(accountId: string | null): 'left' | 'another' | null;
+  /** Signing out here: the list goes at once, before anything is sent, so a stop half-way never leaves it behind. */
+  signingOut(): void;
+}
+
+/**
+ * Your passkey's list goes with the account that was signed in here: when it signs out on this phone, control says its
+ * session ended, or another account takes the phone without a sign-out first. Otherwise the next person to sign in, by
+ * email or a computer's code, would find the homes it names in their Inbox. A phone with no account here keeps its
+ * list: a passkey sign-in without an account saved it, and nobody else's account was in between.
+ */
+export function accountOnPhone(list: Pick<PersonalPasskeyListStore, 'clear'>): AccountOnPhone {
+  let here: string | null = null;
+  return {
+    seen(accountId) {
+      const before = here;
+      here = accountId;
+      if (before === null || before === accountId) return null;
+      list.clear();
+      return accountId === null ? 'left' : 'another';
+    },
+    signingOut() {
+      list.clear();
+    },
   };
 }
