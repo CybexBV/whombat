@@ -12,7 +12,7 @@
       android:translateY="4.09375">
     <group android:translateX="-16" android:translateY="-10">
       <path android:fillColor="@color/whombat_widget_logo" android:fillType="evenOdd"
-          android:pathData="M16 61Q16 51 25 44L67 15Q80 6 93 15L105 23.3V17Q105 12 110 12H119Q124 12 124 17V36.4L135 44Q144 51 144 61V70C144 90 130 101 112 101C112 76 101 57 80 57C59 57 48 76 48 101C30 101 16 90 16 70ZM70 35a10 10 0 1 1 20 0a10 10 0 1 1 -20 0Z" />
+          android:pathData="M16 61Q16 51 25 44L67 15Q80 6 93 15L105 23.3V17Q105 12 110 12H119Q124 12 124 17V36.4L135 44Q144 51 144 61V70C144 90 130 101 112 101H102V56H58V101H48C30 101 16 90 16 70ZM70 35a10 10 0 1 1 20 0a10 10 0 1 1 -20 0Z" />
     </group>
   </group>
 </vector>

@@ -16,7 +16,7 @@ the combined installer with `--keep-guests`.
 ## How it works
 
 - Both app icons have the same dark background. Whombat shows a smiling wombat with its head tilted. Whombat Home
-  shows a house with an arched doorway. Look for that house in the list of boxes and on the Home widget too.
+  shows a house with a rectangular doorway. Look for that house in the list of boxes and on the Home widget too.
 
 - A notification without a preview identifies Whombat Home. When you have several boxes,
   Android and the web can also show the home's name. iPhone uses the general Whombat Home title.

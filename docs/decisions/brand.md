@@ -54,7 +54,7 @@ usage rules).
   them from `packages/brand/assets`; a test checks each file is offered). The served `favicon.svg` stands in
   for the package's (BR-06). `brand` is a reserved burrow slug.
 
-- *Superseded by BR-13 for the wombat face.* **BR-12 Whombat and Whombat Home share the portrait design (Option A).** John chose the pair on
+- *Superseded by BR-13 for the wombat face and BR-14 for the doorway.* **BR-12 Whombat and Whombat Home share the portrait design (Option A).** John chose the pair on
   18 December 2026 and asked for larger artwork inside the tiles. The wombat’s muzzle and Home’s doorway
   share an arch. Both have an outlined Bricolage Grotesque name and use the same ink and paper.
   The artwork fills 68% of a tile’s width, including the visible 72 dp of an Android launcher icon.
@@ -70,3 +70,8 @@ usage rules).
   under the nose. The Whombat app uses that face, including on both the regular and themed Android
   launcher icons. Small symbols at 32 px and below use larger eyes and a simple nose without the smile.
   The Home house, both wordmarks, colours and 68% icon width stay the same.
+
+- **BR-14 Whombat Home has a rectangular door.** The flat top keeps the house from looking like a frown
+  at a distance. The opening is 44 units wide on the 128-unit symbol. The full mark has a door with a
+  handle and a four-pane window. The small mark keeps the same opening and its single round window.
+  The roof, chimney, wordmark, colours and icon size stay the same.
