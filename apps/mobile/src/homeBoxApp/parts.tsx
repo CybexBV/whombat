@@ -1,8 +1,8 @@
 /**
  * The Home box screens' small parts on the phone, drawn as the Home box mockups draw them (docs/design-handoff/home-box,
- * the phone's screens): a home's mark (a house on Home's wood tone with its state dot), a person's face, a way in's
- * tile, the mono labels and hints over cards, outlined and danger buttons, a select that unfolds its choices in place
- * and the two-part switch. Colours only from the theme's tokens.
+ * the phone's screens): a home's mark (Home's symbol on Home's wood tone with its state dot), a person's face, a way
+ * in's tile, the mono labels and hints over cards, outlined and danger buttons, a select that unfolds its choices in
+ * place and the two-part switch. Colours only from the theme's tokens.
  */
 import { initialsFor, toneFor } from '@whombat/avatars';
 import type { WayRowView } from '@whombat/client/home-box-app';

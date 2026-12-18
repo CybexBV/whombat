@@ -113,7 +113,7 @@ export function AccountFrame({
             onHome();
           }}
         >
-          {home ? <HomeBrand /> : <WhombatLogo variant="lockup" height={22} label="Whombat" />}
+          {home ? <HomeBrand height={22} /> : <WhombatLogo variant="lockup" height={22} label="Whombat" />}
         </a>
         {products ? <ProductSwitch {...products} /> : null}
         {session ? (

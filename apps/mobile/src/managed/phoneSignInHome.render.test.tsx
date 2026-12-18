@@ -1,15 +1,15 @@
 /**
- * What the QR sign-in screens show of their app: the hero's code carries Whombat's face in Whombat and Home's house in
+ * What the QR sign-in screens show of their app: the hero's code carries Whombat's face in Whombat and Home's symbol in
  * Whombat Home, Dusty holds the unplugged cable only in Whombat, and the frame's back button is read as Back, or as
  * Back to the place it names, never as “Back to Cancel”.
  */
-import { SYMBOL_SMALL_PATH } from '@whombat/brand';
+import { HOME_SYMBOL_SMALL_PATH, SYMBOL_SMALL_PATH } from '@whombat/brand';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mobileTranslator } from '../i18n/translate';
 import { backButtonLabel } from '../navigation/routes';
 import { renderOnPhone } from '../test/render';
-import { HOUSE_PATHS, PhoneHero, PhoneProgressScreen } from './PhoneSignInScreens';
+import { PhoneHero, PhoneProgressScreen } from './PhoneSignInScreens';
 import { Frame } from './ui';
 
 // The hero's scan line moves with React Native's Animated, which the stand-in doesn't draw: a still one here.
@@ -59,23 +59,22 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const drawnPaths = (drawn: Awaited<ReturnType<typeof renderOnPhone>>) =>
-  drawn.all('Path').map((node) => node.props.d as string);
+/** The hero's paths drawn with the even-odd rule: only the code's mark, whose eyes, nose or doorway are holes. */
+const markPaths = (drawn: Awaited<ReturnType<typeof renderOnPhone>>) =>
+  drawn
+    .all('Path')
+    .filter((node) => node.props.fillRule === 'evenodd')
+    .map((node) => node.props.d as string);
 
 describe('the sign-in hero’s code', () => {
-  it('carries Home’s house in Whombat Home, not Whombat’s face', async () => {
+  it('carries Home’s symbol in Whombat Home, not Whombat’s face', async () => {
     const drawn = await renderOnPhone(<PhoneHero product="home" />);
-    const paths = drawnPaths(drawn);
-    expect(paths).not.toContain(SYMBOL_SMALL_PATH);
-    for (const d of HOUSE_PATHS) expect(paths).toContain(d);
-    expect(drawn.all('Circle')).toHaveLength(1);
+    expect(markPaths(drawn)).toEqual([HOME_SYMBOL_SMALL_PATH]);
   });
 
   it('keeps Whombat’s face in Whombat', async () => {
     const drawn = await renderOnPhone(<PhoneHero product="whombat" />);
-    const paths = drawnPaths(drawn);
-    expect(paths).toContain(SYMBOL_SMALL_PATH);
-    for (const d of HOUSE_PATHS) expect(paths).not.toContain(d);
+    expect(markPaths(drawn)).toEqual([SYMBOL_SMALL_PATH]);
   });
 });
 

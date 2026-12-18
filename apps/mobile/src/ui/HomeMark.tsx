@@ -1,10 +1,11 @@
 /**
- * Shared Whombat Home mark (house on Home's wood tone with optional state dot), kept apart from `homeBoxApp/parts.tsx`
- * so Whombat's account/passkey screens can show the mark without loading Home's full form/part kit.
+ * Shared Whombat Home mark (Home's symbol on Home's wood tone with optional state dot), kept apart from
+ * `homeBoxApp/parts.tsx` so Whombat's account/passkey screens can show the mark without loading Home's full form/part
+ * kit.
  */
 import { View } from 'react-native';
 import { useTheme } from '../theme/theme';
-import { House } from './icons';
+import { WhombatLogo } from './WhombatLogo';
 
 /** `a` at `share` (0–1) over `b`, both `#rrggbb` (the tokens' colours); `a` itself for any other colour. */
 export function mixColor(a: string, b: string, share: number): string {
@@ -22,19 +23,16 @@ export function mixColor(a: string, b: string, share: number): string {
   return `#${channel(0)}${channel(2)}${channel(4)}`;
 }
 
-/** Home's wood tone for a home's mark: the wall at 16 % over the surface, the glyph 72 % toward ink. */
-export function useHomeTint(surface?: string): { fill: string; glyph: string } {
+/** Home's wood tone for a home's mark: the wall at 16 % over the surface. */
+export function useHomeTint(surface?: string): string {
   const theme = useTheme();
   const wall = theme.room.roomWall;
-  return {
-    fill: mixColor(wall, surface ?? theme.colors.sf, 0.16),
-    glyph: mixColor(wall, theme.colors.ink, 0.72),
-  };
+  return mixColor(wall, surface ?? theme.colors.sf, 0.16);
 }
 
 /**
- * A Home box's mark: a house on Home's wood tone, round like a Whombat's letter mark, with its state dot (green while a
- * way reaches it, grey when none does, none while a join waits), ringed in the surface's colour. Decorative.
+ * A Home box's mark: Home's symbol on Home's wood tone, round like a Whombat's letter mark, with its state dot (green
+ * while a way reaches it, grey when none does, none while a join waits), ringed in the surface's colour. Decorative.
  */
 export function HomeMark({
   size = 36,
@@ -59,10 +57,10 @@ export function HomeMark({
         borderRadius: size / 2,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: tint.fill,
+        backgroundColor: tint,
       }}
     >
-      <House size={size >= 36 ? 18 : 16} color={tint.glyph} strokeWidth={2} />
+      <WhombatLogo product="home" height={Math.round(size * 0.49)} />
       {dot ? (
         <View
           style={{

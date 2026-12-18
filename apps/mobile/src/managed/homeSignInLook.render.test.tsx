@@ -1,5 +1,5 @@
 /**
- * The account sign-in as each app shows it. Whombat Home's build names Home at the top with its house, gives its tips
+ * The account sign-in as each app shows it. Whombat Home's build names Home at the top with its logo, gives its tips
  * as Home's note without Dusty (Home needs no assistant) and shows a personal email example, in English and Dutch;
  * Whombat's build keeps its logo, Dusty and its work example.
  */
@@ -28,10 +28,13 @@ vi.mock('../ui/screenBottom', () => ({ useBottomRoom: () => 0 }));
 vi.mock('../ui/keyboard', () => ({
   KeyboardAvoidingView: ({ children }: { children?: ReactNode }) => children,
 }));
-// Whombat's logo and Dusty, by name: what a frame shows of each app.
+// Each app's logo and Dusty, by name: what a frame shows of each app.
 vi.mock('../ui/WhombatLogo', async () => {
   const { createElement } = await import('react');
-  return { WhombatLogo: ({ label }: { label?: string }) => createElement('WhombatLogo', { label }) };
+  return {
+    WhombatLogo: (props: { product?: string; variant?: string; label?: string }) =>
+      createElement('WhombatLogo', props),
+  };
 });
 vi.mock('../avatars/Avatars', async () => {
   const { createElement } = await import('react');
@@ -74,14 +77,16 @@ const signIn = (initialMode: 'scan' | 'email') => (
   <SignInScreen onSend={async () => {}} onPhoneLink={() => {}} initialMode={initialMode} />
 );
 
-/** What the drawn frame shows of its app: the name at its top, who gives the tip, the email field's example. */
+/** What the drawn frame shows of its app: the logo at its top, who gives the tip, the email field's example. */
 function look(drawn: Awaited<ReturnType<typeof renderOnPhone>>) {
-  const brand = drawn
-    .all('View')
-    .find((node: ReactTestInstance) => node.props.accessible && node.props.accessibilityRole === 'image');
+  const logos = drawn.all('WhombatLogo').map((node: ReactTestInstance) => ({
+    product: (node.props.product as string | undefined) ?? 'whombat',
+    lockup: node.props.variant === 'lockup',
+    label: node.props.label as string | undefined,
+  }));
   return {
-    whombatLogo: drawn.all('WhombatLogo').map((node) => node.props.label as string),
-    homeBrand: (brand?.props.accessibilityLabel as string | undefined) ?? null,
+    whombatLogo: logos.filter((l) => l.product === 'whombat').map((l) => l.label),
+    homeBrand: logos.find((l) => l.product === 'home' && l.lockup)?.label ?? null,
     dusty: drawn.all('Dusty').length,
     placeholder: (drawn.all('TextInput')[0]?.props.placeholder as string | undefined) ?? null,
   };

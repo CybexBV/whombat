@@ -1,5 +1,5 @@
 /**
- * The sign-in frame of each product (docs/decisions/product-apps.md): Whombat Home's pages carry Home's name and icon,
+ * The sign-in frame of each product (docs/decisions/product-apps.md): Whombat Home's pages carry Home's logo and icon,
  * never Whombat's logo or Dusty; a page says which product it is, or its address does.
  */
 import { render, screen } from '@testing-library/react';
@@ -54,10 +54,12 @@ describe('the product a page’s address belongs to', () => {
 });
 
 describe('the sign-in frame', () => {
-  it('shows Home’s name and icon on a Home page, and neither Whombat’s logo nor Dusty', () => {
+  it('shows Home’s logo and icon on a Home page, and neither Whombat’s logo nor Dusty', () => {
     const { container } = frame('home');
     expect(container.querySelector('[data-product="home"]')).not.toBeNull();
-    expect(container.querySelector('[data-brand="home"]')?.textContent).toContain('Whombat Home');
+    const logo = screen.getByRole('img', { name: 'Whombat Home' });
+    expect(logo.closest('[data-brand="home"]')).not.toBeNull();
+    expect([logo.getAttribute('data-product'), logo.getAttribute('data-logo')]).toEqual(['home', 'lockup']);
     expect(homeIcon(container)).not.toBeNull();
     expect(whombatLogo()).toBeNull();
     // The icon only decorates the tip: the words say what the page is.

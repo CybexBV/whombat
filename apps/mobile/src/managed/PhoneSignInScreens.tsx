@@ -5,19 +5,18 @@
  * takes only this app's sign-in codes: Whombat's in Whombat, Home's in the Home app.
  */
 
-import { SYMBOL_SMALL_PATH, SYMBOL_TRANSFORM } from '@whombat/brand';
+import { SYMBOL_HEIGHT, SYMBOL_TRANSFORM, SYMBOL_WIDTH, symbolPath } from '@whombat/brand';
 import { type LocalLinkParts, type PhoneSignInLink, readLocalLink } from '@whombat/client/managed';
 import type { AppProduct } from '@whombat/protocol/session';
 import ScanQrCode from 'lucide-react-native/icons/scan-qr-code';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Animated, Easing, View } from 'react-native';
-import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
+import Svg, { G, Path, Rect } from 'react-native-svg';
 import { DustyMoment } from '../avatars/DustyMoment';
 import { useI18n } from '../i18n';
 import { PRODUCT } from '../product';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
-import { useHomeTint } from '../ui/HomeMark';
 import { Check, X } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
@@ -80,47 +79,22 @@ function useReducedMotion(): boolean {
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
 
-/** Lucide's `house` (24 × 24), the house Home's own mark draws (`HomeMark`), as paths inside the hero's drawing. */
-export const HOUSE_PATHS = [
-  'M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8',
-  'M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
-] as const;
+/** How wide the mark in the code's quiet middle is drawn (its 7 × 7 modules are 21 wide). */
+const CODE_MARK_WIDTH = 20;
 
 /**
- * The mark in the middle of the computer's code, centred on (`cx`, `cy`): Whombat's face in Whombat, Home's house on
- * its wood tone in Whombat Home, as Home's frame draws it at the top of the screen.
+ * The mark in the middle of the computer's code, centred on (`cx`, `cy`): the app's own small symbol, Whombat's face in
+ * Whombat and Home's house in Whombat Home, as each frame draws it at the top of the screen.
  */
 function CodeMark({ cx, cy, product }: { cx: number; cy: number; product: AppProduct }) {
   const theme = useTheme();
-  const c = theme.colors;
-  const tint = useHomeTint(c.sf);
-  if (product === 'home') {
-    const r = 10;
-    // The house half as wide as its circle, as in `HomeMark`.
-    const house = r;
-    return (
-      <G>
-        <Circle cx={cx} cy={cy} r={r} fill={tint.fill} />
-        <G transform={`translate(${cx - house / 2} ${cy - house / 2}) scale(${house / 24})`}>
-          {HOUSE_PATHS.map((d) => (
-            <Path
-              key={d}
-              d={d}
-              fill="none"
-              stroke={tint.glyph}
-              strokeWidth={2}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          ))}
-        </G>
-      </G>
-    );
-  }
+  const scale = CODE_MARK_WIDTH / SYMBOL_WIDTH;
   return (
-    <G transform={`translate(${cx - 10} ${cy - 8}) scale(${20 / 114})`}>
+    <G
+      transform={`translate(${cx - CODE_MARK_WIDTH / 2} ${cy - (SYMBOL_HEIGHT * scale) / 2}) scale(${scale})`}
+    >
       <G transform={SYMBOL_TRANSFORM}>
-        <Path d={SYMBOL_SMALL_PATH} fill={c.logo} />
+        <Path d={symbolPath(product, true)} fillRule="evenodd" fill={theme.colors.logo} />
       </G>
     </G>
   );

@@ -1,23 +1,7 @@
-/* Whombat Home's name and house mark: the mark is a home's own (features/unified WhombatMark `home`). Tokens only. */
+/* Whombat Home's logo: the package draws it in `--logo`; this only holds it in its row. Tokens only. */
 
 .brand {
   display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--ink);
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  text-decoration: none;
-}
-
-.mark {
-  display: inline-grid;
   flex: none;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--room-wall) 16%, var(--sf));
-  color: color-mix(in srgb, var(--room-wall) 72%, var(--ink));
+  align-items: center;
 }
