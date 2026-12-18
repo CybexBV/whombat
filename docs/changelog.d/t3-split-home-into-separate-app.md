@@ -9,3 +9,5 @@
 - [Home] Whombat Home lists the homes on your Link account. On Android you can enter the eight letters from a new Home box in the app.
 - [Home] Phone messages shows which app gets your alerts, so you can stop a second copy without removing access to your home.
 - [Home] You can include a zip of Home Assistant’s configuration folder from your phone or computer and review it before bringing it in.
+- Remote help tells you when you’ll need your shared passkey to confirm.
+- If your browser can’t ask for a passkey, sign-in explains how to continue.
