@@ -51,7 +51,6 @@ import { Button, Chip } from '../../../ui/primitives';
 import { Segmented } from '../../../ui/Segmented';
 import { Sheet, SheetScrollView } from '../../../ui/sheet';
 import { Touchable } from '../../../ui/Touchable';
-import { hitSlopFor } from '../../../ui/touchTarget';
 import type { DashCtx } from './sections';
 
 const STROKE = 1.75;
@@ -823,7 +822,6 @@ function TimersCard({ title, h, can, ctx, notes }: PartProps) {
                 accessibilityState={{ disabled: !can }}
                 disabled={!can}
                 onPress={() => setOptions(r.key)}
-                hitSlop={hitSlopFor(32)}
                 feedback="wash"
                 ringRadius={8}
                 style={{

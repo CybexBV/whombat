@@ -69,7 +69,7 @@ describe('/mobile (AP-521) and Settings → Phone app (settings-phone-link.md SP
     const app = renderApp('/mobile?app=home', services);
     expect(await screen.findByRole('heading', { name: MOBILE_HOME_TEXT.title, level: 1 })).toBeTruthy();
     expect(app.location()).toBe('/mobile?app=home');
-    expect(await screen.findByRole('img', { name: /Whombat Home/ })).toBeTruthy();
+    expect(await screen.findByRole('img', { name: MOBILE_HOME_TEXT.signIn.qrLabel })).toBeTruthy();
     expect(control.createPhoneHandoff).toHaveBeenCalledWith({ app: 'home' });
     expect(control.androidDownload).toHaveBeenCalledWith(undefined, { app: 'home' });
     expect(screen.queryByText(/Burrow HQ/)).toBeNull();
