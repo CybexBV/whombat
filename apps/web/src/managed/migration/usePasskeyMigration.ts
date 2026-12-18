@@ -66,6 +66,7 @@ import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { type ManagedEnvironment, WEB_CLIENT } from '../connect';
 import type { HostedOpenIntent } from '../HostedDirectEnroll';
 import { browserLabel, type EndpointKey } from '../keys';
+import { webOpenRelays } from '../openRelays';
 import { PASSKEYS } from '../passkeyEnv';
 import { PERSONAL_LIST } from '../personalPasskey';
 import {
@@ -105,10 +106,12 @@ function resolveHomeHost(
 }
 
 function openHomeBoxConnection(box: PeerIdString, host: string): HomeConnection {
+  const openRelays = webOpenRelays();
   return createHomeConnection({
     box,
     reach: () => [{ route: 'own_link', host }],
-    openRoute: homeRouteOpener({ lang: currentLocale }),
+    openRoute: homeRouteOpener({ lang: currentLocale, ownLink: { openRelays } }),
+    openRelays,
     identity: () => webHomeIdentity().get(),
     appKind: 'browser',
     appVersion: import.meta.env.VITE_WHOMBAT_VERSION || '0.0.0',

@@ -37,6 +37,7 @@ import {
   personalPasskeyWords,
   type YourKeyHint,
 } from '@whombat/client/managed';
+import type { OpenRelayMemory } from '@whombat/client/session';
 import { HOSTED_APP_RP_ID } from '@whombat/protocol/session';
 import { type FormEvent, type Ref, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AuthLayout, type AuthStep } from '../../app/auth/AuthLayout';
@@ -47,6 +48,7 @@ import { ADD_TEXT, BOX_SETUP_TEXT, WHOMBAT_LINK_TEXT as T } from '../../i18n/cli
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { browserLabel } from '../../managed/keys';
 import styles from '../../managed/managed.module.css';
+import { webOpenRelays } from '../../managed/openRelays';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
 import { PERSONAL_LIST } from '../../managed/personalPasskey';
 import hb from '../homeBox/HomeBox.module.css';
@@ -87,6 +89,8 @@ export interface HomeBoxClaimFlowProps {
   host: string;
   /** Six-letter claim secret from `claimUrl` (`/c/<secret>`). */
   claim: string;
+  /** The Home box's content PeerId (from control or `#p=`), used to claim over the open route. */
+  peerId?: string | null;
   /** Account name to prefill Your name. */
   initialName?: string;
   /** Opens the claimed Home box (`/homebox/<box>`). */
@@ -98,6 +102,7 @@ export interface HomeBoxClaimFlowProps {
   /** Overrides for tests. */
   identity?: HomeIdentityStore;
   ownHomeBoxes?: OwnHomeBoxStore;
+  openRelays?: OpenRelayMemory;
   joinDirect?: (input: JoinDirectInput) => Promise<JoinThroughOutcome>;
   makeConnection?: (box: string, host: string) => HomeConnection;
   passkeyPlatform?: Pick<PasskeyPlatform, 'create' | 'get' | 'prf' | 'forget'> | null;
@@ -109,12 +114,14 @@ export function HomeBoxClaimFlow({
   device,
   host,
   claim,
+  peerId,
   initialName = '',
   onOpenHome,
   onAccount,
   control,
   identity,
   ownHomeBoxes,
+  openRelays,
   joinDirect = joinDirectly,
   makeConnection,
   passkeyPlatform,
@@ -151,8 +158,17 @@ export function HomeBoxClaimFlow({
     try {
       const idStore = identity ?? webHomeIdentity();
       const homeStore = ownHomeBoxes ?? webOwnHomeBoxes();
+      const relays = openRelays ?? webOpenRelays();
       const out = await joinDirect({
-        transport: { ownLink: { host, claim } },
+        transport: {
+          ownLink: {
+            ...(peerId ? { peerId } : {}),
+            host,
+            claim,
+          },
+          openRelays: relays,
+        },
+        ...(peerId ? { expectedHomeBoxPeerId: peerId as PeerIdString } : {}),
         whombat: null,
         letters: letters as PairLetters,
         name: name.trim(),
@@ -206,6 +222,7 @@ export function HomeBoxClaimFlow({
         home={claimed.home}
         host={host}
         identity={identity}
+        openRelays={openRelays}
         makeConnection={makeConnection}
         platform={passkeyPlatform === undefined ? PASSKEYS : passkeyPlatform}
         list={passkeyList === undefined ? PERSONAL_LIST : passkeyList}
@@ -313,6 +330,7 @@ function ClaimPasskeyStep({
   home,
   host,
   identity,
+  openRelays,
   makeConnection,
   platform,
   list,
@@ -324,6 +342,7 @@ function ClaimPasskeyStep({
   home: string;
   host: string;
   identity?: HomeIdentityStore | undefined;
+  openRelays?: OpenRelayMemory | undefined;
   makeConnection?: ((box: string, host: string) => HomeConnection) | undefined;
   platform: Pick<PasskeyPlatform, 'create' | 'get' | 'prf' | 'forget'> | null;
   list: PersonalPasskeyListStore | null;
@@ -362,12 +381,14 @@ function ClaimPasskeyStep({
 
   useEffect(() => {
     const idStore = identity ?? webHomeIdentity();
+    const relays = openRelays ?? webOpenRelays();
     const conn =
       makeConnection?.(box, host) ??
       createHomeConnection({
         box: box as PeerIdString,
         reach: () => [{ route: 'own_link', host }],
-        openRoute: homeRouteOpener({ lang: currentLocale }),
+        openRoute: homeRouteOpener({ lang: currentLocale, ownLink: { openRelays: relays } }),
+        openRelays: relays,
         identity: () => idStore.get(),
         appKind: 'browser',
         appVersion: import.meta.env.VITE_WHOMBAT_VERSION || '0.0.0',
@@ -375,7 +396,7 @@ function ClaimPasskeyStep({
       });
     setConnection(conn);
     return () => conn.close();
-  }, [box, host, identity, makeConnection]);
+  }, [box, host, identity, makeConnection, openRelays]);
 
   const state = useHomeConnectionState(connection);
   const ps = useHomePasskeySetup({

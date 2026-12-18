@@ -18,12 +18,12 @@ import {
   createDirectConnector,
   createManagedConnector,
   createRoutedConnector,
-  openRelayMemory,
   rememberingOpenRelay,
   type SessionConnector,
 } from '@whombat/client/session';
 import type { DirectAddresses } from '@whombat/protocol/session';
 import type { EndpointKey } from './keys';
+import { webOpenRelays } from './openRelays';
 
 /**
  * What this page says about itself in every session's `hello` (enrollment and app channels alike): the appliance
@@ -88,7 +88,7 @@ export function realEnvironment(controlUrl: string): ManagedEnvironment {
   const control = createHttpControl(controlUrl, { tokens: storageTokenStore(() => window.localStorage) });
   const secure = secureChannelPort({ receiveWindowBytes: 4 * 1024 * 1024 });
   // Each box's open relay as its last welcome named it, kept in this browser (reaching storage may throw).
-  const openRelays = openRelayMemory(() => window.localStorage);
+  const openRelays = webOpenRelays();
   return {
     control,
     connector: (t) => {

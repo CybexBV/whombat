@@ -222,7 +222,7 @@ export type LinkAddress =
   | { kind: 'waiting'; stage: LinkAddressStage }
   | { kind: 'slow' }
   | { kind: 'ready'; url: string; claim: boolean; button: boolean }
-  | { kind: 'home_claim'; device: string; host: string; claim: string }
+  | { kind: 'home_claim'; device: string; host: string; claim: string; peerId?: string }
   | { kind: 'whombat_claim'; device: string; host: string; claim: string; fallbackUrl: string };
 
 /**
@@ -578,11 +578,13 @@ function useLinkAddress(
         if (out.claim) {
           const parsed = parseHomeClaimUrl(out.url);
           if (parsed) {
+            const peerId = out.box.peerId ?? parsed.peerId;
             setAddress({
               kind: 'home_claim',
               device: out.box.device,
               host: parsed.host,
               claim: parsed.claim,
+              ...(peerId ? { peerId } : {}),
             });
             return;
           }
@@ -715,6 +717,7 @@ export function LinkCodeFlow({
     device: string;
     host: string;
     claim: string;
+    peerId?: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -734,7 +737,13 @@ export function LinkCodeFlow({
         const claimUrl = box ? linkBoxClaimUrl(box) : null;
         const parsed = parseHomeClaimUrl(claimUrl);
         if (box && parsed) {
-          setResumeClaim({ device: box.device, host: parsed.host, claim: parsed.claim });
+          const peerId = box.peerId ?? parsed.peerId;
+          setResumeClaim({
+            device: box.device,
+            host: parsed.host,
+            claim: parsed.claim,
+            ...(peerId ? { peerId } : {}),
+          });
         }
       })
       .catch(() => {});
@@ -824,6 +833,7 @@ export function LinkCodeFlow({
         device={activeClaim.device}
         host={activeClaim.host}
         claim={activeClaim.claim}
+        {...(activeClaim.peerId ? { peerId: activeClaim.peerId } : {})}
         initialName={session?.account.name ?? ''}
         control={control}
         onOpenHome={openHome}
