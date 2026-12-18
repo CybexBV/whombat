@@ -35,7 +35,7 @@ import {
   type PeerIdString,
 } from '@whombat/client/home-box-app';
 import type { HomeMigrateWhombat } from '@whombat/client/home-box-app/react';
-import type { ApplianceSession } from '@whombat/client/session';
+import type { ApplianceSession, RelaySocketFactory } from '@whombat/client/session';
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
 import type { WebSocketLike } from '@whombat/secure-channel';
 import { disableHomeWebPush } from './homeNotify';
@@ -123,6 +123,8 @@ export interface HomeBoxHubOptions {
   holdWhombats?: () => void;
   /** Opens a WebSocket to a Home box's own address (`wss://<host>/<channel>`); the browser's own unless a test's. */
   ownAddressSocket?: (url: string) => WebSocketLike;
+  /** Opens a WebSocket to Whombat's relay (the open route by the Home box's PeerId); the browser's own unless a test's. */
+  relaySocket?: RelaySocketFactory;
   now?: () => Date;
 }
 
@@ -244,7 +246,12 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
           reach: () => read().find((e) => e.box === box)?.reach ?? [],
           // A Home box opens directly at its own address via Whombat Link.
           openRoute: homeRouteOpener({
-            ...(options.ownAddressSocket && { ownLink: { ownAddressSocket: options.ownAddressSocket } }),
+            ...((options.ownAddressSocket || options.relaySocket) && {
+              ownLink: {
+                ...(options.ownAddressSocket && { ownAddressSocket: options.ownAddressSocket }),
+                ...(options.relaySocket && { relaySocket: options.relaySocket }),
+              },
+            }),
           }),
           identity: () => options.identity.get(),
           appKind: 'browser',
