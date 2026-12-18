@@ -1,0 +1,1 @@
+- The wombat on the app icon now tilts its head and smiles.

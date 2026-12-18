@@ -12,7 +12,14 @@ import {
   LAUNCHER_FACE_DP,
   webManifest,
 } from '../src/files';
-import { buildLogo, type LogoProduct, renderLogoSvg, SYMBOL_HEIGHT, SYMBOL_WIDTH } from '../src/logoShapes';
+import {
+  buildLogo,
+  isSmallSymbol,
+  type LogoProduct,
+  renderLogoSvg,
+  SYMBOL_HEIGHT,
+  SYMBOL_WIDTH,
+} from '../src/logoShapes';
 
 const assets = resolve(import.meta.dirname, '../assets');
 const apps = resolve(assets, '../../../apps');
@@ -139,7 +146,7 @@ try {
   copyFileSync(join(web, 'favicon.svg'), join(assets, 'favicon/favicon.svg'));
   const icons = [];
   for (const size of [16, 32, 48]) {
-    const image = await png(square('whombat', paper, ICON_FRACTION, ink, false, true), size);
+    const image = await png(square('whombat', paper, ICON_FRACTION, ink, false, isSmallSymbol(size)), size);
     icons.push(image);
     writeFileSync(join(assets, `favicon/favicon-${size}.png`), image);
   }

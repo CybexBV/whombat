@@ -9,12 +9,20 @@ import {
   faviconSvg,
   webManifest,
 } from './files.js';
+import { SYMBOL_PATH, SYMBOL_SMALL_PATH } from './logoShapes.js';
 import { BRAND_MARKS } from './marks.js';
 
 const repoFile = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
 const STALE = 'stale: run `pnpm --filter @whombat/brand export-icons`';
 
 describe('generated files', () => {
+  it('keeps the smile on both Android launchers and simplifies the face for small icons', () => {
+    expect(androidLauncherForegroundXml(brandColors)).toContain(SYMBOL_PATH);
+    expect(androidLauncherMonochromeXml()).toContain(SYMBOL_PATH);
+    expect(androidSmallIconXml()).toContain(SYMBOL_SMALL_PATH);
+    expect(faviconSvg(brandColors)).toContain(SYMBOL_SMALL_PATH);
+  });
+
   it('are committed up to date', () => {
     expect(repoFile('apps/web/public/favicon.svg'), STALE).toBe(faviconSvg(brandColors));
     expect(repoFile('apps/web/public/home-favicon.svg'), STALE).toBe(faviconSvg(brandColors, 'home'));

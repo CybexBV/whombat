@@ -1,6 +1,7 @@
 # Whombat and Whombat Home logos
 
-The wombat and the home share an arch. Files with the `whombat-home-` prefix are for Home.
+Whombat uses the tilted wombat face with a smile centred under its nose. Whombat Home uses the house.
+Files with the `whombat-home-` prefix are for Home.
 The names are set in Bricolage Grotesque ExtraBold (96pt optical size), −3.5% tracking, outlined — no font install needed.
 
 ## Colors

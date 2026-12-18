@@ -4,7 +4,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 
 ## Product logos
 
-The shared web and phone app uses the wombat face. Whombat Home uses the house on its dashboards,
+The shared web and phone app uses the tilted, smiling wombat face. Small symbols at 32 px and below
+keep the eyes and nose. Whombat Home uses the house on its dashboards,
 box entries, browser tab, widgets and supported notification icons. Both come from
 [`@whombat/brand`](../../packages/brand/README.md). The public `/brand` page offers both sets of
 logos, app icons and wordmarks. See [the brand decisions](../decisions/brand.md).

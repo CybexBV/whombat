@@ -10,7 +10,7 @@ import { brandAsset, fileName } from './brandAssets';
 /**
  * `/brand` — the logo package at hand: every logo on its light and dark ground, the colors, sizes, app
  * icons, favicons, link preview, type and rules, with a download for each file. Public and unlinked
- * (docs/decisions/brand.md BR-11); copy follows `packages/brand/assets/README.md`.
+ * with the same guidance as `packages/brand/assets/README.md`.
  *
  * i18n-ignore-file: the logo package's guide for designers and the press, in English like the package itself.
  */
@@ -160,8 +160,8 @@ export function BrandPage() {
           <span className={styles.kicker}>BRAND</span>
           <h1 className={styles.title}>Whombat and Whombat Home</h1>
           <p className={styles.sub}>
-            The wombat’s muzzle and the doorway share a curve. Both logos use Bricolage Grotesque, with burrow
-            ink on light backgrounds and paper on dark ones.
+            Whombat uses a smiling wombat and Whombat Home uses a house. Both logos use Bricolage Grotesque,
+            with burrow ink on light backgrounds and paper on dark ones.
           </p>
         </div>
 
