@@ -210,7 +210,7 @@ export function HomeWelcome({
       />
       {onCode ? <Button label={t('homeLink.entry')} variant="quiet" onPress={onCode} wrap /> : null}
       <Note text={t('homeEntry.invite')} />
-      <Card label={t('homeEntry.account')}>
+      <Card label={t('homeEntry.account').toUpperCase()}>
         {account.kind === 'signedIn' ? (
           <>
             <Row
