@@ -402,6 +402,16 @@ describe('paying needs a linked Whombat; an open payment page (control R4)', () 
     expect(linkNeedsBox(plan({ boxes: 0 }), null)).toBe(false);
     expect(linkAccountErrorText(new ControlError('link_no_boxes', 'x'))).toBe(T.errors.link_no_boxes);
   });
+  it('names both kinds of box that start the free month, on Whombat’s account page and Home’s', () => {
+    // Control counts every linked box, a Home box too, so either one starts the month.
+    for (const locale of ['en', 'nl-NL']) {
+      const words = whombatLinkText(locale);
+      for (const line of [words.needsBox, words.needsBoxAgain, words.errors.link_no_boxes]) {
+        expect(line).toContain('Whombat');
+        expect(line).toMatch(/Home[ -]box/);
+      }
+    }
+  });
   it('checkout_busy says control’s sentence when it names until when, else ours', () => {
     const open = 'A payment page is already open for your Whombat Link until 14:05 UTC. Finish it there.';
     expect(linkCheckoutBusyText(new ControlError('checkout_busy', open))).toBe(open);

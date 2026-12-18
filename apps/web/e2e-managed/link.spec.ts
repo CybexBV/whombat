@@ -123,7 +123,7 @@ test('Subscribe from the account, a free account, Included, Manage only with a c
   await expect(page.getByText('Not subscribed')).toBeVisible();
   await expect(page.getByText('Your first month is free.', { exact: false })).toBeVisible();
   // Nothing to pay for before a Whombat is linked: the free month starts with the first one, never with Subscribe.
-  await expect(page.getByText('Add a Whombat to start your free month.')).toBeVisible();
+  await expect(page.locator('[data-row="needs-box"]')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Subscribe' })).toHaveCount(0);
   await page.goto(`/link?code=${await fake<string>(page, 'linkCode', 'Home')}`);
   await agree(page);
