@@ -13,3 +13,4 @@
 - If your browser can’t ask for a passkey, sign-in explains how to continue.
 - If your browser can’t forget its sign-in, Whombat tells you and lets you try again.
 - After adding a Whombat, you can open your account even while it checks your passkey.
+- [Home] Device readings and energy use keep updating after you open a room.
