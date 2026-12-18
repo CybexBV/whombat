@@ -13,9 +13,9 @@ import {
   ZONE_ASSET_LINKS,
 } from '@whombat/protocol';
 import { describe, expect, it } from 'vitest';
-import { boxPasskeyOrigins, homePasskeyOrigins, personalPasskeyOriginsFor } from './origins';
+import { boxPasskeyOrigins, homePasskeyOrigins, personalPasskeyOriginsFor } from '../src/passkeys/origins';
 
-const WELL_KNOWN = join(import.meta.dirname, '../../../../apps/web/public/.well-known');
+const WELL_KNOWN = join(import.meta.dirname, '../../../apps/web/public/.well-known');
 const OWN_HOST = 'maple-otter-river.whombat.app';
 
 const androidOrigin = (fingerprint: string) =>
