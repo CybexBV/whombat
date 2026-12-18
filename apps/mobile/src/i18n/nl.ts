@@ -1,5 +1,6 @@
 import type { MessageValue } from '@whombat/core/i18n';
 import type { EN } from './en';
+import { ACCOUNT_DELETE_NL } from './messages/accountDelete';
 import { DATA_NL } from './messages/data';
 import { FINANCE_NL } from './messages/finance';
 import { FINANCE_CHAT_NL } from './messages/financeChat';
@@ -33,6 +34,7 @@ export const NL = {
   ...PRODUCT_NAV_NL,
   ...HOME_INBOX_NL,
   ...HOME_SIGN_IN_NL,
+  ...ACCOUNT_DELETE_NL,
   ...FINANCE_CHAT_NL,
   'language.saveFailed': 'De taal is niet opgeslagen. Probeer het opnieuw.',
   'language.needsUpdate':

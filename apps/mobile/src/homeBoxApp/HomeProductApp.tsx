@@ -3,9 +3,11 @@
  * build. A home works without Whombat and without an account: the app starts in the home used last (or the phone's
  * only home), else on its own first screen, which lists the phone's homes and adds one on this Wi-Fi or with an
  * invite. The person's Whombat account is optional, for Link and for the account page: signed in with the link control
- * mails to Home, the computer's sign-in code or your passkey, which lets this phone in at your homes only. Links and
- * tapped notifications open a home's pages, from a cold start or while the app runs; Whombat's links open nothing
- * here. The pop-up for a newer app is Home's own. Presence and the widget's taps are App.tsx's.
+ * mails to Home, the computer's sign-in code or your passkey, which lets this phone in at your homes only. The account
+ * page opens from the first screen too, with no home, and from a home's Settings; deleting the account there signs
+ * this phone out of it as Sign out does, and the homes stay. Links and tapped notifications open a home's pages, from
+ * a cold start or while the app runs; Whombat's links open nothing here. The pop-up for a newer app is Home's own.
+ * Presence and the widget's taps are App.tsx's.
  */
 import type { ControlApi, ControlSession, PhoneSignInLink, SyncStorage } from '@whombat/client/managed';
 import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -117,6 +119,8 @@ export function HomeProductApp() {
   const [firstView] = useState(view);
   /** The account's sign-in, over whatever shows: by the computer's code first, or by email. */
   const [signIn, setSignIn] = useState<{ email: boolean } | null>(null);
+  /** The account page, opened from the first screen. */
+  const [accountOpen, setAccountOpen] = useState(false);
   const [verifying, setVerifying] = useState<string | null>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   /** A scanned (or opened) sign-in code while its token is exchanged, or what went wrong. */
@@ -170,6 +174,7 @@ export function HomeProductApp() {
   /** A home's pages, from a link, a notification or the first screen; the sign-in in the way goes. */
   const open = useCallback((at: HomeOnlyStart) => {
     setSignIn(null);
+    setAccountOpen(false);
     setView({ name: 'homes', start: at });
   }, []);
   const startPhone = useCallback((link: PhoneSignInLink) => {
@@ -291,7 +296,14 @@ export function HomeProductApp() {
   const frame = useMemo<PhoneFrame>(
     () => ({
       account: signedIn
-        ? { email: cloud.account.email, control: env.control, signOut: () => void signOut() }
+        ? {
+            email: cloud.account.email,
+            control: env.control,
+            signOut: () => void signOut(),
+            // Deleted at control: this phone signs out as Sign out does. The homes, their alerts and this phone's
+            // keys stay; they were never the account's.
+            afterDelete: signOut,
+          }
         : null,
       onSignIn: () => setSignIn({ email: false }),
     }),
@@ -352,6 +364,10 @@ export function HomeProductApp() {
           {...(passkey && { onPasskey: passkey.run })}
         />
       );
+    if (accountOpen) {
+      const { HomeAccountRoot } = require('./HomeAccountRoot') as typeof import('./HomeAccountRoot');
+      return <HomeAccountRoot onBack={() => setAccountOpen(false)} />;
+    }
     if (view.name === 'homes')
       return (
         <HomeOnlyPages
@@ -370,6 +386,7 @@ export function HomeProductApp() {
         onAdd={() => open({ screen: 'add' })}
         onSignIn={() => setSignIn({ email: false })}
         onSignOut={() => void signOut()}
+        onAccount={() => setAccountOpen(true)}
         onPasskey={passkey?.run}
       />
     );

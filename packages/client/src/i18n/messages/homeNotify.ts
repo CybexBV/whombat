@@ -17,7 +17,7 @@ export const HOME_NOTIFY_WORDS = treeCatalogs(
       waiting: 'On. Messages come once {home}’s own Link is on.',
       off: 'Off. Turn on to get messages from {home} here.',
       registering: 'Turning on…',
-      deniedPhone: 'Notifications for Whombat are off in this phone’s settings.',
+      deniedPhone: 'Notifications for Whombat Home are off in this phone’s settings.',
       deniedBrowser: 'This browser blocks notifications from this page. Allow them in its site settings.',
       unavailablePhone: 'This phone can’t get notifications.',
       unavailableBrowser: 'This browser can’t get notifications here.',
@@ -58,7 +58,7 @@ export const HOME_NOTIFY_WORDS = treeCatalogs(
       waiting: 'Aan. Berichten komen zodra de eigen Link van {home} aan staat.',
       off: 'Uit. Zet aan om berichten van {home} hier te krijgen.',
       registering: 'Aanzetten…',
-      deniedPhone: 'Meldingen voor Whombat staan uit in de instellingen van deze telefoon.',
+      deniedPhone: 'Meldingen voor Whombat Home staan uit in de instellingen van deze telefoon.',
       deniedBrowser:
         'Deze browser blokkeert meldingen van deze pagina. Sta ze toe in de instellingen van de site.',
       unavailablePhone: 'Deze telefoon kan geen meldingen krijgen.',
