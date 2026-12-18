@@ -618,7 +618,8 @@ export interface BoxMenuRow {
   device: string;
   name: string;
   tone: HomeTone;
-  text: string;
+  /** How it is doing in words, or null while it is fine: the menu then says its state as on every row. Never its host. */
+  text: string | null;
   /** Its own address, while that opens it. */
   url: string | null;
 }
@@ -637,7 +638,7 @@ export function boxMenuRows(
         device: w.device,
         name: w.name ?? whombatLinkText(locale).yourWhombatTitle,
         tone: line.tone,
-        text: line.text ?? w.host ?? '',
+        text: line.text,
         url: line.opens ? whombatUrl(w.host) : null,
       };
     })
