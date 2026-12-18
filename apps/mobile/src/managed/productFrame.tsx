@@ -1,7 +1,7 @@
 /**
  * What the account screens' frame (`ui.tsx`) shows of the app it is in. Whombat's build: Whombat's logo at the top and
- * Dusty beside a tip. Whombat Home's build: Home's house and name at the top, as Home's own pages on the web show them,
- * and a tip as a plain note beside the house: Home works without an assistant, so nobody speaks it.
+ * Dusty beside a tip. Whombat Home's build: Home's logo at the top, as Home's own pages on the web show it, and a tip
+ * as a plain note beside Home's mark: Home works without an assistant, so nobody speaks it.
  */
 import type { AppProduct } from '@whombat/protocol/session';
 import { View } from 'react-native';
@@ -13,27 +13,15 @@ import { useTheme } from '../theme/theme';
 import { HomeMark } from '../ui/HomeMark';
 import { WhombatLogo } from '../ui/WhombatLogo';
 
-/** The app's name at the top of a frame without a Back button. */
+/** The app's logo, its name drawn in, at the top of a frame without a Back button. */
 export function FrameBrand({ product = PRODUCT }: { product?: AppProduct }) {
   const { rawLocale } = useI18n();
   if (product !== 'home') return <WhombatLogo variant="lockup" height={23} label="Whombat" />;
   const name = mobileTranslator(rawLocale).t('productNav.homeBrand.name');
-  return (
-    <View
-      accessible
-      accessibilityRole="image"
-      accessibilityLabel={name}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
-    >
-      <HomeMark size={30} />
-      <Text size={16} weight={700} tracking={-0.01}>
-        {name}
-      </Text>
-    </View>
-  );
+  return <WhombatLogo product="home" variant="lockup" height={23} label={name} />;
 }
 
-/** Whombat Home's tip: the same note on `sf2`, beside Home's house and without a speech bubble's corner. */
+/** Whombat Home's tip: the same note on `sf2`, beside Home's mark and without a speech bubble's corner. */
 export function HomeTip({ text }: { text: string }) {
   const theme = useTheme();
   return (

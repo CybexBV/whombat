@@ -54,7 +54,7 @@ export function ProductSwitch({ current, onWhombat, onHome }: ProductSwitchProps
   );
 }
 
-/** Whombat Home's name in the top bar of its own pages: its house mark and its name, as its sign-in frame shows it. */
+/** Whombat Home's logo in the top bar of its own pages, as its sign-in frame shows it. */
 export { HomeBrand } from '../app/auth/HomeBrand';
 
 /** Whether this browser holds both products: a Whombat it is let in to and a home it keeps. */

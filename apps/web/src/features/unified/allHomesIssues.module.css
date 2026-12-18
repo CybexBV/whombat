@@ -21,9 +21,9 @@
   font: 400 13.5px / 1.45 var(--font-sans);
 }
 
-/* A home's own row: its house in Home's wood tone, as on its tag. */
+/* A home's own row: Home's symbol on Home's wood tone, as on a home's mark. */
 .houseTile {
-  color: color-mix(in srgb, var(--room-wall) 72%, var(--ink));
+  background: color-mix(in srgb, var(--room-wall) 16%, var(--sf));
 }
 
 /* Open, for a home that can't answer here: a link drawn as the Inbox's button. */

@@ -6,6 +6,7 @@
  * opens the home's own page for it; nothing here acts on the house, and nothing adds to a badge (Home sends the
  * household's notifications). A home too old for the read offers its own pages instead, where the person signs in.
  */
+import { WhombatLogo } from '@whombat/brand/logo';
 import type {
   HomeInboxRead,
   HomeRouteOpener,
@@ -16,7 +17,7 @@ import { allWhombatsWords } from '@whombat/client/unified';
 import { interpolate } from '@whombat/core/i18n';
 import { type PersonalPasskeyList, personalPasskeyRpIdFor } from '@whombat/protocol/session';
 import { fingerprint } from '@whombat/secure-channel';
-import { HardDrive, House, Pause, TriangleAlert, UserPlus } from 'lucide-react';
+import { HardDrive, Pause, TriangleAlert, UserPlus } from 'lucide-react';
 import {
   Fragment,
   type MouseEvent,
@@ -389,7 +390,7 @@ function HomeLine({
       data-state={state.kind}
     >
       <div className={cx(styles.tile, own.houseTile)} aria-hidden="true">
-        <Icon icon={House} size={16} />
+        <WhombatLogo product="home" height={16} />
       </div>
       <div className={styles.text}>
         <h3 id={headId} className={styles.title}>

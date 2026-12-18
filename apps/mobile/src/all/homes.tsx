@@ -21,9 +21,11 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { OneCard } from '../ui/assistant';
 import { tint } from '../ui/glanceColors';
-import { ChevronRight, HardDrive, House, type LucideIcon, Pause, TriangleAlert, UserPlus } from '../ui/icons';
+import { useHomeTint } from '../ui/HomeMark';
+import { ChevronRight, HardDrive, type LucideIcon, Pause, TriangleAlert, UserPlus } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
+import { WhombatLogo } from '../ui/WhombatLogo';
 import { homeInboxEnv } from './homeInboxEnv';
 import {
   checkAfter,
@@ -34,7 +36,6 @@ import {
   homeIssueRows,
   homeWebUrl,
 } from './homeIssues';
-import { WhombatLogo } from '../ui/WhombatLogo';
 
 const IDLE: HomeCheck = { state: 'idle' };
 
@@ -271,7 +272,7 @@ interface HomeLineAction {
   onPress: () => void;
 }
 
-/** A home's line in the Inbox's row look: the house on its tile, the words, and its one button at the end. */
+/** A home's line in the Inbox's row look: Home's symbol on its wood tone, the words, and its one button at the end. */
 function HomeLine({
   title,
   body,
@@ -284,7 +285,7 @@ function HomeLine({
   action: HomeLineAction | null;
 }) {
   const theme = useTheme();
-  const color = theme.chart.chart1;
+  const wood = useHomeTint(theme.colors.sf);
   return (
     <View
       style={{
@@ -308,10 +309,10 @@ function HomeLine({
           borderRadius: 9,
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: tint(color, 0.14),
+          backgroundColor: wood,
         }}
       >
-        <House size={14} color={color} strokeWidth={1.9} />
+        <WhombatLogo product="home" height={14} />
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <Text size={14.5} weight={600} lh={1.35} numberOfLines={2}>
