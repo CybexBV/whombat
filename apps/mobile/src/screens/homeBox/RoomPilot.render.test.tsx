@@ -74,8 +74,8 @@ const CEILING = 'Ceiling light';
 const DESK = 'Desk lamp';
 
 /** The made-up Home box with the living room's story, as its pages see it, writing down every call. */
-function hereFor(scenario: FakeRoomScenario, as: FakeHomePerson = 'member') {
-  const fake = createFakeHomeApp({ as, room: scenario, now: () => new Date(NOW) });
+function hereFor(scenario: FakeRoomScenario, as: FakeHomePerson = 'member', minor?: number) {
+  const fake = createFakeHomeApp({ as, room: scenario, minor, now: () => new Date(NOW) });
   const entry = fake.entry();
   const state = fake.connection.state();
   const name = homeBoxName(entry);
@@ -317,7 +317,8 @@ describe('a pilot room on the phone', () => {
   });
 
   it('says plainly when the room has no lights yet, and offers Try again when Home can’t be reached', async () => {
-    const empty = await drawRoom(hereFor('empty').here);
+    // Through 2.44 a box could explicitly ask for the empty lights page.
+    const empty = await drawRoom(hereFor('empty', 'member', 44).here);
     await empty.until(() => empty.texts().includes(w.state.emptyTitle));
     expect(empty.texts()).toContain(w.state.emptyLine);
     expect(empty.labels()).not.toContain(w.night.title);
@@ -353,7 +354,17 @@ describe('a pilot room on the phone', () => {
     await room.screen.unmount();
   });
 
-  it('keeps today’s page for a room outside the pilot', async () => {
+  it('keeps device controls reachable on 2.45 when the target list is empty', async () => {
+    const { here, sent } = hereFor('empty', 'member', 45);
+    const room = await drawRoom(here);
+    await room.until(() => room.texts().includes('Living room') && room.pressables('switch').length > 0);
+    expect(room.pressables('tab')).toEqual([]);
+    expect(room.texts()).not.toContain(w.state.emptyTitle);
+    expect(sent()).toEqual([]);
+    await room.screen.unmount();
+  });
+
+  it('keeps the switches in a room without a supported target', async () => {
     const { here, sent } = hereFor('wall');
     const room = await drawRoom(here, 'kitchen');
     await room.until(() => room.texts().includes('Kitchen') && room.pressables('switch').length > 0);
