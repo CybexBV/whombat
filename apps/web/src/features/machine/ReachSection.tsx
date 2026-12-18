@@ -168,8 +168,9 @@ export function LinkRow({ reach, offerLink = true }: { reach: Reach; offerLink?:
 }
 
 /**
- * Open from anywhere: the owner's switch, on its own row under Whombat Link while Link runs. Turning it off can leave
- * the person's devices outside while they're away, so it asks first, as turning Link off does.
+ * Open from anywhere: the owner's switch, on its own row under Whombat Link while Link runs. Turning it off leaves
+ * every device that isn't on Tailscale outside while it's away, this one too, so it asks first, as turning Link off
+ * does. A change that didn't take is said where the person is looking: in the question while it is open.
  */
 function OpenRow({ reach }: { reach: Reach }) {
   const id = useId();
@@ -196,7 +197,7 @@ function OpenRow({ reach }: { reach: Reach }) {
           <span className={styles.rowMeta} id={`${id}-hint`}>
             {v.meta}
           </span>
-          {failed ? (
+          {failed && !confirmOff ? (
             <span className={styles.rowMeta} role="alert">
               {T.link.errors.failed}
             </span>
@@ -207,7 +208,15 @@ function OpenRow({ reach }: { reach: Reach }) {
           aria-describedby={`${id}-hint`}
           checked={v.on}
           disabled={reach.openBusy}
-          onCheckedChange={(next) => (next ? void set(true) : setConfirmOff(true))}
+          onCheckedChange={(next) => {
+            if (next) {
+              void set(true);
+              return;
+            }
+            // A failure from an earlier try isn't this question's.
+            setFailed(false);
+            setConfirmOff(true);
+          }}
         />
       </div>
       <Modal open={confirmOff} onOpenChange={(next) => setConfirmOff(next)} width="md">
@@ -216,6 +225,11 @@ function OpenRow({ reach }: { reach: Reach }) {
             <ModalTitle className={tw.dialogTitle}>{t.offConfirm}</ModalTitle>
             <ModalDescription className={tw.dialogLead}>{t.offConfirmMeta}</ModalDescription>
           </div>
+          {failed ? (
+            <span className={tw.dialogNote} role="alert">
+              {T.link.errors.failed}
+            </span>
+          ) : null}
           <div className={tw.dialogActions}>
             <ModalClose asChild>
               <Button variant="secondary" size="lg">

@@ -13,6 +13,7 @@ import { linkActive } from '@whombat/core/link';
 import type { LinkState } from '@whombat/protocol';
 import type {
   LinkSummary,
+  OwnAddressSummary,
   ReachGetOutput,
   TailscaleStatus,
   UpdatesChannelOutput,
@@ -39,6 +40,28 @@ export async function readReach(session: ApplianceSession): Promise<ReachGetOutp
   } catch (error) {
     if (unknownOp(error)) return null;
     throw error;
+  }
+}
+
+/**
+ * Turns Open from anywhere on or off (`ownAddress.reach.set`): what the box has now, or null when it didn't change.
+ * Turning it off can end the route this device came in by, so an answer lost on the way is no failure by itself: once
+ * the session is back, what the box says now decides. The box's own refusal is final.
+ */
+export async function setOpenFromAnywhere(
+  session: ApplianceSession,
+  on: boolean,
+): Promise<OwnAddressSummary | null> {
+  try {
+    return (await sessionOps.ownAddressReachSet(session, on)).ownAddress;
+  } catch (error) {
+    if (error instanceof OperationError) return null;
+  }
+  try {
+    const now = (await readReach(session))?.ownAddress;
+    return now?.reachable === on ? now : null;
+  } catch {
+    return null;
   }
 }
 
@@ -110,7 +133,7 @@ export function reachText(locale?: string | null, offer?: LinkOffer | null) {
       account: (email: string) => interpolate(w.link.account, { email }),
       grace: (date: string) => interpolate(w.link.grace, { date }),
     },
-    /** Open from anywhere: the owner's switch for reaching the box away from home without Tailscale or the account. */
+    /** Open from anywhere: the owner's switch for reaching the box away from home without Tailscale. */
     open: w.open,
     tailscale: {
       ...w.tailscale,
@@ -319,9 +342,10 @@ export interface OpenRowView {
 
 /**
  * Open from anywhere, the owner's switch (`ownAddress.reach.set`). On, the person's apps reach the box away from home
- * through Whombat's relay by its PeerId and at its own address; off, only Whombat Link with an account (the ticketed
- * relay) and Tailscale do. Both ways come with Link and the box's own address, so the row is there only while Link
- * runs and the box has one; null otherwise.
+ * through Whombat's relay by its PeerId and at its own address; off, away from home only Tailscale does, for the owner's
+ * own apps too: app.whombat.com dials a Whombat Link box on those two ways and Tailscale only, and the words promise the
+ * phone no more than that. Both ways come with Link and the box's own address, so the row is there only while Link runs
+ * and the box has one; null otherwise.
  */
 export function openRowView(
   reach: Pick<ReachGetOutput, 'link' | 'ownAddress'> | null | undefined,

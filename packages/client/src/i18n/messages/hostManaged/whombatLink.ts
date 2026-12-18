@@ -86,10 +86,10 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
       open: {
         title: 'Open from anywhere',
         on: 'Your apps and the people you invited open this Whombat away from home too.',
-        off: 'Away from home, it opens only with your Whombat account or on Tailscale.',
+        off: 'Away from home, only Tailscale opens it, in your own apps too.',
         offConfirm: 'Stop opening it from anywhere?',
         offConfirmMeta:
-          'People you invited, and devices not signed in to your Whombat account, can then open it only at home or on Tailscale.',
+          'Away from home, only Tailscale opens it then, for you and the people you invited. This device may disconnect now if it isn’t on Tailscale.',
       },
       tailscale: {
         title: 'Tailscale',
@@ -246,10 +246,10 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
       open: {
         title: 'Overal openen',
         on: 'Je apps en de mensen die je hebt uitgenodigd openen deze Whombat ook buiten de deur.',
-        off: 'Buiten de deur opent hij alleen met je Whombat-account of via Tailscale.',
+        off: 'Buiten de deur opent hij alleen nog via Tailscale, ook in je eigen apps.',
         offConfirm: 'Niet meer overal openen?',
         offConfirmMeta:
-          'Mensen die je hebt uitgenodigd, en apparaten die niet met je Whombat-account zijn ingelogd, kunnen hem dan alleen thuis of via Tailscale openen.',
+          'Buiten de deur opent hij dan alleen nog via Tailscale, voor jou en voor de mensen die je hebt uitgenodigd. Dit apparaat kan nu de verbinding verliezen als het niet op Tailscale zit.',
       },
       tailscale: {
         title: 'Tailscale',

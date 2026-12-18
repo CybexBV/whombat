@@ -11,7 +11,13 @@ import {
   tailscaleErrorText,
   tailscaleView,
 } from '@whombat/client';
-import { linkPollMs, reachText, readReach, whombatLinkErrorText } from '@whombat/client/managed';
+import {
+  linkPollMs,
+  reachText,
+  readReach,
+  setOpenFromAnywhere,
+  whombatLinkErrorText,
+} from '@whombat/client/managed';
 import { type ApplianceSession, sessionOps } from '@whombat/client/session';
 import type { ReachGetOutput } from '@whombat/protocol/session';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
@@ -84,10 +90,10 @@ export function usePhoneReach(session: ApplianceSession, options: { pollMs?: num
       setOpenBusy(true);
       setOpenError(null);
       try {
-        const out = await sessionOps.ownAddressReachSet(session, on);
-        setReach((r) => (r ? { ...r, ownAddress: out.ownAddress } : r));
-      } catch {
-        setOpenError(reachText(rawLocale).link.errors.failed);
+        // An answer lost with the route it came by is read again once the session is back.
+        const own = await setOpenFromAnywhere(session, on);
+        if (own) setReach((r) => (r ? { ...r, ownAddress: own } : r));
+        else setOpenError(reachText(rawLocale).link.errors.failed);
       } finally {
         setOpenBusy(false);
       }
