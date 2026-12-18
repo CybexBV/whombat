@@ -66,6 +66,7 @@ import { HomeMoveAiDoneHere } from './HomeMoveAiDone';
 import { HomeNotifyBackground } from './HomeNotifyParts';
 import { HomeNameKept } from './HomeRename';
 import type { HomeBoxHub } from './hub';
+import { ensureHomeBoxHubReady, getReadyHomeBoxHub } from './lazyHub';
 import { pageHomePasskeyRpId } from './passkey';
 import { useWarmWebHomeQueryClient } from './warmPool';
 
@@ -89,10 +90,37 @@ export function HomeBoxShell() {
     else window.dispatchEvent(new Event('whombat:navigate'));
   }, [handOver, hub, box, pathname, managed]);
 
-  const connection = useMemo(() => (hub && entry ? hub.connection(entry.box) : null), [hub, entry]);
+  const syncReady = getReadyHomeBoxHub(hub);
+  const [loadedHub, setLoadedHub] = useState<{ forHub: HomeBoxHub; ready: HomeBoxHub } | null>(null);
+  const [failedHub, setFailedHub] = useState<HomeBoxHub | null>(null);
+  const readyHub = syncReady ?? (loadedHub?.forHub === hub ? loadedHub.ready : null);
+  const hubLoading = !handOver && Boolean(hub && !readyHub && failedHub !== hub);
+
+  useEffect(() => {
+    if (handOver || !hub || syncReady) return;
+    let live = true;
+    void ensureHomeBoxHubReady(hub).then(
+      (resolved) => {
+        if (!live) return;
+        if (resolved) setLoadedHub({ forHub: hub, ready: resolved });
+        else setFailedHub(hub);
+      },
+      () => {
+        if (live) setFailedHub(hub);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [handOver, hub, syncReady]);
+
+  const connection = useMemo(
+    () => (readyHub && entry ? readyHub.connection(entry.box) : null),
+    [readyHub, entry],
+  );
   const name = entry ? homeBoxName(entry) : w.nav.home;
   // The Home box's own answers, shared by the page and the frame's foot (kept warm across quick navigation per hub).
-  const client = useWarmWebHomeQueryClient(box, hub);
+  const client = useWarmWebHomeQueryClient(box, readyHub);
   const [hydratedApi, setHydratedApi] = useState<{ box: string; api: HomeApiVersion | null }>({
     box,
     api: null,
@@ -106,19 +134,19 @@ export function HomeBoxShell() {
   const household = useHouseholdFrame(connection, hydratedApi.box === box ? hydratedApi.api : null);
   const base = homeBoxPath(box);
 
-  if (handOver) return null;
+  if (handOver || hubLoading) return null;
   // The wall screen fills the tablet: the Home box's session and page, without the menu around them.
   if (pathname === `${homeBoxPath(box)}/wall`)
-    return hub && entry && connection ? (
+    return readyHub && entry && connection ? (
       <HomeBoxProvider
         key={entry.box}
-        hub={hub}
+        hub={readyHub}
         entry={entry}
         connection={connection}
         client={client}
         onHydrated={handleHydrated}
       >
-        <HomeBoxPage key={entry.box} entry={entry} hub={hub} w={w} />
+        <HomeBoxPage key={entry.box} entry={entry} hub={readyHub} w={w} />
       </HomeBoxProvider>
     ) : (
       <Notice tone="bad" line={w.session.notFound} />
@@ -137,16 +165,16 @@ export function HomeBoxShell() {
       navKey={pathname}
       barEnd={household ? <HouseholdSettingsLink base={base} pathname={pathname} /> : undefined}
     >
-      {hub && entry && connection ? (
+      {readyHub && entry && connection ? (
         <HomeBoxProvider
           key={entry.box}
-          hub={hub}
+          hub={readyHub}
           entry={entry}
           connection={connection}
           client={client}
           onHydrated={handleHydrated}
         >
-          <HomeBoxPage key={entry.box} entry={entry} hub={hub} w={w} />
+          <HomeBoxPage key={entry.box} entry={entry} hub={readyHub} w={w} />
           <HomeNotifyHere />
           <HomeNameKept />
           <HomeMoveAiDoneHere />

@@ -22,7 +22,7 @@ import {
   useHomeReview,
 } from '@whombat/client/home-box-app/react';
 import { chatThreadHref } from '@whombat/core';
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useAppServices, useAppServicesOrNull } from '../../app/appServicesContext';
 import { Button } from '../../components/Button';
 import { Modal, ModalTitle } from '../../components/Modal';
@@ -31,6 +31,8 @@ import ds from '../homeBox/HomeDiscovery.module.css';
 import { type HomeBoxHere, useHomeBoxEntries, useHomeBoxHere, useHomeHub } from './context';
 import home from './HomePeoplePage.module.css';
 import s from './HomeQuestion.module.css';
+import type { HomeBoxHub } from './hub';
+import { ensureHomeBoxHubReady, getReadyHomeBoxHub } from './lazyHub';
 
 /** One of a Home question's choices as a labelled select. */
 export function HomeQuestionPicker({ picker, disabled }: { picker: HomePicker; disabled?: boolean }) {
@@ -268,14 +270,34 @@ export function HomeSuggestion({ thread }: { thread: HomeThread }) {
 function Review({ offer, close }: { offer: HomeOffer; close: () => void }) {
   const hub = useHomeHub();
   const { tag } = useWebI18n();
-  const { client } = useAppServices();
-  const entry = useHomeBoxEntries(hub).find((e) => e.box === offer.box && e.state === 'ready');
-  const { review, w, result, busy, confirm } = useHomeReview(
-    offer,
-    client.session,
-    entry ? (hub?.connection(entry.box) ?? null) : null,
-    tag,
-  );
+  const w = homeQuestionWords(tag);
+  const syncReady = getReadyHomeBoxHub(hub);
+  const [loaded, setLoaded] = useState<{ forHub: HomeBoxHub; ready: HomeBoxHub } | null>(null);
+  const [failedHub, setFailedHub] = useState<HomeBoxHub | null>(null);
+  const [busy, setBusy] = useState(false);
+  const readyHub = syncReady ?? (loaded?.forHub === hub ? loaded.ready : null);
+  const failed = hub !== null && failedHub === hub;
+  const waiting = Boolean(hub && !readyHub && !failed);
+
+  // Wait for a lazy hub to load before calling `useHomeReview`, which fails closed on a null connection.
+  useEffect(() => {
+    if (!hub || syncReady) return;
+    let live = true;
+    void ensureHomeBoxHubReady(hub).then(
+      (resolved) => {
+        if (!live) return;
+        if (resolved) setLoaded({ forHub: hub, ready: resolved });
+        else setFailedHub(hub);
+      },
+      () => {
+        if (live) setFailedHub(hub);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [hub, syncReady]);
+
   return (
     <Modal
       open
@@ -284,46 +306,83 @@ function Review({ offer, close }: { offer: HomeOffer; close: () => void }) {
       }}
     >
       <ModalTitle>{w.review}</ModalTitle>
-      <div className={ds.stack}>
-        {result ? (
-          <div role="status">{result}</div>
-        ) : review ? (
-          <>
-            <div>
-              {review.home} · {review.by}
-            </div>
-            <strong>{review.device}</strong>
-            <div style={{ whiteSpace: 'pre-line' }} className={ds.muted}>
-              {review.now}
-            </div>
-            {review.rule ? (
-              <>
-                <strong>{review.rule}</strong>
-                <div>{review.says}</div>
-              </>
-            ) : null}
-            <strong>{review.change}</strong>
-          </>
-        ) : (
+      {waiting ? (
+        <div className={ds.stack}>
           <div role="status">{w.checking}</div>
-        )}
-        <div className={home.dialogActions}>
-          <Button size="lg" className={home.dialogButton} variant="secondary" disabled={busy} onClick={close}>
-            {result ? w.close : w.dismiss}
-          </Button>
-          {review && !result ? (
-            <Button
-              size="lg"
-              className={home.dialogButton}
-              variant="primary"
-              disabled={busy}
-              onClick={() => void confirm()}
-            >
-              {busy ? w.loading : review.confirmLabel}
+          <div className={home.dialogActions}>
+            <Button size="lg" className={home.dialogButton} variant="secondary" onClick={close}>
+              {w.dismiss}
             </Button>
-          ) : null}
+          </div>
         </div>
-      </div>
+      ) : (
+        <ReviewBody hub={failed ? null : readyHub} offer={offer} close={close} onBusy={setBusy} />
+      )}
     </Modal>
+  );
+}
+
+function ReviewBody({
+  hub,
+  offer,
+  close,
+  onBusy,
+}: {
+  hub: HomeBoxHub | null;
+  offer: HomeOffer;
+  close: () => void;
+  onBusy: (busy: boolean) => void;
+}) {
+  const { tag } = useWebI18n();
+  const { client } = useAppServices();
+  const entry = useHomeBoxEntries(hub).find((e) => e.box === offer.box && e.state === 'ready');
+  const box = entry?.box ?? null;
+  const connection = useMemo(() => (hub && box ? hub.connection(box) : null), [hub, box]);
+  const { review, w, result, busy, confirm } = useHomeReview(offer, client.session, connection, tag);
+  useEffect(() => {
+    onBusy(busy);
+    return () => onBusy(false);
+  }, [busy, onBusy]);
+  return (
+    <div className={ds.stack}>
+      {result ? (
+        <div role="status">{result}</div>
+      ) : review ? (
+        <>
+          <div>
+            {review.home} · {review.by}
+          </div>
+          <strong>{review.device}</strong>
+          <div style={{ whiteSpace: 'pre-line' }} className={ds.muted}>
+            {review.now}
+          </div>
+          {review.rule ? (
+            <>
+              <strong>{review.rule}</strong>
+              <div>{review.says}</div>
+            </>
+          ) : null}
+          <strong>{review.change}</strong>
+        </>
+      ) : (
+        <div role="status">{w.checking}</div>
+      )}
+      <div className={home.dialogActions}>
+        <Button size="lg" className={home.dialogButton} variant="secondary" disabled={busy} onClick={close}>
+          {result ? w.close : w.dismiss}
+        </Button>
+        {review && !result ? (
+          <Button
+            size="lg"
+            className={home.dialogButton}
+            variant="primary"
+            disabled={busy}
+            onClick={() => void confirm()}
+          >
+            {busy ? w.loading : review.confirmLabel}
+          </Button>
+        ) : null}
+      </div>
+    </div>
   );
 }
