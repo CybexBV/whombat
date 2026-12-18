@@ -11,15 +11,19 @@ const NODE_MODULES = (names: string) => new RegExp(`[\\\\/]node_modules[\\\\/](?
  * each is a chunk of its own the browser keeps across app releases: React, the router, the query cache, zod, the
  * contracts (`@whombat/core`, `@whombat/protocol`) and the canvas editor's (canvases only).
  *
- * Boot, Whombat Work, and Whombat Home code are partitioned into disjoint, non-recursive groups:
+ * Boot, Demo/Fixtures, Whombat Work, and Whombat Home code are partitioned into disjoint, non-recursive groups:
  * - `app` holds only genuine `apps/web/src/` boot files so workspace barrels never bloat boot before tree-shaking.
  * - `boot-pkg` holds boot-shared workspace package modules while excluding non-boot Home/Work barrel targets.
+ * - `demo` isolates on-demand mock-world / fixture modules so threshold merging never pulls fixtures or fake Home
+ *   data into `ApplianceApp` or `HomeOnlyApp`.
  * - `home-screens` / `home-pkg` and `work-screens` / `work-pkg` stay strictly disjoint so threshold merging only
  *   combines chunks within the same product.
  */
 export function codeSplitting(isBoot: (id: string) => boolean) {
   const webSource = /[\\/]apps[\\/]web[\\/]src[\\/]/;
   const contracts = /[\\/]packages[\\/](?:core|protocol)[\\/]src[\\/]/;
+  const demoOnly =
+    /[\\/](?:packages[\\/]fixtures[\\/]|apps[\\/]web[\\/]src[\\/](?:managed[\\/](?:DemoWorld\.tsx$|fake[\\/])|app[\\/](?:fixtureWorld|FixtureScreenMode|[a-zA-Z]+Fixtures)\.tsx?$)|packages[\\/]client[\\/]src[\\/](?:fixtures[\\/]|[^\\/]+[\\/](?:fake[^\\/]*|fixtures[^\\/]*)\.ts$|[^\\/]+Fake\.ts$)|packages[\\/]home-api[\\/]src[\\/](?:v2[\\/])?examples\.ts$)/;
   const homeWebScreens =
     /[\\/]apps[\\/]web[\\/]src[\\/]features[\\/](?:homeBox|homeBoxApp|homeDashboards)[\\/]/;
   const homeWebBridge =
@@ -40,10 +44,11 @@ export function codeSplitting(isBoot: (id: string) => boolean) {
   const workPackages =
     /[\\/]packages[\\/]client[\\/]src[\\/](?:hosts|finance|desk|voice|query|react|connections|i18n[\\/]messages[\\/](?:chatWork|connectionsHosts|finance|deskScreens))[\\/.]/;
 
-  const isHomeScreen = (id: string) => homeWebScreens.test(id) && !homeWebBridge.test(id);
-  const isHomePkgOnly = (id: string) => homePackages.test(id) && !homePackageShared.test(id);
-  const isWorkScreen = (id: string) => !isBoot(id) && workWebOnly.test(id);
-  const isWorkPkgOnly = (id: string) => !isBoot(id) && workPackages.test(id);
+  const isDemo = (id: string) => demoOnly.test(id);
+  const isHomeScreen = (id: string) => !isDemo(id) && homeWebScreens.test(id) && !homeWebBridge.test(id);
+  const isHomePkgOnly = (id: string) => !isDemo(id) && homePackages.test(id) && !homePackageShared.test(id);
+  const isWorkScreen = (id: string) => !isBoot(id) && !isDemo(id) && workWebOnly.test(id);
+  const isWorkPkgOnly = (id: string) => !isBoot(id) && !isDemo(id) && workPackages.test(id);
 
   return {
     groups: [
@@ -90,7 +95,7 @@ export function codeSplitting(isBoot: (id: string) => boolean) {
       // Genuine boot app files stay in one compact `app` chunk without capturing workspace package barrels.
       {
         name: 'app',
-        test: (id: string) => isBoot(id) && webSource.test(id) && !isHomeScreen(id),
+        test: (id: string) => isBoot(id) && webSource.test(id) && !isDemo(id) && !isHomeScreen(id),
         includeDependenciesRecursively: false,
         priority: 28,
       },
@@ -101,12 +106,22 @@ export function codeSplitting(isBoot: (id: string) => boolean) {
           isBoot(id) &&
           !webSource.test(id) &&
           !contracts.test(id) &&
+          !isDemo(id) &&
           !isHomePkgOnly(id) &&
           !nonBootPkgBarrels.test(id),
         includeDependenciesRecursively: false,
         entriesAware: true,
         entriesAwareMergeThreshold: 20_000,
         priority: 27,
+      },
+      // On-demand mock world & fixture helpers stay isolated from Work and Home product chunks.
+      {
+        name: 'demo',
+        test: isDemo,
+        includeDependenciesRecursively: false,
+        entriesAware: true,
+        entriesAwareMergeThreshold: 20_000,
+        priority: 26,
       },
       // Home-only screens and Home-only packages stay in disjoint non-recursive groups.
       {

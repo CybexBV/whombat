@@ -223,9 +223,15 @@ describe('Vite entries-aware codeSplitting and chunk naming', () => {
     const testBootPkg = bootPkg?.test as (id: string) => boolean;
     const testApp = appGroup?.test as (id: string) => boolean;
     const nonBootConfig = codeSplitting(() => false);
+    const testDemo = nonBootConfig.groups.find((g) => g.name === 'demo')?.test as (id: string) => boolean;
     const testNonBootWorkScreen = nonBootConfig.groups.find((g) => g.name === 'work-screens')?.test as (
       id: string,
     ) => boolean;
+    expect(testDemo('/repo/apps/web/src/app/fixtureWorld.ts')).toBe(true);
+    expect(testDemo('/repo/packages/fixtures/src/index.ts')).toBe(true);
+    expect(testDemo('/repo/packages/client/src/homeBox/fakeHome.ts')).toBe(true);
+    expect(testDemo('/repo/apps/web/src/managed/ApplianceApp.tsx')).toBe(false);
+    expect(testNonBootWorkScreen('/repo/apps/web/src/app/fixtureWorld.ts')).toBe(false);
     expect(testNonBootWorkScreen('/repo/apps/web/src/features/screens/wakeLock.ts')).toBe(false);
     expect(testNonBootWorkScreen('/repo/apps/web/src/features/screens/ScreensPage.tsx')).toBe(true);
     expect(testBootPkg('/repo/packages/client/src/managed/manage-home-reach.ts')).toBe(false);
