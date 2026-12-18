@@ -1,12 +1,12 @@
 /**
- * Links to a Whombat Home: which links are one, and where each opens — in the person's Whombat as any link, or the
- * Home-only pages when the phone has no Whombat to open.
+ * Links to a Whombat Home: which links are one, where each opens in the Home app, and the hosted app's address the
+ * Whombat app hands each on to.
  */
 import { homeInviteLink } from '@whombat/client/home-box-app';
 import { describe, expect, it, vi } from 'vitest';
-import { appUrl } from '../managed/incoming';
 import {
   type HomeLink,
+  homeForwardUrl,
   homeJoinAppUrl,
   homeLinkOf,
   homeLinkPath,
@@ -58,16 +58,57 @@ describe('a Whombat Home’s link', () => {
     expect(homeLinkOf(`whombat://homebox/${BOX}/rules`, UI)).toBeNull();
     expect(homeLinkOf('https://app.whombat.com/home/rooms', UI)).toBeNull();
   });
+});
 
-  it('comes in as a link of its own, before burrow pages', () => {
-    expect(appUrl(`whombat://homebox/${BOX}`, UI)).toEqual({
-      kind: 'link',
-      link: { kind: 'home', home: { to: 'box', box: BOX, page: 'home' }, app: true },
-    });
-    expect(appUrl(`https://app.whombat.com/home/join#${AWAY}`, UI)).toEqual({
-      kind: 'link',
-      link: { kind: 'home', home: { to: 'join', invite: AWAY }, app: false },
-    });
+describe('where the Whombat app hands a Whombat Home link on', () => {
+  it('keeps the hosted app’s own Home address as it came, whatever its fragment carries', () => {
+    for (const url of [
+      `https://app.whombat.com/homebox/${BOX}/dashboards/main?page=2`,
+      'https://app.whombat.com/homebox',
+      `https://app.whombat.com/home/join#${AWAY}`,
+      'https://app.whombat.com/home/auth/verify#token=abc&next=%2Fhomebox',
+      'https://app.whombat.com/home/auth/phone#t=abc&k=def',
+    ])
+      expect(homeForwardUrl(url, UI)).toBe(url);
+  });
+
+  it('turns the app’s own address into the same page on the hosted app, the invite back in the fragment', () => {
+    expect(homeForwardUrl(`whombat://homebox/${BOX}`, UI)).toBe(`https://app.whombat.com/homebox/${BOX}`);
+    expect(homeForwardUrl(`whombat://homebox/${BOX}/settings`, UI)).toBe(
+      `https://app.whombat.com/homebox/${BOX}/settings`,
+    );
+    expect(homeForwardUrl(`whombat://home/join#${AT_HOME}`, UI)).toBe(
+      `https://app.whombat.com/home/join#${encodeURIComponent(AT_HOME)}`,
+    );
+    expect(homeForwardUrl(`whombat://home/join?invite=${encodeURIComponent(AWAY)}`, UI)).toBe(
+      `https://app.whombat.com/home/join#${encodeURIComponent(AWAY)}`,
+    );
+    expect(homeForwardUrl('whombat://home/join', UI)).toBe('https://app.whombat.com/home/join');
+  });
+
+  it('sends any other Home address of the app to Home’s start, carrying nothing', () => {
+    for (const url of [
+      'whombat://home',
+      'whombat://home/room/kitchen',
+      `whombat://homebox/${BOX}/rules`,
+      'whombat://home/auth/verify#token=abc',
+      'whombat://homebox/..%2Fsettings',
+    ])
+      expect(homeForwardUrl(url, UI)).toBe('https://app.whombat.com/homebox');
+  });
+
+  it('is nothing for Whombat’s own links, another site, or another app’s address', () => {
+    for (const url of [
+      'https://app.whombat.com/auth/verify#token=abc',
+      'https://app.whombat.com/home',
+      'https://app.whombat.com/c/general',
+      `https://evil.example/home/join#${AT_HOME}`,
+      'whombat://homework',
+      'whombat://inbox',
+      `whombat-home://homebox/${BOX}`,
+    ])
+      expect(homeForwardUrl(url, UI)).toBeNull();
+    expect(homeForwardUrl(`whombat://homebox/${BOX}`, [])).toBeNull();
   });
 });
 

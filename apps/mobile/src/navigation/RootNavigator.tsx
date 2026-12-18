@@ -39,17 +39,13 @@ import { ChatTab } from '../all/AllChat';
 import { AllDataProvider } from '../all/data';
 import { AllHops, useAllOn } from '../all/host';
 import { tabIn } from '../all/model';
-import { useBurrowBase, useBurrowName } from '../data/BurrowProvider';
+import { useBurrowBase } from '../data/BurrowProvider';
 import { leaveChecked } from '../data/leaveUnsent';
 import { tabFor } from '../data/memberApp';
 import { useIsOwner, useRole } from '../data/role';
 import { isShareUrl } from '../data/shareInbox';
 import { INBOX_TAB, knownTab, type Tab as TabName, tabWords } from '../data/shell';
 import { noteRoute } from '../errors/nativeErrorNotes';
-import { demoHomeDevice } from '../fixtures/homeBoxApp';
-import { type HomeDevice, HomeDeviceContext } from '../homeBoxApp/device';
-import type { HomeOnlyStart } from '../homeBoxApp/homeOnly';
-import { HomePagesOver, homePagesOver } from '../homeBoxApp/over';
 import { useI18n } from '../i18n';
 import { UI_ORIGINS } from '../managed/config';
 import { useBurrowSwitch, useManaged } from '../managed/context';
@@ -70,7 +66,8 @@ import { ToastHost } from '../ui/Toast';
 import { useBarTabs } from './barTabs';
 import { ConnectReturnBridge } from './ConnectReturnBridge';
 import { createGlassTabNavigator } from './GlassTabs';
-import { homeJoinAppUrl, homeLinkOf, homeOnlyStartOf } from './homeLinks';
+import { forwardHomeLink, forwardHomePath } from './homeForward';
+import { homeForwardUrl } from './homeLinks';
 import { APP_ORIGINS, navigationRef, openAppUrl } from './hooks';
 import { PageBoundary } from './PageBoundary';
 import { useLastTab } from './panes';
@@ -249,27 +246,31 @@ function Tabs() {
  */
 function useLinking(
   onOpened: (opened: OpenedNotification) => void,
-  /** A Whombat Home's links open by the managed root, never in this Whombat's pages (a Home box opens on its own). */
-  homeOutside: boolean,
+  /** The managed root reads the same links (`ManagedApp.onUrl`) and hands a Whombat Home link on itself. */
+  managedRoot: boolean,
 ): LinkingOptions<RootStackParamList> {
   const opened = useRef(onOpened);
   opened.current = onOpened;
-  const outside = useRef(homeOutside);
-  outside.current = homeOutside;
+  const managed = useRef(managedRoot);
+  managed.current = managedRoot;
   return useMemo(() => {
     const resolve = (url: string | null): string | null => {
       // The iPhone's share extension opening the app: the share screen opens on its own (ShareIntentBridge).
       if (isShareUrl(url)) return null;
-      // The managed root reads the same links (`appUrl`, the hosted app's own origins), so none opens twice.
-      if (url && outside.current && homeLinkOf(url, UI_ORIGINS)) return null;
+      // A Whombat Home link is Whombat Home's (docs/decisions/product-apps.md): this app has no page for it. The managed
+      // root hands it on, so it goes once; the demo world hands it on here.
+      if (url && homeForwardUrl(url, UI_ORIGINS)) {
+        if (!managed.current) forwardHomeLink(url);
+        return null;
+      }
       // A managed push opens nothing here: `usePushTaps` asks the Whombat what it is about and opens that, so the
       // person goes straight to the chat or item instead of seeing the inbox first.
       if (parsePushTapUrl(url)) return null;
       const notification = parseNotificationUrl(url);
-      // An owner's invite keeps its part after `#` as `?invite=`: the navigator reads no fragment.
-      if (!notification) return url ? homeJoinAppUrl(url) : url;
+      if (!notification) return url;
       opened.current(notification);
-      return notification.url;
+      // A notification about a home opens Whombat Home.
+      return forwardHomeLink(notification.url) ? null : notification.url;
     };
     return {
       prefixes: LINKING_PREFIXES,
@@ -288,10 +289,7 @@ function useLinking(
       subscribe(listener) {
         const forward = (url: string) => {
           const next = resolve(url);
-          if (!next) return;
-          // What the link opens shows: a Home box's pages over this Whombat close.
-          homePagesOver.close();
-          listener(next);
+          if (next) listener(next);
         };
         const sub = Linking.addEventListener('url', ({ url }) => forward(url));
         const offTaps = onNotificationTap(forward);
@@ -467,8 +465,6 @@ function usePushTaps(navRef: typeof navigationRef) {
     const pending = taps.take();
     if (pending) void open(pending).catch(() => {});
     const off = taps.subscribe((tap) => {
-      // What the tap opens shows: a Home box's pages over this Whombat close.
-      homePagesOver.close();
       void open(tap).catch(() => {});
     });
     return () => {
@@ -493,10 +489,8 @@ function AppLinks() {
   useEffect(() => {
     if (!links) return;
     const open = (path: string) => {
-      // A Whombat Home's page or invite opens on its own, over this Whombat; anything else shows in it.
-      const home = homeLinkOf(`whombat://${path.replace(/^\/+/, '')}`, []);
-      if (home && homePagesOver.open(homeOnlyStartOf(home.home))) return;
-      homePagesOver.close();
+      // A Whombat Home's page or invite goes on to Whombat Home; anything else shows in this Whombat.
+      if (forwardHomePath(path)) return;
       const other = burrowOfPath(path);
       if (other && other !== slug) {
         // The next navigator (the other burrow's) takes the path; this one goes with the switch.
@@ -517,19 +511,6 @@ function AppLinks() {
  * `persistScope`: the storage scope (`server:<url>`, `managed:<org>/<Whombat>`) the navigation state is kept under across
  * a killed process (MN-01); null keeps nothing (the demo world).
  */
-/**
- * The phone's part of Whombat Home: its own key and list in the secure store on a real phone; in the demo world the
- * made-up Home box the demo's Whombat links.
- */
-function useHomeDeviceHere(): HomeDevice | null {
-  const managed = useManaged();
-  const { mode } = useBurrowBase();
-  const name = useBurrowName();
-  if (managed)
-    return (require('../homeBoxApp/native') as typeof import('../homeBoxApp/native')).nativeHomeDevice();
-  return mode === 'fixtures' ? demoHomeDevice(name ?? undefined) : null;
-}
-
 export function RootNavigator({ persistScope = null }: { persistScope?: string | null }) {
   const theme = useTheme();
   // Not the bootstrap: every new message changes it, and this draws the whole navigator.
@@ -537,7 +518,6 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
   const { client } = useWhombat();
   const managed = useManaged();
   const owner = useIsOwner();
-  const homeDevice = useHomeDeviceHere();
   const markRead = useMarkNotificationsRead(slug);
   const navRef = navigationRef;
   usePushTaps(navRef);
@@ -755,152 +735,6 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
             getComponent={() =>
               (require('../screens/FinanceFilesScreen') as typeof import('../screens/FinanceFilesScreen'))
                 .FinanceFilesScreen
-            }
-          />
-          {/* Whombat Home's section (home.md): its place, a room and a device of the Home box, a Home box's automation, the old addresses of the switch-over and Bring in, and owners' Set up Compare. */}
-          <Stack.Screen
-            name="Home"
-            getComponent={() =>
-              (require('../screens/homeBox/HomeScreen') as typeof import('../screens/homeBox/HomeScreen'))
-                .HomeScreen
-            }
-          />
-          <Stack.Screen
-            name="HomeRoom"
-            getComponent={() =>
-              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeRoomScreen
-            }
-          />
-          <Stack.Screen
-            name="HomeDevice"
-            getComponent={() =>
-              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeDeviceScreen
-            }
-          />
-          <Stack.Screen
-            name="HomeRule"
-            getComponent={() =>
-              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeRuleScreen
-            }
-          />
-          <Stack.Screen
-            name="HomeRuleEdit"
-            getComponent={() =>
-              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeRuleEditScreen
-            }
-          />
-          <Stack.Screen
-            name="HomeSceneEdit"
-            getComponent={() =>
-              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeSceneEditScreen
-            }
-          />
-          <Stack.Screen
-            name="HomeSwitchOver"
-            getComponent={() =>
-              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens'))
-                .HomeSwitchOverScreen
-            }
-          />
-          <Stack.Screen
-            name="HomeBringIn"
-            getComponent={() =>
-              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeBringInScreen
-            }
-          />
-          <Stack.Screen
-            name="HomeMapping"
-            getComponent={() =>
-              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeMappingScreen
-            }
-          />
-          {/* A Whombat Home box of the person's (home.md): its Home pages, settings and People, and adding one. */}
-          <Stack.Screen
-            name="HomeBox"
-            getComponent={() =>
-              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeBoxScreen
-            }
-          />
-          <Stack.Screen
-            name="HomeBoxSettings"
-            getComponent={() =>
-              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens'))
-                .HomeBoxSettingsScreen
-            }
-          />
-          <Stack.Screen
-            name="HomeAlert"
-            getComponent={() =>
-              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeAlertScreen
-            }
-          />
-          <Stack.Screen
-            name="HomeBoxPeople"
-            getComponent={() =>
-              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeBoxPeopleScreen
-            }
-          />
-          <Stack.Screen
-            name="HomeBoxHandover"
-            getComponent={() =>
-              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens'))
-                .HomeBoxHandoverScreen
-            }
-          />
-          <Stack.Screen
-            name="HomeBoxWorkflows"
-            getComponent={() =>
-              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens'))
-                .HomeBoxWorkflowsScreen
-            }
-          />
-          <Stack.Screen
-            name="HomeBoxAssistance"
-            getComponent={() =>
-              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens'))
-                .HomeBoxAssistanceScreen
-            }
-          />
-          <Stack.Screen
-            name="HomeBoxMigrate"
-            getComponent={() =>
-              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens'))
-                .HomeBoxMigrateScreen
-            }
-          />
-          <Stack.Screen
-            name="HomeBoxChannels"
-            getComponent={() =>
-              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens'))
-                .HomeBoxChannelsScreen
-            }
-          />
-          {/* A Home box's dashboards (Home API 2.14): Manage, one dashboard and its editor. */}
-          <Stack.Screen
-            name="HomeBoxDashboards"
-            getComponent={() =>
-              (require('../homeBoxApp/dashboardScreens') as typeof import('../homeBoxApp/dashboardScreens'))
-                .HomeBoxDashboardsScreen
-            }
-          />
-          <Stack.Screen
-            name="HomeBoxDashboard"
-            getComponent={() =>
-              (require('../homeBoxApp/dashboardScreens') as typeof import('../homeBoxApp/dashboardScreens'))
-                .HomeBoxDashboardScreen
-            }
-          />
-          <Stack.Screen
-            name="HomeBoxDashboardEdit"
-            getComponent={() =>
-              (require('../homeBoxApp/dashboardScreens') as typeof import('../homeBoxApp/dashboardScreens'))
-                .HomeBoxDashboardEditScreen
-            }
-          />
-          <Stack.Screen
-            name="HomeBoxAdd"
-            getComponent={() =>
-              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeBoxAddScreen
             }
           />
           {/* Finance on the phone: the owner's money, *Snap receipt* and To do's questions, one at a time. */}
@@ -1428,32 +1262,6 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
       <ToastHost />
     </NavigationContainer>
   );
-  // What is on screen, told to this Whombat so it keeps back the push for what the person is reading. The phone's own
-  // part of Whombat Home (its key for Home and the Home boxes it joined) is there for every page and the switcher.
-  // A Home box opens on its own pages, over this Whombat (which stays open under them, its sessions the last way in).
-  return (
-    <HomeDeviceContext.Provider value={homeDevice}>
-      <ViewingProvider>
-        {managed ? (
-          <HomePagesOver app pages={(start, back) => <WhombatHomePages start={start} onBack={back} />}>
-            {container}
-          </HomePagesOver>
-        ) : (
-          container
-        )}
-      </ViewingProvider>
-    </HomeDeviceContext.Provider>
-  );
-}
-
-/**
- * A Home box's own pages opened from this Whombat: the person's account and name, and the Whombats the app holds now
- * (this one, and All Whombats' pool while it is on) with their sessions, for the last way in.
- */
-function WhombatHomePages({ start, onBack }: { start: HomeOnlyStart; onBack: () => void }) {
-  const managed = useManaged();
-  const { me } = useBurrowBase();
-  // Loaded when a Home box first opens, as the Home pages are.
-  const { HomeOnlyPages } = require('../managed/HomeOnlyPages') as typeof import('../managed/HomeOnlyPages');
-  return <HomeOnlyPages start={start} control={managed?.control ?? null} name={me.name} onBack={onBack} />;
+  // What is on screen, told to this Whombat so it keeps back the push for what the person is reading.
+  return <ViewingProvider>{container}</ViewingProvider>;
 }

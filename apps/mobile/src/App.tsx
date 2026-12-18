@@ -1,9 +1,10 @@
 /**
- * Whombat mobile. Providers from the outside in: safe area, theme (system light/dark until the user picks one), fonts,
- * then the managed app (cloud sign-in, Whombats over end-to-end sessions) — or, in a demo build
- * (`EXPO_PUBLIC_WHOMBAT_MODE=fixtures`), the demo world on an in-memory box (hermes-engine-app.md AP-5370). Android's
- * launch screen stays until the first screen is drawn (one-layout-android.md AP-2643): the placeholders on the way are
- * `StartHold`s.
+ * Whombat mobile: both phone apps, Whombat and Whombat Home, from one project (docs/decisions/product-apps.md).
+ * Providers from the outside in: safe area, theme (system light/dark until the user picks one), fonts, then the app
+ * the build is for. Whombat is the managed app (cloud sign-in, Whombats over end-to-end sessions) — or, in a demo build
+ * (`EXPO_PUBLIC_WHOMBAT_MODE=fixtures`), the demo world on an in-memory box (hermes-engine-app.md AP-5370); Whombat Home
+ * is `HomeProductApp`. Android's launch screen stays until the first screen is drawn (one-layout-android.md AP-2643):
+ * the placeholders on the way are `StartHold`s.
  */
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
@@ -11,7 +12,7 @@ import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { DEMO } from './data/config';
+import type { ProductStart } from './boot/start';
 import { sweepUploadCopies } from './data/uploadCopies';
 import { noteEndingsAfterFirstFrame } from './errors/nativeErrorNotes';
 import { MobileI18nProvider } from './i18n/provider';
@@ -29,19 +30,14 @@ LAUNCH.start();
 // harness instead of the app (AP-25).
 const HARNESS_URL = process.env.EXPO_PUBLIC_WHOMBAT_HARNESS_URL;
 const Harness = HARNESS_URL ? require('./managed/DeviceHarness').DeviceHarness : null;
-// The demo build never loads the managed app, and the managed app never the demo world.
-const Demo =
-  DEMO && !Harness ? (require('./demo/DemoRoot') as typeof import('./demo/DemoRoot')).DemoRoot : null;
-const managedApp =
-  !DEMO && !Harness ? (require('./managed/ManagedApp') as typeof import('./managed/ManagedApp')) : null;
-const Managed = managedApp?.ManagedApp ?? null;
-const UpdatePrompt = managedApp?.ManagedUpdatePrompt ?? null;
-// Taps on the Whombat Home widget do what the tile says (never in the demo, whose home is made up).
-const HomeWidgetTaps = managedApp
-  ? (require('./live/HomeWidgetTaps') as typeof import('./live/HomeWidgetTaps')).HomeWidgetTaps
-  : null;
-// What its first screen needs starts loading now, while the fonts load (AP-920).
-managedApp?.startManagedApp();
+// The app this build is for, and nothing of the other one. The product is fixed when the app is built
+// (`src/product.ts`): Expo writes it into this condition, so a release bundle holds only its own app's start. What the
+// first screen needs starts loading now, while the fonts load (AP-920).
+const product: ProductStart | null = Harness
+  ? null
+  : process.env.EXPO_PUBLIC_WHOMBAT_PRODUCT === 'home'
+    ? (require('./boot/home') as typeof import('./boot/home')).startHome()
+    : (require('./boot/whombat') as typeof import('./boot/whombat')).startWhombat();
 
 function Root() {
   useLaunchSettle();
@@ -55,7 +51,8 @@ function Root() {
   }, []);
   // How Android says the earlier runs ended, once the first screen is drawn.
   useEffect(() => noteEndingsAfterFirstFrame(), []);
-  const Body = Demo ?? Managed;
+  const Body = product?.Body ?? null;
+  const Beside = product?.Beside ?? null;
   // The frame keeps every screen clear of the iPhone Duo's clock and knows the window's shape (iphone-duo.md).
   return (
     <AppFrame>
@@ -67,9 +64,7 @@ function Root() {
           <PageBoundary>
             <Body />
           </PageBoundary>
-          {/* A newer Android app, said once per version over whatever screen is open (update-check.md). */}
-          {UpdatePrompt ? <UpdatePrompt /> : null}
-          {HomeWidgetTaps ? <HomeWidgetTaps /> : null}
+          {Beside ? <Beside /> : null}
         </>
       ) : (
         <StartHold>
