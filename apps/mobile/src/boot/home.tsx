@@ -12,6 +12,8 @@ import type { ProductStart } from './start';
  * again and what waits goes out.
  */
 export function bootHome(): void {
+  // A demo build's homes are made up and live in the app: no real home's circles, tasks or waiting reports start.
+  if (process.env.EXPO_PUBLIC_WHOMBAT_MODE === 'fixtures') return;
   (require('../homePresence/tasks') as typeof import('../homePresence/tasks')).defineHomePresenceTasks();
   (require('../homePresence/runtime') as typeof import('../homePresence/runtime')).startHomePresenceUpkeep();
 }
@@ -23,6 +25,13 @@ export function bootHome(): void {
  * everything the app shows, its sign-in and its newer-app prompt; taps on the Home widget do what the tile says beside it.
  */
 export function startHome(): ProductStart {
+  // A demo build (`EXPO_PUBLIC_WHOMBAT_MODE=fixtures`) is the demo's made-up homes, offline, and never this phone's own.
+  // Written where it is used, so Expo's value of it leaves the demo out of a release bundle.
+  const Demo =
+    process.env.EXPO_PUBLIC_WHOMBAT_MODE === 'fixtures'
+      ? (require('../demo/HomeDemoRoot') as typeof import('../demo/HomeDemoRoot')).HomeDemoRoot
+      : null;
+  if (Demo) return { Body: Demo, Beside: null };
   const { HomeProductApp, startHomeProductApp } =
     require('../homeBoxApp/HomeProductApp') as typeof import('../homeBoxApp/HomeProductApp');
   if (!DEMO) {
