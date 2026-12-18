@@ -447,8 +447,8 @@ decision gets a row in the section it belongs to.
 | HOM-240 | Owners can save a Home recovery kit encrypted with their passkey and restore with the kit and passkey or the original code. (`home.md`) |
 | HOM-241 | A Home owner or admin can share a preview in private Chat. The app checks and confirms one suggested change with Home. New rules start off. (`home.md`) |
 | HOM-243 | Home API 2.13 ties room choices and feedback to stable targets, keeps private evidence off shared screens and preserves older apps’ light totals. (`home.md`) |
-| HOM-244 | The room pilot separates a light’s current state from earlier results and resuming routines from switching the light. (`home.md`) |
-| HOM-245 | The apps open a room room-first only where Home 2.13 says pilot, use Home’s clock and never resend a write whose answer was lost. (`home.md`) |
+| HOM-244 | Home separates a light’s current state from earlier results and resuming routines from switching the light. (`home.md`) |
+| HOM-245 | The apps rely on Home for times, show controls supported by the box and never resend a write whose answer was lost. (`home.md`) |
 | HOM-246 | Home’s design puts everyday choices before setup, keeps previews out of the schedule and limits shared screens to permitted snapshots. (`home.md`) |
 | HOM-247 | The apps show Home’s household places only on 2.13, keep every edit a preview until Home can save, and give shared screens only Home’s expiring neutral view. (`home.md`) |
 | HOM-248 | Home’s handover preview keeps both automations paused after interruption until a fresh owner decision, shows residents only the room status and never authorises a transfer. (`home.md`) |
@@ -497,6 +497,7 @@ decision gets a row in the section it belongs to.
 | HOM-308 | From Home API 2.41 a person with a stream grant can watch a camera in their own app session at home, one verified frame at a time. (`home.md`) |
 | HOM-309 | From Home API 2.42 only the owner at home can sign in to a configured read-only provider when the box allows the connection. (`home.md`) |
 | HOM-310 | Home API 2.43 distinguishes flow switches from valve position switches and protects water setups from older editors. (`home.md`) |
+| HOM-311 | One local engine protects manual choices across restarts and keeps an automation paused when another controller may still own it. (`home.md`) |
 
 ## Conversations and behaviour
 
