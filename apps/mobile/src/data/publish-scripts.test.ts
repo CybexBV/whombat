@@ -350,6 +350,7 @@ esac`,
     const app = `archive/Products/${ApplicationPath}`;
     const info = {
       ...identity,
+      CFBundleURLTypes: [{ CFBundleURLSchemes: [home ? 'whombat-home' : 'whombat', bundle] }],
       WhombatLiveProduct: product,
       ...JSON.parse(read(`apps/mobile/locales/${home ? 'home-' : ''}en.json`)).ios,
       ...(home
@@ -362,7 +363,22 @@ esac`,
     archive('other');
     expect(check().stderr).toContain('Archive does not match');
     archive(bundle);
+    const signed = {
+      'aps-environment': 'development',
+      'com.apple.developer.associated-domains': [
+        'applinks:app.whombat.com',
+        'webcredentials:app.whombat.com',
+        'webcredentials:whombat.app',
+      ],
+    };
+    main();
     write(`${app}/entitlements`, '{}');
+    expect(check().stderr).toContain('Missing push entitlement');
+    write(`${app}/entitlements`, JSON.stringify({ 'aps-environment': 'production' }));
+    expect(check().stderr).toContain('associated domains');
+    write(`${app}/entitlements`, JSON.stringify(signed));
+    main({ CFBundleURLTypes: [{ CFBundleURLSchemes: [home ? 'whombat' : 'whombat-home', bundle] }] });
+    expect(check().stderr).toContain('callback schemes');
     main(home ? { NSMicrophoneUsageDescription: 'unexpected' } : { NSMotionUsageDescription: 'unexpected' });
     expect(check().stderr).toContain('usage descriptions');
     main({ NSCameraUsageDescription: undefined });
@@ -374,7 +390,7 @@ esac`,
     main();
     write(`${app}/entitlements`, '{"com.apple.security.application-groups":["group.other"]}');
     expect(check().stderr).toContain('App Groups');
-    write(`${app}/entitlements`, '{}');
+    write(`${app}/entitlements`, JSON.stringify(signed));
     const widget = `${app}/PlugIns/WhombatLiveWidget.appex`;
     if (home) {
       write(`${widget}/Info.plist`, '{}');
@@ -414,7 +430,10 @@ module.exports.plugins.find(([name]) => name === './modules/whombat-live/app.plu
     const target = home ? 'WhombatHomeWidgets' : 'WhombatLiveWidget';
     const enabled = `${app}/PlugIns/${target}.appex`;
     main({ WhombatStatusWidgetAppGroup: group, AppGroupIdentifier: home ? undefined : group });
-    write(`${app}/entitlements`, entitlements);
+    write(
+      `${app}/entitlements`,
+      JSON.stringify({ ...signed, 'com.apple.security.application-groups': [group] }),
+    );
     write(
       `${enabled}/Info.plist`,
       JSON.stringify({

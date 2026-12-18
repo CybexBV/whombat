@@ -34,8 +34,21 @@ function checkBundle(path, bundle, share = false) {
   const shareGroup = share || (!home && bundle === product.bundle) ? group : undefined;
   if (info.AppGroupIdentifier !== shareGroup) throw new Error(`Wrong share group in ${bundle}`);
   const signed = execFileSync('codesign', ['-d', '--entitlements', '-', '--xml', path]);
-  const groups = plist('-', signed)['com.apple.security.application-groups'];
+  const entitlements = plist('-', signed);
+  const groups = entitlements['com.apple.security.application-groups'];
   checkList(`${bundle} App Groups`, groups, group ? [group] : []);
+  if (bundle === product.bundle) {
+    // Xcode can sign an archive for development before App Store export re-signs it for production.
+    if (!['development', 'production'].includes(entitlements['aps-environment']))
+      throw new Error(`Missing push entitlement in ${bundle}`);
+    checkList('associated domains', entitlements['com.apple.developer.associated-domains'], [
+      'applinks:app.whombat.com',
+      'webcredentials:app.whombat.com',
+      'webcredentials:whombat.app',
+    ]);
+    const schemes = (info.CFBundleURLTypes ?? []).flatMap((type) => type.CFBundleURLSchemes ?? []);
+    checkList('callback schemes', schemes, [product.slug, bundle]);
+  }
   return info;
 }
 
