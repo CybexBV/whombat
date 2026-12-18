@@ -4,21 +4,26 @@
  * want to hear about. While the Home box's own Link is off the section says plainly that messages need it, and the
  * owner finds its switch on the same page. Beside the pages, `HomeNotifyBackground` gives the Home box this browser's
  * subscription again in each session and opens a tapped message where it belongs: from 2.30 an incident alert on its
- * own page. Quiet hours (2.30) sit with what the person hears about.
+ * own page. Quiet hours (2.30) sit with what the person hears about. Each phone or browser says which app gets the
+ * messages when the Home box says so, and removing one other than this browser asks first, naming it and what stays.
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
   fillWords,
+  type HomeNotifyDevice,
   type HomeNotifyHere,
+  type HomeNotifyStopAsk,
   homeBoxPath,
+  homeNotifyDeviceView,
   homeNotifyHereView,
   homeNotifyKinds,
   homeNotifyLinkLine,
+  homeNotifyStopAsk,
+  homeNotifyTwiceLine,
   homeNotifyWords,
   homePushRest,
   homeQuietShown,
-  type NotifyDeviceRow,
   type NotifySettings,
   resolveHomePushTap,
 } from '@whombat/client/home-box-app';
@@ -34,6 +39,7 @@ import { createContext, useContext, useEffect, useId, useMemo, useRef, useState 
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
 import { useWebI18n } from '../../i18n/provider';
@@ -85,7 +91,20 @@ export function HomeNotifySection({ here, home }: { here: HomeBoxHere; home: str
   const link = settings.data?.link ?? devices.data?.link ?? true;
   const linkLine = homeNotifyLinkLine(link, { home, owner: here.role === 'owner' }, words);
   const view = homeNotifyHereView(browser.state, { device: 'browser', home }, words);
-  const rows = devices.data?.devices ?? [];
+  const rows: readonly HomeNotifyDevice[] = devices.data?.devices ?? [];
+  const twice = homeNotifyTwiceLine(rows, words);
+  // Another of the person's own listed rows, asked about before it stops; gone from the list, the question goes too and
+  // never comes back by itself.
+  const [asking, setAsking] = useState<string | null>(null);
+  const [askFailed, setAskFailed] = useState(false);
+  const asked = rows.find((d) => d.way === asking && !d.thisOne) ?? null;
+  useEffect(() => {
+    if (asking && devices.data && !asked) setAsking(null);
+  }, [asking, asked, devices.data]);
+  const closeAsk = () => {
+    setAsking(null);
+    setAskFailed(false);
+  };
 
   return (
     <section className={hb.card} aria-labelledby={`${ids}-title`} data-home-notify="">
@@ -134,21 +153,33 @@ export function HomeNotifySection({ here, home }: { here: HomeBoxHere; home: str
                   <DeviceRow
                     key={d.way}
                     device={d}
+                    home={home}
                     tag={tag}
                     words={words}
                     busy={remove.isPending}
-                    onRemove={() =>
-                      remove.mutate(d.thisOne ? {} : { way: d.way }, {
-                        onSuccess: () => {
-                          if (d.thisOne) void browser.forget();
+                    onRemove={() => {
+                      if (!d.thisOne) {
+                        setAskFailed(false);
+                        setAsking(d.way);
+                        return;
+                      }
+                      remove.mutate(
+                        {},
+                        {
+                          onSuccess: () => void browser.forget(),
+                          onError: () => toast.show(words.removeFailed),
                         },
-                        onError: () => toast.show(words.removeFailed),
-                      })
-                    }
+                      );
+                    }}
                   />
                 ))}
               </ul>
             )}
+            {twice ? (
+              <p className={n.twice} data-home-notify-twice="">
+                {twice}
+              </p>
+            ) : null}
           </dd>
         </div>
         {settings.data
@@ -171,18 +202,84 @@ export function HomeNotifySection({ here, home }: { here: HomeBoxHere; home: str
           <HomeQuietHoursRows here={here} home={home} quiet={settings.data.quiet ?? null} />
         ) : null}
       </dl>
+      <StopDialog
+        ask={asked ? homeNotifyStopAsk(asked, home, words) : null}
+        busy={remove.isPending}
+        error={askFailed ? words.removeFailed : null}
+        onClose={closeAsk}
+        onConfirm={() => {
+          if (!asked) return;
+          setAskFailed(false);
+          remove.mutate({ way: asked.way }, { onSuccess: closeAsk, onError: () => setAskFailed(true) });
+        }}
+      />
     </section>
+  );
+}
+
+/** Asked before another of the person's phones or browsers stops getting the Home box's messages. */
+function StopDialog({
+  ask,
+  busy,
+  error,
+  onConfirm,
+  onClose,
+}: {
+  ask: HomeNotifyStopAsk | null;
+  busy: boolean;
+  error: string | null;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Modal
+      open={ask !== null}
+      onOpenChange={(next) => !next && !busy && onClose()}
+      padded={false}
+      className={n.dialog}
+    >
+      {ask ? (
+        <div data-home-notify-stop="">
+          <ModalTitle className={n.dialogTitle}>{ask.title}</ModalTitle>
+          <ModalDescription className={n.dialogLine}>{ask.line}</ModalDescription>
+          {error ? (
+            <p className={n.dialogError} role="alert">
+              {error}
+            </p>
+          ) : null}
+          <div className={n.dialogActions}>
+            <ModalClose asChild>
+              <Button size="lg" className={n.dialogButton} disabled={busy}>
+                {ask.cancel}
+              </Button>
+            </ModalClose>
+            <Button
+              variant="primary"
+              size="lg"
+              className={cx(n.dialogButton, n.dangerFill)}
+              disabled={busy}
+              onClick={onConfirm}
+              data-home-notify-stop-go=""
+            >
+              {ask.go}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </Modal>
   );
 }
 
 function DeviceRow({
   device,
+  home,
   tag,
   words,
   busy,
   onRemove,
 }: {
-  device: NotifyDeviceRow;
+  device: HomeNotifyDevice;
+  home: string;
   tag: string | undefined;
   words: ReturnType<typeof homeNotifyWords>;
   busy: boolean;
@@ -194,22 +291,24 @@ function DeviceRow({
     month: 'short',
     year: 'numeric',
   });
-  const meta = [fillWords(words.added, { date }), device.registered ? null : words.waits]
-    .filter(Boolean)
-    .join(' · ');
+  const view = homeNotifyDeviceView(device, { home, date }, words);
   return (
-    <li className={n.device} data-home-notify-device={device.way}>
+    <li
+      className={n.device}
+      data-home-notify-device={device.way}
+      data-home-notify-app={view.app ?? undefined}
+    >
       <span className={n.deviceMain}>
         <span className={n.deviceName} id={nameId}>
           {device.name}
-          {device.thisOne ? <span className={hb.chip}>{words.thisOne}</span> : null}
+          {view.here ? <span className={hb.chip}>{view.here}</span> : null}
         </span>
-        <span className={n.deviceMeta}>{meta}</span>
+        <span className={n.deviceMeta}>{view.meta}</span>
       </span>
       <Button
         size="sm"
         disabled={busy}
-        aria-label={fillWords(words.removeLabel, { name: device.name })}
+        aria-label={view.removeLabel}
         onClick={onRemove}
         data-home-notify-remove=""
       >

@@ -138,6 +138,7 @@ export * from './menu';
 export * from './migrationLedger';
 export * from './modes';
 export * from './notify';
+export * from './notifyDevices';
 export * from './onlineAccounts';
 export * from './onlineSignIn';
 export * from './operationReview';
