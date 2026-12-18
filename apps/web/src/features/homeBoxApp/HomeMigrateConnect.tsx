@@ -1,9 +1,10 @@
 /**
- * Step 1 of Migrate from Home Assistant: Connect. The Home Assistants the person's own Whombats reach, each tested as
- * the page opens; when exactly one works Home chooses it by itself, else the person picks. One that can't be used stays
- * in sight, greyed, with why and what to do. Continue has that Whombat make the Home box a token of its own. Without a
- * Whombat that reaches one that works, or when the person would rather, they give the Home box an address and a token
- * themselves.
+ * Step 1 of Migrate from Home Assistant: Connect. It opens on the address and token, which work with the Home box alone.
+ * Home asks the person's Whombats nothing until the person picks one their Whombats reach (docs/decisions/product-apps.md):
+ * then the Home Assistants their Whombats reach, each tested; when exactly one works Home chooses it by itself, else the
+ * person picks. One that can't be used stays in sight, greyed, with why and what to do. Continue has that Whombat make
+ * the Home box a token of its own. The pick is offered where the page holds the person's Whombats: one tab, with both
+ * their Home and their Whombat sessions, which is also where Whombat Home on a phone sends them for it.
  */
 
 import {
@@ -26,6 +27,7 @@ import {
   useHomeHaCandidates,
   useHomeHandOver,
   useHomeMigrationSet,
+  useHomeMoveLook,
 } from '@whombat/client/home-box-app/react';
 import { ChevronLeft, ChevronRight, Folder, Info, KeyRound, RefreshCw, TriangleAlert } from 'lucide-react';
 import { type KeyboardEvent, useId, useRef, useState } from 'react';
@@ -46,6 +48,7 @@ import {
   useMoveWhombats,
 } from './HomeMigrateBits';
 import c from './HomeMigrateConnect.module.css';
+import { NO_WHOMBATS, useMoveWhombatsHeld } from './homeMigrateLook';
 
 /** Where Continue goes once the Home box reads this Home Assistant: Bring in, as the move now stands. */
 function toBringIn(ctx: MoveCtx, next: Migration) {
@@ -54,17 +57,21 @@ function toBringIn(ctx: MoveCtx, next: Migration) {
 
 export function ConnectScreen({ ctx, manual }: { ctx: MoveCtx; manual: boolean }) {
   const { here, home, o } = ctx;
-  const { whombats, looking } = useMoveWhombats(here);
-  const { answers, again, testing } = useHomeHaCandidates(whombats);
+  const look = useHomeMoveLook(here.box);
+  const held = useMoveWhombatsHeld(here);
+  const asked = look.asked && held;
+  // The app's sessions with the person's Whombats open only once the person asked to look through them.
+  const { whombats, looking } = useMoveWhombats(here, asked);
+  const { answers, again, testing } = useHomeHaCandidates(asked ? whombats : NO_WHOMBATS, asked);
   const view = homeMoveConnectView(answers, home, o);
-  const asking = testing || (looking && view.rows.length === 0);
-  if (manual)
-    return (
-      <Manual
-        ctx={ctx}
-        fromList={view.rows.length > 0 || asking ? () => ctx.go({ step: 'connect' }) : null}
-      />
-    );
+  const asking = asked && (testing || (looking && view.rows.length === 0));
+  const pick = held
+    ? () => {
+        look.ask();
+        ctx.go({ step: 'connect' });
+      }
+    : null;
+  if (manual || !asked) return <Manual ctx={ctx} fromList={pick} back={asked} />;
   return <FromWhombats ctx={ctx} view={view} asking={asking} again={again} whombats={whombats} />;
 }
 
@@ -345,8 +352,11 @@ function Candidate({
   );
 }
 
-/** The address and a long-lived access token, given to the Home box by hand. */
-function Manual({ ctx, fromList }: { ctx: MoveCtx; fromList: (() => void) | null }) {
+/**
+ * The address and a long-lived access token, given to the Home box by hand. `fromList` picks one the person's Whombats
+ * reach instead: back to the list where it showed (`back`), else forward to it.
+ */
+function Manual({ ctx, fromList, back }: { ctx: MoveCtx; fromList: (() => void) | null; back: boolean }) {
   const { here, home, o, w, m: mig } = ctx;
   const id = useId();
   const [url, setUrl] = useState(mig.homeAssistant?.url ?? '');
@@ -451,8 +461,9 @@ function Manual({ ctx, fromList }: { ctx: MoveCtx; fromList: (() => void) | null
         {fromList ? (
           <div className={m.linkrow}>
             <button type="button" className={m.qlink} onClick={fromList} data-home-migrate-from-whombats="">
-              <Icon icon={ChevronLeft} size={16} />
+              {back ? <Icon icon={ChevronLeft} size={16} /> : null}
               {w.manual.pick}
+              {back ? null : <Icon icon={ChevronRight} size={16} />}
             </button>
           </div>
         ) : null}

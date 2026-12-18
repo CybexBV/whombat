@@ -1,4 +1,8 @@
-/** The browser mediates private Chat and Home. Neither box opens a connection to the other. */
+/**
+ * The browser mediates private Chat and Home. Neither box opens a connection to the other. One tab holds both sessions
+ * and the reviewed question, in memory only: Whombat Home on a phone opens this page for it (docs/decisions/
+ * product-apps.md), and no other tab, storage or address ever carries a review.
+ */
 import { useNavigate } from '@tanstack/react-router';
 import {
   dismissHomeOffer,
@@ -9,6 +13,7 @@ import {
   homeMayAsk,
   homeOffer,
   homeQuestionWords,
+  homeSuggestionNote,
 } from '@whombat/client/home-box-app';
 import {
   type HomeAskProps,
@@ -237,8 +242,9 @@ export function HomeSuggestion({ thread }: { thread: HomeThread }) {
       />
     );
   if (!offer) {
-    const card = thread.replies.at(-1)?.card;
-    return card?.kind === 'pill' && card.homeProposal ? <p className={ds.muted}>{w.expired}</p> : null;
+    // Only the tab that asked holds the review: another tab, or this one after a reload, says where it is.
+    const note = homeSuggestionNote(thread, tag);
+    return note ? <p className={ds.muted}>{note}</p> : null;
   }
   return (
     <div className={ds.rowActions}>

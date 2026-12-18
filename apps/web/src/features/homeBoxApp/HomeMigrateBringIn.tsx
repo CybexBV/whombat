@@ -1,6 +1,7 @@
 /**
  * Step 2 of Migrate from Home Assistant: Bring in, on one page. Home reads Home Assistant by itself as the page opens
- * (with its configuration folder where a Whombat reads it) and shows what comes in and what stays; Bring in reads again
+ * (with its configuration folder where a Whombat reads it, once the person picked their Home Assistant through one) and
+ * shows what comes in and what stays; Bring in reads again
  * first when the read got too old. Where the Home box counts them, it also says which of Home Assistant's calls Home
  * can't make yet. Brought in shows the rooms by floor with Home's guesses in place: each counts as right, with Change
  * beside it. Until Take over, Home only reads.
@@ -27,6 +28,7 @@ import {
   useHomeMoveBringIn,
   useHomeMoveBroughtIn,
   useHomeMoveFavourites,
+  useHomeMoveLook,
   useHomeReviewCheck,
 } from '@whombat/client/home-box-app/react';
 import {
@@ -61,12 +63,17 @@ import {
   Split,
   useMoveWhombats,
 } from './HomeMigrateBits';
+import { NO_WHOMBATS } from './homeMigrateLook';
 
 /* Bring in ---------------------------------------------------------------------------------------------------------- */
 
 export function BringInScreen({ ctx }: { ctx: MoveCtx }) {
   const { here, o, w, m: mig } = ctx;
-  const { whombats, looking } = useMoveWhombats(here);
+  // The person's Whombats are asked for the folder only once the person picked a Home Assistant through one.
+  const look = useHomeMoveLook(here.box);
+  const found = useMoveWhombats(here, look.asked);
+  const whombats = look.asked ? found.whombats : NO_WHOMBATS;
+  const looking = look.asked && found.looking;
   const overview = useHomeOverview(here.api);
   const bring = useHomeMoveBringIn(here.app, { whombats, looking, migration: mig, locale: o.locale ?? null });
   const p = bring.preview;

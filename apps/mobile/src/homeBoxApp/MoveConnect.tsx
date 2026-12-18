@@ -1,9 +1,11 @@
 /**
- * Step 1 of Migrate from Home Assistant on the phone: Connect. The Home Assistants the person's own Whombats reach, each
- * tested as the page opens; when exactly one works Home chooses it by itself, else the person picks. One that can't be
- * used stays in sight, faded, with why and what to do. Continue has that Whombat make the Home box a token of its own.
- * Without a Whombat that reaches one that works, or when the person would rather, they give the Home box an address
- * and a token themselves.
+ * Step 1 of Migrate from Home Assistant on the phone: Connect. It opens on the address and token, which work with the
+ * Home box alone, also without the internet. Home asks the person's Whombats nothing until the person picks one their
+ * Whombats reach (docs/decisions/product-apps.md). Then, where the app holds sessions with their Whombats, it lists the
+ * Home Assistants they reach, each tested; when exactly one works Home chooses it by itself, else the person picks. One
+ * that can't be used stays in sight, faded, with why and what to do. Continue has that Whombat make the Home box a
+ * token of its own. Whombat Home holds no such session: picking one opens the website at this move, in one browser
+ * tab, after saying what happens there, and back in Home the move opens where it now stands.
  */
 import {
   type HomeMoveConnectRow,
@@ -26,6 +28,7 @@ import {
   useHomeHaCandidates,
   useHomeHandOver,
   useHomeMigrationSet,
+  useHomeMoveLook,
 } from '@whombat/client/home-box-app/react';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -36,6 +39,7 @@ import { useTheme } from '../theme/theme';
 import { ChevronLeft, ChevronRight, Folder, Info, KeyRound, RefreshCw, TriangleAlert } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
+import { HomeWebHandoffSheet } from './HomeQuestionHandoff';
 import { MoveFrame } from './moveFrame';
 import {
   HaMark,
@@ -48,23 +52,42 @@ import {
   useMoveWhombats,
 } from './moveParts';
 import { Face } from './parts';
+import { useHomeWebHandoff } from './questionHost';
 
 /** Where Continue goes once the Home box reads this Home Assistant: Bring in, as the move now stands. */
 function toBringIn(ctx: MoveCtx, next: Migration) {
   ctx.go(homeMoveScreen(next) === 'bring_in' ? {} : { step: 'bring_in' });
 }
 
+/** None of the person's Whombats, the same list every time, while the move may not ask them. */
+const NO_WHOMBATS: readonly HomeMigrateWhombat[] = [];
+
 export function ConnectScreen({ ctx, manual }: { ctx: MoveCtx; manual: boolean }) {
+  const { here, home } = ctx;
+  const look = useHomeMoveLook(here.box);
   const { whombats, looking } = useMoveWhombats();
-  const { answers, again, testing } = useHomeHaCandidates(whombats);
+  // The app holds sessions with the person's Whombats (or one is still opening): the list is asked here, else on the web.
+  const held = whombats.length > 0 || looking;
+  const asked = look.asked && held;
+  const { answers, again, testing } = useHomeHaCandidates(asked ? whombats : NO_WHOMBATS, asked);
   const view = homeMoveConnectView(answers, ctx.home, ctx.o);
-  const asking = testing || (looking && view.rows.length === 0);
-  if (manual)
+  const asking = asked && (testing || (looking && view.rows.length === 0));
+  // Back from the website, the move opens where the Home box says it stands now.
+  const web = useHomeWebHandoff({ box: here.box, home, page: { kind: 'move' }, onBack: () => ctx.go({}) });
+  const pick = held
+    ? () => {
+        look.ask();
+        ctx.go({ step: 'connect' });
+      }
+    : web.handoff
+      ? web.start
+      : null;
+  if (manual || !asked)
     return (
-      <Manual
-        ctx={ctx}
-        fromList={view.rows.length > 0 || asking ? () => ctx.go({ step: 'connect' }) : null}
-      />
+      <>
+        <Manual ctx={ctx} fromList={pick} back={asked} />
+        {held ? null : <HomeWebHandoffSheet web={web} />}
+      </>
     );
   return <FromWhombats ctx={ctx} view={view} asking={asking} again={again} whombats={whombats} />;
 }
@@ -407,8 +430,11 @@ function Candidate({
   );
 }
 
-/** The address and a long-lived access token, given to the Home box by hand. */
-function Manual({ ctx, fromList }: { ctx: MoveCtx; fromList: (() => void) | null }) {
+/**
+ * The address and a long-lived access token, given to the Home box by hand. `fromList` picks one the person's Whombats
+ * reach instead: back to the list where it showed (`back`), else forward to it, or to the website.
+ */
+function Manual({ ctx, fromList, back }: { ctx: MoveCtx; fromList: (() => void) | null; back: boolean }) {
   const { here, home, o, w, m: mig } = ctx;
   const theme = useTheme();
   const [url, setUrl] = useState(mig.homeAssistant?.url ?? '');
@@ -518,8 +544,8 @@ function Manual({ ctx, fromList }: { ctx: MoveCtx; fromList: (() => void) | null
       {fromList ? (
         <MoveLink
           label={w.manual.pick}
-          icon={ChevronLeft}
-          before
+          icon={back ? ChevronLeft : ChevronRight}
+          before={back}
           onPress={fromList}
           testID="home-move-from-whombats"
         />

@@ -27,6 +27,7 @@ export * from './groupsReact';
 export * from './handoverReact';
 export * from './healthReact';
 export * from './homeMoveAiReact';
+export * from './homeMoveLookReact';
 export * from './homeMoveReact';
 export * from './homeQuestionReact';
 export * from './householdReact';

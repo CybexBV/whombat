@@ -16,6 +16,7 @@ import {
   homeConnectionView,
   homeDiscoveryWords,
   homeFlowsWords,
+  homeHandoffWords,
   homeHouseholdWords,
   homeMoveWords,
   homeOperationWords,
@@ -316,17 +317,19 @@ async function switchOnReviewed(screen: Drawn, label: string = OW.sheet.switchOn
 }
 
 describe('Home’s automations on the phone', () => {
-  it('offers help only with an open Whombat and Home access, and waits for consent', async () => {
+  it('offers an owner, not a member, to ask their Whombat on the website, and opens nothing before they say so', async () => {
     const w = homeQuestionWords('en');
+    const hw = homeHandoffWords('en');
     const call = vi.fn();
+    // A Whombat's session above Home's pages is never read: the host hides it.
     const managed = {
       applianceId: 'box',
       applianceName: 'Mine',
       connection: { status: 'open' },
       session: { state: () => ({ status: 'open', info: { channel: 'app' } }), call },
     } as unknown as ManagedContextValue;
-    const page = (host: ManagedContextValue | null) => (
-      <ManagedContext.Provider value={host}>
+    const page = (
+      <ManagedContext.Provider value={managed}>
         <HomeChatHost>
           <HomeScreen
             navigation={navigationStub() as unknown as ComponentProps<typeof HomeScreen>['navigation']}
@@ -335,21 +338,18 @@ describe('Home’s automations on the phone', () => {
         </HomeChatHost>
       </ManagedContext.Provider>
     );
-    const alone = await drawIn(hereFor('owner').here, page(null));
-    expect(alone.texts()).not.toContain(w.newRule);
-    await alone.unmount();
-    const member = await drawIn(hereFor('member').here, page(managed));
+    const member = await drawIn(hereFor('member').here, page);
     expect(member.texts()).not.toContain(w.newRule);
     await member.unmount();
-    const owner = await drawIn(hereFor('owner').here, page(managed));
+    const owner = await drawIn(hereFor('owner').here, page);
     const ask = owner.buttons().find((button) => button.label === w.newRule);
     expect(ask).toBeDefined();
-    expect(call).not.toHaveBeenCalled();
     await ask?.press();
     await owner.settle();
-    expect(owner.texts()).toContain(w.privacy);
-    expect(owner.buttons().find((button) => button.label === w.send)?.disabled).toBe(true);
+    expect(owner.texts()).toContain(hw.private);
+    expect(owner.buttons().some((button) => button.label === hw.open)).toBe(true);
     expect(call).not.toHaveBeenCalled();
+    expect(openSignInPage).not.toHaveBeenCalled();
     await owner.unmount();
   });
 
