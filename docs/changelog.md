@@ -5,6 +5,35 @@ them once they have been tried on Beta.
 
 ## 18 December 2026
 
+- [Whombat and Home] Whombat Home has its own app for your household, with the same passkey and Whombat Link plan.
+- [Home] Open Whombat Home to add a home, see your rooms and routines, and choose which alerts you receive.
+- You can check for issues at home from your Whombat Inbox and open Whombat Home to take care of them.
+- After the update, the Whombat app may still get your home’s alerts. Once one arrives in Whombat Home, remove the
+  Whombat app’s entry for this phone in the home’s Phone messages.
+- If your phone told your home when you arrive or leave, turn on Use this phone’s location again in Whombat Home,
+  under Who’s home.
+- The Android home widget is part of Whombat Home now: add it again from there.
+- [Home] You can get your home back on a new phone with the six letters on the Home box and your recovery code.
+- [Home] Set up Home Assistant with its address and token, or ask a Whombat to find it for you.
+- [Home] Ask Whombat about your home and review its suggestion in one browser tab before you decide what to do.
+- [Whombat and Home] Signing out in one browser tab signs you out of both products in your other tabs too.
+- [Home] You can delete your Whombat account in Whombat Home even before you add a home.
+- [Home] Whombat Home lists the homes on your Link account. On Android you can enter the eight letters from a new Home box in the app.
+- [Home] Phone messages shows which app gets your alerts, so you can stop a second copy without removing access to your home.
+- [Home] You can include a zip of Home Assistant’s configuration folder from your phone or computer and review it before bringing it in.
+- Remote help tells you when you’ll need your shared passkey to confirm.
+- If your browser can’t ask for a passkey, sign-in explains how to continue.
+- If your browser can’t forget its sign-in, Whombat tells you and lets you try again.
+- After adding a Whombat, you can open your account even while it checks your passkey.
+- [Home] Device readings and energy use keep updating after you open a room.
+- [Home] Your list of homes shows when the open home is connected. You can add another home straight from the list.
+- [Whombat and Home] With previews off, browser alerts hide your Whombat’s name and picture and use your language.
+- Signing out of the Whombat phone app clears the list of homes from its Inbox before someone else signs in.
+- [Whombat and Home] On a small screen you can switch between both apps and still reach your account menu.
+- [Home] If Android can’t open the browser for a question or a Home Assistant move, you can try again.
+- [Home] You can download Whombat Home for Android from the website. Test versions are marked Beta.
+- [Home] You can close the passkey prompt and try again without getting a connection warning.
+- [Home] On Android, opening billing takes you to your Whombat Home account page.
 - The wombat on the app icon now tilts its head and smiles.
 - Whombat has a new wombat face and Whombat Home has a matching house, with larger symbols on the app icons.
 - The timer options, rules and power filter on a Home dashboard are easier to tap on your phone.
