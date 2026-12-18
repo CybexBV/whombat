@@ -33,6 +33,15 @@ class PushNamesTest {
   }
 
   @Test
+  fun aHomesMarkDoesNotNeedASavedSenderInTheHomeApp() {
+    assertEquals(true, PushNames.homeIcon(true, emptySet(), null))
+    assertEquals(true, PushNames.homeIcon(true, emptySet(), "new-home"))
+    assertEquals(true, PushNames.homeIcon(false, setOf("home"), "home"))
+    assertEquals(false, PushNames.homeIcon(false, setOf("home"), "office"))
+    assertEquals(false, PushNames.homeIcon(false, emptySet(), null))
+  }
+
+  @Test
   fun everyPushInWhombatHomeReadsAsAHomes() {
     val homes = setOf("code-home")
     // Whombat Home: with or without a preview, from a known code or not.

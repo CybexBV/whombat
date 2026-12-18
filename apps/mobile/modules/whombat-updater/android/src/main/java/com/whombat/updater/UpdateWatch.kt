@@ -137,7 +137,7 @@ object UpdateWatch {
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
     // The status-bar mark the push notifications use (whombat-live), else the app's icon.
-    val small = context.resources.getIdentifier("whombat_live_small", "drawable", context.packageName)
+    val small = context.resources.getIdentifier(updateIcon(context.packageName), "drawable", context.packageName)
       .takeIf { it != 0 } ?: context.applicationInfo.icon
     val notification = NotificationCompat.Builder(context, CHANNEL)
       .setSmallIcon(small)

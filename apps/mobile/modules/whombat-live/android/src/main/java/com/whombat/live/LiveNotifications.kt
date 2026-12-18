@@ -333,7 +333,11 @@ object LiveNotifications {
     val color = LiveColors.forTone(context, if (needsYou) "warn" else "neutral")
     val category = if (needsYou) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_MESSAGE
     val priority = if (needsYou) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT
-    val smallIcon = if (push.from != null && push.from in homes) R.drawable.whombat_home_small else R.drawable.whombat_live_small
+    val smallIcon = if (PushNames.homeIcon(product == LiveProduct.HOME, homes, push.from)) {
+      R.drawable.whombat_home_small
+    } else {
+      R.drawable.whombat_live_small
+    }
     val lockScreen = NotificationCompat.Builder(context, channel)
       .setSmallIcon(smallIcon)
       .setColor(color)

@@ -44,6 +44,10 @@ object PushNames {
     }.getOrDefault(emptySet())
   }
 
+  /** Home always uses its own mark. The original app may still get a known home's alerts, including previews. */
+  fun homeIcon(homeApp: Boolean, homes: Set<String>, from: String?): Boolean =
+    homeApp || (from != null && from in homes)
+
   /** Whether a push without a preview came from one of the person's homes. */
   fun fromHome(homes: Set<String>, from: String?, preview: Boolean): Boolean =
     !preview && from != null && from in homes

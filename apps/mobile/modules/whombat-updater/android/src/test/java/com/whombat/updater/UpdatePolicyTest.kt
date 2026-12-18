@@ -37,6 +37,8 @@ class UpdatePolicyTest {
   }
 
   @Test fun backgroundNotificationNamesItsOwnApp() {
+    assertEquals("whombat_home_small", updateIcon(home))
+    assertEquals("whombat_live_small", updateIcon(work))
     val homeWords = updateWords(home)
     assertEquals(R.string.whombat_updater_home_title, homeWords.title)
     assertEquals(R.string.whombat_updater_home_description, homeWords.description)

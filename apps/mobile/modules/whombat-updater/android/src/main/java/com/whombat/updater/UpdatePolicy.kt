@@ -15,6 +15,9 @@ internal fun matchesProduct(packageName: String, app: Any?): Boolean = when (pac
   else -> false
 }
 
+internal fun updateIcon(packageName: String): String =
+  if (packageName == HOME_PACKAGE) "whombat_home_small" else "whombat_live_small"
+
 /** The string resources of the background notification and its channel. */
 internal data class UpdateWords(val channel: Int, val description: Int, val title: Int, val body: Int)
 
