@@ -9,9 +9,10 @@
  *   (one-passkey.md OPK-10): their passkey first, “Make my passkey” when they picked none; Not now, once per device key
  *   and Whombat.
  *
- * - The move to one passkey at app.whombat.com (`PasskeyMigrationBanner`): on a Whombat's older own address, and in
- *   app.whombat.com for its person until everything is on one passkey. While it shows (or is still checking), the two
- *   passkey prompts above wait, so two passkey lines never stack.
+ * - The move to one passkey at app.whombat.com (`PasskeyMigrationBanner`): on a Whombat's older own address, in
+ *   app.whombat.com for its person until everything is on one passkey, and for a member whose passkeys there are all
+ *   older ones until they made their own. While it shows (or is still checking), the two passkey prompts above wait,
+ *   so two passkey lines never stack.
  *
  * Hidden on Settings (Devices shows both there). Nothing outside a managed Whombat or on a runtime without passkeys.
  */
