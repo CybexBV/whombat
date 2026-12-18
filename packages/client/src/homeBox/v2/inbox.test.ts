@@ -1,10 +1,12 @@
 /**
  * The Inbox read (`readHomeInboxSummary`, Home API 2.44) against a Home box on a real Noise XX responder in memory: the
- * pinned key, the read's own key, its own challenge, the one frame it sends, and every way it ends.
+ * pinned key, the read's own key, its own challenge, the two frames it sends, the Home box's one wait for the touch,
+ * and every way it ends.
  */
 import {
   HOME_API,
   HOME_APP_PROLOGUE,
+  HOME_INBOX_TOUCH_SECONDS,
   HOME_LINK_FRAME_MAX_BYTES,
   type HomeApiVersion,
   homeInboxChallenge,
@@ -12,12 +14,13 @@ import {
   type PasskeyAssertion,
   type PeerIdString,
   readAppInbox,
+  readAppInboxStart,
   type TunnelClosedWhy,
 } from '@whombat/home-api/v2';
 import { APP_INBOX_EXAMPLES } from '@whombat/home-api/v2/examples';
 import { base64urlDecode, base64urlEncode } from '@whombat/protocol';
 import { acceptResponder, generateIdentity, type Identity } from '@whombat/secure-channel';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { HomeBoxReach } from './boxes';
 import {
   type HomeInboxSignRequest,
@@ -90,7 +93,13 @@ interface FakeBox {
   api?: HomeApiVersion;
   /** Sent instead of `app_ready` (an object as JSON, a string as is). */
   ready?: unknown;
-  /** Sent instead of the Home box's own answer; `silent` never answers, `close` closes without one. */
+  /** How long the Home box waits for the app's first frame, as it does for any session; default 5 s. */
+  firstFrameMs?: number;
+  /** After `app_inbox_start`, how long it waits for the touch, once; default 5 s. */
+  waitMs?: number;
+  /** What it does with `app_inbox_start` instead of waiting: `close` closes, anything else is sent, then it closes. */
+  onStart?: unknown;
+  /** Sent instead of the Home box's own answer to `app_inbox`; `silent` never answers, `close` closes without one. */
   answer?: unknown;
 }
 
@@ -99,13 +108,45 @@ interface BoxRun {
   readonly frames: unknown[];
   /** The key the app opened the channel with. */
   appPeerId: string | null;
+  /** Why the Home box's side ended. */
+  why:
+    | 'answered'
+    | 'refused'
+    | 'first_frame_late'
+    | 'touch_late'
+    | 'app_closed'
+    | 'not_inbox'
+    | 'scripted'
+    | null;
   /** Settles when the Home box's side ended. */
   ended: Promise<void>;
 }
 
-/** The Home box: `app_ready`, then one answer to `app_inbox`, checked as a real one would check it. */
+const LATE = Symbol('late');
+
+/** The channel's next message, `null` once it ended, or `LATE` after `ms`. */
+function nextWithin(ch: { receive(): Promise<Uint8Array | null> }, ms: number) {
+  return new Promise<Uint8Array | null | typeof LATE>((resolve, reject) => {
+    const timer = setTimeout(() => resolve(LATE), ms);
+    ch.receive().then(
+      (raw) => {
+        clearTimeout(timer);
+        resolve(raw);
+      },
+      (err: unknown) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+/**
+ * The Home box: `app_ready`, the app's first frame within its usual short time, and after `app_inbox_start` one wait
+ * for `app_inbox`, answered as a real one would check it. It closes after the answer, and on anything else.
+ */
 function runBox(box: FakeBox, pipe: HomeSealedPipe): BoxRun {
-  const run: BoxRun = { frames: [], appPeerId: null, ended: Promise.resolve() };
+  const run: BoxRun = { frames: [], appPeerId: null, why: null, ended: Promise.resolve() };
   const send = (ch: { send(b: Uint8Array): Promise<void> }, frame: unknown) =>
     ch.send(encoder.encode(typeof frame === 'string' ? frame : JSON.stringify(frame)));
   run.ended = (async () => {
@@ -116,6 +157,10 @@ function runBox(box: FakeBox, pipe: HomeSealedPipe): BoxRun {
       limits: { handshakeTimeoutMs: 5_000, maxMessageBytes: HOME_LINK_FRAME_MAX_BYTES },
     });
     run.appPeerId = ch.remotePeerId;
+    const end = async (why: NonNullable<BoxRun['why']>) => {
+      run.why = why;
+      await ch.close();
+    };
     const api = box.api ?? HOME_API;
     if (box.ready !== 'silent') {
       await send(
@@ -128,34 +173,54 @@ function runBox(box: FakeBox, pipe: HomeSealedPipe): BoxRun {
         },
       );
     }
-    for (;;) {
-      const raw = await ch.receive();
-      if (raw === null) return;
-      const frame: unknown = JSON.parse(decoder.decode(raw));
-      run.frames.push(frame);
-      if (box.answer === 'silent') continue;
-      if (box.answer === 'close') return void (await ch.close());
-      if (box.answer !== undefined) {
-        await send(ch, box.answer);
-        continue;
-      }
-      const read = readAppInbox(frame, api);
-      if (!read.ok) {
-        if (read.refused) await send(ch, read.refused);
-        return void (await ch.close());
-      }
-      const client = JSON.parse(decoder.decode(base64urlDecode(read.passkey.response.clientDataJSON))) as {
-        type?: string;
-        challenge?: string;
-      };
-      const expected = base64urlEncode(
-        homeInboxChallenge({ homeBoxPeerId: box.identity.peerId, appPeerId: ch.remotePeerId, nonce: NONCE }),
-      );
-      const owners =
-        client.type === 'webauthn.get' && client.challenge === expected && read.passkey.id === OWNER_PASSKEY;
-      await send(ch, owners ? APP_INBOX_EXAMPLES.summary : { t: 'app_refused', reason: 'passkey' });
-      return void (await ch.close());
+    const firstRaw = await nextWithin(ch, box.firstFrameMs ?? 5_000);
+    if (firstRaw === LATE) return void (await end('first_frame_late'));
+    if (firstRaw === null) {
+      run.why = 'app_closed';
+      return;
     }
+    const first: unknown = JSON.parse(decoder.decode(firstRaw));
+    run.frames.push(first);
+    const started = readAppInboxStart(first, api);
+    if (!started.ok) {
+      if (started.refused) await send(ch, started.refused);
+      return void (await end(started.refused ? 'refused' : 'not_inbox'));
+    }
+    if (box.onStart !== undefined) {
+      if (box.onStart !== 'close') await send(ch, box.onStart);
+      return void (await end('scripted'));
+    }
+    const touchRaw = await nextWithin(ch, box.waitMs ?? 5_000);
+    if (touchRaw === LATE) return void (await end('touch_late'));
+    if (touchRaw === null) {
+      run.why = 'app_closed';
+      return;
+    }
+    const frame: unknown = JSON.parse(decoder.decode(touchRaw));
+    run.frames.push(frame);
+    const passkey = readAppInbox(frame);
+    if (!passkey) return void (await end('not_inbox'));
+    if (box.answer === 'silent') {
+      await ch.receive();
+      run.why = 'app_closed';
+      return;
+    }
+    if (box.answer === 'close') return void (await end('scripted'));
+    if (box.answer !== undefined) {
+      await send(ch, box.answer);
+      return void (await end('scripted'));
+    }
+    const client = JSON.parse(decoder.decode(base64urlDecode(passkey.response.clientDataJSON))) as {
+      type?: string;
+      challenge?: string;
+    };
+    const expected = base64urlEncode(
+      homeInboxChallenge({ homeBoxPeerId: box.identity.peerId, appPeerId: ch.remotePeerId, nonce: NONCE }),
+    );
+    const owners =
+      client.type === 'webauthn.get' && client.challenge === expected && passkey.id === OWNER_PASSKEY;
+    await send(ch, owners ? APP_INBOX_EXAMPLES.summary : { t: 'app_refused', reason: 'passkey' });
+    await end(owners ? 'answered' : 'refused');
   })().catch(() => {});
   return run;
 }
@@ -220,10 +285,12 @@ describe('readHomeInboxSummary', () => {
     expect(req.appPeerId).toBe(w.runs[0]?.appPeerId);
     expect(req.challenge).toBe(base64urlEncode(homeInboxChallenge(req)));
     expect(req.challenge).not.toBe(base64urlEncode(homePasskeyChallenge(req)));
-    // Its one frame is `app_inbox`: no hello, no call, no device name, no language.
+    // Its two frames: the start with its version, then the touch. No hello, no call, no device name, no language.
     expect(w.runs[0]?.frames).toEqual([
-      { t: 'app_inbox', api: HOME_API, passkey: touch(OWNER_PASSKEY, req.challenge) },
+      { t: 'app_inbox_start', api: HOME_API },
+      { t: 'app_inbox', passkey: touch(OWNER_PASSKEY, req.challenge) },
     ]);
+    expect(w.runs[0]?.why).toBe('answered');
     expect(w.pipes[0]?.closed()).toBe(true);
     expect(req.signal.aborted).toBe(true);
   });
@@ -314,20 +381,36 @@ describe('readHomeInboxSummary', () => {
     expect([...newer.runs, ...older.runs, ...box.runs].flatMap((r) => r.frames)).toEqual([]);
   });
 
-  it('takes the Home box’s own version refusal as unsupported', async () => {
+  it('takes the Home box’s own version refusal of the start as unsupported, and closes the prompt', async () => {
     const refusal = APP_INBOX_EXAMPLES.refused[1];
-    const w = await world([{ identity: await generateIdentity(), answer: refusal }]);
+    const w = await world([{ identity: await generateIdentity(), onStart: refusal }]);
+    let prompt: AbortSignal | null = null;
     const read = await readHomeInboxSummary({
       box: w.box,
-      reach: [AT_HOME],
+      reach: [AT_HOME, OWN_LINK],
       openRoute: w.openRoute,
-      sign: (req) => touch(OWNER_PASSKEY, req.challenge),
+      sign: (req) => {
+        prompt = req.signal;
+        return new Promise<undefined>(() => {});
+      },
     });
     expect(read).toEqual({ kind: 'unsupported', api: refusal.api, whoMustUpdate: 'whombat' });
+    expect((prompt as AbortSignal | null)?.aborted).toBe(true);
+    expect(w.opened()).toBe(1);
   });
 
   it('calls any answer outside the contract malformed, and never asks on a malformed app_ready', async () => {
     const { summary } = APP_INBOX_EXAMPLES;
+    // Before the touch a Home box may only refuse the start: its summary then is outside the contract.
+    const early = await world([{ identity: await generateIdentity(), onStart: summary }]);
+    expect(
+      await readHomeInboxSummary({
+        box: early.box,
+        reach: [AT_HOME],
+        openRoute: early.openRoute,
+        sign: () => new Promise<undefined>(() => {}),
+      }),
+    ).toEqual({ kind: 'malformed' });
     for (const answer of [
       { ...summary, cameras: 1 },
       { ...summary, joins: 5 },
@@ -429,7 +512,7 @@ describe('readHomeInboxSummary', () => {
       replyTimeoutMs: 100,
     });
     expect(noAnswer).toEqual({ kind: 'unreachable' });
-    expect(silent.runs[0]?.frames).toHaveLength(1);
+    expect(silent.runs[0]?.frames).toHaveLength(2);
     expect(silent.pipes[0]?.closedByApp()).toBe(true);
   });
 
@@ -444,7 +527,8 @@ describe('readHomeInboxSummary', () => {
       }),
     ).toEqual({ kind: 'cancelled' });
     await none.runs[0]?.ended;
-    expect(none.runs[0]?.frames).toEqual([]);
+    expect(none.runs[0]?.frames).toEqual([{ t: 'app_inbox_start', api: HOME_API }]);
+    expect(none.runs[0]?.why).toBe('app_closed');
 
     const slow = await world();
     let prompt: AbortSignal | null = null;
@@ -496,6 +580,80 @@ describe('readHomeInboxSummary', () => {
       kind: 'unreachable',
     });
     expect(w.opened()).toBe(2);
+  });
+});
+
+describe('readHomeInboxSummary waiting for the touch', () => {
+  const START = { t: 'app_inbox_start', api: HOME_API };
+
+  it('says the start before asking, so a touch slower than a session’s first frame still reads', async () => {
+    const w = await world([{ identity: await generateIdentity(), firstFrameMs: 50, waitMs: 2_000 }]);
+    let seenAtPrompt: unknown[] = [];
+    const read = await readHomeInboxSummary({
+      box: w.box,
+      reach: [AT_HOME],
+      openRoute: w.openRoute,
+      sign: async (req) => {
+        // The person takes longer than the Home box gives any first frame.
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        seenAtPrompt = [...(w.runs[0]?.frames ?? [])];
+        return touch(OWNER_PASSKEY, req.challenge);
+      },
+    });
+    expect(read.kind).toBe('summary');
+    await w.runs[0]?.ended;
+    expect(seenAtPrompt).toEqual([START]);
+    expect(w.runs[0]?.why).toBe('answered');
+  });
+
+  it('closes the prompt as soon as the Home box stops waiting, and never sends a touch that comes after', async () => {
+    for (const box of [{ waitMs: 100 }, { onStart: 'close' }]) {
+      const w = await world([{ identity: await generateIdentity(), ...box }]);
+      let touches = 0;
+      const read = await readHomeInboxSummary({
+        box: w.box,
+        reach: [AT_HOME, OWN_LINK],
+        openRoute: w.openRoute,
+        // A prompt that only gives its touch once it is told to close.
+        sign: (req) => {
+          touches++;
+          return new Promise<PasskeyAssertion>((resolve) => {
+            req.signal.addEventListener('abort', () => resolve(touch(OWNER_PASSKEY, req.challenge)), {
+              once: true,
+            });
+          });
+        },
+      });
+      expect(read, JSON.stringify(box)).toEqual({ kind: 'unreachable' });
+      await w.runs[0]?.ended;
+      expect(w.runs[0]?.frames).toEqual([START]);
+      expect(w.runs[0]?.why).toBe(box.onStart ? 'scripted' : 'touch_late');
+      expect(touches).toBe(1);
+      expect(w.opened()).toBe(1);
+    }
+  });
+
+  it('never asks for longer than the Home box waits', async () => {
+    const w = await world();
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    try {
+      let delays: unknown[] = [];
+      const read = await readHomeInboxSummary({
+        box: w.box,
+        reach: [AT_HOME],
+        openRoute: w.openRoute,
+        signTimeoutMs: 10 * 60_000,
+        sign: () => {
+          delays = timers.mock.calls.map((call) => call[1]);
+          return undefined;
+        },
+      });
+      expect(read).toEqual({ kind: 'cancelled' });
+      expect(delays).toContain(HOME_INBOX_TOUCH_SECONDS * 1000);
+      expect(delays).not.toContain(10 * 60_000);
+    } finally {
+      timers.mockRestore();
+    }
   });
 });
 

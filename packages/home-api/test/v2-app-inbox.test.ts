@@ -4,17 +4,22 @@ import {
   AppFrame,
   AppInbox,
   AppInboxReply,
+  AppInboxStart,
   AppInboxSummary,
   AppRefused,
   HOME_API,
   HOME_INBOX_CHALLENGE_TAG,
   HOME_INBOX_MINOR,
+  HOME_INBOX_TOUCH_SECONDS,
+  HOME_INBOX_WAIT_SECONDS,
+  HOME_INBOX_WAITING_MAX,
   HOME_JOINS_WAITING_MAX,
   HOME_PASSKEY_CHALLENGE_TAG,
   homeInboxChallenge,
   homeInboxSpoken,
   homePasskeyChallenge,
   readAppInbox,
+  readAppInboxStart,
 } from '../src/v2/index.js';
 
 const ascii = (bytes: Uint8Array) => String.fromCharCode(...bytes);
@@ -57,8 +62,17 @@ describe('Home API 2.44: the Inbox read', () => {
     expect(() => homeInboxChallenge({ ...INBOX_READ, nonce: 'short' })).toThrow();
   });
 
+  it('gives the touch two minutes and the Home box a little more, for a few reads at a time', () => {
+    expect(HOME_INBOX_TOUCH_SECONDS).toBe(120);
+    expect(HOME_INBOX_WAIT_SECONDS).toBeGreaterThan(HOME_INBOX_TOUCH_SECONDS);
+    expect(HOME_INBOX_WAIT_SECONDS - HOME_INBOX_TOUCH_SECONDS).toBeLessThanOrEqual(15);
+    expect(HOME_INBOX_WAITING_MAX).toBeGreaterThan(0);
+    expect(HOME_INBOX_WAITING_MAX).toBeLessThanOrEqual(8);
+  });
+
   it('reads its examples back as they are', () => {
     expect(AppFrame.parse(APP_INBOX_EXAMPLES.ready)).toEqual(APP_INBOX_EXAMPLES.ready);
+    expect(AppInboxStart.parse(APP_INBOX_EXAMPLES.start)).toEqual(APP_INBOX_EXAMPLES.start);
     expect(AppInbox.parse(APP_INBOX_EXAMPLES.inbox)).toEqual(APP_INBOX_EXAMPLES.inbox);
     expect(AppInboxReply.parse(APP_INBOX_EXAMPLES.summary)).toEqual(APP_INBOX_EXAMPLES.summary);
     for (const refused of APP_INBOX_EXAMPLES.refused) {
@@ -69,24 +83,42 @@ describe('Home API 2.44: the Inbox read', () => {
   });
 
   it('keeps its frames out of the ordinary session, and the session’s out of it', () => {
+    expect(AppFrame.safeParse(APP_INBOX_EXAMPLES.start).success).toBe(false);
     expect(AppFrame.safeParse(APP_INBOX_EXAMPLES.inbox).success).toBe(false);
     expect(AppFrame.safeParse(APP_INBOX_EXAMPLES.summary).success).toBe(false);
     for (const frame of APP_EXAMPLES) {
       if (frame.t === 'app_refused' && (frame.reason === 'passkey' || frame.reason === 'unsupported_version'))
         continue;
       expect(AppInboxReply.safeParse(frame).success).toBe(false);
+      expect(AppInboxStart.safeParse(frame).success).toBe(false);
       expect(AppInbox.safeParse(frame).success).toBe(false);
     }
   });
 
-  it('takes the request strictly: its version and one touch, nothing else', () => {
-    const { inbox } = APP_INBOX_EXAMPLES;
+  it('takes the start strictly: the version, nothing else', () => {
+    const { start } = APP_INBOX_EXAMPLES;
+    for (const frame of [
+      { ...start, lang: 'en' },
+      { ...start, app: { kind: 'phone', version: '3.400.0' } },
+      { ...start, waitMs: 600_000 },
+      { ...start, api: { ...start.api, patch: 1 } },
+      { ...start, api: '2.44' },
+      { t: 'app_inbox_start' },
+    ]) {
+      expect(AppInboxStart.safeParse(frame).success).toBe(false);
+    }
+  });
+
+  it('takes the touch strictly: one assertion, nothing else', () => {
+    const { inbox, start } = APP_INBOX_EXAMPLES;
     expect(AppInbox.safeParse({ ...inbox, lang: 'en' }).success).toBe(false);
     expect(AppInbox.safeParse({ ...inbox, passkeyNonce: 'ab'.repeat(32) }).success).toBe(false);
     expect(AppInbox.safeParse({ ...inbox, device: 'Mara’s iPhone' }).success).toBe(false);
+    expect(AppInbox.safeParse({ ...inbox, api: start.api }).success).toBe(false);
     const { passkey: _, ...noTouch } = inbox;
     expect(AppInbox.safeParse(noTouch).success).toBe(false);
-    expect(AppInbox.safeParse({ ...inbox, api: '2.44' }).success).toBe(false);
+    expect(AppInbox.safeParse(start).success).toBe(false);
+    expect(AppInboxStart.safeParse(inbox).success).toBe(false);
   });
 
   it('takes the answer strictly: the home, the counts and the two flags, nothing else', () => {
@@ -118,15 +150,17 @@ describe('Home API 2.44: the Inbox read', () => {
     );
   });
 
-  it('lets a Home box answer the request by version, and close on one it can’t read', () => {
-    const { inbox } = APP_INBOX_EXAMPLES;
-    expect(readAppInbox(inbox, HOME_API)).toEqual({ ok: true, passkey: inbox.passkey });
-    expect(readAppInbox({ ...inbox, api: { major: 2, minor: 60 } }, HOME_API)).toEqual({
+  it('lets a Home box answer the start by version, and close on one it can’t read', () => {
+    const { start } = APP_INBOX_EXAMPLES;
+    expect(readAppInboxStart(start, HOME_API)).toEqual({ ok: true, minor: HOME_API.minor });
+    // Both then speak the lower minor.
+    expect(readAppInboxStart({ ...start, api: { major: 2, minor: 60 } }, HOME_API)).toEqual({
       ok: true,
-      passkey: inbox.passkey,
+      minor: HOME_API.minor,
     });
+    expect(readAppInboxStart(start, { major: 2, minor: 60 })).toEqual({ ok: true, minor: start.api.minor });
     const refused = (api: { major: number; minor: number }, own = HOME_API) =>
-      readAppInbox({ ...inbox, api }, own);
+      readAppInboxStart({ ...start, api }, own);
     expect(refused({ major: 2, minor: 43 })).toEqual({
       ok: false,
       refused: { t: 'app_refused', reason: 'unsupported_version', api: HOME_API, whoMustUpdate: 'whombat' },
@@ -144,14 +178,35 @@ describe('Home API 2.44: the Inbox read', () => {
       ok: false,
       refused: { whoMustUpdate: 'home_box' },
     });
+    for (const result of [refused({ major: 2, minor: 43 }), refused({ major: 3, minor: 0 })]) {
+      if (result.ok || !result.refused) throw new Error('expected a refusal');
+      expect(AppInboxReply.parse(result.refused)).toEqual(result.refused);
+    }
     for (const frame of [
+      { ...start, extra: true },
+      APP_INBOX_EXAMPLES.inbox,
+      { t: 'app_hello', api: HOME_API, lang: 'en', app: { kind: 'phone', version: '3.400.0' } },
+      { t: 'app_inbox_start', api: { major: 2, minor: 44, patch: 0 } },
+      null,
+      'app_inbox_start',
+    ]) {
+      expect(readAppInboxStart(frame, HOME_API)).toEqual({ ok: false, refused: null });
+    }
+  });
+
+  it('lets a Home box take only the touch after the start', () => {
+    const { inbox, start } = APP_INBOX_EXAMPLES;
+    expect(readAppInbox(inbox)).toEqual(inbox.passkey);
+    for (const frame of [
+      start,
+      { ...inbox, api: HOME_API },
       { ...inbox, extra: true },
       { t: 'app_hello', api: HOME_API, lang: 'en', app: { kind: 'phone', version: '3.400.0' } },
-      { t: 'app_inbox', api: HOME_API },
+      { t: 'app_inbox' },
       null,
       'app_inbox',
     ]) {
-      expect(readAppInbox(frame, HOME_API)).toEqual({ ok: false, refused: null });
+      expect(readAppInbox(frame)).toBeNull();
     }
   });
 });

@@ -10,7 +10,10 @@ export const INBOX_READ = {
   nonce: 'EBESExQVFhcYGRobHB0eHw',
 } as const;
 
-/** The read's frames: the Home box's `app_ready`, the app's `app_inbox`, then the Home box's one answer. */
+/**
+ * The read's frames: the Home box's `app_ready`, the app's `app_inbox_start`, the person's touch in `app_inbox`, then the
+ * Home box's one answer.
+ */
 export const APP_INBOX_EXAMPLES = {
   ready: {
     t: 'app_ready',
@@ -18,9 +21,9 @@ export const APP_INBOX_EXAMPLES = {
     nonce: INBOX_READ.nonce,
     homeBox: { kind: 'homebox', name: 'Linden Lane', version: '0.2.0' },
   },
+  start: { t: 'app_inbox_start', api: { major: 2, minor: 44 } },
   inbox: {
     t: 'app_inbox',
-    api: { major: 2, minor: 44 },
     passkey: {
       id: 'AbCdEf012345',
       rawId: 'AbCdEf012345',

@@ -2,9 +2,10 @@
  * The Home box's issues for Whombat's Inbox, read once (Home API 2.44, docs/contracts/home-inbox.md).
  *
  * One sealed channel (`HOME_APP_PROLOGUE`) pinned to the Home box's key, with a key made for this read alone. After the
- * Home box's `app_ready` says 2.44 or later, the person's passkey signs `homeInboxChallenge`, the app sends `app_inbox`
- * (never `app_hello`) and reads the one answer, then closes. Nothing is kept: not the key, not the touch, not a session.
- * An older Home box is never asked; the caller offers the web overview instead.
+ * Home box's `app_ready` says 2.44 or later, the app sends `app_inbox_start` (never `app_hello`) so the Home box waits
+ * for a touch, the person's passkey signs `homeInboxChallenge`, the app sends `app_inbox` and reads the one answer, then
+ * closes. Nothing is kept: not the key, not the touch, not a session. An older Home box is never asked; the caller
+ * offers the web overview instead.
  *
  * Pure: zero Node-only imports; runs identically in web browsers, React Native, and Node.
  */
@@ -12,8 +13,10 @@ import {
   AppFrame,
   AppInbox,
   AppInboxReply,
+  AppInboxStart,
   HOME_API,
   HOME_APP_PROLOGUE,
+  HOME_INBOX_TOUCH_SECONDS,
   HOME_LINK_FRAME_MAX_BYTES,
   HomeApiVersion,
   type HomeInboxSummary,
@@ -50,7 +53,10 @@ export interface HomeInboxSignRequest {
   readonly challenge: string;
   /** The home's name as the Home box said it in `app_ready`, for the prompt. */
   readonly home: string;
-  /** Aborted once the touch is no longer wanted (it came, its time is over, the caller stopped): close the prompt. */
+  /**
+   * Aborted once the touch is no longer wanted (it came, its time is over, the Home box answered or closed first, the
+   * caller stopped): close the prompt.
+   */
   readonly signal: AbortSignal;
 }
 
@@ -72,7 +78,7 @@ export interface ReadHomeInboxSummaryOptions {
   readonly makeIdentity?: () => Promise<Identity>;
   /** For one route: opening it, the handshake and `app_ready` together. Default 10 s. */
   readonly openTimeoutMs?: number;
-  /** For the person's touch. Default 2 min. */
+  /** For the person's touch. Default and most `HOME_INBOX_TOUCH_SECONDS` (2 min): the Home box waits no longer. */
   readonly signTimeoutMs?: number;
   /** From sending `app_inbox` to the Home box's answer. Default 15 s. */
   readonly replyTimeoutMs?: number;
@@ -180,15 +186,46 @@ const UNREACHABLE = { kind: 'unreachable' } as const;
 const CANCELLED = { kind: 'cancelled' } as const;
 const MALFORMED = { kind: 'malformed' } as const;
 
+/** What the Home box said next, or `null` once it closed or the channel failed. Never rejects. */
+function heard(channel: SecureConnection): Promise<Uint8Array | null> {
+  return channel.receive().then(
+    (bytes) => bytes,
+    () => null,
+  );
+}
+
+/**
+ * The read's outcome from the Home box's answer. Before the touch it may only refuse the start (a summary then is
+ * outside the contract); after it, the summary or a refusal.
+ */
+function outcome(box: PeerIdString, raw: Uint8Array | null, touched: boolean): HomeInboxRead {
+  if (raw === null) return UNREACHABLE;
+  const reply = AppInboxReply.safeParse(parseJson(raw));
+  if (!reply.success) return MALFORMED;
+  const answer = reply.data;
+  if (answer.t === 'app_inbox_summary') {
+    if (!touched) return MALFORMED;
+    const { t: _, ...summary } = answer;
+    return { kind: 'summary', box, summary };
+  }
+  if (answer.reason === 'unsupported_version') {
+    return { kind: 'unsupported', api: answer.api, whoMustUpdate: answer.whoMustUpdate };
+  }
+  return { kind: 'refused', reason: answer.reason };
+}
+
 /**
  * Reads what needs the owner on one Home box, once, for Whombat's Inbox. Never throws. Routes are tried in order only
  * until one opens to the pinned Home box; once the person is asked for their touch, no other route is tried, so one
- * read is at most one touch.
+ * read is at most one touch. While they are asked the read keeps listening: when the Home box answers or closes first,
+ * the prompt closes and the read ends with it.
  */
 export async function readHomeInboxSummary(options: ReadHomeInboxSummaryOptions): Promise<HomeInboxRead> {
   const own = options.api ?? HOME_API;
   const openTimeoutMs = options.openTimeoutMs ?? 10_000;
-  const signTimeoutMs = options.signTimeoutMs ?? 120_000;
+  // The Home box waits for the touch only so long after `app_inbox_start`: asking longer would end unanswered.
+  const touchMaxMs = HOME_INBOX_TOUCH_SECONDS * 1000;
+  const signTimeoutMs = Math.max(1, Math.min(options.signTimeoutMs ?? touchMaxMs, touchMaxMs));
   const replyTimeoutMs = options.replyTimeoutMs ?? 15_000;
   const { signal } = options;
   if (signal?.aborted) return CANCELLED;
@@ -259,33 +296,52 @@ export async function readHomeInboxSummary(options: ReadHomeInboxSummaryOptions)
       if (!homeInboxSpoken(api)) return { kind: 'unsupported', api, whoMustUpdate: 'home_box' };
       if (!homeInboxSpoken(own)) return { kind: 'unsupported', api, whoMustUpdate: 'whombat' };
 
+      // Say a touch is coming before asking for it, so the Home box waits for it (once, for this read alone) instead
+      // of closing after a session's short first-frame time.
+      const start = AppInboxStart.parse({
+        t: 'app_inbox_start',
+        api: { major: own.major, minor: own.minor },
+      });
+      const started = await within(shaken.send(encoder.encode(JSON.stringify(start))), left(), signal);
+      if (started === STOPPED) return CANCELLED;
+      if (started === TIMED_OUT) continue;
+      // From here the Home box's next word, or its closing, ends the read, during the touch as after it.
+      const next = heard(shaken);
+
       asked = true;
       const asking = new AbortController();
       const stopAsking = () => asking.abort();
       signal?.addEventListener('abort', stopAsking, { once: true });
-      let touch: PasskeyAssertion | undefined | typeof TIMED_OUT | typeof STOPPED;
+      let first:
+        | { readonly touch: PasskeyAssertion | undefined }
+        | { readonly box: Uint8Array | null }
+        | typeof TIMED_OUT
+        | typeof STOPPED;
       try {
         const read = { homeBoxPeerId: options.box, appPeerId: identity.peerId, nonce };
-        touch = await within(
-          Promise.resolve().then(() =>
+        const signing = Promise.resolve()
+          .then(() =>
             options.sign({
               ...read,
               challenge: base64urlEncode(homeInboxChallenge(read)),
               home: homeBox.name,
               signal: asking.signal,
             }),
-          ),
-          signTimeoutMs,
-          signal,
-        );
-      } catch {
-        touch = undefined;
+          )
+          .then(
+            (touch) => ({ touch }),
+            () => ({ touch: undefined }),
+          );
+        first = await within(Promise.race([signing, next.then((box) => ({ box }))]), signTimeoutMs, signal);
       } finally {
         signal?.removeEventListener('abort', stopAsking);
         asking.abort();
       }
-      if (touch === STOPPED || touch === TIMED_OUT || touch === undefined) return CANCELLED;
-      const request = AppInbox.safeParse({ t: 'app_inbox', api: own, passkey: touch });
+      if (first === STOPPED || first === TIMED_OUT) return CANCELLED;
+      // The Home box refused the start, closed or went away while the person was asked: the prompt is closed above.
+      if ('box' in first) return outcome(options.box, first.box, false);
+      if (first.touch === undefined) return CANCELLED;
+      const request = AppInbox.safeParse({ t: 'app_inbox', passkey: first.touch });
       if (!request.success) return CANCELLED;
 
       const replyDeadline = Date.now() + replyTimeoutMs;
@@ -296,20 +352,10 @@ export async function readHomeInboxSummary(options: ReadHomeInboxSummaryOptions)
       );
       if (sent === STOPPED) return CANCELLED;
       if (sent === TIMED_OUT) return UNREACHABLE;
-      const replyRaw = await within(shaken.receive(), Math.max(1, replyDeadline - Date.now()), signal);
+      const replyRaw = await within(next, Math.max(1, replyDeadline - Date.now()), signal);
       if (replyRaw === STOPPED) return CANCELLED;
-      if (replyRaw === TIMED_OUT || replyRaw === null) return UNREACHABLE;
-      const reply = AppInboxReply.safeParse(parseJson(replyRaw));
-      if (!reply.success) return MALFORMED;
-      const answer = reply.data;
-      if (answer.t === 'app_inbox_summary') {
-        const { t: _, ...summary } = answer;
-        return { kind: 'summary', box: options.box, summary };
-      }
-      if (answer.reason === 'unsupported_version') {
-        return { kind: 'unsupported', api: answer.api, whoMustUpdate: answer.whoMustUpdate };
-      }
-      return { kind: 'refused', reason: answer.reason };
+      if (replyRaw === TIMED_OUT) return UNREACHABLE;
+      return outcome(options.box, replyRaw, true);
     } catch {
       // Before the touch a route that fails is only that route; after it nothing else is tried.
       if (!asked) continue;
