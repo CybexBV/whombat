@@ -1,6 +1,11 @@
 - [Whombat and Home] Whombat Home has its own app for your household, with the same passkey and Whombat Link plan.
 - [Home] Open Whombat Home to add a home, see your rooms and routines, and choose which alerts you receive.
 - You can check for issues at home from your Whombat Inbox and open Whombat Home to take care of them.
+- After the update, the Whombat app may still get your home’s alerts. Once one arrives in Whombat Home, remove the
+  Whombat app’s entry for this phone in the home’s Phone messages.
+- If your phone told your home when you arrive or leave, turn on Use this phone’s location again in Whombat Home,
+  under Who’s home.
+- The Android home widget is part of Whombat Home now: add it again from there.
 - [Home] You can get your home back on a new phone with the six letters on the Home box and your recovery code.
 - [Home] Set up Home Assistant with its address and token, or ask a Whombat to find it for you.
 - [Home] Ask Whombat about your home and review its suggestion in one browser tab before you decide what to do.
