@@ -34,18 +34,21 @@ export function parseApplianceLinkPath(pathname: string): { device: string; path
 
 /**
  * The path and fragment of a link the apps made: the hosted UI's (one of `uiOrigins`) or the app's own
- * `whombat://…`. Null without a fragment, or for another host.
+ * `whombat://…` (`scheme`: the Home app's is `whombat-home`). Null without a fragment, or for another host.
  */
 export function uiLinkParts(
   text: string,
   uiOrigins: readonly string[],
+  scheme = 'whombat',
 ): { path: string; fragment: URLSearchParams } | null {
   const value = text.trim();
   const hashAt = value.indexOf('#');
   if (hashAt < 0) return null;
   const fragment = new URLSearchParams(value.slice(hashAt + 1));
   const before = value.slice(0, hashAt);
-  const custom = /^whombat:\/\/(\/?[^?#]*)$/.exec(before);
+  const custom = before.startsWith(`${scheme}://`)
+    ? /^(\/?[^?#]*)$/.exec(before.slice(scheme.length + 3))
+    : null;
   if (custom?.[1] !== undefined) return { path: `/${custom[1].replace(/^\/+/, '')}`, fragment };
   const m = /^(https?:\/\/[^/?#]+)(\/[^?#]*)?$/.exec(before);
   if (!m?.[1] || !uiOrigins.some((o) => o.replace(/\/+$/, '').toLowerCase() === m[1]?.toLowerCase()))

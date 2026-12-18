@@ -12,9 +12,11 @@ export interface PersonalPasskeyListStore {
   /** The list this device kept, when it still reads as one signed by its own owner handle. */
   get(): PersonalPasskeyList | null;
   /**
-   * Keeps a list: another credential's replaces it, the same credential's only at the same or a newer revision. With a
-   * link's outcomes, a Whombat the list names but whose link didn't go through stays to be linked (`unlinked`), and one
-   * that took it no longer does.
+   * Keeps a list: another credential's replaces it, the same credential's only at the same or a newer revision. The
+   * whole list is kept, whichever app saves it: never one cut down to that app's boxes. For the same credential the
+   * hints the kept one had (where a box answers, which boxes are Home boxes) stay for the boxes the new one still names,
+   * unless it says otherwise. With a link's outcomes, a Whombat the list names but whose link didn't go through stays to
+   * be linked (`unlinked`), and one that took it no longer does.
    */
   put(list: PersonalPasskeyList, outcomes?: readonly Pick<PersonalLinkOutcome, 'appliance' | 'kind'>[]): void;
   /** Whombats the kept list names whose link didn't go through yet: still to be linked. */
@@ -60,7 +62,8 @@ export function createPersonalPasskeyListStore(
         const kept = get();
         const same = kept?.record.credentialId === list.record.credentialId;
         if (same && kept.record.revision > list.record.revision) return;
-        reach()?.setItem(LIST_KEY, JSON.stringify(PersonalPasskeyList.parse(list)));
+        const keep = same ? withKeptHints(list, kept) : list;
+        reach()?.setItem(LIST_KEY, JSON.stringify(PersonalPasskeyList.parse(keep)));
         // The signed list names every Whombat a link touched; the ones that didn't take it are linked again later.
         const took = new Set(outcomes?.filter((o) => o.kind === 'linked').map((o) => o.appliance));
         const missed = (outcomes ?? []).filter((o) => o.kind !== 'linked').map((o) => o.appliance);
@@ -81,6 +84,23 @@ export function createPersonalPasskeyListStore(
         // Nothing to clear.
       }
     },
+  };
+}
+
+/**
+ * `list` with the hints `kept` had for the boxes `list` still names: its own places win, and a box either calls a Home
+ * box stays one. A sign-in that heard nothing of a box's address or kind doesn't make the device forget it.
+ */
+function withKeptHints(list: PersonalPasskeyList, kept: PersonalPasskeyList): PersonalPasskeyList {
+  const named = new Set(list.record.appliances);
+  const places = new Map(kept.places.filter((p) => named.has(p.appliance)).map((p) => [p.appliance, p]));
+  for (const place of list.places) places.set(place.appliance, place);
+  const home = new Set([...(kept.homeBoxes ?? []), ...(list.homeBoxes ?? [])]);
+  const homeBoxes = list.record.appliances.filter((peer) => home.has(peer));
+  return {
+    record: list.record,
+    places: [...places.values()],
+    ...(homeBoxes.length > 0 && { homeBoxes }),
   };
 }
 

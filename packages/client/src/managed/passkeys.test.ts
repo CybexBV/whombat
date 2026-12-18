@@ -896,3 +896,89 @@ describe('shared-passkey sign-in', () => {
     expect(removed).toEqual([`cred_1:${WHOMBAT}`]);
   });
 });
+
+describe('passkey sign-in in one app', () => {
+  /** Your passkey on the account: its owner-signed list names `appliances`. */
+  function ownerPasskey(w: ReturnType<typeof world>, appliances: string[]) {
+    const owner = newPasskeyOwner();
+    const record = signOwnerPasskey(
+      {
+        kind: 'whombat.owner-passkey/1',
+        credentialId: 'cred_1',
+        userHandle: owner.userHandle,
+        publicKey: 'AQID',
+        revision: 1,
+        appliances,
+        sealedSeed: sealPasskeyOwner(owner.seed, new Uint8Array(32).fill(2), 'cred_1'),
+      },
+      owner.seed,
+    );
+    w.deps.platform.get = async () => ({
+      ...assertion(null),
+      response: { ...assertion(null).response, userHandle: owner.userHandle },
+    });
+    w.deps.control.passkeys = async () => [
+      {
+        id: 'cred_1',
+        name: 'My Whombats',
+        appliance: null,
+        owner: record,
+        createdAt: '2026-12-18T09:00:00Z',
+        lastUsedAt: null,
+      },
+    ];
+    return record;
+  }
+  const directory = [entry(), entry({ device: 'dev_second', contentPeerId: IMPOSTOR, name: 'Office' })];
+
+  it('the Home app lets its key in at no Whombat of the account, except one approved for an integration', async () => {
+    const home = world({ directory });
+    ownerPasskey(home, [WHOMBAT, IMPOSTOR]);
+    home.deps.scope = { app: 'home' };
+    expect(await passkeySignIn(home.deps)).toEqual({ kind: 'signed_in', session: cloud });
+    expect(home.opened).toEqual([]);
+
+    const approved = world({ directory });
+    ownerPasskey(approved, [WHOMBAT, IMPOSTOR]);
+    approved.deps.scope = { app: 'home', integration: [WHOMBAT] };
+    await passkeySignIn(approved.deps);
+    expect(approved.opened.map((o) => o.peerId)).toEqual([WHOMBAT]);
+  });
+
+  it('the Whombat app leaves the Home boxes this device knows closed', async () => {
+    const w = world({ directory });
+    ownerPasskey(w, [WHOMBAT, IMPOSTOR]);
+    w.deps.scope = { app: 'whombat' };
+    w.deps.personalHome = { known: [IMPOSTOR], open: async () => ({ kind: 'open', name: null }) };
+    await passkeySignIn(w.deps);
+    expect(w.opened.map((o) => o.peerId)).toEqual([WHOMBAT]);
+  });
+
+  it('a Whombat’s own passkey signs the Home app in to the account and opens nothing', async () => {
+    const w = world();
+    w.deps.scope = { app: 'home' };
+    expect(await passkeySignIn(w.deps)).toEqual({ kind: 'signed_in', session: cloud });
+    expect(w.opened).toEqual([]);
+    expect(w.enroll.calls).toEqual([]);
+  });
+
+  it('a list control answers instead of an account is opened in the app’s scope', async () => {
+    const w = world();
+    const record = ownerPasskey(w, [WHOMBAT, IMPOSTOR]);
+    const personal: string[] = [];
+    w.deps.control.passkeySignIn = async () => ({ kind: 'personal', list: { record, places: [] } });
+    w.deps.openPersonalEnroll = async ({ appliance }) => {
+      personal.push(appliance);
+      return null;
+    };
+    w.deps.scope = { app: 'whombat' };
+    w.deps.whombats = [WHOMBAT];
+    w.deps.personalHome = { known: [IMPOSTOR], open: async () => ({ kind: 'open', name: null }) };
+    const out = await passkeySignIn(w.deps);
+    expect(personal).toEqual([WHOMBAT]);
+    expect(out).toMatchObject({
+      kind: 'personal',
+      personal: { skipped: [{ appliance: IMPOSTOR, kind: 'homebox' }], list: { record } },
+    });
+  });
+});
