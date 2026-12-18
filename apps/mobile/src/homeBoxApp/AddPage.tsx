@@ -403,7 +403,7 @@ export function HomeBoxAddPage({
     children: React.ReactNode,
     title = byInvite ? w.inviteTitle : recovering ? t('homeRecover.title') : w.title,
   ) => (
-    <SettingsPage title={title} titleSize={28} back={back ?? w.cancel}>
+    <SettingsPage title={title} titleSize={28} back={back ?? t('managed.back')}>
       {children}
     </SettingsPage>
   );

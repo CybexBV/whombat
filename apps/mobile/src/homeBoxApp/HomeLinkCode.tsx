@@ -90,7 +90,7 @@ export function HomeLinkCode({
     },
     [],
   );
-  const back = { label: homeBoxAppWords(rawLocale).join.cancel, onPress: onBack };
+  const back = { onPress: onBack };
   const lookup = control?.linkLookup?.bind(control);
   const confirm = control?.linkConfirm?.bind(control);
   const load = control?.linkAccount?.bind(control);

@@ -155,12 +155,7 @@ export function HomeLinkClaim({
 
   const busy = stage.stage === 'claiming';
   return (
-    <Frame
-      kicker={add.kicker}
-      title={add.claimTitle}
-      sub={add.claimSub}
-      back={{ label: j.cancel, onPress: onBack }}
-    >
+    <Frame kicker={add.kicker} title={add.claimTitle} sub={add.claimSub} back={{ onPress: onBack }}>
       <View style={{ gap: 8 }}>
         <FieldLabel>{j.letters}</FieldLabel>
         <LetterBoxes label={j.letters} value={letters} onChange={(v) => setLetters(homeLettersInput(v))} />
