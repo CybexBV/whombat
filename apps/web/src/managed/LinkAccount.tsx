@@ -73,6 +73,7 @@ import { WhyMultipleWhombats } from '../features/unified/PurposePicker';
 import { ADD_TEXT, BOX_SETUP_TEXT, OWN_NAME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
 import { liveT } from '../i18n/live';
 import { currentLocale } from '../i18n/provider';
+import { rememberBillingProduct } from './billingReturn';
 import type { ManagedEnvironment } from './connect';
 import type { EndpointKey } from './keys';
 import styles from './managed.module.css';
@@ -361,7 +362,7 @@ export function LinkCodeScreen(props: LinkCodeScreenProps) {
         kicker={journey?.kicker ?? kicker}
         title={T.doneTitle(name)}
         sub={<span role="status">{sub}</span>}
-        tip={T.tip}
+        tip={home ? liveT('pe.home.verifyTip') : T.tip}
         {...(journey && { steps: journey.steps })}
       >
         {address && address.kind !== 'slow' && (ready === null || ready.claim) && (
@@ -420,7 +421,7 @@ export function LinkCodeScreen(props: LinkCodeScreenProps) {
               ? ADD_TEXT.home.showing(lookup.code)
               : T.showing(lookup.code)
         }
-        tip={T.tip}
+        tip={home ? liveT('pe.home.verifyTip') : T.tip}
         {...(journey && { steps: journey.steps })}
       >
         {!lookup.linked && (
@@ -602,6 +603,7 @@ function WebAddressRow({
 export function goToStripe(url: string, alsoOrigins: readonly string[] | undefined) {
   const to = billingRedirectUrl(url, alsoOrigins);
   if (!to) throw new Error('not a Stripe page');
+  rememberBillingProduct();
   window.location.assign(to);
 }
 

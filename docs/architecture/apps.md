@@ -10,12 +10,16 @@ Each is a separate install. The Expo project builds Whombat (`com.whombat.mobile
 Each app owns its local keys, sign-in callbacks, last selection, push registrations, widgets and Android update
 channel. Whombat handles shares. Home owns presence, phone sensors and local home discovery. Each product verifies
 the entire signed passkey list and limits enrolment to its own boxes. Adding an installation leaves other entries intact.
+Whombat clears the cached list when its signed-in account leaves the phone. It compares the saved account with
+the incoming session before showing the Inbox. Home keeps its local access when the Link account signs out.
 
 The hosted apps share the origin `app.whombat.com`, the account page and passkey domain. Home starts at
 `/homebox` and opens invitations at `/home/join`. The two products have distinct install manifests. Verified
 links take Home sign-in to `/home/auth/verify` and `/home/auth/phone`. Control binds each one-time link to its
 product. Whombat keeps `/auth/verify` and `/auth/phone`. Android downloads use the same product selection as
 the web page (`/mobile?app=home` for Home). Each app checks the selected package and its signature.
+A tab opening Stripe from Home remembers only a Home flag for the return to the shared billing page. It uses
+that flag once to restore the Home account page and its links.
 
 Whombat hands Home links in messages to the Home app or the browser. A dashboard link keeps its selected
 page. Home opens the wall and other web-only pages in its own browser so the phone cannot send them straight

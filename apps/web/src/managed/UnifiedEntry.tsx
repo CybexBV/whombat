@@ -27,6 +27,7 @@ import {
 import { isAllPath } from '../features/unified/allContext';
 import { COPY } from '../i18n/managed';
 import { useWebI18n } from '../i18n/provider';
+import { initialManagedLocation } from './billingReturn';
 import { wipeAllBrowserCache } from './browserCacheWipe';
 import type { DirectEnvironment, ManagedEnvironment } from './connect';
 import { forgetOnThisBrowser } from './forgetHere';
@@ -83,7 +84,7 @@ const ACCOUNT_PATHS = new Set([
 
 /** `location.pathname + location.search` that follows pushState and popstate for ManagedRoot. */
 export function useManagedLocation(): [string, (path: string) => void] {
-  const [path, setPath] = useState(() => window.location.pathname + window.location.search);
+  const [path, setPath] = useState(initialManagedLocation);
   useEffect(() => {
     const on = () => setPath(window.location.pathname + window.location.search);
     window.addEventListener('popstate', on);

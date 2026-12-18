@@ -120,6 +120,22 @@ test('a fourth Whombat in the free month asks for a card; Checkout comes back an
   await expect(page).toHaveURL(/\/billing$/);
 });
 
+test('Checkout from Home returns to Home in this tab only once', async ({ page }) => {
+  await signInNew(page);
+  await page.goto(`/link?code=${await fake<string>(page, 'linkCode', 'Office')}`);
+  await agree(page);
+  await page.getByRole('button', { name: 'Add it' }).click();
+  await expect(page.getByRole('heading', { name: /is added$/ })).toBeVisible();
+  await page.goto('/account?app=home');
+  await liveIn(page);
+  await page.getByRole('button', { name: 'Add a card' }).click();
+  await expect(page).toHaveURL(/\/billing\?app=home$/, { timeout: 20_000 });
+  await expect(page.getByRole('button', { name: 'Back to your homes' })).toBeVisible();
+  await page.goto('/billing');
+  await expect(account(page)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Back to your homes' })).toHaveCount(0);
+});
+
 test('Subscribe from the account, a free account, Included, Manage only with a card', async ({ page }) => {
   await signInNew(page);
   await page.goto('/account');
