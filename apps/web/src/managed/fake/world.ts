@@ -174,6 +174,7 @@ import type { ConnectTarget } from '../connect';
 import { createFakeAi, FAKE_AI_OPS, type FakeAi, type FakeAiSnapshot, sessionAnswer } from './ai';
 import { createFakeCollabHub } from './collab';
 import { createFakeConsoles } from './console';
+import { createFakeHomeAsk, type FakeHomeAskControls } from './homeAsk';
 import { createFakeWorldHome, FAKE_WORLD_HOME_DEVICE, FAKE_WORLD_HOME_LABEL } from './homeBox';
 import {
   backupEligible,
@@ -1188,6 +1189,8 @@ export interface FakeFaults {
   passkeySignInElsewhere(device: string, label?: string): string;
   /** The Whombat Home box (docs/decisions/home.md): none unless a journey picks a scenario and reloads. */
   homeBox: FakeWorldHomeControls;
+  /** Mara's private Chat answers questions from Whombat Home (`homeAsk.ts`): off unless a journey turns it on. */
+  homeAsk: FakeHomeAskControls;
 }
 
 export interface FakeWorld {
@@ -1228,6 +1231,7 @@ export async function createFakeWorld(): Promise<FakeWorld> {
     publish: (device, topic, event) => fakeFor(device).publish(topic, event),
     personTopic: `me:${mara.id}`,
   });
+  const homeAsk = createFakeHomeAsk();
   let controlDown = false;
   let verifyCalls = 0;
   let phoneRedeemCalls = 0;
@@ -3710,7 +3714,7 @@ export async function createFakeWorld(): Promise<FakeWorld> {
     if (existing) return existing;
     const community = state.appliances[device]?.edition === 'community';
     const fake = createFakeAppliance({
-      handle: handlerFor(device),
+      handle: homeAsk.wrap(device, handlerFor(device)),
       applianceId: peers[device] as string,
       ...(community && {
         edition: 'community' as const,
@@ -4878,6 +4882,7 @@ export async function createFakeWorld(): Promise<FakeWorld> {
         lastScanned = null;
         remoteHelps.clear();
         home.reset();
+        homeAsk.reset();
         state = initial();
         save();
         offline.clear();
@@ -5430,6 +5435,7 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       verifyCalls: () => verifyCalls,
       phoneRedeemCalls: () => phoneRedeemCalls,
       homeBox: home.controls,
+      homeAsk: homeAsk.controls,
     },
   };
   (globalThis as { __WHOMBAT_FAKE__?: FakeFaults }).__WHOMBAT_FAKE__ = world.faults;
