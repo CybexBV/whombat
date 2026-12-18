@@ -1,8 +1,9 @@
 /**
  * What the Inbox's home check uses on a real phone (`homeIssues.ts`): your passkey and the signed list it opens, a
- * route to a home's own address only (no home network, no relay, no tunnel through a Whombat), the phone's own cipher
- * for the sealed channel, the hosted app's address for the web fallback, and the person's choice in a file of its own.
- * Nothing here is Whombat Home's: no Home key, no Home session, no Home list.
+ * route to a home's own Link only (Whombat's relay by the home's PeerId, or its own address; no home network, no
+ * ticketed relay, no tunnel through a Whombat), with no web origin on its sockets, the phone's own cipher for the
+ * sealed channel, the hosted app's address for the web fallback, and the person's choice in a file of its own. Nothing
+ * here is Whombat Home's: no Home key, no Home session, no Home list.
  */
 import type { HomeRouteOpener } from '@whombat/client/home-box/v2';
 import { homeRouteOpener } from '@whombat/client/home-box-app';
@@ -39,7 +40,10 @@ export function homeInboxEnv(): HomeInboxEnv {
     passkeys: PASSKEYS,
     list: PERSONAL_LIST,
     openRoute: homeRouteOpener({
-      ownLink: { ownAddressSocket: (url) => nativeSocket(url) as unknown as WebSocketLike },
+      ownLink: {
+        ownAddressSocket: (url) => nativeSocket(url) as unknown as WebSocketLike,
+        relaySocket: nativeSocket,
+      },
     }),
     ...(crypto ? { crypto } : {}),
     choice: homeInboxChoice(() => {

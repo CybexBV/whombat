@@ -1,9 +1,12 @@
 import { homeRelayPreface } from '@whombat/home-api/v2';
-import { RELAY_SUBPROTOCOL } from '@whombat/protocol/relay';
+import { DEFAULT_OPEN_RELAY_URL, RELAY_CLOSE, RELAY_SUBPROTOCOL } from '@whombat/protocol/relay';
 import type { WebSocketLike } from '@whombat/secure-channel';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { HomeSealedPipe } from '../homeBox/v2/session';
 import type { RelaySocket } from '../session/connector';
 import {
+  clearRememberedHomeRoutes,
+  HOME_ROUTE_STAGGER_MS,
   homeNetworkAddressOf,
   homeNetworkLettersUrl,
   homeRouteOpener,
@@ -21,6 +24,8 @@ const decoder = new TextDecoder();
 function makeFakeSocket(options: {
   protocol?: string;
   failOnOpen?: boolean;
+  /** Never opens (a dial that doesn't get through). */
+  silent?: boolean;
   onSend?: (data: string | Uint8Array) => void;
 }) {
   const listeners = new Map<string, Set<(event: unknown) => void>>();
@@ -70,6 +75,7 @@ function makeFakeSocket(options: {
   };
 
   queueMicrotask(() => {
+    if (options.silent) return;
     if (options.failOnOpen) {
       readyState = 3;
       emit('error', {});
@@ -313,6 +319,170 @@ describe('own_link pipes (own address & relay)', () => {
       },
     );
     expect(attempted).toEqual(['own:wss://linden.whombat.app/letters?claim=abcdef']);
+    await pipe.close();
+  });
+});
+
+describe('the own-Link way the Home box answers on (open-route.md ORT-28)', () => {
+  const PEER = '12D3KooWHomeBox';
+  const DOOR = 'wss://linden.whombat.app/app';
+  const target = { peerId: PEER, host: 'linden.whombat.app' };
+  const FIRST = new Uint8Array([1]);
+  const ANSWER = new Uint8Array([2]);
+  const LAST = new Uint8Array([3]);
+  const binary = (sent: Array<string | Uint8Array>) =>
+    sent.filter((x): x is Uint8Array => x instanceof Uint8Array);
+
+  afterEach(() => {
+    clearRememberedHomeRoutes();
+    vi.useRealTimers();
+  });
+
+  /**
+   * Whombat's relay with the Home box behind it: `ready` for every hello, then, after the channel preface, a Home box
+   * that closes an open stream with `refuse`, or answers the app's first message (at once, or on `answer()` with
+   * `hold`).
+   */
+  const relayWith = (log: string[], how: { refuse?: number; hold?: boolean } = {}) => {
+    const sockets: ReturnType<typeof makeFakeSocket>[] = [];
+    let answer = () => {};
+    const socket = (url: string, protocol: string) => {
+      log.push(`relay:${url}`);
+      let open = false;
+      const s = makeFakeSocket({
+        protocol,
+        onSend: (data) => {
+          if (typeof data === 'string') {
+            open = Boolean((JSON.parse(data) as { to?: string }).to);
+            queueMicrotask(() => {
+              s.emitMessage(
+                JSON.stringify({
+                  t: 'welcome',
+                  v: 1,
+                  conn: 'conn_0003',
+                  maxMessage: 65_536,
+                  heartbeatMs: 15_000,
+                }),
+              );
+              s.emitMessage(JSON.stringify({ t: 'ready' }));
+            });
+            return;
+          }
+          const refuse = open ? how.refuse : undefined;
+          if (decoder.decode(data) === homeRelayPreface('app')) {
+            // The Home box looks at the stream only after the relay's `ready`.
+            if (refuse) queueMicrotask(() => s.emitClose(refuse));
+            return;
+          }
+          if (refuse || binary(s.sent).length !== 2) return;
+          answer = () => s.emitMessage(ANSWER.slice().buffer);
+          if (!how.hold) queueMicrotask(answer);
+        },
+      });
+      sockets.push(s);
+      return s;
+    };
+    return { socket, sockets, answer: () => answer() };
+  };
+
+  /** The Home box at its own address: it answers the app's first message, or the dial never gets through. */
+  const doorWith = (log: string[], how: { silent?: boolean } = {}) => {
+    const sockets: ReturnType<typeof makeFakeSocket>[] = [];
+    const socket = (url: string) => {
+      log.push(`own:${url}`);
+      const s = makeFakeSocket({
+        ...(how.silent ? { silent: true } : {}),
+        onSend: () => {
+          if (binary(s.sent).length === 1) queueMicrotask(() => s.emitMessage(ANSWER.slice().buffer));
+        },
+      });
+      sockets.push(s);
+      return s as unknown as WebSocketLike;
+    };
+    return { socket, sockets };
+  };
+
+  /** The app's handshake on the pipe: its first message, the Home box's answer, its last message. */
+  const handshake = async (pipe: HomeSealedPipe) => {
+    let heard: (bytes: Uint8Array) => void = () => {};
+    const answer = new Promise<Uint8Array>((resolve) => {
+      heard = resolve;
+    });
+    pipe.onData((bytes) => heard(bytes));
+    await pipe.send(FIRST);
+    const got = await answer;
+    await pipe.send(LAST);
+    return got;
+  };
+
+  it('goes on to the door when the Home box closes the open stream after `ready`, and starts there next time', async () => {
+    for (const refuse of [RELAY_CLOSE.rateLimited, RELAY_CLOSE.forbidden]) {
+      clearRememberedHomeRoutes(PEER);
+      const log: string[] = [];
+      const relay = relayWith(log, { refuse });
+      const door = doorWith(log);
+      const pipe = await openHomeOwnLinkPipe(target, {
+        relaySocket: relay.socket,
+        ownAddressSocket: door.socket,
+      });
+      expect(await handshake(pipe)).toEqual(ANSWER);
+      expect(log).toEqual([`relay:${DEFAULT_OPEN_RELAY_URL}`, `own:${DOOR}`]);
+      // The app's first message went again at the door.
+      expect(binary(door.sockets[0]?.sent ?? [])).toEqual([FIRST, LAST]);
+      await pipe.close();
+
+      const again: string[] = [];
+      const next = await openHomeOwnLinkPipe(target, {
+        relaySocket: relayWith(again, { refuse }).socket,
+        ownAddressSocket: doorWith(again).socket,
+      });
+      expect(await handshake(next)).toEqual(ANSWER);
+      expect(again[0]).toBe(`own:${DOOR}`);
+      await next.close();
+    }
+  });
+
+  it('takes the ticketed relay when the open stream is refused and the door doesn’t answer', async () => {
+    const log: string[] = [];
+    const relay = relayWith(log, { refuse: RELAY_CLOSE.applianceOffline });
+    const pipe = await openHomeOwnLinkPipe(
+      {
+        ...target,
+        ticket: async () => ({ ticket: 'tkt_home', relayUrl: 'wss://relay.example.com/v1/connect' }),
+      },
+      {
+        relaySocket: relay.socket,
+        ownAddressSocket: (url) => {
+          log.push(`own:${url}`);
+          return makeFakeSocket({ failOnOpen: true }) as unknown as WebSocketLike;
+        },
+      },
+    );
+    expect(await handshake(pipe)).toEqual(ANSWER);
+    expect(log).toEqual([
+      `relay:${DEFAULT_OPEN_RELAY_URL}`,
+      `own:${DOOR}`,
+      'relay:wss://relay.example.com/v1/connect',
+    ]);
+    await pipe.close();
+  });
+
+  it('gives up the door it is still dialing once the Home box answered on the open route', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const log: string[] = [];
+    const relay = relayWith(log, { hold: true });
+    const door = doorWith(log, { silent: true });
+    const pipe = await openHomeOwnLinkPipe(target, {
+      relaySocket: relay.socket,
+      ownAddressSocket: door.socket,
+    });
+    const answered = handshake(pipe);
+    await vi.advanceTimersByTimeAsync(HOME_ROUTE_STAGGER_MS);
+    expect(log).toEqual([`relay:${DEFAULT_OPEN_RELAY_URL}`, `own:${DOOR}`]);
+    relay.answer();
+    await expect(answered).resolves.toEqual(ANSWER);
+    expect(door.sockets[0]?.readyState).toBe(3);
+    expect(relay.sockets[0]?.readyState).toBe(1);
     await pipe.close();
   });
 });
