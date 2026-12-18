@@ -6,6 +6,10 @@
  * link that names an appliance (MR-45), a burrow page of the hosted UI in either form (AP-366: burrow-less
  * `/c/general`, which opens in the Whombat last used, or the old `/<burrow>/c/general`), or a provider's answer to a
  * sign-in the phone started (`/connect/…`, phone-connect.md PC-05). Pure, so it is unit-tested.
+ *
+ * Each app reads only its own links (docs/decisions/product-apps.md): the Whombat app never opens a Home link or a Home
+ * sign-in callback, and the Home app reads its own (`incomingHome.ts`) and nothing of Whombat's. The other app's link
+ * is null, so it opens nothing.
  */
 import { splitBurrowPath } from '@whombat/client';
 import type { GoogleReturn } from '@whombat/client/managed';
@@ -19,10 +23,13 @@ import {
   parseSetupLink,
   type SetupLink,
 } from '@whombat/client/managed';
+import { type AppProduct, appForLinkPath } from '@whombat/protocol/session';
 import { isShareUrl } from '../data/shareInbox';
-import { type HomeLink, homeLinkOf } from '../navigation/homeLinks';
+import type { HomeLink } from '../navigation/homeLinks';
 import { type PushTap, parsePushTapUrl } from '../navigation/routes';
+import { PRODUCT } from '../product';
 import { connectReturnOf } from './connectReturn';
+import { HOME_APP_SCHEME, homeAppLink, homeAppUrl } from './incomingHome';
 
 export type IncomingLink =
   | { kind: 'setup'; link: SetupLink }
@@ -37,8 +44,8 @@ export type IncomingLink =
    */
   | { kind: 'connect'; back: GoogleReturn; entry: string }
   /**
-   * A Whombat Home's page or an owner's invite (`navigation/homeLinks.ts`): in the person's Whombat, or the Home-only
-   * pages when there is none. `app`: it came as the app's own `whombat://` address.
+   * A Whombat Home's page or an owner's invite (`navigation/homeLinks.ts`), in the Home app only. `app`: it came as the
+   * app's own address (`whombat-home://…`).
    */
   | { kind: 'home'; home: HomeLink; app: boolean };
 
@@ -73,11 +80,35 @@ function searchOf(url: string): string {
   return at < 0 ? '' : before.slice(at);
 }
 
-export function incomingLink(url: string, uiOrigins: readonly string[]): IncomingLink | null {
+/**
+ * Which app a link is for: Home's pages, invitations and sign-in callbacks (on the hosted app, or as either app's own
+ * address) are Home's, and the hosted app's Whombat paths Whombat's. Null for what neither opens, another host and
+ * notification taps. The Whombat app can hand a Home link it still gets to the browser or the Home app with it.
+ */
+export function linkProductOf(url: string, uiOrigins: readonly string[]): AppProduct | null {
+  const before = url.trim().split(/[?#]/)[0] ?? '';
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(before)?.[1]?.toLowerCase();
+  if (scheme === HOME_APP_SCHEME) return 'home';
+  let path: string;
+  if (scheme === 'whombat') path = `/${before.slice('whombat://'.length).replace(/^\/+/, '')}`;
+  else {
+    const at = uiPathOf(before, uiOrigins);
+    if (at === null) return null;
+    path = at;
+  }
+  return appForLinkPath(path.replace(/(.)\/+$/, '$1'));
+}
+
+export function incomingLink(
+  url: string,
+  uiOrigins: readonly string[],
+  product: AppProduct = PRODUCT,
+): IncomingLink | null {
+  if (product === 'home') return homeAppLink(url, uiOrigins);
+  // A home's page or invite is the Home app's: the Whombat app opens none.
+  if (linkProductOf(url, uiOrigins) === 'home') return null;
   const setup = parseSetupLink(url, uiOrigins);
   if (setup) return { kind: 'setup', link: setup };
-  const home = homeLinkOf(url, uiOrigins);
-  if (home) return { kind: 'home', ...home };
   const path = uiPathOf(url, uiOrigins);
   if (path === '/claim') return { kind: 'claim', card: parseClaimFragment(url) };
   if (!path) return null;
@@ -98,14 +129,25 @@ export type AppUrl =
   | { kind: 'link'; link: IncomingLink }
   | { kind: 'tap'; tap: PushTap };
 
-export function appUrl(url: string, uiOrigins: readonly string[]): AppUrl | null {
+/**
+ * What opened this app (`product`, the build's own by default), sorted; null for the other app's links and callbacks,
+ * which open nothing here.
+ */
+export function appUrl(
+  url: string,
+  uiOrigins: readonly string[],
+  product: AppProduct = PRODUCT,
+): AppUrl | null {
+  if (product === 'home') return homeAppUrl(url, uiOrigins);
   // The iPhone's share extension opening the app: the share screen opens on its own (ShareIntentBridge).
   if (isShareUrl(url)) return null;
+  // Home's sign-in callbacks and pages are never the Whombat app's, whatever they carry.
+  if (linkProductOf(url, uiOrigins) === 'home') return null;
   const magic = parseMagicLinkUrl(url, uiOrigins);
   if (magic) return { kind: 'magic', token: magic.token };
   const phone = parsePhoneSignInLink(url, uiOrigins);
   if (phone) return { kind: 'phone', link: phone };
-  const link = incomingLink(url, uiOrigins);
+  const link = incomingLink(url, uiOrigins, product);
   if (link) return { kind: 'link', link };
   const tap = parsePushTapUrl(url);
   return tap ? { kind: 'tap', tap } : null;

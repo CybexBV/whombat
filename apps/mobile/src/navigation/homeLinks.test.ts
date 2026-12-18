@@ -59,15 +59,17 @@ describe('a Whombat Home’s link', () => {
     expect(homeLinkOf('https://app.whombat.com/home/rooms', UI)).toBeNull();
   });
 
-  it('comes in as a link of its own, before burrow pages', () => {
-    expect(appUrl(`whombat://homebox/${BOX}`, UI)).toEqual({
+  it('comes in as a link of its own in the Home app, and opens nothing in the Whombat app', () => {
+    expect(appUrl(`whombat-home://homebox/${BOX}`, UI, 'home')).toEqual({
       kind: 'link',
       link: { kind: 'home', home: { to: 'box', box: BOX, page: 'home' }, app: true },
     });
-    expect(appUrl(`https://app.whombat.com/home/join#${AWAY}`, UI)).toEqual({
+    expect(appUrl(`https://app.whombat.com/home/join#${AWAY}`, UI, 'home')).toEqual({
       kind: 'link',
       link: { kind: 'home', home: { to: 'join', invite: AWAY }, app: false },
     });
+    expect(appUrl(`whombat://homebox/${BOX}`, UI, 'whombat')).toBeNull();
+    expect(appUrl(`https://app.whombat.com/home/join#${AWAY}`, UI, 'whombat')).toBeNull();
   });
 });
 

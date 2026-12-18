@@ -1,13 +1,18 @@
 /**
- * The phone's Account screen (docs/decisions/multi-box.md): what is the person's and not one box's, the same from a
- * Whombat's Settings and a home's: their email, Whombat Link's line (and on Android the account site for billing; an
- * iPhone shows no prices and no way to pay), your passkey (over the open Whombat, or the home's own session inside a
- * home's pages), and signing out.
+ * The phone's Account screen (docs/decisions/multi-box.md, docs/decisions/product-apps.md): what is the person's and not
+ * one box's, the same in both apps: their email, Whombat Link's line (and on Android the account site for billing; an
+ * iPhone shows no prices and no way to pay), your passkey (in the Whombat app over the open Whombat, in the Home app
+ * over the home's own session), and signing out.
  */
-import { accountPageWords, accountSiteUrl, homePlanLine, type LinkAccount } from '@whombat/client/managed';
-import { useEffect, useState } from 'react';
+import {
+  accountPageWords,
+  accountSiteUrl,
+  type ControlApi,
+  homePlanLine,
+  type LinkAccount,
+} from '@whombat/client/managed';
+import { type ComponentType, useEffect, useState } from 'react';
 import { Linking } from 'react-native';
-import { HomeAccountPasskeyCard } from '../homeBoxApp/AccountPasskeyPart';
 import { useI18n } from '../i18n';
 import { SettingsPage } from '../settings/SettingsPages';
 import { useSignOut } from '../settings/useSignOut';
@@ -17,7 +22,26 @@ import { useManaged } from './context';
 import { usePhoneFrame } from './phoneFrame';
 import { Card, LinkRow, Row } from './ui';
 import { OFFER_LINK } from './useReach';
-import { YourPasskeyCard } from './YourPasskey';
+
+/** Your passkey's card on the Account screen: the app's own, or none where it has nothing to set it up over. */
+type PasskeyCard = ComponentType<{ control: Pick<ControlApi, 'yourKey'>; managed: boolean }>;
+
+/**
+ * Expo inlines the build's product here, so each app's bundle carries only its own card: the Home app's sets your
+ * passkey up over the home's own session, the Whombat app's over the open Whombat (none without one).
+ */
+const AccountPasskeyCard: PasskeyCard =
+  process.env.EXPO_PUBLIC_WHOMBAT_PRODUCT === 'home'
+    ? ({ control }) => {
+        const { HomeAccountPasskeyCard } =
+          require('../homeBoxApp/AccountPasskeyPart') as typeof import('../homeBoxApp/AccountPasskeyPart');
+        return <HomeAccountPasskeyCard control={control} />;
+      }
+    : ({ managed }) => {
+        if (!managed) return null;
+        const { YourPasskeyCard } = require('./YourPasskey') as typeof import('./YourPasskey');
+        return <YourPasskeyCard />;
+      };
 
 export function AccountScreen() {
   const { rawLocale } = useI18n();
@@ -82,8 +106,7 @@ export function AccountScreen() {
           ) : null}
         </Card>
       ) : null}
-      {/* Over the open Whombat's session; inside a home's pages, over the home's own. */}
-      {managed ? <YourPasskeyCard /> : <HomeAccountPasskeyCard control={account.control} />}
+      <AccountPasskeyCard control={account.control} managed={managed !== null} />
       <Button label={words.signOut} variant="secondary" size="lg" busy={signOut.busy} onPress={signOut.ask} />
     </SettingsPage>
   );
