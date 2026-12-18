@@ -49,6 +49,7 @@ import {
   withBackupPrf,
   withoutPrfResults,
 } from './passkey-backup-key';
+import { type PersonalSignInScope, personalBoxAction, personalBoxKind } from './personal-passkey-scope';
 import { enrollPersonalPasskeyList, type PersonalSignIn, type PersonalSignInDeps } from './personal-passkeys';
 import { pinnedRecord, trustDecision } from './pin';
 import type { ApplianceRegistry, KnownAppliance, SyncStorage } from './registry';
@@ -536,6 +537,14 @@ export interface PasskeySignInDeps {
   openPersonalEnroll?: PersonalSignInDeps['openEnroll'];
   /** The Home boxes of a personal passkey's list: left out, each box is asked as a Whombat. */
   personalHome?: PersonalSignInDeps['home'];
+  /**
+   * Which app signs in (`personal-passkey-scope.ts`). The Home app lets its key in at no Whombat (only at one the
+   * person approved for an integration), the Whombat app at no Home box. Left out, as on the combined web, every box of
+   * the passkey's list is opened.
+   */
+  scope?: PersonalSignInScope;
+  /** The Whombats this device was let in to itself, by PeerId, besides the account's records. */
+  whombats?: readonly string[];
   /** What the screen says while it works. */
   onStep?(step: PasskeySignInStep, appliance?: { name: string | null }): void;
   now?: () => number;
@@ -603,6 +612,8 @@ export async function passkeySignIn(
             endpoint: { label: deps.endpoint.label, platform: deps.endpoint.platform },
             openEnroll: deps.openPersonalEnroll,
             ...(deps.personalHome && { home: deps.personalHome }),
+            ...(deps.scope && { scope: deps.scope }),
+            ...(deps.whombats && { whombats: deps.whombats }),
             onStep: () => deps.onStep?.('opening', { name: null }),
           });
           return { kind: 'personal', personal };
@@ -634,7 +645,10 @@ export async function passkeySignIn(
       if (!record || record.credentialId !== response.id) throw new PasskeyError('options_mismatch');
       const registry = deps.registryFor(session.account.accountId);
       const last = registry.get(registry.lastUsed() ?? '')?.peerId;
-      const peers = [...record.appliances].sort((a, b) => Number(b === last) - Number(a === last));
+      // Each of these opens as a Whombat through the account's directory: only where this app may.
+      const peers = [...record.appliances]
+        .filter((peer) => opensAsWhombat(deps, registry, peer))
+        .sort((a, b) => Number(b === last) - Number(a === last));
       const outcomes: PasskeySignInOutcome[] = new Array(peers.length);
       const directories = new Map<string, Promise<ApplianceSummary[]>>();
       const sharedDeps = {
@@ -676,7 +690,7 @@ export async function passkeySignIn(
     }
   }
   const named = response.response.userHandle ? parsePasskeyUserHandle(response.response.userHandle) : null;
-  if (!named) {
+  if (!named || !opensAsWhombat(deps, deps.registryFor(session.account.accountId), named)) {
     prf?.fill(0);
     return { kind: 'signed_in', session };
   }
@@ -686,6 +700,24 @@ export async function passkeySignIn(
     holdBackupKey(outcome.known.device, backupKeyInput(response.id, prf, named));
   else prf?.fill(0);
   return outcome;
+}
+
+/**
+ * Whether a sign-in with an account session may let this device in at `peer` as a Whombat: always without a scope, else
+ * only where the app's scope opens Whombats (`personal-passkey-scope.ts`).
+ */
+function opensAsWhombat(
+  deps: Pick<PasskeySignInDeps, 'scope' | 'whombats' | 'personalHome'>,
+  registry: Pick<ApplianceRegistry, 'list'>,
+  peer: string,
+): boolean {
+  if (!deps.scope) return true;
+  const kind = personalBoxKind(peer, {
+    knownHome: deps.personalHome?.known ?? [],
+    knownWhombats: [...registry.list().map((a) => a.peerId), ...(deps.whombats ?? [])],
+  });
+  const action = personalBoxAction(kind, deps.scope, peer);
+  return action === 'whombat' || action === 'whombat_then_home';
 }
 
 /** A directory entry of one of the session's organizations: by this device's record for `named`, else by identity. */

@@ -11,6 +11,7 @@
 import {
   AndroidDownload,
   type AppChannel,
+  androidDownloadFor,
   authApi,
   BillingRedirect,
   BillingView,
@@ -54,6 +55,7 @@ import {
   type PERSONAL_PASSKEY_RP_IDS,
   PersonalPasskeyList,
 } from '@whombat/protocol/session';
+import { type AppProduct, controlAppField } from './app-product';
 
 export { APPLIANCE_TERMS_VERSION, SUBSCRIPTION_TERMS_VERSION } from '@whombat/control-contracts';
 export type {
@@ -313,13 +315,23 @@ export interface ControlRequestOptions {
   signal?: AbortSignal;
 }
 
+/**
+ * Which app a request is for (`app-product.ts`). Left out or Whombat, the request is exactly what it always was; Home
+ * asks control for Home's own link, handoff or package.
+ */
+export interface ControlAppOptions {
+  app?: AppProduct;
+}
+
 export interface ControlApi {
   session(): Promise<ControlSession | null>;
   /** Emails a one-time sign-in link that opens `/auth/verify#token=…` (the hosted UI, or this app by its link). */
   /** `next`: the app path to continue to after sign-in; sent only when it passes `isSafeNext` (CT-48). */
   /** `code`: a held signup code, so an address without an account gets a link outside `open` mode (BL-33). */
-  requestSignInLink(email: string, next?: string, code?: string): Promise<void>;
-  verifySignIn(token: string): Promise<ControlSession>;
+  /** `app: 'home'`: the link opens Home's `/home/auth/verify#token=…` instead (`magic-link.ts`). */
+  requestSignInLink(email: string, next?: string, code?: string, options?: ControlAppOptions): Promise<void>;
+  /** Exchanges the link's token; the Home app says `app: 'home'` (control refuses a link asked for the other app). */
+  verifySignIn(token: string, options?: ControlAppOptions): Promise<ControlSession>;
   signOut(): Promise<void>;
   /**
    * A new cloud account has no organization yet: create one (the caller's). Refused with
@@ -391,19 +403,31 @@ export interface ControlApi {
    * “Updated to … on …” (AP-258). Null when control has no record of it (`release_not_found`), or is too old to say.
    */
   releaseSummary(release: string): Promise<ReleaseSummary | null>;
-  /** Phone sign-in by QR code (CT-190, AP-520): a one-time token for the QR code and the handoff to watch. */
-  createPhoneHandoff(): Promise<{ handoffId: string; token: string; expiresAt: string }>;
+  /**
+   * Phone sign-in by QR code (CT-190, AP-520): a one-time token for the QR code and the handoff to watch. With
+   * `app: 'home'` the handoff is for the Home app, whose QR code opens `/home/auth/phone` (`phoneSignInLink`).
+   */
+  createPhoneHandoff(
+    options?: ControlAppOptions,
+  ): Promise<{ handoffId: string; token: string; expiresAt: string }>;
   /** The handoff as its creator sees it (`not_found` once it is over). */
   phoneHandoff(handoffId: string): Promise<PhoneHandoffView>;
-  /** The phone: the QR code's token for its own cloud session (kept like `verifySignIn`'s), and the handoff. */
-  redeemPhoneHandoff(token: string): Promise<{ session: ControlSession; handoffId: string }>;
+  /**
+   * The phone: the QR code's token for its own cloud session (kept like `verifySignIn`'s), and the handoff. The Home
+   * app says `app: 'home'`, so control can hold the handoff to the app it was made for.
+   */
+  redeemPhoneHandoff(
+    token: string,
+    options?: ControlAppOptions,
+  ): Promise<{ session: ControlSession; handoffId: string }>;
   /** The phone: what the browser should do next (let a pairing request in, or nothing). */
   reportPhoneHandoff(handoffId: string, report: PhoneHandoffReport): Promise<void>;
   /**
    * The Android APK this control hands out (CT-191) on `channel` (none: Production); null when none is published or
-   * control is older.
+   * control is older. With `app: 'home'`, Home's package, and null unless control's answer says it is Home's: the Home
+   * app never takes Whombat's package, and the Whombat app never takes Home's (`androidDownloadOf`).
    */
-  androidDownload(channel?: AppChannel): Promise<AndroidDownload | null>;
+  androidDownload(channel?: AppChannel, options?: ControlAppOptions): Promise<AndroidDownload | null>;
   /**
    * Passkey sign-in, step 1 (PK-04, CT-283; public): a single-use challenge bound to this device's key (`endpoint`, its
    * PeerId) and control's nonce. The client recomputes the challenge before it is signed (`preparePasskeySignIn`).
@@ -719,15 +743,37 @@ function parsed<T>(
 
 /**
  * Where control names the Android app it hands out (`downloads.android`, public), for a reader outside this client: the
- * phone's update check that runs while the app isn't open.
+ * phone's update check that runs while the app isn't open. Home's adds `app=home`; that reader then checks the answer
+ * the way `androidDownloadOf` does.
  */
-export function androidDownloadUrl(baseUrl: string, channel: AppChannel = 'production'): string {
-  return `${baseUrl.replace(/\/+$/, '')}/v1${downloadsApi.android.path}${channelQuery(channel)}`;
+export function androidDownloadUrl(
+  baseUrl: string,
+  channel: AppChannel = 'production',
+  app?: AppProduct,
+): string {
+  return `${baseUrl.replace(/\/+$/, '')}/v1${downloadsApi.android.path}${downloadQuery(channel, app)}`;
 }
 
-/** Production is what control answers without a channel, so it sends none: the same URL as before the channels. */
-function channelQuery(channel: AppChannel | undefined): string {
-  return channel === 'beta' ? '?channel=beta' : '';
+/**
+ * Production is what control answers without a channel and Whombat without an app, so neither is sent: Whombat's URL is
+ * the same as before the channels.
+ */
+function downloadQuery(channel: AppChannel | undefined, app: AppProduct | undefined): string {
+  const query = new URLSearchParams({
+    ...(channel === 'beta' && { channel: 'beta' }),
+    ...controlAppField(app),
+  }).toString();
+  return query ? `?${query}` : '';
+}
+
+/**
+ * The package in control's `downloads.android` answer for `app`, or null: none published, a malformed answer, or one
+ * for the other app (`androidDownloadFor`). An answer that names no app is Whombat's (every control before Home's
+ * package), so the Home app never falls back to it.
+ */
+export function androidDownloadOf(body: unknown, app: AppProduct = 'whombat'): AndroidDownload | null {
+  const parsed = AndroidDownload.safeParse((body as { android?: unknown } | null | undefined)?.android);
+  return parsed.success ? androidDownloadFor(app, parsed.data) : null;
 }
 
 /** control over HTTPS. */
@@ -805,15 +851,22 @@ export function createHttpControl(
       }
     },
     /** Control mails `…/auth/verify#token=…&next=…` (a fragment, so the token never reaches server logs). */
-    async requestSignInLink(email, next = '/appliances', code) {
+    async requestSignInLink(email, next = '/appliances', code, options) {
       // Control refuses anything else (`SAFE_NEXT`); a path that doesn't pass is left out, not sent.
       const held = code === undefined ? null : formatSignupCode(code);
       await call(authApi.requestMagicLink, {
-        body: { email, ...(isSafeNext(next) && { next }), ...(held && { code: held }) },
+        body: {
+          email,
+          ...(isSafeNext(next) && { next }),
+          ...(held && { code: held }),
+          ...controlAppField(options?.app),
+        },
       });
     },
-    async verifySignIn(token) {
-      const s = await call<{ token: string } & ControlSession>(authApi.verify, { body: { token } });
+    async verifySignIn(token, options) {
+      const s = await call<{ token: string } & ControlSession>(authApi.verify, {
+        body: { token, ...controlAppField(options?.app) },
+      });
       await tokens.set(s.token);
       return toSession(s);
     },
@@ -941,9 +994,9 @@ export function createHttpControl(
         throw error;
       }
     },
-    async createPhoneHandoff() {
+    async createPhoneHandoff(options) {
       return call<{ handoffId: string; token: string; expiresAt: string }>(authApi.createPhoneHandoff, {
-        body: {},
+        body: { ...controlAppField(options?.app) },
       });
     },
     async phoneHandoff(handoffId) {
@@ -951,11 +1004,11 @@ export function createHttpControl(
       if (!r.success) throw new ControlError('unavailable', 'Whombat’s service didn’t answer.');
       return r.data;
     },
-    async redeemPhoneHandoff(token) {
+    async redeemPhoneHandoff(token, options) {
       const s = await call<{ token: string; handoffId: string } & ControlSession>(
         authApi.redeemPhoneHandoff,
         {
-          body: { token },
+          body: { token, ...controlAppField(options?.app) },
         },
       );
       await tokens.set(s.token);
@@ -964,19 +1017,18 @@ export function createHttpControl(
     async reportPhoneHandoff(handoffId, report) {
       await call(authApi.reportPhoneHandoff, { params: { handoffId }, body: report });
     },
-    async androidDownload(channel) {
+    async androidDownload(channel, options) {
       try {
         // No sign-in goes with it: a phone that reaches its Whombat directly asks this too, and it says nothing about
         // the person or the box.
         const r = await call<{ android?: unknown }>(
           {
             method: downloadsApi.android.method,
-            path: `${downloadsApi.android.path}${channelQuery(channel)}`,
+            path: `${downloadsApi.android.path}${downloadQuery(channel, options?.app)}`,
           },
           { anonymous: true },
         );
-        const a = AndroidDownload.safeParse(r?.android);
-        return a.success ? a.data : null;
+        return androidDownloadOf(r, options?.app);
       } catch (error) {
         if (error instanceof ControlError && error.code === 'not_found') return null;
         throw error;
