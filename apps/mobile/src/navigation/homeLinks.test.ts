@@ -1,20 +1,12 @@
 /**
- * Links to a Whombat Home: which links are one, where each opens in the Home app, and the hosted app's address the
- * Whombat app hands each on to.
+ * Links to a Whombat Home: which links are one (Home's front door, a home's pages, an invite), and the hosted app's
+ * address the Whombat app hands each on to.
  */
 
 import { homeInviteLink } from '@whombat/client/home-box-app';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { appUrl } from '../managed/incoming';
-import {
-  type HomeLink,
-  homeForwardUrl,
-  homeJoinAppUrl,
-  homeLinkOf,
-  homeLinkPath,
-  homeLinkWay,
-  homeOnlyStartOf,
-} from './homeLinks';
+import { type HomeLink, homeForwardUrl, homeLinkOf, homeLinkPath, homeOnlyStartOf } from './homeLinks';
 import { appUrlForPath } from './routes';
 
 const UI = ['https://app.whombat.com'];
@@ -54,11 +46,49 @@ describe('a Whombat Home’s link', () => {
     });
   });
 
+  it('names any page under a home: the Home app’s own, or the hosted page on the origin it came from', () => {
+    expect(
+      homeLinkOf(`https://app.whombat.com/homebox/${BOX}/dashboards/hb_abcdefghijklmnop?page=lights`, UI),
+    ).toEqual({
+      home: {
+        to: 'box',
+        box: BOX,
+        page: { at: 'dashboard', dashboard: 'hb_abcdefghijklmnop', page: 'lights' },
+      },
+      app: false,
+    });
+    expect(homeLinkOf(`https://APP.whombat.com/homebox/${BOX}/wall`, UI)?.home).toEqual({
+      to: 'web',
+      box: BOX,
+      path: `/homebox/${BOX}/wall`,
+      url: `https://app.whombat.com/homebox/${BOX}/wall`,
+    });
+    // The app's own address opens the hosted page on the app's first origin; without one there is nowhere to open it.
+    expect(homeLinkOf(`whombat://homebox/${BOX}/discover`, UI)?.home).toMatchObject({
+      to: 'web',
+      url: `https://app.whombat.com/homebox/${BOX}/discover`,
+    });
+    expect(homeLinkOf(`whombat://homebox/${BOX}/discover`, [])).toBeNull();
+  });
+
+  it('names Home’s own pages on the hosted app by their words, never as a home', () => {
+    for (const [path, home] of [
+      ['/homebox', { to: 'entry' }],
+      ['/homebox/', { to: 'entry' }],
+      ['/homebox?push=1', { to: 'entry' }],
+      ['/homebox/homes', { to: 'homes' }],
+      ['/homebox/welcome/', { to: 'welcome' }],
+      ['/homebox/add', { to: 'join', invite: null }],
+    ] as const)
+      expect(homeLinkOf(`https://app.whombat.com${path}`, UI)?.home, path).toEqual(home);
+  });
+
   it('is nothing else: another site, a key that is a path, another page', () => {
     expect(homeLinkOf(`https://evil.example/home/join#${AT_HOME}`, UI)).toBeNull();
     expect(homeLinkOf('whombat://homebox/..%2Fsettings', UI)).toBeNull();
-    expect(homeLinkOf(`whombat://homebox/${BOX}/rules`, UI)).toBeNull();
+    expect(homeLinkOf(`whombat://homebox/${BOX}/rooms/..%2Fsettings`, UI)).toBeNull();
     expect(homeLinkOf('https://app.whombat.com/home/rooms', UI)).toBeNull();
+    expect(homeLinkOf('https://app.whombat.com/homebox/homes/kitchen', UI)).toBeNull();
   });
 });
 
@@ -79,6 +109,13 @@ describe('where the Whombat app hands a Whombat Home link on', () => {
     expect(homeForwardUrl(`whombat://homebox/${BOX}/settings`, UI)).toBe(
       `https://app.whombat.com/homebox/${BOX}/settings`,
     );
+    expect(homeForwardUrl(`whombat://homebox/${BOX}/dashboards/hb_abcdefghijklmnop?page=2`, UI)).toBe(
+      `https://app.whombat.com/homebox/${BOX}/dashboards/hb_abcdefghijklmnop?page=%222%22`,
+    );
+    expect(homeForwardUrl(`whombat://homebox/${BOX}/wall`, UI)).toBe(
+      `https://app.whombat.com/homebox/${BOX}/wall`,
+    );
+    expect(homeForwardUrl('whombat://homebox/homes', UI)).toBe('https://app.whombat.com/homebox/homes');
     expect(homeForwardUrl(`whombat://home/join#${AT_HOME}`, UI)).toBe(
       `https://app.whombat.com/home/join#${encodeURIComponent(AT_HOME)}`,
     );
@@ -88,11 +125,19 @@ describe('where the Whombat app hands a Whombat Home link on', () => {
     expect(homeForwardUrl('whombat://home/join', UI)).toBe('https://app.whombat.com/home/join');
   });
 
+  it('leaves out what the app’s address carried that the page doesn’t read: a widget’s key stays on the phone', () => {
+    expect(homeForwardUrl(`whombat://homebox/${BOX}?widget=lights&key=${'k'.repeat(43)}&to=on`, UI)).toBe(
+      `https://app.whombat.com/homebox/${BOX}`,
+    );
+    expect(homeForwardUrl(`whombat://homebox/${BOX}/wall?key=${'k'.repeat(43)}#t=abc`, UI)).toBe(
+      `https://app.whombat.com/homebox/${BOX}/wall`,
+    );
+  });
+
   it('sends any other Home address of the app to Home’s start, carrying nothing', () => {
     for (const url of [
       'whombat://home',
       'whombat://home/room/kitchen',
-      `whombat://homebox/${BOX}/rules`,
       'whombat://home/auth/verify#token=abc',
       'whombat://homebox/..%2Fsettings',
     ])
@@ -131,36 +176,19 @@ describe('where a Whombat Home’s link opens', () => {
   const box: HomeLink = { to: 'box', box: BOX, page: 'people' };
   const invite: HomeLink = { to: 'join', invite: AWAY };
 
-  it('opens the Home box’s own pages over the Whombat shown now, never in it', () => {
-    const over = vi.fn(() => true);
-    expect(homeLinkWay({ home: box }, over)).toEqual({ way: 'over' });
-    expect(over).toHaveBeenCalledWith({ screen: 'box', box: BOX, page: 'people' });
-    homeLinkWay({ home: invite }, over);
-    expect(over).toHaveBeenLastCalledWith({ screen: 'add', invite: AWAY });
-  });
-
-  it('with no Whombat shown: the pages by themselves, at the box’s page or at Add a Whombat Home with the invite', () => {
-    const none = () => false;
-    expect(homeLinkWay({ home: box }, none)).toEqual({
-      way: 'homeOnly',
-      start: { screen: 'box', box: BOX, page: 'people' },
-    });
-    expect(homeLinkWay({ home: invite }, none)).toEqual({
-      way: 'homeOnly',
-      start: { screen: 'add', invite: AWAY },
-    });
+  it('in the Home app: the home’s page over its Home page, or Add a Whombat Home with the invite', () => {
+    expect(homeOnlyStartOf(box)).toEqual({ screen: 'box', box: BOX, page: 'people' });
+    expect(homeOnlyStartOf(invite)).toEqual({ screen: 'add', invite: AWAY });
     expect(homeOnlyStartOf({ to: 'box', box: BOX, page: 'home' })).toEqual({ screen: 'box', box: BOX });
     expect(homeOnlyStartOf({ to: 'join', invite: null })).toEqual({ screen: 'add' });
   });
 
-  it('in a Whombat, the path opens the same page, the invite filled in', () => {
+  it('in the Whombat app, the path is the same page’s app address, the invite filled in', () => {
     expect(appUrlForPath(homeLinkPath(box))).toBe(`whombat://homebox/${BOX}/people`);
+    expect(appUrlForPath(`/homebox/${BOX}/rooms/kitchen`)).toBe(`whombat://homebox/${BOX}/rooms/kitchen`);
     expect(appUrlForPath(homeLinkPath(invite))).toBe(
       `whombat://home/join?invite=${encodeURIComponent(AWAY)}`,
     );
     expect(appUrlForPath(homeLinkPath({ to: 'join', invite: null }))).toBe('whombat://home/join');
-    // The app's own address, as the navigator of a Whombat shown now reads it: no fragment.
-    expect(homeJoinAppUrl(`whombat://home/join#${AT_HOME}`)).toBe(`whombat://home/join?invite=${AT_HOME}`);
-    expect(homeJoinAppUrl(`whombat://homebox/${BOX}`)).toBe(`whombat://homebox/${BOX}`);
   });
 });

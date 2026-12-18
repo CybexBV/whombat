@@ -105,20 +105,30 @@ describe('the Home app', () => {
     });
   });
 
-  it('never reads the web app’s own /homebox pages as a home', () => {
-    expect(incomingLink(`${ORIGIN}/homebox/add`, UI, 'home')).toEqual({
-      kind: 'home',
-      home: { to: 'join', invite: null },
-      app: false,
+  it('reads Home’s own /homebox pages by their words, never as a home', () => {
+    const home = (url: string) => {
+      const got = appUrl(url, UI, 'home');
+      return got?.kind === 'link' && got.link.kind === 'home' ? got.link.home : null;
+    };
+    expect(home(`${ORIGIN}/homebox/add`)).toEqual({ to: 'join', invite: null });
+    for (const url of [`${ORIGIN}/homebox`, `${ORIGIN}/homebox/`, 'whombat-home://homebox'])
+      expect(home(url), url).toEqual({ to: 'entry' });
+    expect(home(`${ORIGIN}/homebox/homes`)).toEqual({ to: 'homes' });
+    expect(home('whombat-home://homebox/welcome')).toEqual({ to: 'welcome' });
+  });
+
+  it('opens every page under a home under its own scheme too, the hosted-only ones on the hosted app', () => {
+    expect(homeAppUrl(`whombat-home://homebox/${HOME_KEY}/rooms/kitchen`, UI)).toEqual({
+      kind: 'link',
+      link: {
+        kind: 'home',
+        home: { to: 'box', box: HOME_KEY, page: { at: 'room', room: 'kitchen' } },
+        app: true,
+      },
     });
-    for (const url of [
-      `${ORIGIN}/homebox`,
-      `${ORIGIN}/homebox/`,
-      `${ORIGIN}/homebox/homes`,
-      `${ORIGIN}/homebox/welcome`,
-      'whombat-home://homebox/welcome',
-    ])
-      expect(appUrl(url, UI, 'home')).toBeNull();
+    expect(homeAppUrl(`whombat-home://homebox/${HOME_KEY}/wall`, UI)).toMatchObject({
+      link: { home: { to: 'web', url: `${ORIGIN}/homebox/${HOME_KEY}/wall` } },
+    });
   });
 
   it('opens a tapped notification under either scheme', () => {

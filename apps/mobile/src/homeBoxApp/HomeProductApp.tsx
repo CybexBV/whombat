@@ -6,8 +6,10 @@
  * mails to Home, the computer's sign-in code or your passkey, which lets this phone in at your homes only. Signed in,
  * the first screen lists the homes of the account's Whombat Link too: an unclaimed one is claimed at its own address,
  * and a Home box's code of eight letters adds one to the account first; only Home boxes, never a Whombat. Links and
- * tapped notifications open a home's pages, from a cold start or while the app runs; Whombat's links open nothing
- * here. The pop-up for a newer app is Home's own. Presence and the widget's taps are App.tsx's.
+ * tapped notifications open a home's pages where the link says (a dashboard and its page, a room, an alert, …), from a
+ * cold start or while the app runs; Home's front door leaves the app as it is, its list and welcome open the first
+ * screen, and a page only the hosted app has (the wall screen) opens there in the app's own browser. Whombat's links
+ * open nothing here. The pop-up for a newer app is Home's own. Presence and the widget's taps are App.tsx's.
  */
 import type { OwnHomeBox } from '@whombat/client/home-box-app';
 import {
@@ -31,7 +33,7 @@ import { documentTextFile } from '../managed/expoStores';
 import { HomeOnlyPages } from '../managed/HomeOnlyPages';
 import { lastHomeStart, useOnlyHomesStart } from '../managed/homeStart';
 import { appUrl } from '../managed/incoming';
-import { keepPhoneLastBoxIn } from '../managed/lastBox';
+import { keepPhoneLastBoxIn, notePhoneLastBox } from '../managed/lastBox';
 import { PhoneProgressScreen } from '../managed/PhoneSignInScreens';
 import { PASSKEYS } from '../managed/passkeyEnv';
 import { type PhoneFrame, PhoneFrameContext } from '../managed/phoneFrame';
@@ -55,10 +57,14 @@ import {
   type HomeView,
   homeAccountLine,
   homeAppUrlOf,
+  linkedHomeView,
+  listedHomeView,
+  openedHomeView,
   WELCOME,
 } from './homeEntry';
 import { ownHomesFromLink, useHomeLinkAccount } from './homeLinkAccount';
 import type { HomeOnlyStart } from './homeOnly';
+import { openHomeWebPage } from './homeWebPage';
 import { nativeHomeDevice } from './native';
 import { holdHomePhoneTap, homeBoxOfPhoneTap } from './notify';
 import { holdPhoneHome, tidyPhoneHome } from './phoneHomes';
@@ -218,8 +224,10 @@ export function HomeProductApp() {
   const open = useCallback((at: HomeOnlyStart) => {
     setSignIn(null);
     setAccountOpen(false);
-    setView({ name: 'homes', start: at });
+    setView((now) => openedHomeView(now, at));
   }, []);
+  /** Links opened so far: a link opens its page afresh, also when those pages already show. */
+  const links = useRef(0);
   const startPhone = useCallback((link: PhoneSignInLink) => {
     setPhone((p) => ({ link, attempt: (p?.attempt ?? 0) + 1, error: null }));
   }, []);
@@ -234,7 +242,19 @@ export function HomeProductApp() {
         setVerifyError(null);
         setVerifying(got.token);
       } else if (got.kind === 'phone') startPhone(got.link);
-      else if (got.kind === 'home') open(got.start);
+      else if (got.kind === 'home') {
+        setSignIn(null);
+        setAccountOpen(false);
+        setView(linkedHomeView(got.start, ++links.current));
+      } else if (got.kind === 'list') {
+        // Home's list and its welcome are the first screen, which the next start opens too.
+        notePhoneLastBox(null);
+        setSignIn(null);
+        setAccountOpen(false);
+        setView(listedHomeView());
+      } else if (got.kind === 'web') openHomeWebPage(got.url);
+      // Home's front door: the app as it is, or where it starts.
+      else if (got.kind === 'entry') return;
       else {
         const { tap } = got;
         // A message from one of this phone's homes opens that home, where the tap waits for its pages.
@@ -444,6 +464,7 @@ export function HomeProductApp() {
     if (view.name === 'homes')
       return (
         <HomeOnlyPages
+          key={view.link ?? 0}
           start={view.start}
           control={signedIn ? env.control : null}
           name={signedIn ? (cloud.account.name ?? null) : null}
