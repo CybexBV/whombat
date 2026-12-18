@@ -3,10 +3,10 @@
  * A Mac's screen step from the apps (Whombat macos-servers.md): the Mac's password goes with `account.set`'s request and
  * nowhere else. TanStack keeps a mutation's variables in its cache after it settles, so the account rides sealed.
  */
-import { onlineManager, QueryClient } from '@tanstack/react-query';
-import { act, renderHook } from '@testing-library/react';
+import { notifyManager, onlineManager, QueryClient } from '@tanstack/react-query';
+import { act, cleanup, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WhombatClientProvider } from '../react/context';
 import { BURROW } from '../test/fixtures';
 import { drivenRealtime, fakeClient } from '../test/session';
@@ -46,6 +46,12 @@ function setup() {
 }
 
 describe('useHostScreenStep', () => {
+  afterEach(async () => {
+    // The mutation promise resolves before TanStack notifies React. Finish those updates while jsdom is alive.
+    await act(() => new Promise<void>((resolve) => notifyManager.schedule(resolve)));
+    cleanup();
+  });
+
   it('sends the Mac’s password once and keeps it nowhere after the call', async () => {
     const { wrapper, queryClient, bodies } = setup();
     const { result } = renderHook(() => useHostScreenStep(BURROW, MAC_SERVER, 'studio'), { wrapper });
