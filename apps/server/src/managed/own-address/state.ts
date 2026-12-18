@@ -14,7 +14,9 @@
  *   pair, until the manager's date (`leaving.until`) or the manager drops it; then it stops answering there (`onHosts`);
  * - reads the certificate watch every `OWN_ADDRESS_CT_POLL_S` and keeps what is foreign for any host it answers at;
  * - keeps the owner's switch, and says which door classes the box takes: none without a label, `acme` with one, and
- *   `web` too while a certificate is served, the switch is on and browsers may open it (`webOpen`).
+ *   `web` too while a certificate is served, the switch is on and browsers may open it (`webOpen`); and whether it
+ *   takes open streams (`takesOpen`, docs/decisions/open-route.md): while the switch is on and browsers may open it,
+ *   certificate or not, since the open route needs no TLS on the box.
  *
  * Whenever what it takes changes, `onChange` tells the relay client, which declares it anew. Everything a person is
  * sent to (the screen, device links, the claim link, HTTPS addresses) names the current host only.
@@ -585,8 +587,17 @@ export class OwnAddressService {
     return this.webHosts().length && this.reach && this.webOpen() ? ['web', 'acme'] : ['acme'];
   }
 
+  /**
+   * Whether the box takes open streams (visitors who reach it through the relay by its PeerId), its ticket aside: the
+   * owner's switch for reaching it from anywhere covers them as it covers the door, and so does a door shut to browsers.
+   * No certificate is needed: nothing ends TLS on the box for them.
+   */
+  takesOpen(): boolean {
+    return this.reach && this.webOpen();
+  }
+
   private changed(): void {
-    const accepts = this.accepts().join(',');
+    const accepts = `${this.accepts().join(',')}${this.takesOpen() ? '+open' : ''}`;
     const label = this.label();
     const fresh = label !== this.lastLabel;
     if (accepts === this.lastAccepts && !fresh) return;

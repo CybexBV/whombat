@@ -25,6 +25,9 @@ Whombat Team.
   changes it and Settings doesn’t show it: people open their Whombat at app.whombat.com. Its direct way in from the
   internet is on unless it was switched off (`ownAddress.reach.set`); off, only the apps, the home network and
   Tailscale reach it.
+  Away from home, devices can also reach it through Whombat’s relay, which finds the box by its id instead of its own
+  address; it is end-to-end encrypted like every way in, lets in no more than that address does, and the same switch
+  turns it off. While it is on, new device links and invitations open on app.whombat.com.
 - Email: through Whombat Link, or through the person’s own mail server (Email under Network and access).
 - Updates: it looks for a newer version every hour. Production gets tested versions; Beta gets new ones first.
   “Ask before updating” makes each update wait for the owner’s yes. “When to update” sets the hours it may install.

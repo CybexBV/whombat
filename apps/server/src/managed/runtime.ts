@@ -44,6 +44,7 @@ import { RemoteHelpService, remoteHelpPasskeys, supportFor } from './remote-help
 import { SessionUploads } from './resources';
 import { type SessionLimits, SessionRegistry } from './session/registry';
 import type { RelayStatus } from './session/relay-client';
+import { SessionRouteCounts, setSessionRouteCountsFor } from './session/route-counts';
 import { bestWayPage } from './trust';
 import { TrustService } from './trust-service';
 import { ensureBoxVapid } from './vapid';
@@ -121,6 +122,13 @@ export class ManagedRuntime {
   /** The relay connection's state (the session endpoint sets it; `stopped` without one). */
   relayStatus: () => RelayStatus = () => 'stopped';
   /**
+   * The relay worker where the box takes open streams now (`Welcome.openRelay`, docs/decisions/open-route.md); null
+   * while it takes none. The session endpoint sets it.
+   */
+  openRelay: () => string | null = () => null;
+  /** Sessions opened per way in and per app build, for knowing when the own address goes unused. */
+  readonly routeCounts: SessionRouteCounts;
+  /**
    * The direct ways (direct-connection.md DC-12) and Tailscale (DC-13): the boot sets them; null where no boot did
    * (tests that build a runtime alone).
    */
@@ -149,6 +157,8 @@ export class ManagedRuntime {
     this.registeredAtControl = registeredAtControl(config);
     this.manager = options.manager;
     this.counters = new RuntimeCounters(services.clock);
+    this.routeCounts = new SessionRouteCounts(services.log, () => services.clock().getTime());
+    setSessionRouteCountsFor(services, this.routeCounts);
     this.link = new LinkService({
       services,
       manager: options.manager,
@@ -416,6 +426,7 @@ export class ManagedRuntime {
         .catch((err) => this.services.log.warn({ err: String(err) }, 'diagnostics sweep failed'));
     }, 5 * 60_000);
     this.timer.unref?.();
+    this.routeCounts.start();
     void this.trust.reportPending();
   }
 
@@ -522,6 +533,7 @@ export class ManagedRuntime {
     await this.feedbackDrop.close();
     if (this.services.feedback.drop === this.feedbackDrop) this.services.feedback.drop = null;
     if (this.timer) clearInterval(this.timer);
+    this.routeCounts.stop();
     if (this.quarantineTimer) clearInterval(this.quarantineTimer);
     this.offBurrows?.();
     this.offBurrows = null;

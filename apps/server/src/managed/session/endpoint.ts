@@ -15,6 +15,11 @@
  * socket (`OwnAddressDoor`); its sessions are direct sessions on the `door` network. Their unenrolled ones are admitted
  * apart from the local network's and Tailscale's, once their hello is read (`SessionRegistry.attach`): a visitor on
  * the internet never holds a place the person at home needs.
+ *
+ * The open route (docs/decisions/open-route.md) is the door without TLS: while the box's ticket carries its PeerId, the
+ * relay hands it clients that named it by that PeerId without a ticket. The relay client admits them within the door's
+ * budget (`OwnAddressDoor`), the own address's listener within its limits per visitor address (`acceptOpen`), and they
+ * become door sessions (`door: 'open'`) under every rule a visitor at the door has.
  */
 import { OWN_ADDRESS_ACME_SOCKET } from '@whombat/control-contracts/local';
 import { bytesToHex } from '@whombat/core';
@@ -121,6 +126,12 @@ export class SessionEndpoint {
             accepts: () => own.accepts(),
             web: (stream, src) => this.ownAddress?.acceptDoor(stream, src),
             webOpen: () => own.webOpen(),
+            // Open streams for this box only, while the person lets visitors reach it from anywhere.
+            takesOpen: (pid) => pid === runtime.trust.appliancePeerId && own.takesOpen(),
+            open: (stream, open) => {
+              if (this.ownAddress) this.ownAddress.acceptOpen(stream, open);
+              else open.refuse('busy');
+            },
             acmeSocket: ownAddress?.acmeSocket ?? OWN_ADDRESS_ACME_SOCKET,
             log: runtime.services.log,
           })
@@ -188,7 +199,9 @@ export class SessionEndpoint {
       { recordSeen: false },
     );
     const unenrolled = !identity.endpoint && !identity.revoked;
+    // An open stream is a visitor at the door in every rule: its places, its claim link, its limits.
     const door = meta.network === 'door';
+    const open = door && meta.door === 'open';
     const peer = peerKey(meta.remote);
     if (unenrolled && !door && (this.unenrolledPeers.get(peer) ?? 0) >= UNENROLLED_DIRECT_PER_PEER) {
       await this.refuse(channel, {
@@ -206,8 +219,10 @@ export class SessionEndpoint {
         tls: meta.tls,
         page:
           meta.origin === null ? null : { origin: meta.origin, secureContext: meta.secureContext === true },
-        // The host it arrived at on the own address: box passkeys there belong to that host.
-        ...(door ? { host: meta.local } : {}),
+        // The host it arrived at on the own address: box passkeys there belong to that host. An open stream arrived at
+        // none.
+        ...(door && !open ? { host: meta.local } : {}),
+        ...(open ? { door: 'open' as const } : {}),
       },
       ...(door ? { doorPeer: peer } : {}),
     });
@@ -255,6 +270,9 @@ export class SessionEndpoint {
   start(): void {
     this.relay.start();
     this.runtime.relayStatus = () => this.relay.status;
+    // While the box takes open streams: its welcome names the relay worker, and its links open on the hosted app.
+    this.runtime.openRelay = () => this.relay.openRelayUrl();
+    this.runtime.trust.openRoute = () => this.relay.declaresOpen();
   }
 
   /** Closes the relay connection (Whombat Link stopped running, whombat-link.md LNK-05); `start` opens it again. */

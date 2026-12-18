@@ -54,4 +54,20 @@ describe('arrivalHost', () => {
     expect(arrivalHost({ via: 'relay' })).toBeNull();
     expect(arrivalHost(undefined)).toBeNull();
   });
+
+  it('is nothing for an open stream, which named no host, whatever its page says', () => {
+    const open = (origin: string): SessionTransport => ({
+      via: 'direct',
+      network: 'door',
+      tls: false,
+      page: { origin, secureContext: true },
+      door: 'open',
+    });
+    expect(arrivalHost(open('https://app.whombat.com'))).toBeNull();
+    expect(arrivalHost(open(`https://${HOST}`))).toBeNull();
+    expect(arrivalHost({ via: 'direct', network: 'door', tls: false, page: null, door: 'open' })).toBeNull();
+    // Its passkeys are the hosted app's, as for a door session from there, and never the box's own page's.
+    expect(stepUpPasskeysHere(open('https://app.whombat.test'), HOSTED, [HOST])).toBe('hosted');
+    expect(stepUpPasskeysHere(open(`https://${HOST}`), HOSTED, [HOST])).toBeNull();
+  });
 });

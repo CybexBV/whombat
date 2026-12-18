@@ -41,7 +41,9 @@ import { TrustLocalClaim } from './trust-local-claim';
 export abstract class TrustPairing extends TrustLocalClaim {
   /**
    * The link for a secret the box made (contracts `localLinkFor`, CT-1304; HE-S212): the box's page on its direct ways,
-   * best first; undefined while it has none (no local-network address, Tailscale off).
+   * best first; undefined while it has none (no local-network address, Tailscale off). While the box takes open streams
+   * the link opens on the hosted app instead, which reaches the box by its PeerId; the ways and the own address stay in
+   * it for every app that reads them (docs/decisions/open-route.md).
    */
   localLink(kind: LocalLinkKind, secret: string): string | undefined {
     const routes = this.ways();
@@ -50,7 +52,14 @@ export abstract class TrustPairing extends TrustLocalClaim {
     const own = host ? `https://${host}/` : null;
     if (!routes.length && !own) return undefined;
     try {
-      return localLinkFor({ kind, appliance: this.appliancePeerId, secret, routes: [...routes], own });
+      return localLinkFor({
+        kind,
+        appliance: this.appliancePeerId,
+        secret,
+        routes: [...routes],
+        own,
+        ...(this.openRoute() ? { hosted: true } : {}),
+      });
     } catch (err) {
       this.services.log.warn({ err: String(err), kind }, 'link: the box’s ways don’t make a link');
       return undefined;

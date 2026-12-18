@@ -7,12 +7,16 @@
  *
  * Each class has its own budget at once (`DOOR_BUDGETS`), apart from app sessions; past it the relay is told `refuse`
  * and closes the visitor's connection.
+ *
+ * Open streams (docs/decisions/open-route.md), a client that named the box by its PeerId without a ticket, are visitors
+ * at this door too: they spend the `web` budget and go to the same listener, which runs them under the door's rules.
  */
 import { connect } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { OWN_ADDRESS_ACME_CONNECTIONS_MAX } from '@whombat/control-contracts/local';
 import type { RelayDoorClass } from '@whombat/protocol/relay';
-import type { RelayDoorPort } from '../relay/client';
+import type { ByteStream } from '@whombat/secure-channel';
+import type { RelayDoorPort, RelayOpenStream } from '../relay/client';
 import type { BoxLinkLogger } from '../types';
 
 /** Door streams open at once, per class. */
@@ -30,15 +34,34 @@ export interface OwnAddressDoorOptions {
   webOpen(): boolean;
   /** The manager's ACME socket. */
   acmeSocket: string;
+  /**
+   * Whether the box takes open streams with its ticket's `pid` (its own PeerId, and visitors let in). Absent: never.
+   */
+  takesOpen?(pid: string): boolean;
+  /** An open stream for the listener, run like a visitor's session at the door. */
+  open?(stream: ByteStream, open: RelayOpenStream): void;
   log: BoxLinkLogger;
   budgets?: Readonly<Record<RelayDoorClass, number>>;
 }
 
 export class OwnAddressDoor implements RelayDoorPort {
   private readonly open: Record<RelayDoorClass, number> = { web: 0, acme: 0 };
-  readonly stats = { web: 0, acme: 0, refused: 0, acmeFailures: 0 };
+  readonly stats = { web: 0, acme: 0, open: 0, refused: 0, acmeFailures: 0 };
+  /** Only with a listener for them: without one the relay client declares no `open`. */
+  readonly onOpenStream?: (stream: ByteStream, open: RelayOpenStream) => void;
 
-  constructor(private readonly options: OwnAddressDoorOptions) {}
+  constructor(private readonly options: OwnAddressDoorOptions) {
+    const open = options.open;
+    if (open)
+      this.onOpenStream = (stream, meta) => {
+        this.stats.open += 1;
+        open(stream, meta);
+      };
+  }
+
+  takesOpen(pid: string): boolean {
+    return this.options.takesOpen?.(pid) ?? false;
+  }
 
   accepts(): readonly RelayDoorClass[] {
     return this.options.accepts();

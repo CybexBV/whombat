@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Services } from '../services';
 import { RootSocket } from './root-socket';
+import { SessionRouteCounts, setSessionRouteCountsFor } from './session/route-counts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -94,5 +95,17 @@ describe('the root socket', () => {
     expect((await ask(path, 'POST', '/feedback/reports/fbr_one/redact', '{}')).status).toBe(404);
     expect((await ask(path, 'GET', '/feedback/other')).status).toBe(404);
     expect((await ask(path, 'GET', '/vault/items')).status).toBe(404);
+  });
+
+  it('says how many sessions opened per way in, without anything about who', async () => {
+    const path = await open();
+    expect((await ask(path, 'GET', '/sessions/routes')).status).toBe(404);
+    const counts = new SessionRouteCounts({ info() {} });
+    counts.opened('open', { platform: 'web', build: '3.359.0' });
+    setSessionRouteCountsFor(services, counts);
+    const got = await ask(path, 'GET', '/sessions/routes');
+    expect(got.status).toBe(200);
+    expect(got.body).toMatchObject({ today: { routes: { open: 1, door: 0 } }, lastDay: null });
+    expect((await ask(path, 'POST', '/sessions/routes')).status).toBe(405);
   });
 });

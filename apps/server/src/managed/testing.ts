@@ -477,11 +477,17 @@ export class FakeManager implements ManagerPort {
   }
   /** The own-address label control signs into the tickets (`lbl`); null: none, as before contracts 4.3. */
   ticketLabel: string | null = null;
+  /** The box's PeerId control signs into the tickets (`pid`) while the open route is on; null: none. */
+  ticketPeerId: string | null = null;
   async ticket(cls: 'interactive' | 'bulk'): Promise<AdmissionTicket> {
     this.tickets++;
     this.classes.push(cls);
-    const payload = this.ticketLabel
-      ? Buffer.from(JSON.stringify({ lbl: this.ticketLabel })).toString('base64url')
+    const claims = {
+      ...(this.ticketLabel ? { lbl: this.ticketLabel } : {}),
+      ...(this.ticketPeerId ? { pid: this.ticketPeerId } : {}),
+    };
+    const payload = Object.keys(claims).length
+      ? Buffer.from(JSON.stringify(claims)).toString('base64url')
       : 'bbbbbbbb';
     return {
       ticket: `aaaaaaaaaaaaaaaa.${payload}.c${this.tickets}`,

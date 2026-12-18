@@ -618,6 +618,31 @@ describe('the owner’s switch and the certificate watch', () => {
     }
   });
 
+  it('opens device and invitation links on the hosted app while the box takes the open route, and keeps the screen’s', async () => {
+    const trust = m.runtime.trust;
+    const ways = trust.ways;
+    const openRoute = trust.openRoute;
+    const shown = trust.ceremony.consoleState()?.url;
+    try {
+      trust.ways = () => [LAN_WAY];
+      expect(trust.localLink('device', 'secret-of-a-device-link')).toMatch(new RegExp(`^${ORIGIN}/`));
+      trust.openRoute = () => true;
+      for (const kind of ['device', 'invite'] as const) {
+        const link = trust.localLink(kind, 'secret-of-a-device-link') ?? '';
+        expect(link.startsWith('https://app.whombat.com/')).toBe(true);
+        // Every app that reads the ways still finds them in it, the own address too.
+        expect(link).toContain(`p=${trust.appliancePeerId}`);
+        expect(link).toContain(`o=${ORIGIN}/`);
+        expect(link).toContain(LAN_WAY.web);
+      }
+      // The claim link on the box's screen stays the box's own page.
+      expect(trust.ceremony.consoleState()?.url).toBe(shown);
+    } finally {
+      trust.ways = ways;
+      trust.openRoute = openRoute;
+    }
+  });
+
   it('calls a certificate foreign only when its key is neither served nor ordered', async () => {
     m.manager.ownAddressWatch = ct(
       [
