@@ -56,7 +56,7 @@ vi.mock('./notify', () => ({
 vi.mock('./network', () => ({ currentHomeNetwork: () => null, subscribeHomeNetwork: () => () => {} }));
 vi.mock('../../modules/whombat-live', () => ({ WhombatLive: { clearHomeWidget: vi.fn(async () => {}) } }));
 vi.mock('../managed/lastBox', () => ({ notePhoneLastBox: vi.fn() }));
-vi.mock('../navigation/hooks', () => ({ useAppNavigation: () => ({ navigate: vi.fn() }) }));
+vi.mock('../navigation/appNavigation', () => ({ useAppNavigation: () => ({ navigate: vi.fn() }) }));
 vi.mock('../i18n', () => ({ useI18n: () => ({ rawLocale: 'en' }) }));
 // The demo phone keeps the fake's home.
 vi.mock('./entries', async () => {
