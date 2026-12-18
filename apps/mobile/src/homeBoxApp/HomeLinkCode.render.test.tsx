@@ -106,7 +106,9 @@ describe('a Home box’s code of eight letters', () => {
   it('asks an Android phone that isn’t signed in to sign in first, then takes the code here', async () => {
     const { screen, calls, press } = await draw({ control: null });
     const texts = screen.texts().join('\n');
-    expect(texts).toContain(HOME_LINK_EN['homeLink.sub']);
+    // No field yet: the lead says the code goes in after signing in.
+    expect(texts).toContain(HOME_LINK_EN['homeLink.subSignIn']);
+    expect(texts).not.toContain(HOME_LINK_EN['homeLink.sub']);
     expect(texts).toContain(HOME_LINK_EN['homeLink.signInFirst']);
     expect(texts).not.toContain(ADD_PAGE);
     expect(screen.all('TextInput')).toHaveLength(0);
@@ -183,6 +185,7 @@ describe('a Home box’s code of eight letters', () => {
   it('speaks Dutch on Android and on the iPhone', async () => {
     const android = (await draw({ control: null, locale: 'nl' })).screen.texts().join('\n');
     expect(android).toContain(HOME_LINK_NL['homeLink.title']);
+    expect(android).toContain(HOME_LINK_NL['homeLink.subSignIn']);
     expect(android).toContain(HOME_LINK_NL['homeLink.signInFirst']);
     const iphone = (await draw({ control: null, offerLink: false, locale: 'nl' })).screen.texts().join('\n');
     expect(iphone).toContain(ADD_PAGE);
