@@ -339,6 +339,25 @@ describe('a home’s push without a preview', () => {
   const office = 'BCDEFGHIJKLMNOPQRSTUVW';
   const boxProblem = { kind: 'backup', ref: 'r40', from: linden, preview: false };
 
+  it.each(['en', 'nl'])('handles older per-kind pushes and explicit previews in %s', async (language) => {
+    const w = worker(`/sw.js?lang=${language}`);
+    const icon = '/assets/penny-idle-160-1a2b3c4d.webp';
+    await w.message({ type: 'whombats', names: { [office]: 'Office' }, icons: { [office]: icon } });
+    await w.message({ type: 'homes', homes: [linden] });
+    for (const kind of ['backup', 'security', 'run', 'update'] as const) {
+      const alert = { title: 'Whombat', body: pushText()[kind], kind, ref: kind };
+      await w.push({ ...alert, from: linden });
+      await w.push({ ...alert, from: office });
+      // A real preview can happen to say the same words as an old generic push.
+      await w.push({ ...alert, from: office, preview: true });
+      expect(w.shown.slice(-3).map((s) => [s.title, s.options.body, s.options.icon])).toEqual([
+        ['Whombat Home', homePushText(language)[kind], '/home-icon-192.png'],
+        ['Whombat', pushText(language)[kind], '/icon-192.png'],
+        ['Office · Whombat', alert.body, icon],
+      ]);
+    }
+  });
+
   it('says a home’s words with the house, never “your Whombat”, with one box too', async () => {
     const w = worker();
     await w.message({ type: 'homes', homes: [linden] });

@@ -20,3 +20,4 @@
 - After adding a Whombat, you can open your account even while it checks your passkey.
 - [Home] Device readings and energy use keep updating after you open a room.
 - [Home] Your list of homes shows when the open home is connected. You can add another home straight from the list.
+- [Whombat and Home] With previews off, browser alerts hide your Whombat’s name and picture and use your language.

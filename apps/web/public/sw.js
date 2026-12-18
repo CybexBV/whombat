@@ -303,8 +303,14 @@ async function currentLanguage() {
 
 /** Whether a push carries no preview: its own flag, else control's fixed text from before the flag. */
 function withoutPreview(payload, title, body) {
-  if (payload.preview === false || payload.generic === true) return true;
-  return !title || (title === CONTROL_GENERIC.title && body === CONTROL_GENERIC.body);
+  if (!title || payload.preview === false || payload.generic === true) return true;
+  if (payload.preview === true) return false;
+  // Older senders used either one fixed fallback or the fixed English line for that kind.
+  return (
+    title === CONTROL_GENERIC.title &&
+    (body === CONTROL_GENERIC.body ||
+      (Object.hasOwn(GENERIC_TEXT, payload.kind) && body === GENERIC_TEXT[payload.kind]))
+  );
 }
 
 /** What a managed push says: its preview, else “Whombat” and the kind's line. */
@@ -345,8 +351,7 @@ async function showManaged(payload) {
     body = kind !== 'title' && Object.hasOwn(lines, kind) ? lines[kind] : lines.generic;
     icon = HOME_ICON;
   }
-  // Which box it is from (a Whombat: its name and agent's picture; a home: its name and the house) only where previews
-  // show: without one, nothing says it.
+  // Only a preview may show the Whombat name and agent picture alongside the sender.
   if (from && preview) {
     const names = await storedWhombats();
     const boxName = typeof names[from] === 'string' ? names[from].trim() : '';
