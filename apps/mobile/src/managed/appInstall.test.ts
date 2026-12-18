@@ -10,6 +10,8 @@ import {
 } from './appInstall';
 import { managedCopy } from './copy';
 
+vi.mock('../product', () => ({ IS_HOME: false, PRODUCT: 'whombat', APP_ID: 'com.whombat.mobile' }));
+
 const apk = (versionCode = 44_000): AndroidDownload => ({
   version: `0.${Math.floor(versionCode / 1000)}.${versionCode % 1000}`,
   versionCode,
@@ -57,6 +59,25 @@ function world({ allowed = true, active = true } = {}) {
 }
 
 describe('the app updates itself (AP-813)', () => {
+  it('refuses another product even with a matching version already staged', async () => {
+    const { installer, updater, back } = world();
+    await installer.start(apk());
+    back();
+    await installer.start({ ...apk(), app: 'home' });
+    expect(installer.get()).toMatchObject({ step: 'failed', reason: 'verify' });
+    expect(updater.download).toHaveBeenCalledTimes(1);
+    expect(updater.install).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks a changed checksum again before reusing a staged version', async () => {
+    const { installer, updater, back } = world();
+    await installer.start(apk());
+    back();
+    const changed = { ...apk(), sha256: 'ef'.repeat(32) };
+    await installer.start(changed);
+    expect(updater.download).toHaveBeenLastCalledWith(changed, expect.any(Function));
+  });
+
   it('downloads the APK with progress and opens Android’s installer on it', async () => {
     const { installer, updater, steps } = world();
     await installer.start(apk());

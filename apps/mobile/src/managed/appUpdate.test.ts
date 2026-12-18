@@ -6,8 +6,11 @@ import {
   newerAppPublished,
   UPDATE_CHECK_FRESH_MS,
   UPDATE_UNASKED,
+  updateCheckFor,
   updateToAnnounce,
 } from './appUpdate';
+
+vi.mock('../product', () => ({ IS_HOME: false, PRODUCT: 'whombat', APP_ID: 'com.whombat.mobile' }));
 
 const apk = (versionCode: number): AndroidDownload => ({
   version: `0.${Math.floor(versionCode / 1000)}.${versionCode % 1000}`,
@@ -26,6 +29,17 @@ describe('a newer app (AP-701)', () => {
     expect(newerAppPublished(apk(17_001), 34_000)).toBe(false);
     expect(newerAppPublished(null, 34_000)).toBe(false);
     expect(newerAppPublished(apk(34_001), undefined)).toBe(false);
+  });
+
+  it('accepts legacy Whombat metadata but never Home or a mismatched version', async () => {
+    const androidDownload = vi.fn(async (): Promise<AndroidDownload> => apk(34_001));
+    const check = updateCheckFor({ androidDownload });
+    expect(await check.get()).toEqual(apk(34_001));
+    expect(androidDownload).toHaveBeenCalledWith('production', { app: 'whombat' });
+    androidDownload.mockResolvedValueOnce({ ...apk(34_001), app: 'home' });
+    expect(await check.get(true)).toBeNull();
+    androidDownload.mockResolvedValueOnce({ ...apk(34_001), version: '0.34.0' });
+    expect(await check.get(true)).toBeNull();
   });
 
   it('asks control at most every five minutes, one request at a time, a failure counting the same', async () => {

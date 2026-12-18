@@ -41,6 +41,8 @@ private const val PROGRESS_EVERY_MS = 250L
 class WhombatUpdaterModule : Module() {
   private val executor = Executors.newSingleThreadExecutor()
   private val running = AtomicBoolean(false)
+  // Accessed only by the download executor. Install can resume after a trip to Android's settings.
+  private var verified: VerifiedUpdate? = null
 
   private val context: Context
     get() = appContext.reactContext ?: throw IllegalStateException("No context.")
@@ -95,7 +97,11 @@ class WhombatUpdaterModule : Module() {
       }
       executor.execute {
         try {
-          promise.resolve(fetch(url, sha256.lowercase(), size, versionCode).absolutePath)
+          verified = null
+          val digest = sha256.lowercase()
+          val file = fetch(url, digest, size, versionCode)
+          verified = VerifiedUpdate(file, digest)
+          promise.resolve(file.absolutePath)
         } catch (e: UpdateException) {
           promise.reject(e.code, e.message, e)
         } catch (e: IOException) {
@@ -113,27 +119,33 @@ class WhombatUpdaterModule : Module() {
      * process, so success never comes back here; a person who cancels simply returns to the app.
      */
     AsyncFunction("install") { path: String, promise: Promise ->
-      val file = File(path)
-      if (file.parentFile?.canonicalPath != updatesDir.canonicalPath || !file.isFile) {
-        promise.reject("verify", "The update isn't downloaded any more.", null)
-        return@AsyncFunction
-      }
-      try {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.whombat-updates", file)
-        @Suppress("DEPRECATION")
-        val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
-          setDataAndType(uri, APK_MIME)
-          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-          putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
-          putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, context.packageName)
-          putExtra(Intent.EXTRA_RETURN_RESULT, false)
+      executor.execute {
+        try {
+          val file = File(path)
+          if (verified?.matches(file) != true) {
+            promise.reject("verify", "The update isn't downloaded any more.", null)
+            return@execute
+          }
+          openInstaller(file)
+          promise.resolve(null)
+        } catch (e: Exception) {
+          promise.reject("failed", e.message ?: "Android's installer didn't open.", e)
         }
-        start(intent)
-        promise.resolve(null)
-      } catch (e: Exception) {
-        promise.reject("failed", e.message ?: "Android's installer didn't open.", e)
       }
     }
+  }
+
+  private fun openInstaller(file: File) {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.whombat-updates", file)
+    @Suppress("DEPRECATION")
+    val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+      setDataAndType(uri, APK_MIME)
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+      putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, context.packageName)
+      putExtra(Intent.EXTRA_RETURN_RESULT, false)
+    }
+    start(intent)
   }
 
   private fun start(intent: Intent) {
@@ -143,6 +155,7 @@ class WhombatUpdaterModule : Module() {
   }
 
   private fun fetch(url: String, sha256: String, size: Long, versionCode: Long): File {
+    if (versionCode <= ownVersionCode()) throw UpdateException("verify", "The download isn't newer than this app.")
     val dir = updatesDir.apply { mkdirs() }
     val target = File(dir, "whombat-$versionCode.apk")
     if (target.isFile && target.length() == size && hashOf(target) == sha256) {
@@ -212,17 +225,18 @@ class WhombatUpdaterModule : Module() {
     }
     @Suppress("DEPRECATION")
     val info = pm.getPackageArchiveInfo(file.absolutePath, flags) ?: throw fail("verify", "The download isn't an app.")
-    if (info.packageName != context.packageName) throw fail("verify", "The download is another app.")
-    val code = codeOf(info)
-    if (code != versionCode) throw fail("verify", "The download is version $code, not $versionCode.")
-    if (code <= ownVersionCode()) throw fail("verify", "The download isn't newer than this app.")
+    if (!matchesBuild(context.packageName, ownVersionCode(), info.packageName, codeOf(info), versionCode)) {
+      throw fail("verify", "The download isn't the announced update for this app.")
+    }
     // A signer Android can't read counts as a failed check, never as a pass.
     val theirs = signersOf(info)
     val ours = signersOf(pm.getPackageInfo(context.packageName, flags))
     if (theirs.current.isEmpty() || ours.current.isEmpty()) {
       throw fail("verify", "Android couldn't read who signed the download.")
     }
-    if (!signedLikeUs(theirs, ours)) throw fail("signature", "The download isn't signed like this app.")
+    if (!signedLikeUs(ours.current, theirs.current, theirs.lineage)) {
+      throw fail("signature", "The download isn't signed like this app.")
+    }
   }
 
   /** Who signs a package now, and (one signer, Android 9+) the keys its signer's rotation came from, oldest first. */
@@ -237,16 +251,6 @@ class WhombatUpdaterModule : Module() {
     val current = signing.apkContentsSigners.orEmpty().toSet().ifEmpty { legacy }
     val lineage = if (signing.hasMultipleSigners()) emptySet() else signing.signingCertificateHistory.orEmpty().toSet()
     return Signers(current, lineage)
-  }
-
-  /**
-   * Several signers: exactly ours, as Android requires. One: ours, or a newer key whose rotation came from our current
-   * one (its lineage holds our key). A download signed with an older key of ours never passes.
-   */
-  private fun signedLikeUs(theirs: Signers, ours: Signers): Boolean {
-    if (theirs.current == ours.current) return true
-    if (theirs.current.size != 1 || ours.current.size != 1) return false
-    return ours.current.single() in theirs.lineage
   }
 
   private fun ownVersionCode(): Long = codeOf(context.packageManager.getPackageInfo(context.packageName, 0))
@@ -266,21 +270,6 @@ class WhombatUpdaterModule : Module() {
   private fun progress(received: Long, total: Long) {
     sendEvent("onProgress", mapOf("received" to received.toDouble(), "total" to total.toDouble()))
   }
-
-  private fun hashOf(file: File): String {
-    val digest = MessageDigest.getInstance("SHA-256")
-    file.inputStream().use { input ->
-      val buffer = ByteArray(64 * 1024)
-      while (true) {
-        val n = input.read(buffer)
-        if (n < 0) break
-        digest.update(buffer, 0, n)
-      }
-    }
-    return hex(digest.digest())
-  }
-
-  private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
 
   private class UpdateException(val code: String, message: String) : Exception(message)
 }
