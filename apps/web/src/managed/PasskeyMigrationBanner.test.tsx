@@ -1,7 +1,7 @@
 /**
  * The move to one passkey in the shell's notice slot, as the person meets it: on a Whombat's older own address and
- * inside app.whombat.com, for its person and for an invited member, and the smaller passkey prompts waiting while it
- * shows.
+ * inside app.whombat.com, for its person and for an invited member (their own passkey only), and the smaller passkey
+ * prompts waiting while it shows.
  */
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -27,18 +27,26 @@ vi.mock('@whombat/client/session', async (original) => {
 const services = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock('../app/providers', () => ({ useAppServices: () => services.current }));
 
-// A browser that can make the one passkey here, whose setup is never started in these tests.
+// A browser that can make the one passkey here; the setup only records what it was asked.
+const setup = vi.hoisted(() => ({
+  input: null as null | { armBackups?: boolean; appliance?: string; control?: unknown; onDone?: () => void },
+  way: 'link' as 'link' | 'make',
+  run: vi.fn(async () => true),
+}));
 vi.mock('./personalPasskey', () => ({
   canCreatePersonalPasskeyHere: () => true,
-  usePersonalPasskeySetup: () => ({
-    way: 'link',
-    busy: false,
-    problem: null,
-    prompt: null,
-    run: vi.fn(),
-    again: vi.fn(),
-    makeNew: vi.fn(),
-  }),
+  usePersonalPasskeySetup: (input: typeof setup.input) => {
+    setup.input = input;
+    return {
+      way: setup.way,
+      busy: false,
+      problem: null,
+      prompt: null,
+      run: setup.run,
+      again: vi.fn(),
+      makeNew: vi.fn(),
+    };
+  },
 }));
 vi.mock('./backupPasskey', () => ({ useBackupPasskeyTap: () => null, useDeliverBackupKey: () => {} }));
 
@@ -113,6 +121,8 @@ async function settle() {
 
 afterEach(() => {
   vi.clearAllMocks();
+  setup.way = 'link';
+  setup.input = null;
   sessionStorage.clear();
   localStorage.clear();
 });
@@ -129,16 +139,26 @@ describe('on a Whombat’s older own address', () => {
     expect(screen.queryByTestId('personal-passkey-nudge')).toBeNull();
   });
 
-  it('offers this Whombat in app.whombat.com once its person switched, and to an invited member', async () => {
+  it('offers this Whombat in app.whombat.com once its person switched, and to a member with a passkey there', async () => {
     const { unmount } = show(managedAt('legacy'), { mine: [UNIFIED] });
     expect((await screen.findByTestId('passkey-migration-banner')).dataset.mode).toBe('legacyMove');
     expect(screen.getByRole('button', { name: B.moveAction })).toBeTruthy();
     unmount();
     ops.backupStatus.mockClear();
 
-    show(managedAt('legacy'), { member: true, mine: [OLD_BOX] });
+    show(managedAt('legacy'), { member: true, mine: [OLD_BOX, UNIFIED] });
     expect((await screen.findByTestId('passkey-migration-banner')).dataset.mode).toBe('legacyMove');
-    // A member's own passkeys aren't read for it: the address is going away for everyone.
+    // Backups are the person's: a member's line never reads them.
+    expect(ops.backupStatus).not.toHaveBeenCalled();
+  });
+
+  it('sends a member whose passkeys are older ones to app.whombat.com to make theirs', async () => {
+    show(managedAt('legacy'), { member: true, mine: [OLD_BOX] });
+    const banner = await screen.findByTestId('passkey-migration-banner');
+    expect(banner.dataset.mode).toBe('memberMove');
+    expect(banner.textContent).toContain('home.whombat.app');
+    expect(screen.getByRole('button', { name: B.memberMoveAction })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: B.legacyAction })).toBeNull();
     expect(ops.backupStatus).not.toHaveBeenCalled();
   });
 
@@ -194,10 +214,37 @@ describe('inside app.whombat.com', () => {
     expect(screen.queryByTestId('passkey-migration-banner')).toBeNull();
   });
 
-  it('shows nothing to an invited member, whose own passkey prompt stays', async () => {
+  it('shows nothing to an invited member without passkeys, whose own passkey prompt stays', async () => {
     show(managedAt('unified', { control: control() as never }), { member: true });
     expect(await screen.findByTestId('personal-passkey-nudge')).toBeTruthy();
     expect(screen.queryByTestId('passkey-migration-banner')).toBeNull();
+  });
+
+  it('makes a member’s own passkey here when theirs are older ones, arming nothing, and goes once made', async () => {
+    setup.way = 'make';
+    const c = control();
+    show(managedAt('unified', { control: c as never, onMigrate: vi.fn() }), {
+      member: true,
+      mine: [OLD_BOX],
+    });
+    const banner = await screen.findByTestId('passkey-migration-banner');
+    expect(banner.dataset.mode).toBe('memberSetup');
+    expect(screen.queryByTestId('personal-passkey-nudge')).toBeNull();
+    // Nothing of the person's is read for it: no backups, nothing of the account at control.
+    expect(ops.backupStatus).not.toHaveBeenCalled();
+    expect(c.yourKey).not.toHaveBeenCalled();
+    expect(c.kitEnvelopes).not.toHaveBeenCalled();
+    // Their own passkey only: no backups armed, and nothing written to an account at control.
+    expect(setup.input).toMatchObject({ armBackups: false, appliance: PEER, control: null });
+
+    setup.run.mockImplementationOnce(async () => {
+      ops.passkeysList.mockResolvedValue({ passkeys: [OLD_BOX, UNIFIED] });
+      setup.input?.onDone?.();
+      return true;
+    });
+    await userEvent.click(screen.getByRole('button', { name: B.memberSetupAction }));
+    expect(setup.run).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByTestId('passkey-migration-banner')).toBeNull());
   });
 
   it('hides for this browser session after Later, keeps older nudges quiet, and applies across Whombats on app.whombat.com', async () => {

@@ -230,7 +230,10 @@ app build in memory (`session/route-counts.ts`), logs them once a day and answer
   membership's `role` (and a member's `access`, and `admin` for an admin) for an app at minor 24 or later. An owner's app below minor 24 gets no
   event about a channel (`aboutChannel`, by the subscriber's `protocolMinor`). A member makes, links, lists and removes
   passkeys of their own (`personalPasskey.*`, `passkeys.list`, `passkey.remove`, each on their own account only); they
-  let the member's devices in, never arm the backups and are never declared to control.
+  let the member's devices in, never arm the backups and are never declared to control. A member signed in at an older
+  own address moves to app.whombat.com with these alone: a device link of their own (`enroll.link.create`) lets a
+  browser there in, which makes their passkey under `app.whombat.com` by the open route
+  ([one-passkey.md](../decisions/one-passkey.md) OPK-19); `personalPasskey.retireLegacy` stays the person's.
 - **The enrollment budget** (20 a minute per device key) holds for every request of a device that isn't enrolled and
   for every enrollment-channel request of one that is.
 - **Requests** go through an allowlisted dispatcher (`managed/dispatcher.ts`) into the handlers in-process (the

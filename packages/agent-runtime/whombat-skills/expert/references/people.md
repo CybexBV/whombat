@@ -38,7 +38,9 @@ device is lost, and the person's own profile.
   consolidate them at app.whombat.com/migrate. Their device or password manager keeps the passkey. Until they have,
   a short line at the top of app.whombat.com (and of a Whombat's older `<name>.whombat.app` address, which is being
   phased out) offers the switch; it goes away by itself once everything is on one passkey, and “Later” hides it until
-  the browser is closed.
+  the browser is closed. The switch is the owner's. An invited member only moves their own passkey: on the older
+  address “Continue at app.whombat.com” signs that browser in there, where “Make a passkey for app.whombat.com” makes
+  theirs (nothing of the owner's, no backups).
 - Recovery kit: if they lose every signed-in device and can't get to the Whombat's screen, the kit lets a device back
   in. A printout or a file kept offline; anyone holding it can let a device in. A new kit needs the recovery key from
   the current one, which stops working once the new one is confirmed.
@@ -136,7 +138,8 @@ device is lost, and the person's own profile.
   `you.devices`). Lost every device → their recovery kit, or the box's screen.
 - “My passkey doesn't open this Whombat” → open app.whombat.com/migrate to link every Whombat to their single
   app.whombat.com passkey and retire older passkeys, or tap “Use your passkey on all your Whombats” in Settings →
-  Sign-in and security.
+  Sign-in and security. A member whose passkey was made at the older address: sign in there once and tap “Continue at
+  app.whombat.com”, then “Make my passkey” at the top of app.whombat.com.
 - “The times are wrong” → `me.getPreferences`: their time zone, else this Whombat's.
 - “My homes are gone from my phone” or “Whombat doesn't show my house any more” → homes open in the Whombat Home
   app now. Say how to get it and sign in there (`references/home.md`, “Moving from the Whombat app”); their home and
