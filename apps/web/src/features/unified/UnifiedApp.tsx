@@ -13,7 +13,7 @@
  */
 
 import { createClient } from '@whombat/client';
-import { homeBoxName, homeBoxOfPath, homeBoxPath } from '@whombat/client/home-box-app';
+import { homeBoxName, homeBoxPath } from '@whombat/client/home-box-app';
 import {
   type ApplianceRegistry,
   fingerprintOf,
@@ -79,6 +79,7 @@ import {
 } from '../../managed/webPush';
 import { HomeOnlyApp } from '../homeBoxApp/HomeOnlyApp';
 import { readHomePushes } from '../homeBoxApp/homeNotify';
+import { homeBoxKeyOfPath } from '../homeBoxApp/homeOnlyPath';
 import { createHomeBoxHub, type HomeBoxHub, haWhombatConnecting } from '../homeBoxApp/hub';
 import { webHubBasics } from '../homeBoxApp/webHub';
 import { clearSvgCache } from '../messaging/attachmentSource';
@@ -181,7 +182,7 @@ function initialSelectionFromUrl(
     }
     // 4. All Whombats' pages, and a Home box's own pages.
     if (isAllPath(window.location.pathname)) return { kind: 'all' };
-    if (homeBoxOfPath(window.location.pathname)) return { kind: 'home' };
+    if (homeBoxKeyOfPath(window.location.pathname)) return { kind: 'home' };
     // 5. History state written by rail switches (preserves selected box across reloads and Back).
     const state = window.history.state as { whombatSelection?: unknown } | null;
     if (isValidSelection(state?.whombatSelection, appliances)) {
@@ -645,7 +646,7 @@ export function UnifiedApp({
         applyPopSelection({ kind: 'all' });
         return;
       }
-      if (homeBoxOfPath(window.location.pathname)) {
+      if (homeBoxKeyOfPath(window.location.pathname)) {
         applyPopSelection({ kind: 'home' });
         return;
       }

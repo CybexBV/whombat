@@ -43,8 +43,10 @@ import { cx } from '../components/cx';
 import { Icon } from '../components/Icon';
 import { StatusDot } from '../components/StatusDot';
 import { disableHomeWebPush } from '../features/homeBoxApp/homeNotify';
+import { HOME_LIST_PATH } from '../features/homeBoxApp/homeOnlyPath';
 import unifiedStyles from '../features/unified/unified.module.css';
 import { HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
+import { liveT } from '../i18n/live';
 import { currentLocale } from '../i18n/provider';
 import type { DirectEnvironment, ManagedEnvironment } from './connect';
 import { AddHomeBox, FirstWhombat } from './FirstWhombat';
@@ -52,17 +54,19 @@ import { HostedDirectEnroll, type HostedOpenIntent } from './HostedDirectEnroll'
 import styles from './home.module.css';
 import type { EndpointKey } from './keys';
 import { readLastOpened, writeLastOpened } from './LinkAccount';
-import { webStartAt } from './lastBox';
+import { homeEntryTarget, webStartAt } from './lastBox';
 import { OnlyWhombat, RowMark, WhombatRow } from './ManageRows';
 import m from './managed.module.css';
 import { type HomeReach, holdWebHome } from './manageHomeReach';
 import { useManageReach, type WhombatReach } from './manageReach';
+import { HomeBrand, ProductSwitch, type ProductSwitchProps, useBothProducts } from './ProductSwitch';
 import { webAuthnExists } from './passkeyEnv';
 import { ErrorLine } from './screens';
 import {
   nameOfBox,
   openAllWithPersonalPasskey,
   usePreparedPersonalSignIn,
+  useWebHomeKey,
   WebPersonalResultScreen,
 } from './WebPersonalSignIn';
 import { useOwnHomeBoxes, YourHomes } from './YourHomes';
@@ -76,6 +80,12 @@ export interface AccountFrameProps {
   onAccount: () => void;
   onPhone: () => void;
   onSignOut: () => void;
+  /** Whombat Home's own pages carry its name in the top bar; absent: Whombat's logo. */
+  brand?: 'home';
+  /** The switch between Whombat and Whombat Home, for someone who uses both. */
+  products?: ProductSwitchProps | null;
+  /** A page that is itself the sign-in: no Sign in button in its top bar. */
+  noSignIn?: boolean;
   children: ReactNode;
 }
 
@@ -85,25 +95,30 @@ export function AccountFrame({
   onAccount,
   onPhone,
   onSignOut,
+  brand,
+  products,
+  noSignIn,
   children,
 }: AccountFrameProps) {
+  const home = brand === 'home';
   return (
     <div className={styles.page}>
       <header className={styles.top}>
         <a
-          href="/"
+          href={home ? HOME_LIST_PATH : '/'}
           className={styles.home}
-          aria-label="Whombat"
+          aria-label={home ? liveT('pe.home.homeLink') : 'Whombat'}
           onClick={(e) => {
             e.preventDefault();
             onHome();
           }}
         >
-          <WhombatLogo variant="lockup" height={22} label="Whombat" />
+          {home ? <HomeBrand /> : <WhombatLogo variant="lockup" height={22} label="Whombat" />}
         </a>
+        {products ? <ProductSwitch {...products} /> : null}
         {session ? (
           <AccountMenu session={session} onAccount={onAccount} onPhone={onPhone} onSignOut={onSignOut} />
-        ) : (
+        ) : noSignIn ? null : (
           <Button variant="secondary" size="sm" onClick={onAccount}>
             {HOME_TEXT.menu.signIn}
           </Button>
@@ -284,14 +299,18 @@ export function HomeScreen(props: HomeScreenProps) {
       </p>,
     );
   const locale = currentLocale();
-  const rows = homeRows({
-    account,
-    hosted: hosted ?? null,
-    known: known ?? [],
-    lastOpened,
-    ...(now !== undefined && { now }),
-    locale,
-  });
+  // Whombat Home's own list: its homes alone, in Home's words.
+  const homeOnly = props.brand === 'home';
+  const rows = homeOnly
+    ? []
+    : homeRows({
+        account,
+        hosted: hosted ?? null,
+        known: known ?? [],
+        lastOpened,
+        ...(now !== undefined && { now }),
+        locale,
+      });
   // Every home once, whether the account's Link lists it, this browser keeps it, or both.
   const homes = manageHomes({
     account,
@@ -299,6 +318,35 @@ export function HomeScreen(props: HomeScreenProps) {
     ...(now !== undefined && { now }),
     locale,
   });
+  // One way to add, of either kind (Whombat Home's: a home): a quiet row under the boxes.
+  const addRow = (
+    <button type="button" className={styles.addRow} onClick={() => onAdd()}>
+      <span className={styles.addTile} aria-hidden="true">
+        <Icon icon={Plus} size={18} />
+      </span>
+      <span className={styles.addText}>
+        <b>{homeOnly ? liveT('pe.home.add') : HOME_TEXT.add}</b>
+        <small>
+          {homeOnly
+            ? liveT('pe.home.addHint')
+            : rows.filter((r) => !r.retired).length === 0
+              ? HOME_TEXT.addHintHomes
+              : HOME_TEXT.addHint}
+        </small>
+      </span>
+    </button>
+  );
+  if (homeOnly && homes.length === 0)
+    return frame(
+      <>
+        <div className={styles.intro}>
+          <h1 className={styles.title}>{HOME_TEXT.titleHomes(1)}</h1>
+          <p className={styles.sub}>{liveT('pe.home.listEmpty')}</p>
+        </div>
+        {noticeBox}
+        {addRow}
+      </>,
+    );
   if (rows.length === 0 && homes.length === 0)
     return frame(
       <>
@@ -338,7 +386,7 @@ export function HomeScreen(props: HomeScreenProps) {
           <p>{linkLine}</p>
         </div>
       )}
-      <PasskeyBars {...props} />
+      {homeOnly ? null : <PasskeyBars {...props} />}
       {both ? (
         <section className={styles.section} aria-label={HOME_TEXT.whombats}>
           <h2 className={styles.sectionLabel}>{HOME_TEXT.whombats}</h2>
@@ -358,16 +406,7 @@ export function HomeScreen(props: HomeScreenProps) {
         onForget={props.onForgetHome}
         onRemove={(home) => (home.link ? props.onRemove(home.link) : Promise.resolve(null))}
       />
-      {/* One way to add a box, of either kind: a quiet row under the boxes. */}
-      <button type="button" className={styles.addRow} onClick={() => onAdd()}>
-        <span className={styles.addTile} aria-hidden="true">
-          <Icon icon={Plus} size={18} />
-        </span>
-        <span className={styles.addText}>
-          <b>{HOME_TEXT.add}</b>
-          <small>{counts.whombats === 0 ? HOME_TEXT.addHintHomes : HOME_TEXT.addHint}</small>
-        </span>
-      </button>
+      {addRow}
       {props.session ? (
         <div className={styles.foot}>
           {plan ? (
@@ -496,6 +535,8 @@ export function HomeFlow({
   onSignOut,
   onMigrate,
   onOpenHomePage = goToPage,
+  product,
+  products,
 }: {
   /** Absent without an account. */
   control?: ControlApi;
@@ -527,7 +568,15 @@ export function HomeFlow({
   onMigrate?: () => void;
   /** Goes to a page of this site: a Whombat Home box's own pages (`/homebox/<key>`). Default: this tab, in place. */
   onOpenHomePage?: (path: string) => void;
+  /**
+   * Whombat Home's own list (`/homebox/homes`): its homes alone, and your passkey opens only homes here, never a
+   * Whombat. Absent: Manage your boxes, both kinds.
+   */
+  product?: 'home';
+  /** The switch between Whombat and Whombat Home: shown when this browser holds both, a Whombat and a home. */
+  products?: ProductSwitchProps | null;
 }) {
+  const homeOnly = product === 'home';
   const [account, setAccount] = useState<LinkAccount | null | 'error'>(null);
   const [yourKey, setYourKey] = useState<YourKeyHint | null | undefined>(undefined);
   /** How many passkeys the account has at app.whombat.com; null until known (or when it couldn't be asked). */
@@ -550,6 +599,7 @@ export function HomeFlow({
   // biome-ignore lint/correctness/useExhaustiveDependencies: `regEpoch` re-reads the registry after enrolling, renaming or forgetting.
   const known = useMemo(() => registry?.list() ?? [], [registry, regEpoch]);
   const enrolledList = useMemo(() => known.filter((a) => a.enrolled), [known]);
+  const bothProducts = useBothProducts(enrolledList.length);
   const live = useManageReach({ env, keyPair, registry, known });
   const own = useOwnHomeBoxes();
   // The page's own session to each home this browser keeps (where the page can open one: the real app's environment).
@@ -610,15 +660,18 @@ export function HomeFlow({
     linkBoxes.some((b) =>
       b.kind === 'homebox'
         ? !homeKeyOf(b) && !linkBoxClaimUrl(b) && linkWhombatLine(b).opens
-        : !knownFor(enrolledList, b.device, b.host),
+        : !homeOnly && !knownFor(enrolledList, b.device, b.host),
     );
+  // Whombat Home's touch names this browser's Home key, so a Home box learns no Whombat key of the person's.
+  const homeKey = useWebHomeKey(homeOnly && hasUnenrolledLinkBox);
   const preparedPersonal = usePreparedPersonalSignIn(
     accountEnv?.control,
-    keyPair?.peerId,
+    homeOnly ? homeKey?.peerId : keyPair?.peerId,
     hasUnenrolledLinkBox,
   );
   const hasEnrolledHere = enrolledList.length > 0 || own.list.length > 0;
   const needsMigration =
+    !homeOnly &&
     Boolean(session && onMigrate && linkBoxes.length > 0 && yourKey === null) &&
     (hasUnenrolledLinkBox || hasEnrolledHere);
   // Nothing older to replace: no passkey on the account and no Whombat opened in this browser the older way.
@@ -626,6 +679,7 @@ export function HomeFlow({
 
   const runOpenAll = async () => {
     if (!accountEnv || !keyPair || !registry || passkeyBusy) return;
+    if (homeOnly && !homeKey) return;
     const prepared = preparedPersonal.take();
     setPasskeyBusy(true);
     setPasskeyError(null);
@@ -639,6 +693,8 @@ export function HomeFlow({
         registry,
         linkBoxes,
         prepared,
+        // Whombat Home's list lets this browser in at homes only.
+        ...(homeOnly && homeKey && { scope: { app: 'home' as const }, homeKey }),
       });
       const unlockedHome =
         unlockRow?.kind === 'homebox'
@@ -665,6 +721,8 @@ export function HomeFlow({
         });
       } else if (unlockedHome) {
         onOpenHomePage(homeBoxPath(unlockedHome));
+      } else if (homeOnly) {
+        onOpenHomePage(homeEntryTarget(Boolean(session)));
       } else {
         // Every sign-in lands by the same rule: All Whombats with two or more, else the box used last.
         const at = webStartAt(registry);
@@ -819,6 +877,8 @@ export function HomeFlow({
       <HomeScreen
         session={session}
         account={account}
+        {...(homeOnly && { brand: 'home' as const })}
+        {...(products && bothProducts && { products })}
         {...(hosted !== undefined && { hosted })}
         known={known}
         reach={live.reach}
@@ -837,7 +897,7 @@ export function HomeFlow({
         }}
         onClaimHome={(device) => onOpenHomePage(`/add?claim=${encodeURIComponent(device)}`)}
         {...(onOpenBox && { onOpenBox })}
-        {...(onMigrate && { onMigrate })}
+        {...(onMigrate && !homeOnly && { onMigrate })}
         needsMigration={needsMigration}
         firstPasskey={firstPasskey}
         {...(hasUnenrolledLinkBox && {
@@ -945,7 +1005,7 @@ export function HomeFlow({
                   {passkeyBusy ? signInWords.unlockBusy : signInWords.unlockWithPasskey}
                 </Button>
               ) : null}
-              {onMigrate ? (
+              {onMigrate && !homeOnly ? (
                 <Button
                   variant="secondary"
                   size="lg"

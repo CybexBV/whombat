@@ -16,7 +16,14 @@ import {
 import { unifiedWords } from '@whombat/client/unified';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HomeFrameAccountProvider } from '../features/homeBoxApp/frameAccount';
-import { HOME_JOIN_PATH, isHomeOnlyPath } from '../features/homeBoxApp/homeOnlyPath';
+import {
+  HOME_ENTRY_PATH,
+  HOME_JOIN_PATH,
+  HOME_LIST_PATH,
+  HOME_MOBILE_PATH,
+  isHomeOnlyPath,
+  openedFromHome,
+} from '../features/homeBoxApp/homeOnlyPath';
 import { AccountMobilePage } from '../features/mobile';
 import { isAllPath } from '../features/unified/allContext';
 import { UnifiedApp } from '../features/unified/UnifiedApp';
@@ -38,8 +45,9 @@ import {
 import { forgetHeld } from './held';
 import type { EndpointKey } from './keys';
 import { LinkCodeFlow } from './LinkAccount';
-import { webHomeAtOpen } from './lastBox';
+import { webHomeAtOpen, whombatStartPath } from './lastBox';
 import { PasskeyMigrationPage } from './migration/PasskeyMigrationPage';
+import { StartProductChoiceIfBoth } from './ProductSwitch';
 import { PERSONAL_LIST } from './personalPasskey';
 import { reconcileLinkBoxes } from './reconcileLinkBoxes';
 import { DeleteAccountScreen } from './screens';
@@ -534,15 +542,20 @@ export function accountRoute({
       />
     );
   }
-  if (path === '/account' || path === '/billing')
+  // Opened from Whombat Home (`?app=home`): its ways back and its phone page are Home's.
+  const fromHome = openedFromHome(search);
+  if (path === '/account' || path === '/billing') {
+    const whombats = (registry ?? createRegistry(cloud.account.accountId)).list().filter((a) => a.enrolled);
     return (
       <AccountFlow
         control={env.control}
         session={cloud}
         {...(env.billingRedirectOrigins && { billingRedirectOrigins: env.billingRedirectOrigins })}
-        onHome={() => navigate('/')}
-        onPhone={() => navigate('/mobile')}
+        onHome={() => navigate(fromHome ? HOME_ENTRY_PATH : '/')}
+        onPhone={() => navigate(fromHome ? HOME_MOBILE_PATH : '/mobile')}
         onSignOut={signOut}
+        {...(fromHome && { brand: 'home' as const })}
+        start={<StartProductChoiceIfBoth whombats={whombats.length} />}
         onDeleteAccount={() => navigate('/account/delete')}
         {...(onWhombats && { onWhombats })}
         {...(keyPair && {
@@ -557,6 +570,7 @@ export function accountRoute({
         })}
       />
     );
+  }
   if (path === '/add' || path === '/link') {
     const claimDevice = new URLSearchParams(search).get('claim')?.trim() || null;
     return (
@@ -570,11 +584,11 @@ export function accountRoute({
         initialCode={linkCodeOf(search)}
         initialClaimDevice={claimDevice}
         {...(env.billingRedirectOrigins && { billingRedirectOrigins: env.billingRedirectOrigins })}
-        onAccount={() => navigate('/')}
+        onAccount={() => navigate(fromHome ? HOME_ENTRY_PATH : '/')}
         {...(onOpenBox && { onOpenBox })}
         onOpenHome={(box) => navigate(homeBoxPath(box))}
         onInvite={() => navigate(HOME_JOIN_PATH)}
-        onPhone={() => navigate('/mobile')}
+        onPhone={() => navigate(fromHome ? HOME_MOBILE_PATH : '/mobile')}
       />
     );
   }
@@ -830,6 +844,11 @@ export function AccountOnly({
         onAccount={() => navigate('/account')}
         onPhone={() => navigate('/mobile')}
         onSignOut={signOut}
+        products={{
+          current: null,
+          onWhombat: () => navigate(whombatStartPath(registry)),
+          onHome: () => navigate(HOME_ENTRY_PATH),
+        }}
       />
     );
   if (path === '/mobile') return <AccountMobilePage control={env.control} onBack={() => navigate('/')} />;
@@ -861,7 +880,7 @@ export function AccountOnly({
       <HomeOnlyFramed
         navigate={navigate}
         signOut={signOut}
-        onLeave={() => navigate('/whombats')}
+        onLeave={() => navigate(HOME_LIST_PATH)}
         pushVapidKey={() => env.control.pushVapidKey()}
       />
     );
@@ -901,6 +920,11 @@ export function AccountOnly({
         onAccount={() => navigate('/account')}
         onPhone={() => navigate('/mobile')}
         onSignOut={signOut}
+        products={{
+          current: null,
+          onWhombat: () => navigate(whombatStartPath(registry)),
+          onHome: () => navigate(HOME_ENTRY_PATH),
+        }}
       />
     );
   return <RedirectTo navigate={navigate} to="/" />;
