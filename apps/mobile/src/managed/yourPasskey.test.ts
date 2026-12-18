@@ -110,7 +110,7 @@ describe('where a Whombat of the list answers', () => {
     expect(personalPasskeyHere(null)).toBe(false);
   });
 
-  it('takes control’s hint first, then what this phone kept; none at all is not reached', () => {
+  it('takes control’s hint first, then what this phone kept; with neither only the open route is left', () => {
     const kept = { ownAddress: 'https://old.whombat.app/', direct: null };
     expect(enrollWaysFor('home.whombat.app', kept)).toEqual({
       own: 'https://home.whombat.app/',
@@ -118,8 +118,8 @@ describe('where a Whombat of the list answers', () => {
     });
     expect(enrollWaysFor(null, kept)).toEqual({ own: 'https://old.whombat.app/', direct: null });
     // A hint that isn't an own address is no way in (the PeerId is the list's whatever it says).
-    expect(enrollWaysFor('evil.example.com', undefined)).toBeNull();
-    expect(enrollWaysFor(null, undefined)).toBeNull();
+    expect(enrollWaysFor('evil.example.com', undefined)).toEqual({ own: null, direct: null });
+    expect(enrollWaysFor(null, undefined)).toEqual({ own: null, direct: null });
   });
 });
 

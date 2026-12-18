@@ -9,6 +9,7 @@ export * from './console';
 export * from './direct';
 export * from './managed-ops';
 export * from './member-bootstrap';
+export * from './open';
 export * from './pool';
 export * from './realtime';
 export * from './resources';

@@ -1,12 +1,14 @@
 /**
- * In-app direct-door enrollment for a locked Whombat Link box on mobile: discovers the box's PeerId via
- * `GET https://<host>/v1/direct`, opens a direct enrollment session over its own address, and completes enrollment via
+ * In-app direct enrollment for a locked Whombat Link box on mobile: takes the box's PeerId from control's linked box
+ * (`LinkedBox.peerId`; `GET https://<host>/v1/direct` for an older control), opens a direct enrollment session through the
+ * relay by that PeerId (the open route) or its own address, and completes enrollment via
  * 6-letter screen code (`ScreenSignInSteps`), approval on another device (`PairScreen`), or recovery kit
  * (`RecoverScreen`), saving the enrolled Whombat straight into the signed-in account's registry.
  */
 import {
   type ApplianceRegistry,
   type KnownAppliance,
+  linkedBoxIdentity,
   PinConflictError,
   type PinSource,
   pairingFingerprint,
@@ -14,7 +16,6 @@ import {
   recoveryErrorKey,
 } from '@whombat/client/managed';
 import { type ApplianceSession, createSecureSession, sessionOps } from '@whombat/client/session';
-import { DIRECT_PATH, DirectIdentity } from '@whombat/protocol/direct';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { useEffect, useState } from 'react';
@@ -87,29 +88,25 @@ export function MobileDirectEnroll({
   const [session, setSession] = useState<ApplianceSession | null>(null);
   const [way, setWay] = useState<'screen' | 'pair' | 'recover'>(intent.way);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` retries the direct probe.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` asks again.
   useEffect(() => {
     let live = true;
     setPeerId(null);
     setProbeFailed(false);
-    void fetch(`https://${host}${DIRECT_PATH}`, { headers: { accept: 'application/json' } })
-      .then(async (res) => {
-        const parsed = res.ok ? DirectIdentity.safeParse(await res.json()) : null;
-        if (!live) return;
-        if (parsed?.success && parsed.data.appliance) {
-          setPeerId(parsed.data.appliance);
-          setProbeFailed(false);
-        } else {
-          setProbeFailed(true);
-        }
-      })
-      .catch(() => {
-        if (live) setProbeFailed(true);
-      });
+    // Control's PeerId for the box the account linked; its own address says it for an older control.
+    void linkedBoxIdentity({
+      device: intent.device,
+      host,
+      linkAccount: env.control.linkAccount?.bind(env.control),
+    }).then((found) => {
+      if (!live) return;
+      setPeerId(found?.peerId ?? null);
+      setProbeFailed(!found);
+    });
     return () => {
       live = false;
     };
-  }, [host, attempt]);
+  }, [host, intent.device, env.control, attempt]);
 
   useEffect(() => {
     if (!peerId) return;

@@ -70,8 +70,9 @@ ANDROID_HOME=$HOME/Android/Sdk EXPO_PUBLIC_WHOMBAT_PRODUCT=home pnpm --filter @w
 # on-device secure-session harness: apps/mobile/scripts/device-harness/README.md
 ```
 
-One transport, the end-to-end encrypted session (`@whombat/client/session`), three ways: through the relay, or straight
-to the box on its local network or Tailscale name, which clients try first. Two web pages (`VITE_WHOMBAT_TARGET`):
+One transport, the end-to-end encrypted session (`@whombat/client/session`), over several ways in, tried in this order
+a moment apart: straight to the box on its local network or Tailscale name, Whombat's relay by the box's PeerId (the open
+route), the box's own address, and the relay with control's ticket (`docs/architecture/apps.md`). Two web pages (`VITE_WHOMBAT_TARGET`):
 `box` (default) is the page a box serves on its direct ways — it talks to its own origin's direct socket, no control;
 `hosted` is app.whombat.com — the cloud account, then the box directly or through the relay (`VITE_WHOMBAT_CONTROL_URL`,
 `VITE_WHOMBAT_RELAY_ORIGINS`; `VITE_WHOMBAT_FAKE=1` for the fake world). `VITE_FIXTURES=1` runs the burrow app on an

@@ -48,17 +48,17 @@ export function personalPasskeyHere(ownAddress: string | null | undefined): bool
 }
 
 /**
- * How the phone reaches a Whombat of the list to let itself in: at the own address control's hint names, else the one
- * this phone kept for it, and the direct ways it kept. Null when there is no way at all (it reads as not reached). The
- * PeerId is always the signed list's, whatever the hint says: a wrong hint can only fail.
+ * How the phone reaches a Whombat of the list to let itself in: through the relay by the list's PeerId (the open route,
+ * always tried), at the own address control's hint names, else the one this phone kept for it, and the direct ways it
+ * kept. The PeerId is always the signed list's, whatever the hint says: a wrong hint can only fail.
  */
 export function enrollWaysFor(
   host: string | null,
   known: Pick<KnownAppliance, 'ownAddress' | 'direct'> | null | undefined,
-): { own: string | null; direct: KnownAppliance['direct'] } | null {
+): { own: string | null; direct: KnownAppliance['direct'] } {
   const own = ownAddressOf(host) ?? known?.ownAddress ?? null;
   const direct = known?.direct ?? null;
-  return own || direct ? { own, direct } : null;
+  return { own, direct };
 }
 
 /* What a sign-in keeps --------------------------------------------------------------------------------------- */

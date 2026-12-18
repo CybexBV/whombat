@@ -58,7 +58,6 @@ function openMobilePersonalEnroll(
     registry.list().find((a) => a.peerId === target.appliance) ?? registry.get(target.appliance);
   if (existing?.enrolled && existing.peerId === target.appliance) return Promise.resolve(null);
   const ways = enrollWaysFor(target.host, existing);
-  if (!ways) return Promise.reject(new PasskeyError('unreachable'));
   return openEnrollSession(
     env,
     keyPair,

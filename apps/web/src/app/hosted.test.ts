@@ -18,10 +18,16 @@ describe('the hosted CSP (AP-23, AP-320, AP-326)', () => {
     expect(app['frame-ancestors']).toBe("'none'");
   });
 
-  it('reaches control, the relay, a box’s Tailscale name and a box’s own address; the box’s own page only its own origin', () => {
+  it('reaches control, the relay and its workers, a box’s Tailscale name and own address; the box’s own page only its own origin', () => {
     expect(directives(contentSecurityPolicy(OPTIONS, true))['connect-src']).toBe(
-      'https://api.whombat.com wss://relay.whombat.com wss://*.ts.net:* wss://*.whombat.app',
+      'https://api.whombat.com wss://relay.whombat.com wss://*.relay.whombat.com wss://*.ts.net:* wss://*.whombat.app',
     );
+    // The open route's relays stay allowed whatever relay a build talks to (the harness's own).
+    expect(
+      directives(contentSecurityPolicy({ ...OPTIONS, relayOrigins: ['wss://relay.example'] }, true))[
+        'connect-src'
+      ],
+    ).toContain('wss://relay.example wss://relay.whombat.com wss://*.relay.whombat.com');
     const box = directives(contentSecurityPolicy({ ...OPTIONS, box: true }, true));
     expect(box['connect-src']).toBe("'self'");
     expect(box['upgrade-insecure-requests']).toBeUndefined();

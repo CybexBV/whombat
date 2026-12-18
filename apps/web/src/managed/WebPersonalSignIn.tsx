@@ -12,7 +12,6 @@ import {
   type KnownAppliance,
   type LinkedBox,
   PASSKEY_PREPARED_MS,
-  PasskeyError,
   type PersonalSignIn,
   type PersonalSignInOutcome,
   PinConflictError,
@@ -128,9 +127,9 @@ export async function openWebPersonalEnroll(
   const existing =
     registry.list().find((a) => a.peerId === target.appliance) ?? registry.get(target.appliance);
   if (existing?.enrolled && existing.peerId === target.appliance) return null;
+  // The open route by the list's PeerId is always tried; the own address and kept ways beside it.
   const own = ownAddressUrlOf(target.host) ?? existing?.ownAddress ?? null;
   const direct = existing?.direct ?? null;
-  if (!own && !direct) throw new PasskeyError('unreachable');
   return openEnrollSession(
     env,
     {

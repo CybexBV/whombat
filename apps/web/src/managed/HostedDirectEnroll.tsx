@@ -1,13 +1,14 @@
 /**
- * Hosted direct-door enrollment for `app.whombat.com` (docs/decisions/unified-app.md): lets an owner or invited
- * member enroll this browser straight against a Whombat's own-address door (`wss://<name>.whombat.app/v1/direct`)
- * without requiring a Whombat Link billing account or email.
+ * Hosted enrollment for `app.whombat.com` (docs/decisions/unified-app.md): lets an owner or invited member enroll this
+ * browser straight against a Whombat, through the relay by its PeerId (the open route, open-route.md) or its own-address
+ * door (`wss://<name>.whombat.app/v1/direct`), without requiring a Whombat Link billing account or email.
  *
  * Covers three entry paths:
  * 1. Handoff from a box's own page (`/?open=<host>#peer=<peerId>&name=<name>`): passkey, screen letters, pairing,
  *    or recovery key enrolls the browser into the active registry (`direct` or the signed-in Link account's).
- * 2. Member invite or device link (`/invite#…`, `/add-device#…`, or pasted on the account-free screen): carries the
- *    pinned PeerId, host and one-time secret in the hash fragment and enrolls directly over the door.
+ * 2. Member invite or device link (`/join#…`, `/add-device#…`, or pasted on the account-free screen): carries the
+ *    pinned PeerId, one-time secret and the box's ways (its own address when it has one) in the hash fragment, and
+ *    enrolls by the PeerId.
  * 3. Account-free sign-in from `SignInScreen`: paste an invite/device link or pick a Whombat from this browser's
  *    personal-passkey places list.
  */
@@ -18,12 +19,13 @@ import {
   joinWithPersonalPasskey,
   type KnownAppliance,
   linkErrorText,
+  linkedBoxIdentity,
+  linkedBoxOf,
   ownAddressText,
   PasskeyCancelled,
   PinConflictError,
   type PinSource,
   passkeyErrorOf,
-  readLocalLink,
   recoveryEnrollRequest,
   recoveryErrorKey,
 } from '@whombat/client/managed';
@@ -46,6 +48,7 @@ import { type DirectEnvironment, WEB_CLIENT } from './connect';
 import {
   findEnrolledForIntent,
   type HostedOpenIntent,
+  linkIntentOf,
   normalizeHost,
   parseHostedOpenIntent,
 } from './hostedOpenIntent';
@@ -101,10 +104,10 @@ export function HostedDirectEnroll({
 }
 
 /**
- * Unpinned door enrollment inside `app.whombat.com` when the browser doesn't know this box's PeerId yet:
- * discovers the box's PeerId from `GET https://<host>/v1/direct` (CORS allowed for `app.whombat.com`) and requires
- * cryptographic proof via either the 6 letters on the box's screen (CPace) or a recovery kit before pinning.
- * Never bounces out to `<host>` unless the box itself cannot be reached directly.
+ * Unpinned enrollment inside `app.whombat.com` when the browser doesn't know this box's PeerId yet: takes it from
+ * control's linked box (`LinkedBox.peerId`), or for an older control from `GET https://<host>/v1/direct` (CORS allowed
+ * for `app.whombat.com`), and requires cryptographic proof via either the 6 letters on the box's screen (CPace) or a
+ * recovery kit before pinning. Never bounces out to `<host>` unless the box itself cannot be reached.
  */
 function UnpinnedDoorEnroll({
   env,
@@ -136,33 +139,21 @@ function UnpinnedDoorEnroll({
 
   useEffect(() => {
     let live = true;
-    const loadLink = env.control?.linkAccount;
-    if (loadLink) {
-      void loadLink()
-        .then((account) => {
-          if (!live) return;
-          const hit = account.boxes.find((b) => normalizeHost(b.host) === host);
-          if (hit) {
-            setLinkedDeviceId(hit.device);
-            if (hit.name) setLinkedName(hit.name);
-          }
-        })
-        .catch(() => {});
-    }
-    void fetch(`https://${host}/v1/direct`, { mode: 'cors', credentials: 'omit' })
-      .then((res) => (res.ok ? (res.json() as Promise<{ appliance?: unknown }>) : null))
-      .then((data) => {
-        if (!live) return;
-        if (typeof data?.appliance === 'string' && data.appliance.length > 0) {
-          setPeerId(data.appliance);
-          setProbeError(false);
-        } else {
-          setProbeError(true);
-        }
-      })
-      .catch(() => {
-        if (live) setProbeError(true);
-      });
+    const control = env.control;
+    void (async () => {
+      const account = control?.linkAccount ? await control.linkAccount().catch(() => null) : null;
+      if (!live) return;
+      const hit = linkedBoxOf(account, { host });
+      if (hit) {
+        setLinkedDeviceId(hit.device);
+        if (hit.name) setLinkedName(hit.name);
+      }
+      // Control's PeerId for a box the account linked; the box's own address says it for an older control.
+      const found = await linkedBoxIdentity({ host, account });
+      if (!live) return;
+      setPeerId(found?.peerId ?? null);
+      setProbeError(!found);
+    })();
     return () => {
       live = false;
     };
@@ -232,7 +223,8 @@ function UnpinnedDoorEnroll({
   }
 
   if (probeError) {
-    const boxUrl = `https://${host}/`;
+    // `?direct=1`: the box's page stays there instead of sending the browser back here (its “open in the app” page).
+    const boxUrl = `https://${host}/?direct=1`;
     return (
       <ConnectionGate
         title={linkedName ?? host}
@@ -332,7 +324,8 @@ function PinnedDoorEnroll({
   const [linkedDeviceId, setLinkedDeviceId] = useState<string | null>(null);
   const [notInAccount, setNotInAccount] = useState(false);
 
-  const ownUrl = `https://${intent.host}/`;
+  const ownUrl = intent.host ? `https://${intent.host}/` : null;
+  const direct = intent.kind === 'open' ? undefined : intent.direct;
   // Reuse any existing local record already pinned to this exact PeerId so re-enrollment doesn't create duplicates.
   const existingByPeer = registry.list().find((a) => a.peerId === intent.peerId);
   const deviceId = existingByPeer?.device ?? linkedDeviceId ?? intent.peerId;
@@ -346,7 +339,7 @@ function PinnedDoorEnroll({
     void loadLink()
       .then((account) => {
         if (!live) return;
-        const hit = account.boxes.find((b) => normalizeHost(b.host) === intent.host);
+        const hit = linkedBoxOf(account, { peerId: intent.peerId, host: intent.host });
         if (hit?.device) {
           setLinkedDeviceId(hit.device);
           setNotInAccount(false);
@@ -358,8 +351,9 @@ function PinnedDoorEnroll({
     return () => {
       live = false;
     };
-  }, [env.control, intent.host]);
+  }, [env.control, intent.host, intent.peerId]);
 
+  // Through the relay by the PeerId first, the link's ways and the box's own address beside it.
   useEffect(() => {
     const s = createSecureSession({
       connector: env.connector({
@@ -369,6 +363,7 @@ function PinnedDoorEnroll({
         channel: 'enroll',
         key: keyPair,
         ownAddress: () => ownUrl,
+        ...(direct && { direct: () => direct }),
       }),
       client: WEB_CLIENT,
       expect: 'any',
@@ -376,7 +371,7 @@ function PinnedDoorEnroll({
     s.connect();
     setSession(s);
     return () => s.close();
-  }, [env, intent.peerId, keyPair, ownUrl]);
+  }, [env, intent.peerId, keyPair, ownUrl, direct]);
 
   const finish = useCallback(
     (accountId: string | null, source: PinSource = 'box') => {
@@ -389,7 +384,12 @@ function PinnedDoorEnroll({
         pinSource: existing?.pinSource ?? source,
         enrolled: true,
         kitPending: false,
-        ownAddress: ownUrl,
+        ...(ownUrl
+          ? { ownAddress: ownUrl }
+          : existing?.ownAddress
+            ? { ownAddress: existing.ownAddress }
+            : {}),
+        ...(existing?.direct ? { direct: existing.direct } : direct ? { direct } : {}),
         ...(existing?.purpose !== undefined ? { purpose: existing.purpose } : {}),
         ...(existing?.accent !== undefined ? { accent: existing.accent } : {}),
         ...(accountId ? { accountId } : existing?.accountId ? { accountId: existing.accountId } : {}),
@@ -404,7 +404,7 @@ function PinnedDoorEnroll({
       window.history.replaceState(null, '', `/?box=${encodeURIComponent(next.device)}`);
       onEnrolled(next.device);
     },
-    [registry, deviceId, intent.host, intent.peerId, ownUrl, onEnrolled],
+    [registry, deviceId, intent.host, intent.peerId, ownUrl, direct, onEnrolled],
   );
 
   if (!session) return null;
@@ -442,7 +442,7 @@ function PinnedDoorEnroll({
         kicker={COMMUNITY_TEXT.welcome.kicker}
         title={t.title}
         sub={t.sub}
-        tip={OWN_ADDRESS_TEXT.onlyContinue(ownAddressText(intent.host))}
+        tip={intent.host ? OWN_ADDRESS_TEXT.onlyContinue(ownAddressText(intent.host)) : undefined}
       >
         <form className={styles.form} onSubmit={(e) => void submitLink(e)}>
           <ErrorLine text={error} />
@@ -505,6 +505,8 @@ function PinnedDoorEnroll({
     );
   }
 
+  // A link (invite, device) took its own screen above: what is left opens a Whombat this person has.
+  if (intent.kind !== 'open') return null;
   const runPasskey = async () => {
     setBusy(true);
     setError(null);
@@ -587,19 +589,12 @@ export function AccountFreeEntryScreen({
     e.preventDefault();
     const raw = linkInput.trim();
     if (!raw) return;
-    const parsedLink = readLocalLink(raw);
+    // Any invite or device link, opened by the PeerId it names (with its own address and ways beside it).
+    const parsedLink = linkIntentOf(raw);
     if (parsedLink) {
-      const host = normalizeHost(parsedLink.own);
-      if (host) {
-        setError(null);
-        onIntent({
-          kind: parsedLink.kind,
-          host,
-          peerId: parsedLink.appliance,
-          secret: parsedLink.secret,
-        });
-        return;
-      }
+      setError(null);
+      onIntent(parsedLink);
+      return;
     }
     try {
       const u = new URL(raw);
