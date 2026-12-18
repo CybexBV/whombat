@@ -211,6 +211,40 @@ describe('applyHomeBoxMessage — live cache patching and unpair cleanup', () =>
     expect(qc.getQueryState(homeBoxQueryKey('overview'))?.isInvalidated).toBe(true);
   });
 
+  it('patches a devices read kept in pages, and a read of another shape never keeps the values from the rest', async () => {
+    const qc = new QueryClient();
+    const api = fakeHomeBoxApi(createFakeHomeBox({ world: 'paired', now: () => new Date(AT) }));
+    const list = await api.call('devices', {});
+    const pagedKey = homeBoxQueryKey('devices', { for: 'alarm' });
+    const oddKey = homeBoxQueryKey('devices', { names: true });
+    qc.setQueryData(pagedKey, { pages: [list], pageParams: [null] });
+    qc.setQueryData(oddKey, list.rows);
+    qc.setQueryData(homeBoxQueryKey('energy'), await api.call('energy', {}));
+
+    const nextAt = '2026-12-12T14:36:00+01:00';
+    const changes = [
+      {
+        value: 'kitchen-dining-table.on',
+        device: 'kitchen-dining-table',
+        reading: { kind: 'on' as const, on: true },
+        compare: 'matches' as const,
+      },
+      {
+        value: 'victron-gx.using',
+        device: 'victron-gx',
+        reading: { kind: 'number' as const, value: 2450, unit: 'W' },
+        compare: 'matches' as const,
+      },
+    ];
+    expect(applyHomeBoxMessage(qc, { kind: 'values', at: nextAt, changes })).toBe(true);
+
+    const paged = qc.getQueryData<{ pages: DevicesList[] }>(pagedKey);
+    const table = paged?.pages[0]?.rows.find((r) => r.id === 'kitchen-dining-table');
+    expect(table?.main?.reading).toEqual({ kind: 'on', on: true });
+    expect(qc.getQueryData(oddKey)).toBe(list.rows);
+    expect(qc.getQueryData<Energy>(homeBoxQueryKey('energy'))?.now.using).toBe(2450);
+  });
+
   it('patches compare counts and box metadata in place, handles changed, and skips unknown kinds', async () => {
     const qc = new QueryClient();
     const box = createFakeHomeBox({ world: 'paired', now: () => new Date(AT) });

@@ -148,13 +148,19 @@ export function useHomeDeviceNames(rules: HomeRulesHere | null): {
   }, [devices.data]);
 }
 
-/** Every device of the Home box, as the names and the editors read them. */
+/** The rows of the devices read below, as the names and the editors use them. */
+const rowsOf = (list: { rows: DeviceRow[] }): DeviceRow[] => list.rows;
+
+/**
+ * Every device of the Home box, as the names and the editors read them. Kept as the `devices` answer's own `{ rows }`:
+ * the home's live values are written into every read of `devices`, and a bare list there broke each of them.
+ */
 function useHomeDeviceRows(rules: HomeRulesHere | null) {
   return useQuery({
     queryKey: homeAppQueryKey('devices', { names: true }),
-    queryFn: async () => {
+    queryFn: async (): Promise<{ rows: DeviceRow[] }> => {
       const app = rules?.app;
-      if (!app) return [];
+      if (!app) return { rows: [] };
       const rows: DeviceRow[] = [];
       let after: string | undefined;
       for (let page = 0; page < NAME_PAGES; page++) {
@@ -163,8 +169,9 @@ function useHomeDeviceRows(rules: HomeRulesHere | null) {
         if (!out.next) break;
         after = out.next;
       }
-      return rows;
+      return { rows };
     },
+    select: rowsOf,
     enabled: rules !== null,
     staleTime: 5 * 60_000,
     retry: false,
