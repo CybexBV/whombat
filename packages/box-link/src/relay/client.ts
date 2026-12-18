@@ -160,6 +160,10 @@ interface DoorJoin {
 /** An open stream's join: as a door stream's, with the page's origin the relay checked. */
 interface OpenJoin extends DoorJoin {
   origin: string | null;
+  /** The PeerId this stream was admitted for, re-checked before handing over. */
+  pid: string;
+  /** The open-stream generation at admission: a withdrawal bumps it so an in-flight dial never joins. */
+  generation: number;
 }
 
 export interface RelayClientOptions {
@@ -337,6 +341,8 @@ export class RelayClient {
   private readonly declaredOn = new WeakMap<WebSocket, readonly RelayAcceptClass[]>();
   /** Open streams joined now: they end when the box stops taking them. */
   private readonly openSockets = new Set<WebSocket>();
+  /** Bumped each time open streams are withdrawn, so an open dial already in flight never joins after withdrawal. */
+  private openGeneration = 0;
   private declaredLabel: string | null = null;
   private controlTicket: AdmissionTicket | null = null;
   /** The control connection closed on purpose to declare anew: open the next one at once. */
@@ -421,6 +427,7 @@ export class RelayClient {
   stop(): void {
     this.stopped = true;
     this.generation += 1;
+    this.openGeneration += 1;
     this.status = 'stopped';
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
@@ -587,7 +594,7 @@ export class RelayClient {
     this.planRenewal(lease, withinS);
     // The lease now runs on a ticket that no longer carries the box's PeerId, or newly does: declare anew.
     if (sent && lease.ws === this.control && !sameClasses(this.wanted(sent.ticket), this.declared)) {
-      this.redeclare('accepts');
+      this.redeclare('accepts', sent.ticket);
       return;
     }
     // A newer ticket with yet another label arrived while this renewal was on its way.
@@ -637,8 +644,12 @@ export class RelayClient {
       this.ticket = null;
       this.ticketFetch = null;
     }
-    if (this.status !== 'connected') return;
-    if (!sameClasses(this.wanted(this.ticket ?? this.controlTicket), this.declared)) {
+    const knownTicket = this.ticket ?? this.controlTicket;
+    if (this.status !== 'connected') {
+      if (knownTicket && !this.wanted(knownTicket).includes('open')) this.endOpenStreams();
+      return;
+    }
+    if (!sameClasses(this.wanted(knownTicket), this.declared)) {
       this.redeclare('accepts');
       return;
     }
@@ -699,17 +710,25 @@ export class RelayClient {
   }
 
   /**
-   * A slot for one open stream from `src` on control connection `ws`, or null: only what that connection declared,
-   * while the ticket it runs on carries the box's PeerId and the door takes open streams, from a visitor address that
-   * is one, within the door's `web` budget.
+   * A slot for one open stream from `src` on control connection `ws`: only what that connection declared, while the
+   * ticket it runs on carries the box's PeerId and the door takes open streams, from a visitor address that is one,
+   * within the door's `web` budget. Distinguishes withdrawal or unavailability (`closed`) from budget refusal (`busy`).
    */
-  private admitOpen(ws: WebSocket, src: string | undefined): (() => void) | null {
+  private admitOpen(
+    ws: WebSocket,
+    src: string | undefined,
+  ):
+    | { ok: true; door: RelayDoorPort; src: string; pid: string; release: () => void; generation: number }
+    | { ok: false; reason: 'closed' | 'busy' } {
     const door = this.options.door;
     const ticket = this.ticketOf(ws);
     const pid = ticket ? ticketPeerId(ticket.ticket) : null;
-    if (!door?.onOpenStream || !pid || !src || !isIP(src)) return null;
-    if (!(this.declaredOn.get(ws) ?? []).includes('open') || !door.takesOpen?.(pid)) return null;
-    return door.admit('web', src);
+    if (!door?.onOpenStream || !pid || !src || !isIP(src)) return { ok: false, reason: 'closed' };
+    if (!(this.declaredOn.get(ws) ?? []).includes('open') || !door.takesOpen?.(pid))
+      return { ok: false, reason: 'closed' };
+    const release = door.admit('web', src);
+    if (!release) return { ok: false, reason: 'busy' };
+    return { ok: true, door, src, pid, release, generation: this.openGeneration };
   }
 
   /**
@@ -739,13 +758,14 @@ export class RelayClient {
 
   /** The box stopped taking open streams: those joined end too, and their clients try their next way in. */
   private endOpenStreams(): void {
+    this.openGeneration += 1;
     for (const ws of [...this.openSockets]) ws.close(RELAY_CLOSE.applianceOffline, 'open route withdrawn');
     this.openSockets.clear();
   }
 
   /** Closes the control connection to open a new one at once; app sessions run on (their data connections stay). */
-  private redeclare(why: 'accepts' | 'label' | 'worker'): void {
-    if (!this.wanted(this.ticket ?? this.controlTicket).includes('open')) this.endOpenStreams();
+  private redeclare(why: 'accepts' | 'label' | 'worker', ticket: AdmissionTicket | null = null): void {
+    if (!this.wanted(ticket ?? this.ticket ?? this.controlTicket).includes('open')) this.endOpenStreams();
     const ws = this.control;
     if (!ws || this.reopenNow) return;
     this.reopenNow = true;
@@ -826,6 +846,7 @@ export class RelayClient {
       this.declared = accepts;
       this.declaredOn.set(ws, accepts);
       this.declaredLabel = ticketLabel(ticket.ticket);
+      if (!accepts.includes('open')) this.endOpenStreams();
       ws.send(
         JSON.stringify(
           RelayHello.parse({
@@ -931,18 +952,19 @@ export class RelayClient {
           return;
         }
         if (msg.open) {
-          const door = this.options.door;
-          const release = this.admitOpen(ws, msg.src);
-          if (!door || !msg.src || !release) {
+          const admitted = this.admitOpen(ws, msg.src);
+          if (!admitted.ok) {
             this.stats.openRefused += 1;
             this.refuse(ws, msg.session);
             return;
           }
           void this.openData(msg.session, msg.class, workerTicket, undefined, {
-            src: msg.src,
-            release,
-            door,
+            src: admitted.src,
+            release: admitted.release,
+            door: admitted.door,
             origin: msg.origin ?? null,
+            pid: admitted.pid,
+            generation: admitted.generation,
           });
           return;
         }
@@ -1093,6 +1115,8 @@ export class RelayClient {
   ): Promise<void> {
     const generation = this.generation;
     const stale = () => this.stopped || this.generation !== generation;
+    const openWithdrawn = () =>
+      open !== undefined && (this.openGeneration !== open.generation || !open.door.takesOpen?.(open.pid));
     // The door's slot this join holds, if any (a door or an open stream): given back if it never joins.
     const slot = door ?? open;
     let ticket: AdmissionTicket | null;
@@ -1104,6 +1128,11 @@ export class RelayClient {
     // Stopped while the ticket was on its way: no dial, and the door's slot goes back.
     if (stale()) {
       slot?.release();
+      return;
+    }
+    if (openWithdrawn()) {
+      this.stats.openRefused += 1;
+      open?.release();
       return;
     }
     if (!ticket) {
@@ -1153,6 +1182,13 @@ export class RelayClient {
               lostRace.add(other);
               other.terminate();
             }
+          // Open streams were withdrawn while this dial was in flight: close it like those already joined.
+          if (open && openWithdrawn()) {
+            this.stats.openRefused += 1;
+            ws.close(RELAY_CLOSE.applianceOffline, 'open route withdrawn');
+            open.release();
+            return;
+          }
           try {
             if (open && (cls === 'interactive' || cls === 'bulk')) this.handOpen(ws, open, cls);
             else if (door && (cls === 'web' || cls === 'acme')) {
@@ -1190,10 +1226,13 @@ export class RelayClient {
         this.data.delete(ws);
         dials.delete(ws);
         // Failed before the session joined, with nothing else dialing: once more right away (the relay waits for it).
-        if (!joined && dials.size === 0 && started < 2 && !stale()) {
+        if (!joined && dials.size === 0 && started < 2 && !stale() && !openWithdrawn()) {
           if (race) clearTimeout(race);
           dial();
-        } else if (!joined && dials.size === 0) slot?.release();
+        } else if (!joined && dials.size === 0) {
+          if (race) clearTimeout(race);
+          slot?.release();
+        }
       });
       ws.on('error', () => {
         this.invalidateDnsFor(url);
@@ -1204,7 +1243,7 @@ export class RelayClient {
     if (raceAfterMs > 0) {
       race = setTimeout(() => {
         race = null;
-        if (joined || started >= 2 || stale()) return;
+        if (joined || started >= 2 || stale() || openWithdrawn()) return;
         this.stats.dataRaces += 1;
         dial();
       }, raceAfterMs);
@@ -1325,14 +1364,27 @@ export class RelayClient {
       try {
         if (msg.open && (cls === 'interactive' || cls === 'bulk')) {
           // An open stream on a standby socket: judged by the control connection that parked it.
-          const door = this.options.door;
-          const release = this.admitOpen(ownerControl, msg.src);
-          if (!door || !msg.src || !release) {
+          const admitted = this.admitOpen(ownerControl, msg.src);
+          if (!admitted.ok) {
             this.stats.openRefused += 1;
-            ws.close(RELAY_CLOSE.rateLimited, 'refused');
+            ws.close(
+              admitted.reason === 'busy' ? RELAY_CLOSE.rateLimited : RELAY_CLOSE.applianceOffline,
+              admitted.reason === 'busy' ? 'refused' : 'open route withdrawn',
+            );
             return;
           }
-          this.handOpen(ws, { src: msg.src, release, door, origin: msg.origin ?? null }, cls);
+          this.handOpen(
+            ws,
+            {
+              src: admitted.src,
+              release: admitted.release,
+              door: admitted.door,
+              origin: msg.origin ?? null,
+              pid: admitted.pid,
+              generation: admitted.generation,
+            },
+            cls,
+          );
         } else if (cls === 'web' || cls === 'acme') {
           const door = this.options.door;
           const src = msg.src;
