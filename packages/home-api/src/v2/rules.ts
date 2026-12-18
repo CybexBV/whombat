@@ -732,10 +732,12 @@ export type RuleDraft = z.infer<typeof RuleDraft>;
 export const RuleSaveInput = z.strictObject({ draft: RuleDraftId });
 
 /**
- * Switch a rule on or off. On: its Home Assistant counterparts are switched off first; when one can't be, the rule
- * stays off and the answer is `home_assistant`. Off: always, and its counterparts are switched on again (retried until
- * Home Assistant takes it). From 2.14 a rule in a `group` switches with its whole group, and switching on a rule (or a
- * group) whose check isn't `matched` answers `check_needed` unless the owner says `anyway` (`rule-checks.ts`).
+ * Switch a rule on or off. Home asks Home Assistant to stop the counterparts first. Uncertain ownership leaves
+ * the affected rules off and answers `home_assistant`. From 2.45, only an owner who has seen this problem may
+ * take over the same rules and counterparts with `anyway`. Accepting an unmatched check before the problem
+ * appeared cannot settle ownership. When switched off, Home stops locally and asks Home Assistant to resume
+ * what it used to run. From 2.14 a rule in a `group` switches with the group and an unmatched check answers
+ * `check_needed` unless the owner says `anyway` (`rule-checks.ts`).
  */
 export const RuleSwitchInput = z.strictObject({
   rule: RuleId,

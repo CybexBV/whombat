@@ -260,8 +260,9 @@ export const WHOLE_HOME_GROUP = 'whole-home';
 
 /**
  * Where one part of Take over stands: `waiting` for the step before it, `ready`, `switching` or `handing_back` while it
- * goes, `taken`, or `needs_look` when Home Assistant didn't switch one of its automations (`problem`; the Home box
- * keeps trying, and the person may try again or hand back).
+ * goes, `taken`, or `needs_look` when Home Assistant couldn't confirm it stopped an automation. From 2.45
+ * Home leaves that part off and shows the problem. A person can retry or hand back. Only an owner can take
+ * over despite uncertain ownership through `rules.switch`. Home never retries that takeover by itself.
  */
 export const TAKE_OVER_STATES = [
   'waiting',
