@@ -3,6 +3,15 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 19 December 2026
+
+- Settings → Network and access has an Open from anywhere switch, so you choose whether your apps and the people you
+  invited can open your Whombat away from home.
+- Lists of your Whombats no longer show their web address.
+- A member whose passkey only works on the Whombat's old address can make one for app.whombat.com themselves.
+- [Home] The apps open your Home box, accept its invitations and set up a new Home box through Whombat's quicker
+  relay.
+
 ## 18 December 2026
 
 - Your Whombat opens at app.whombat.com. You no longer pick or change a name for its own web address, and Settings
