@@ -1,14 +1,14 @@
 /**
  * The box's own address in both apps (Whombat docs/decisions/own-address.md; the app's own-address.md): which page this
  * is, the setup at the address (claim with the claim link → link to the account → the box's own passkey), linking codes,
- * the address and its certificate watch in Settings, and the words people see (design §7.5, verbatim).
+ * reading the address, and the words people see (design §7.5, verbatim).
  *
  * Whether a box is set up at its own address (the A3 flag, `shared_route_off`) isn't in any answer the apps read. The
  * page learns it the only safe way: an unclaimed commercial box that takes `enroll.claim.local.start` is one, because a
  * box with the shared route refuses it (`claim_local_unavailable`). The start keeps nothing but a claim id in the box's
  * memory, so asking costs nothing (`probeOwnClaim`).
  */
-import { formatLocaleOf, interpolate } from '@whombat/core/i18n';
+import { interpolate } from '@whombat/core/i18n';
 import { DEFAULT_PUBLIC_URL } from '@whombat/core/text';
 import {
   OWN_ADDRESS_CLAIM_PATH,
@@ -174,34 +174,6 @@ export function normalizeLinkCode(typed: string): string | null {
   return AccountLinkCode.safeParse(code).success ? code : null;
 }
 
-/** What a refused link code says. */
-export function accountLinkErrorText(error: unknown, locale?: string | null): string {
-  const t = ownAddressWords(locale).link.errors;
-  if (!(error instanceof OperationError)) return t.failed;
-  const reason = (error.details as { code?: unknown } | undefined)?.code ?? error.code;
-  switch (reason) {
-    case 'link_code_invalid':
-      return t.invalid;
-    case 'link_code_expired':
-      return t.expired;
-    case 'link_code_used':
-      return t.used;
-    case 'link_other_account':
-      return t.otherAccount;
-    case 'link_devices_allowed':
-      return t.devicesAllowed;
-    case 'link_terms':
-      return t.terms;
-    case 'control_unreachable':
-    case 'unavailable':
-      return t.unreachable;
-    case 'rate_limited':
-      return t.rateLimited;
-    default:
-      return t.failed;
-  }
-}
-
 /** Minutes and seconds left on a link code (`9:59`), or null once it ran out. */
 export function linkCodeTimeLeft(expiresAt: string, now: number = Date.now()): string | null {
   const ms = Date.parse(expiresAt) - now;
@@ -210,7 +182,7 @@ export function linkCodeTimeLeft(expiresAt: string, now: number = Date.now()): s
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/* The address in Settings ------------------------------------------------------------------------------------------ */
+/* The address ------------------------------------------------------------------------------------------------------ */
 
 /** The box's own address, or null when it has none or is older than 4.3 (`unknown_op`). */
 export async function readOwnAddress(session: ApplianceSession): Promise<OwnAddressSummary | null> {
@@ -222,89 +194,6 @@ export async function readOwnAddress(session: ApplianceSession): Promise<OwnAddr
   }
 }
 
-const day = (iso: string, locale?: string | null) =>
-  new Date(iso).toLocaleDateString(formatLocaleOf(locale), {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
-const dayTime = (iso: string, locale?: string | null) =>
-  new Date(iso).toLocaleString(formatLocaleOf(locale), {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-
-/** When the box tries for its certificate again: the time today, the day and the time later, null once it passed. */
-function retryWhen(iso: string, now: number, locale?: string | null): string | null {
-  const at = Date.parse(iso);
-  if (!Number.isFinite(at) || at <= now) return null;
-  const tag = formatLocaleOf(locale);
-  const t = ownAddressWords(locale).settings;
-  const time = new Date(at).toLocaleTimeString(tag, { hour: '2-digit', minute: '2-digit' });
-  const sameDay = (ms: number) => new Date(ms).toLocaleDateString(tag);
-  if (sameDay(at) === sameDay(now)) return t.retryAt(time);
-  const date = new Date(at).toLocaleDateString(tag, { day: 'numeric', month: 'short' });
-  return t.retryOn(date, time);
-}
-
-/** The state line while the box can't get its certificate: why, and when it tries again. */
-function failingState(a: OwnAddressSummary, now: number, locale?: string | null) {
-  const t = ownAddressWords(locale).settings;
-  const f = a.failure;
-  const when = f?.retryAt ? retryWhen(f.retryAt, now, locale) : null;
-  if (f?.reason === 'rate_limited') return { state: t.busy(when), tone: 'warn' as const };
-  return { state: when ? t.failingRetry(when) : t.failing, tone: 'bad' as const };
-}
-
-/** What Settings → This Whombat → About shows for the address, line by line. */
-export interface OwnAddressView {
-  /** The address as people read it. */
-  address: string;
-  url: string;
-  /** One line on whether the page works. */
-  state: string;
-  tone: 'ok' | 'warn' | 'bad' | 'mut';
-  /** “Certificate ends …”, or null without one. */
-  certificate: string | null;
-  /** “Last checked …”, or “Not checked yet.” */
-  lastCheck: string;
-  /** One line per stretch the watch couldn't check (newest first). */
-  missed: string[];
-  /** Certificates the box didn't ask for, still valid. */
-  foreign: number;
-}
-
-export function ownAddressView(
-  a: OwnAddressSummary,
-  now: number = Date.now(),
-  locale?: string | null,
-): OwnAddressView {
-  const t = ownAddressWords(locale).settings;
-  const foreign = a.watch.foreign.filter((f) => Date.parse(f.notAfter) > now).length;
-  const state = !a.reachable
-    ? { state: t.off, tone: 'mut' as const }
-    : a.state === 'ready'
-      ? { state: t.ready, tone: 'ok' as const }
-      : a.state === 'failing'
-        ? failingState(a, now, locale)
-        : a.state === 'starting'
-          ? { state: t.starting, tone: 'warn' as const }
-          : { state: t.off, tone: 'mut' as const };
-  return {
-    address: ownAddressText(a.url),
-    url: a.url,
-    ...(foreign > 0 ? { state: t.foreign, tone: 'bad' as const } : state),
-    certificate: a.certificateEndsAt ? t.certificate(day(a.certificateEndsAt, locale)) : null,
-    lastCheck: a.watch.lastCheckAt ? t.lastCheck(dayTime(a.watch.lastCheckAt, locale)) : t.notChecked,
-    missed: [...a.watch.missed]
-      .sort((x, y) => y.from.localeCompare(x.from))
-      .map((m) => t.missed(dayTime(m.from, locale), dayTime(m.to, locale))),
-    foreign,
-  };
-}
-
 /* Words ------------------------------------------------------------------------------------------------------------ */
 
 /** The privacy page the passkey words point to until the claim exists (design §7.5). */
@@ -312,7 +201,7 @@ export const PRIVACY_PAGE_PATH = '/legal/privacy-policy';
 export const PRIVACY_PAGE_URL = `${DEFAULT_PUBLIC_URL}${PRIVACY_PAGE_PATH}`;
 
 /**
- * The words of the setup at the address, joining there, Settings → This Whombat → About and app.whombat.com's link
+ * The words of the setup at the address, joining there, the box's passkeys in Settings and app.whombat.com's link
  * codes, in the person's language. The passkey words follow design §7.5.
  */
 export function ownAddressWords(locale?: string | null) {
@@ -325,11 +214,7 @@ export function ownAddressWords(locale?: string | null) {
     stepLabel: (i: number, of: number) => interpolate(w.stepLabel, { n: i + 1, of }),
     claim: w.claim,
     account: w.account,
-    link: {
-      ...w.link,
-      confirmTitle: (email: string) => interpolate(w.link.confirmTitle, { email }),
-      linked: (email: string) => interpolate(w.link.linked, { email }),
-    },
+    link: w.link,
     // The passkey step asks twice on purpose: the second checks that the key the passkey gave when it was made is the
     // one it gives when it is used, so the backups really open with it later.
     passkey: w.passkey,
@@ -337,29 +222,8 @@ export function ownAddressWords(locale?: string | null) {
     join: w.join,
     /** Device links and screen sign-in at a box with its own address (design §7.3). */
     onlyContinue: (address: string) => interpolate(w.onlyContinue, { address }),
-    /** Settings → This Whombat → About, and Devices → PASSKEYS on a box with its own address. */
+    /** Devices → PASSKEYS on a box with its own address. */
     settings: {
-      section: s.section,
-      title: s.title,
-      copy: s.copy,
-      copied: s.copied,
-      reach: s.reach,
-      reachMeta: s.reachMeta,
-      ready: s.ready,
-      starting: s.starting,
-      failing: s.failing,
-      failingRetry: (when: string) => interpolate(s.failingRetry, { when }),
-      /** Let's Encrypt asked it to wait: nothing for the person to do. */
-      busy: (when: string | null) => (when ? interpolate(s.busyWhen, { when }) : s.busyNow),
-      /** When it tries again: today at a time, or on a later day. */
-      retryAt: (time: string) => interpolate(s.retryAt, { time }),
-      retryOn: (date: string, time: string) => interpolate(s.retryOn, { date, time }),
-      off: s.off,
-      foreign: s.foreign,
-      certificate: (date: string) => interpolate(s.certificate, { date }),
-      lastCheck: (when: string) => interpolate(s.lastCheck, { when }),
-      notChecked: s.notChecked,
-      missed: (from: string, to: string) => interpolate(s.missed, { from, to }),
       failed: s.failed,
       passkeys: s.passkeys,
       passkeyNone: s.passkeyNone,
@@ -368,10 +232,6 @@ export function ownAddressWords(locale?: string | null) {
       passkeyAdd: s.passkeyAdd,
       passkeyAdding: s.passkeyAdding,
       passkeyNoWebAuthn: s.passkeyNoWebAuthn,
-      link: s.link,
-      linkMeta: s.linkMeta,
-      linkAction: s.linkAction,
-      cancel: s.cancel,
     },
     /** At app.whombat.com; `addressElsewhere` is the list of Whombats for one set up at its own address. */
     hosted: { ...w.hosted, left: (time: string) => interpolate(w.hosted.left, { time }) },

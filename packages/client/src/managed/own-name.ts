@@ -1,162 +1,23 @@
 /**
- * Choosing and changing the name of a box's own address (`<name>.whombat.app`; Whombat docs/decisions/own-address.md,
- * the app's docs/app/decisions/own-address.md): the name field's live check, the lines under it, a rename's refusals in
- * plain words, the leaving address while it still works, the line about Cloudflare's certificates, the banner at the
- * old address and keeping the phone's copy of the address in step. Pure, apart from the checker's timer; the web and
- * the phone show the same words.
+ * A box's own address after its name changed (`<name>.whombat.app`; Whombat docs/decisions/own-address.md, the app's
+ * docs/app/decisions/own-address.md). Names are no longer chosen or changed, but an address replaced by an earlier
+ * rename works until its date: the banner at that old address, and keeping the phone's copy of the address in step.
+ * Pure; the web and the phone show the same words.
  */
 import { interpolate, resolveLanguage } from '@whombat/core/i18n';
-import { ownAddressNameProblem } from '@whombat/core/own-address';
-import {
-  OWN_ADDRESS_ZONE_CERTIFICATES,
-  OWN_ADDRESS_ZONES,
-  type OwnAddressNameVerdict,
-  ownAddressLabelOf,
-  ownAddressZoneOf,
-} from '@whombat/protocol';
+import { ownAddressLabelOf } from '@whombat/protocol';
 import { parseLocalLink } from '@whombat/protocol/session';
 import { clientTree } from '../i18n/catalog';
 import { OWN_NAME_WORDS } from '../i18n/messages/ownName';
-import { OperationError, type OwnAddressSummary } from '../session/managed-ops';
+import type { OwnAddressSummary } from '../session/managed-ops';
 
-/** The zone new names get; the field shows it after the name. Control's answer names the real host. */
-export const OWN_NAME_ZONE = OWN_ADDRESS_ZONES.prod;
-
-/** The last day Cloudflare's own certificates for `*.whombat.app` are valid (the later of the two). */
-const ZONE_CERTIFICATES_END = Math.max(...OWN_ADDRESS_ZONE_CERTIFICATES.map((c) => Date.parse(c.notAfter)));
-
-/** The own address's words, in a locale (English when none is given). */
+/** The words at an old address, in a locale (English when none is given). */
 export function ownNameText(locale?: string | null) {
   const w = clientTree(locale, OWN_NAME_WORDS);
   return {
     ...w,
-    random: (example: string) => interpolate(w.random, { example }),
-    randomExample: interpolate(w.randomExample, { zone: OWN_NAME_ZONE }),
-    free: (host: string) => interpolate(w.free, { host }),
-    yours: (host: string) => interpolate(w.yours, { host }),
-    changed: (host: string) => interpolate(w.changed, { host }),
-    leaving: (date: string) => interpolate(w.leaving, { date }),
     moved: (host: string, date: string) => interpolate(w.moved, { host, date }),
   };
-}
-
-/** A typed name as it is checked: trimmed and lower case (the field takes nothing else). */
-export function ownNameCandidate(typed: string): string {
-  return typed.trim().toLowerCase();
-}
-
-/**
- * Where the check of a typed name stands:
- * - `idle`: nothing typed;
- * - `current`: the box's own name now (nothing to change);
- * - `checking`: asked, no answer yet;
- * - `done`: the verdict (`host` when it could be the box's);
- * - `failed`: the check itself didn't work (it doesn't say the name is bad).
- */
-export type OwnNameCheck =
-  | { kind: 'idle' }
-  | { kind: 'current'; name: string }
-  | { kind: 'checking'; name: string }
-  | { kind: 'done'; name: string; verdict: OwnAddressNameVerdict; host: string | null }
-  | { kind: 'failed'; name: string };
-
-/**
- * What the app can say about a name without asking: nothing typed, the current name, or a name with the wrong shape or
- * one nobody gets (the same rules control keeps). Null: ask.
- */
-export function ownNameLocal(typed: string, current?: string | null): OwnNameCheck | null {
-  const name = ownNameCandidate(typed);
-  if (!name) return { kind: 'idle' };
-  if (current && name === current) return { kind: 'current', name };
-  const problem = ownAddressNameProblem(name);
-  return problem ? { kind: 'done', name, verdict: problem, host: null } : null;
-}
-
-/** The line under the field, and its tone; null while nothing is typed. */
-export function ownNameLine(
-  check: OwnNameCheck,
-  zone: string = OWN_NAME_ZONE,
-  locale?: string | null,
-): { text: string; tone: 'ok' | 'bad' | 'mut' } | null {
-  const T = ownNameText(locale);
-  switch (check.kind) {
-    case 'idle':
-      return null;
-    case 'current':
-      return { text: T.current, tone: 'mut' };
-    case 'checking':
-      return { text: T.checking, tone: 'mut' };
-    case 'failed':
-      return { text: T.failed, tone: 'bad' };
-    case 'done': {
-      const host = check.host ?? `${check.name}.${zone}`;
-      if (check.verdict === 'free') return { text: T.free(host), tone: 'ok' };
-      if (check.verdict === 'yours') return { text: T.yours(host), tone: 'ok' };
-      return { text: T[check.verdict], tone: 'bad' };
-    }
-  }
-}
-
-/** The name to send once the check said it can be the box's (`free`, or `yours` when changing), else null. */
-export function ownNameChosen(check: OwnNameCheck): string | null {
-  return check.kind === 'done' && (check.verdict === 'free' || check.verdict === 'yours') ? check.name : null;
-}
-
-/** The zone a host is under (the field's suffix), the default one when it isn't an own-address host. */
-export function ownNameZoneOf(host: string | null | undefined): string {
-  return (host && ownAddressZoneOf(host)) || OWN_NAME_ZONE;
-}
-
-/**
- * Checks a name as it is typed: what the app knows at once, else asks after a short pause (`delayMs`), and only the
- * answer for the name still typed counts.
- */
-export function createOwnNameChecker(input: {
-  ask: (name: string) => Promise<{ verdict: OwnAddressNameVerdict; host?: string | undefined }>;
-  onChange: (check: OwnNameCheck) => void;
-  current?: string | null;
-  delayMs?: number;
-}): { type(typed: string): void; dispose(): void } {
-  const delay = input.delayMs ?? 300;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let asked = 0;
-  return {
-    type(typed) {
-      clearTimeout(timer);
-      const ticket = ++asked;
-      const local = ownNameLocal(typed, input.current);
-      if (local) return input.onChange(local);
-      const name = ownNameCandidate(typed);
-      input.onChange({ kind: 'checking', name });
-      timer = setTimeout(() => {
-        input.ask(name).then(
-          (r) => {
-            if (ticket === asked)
-              input.onChange({ kind: 'done', name, verdict: r.verdict, host: r.host ?? null });
-          },
-          () => {
-            if (ticket === asked) input.onChange({ kind: 'failed', name });
-          },
-        );
-      }, delay);
-    },
-    /** Drops the waiting check and any answer still coming (typing again starts afresh). */
-    dispose() {
-      asked++;
-      clearTimeout(timer);
-    },
-  };
-}
-
-/** A refused rename in plain words (`error.details.code`). */
-export function ownAddressRenameErrorText(error: unknown, locale?: string | null): string {
-  const T = ownNameText(locale);
-  if (!(error instanceof OperationError)) return T.errors.failed;
-  const reason = (error.details as { code?: unknown } | undefined)?.code ?? error.code;
-  if (reason === 'unknown_op') return T.errors.own_address_unavailable;
-  return typeof reason === 'string' && reason in T.errors
-    ? T.errors[reason as keyof typeof T.errors]
-    : T.errors.failed;
 }
 
 /** “23 December”: the day an old address stops, always within the next month or so. */
@@ -166,36 +27,6 @@ export function ownAddressDay(iso: string, timeZone?: string, locale?: string | 
     month: 'long',
     ...(timeZone && { timeZone }),
   }).format(new Date(iso));
-}
-
-/** The leaving address's row while it still works: its host and “Old address · works until 23 December”. */
-export function ownAddressLeavingView(
-  own: Pick<OwnAddressSummary, 'leaving'>,
-  now: number = Date.now(),
-  timeZone?: string,
-  locale?: string | null,
-): { host: string; url: string; line: string } | null {
-  const l = own.leaving;
-  if (!l || Date.parse(l.until) <= now) return null;
-  return {
-    host: l.host,
-    url: l.url,
-    line: ownNameText(locale).leaving(ownAddressDay(l.until, timeZone, locale)),
-  };
-}
-
-/**
- * The line about Cloudflare's certificates for `*.whombat.app`: while the host is right under `whombat.app` (they don't
- * cover `<name>.box.whombat.app`) and they are still valid.
- */
-export function ownAddressCloudflareLine(
-  host: string,
-  now: number = Date.now(),
-  locale?: string | null,
-): string | null {
-  return ownAddressZoneOf(host) === OWN_ADDRESS_ZONES.prod && now < ZONE_CERTIFICATES_END
-    ? ownNameText(locale).cloudflare
-    : null;
 }
 
 /**
