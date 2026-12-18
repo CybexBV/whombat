@@ -11,6 +11,7 @@ import { EN_ACTIONS } from './en-actions';
 import { EN_CHAT_WORK } from './en-chat-work';
 import type { EN_FINANCE } from './en-finance';
 import { EN_MEMBERS } from './en-members';
+import { EN_MOBILE_HOME } from './en-mobile-home';
 import type { EN_PIXEL } from './en-pixel';
 import type { EN_SERVERS } from './en-servers';
 import { EN_VAULT } from './en-vault';
@@ -3073,6 +3074,7 @@ export const EN_BOOT = {
   'fin.place': 'Finance',
   // @end
   ...EN_MEMBERS,
+  ...EN_MOBILE_HOME,
   ...EN_VAULT,
   ...EN_ACTIONS,
   ...EN_CHAT_WORK,

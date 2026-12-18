@@ -283,17 +283,21 @@ const connectAiRoute = createRoute({
 /**
  * `/mobile`: with a Whombat open it is Settings → Sign-in and security → Phone app, inside the app; its own page
  * in the sign-in frame stays for where there is none (fixture mode signed out, the self-hosted server; ManagedRoot has
- * its own for a box's account without a Whombat open).
+ * its own for a box's account without a Whombat open). `/mobile?app=home` is Whombat Home's and never becomes the open
+ * Whombat's phone page: it keeps its own page, which signs the Home app in to the account only.
  */
 const mobileRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/mobile',
-  beforeLoad: ({ context }) => {
-    if (context.services.managed)
+  validateSearch: (raw: Record<string, unknown>): { app?: 'home' } =>
+    raw.app === 'home' ? { app: 'home' } : {},
+  beforeLoad: ({ context, search }) => {
+    if (context.services.managed && search.app !== 'home')
       throw redirect({ to: '/settings', search: { tab: 'security', part: 'phone' }, replace: true } as never);
   },
   component: withScreens([MobileInfoPage], function MobileRoute() {
-    return <MobileInfoPage />;
+    const { app } = mobileRoute.useSearch();
+    return <MobileInfoPage app={app ?? 'whombat'} />;
   }),
 });
 
