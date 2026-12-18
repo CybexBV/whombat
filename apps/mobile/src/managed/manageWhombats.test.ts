@@ -95,58 +95,34 @@ describe('how a row opens on this phone', () => {
   });
   it('a Link box this phone isn’t in opens the in-app Unlock sheet', () => {
     const row = only({ account: account([box()]) });
-    expect(rowOpenWay(row, joined)).toEqual({
-      kind: 'unlock',
-      host: 'maple-otter-river.whombat.app',
-      homebox: false,
-    });
+    expect(rowOpenWay(row, joined)).toEqual({ kind: 'unlock', host: 'maple-otter-river.whombat.app' });
     const view = phoneRowView(row, undefined, joined);
     expect(view.actions).toMatchObject({
       open: false,
       letIn: false,
       unlock: true,
-      claim: false,
       settings: false,
       remove: true,
     });
     expect(view.line).toEqual({ tone: 'ok', text: unifiedWords().signIn.lockedOnPhone });
   });
-  it('a Whombat Home box in Link opens from its row: Unlock when locked, Home when joined, Claim when unclaimed', () => {
+  it('a Whombat Home box in Link never opens in Whombat: Whombat Home is its app', () => {
     const homeLink = box({
       device: 'dev_hb',
       name: 'Linden',
       kind: 'homebox',
       host: 'linden.whombat.app',
     });
-    // Homes are listed apart (Your homes); a home's Link row opens the same way a Whombat's does.
     expect(homeRows({ account: account([homeLink]), hosted: [], known: [], lastOpened: null })).toEqual([]);
-    const locked = linkHomeRow(homeLink, null, { now });
-    expect(rowOpenWay(locked, joined)).toEqual({
-      kind: 'unlock',
-      host: 'linden.whombat.app',
-      homebox: true,
-    });
-    expect(phoneRowView(locked, undefined, joined).actions).toMatchObject({
-      open: false,
-      unlock: true,
-      claim: false,
-    });
-    const opened = linkHomeRow(homeLink, '12D3KooWHomeBox1', { now });
-    expect(rowOpenWay(opened, joined)).toEqual({ kind: 'home', box: '12D3KooWHomeBox1' });
-    expect(phoneRowView(opened, undefined, joined).actions).toMatchObject({
-      open: true,
-      unlock: false,
-      claim: false,
-    });
-    const unclaimed = linkHomeRow({ ...homeLink, claimUrl: 'https://linden.whombat.app/c/abcdef' }, null, {
-      now,
-    });
-    expect(rowOpenWay(unclaimed, joined)).toEqual({ kind: 'claimHome', device: 'dev_hb' });
-    expect(phoneRowView(unclaimed, undefined, joined).actions).toMatchObject({
-      open: false,
-      unlock: false,
-      claim: true,
-    });
+    const ways = [
+      linkHomeRow(homeLink, null, { now }),
+      linkHomeRow(homeLink, '12D3KooWHomeBox1', { now }),
+      linkHomeRow({ ...homeLink, claimUrl: 'https://linden.whombat.app/c/abcdef' }, null, { now }),
+    ];
+    for (const row of ways) {
+      expect(rowOpenWay(row, joined)).toBeNull();
+      expect(phoneRowView(row, undefined, joined).actions).toMatchObject({ open: false, unlock: false });
+    }
   });
   it('a Link box that isn’t reachable yet offers nothing to open', () => {
     const row = only({ account: account([box({ state: 'starting', host: null })]) });
@@ -182,7 +158,6 @@ describe('how a row opens on this phone', () => {
       open: false,
       letIn: false,
       unlock: false,
-      claim: false,
       settings: false,
       rename: false,
       look: false,

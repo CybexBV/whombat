@@ -34,6 +34,7 @@ import { useAppNavigation } from '../navigation/hooks';
 import { useLastTab, usePaneRole } from '../navigation/panes';
 import { LIST_PAGES } from '../navigation/splitRouter';
 import { useBadges } from '../navigation/TabBar';
+import { IS_HOME } from '../product';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import {
@@ -95,7 +96,12 @@ const OPENER = 'places-opener';
  * right of a pushed page's back row. `current` is the place on screen (marked in the sheet), `here` the title the next
  * page's “‹ …” names.
  */
-export function PlacesButton({
+export function PlacesButton(props: { current: PlaceId | null; here: string; iconOnly?: boolean }) {
+  // Whombat's places are Whombat's: Whombat Home has its own pages, and mounts nothing of these.
+  return IS_HOME ? null : <WhombatPlacesButton {...props} />;
+}
+
+function WhombatPlacesButton({
   current,
   here,
   iconOnly = false,

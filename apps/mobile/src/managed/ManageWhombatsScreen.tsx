@@ -1,16 +1,13 @@
 /**
- * Manage your boxes on the phone: the page “Manage your Whombats” opens, the same page the account site shows at
- * `/whombats` (docs/app/decisions/account-home.md, docs/decisions/multi-box.md), drawn natively. Every Whombat the
- * person has (their Whombat Link boxes, an older organization's, the ones this phone is let in to) as the name menu
- * draws it: its letter on its colour with a dot for its state, its name, its line and address, what it said of its
- * backups and updates, its purpose. Under each, its buttons: Settings, Open (or Let this phone in) and ⋯ with the rest
- * (Rename in the row, Purpose and colour, Forget on this phone, Remove from Whombat Link, each asked first where it
- * can't be undone here). Then every home under Your homes, one row each, whether the account's Link lists it or only
- * this phone keeps it; then Add a box (a Whombat or a Whombat Home), the plan and the account; deleting the account sits
- * apart at the very bottom. A home opens on its own pages over this page, which keeps its Whombats' connections
- * meanwhile: one of them is the last way in when the home's own ways don't answer.
+ * Manage your Whombats on the phone: the page “Manage your Whombats” opens, the same page the account site shows at
+ * `/whombats` (docs/app/decisions/account-home.md), drawn natively. Every Whombat the person has (their Whombat Link
+ * boxes, an older organization's, the ones this phone is let in to) as the name menu draws it: its letter on its colour
+ * with a dot for its state, its name, its line and address, what it said of its backups and updates, its purpose. Under
+ * each, its buttons: Settings, Open (or Let this phone in) and ⋯ with the rest (Rename in the row, Purpose and colour,
+ * Forget on this phone, Remove from Whombat Link, each asked first where it can't be undone here). Then Add a Whombat,
+ * the way to Whombat Home where the person has homes (homes have their own app, docs/decisions/product-apps.md), the
+ * plan and the account; deleting the account sits apart at the very bottom.
  */
-import type { HomeAppApi, OwnHomeBox, OwnHomeBoxStore } from '@whombat/client/home-box-app';
 import {
   type ApplianceSummary,
   type HomeRow,
@@ -19,22 +16,17 @@ import {
   homeText,
   type KnownAppliance,
   type LinkAccount,
-  type ManageHome,
-  manageHomes,
   whombatLinkText,
   whombatNameError,
 } from '@whombat/client/managed';
-import { type HeldHomeSession, useManageHomeReach } from '@whombat/client/managed/react';
 import type { ApplianceSession } from '@whombat/client/session';
 import { unifiedWords } from '@whombat/client/unified';
 import { burrowAccentOf } from '@whombat/core';
 import Settings2 from 'lucide-react-native/icons/settings-2';
-import { type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
 import { sheetAgentOf } from '../all/model';
 import { HumanAvatar } from '../avatars/Avatars';
-import type { HomeOnlyStart } from '../homeBoxApp/homeOnly';
-import { HomePagesOver, useHomePagesOver } from '../homeBoxApp/over';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -49,7 +41,7 @@ import { Touchable } from '../ui/Touchable';
 import { WhombatLogo } from '../ui/WhombatLogo';
 import { Mark, whombatAccentColor } from '../ui/whombatButton';
 import { managedCopy } from './copy';
-import { PhoneYourHomes } from './ManageWhombatsHomes';
+import { HomeAppCard } from './HomeAppLink';
 import { AddBoxRow, HealthLine, MoreButton, NameEdit, squareButton, toneColor } from './ManageWhombatsParts';
 import { PasskeyCard, RowButton, UnlockSheet } from './ManageWhombatsPasskey';
 import { type ManageReach, useManageReach } from './manageReach';
@@ -99,6 +91,8 @@ export interface ManageWhombatsProps {
   /** Takes it out of Whombat Link: why that failed, or null. */
   onRemove?: (device: string) => Promise<string | null>;
   onAdd: () => void;
+  /** Opens Whombat Home (its app, else the browser); its https link when not given. */
+  onHomeApp?: () => void;
   /** The account, with its own ways out: none on a phone that only joined Whombats. */
   you?: {
     email: string;
@@ -110,22 +104,6 @@ export interface ManageWhombatsProps {
   } | null;
   /** Without an account: the way to sign in to one. */
   onSignIn?: () => void;
-  /** The Whombat Home boxes this phone joined itself; none where the phone keeps no list (a test). */
-  ownHomes?: OwnHomeBoxStore | null;
-  /** Unified removal of a Home box (stops geofencing, unregisters push, clears widget, removes local record). */
-  onRemoveHome?: (box: string) => Promise<void> | void;
-  /**
-   * The page's own session to a home this phone keeps, while the page shows (shared with the home's pages when they
-   * open over it); none where the page holds none (then a home's row says what its Link says).
-   */
-  holdHome?: (home: OwnHomeBox) => HeldHomeSession | null;
-  /** What forgetting a home stops on this phone besides its record (its messages, its widget), while still connected. */
-  tidyHome?: (box: string, api: HomeAppApi | null) => Promise<unknown>;
-  /**
-   * A Home box's own pages over this page, at `start` (a home, its Settings, or Add a Whombat Home); none where the
-   * phone opens no home here.
-   */
-  homePages?: (start: HomeOnlyStart, back: () => void) => ReactNode;
   /** Older passkeys are still in use (or none yet): the calm card that starts the guided passkey setup. */
   needsMigration?: boolean;
   /** No passkey anywhere yet: the card welcomes a first one instead of a switch. */
@@ -133,47 +111,15 @@ export interface ManageWhombatsProps {
   onMigrate?: () => void;
   /** “Open all with your passkey”: lets this phone in to every Whombat on the one passkey at once. */
   openAllPasskey?: { busy: boolean; error: string | null; run: () => void };
-  /** Opens a Whombat Home box this phone knows on its own pages (`page`: its Settings). */
-  onOpenHomeBox?: (box: string, page?: 'settings') => void;
-  /** Claims an unclaimed Whombat Home box in the account. */
-  onClaimHome?: (device: string) => void;
   /** Lets this phone in to a locked Whombat another way: 6 letters on its screen, another device, or a recovery kit. */
   onUnlockBox?: (row: HomeRow, way: 'screen' | 'pair' | 'recover') => void;
 }
 
-const NO_OWN_HOMES: readonly never[] = [];
-
-/** The Home boxes this phone joined itself, under YOUR HOMES, each opening on its own pages (no Whombat here). */
-export function OwnHomes({ store, onOpen }: { store: OwnHomeBoxStore; onOpen: (box: string) => void }) {
-  const { rawLocale } = useI18n();
-  const own = useOwnHomes(store);
-  return (
-    <PhoneYourHomes
-      homes={manageHomes({ account: null, own, locale: rawLocale })}
-      labelled
-      onOpenHome={(box) => onOpen(box)}
-      onUnlock={() => {}}
-      onClaim={() => {}}
-      onForget={(home) => home.box && store.remove(home.box)}
-    />
-  );
-}
-
 type Asking = { kind: 'forget' | 'remove'; row: HomeRow };
-
-/** The Home boxes this phone keeps, in step with its store. */
-function useOwnHomes(store: OwnHomeBoxStore | null | undefined): readonly OwnHomeBox[] {
-  const subscribe = useCallback((listener: () => void) => store?.subscribe(listener) ?? (() => {}), [store]);
-  const read = () => store?.list() ?? NO_OWN_HOMES;
-  return useSyncExternalStore(subscribe, read, read);
-}
 
 export function ManageWhombatsScreen(props: ManageWhombatsProps) {
   const reach = useManageReach({ known: props.known, connect: props.connect });
-  const homePages = props.homePages;
-  const page = <ManagePage {...props} reach={reach} />;
-  if (!homePages) return page;
-  return <HomePagesOver pages={(start, back) => homePages(start, back)}>{page}</HomePagesOver>;
+  return <ManagePage {...props} reach={reach} />;
 }
 
 function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
@@ -182,14 +128,11 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
   const w = homeText(rawLocale);
   const bottomRoom = useBottomRoom();
   const { reach } = props;
-  const openPages = useHomePagesOver();
   const [editing, setEditing] = useState<string | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
   const [unlocking, setUnlocking] = useState<HomeRow | null>(null);
   const loading = props.account === null || props.hosted === null;
   const linked = props.account && props.account !== 'error' ? props.account : null;
-  const own = useOwnHomes(props.ownHomes);
-  const homeReach = useManageHomeReach({ own, hold: props.holdHome });
   const rows = loading
     ? []
     : homeRows({
@@ -199,71 +142,20 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
         lastOpened: props.lastOpened,
         locale: rawLocale,
       });
-  // Every home once, under Your homes: the account's Link's and this phone's own together.
-  const homes = loading ? [] : manageHomes({ account: linked, own, locale: rawLocale });
-  const counts = { whombats: rows.length, homes: homes.length };
+  // Homes have their own app: the page counts and lists Whombats, and shows the way to Whombat Home where the
+  // account's Link has homes (or nothing is listed yet, for someone who meant to add a home).
+  const counts = { whombats: rows.length, homes: 0 };
+  const hasHomes = linked?.boxes.some((b) => b.kind === 'homebox') === true;
   const plan = linked ? homePlanLine(linked, undefined, rawLocale) : null;
   const viewOf = (row: HomeRow) =>
     phoneRowView(row, row.known ? reach.reach(row.known.device) : undefined, props.joined, rawLocale);
-  // The Unlock sheet closes by itself once its box is let in (or gone from the list): a Whombat's row, or a home's.
-  const lockable = [...rows, ...homes.flatMap((h) => (h.link && !h.kept ? [h.link] : []))];
-  const unlockingRow = unlocking ? (lockable.find((r) => r.device === unlocking.device) ?? null) : null;
+  // The Unlock sheet closes by itself once its Whombat is let in (or gone from the list).
+  const unlockingRow = unlocking ? (rows.find((r) => r.device === unlocking.device) ?? null) : null;
   const stillLocked = unlockingRow ? viewOf(unlockingRow).actions.unlock : false;
   useEffect(() => {
     if (unlocking && !loading && !stillLocked) setUnlocking(null);
   }, [unlocking, loading, stillLocked]);
-  // A home opens on its own pages, over this page, whichever way reaches it.
-  const openHome = (box: string, page?: 'settings') => {
-    if (props.onOpenHomeBox) props.onOpenHomeBox(box, page);
-    else openPages?.({ screen: 'box', box, ...(page && { page }) });
-  };
-  const addHome = openPages ? () => openPages({ screen: 'add' }) : null;
-  const claimHome = (device: string) =>
-    props.onClaimHome ? props.onClaimHome(device) : openPages?.({ screen: 'add' });
-  // A home's new name goes to the home itself; this phone's record takes it once the home did.
-  const renameHome = async (home: ManageHome, typed: string): Promise<string | null> => {
-    const words = homeText(rawLocale).rename;
-    const invalid = whombatNameError(typed);
-    if (invalid) return invalid;
-    const name = changedName(typed, home.name);
-    if (name === null) return null;
-    if (!home.box || !home.kept) return words.away(home.name);
-    const done = await homeReach.rename(home.box, name);
-    if ('refused' in done)
-      return done.refused === 'away'
-        ? words.away(home.name)
-        : done.refused === 'owners'
-          ? homeText(rawLocale).homeRow.owners
-          : words.failed;
-    props.ownHomes?.rename(home.box, done.name);
-    return null;
-  };
-  const forgetHome = (home: ManageHome) => {
-    const box = home.box;
-    const store = props.ownHomes;
-    if (!box || !store) return;
-    const tidy = props.tidyHome;
-    homeReach.forget(box, {
-      remove: () => store.remove(box),
-      ...(tidy && { tidy: (api: HomeAppApi | null) => tidy(box, api) }),
-    });
-  };
-  const removeHome = props.onRemove
-    ? async (home: ManageHome) => (home.link ? (props.onRemove?.(home.link.device) ?? null) : null)
-    : undefined;
-  const yourHomes = (
-    <PhoneYourHomes
-      homes={homes}
-      labelled={rows.length > 0}
-      reach={homeReach.reach}
-      onOpenHome={openHome}
-      onUnlock={setUnlocking}
-      onClaim={claimHome}
-      onRename={renameHome}
-      {...(props.ownHomes && { onForget: forgetHome })}
-      {...(removeHome && { onRemove: removeHome })}
-    />
-  );
+  const homeApp = <HomeAppCard {...(props.onHomeApp && { onPress: props.onHomeApp })} />;
   // Asked again: the lists, and the Whombats this page couldn't reach.
   const refresh = () => {
     reach.retry();
@@ -290,12 +182,8 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
     return null;
   };
 
-  // A Home box opens on its own pages; everything else the way the app opens a Whombat.
   const openRow = (view: PhoneRowView, path?: string) => {
-    const way = view.way;
-    if (!way) return;
-    if (way.kind === 'home') return openHome(way.box);
-    props.onOpen(way, path);
+    if (view.way) props.onOpen(view.way, path);
   };
 
   const pick = (row: HomeRow, view: PhoneRowView, id: string) => {
@@ -359,15 +247,8 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
       ) : null}
     </>
   );
-  // Add a box, a Whombat or a Whombat Home: the page's lead with nothing to list, one calm row for a Home-only person.
-  const add = (
-    <AddBoxRow
-      onWhombat={props.onAdd}
-      onHome={addHome}
-      open={rows.length === 0 && homes.length === 0}
-      hint={rows.length === 0 && homes.length > 0 ? w.addHintHomes : w.addHint}
-    />
-  );
+  // Add a Whombat: the page's lead with nothing to list, its quiet last row otherwise.
+  const add = <AddBoxRow onWhombat={props.onAdd} hint={w.addHint} />;
   const apart = (
     <>
       {props.onSignIn ? <Button label={w.menu.signIn} variant="quiet" onPress={props.onSignIn} /> : null}
@@ -394,12 +275,13 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
       </View>,
     );
 
-  if (rows.length === 0 && homes.length === 0)
+  if (rows.length === 0)
     return column(
       <>
         <Intro title={w.emptyTitle} sub={w.emptySub} />
         {problems}
         {add}
+        {homeApp}
         {apart}
       </>,
     );
@@ -414,19 +296,6 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
         {...(props.onMigrate && { onMigrate: props.onMigrate })}
         {...(props.openAllPasskey && { openAll: props.openAllPasskey })}
       />
-      {rows.length > 0 && homes.length > 0 ? (
-        <Text
-          size={11}
-          weight={500}
-          mono
-          tracking={0.05}
-          color={theme.colors.mut}
-          accessibilityRole="header"
-          style={{ paddingHorizontal: 2, marginBottom: -8 }}
-        >
-          {w.whombats.toUpperCase()}
-        </Text>
-      ) : null}
       {rows.length > 0 ? (
         <View
           accessibilityLabel={w.title(rows.length)}
@@ -467,7 +336,6 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
                       lead={i === 0}
                       onOpen={(path) => openRow(view, path)}
                       onUnlock={() => setUnlocking(row)}
-                      onClaim={() => claimHome(row.device)}
                       onForget={() => setAsking({ kind: 'forget', row })}
                       onPick={(id) => pick(row, view, id)}
                     />
@@ -478,8 +346,8 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
           })}
         </View>
       ) : null}
-      {yourHomes}
       {add}
+      {hasHomes ? homeApp : null}
       {plan || props.you?.onBilling ? (
         <View
           style={{
@@ -674,7 +542,6 @@ function RowButtons({
   lead,
   onOpen,
   onUnlock,
-  onClaim,
   onForget,
   onPick,
 }: {
@@ -683,7 +550,6 @@ function RowButtons({
   lead: boolean;
   onOpen: (path?: string) => void;
   onUnlock: () => void;
-  onClaim: () => void;
   onForget: () => void;
   onPick: (id: string) => void;
 }) {
@@ -700,8 +566,7 @@ function RowButtons({
     ) : null;
   const menu = rowMenuSpec(row.name, actions, rawLocale);
   const words = unifiedWords(rawLocale).signIn;
-  if (!actions.settings && !actions.open && !actions.letIn && !actions.unlock && !actions.claim && !menu)
-    return null;
+  if (!actions.settings && !actions.open && !actions.letIn && !actions.unlock && !menu) return null;
   return (
     <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
       {actions.settings ? (
@@ -725,14 +590,6 @@ function RowButtons({
           grow
           onPress={onUnlock}
           testID={`manage-unlock-${row.device}`}
-        />
-      ) : actions.claim ? (
-        <RowButton
-          label={w.homeBox.claim}
-          grow
-          arrow
-          onPress={onClaim}
-          testID={`manage-claim-${row.device}`}
         />
       ) : actions.letIn ? (
         <RowButton label={phone.letIn} spoken={phone.letInName(row.name)} grow onPress={() => onOpen()} />

@@ -1,28 +1,21 @@
 /**
- * Mobile Manage your boxes (`ManageWhombatsScreen`) render tests:
- * - Migration banner card (`needsMigration`), Open-all bar (`openAllPasskey`), homes under Your homes.
+ * Mobile Manage your Whombats (`ManageWhombatsScreen`) render tests:
+ * - Migration banner card (`needsMigration`), Open-all bar (`openAllPasskey`).
  * - Tapping Unlock opens the native Unlock sheet, runs passkey unlock or alternative ways, stays open on cancel, and
  *   auto-closes once the Whombat unlocks.
- * - Add a box offers a Whombat or a Whombat Home; a Home-only person reads “Your home”.
+ * - Homes are Whombat Home's: no home row, only the way to Whombat Home where the Link has homes or nothing is listed.
  */
-import {
-  homeBoxAppWords,
-  homeBoxHandleOf,
-  memoryOwnHomeBoxStore,
-  type OwnHomeBox,
-} from '@whombat/client/home-box-app';
-import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
 import {
   type HomeRow,
   homeText,
   type KnownAppliance,
   type LinkAccount,
   type LinkedBox,
-  whombatLinkText,
 } from '@whombat/client/managed';
 import { unifiedWords } from '@whombat/client/unified';
 import { Pressable } from 'react-native';
 import { describe, expect, it, vi } from 'vitest';
+import { PRODUCT_NAV_EN } from '../i18n/messages/productNav';
 import { renderOnPhone } from '../test/render';
 import { type ManageWhombatsProps, ManageWhombatsScreen } from './ManageWhombatsScreen';
 import { NO_LINK_ACCOUNT } from './manageWhombats';
@@ -105,19 +98,14 @@ const homeBox: LinkedBox = {
   lastSeenAt: now - 30,
 };
 
-const linden: OwnHomeBox = {
-  box: FAKE_HOME_BOX.key,
-  fingerprint: FAKE_HOME_BOX.fingerprint,
-  name: 'Linden Lane',
-  handle: homeBoxHandleOf(FAKE_HOME_BOX.fingerprint),
-  address: null,
-  ownLink: true,
-  host: 'linden.whombat.app',
-  device: 'wb-linden',
-  joined: new Date(now * 1000).toISOString(),
-};
-
-const unifiedLink = whombatLinkText('en');
+/** The way to Whombat Home on the page: a link, named by its words. */
+function homeAppLinks(screen: Awaited<ReturnType<typeof renderOnPhone>>) {
+  const open = PRODUCT_NAV_EN['productNav.homeApp.open'];
+  return screen
+    .all('Pressable')
+    .filter((node) => node.props.accessibilityRole === 'link')
+    .filter((node) => String(node.props.accessibilityLabel ?? '').startsWith(open));
+}
 
 function button(screen: Awaited<ReturnType<typeof renderOnPhone>>, label: string) {
   const found = screen.buttons().find((b) => b.label === label);
@@ -162,7 +150,7 @@ function baseProps(overrides: Partial<ManageWhombatsProps> = {}): ManageWhombats
 }
 
 describe('ManageWhombatsScreen unified passkey experience', () => {
-  it('shows the Open-all bar and Unlock buttons for locked Whombat + Home boxes, and opens UnlockSheet', async () => {
+  it('shows the Open-all bar and Unlock for a locked Whombat (never for a home), and opens UnlockSheet', async () => {
     const runOpenAll = vi.fn();
     const onMigrate = vi.fn();
     const onUnlockBox = vi.fn();
@@ -177,7 +165,7 @@ describe('ManageWhombatsScreen unified passkey experience', () => {
 
     expect(screen.texts()).toContain(s.openAllHintPhone);
     expect(screen.texts()).toContain('Cybex BV');
-    expect(screen.texts()).toContain('Whombat Home');
+    expect(screen.buttons().some((b) => b.label === s.unlockName('Whombat Home'))).toBe(false);
 
     // Open-all bar triggers runOpenAll
     const openAllBtn = screen.buttons().find((b) => b.label === s.openAllPasskey);
@@ -187,7 +175,7 @@ describe('ManageWhombatsScreen unified passkey experience', () => {
 
     // Tapping Unlock on Cybex BV opens the UnlockSheet with passkey + wizard + 3 Whombat ways
     const unlockButtons = screen.buttons().filter((b) => b.label.includes(s.unlock));
-    expect(unlockButtons.length).toBeGreaterThanOrEqual(2);
+    expect(unlockButtons.length).toBeGreaterThanOrEqual(1);
     const workUnlock = screen.buttons().find((b) => b.label === s.unlockName('Cybex BV'));
     expect(workUnlock).toBeDefined();
     await workUnlock?.press();
@@ -250,72 +238,49 @@ describe('ManageWhombatsScreen unified passkey experience', () => {
     await screen.unmount();
   });
 
-  it('a home this phone keeps sits under Your homes once: Open and Settings, ⋯ Forget on this phone and Remove', async () => {
+  it('homes on the account’s Link are Whombat Home’s: no row of theirs, one way to open Whombat Home', async () => {
     const w = homeText('en');
-    const own = memoryOwnHomeBoxStore([linden]);
-    const onOpenHomeBox = vi.fn();
-    const onRemove = vi.fn(async () => null);
-    const tidyHome = vi.fn(async () => {});
+    const onHomeApp = vi.fn();
     const screen = await renderOnPhone(
-      <ManageWhombatsScreen {...baseProps({ ownHomes: own, onOpenHomeBox, onRemove, tidyHome })} />,
+      <ManageWhombatsScreen {...baseProps({ known: [enrolledWork], onHomeApp })} />,
     );
-    // Both kinds: “Your boxes”, each kind under its own label; the home by the name this phone keeps, once.
-    expect(screen.texts()).toContain(w.titleFor({ whombats: 1, homes: 1 }));
-    expect(screen.texts()).toContain(w.whombats.toUpperCase());
-    expect(screen.texts()).toContain(w.titleHomes(2).toUpperCase());
-    expect(screen.texts().filter((t) => t === 'Linden Lane')).toHaveLength(1);
-    expect(screen.texts()).not.toContain('Whombat Home');
-
-    await button(screen, w.openName('Linden Lane')).press();
-    expect(onOpenHomeBox.mock.calls[0]?.[0]).toBe(linden.box);
-    await button(screen, w.settingsName('Linden Lane')).press();
-    expect(onOpenHomeBox).toHaveBeenLastCalledWith(linden.box, 'settings');
-
-    // Remove from Whombat Link, asked first.
-    await button(screen, w.more('Linden Lane')).press();
-    await button(screen, w.remove).press();
-    expect(screen.texts()).toContain(w.homeRow.removeConfirm('Linden Lane'));
-    await button(screen, unifiedLink.removeIt).press();
-    expect(onRemove).toHaveBeenCalledWith('wb-linden');
-
-    // Forget on this phone, asked first: its record goes; the Link still lists it, so the row stays, locked.
-    await button(screen, w.more('Linden Lane')).press();
-    await button(screen, w.device('phone').forget).press();
-    expect(screen.texts()).toContain(w.homeRow.forgetConfirm('phone', 'Linden Lane'));
-    await button(screen, w.forgetIt).press();
-    await screen.settle();
-    expect(own.list()).toEqual([]);
-    expect(tidyHome).toHaveBeenCalledWith(linden.box, null);
-    expect(
-      screen.buttons().some((b) => b.label === unifiedWords('en').signIn.unlockName('Whombat Home')),
-    ).toBe(true);
+    // The Whombat words: the page counts and lists Whombats only.
+    expect(screen.texts()).toContain(w.titleFor({ whombats: 1, homes: 0 }));
+    expect(screen.texts()).not.toContain(w.titleHomes(2).toUpperCase());
+    expect(screen.buttons().some((b) => b.label === w.openName('Whombat Home'))).toBe(false);
+    expect(screen.buttons().some((b) => b.label === w.settingsName('Whombat Home'))).toBe(false);
+    const links = homeAppLinks(screen);
+    expect(links).toHaveLength(1);
+    links[0]?.props.onPress?.({});
+    expect(onHomeApp).toHaveBeenCalledTimes(1);
     await screen.unmount();
   });
 
-  it('a Home-only person: “Your home”, no Whombat list, and Add a box offers a Whombat or a Whombat Home', async () => {
-    const w = homeText('en');
-    const words = homeBoxAppWords('en').addBox;
+  it('a Whombat-only account sees no way to Whombat Home; adding adds a Whombat', async () => {
     const onAdd = vi.fn();
-    const homePages = vi.fn(() => null);
     const screen = await renderOnPhone(
       <ManageWhombatsScreen
-        {...baseProps({
-          account: NO_LINK_ACCOUNT,
-          ownHomes: memoryOwnHomeBoxStore([{ ...linden, device: null }]),
-          homePages,
-          onAdd,
-        })}
+        {...baseProps({ account: { ...NO_LINK_ACCOUNT, boxes: [workBox] }, known: [enrolledWork], onAdd })}
       />,
     );
-    expect(screen.texts()).toContain(w.titleHomes(1));
-    expect(screen.texts()).not.toContain(w.emptyTitle);
-    expect(screen.texts()).toContain(w.addHintHomes);
-    const add = button(screen, w.add);
-    await add.press();
-    await button(screen, `${words.whombat}. ${words.whombatLine}`).press();
+    expect(homeAppLinks(screen)).toHaveLength(0);
+    await button(screen, unifiedWords('en').switcher.add).press();
     expect(onAdd).toHaveBeenCalledTimes(1);
-    await button(screen, `${words.home}. ${words.homeLine}`).press();
-    expect(homePages).toHaveBeenCalledWith({ screen: 'add' }, expect.any(Function));
+    await screen.unmount();
+  });
+
+  it('nothing listed yet: Add your Whombat leads, and Whombat Home is a quiet way for someone here for a home', async () => {
+    const w = homeText('en');
+    const onAdd = vi.fn();
+    const onHomeApp = vi.fn();
+    const screen = await renderOnPhone(
+      <ManageWhombatsScreen {...baseProps({ account: NO_LINK_ACCOUNT, onAdd, onHomeApp })} />,
+    );
+    expect(screen.texts()).toContain(w.emptyTitle);
+    await button(screen, unifiedWords('en').switcher.add).press();
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    homeAppLinks(screen)[0]?.props.onPress?.({});
+    expect(onHomeApp).toHaveBeenCalledTimes(1);
     await screen.unmount();
   });
 
