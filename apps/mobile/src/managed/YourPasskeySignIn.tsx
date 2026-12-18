@@ -45,7 +45,6 @@ function openPhonePersonalEnroll(
   const known = registry.get(appliance);
   if (known?.enrolled && known.peerId === appliance) return Promise.resolve(null);
   const ways = enrollWaysFor(host, known);
-  if (!ways) return Promise.reject(new PasskeyError('unreachable'));
   return openEnrollSession(
     env,
     keyPair,
