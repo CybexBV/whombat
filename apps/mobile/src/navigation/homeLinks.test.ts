@@ -16,6 +16,18 @@ const AWAY = `${BOX}.${CODE}.linden-lane.whombat.app`;
 const AT_HOME = `${BOX}.${CODE}`;
 
 describe('a Whombat Home’s link', () => {
+  it('keeps the selected dashboard page when forwarding a link from a message', () => {
+    const path = `/homebox/${BOX}/dashboards/hb_abcdefghijklmnop?page=%222%22`;
+    for (const extra of ['&key=secret', '&thread=msg_123', '&approval=42']) {
+      expect(homeForwardUrl(appUrlForPath(path + extra), UI)).toBe(UI[0] + path);
+    }
+  });
+
+  it('forwards a wall link from a message without its query', () => {
+    const path = `/homebox/${BOX}/wall`;
+    expect(homeForwardUrl(appUrlForPath(`${path}?key=secret`), UI)).toBe(UI[0] + path);
+  });
+
   it('names a Home box’s page, from the app’s address or the web’s', () => {
     expect(homeLinkOf(`whombat://homebox/${BOX}`, UI)).toEqual({
       home: { to: 'box', box: BOX, page: 'home' },

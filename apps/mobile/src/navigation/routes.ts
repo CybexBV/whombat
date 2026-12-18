@@ -879,6 +879,12 @@ export function financeWebUrl(path: string, origin: string): string | null {
 export function appScreenUrlForPath(path: string): string | null {
   const [beforeHash = ''] = path.split('#');
   const [pathname = '', search = ''] = beforeHash.split('?');
+  // An owner's invite to a Whombat Home (`/home/join#…`): Add a Whombat Home with it filled in.
+  const join = homeJoinScreenUrl(pathname, search, path.split('#')[1]);
+  if (join) return join;
+  // Home owns its query. Only forward the fields its destination reads, even in a message about a thread or approval.
+  const homeBox = homeBoxScreenUrl(pathname, search);
+  if (homeBox) return homeBox;
   const query = queryOf(search);
   const base = `${APP_SCHEME}://`;
   const anchor = anchorOfPath(path);
@@ -906,15 +912,10 @@ export function appScreenUrlForPath(path: string): string | null {
     ['connection', 'found', 'connect_error'].some((k) => query.has(k))
   )
     return connectionsScreenUrl(search);
-  // An owner's invite to a Whombat Home (`/home/join#…`): Add a Whombat Home with it filled in.
-  const join = homeJoinScreenUrl(pathname, search, path.split('#')[1]);
-  if (join) return join;
   const place = placeScreenUrl(pathname, query);
   if (place) return place;
   const home = homePageScreenUrl(pathname);
   if (home) return home;
-  const homeBox = homeBoxScreenUrl(pathname);
-  if (homeBox) return homeBox;
   const hash = path.split('#')[1];
   const settingsTab = settingsTabScreenUrl(pathname, search, hash);
   if (settingsTab) return settingsTab;

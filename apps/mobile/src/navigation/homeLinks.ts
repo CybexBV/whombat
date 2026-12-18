@@ -100,15 +100,16 @@ function homeLinkAt(
   const at = homeBoxAddressOf(m[1], search);
   if (!at) return null;
   if ('place' in at) return { to: 'box', box: at.box, page: at.place ?? 'home' };
-  return origin ? { to: 'web', box: at.box, path: at.web, url: `${origin}${at.web}` } : null;
+  return origin !== null ? { to: 'web', box: at.box, path: at.web, url: `${origin}${at.web}` } : null;
 }
 
 /**
  * A Home box's pages, the web's `/homebox/<key>` and every page under it: the app's own address for the same page
  * (`whombat://homebox/<key>…`), which the Whombat app hands on to the hosted app. Null for any other path.
  */
-export function homeBoxScreenUrl(pathname: string): string | null {
-  const link = homeLinkAt(pathname, '', undefined, '');
+export function homeBoxScreenUrl(pathname: string, search: string): string | null {
+  // The receiving app chooses the trusted origin. Keep a relative path here, including for web-only pages.
+  const link = homeLinkAt(pathname, search, undefined, '');
   if (!link || link.to === 'join') return null;
   return `whombat:/${homeLinkPath(link)}`;
 }
