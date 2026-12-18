@@ -44,7 +44,9 @@ themselves (`packages/client` `linkPriceWords`, the built-in prices when control
 on or in grace the runtime also gives the manager the box's name through `link.on` whenever it is named or renamed, so
 the account site shows it (`LinkService.tellName`; the manager sends only a name control lacks, once control says Link
 still runs). `reach.get`
-answers Link, the own address and Tailscale in one; `link.whombats` the account's other Whombats for the menu under the
+answers Link, the own address and Tailscale in one, and the address's `reachable` is the owner's Open from anywhere,
+the row under Link in Network and access while Link runs (`ownAddress.reach.set`, asked first before it goes off;
+[own-address.md](../decisions/own-address.md) OWA-58); `link.whombats` the account's other Whombats for the menu under the
 box's name (the manager forwards the device op while Link runs; the runtime keeps the answer a minute and answers none
 when it can't tell); `updates.channel.get/set` pass the update channel to and from the
 manager (the helper keeps it). Grace is one Inbox item and one push asking to turn on Tailscale and to check the backup
@@ -103,7 +105,7 @@ a full set with the person's own passkeys (below; never a member's). The certifi
 
 **Open route** ([open-route.md](../decisions/open-route.md)): a client reaches the box through the relay by its PeerId,
 without a ticket. The relay client declares `open` in its control hello only while its ticket's `pid` is the box's own
-PeerId and the owner lets visitors in at the address (`OwnAddressService.takesOpen`); when either stops it says hello
+PeerId and the owner's Open from anywhere is on (`OwnAddressService.takesOpen`); when either stops it says hello
 anew without it and ends the open streams it holds. An open stream arrives as an `incoming` or a standby `ready` with
 `open`, the visitor's address (`src`) and the page's origin as the relay checked it (none for a native app). It takes a
 `web` slot of the door's budget and goes to the door's listener (`DirectListener.acceptOpen`), which counts it in the same

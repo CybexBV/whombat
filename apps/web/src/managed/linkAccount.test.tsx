@@ -695,8 +695,8 @@ describe('Your Whombats', () => {
         hosted={[old, { ...old, device: 'dev_OLD2', name: 'Barn', ownAddress: true }]}
       />,
     );
-    expect(screen.getByText(HOME_TEXT.elsewhere)).toBeTruthy();
     expect(screen.queryByRole('button', { name: HOME_TEXT.openName('Barn') })).toBeNull();
+    expect(screen.queryByRole('button', { name: HOME_TEXT.device('browser').letInName('Barn') })).toBeNull();
     // Not let in here yet: opening it lets this browser in first.
     await user.click(screen.getByRole('button', { name: HOME_TEXT.device('browser').letInName('Workshop') }));
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ device: 'dev_OLD1' }));

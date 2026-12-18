@@ -110,8 +110,8 @@ export interface ApplianceSummary {
   /** Revocations recorded on the appliance and not yet delivered to their device (metadata, MA-04 §6). */
   revocationsPending: number;
   /**
-   * Linked by a code at its own address (4.3): this page shows its name only, never its address, and opens nothing
-   * (own-address.md). Absent or false from a control before 4.3.
+   * Linked by a code at its own address (4.3): this page lists it, never its address, and lets no new device in to it;
+   * a device already let in opens it (own-address.md). Absent or false from a control before 4.3.
    */
   ownAddress?: boolean;
 }

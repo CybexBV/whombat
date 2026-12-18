@@ -442,9 +442,7 @@ function RowFace({ row, view }: { row: HomeRow; view: PhoneRowView }) {
   const k = row.known;
   const accent = accentOf(k);
   const purpose = k?.purpose ? unifiedWords(rawLocale).purposes[k.purpose].label : null;
-  const spoken = [row.name, row.openedLast ? w.openedLast : null, view.line.text, row.host]
-    .filter(Boolean)
-    .join(', ');
+  const spoken = [row.name, row.openedLast ? w.openedLast : null, view.line.text].filter(Boolean).join(', ');
   return (
     <View
       accessible
@@ -480,28 +478,17 @@ function RowFace({ row, view }: { row: HomeRow; view: PhoneRowView }) {
             </View>
           ) : null}
         </View>
-        {view.line.text || row.host ? (
+        {/* Never the box's address: people open every Whombat in the app, not at its address. */}
+        {view.line.text ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 }}>
-            {view.line.text ? (
-              <Text
-                size={13.5}
-                color={theme.colors.mut}
-                numberOfLines={1}
-                style={{ flexShrink: 0, maxWidth: '100%' }}
-              >
-                {view.line.text}
-              </Text>
-            ) : null}
-            {view.line.text && row.host ? (
-              <Text size={13.5} color={theme.colors.mut}>
-                ·
-              </Text>
-            ) : null}
-            {row.host ? (
-              <Text size={12.5} mono color={theme.colors.mut} numberOfLines={1} style={{ flexShrink: 1 }}>
-                {row.host}
-              </Text>
-            ) : null}
+            <Text
+              size={13.5}
+              color={theme.colors.mut}
+              numberOfLines={1}
+              style={{ flexShrink: 0, maxWidth: '100%' }}
+            >
+              {view.line.text}
+            </Text>
           </View>
         ) : null}
         <HealthLine words={view.health} />

@@ -13,12 +13,10 @@ export const BOX_SETTINGS = {
   // Home Assistant's folder, read over the owner's own SSH key for Home's Bring in: the owner's app asks, never the assistant.
   'homeBox.haFiles': NONE,
   // People open Whombat at app.whombat.com: the box's own address has no page, no name to choose and no rename, so the
-  // assistant neither reads nor changes it. Who reaches the box from anywhere still changes only on the owner's yes.
+  // assistant neither reads nor changes it. Open from anywhere (Network and access) changes only on the owner's yes:
+  // off, the people they invited can open it away from home only on Tailscale.
   'ownAddress.status': NONE,
-  'ownAddress.reach.set': ask(
-    'appliance.network',
-    'Turn reaching this Whombat’s page from anywhere on or off',
-  ),
+  'ownAddress.reach.set': ask('appliance.network', 'Turn “Open from anywhere” on or off'),
   'ownAddress.check': NONE,
   'ownAddress.rename': NONE,
   // Linking the box to an account stays on the page, which shows whose account the code is on first.
@@ -29,7 +27,7 @@ export const BOX_SETTINGS = {
   // every time: turning Whombat Link off can cut their devices off.
   'reach.get': read(
     'appliance.network',
-    'Read how this Whombat is reached: Whombat Link, its address and Tailscale',
+    'Read how this Whombat is reached: Whombat Link, Open from anywhere and Tailscale',
   ),
   'link.on': ask('appliance.network', 'Turn Whombat Link on'),
   'link.off': ask('appliance.network', 'Turn Whombat Link off'),

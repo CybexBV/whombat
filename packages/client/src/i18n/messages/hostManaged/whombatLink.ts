@@ -1,7 +1,7 @@
 import { treeCatalogs } from '../../tree';
 
 /**
- * Reach in This Whombat (Whombat Link, Tailscale), Easy or Expert, the update channel, the Link-ended
+ * Reach in This Whombat (Whombat Link, Open from anywhere, Tailscale), Easy or Expert, the update channel, the Link-ended
  * banner, the setup on the box's page and the boxes this device knows (`managed/whombat-link.ts`). The offer sentence
  * with the price is `managed/link-offer.ts`'s, from control's offer.
  */
@@ -83,6 +83,14 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
           failed: 'That didn’t work. Try again.',
         },
       },
+      open: {
+        title: 'Open from anywhere',
+        on: 'Your apps and the people you invited open this Whombat away from home too.',
+        off: 'Away from home, it opens only with your Whombat account or on Tailscale.',
+        offConfirm: 'Stop opening it from anywhere?',
+        offConfirmMeta:
+          'People you invited, and devices not signed in to your Whombat account, can then open it only at home or on Tailscale.',
+      },
       tailscale: {
         title: 'Tailscale',
         on: 'On as {name}',
@@ -156,7 +164,7 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
       here: 'This Whombat',
       unnamed: 'Your Whombat',
       notIn: 'Set up this device',
-      noAddress: 'On this device',
+      onDevice: 'On this device',
     },
   },
   {
@@ -235,6 +243,14 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
           failed: 'Dat lukte niet. Probeer het opnieuw.',
         },
       },
+      open: {
+        title: 'Overal openen',
+        on: 'Je apps en de mensen die je hebt uitgenodigd openen deze Whombat ook buiten de deur.',
+        off: 'Buiten de deur opent hij alleen met je Whombat-account of via Tailscale.',
+        offConfirm: 'Niet meer overal openen?',
+        offConfirmMeta:
+          'Mensen die je hebt uitgenodigd, en apparaten die niet met je Whombat-account zijn ingelogd, kunnen hem dan alleen thuis of via Tailscale openen.',
+      },
       tailscale: {
         title: 'Tailscale',
         on: 'Aan als {name}',
@@ -310,7 +326,7 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
       here: 'Deze Whombat',
       unnamed: 'Jouw Whombat',
       notIn: 'Stel dit apparaat in',
-      noAddress: 'Op dit apparaat',
+      onDevice: 'Op dit apparaat',
     },
   },
 );

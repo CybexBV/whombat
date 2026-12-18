@@ -1,6 +1,6 @@
 import { LINK_OFFER_DEFAULT } from '@whombat/control-contracts';
 import { LINK_PRICE_TEXT } from '@whombat/protocol';
-import { TAILSCALE_OFF } from '@whombat/protocol/session';
+import { type OwnAddressSummary, TAILSCALE_OFF } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { OperationError } from '../session/managed-ops';
 import type { ApplianceSession } from '../session/types';
@@ -25,6 +25,7 @@ import {
   linkPageText,
   linkPollMs,
   linkRowView,
+  openRowView,
   reachChoiceText,
   reachText,
   readReach,
@@ -164,6 +165,31 @@ describe('linkRowView', () => {
   });
 });
 
+describe('openRowView', () => {
+  const own = (reachable: boolean): OwnAddressSummary => ({
+    host: 'maple.whombat.app',
+    url: 'https://maple.whombat.app/',
+    state: 'ready',
+    reachable,
+    certificateEndsAt: null,
+    watch: { lastCheckAt: null, missed: [], foreign: [] },
+  });
+  it('says what the switch gives while Link runs and the box has its own address', () => {
+    const on = openRowView({ link: link({ state: 'on' }), ownAddress: own(true) });
+    expect(on).toMatchObject({ on: true, tone: 'ok', meta: reachText('en').open.on });
+    const off = openRowView({ link: link({ state: 'grace' }), ownAddress: own(false) }, 'nl');
+    expect(off).toMatchObject({ on: false, tone: 'mut', title: reachText('nl').open.title });
+    expect(off?.meta).toBe(reachText('nl').open.off);
+  });
+  it('is not there without its own address, or while Link is off or ended', () => {
+    expect(openRowView({ link: link({ state: 'on' }), ownAddress: null })).toBeNull();
+    expect(openRowView({ link: link({ state: 'off' }), ownAddress: own(true) })).toBeNull();
+    expect(openRowView({ link: link({ state: 'ended' }), ownAddress: own(true) })).toBeNull();
+    expect(openRowView({ link: null, ownAddress: own(true) })).toBeNull();
+    expect(openRowView(null)).toBeNull();
+  });
+});
+
 describe('linkBannerView', () => {
   it('shows nothing while Link is on or off', () => {
     expect(linkBannerView({ link: link({ state: 'on' }), tailscale: TAILSCALE_OFF })).toBeNull();
@@ -281,7 +307,7 @@ describe('knownBoxRows', () => {
     kitPending: false,
     ...over,
   });
-  it('lists this device’s boxes, the open one first, with where each opens', () => {
+  it('lists this device’s boxes, the open one first, each saying whether it opens here, never its address', () => {
     const rows = knownBoxRows(
       [
         box('b', { name: 'Zoo', ownAddress: 'https://zoo1.box.whombat.app/' }),
@@ -293,12 +319,12 @@ describe('knownBoxRows', () => {
     expect(rows.map((r) => r.device)).toEqual(['a', 'c', 'b']);
     expect(rows[0]?.meta).toBe(knownBoxesText('en').here);
     expect(rows[1]?.meta).toBe(knownBoxesText('en').notIn);
-    expect(rows[2]).toMatchObject({ web: 'https://zoo1.box.whombat.app/', meta: 'zoo1.box.whombat.app' });
+    expect(rows[2]?.meta).toBe(knownBoxesText('en').onDevice);
   });
 });
 
 describe('the switcher from this device’s boxes (LNK-43)', () => {
-  it('lists the boxes it is let in to, each saying where it opens', async () => {
+  it('lists the boxes it is let in to, each saying it opens here', async () => {
     const { switcherRows } = await import('./switcher');
     const known: KnownAppliance[] = [
       {
@@ -339,7 +365,7 @@ describe('the switcher from this device’s boxes (LNK-43)', () => {
     });
     expect(rows.map((r) => [r.name, r.meta])).toEqual([
       ['Home', 'This Whombat'],
-      ['Cabin', 'maple-otter-river.box.whombat.app'],
+      ['Cabin', 'On this device'],
     ]);
   });
 });

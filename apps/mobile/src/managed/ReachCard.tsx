@@ -1,7 +1,8 @@
 /**
  * Settings → Network and access → REACH, and Updates' “Updates from”, on the phone (Whombat docs/decisions/whombat-link.md LNK-42, LNK-44,
  * LNK-06a; one-environment.md), as on the web, in the installer's words: Easy · Whombat Link in plain words with what it
- * gives, Expert · Tailscale or Headscale with what to know and **Turn on Tailscale** while it isn't on; the
+ * gives, Open from anywhere (the owner's switch while Link runs, asked once before it goes off; own-address.md),
+ * Expert · Tailscale or Headscale with what to know and **Turn on Tailscale** while it isn't on; the
  * update channel, Production or Beta. On Android, Link is turned on here (the box shows a code to type at the account
  * site) and off, with the offer sentence; on the iPhone only its state and what it gives are said: no price, no sign-up,
  * no way to buy (LNK-44).
@@ -13,6 +14,7 @@ import {
   channelText,
   channelView,
   linkRowView,
+  openRowView,
   reachChoiceText,
   reachText,
   readUpdatesChannel,
@@ -21,7 +23,7 @@ import {
 } from '@whombat/client/managed';
 import { type ApplianceSession, sessionOps } from '@whombat/client/session';
 import { useEffect, useState } from 'react';
-import { Alert, type LayoutChangeEvent, Linking, View } from 'react-native';
+import { Alert, type LayoutChangeEvent, Linking, Switch, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { showNotice } from '../screens/feedback';
 import { Text } from '../theme/Text';
@@ -29,6 +31,7 @@ import { useTheme } from '../theme/theme';
 import { ChevronDown } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Segmented } from '../ui/Segmented';
+import { switchColors } from '../ui/switchColors';
 import { Touchable } from '../ui/Touchable';
 import { Card, Note, Row } from './ui';
 import { OFFER_LINK, type PhoneReach, useTailscaleTurnOn } from './useReach';
@@ -109,11 +112,18 @@ export function ReachCard({
       </View>
     ) : null;
   const link = r.link ? linkRowView(r.link, { offerLink: OFFER_LINK, now, locale: rawLocale }) : null;
+  const open = openRowView(r, rawLocale);
   const tailscale = tailscaleRow ? tailscaleRowView(tailscaleOn.state ?? r.tailscale, rawLocale) : null;
   const confirmOff = () =>
     Alert.alert(T.link.offConfirm, T.link.offConfirmMeta, [
       { text: T.link.cancel, style: 'cancel' },
       { text: T.link.turnOff, style: 'destructive', onPress: reach.turnOff },
+    ]);
+  // Off can leave the person's devices outside while they're away: asked first, as turning Link off is.
+  const confirmOpenOff = () =>
+    Alert.alert(T.open.offConfirm, T.open.offConfirmMeta, [
+      { text: T.link.cancel, style: 'cancel' },
+      { text: T.link.turnOff, style: 'destructive', onPress: () => reach.setOpen(false) },
     ]);
   const linkAction = !link
     ? null
@@ -180,9 +190,30 @@ export function ReachCard({
             <Note text={reach.error} />
           </>
         ) : null}
-        {tailscale ? (
+        {open ? (
           <Row
             first={!own && !link}
+            dot={open.tone}
+            title={open.title}
+            meta={open.meta}
+            action={
+              <Switch
+                accessibilityLabel={open.title}
+                accessibilityHint={open.meta}
+                value={open.on}
+                disabled={reach.openBusy}
+                onValueChange={(next) => (next ? reach.setOpen(true) : confirmOpenOff())}
+                {...switchColors(theme, open.on)}
+                style={{ minHeight: 44 }}
+              />
+            }
+          >
+            <Note text={reach.openError} />
+          </Row>
+        ) : null}
+        {tailscale ? (
+          <Row
+            first={!own && !link && !open}
             dot={tailscale.tone}
             kicker={C.expert.label}
             title={T.tailscale.title}
