@@ -19,7 +19,9 @@ the combined installer with `--keep-guests`.
   Android and the web can also show the home's name. iPhone uses the general Whombat Home title.
 - On the phone a home opens in the Whombat Home app, its own app beside Whombat's (“The Whombat Home app” below).
   The home's alerts and badge, sharing the phone's location for Who's home, Phone battery and the home widget belong
-  to that app; the Whombat app has none of them.
+  to that app; the Whombat app has none of them. One exception after the update: a Whombat app that got a home's
+  alerts keeps getting them through its old entry in Phone messages until the person removes it (its badge doesn't
+  count them).
 - The Home box keeps its own list of people: one owner, admins and members. Members read and control the home; admins
   also set it up (what it reads, Compare, Bring in and migration from Home Assistant); only the owner invites, approves
   joins, changes roles and removes people or their ways in. The owner can't leave.
@@ -411,8 +413,12 @@ the combined installer with `--keep-guests`.
   and no account: at home it reaches the Home box on the Wi-Fi, also without the internet. Away from home it needs the
   Home box's own Link. The download page, app.whombat.com/mobile (for Home app.whombat.com/mobile?app=home), says how
   to get each app; the Android app updates itself, from its own channel: Beta when one of the person's homes is on Beta.
-- Ways in on a new phone: “Sign in with your passkey” (the same passkey as for Whombats), an invite from the home's
-  owner, or, for someone new to the home, the letters on the Home box's screen with the owner's yes.
+- Until the iPhone app is out, an iPhone opens app.whombat.com/homebox in Safari and adds it to the Home Screen. Setting
+  up a home without Link, joining with the letters, the owner's recovery code and “Use this phone's location” need the
+  app, so for now they work only on Android.
+- Ways in on a new phone: “Sign in with your passkey” (the same passkey as for Whombats), an invite the owner made for
+  that person, the owner's recovery code with the six letters at home (“I’m the owner and have the recovery code”), or,
+  only for someone new to the home, the letters on the Home box's screen with the owner's yes.
 - What it may ask for: notifications (the home's alerts), the camera (only to scan a QR code: a Matter device's code
   or the sign-in code on a computer), the local network (to find the Home box and talk to it directly) and location
   (only after “Use this phone's location”; the home hears only Home or Away, never where they are). It never asks for
@@ -434,10 +440,15 @@ new key of its own; the apps never pass keys or sign-ins to each other.
    On the same Wi-Fi as the box, enter the six letters and the private recovery code in the app. Never ask for
    that code in chat. If there is no way back in, offer to tell the Whombat Team (`report_to_whombat_team`).
    Never suggest resetting the home or joining with the letters alone.
-5. Allow notifications and turn on location or Phone battery again if needed. Set up the widget again.
-   Check that alerts reach Whombat Home. If alerts arrive twice, open Settings → Phone messages → Your phones
-   and browsers. Check the app and device before removing the old Whombat alert destination. Keep the person's
-   ways in. Two phones can have the same name.
+5. Allow notifications. Who's home needs the location set up again: if the phone told the home when the person
+   arrives or leaves, turn on “Use this phone's location” in Whombat Home (location “Always”). Turn Phone battery on
+   again if they used it. The home widget is Whombat Home's now: add it again on Android; there is no iPhone widget yet.
+6. Until it is removed, the Whombat app's old entry keeps getting the home's alerts. First check that an alert arrives
+   in Whombat Home. Then, in Settings → Phone messages → Your phones and browsers, remove only the entry that shows
+   Whombat app and this phone's name (Remove, then Stop messages). That stops only its alerts: ways in, other phones
+   and the Whombat app's own notifications stay. Never remove every Whombat entry: two phones can have the same name,
+   and another phone may get its only alerts there. An older Home box may not show the app: leave the entries until
+   it has updated.
 
 ## Asking a Whombat about Home
 
@@ -502,7 +513,10 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
   over anyway from the automation's page.
 - “I get no messages from the Home box” → its own Link is off (Settings says so; the owner turns it on), the phone or
   browser is off in Phone messages, the kind of message is switched off there, or the phone's own settings block
-  Whombat Home's notifications (Open settings). The home's alerts come only to the Whombat Home app.
+  Whombat Home's notifications (Open settings).
+- “I get the home's alerts twice” or “in the Whombat app” → the Whombat app's old entry in Phone messages still gets
+  them. Once an alert arrives in Whombat Home, remove only the entry that shows Whombat app and this phone's name. It
+  takes away no way in.
 - “I don't see Automations” → the Home box is older than Home 2.1; update it.
 - “I don't see Favourites, All lights off or Wall screen” → the Home box is older than Home 2.8; update it.
 - “All lights off says some didn't answer” → those lights didn't report back in time; they may still go off. Hovering
