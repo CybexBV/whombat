@@ -21,6 +21,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { cx } from '../components/cx';
 import { Icon } from '../components/Icon';
+import { FROM_HOME, openedFromHome } from '../features/homeBoxApp/homeOnlyPath';
 import { ACCOUNT_TEXT, HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
 import { liveT } from '../i18n/live';
 import { currentLocale } from '../i18n/provider';
@@ -112,6 +113,7 @@ export function AccountScreen(props: AccountScreenProps) {
           load={props.linkBackup}
           set={props.linkBackupSet}
           linkRuns={linkBackupLinkRuns(account)}
+          {...(home && { product: 'home' as const })}
         />
       </>
     );
@@ -208,6 +210,14 @@ export function AccountScreen(props: AccountScreenProps) {
 }
 
 /**
+ * The account page's address once back from Checkout: the same page, still Whombat Home's when Home opened it, and
+ * nothing else the address carried (the payment page may add its own parameters, and a reload must not wait again).
+ */
+export function addressAfterCheckout(loc: Pick<Location, 'pathname' | 'search'>): string {
+  return openedFromHome(loc.search) ? `${loc.pathname}?${FROM_HOME}` : loc.pathname;
+}
+
+/**
  * `/account` and `/billing`: loads the account's Link, sends the browser to Stripe, and back from Checkout
  * (`?checkout=done`) asks every 2 s for up to a minute until the subscription shows (webhooks can lag).
  */
@@ -260,7 +270,7 @@ export function AccountFlow({
         if (out === 'timeout') return setCheckout('slow');
         setCheckout('done');
         // The address no longer says it came back from Checkout (a reload doesn't wait again).
-        window.history.replaceState(null, '', window.location.pathname);
+        window.history.replaceState(null, '', addressAfterCheckout(window.location));
       });
     } else
       load().then(

@@ -40,6 +40,8 @@ export const EN_PRODUCT_ENTRY = {
   'pe.home.addSub':
     'Set up a new home with the phone app, join one you were invited to, or type the code on its screen.',
   'pe.home.back': 'Back to your homes',
+  'pe.home.addCodeSignedOut':
+    'Enter the code your home shows on its screen and your email address. We email you a link to sign in, or to make your account.',
   'pe.home.passkeyNone': 'None of the homes on your passkey answered right now.',
   'pe.home.whombatLine': 'Looking for Whombat?',
   'pe.home.whombatOpen': 'Open Whombat',

@@ -42,6 +42,8 @@ export const NL_PRODUCT_ENTRY = {
   'pe.home.addSub':
     'Stel een nieuw huis in met de telefoon-app, doe mee met een huis waarvoor je bent uitgenodigd of typ de code op zijn scherm.',
   'pe.home.back': 'Terug naar je huizen',
+  'pe.home.addCodeSignedOut':
+    'Vul de code in die je huis op zijn scherm laat zien, en je e-mailadres. We mailen je een link om in te loggen of je account te maken.',
   'pe.home.passkeyNone': 'Geen van de huizen op je passkey reageerde nu.',
   'pe.home.whombatLine': 'Zoek je Whombat?',
   'pe.home.whombatOpen': 'Whombat openen',

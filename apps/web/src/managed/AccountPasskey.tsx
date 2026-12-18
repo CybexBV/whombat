@@ -145,9 +145,10 @@ export function AccountPasskeySection({
       />
     );
   else if (entries.length > 0) body = <HomePasskey hub={hub} control={env.control} />;
+  // Nothing to set it up on: a sentence like the page's others, not a short status line in the mono type.
   else
     body = (
-      <p className={m.hint} data-account-passkey="none">
+      <p className={styles.about} data-account-passkey="none">
         {a.nothingHere}
       </p>
     );

@@ -51,6 +51,7 @@ export const LINK_ACCOUNT_WORDS = treeCatalogs(
       spaceCopied: '{name} · {size} · copied {when}',
       spaceGone: '{name} · {size} · to be deleted on {day}',
       unnamed: 'A Whombat',
+      unnamedHome: 'A Whombat Home',
       needsLink: 'Link Backup comes with Whombat Link.',
       lead: 'Once a day each Whombat copies its newest backup to Whombat Link, locked with a key only you have.',
       turnOn: 'Turn on',
@@ -58,6 +59,16 @@ export const LINK_ACCOUNT_WORDS = treeCatalogs(
       offLead:
         'Whombat Link stops keeping copies for all your Whombats. The copies there stay {days} days, then they’re deleted.',
       cancel: 'Cancel',
+      /**
+       * The same setting on the account page opened from Whombat Home. Home boxes copy their nightly backup there too;
+       * it is one setting for the whole account, so turning it off names the account, not only the homes.
+       */
+      home: {
+        off: 'Off. Whombat Link can keep a copy of your homes’ backups, {quota} for your account.',
+        lead: 'Once a day each home with Whombat Link copies its newest backup there, locked with a key only you have.',
+        offLead:
+          'Whombat Link stops keeping copies for your whole account. The copies there stay {days} days, then they’re deleted.',
+      },
     },
     linkTitle: 'Add your Whombat',
     linkSub: 'Enter the code your Whombat shows on its screen.',
@@ -219,6 +230,7 @@ export const LINK_ACCOUNT_WORDS = treeCatalogs(
       spaceCopied: '{name} · {size} · gekopieerd {when}',
       spaceGone: '{name} · {size} · wordt verwijderd op {day}',
       unnamed: 'Een Whombat',
+      unnamedHome: 'Een Whombat Home',
       needsLink: 'Link Backup hoort bij Whombat Link.',
       lead: 'Eén keer per dag kopieert elke Whombat zijn nieuwste back-up naar Whombat Link, afgesloten met een sleutel die alleen jij hebt.',
       turnOn: 'Aanzetten',
@@ -226,6 +238,12 @@ export const LINK_ACCOUNT_WORDS = treeCatalogs(
       offLead:
         'Whombat Link bewaart geen kopieën meer voor al je Whombats. De kopieën die er staan blijven nog {days} dagen en worden daarna verwijderd.',
       cancel: 'Annuleren',
+      home: {
+        off: 'Uit. Whombat Link kan een kopie van de back-ups van je huizen bewaren, {quota} voor je account.',
+        lead: 'Eén keer per dag kopieert elk huis met Whombat Link zijn nieuwste back-up daarheen, afgesloten met een sleutel die alleen jij hebt.',
+        offLead:
+          'Whombat Link bewaart geen kopieën meer voor je hele account. De kopieën die er staan blijven nog {days} dagen en worden daarna verwijderd.',
+      },
     },
     linkTitle: 'Voeg je Whombat toe',
     linkSub: 'Vul de code in die je Whombat op zijn scherm laat zien.',
