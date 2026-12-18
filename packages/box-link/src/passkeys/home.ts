@@ -43,7 +43,7 @@ export async function verifyHomePasskeyRegistration(input: {
   readonly requireUserVerification?: boolean;
 }): Promise<VerifiedPasskeyRegistration> {
   if (!isPersonalPasskeyRpId(input.rpId)) {
-    throw new PasskeyCheckError('unsupported rpId for home box');
+    throw new PasskeyCheckError('unsupported rpId for home box', 'rp_id_mismatch');
   }
   const origins = homePasskeyOrigins({
     rpId: input.rpId,
@@ -79,7 +79,7 @@ export async function verifyHomePasskeyAssertion(input: {
   readonly requireUserVerification?: boolean;
 }): Promise<VerifiedPasskeyAssertion> {
   if (!isPersonalPasskeyRpId(input.stored.rpId)) {
-    throw new PasskeyCheckError('unsupported rpId for home box');
+    throw new PasskeyCheckError('unsupported rpId for home box', 'rp_id_mismatch');
   }
   const origins = homePasskeyOrigins({
     rpId: input.stored.rpId,

@@ -260,7 +260,7 @@ describe('core WebAuthn passkey checks', () => {
       expect(ok.newCounter).toBe(2);
       expect(ok.synced).toBe(true);
 
-      // Missing UV fails.
+      // Missing UV fails with a typed reason.
       await expect(
         verifyPasskeyAssertion({
           response: auth.get({
@@ -274,9 +274,39 @@ describe('core WebAuthn passkey checks', () => {
           expectedOrigin: HOSTED_APP_ORIGIN,
           expectedRPID: HOSTED_APP_RP_ID,
         }),
-      ).rejects.toBeInstanceOf(PasskeyCheckError);
+      ).rejects.toMatchObject({ name: 'PasskeyCheckError', reason: 'user_verification_failed' });
 
-      // Replayed counter fails.
+      // Wrong origin fails with origin_mismatch.
+      await expect(
+        verifyPasskeyAssertion({
+          response: auth.get({
+            rpId: HOSTED_APP_RP_ID,
+            origin: 'https://other.example.com',
+            challenge: authChallenge,
+          }),
+          credential: { id: reg.credentialId, publicKey: reg.publicKey, counter: ok.newCounter },
+          expectedChallenge: authChallenge,
+          expectedOrigin: HOSTED_APP_ORIGIN,
+          expectedRPID: HOSTED_APP_RP_ID,
+        }),
+      ).rejects.toMatchObject({ name: 'PasskeyCheckError', reason: 'origin_mismatch' });
+
+      // Wrong RP ID hash fails with rp_id_mismatch.
+      await expect(
+        verifyPasskeyAssertion({
+          response: auth.get({
+            rpId: PERSONAL_PASSKEY_RP_ID,
+            origin: HOSTED_APP_ORIGIN,
+            challenge: authChallenge,
+          }),
+          credential: { id: reg.credentialId, publicKey: reg.publicKey, counter: ok.newCounter },
+          expectedChallenge: authChallenge,
+          expectedOrigin: HOSTED_APP_ORIGIN,
+          expectedRPID: HOSTED_APP_RP_ID,
+        }),
+      ).rejects.toMatchObject({ name: 'PasskeyCheckError', reason: 'rp_id_mismatch' });
+
+      // Replayed counter fails with counter_replay.
       await expect(
         verifyPasskeyAssertion({
           response: auth.get({
@@ -290,7 +320,7 @@ describe('core WebAuthn passkey checks', () => {
           expectedOrigin: HOSTED_APP_ORIGIN,
           expectedRPID: HOSTED_APP_RP_ID,
         }),
-      ).rejects.toBeInstanceOf(PasskeyCheckError);
+      ).rejects.toMatchObject({ name: 'PasskeyCheckError', reason: 'counter_replay' });
     }
   });
 });
