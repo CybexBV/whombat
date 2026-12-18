@@ -50,6 +50,19 @@ const counted = (() => {
   };
 })();
 
+/**
+ * The homes All Whombats' Inbox reads over the browser's own sessions to them: their rows come from there, so the
+ * passkey's At home card leaves them out.
+ */
+export function useAllHomeRowBoxes(): readonly string[] {
+  const entries = useHomeBoxEntries(useHomeHub());
+  const key = entries
+    .filter(readable)
+    .map((e) => e.box)
+    .join('\n');
+  return useMemo(() => (key ? key.split('\n') : []), [key]);
+}
+
 /** What the homes' rows add to All Whombats' Inbox count now. */
 export function useAllHomeInboxCount(): number {
   return useSyncExternalStore(counted.subscribe, counted.get, counted.get);
