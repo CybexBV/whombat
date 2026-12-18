@@ -344,6 +344,8 @@ export class RelayClient {
   /** Bumped each time open streams are withdrawn, so an open dial already in flight never joins after withdrawal. */
   private openGeneration = 0;
   private declaredLabel: string | null = null;
+  /** The PeerId the box last declared open streams for: what the door is asked again while no ticket is at hand. */
+  private openPid: string | null = null;
   private controlTicket: AdmissionTicket | null = null;
   /** The control connection closed on purpose to declare anew: open the next one at once. */
   private reopenNow = false;
@@ -646,7 +648,12 @@ export class RelayClient {
     }
     const knownTicket = this.ticket ?? this.controlTicket;
     if (this.status !== 'connected') {
-      if (knownTicket && !this.wanted(knownTicket).includes('open')) this.endOpenStreams();
+      // Between control connections there may be no ticket to read: ask the door about the PeerId last declared, so
+      // turning reach off ends the open streams at once, not when control is back.
+      const takesOpen = knownTicket
+        ? this.wanted(knownTicket).includes('open')
+        : this.openPid !== null && this.options.door?.takesOpen?.(this.openPid) === true;
+      if (!takesOpen) this.endOpenStreams();
       return;
     }
     if (!sameClasses(this.wanted(knownTicket), this.declared)) {
@@ -846,6 +853,7 @@ export class RelayClient {
       this.declared = accepts;
       this.declaredOn.set(ws, accepts);
       this.declaredLabel = ticketLabel(ticket.ticket);
+      this.openPid = accepts.includes('open') ? ticketPeerId(ticket.ticket) : null;
       if (!accepts.includes('open')) this.endOpenStreams();
       ws.send(
         JSON.stringify(

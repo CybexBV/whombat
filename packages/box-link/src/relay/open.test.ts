@@ -262,6 +262,41 @@ describe('declaring open streams', () => {
     await waitFor(() => d.state.open === 0);
   });
 
+  it('ends the open streams joined when reach turns off while it reconnects without a ticket', async () => {
+    const d = door();
+    let manager = true;
+    const { relay, client } = await start(d.port, () => {
+      if (!manager) throw new Error('manager away');
+      return { pid: PEER };
+    });
+    relay.send({
+      t: 'incoming',
+      session: 'sess-away0001',
+      class: 'interactive',
+      src: '203.0.113.8',
+      open: true,
+    });
+    await waitFor(() => d.got.length === 1);
+    const joined = relay.dataOf('sess-away0001') as WebSocket;
+    let code: number | null = null;
+    joined.once('close', (c) => {
+      code = c;
+    });
+
+    // The relay refuses the ticket and the manager can't hand a new one: no ticket is at hand.
+    manager = false;
+    relay.controls.at(-1)?.close(4401, 'bad ticket');
+    await waitFor(() => client.status !== 'connected');
+    await client.refresh();
+    expect(code).toBeNull();
+
+    d.state.on = false;
+    await client.refresh();
+    await waitFor(() => code !== null);
+    expect(code).toBe(4404);
+    await waitFor(() => d.state.open === 0);
+  });
+
   it('closes an in-flight open dial with 4404 on ready and releases its door slot when reach turns off', async () => {
     const d = door();
     const { relay, client } = await start(d.port, () => ({ pid: PEER }));
