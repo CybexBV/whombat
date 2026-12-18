@@ -4,6 +4,7 @@
  *
  * 1. Takes the box's PeerId from control's linked box (`LinkedBox.peerId`); only an older control that leaves it out
  *    makes it ask `GET https://<host>/v1/direct` (CORS allowed for `app.whombat.com`) instead (open-route.md ORT-10).
+ *    With the PeerId the box's own address isn't needed at all: without one, the claim goes by the open route alone.
  * 2. Runs CPace `runLocalClaim` with the letters on its screen + account name/email, over the relay by that PeerId (the
  *    open route) or the box's door `wss://<host>/v1/direct`, the claim link's secret in the session's hello either way.
  * 3. Links (or creates on first box) the single `app.whombat.com` passkey and saves the account's `yourKey` hint.
@@ -60,6 +61,7 @@ export function WhombatClaimFlow({
   keyPair,
   registry,
   device,
+  peerId: knownPeerId = null,
   host,
   claim,
   fallbackUrl,
@@ -71,14 +73,18 @@ export function WhombatClaimFlow({
   keyPair: EndpointKey;
   registry: ApplianceRegistry;
   device: string;
-  host: string;
+  /** Control's PeerId for the box, when the caller read it already. */
+  peerId?: string | null;
+  /** The box's own address, when the claim link is on it; null: by the open route alone. */
+  host: string | null;
   claim: string;
-  fallbackUrl: string;
+  /** The box's claim page to open when it can't be claimed here; null without an address. */
+  fallbackUrl: string | null;
   onOpenBox: (device: string) => void;
   onAccount: () => void;
 }) {
   const localeControl = useWebLocaleControl();
-  const [peerId, setPeerId] = useState<string | null>(null);
+  const [peerId, setPeerId] = useState<string | null>(knownPeerId);
   const [probeFailed, setProbeFailed] = useState(false);
   const [stage, setStage] = useState<'claim' | 'passkey'>('claim');
   const [letters, setLetters] = useState('');
@@ -90,20 +96,21 @@ export function WhombatClaimFlow({
   const [enrol, setEnrol] = useState<ApplianceSession | null>(null);
   const [app, setApp] = useState<ApplianceSession | null>(null);
   const [yourKey, setYourKey] = useState<YourKeyHint | null | undefined>(undefined);
-  const ownUrl = `https://${host}/`;
+  const ownUrl = host ? `https://${host}/` : null;
   const lettersId = useId();
 
   // The box's PeerId from control's linked box (its own address only for an older control), and the account's
   // `yourKey` hint.
   useEffect(() => {
     let live = true;
-    void linkedBoxIdentity({ device, host, linkAccount: env.control.linkAccount?.bind(env.control) }).then(
-      (found) => {
-        if (!live) return;
-        setPeerId(found?.peerId ?? null);
-        setProbeFailed(!found);
-      },
-    );
+    if (!knownPeerId)
+      void linkedBoxIdentity({ device, host, linkAccount: env.control.linkAccount?.bind(env.control) }).then(
+        (found) => {
+          if (!live) return;
+          setPeerId(found?.peerId ?? null);
+          setProbeFailed(!found);
+        },
+      );
     const loadKey = env.control.yourKey;
     if (loadKey) {
       void loadKey().then(
@@ -116,7 +123,7 @@ export function WhombatClaimFlow({
     return () => {
       live = false;
     };
-  }, [device, host, env.control]);
+  }, [device, host, knownPeerId, env.control]);
 
   useEffect(() => {
     if (!peerId) return;
@@ -176,7 +183,7 @@ export function WhombatClaimFlow({
         pinSource: 'claim',
         enrolled: true,
         kitPending: false,
-        ownAddress: ownUrl,
+        ...(ownUrl && { ownAddress: ownUrl }),
         accountId: out.accountId,
       };
       registry.put(record);
@@ -210,9 +217,11 @@ export function WhombatClaimFlow({
         steps={journey.steps}
       >
         <div className={styles.actions}>
-          <ButtonLink variant="primary" size="lg" href={fallbackUrl} data-testid="link-claim-fallback">
-            {T.claimNow}
-          </ButtonLink>
+          {fallbackUrl ? (
+            <ButtonLink variant="primary" size="lg" href={fallbackUrl} data-testid="link-claim-fallback">
+              {T.claimNow}
+            </ButtonLink>
+          ) : null}
           <Button variant="link" onClick={onAccount}>
             {T.toAccount}
           </Button>

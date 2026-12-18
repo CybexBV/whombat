@@ -123,7 +123,10 @@ next way while the others go on; another identity behind the relay is the identi
 The apps keep each box's `openRelay` with its PeerId (`openRelayMemory`, `rememberingOpenRelay` in
 `@whombat/client/session`), and a box whose welcome says it is a community box isn't asked for at Whombat's relay again.
 Links and the hosted claim reach a box by its PeerId the same way: `/add` takes it from control's `LinkedBox.peerId`
-(`linkedBoxIdentity`, the box's own `GET /v1/direct` only for an older control), a device link or invitation opens on
+(`linkedBoxIdentity`, the box's own `GET /v1/direct` only for an older control); after linking, a Whombat control names
+by its PeerId is claimed as soon as control has its claim link, whose six letters are all the claim takes from it
+(`linkedWhombatClaim`, `pollLinkAddress`): the box's own address isn't waited for and serves only as its door beside the
+open route, and is the way only for an older control (a Whombat Home box's claim still goes to its door); a device link or invitation opens on
 app.whombat.com (`/add-device#…`, `/join#…`, “Set up this device” included) and connects by its `p`, with its `o` and ways
 as fallbacks. The hosted appliance list prepares one already-trusted session
 on hover/focus and gives it to the app on selection,
