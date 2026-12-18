@@ -1,1 +1,0 @@
-- [Home] The house in the Whombat Home logo has a rectangular door that’s easier to recognise at a glance.
