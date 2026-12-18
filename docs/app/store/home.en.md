@@ -1,0 +1,74 @@
+# Whombat Home: store text (English)
+
+For `com.whombat.home`. Rules and limits: [README.md](README.md). Dutch: [home.nl.md](home.nl.md).
+
+## Name
+
+```text
+Whombat Home
+```
+
+## Subtitle
+
+```text
+Your home on your own box
+```
+
+## Short description
+
+```text
+Lights, heating, energy and routines at home. Works on your Wi-Fi, also offline.
+```
+
+## Promotional text
+
+```text
+Your dashboards, rooms and routines in one app. At home it talks straight to your Home box, also without the internet. Nothing to sign up for.
+```
+
+## Description
+
+```text
+Whombat Home is the app for your home. It talks to your Whombat Home box, the small computer at home that runs your lights, blinds, heating and energy. What happens at home stays at home.
+
+• Dashboards you arrange yourself, and your rooms by floor
+• Switch and dim lights, move blinds and set the heating
+• Scenes and routines, like Good night
+• Energy now and over time
+• Who’s home: your phone tells your home only Home or Away, never where you are
+• Alerts when something at home needs you
+• Add a Matter device by scanning its code
+
+WORKS WITHOUT THE INTERNET
+At home the app talks straight to your Home box over your Wi-Fi. You need no account to use it at home. Away from home it reaches your Home box through Whombat Link, when your home has it.
+
+FOR EVERYONE IN THE HOUSE
+Invite the people you live with. Each uses their own phone, and sees and does what their role allows.
+
+PRIVATE BY DESIGN
+What you see and do is end-to-end encrypted between your phone and your Home box. Your location never leaves your phone. No ads, no analytics, no tracking.
+
+You need a Whombat Home box to use this app.
+```
+
+## Keywords
+
+```text
+smart home,home automation,lights,energy,heating,blinds,dashboard,Matter,local,offline,privacy
+```
+
+## TestFlight description
+
+```text
+Whombat Home is the app for your Whombat Home box: dashboards, rooms, lights, heating, energy and routines. At home it works on your Wi-Fi, also without the internet. You need a Whombat Home box to use it. Tell us what doesn’t work with TestFlight’s feedback.
+```
+
+## Notes for App Review
+
+Not public. Put the test home's invite and the contact details in App Store Connect before submitting.
+
+```text
+Whombat Home controls a Whombat Home box on the person's own network, over an end-to-end encrypted connection. To review it, open the invite link below on the review device: it joins a test home made for review and reachable over the internet. Background location is used only after the person turns on “Use this phone’s location” for a home. The phone then tells that home only Home or Away when they arrive or leave, also when the app is closed. Coordinates never leave the phone. The app sells nothing.
+
+Test home invite: (fill in)
+```

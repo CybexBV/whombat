@@ -1,10 +1,11 @@
 # Whombat privacy and security model
 
 This document is for people who want to check how Whombat handles their data. It covers the clients in this
-repository (web app, phone apps, Feedback widget, client session layer), the protocol library they use (the
-contracts), the appliance (its runtime, operating system, manager, update helper and support service) and the hosts
+repository (the web app, the two phone apps Whombat and Whombat Home, the Feedback widget, the client session layer),
+the protocol library they use (the contracts), the appliance (its runtime, operating system, manager, update helper and support service) and the hosts
 service that watches the servers you add. It says what is encrypted end to end, what Whombat's own servers can see,
-and what reading this source can't tell you.
+and what reading this source can't tell you. A Whombat Home box runs its own software from another repository; this
+document covers what the apps here do with it (section 9).
 
 It describes the current release of the apps, the contracts and the appliance; when one of them changes how it
 handles data, this document changes in the same commit.
@@ -32,7 +33,7 @@ naming those addresses (section 8).
 | Component | Runs where | Operated by | Source | Sees content? |
 |---|---|---|---|---|
 | Web app (`apps/web`) | the user's browser: served by the appliance itself (its own address, its Tailscale name); the account site from Whombat's web origin (`app.whombat.com`) | whoever serves it | public | yes, decrypted locally |
-| Phone apps (`apps/mobile`, Android and iPhone) | the user's phone | Whombat builds and signs them | public | yes, decrypted locally |
+| Phone apps (`apps/mobile`): Whombat and Whombat Home, each for Android and iPhone | the user's phone | Whombat builds and signs them | public | yes, decrypted locally |
 | Client session layer (`packages/client`) | inside both apps | — | public | — |
 | Protocol and crypto library (the contracts: `packages/`, `contracts/`) | clients, appliance, relay, cloud service | — | public | — |
 | Appliance runtime (server, runner, agent network, database) | customer premises | customer owns it; **Whombat ships its software updates** | public | **yes, plaintext** |
@@ -77,6 +78,8 @@ Trust boundaries:
   for the time and at the level they chose; the appliance records what support does and the person can stop it
   (section 5.3).
 - The clients have no analytics, crash reporting or session replay.
+- Whombat and Whombat Home are separate phone apps with their own keys, storage and permissions; nothing passes
+  between them on the phone. Only Whombat Home may use location, and the phone's position never leaves it (section 9).
 
 ## 3. End-to-end encryption (managed mode)
 
@@ -118,7 +121,7 @@ library was reviewed internally.
 | Key | Generated | Stored | Source |
 |---|---|---|---|
 | Browser endpoint key | in the browser | IndexedDB, as a **non-extractable** WebCrypto Ed25519 key wherever the page has WebCrypto: the hosted app, the box's own address and Tailscale page, `localhost`. Page script can sign with it but can't read it. A browser without WebCrypto Ed25519 is refused; it never gets a weaker key. A software key an older box's plain-HTTP page left in a browser is never used: the page asks the person to forget this browser and set it up again (section 8). | `apps/web/src/managed/keys.ts` (`endpointKeyStore`) |
-| Phone endpoint key | on the phone | expo-secure-store (Android Keystore / iOS Keychain), `WHEN_UNLOCKED_THIS_DEVICE_ONLY`: not synced, not backed up. It is loaded into app memory to sign, because Hermes has no WebCrypto. | `apps/mobile/src/managed/keys.ts`, `secureStore.ts` |
+| Phone endpoint key | on the phone, by each app for itself | expo-secure-store (Android Keystore / iOS Keychain), `WHEN_UNLOCKED_THIS_DEVICE_ONLY`: not synced, not backed up. It is loaded into app memory to sign, because Hermes has no WebCrypto. Whombat (`com.whombat.mobile`) and Whombat Home (`com.whombat.home`) each have their own store, which the other can't read; no key passes between them (section 9). | `apps/mobile/src/managed/keys.ts`, `secureStore.ts` |
 | Recovery key | in the person's client | only in the kit file the person saves. The appliance keeps the public half. | `packages/client/src/managed/recovery.ts` |
 | Appliance content identity (the PeerId clients pin) | on the appliance | a 0600 root file on its data volume, which a self-installed appliance doesn't encrypt (section 5.1); the runtime gets it as a systemd credential | `appliance/nix/modules/persist.nix` |
 | Admission ticket signing key | cloud service | cloud service secrets **[closed]**. It can admit relay connections, not sessions. | — |
@@ -256,7 +259,7 @@ appliance may send is in `packages/control-contracts/src/device/`.
 | Data | Details | Kept |
 |---|---|---|
 | Cloud account | email address, sign-in sessions (hash of the token, created, expires, last seen, revoked; no IP or user agent), passkeys if used, a pseudonymous relay subject id | until you delete the account (below) |
-| Magic links | email address, token hash, times | 1 day after expiry |
+| Magic links | email address, token hash, times, and the app it is for (Whombat or Whombat Home), so it signs in only that app | 1 day after expiry |
 | Organizations | the billing record of an account: name, its one account, the Stripe customer, entitlement (plan, subscription state, limits) | deleted with its account |
 | Appliance directory | from the appliance's registration when Link starts: device id, route id, hardware serial, model, management public key, content PeerId; owning org, display name, claim and registration times, last seen | retired, not deleted |
 | Whombat Link | per appliance: whether its person wants Link, the name the appliance gave, the account that confirmed it, when it began, was confirmed or left; its own address's label (never reused); the one-time code it shows while Link starts (15 minutes) | kept |
@@ -266,7 +269,7 @@ appliance may send is in `packages/control-contracts/src/device/`.
 | Update progress | per appliance and release: state, attempts, failure code, times | kept |
 | Shared links | a sealed copy of part of a Chat thread, its expiry and how often it was opened. The key is in the link's fragment, which the cloud service never receives (`packages/control-contracts/src/device/share.ts`). | until the link expires or the appliance stops it |
 | Backup details | the appliance's backup details, sealed with a key from the person's passkey (section 5.3) | until the passkey is removed or the appliance leaves the account |
-| Push | the phone tokens a linked appliance registered, each usable only by that appliance; tokens a signed-in account registered. Per delivery: handle, appliance, kind, result, time. | an appliance's tokens until removed or 90 days unused, an account's until removed; deliveries 14 days |
+| Push | the phone tokens a linked appliance registered, each usable only by that appliance; tokens a signed-in account registered. Each token names the app it belongs to, and a push goes only to that app. Per delivery: handle, appliance, kind, result, time. | an appliance's tokens until removed or 90 days unused, an account's until removed; deliveries 14 days |
 | Revocations | appliance, opaque reference, kind, state, times | kept |
 | Audit log | actor (a pseudonymous account id), org, action, target, small structured details. Control writes no emails or IP addresses into it. Each remote help certificate control issues is recorded here and in the organization's log (“Whombat support”): device, the name shown to the person, level, serial and validity. | 400 days |
 | Rate-limit counters | keyed by hashed email, by account id (tickets), or by a keyed hash of the caller's network (the IPv4 address or the IPv6 /64, with a key used only for this), never the address itself | 2 days |
@@ -491,10 +494,11 @@ against the operator, who serves the policy too.
 Planned but not implemented: published hashes for each hosted release, a reproducible-build check, and a way to
 compare the running bundle against them.
 
-**Phone apps:** builds are signed by Whombat: the Android app comes from Whombat's download site, the iPhone app is
-in testing through TestFlight. There's no over-the-air code update mechanism (no `expo-updates` in
-`apps/mobile/package.json`), so the app's code changes only when you install a new build. Builds are not
-reproducible and no hashes are published.
+**Phone apps:** Whombat and Whombat Home are built from the same source and signed by Whombat. Both Android apps
+come from Whombat's download site and are signed with the same release key. Each app asks the site only for its own
+package, and Android installs an update over an app only when it has the same package and key. Whombat's iPhone app is in testing through TestFlight. There's no
+over-the-air code update mechanism (no `expo-updates` in `apps/mobile/package.json`), so an app's code changes only
+when you install a new build of it. Builds are not reproducible and no hashes are published.
 
 ## 7. Third parties and telemetry
 
@@ -504,8 +508,8 @@ No client package depends on an analytics, crash-reporting, session-replay or tr
 | Party | When | What it sees |
 |---|---|---|
 | Your browser's push service (e.g. Google, Mozilla, Apple) | only if you turn on browser notifications on your appliance's page | your subscription endpoint, and when and how large each push is. The appliance sends it itself, signed with its own Web Push key (no Whombat server is involved), and the notification inside (its title, text and link) is Web Push-encrypted to your browser (`apps/server/src/push/webpush.ts`). |
-| Google Firebase Cloud Messaging | Android app, if notifications are allowed and Whombat Link is on | the device token, and each push's timing, preview (who wrote and where, the start of the message; none when previews are off), kind, opaque reference (`packages/protocol/src/session/common.ts`, `pushRefFor`) and opaque tag. The appliance hands these to the cloud service, which sends them; they are not end-to-end encrypted. The Firebase Messaging SDK (`apps/mobile/modules/whombat-live`) talks to Google to register. We haven't audited what that SDK reports on its own. |
-| Apple Push Notification service | iPhone app, if notifications are allowed and Whombat Link is on | the same as FCM |
+| Google Firebase Cloud Messaging | Android apps, if notifications are allowed and Whombat Link (or the home's own Link) is on | the device token, and each push's timing, preview (who wrote and where, the start of the message; none when previews are off), kind, opaque reference (`packages/protocol/src/session/common.ts`, `pushRefFor`) and opaque tag. The appliance hands these to the cloud service, which sends them; they are not end-to-end encrypted. The Firebase Messaging SDK (`apps/mobile/modules/whombat-live`) talks to Google to register. We haven't audited what that SDK reports on its own. |
+| Apple Push Notification service | iPhone apps, if notifications are allowed and Whombat Link (or the home's own Link) is on | the same as FCM |
 | Anthropic, OpenAI, or the AI gateway or other provider you connect | when your appliance runs the agent on them; when you open their sign-in page | what the appliance sends them. Sign-in pages open in your browser, directly with the provider. |
 | Brave Search | only if you give the agent a Brave Search key | the agent's search queries |
 | MET Norway (`api.met.no`) | while the weather widget is on a screen, and when the assistant or Looks ahead asks for a forecast | the appliance's IP address, its User-Agent (`Whombat/<version> (+https://whombat.com)`) and the place's latitude and longitude to two decimals (about 1 km): where the appliance is, or a town the assistant was asked about (`apps/server/src/weather/service.ts`) |
@@ -517,8 +521,8 @@ No client package depends on an analytics, crash-reporting, session-replay or tr
 | Email provider | sign-in links | email address |
 | Hosting provider **[closed]** | the cloud service and relay | what those services see (section 4) |
 
-The phone app uses no Expo cloud service at runtime. Its push token is the native FCM/APNs token, not an Expo push
-token.
+The phone apps use no Expo cloud service at runtime. Their push tokens are the native FCM/APNs tokens, not Expo push
+tokens.
 
 ## 8. The direct ways and the Feedback widget
 
@@ -544,7 +548,70 @@ screenshots they choose. It never reads cookies, storage, form contents or the D
 `packages/core/src/feedback/drop.ts`); the cloud service holds the sealed report until the appliance fetches it, while
 Whombat Link is on. Whombat serves the widget's code, so it is a trusted supplier there too.
 
-## 9. Known limitations and what is out of scope
+## 9. Whombat and Whombat Home on one phone
+
+Whombat and Whombat Home are two apps built from one project (`apps/mobile`, `docs/decisions/product-apps.md`). They
+share the person's account, Whombat Link subscription and passkey, and nothing on the phone.
+
+**Separate installations.** Each app has its own package and bundle id (`com.whombat.mobile`, `com.whombat.home`), so
+the phone gives each its own storage, Keystore or Keychain entries, notification registration and permissions. Each
+makes its own endpoint keys (section 3.2) and opens its own sessions. Neither reads the other's storage, and no key,
+sign-in or saved data passes between them: not by link, clipboard, browser or cloud. Installing, updating or removing
+one leaves the other's data alone. When Whombat stopped opening homes, nothing moved and nothing was deleted: a home
+still lists the old app's way in under its person until that person removes it, and Whombat Home joins the home as
+a new way in, with the person's passkey or an invite for that person (Home's own ways in; letters only for someone
+new).
+
+**What each app may ask the phone for.** Each app's permission texts are its own (`apps/mobile/locales/`), and each
+build leaves out the other's native modules and permissions (`apps/mobile/plugins/with-product-modules.cjs`,
+`blockedPermissions` in `apps/mobile/app.config.cjs`).
+
+| | Whombat | Whombat Home |
+|---|---|---|
+| Camera | photos for messages, QR codes | QR codes only |
+| Microphone | voice typing: the recording goes to their Whombat, which turns it into text | never |
+| Photos | attaching one, Save Image | never |
+| Local network | finding the person's Whombat | finding the Home box (`_whombat-homebox._tcp`), also without the internet |
+| Location | never | only after “Use this phone’s location” for a home: the phone watches a circle around the home and sends the home only Home or Away; coordinates never leave the phone. “Always” lets it do that while the app is closed. |
+| Battery | — | only after the person chooses Phone battery: its level and whether it charges, while the app is open, to their Home box, for the days they picked |
+| Sharing into the app | Android's share sheet | never |
+
+**Links only navigate.** Each app opens only its own paths on `app.whombat.com` (`packages/protocol/src/apps.ts`):
+Home its box pages (`/homebox`), invitations (`/home/join`) and its own sign-in callbacks (`/home/auth/verify`,
+`/home/auth/phone`); Whombat the rest. Where an app isn't installed the browser opens the link. A link carries no
+authority by itself: secrets stay in the URL fragment, which reaches no server log, and a sign-in link or a phone
+sign-in code works only in the app it was made for (control answers it as expired otherwise). Before it sends an invite's
+code, Whombat Home checks the Home box's key against the one the invite names.
+
+**One passkey, scoped to each app.** Both apps may use the passkeys of `app.whombat.com` and `whombat.app`
+(`webcredentials` in the association files). A passkey sign-in in Whombat opens only the person's Whombats, in Whombat
+Home only their homes; each verifies the whole signed passkey list and changes only its own entries. On the web,
+`app.whombat.com` keeps opening both kinds with one touch.
+
+**Notifications.** Each app registers its own push token with the app's id. A home sends its alerts only to Whombat
+Home; Whombat's badge counts only what waits on Whombats.
+
+**Where the two meet.** Each of these is the person's choice, and none gives one box standing access to the other.
+
+- *Home issues in Whombat's Inbox* (Home API 2.44, `docs/contracts/home-inbox.md`). Off for a phone until the owner
+  turns it on. While the Inbox is open, the app makes a new key for one read, the owner touches their passkey for that
+  box, key and the box's nonce, and the Home box answers only its name, how many people wait to join and how many
+  devices need a look, and whether its backup is late and control paused, then closes. It adds no way in and grants no control or other
+  read; the app keeps nothing after it. A Home box too old for it is never asked.
+- *Ask my Whombat* (from Home). The person picks one of their own Whombats and sees the exact text before **Share and
+  ask**; it goes to their private Chat, whose AI provider receives it (section 5.1). On the phone this continues on
+  `app.whombat.com`, where the person is signed in to both, and the review stays in that one tab: a suggestion is good
+  once, for ten minutes, for that person, home and value, and Home checks access and state again before anything
+  changes. Only Home applies a change, after the person confirms it. Questions and suggestions are never put in a link.
+- *Moving from Home Assistant.* Typing Home Assistant's address and a token works in Whombat Home itself. Using a
+  Home Assistant one of the person's Whombats reaches needs both sessions, so on the phone it continues on
+  `app.whombat.com`. The token goes from that Whombat to the Home box over the person's sessions, never in a link.
+
+**One origin on the web.** Whombat's pages and Home's (`/homebox`) are served from the same origin, `app.whombat.com`.
+For a browser that is one security boundary: the two installable web apps have their own manifests and icons, but
+share the origin's storage and its script. Section 6 applies to both.
+
+## 10. Known limitations and what is out of scope
 
 - A malicious or compromised hosted web origin, appliance update or AI client update defeats end-to-end
   encryption. See sections 5 and 6.
@@ -562,13 +629,15 @@ Whombat Link is on. Whombat serves the widget's code, so it is a trusted supplie
   downloaded attachments in its cache directory. XSS on the web origin could use (not extract) the endpoint key and
   could read the cloud session token.
 - Revocation can't erase copies already saved, or data on offline or modified clients.
+- Whombat's and Whombat Home's web pages share one origin, so a fault in either's page can reach the other's data in
+  that browser (section 9). On the phone they are separate apps.
 - Deleting a cloud account doesn't remove the person's account on an appliance (the data stays on the box).
 - Not yet in place: threshold signing of releases, appliances Whombat sets up itself (with disk encryption),
   reproducible and published builds, a public audit of `@libp2p/noise`.
 - Out of scope: what AI providers, GitHub or other services you connect do with data you send them; the
   security of your own devices and network; physical attacks on hardware you don't own.
 
-## 10. Reporting vulnerabilities
+## 11. Reporting vulnerabilities
 
 See `SECURITY.md` (security@whombat.com). Please also report any place where the code doesn't do what this
 document says.

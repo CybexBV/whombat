@@ -7,8 +7,9 @@ and emails.
 
 - Every notification lands in the app first (the bell and the Inbox). A push to their devices and an email are
   extra, and may be held back.
-- Pushes go to every device of the person that has notifications on: the phone app, and each browser where they
-  turned on “Notifications in this browser”. Removing a device from pushes stops them there only.
+- Pushes go to every device of the person that has notifications on: the Whombat app, and each browser where they
+  turned on “Notifications in this browser”. A home's alerts come from the Whombat Home app instead, and the Whombat
+  app's icon counts only what waits on Whombats. Removing a device from pushes stops them there only.
 - What notifies, per chat and per channel, is the person's own choice. Channels offer All (“Every new message and
   reply”, the default), Mentions (“When someone mentions you, and replies in your threads”) and Nothing (“Nothing
   from this channel”). In the owner's Chat the choices read “Every new message”, “@you, @channel, @here and your
@@ -57,7 +58,7 @@ and emails.
 - A held push is not sent later: the notification waits in the app.
 - You can't switch on notifications for a device; the person allows them on the device itself (and the phone's own
   settings must allow the Whombat app).
-- A browser can only show pushes while the browser runs; some browsers can't show them at all. The phone app is the
+- A browser can only show pushes while the browser runs; some browsers can't show them at all. The Whombat app is the
   sure way.
 - You can't choose another person's notifications.
 - Emails never say what waits, only how many, when they go through Whombat Link.
