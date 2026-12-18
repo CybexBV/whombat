@@ -2,6 +2,7 @@ export {
   type AdmissionTicket,
   backoffDelay,
   createRelayDnsCache,
+  OPEN_STREAMS_END_AFTER_MS,
   RELAY_OUTAGE_GRACE_MS,
   RelayClient,
   type RelayClientCounters,
@@ -15,5 +16,11 @@ export {
   ticketLabel,
   ticketPeerId,
 } from './client';
-export { followLinkWithRelay, RELAY_CLOSE_DELAY_MS, type RelayFollower } from './follow';
+export {
+  endAfterGrace,
+  followLinkWithRelay,
+  type GraceEnd,
+  RELAY_CLOSE_DELAY_MS,
+  type RelayFollower,
+} from './follow';
 export { RELAY_MAX_MESSAGE_BYTES, RelayDuplex } from './stream';
