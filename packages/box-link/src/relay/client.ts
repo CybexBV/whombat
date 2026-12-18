@@ -16,24 +16,35 @@
  * `acme` once it has a label, `web` too once it serves a certificate and the owner's switch is on). The relay announces
  * each with `incoming{session, class, src}`; the data connection says the same class, and after `ready` its bytes are a
  * browser's or a certificate authority's TLS connection, handed to the door as a `RelayDuplex`.
+ *
+ * **Open streams** (docs/decisions/open-route.md): while its ticket carries the box's own PeerId (`pid`) and the door
+ * says it takes them, the box also declares `open`. The relay then hands it clients that named the box by its PeerId
+ * without a ticket, as `incoming{session, class, src, open, origin?}` or a standby `ready` with the same members. They
+ * spend the door's `web` budget, and their bytes (Noise, as for any app session) go to the door as visitors at it, with
+ * the address and page origin the relay saw.
  */
 import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from 'node:dns';
 import { Agent as HttpsAgent } from 'node:https';
 import { isIP } from 'node:net';
 import type { RuntimeTicketResponse } from '@whombat/control-contracts/local';
-import { RELAY_MAX_MESSAGE_BYTES, RELAY_MAX_TEXT_MESSAGE_BYTES } from '@whombat/protocol';
+import { PeerIdString, RELAY_MAX_MESSAGE_BYTES, RELAY_MAX_TEXT_MESSAGE_BYTES } from '@whombat/protocol';
 import {
+  OpenRelayUrl,
   parseRelayDownstream,
   RELAY_CLOSE,
   RELAY_PATH,
   RELAY_PROTOCOL_VERSION,
   RELAY_SUBPROTOCOL,
+  type RelayAcceptClass,
+  type RelayClass,
   type RelayDoorClass,
   RelayHello,
   RelayId,
   RelayRefuse,
   RelayRenew,
   type RelayRenewRefusal,
+  relayIncomingValid,
+  relayReadyValid,
 } from '@whombat/protocol/relay';
 import type { ByteStream } from '@whombat/secure-channel';
 import { nodeWebSocketByteStream } from '@whombat/secure-channel/node';
@@ -67,6 +78,40 @@ export interface RelayDoorPort {
   admit(cls: RelayDoorClass, src: string): (() => void) | null;
   /** A joined door stream: raw TLS bytes from `src`. */
   onStream(stream: RelayDuplex, cls: RelayDoorClass, src: string): void;
+  /**
+   * Whether the box takes open streams now, given the PeerId its ticket carries (`pid`): it must be the box's own, and
+   * the box must let visitors in from anywhere. Absent: never, so nothing is declared.
+   */
+  takesOpen?(pid: string): boolean;
+  /** A joined open stream: a client's Noise bytes, to be run as a visitor at the door. Absent: never declared. */
+  onOpenStream?(stream: ByteStream, open: RelayOpenStream): void;
+}
+
+/** What the box learns about an open stream besides its bytes. */
+export interface RelayOpenStream {
+  /** The app's class the client named. */
+  class: RelayClass;
+  /** The visitor's address as the relay saw it: for fair sharing only, never for trust. */
+  src: string;
+  /** The browser page's origin as the relay checked it; null for a native app. */
+  origin: string | null;
+  /** Ends the stream before anything else is said, telling the client why: its page isn't let in, or over a limit. */
+  refuse(why: 'origin' | 'busy'): void;
+  /** Runs once when the stream's connection is gone, however it ended. */
+  onClose(fn: () => void): void;
+}
+
+/** One string claim of a ticket, read from the compact JWS's payload without verifying it. */
+function ticketClaim(jws: string, name: 'lbl' | 'wrk' | 'pid'): string | null {
+  const payload = jws.split('.')[1];
+  if (!payload) return null;
+  try {
+    const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Record<string, unknown>;
+    const value = claims[name];
+    return typeof value === 'string' ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -74,26 +119,22 @@ export interface RelayDoorPort {
  * verified here: it only decides whether to open the control connection again; the relay verifies the ticket.
  */
 export function ticketLabel(jws: string): string | null {
-  const payload = jws.split('.')[1];
-  if (!payload) return null;
-  try {
-    const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { lbl?: unknown };
-    return typeof claims.lbl === 'string' ? claims.lbl : null;
-  } catch {
-    return null;
-  }
+  return ticketClaim(jws, 'lbl');
+}
+
+/**
+ * The box's own PeerId a ticket carries (`pid`), read like the label. It is the box's own ticket from its own manager,
+ * so no signature check: control signs `pid` only while its switch for the open route is on, and the box takes open
+ * streams only while its ticket carries it.
+ */
+export function ticketPeerId(jws: string): string | null {
+  const pid = ticketClaim(jws, 'pid');
+  return pid !== null && PeerIdString.safeParse(pid).success ? pid : null;
 }
 
 /** The worker id a ticket names (`wrk`), read from its JWS payload without verifying. */
 function ticketWrk(jws: string): string | null {
-  const payload = jws.split('.')[1];
-  if (!payload) return null;
-  try {
-    const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { wrk?: unknown };
-    return typeof claims.wrk === 'string' ? claims.wrk : null;
-  } catch {
-    return null;
-  }
+  return ticketClaim(jws, 'wrk');
 }
 
 /** Whether two tickets target the same relay worker (URL and worker id). */
@@ -104,9 +145,21 @@ function sameWorker(a: AdmissionTicket, b: AdmissionTicket): boolean {
   return wa === wb;
 }
 
-/** The same door classes, in any order. */
-function sameClasses(a: readonly RelayDoorClass[], b: readonly RelayDoorClass[]): boolean {
+/** The same classes, in any order. */
+function sameClasses(a: readonly RelayAcceptClass[], b: readonly RelayAcceptClass[]): boolean {
   return a.length === b.length && a.every((c) => b.includes(c));
+}
+
+/** A door stream's join: the visitor's address, its slot in the door's budget, and the door it goes to. */
+interface DoorJoin {
+  src: string;
+  release: () => void;
+  door: RelayDoorPort;
+}
+
+/** An open stream's join: as a door stream's, with the page's origin the relay checked. */
+interface OpenJoin extends DoorJoin {
+  origin: string | null;
 }
 
 export interface RelayClientOptions {
@@ -279,7 +332,11 @@ export class RelayClient {
   private generation = 0;
   private connectedAt = 0;
   /** What the open control connection declared, and the label/ticket it runs on (the relay routes by worker and label). */
-  private declared: readonly RelayDoorClass[] = [];
+  private declared: readonly RelayAcceptClass[] = [];
+  /** What each control connection declared in its own hello: an `incoming` is judged by its own connection's. */
+  private readonly declaredOn = new WeakMap<WebSocket, readonly RelayAcceptClass[]>();
+  /** Open streams joined now: they end when the box stops taking them. */
+  private readonly openSockets = new Set<WebSocket>();
   private declaredLabel: string | null = null;
   private controlTicket: AdmissionTicket | null = null;
   /** The control connection closed on purpose to declare anew: open the next one at once. */
@@ -310,6 +367,9 @@ export class RelayClient {
     /** Door streams joined, and refused (undeclared or unknown class, a bad `src`, over budget). */
     doorStreams: 0,
     doorRefused: 0,
+    /** Open streams joined, and refused (not declared, no `pid` in the ticket, a bad `src` or members, over budget). */
+    openStreams: 0,
+    openRefused: 0,
     /** Control connections opened again to declare a change (classes, label, another worker). */
     redeclares: 0,
     /** Renewals of the control connection's lease sent, taken and refused. */
@@ -374,6 +434,7 @@ export class RelayClient {
     this.controlTicket = null;
     for (const ws of this.data) ws.close(1001, 'stopping');
     this.data.clear();
+    this.openSockets.clear();
     this.httpsAgent.destroy();
     this.dns.clear();
   }
@@ -408,6 +469,11 @@ export class RelayClient {
         // new sessions land on the new worker instead of mismatching.
         if (this.status === 'connected' && this.controlTicket && !sameWorker(fresh, this.controlTicket)) {
           this.redeclare('worker');
+          return fresh;
+        }
+        // A fresh ticket that starts or stops carrying the box's PeerId: open streams are declared only in a hello.
+        if (this.status === 'connected' && !sameClasses(this.wanted(fresh), this.declared)) {
+          this.redeclare('accepts');
           return fresh;
         }
         // A fresh ticket with another label (control started signing it, the box just registered one, or Link ended and
@@ -478,6 +544,13 @@ export class RelayClient {
       this.renewLater(lease);
       return;
     }
+    // The fresh ticket starts or stops carrying the box's PeerId: a new hello says what the box takes now, with it.
+    if (lease.ws === this.control && !sameClasses(this.wanted(fresh), this.declared)) {
+      this.ticket = fresh;
+      this.planTicketWarm(fresh);
+      this.redeclare('accepts');
+      return;
+    }
     this.sendRenew(lease, fresh, ticketLabel(fresh.ticket) !== this.declaredLabel);
   }
 
@@ -512,6 +585,11 @@ export class RelayClient {
       }
     }
     this.planRenewal(lease, withinS);
+    // The lease now runs on a ticket that no longer carries the box's PeerId, or newly does: declare anew.
+    if (sent && lease.ws === this.control && !sameClasses(this.wanted(sent.ticket), this.declared)) {
+      this.redeclare('accepts');
+      return;
+    }
     // A newer ticket with yet another label arrived while this renewal was on its way.
     if (this.ticket && ticketLabel(this.ticket.ticket) !== this.declaredLabel)
       this.renewForLabel(lease, this.ticket);
@@ -560,7 +638,7 @@ export class RelayClient {
       this.ticketFetch = null;
     }
     if (this.status !== 'connected') return;
-    if (!sameClasses(this.options.door?.accepts() ?? [], this.declared)) {
+    if (!sameClasses(this.wanted(this.ticket ?? this.controlTicket), this.declared)) {
       this.redeclare('accepts');
       return;
     }
@@ -571,8 +649,103 @@ export class RelayClient {
     }
   }
 
+  /**
+   * What the box takes besides app sessions, with `ticket`: the door's classes, and `open` while the ticket carries the
+   * box's own PeerId and the door takes open streams.
+   */
+  private wanted(ticket: AdmissionTicket | null): RelayAcceptClass[] {
+    const door = this.options.door;
+    const classes: RelayAcceptClass[] = [...(door?.accepts() ?? [])];
+    const pid = ticket ? ticketPeerId(ticket.ticket) : null;
+    if (pid && door?.onOpenStream && door.takesOpen?.(pid)) classes.push('open');
+    return classes;
+  }
+
+  /** The ticket a control connection runs on now: its lease's, else the one it said hello with. */
+  private ticketOf(ws: WebSocket): AdmissionTicket | null {
+    if (this.lease?.ws === ws) return this.lease.ticket;
+    return this.control === ws ? this.controlTicket : null;
+  }
+
+  /**
+   * Whether the box takes open streams now: its control connection declared them, the ticket it runs on carries the
+   * box's PeerId, and the door still takes them.
+   */
+  declaresOpen(): boolean {
+    const ws = this.control;
+    if (this.status !== 'connected' || !ws) return false;
+    const ticket = this.ticketOf(ws);
+    const pid = ticket ? ticketPeerId(ticket.ticket) : null;
+    return Boolean(
+      pid && (this.declaredOn.get(ws) ?? []).includes('open') && this.options.door?.takesOpen?.(pid),
+    );
+  }
+
+  /**
+   * Where a client opens the open route to this box now: the relay worker of its control connection's ticket, as
+   * `wss://<host>/v1/connect`, while it declares `open`. Null otherwise, and for a worker not on `wss://` (development):
+   * the apps then use their default.
+   */
+  openRelayUrl(): string | null {
+    if (!this.declaresOpen() || !this.control) return null;
+    const ticket = this.ticketOf(this.control);
+    if (!ticket) return null;
+    try {
+      const url = relayUrl(ticket.relayUrl);
+      return OpenRelayUrl.safeParse(url).success ? url : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * A slot for one open stream from `src` on control connection `ws`, or null: only what that connection declared,
+   * while the ticket it runs on carries the box's PeerId and the door takes open streams, from a visitor address that
+   * is one, within the door's `web` budget.
+   */
+  private admitOpen(ws: WebSocket, src: string | undefined): (() => void) | null {
+    const door = this.options.door;
+    const ticket = this.ticketOf(ws);
+    const pid = ticket ? ticketPeerId(ticket.ticket) : null;
+    if (!door?.onOpenStream || !pid || !src || !isIP(src)) return null;
+    if (!(this.declaredOn.get(ws) ?? []).includes('open') || !door.takesOpen?.(pid)) return null;
+    return door.admit('web', src);
+  }
+
+  /**
+   * Hands a joined open stream to the door: the data connection's bytes as an app session's, its slot back when it
+   * closes.
+   */
+  private handOpen(ws: WebSocket, join: OpenJoin, cls: RelayClass): void {
+    this.stats.openStreams += 1;
+    this.openSockets.add(ws);
+    ws.once('close', () => {
+      this.openSockets.delete(ws);
+      join.release();
+    });
+    const stream = nodeWebSocketByteStream(ws as never);
+    join.door.onOpenStream?.(stream, {
+      class: cls,
+      src: join.src,
+      origin: join.origin,
+      refuse: (why) =>
+        ws.close(why === 'origin' ? RELAY_CLOSE.forbidden : RELAY_CLOSE.rateLimited, `refused: ${why}`),
+      onClose: (fn) => {
+        if (ws.readyState === WebSocket.CLOSED) fn();
+        else ws.once('close', fn);
+      },
+    });
+  }
+
+  /** The box stopped taking open streams: those joined end too, and their clients try their next way in. */
+  private endOpenStreams(): void {
+    for (const ws of [...this.openSockets]) ws.close(RELAY_CLOSE.applianceOffline, 'open route withdrawn');
+    this.openSockets.clear();
+  }
+
   /** Closes the control connection to open a new one at once; app sessions run on (their data connections stay). */
   private redeclare(why: 'accepts' | 'label' | 'worker'): void {
+    if (!this.wanted(this.ticket ?? this.controlTicket).includes('open')) this.endOpenStreams();
     const ws = this.control;
     if (!ws || this.reopenNow) return;
     this.reopenNow = true;
@@ -649,8 +822,9 @@ export class RelayClient {
         return;
       }
       // What this connection declares, read as it says hello: a change after this opens a new one (`refresh`).
-      const accepts = [...(this.options.door?.accepts() ?? [])];
+      const accepts = this.wanted(ticket);
       this.declared = accepts;
+      this.declaredOn.set(ws, accepts);
       this.declaredLabel = ticketLabel(ticket.ticket);
       ws.send(
         JSON.stringify(
@@ -710,8 +884,8 @@ export class RelayClient {
         // Re-arm proactive ticket warming on reconnects that reused a cached ticket.
         this.planTicketWarm(this.ticket ?? ticket);
         // Reconcile any Link change (new door classes, a ticket cleared by refresh(true), or a background refresh
-        // delivering another worker or label) that landed while this socket was still connecting.
-        if (!sameClasses(this.options.door?.accepts() ?? [], this.declared)) {
+        // delivering another worker, label or PeerId) that landed while this socket was still connecting.
+        if (!sameClasses(this.wanted(this.ticket ?? ticket), this.declared)) {
           this.redeclare('accepts');
           return;
         }
@@ -748,6 +922,30 @@ export class RelayClient {
         this.stats.incoming += 1;
         // Always bind data joins to the connection (`ws`) that delivered this `incoming`, even after a drain/redeclare.
         const workerTicket = this.lease?.ws === ws ? this.lease.ticket : ticket;
+        // Members that don't go together (an origin on a stream that isn't open, an open one without its address):
+        // refused rather than guessed at.
+        if (!relayIncomingValid(msg)) {
+          if (msg.open) this.stats.openRefused += 1;
+          else this.stats.doorRefused += 1;
+          this.refuse(ws, msg.session);
+          return;
+        }
+        if (msg.open) {
+          const door = this.options.door;
+          const release = this.admitOpen(ws, msg.src);
+          if (!door || !msg.src || !release) {
+            this.stats.openRefused += 1;
+            this.refuse(ws, msg.session);
+            return;
+          }
+          void this.openData(msg.session, msg.class, workerTicket, undefined, {
+            src: msg.src,
+            release,
+            door,
+            origin: msg.origin ?? null,
+          });
+          return;
+        }
         if (msg.class === 'web' || msg.class === 'acme') {
           // Only what this connection declared, from a visitor address that is one, within the door's own budgets.
           const door = this.options.door;
@@ -890,10 +1088,13 @@ export class RelayClient {
     session: string,
     cls: 'interactive' | 'bulk' | RelayDoorClass,
     controlTicket: AdmissionTicket,
-    door?: { src: string; release: () => void; door: RelayDoorPort },
+    door?: DoorJoin,
+    open?: OpenJoin,
   ): Promise<void> {
     const generation = this.generation;
     const stale = () => this.stopped || this.generation !== generation;
+    // The door's slot this join holds, if any (a door or an open stream): given back if it never joins.
+    const slot = door ?? open;
     let ticket: AdmissionTicket | null;
     try {
       ticket = await this.ticketForWorker(controlTicket);
@@ -902,12 +1103,12 @@ export class RelayClient {
     }
     // Stopped while the ticket was on its way: no dial, and the door's slot goes back.
     if (stale()) {
-      door?.release();
+      slot?.release();
       return;
     }
     if (!ticket) {
       this.stats.dataFailures += 1;
-      door?.release();
+      slot?.release();
       return;
     }
     const dials = new Set<WebSocket>();
@@ -953,7 +1154,8 @@ export class RelayClient {
               other.terminate();
             }
           try {
-            if (door && (cls === 'web' || cls === 'acme')) {
+            if (open && (cls === 'interactive' || cls === 'bulk')) this.handOpen(ws, open, cls);
+            else if (door && (cls === 'web' || cls === 'acme')) {
               this.stats.doorStreams += 1;
               const stream = new RelayDuplex(ws, { remote: door.src, local: 'door' });
               stream.once('close', door.release);
@@ -991,7 +1193,7 @@ export class RelayClient {
         if (!joined && dials.size === 0 && started < 2 && !stale()) {
           if (race) clearTimeout(race);
           dial();
-        } else if (!joined && dials.size === 0) door?.release();
+        } else if (!joined && dials.size === 0) slot?.release();
       });
       ws.on('error', () => {
         this.invalidateDnsFor(url);
@@ -1108,13 +1310,30 @@ export class RelayClient {
         ws.close(RELAY_CLOSE.badHello, 'standby ready missing assignment');
         return;
       }
+      // Members that don't go together are refused rather than guessed at, as for an `incoming`.
+      if (!relayReadyValid(msg)) {
+        if (msg.open) this.stats.openRefused += 1;
+        else this.stats.doorRefused += 1;
+        ws.close(RELAY_CLOSE.badHello, 'standby ready members');
+        return;
+      }
       // Detach text listener synchronously before handing off so zero binary frames are lost.
       ws.off('message', onMessage);
       this.data.add(ws);
       this.stats.standbyUsed += 1;
       this.replenishStandby();
       try {
-        if (cls === 'web' || cls === 'acme') {
+        if (msg.open && (cls === 'interactive' || cls === 'bulk')) {
+          // An open stream on a standby socket: judged by the control connection that parked it.
+          const door = this.options.door;
+          const release = this.admitOpen(ownerControl, msg.src);
+          if (!door || !msg.src || !release) {
+            this.stats.openRefused += 1;
+            ws.close(RELAY_CLOSE.rateLimited, 'refused');
+            return;
+          }
+          this.handOpen(ws, { src: msg.src, release, door, origin: msg.origin ?? null }, cls);
+        } else if (cls === 'web' || cls === 'acme') {
           const door = this.options.door;
           const src = msg.src;
           const release =
