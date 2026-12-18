@@ -126,6 +126,7 @@ import {
   DIAGNOSTICS_WINDOW_S,
   diagnosticBundleBytes,
   type HostMetricsInput,
+  isPersonalPasskeyRpId,
   kitMaterialOf,
   type LinkSummary,
   localLinkFor,
@@ -181,6 +182,7 @@ import {
   type FakeControlPasskey,
   type FakeWhombatPasskey,
   passkeySummary,
+  personalRpIdOf,
 } from './passkeys';
 
 /**
@@ -1234,8 +1236,22 @@ export async function createFakeWorld(): Promise<FakeWorld> {
   /** Passkeys (PK-04, PK-06): control's challenges and the Whombats' begins, in memory like the real ones' TTLs. */
   const authChallenges = new Map<string, string>();
   let registerChallenge: { challenge: string; appliance: string; ownerHandle?: string } | null = null;
-  const passkeyBegins = new Map<string, { nonce: string; accountId: string; ownerHandle?: string }>();
+  const passkeyBegins = new Map<
+    string,
+    { nonce: string; accountId: string; ownerHandle?: string; rpId?: string }
+  >();
   const rpId = () => window.location.hostname;
+  /** The box answering at its own address `url` with PeerId `peer`, or null. */
+  const doorOf = (peer: string, url: string | null | undefined): string | null => {
+    const device = Object.keys(peers).find((d) => peers[d] === peer);
+    let host: string | null = null;
+    try {
+      host = url ? new URL(url).host : null;
+    } catch {
+      return null;
+    }
+    return device && host && state.appliances[device]?.own?.host === host ? device : null;
+  };
   /** Phone sign-in handoffs (CT-190), in memory: a reload starts without them, like a fresh QR code. */
   const handoffs = new Map<string, FakeHandoff>();
   /** The handoff as control sees it now: the token runs out unused (expired), the handoff after 15 minutes (gone). */
@@ -2209,15 +2225,16 @@ export async function createFakeWorld(): Promise<FakeWorld> {
           if (!accountId || !acc) return err(403, 'forbidden', 'Enrolled devices only.');
           if (!a.own) return err(503, 'unavailable', 'No own address.', { code: 'own_address_unavailable' });
           const nonce = hex(32);
-          passkeyBegins.set(`${device}|${me}|personal`, { nonce, accountId });
+          const personalRp = personalRpIdOf(input.rpId);
+          passkeyBegins.set(`${device}|${me}|personal`, { nonce, accountId, rpId: personalRp });
           return json(200, {
             nonce,
-            rpId: PERSONAL_PASSKEY_RP_ID,
+            rpId: personalRp,
             appliance: peers[device] as string,
             host: a.own.host,
             user: { name: acc.email || acc.name },
             excludeCredentialIds: (a.passkeys ?? [])
-              .filter((x) => x.accountId === accountId && !x.removed && x.rpId === PERSONAL_PASSKEY_RP_ID)
+              .filter((x) => x.accountId === accountId && !x.removed && isPersonalPasskeyRpId(x.rpId))
               .map((x) => x.id),
             timeoutMs: PERSONAL_PASSKEY_TIMEOUT_MS,
           });
@@ -2233,7 +2250,10 @@ export async function createFakeWorld(): Promise<FakeWorld> {
             items?: { appliance: string; nonce: string }[];
             record: OwnerPasskeyRecord;
             places?: PersonalPasskeyPlace[];
-            response: { id: string; response: { clientDataJSON: string; userHandle?: string } };
+            response: {
+              id: string;
+              response: { clientDataJSON: string; userHandle?: string; authenticatorData?: string };
+            };
           };
           const record = verifyOwnerPasskey(r.record, r.record.userHandle);
           const data = clientData(r.response.response.clientDataJSON);
@@ -2263,9 +2283,10 @@ export async function createFakeWorld(): Promise<FakeWorld> {
             accountId: begin.accountId,
             createdAt: now,
             lastUsedAt: null,
-            synced: true,
+            // Read from the authenticator's backup-eligible flag, as the Whombat does.
+            synced: backupEligible(r.response.response.authenticatorData),
             removed: false,
-            rpId: PERSONAL_PASSKEY_RP_ID,
+            rpId: begin.rpId ?? PERSONAL_PASSKEY_RP_ID,
             ownerHandle: record.userHandle,
             publicKey: record.publicKey,
           };
@@ -4076,6 +4097,42 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       save();
       return later(cloudSession());
     },
+    // Your passkey's sign-in (one-passkey.md): a challenge bound to this device's key, then the list
+    // control keeps for the passkey picked. No account session: each Whombat of the list lets the device in itself.
+    async personalPasskeyOptions(endpoint, personalRp, allowCredentialIds) {
+      guard();
+      const nonce = hex(32);
+      const challenge =
+        state.passkeyFaults?.challenge ?? passkeyEnrollChallengeBase64url({ nonce, endpoint });
+      const challengeId = `ppc_${hex(8)}`;
+      authChallenges.set(challengeId, challenge);
+      return later({
+        challengeId,
+        nonce,
+        options: {
+          challenge,
+          rpId: personalRp ?? PERSONAL_PASSKEY_RP_ID,
+          timeout: 60_000,
+          userVerification: 'required',
+          ...(allowCredentialIds?.length && {
+            allowCredentials: allowCredentialIds.map((id) => ({ id, type: 'public-key' })),
+          }),
+        },
+      });
+    },
+    async personalPasskeyVerify(challengeId, response) {
+      guard();
+      const challenge = authChallenges.get(challengeId);
+      authChallenges.delete(challengeId);
+      const r = response as { id?: string; response?: { clientDataJSON?: string; userHandle?: string } };
+      const data = clientData(r.response?.clientDataJSON);
+      if (!challenge || data?.type !== 'webauthn.get' || data.challenge !== challenge)
+        throw new ControlError('passkey_invalid', 'The passkey didn’t verify.');
+      const list = r.id ? state.personalLists?.[r.id] : undefined;
+      if (!list || list.record.userHandle !== r.response?.userHandle)
+        throw new ControlError('passkey_invalid', 'This passkey isn’t known here.', {}, 'passkey_unknown');
+      return later({ list });
+    },
     async passkeyRegisterOptions({ appliance, applianceNonce, ownerHandle }) {
       guard();
       if (!state.signedIn) throw new ControlError('signed_out', 'Sign in again.');
@@ -4850,19 +4907,28 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       const tickets = controlTickets(control, target);
       return {
         async connect(request) {
-          connects.push({ device: target.device, peerId: target.peerId, channel: target.channel });
-          if (!state.signedIn) throw new ConnectError('ticket_denied', 'Signed out.');
-          // Control down is “offline”; a retired Whombat, or one control doesn't list, says so (AP-693).
-          await tickets({ channel: target.channel, class: request.class }).catch((error: unknown) => {
-            throw ticketConnectError(error);
-          });
-          if (relayDown) throw new ConnectError('offline', 'Couldn’t reach Whombat.');
-          if (!state.appliances[target.device] || offline.has(target.device))
+          // A box's own address is its door (unified-app.md): a device without an account session, or one that
+          // knows the box only by its PeerId (your passkey's sign-in), reaches it there with no ticket from control.
+          const door =
+            target.ownAddress?.() && (!state.signedIn || !state.appliances[target.device])
+              ? doorOf(target.peerId, target.ownAddress?.())
+              : null;
+          const device = door ?? target.device;
+          connects.push({ device, peerId: target.peerId, channel: target.channel });
+          if (!door) {
+            if (!state.signedIn) throw new ConnectError('ticket_denied', 'Signed out.');
+            // Control down is “offline”; a retired Whombat, or one control doesn't list, says so.
+            await tickets({ channel: target.channel, class: request.class }).catch((error: unknown) => {
+              throw ticketConnectError(error);
+            });
+            if (relayDown) throw new ConnectError('offline', 'Couldn’t reach Whombat.');
+          }
+          if (!state.appliances[device] || offline.has(device))
             throw new ConnectError('appliance_offline', 'The appliance is not connected.');
           // The handshake proves the appliance's identity; the pin must match before anything is sent.
-          if (peers[target.device] !== target.peerId)
+          if (peers[device] !== target.peerId)
             throw new ConnectError('identity_mismatch', 'This isn’t the appliance on the claim card.');
-          return fakeFor(target.device)
+          return fakeFor(device)
             .connectorFor({ endpointId: target.key.peerId, channel: target.channel })
             .connect(request);
         },
