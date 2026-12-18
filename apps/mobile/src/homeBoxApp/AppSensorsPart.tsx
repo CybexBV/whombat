@@ -104,7 +104,7 @@ export function HomeAppSensorsPart({ here }: { here: HomeBoxHere }) {
   };
   const line = { borderTopWidth: 1, borderTopColor: theme.colors.line } as const;
   return (
-    <Card label={w.title}>
+    <Card label={w.title.toUpperCase()}>
       <View style={{ padding: 16, gap: 10 }} testID="home-app-sensors">
         <Text size={13} lh={1.45} color={theme.colors.mut}>
           {w.lead}

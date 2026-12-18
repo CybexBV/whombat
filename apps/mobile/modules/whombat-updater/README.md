@@ -15,8 +15,8 @@ opens Android's installer on it. No browser and no Downloads folder.
 - Staged files not newer than the running build are deleted when the module loads.
 - `watchUpdates(url)` — schedules `UpdateCheckJob` (Android's JobScheduler, every three hours with a connection, kept
   over restarts): it asks control's `downloads/android` at `url` and posts one “A new version of Whombat is ready”
-  notification (channel “App updates”) per newer version. Tapping it opens the app. The app hands the address over at
-  every start (`docs/app/decisions/update-check.md`).
+  notification (“A new version of Whombat Home is ready” in Whombat Home; channel “App updates”) per newer version.
+  Tapping it opens the app. The app hands the address over at every start (`docs/app/decisions/update-check.md`).
 - `updateSeen()` / `markUpdateSeen(versionCode)` — the newest version the app's pop-up showed; marking one clears its
   notification and stops it from being notified.
 

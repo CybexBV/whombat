@@ -469,7 +469,7 @@ describe('in Dutch', () => {
     try {
       await until(screen, () => hasId(screen, 'home-app-sensors-choose'));
       const text = screen.texts().join(' | ');
-      expect(text).toContain(NW.title);
+      expect(text).toContain(NW.title.toUpperCase());
       expect(text).toContain(NW.choose.sensors);
       expect(pressable(screen, 'button', NW.bind)?.props.disabled).toBe(true);
     } finally {

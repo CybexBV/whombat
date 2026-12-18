@@ -163,6 +163,8 @@ describe('Whombat Home’s first screen', () => {
     const texts = screen.texts().join('\n');
     expect(texts).toContain('Whombat Home');
     expect(texts).toContain('without an account');
+    // A section label, in capitals like the screen's other labels.
+    expect(screen.texts()).toContain('YOUR WHOMBAT ACCOUNT');
     expect(texts).not.toMatch(/Join a Whombat|Your Whombats/);
     await button(screen.buttons(), 'Add a Whombat Home').press();
     expect(calls.add).toHaveBeenCalledOnce();
@@ -250,6 +252,7 @@ describe('Whombat Home’s first screen', () => {
     const screen = await draw({ locale: 'nl' }).drawn;
     const texts = screen.texts().join('\n');
     expect(texts).toContain('zonder account');
+    expect(screen.texts()).toContain('JE WHOMBAT-ACCOUNT');
     expect(screen.buttons().map((b) => b.label)).toEqual(
       expect.arrayContaining(['Inloggen met een Whombat-account', 'Mijn Home-box toont acht letters']),
     );
