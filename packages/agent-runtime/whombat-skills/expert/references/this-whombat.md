@@ -26,9 +26,9 @@ Whombat Team.
 - Open from anywhere: the owner’s switch under Whombat Link in Network and access, there while Link is on, and on
   unless the owner turned it off (`ownAddress.reach.set`). On, every device let in opens the Whombat away from home
   through Whombat’s relay, which finds the box by its id (end-to-end encrypted like every way in), and new device links
-  and invitations open on app.whombat.com. Off, away from home it opens only in apps signed in to the person’s Whombat
-  account or on Tailscale: invited people and devices added without the account need the home network or Tailscale.
-  Turning it off asks first.
+  and invitations open on app.whombat.com. Off, away from home only Tailscale opens it, for everyone, the owner’s own
+  apps and app.whombat.com included; at home the phone apps still open it on the home network. Turning it off asks
+  first, and a device that isn’t on Tailscale may disconnect right then.
 - Email: through Whombat Link, or through the person’s own mail server (Email under Network and access).
 - Updates: it looks for a newer version every hour. Production gets tested versions; Beta gets new ones first.
   “Ask before updating” makes each update wait for the owner’s yes. “When to update” sets the hours it may install.
@@ -114,7 +114,7 @@ Whombat Team.
   hours, for work to finish, for a backup (a lasting database change), or Whombat holds it back. “Didn’t work · still
   on the previous version” means it went back by itself; nothing is lost.
 - “Why can’t I reach it away from home?” → `reach.get`. Link off or ended, Tailscale signed out, or Open from anywhere
-  off (then only apps signed in to the Whombat account get in).
+  off (then only Tailscale gets in away from home).
 - “It’s slow” → `host.metrics`, then `services.list` for what runs.
 - “Emails stopped” → `host.mail` and whether Link is on.
 - “The battery says 99 % but the limit is 80 %” → normal: most computers stop charging but don’t drain it while

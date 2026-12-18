@@ -170,6 +170,7 @@ decision gets a row in the section it belongs to.
 | ORT-24, ORT-25 | The apps try the open route after the home network and Tailscale, before the door; a way counts after its handshake, a refusal means the next way, another box the identity stop. (`open-route.md`) |
 | ORT-26…ORT-29 | The apps remember each box's open relay, reach it by PeerId from every hosted way in, try it first for a Home box, and the hosted page's CSP allows it. (`open-route.md`) |
 | ORT-30…ORT-32 | Home API 2.45 adds `app_welcome.openRelay` and sealed `join_start.claim`; apps remember Home open relays and use the open route for invites and claims. (`open-route.md`) |
+| ORT-33, ORT-34 | Apps keep only open relays on Whombat's own relay hosts; a box ends open streams 2.5 s after it stops taking them, so the answer goes out. (`open-route.md`) |
 | SPK-01…SPK-08 | One shared passkey signs in, opens every Whombat of the person and unlocks the backups. (`shared-passkey.md`) |
 | OPK-01…OPK-17 | Your own passkey under app.whombat.com (keeping whombat.app for older passkeys) opens every Whombat you own or joined; each checks it itself, and holds the backup key. (`one-passkey.md`) |
 | OPK-18 | Every refused passkey ceremony logs one structured line with closed-set site, passkey kind, route, op and reason, with no names, IDs, hosts or raw origins. (`one-passkey.md`) |

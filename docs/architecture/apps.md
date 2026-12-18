@@ -121,7 +121,9 @@ first next time (`createDirectConnector`, `createRoutedConnector`; [open-speed.m
 older relay), or the box closing the stream after the relay's `ready` (busy, an origin it doesn't take), moves on to the
 next way while the others go on; another identity behind the relay is the identity stop, as on the ticketed relay.
 The apps keep each box's `openRelay` with its PeerId (`openRelayMemory`, `rememberingOpenRelay` in
-`@whombat/client/session`), and a box whose welcome says it is a community box isn't asked for at Whombat's relay again.
+`@whombat/client/session`) only when it is on Whombat's own relay hosts (`openRelayUrlOf`: the default relay's host or one
+under it, on the standard port; anything else means the default relay), and a box whose welcome says it is a community
+box isn't asked for at Whombat's relay again.
 Links and the hosted claim reach a box by its PeerId the same way: `/add` takes it from control's `LinkedBox.peerId`
 (`linkedBoxIdentity`, the box's own `GET /v1/direct` only for an older control); after linking, a Whombat control names
 by its PeerId is claimed as soon as control has its claim link, whose six letters are all the claim takes from it
@@ -235,7 +237,7 @@ elsewhere keeps Name your Whombat and Meet your agent (its name and look, with i
 Whombats use). Empty first screens show one step, not empty sections
 ([first-day.md](../decisions/first-day.md)). The hosted app is also the account site for Whombat Link: open sign-up and sign-in by email magic link; Manage your Whombats (`/whombats`, which `/appliances` opens, and `/` when signed in with no open Whombat) lists the Link boxes, an organization's made before Link, and the ones this device is let in to, each with how it is doing and never its address, staying inside `app.whombat.com` (with **Open** when enrolled, in-app **Unlock** when locked, **Settings**, and ⋯ for Rename, Purpose and colour, Open box’s own page, Forget on this browser, and Remove from Whombat Link), plus a banner linking to `/migrate` while older passkeys remain, **Add a Whombat** (`/add`, claiming new Whombats in-tab inside `app.whombat.com` with single-passkey setup), and **Your homes** for Whombat Home boxes (`manageHomeRows`, `removeManageHome`). The account page (`/account`, `/billing`) holds the Link subscription (Stripe Checkout and portal through control), its price per account (`LinkAccount.offer` / `earlierPrice`), Link Backup (`GET|POST /v1/link/backup`), the email, the phone app, and signing out. While `/whombats` shows, it holds a session to each enrolled Whombat (`manageReach.ts`) for live online state, ownership, and linked Home boxes; a rename goes to the box, which passes it on ([link-account-site.md](../app/decisions/link-account-site.md), [account-home.md](../app/decisions/account-home.md), [unified-app.md](../decisions/unified-app.md)).
 On a box's own page with Link, the name at the top of the sidebar opens the account's other Whombats (`link.whombats`,
-through the manager and control) and the way back to the account site. The apps never show the address's name or offer
+through the manager and control, each saying how it is doing, never its address) and the way back to the account site. The apps never show the address's name or offer
 to choose or change it, and the switcher's rows of the Whombats this device knows say only whether it opens them here
 (“On this device”, “Set up this device”); while an address an earlier rename replaced still works, its page says where the box moved and
 opens the new one with a device link, and the phone keeps the address the box reports

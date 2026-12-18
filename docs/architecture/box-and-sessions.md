@@ -106,7 +106,8 @@ a full set with the person's own passkeys (below; never a member's). The certifi
 **Open route** ([open-route.md](../decisions/open-route.md)): a client reaches the box through the relay by its PeerId,
 without a ticket. The relay client declares `open` in its control hello only while its ticket's `pid` is the box's own
 PeerId and the owner's Open from anywhere is on (`OwnAddressService.takesOpen`); when either stops it says hello
-anew without it and ends the open streams it holds. An open stream arrives as an `incoming` or a standby `ready` with
+anew without it, refuses new open streams at once and ends those it holds 2.5 s later unless it takes them again by
+then (`OPEN_STREAMS_END_AFTER_MS`), so the answer to an owner who turned it off over one still goes out. An open stream arrives as an `incoming` or a standby `ready` with
 `open`, the visitor's address (`src`) and the page's origin as the relay checked it (none for a native app). It takes a
 `web` slot of the door's budget and goes to the door's listener (`DirectListener.acceptOpen`), which counts it in the same
 per-address sockets, upgrade rate and handshakes, lets in only a native app or the hosted app's origin, and starts the

@@ -14,7 +14,7 @@ export const BOX_SETTINGS = {
   'homeBox.haFiles': NONE,
   // People open Whombat at app.whombat.com: the box's own address has no page, no name to choose and no rename, so the
   // assistant neither reads nor changes it. Open from anywhere (Network and access) changes only on the owner's yes:
-  // off, the people they invited can open it away from home only on Tailscale.
+  // off, away from home only Tailscale opens it, the owner's own apps too.
   'ownAddress.status': NONE,
   'ownAddress.reach.set': ask('appliance.network', 'Turn “Open from anywhere” on or off'),
   'ownAddress.check': NONE,
