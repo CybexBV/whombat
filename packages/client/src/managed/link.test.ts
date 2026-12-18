@@ -34,6 +34,7 @@ import {
   linkCountryReady,
   linkDiscountLine,
   linkEnding,
+  linkedWhombatClaim,
   linkFreeTime,
   linkHomeOf,
   linkJoinLine,
@@ -590,6 +591,48 @@ describe('back from Checkout', () => {
   });
 });
 
+describe('claiming a linked Whombat here', () => {
+  const PEER = '12D3KooWBoxAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+  const host = 'calm-otter-reef.whombat.app';
+  const claimUrl = `https://${host}/c/pqrtvw`;
+  const device = box().device;
+
+  it('takes the claim link’s letters and reaches the box by its PeerId, its own address only beside it', () => {
+    expect(linkedWhombatClaim(box({ name: null, host, claimUrl, peerId: PEER }))).toEqual({
+      device,
+      claim: 'pqrtvw',
+      peerId: PEER,
+      host,
+    });
+    // No own address, or one the claim link isn't on: the PeerId alone.
+    expect(linkedWhombatClaim(box({ host: null, claimUrl, peerId: PEER }))).toEqual({
+      device,
+      claim: 'pqrtvw',
+      peerId: PEER,
+      host: null,
+    });
+    expect(
+      linkedWhombatClaim(box({ host: 'other-otter-reef.whombat.app', claimUrl, peerId: PEER })),
+    ).toMatchObject({ peerId: PEER, host: null });
+  });
+
+  it('keeps the own address for an older control that names no PeerId, and has nothing to go by otherwise', () => {
+    expect(linkedWhombatClaim(box({ host, claimUrl }))).toEqual({
+      device,
+      claim: 'pqrtvw',
+      peerId: null,
+      host,
+    });
+    expect(linkedWhombatClaim(box({ host: null, claimUrl }))).toBeNull();
+    expect(linkedWhombatClaim(box({ host: null, claimUrl, peerId: 'not-a-peer-id' }))).toBeNull();
+    // No claim link, one that isn't a box's, Link not running, or a Home box (its own claim flow takes the claim link).
+    expect(linkedWhombatClaim(box({ host, peerId: PEER }))).toBeNull();
+    expect(linkedWhombatClaim(box({ claimUrl: 'https://example.com/c/pqrtvw', peerId: PEER }))).toBeNull();
+    expect(linkedWhombatClaim(box({ host, claimUrl, peerId: PEER, state: 'ended' }))).toBeNull();
+    expect(linkedWhombatClaim(box({ host, claimUrl, peerId: PEER, kind: 'homebox' }))).toBeNull();
+  });
+});
+
 describe('after linking, waiting for the Whombat’s own address', () => {
   const clock = () => {
     let t = 0;
@@ -653,6 +696,28 @@ describe('after linking, waiting for the Whombat’s own address', () => {
     for (const ms of waits) expect(ms).toBeLessThanOrEqual(2_000);
     // What the page shows meanwhile: its address first, then its page answering.
     expect(stages).toEqual(['address', 'page', 'page']);
+  });
+
+  it('claims a Whombat control names by its PeerId with its claim link alone, without its own address', async () => {
+    const PEER = '12D3KooWBoxAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+    const byPeer = box({ name: null, host: null, peerId: PEER, claimUrl: `https://${host}/c/pqrtvw` });
+    const answers = [starting, byPeer];
+    const out = await pollLinkAddress({
+      device: byPeer.device,
+      load: async () => ({ plan: plan(), boxes: [answers.shift() ?? byPeer] }),
+      ...clock(),
+    });
+    expect(out).toMatchObject({ claim: true, box: { peerId: PEER, host: null } });
+    expect(answers).toHaveLength(0);
+    // A Home box's own claim flow reads the claim link on its address: it waits for that as before.
+    const home = { ...byPeer, kind: 'homebox' as const };
+    expect(
+      await pollLinkAddress({
+        device: home.device,
+        load: async () => ({ plan: plan(), boxes: [home] }),
+        ...clock(),
+      }),
+    ).toBe('timeout');
   });
 
   it('opens its page after a short wait when no claim link comes (an older Whombat or control)', async () => {

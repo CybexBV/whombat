@@ -21,7 +21,6 @@ import {
   linkErrorText,
   linkedBoxIdentity,
   linkedBoxOf,
-  ownAddressText,
   PasskeyCancelled,
   PinConflictError,
   type PinSource,
@@ -42,6 +41,7 @@ import {
   OWN_ADDRESS_TEXT,
   PERSONAL_PASSKEY_TEXT,
 } from '../i18n/clientWords/managed';
+import { liveT } from '../i18n/live';
 import { COPY } from '../i18n/managed';
 import { useWebI18n } from '../i18n/provider';
 import { type DirectEnvironment, WEB_CLIENT } from './connect';
@@ -442,7 +442,8 @@ function PinnedDoorEnroll({
         kicker={COMMUNITY_TEXT.welcome.kicker}
         title={t.title}
         sub={t.sub}
-        tip={intent.host ? OWN_ADDRESS_TEXT.onlyContinue(ownAddressText(intent.host)) : undefined}
+        // The link opened here, never at the box's address: what keeps it safe is that the person made it themselves.
+        tip={liveT('box.deviceLinkTip')}
       >
         <form className={styles.form} onSubmit={(e) => void submitLink(e)}>
           <ErrorLine text={error} />

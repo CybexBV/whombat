@@ -71,6 +71,8 @@ export interface OpenHomeAppSessionOverPipeOptions {
   readonly callTimeoutsMs?: Partial<Record<HomeCallName, number>>;
   /** Fast-start request for `app_hello.start` on Home API 2.18+ (`false` disables; default `{}`). */
   readonly start?: AppHelloStart | false;
+  /** Called once after an authenticated `app_welcome`, carrying the open-route relay named by the Home box (or null). */
+  readonly onWelcome?: (welcome: { readonly openRelay: string | null }) => void;
   readonly crypto?: InitiatorOptions['crypto'];
 }
 
@@ -427,6 +429,7 @@ export async function openHomeAppSessionOverPipe(
           setState({ state: 'refused', refusal: reply });
           await closeAll('closed');
         } else if (reply.t === 'app_welcome') {
+          const openRelay = reply.openRelay;
           setState({
             state: 'open',
             you: reply.you,
@@ -436,7 +439,13 @@ export async function openHomeAppSessionOverPipe(
             api: ready.t === 'app_ready' ? ready.api : ownApi,
             ...(ready.t === 'app_ready' && { home: { name: ready.homeBox.name } }),
             ...(reply.start ? { start: reply.start } : {}),
+            ...(openRelay ? { openRelay } : {}),
           });
+          try {
+            options.onWelcome?.({ openRelay: openRelay ?? null });
+          } catch {
+            // ignore callback errors
+          }
           scheduleKeepalive();
 
           const activeChannel = channel;

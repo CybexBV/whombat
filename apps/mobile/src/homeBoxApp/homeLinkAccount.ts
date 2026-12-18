@@ -28,15 +28,25 @@ export interface HomeClaimTarget {
   host: string;
   /** The claim secret of its claim link (`https://<host>/c/<secret>`). */
   claim: string;
+  /** Its content PeerId (from control or `#p=`), used to claim over the open route. */
+  peerId?: string;
 }
 
 /** The claim of an unclaimed Home box, from the claim link control gave for it; null when the link isn't one. */
 export function homeClaimTargetOf(input: {
   device: string;
   claimUrl: string | null | undefined;
+  peerId?: string | null | undefined;
 }): HomeClaimTarget | null {
   const parsed = parseHomeClaimUrl(input.claimUrl);
-  return parsed ? { device: input.device, host: parsed.host, claim: parsed.claim } : null;
+  if (!parsed) return null;
+  const peerId = input.peerId ?? parsed.peerId;
+  return {
+    device: input.device,
+    host: parsed.host,
+    claim: parsed.claim,
+    ...(peerId ? { peerId } : {}),
+  };
 }
 
 /**
@@ -145,7 +155,9 @@ export async function waitForHomeClaim(input: {
   });
   if (got === 'stopped') return 'stopped';
   if (got === 'timeout') return { kind: 'slow' };
-  const target = got.claim ? homeClaimTargetOf({ device: input.device, claimUrl: got.url }) : null;
+  const target = got.claim
+    ? homeClaimTargetOf({ device: input.device, claimUrl: got.url, peerId: got.box.peerId })
+    : null;
   if (target) return { kind: 'claim', target };
   return got.claim ? { kind: 'slow' } : { kind: 'listed' };
 }

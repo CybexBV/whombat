@@ -7,7 +7,7 @@
 import type { WebSocketLike } from '@whombat/secure-channel';
 import Constants from 'expo-constants';
 import { deviceLocale } from '../i18n/locale';
-import { nativeSocket, phoneLabel } from '../managed/env';
+import { nativeSocket, openRelayBook, phoneLabel } from '../managed/env';
 import { checkedNativeCrypto } from '../managed/nativeCrypto';
 import { PASSKEYS, PERSONAL_LIST } from '../managed/passkeyEnv';
 import { secureStore } from '../managed/secureStore';
@@ -30,6 +30,7 @@ export function nativeHomeDevice(): HomeDevice {
     phoneName: (locale) => phoneLabel(locale ?? deviceLocale()),
     webSocket: (url) => nativeSocket(url) as unknown as WebSocketLike,
     relaySocket: nativeSocket,
+    openRelays: openRelayBook(),
     ...(crypto ? { crypto } : {}),
     passkeys: PASSKEYS ? { platform: PASSKEYS, list: PERSONAL_LIST } : null,
     push: nativeHomePush(),

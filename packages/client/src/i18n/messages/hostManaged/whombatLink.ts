@@ -1,7 +1,7 @@
 import { treeCatalogs } from '../../tree';
 
 /**
- * Reach in This Whombat (Whombat Link, Tailscale), Easy or Expert, the update channel, the Link-ended
+ * Reach in This Whombat (Whombat Link, Open from anywhere, Tailscale), Easy or Expert, the update channel, the Link-ended
  * banner, the setup on the box's page and the boxes this device knows (`managed/whombat-link.ts`). The offer sentence
  * with the price is `managed/link-offer.ts`'s, from control's offer.
  */
@@ -58,6 +58,7 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
         waitingAddressMeta: 'This usually takes a few minutes. It finishes by itself.',
         on: 'Whombat Link is on',
         onMeta: 'Open this Whombat from anywhere, with notifications on your phones.',
+        onMetaClosed: 'Notifications reach your phones.',
         trial: 'Free month until {date}.',
         account: 'Linked to {email}.',
         turnOff: 'Turn off',
@@ -82,6 +83,14 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
           unreachable: 'Whombat’s service didn’t answer. Try again in a moment.',
           failed: 'That didn’t work. Try again.',
         },
+      },
+      open: {
+        title: 'Open from anywhere',
+        on: 'Your apps and the people you invited open this Whombat away from home too.',
+        off: 'Away from home, only Tailscale opens it, in your own apps too.',
+        offConfirm: 'Stop opening it from anywhere?',
+        offConfirmMeta:
+          'Away from home, only Tailscale opens it then, for you and the people you invited. This device may disconnect now if it isn’t on Tailscale.',
       },
       tailscale: {
         title: 'Tailscale',
@@ -156,7 +165,7 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
       here: 'This Whombat',
       unnamed: 'Your Whombat',
       notIn: 'Set up this device',
-      noAddress: 'On this device',
+      onDevice: 'On this device',
     },
   },
   {
@@ -210,6 +219,7 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
         waitingAddressMeta: 'Dat duurt meestal een paar minuten. Het gaat vanzelf.',
         on: 'Whombat Link staat aan',
         onMeta: 'Open deze Whombat overal, met meldingen op je telefoons.',
+        onMetaClosed: 'Meldingen komen op je telefoons.',
         trial: 'Gratis maand tot {date}.',
         account: 'Gekoppeld aan {email}.',
         turnOff: 'Uitzetten',
@@ -234,6 +244,14 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
           unreachable: 'De dienst van Whombat antwoordde niet. Probeer het zo opnieuw.',
           failed: 'Dat lukte niet. Probeer het opnieuw.',
         },
+      },
+      open: {
+        title: 'Overal openen',
+        on: 'Je apps en de mensen die je hebt uitgenodigd openen deze Whombat ook buiten de deur.',
+        off: 'Buiten de deur opent hij alleen nog via Tailscale, ook in je eigen apps.',
+        offConfirm: 'Niet meer overal openen?',
+        offConfirmMeta:
+          'Buiten de deur opent hij dan alleen nog via Tailscale, voor jou en voor de mensen die je hebt uitgenodigd. Dit apparaat kan nu de verbinding verliezen als het niet op Tailscale zit.',
       },
       tailscale: {
         title: 'Tailscale',
@@ -310,7 +328,7 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
       here: 'Deze Whombat',
       unnamed: 'Jouw Whombat',
       notIn: 'Stel dit apparaat in',
-      noAddress: 'Op dit apparaat',
+      onDevice: 'Op dit apparaat',
     },
   },
 );

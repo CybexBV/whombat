@@ -43,7 +43,7 @@ export interface PhoneYourHomesProps {
   /** A home only the account's Link lists: unlocking it with the person's passkey. */
   onUnlock: (row: HomeRow) => void;
   /** An unclaimed home in the account, with the claim link control gave for it. */
-  onClaim: (claim: { device: string; claimUrl: string }) => void;
+  onClaim: (claim: { device: string; claimUrl: string; peerId?: string }) => void;
   /** Names it over the page's session to it: why it failed, or null. */
   onRename?: ((home: ManageHome, name: string) => Promise<string | null>) | undefined;
   /** This phone forgets it. */
@@ -204,7 +204,13 @@ function HomeRowItem(
                   label={w.homeBox.claim}
                   grow
                   arrow
-                  onPress={() => props.onClaim({ device: open.device, claimUrl: open.claimUrl })}
+                  onPress={() =>
+                    props.onClaim({
+                      device: open.device,
+                      claimUrl: open.claimUrl,
+                      ...(open.peerId ? { peerId: open.peerId } : {}),
+                    })
+                  }
                   testID={`manage-claim-${home.id}`}
                 />
               ) : open?.kind === 'unlock' ? (

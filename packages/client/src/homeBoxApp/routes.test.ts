@@ -4,6 +4,7 @@ import type { WebSocketLike } from '@whombat/secure-channel';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HomeSealedPipe } from '../homeBox/v2/session';
 import type { RelaySocket } from '../session/connector';
+import { openRelayMemory } from '../session/open';
 import {
   clearRememberedHomeRoutes,
   HOME_ROUTE_ANSWER_MS,
@@ -102,8 +103,18 @@ describe('ownAddressHomeUrl', () => {
     );
   });
 
-  it('parses valid Home box claimUrl strings and rejects invalid ones', () => {
+  it('parses valid Home box claimUrl strings (with optional #p= PeerId) and rejects invalid ones', () => {
     expect(parseHomeClaimUrl('https://linden.whombat.app/c/kxqmtr')).toEqual({
+      host: 'linden.whombat.app',
+      claim: 'kxqmtr',
+    });
+    const peer = '12D3KooWRjN2r7j6e6iP2iH1d4e6f7g8h9j1k2m3n4p5q6r7s8t9';
+    expect(parseHomeClaimUrl(`https://linden.whombat.app/c/kxqmtr#p=${peer}`)).toEqual({
+      host: 'linden.whombat.app',
+      claim: 'kxqmtr',
+      peerId: peer,
+    });
+    expect(parseHomeClaimUrl('https://linden.whombat.app/c/kxqmtr#p=not-a-peer')).toEqual({
       host: 'linden.whombat.app',
       claim: 'kxqmtr',
     });
@@ -306,21 +317,84 @@ describe('own_link pipes (own address & relay)', () => {
     await pipe.close();
   });
 
-  it('claims at the own address only: the claim secret never goes the open route', async () => {
+  it('uses remembered openRelay from openRelays memory and falls back to default when absent', async () => {
+    const memory = openRelayMemory();
+    memory.set('12D3KooWBox', 'wss://w1.relay.whombat.com/v1/connect');
+
     const attempted: string[] = [];
-    const pipe = await openHomeOwnLinkPipe(
-      { peerId: '12D3KooWBox', host: 'linden.whombat.app', claim: 'abcdef' },
-      {
-        channel: 'letters',
+    const opener = homeRouteOpener({
+      ownLink: {
+        openRelays: memory,
         ownAddressSocket: (url) => {
           attempted.push(`own:${url}`);
-          return makeFakeSocket({}) as unknown as WebSocketLike;
+          return makeFakeSocket({ failOnOpen: true }) as unknown as WebSocketLike;
         },
         relaySocket: relayAt(attempted, 'ready'),
       },
-    );
-    expect(attempted).toEqual(['own:wss://linden.whombat.app/letters?claim=abcdef']);
+    });
+    const pipe = await opener('12D3KooWBox', { route: 'own_link', host: 'linden.whombat.app' });
+    expect(attempted).toEqual(['relay:wss://w1.relay.whombat.com/v1/connect', 'hello:to=12D3KooWBox']);
     await pipe.close();
+
+    // Clearing the remembered relay returns to DEFAULT_OPEN_RELAY_URL.
+    memory.set('12D3KooWBox', null);
+    const afterClear: string[] = [];
+    const pipe2 = await openHomeOwnLinkPipe(
+      { peerId: '12D3KooWBox', host: 'linden.whombat.app' },
+      {
+        channel: 'app',
+        openRelays: memory,
+        relaySocket: relayAt(afterClear, 'ready'),
+      },
+    );
+    expect(afterClear).toEqual([`relay:${DEFAULT_OPEN_RELAY_URL}`, 'hello:to=12D3KooWBox']);
+    await pipe2.close();
+  });
+
+  it('claims over the open route when peerId is known without sending the claim secret in relay plaintext, and uses door without peerId', async () => {
+    const withPeer: string[] = [];
+    const relaySockets: ReturnType<typeof makeFakeSocket>[] = [];
+    const relay = relayAt(withPeer, 'ready');
+    const pipe = await openHomeOwnLinkPipe(
+      { peerId: '12D3KooWClaimBox', host: 'linden.whombat.app', claim: 'kmpqrv' },
+      {
+        channel: 'letters',
+        ownAddressSocket: (url) => {
+          withPeer.push(`own:${url}`);
+          return makeFakeSocket({}) as unknown as WebSocketLike;
+        },
+        relaySocket: (url, protocol) => {
+          const s = relay(url, protocol);
+          relaySockets.push(s);
+          return s;
+        },
+      },
+    );
+    expect(withPeer).toEqual([`relay:${DEFAULT_OPEN_RELAY_URL}`, 'hello:to=12D3KooWClaimBox']);
+    // Relay frames and channel preface never contain the claim secret.
+    for (const frame of relaySockets[0]?.sent ?? []) {
+      const text = typeof frame === 'string' ? frame : decoder.decode(frame);
+      expect(text).not.toContain('kmpqrv');
+    }
+    const binary = relaySockets[0]?.sent.filter((x): x is Uint8Array => x instanceof Uint8Array) ?? [];
+    expect(decoder.decode(binary[0])).toBe(homeRelayPreface('letters'));
+    await pipe.close();
+
+    // Without a PeerId (older control / link), claiming goes straight to the door with ?claim=.
+    const withoutPeer: string[] = [];
+    const doorPipe = await openHomeOwnLinkPipe(
+      { host: 'linden.whombat.app', claim: 'kmpqrv' },
+      {
+        channel: 'letters',
+        ownAddressSocket: (url) => {
+          withoutPeer.push(`own:${url}`);
+          return makeFakeSocket({}) as unknown as WebSocketLike;
+        },
+        relaySocket: relayAt(withoutPeer, 'ready'),
+      },
+    );
+    expect(withoutPeer).toEqual(['own:wss://linden.whombat.app/letters?claim=kmpqrv']);
+    await doorPipe.close();
   });
 });
 
@@ -521,6 +595,54 @@ describe('the own-Link way the Home box answers on (open-route.md ORT-28)', () =
     relay.answer();
     await expect(answered).resolves.toEqual(ANSWER);
     expect(relay.sockets[0]?.readyState).toBe(3);
+    await pipe.close();
+  });
+
+  it('falls back to the door with ?claim= when an older unclaimed Home box closes open-route letters before answering', async () => {
+    const log: string[] = [];
+    const claimPeer = '12D3KooWOldClaimBox';
+    const claimDoor = 'wss://linden.whombat.app/letters?claim=kmpqrv';
+    const relaySockets: ReturnType<typeof makeFakeSocket>[] = [];
+    const door = doorWith(log);
+    const pipe = await openHomeOwnLinkPipe(
+      { peerId: claimPeer, host: 'linden.whombat.app', claim: 'kmpqrv' },
+      {
+        channel: 'letters',
+        ownAddressSocket: door.socket,
+        relaySocket: (url, protocol) => {
+          log.push(`relay:${url}`);
+          const s = makeFakeSocket({
+            protocol,
+            onSend: (data) => {
+              if (typeof data === 'string') {
+                queueMicrotask(() => {
+                  s.emitMessage(
+                    JSON.stringify({
+                      t: 'welcome',
+                      v: 1,
+                      conn: 'conn_claim_old',
+                      maxMessage: 65_536,
+                      heartbeatMs: 15_000,
+                    }),
+                  );
+                  s.emitMessage(JSON.stringify({ t: 'ready' }));
+                });
+                return;
+              }
+              if (decoder.decode(data) === homeRelayPreface('letters')) {
+                // Old unclaimed box (< 2.45) closes the open stream without answering.
+                queueMicrotask(() => s.emitClose(1006));
+              }
+            },
+          });
+          relaySockets.push(s);
+          return s;
+        },
+      },
+    );
+    expect(await handshake(pipe)).toEqual(ANSWER);
+    expect(log).toEqual([`relay:${DEFAULT_OPEN_RELAY_URL}`, `own:${claimDoor}`]);
+    expect(binary(door.sockets[0]?.sent ?? [])).toEqual([FIRST, LAST]);
     await pipe.close();
   });
 

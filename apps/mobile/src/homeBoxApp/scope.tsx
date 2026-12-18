@@ -57,7 +57,12 @@ export function connectHomeBox(
     reach: () => latest.current.entry?.reach ?? [],
     openRoute: homeRouteOpener({
       ...(device.webSocket && { webSocket: device.webSocket }),
-      ...(device.relaySocket && { ownLink: { relaySocket: device.relaySocket } }),
+      ...((device.relaySocket || device.openRelays) && {
+        ownLink: {
+          ...(device.relaySocket && { relaySocket: device.relaySocket }),
+          ...(device.openRelays && { openRelays: device.openRelays }),
+        },
+      }),
     }),
     network: currentHomeNetwork,
     identity: () => device.identity.get(),
@@ -65,6 +70,7 @@ export function connectHomeBox(
     appVersion: device.appVersion,
     lang: () => homeV2Lang(latest.current.locale),
     keepaliveMs: 45_000,
+    ...(device.openRelays && { openRelays: device.openRelays }),
     ...(device.crypto && { crypto: device.crypto }),
   });
 }

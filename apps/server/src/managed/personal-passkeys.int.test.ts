@@ -1560,3 +1560,118 @@ describe('app.whombat.com personal passkey', () => {
     }
   });
 });
+
+describe('a member moving to app.whombat.com', () => {
+  /** app.whombat.com reaching the box by its PeerId through the relay (the open route): no host, the relay's origin. */
+  const OPEN_APP: SessionTransport = {
+    via: 'direct',
+    network: 'door',
+    tls: false,
+    page: { origin: HOSTED_APP_ORIGIN, secureContext: true },
+    door: 'open',
+  };
+
+  it('hands a browser over from the old address and makes their own passkey there, nothing of the owner’s', async () => {
+    const invite = out<{ secret: string }>(
+      await owner.request('members.invite', { name: 'Sam', access: 'ask' }),
+    );
+    const sam = testIdentity();
+    const joining = await m.client(sam, { transport: DOOR });
+    const joined = out<{ accountId: string }>(
+      await joining.request('enroll.invite.accept', {
+        secret: invite.secret,
+        name: 'Sam',
+        endpoint: { label: 'Sam’s laptop', platform: 'web' },
+      }),
+    );
+    joining.close();
+    const oldPage = await m.client(sam, { transport: DOOR });
+    const older = owned();
+    const newer = owned();
+    const browser = testIdentity();
+    try {
+      // What the member has today: a passkey made at the old address, which app.whombat.com can't use.
+      expect(await register(oldPage, sam.peerId, older)).toMatchObject({
+        t: 'result',
+        output: { rpId: PERSONAL_PASSKEY_RP_ID },
+      });
+      expect(codeOf(await appSignIn(older, HOSTED_APP_ORIGIN, PERSONAL_PASSKEY_RP_ID))).toBe(
+        'passkey_invalid',
+      );
+
+      // Signed in at the old address, they make a one-time device link; app.whombat.com takes it for this browser.
+      const link = out<{ secret: string }>(await oldPage.request('enroll.link.create', {}));
+      const handedOver = await m.client(browser, { transport: OPEN_APP });
+      expect(
+        await handedOver.request('enroll.link.accept', {
+          secret: link.secret,
+          endpoint: { label: 'Browser', platform: 'web' },
+        }),
+      ).toMatchObject({ t: 'result', output: { accountId: joined.accountId } });
+      handedOver.close();
+
+      // There, their own passkey under app.whombat.com.
+      const app = await m.client(browser, { transport: OPEN_APP });
+      try {
+        const b = await begin(app);
+        expect(b.rpId).toBe(HOSTED_APP_RP_ID);
+        expect(b.user.name).toContain('Sam');
+        const response = newer.auth.create({
+          rpId: HOSTED_APP_RP_ID,
+          origin: HOSTED_APP_ORIGIN,
+          challenge: personalPasskeyRegisterChallengeBase64url({
+            nonce: b.nonce,
+            appliance: m.appliance.peerId,
+            endpoint: browser.peerId,
+          }),
+          userId: newer.owner.userHandle,
+        });
+        expect(
+          await app.request('personalPasskey.register', {
+            nonce: b.nonce,
+            response,
+            record: newer.list({ appliances: [m.appliance.peerId] }),
+            name: 'Browser',
+            places: [],
+          }),
+        ).toMatchObject({ t: 'result', output: { id: newer.auth.id, rpId: HOSTED_APP_RP_ID } });
+        expect(await rowOf(newer.auth.id)).toMatchObject({
+          accountId: joined.accountId,
+          rpId: HOSTED_APP_RP_ID,
+        });
+        // Only their own: the owner's switch, backups and older passkeys stay out of a member's reach.
+        expect(
+          await app.request('personalPasskey.retireLegacy', { keepCredentialId: newer.auth.id }),
+        ).toMatchObject({ t: 'error', code: 'unknown_op' });
+        expect((await rowOf(older.auth.id))?.removedAt).toBeNull();
+        const listed = out<{ passkeys: { id: string }[] }>(await app.request('passkeys.list', {}));
+        expect(listed.passkeys.map((p) => p.id).sort()).toEqual([older.auth.id, newer.auth.id].sort());
+      } finally {
+        app.close();
+      }
+
+      // The new passkey lets another browser in at app.whombat.com as the member, by the open route.
+      const fresh = testIdentity();
+      const signIn = await m.client(fresh, { transport: OPEN_APP });
+      try {
+        const nonce = hex32();
+        expect(
+          await signIn.request('enroll.passkey', {
+            nonce,
+            response: newer.auth.get({
+              rpId: HOSTED_APP_RP_ID,
+              origin: HOSTED_APP_ORIGIN,
+              challenge: passkeyEnrollChallengeBase64url({ nonce, endpoint: fresh.peerId }),
+              userHandle: newer.owner.userHandle,
+            }),
+            endpoint: { label: 'Other browser', platform: 'web' },
+          }),
+        ).toMatchObject({ t: 'result', output: { accountId: joined.accountId } });
+      } finally {
+        signIn.close();
+      }
+    } finally {
+      oldPage.close();
+    }
+  });
+});

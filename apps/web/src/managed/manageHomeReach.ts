@@ -15,16 +15,19 @@ import type { HeldHomeSession } from '@whombat/client/managed/react';
 import { holdWarmWebHomeConnection } from '../features/homeBoxApp/warmPool';
 import { webHubBasics } from '../features/homeBoxApp/webHub';
 import { currentLocale } from '../i18n/provider';
+import { webOpenRelays } from './openRelays';
 
 export type { HomeReach } from '@whombat/client/managed/react';
 
 /** The person's own sealed session to a home this browser keeps. */
 export function webHomeConnection(home: OwnHomeBox): HomeConnection {
   const basics = webHubBasics();
+  const openRelays = basics.openRelays ?? webOpenRelays();
   return createHomeConnection({
     box: home.box as PeerIdString,
     reach: () => homeBoxEntries({ own: [home], app: 'web' })[0]?.reach ?? [],
-    openRoute: homeRouteOpener({}),
+    openRoute: homeRouteOpener({ ownLink: { openRelays } }),
+    openRelays,
     identity: () => basics.identity.get(),
     appKind: 'browser',
     appVersion: basics.appVersion,

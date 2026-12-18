@@ -1,8 +1,8 @@
 /**
  * How this Whombat is reached on the phone (`reach.get`, 4.4; Whombat docs/decisions/whombat-link.md LNK-42, LNK-44):
- * Link, its own address and Tailscale, asked again while Link starts, with turning Link on and off; and turning
- * Tailscale on from where Link's end is said, following it to Tailscale's sign-in link. `undefined` while asked the
- * first time; `null` on a box before Link.
+ * Link, its own address and Tailscale, asked again while Link starts, with turning Link on and off and the owner's
+ * Open from anywhere (`ownAddress.reach.set`); and turning Tailscale on from where Link's end is said, following it to
+ * Tailscale's sign-in link. `undefined` while asked the first time; `null` on a box before Link.
  */
 import {
   type HostTailscaleOutput,
@@ -11,7 +11,13 @@ import {
   tailscaleErrorText,
   tailscaleView,
 } from '@whombat/client';
-import { linkPollMs, readReach, whombatLinkErrorText } from '@whombat/client/managed';
+import {
+  linkPollMs,
+  reachText,
+  readReach,
+  setOpenFromAnywhere,
+  whombatLinkErrorText,
+} from '@whombat/client/managed';
 import { type ApplianceSession, sessionOps } from '@whombat/client/session';
 import type { ReachGetOutput } from '@whombat/protocol/session';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
@@ -30,6 +36,11 @@ export interface PhoneReach {
   error: string | null;
   turnOn: () => void;
   turnOff: () => void;
+  /** Open from anywhere, on or off. */
+  setOpen: (on: boolean) => void;
+  openBusy: boolean;
+  /** Why Open from anywhere didn't change, until the next try. */
+  openError: string | null;
   reload: () => void;
 }
 
@@ -39,6 +50,8 @@ export function usePhoneReach(session: ApplianceSession, options: { pollMs?: num
   const [asked, setAsked] = useState(0);
   const [busy, setBusy] = useState<'on' | 'off' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [openBusy, setOpenBusy] = useState(false);
+  const [openError, setOpenError] = useState<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` asks again.
   useEffect(() => {
     let live = true;
@@ -72,12 +85,30 @@ export function usePhoneReach(session: ApplianceSession, options: { pollMs?: num
     },
     [session, rawLocale],
   );
+  const setOpen = useCallback(
+    async (on: boolean) => {
+      setOpenBusy(true);
+      setOpenError(null);
+      try {
+        // An answer lost with the route it came by is read again once the session is back.
+        const own = await setOpenFromAnywhere(session, on);
+        if (own) setReach((r) => (r ? { ...r, ownAddress: own } : r));
+        else setOpenError(reachText(rawLocale).link.errors.failed);
+      } finally {
+        setOpenBusy(false);
+      }
+    },
+    [session, rawLocale],
+  );
   return {
     reach,
     busy,
     error,
     turnOn: () => void turn(true),
     turnOff: () => void turn(false),
+    setOpen: (on: boolean) => void setOpen(on),
+    openBusy,
+    openError,
     reload: () => setAsked((n) => n + 1),
   };
 }

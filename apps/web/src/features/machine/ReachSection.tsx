@@ -3,14 +3,16 @@
  * how this Whombat is reached, one row each, in the installer's words — Easy · Whombat Link in plain words (off with
  * the offer sentence, what it gives and Turn on; starting with the code and “Open app.whombat.com/link and enter
  * ABCD-EFGH”, asked again until it is on; on with Turn off, asked once; during the free month and while it ends also
- * Keep Whombat Link, the account site's page to subscribe; ending or ended with what still works), and
- * Expert · Tailscale or Headscale with what to know (its full controls are the Overview's TAILSCALE). A
- * box before Link shows nothing. Every word is the client's `reachText` and `reachChoiceText` in the person's language;
- * `linkRowView` decides the Link row.
+ * Keep Whombat Link, the account site's page to subscribe; ending or ended with what still works), Open from anywhere
+ * (the owner's switch while Link runs, asked once before it goes off; own-address.md), and Expert · Tailscale or
+ * Headscale with what to know (its full controls are the Overview's TAILSCALE). A box before Link shows nothing. Every
+ * word is the client's `reachText` and `reachChoiceText` in the person's language; `linkRowView` and `openRowView`
+ * decide the rows.
  */
 import {
   type LinkRowView,
   linkRowView,
+  openRowView,
   reachChoiceText,
   reachText,
   tailscaleRowView,
@@ -21,6 +23,7 @@ import { Button, ButtonLink } from '../../components/Button';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
 import { StatusDot } from '../../components/StatusDot';
+import { Toggle } from '../../components/Toggle';
 import { useWebI18n } from '../../i18n/provider';
 import styles from '../settings/SettingsScreen.module.css';
 import tw from '../settings/ThisWhombat.module.css';
@@ -51,6 +54,7 @@ export function ReachSection({ onTailscale }: { onTailscale?: () => void }) {
       </SectionLabel>
       <div className={styles.card}>
         {r.link ? <LinkRow reach={reach} /> : null}
+        <OpenRow reach={reach} />
         {tailscale ? (
           <div className={styles.row} data-row="reach-tailscale">
             <StatusDot tone={tailscale.tone} size={8} label={null} />
@@ -86,7 +90,12 @@ export function LinkRow({ reach, offerLink = true }: { reach: Reach; offerLink?:
   const [confirmOff, setConfirmOff] = useState(false);
   const { locale, T, C } = useReachWords();
   if (!link) return null;
-  const v = linkRowView(link, { offerLink, now, locale });
+  const v = linkRowView(link, {
+    offerLink,
+    now,
+    locale,
+    openFromAnywhere: reach.reach?.ownAddress?.reachable !== false,
+  });
   const t = T.link;
   const action =
     v.action === 'on' || v.action === 'newCode' ? (
@@ -155,6 +164,90 @@ export function LinkRow({ reach, offerLink = true }: { reach: Reach; offerLink?:
               onClick={() => void reach.turnOff().then((ok) => ok && setConfirmOff(false))}
             >
               {t.turnOff}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    </>
+  );
+}
+
+/**
+ * Open from anywhere: the owner's switch, on its own row under Whombat Link while Link runs. Turning it off leaves
+ * every device that isn't on Tailscale outside while it's away, this one too, so it asks first, as turning Link off
+ * does. A change that didn't take is said where the person is looking: in the question while it is open.
+ */
+function OpenRow({ reach }: { reach: Reach }) {
+  const id = useId();
+  const [confirmOff, setConfirmOff] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const { locale, T } = useReachWords();
+  const v = openRowView(reach.reach, locale);
+  if (!v) return null;
+  const t = T.open;
+  const set = async (on: boolean) => {
+    setFailed(false);
+    const ok = await reach.setOpen(on);
+    setFailed(!ok);
+    return ok;
+  };
+  return (
+    <>
+      <div className={styles.row} data-row="open" data-open={v.on ? 'on' : 'off'}>
+        <StatusDot tone={v.tone} size={8} label={null} />
+        <span className={styles.rowMain}>
+          <span className={styles.rowTitle} id={`${id}-title`}>
+            {v.title}
+          </span>
+          <span className={styles.rowMeta} id={`${id}-hint`}>
+            {v.meta}
+          </span>
+          {failed && !confirmOff ? (
+            <span className={styles.rowMeta} role="alert">
+              {T.link.errors.failed}
+            </span>
+          ) : null}
+        </span>
+        <Toggle
+          aria-labelledby={`${id}-title`}
+          aria-describedby={`${id}-hint`}
+          checked={v.on}
+          disabled={reach.openBusy}
+          onCheckedChange={(next) => {
+            if (next) {
+              void set(true);
+              return;
+            }
+            // A failure from an earlier try isn't this question's.
+            setFailed(false);
+            setConfirmOff(true);
+          }}
+        />
+      </div>
+      <Modal open={confirmOff} onOpenChange={(next) => setConfirmOff(next)} width="md">
+        <div className={tw.dialog}>
+          <div className={tw.dialogHead}>
+            <ModalTitle className={tw.dialogTitle}>{t.offConfirm}</ModalTitle>
+            <ModalDescription className={tw.dialogLead}>{t.offConfirmMeta}</ModalDescription>
+          </div>
+          {failed ? (
+            <span className={tw.dialogNote} role="alert">
+              {T.link.errors.failed}
+            </span>
+          ) : null}
+          <div className={tw.dialogActions}>
+            <ModalClose asChild>
+              <Button variant="secondary" size="lg">
+                {T.link.cancel}
+              </Button>
+            </ModalClose>
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={reach.openBusy}
+              onClick={() => void set(false).then((ok) => ok && setConfirmOff(false))}
+            >
+              {T.link.turnOff}
             </Button>
           </div>
         </div>

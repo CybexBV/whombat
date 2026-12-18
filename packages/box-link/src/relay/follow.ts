@@ -52,3 +52,39 @@ export function followLinkWithRelay(options: {
     stop: cancel,
   };
 }
+
+/** Something that ends a moment after it stops being wanted (`endAfterGrace`). */
+export interface GraceEnd {
+  /** It stopped being wanted: end it `delayMs` from now, unless it is wanted again by then. A wait already set stays. */
+  soon(): void;
+  /** It is wanted again, or its owner stops: no end is waiting any more. */
+  cancel(): void;
+}
+
+/**
+ * Ends something `delayMs` after it stopped being wanted, asking `wanted()` once more first: a change that is undone
+ * within the wait ends nothing. How a box lets the answer to an owner's own change go out on the route that change
+ * takes away, as the relay does when Link stops.
+ */
+export function endAfterGrace(options: {
+  wanted: () => boolean;
+  end: () => void;
+  delayMs: number;
+}): GraceEnd {
+  let waiting: ReturnType<typeof setTimeout> | null = null;
+  const cancel = () => {
+    if (waiting) clearTimeout(waiting);
+    waiting = null;
+  };
+  return {
+    soon() {
+      if (waiting) return;
+      waiting = setTimeout(() => {
+        waiting = null;
+        if (!options.wanted()) options.end();
+      }, options.delayMs);
+      waiting.unref?.();
+    },
+    cancel,
+  };
+}

@@ -102,7 +102,6 @@ export const OWN_ADDRESS_WORDS = treeCatalogs(
       accountPasskeyMade: 'Your account passkey is made.',
       accountPasskeyExists: 'This device already has a passkey for your account.',
       why: 'Why?',
-      addressElsewhere: 'Its address is in your Whombat app and on your Whombat’s screen.',
       errors: {
         terms: 'Accept the Whombat terms first.',
         rateLimited: 'Too many codes. Wait a few minutes, then try again.',
@@ -206,7 +205,6 @@ export const OWN_ADDRESS_WORDS = treeCatalogs(
       accountPasskeyMade: 'Je account-passkey is gemaakt.',
       accountPasskeyExists: 'Dit apparaat heeft al een passkey voor je account.',
       why: 'Waarom?',
-      addressElsewhere: 'Het adres staat in je Whombat-app en op het scherm van je Whombat.',
       errors: {
         terms: 'Accepteer eerst de Whombat-voorwaarden.',
         rateLimited: 'Te veel codes. Wacht een paar minuten en probeer het dan opnieuw.',

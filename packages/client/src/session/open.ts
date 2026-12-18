@@ -6,8 +6,8 @@
  *
  * It is one of the box's ways in, tried in its place in the order (`boxRoutes`): after the local network and Tailscale,
  * before the box's own address. Where to open it: the relay the box named in its last welcome (`Welcome.openRelay`,
- * kept per box by `openRelayMemory`), else `DEFAULT_OPEN_RELAY_URL`. A box that isn't there by that PeerId is a 4404,
- * which only means “try the next way in”.
+ * kept per box by `openRelayMemory`, only on Whombat's own relay hosts), else `DEFAULT_OPEN_RELAY_URL`. A box that isn't
+ * there by that PeerId is a 4404, which only means “try the next way in”.
  */
 import { DEFAULT_OPEN_RELAY_URL, OpenRelayUrl } from '@whombat/protocol/relay';
 import type { DirectRoute } from '@whombat/protocol/session';
@@ -22,9 +22,23 @@ export interface OpenRelayRoute {
 /** A way an app tries to reach a box: an address of the box itself (`DirectRoute`), or the open route. */
 export type ConnectRoute = DirectRoute | OpenRelayRoute;
 
-/** A relay address the open route may use: a `wss://…/v1/connect` the contract allows, or null. */
+/** The default open relay's host: it and the hosts under it are the relays the hosted page's CSP lets in. */
+const OPEN_RELAY_HOST = /^wss:\/\/([^/:]+)/.exec(DEFAULT_OPEN_RELAY_URL)?.[1] ?? '';
+
+/**
+ * A relay address the open route may use, or null: a `wss://…/v1/connect` the contract allows, on the default open
+ * relay's host or a host under it, on the standard port. A box names its relay to every app that reaches it, invited
+ * people's too, so a box must not be able to send a phone's dials for its PeerId to a server of its choosing; the web
+ * is held to the same hosts by its CSP. Anything else falls back to the default relay.
+ */
 export function openRelayUrlOf(url: string | null | undefined): string | null {
-  return url && OpenRelayUrl.safeParse(url).success ? url : null;
+  if (!url || !OpenRelayUrl.safeParse(url).success) return null;
+  // No `URL`: React Native's has no getters. The contract already pinned the shape, lower case included.
+  const m = /^wss:\/\/([^/:]+)(?::([0-9]+))?\//.exec(url);
+  const host = m?.[1];
+  if (!host || !OPEN_RELAY_HOST) return null;
+  if (m[2] !== undefined && m[2] !== '443') return null;
+  return host === OPEN_RELAY_HOST || host.endsWith(`.${OPEN_RELAY_HOST}`) ? url : null;
 }
 
 /** The open route to try: the relay the box named last, else the default one. */

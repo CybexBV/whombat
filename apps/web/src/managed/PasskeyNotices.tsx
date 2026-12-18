@@ -9,9 +9,10 @@
  *   (one-passkey.md OPK-10): their passkey first, “Make my passkey” when they picked none; Not now, once per device key
  *   and Whombat.
  *
- * - The move to one passkey at app.whombat.com (`PasskeyMigrationBanner`): on a Whombat's older own address, and in
- *   app.whombat.com for its person until everything is on one passkey. While it shows (or is still checking), the two
- *   passkey prompts above wait, so two passkey lines never stack.
+ * - The move to one passkey at app.whombat.com (`PasskeyMigrationBanner`): on a Whombat's older own address, in
+ *   app.whombat.com for its person until everything is on one passkey, and for a member whose passkeys there are all
+ *   older ones until they made their own. While it shows (or is still checking), the two passkey prompts above wait,
+ *   so two passkey lines never stack.
  *
  * Hidden on Settings (Devices shows both there). Nothing outside a managed Whombat or on a runtime without passkeys.
  */
@@ -208,7 +209,8 @@ function personalNudgeDismiss(key: string): void {
 
 /**
  * “Use your passkey here too” (one-passkey.md OPK-10): on a Whombat's own page, once the person or a member is in and
- * has none of theirs linked here. Their passkey first; “Make my passkey” when they picked none. A member's arms nothing.
+ * has none of theirs linked here. Their passkey first; “Make my passkey” when they picked none. A member's arms nothing
+ * and reads or writes nothing of the person's.
  */
 function PersonalPasskeyNudge({
   session,
@@ -226,14 +228,11 @@ function PersonalPasskeyNudge({
     personalNudgeDismiss(key);
     setShown(false);
   };
-  const ps = usePersonalPasskeySetup({
-    session,
-    appliance: managed.appliancePeerId,
-    endpoint,
-    armBackups: !member,
-    control: managed.control ?? null,
-    onDone: () => setShown(false),
-  });
+  const here = { session, appliance: managed.appliancePeerId, endpoint, onDone: () => setShown(false) };
+  // A member's is theirs alone: the account signed in at control in this browser may be the Whombat's person's.
+  const ps = usePersonalPasskeySetup(
+    member ? { ...here, member: true } : { ...here, armBackups: true, control: managed.control ?? null },
+  );
   useEffect(() => {
     if (!endpoint || personalNudgeDone(key)) return;
     let live = true;

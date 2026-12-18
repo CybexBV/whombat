@@ -46,6 +46,7 @@ import {
 } from '../pairing.js';
 import { RecoveryCode } from '../setup.js';
 import { HomeApiVersion, parseHomeApiVersion, WhoMustUpdate } from '../version.js';
+import { HomeClaimSecret } from './open-route.js';
 import { GivenRole, HomeRole, InviteCode, JoinId, LinkJobs, PersonId, WayInId } from './people.js';
 
 export {
@@ -202,6 +203,8 @@ export const JoinFrame = z.discriminatedUnion('t', [
     name: Name,
     joiner: Joiner,
     link: JoinLink.nullable(),
+    /** From 2.45: the unclaimed Home box's claim secret, carried inside Noise when claiming over the open route. */
+    claim: HomeClaimSecret.optional(),
   }),
   /** Home box → joiner: its share (`Yb`). */
   z.object({ t: z.literal('join_share'), share: CpaceShare }),

@@ -137,6 +137,7 @@ function startInMemoryHomeBox(params: {
   allowAppPeerId: PeerIdString;
   api?: { major: number; minor: number };
   welcomeStart?: Record<string, unknown>;
+  welcomeOpenRelay?: string;
   answerPing?: boolean;
   onCall?: (call: string, input: unknown) => CallAnswer | Promise<CallAnswer>;
   /** Sees each hello; true lets an unknown key in (a passkey's sign-in). */
@@ -189,6 +190,7 @@ function startInMemoryHomeBox(params: {
           way: 'hw_marabrowseraaaaa',
           route: 'whombat',
           ...(hello.start && params.welcomeStart ? { start: params.welcomeStart } : {}),
+          ...(params.welcomeOpenRelay ? { openRelay: params.welcomeOpenRelay } : {}),
         }),
       ),
     );
@@ -1138,5 +1140,165 @@ describe('Home API 2 client (sealed pipe, app session, failover, pool mapping)',
       });
     });
     expect(session.state()).toEqual({ state: 'closed', why: 'unreachable' });
+  });
+
+  it('surfaces app_welcome.openRelay only after an authenticated welcome (not on refusal or wrong peer)', async () => {
+    const boxId = await generateIdentity();
+    const wrongBoxId = await generateIdentity();
+    const appId = await generateIdentity();
+    const otherAppId = await generateIdentity();
+
+    const [c1, b1] = memoryPipePair();
+    startInMemoryHomeBox({
+      boxIdentity: boxId,
+      pipe: b1,
+      allowAppPeerId: appId.peerId as PeerIdString,
+      welcomeOpenRelay: 'wss://w1.relay.whombat.com/v1/connect',
+    });
+    const welcomed: Array<{ openRelay: string | null }> = [];
+    const s1 = await openHomeAppSessionOverPipe({
+      box: boxId.peerId as PeerIdString,
+      pipe: c1,
+      identity: appId,
+      appKind: 'browser',
+      appVersion: '4.30.0',
+      onWelcome: (w) => welcomed.push(w),
+    });
+    expect(s1.state()).toMatchObject({
+      state: 'open',
+      openRelay: 'wss://w1.relay.whombat.com/v1/connect',
+    });
+    expect(welcomed).toEqual([{ openRelay: 'wss://w1.relay.whombat.com/v1/connect' }]);
+    await s1.close();
+
+    // Refused session never calls onWelcome.
+    const [c2, b2] = memoryPipePair();
+    startInMemoryHomeBox({
+      boxIdentity: boxId,
+      pipe: b2,
+      allowAppPeerId: appId.peerId as PeerIdString,
+      welcomeOpenRelay: 'wss://w1.relay.whombat.com/v1/connect',
+    });
+    const refusedWelcomes: Array<{ openRelay: string | null }> = [];
+    const s2 = await openHomeAppSessionOverPipe({
+      box: boxId.peerId as PeerIdString,
+      pipe: c2,
+      identity: otherAppId,
+      appKind: 'browser',
+      appVersion: '4.30.0',
+      onWelcome: (w) => refusedWelcomes.push(w),
+    });
+    expect(s2.state()).toMatchObject({ state: 'refused' });
+    expect(refusedWelcomes).toEqual([]);
+
+    // PeerId mismatch closes before welcome and never calls onWelcome.
+    const [c3, b3] = memoryPipePair();
+    startInMemoryHomeBox({
+      boxIdentity: wrongBoxId,
+      pipe: b3,
+      allowAppPeerId: appId.peerId as PeerIdString,
+      welcomeOpenRelay: 'wss://evil.example.com/v1/connect',
+    });
+    const mismatchWelcomes: Array<{ openRelay: string | null }> = [];
+    const s3 = await openHomeAppSessionOverPipe({
+      box: boxId.peerId as PeerIdString,
+      pipe: c3,
+      identity: appId,
+      appKind: 'browser',
+      appVersion: '4.30.0',
+      onWelcome: (w) => mismatchWelcomes.push(w),
+    });
+    expect(s3.state()).toEqual({ state: 'closed', why: 'unreachable' });
+    expect(mismatchWelcomes).toEqual([]);
+  });
+
+  it('carries claim secret inside encrypted join_start on Home API 2.45+, omits it on 2.44, and stops on peer mismatch', async () => {
+    const boxId = await generateIdentity();
+    const wrongBoxId = await generateIdentity();
+    const appId = await generateIdentity();
+
+    const runResponder = (
+      pipe: HomeSealedPipe,
+      responderId: Identity,
+      boxApi: { major: number; minor: number },
+    ) => {
+      let seenStart: Extract<JoinFrame, { t: 'join_start' }> | null = null;
+      const done = (async () => {
+        const ch = await acceptResponder({
+          stream: pipeByteStream(pipe),
+          identity: responderId,
+          prologue: HOME_LETTERS_PROLOGUE,
+          limits: { handshakeTimeoutMs: 5_000, maxMessageBytes: HOME_LINK_FRAME_MAX_BYTES },
+        });
+        await ch.send(
+          encoder.encode(
+            JSON.stringify({
+              t: 'pair_ready',
+              api: boxApi,
+              pairId: 'AAECAwQFBgcICQoLDA0ODw',
+              claimed: false,
+            }),
+          ),
+        );
+        const raw = await ch.receive();
+        if (!raw) return;
+        const start = JoinFrame.parse(JSON.parse(decoder.decode(raw)));
+        if (start.t !== 'join_start') return;
+        seenStart = start;
+        await ch.send(encoder.encode(JSON.stringify({ t: 'join_refused', reason: 'wrong_letters' })));
+        await ch.close().catch(() => {});
+      })().catch(() => {});
+      return {
+        getSeen: async () => {
+          await done;
+          return seenStart;
+        },
+      };
+    };
+
+    // 2.45+ unclaimed box receives `claim` inside encrypted join_start while pinning expectedHomeBoxPeerId.
+    const [c45, b45] = memoryPipePair();
+    const r45 = runResponder(b45, boxId, { major: 2, minor: 45 });
+    const out45 = await joinHomeBoxOverPipe({
+      pipe: c45,
+      appIdentity: appId,
+      letters: 'KXQMTR',
+      name: 'Mara Okafor',
+      joiner: { kind: 'browser', device: 'Mara browser' },
+      claim: 'kmpqrv',
+      expectedHomeBoxPeerId: boxId.peerId as PeerIdString,
+    });
+    expect(out45).toMatchObject({ ok: false, refused: { reason: 'wrong_letters' } });
+    expect((await r45.getSeen())?.claim).toBe('kmpqrv');
+
+    // Older 2.44 box never receives the 2.45 `claim` field.
+    const [c44, b44] = memoryPipePair();
+    const r44 = runResponder(b44, boxId, { major: 2, minor: 44 });
+    const out44 = await joinHomeBoxOverPipe({
+      pipe: c44,
+      appIdentity: appId,
+      letters: 'KXQMTR',
+      name: 'Mara Okafor',
+      joiner: { kind: 'browser', device: 'Mara browser' },
+      claim: 'kmpqrv',
+    });
+    expect(out44).toMatchObject({ ok: false, refused: { reason: 'wrong_letters' } });
+    expect((await r44.getSeen())?.claim).toBeUndefined();
+
+    // Pinned PeerId mismatch stops in Noise XX before sending join_start / claim secret.
+    const [cWrong, bWrong] = memoryPipePair();
+    const rWrong = runResponder(bWrong, wrongBoxId, { major: 2, minor: 45 });
+    await expect(
+      joinHomeBoxOverPipe({
+        pipe: cWrong,
+        appIdentity: appId,
+        letters: 'KXQMTR',
+        name: 'Mara Okafor',
+        joiner: { kind: 'browser', device: 'Mara browser' },
+        claim: 'kmpqrv',
+        expectedHomeBoxPeerId: boxId.peerId as PeerIdString,
+      }),
+    ).rejects.toMatchObject({ code: 'PEER_MISMATCH' });
+    expect(await rWrong.getSeen()).toBeNull();
   });
 });

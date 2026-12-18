@@ -18,7 +18,7 @@ import type { HomeDevice } from './device';
 export async function phoneHomeSignIn(
   device: Pick<
     HomeDevice,
-    'own' | 'identity' | 'appVersion' | 'phoneName' | 'webSocket' | 'relaySocket' | 'crypto'
+    'own' | 'identity' | 'appVersion' | 'phoneName' | 'webSocket' | 'relaySocket' | 'openRelays' | 'crypto'
   >,
   /** The key the touch names: the Home app's own Home key. */
   endpointKey: Pick<Identity, 'peerId' | 'privateKey'>,
@@ -33,9 +33,15 @@ export async function phoneHomeSignIn(
     endpointKey,
     openRoute: homeRouteOpener({
       ...(device.webSocket && { webSocket: device.webSocket }),
-      ...(device.relaySocket && { ownLink: { relaySocket: device.relaySocket } }),
+      ...((device.relaySocket || device.openRelays) && {
+        ownLink: {
+          ...(device.relaySocket && { relaySocket: device.relaySocket }),
+          ...(device.openRelays && { openRelays: device.openRelays }),
+        },
+      }),
       lang: () => locale,
     }),
+    ...(device.openRelays && { openRelays: device.openRelays }),
     appKind: 'phone',
     appVersion: device.appVersion,
     lang: () => homeV2Lang(locale),

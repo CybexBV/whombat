@@ -77,3 +77,24 @@ export async function setUp(page: Page): Promise<void> {
 export async function inTheApp(page: Page): Promise<void> {
   await expect(page.getByRole('navigation').first()).toBeVisible({ timeout: 30_000 });
 }
+
+/** The A3 box claimed at its own address, its passkey and the AI left for later. */
+export async function ownBoxSetUp(page: Page): Promise<void> {
+  await fresh(page);
+  await fake(page, 'ownBox', true);
+  const claimLink = await fake<string>(page, 'ownClaimLink');
+  await anotherBrowser(page, `/c/${claimLink}`);
+  await expect(page.getByRole('heading', { name: 'Claim your Whombat' })).toBeVisible({ timeout: 20_000 });
+  await page.getByLabel('Letters').fill(await fake<string>(page, 'ownLetters'));
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByLabel('Your name').fill('Mara Visser');
+  await page.getByLabel('Email').fill('mara@lumio.example.org');
+  await page.getByRole('button', { name: 'Claim it' }).click();
+  // The passkey step (its words depend on whether passkeys are made at app.whombat.com): later.
+  await expect(page.getByText('STEP 3 OF 4')).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Later' }).click();
+  const ai = page.getByRole('heading', { name: 'Connect your AI' });
+  await expect(ai.or(page.getByRole('navigation').first())).toBeVisible({ timeout: 20_000 });
+  if (await ai.isVisible()) await page.getByRole('button', { name: 'Skip for now' }).click();
+  await inTheApp(page);
+}

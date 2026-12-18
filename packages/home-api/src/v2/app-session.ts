@@ -25,6 +25,7 @@ import { PeerIdString } from '../pairing.js';
 import { HomeApiVersion, WhoMustUpdate } from '../version.js';
 import { HomeError } from './errors.js';
 import { AppHelloStart, AppWelcomeStart } from './fast-start.js';
+import { OpenRelayUrl } from './open-route.js';
 import { HomeRole, PersonId, WayInId } from './people.js';
 import { HomeRoute } from './tunnel.js';
 
@@ -205,6 +206,8 @@ export const AppFrame = z.discriminatedUnion('t', [
     route: HomeRoute,
     /** From 2.18: initial screen reads packed within `HOME_MESSAGE_MAX_BYTES`, only when requested in `app_hello`. */
     start: AppWelcomeStart.optional(),
+    /** From 2.45: the relay worker's open-route URL while the Home box declares `open`; absent otherwise. */
+    openRelay: OpenRelayUrl.optional(),
   }),
   AppRefused,
   /** App → Home box: one Home API call. */

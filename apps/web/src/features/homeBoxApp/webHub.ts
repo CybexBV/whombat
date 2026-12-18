@@ -8,6 +8,7 @@ import type { PersonalHomeSignIn } from '@whombat/client/managed';
 import type { Identity } from '@whombat/secure-channel';
 import { currentLocale } from '../../i18n/provider';
 import { browserLabel } from '../../managed/keys';
+import { webOpenRelays } from '../../managed/openRelays';
 import { syncHomePushCodes } from './homeNotify';
 import { createHomeBoxHub, type HomeBoxHub, type HomeBoxHubOptions } from './hub';
 import { webHomeIdentity, webOwnHomeBoxes } from './stores';
@@ -17,7 +18,7 @@ let homesTold = false;
 /** What every web app's hub shares: this browser's key and list, its name, the app's version and language. */
 export function webHubBasics(): Pick<
   HomeBoxHubOptions,
-  'identity' | 'own' | 'appVersion' | 'deviceName' | 'lang'
+  'identity' | 'own' | 'appVersion' | 'deviceName' | 'lang' | 'openRelays'
 > {
   // A new worker may take over after this page opens, including the first time someone enables push.
   if (!homesTold) {
@@ -31,6 +32,7 @@ export function webHubBasics(): Pick<
     appVersion: import.meta.env.VITE_WHOMBAT_VERSION || '0.0.0',
     deviceName: () => browserLabel(),
     lang: currentLocale,
+    openRelays: webOpenRelays(),
   };
 }
 
@@ -43,11 +45,13 @@ export function webHomePersonalSignIn(
   endpointKey: Pick<Identity, 'peerId' | 'privateKey'>,
 ): PersonalHomeSignIn {
   const basics = webHubBasics();
+  const openRelays = basics.openRelays ?? webOpenRelays();
   return homePersonalSignIn({
     own: basics.own ?? webOwnHomeBoxes(),
     identity: basics.identity,
     endpointKey,
-    openRoute: homeRouteOpener({}),
+    openRoute: homeRouteOpener({ ownLink: { openRelays } }),
+    openRelays,
     appKind: 'browser',
     appVersion: basics.appVersion,
     lang: () => homeV2Lang(currentLocale()),

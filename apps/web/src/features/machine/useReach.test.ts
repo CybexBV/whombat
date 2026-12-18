@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
-import type { ApplianceSession } from '@whombat/client/session';
+import { type ApplianceSession, OperationError, sessionOps } from '@whombat/client/session';
 import type { ReachGetOutput } from '@whombat/protocol/session';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useReach } from './useReach';
@@ -67,6 +67,40 @@ describe('useReach polling while Link is starting', () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
     expect(managedMock.readReach).toHaveBeenCalledTimes(3);
+    unmount();
+  });
+});
+
+describe('useReach: Open from anywhere', () => {
+  it('shows what the box answered once it saved, and keeps what was shown when it didn’t', async () => {
+    managedMock.linkPollMs.mockReturnValue(null);
+    const own = { host: 'maple.whombat.app', reachable: true };
+    managedMock.readReach.mockResolvedValue({ link: { state: 'on' }, ownAddress: own, tailscale: null });
+    const set = vi.spyOn(sessionOps, 'ownAddressReachSet');
+    set.mockResolvedValueOnce({ ownAddress: { ...own, reachable: false } } as never);
+    set.mockRejectedValueOnce(new OperationError('ownAddress.reach.set', 403, 'forbidden', 'refused'));
+    const session = {} as ApplianceSession;
+    const { result, unmount } = renderHook(() => useReach(session));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current.reach?.ownAddress?.reachable).toBe(true);
+
+    let saved: boolean | undefined;
+    await act(async () => {
+      saved = await result.current.setOpen(false);
+    });
+    expect(saved).toBe(true);
+    expect(set).toHaveBeenLastCalledWith(session, false);
+    expect(result.current.reach?.ownAddress?.reachable).toBe(false);
+
+    await act(async () => {
+      saved = await result.current.setOpen(true);
+    });
+    expect(saved).toBe(false);
+    expect(result.current.reach?.ownAddress?.reachable).toBe(false);
+    expect(result.current.openBusy).toBe(false);
+    set.mockRestore();
     unmount();
   });
 });

@@ -10,7 +10,7 @@ import { homeRouteOpener } from '@whombat/client/home-box-app';
 import type { PasskeyPlatform, PersonalPasskeyListStore } from '@whombat/client/managed';
 import type { InitiatorOptions, WebSocketLike } from '@whombat/secure-channel';
 import { UI_ORIGINS } from '../managed/config';
-import { nativeSocket } from '../managed/env';
+import { nativeSocket, openRelayBook } from '../managed/env';
 import { documentTextFile } from '../managed/expoStores';
 import { checkedNativeCrypto } from '../managed/nativeCrypto';
 import { openSignInPage } from '../managed/openSignInPage';
@@ -43,6 +43,7 @@ export function homeInboxEnv(): HomeInboxEnv {
       ownLink: {
         ownAddressSocket: (url) => nativeSocket(url) as unknown as WebSocketLike,
         relaySocket: nativeSocket,
+        openRelays: openRelayBook(),
       },
     }),
     ...(crypto ? { crypto } : {}),

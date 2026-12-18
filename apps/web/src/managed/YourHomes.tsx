@@ -126,7 +126,7 @@ function HomeRowItem(
         <>
           <div className={styles.rowMain}>
             <span className={styles.rowTitle}>{home.name}</span>
-            <Line text={line.text} host={null} />
+            <Line text={line.text} />
             <Health words={health} />
           </div>
           <div className={styles.rowEnd}>

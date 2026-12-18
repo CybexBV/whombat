@@ -137,8 +137,8 @@ export function HomeWelcome({
     setPasskeyError(null);
     onPasskey().catch((e: unknown) => setPasskeyError(phonePersonalProblem(e, rawLocale)));
   };
-  // Claimed at its own address when control gave its claim link; else on the home's Wi-Fi.
-  const claim = (got: { device: string; claimUrl: string }) => {
+  // Claimed over the open route / its own address when control gave its claim link; else on the home's Wi-Fi.
+  const claim = (got: { device: string; claimUrl: string; peerId?: string }) => {
     const target = homeClaimTargetOf(got);
     if (target && onClaim) onClaim(target);
     else onAdd();
