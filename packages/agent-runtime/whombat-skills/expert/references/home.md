@@ -284,11 +284,10 @@ the combined installer with `--keep-guests`.
   Review the proposed repair and its permissions, or restore a version that worked. Check fresh readings
   before trying a control. Only the owner can apply a repair or restore a version.
 - Migrate from Home Assistant on Home 2.23 or later, on Home's web pages and in the Whombat Home app alike (owners and admins only):
-  three steps, Connect, Bring in and Take over. Connect: on the web, signed in to both, Home tests each Home Assistant that a Home Assistant
-  connection on one of the person's own Whombats reaches and chooses the only one that works by itself; with several the person picks one, and
-  one Home can't use says why. The Whombat Home app has no Whombat sessions, so it opens that choice on app.whombat.com and
-  comes back to the same step. “Enter an address and token instead” takes its URL and a long-lived administrator access
-  token. The Whombat that reaches it makes the Home box a token of its own there, named “Whombat Home · ” and the
+  three steps, Connect, Bring in and Take over. Connect takes the address and a long-lived administrator
+  access token directly. If the person asks to pick one their Whombats reach, the website checks the connections
+  on their own Whombats. The Whombat Home app opens that choice on app.whombat.com and checks the Home box’s
+  progress on return. The Whombat that reaches it makes the Home box a token of its own there, named “Whombat Home · ” and the
   home's name, and changes nothing else in Home Assistant; when that Whombat also reaches Home Assistant's
   configuration folder, Home reads it too. Bring in: one page of what comes in (rooms by floor, devices, the routines
   Home makes from Home Assistant's automations, off until Take over, and scenes as buttons in their rooms) and what

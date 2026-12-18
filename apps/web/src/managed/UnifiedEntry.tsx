@@ -256,7 +256,6 @@ export function DirectUnifiedEntry({
           registry.clear();
           void wipeAllBrowserCache();
           PERSONAL_LIST.clear();
-          clearPushWhombatNames();
           // Messages from Whombat Home boxes stop reaching this browser too.
           void import('../features/homeBoxApp/homeNotify')
             .then((m) => m.forgetHomeWebPushes())
@@ -264,6 +263,8 @@ export function DirectUnifiedEntry({
           setLocalIntent(null);
           onClearIntent();
           void rekey().finally(() => {
+            // Other tabs reload on this signal. Replace the old key before they read it.
+            clearPushWhombatNames();
             notifyChanged();
             navigate('/');
           });

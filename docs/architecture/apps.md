@@ -594,8 +594,8 @@ The web service worker routes taps to the box that sent the notification. Each p
 notifications by sender. An iPhone gets a fixed Home alert title from Link when a Home alert has no preview.
 The box name stays on the device.
 
-In Whombat a Home owner can request issue counts in the Inbox. Home checks permission and answers that
-single request. A summary can lead to People or Settings in Home. It gives Whombat no controls or alert
+In the Inbox of one or all Whombats the person can turn on Home checks. Each check asks for the owner's
+passkey and reads one summary over a pinned channel without opening a session or adding a way in. A summary can lead to People or Settings in Home. It gives Whombat no controls or alert
 subscription. Each phone app opens its own last selection. People with both products can choose where the
 hosted app opens. Direct links take precedence over a remembered choice.
 
@@ -604,10 +604,10 @@ web and the phone: `/homebox/<key>/migrate` (`features/homeBoxApp/HomeMigratePag
 `HomeBoxMigrate` (`homebox/:box/migrate`, with the step, `status` and `manual` in the route;
 `apps/mobile/src/homeBoxApp/MovePage.tsx`). From Home API 2.23 it is three steps, Connect, Bring in and Take over
 ([home-move-in.md](../contracts/home-move-in.md); design reference `docs/design-handoff/home-migrate/`, whose `-app`
-pictures are the phone's). Connect (web `HomeMigrateConnect.tsx`, phone `MoveConnect.tsx`) chooses the only Home
-Assistant that works among those the person's Whombats reach, with an address and an administrator's token as the
-fallback. Bring in (`HomeMigrateBringIn.tsx`, phone `MoveBringIn.tsx`) is one page of the rooms by floor, the devices,
-the routines Home makes (off until Take over) and what stays in Home Assistant, read with the folder whenever a Whombat
+pictures are the phone's). Connect (web `HomeMigrateConnect.tsx`, phone `MoveConnect.tsx`) takes the address and an
+administrator's token. Only on request does the web app look for a Home Assistant the person's Whombats reach.
+The phone opens that page in a browser and checks the move's progress again on return. Bring in (`HomeMigrateBringIn.tsx`, phone `MoveBringIn.tsx`) is one page of the rooms by floor, the devices,
+the routines Home makes (off until Take over) and what stays in Home Assistant, read with the folder when the person asks for assistance and a Whombat
 reaches it and again quietly when the read went stale; after it a page of Home's guesses, each counting as right with
 Change beside it, and one line about the person's favourites. Bring in pauses control by itself until Take over. Take
 over (`HomeMigrateTakeOver.tsx`, phone `MoveTakeOver.tsx`) is one button that runs control, each room group and the

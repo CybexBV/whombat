@@ -6,7 +6,7 @@
  *   foreground and monochrome), home-splash-icon.png / home-splash-icon-dark.png, home-notification-icon.png, and the
  *   Android launcher icon's vector layers android/home-whombat_launcher_{foreground,monochrome}.xml;
  * - apps/web/public: home-icon-192.png and home-icon-512.png (an installable Home web app's manifest icons, `any` and
- *   `maskable`: the mark fits the maskable safe zone) and home-apple-touch-icon.png.
+ *   `maskable`: the mark fits the maskable safe zone) plus home-apple-touch-icon.png and home-badge-96.png.
  *
  * The same files every run: the vectors are text from the geometry, the bitmaps the repo's Playwright Chromium draws
  * from the same SVG at device scale 1.
@@ -90,6 +90,7 @@ const renders: Render[] = [
   // Notification icon: white on transparent (Android uses the alpha only); at 24 dp the face is the small symbol. The
   // mark fills 22 of the 24 dp, Android's live area, so the face keeps the logo's 16 px minimum.
   { file: join(mobile, 'home-notification-icon.png'), size: 96, width: 0.9, color: '#ffffff', seenAt: 24 },
+  { file: join(web, 'home-badge-96.png'), size: 96, width: 0.9, color: '#ffffff', seenAt: 24 },
 ];
 
 const browser = await chromium.launch();
