@@ -11,6 +11,7 @@ import { base64urlEncode } from './bytes.js';
 import { type Ed25519Sign, type Ed25519Verify, signCompactEdDsa, verifyCompactEdDsa } from './jws.js';
 import { RELAY_MAX_TICKET_BYTES, TICKET_CLOCK_SKEW_S, TICKET_MAX_LIFETIME_S } from './limits.js';
 import { OwnAddressLabel } from './own-address.js';
+import { PeerIdString } from './session/common.js';
 
 export const ADMISSION_TYP = 'whombat-admission+jwt';
 export const ADMISSION_ALG = 'EdDSA';
@@ -83,6 +84,13 @@ export const AdmissionClaims = z.strictObject({
    * connection. An older relay refuses the member, so control signs it only once the relay takes 4.16.
    */
   plbl: OwnAddressLabel.optional(),
+  /**
+   * The box's content PeerId (4.29; Whombat open-route.md): only in appliance tickets of its main route, and only once
+   * control's switch is on, which comes after the relay takes 4.29 (an older relay refuses the member). The relay maps
+   * it to the connection so a client can reach the box by it without a ticket; the box takes open streams only while
+   * its own ticket carries it.
+   */
+  pid: PeerIdString.optional(),
 });
 export type AdmissionClaims = z.infer<typeof AdmissionClaims>;
 

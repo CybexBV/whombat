@@ -303,8 +303,13 @@ func (r *Relay) serve(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	r.Hellos <- *h
+	// Support's relay client always sends a ticket; a hello without one is as unknown as a bad one.
+	token := ""
+	if h.Ticket != nil {
+		token = *h.Ticket
+	}
 	r.mu.Lock()
-	worker, ok := r.tickets[h.Ticket]
+	worker, ok := r.tickets[token]
 	r.mu.Unlock()
 	switch {
 	case !ok:

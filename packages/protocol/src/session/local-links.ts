@@ -18,6 +18,12 @@
  *   comes before the ways and the link opens on it; the ways still follow, so an app before 4.3 (which ignores `o`) uses
  *   them. A link with an own address may carry no way at all; such a link only opens in 4.3 and later.
  *
+ * A hosted link (4.29; Whombat open-route.md) opens on the hosted app instead, `https://app.whombat.com/add-device#…` or
+ * `…/join#…`, with the same fragment. The box makes one only while it takes open streams (its relay knows it by its
+ * PeerId), so the hosted page always reaches it through the relay by `p`, and the fragment's `o` and ways stay for every
+ * app before it: every parser since 4.3 reads any `https://<host>/<kind's path>` base and uses only the fragment, and no
+ * app opens these two paths of the hosted app itself, so a browser does.
+ *
  * A browser opens the link and reads its own `location.href`; the Android app scans the QR code (the same link) and tries
  * the ways in order. Both read it with `parseLocalLink`; the box writes it with `localLinkFor` from its current direct
  * ways (`DirectAddresses.routes`). Unknown fragment keys are ignored, so a later minor can add one.
@@ -58,6 +64,11 @@ export interface LocalLinkParts {
   routes: DirectRoute[];
   /** The box's own address, `https://<host>/` (4.3); `parseLocalLink` gives null when the link has none. */
   own?: string | null;
+  /**
+   * The link opens on the hosted app (`LOCAL_LINK_HOSTED_BASE`) rather than on the box's own page (4.29). Only while the
+   * box takes open streams. `parseLocalLink` gives it only for such a link, as `true`.
+   */
+  hosted?: boolean;
 }
 
 /** The own-address URL a link carries: `https://<host>/`, an own-address host, nothing else. */
@@ -77,8 +88,15 @@ function routeOfWeb(way: DirectWay, web: string): DirectRoute | null {
 }
 
 /**
+ * Where a hosted link opens (4.29): the hosted app's root (`HOSTED_APP_ORIGIN`), written as a link's base is
+ * (`https://<host>/`). Spelt out here rather than imported, so this module stays a leaf of the session's modules.
+ */
+export const LOCAL_LINK_HOSTED_BASE = 'https://app.whombat.com/';
+
+/**
  * The link for `parts` (the box's side). Throws when there is no route, more than `DIRECT_ROUTES_MAX`, a route whose
  * socket isn't its page's address, or a PeerId or secret outside the contract: a box without a direct way makes no link.
+ * A hosted link needs a way or `o` all the same, so every app before 4.29 can still use it.
  */
 export function localLinkFor(parts: LocalLinkParts): string {
   const { kind, appliance, secret, routes } = parts;
@@ -92,7 +110,7 @@ export function localLinkFor(parts: LocalLinkParts): string {
     const derived = routeOfWeb(r.way, r.web);
     if (!derived || derived.socket !== r.socket) throw new Error('a route a link cannot carry');
   }
-  const base = own ?? (routes[0] as DirectRoute).web;
+  const base = parts.hosted === true ? LOCAL_LINK_HOSTED_BASE : (own ?? (routes[0] as DirectRoute).web);
   const ways = [
     ...(own === null ? [] : [`o=${own}`]),
     ...routes.map((r) => `${ROUTE_KEY[r.way]}=${r.web}`),
@@ -107,7 +125,8 @@ const BASE = /^(https?:[/][/][^/?#]+)([/][a-z-]+)[/]?$/;
 /**
  * A link as a browser's `location.href` has it, as pasted, or as scanned (the client's side), or null: the path must be a
  * kind's, the fragment must carry one `s`, one `p`, at most one `o` (an own address) and up to `DIRECT_ROUTES_MAX` ways
- * that are pages on a way, at least one unless there is an `o`. Percent-encoded fragments read the same.
+ * that are pages on a way, at least one unless there is an `o`. Percent-encoded fragments read the same. `hosted` is
+ * there (`true`) only when the link opens on the hosted app.
  */
 export function parseLocalLink(text: string): (LocalLinkParts & { own: string | null }) | null {
   const trimmed = text.trim();
@@ -138,7 +157,14 @@ export function parseLocalLink(text: string): (LocalLinkParts & { own: string | 
   if (owns.length > 1 || (owns.length === 1 && !isOwnUrl(owns[0] as string))) return null;
   const own = owns[0] ?? null;
   if ((routes.length === 0 && own === null) || routes.length > DIRECT_ROUTES_MAX) return null;
-  return { kind, appliance, secret, routes, own };
+  return {
+    kind,
+    appliance,
+    secret,
+    routes,
+    own,
+    ...(`${base[1]}/` === LOCAL_LINK_HOSTED_BASE ? { hosted: true } : {}),
+  };
 }
 
 /**

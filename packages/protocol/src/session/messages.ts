@@ -41,6 +41,7 @@ import {
   UPLOAD_MIN_CHUNK_BYTES,
 } from '../limits.js';
 import { OwnAddressClaimSecret } from '../own-address.js';
+import { OpenRelayUrl } from '../relay.js';
 import { ReceiptState } from './commands.js';
 import {
   AuthzGeneration,
@@ -167,6 +168,13 @@ export const Welcome = z.object({
    * person endpoints and older boxes.
    */
   screenKind: z.enum(['desk']).optional(),
+  /**
+   * The relay worker where this box takes open streams now (minor 143; Whombat open-route.md): its current appliance
+   * ticket's worker, present only while the box declares `open`. A client keeps it with the box and opens the open route
+   * there next time (`DEFAULT_OPEN_RELAY_URL` until it has one). It comes from inside the session, so the box vouches
+   * for it.
+   */
+  openRelay: OpenRelayUrl.optional(),
 });
 export type Welcome = z.infer<typeof Welcome>;
 

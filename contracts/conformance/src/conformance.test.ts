@@ -122,7 +122,14 @@ import {
   passkeyRegisterChallengeBase64url,
   passkeyUserHandleBase64url,
   peerIdFromEd25519PublicKey,
+  RELAY_CLOSE,
+  RelayHello,
+  RelayIncoming,
+  RelayReady,
   receiptDigest,
+  relayHelloRoute,
+  relayIncomingValid,
+  relayReadyValid,
   screenSignInPakeCi,
   screenSignInPakeInitiator,
   screenSignInPakeInitiatorFinish,
@@ -461,6 +468,30 @@ describe('admission vectors', () => {
       expect(r.ok ? 'ok' : r.error, c.name).toBe(c.expect);
       if (!r.ok) expect(ADMISSION_ERROR_CLOSE[r.error], c.name).toBe(c.close);
     }
+  });
+});
+
+describe('relay vectors (the open route, 4.29)', () => {
+  it('route hellos and check open streams as written', () => {
+    type Stream = { name: string; message: unknown; valid: boolean };
+    const { hellos, incoming, ready } = load('relay.json') as {
+      hellos: { name: string; hello: unknown; route?: string; close?: number }[];
+      incoming: Stream[];
+      ready: Stream[];
+    };
+    expect(hellos.length).toBeGreaterThan(15);
+    for (const c of hellos) {
+      const parsed = RelayHello.safeParse(c.hello);
+      const r = parsed.success
+        ? relayHelloRoute(parsed.data)
+        : ({ ok: false, close: RELAY_CLOSE.badHello } as const);
+      expect(r.ok ? { route: r.value } : { close: r.close }, c.name).toEqual(
+        c.route ? { route: c.route } : { close: c.close },
+      );
+    }
+    for (const c of incoming)
+      expect(relayIncomingValid(RelayIncoming.parse(c.message)), c.name).toBe(c.valid);
+    for (const c of ready) expect(relayReadyValid(RelayReady.parse(c.message)), c.name).toBe(c.valid);
   });
 });
 

@@ -13,6 +13,7 @@ import {
   OwnAddressHost,
   OwnAddressLabel,
   OwnAddressNameCandidate,
+  PeerIdString,
 } from '@whombat/protocol';
 import { EpochSeconds } from '@whombat/release';
 import { z } from 'zod';
@@ -255,6 +256,12 @@ export const LinkedBox = z.object({
    * subscription's quantity. Absent from an older control: a Whombat.
    */
   kind: BoxKind.optional(),
+  /**
+   * The box's content PeerId (4.29; Whombat open-route.md), as control registered it: the app pins it for the Noise
+   * handshake and reaches the box through the relay by it (the open route), so the hosted claim no longer asks the box's
+   * own address who it is. Absent from an older control, and for a box control has none for: ask the address then.
+   */
+  peerId: PeerIdString.optional(),
 });
 export type LinkedBox = z.infer<typeof LinkedBox>;
 

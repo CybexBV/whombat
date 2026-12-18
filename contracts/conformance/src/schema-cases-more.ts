@@ -349,6 +349,90 @@ const RELAY_STANDBY_CASES: Case[] = [
   ]),
 ];
 
+/** The open route (4.29; Whombat open-route.md): the shapes. The rules across members are `relay.json`'s. */
+const openBox = '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH';
+const openHello = { t: 'hello', v: 1, to: openBox, class: 'interactive' };
+const openIncoming = {
+  t: 'incoming',
+  session: 'ses_12345678',
+  class: 'interactive',
+  src: '203.0.113.7',
+  open: true,
+  origin: 'https://app.whombat.com',
+};
+const openClaims = {
+  iss: 'https://api.whombat.com',
+  aud: 'whombat-relay:prod',
+  rol: 'appliance',
+  apl: 'apl_7Hq2mX',
+  sub: 'dev_1',
+  org: 'org_42',
+  wrk: 'prod-w1',
+  chn: 'app',
+  iat: 1_790_000_000,
+  nbf: 1_790_000_000,
+  exp: 1_790_000_120,
+  jti: 'vYt9-2mQx_7LkP0aZbW3cA',
+  lbl: 'maple-otter-river',
+  pid: openBox,
+};
+const { origin: _origin, ...openIncomingNative } = openIncoming;
+const { lbl: _lbl, ...openClaimsWithoutLabel } = openClaims;
+const OPEN_ROUTE_CASES: Case[] = [
+  ...cases('RelayHello', openHello, [
+    ['bulk', { ...openHello, class: 'bulk' }, true],
+    ['to that is no PeerId', { ...openHello, to: 'box-1' }, false],
+    ['to of 51 characters', { ...openHello, to: openBox.slice(0, -1) }, false],
+    ['to with a 0 (not base58)', { ...openHello, to: `${openBox.slice(0, -1)}0` }, false],
+    ['to null', { ...openHello, to: null }, false],
+    [
+      'to and a ticket (the shape takes it; the route check closes 4400)',
+      { ...openHello, ticket: relayTicket },
+      true,
+    ],
+    ['a control hello taking open streams', { ...relayHelloBase, accepts: ['open'] }, true],
+    ['a control hello taking all three', { ...relayHelloBase, accepts: ['web', 'acme', 'open'] }, true],
+    ['an unknown thing to take', { ...relayHelloBase, accepts: ['open', 'ssh'] }, false],
+  ]),
+  ...cases('RelayIncoming', openIncoming, [
+    ['from a native app (no origin)', openIncomingNative, true],
+    ['open false', { ...openIncoming, open: false }, false],
+    ['open as a string', { ...openIncoming, open: 'yes' }, false],
+    ['an origin with a port', { ...openIncoming, origin: 'https://app.whombat.com:8443' }, true],
+    ['an origin of one label', { ...openIncoming, origin: 'https://localhost' }, true],
+    ['an origin on http', { ...openIncoming, origin: 'http://app.whombat.com' }, false],
+    ['an origin in upper case', { ...openIncoming, origin: 'https://App.whombat.com' }, false],
+    ['an origin with a trailing slash', { ...openIncoming, origin: 'https://app.whombat.com/' }, false],
+    ['an origin with a path', { ...openIncoming, origin: 'https://app.whombat.com/add' }, false],
+    ['an origin with a user', { ...openIncoming, origin: 'https://u@app.whombat.com' }, false],
+    ['an origin with a query', { ...openIncoming, origin: 'https://app.whombat.com?x=1' }, false],
+    ['an origin of an IPv6 address', { ...openIncoming, origin: 'https://[2001:db8::7]' }, false],
+    ['an origin ending in a hyphen', { ...openIncoming, origin: 'https://app-.whombat.com' }, false],
+    ['the null origin', { ...openIncoming, origin: 'null' }, false],
+    ['an origin of 256 bytes', { ...openIncoming, origin: `https://${'a'.repeat(244)}.com` }, true],
+    ['an origin of 257 bytes', { ...openIncoming, origin: `https://${'a'.repeat(245)}.com` }, false],
+  ]),
+  ...cases('RelayReady', { ...openIncoming, t: 'ready' }, [
+    [
+      'a standby open assignment from a native app',
+      { t: 'ready', session: 'ses_12345678', class: 'bulk', src: '2001:db8::7', open: true },
+      true,
+    ],
+    ['a bad origin', { ...openIncoming, t: 'ready', origin: 'https://APP.whombat.com' }, false],
+  ]),
+  ...cases('AdmissionClaims', openClaims, [
+    ['a leaving label beside the PeerId', { ...openClaims, plbl: 'old-name' }, true],
+    ['the PeerId alone, without a label', openClaimsWithoutLabel, true],
+    ['a PeerId in lower case', { ...openClaims, pid: openBox.toLowerCase() }, false],
+    [
+      'a PeerId of an RSA key',
+      { ...openClaims, pid: 'QmYyQSo1c1Ym7orWxLYvCrM2EmxFTANf8wXmmE7DWjhx5N' },
+      false,
+    ],
+    ['a PeerId null', { ...openClaims, pid: null }, false],
+  ]),
+];
+
 export const SCHEMA_CASES: Case[] = [
   ...BASE_SCHEMA_CASES,
   ...PERSONAL_PASSKEY_CASES,
@@ -359,4 +443,5 @@ export const SCHEMA_CASES: Case[] = [
   ...LINK_BACKUP_CASES,
   ...BATTERY_CARE_CASES,
   ...RELAY_STANDBY_CASES,
+  ...OPEN_ROUTE_CASES,
 ];

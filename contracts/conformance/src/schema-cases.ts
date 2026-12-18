@@ -1050,7 +1050,7 @@ export const BASE_SCHEMA_CASES: Case[] = [
       true,
       hello,
     ],
-    ['missing ticket', without(hello, 'ticket'), false],
+    ['no ticket (the route check closes it 4401)', without(hello, 'ticket'), true],
     ['ticket with two segments', set(hello, { ticket: 'abc.def' }), false],
     ['ticket of 4097 bytes', set(hello, { ticket: `${'a'.repeat(4093)}.b.c` }), false],
     ['ticket of 4096 bytes', set(hello, { ticket: `${'a'.repeat(4092)}.b.c` }), true],
@@ -4256,7 +4256,7 @@ export const BASE_SCHEMA_CASES: Case[] = [
   ...cases('RelayHello', set(hello, { accepts: ['acme', 'web'] }), [
     ['a control hello taking only acme', set(hello, { accepts: ['acme'] }), true],
     ['an unknown door class', set(hello, { accepts: ['ssh'] }), false],
-    ['three door classes', set(hello, { accepts: ['web', 'acme', 'web'] }), false],
+    ['four classes', set(hello, { accepts: ['web', 'acme', 'open', 'web'] }), false],
     ['a data connection for a door session', set(hello, { class: 'web', session: 'ses_12345678' }), true],
   ]),
   ...cases('RelayIncoming', { t: 'incoming', session: 'ses_12345678', class: 'web', src: '203.0.113.7' }, [

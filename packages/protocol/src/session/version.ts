@@ -332,8 +332,11 @@ export const FINANCE_ACCOUNTANT_MINOR = 141;
 // `dividend_tax_paid_differs` findings and optional `bankLineIds` on `FinanceAccountantFinding`
 // (`FINANCE_ACCOUNTANT_DIVIDEND_MINOR`). Below it those findings and `bankLineIds` are left out everywhere.
 export const FINANCE_ACCOUNTANT_DIVIDEND_MINOR = 142;
+// Minor 143 adds the open route (Whombat open-route.md): `Welcome.openRelay`, the relay worker where the box takes
+// streams a client opens by its PeerId without a ticket (`OPEN_RELAY_MINOR`). An older app strips it and keeps its ways.
+export const OPEN_RELAY_MINOR = 143;
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 142 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 143 };
 
 /**
  * Session protocol minor (major 5) for the unified `app.whombat.com` single-passkey login and migration:

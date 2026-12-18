@@ -25,6 +25,7 @@ const (
 	RelayMaxSessionsPerAppliance       = 64
 	RelayMaxTextMessageBytes           = 8192
 	RelayMaxTicketBytes                = 4096
+	RelayOriginMax                     = 256
 	RelayProtocolVersion               = 1
 	RelaySlowConsumerMs                = 30000
 	SessionHelloTimeoutMs              = 10000
