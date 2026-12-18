@@ -63,7 +63,14 @@ export const HOME_ICON_RENDERS: readonly HomeIconRender[] = [
   // The app icon (the iPhone's, and Android's before adaptive icons) and the web install's, full-bleed.
   { files: [mobile('home-icon.png')], size: 1024, fraction: HOME_TILE_FRACTION, color: 'mark', tile: true },
   { files: [web('home-icon-512.png')], size: 512, fraction: HOME_TILE_FRACTION, color: 'mark', tile: true },
-  { files: [web('home-icon-192.png')], size: 192, fraction: HOME_TILE_FRACTION, color: 'mark', tile: true },
+  // A browser still running the previous push worker requests home-192.png.
+  {
+    files: [web('home-icon-192.png'), web('home-192.png')],
+    size: 192,
+    fraction: HOME_TILE_FRACTION,
+    color: 'mark',
+    tile: true,
+  },
   {
     files: [web('home-apple-touch-icon.png')],
     size: 180,

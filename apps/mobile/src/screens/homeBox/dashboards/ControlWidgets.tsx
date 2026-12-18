@@ -493,7 +493,6 @@ function AlertsCard({
       onPress={() => setOpen('rules')}
       style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' }}
       feedback="fade"
-      style={{ minHeight: 28, justifyContent: 'center' }}
     >
       <Text size={13} weight={600} color={theme.colors.brand}>
         {w.rules}

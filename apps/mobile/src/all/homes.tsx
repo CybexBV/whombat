@@ -24,6 +24,7 @@ import { tint } from '../ui/glanceColors';
 import { ChevronRight, HardDrive, House, type LucideIcon, Pause, TriangleAlert, UserPlus } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
+import { WhombatLogo } from '../ui/WhombatLogo';
 import { homeInboxEnv } from './homeInboxEnv';
 import {
   checkAfter,
@@ -34,7 +35,6 @@ import {
   homeIssueRows,
   homeWebUrl,
 } from './homeIssues';
-import { WhombatLogo } from '../ui/WhombatLogo';
 
 const IDLE: HomeCheck = { state: 'idle' };
 
