@@ -2,7 +2,7 @@
  * Whombat Link at the account site (link-account-site.md, account-home.md): the code as typed, `/add` from a code in
  * the address to the confirm, the account with the plan's one button, and the home with each Whombat.
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { homeBoxHandleOf, memoryOwnHomeBoxStore } from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
@@ -16,7 +16,6 @@ import {
   LINK_CLAIM_URL_GRACE_MS,
   LINK_OPEN_FALLBACK_MS,
   type LinkAccount,
-  ownNameText,
   SUBSCRIPTION_TERMS_VERSION,
   WHOMBAT_LINK_TEXT as T,
   whombatLinkText,
@@ -28,8 +27,6 @@ import { LinkCodeFlow, typedLinkCode } from './LinkAccount';
 
 const ADD_TEXT = addText('en');
 const HOME_TEXT = homeText('en');
-
-const N = ownNameText('en');
 
 afterEach(() => window.history.replaceState(null, '', '/'));
 
@@ -365,139 +362,31 @@ describe('/add for a Whombat Home', () => {
   });
 });
 
-describe('the Web address on the confirm step', () => {
-  const lookup = async () => ({
-    code: 'KXQM-TRVW',
-    name: null,
-    expiresAt: now + 600,
-    linked: false,
-    trial: true,
-    chooseName: true,
-  });
-  const box = account().boxes[0] as LinkAccount['boxes'][number];
-  // A typed name is asked about after a short pause (own-name.test.ts holds which name and when): here the clock skips
-  // the pause instead of waiting it out.
-  const pause = () => vi.advanceTimersByTimeAsync(300);
-  afterEach(() => vi.useRealTimers());
-
-  it('a random name unless the person chooses one; the name is checked and sent with the confirm', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const linkNameCheck = vi.fn(async (name: string) =>
-      name === 'office'
-        ? { name, verdict: 'taken' as const }
-        : { name, verdict: 'free' as const, host: `${name}.whombat.app` },
-    );
-    const linkConfirm = vi.fn(async () => box);
-    const control = { linkLookup: lookup, linkConfirm, linkNameCheck, linkAccount: async () => account() };
-    render(
-      <LinkCodeFlow control={control as unknown as ControlApi} initialCode="KXQM-TRVW" onAccount={vi.fn()} />,
-    );
-    expect(await screen.findByText(N.random(N.randomExample))).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: N.choose }));
-    const field = screen.getByLabelText(N.row);
-    expect(screen.getByText(N.privacy)).toBeTruthy();
-    const confirm = screen.getByRole('button', { name: T.confirm }) as HTMLButtonElement;
-    // Nothing typed yet: confirm waits for a free name.
-    expect(confirm.disabled).toBe(true);
-    // A name nobody gets is said at once, without asking control.
-    await user.type(field, 'admin');
-    expect(await screen.findByText(N.reserved)).toBeTruthy();
-    await user.clear(field);
-    await user.type(field, 'office');
-    await pause();
-    expect(await screen.findByText(N.taken)).toBeTruthy();
-    expect(confirm.disabled).toBe(true);
-    await user.clear(field);
-    await user.type(field, 'home');
-    await pause();
-    expect(await screen.findByText(N.free('home.whombat.app'))).toBeTruthy();
-    // The row tells the confirm step about the free name a render after it shows it.
-    await waitFor(() => expect(confirm.disabled).toBe(false));
-    // Only the name as it stands was asked about once the typing paused.
-    expect(linkNameCheck).not.toHaveBeenCalledWith('hom');
-    await user.click(confirm);
-    expect(await screen.findByRole('heading', { name: T.doneTitle('Home') })).toBeTruthy();
-    expect(linkConfirm).toHaveBeenCalledWith('KXQM-TRVW', undefined, 'home');
-  });
-
-  it('Use a random name goes back, and the confirm sends no name', async () => {
+describe('the confirm step', () => {
+  it('asks no name for the box’s address and sends none, even where control would take one', async () => {
     const user = userEvent.setup({ delay: null });
+    const box = account().boxes[0] as LinkAccount['boxes'][number];
     const linkConfirm = vi.fn(async () => box);
     const control = {
-      linkLookup: lookup,
+      linkLookup: async () => ({
+        code: 'KXQM-TRVW',
+        name: null,
+        expiresAt: now + 600,
+        linked: false,
+        trial: true,
+        chooseName: true,
+      }),
       linkConfirm,
-      linkNameCheck: async (name: string) => ({ name, verdict: 'free' as const }),
       linkAccount: async () => account(),
     };
     render(
       <LinkCodeFlow control={control as unknown as ControlApi} initialCode="KXQM-TRVW" onAccount={vi.fn()} />,
     );
-    await user.click(await screen.findByRole('button', { name: N.choose }));
-    await user.type(screen.getByLabelText(N.row), 'x');
-    expect(await screen.findByText(N.invalid)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: N.useRandom }));
-    await user.click(screen.getByRole('button', { name: T.confirm }));
+    const confirm = await screen.findByRole('button', { name: T.confirm });
+    expect(screen.queryByRole('textbox')).toBeNull();
+    await user.click(confirm);
     expect(await screen.findByRole('heading', { name: T.doneTitle('Home') })).toBeTruthy();
     expect(linkConfirm).toHaveBeenCalledWith('KXQM-TRVW', undefined);
-  });
-
-  it('a name taken meanwhile brings the person back to the field, and nothing was added', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const linkConfirm = vi.fn(async (_code: string, _terms?: unknown, label?: string) => {
-      if (label === 'home') throw new ControlError('label_taken', 'That name is taken.');
-      return box;
-    });
-    const control = {
-      linkLookup: lookup,
-      linkConfirm,
-      linkNameCheck: async (name: string) => ({
-        name,
-        verdict: 'free' as const,
-        host: `${name}.whombat.app`,
-      }),
-      linkAccount: async () => account(),
-    };
-    render(
-      <LinkCodeFlow control={control as unknown as ControlApi} initialCode="KXQM-TRVW" onAccount={vi.fn()} />,
-    );
-    await user.click(await screen.findByRole('button', { name: N.choose }));
-    const field = screen.getByLabelText(N.row);
-    await user.type(field, 'home');
-    await pause();
-    await screen.findByText(N.free('home.whombat.app'));
-    const confirm = screen.getByRole('button', { name: T.confirm }) as HTMLButtonElement;
-    // The row tells the confirm step about the free name a render after it shows it.
-    await waitFor(() => expect(confirm.disabled).toBe(false));
-    await user.click(confirm);
-    expect(await screen.findByText(N.taken)).toBeTruthy();
-    expect(confirm.disabled).toBe(true);
-    expect(screen.queryByRole('heading', { name: T.doneTitle('Home') })).toBeNull();
-    await user.type(field, '2');
-    await pause();
-    await screen.findByText(N.free('home2.whombat.app'));
-    await waitFor(() => expect(confirm.disabled).toBe(false));
-    await user.click(confirm);
-    expect(await screen.findByRole('heading', { name: T.doneTitle('Home') })).toBeTruthy();
-    expect(linkConfirm).toHaveBeenLastCalledWith('KXQM-TRVW', undefined, 'home2');
-  });
-
-  it.each([
-    ['control can’t check names (an older one)', false],
-    ['control says the box can’t take a chosen name', true],
-  ] as const)('no row where %s', async (_case, checksNames) => {
-    const control = {
-      linkLookup: async () => ({ ...(await lookup()), chooseName: !checksNames }),
-      linkConfirm: async () => box,
-      ...(checksNames && { linkNameCheck: async (name: string) => ({ name, verdict: 'free' as const }) }),
-      linkAccount: async () => account(),
-    };
-    render(
-      <LinkCodeFlow control={control as unknown as ControlApi} initialCode="KXQM-TRVW" onAccount={vi.fn()} />,
-    );
-    await screen.findByRole('button', { name: T.confirm });
-    expect(screen.queryByRole('button', { name: N.choose })).toBeNull();
   });
 });
 

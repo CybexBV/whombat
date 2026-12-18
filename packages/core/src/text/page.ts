@@ -101,6 +101,11 @@ declare const URL: new (input: string) => { readonly origin: string };
 export const TAILSCALE_SOCKETS = 'wss://*.ts.net:*';
 /** A Link box's direct socket on its own address (`wss://<name>.whombat.app/v1/direct`, covering legacy `*.box.whombat.app` too). */
 export const OWN_ADDRESS_SOCKETS = 'wss://*.whombat.app';
+/**
+ * The relay workers the open route reaches a box through by its PeerId (Whombat open-route.md): the default relay and
+ * the workers a box names in its welcome (`wss://w1.relay.whombat.com/v1/connect`), whatever relay the build talks to.
+ */
+export const OPEN_RELAY_SOCKETS: readonly string[] = ['wss://relay.whombat.com', 'wss://*.relay.whombat.com'];
 
 /** What the app's page policy depends on: where the hosted app talks to, or that it is a box's own page. */
 export interface AppPagePolicyOptions {
@@ -119,7 +124,15 @@ export interface AppPagePolicyOptions {
 export function contentSecurityPolicy(o: AppPagePolicyOptions, forHeader: boolean): string {
   const connect = o.box
     ? ["'self'"]
-    : [new URL(o.controlUrl).origin, ...o.relayOrigins, TAILSCALE_SOCKETS, OWN_ADDRESS_SOCKETS];
+    : [
+        ...new Set([
+          new URL(o.controlUrl).origin,
+          ...o.relayOrigins,
+          ...OPEN_RELAY_SOCKETS,
+          TAILSCALE_SOCKETS,
+          OWN_ADDRESS_SOCKETS,
+        ]),
+      ];
   const directives = [
     "default-src 'none'",
     "script-src 'self'",
@@ -128,8 +141,8 @@ export function contentSecurityPolicy(o: AppPagePolicyOptions, forHeader: boolea
     "img-src 'self' blob: data:",
     // Audio and video attachments play from decrypted object URLs (AP-326).
     'media-src blob:',
-    // The box itself, first, on its Tailscale name (HE-50; `directRoutesFor` keeps only `wss://` on an https page); the
-    // box's own page only its own origin's socket.
+    // The box itself, first, on its Tailscale name (HE-50; `directRoutesFor` keeps only `wss://` on an https page), the
+    // relay by its PeerId (the open route) and its own address; the box's own page only its own origin's socket.
     `connect-src ${connect.join(' ')}`,
     "manifest-src 'self'",
     "worker-src 'self'",

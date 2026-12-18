@@ -154,6 +154,8 @@ export interface FakeApplianceOptions {
   direct?: DirectAddresses | null;
   /** What `welcome.edition` says (CT-1300); absent says none, as a 1.0 box (read as `commercial`). */
   edition?: Edition;
+  /** What `welcome.openRelay` says (the relay where the box takes open streams, open-route.md); absent: none. */
+  openRelay?: string;
   /**
    * A runtime newer than these contracts (skew tests, AP-255): a message its schemas refuse (an error code or enum
    * member only a newer runtime has) goes out as it is instead of throwing.
@@ -725,6 +727,7 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
         serverTime: new Date().toISOString(),
         direct: channel === 'app' ? direct : null,
         ...(edition && { edition }),
+        ...(options.openRelay && { openRelay: options.openRelay }),
       });
     }
 

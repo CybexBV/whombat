@@ -3,13 +3,12 @@
  * how this Whombat is reached, one row each, in the installer's words — Easy · Whombat Link in plain words (off with
  * the offer sentence, what it gives and Turn on; starting with the code and “Open app.whombat.com/link and enter
  * ABCD-EFGH”, asked again until it is on; on with Turn off, asked once; during the free month and while it ends also
- * Keep Whombat Link, the account site's page to subscribe; ending or ended with what still works), its
- * address, and Expert · Tailscale or Headscale with what to know (its full controls are the Overview's TAILSCALE). A
+ * Keep Whombat Link, the account site's page to subscribe; ending or ended with what still works), and
+ * Expert · Tailscale or Headscale with what to know (its full controls are the Overview's TAILSCALE). A
  * box before Link shows nothing. Every word is the client's `reachText` and `reachChoiceText` in the person's language;
  * `linkRowView` decides the Link row.
  */
 import {
-  addressRowView,
   type LinkRowView,
   linkRowView,
   reachChoiceText,
@@ -43,8 +42,6 @@ export function ReachSection({ onTailscale }: { onTailscale?: () => void }) {
   const { locale, T, C } = useReachWords();
   const r = reach.reach;
   if (!r) return null;
-  // The own address has its own section (ADDRESS) right below: here only that it comes with Link.
-  const address = r.ownAddress ? null : addressRowView(r, { locale });
   const tailscale = tailscaleRowView(r.tailscale, locale);
   return (
     // `#reach`: a connection that needs a secure address links here.
@@ -54,15 +51,6 @@ export function ReachSection({ onTailscale }: { onTailscale?: () => void }) {
       </SectionLabel>
       <div className={styles.card}>
         {r.link ? <LinkRow reach={reach} /> : null}
-        {address ? (
-          <div className={styles.row} data-row="address">
-            <StatusDot tone="mut" size={8} label={null} />
-            <span className={styles.rowMain}>
-              <span className={styles.rowTitle}>{address.title}</span>
-              <span className={styles.rowMeta}>{address.meta}</span>
-            </span>
-          </div>
-        ) : null}
         {tailscale ? (
           <div className={styles.row} data-row="reach-tailscale">
             <StatusDot tone={tailscale.tone} size={8} label={null} />

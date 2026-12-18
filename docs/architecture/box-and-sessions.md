@@ -70,18 +70,20 @@ nobody can reach it, and loopback only in development), even where the image nam
 `WHOMBAT_EDITION`, is read only where there is no `device.json` (development, tests).
 
 **Own address** (`managed/own-address/`, [own-address.md](../decisions/own-address.md)): while Link runs a box also serves
-its page at `<name>.whombat.app` (a box that hasn't moved yet at `<name>.box.whombat.app`, the old zone), with TLS ending on the box. The name is three random words, or one the person chose when they confirmed the box
-on the account site (`link.name.check`, `label` on `link.confirm`); the rules for names are core's
-`ownAddressNameProblem`, enforced by control. Control gives the name when Link starts and the manager registers it (with
-a manager from before Link the runtime draws it), orders the certificate (ACME TLS-ALPN-01) and watches Certificate
-Transparency. The owner changes the name later (`ownAddress.rename` → the manager → control's `address.rename`), and a box
-whose host is under the old zone moves itself to control's zone the same way; either way the earlier host stays served
-for 30 days (`leaving`: tickets carry it as `plbl`; the manager keeps that host's certificate and orders none for it,
-and the certificate watch covers both hosts; the runtime serves it with that certificate beside the current host's,
-makes new box passkeys only at the current host, and when the manager's date comes the host stops and the box
-passkeys made for it are removed). The manager makes one address change at a time and takes control's current host
-whenever it differs from its own (a rename whose answer it missed), and its move carries `move`, so it never undoes a
-rename. Screens, device links (`o=`), the claim link and the HTTPS addresses name the current host only. A session below session minor 6 gets no address whose host isn't the older three-word
+its page at `<name>.whombat.app` (a box that hasn't moved yet at `<name>.box.whombat.app`, the old zone), with TLS ending
+on the box. The name is three random words that nobody chooses or changes: people open their Whombat at app.whombat.com,
+and the address is how the apps reach the box underneath (a name chosen or changed before that stays). Control gives the
+name when Link starts and the manager registers it (with a manager from before Link the runtime draws it), orders the
+certificate (ACME TLS-ALPN-01) and watches Certificate Transparency. A box whose host is under the old zone moves itself
+to control's zone (the manager asks control's `address.rename` with `move`); the earlier host stays served for 30 days
+(`leaving`, also for a host an earlier rename replaced: tickets carry it as `plbl`; the manager keeps that host's
+certificate and orders none for it, and the certificate watch covers both hosts; the runtime serves it with that
+certificate beside the current host's, makes new box passkeys only at the current host, and when the manager's date
+comes the host stops and the box passkeys made for it are removed). The manager makes one address change at a time and
+takes control's current host whenever it differs from its own, and its move carries `move`, so it never undoes an
+earlier rename. The box's own `ownAddress.check` calls every name unavailable and `ownAddress.rename` refuses
+(`label_reserved`), so an older app that still offers Change says the name isn't available and changes nothing. Screens,
+device links (`o=`), the claim link and the HTTPS addresses name the current host only. A session below session minor 6 gets no address whose host isn't the older three-word
 `box.`/`dev.` shape (`own-address/older-apps.ts`).
 The runtime polls the manager (`own-address/state.ts`; every second right after Link moves, so the address a
 person who just linked the box waits for is served soon), records each certificate before it serves it, keeps what the watch
@@ -93,11 +95,28 @@ hello/welcome round trip, falling back to v1 for older peers — per-host TLS ti
 session resumption while keeping each host's arrival check intact, a certificate per served host chosen by the TLS name, `:authority`/Host matching the host the connection arrived at, WebSocket Origin and CORS (`GET`/`HEAD`/`OPTIONS /v1/direct`) matching either that host or the configured hosted app (`https://app.whombat.com`), the page's CSP as a header,
 `assetlinks.json`, limits per visitor address without lockouts), `acme` ones are piped into the manager's ACME socket. A
 box whose first start had the own address on is inside A3 (`appliance_state.shared_route_off`): it is claimed via the
-letters on its screen (directly on `https://app.whombat.com/add` over its encrypted door, or on its local network),
+letters on its screen (directly on `https://app.whombat.com/add` over the open route or its encrypted door, or on its local network),
 code pairing is off, and the person links it to their account with a code
-(`account.link`), while `https://app.whombat.com` connects straight to its encrypted door and Tailscale routes. Personal passkeys (`managed/personal-passkeys.ts`) are created under `app.whombat.com`, adopt existing caller-owned `SPK` (`wo1:`) rows in place when linked, and expose owner-only `personalPasskey.retireLegacy` (session minor 128) which removes older subdomain, `whombat.app`, and non-unified credentials only after verifying the caller holds a live `app.whombat.com` personal passkey and (when backups are configured) backups are verified on the current `detailsDigest`. Existing box passkeys (`managed/box-passkeys.ts`) remain verifiable for sign-in and historical backup decryption and are declared to control as
+(`account.link`), while `https://app.whombat.com` connects through Tailscale, the open route (the relay by its PeerId) and its encrypted door. Personal passkeys (`managed/personal-passkeys.ts`) are created under `app.whombat.com`, adopt existing caller-owned `SPK` (`wo1:`) rows in place when linked, and expose owner-only `personalPasskey.retireLegacy` (session minor 128) which removes older subdomain, `whombat.app`, and non-unified credentials only after verifying the caller holds a live `app.whombat.com` personal passkey and (when backups are configured) backups are verified on the current `detailsDigest`. Existing box passkeys (`managed/box-passkeys.ts`) remain verifiable for sign-in and historical backup decryption and are declared to control as
 a full set with the person's own passkeys (below; never a member's). The certificate watch judges every served host; Cloudflare's two certificates for `*.whombat.app`
 (`OWN_ADDRESS_ZONE_CERTIFICATES`) are known, not foreign, within their dates.
+
+**Open route** ([open-route.md](../decisions/open-route.md)): a client reaches the box through the relay by its PeerId,
+without a ticket. The relay client declares `open` in its control hello only while its ticket's `pid` is the box's own
+PeerId and the owner lets visitors in at the address (`OwnAddressService.takesOpen`); when either stops it says hello
+anew without it and ends the open streams it holds. An open stream arrives as an `incoming` or a standby `ready` with
+`open`, the visitor's address (`src`) and the page's origin as the relay checked it (none for a native app). It takes a
+`web` slot of the door's budget and goes to the door's listener (`DirectListener.acceptOpen`), which counts it in the same
+per-address sockets, upgrade rate and handshakes, lets in only a native app or the hosted app's origin, and starts the
+session as a door session (`network: 'door'`, `door: 'open'`, `tls: false`) with no TLS and no HTTP upgrade. From there
+every rule of the door applies unchanged: the places for unenrolled devices and their per-address share (one set for both
+ways), the claim link in the hello, the claim on an A3 box's own page, pairing off. It arrived at no host, so box
+passkeys use the current host and no page origin makes it the box's own page. While the box declares `open`, the
+welcome names the relay worker to use (`openRelay`, session minor 143, `wss://` only) and device links and invitations
+open on `https://app.whombat.com/` with the same fragment (`localLinkFor({hosted: true})`); the screen's claim link stays
+at the own address. The runtime counts sessions per way in (local network, Tailscale, door, open route, relay) and per
+app build in memory (`session/route-counts.ts`), logs them once a day and answers them at the root socket's
+`GET /sessions/routes`, with no addresses, PeerIds or accounts.
 
 - **Enrolment** (`managed/trust.ts`, the service in `managed/trust-*.ts`): a session's endpoint key is enrolled to one
   account: the owner's, the one that claimed the box, or a member's (below). A device gets in through the claim (a CPace exchange bound to both Noise keys, with the console's

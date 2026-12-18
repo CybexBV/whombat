@@ -352,6 +352,46 @@ describe('a tablet becomes a screen only at an HTTPS address (LNK-17)', () => {
       output: { code: expect.any(String) },
     });
   });
+
+  it('door and open-route sessions use the relay pairing pool; a LAN session uses the direct pool', async () => {
+    const now = m.t.services.clock().getTime();
+    const display = m.runtime.trust.display;
+    const relayBefore = display.waiting(now, 'relay');
+    const directBefore = display.waiting(now, 'direct');
+
+    const door = await m.client(testIdentity(), {
+      transport: {
+        via: 'direct',
+        network: 'door',
+        tls: true,
+        host: 'maple.whombat.app',
+        page: { origin: 'https://maple.whombat.app', secureContext: true },
+      },
+    });
+    expect((await door.request('enroll.display.request', { endpoint: TABLET })).t).toBe('result');
+    expect(display.waiting(now, 'relay')).toBe(relayBefore + 1);
+    expect(display.waiting(now, 'direct')).toBe(directBefore);
+
+    const open = await m.client(testIdentity(), {
+      transport: {
+        via: 'direct',
+        network: 'door',
+        tls: false,
+        door: 'open',
+        page: { origin: 'https://app.whombat.com', secureContext: true },
+      },
+    });
+    expect((await open.request('enroll.display.request', { endpoint: TABLET })).t).toBe('result');
+    expect(display.waiting(now, 'relay')).toBe(relayBefore + 2);
+    expect(display.waiting(now, 'direct')).toBe(directBefore);
+
+    const lan = await m.client(testIdentity(), {
+      transport: { via: 'direct', network: 'lan', tls: false, page: null },
+    });
+    expect((await lan.request('enroll.display.request', { endpoint: TABLET })).t).toBe('result');
+    expect(display.waiting(now, 'relay')).toBe(relayBefore + 2);
+    expect(display.waiting(now, 'direct')).toBe(directBefore + 1);
+  });
 });
 
 describe('a screen sees its own screen and nothing else', () => {

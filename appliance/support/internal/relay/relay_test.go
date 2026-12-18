@@ -121,7 +121,7 @@ func TestControlHelloThenOneDataConnectionPerSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := nextHello(t, r)
-	if h.Session != nil || h.Class != protocol.RelayStreamClassInteractive || h.Ticket != tk.Token || h.V != 1 {
+	if h.Session != nil || h.Class != protocol.RelayStreamClassInteractive || h.Ticket == nil || *h.Ticket != tk.Token || h.V != 1 {
 		t.Fatalf("control hello %+v", h)
 	}
 	for i := range 2 {
@@ -130,7 +130,7 @@ func TestControlHelloThenOneDataConnectionPerSession(t *testing.T) {
 			t.Fatal(err)
 		}
 		d := nextHello(t, r)
-		if d.Session == nil || d.Ticket != tk.Token || d.Class != protocol.RelayStreamClassInteractive {
+		if d.Session == nil || d.Ticket == nil || *d.Ticket != tk.Token || d.Class != protocol.RelayStreamClassInteractive {
 			t.Fatalf("data hello %d %+v", i, d)
 		}
 		if _, err := c.Write([]byte("ping")); err != nil {
@@ -289,10 +289,10 @@ func TestRefusedTicketsAreReplaced(t *testing.T) {
 			if err := r.WaitControl(within(t)); err != nil {
 				t.Fatal(err)
 			}
-			if h := nextHello(t, r); h.Ticket != bad.Token {
+			if h := nextHello(t, r); h.Ticket == nil || *h.Ticket != bad.Token {
 				t.Fatalf("first hello %+v", h)
 			}
-			if h := nextHello(t, r); h.Ticket != good.Token {
+			if h := nextHello(t, r); h.Ticket == nil || *h.Ticket != good.Token {
 				t.Fatalf("second hello %+v", h)
 			}
 			if n := src.calls.Load(); n != 2 {

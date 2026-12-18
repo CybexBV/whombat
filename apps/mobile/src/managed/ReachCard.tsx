@@ -1,7 +1,7 @@
 /**
  * Settings → Network and access → REACH, and Updates' “Updates from”, on the phone (Whombat docs/decisions/whombat-link.md LNK-42, LNK-44,
  * LNK-06a; one-environment.md), as on the web, in the installer's words: Easy · Whombat Link in plain words with what it
- * gives, its address, Expert · Tailscale or Headscale with what to know and **Turn on Tailscale** while it isn't on; the
+ * gives, Expert · Tailscale or Headscale with what to know and **Turn on Tailscale** while it isn't on; the
  * update channel, Production or Beta. On Android, Link is turned on here (the box shows a code to type at the account
  * site) and off, with the offer sentence; on the iPhone only its state and what it gives are said: no price, no sign-up,
  * no way to buy (LNK-44).
@@ -9,7 +9,6 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  addressRowView,
   channelErrorText,
   channelText,
   channelView,
@@ -110,7 +109,6 @@ export function ReachCard({
       </View>
     ) : null;
   const link = r.link ? linkRowView(r.link, { offerLink: OFFER_LINK, now, locale: rawLocale }) : null;
-  const address = r.ownAddress ? null : addressRowView(r, { offerLink: OFFER_LINK, locale: rawLocale });
   const tailscale = tailscaleRow ? tailscaleRowView(tailscaleOn.state ?? r.tailscale, rawLocale) : null;
   const confirmOff = () =>
     Alert.alert(T.link.offConfirm, T.link.offConfirmMeta, [
@@ -182,10 +180,9 @@ export function ReachCard({
             <Note text={reach.error} />
           </>
         ) : null}
-        {address ? <Row first={!own && !link} dot="mut" title={address.title} meta={address.meta} /> : null}
         {tailscale ? (
           <Row
-            first={!own && !link && !address}
+            first={!own && !link}
             dot={tailscale.tone}
             kicker={C.expert.label}
             title={T.tailscale.title}

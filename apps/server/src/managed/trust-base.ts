@@ -92,6 +92,11 @@ export abstract class TrustBase {
   /** The box's direct ways, best first (the boot sets them; links need one, HE-S212). */
   ways: () => readonly DirectRoute[] = () => [];
   /**
+   * Whether the box takes open streams now (docs/decisions/open-route.md): the hosted app reaches it by its PeerId, so
+   * its device links and invitations open there. The session endpoint sets it.
+   */
+  openRoute: () => boolean = () => false;
+  /**
    * Where passkeys are verified (PK-02): the hosted UI's name on a commercial box; on a community box its Tailscale name
    * while that has HTTPS, else none (the boot sets it, HE-S230).
    */

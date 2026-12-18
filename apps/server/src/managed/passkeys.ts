@@ -44,6 +44,15 @@ import { removeBackupKeysOf, removeBackupKeysOfAccount } from './backup-key-stor
 import type { SessionScope } from './claim';
 import { loadConsoleBurrows } from './console-burrows';
 import type { SessionTransport } from './direct/transport';
+import {
+  classifyPasskeyErrorReason,
+  logPasskeyRefusal,
+  markPasskeyRefusalLogged,
+  type PasskeyCeremonyOp,
+  type PasskeyCeremonyResponse,
+  type PasskeyRefusalKind,
+  type PasskeyRefusalReason,
+} from './passkey-refusal-log';
 import { isPersonalPasskey, PersonalPasskeyRefused } from './personal-passkeys';
 import { COMMUNITY_TEXT } from './policy';
 import { SECURITY_NOTICES } from './security-push';
@@ -93,7 +102,20 @@ const passkeysLock = (accountId: string) =>
   sql`select pg_advisory_xact_lock(hashtext(${`whombat/passkeys/${accountId}`}))`;
 
 /** Thrown inside verification: answered as `passkey_invalid` and counted (the reason stays in the log). */
-class PasskeyRefused extends Error {}
+class PasskeyRefused extends Error {
+  readonly reason: PasskeyRefusalReason;
+  readonly row: Pick<PasskeyRow, 'rpId' | 'ownerHandle'> | null | undefined;
+
+  constructor(
+    message: string,
+    reason: PasskeyRefusalReason = 'verification_failed',
+    row?: Pick<PasskeyRow, 'rpId' | 'ownerHandle'> | null,
+  ) {
+    super(message);
+    this.reason = reason;
+    this.row = row;
+  }
+}
 
 export class PasskeyService {
   /** Failed `enroll.passkey` attempts per peer. In memory: one server per appliance. */
@@ -125,6 +147,29 @@ export class PasskeyService {
         details: { code: 'passkeys_unavailable_here' },
       });
     return rp;
+  }
+
+  private logRefusal(input: {
+    op: PasskeyCeremonyOp;
+    reason: PasskeyRefusalReason;
+    transport?: SessionTransport | undefined;
+    response?: PasskeyCeremonyResponse;
+    row?: { rpId: string | null; ownerHandle?: string | null } | null | undefined;
+    expectedRpId?: string | null | undefined;
+    fallbackKind?: PasskeyRefusalKind | undefined;
+    platform?: EndpointPlatform | null | undefined;
+  }): void {
+    logPasskeyRefusal(this.services.log, {
+      ...input,
+      ownHosts: this.trust.ownAddress?.hosts(),
+      hostedOrigins: this.trust.personalPasskeys.hostedOrigins(),
+      relyingPartyRpId: this.trust.relyingParty()?.rpId,
+    });
+  }
+
+  private refuse<T extends object>(err: T, input: Parameters<PasskeyService['logRefusal']>[0]): T {
+    this.logRefusal(input);
+    return markPasskeyRefusalLogged(err);
   }
 
   private async deviceBoundOnly(tx: Tx | Services['db'] = this.db): Promise<boolean> {
@@ -174,9 +219,37 @@ export class PasskeyService {
     input: { ownerHandle?: string } = {},
   ) {
     const { account, endpoint } = requireEnrolled(viewer);
-    if (!session) throw new ApiError('bad_request', 'Add a passkey over a session.');
+    const fallbackKind: PasskeyRefusalKind = input.ownerHandle ? 'shared' : 'hosted_legacy';
+    if (!session)
+      throw this.refuse(new ApiError('bad_request', 'Add a passkey over a session.'), {
+        op: 'passkey.register.begin',
+        reason: 'no_session',
+        fallbackKind,
+        platform: endpoint.platform,
+      });
     const ids = await this.liveIds(account.id);
-    if (ids.length >= PASSKEYS_PER_ACCOUNT_MAX) throw passkeyLimit();
+    if (ids.length >= PASSKEYS_PER_ACCOUNT_MAX)
+      throw this.refuse(passkeyLimit(), {
+        op: 'passkey.register.begin',
+        reason: 'passkey_limit',
+        transport: session.transport,
+        fallbackKind,
+        platform: endpoint.platform,
+      });
+    const rp = this.trust.relyingParty();
+    if (!rp)
+      throw this.refuse(
+        new ApiError('forbidden', COMMUNITY_TEXT.passkeys, {
+          details: { code: 'passkeys_unavailable_here' },
+        }),
+        {
+          op: 'passkey.register.begin',
+          reason: 'passkeys_unavailable_here',
+          transport: session.transport,
+          fallbackKind,
+          platform: endpoint.platform,
+        },
+      );
     const nonce = randomBytes(32).toString('hex');
     session.passkeyBegin = {
       nonce,
@@ -190,7 +263,7 @@ export class PasskeyService {
     return {
       applianceNonce: nonce,
       endpoint: viewer.peerId,
-      rpId: this.rp().rpId,
+      rpId: rp.rpId,
       user: {
         id: input.ownerHandle ?? passkeyUserHandleBase64url(this.trust.appliancePeerId),
         ...(name ? { name } : {}),
@@ -215,14 +288,37 @@ export class PasskeyService {
     const begin = session?.passkeyBegin ?? null;
     if (session) session.passkeyBegin = null;
     const now = this.now();
+    const fallbackKind: PasskeyRefusalKind = begin?.ownerHandle ? 'shared' : 'hosted_legacy';
     if (
       !begin ||
       begin.expiresAt <= now ||
       begin.accountId !== account.id ||
       begin.endpointId !== endpoint.id
     )
-      throw passkeyInvalid();
-    const { rpId, origins } = this.rp();
+      throw this.refuse(passkeyInvalid(), {
+        op: 'passkey.register',
+        reason: begin && begin.expiresAt <= now ? 'begin_expired' : 'begin_invalid',
+        transport: session?.transport,
+        response: input.response,
+        fallbackKind,
+        platform: endpoint.platform,
+      });
+    const rp = this.trust.relyingParty();
+    if (!rp)
+      throw this.refuse(
+        new ApiError('forbidden', COMMUNITY_TEXT.passkeys, {
+          details: { code: 'passkeys_unavailable_here' },
+        }),
+        {
+          op: 'passkey.register',
+          reason: 'passkeys_unavailable_here',
+          transport: session?.transport,
+          response: input.response,
+          fallbackKind,
+          platform: endpoint.platform,
+        },
+      );
+    const { rpId, origins } = rp;
     let info: VerifiedPasskeyRegistration;
     try {
       info = await verifyPasskeyRegistration({
@@ -236,15 +332,50 @@ export class PasskeyService {
         expectedRPID: rpId,
       });
     } catch (err) {
-      this.services.log.info({ err: String(err) }, 'passkey: a registration did not verify');
-      throw passkeyInvalid();
+      throw this.refuse(passkeyInvalid(), {
+        op: 'passkey.register',
+        reason: classifyPasskeyErrorReason(err),
+        transport: session?.transport,
+        response: input.response,
+        expectedRpId: rpId,
+        fallbackKind,
+        platform: endpoint.platform,
+      });
     }
     const backupEligible = info.backupEligible;
     const row = await this.services.pipeline.transactAccount(async (tx) => {
       // One registration per account at a time: the limit is counted under the lock.
-      await this.lockForNew(tx, account.id);
-      if (backupEligible && (await this.deviceBoundOnly(tx))) throw passkeyNotAllowed();
-      if ((await this.liveIds(account.id, tx)).length >= PASSKEYS_PER_ACCOUNT_MAX) throw passkeyLimit();
+      await this.lockForNew(tx, account.id, () =>
+        this.refuse(passkeyInvalid(), {
+          op: 'passkey.register',
+          reason: 'account_inactive',
+          transport: session?.transport,
+          response: input.response,
+          expectedRpId: rpId,
+          fallbackKind,
+          platform: endpoint.platform,
+        }),
+      );
+      if (backupEligible && (await this.deviceBoundOnly(tx)))
+        throw this.refuse(passkeyNotAllowed(), {
+          op: 'passkey.register',
+          reason: 'policy_device_bound_only',
+          transport: session?.transport,
+          response: input.response,
+          expectedRpId: rpId,
+          fallbackKind,
+          platform: endpoint.platform,
+        });
+      if ((await this.liveIds(account.id, tx)).length >= PASSKEYS_PER_ACCOUNT_MAX)
+        throw this.refuse(passkeyLimit(), {
+          op: 'passkey.register',
+          reason: 'passkey_limit',
+          transport: session?.transport,
+          response: input.response,
+          expectedRpId: rpId,
+          fallbackKind,
+          platform: endpoint.platform,
+        });
       const [inserted] = await tx
         .insert(appliancePasskeys)
         .values({
@@ -263,9 +394,20 @@ export class PasskeyService {
         .onConflictDoNothing()
         .returning();
       if (!inserted)
-        throw new ApiError('conflict', 'This passkey is already registered on this Whombat.', {
-          details: { code: 'passkey_exists' },
-        });
+        throw this.refuse(
+          new ApiError('conflict', 'This passkey is already registered on this Whombat.', {
+            details: { code: 'passkey_exists' },
+          }),
+          {
+            op: 'passkey.register',
+            reason: 'passkey_exists',
+            transport: session?.transport,
+            response: input.response,
+            expectedRpId: rpId,
+            fallbackKind,
+            platform: endpoint.platform,
+          },
+        );
       await appendApplianceEvent(tx, this.services.custody, {
         type: 'passkey.registered',
         actorAccountId: account.id,
@@ -298,9 +440,10 @@ export class PasskeyService {
    * Takes the account's passkeys lock before a passkey is saved for it, and refuses a member removed meanwhile: removing
    * a member takes the same lock, so a passkey saved just after it would otherwise stay live with nobody behind it.
    */
-  async lockForNew(tx: Tx, accountId: string): Promise<void> {
+  async lockForNew(tx: Tx, accountId: string, onRemoved?: () => ApiError): Promise<void> {
     await tx.execute(passkeysLock(accountId));
-    if ((await memberSessionOf(tx, accountId)) === 'removed') throw passkeyInvalid();
+    if ((await memberSessionOf(tx, accountId)) === 'removed')
+      throw onRemoved ? onRemoved() : passkeyInvalid();
   }
 
   async accountActive(tx: Tx | Services['db'], accountId: string): Promise<boolean> {
@@ -324,9 +467,18 @@ export class PasskeyService {
     transport?: SessionTransport,
   ) {
     if (this.failures.limited(identity.peerId))
-      throw new ApiError(
-        'rate_limited',
-        'Too many passkey attempts from this device. Wait an hour and try again.',
+      throw this.refuse(
+        new ApiError(
+          'rate_limited',
+          'Too many passkey attempts from this device. Wait an hour and try again.',
+        ),
+        {
+          op: 'enroll.passkey',
+          reason: 'rate_limited',
+          transport,
+          response: input.response,
+          platform: input.endpoint.platform,
+        },
       );
     const now = this.now();
     const { response } = input;
@@ -340,12 +492,36 @@ export class PasskeyService {
         { personal: true, isEnroll: true, transport },
       );
     } catch (err) {
+      if (err instanceof ApiError) {
+        const detail = (err.extra.details as { code?: unknown } | undefined)?.code;
+        throw this.refuse(err, {
+          op: 'enroll.passkey',
+          reason: detail === 'passkeys_unavailable_here' ? 'passkeys_unavailable_here' : 'not_allowed',
+          transport,
+          response,
+          platform: input.endpoint.platform,
+        });
+      }
       if (!(err instanceof PasskeyRefused)) throw err;
       this.recordFailure(identity.peerId);
-      this.services.log.info({ reason: err.message }, 'passkey: an enroll did not verify');
-      throw passkeyInvalid();
+      throw this.refuse(passkeyInvalid(), {
+        op: 'enroll.passkey',
+        reason: err.reason,
+        transport,
+        response,
+        row: err.row,
+        platform: input.endpoint.platform,
+      });
     }
-    if (verified.synced && (await this.deviceBoundOnly())) throw passkeyNotAllowed();
+    if (verified.synced && (await this.deviceBoundOnly()))
+      throw this.refuse(passkeyNotAllowed(), {
+        op: 'enroll.passkey',
+        reason: 'policy_device_bound_only',
+        transport,
+        response,
+        row: verified.row,
+        platform: input.endpoint.platform,
+      });
     const endpointId = await this.services.pipeline.transactAccount(async (tx) => {
       const [row] = await tx
         .select()
@@ -354,9 +530,24 @@ export class PasskeyService {
         .for('update');
       // Removed, or another enroll moved the counter meanwhile (a replay racing the original).
       const counterOk = passkeyCounterMoved(row?.counter ?? 0, verified.newCounter);
-      if (!row || row.removedAt || !counterOk || !(await this.accountActive(tx, row.accountId))) {
+      const raceReason: PasskeyRefusalReason | null =
+        !row || row.removedAt
+          ? 'removed_credential'
+          : !counterOk
+            ? 'counter_replay'
+            : !(await this.accountActive(tx, row.accountId))
+              ? 'account_inactive'
+              : null;
+      if (raceReason || !row) {
         this.recordFailure(identity.peerId);
-        throw passkeyInvalid();
+        throw this.refuse(passkeyInvalid(), {
+          op: 'enroll.passkey',
+          reason: raceReason ?? 'removed_credential',
+          transport,
+          response,
+          row: row ?? verified.row,
+          platform: input.endpoint.platform,
+        });
       }
       const id = await this.trust.insertEndpoint(tx, {
         identity,
@@ -390,22 +581,27 @@ export class PasskeyService {
     challenge: () => string,
     options: { personal?: boolean; isEnroll?: boolean; transport?: SessionTransport } = {},
   ): Promise<{ row: PasskeyRow; newCounter: number; synced: boolean }> {
-    if (response.id !== response.rawId) throw new PasskeyRefused('id and rawId differ');
+    if (response.id !== response.rawId) throw new PasskeyRefused('id and rawId differ', 'id_mismatch');
     const handle = response.response.userHandle;
-    if (!handle) throw new PasskeyRefused('no user handle');
+    if (!handle) throw new PasskeyRefused('no user handle', 'missing_user_handle');
     const [row] = await this.db.select().from(appliancePasskeys).where(eq(appliancePasskeys.id, response.id));
-    if (!row || row.removedAt) throw new PasskeyRefused('unknown or removed credential');
+    if (!row) throw new PasskeyRefused('unknown or removed credential', 'unknown_credential', null);
+    if (row.removedAt) throw new PasskeyRefused('unknown or removed credential', 'removed_credential', row);
     if (options.personal && isPersonalPasskey(row)) {
       if (options.isEnroll && options.transport?.via === 'direct' && options.transport.page !== null) {
         // Unified `app.whombat.com` sign-in enrolls every Whombat on the list with one touch over the door;
         // `whombat.app` personal passkeys and any non-hosted browser page must still use `boxPasskey.enroll`.
         const hostedOrigin = this.trust.personalPasskeys.isHostedOrigin(options.transport.page.origin);
         if (row.rpId !== HOSTED_APP_RP_ID || !hostedOrigin) {
-          throw new PasskeyRefused('browser page must use boxPasskey.enroll');
+          throw new PasskeyRefused(
+            'browser page must use boxPasskey.enroll',
+            'browser_page_must_use_box_passkey',
+            row,
+          );
         }
       }
       if (options.isEnroll && this.trust.ownAddress && !this.trust.ownAddress.joinsAllowed()) {
-        throw new PasskeyRefused('own-address joins paused');
+        throw new PasskeyRefused('own-address joins paused', 'joins_paused', row);
       }
       try {
         const isEnroll = options.isEnroll === true;
@@ -414,20 +610,21 @@ export class PasskeyService {
           allowHostedAppOrigin: isEnroll,
         });
       } catch (err) {
-        if (err instanceof PersonalPasskeyRefused) throw new PasskeyRefused(`your passkey: ${err.message}`);
+        if (err instanceof PersonalPasskeyRefused)
+          throw new PasskeyRefused(`your passkey: ${err.message}`, err.reason, row);
         throw err;
       }
     }
     // A box passkey is checked against the box's own RP only (`boxPasskey.*`, own-address.md).
-    if (row.rpId) throw new PasskeyRefused('a box passkey');
+    if (row.rpId) throw new PasskeyRefused('a box passkey', 'box_passkey_not_allowed', row);
     if (
       row.ownerHandle
         ? handle !== row.ownerHandle
         : parsePasskeyUserHandle(handle) !== this.trust.appliancePeerId
     )
-      throw new PasskeyRefused('another user handle');
+      throw new PasskeyRefused('another user handle', 'user_handle_mismatch', row);
     if (!(await this.accountActive(this.db, row.accountId)))
-      throw new PasskeyRefused('account gone or disabled');
+      throw new PasskeyRefused('account gone or disabled', 'account_inactive', row);
     const { rpId, origins } = this.rp();
     let info: VerifiedPasskeyAssertion;
     try {
@@ -445,7 +642,11 @@ export class PasskeyService {
         },
       });
     } catch (err) {
-      throw new PasskeyRefused(err instanceof PasskeyCheckError ? err.message : `assertion: ${String(err)}`);
+      throw new PasskeyRefused(
+        err instanceof PasskeyCheckError ? err.message : `assertion: ${String(err)}`,
+        classifyPasskeyErrorReason(err),
+        row,
+      );
     }
     return {
       row,
@@ -533,19 +734,37 @@ export class PasskeyService {
     accountId: string,
     response: WebAuthnAuthenticationResponse,
     challenge: () => string,
+    transport?: SessionTransport,
   ): Promise<boolean> {
     let verified: { row: PasskeyRow; newCounter: number; synced: boolean };
     try {
-      verified = await this.verifyAssertion(response, challenge, { personal: true });
-      if (verified.row.accountId !== accountId) throw new PasskeyRefused('another account’s passkey');
+      verified = await this.verifyAssertion(response, challenge, { personal: true, transport });
+      if (verified.row.accountId !== accountId)
+        throw new PasskeyRefused('another account’s passkey', 'wrong_account', verified.row);
       if (verified.synced && (await this.deviceBoundOnly()))
-        throw new PasskeyRefused('synced under the policy');
+        throw new PasskeyRefused('synced under the policy', 'policy_device_bound_only', verified.row);
     } catch (err) {
+      if (err instanceof ApiError) {
+        this.logRefusal({
+          op: 'remoteHelp.start',
+          reason: 'passkeys_unavailable_here',
+          transport,
+          response,
+        });
+        return false;
+      }
       if (!(err instanceof PasskeyRefused)) throw err;
-      this.services.log.info({ reason: err.message }, 'passkey: a confirmation did not verify');
+      this.logRefusal({
+        op: 'remoteHelp.start',
+        reason: err.reason,
+        transport,
+        response,
+        row: err.row,
+      });
       return false;
     }
     const now = this.now();
+    let raceReason: PasskeyRefusalReason | null = null;
     const ok = await this.services.pipeline.transactAccount(async (tx) => {
       const [row] = await tx
         .select()
@@ -553,14 +772,32 @@ export class PasskeyService {
         .where(eq(appliancePasskeys.id, verified.row.id))
         .for('update');
       const counterOk = passkeyCounterMoved(row?.counter ?? 0, verified.newCounter);
-      if (!row || row.removedAt || row.accountId !== accountId || !counterOk) return false;
+      if (!row || row.removedAt) {
+        raceReason = 'removed_credential';
+        return false;
+      }
+      if (row.accountId !== accountId) {
+        raceReason = 'wrong_account';
+        return false;
+      }
+      if (!counterOk) {
+        raceReason = 'counter_replay';
+        return false;
+      }
       await tx
         .update(appliancePasskeys)
         .set({ counter: verified.newCounter, lastUsedAt: now })
         .where(eq(appliancePasskeys.id, row.id));
       return true;
     });
-    if (!ok) this.services.log.info('passkey: a confirmation lost its race (removed or replayed)');
+    if (!ok)
+      this.logRefusal({
+        op: 'remoteHelp.start',
+        reason: raceReason ?? 'removed_credential',
+        transport,
+        response,
+        row: verified.row,
+      });
     return ok;
   }
 
@@ -580,7 +817,14 @@ export class PasskeyService {
       begin.accountId !== account.id ||
       begin.endpointId !== endpoint.id
     )
-      throw passkeyInvalid();
+      throw this.refuse(passkeyInvalid(), {
+        op: 'passkey.link',
+        reason: begin && begin.expiresAt <= now ? 'begin_expired' : 'begin_invalid',
+        transport: session?.transport,
+        response: input.response,
+        fallbackKind: 'shared',
+        platform: endpoint.platform,
+      });
     const record = verifyOwnerPasskey(input.record, begin.ownerHandle);
     if (
       !record?.appliances.includes(this.trust.appliancePeerId) ||
@@ -589,8 +833,30 @@ export class PasskeyService {
       (input.response.response.userHandle !== undefined &&
         input.response.response.userHandle !== record.userHandle)
     )
-      throw passkeyInvalid();
-    const { rpId, origins } = this.rp();
+      throw this.refuse(passkeyInvalid(), {
+        op: 'passkey.link',
+        reason: 'record_invalid',
+        transport: session?.transport,
+        response: input.response,
+        fallbackKind: 'shared',
+        platform: endpoint.platform,
+      });
+    const rp = this.trust.relyingParty();
+    if (!rp)
+      throw this.refuse(
+        new ApiError('forbidden', COMMUNITY_TEXT.passkeys, {
+          details: { code: 'passkeys_unavailable_here' },
+        }),
+        {
+          op: 'passkey.link',
+          reason: 'passkeys_unavailable_here',
+          transport: session?.transport,
+          response: input.response,
+          fallbackKind: 'shared',
+          platform: endpoint.platform,
+        },
+      );
+    const { rpId, origins } = rp;
     let info: VerifiedPasskeyAssertion;
     try {
       info = await verifyPasskeyAssertion({
@@ -609,13 +875,30 @@ export class PasskeyService {
           counter: 0,
         },
       });
-    } catch {
-      throw passkeyInvalid();
+    } catch (err) {
+      throw this.refuse(passkeyInvalid(), {
+        op: 'passkey.link',
+        reason: classifyPasskeyErrorReason(err),
+        transport: session?.transport,
+        response: input.response,
+        expectedRpId: rpId,
+        fallbackKind: 'shared',
+        platform: endpoint.platform,
+      });
     }
     const synced = info.backupEligible;
     const row = await this.services.pipeline.transactAccount(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`whombat/passkeys/${account.id}`}))`);
-      if (synced && (await this.deviceBoundOnly(tx))) throw passkeyNotAllowed();
+      if (synced && (await this.deviceBoundOnly(tx)))
+        throw this.refuse(passkeyNotAllowed(), {
+          op: 'passkey.link',
+          reason: 'policy_device_bound_only',
+          transport: session?.transport,
+          response: input.response,
+          expectedRpId: rpId,
+          fallbackKind: 'shared',
+          platform: endpoint.platform,
+        });
       const [existing] = await tx
         .select()
         .from(appliancePasskeys)
@@ -627,9 +910,26 @@ export class PasskeyService {
           existing.ownerHandle !== record.userHandle ||
           existing.publicKey.toString('base64url') !== record.publicKey)
       )
-        throw passkeyInvalid();
+        throw this.refuse(passkeyInvalid(), {
+          op: 'passkey.link',
+          reason: 'credential_conflict',
+          transport: session?.transport,
+          response: input.response,
+          row: existing,
+          fallbackKind: 'shared',
+          platform: endpoint.platform,
+        });
       if (existing && !existing.removedAt) return existing;
-      if ((await this.liveIds(account.id, tx)).length >= PASSKEYS_PER_ACCOUNT_MAX) throw passkeyLimit();
+      if ((await this.liveIds(account.id, tx)).length >= PASSKEYS_PER_ACCOUNT_MAX)
+        throw this.refuse(passkeyLimit(), {
+          op: 'passkey.link',
+          reason: 'passkey_limit',
+          transport: session?.transport,
+          response: input.response,
+          expectedRpId: rpId,
+          fallbackKind: 'shared',
+          platform: endpoint.platform,
+        });
       const values = {
         id: record.credentialId,
         accountId: account.id,
@@ -650,7 +950,15 @@ export class PasskeyService {
         .values(values)
         .onConflictDoUpdate({ target: appliancePasskeys.id, set: values })
         .returning();
-      if (!saved) throw passkeyInvalid();
+      if (!saved)
+        throw this.refuse(passkeyInvalid(), {
+          op: 'passkey.link',
+          reason: 'credential_conflict',
+          transport: session?.transport,
+          response: input.response,
+          fallbackKind: 'shared',
+          platform: endpoint.platform,
+        });
       await appendApplianceEvent(tx, this.services.custody, {
         type: 'passkey.registered',
         actorAccountId: account.id,

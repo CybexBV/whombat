@@ -1,9 +1,9 @@
 /**
- * Where the phone's sessions come from (AP-20, AP-27): control over HTTPS (bearer token in the keystore), the box
- * itself first on the ways its last welcome named (its local network, then Tailscale; HE-50, hermes-engine-app.md
- * AP-5302), the relay after, over React Native's WebSocket — `@whombat/secure-channel` pinned to the appliance either
- * way, with native ChaCha20-Poly1305 when its self-test passes (AP-26). The same `createSecureSession` as the web sits on
- * top.
+ * Where the phone's sessions come from (AP-20, AP-27): control over HTTPS (bearer token in the keystore), the box's own
+ * ways first (its local network, then Tailscale as its last welcome named them, HE-50, hermes-engine-app.md AP-5302; the
+ * relay by its PeerId, the open route, open-route.md; its own address), an organization's ticketed relay after, over
+ * React Native's WebSocket — `@whombat/secure-channel` pinned to the appliance either way, with native
+ * ChaCha20-Poly1305 when its self-test passes (AP-26). The same `createSecureSession` as the web sits on top.
  */
 import NetInfo from '@react-native-community/netinfo';
 import {
@@ -18,7 +18,10 @@ import {
   createDirectConnector,
   createManagedConnector,
   createRoutedConnector,
+  type OpenRelayMemory,
+  openRelayMemory,
   type RelaySocket,
+  rememberingOpenRelay,
   type SessionConnector,
 } from '@whombat/client/session';
 import type { DirectAddresses } from '@whombat/protocol/session';
@@ -29,11 +32,12 @@ import { Platform } from 'react-native';
 import { mobileTranslator } from '../i18n/translate';
 import { type NetSnapshot, networkKey } from './background';
 import { CONTROL_URL } from './config';
+import { documentTextFile } from './expoStores';
 import { deleteEndpointIdentity, loadOrCreateEndpointIdentity, type SecretStore } from './keys';
 import { checkedNativeCrypto } from './nativeCrypto';
 import { MOBILE_DIRECT_STAGGER_MS, mobileDirectRoutes } from './routes';
 import { secureStore } from './secureStore';
-import { secretTokenStore } from './stores';
+import { preloadedStorage, secretTokenStore } from './stores';
 
 /** This phone's endpoint key (MA-03): generated once, kept in the keystore. */
 export interface EndpointKey {
@@ -52,15 +56,17 @@ export interface ConnectTarget {
   key: EndpointKey;
   /**
    * The box's direct ways as its last welcome said (`welcome.direct`), read on every connection: an app session tries
-   * them first and the relay after (HE-50, AP-5302). Enrollment, claim and recovery stay on the relay.
+   * them first, then the open route and the own address, and an organization's ticketed relay after its head start
+   * (HE-50, AP-5302, open-route.md). An organization's enrollment, claim and recovery stay on its ticketed relay.
    */
   direct?: () => DirectAddresses | null | undefined;
   /**
-   * A community box (HE-58; AP-5472): only its direct ways, on every channel — enrollment by a link included — and never
-   * the relay or control's tickets (it has neither).
+   * A box without control's tickets (a community box, HE-58, AP-5472; one joined without an account): only its own ways
+   * — its network, Tailscale, the open route by its PeerId and its own address — on every channel, enrollment by a link
+   * included, and never control's tickets.
    */
   directOnly?: boolean;
-  /** The box's own address (`https://<host>/`): tried after LAN and Tailscale on Wi-Fi, or right away on cellular. */
+  /** The box's own address (`https://<host>/`): tried after LAN, Tailscale and the open route on Wi-Fi. */
   own?: () => string | null | undefined;
 }
 
@@ -128,6 +134,17 @@ export function nativeSocket(url: string, protocol?: string | string[]): RelaySo
   return new Ctor(url, protocol, { headers: { origin: '' } });
 }
 
+/** Each box's open relay as its last welcome named it, kept in a file of its own (read once per app run). */
+let openRelays: OpenRelayMemory | null = null;
+let openRelayFile: ReturnType<typeof preloadedStorage> | null = null;
+function openRelayBook(): OpenRelayMemory {
+  openRelays ??= openRelayMemory(() => {
+    openRelayFile ??= preloadedStorage(documentTextFile('whombat-open-relay.json'));
+    return openRelayFile;
+  });
+  return openRelays;
+}
+
 export function createMobileEnvironment(
   controlUrl: string = CONTROL_URL,
   /** Where the cloud token is read; work in the background passes one that doesn't wait for the foreground. */
@@ -135,7 +152,8 @@ export function createMobileEnvironment(
 ): ManagedEnvironment {
   const tokenStore = secretTokenStore(secrets);
   const control = createHttpControl(controlUrl, { tokens: tokenStore });
-  // Track the active network so cellular puts Tailscale and the own address ahead of LAN and switches reset cached routes.
+  // Track the active network so cellular puts Tailscale, the open route and the own address ahead of LAN, and switches
+  // reset cached routes.
   let currentNet: NetSnapshot | null = null;
   void NetInfo.fetch()
     .then((n) => {
@@ -174,40 +192,52 @@ export function createMobileEnvironment(
         ...(crypto ? { crypto } : {}),
         receiveWindowBytes: 2 * 1024 * 1024,
       });
-      if (t.directOnly) return directConnector(t, secure, () => currentNet, currentNetKey);
-      const relay = createManagedConnector({
-        // Control's refusals by name, as on the web: signed out, or a Whombat that's retired or not this
-        // organization's.
-        tickets: controlTickets(control, t),
-        secure,
-        identity: async () => t.key.identity,
-        appliance: { peerId: t.peerId },
-        channel: t.channel,
-        socket: nativeSocket,
-      });
-      const { direct } = t;
-      if (t.channel !== 'app' || (!direct && !t.own)) return relay;
-      return createRoutedConnector({
-        direct: directConnector(t, secure, () => currentNet, currentNetKey),
-        relay,
-        networkKey: currentNetKey,
-      });
+      const book = openRelayBook();
+      const chosen = (): SessionConnector => {
+        if (t.directOnly) return directConnector(t, secure, () => currentNet, currentNetKey, book);
+        const relay = createManagedConnector({
+          // Control's refusals by name, as on the web: signed out, or a Whombat that's retired or not this
+          // organization's.
+          tickets: controlTickets(control, t),
+          secure,
+          identity: async () => t.key.identity,
+          appliance: { peerId: t.peerId },
+          channel: t.channel,
+          socket: nativeSocket,
+        });
+        if (t.channel !== 'app') return relay;
+        // The box's own ways with a head start, the ticketed relay beside them after it.
+        return createRoutedConnector({
+          direct: directConnector(t, secure, () => currentNet, currentNetKey, book),
+          relay,
+          networkKey: currentNetKey,
+        });
+      };
+      return rememberingOpenRelay(chosen(), book, t.peerId);
     },
   };
 }
 
 /**
- * Straight to the box on the ways `t.direct` and `t.own` name: LAN first on Wi-Fi, then Tailscale, then the box's
- * own address; on cellular Tailscale and the own address move ahead of LAN while keeping LAN last as a fallback.
+ * The box's own ways (`mobileDirectRoutes`): LAN first on Wi-Fi, then Tailscale, the open route by its PeerId and the
+ * box's own address; on cellular Tailscale, the open route and the own address move ahead of LAN while keeping LAN last
+ * as a fallback.
  */
 function directConnector(
   t: ConnectTarget,
   secure: ReturnType<typeof secureChannelPort>,
   network: () => NetSnapshot | null,
   netKey: () => string | null | undefined,
+  book: OpenRelayMemory,
 ): SessionConnector {
   return createDirectConnector({
-    routes: () => mobileDirectRoutes({ direct: t.direct?.(), own: t.own?.(), network: network() }),
+    routes: () =>
+      mobileDirectRoutes({
+        direct: t.direct?.(),
+        own: t.own?.(),
+        openRelay: book.get(t.peerId),
+        network: network(),
+      }),
     secure,
     identity: async () => t.key.identity,
     appliance: { peerId: t.peerId },

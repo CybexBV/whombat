@@ -2,8 +2,10 @@
  * In-tab claim + single-passkey setup for a new regular Whombat inside `app.whombat.com/add`:
  * mirrors `HomeBoxClaimFlow.tsx` so claiming a newly linked Whombat never redirects out to `<name>.whombat.app`.
  *
- * 1. Fetches `GET https://<host>/v1/direct` (CORS allowed for `app.whombat.com` on Link boxes) to learn its PeerId.
- * 2. Runs CPace `runLocalClaim` over `wss://<host>/v1/direct` with the 4 letters on its screen + account name/email.
+ * 1. Takes the box's PeerId from control's linked box (`LinkedBox.peerId`); only an older control that leaves it out
+ *    makes it ask `GET https://<host>/v1/direct` (CORS allowed for `app.whombat.com`) instead (open-route.md ORT-10).
+ * 2. Runs CPace `runLocalClaim` with the letters on its screen + account name/email, over the relay by that PeerId (the
+ *    open route) or the box's door `wss://<host>/v1/direct`, the claim link's secret in the session's hello either way.
  * 3. Links (or creates on first box) the single `app.whombat.com` passkey and saves the account's `yourKey` hint.
  * 4. Opens the new Whombat straight inside `app.whombat.com`.
  */
@@ -11,6 +13,7 @@ import {
   type ApplianceRegistry,
   type ControlSession,
   type KnownAppliance,
+  linkedBoxIdentity,
   localClaimAccountProblem,
   localClaimLettersReady,
   localClaimNext,
@@ -90,23 +93,17 @@ export function WhombatClaimFlow({
   const ownUrl = `https://${host}/`;
   const lettersId = useId();
 
-  // Discover peerId from `/v1/direct` (CORS enabled for `app.whombat.com`) and load account's `yourKey` hint.
+  // The box's PeerId from control's linked box (its own address only for an older control), and the account's
+  // `yourKey` hint.
   useEffect(() => {
     let live = true;
-    void fetch(`https://${host}/v1/direct`, { mode: 'cors', credentials: 'omit' })
-      .then((res) => (res.ok ? (res.json() as Promise<{ appliance?: unknown }>) : null))
-      .then((data) => {
+    void linkedBoxIdentity({ device, host, linkAccount: env.control.linkAccount?.bind(env.control) }).then(
+      (found) => {
         if (!live) return;
-        if (typeof data?.appliance === 'string' && data.appliance.length > 0) {
-          setPeerId(data.appliance);
-          setProbeFailed(false);
-        } else {
-          setProbeFailed(true);
-        }
-      })
-      .catch(() => {
-        if (live) setProbeFailed(true);
-      });
+        setPeerId(found?.peerId ?? null);
+        setProbeFailed(!found);
+      },
+    );
     const loadKey = env.control.yourKey;
     if (loadKey) {
       void loadKey().then(
@@ -119,7 +116,7 @@ export function WhombatClaimFlow({
     return () => {
       live = false;
     };
-  }, [host, env.control]);
+  }, [device, host, env.control]);
 
   useEffect(() => {
     if (!peerId) return;

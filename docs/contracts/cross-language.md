@@ -11,7 +11,9 @@ languages test them against the same conformance vectors (`vectors/`).
 
 - **relay**: `RelayHello`, `RelayWelcome`, `RelayIncoming`, `RelayRefuse`, `RelayDrain`, `RelayReady`,
   `RelayDrainReason`, `RelayUpstreamMessage`, `RelayDownstreamMessage`; the lease (4.5, CT-1767): `RelayLease`,
-  `RelayRenew`, `RelayRenewed`, `RelayRenewRefused`
+  `RelayRenew`, `RelayRenewed`, `RelayRenewRefused`; the open route's rules across members (4.29, Whombat
+  open-route.md): `relayHelloRoute`, `relayIncomingValid`, `relayReadyValid` (Go `CheckRelayHello`,
+  `RelayIncomingValid`, `RelayReadyValid`), vectors `relay.json`
 - **direct** (1.0, CT-1250): the box's direct listener, `DirectHello`, `DirectWelcome`, `DirectUpstreamMessage`,
   `DirectDownstreamMessage` (Go `protocol.Direct*`, `DirectPath`, `DirectSubprotocol`, `DirectClose*`); 1.1 (CT-1300,
   CT-1301) `DirectIdentity` (a plain GET of `/v1/direct`: `{v, appliance, edition?, claimed?}`, Go `*Edition`, `*bool`)
@@ -376,4 +378,12 @@ Go module dependencies: `santhosh-tekuri/jsonschema/v6`, `gowebpki/jcs`, `filipp
   only.
 - 4.10 (where the person lives at checkout, CT-1785…CT-1786): nothing cross-language. `LINK_COUNTRIES`,
   `LinkCheckoutBody.country` and the reason `link_country` are TypeScript only.
+- 4.29 (the open route, Whombat open-route.md): `protocol`: `RelayHello.Ticket` is `*string` now and `RelayHello.To`
+  (`*string`, a PeerId) is new; `RelayHello.Accepts` is `[]RelayAcceptClass` (`web`, `acme`, `open`), with
+  `RelayDoorClass` kept as an alias of `RelayAcceptClass` and `RelayDoorClassWeb`, `RelayDoorClassAcme`,
+  `RelayDoorClassValues` beside it; `RelayIncoming.Open`/`Origin` and `RelayReady.Open`/`Origin`;
+  `AdmissionClaims.Pid`; the constant `RelayOriginMax`; the hand-written `CheckRelayHello` (`RelayHelloRoute`,
+  `RelayHelloError` with `CloseCode()`), `RelayIncomingValid` and `RelayReadyValid` (`go/protocol/relay.go`, vectors
+  `relay.json`). `DEFAULT_OPEN_RELAY_URL`, `OpenRelayUrl`, `Welcome.openRelay` (session minor 143), the hosted links
+  and `LinkedBox.peerId` are TypeScript only.
 

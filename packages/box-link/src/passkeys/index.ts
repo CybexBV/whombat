@@ -1,7 +1,9 @@
 export {
   buildStepUpOptions,
+  classifyWebAuthnError,
   normalizePasskeyChallenge,
   PasskeyCheckError,
+  type PasskeyCheckReason,
   type PasskeyCredentialRecord,
   PasskeyFailureWindow,
   passkeyCounterMoved,

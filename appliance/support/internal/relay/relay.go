@@ -290,7 +290,7 @@ func (w *worker) dial(ctx context.Context, t Ticket) (*websocket.Conn, error) {
 }
 
 func hello(ws *websocket.Conn, t Ticket, class, session string, timeout time.Duration) error {
-	h := protocol.RelayHello{T: "hello", V: protocol.RelayProtocolVersion, Ticket: t.Token, Class: protocol.RelayStreamClass(class)}
+	h := protocol.RelayHello{T: "hello", V: protocol.RelayProtocolVersion, Ticket: &t.Token, Class: protocol.RelayStreamClass(class)}
 	if session != "" {
 		h.Session = &session
 	}

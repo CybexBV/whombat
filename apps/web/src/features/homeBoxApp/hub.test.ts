@@ -5,7 +5,8 @@
  */
 import { memoryOwnHomeBoxStore, type OwnHomeBox } from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX, FAKE_HOME_OWN_HOST } from '@whombat/client/home-box-app/fake';
-import type { ConnectionState } from '@whombat/client/session';
+import type { ConnectionState, RelaySocket } from '@whombat/client/session';
+import { DEFAULT_OPEN_RELAY_URL } from '@whombat/protocol/relay';
 import type { WebSocketLike } from '@whombat/secure-channel';
 import { describe, expect, it, vi } from 'vitest';
 import { createHomeBoxHub, haWhombatConnecting } from './hub';
@@ -37,6 +38,33 @@ function refusingSockets() {
   return { urls, make };
 }
 
+/** Whombat's relay for a Home box that doesn't take open streams yet: it records where it was asked to go and says 4404. */
+function refusingRelay() {
+  const urls: string[] = [];
+  const make = (url: string): RelaySocket => {
+    urls.push(url);
+    const listeners = new Map<string, Set<(event: { code: number }) => void>>();
+    queueMicrotask(() => {
+      for (const fn of listeners.get('close') ?? []) fn({ code: 4404 });
+    });
+    return {
+      readyState: 0,
+      binaryType: 'arraybuffer',
+      send() {},
+      close() {},
+      addEventListener(type: string, fn: (event: { code: number }) => void) {
+        const set = listeners.get(type) ?? new Set();
+        set.add(fn);
+        listeners.set(type, set);
+      },
+      removeEventListener(type: string, fn: (event: { code: number }) => void) {
+        listeners.get(type)?.delete(fn);
+      },
+    } as unknown as RelaySocket;
+  };
+  return { urls, make };
+}
+
 const ownBox: OwnHomeBox = {
   box: FAKE_HOME_BOX.key,
   fingerprint: FAKE_HOME_BOX.fingerprint,
@@ -49,6 +77,7 @@ const ownBox: OwnHomeBox = {
 
 function browserHub(own: OwnHomeBox[]) {
   const sockets = refusingSockets();
+  const relay = refusingRelay();
   const store = memoryOwnHomeBoxStore(own);
   const hub = createHomeBoxHub({
     identity: { get: async () => ({}) as never },
@@ -58,13 +87,14 @@ function browserHub(own: OwnHomeBox[]) {
     appVersion: '3.300.0',
     deviceName: () => 'Firefox on a Mac',
     ownAddressSocket: sockets.make,
+    relaySocket: relay.make,
   });
-  return { hub, store, sockets };
+  return { hub, store, sockets, relay };
 }
 
 describe('a Home box’s own Link in the browser', () => {
   it('keeps its address once the owner switched it on, and reaches it straight there', async () => {
-    const { hub, store, sockets } = browserHub([ownBox]);
+    const { hub, store, sockets, relay } = browserHub([ownBox]);
     expect(hub.entries()[0]?.reach).toEqual([]);
     hub.heardOwnLink(ownBox.box, { on: true, host: FAKE_HOME_OWN_HOST });
     expect(store.list()[0]).toMatchObject({ ownLink: true, host: FAKE_HOME_OWN_HOST });
@@ -72,6 +102,8 @@ describe('a Home box’s own Link in the browser', () => {
 
     const connection = hub.connection(ownBox.box);
     await vi.waitFor(() => expect(sockets.urls).toContain(`wss://${FAKE_HOME_OWN_HOST}/app`));
+    // The relay by its PeerId was asked first, and its 4404 sent the app on to the address.
+    expect(relay.urls).toContain(DEFAULT_OPEN_RELAY_URL);
     connection?.close();
 
     // Switched off, nothing goes there, and the address stays for when it's on again.

@@ -51,25 +51,27 @@ const (
 // RelayStreamClassValues lists every RelayStreamClass.
 var RelayStreamClassValues = []RelayStreamClass{RelayStreamClassInteractive, RelayStreamClassBulk, RelayStreamClassWeb, RelayStreamClassAcme}
 
-// RelayDoorClass is one of "web", "acme".
-type RelayDoorClass string
+// RelayAcceptClass is one of "web", "acme", "open".
+type RelayAcceptClass string
 
 const (
-	RelayDoorClassWeb  RelayDoorClass = "web"
-	RelayDoorClassAcme RelayDoorClass = "acme"
+	RelayAcceptClassWeb  RelayAcceptClass = "web"
+	RelayAcceptClassAcme RelayAcceptClass = "acme"
+	RelayAcceptClassOpen RelayAcceptClass = "open"
 )
 
-// RelayDoorClassValues lists every RelayDoorClass.
-var RelayDoorClassValues = []RelayDoorClass{RelayDoorClassWeb, RelayDoorClassAcme}
+// RelayAcceptClassValues lists every RelayAcceptClass.
+var RelayAcceptClassValues = []RelayAcceptClass{RelayAcceptClassWeb, RelayAcceptClassAcme, RelayAcceptClassOpen}
 
 type RelayHello struct {
-	T       string           `json:"t"` // always "hello"
-	V       int64            `json:"v"` // always 1
-	Ticket  string           `json:"ticket"`
-	Class   RelayStreamClass `json:"class"`
-	Session *string          `json:"session,omitempty"`
-	Accepts []RelayDoorClass `json:"accepts,omitempty"`
-	Standby *bool            `json:"standby,omitempty"`
+	T       string             `json:"t"` // always "hello"
+	V       int64              `json:"v"` // always 1
+	Ticket  *string            `json:"ticket,omitempty"`
+	To      *string            `json:"to,omitempty"`
+	Class   RelayStreamClass   `json:"class"`
+	Session *string            `json:"session,omitempty"`
+	Accepts []RelayAcceptClass `json:"accepts,omitempty"`
+	Standby *bool              `json:"standby,omitempty"`
 }
 
 type RelayWelcome struct {
@@ -87,6 +89,8 @@ type RelayIncoming struct {
 	Session string           `json:"session"`
 	Class   RelayStreamClass `json:"class"`
 	Src     *string          `json:"src,omitempty"`
+	Open    *bool            `json:"open,omitempty"` // always true
+	Origin  *string          `json:"origin,omitempty"`
 }
 
 type RelayRefuse struct {
@@ -104,6 +108,8 @@ type RelayReady struct {
 	Session *string           `json:"session,omitempty"`
 	Class   *RelayStreamClass `json:"class,omitempty"`
 	Src     *string           `json:"src,omitempty"`
+	Open    *bool             `json:"open,omitempty"` // always true
+	Origin  *string           `json:"origin,omitempty"`
 }
 
 type RelayDrainReason struct {
@@ -245,6 +251,7 @@ type AdmissionClaims struct {
 	Jti  string        `json:"jti"`
 	Lbl  *string       `json:"lbl,omitempty"`
 	Plbl *string       `json:"plbl,omitempty"`
+	Pid  *string       `json:"pid,omitempty"`
 }
 
 type Ed25519Jwk struct {

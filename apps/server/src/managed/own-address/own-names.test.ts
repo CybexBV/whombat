@@ -1,17 +1,13 @@
 /**
  * Own names on the box, the pure parts (own-address.md): the certificate judgement over the current and the leaving
- * host with Cloudflare's known certificates, what an older app reads, how control's refusals of a rename reach the
- * session, and the notices of a changed address.
+ * host with Cloudflare's known certificates, what an older app reads, and the notices of a changed address.
  */
 import { OWN_ADDRESS_ZONE_CERTIFICATES } from '@whombat/protocol/own-address';
 import type { OwnAddressSummary } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
-import { ApiError } from '../../lib/errors';
-import { ManagerCallError } from '../ports';
 import { coversAny, coversHost, foreignCertificates } from './ct';
 import { dayMonthText, LEAVING_WARN_MS, OWN_ADDRESS_WORDS, ownAddressItems } from './notices';
 import { olderAppReads, ownAddressFor, readsOlderHostsOnly, whombatsFor } from './older-apps';
-import { renameRefusal } from './ops';
 import type { OwnAddressService } from './state';
 
 const HOST = 'home.whombat.app';
@@ -107,53 +103,6 @@ describe('what an older app reads', () => {
     ];
     expect(whombatsFor(list, 5).map((w) => w.device)).toEqual(['a', 'c']);
     expect(whombatsFor(list, 6)).toHaveLength(3);
-  });
-});
-
-describe('a refused rename or check', () => {
-  const codeOf = (err: unknown) => {
-    const e = renameRefusal(err);
-    return { code: e.code, reason: (e.extra.details as { code?: string } | undefined)?.code };
-  };
-  const manager = (status: number, code: string, message = '') =>
-    new ManagerCallError('/v1/own-address/rename', status, code, message);
-
-  it('carries the manager’s and control’s reasons as the session’s codes', () => {
-    expect(codeOf(manager(409, 'own_address.label_taken'))).toEqual({
-      code: 'conflict',
-      reason: 'label_taken',
-    });
-    expect(codeOf(manager(409, 'own_address.label_reserved'))).toEqual({
-      code: 'not_allowed',
-      reason: 'label_reserved',
-    });
-    expect(codeOf(manager(409, 'own_address.rename_limit'))).toEqual({
-      code: 'rate_limited',
-      reason: 'rename_limit',
-    });
-    expect(codeOf(manager(409, 'own_address.link_off'))).toEqual({ code: 'not_allowed', reason: 'link_off' });
-    expect(codeOf(manager(404, 'own_address.off'))).toEqual({
-      code: 'unavailable',
-      reason: 'own_address_off',
-    });
-    expect(codeOf(manager(502, 'control_refused', 'label_invalid: bad'))).toEqual({
-      code: 'validation_failed',
-      reason: 'label_invalid',
-    });
-  });
-
-  it('reads an older manager and an unreachable control as such', () => {
-    expect(codeOf(manager(404, 'not_found'))).toEqual({
-      code: 'unavailable',
-      reason: 'own_address_unavailable',
-    });
-    expect(codeOf(manager(503, 'control_unreachable'))).toEqual({
-      code: 'unavailable',
-      reason: 'control_unreachable',
-    });
-    expect(codeOf(new Error('socket'))).toEqual({ code: 'unavailable', reason: 'control_unreachable' });
-    const own = new ApiError('forbidden', 'no');
-    expect(renameRefusal(own)).toBe(own);
   });
 });
 

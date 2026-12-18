@@ -9,12 +9,12 @@ import type { KnownAppliance, LocalLinkParts } from '@whombat/client/managed';
 import {
   communityText,
   isOwnAddressHost,
+  linkAddresses,
   linkText,
   managedCopyText,
   readLocalLink,
 } from '@whombat/client/managed';
 import { DIRECT_PATH, DIRECT_PORT } from '@whombat/protocol/direct';
-import type { DirectAddresses, DirectRoute } from '@whombat/protocol/session';
 import { mobileTranslator } from '../i18n/translate';
 
 /**
@@ -25,29 +25,8 @@ export const COMMUNITY_ORG = 'community';
 /** The registry key of the community boxes this phone knows (beside each cloud account's). */
 export const COMMUNITY_REGISTRY = 'community';
 
-/** `ws://192.168.1.20:4480/v1/direct` → its host and port (no `URL`: React Native's has no getters). */
-function hostPort(socket: string): { host: string; port: number } | null {
-  const m = /^wss?:\/\/(\[[^\]]+\]|[^/:]+):(\d+)\//i.exec(socket);
-  if (!m?.[1] || !m[2]) return null;
-  return { host: m[1].replace(/^\[|\]$/g, ''), port: Number(m[2]) };
-}
-
-/**
- * The box's direct ways as a link names them, in the shape `welcome.direct` has (`DirectAddresses`): the first session
- * tries them in the link's order, and the box's own `welcome.direct` replaces them as soon as it opens.
- */
-export function linkAddresses(routes: readonly DirectRoute[]): DirectAddresses {
-  const first = routes[0] ? hostPort(routes[0].socket) : null;
-  const lan: string[] = [];
-  let tailscale: string | null = null;
-  for (const r of routes) {
-    const hp = hostPort(r.socket);
-    if (!hp) continue;
-    if (r.way === 'lan') lan.push(hp.host);
-    else tailscale ??= hp.host;
-  }
-  return { port: first?.port ?? 4480, lan, tailscale, routes: [...routes] };
-}
+/** The box's direct ways as a link names them (`@whombat/client/managed`, shared with the web). */
+export { linkAddresses };
 
 /**
  * What the phone keeps for a community box it joined with `link` (AP-5471): the PeerId the link named (pinned, from
@@ -190,7 +169,7 @@ export function phoneCommunityText(locale?: string) {
       scan: t('community.phoneCommunityText.start.scan'),
       address: t('community.phoneCommunityText.start.address'),
       addressHint: t('community.phoneCommunityText.start.addressHint'),
-      placeholder: 'name.whombat.app',
+      placeholder: '192.168.1.20',
       go: t('community.phoneCommunityText.start.go'),
       bad: t('community.phoneCommunityText.start.bad'),
       signIn: t('community.phoneCommunityText.start.signIn'),

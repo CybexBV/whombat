@@ -12,16 +12,16 @@ export const BOX_SETTINGS = {
   'homeBox.call': NONE,
   // Home Assistant's folder, read over the owner's own SSH key for Home's Bring in: the owner's app asks, never the assistant.
   'homeBox.haFiles': NONE,
-  // The own address (4.3): who reaches the box's page changes only on the owner's yes; linking the box to an account
-  // stays on the page, which shows whose account the code is on first.
-  'ownAddress.status': never('appliance.network', 'Read this Whombat’s own address and its certificate'),
+  // People open Whombat at app.whombat.com: the box's own address has no page, no name to choose and no rename, so the
+  // assistant neither reads nor changes it. Who reaches the box from anywhere still changes only on the owner's yes.
+  'ownAddress.status': NONE,
   'ownAddress.reach.set': ask(
     'appliance.network',
     'Turn reaching this Whombat’s page from anywhere on or off',
   ),
-  // Its name (4.16): the assistant may look a name up, and change it only after the person's yes on a card.
-  'ownAddress.check': read('appliance.network', 'Check whether a name is free for this Whombat’s address'),
-  'ownAddress.rename': ask('appliance.network', 'Change this Whombat’s address'),
+  'ownAddress.check': NONE,
+  'ownAddress.rename': NONE,
+  // Linking the box to an account stays on the page, which shows whose account the code is on first.
   'account.link.lookup': never('appliance.network', 'Look up whose account a link code is'),
   // Linking shows whose account the code belongs to before it links: that confirmation is on the page.
   'account.link': never('appliance.network', 'Link this Whombat to your account'),

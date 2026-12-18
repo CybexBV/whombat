@@ -8,6 +8,7 @@ import type { DirectRoute } from '@whombat/protocol/session';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ByteStreamLike, RelaySocket, SecureChannelPort, SecureConnectionLike } from './connector';
 import { createDirectConnector, createRoutedConnector } from './direct';
+import type { ConnectRoute } from './open';
 import { ConnectError, type SessionConnector, type WireConnection } from './wire';
 
 const BOX = '12D3KooWbox';
@@ -95,8 +96,7 @@ function network(answers: Record<string, Answer>) {
       for (const l of [...(this.listeners.get(type) ?? [])]) l(event);
     }
   }
-  // The "secure channel" checks the pin against whoever answered at the URL the socket opened.
-  let current = '';
+  // The "secure channel" checks the pin against whoever answered at the URL its socket opened.
   const plain: ByteStreamLike = {
     read: () => new Promise(() => {}),
     write: () => true,
@@ -104,13 +104,15 @@ function network(answers: Record<string, Answer>) {
     close: async () => {},
     abort: () => {},
   };
+  const streams = new Map<ByteStreamLike, string>();
   const secure: SecureChannelPort<string> = {
     byteStream: (socket) => {
-      current = (socket as unknown as Socket).url;
-      return plain;
+      const stream = { ...plain };
+      streams.set(stream, (socket as unknown as Socket).url);
+      return stream;
     },
     async openInitiator(o) {
-      const answer = answers[current];
+      const answer = answers[streams.get(o.stream) ?? ''];
       if (
         !answer ||
         answer === 'silent' ||
@@ -157,7 +159,7 @@ function fakeTimers() {
 describe('the direct connector (AP-5302)', () => {
   it('offers v2 and falls back to v1 hello/welcome on an older box, with the box pinned', async () => {
     const net = network({ [lan.socket]: { peer: BOX } });
-    const used: DirectRoute[] = [];
+    const used: ConnectRoute[] = [];
     const c = createDirectConnector({
       routes: () => [lan],
       secure: net.secure,

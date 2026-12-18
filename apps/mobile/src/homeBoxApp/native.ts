@@ -29,6 +29,7 @@ export function nativeHomeDevice(): HomeDevice {
     // Named in the app's language; the phone's own when the caller has none.
     phoneName: (locale) => phoneLabel(locale ?? deviceLocale()),
     webSocket: (url) => nativeSocket(url) as unknown as WebSocketLike,
+    relaySocket: nativeSocket,
     ...(crypto ? { crypto } : {}),
     passkeys: PASSKEYS ? { platform: PASSKEYS, list: PERSONAL_LIST } : null,
     push: nativeHomePush(),

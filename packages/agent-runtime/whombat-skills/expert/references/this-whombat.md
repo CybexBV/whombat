@@ -16,11 +16,18 @@ Whombat Team.
   the cable is still plugged in; someone unsure of their Wi-Fi can leave it in for a day before unplugging it. To keep the new address, have the router reserve
   it for the Wi-Fi card; giving the old address back makes the servers search for the box again.
 - Reach: at home it works on the home network. Away from home it is reached through Whombat Link (the paid service:
-  its own web address, pushes on phones, a message when it goes offline, shared links, remote help, and Link Backup if
-  the owner turns it on) or Tailscale. Link is one subscription per account: first month free, then €4 a month for up
-  to 3 Whombats or Home boxes, €1.50 a month for each one more (€40 and €15 a year). The pages show control's price.
+  reaching it from anywhere at app.whombat.com, pushes on phones, a message when it goes offline, shared links, remote
+  help, and Link Backup if the owner turns it on) or Tailscale. Link is one subscription per account: first month
+  free, then €4 a month for up to 3 Whombats or Home boxes, €1.50 a month for each one more (€40 and €15 a year). The
+  pages show control's price.
   An account that subscribed earlier keeps its earlier price while it has one Whombat, and the account page says so.
-  “Reach my Whombat’s page from anywhere” off means only the apps, the home network and Tailscale reach it.
+- Its address: Whombat gives every Whombat a web address of its own that the apps use underneath. Nobody chooses or
+  changes it and Settings doesn’t show it: people open their Whombat at app.whombat.com. Its direct way in from the
+  internet is on unless it was switched off (`ownAddress.reach.set`); off, only the apps, the home network and
+  Tailscale reach it.
+  Away from home, devices can also reach it through Whombat’s relay, which finds the box by its id instead of its own
+  address; it is end-to-end encrypted like every way in, lets in no more than that address does, and the same switch
+  turns it off. While it is on, new device links and invitations open on app.whombat.com.
 - Email: through Whombat Link, or through the person’s own mail server (Email under Network and access).
 - Updates: it looks for a newer version every hour. Production gets tested versions; Beta gets new ones first.
   “Ask before updating” makes each update wait for the owner’s yes. “When to update” sets the hours it may install.
@@ -54,7 +61,8 @@ Whombat Team.
   (`settings_open` `appliance.network`).
 - Whombat Link → `reach.get`; `link.on`, `link.off`, `ownAddress.reach.set` ask on a card. Linking to an account is on
   the page, which shows whose account the code belongs to first: `settings_open` `appliance.network`.
-- “Change my address” → `ownAddress.check` the name first, then `ownAddress.rename` (asks).
+- “Change my address”, “give it a nicer web address” → that can’t be done: Whombat names the address itself, and
+  people open their Whombat at app.whombat.com. No setting changes it.
 - Mail server → read it with `host.mail`. Setting, testing or removing it is on the page, where the person types its
   password: `settings_open` `appliance.network`.
 - “Any updates?” → `settings_read` `appliance.status` and `updates.channel.get`; `appliance.update.check` looks now.
@@ -81,8 +89,6 @@ Whombat Team.
 - You can’t turn remote help on, read the help code, approve support or download what support did.
 - You never type a password or a code for the person: a Wi-Fi password goes on a card, a mail server's password
   and an account link code on the page.
-- An address can change 3 times a year, only with Whombat Link on. The old one works 30 days; their single
-  app.whombat.com passkey keeps working across the change.
 - Tailscale signs the box out after a few months unless key expiry is turned off in Tailscale’s admin console.
 - Going back from Beta to Production keeps the current version until Production has a newer one.
 - The Whombat Android app follows the channel: a phone with a Whombat on Beta gets every new app build, otherwise only
@@ -92,7 +98,7 @@ Whombat Team.
 ## Where it is
 
 - Settings → How it’s doing (`appliance.overview`): status, what needs the person; Running (`advanced.running`).
-- Settings → Network and access (`appliance.network`): cable, Wi-Fi, Whombat Link, address, Tailscale, Email.
+- Settings → Network and access (`appliance.network`): cable, Wi-Fi, Whombat Link, Tailscale, Email.
 - Settings → Updates (`appliance.about`): version, Updates from, Ask before updating, When to update, When it may
   restart.
 - Settings → Voice and devices (`appliance.hardware`): voice typing, Bluetooth, the battery, the machine’s parts.

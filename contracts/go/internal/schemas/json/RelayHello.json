@@ -18,6 +18,10 @@
       "maxLength": 4096,
       "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
     },
+    "to": {
+      "type": "string",
+      "pattern": "^12D3KooW[1-9A-HJ-NP-Za-km-z]{44}$"
+    },
     "class": {
       "type": "string",
       "enum": [
@@ -34,13 +38,14 @@
       "pattern": "^[A-Za-z0-9_-]+$"
     },
     "accepts": {
-      "maxItems": 2,
+      "maxItems": 3,
       "type": "array",
       "items": {
         "type": "string",
         "enum": [
           "web",
-          "acme"
+          "acme",
+          "open"
         ]
       }
     },
@@ -51,7 +56,6 @@
   "required": [
     "t",
     "v",
-    "ticket",
     "class"
   ]
 }

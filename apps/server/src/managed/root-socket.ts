@@ -75,6 +75,9 @@
  *   GET  /trackers/findings?connectionId=con_…  the mirrored monitoring findings and the connection's findings cursor
  *   POST /automations/plans                     draft an automation recipe as the box owner and post its plan card in
  *                                               a conversation: `{recipe, conversationId, …}` → `{automationId, planId}`
+ *   GET  /sessions/routes                       sessions opened per way in (local network, Tailscale, own address,
+ *                                               open route, relay) and per app build: the day so far and the last
+ *                                               whole day; counts only, never an address, a PeerId or an account
  *
  * Each request is logged by what it asked, never by what it answered.
  */
@@ -123,6 +126,7 @@ import type { Services } from '../services';
 import { trackerFindingsForRoot } from '../trackers/root-reads';
 import { approvalRootAnswer } from './approval-root';
 import { chatRootAnswer } from './chat-root';
+import { sessionRouteCountsOf } from './session/route-counts';
 
 const MAX_BODY = 64 * 1024;
 
@@ -193,6 +197,12 @@ export async function rootAnswer(
     return feedbackRootAnswer(services, method, parts.slice(1), searchParams, body);
   if (parts[0] === 'trackers') return trackerRootAnswer(services, method, parts.slice(1), searchParams);
   if (parts[0] === 'automations') return automationRootAnswer(services, method, parts.slice(1), body);
+  if (parts[0] === 'sessions' && parts[1] === 'routes' && parts.length === 2) {
+    if (method !== 'GET') return problem(405, 'method_not_allowed', 'GET.');
+    const counts = sessionRouteCountsOf(services);
+    if (!counts) return problem(404, 'not_found', 'This runtime counts no sessions.');
+    return ok({ today: counts.today(), lastDay: counts.lastDay() });
+  }
   if (parts[0] === 'finance' && parts[1] === 'businesses')
     return businessAnswer(services, method, parts, body);
   if (parts[0] === 'finance' && parts[1] === 'mail-sources')

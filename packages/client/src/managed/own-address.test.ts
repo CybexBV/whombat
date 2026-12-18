@@ -1,17 +1,14 @@
 /** The box's own address in the apps (own-address.md): which page, the setup's order, the claim probe, link codes. */
 import { describe, expect, it } from 'vitest';
 import { fakePeerId } from '../session/fake';
-import { OperationError } from '../session/managed-ops';
 import type { ApplianceSession } from '../session/types';
 import {
-  accountLinkErrorText,
   claimSecretOfPath,
   claimSecretOfTyped,
   linkCodeTimeLeft,
   normalizeLinkCode,
   ownAddressOfPage,
   ownAddressRoute,
-  ownAddressView,
   ownAddressWords,
   ownClaimHere,
   ownClaimPrefillHash,
@@ -120,100 +117,9 @@ describe('link codes', () => {
     expect(normalizeLinkCode('ABCD-EFG')).toBeNull();
   });
 
-  it('says why a code was refused', () => {
-    const t = ownAddressWords('en').link.errors;
-    const op = (code: string, detail: string) =>
-      new OperationError('account.link', 409, code, 'no', { code: detail });
-    expect(accountLinkErrorText(op('conflict', 'link_other_account'))).toBe(t.otherAccount);
-    expect(accountLinkErrorText(op('not_found', 'link_code_invalid'))).toBe(t.invalid);
-    expect(accountLinkErrorText(op('expired', 'link_code_expired'))).toBe(t.expired);
-    expect(accountLinkErrorText(op('unavailable', 'control_unreachable'))).toBe(t.unreachable);
-    expect(accountLinkErrorText(new Error('x'))).toBe(t.failed);
-  });
-
   it('counts down', () => {
     expect(linkCodeTimeLeft('2026-11-18T12:10:00Z', Date.parse('2026-11-18T12:00:01Z'))).toBe('9:59');
     expect(linkCodeTimeLeft('2026-11-18T12:10:00Z', Date.parse('2026-11-18T12:10:00Z'))).toBeNull();
-  });
-});
-
-describe('the address in Settings (design §6)', () => {
-  const summary = {
-    host: HOST,
-    url: `https://${HOST}/`,
-    state: 'ready' as const,
-    reachable: true,
-    certificateEndsAt: '2027-01-17T10:00:00Z',
-    watch: {
-      lastCheckAt: '2026-11-18T09:00:00Z',
-      missed: [
-        { from: '2026-11-10T08:00:00Z', to: '2026-11-11T09:00:00Z' },
-        { from: '2026-11-14T08:00:00Z', to: '2026-11-15T09:00:00Z' },
-      ],
-      foreign: [],
-    },
-  };
-  const now = Date.parse('2026-11-18T10:00:00Z');
-
-  it('names the address, the certificate’s end, the last check and each missed stretch, newest first', () => {
-    const v = ownAddressView(summary, now);
-    expect(v.address).toBe(HOST);
-    expect(v.tone).toBe('ok');
-    expect(v.certificate).toContain('17 Jan 2027');
-    expect(v.missed).toHaveLength(2);
-    expect(v.missed[0]).toContain('14 Nov');
-    expect(v.missed[1]).toContain('10 Nov');
-  });
-
-  it('says Let’s Encrypt asked it to wait, and when it tries again, while the certificate is refused', () => {
-    const later = '2026-11-18T13:30:00Z';
-    const time = new Date(later).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-    const failing = { ...summary, state: 'failing' as const, certificateEndsAt: null };
-    const busy = ownAddressView({ ...failing, failure: { reason: 'rate_limited', retryAt: later } }, now);
-    expect(busy.tone).toBe('warn');
-    expect(busy.state).toContain('Many new Whombats');
-    expect(busy.state).toContain(time);
-    // Another day names the day; once the time passed it says it is trying.
-    expect(
-      ownAddressView(
-        { ...failing, failure: { reason: 'rate_limited', retryAt: '2026-11-20T13:30:00Z' } },
-        now,
-      ).state,
-    ).toContain('20 Nov');
-    const passed = ownAddressView(
-      { ...failing, failure: { reason: 'rate_limited', retryAt: later } },
-      Date.parse(later),
-    );
-    expect(passed.state).not.toContain(time);
-    // Another reason keeps “check it is online”, with the time; an older box without a reason, the old line.
-    const offline = ownAddressView(
-      { ...failing, failure: { reason: 'ca_unreachable', retryAt: later } },
-      now,
-    );
-    expect(offline).toMatchObject({ tone: 'bad' });
-    expect(offline.state).toContain(time);
-    expect(offline.state).toContain('online');
-    expect(ownAddressView(failing, now).state).toBe(ownAddressWords('en').settings.failing);
-  });
-
-  it('says so when the switch is off or a certificate it didn’t ask for is still valid', () => {
-    expect(ownAddressView({ ...summary, reachable: false }, now).tone).toBe('mut');
-    const foreign = {
-      spkiSha256: 'ab'.repeat(32),
-      names: [HOST],
-      notBefore: '2026-11-17T00:00:00Z',
-      notAfter: '2026-11-25T00:00:00Z',
-      firstSeenAt: '2026-11-17T06:00:00Z',
-    };
-    const v = ownAddressView({ ...summary, watch: { ...summary.watch, foreign: [foreign] } }, now);
-    expect(v).toMatchObject({ tone: 'bad', foreign: 1 });
-    // Expired, it no longer counts.
-    expect(
-      ownAddressView(
-        { ...summary, watch: { ...summary.watch, foreign: [foreign] } },
-        Date.parse('2026-12-01'),
-      ).foreign,
-    ).toBe(0);
   });
 });
 

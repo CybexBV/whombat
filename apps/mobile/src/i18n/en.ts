@@ -676,7 +676,7 @@ export const EN = {
     'The link opens this app. If it opens a browser instead, sign in there or open it here again.',
   'copy.copy.signIn.scanTitle': 'Sign in with your computer',
   'copy.copy.signIn.scanSub':
-    'On your computer, open Whombat and go to Settings → Sign-in and security. Scan the code on its Phone app page at app.whombat.com, or the one “Show QR code” shows at your Whombat’s own address.',
+    'On your computer, open Whombat and go to Settings → Sign-in and security. Scan the code on its Phone app page at app.whombat.com, or the one “Show QR code” shows on your Whombat’s page.',
   'copy.copy.signIn.scan': 'Scan the QR code',
   'copy.copy.signIn.scanTip':
     'One scan signs you in and asks your Whombat to let this phone in. You confirm it on your computer.',
@@ -848,11 +848,10 @@ export const EN = {
     'On your Whombat’s page, the QR code is under Settings → Sign-in and security.',
   'community.phoneCommunityText.start.scan': 'Scan the QR code',
   'community.phoneCommunityText.start.address': 'Its address',
-  'community.phoneCommunityText.start.addressHint':
-    'Like name.whombat.app, its Tailscale name, or the address on its screen.',
+  'community.phoneCommunityText.start.addressHint': 'Like its Tailscale name, or the address on its screen.',
   'community.phoneCommunityText.start.go': 'Continue',
   'community.phoneCommunityText.start.bad':
-    'That isn’t an address. Type it like name.whombat.app or 192.168.1.20.',
+    'That isn’t an address. Type it like its Tailscale name or 192.168.1.20.',
   'community.phoneCommunityText.start.signIn': 'Sign in with a Whombat account',
   'community.phoneCommunityText.noWhombat.title': 'No Whombat here yet',
   'community.phoneCommunityText.noWhombat.sub':

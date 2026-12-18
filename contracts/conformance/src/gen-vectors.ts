@@ -31,7 +31,7 @@ import {
   supportEventValid,
   supportStateValid,
 } from '@whombat/control-contracts/local';
-import { canonicalJson, deriveSeedKeypair, hexToBytes, sha256Hex } from '@whombat/core/audit';
+import { canonicalJson, deriveSeedKeypair, hexToBytes } from '@whombat/core/audit';
 import {
   formatHelpCode,
   helpCodeFromBytes,
@@ -58,7 +58,6 @@ import {
   claimSecretHash,
   claimVerifier,
   collabDataPayloads,
-  diagnosticBundleBytes,
   ed25519Jwk,
   encodeCollabMessages,
   formatClaimCode,
@@ -82,11 +81,6 @@ import {
   normalizeClaimCode,
   normalizeClaimSecret,
   normalizeScreenSignInLetters,
-  pairingFingerprint,
-  passkeyEnrollChallengeBase64url,
-  passkeyRegisterChallengeBase64url,
-  passkeyRemoteHelpChallengeBase64url,
-  passkeyUserHandleBase64url,
   peerIdFromEd25519PublicKey,
   type ScreenSignInPakeContext,
   screenSignInPakeCi,
@@ -138,13 +132,9 @@ import {
 import { backupFileVectors } from './backup-file-vectors.ts';
 import { feedbackDropVectors, VECTOR_SIGNING, vectorCard } from './feedback-drop-vectors.ts';
 import { frameVectors } from './frame-vectors.ts';
+import { relayVectors } from './relay-vectors.ts';
 import { SCHEMA_CASES } from './schema-cases-more.ts';
-import {
-  DIAGNOSTIC_BUNDLES,
-  PAIRING_FINGERPRINTS,
-  PASSKEY_CHALLENGES,
-  SESSION_VECTORS,
-} from './session-cases.ts';
+import { sessionVectors } from './session-vectors.ts';
 
 export const VECTOR_SEED = 'whombat-contracts-vectors';
 const key = (name: string) => deriveSeedKeypair(name, VECTOR_SEED);
@@ -2922,38 +2912,11 @@ export async function buildVectors(): Promise<Record<string, unknown>> {
     'compat.json': compatVectors(),
     'collab.json': collab(),
     'local.json': localVectors(),
-    'session.json': {
-      ...SESSION_VECTORS,
-      diagnosticBundles: DIAGNOSTIC_BUNDLES.map((c) => ({
-        ...c,
-        ...(c.valid ? { sha256: sha256Hex(diagnosticBundleBytes(c.bundle)) } : {}),
-      })),
-      pairingFingerprints: PAIRING_FINGERPRINTS.map((peerId) => ({
-        peerId,
-        fingerprint: pairingFingerprint(peerId),
-      })),
-      passkeys: {
-        userHandles: PASSKEY_CHALLENGES.userHandles.map((appliance) => ({
-          appliance,
-          userHandle: passkeyUserHandleBase64url(appliance),
-        })),
-        enroll: PASSKEY_CHALLENGES.enroll.map((c) => ({
-          ...c,
-          challenge: passkeyEnrollChallengeBase64url(c),
-        })),
-        register: PASSKEY_CHALLENGES.register.map((c) => ({
-          ...c,
-          challenge: passkeyRegisterChallengeBase64url(c),
-        })),
-        remoteHelp: PASSKEY_CHALLENGES.remoteHelp.map((c) => ({
-          ...c,
-          challenge: passkeyRemoteHelpChallengeBase64url(c),
-        })),
-      },
-    },
+    'session.json': sessionVectors(),
     'admission.json': admission(),
     'licence.json': licence(),
     'frames.json': frameVectors(),
+    'relay.json': relayVectors(),
     'signed.json': signed(),
     'schemas.json': {
       description:

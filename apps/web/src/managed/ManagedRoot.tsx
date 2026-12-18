@@ -535,7 +535,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       onClear: () => setPersonalResult(null),
       onRetry: () => void (cloud ? runPasskey : runMemberPasskey)().catch(() => {}),
       onSignInBox: (intent) => {
-        if (cloud) {
+        if (cloud && intent.host) {
           const hash = intent.kind === 'open' ? `#peer=${encodeURIComponent(intent.peerId)}` : '';
           navigate(`/?open=${encodeURIComponent(intent.host)}${hash}`);
         } else {

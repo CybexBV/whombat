@@ -16,7 +16,10 @@ import type { HomeDevice } from './device';
  * count as such), its key for Home, and the ways a Home box answers at its own address.
  */
 export async function phoneHomeSignIn(
-  device: Pick<HomeDevice, 'own' | 'identity' | 'appVersion' | 'phoneName' | 'webSocket' | 'crypto'>,
+  device: Pick<
+    HomeDevice,
+    'own' | 'identity' | 'appVersion' | 'phoneName' | 'webSocket' | 'relaySocket' | 'crypto'
+  >,
   /** The key the touch names: the Home app's own Home key. */
   endpointKey: Pick<Identity, 'peerId' | 'privateKey'>,
   locale: string,
@@ -30,6 +33,7 @@ export async function phoneHomeSignIn(
     endpointKey,
     openRoute: homeRouteOpener({
       ...(device.webSocket && { webSocket: device.webSocket }),
+      ...(device.relaySocket && { ownLink: { relaySocket: device.relaySocket } }),
       lang: () => locale,
     }),
     appKind: 'phone',

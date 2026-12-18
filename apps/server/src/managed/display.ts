@@ -34,8 +34,9 @@ import { gridFor, screenDetailFor } from '../desk/widgets/older-apps';
 import type { ScreenRecord } from '../desk/widgets/types';
 import { ApiError, forbidden, notFound } from '../lib/errors';
 import type { Services } from '../services';
+import type { SessionTransport } from './direct/transport';
 import type { SessionOpContext } from './dispatcher';
-import type { DisplayEndpoint } from './display-requests';
+import type { DisplayEndpoint, DisplayPool } from './display-requests';
 import { announceRevocation, isScreenEndpoint, requireEnrolled, revokeEndpointIn } from './trust';
 
 /** A screen is online while it asked within this long (as Settings' list says). */
@@ -97,6 +98,11 @@ async function endpointState(db: Db, peerId: string): Promise<'enrolled' | 'revo
 export const SCREEN_SECURE_ONLY_TEXT =
   'A screen joins only at this Whombat’s secure address. Open it there on this device and try again.';
 
+/** Local-network and Tailscale devices get their own pool; internet visitors (relay, door, open route) share the relay pool. */
+export function displayPool(transport: SessionTransport | undefined): DisplayPool {
+  return transport?.via === 'direct' && transport.network !== 'door' ? 'direct' : 'relay';
+}
+
 /**
  * `enroll.display.request {endpoint}`: six letters for this device for 10 minutes. Refused where screens elsewhere
  * can't be shown, before the claim, for a key that is a device or a screen here already (or was removed), and over the
@@ -120,8 +126,8 @@ export async function requestDisplay(c: SessionOpContext, input: { endpoint: Dis
       'This device key was revoked on this appliance. Reset the app’s storage to get a new key.',
     );
   const now = c.services.clock().getTime();
-  // The local network's devices have places of their own: strangers through the relay can't take them, nor the reverse.
-  const pool = c.session?.transport?.via === 'direct' ? 'direct' : 'relay';
+  // Local-network and Tailscale devices have places of their own; internet visitors share the relay pool.
+  const pool = displayPool(c.session?.transport);
   const asked = c.trust.display.request(
     { peerId: c.principal.peerId, publicKey: c.principal.publicKey },
     input.endpoint,
