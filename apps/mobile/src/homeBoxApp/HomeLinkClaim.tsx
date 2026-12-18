@@ -18,6 +18,7 @@ import {
   type JoinThroughOutcome,
   joinDirectly,
   type PairLetters,
+  type PeerIdString,
 } from '@whombat/client/home-box-app';
 import { useHomeConnectionState } from '@whombat/client/home-box-app/react';
 import { addText } from '@whombat/client/managed';
@@ -85,9 +86,16 @@ export function HomeLinkClaim({
     try {
       out = await join({
         transport: {
-          ownLink: { host: target.host, claim: target.claim },
+          ownLink: {
+            ...(target.peerId ? { peerId: target.peerId } : {}),
+            host: target.host,
+            claim: target.claim,
+          },
           ...(device.webSocket && { ownAddressSocket: device.webSocket }),
+          ...(device.relaySocket && { relaySocket: device.relaySocket }),
+          ...(device.openRelays && { openRelays: device.openRelays }),
         },
+        ...(target.peerId ? { expectedHomeBoxPeerId: target.peerId as PeerIdString } : {}),
         whombat: null,
         letters: ready as PairLetters,
         name: typedName,

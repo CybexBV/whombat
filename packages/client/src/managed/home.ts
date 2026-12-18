@@ -287,7 +287,7 @@ export interface HomeRow {
     | { kind: 'here' }
     | { kind: 'app' }
     | { kind: 'home'; box: string }
-    | { kind: 'home_claim'; device: string; claimUrl: string }
+    | { kind: 'home_claim'; device: string; claimUrl: string; peerId?: string }
     | null;
   /** True when a reachable Link Whombat is not unlocked in this device yet (shows Unlock in-app). */
   locked?: boolean;
@@ -504,7 +504,12 @@ export function linkHomeRow(
     open: key
       ? { kind: 'home', box: key }
       : claimUrl
-        ? { kind: 'home_claim', device: box.device, claimUrl }
+        ? {
+            kind: 'home_claim',
+            device: box.device,
+            claimUrl,
+            ...(box.peerId ? { peerId: box.peerId } : {}),
+          }
         : line.opens
           ? { kind: 'unlock', host: box.host ?? '' }
           : null,

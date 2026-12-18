@@ -32,6 +32,7 @@ import {
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
+import { webOpenRelays } from '../../managed/openRelays';
 import { PASSKEYS } from '../../managed/passkeyEnv';
 import { PERSONAL_LIST } from '../../managed/personalPasskey';
 import home from '../home/Home.module.css';
@@ -79,7 +80,9 @@ function webHomeIssuesDeps(): HomeIssuesDeps {
     platform: PASSKEYS,
     read: (options) => import('@whombat/client/home-box/v2').then((m) => m.readHomeInboxSummary(options)),
     openRoute: (box, reach) =>
-      import('@whombat/client/home-box-app').then((m) => m.homeRouteOpener({})(box, reach)),
+      import('@whombat/client/home-box-app').then((m) =>
+        m.homeRouteOpener({ ownLink: { openRelays: webOpenRelays() } })(box, reach),
+      ),
     choice: HOME_ISSUES_CHOICE,
   };
   return pageDeps;

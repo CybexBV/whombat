@@ -17,7 +17,9 @@ import {
   HOME_LETTERS_PROLOGUE,
   HOME_LINK_FRAME_MAX_BYTES,
   type HomeApiVersion,
+  HomeClaimSecret,
   homeJoinCpaceInputs,
+  homeOpenRouteSpoken,
   JOIN_START,
   JoinFrame,
   type JoinRefused,
@@ -148,6 +150,8 @@ export async function joinHomeBoxOverPipe(params: {
   readonly link?: JoinLinkInput | null;
   readonly as?: 'join' | 'recover';
   readonly recoveryCode?: string;
+  /** Six-letter claim secret for claiming an unclaimed Home box over the open route (Home API 2.45+). */
+  readonly claim?: string;
   readonly expectedHomeBoxPeerId?: PeerIdString;
   readonly expectedFingerprintPrefix?: string;
   readonly api?: HomeApiVersion;
@@ -219,6 +223,14 @@ export async function joinHomeBoxOverPipe(params: {
     });
     const cpaceState = cpaceInitiatorStart(cpaceInputs, random);
 
+    const claim =
+      !ready.claimed &&
+      homeOpenRouteSpoken(api) &&
+      homeOpenRouteSpoken(ready.api) &&
+      params.claim &&
+      HomeClaimSecret.safeParse(params.claim).success
+        ? params.claim
+        : undefined;
     const startFrame: JoinFrame = {
       t: 'join_start',
       api,
@@ -228,6 +240,7 @@ export async function joinHomeBoxOverPipe(params: {
       name: params.name,
       joiner: params.joiner,
       link: params.link ?? null,
+      ...(claim ? { claim } : {}),
     };
     step('joiner', startFrame);
     await sendJoinFrame(channel, startFrame);

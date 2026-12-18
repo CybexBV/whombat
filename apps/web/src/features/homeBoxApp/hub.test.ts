@@ -6,6 +6,7 @@
 import { memoryOwnHomeBoxStore, type OwnHomeBox } from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX, FAKE_HOME_OWN_HOST } from '@whombat/client/home-box-app/fake';
 import type { ConnectionState, RelaySocket } from '@whombat/client/session';
+import { openRelayMemory } from '@whombat/client/session';
 import { DEFAULT_OPEN_RELAY_URL } from '@whombat/protocol/relay';
 import type { WebSocketLike } from '@whombat/secure-channel';
 import { describe, expect, it, vi } from 'vitest';
@@ -75,7 +76,7 @@ const ownBox: OwnHomeBox = {
   joined: '2026-12-09T10:00:00+01:00',
 };
 
-function browserHub(own: OwnHomeBox[]) {
+function browserHub(own: OwnHomeBox[], openRelays = openRelayMemory()) {
   const sockets = refusingSockets();
   const relay = refusingRelay();
   const store = memoryOwnHomeBoxStore(own);
@@ -88,8 +89,9 @@ function browserHub(own: OwnHomeBox[]) {
     deviceName: () => 'Firefox on a Mac',
     ownAddressSocket: sockets.make,
     relaySocket: relay.make,
+    openRelays,
   });
-  return { hub, store, sockets, relay };
+  return { hub, store, sockets, relay, openRelays };
 }
 
 describe('a Home box’s own Link in the browser', () => {
@@ -112,18 +114,23 @@ describe('a Home box’s own Link in the browser', () => {
     expect(store.list()[0]?.host).toBe(FAKE_HOME_OWN_HOST);
   });
 
-  it('uses an invite straight at the address it carries, and needs one to go there', async () => {
-    const { hub, sockets } = browserHub([]);
+  it('uses an invite over the open route first (with remembered openRelay) then falls back to the door, and rejects hostless invites', async () => {
+    const openRelays = openRelayMemory();
+    openRelays.set(FAKE_HOME_BOX.key, 'wss://w1.relay.whombat.com/v1/connect');
+    const { hub, sockets, relay } = browserHub([], openRelays);
     const invite = { box: FAKE_HOME_BOX.key, code: 'qrstuvwxyzABCDEFGHIJKL' } as never;
     expect(await hub.inviteDirect({ invite })).toMatchObject({
       ok: false,
       error: { code: 'unreachable' },
     });
     expect(sockets.urls).toEqual([]);
+    expect(relay.urls).toEqual([]);
     const away = await hub.inviteDirect({
       invite: { ...(invite as object), host: FAKE_HOME_OWN_HOST } as never,
     });
     expect(away).toMatchObject({ ok: false, error: { code: 'unreachable' } });
+    // Open route tried first on the remembered relay, then fell back to the door on 4404.
+    expect(relay.urls).toEqual(['wss://w1.relay.whombat.com/v1/connect']);
     expect(sockets.urls).toEqual([`wss://${FAKE_HOME_OWN_HOST}/letters`]);
   });
 });

@@ -35,7 +35,7 @@ import {
   type PeerIdString,
 } from '@whombat/client/home-box-app';
 import type { HomeMigrateWhombat } from '@whombat/client/home-box-app/react';
-import type { ApplianceSession, RelaySocketFactory } from '@whombat/client/session';
+import type { ApplianceSession, OpenRelayMemory, RelaySocketFactory } from '@whombat/client/session';
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
 import type { WebSocketLike } from '@whombat/secure-channel';
 import { disableHomeWebPush } from './homeNotify';
@@ -125,6 +125,8 @@ export interface HomeBoxHubOptions {
   ownAddressSocket?: (url: string) => WebSocketLike;
   /** Opens a WebSocket to Whombat's relay (the open route by the Home box's PeerId); the browser's own unless a test's. */
   relaySocket?: RelaySocketFactory;
+  /** Per-box open-route relay URLs remembered from authenticated `app_welcome` frames. */
+  openRelays?: OpenRelayMemory;
   now?: () => Date;
 }
 
@@ -240,16 +242,17 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
       if (found) return found;
       if (!read().some((e) => e.box === box)) return null;
       const made =
-        (!options.ownAddressSocket ? claimWarmWebHomeConnection(box) : null) ??
+        (!options.ownAddressSocket && !options.relaySocket ? claimWarmWebHomeConnection(box) : null) ??
         createHomeConnection({
           box: box as PeerIdString,
           reach: () => read().find((e) => e.box === box)?.reach ?? [],
-          // A Home box opens directly at its own address via Whombat Link.
+          // A Home box opens directly via its own Link (open route first, own address as fallback).
           openRoute: homeRouteOpener({
-            ...((options.ownAddressSocket || options.relaySocket) && {
+            ...((options.ownAddressSocket || options.relaySocket || options.openRelays) && {
               ownLink: {
                 ...(options.ownAddressSocket && { ownAddressSocket: options.ownAddressSocket }),
                 ...(options.relaySocket && { relaySocket: options.relaySocket }),
+                ...(options.openRelays && { openRelays: options.openRelays }),
               },
             }),
           }),
@@ -258,6 +261,7 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
           appVersion: options.appVersion,
           lang,
           keepaliveMs: WEB_HOME_KEEPALIVE_MS,
+          ...(options.openRelays && { openRelays: options.openRelays }),
           ...(options.now && { now: options.now }),
         });
       connections.set(box, made);
@@ -297,8 +301,10 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
       if (!host) return { ok: false, error: { code: 'unreachable', since: new Date().toISOString() } };
       return inviteDirectly({
         transport: {
-          ownLink: { host },
+          ownLink: { peerId: input.invite.box, host },
           ...(options.ownAddressSocket && { ownAddressSocket: options.ownAddressSocket }),
+          ...(options.relaySocket && { relaySocket: options.relaySocket }),
+          ...(options.openRelays && { openRelays: options.openRelays }),
         },
         invite: input.invite,
         identity: await options.identity.get(),

@@ -572,13 +572,20 @@ A shared Home box (Home API 2, [home.md](../decisions/home.md) HOM-73…HOM-78, 
 homes in its own menu. Whombat offers a link to open Whombat Home. No Whombat links or carries a Home box ([home.md](../decisions/home.md) HOM-155). Each device has its own key for Home, apart from
 its Whombat keys (web `features/homeBoxApp/stores.ts`: WebCrypto in IndexedDB, its own list in the page's storage), and
 opens its own sealed session with each Home box (`homeBoxApp/connection.ts`), trying its ways in order: over the home
-network on the phone, then the Home box's own Link: Whombat's relay by its PeerId (the open route, with the channel
-preface after `ready`; never with a claim, which only its own address carries), its own-address door 150 ms later, and
+network on the phone, then the Home box's own Link: Whombat's relay by its PeerId (the open route, at the relay worker
+the Home box named in `app_welcome.openRelay` — remembered per PeerId in `openRelayMemory` only after an authenticated
+welcome — else `DEFAULT_OPEN_RELAY_URL`, with the channel preface after `ready`), its own-address door 150 ms later, and
 Whombat's ticketed relay when both failed (`homeBoxApp/routes.ts`), opened again when it drops. A way counts once the Home
 box answered on it (`firstAnsweringPipe`): a relay that doesn't know the Home box (4404), or a Home box that closes the
 stream after `ready`, moves on to the door and then the ticket, with the app's first handshake message sent again there;
 the ways still dialing are given up once it answered, and the door goes first next time when it let the app in last. The
-phone opens the relay with no web origin (`HomeDevice.relaySocket`). The apps open the own Link at the Home box's own
+phone opens the relay with no web origin (`HomeDevice.relaySocket`). Invites (`inviteDirect` on web and phone) pass the
+invite's PeerId and relay socket so they race the open route first and fall back to the door (`wss://<host>/letters`),
+while keeping hostless invites rejected away from home. Claims of an unclaimed Home box (`HomeBoxClaimFlow`,
+`HomeLinkClaim`) also race the open route when the app knows the box's PeerId (`LinkedBox.peerId` or `#p=<PeerId>` on a
+claim URL), pinning `expectedHomeBoxPeerId` in Noise XX and sending the six-letter claim secret only inside encrypted
+`join_start.claim` (Home API 2.45+, never in relay frames or the channel preface), falling back to the door
+(`?claim=<secret>`) for older boxes or when no PeerId is known. The apps open the own Link at the Home box's own
 address only: its owner switches the Link in the Home box's Settings (“Its own Link”: web `HomeBoxSettingsPage.tsx`,
 phone `homeBoxApp/OwnLinkPart.tsx`, its words from `homeBoxApp/ownLink.ts`), the Home box says the address once it has
 one (`ownLink`'s `host`), and the device keeps both in its own list (`ownHomeBoxWithLink`), which is where an

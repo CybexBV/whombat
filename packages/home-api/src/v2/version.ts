@@ -232,5 +232,10 @@ export {
  * a late backup, the devices that need a look and the pause (`app_inbox_summary`), or `app_refused`, and closes. No
  * session opens and no way in is added. An older Home box is never asked. On the person's own connection,
  * `notify.devices` can name the app receiving each alert so they can tell two installations apart.
+ *
+ * 2.45 adds open-route fields (`open-route.ts`): `app_welcome.openRelay` names the relay worker the Home box takes
+ * open streams on so apps reach it directly instead of the default relay, and `join_start.claim` carries the unclaimed
+ * Home box's six-letter claim secret inside the encrypted letters channel so claims run over the open route without
+ * exposing the secret to the relay.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 44 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 45 };
