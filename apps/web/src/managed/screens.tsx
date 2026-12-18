@@ -63,6 +63,7 @@ import { COPY, pairingOffText } from '../i18n/managed';
 import { currentLocale, useWebI18n } from '../i18n/provider';
 import { saveBlob } from '../lib/saveBlob';
 import { ConnectionGate } from './ConnectionGate';
+import { ErrorLine, Field } from './FormFields';
 import { KeepWayBack, type KitChoices, KitPrintSheet, startingKitChoices } from './KitScreen';
 import { browserLabel } from './keys';
 import { noteKitSaved } from './kitRecord';
@@ -70,34 +71,7 @@ import { LettersInput } from './LettersInput';
 import styles from './managed.module.css';
 import { PERSONAL_LIST } from './personalPasskey';
 
-export function ErrorLine({ text }: { text: string | null }) {
-  return text ? (
-    <p className={styles.error} role="alert">
-      {text}
-    </p>
-  ) : null;
-}
-
-export function Field({
-  label,
-  children,
-  hint,
-}: {
-  label: string;
-  children: (id: string) => ReactNode;
-  hint?: string;
-}) {
-  const id = useId();
-  return (
-    <div className={styles.field}>
-      <label className={styles.label} htmlFor={id}>
-        {label}
-      </label>
-      {children(id)}
-      {hint && <span className={styles.hint}>{hint}</span>}
-    </div>
-  );
-}
+export { ErrorLine, Field };
 
 /* Sign in ------------------------------------------------------------------------------------------------ */
 
