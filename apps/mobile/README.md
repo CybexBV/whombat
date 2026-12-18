@@ -128,16 +128,22 @@ adb -s emulator-5610 emu kill                           # shut it down
 
 ### The demo world
 
-A demo build (`EXPO_PUBLIC_WHOMBAT_MODE=fixtures`) runs the mock world in the app, on an in-memory box: a real secure
-session (`createFakeSession`) whose operations `@whombat/fixtures`' `createFixtureFetch()` answers, plus the mobile
-inbox, the mobile mock's approval moment (Approve → APPROVED · DEPLOYING with Undo), and the agent's replies (Neo, in
-this world) that "think" for 1.6 s and arrive as realtime events. Nothing leaves the phone, and there is nothing to
-sign out of.
+A Whombat demo build (`EXPO_PUBLIC_WHOMBAT_MODE=fixtures`) runs the mock world in the app, on an in-memory box: a real
+secure session (`createFakeSession`) whose operations `@whombat/fixtures`' `createFixtureFetch()` answers, plus the
+mobile inbox, the mobile mock's approval moment (Approve → APPROVED · DEPLOYING with Undo), and the agent's replies
+(Neo, in this world) that "think" for 1.6 s and arrive as realtime events. Nothing leaves the phone, and there is
+nothing to sign out of.
 
-For a first-use rehearsal, set both `EXPO_PUBLIC_WHOMBAT_MODE=fixtures` and `EXPO_PUBLIC_WHOMBAT_HOME=new`
-when starting Metro. Open **Birch Row** in the Home switcher. The demo phone claims an empty home with rooms
-and can find a lamp, a door sensor and a plug there. Restarting the app resets the rehearsal. The normal demo
-home, **Linden Lane**, stays available.
+Whombat Home has a demo build too: set both `EXPO_PUBLIC_WHOMBAT_PRODUCT=home` and `EXPO_PUBLIC_WHOMBAT_MODE=fixtures`
+when starting Metro (`src/demo/HomeDemoRoot.tsx`). It works offline, on made-up homes kept in memory, and opens
+**Linden Lane** with its rooms, devices, routines and dashboards. It opens none of the phone's own homes, key or
+account, starts no Control session, notification reader, widget or who's-home task, and has nothing to sign in to.
+Back on Linden Lane's Home page shows Home's first screen with the demo homes. **Add a Whombat Home** there finds
+only the made-up home and shows its letters.
+
+For a first-use rehearsal, also set `EXPO_PUBLIC_WHOMBAT_HOME=new`. Tap the home's name at the top of its Home page
+and open **Birch Row**. The demo phone claims this empty home with rooms and can find a lamp, a door sensor and a plug
+there. Restarting the app resets the rehearsal. **Linden Lane** stays in the same list and on Home's first screen.
 
 ## A Whombat (cloud sign-in, end-to-end sessions)
 
