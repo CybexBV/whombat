@@ -7,11 +7,12 @@
  */
 import { accountPageWords, type ControlApi, ControlError } from '@whombat/client/managed';
 import { type ReactNode, useState } from 'react';
-import { Pressable, Text } from 'react-native';
+import { Pressable } from 'react-native';
 import { act } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryStore, STORAGE_KEYS } from '../lib/kv';
 import { renderOnPhone } from '../test/render';
+import { Text } from '../theme/Text';
 import { ThemeProvider, useTheme } from '../theme/theme';
 import { AccountScreen } from './AccountScreen';
 import { deleteAccountWords } from './accountDeletion';

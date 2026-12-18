@@ -34,7 +34,6 @@ import { Button } from '../ui/primitives';
 import type { HomeAccountLine } from './homeEntry';
 import { type HomeClaimTarget, type HomeLinkList, homeClaimTargetOf, linkedOf } from './homeLinkAccount';
 import { PhoneYourHomes } from './PhoneYourHomes';
-import { HomeMark } from './parts';
 
 const NO_HOMES: readonly OwnHomeBox[] = [];
 
@@ -175,11 +174,7 @@ export function HomeWelcome({
     : undefined;
 
   return (
-    <Frame
-      title={t('homeEntry.title')}
-      sub={first ? t('homeEntry.sub') : t('homeEntry.subHomes')}
-      hero={<HomeMark size={56} />}
-    >
+    <Frame title={t('homeEntry.title')} sub={first ? t('homeEntry.sub') : t('homeEntry.subHomes')}>
       {/* A newer build first: this is where a home is joined, and an old build may join it the old way. */}
       {update ? (
         <Card>
