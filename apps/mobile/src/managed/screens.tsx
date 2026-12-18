@@ -3,7 +3,8 @@
  * screens.tsx`): cloud sign-in by magic link, the first-run organization, claim (the letters on
  * the screen of a Whombat on this network, or its card scanned or typed; AP-47, AP-50), the recovery kit made from This
  * Whombat (save through the share sheet → “I’ve saved the kit”), pairing, signing in at the box's screen (BX-02), and
- * the plain full-page states a session can end in. Not mocked: they follow the sign-in screen.
+ * the plain full-page states a session can end in. Not mocked: they follow the sign-in screen. The sign-in screens say
+ * the words of the app they show in (`signInWords.ts`): Whombat Home's build signs in to the same account.
  */
 
 import type { FigureName } from '@whombat/avatars/figures';
@@ -52,6 +53,7 @@ import { OrDivider, PhoneHero, PhoneScanner, ScanButton } from './PhoneSignInScr
 import { QrScanner } from './QrScanner';
 import { ScreenWayRow } from './ScreenSignInScreens';
 import { type SetupLinkWays, submitPastedSetupLink } from './setupLinkStep';
+import { signInWords } from './signInWords';
 import { Card, ErrorLine, Field, Frame, Note, Row } from './ui';
 
 /* Sign in ------------------------------------------------------------------------------------------------ */
@@ -103,6 +105,7 @@ export function SignInScreen({
   initialMode = 'scan',
   onPasskey,
   community,
+  onBack,
 }: {
   onSend: (email: string) => Promise<void>;
   onPhoneLink: (link: PhoneSignInLink) => void;
@@ -119,10 +122,16 @@ export function SignInScreen({
     onJoin: () => void;
     onLink: (link: LocalLinkParts) => void;
   };
+  /** A visible way back out of sign-in, for an app whose sign-in isn't its first page (an iPhone has no back key). */
+  onBack?: () => void;
 }) {
   const { rawLocale, tClient } = useI18n();
   const phoneCommunityTextHere = phoneCommunityText(rawLocale);
   const managedCopyHere = managedCopy(rawLocale);
+  const signInHere = signInWords(rawLocale);
+  const back = onBack
+    ? { back: { label: mobileTranslator(rawLocale).t('managed2.back'), onPress: onBack } }
+    : {};
 
   const [mode, setMode] = useState(initialMode);
   const [scanning, setScanning] = useState(false);
@@ -161,7 +170,7 @@ export function SignInScreen({
         setScanning(false);
         onPhoneLink(link);
       }}
-      escapeLabel={managedCopyHere.signIn.withEmail}
+      escapeLabel={signInHere.withEmail}
       onEscape={toEmail}
       {...(community && {
         onLocalLink: (link: LocalLinkParts) => {
@@ -202,25 +211,27 @@ export function SignInScreen({
   if (sent)
     return (
       <Frame
-        kicker={managedCopyHere.signIn.kicker}
-        title={managedCopyHere.signIn.sentTitle}
-        sub={managedCopyHere.signIn.sent(sent)}
-        tip={managedCopyHere.signIn.tip}
+        kicker={signInHere.kicker}
+        title={signInHere.sentTitle}
+        sub={signInHere.sent(sent)}
+        tip={signInHere.tip}
+        {...back}
       >
-        <Note text={managedCopyHere.signIn.openHint} />
-        <Button label={managedCopyHere.signIn.again} variant="quiet" onPress={() => setSent(null)} />
+        <Note text={signInHere.openHint} />
+        <Button label={signInHere.again} variant="quiet" onPress={() => setSent(null)} />
       </Frame>
     );
   if (mode === 'email')
     return (
       <Frame
-        kicker={managedCopyHere.signIn.kicker}
-        title={managedCopyHere.signIn.emailTitle}
-        sub={managedCopyHere.signIn.sub}
-        tip={managedCopyHere.signIn.tip}
+        kicker={signInHere.kicker}
+        title={signInHere.emailTitle}
+        sub={signInHere.sub}
+        tip={signInHere.tip}
+        {...back}
       >
         <Field
-          label={managedCopyHere.signIn.email}
+          label={signInHere.email}
           value={email}
           onChangeText={setEmail}
           placeholder="you@company.com"
@@ -233,7 +244,7 @@ export function SignInScreen({
         />
         <ErrorLine text={error} />
         <Button
-          label={managedCopyHere.signIn.send}
+          label={signInHere.send}
           size="lg"
           busy={busy}
           disabled={!email.trim()}
@@ -241,7 +252,7 @@ export function SignInScreen({
         />
         {onPasskey ? <PasskeyButton onPasskey={onPasskey} onError={setError} /> : null}
         <Button
-          label={managedCopyHere.signIn.withScan}
+          label={signInHere.withScan}
           variant="quiet"
           onPress={() => {
             setMode('scan');
@@ -254,16 +265,17 @@ export function SignInScreen({
     );
   return (
     <Frame
-      kicker={managedCopyHere.signIn.kicker}
-      title={managedCopyHere.signIn.scanTitle}
-      sub={managedCopyHere.signIn.scanSub}
-      tip={managedCopyHere.signIn.scanTip}
+      kicker={signInHere.kicker}
+      title={signInHere.scanTitle}
+      sub={signInHere.scanSub}
+      tip={signInHere.scanTip}
       // The first screen: Dusty welcomes beside the tip, under the hero that shows how.
       tipFigure="welcome"
       hero={<PhoneHero />}
+      {...back}
     >
       <ScanButton
-        label={managedCopyHere.signIn.scan}
+        label={signInHere.scan}
         onPress={() => {
           setScanError(null);
           setScanning(true);
@@ -271,7 +283,7 @@ export function SignInScreen({
       />
       {onPasskey ? <PasskeyButton onPasskey={onPasskey} onError={setScanError} /> : null}
       <ErrorLine text={scanError} />
-      <Button label={managedCopyHere.signIn.withEmail} variant="quiet" onPress={toEmail} />
+      <Button label={signInHere.withEmail} variant="quiet" onPress={toEmail} />
       {communityPart}
       {scanner}
     </Frame>
@@ -280,16 +292,16 @@ export function SignInScreen({
 
 export function VerifyScreen({ error, onBack }: { error: string | null; onBack: () => void }) {
   const { rawLocale } = useI18n();
-  const managedCopyHere = managedCopy(rawLocale);
+  const signInHere = signInWords(rawLocale);
 
   return (
     <Frame
-      kicker={managedCopyHere.signIn.kicker}
-      title={error ? managedCopyHere.signIn.title : managedCopyHere.signIn.verifying}
+      kicker={signInHere.kicker}
+      title={error ? signInHere.title : signInHere.verifying}
       sub={error}
-      tip={managedCopyHere.signIn.tip}
+      tip={signInHere.tip}
     >
-      {error ? <Button label={managedCopyHere.signIn.again} variant="secondary" onPress={onBack} /> : null}
+      {error ? <Button label={signInHere.again} variant="secondary" onPress={onBack} /> : null}
     </Frame>
   );
 }

@@ -9,6 +9,7 @@ import { FINANCE_TODO_NL } from './messages/financeTodo';
 import { HOME_BOX_APP_NL } from './messages/homeBoxApp';
 import { HOME_WIDGET_NL } from './messages/homeWidget';
 import { MEMBERS_NL } from './messages/members';
+import { PRODUCT_NAV_NL } from './messages/productNav';
 import { SCREENS_NL } from './messages/screens';
 import { SETTINGS_NL } from './messages/settings';
 
@@ -23,6 +24,7 @@ export const NL = {
   ...FINANCE_INVOICES_NL,
   ...HOME_BOX_APP_NL,
   ...HOME_WIDGET_NL,
+  ...PRODUCT_NAV_NL,
   ...FINANCE_CHAT_NL,
   'language.saveFailed': 'De taal is niet opgeslagen. Probeer het opnieuw.',
   'language.needsUpdate':

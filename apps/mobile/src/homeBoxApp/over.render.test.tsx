@@ -1,16 +1,14 @@
 /**
- * A Home box's own pages over the place that opens them: from a page there they open over it, which stays drawn
- * under them; the open Whombat's place takes a link's too, and with none the app opens them by themselves.
+ * Whombat's way to Whombat Home: a home opened from a Whombat's page, a link or a tap opens Home's https link (the
+ * Home app where it is installed, else the browser); Whombat's own page stays drawn and no home's pages show in it.
  */
-import { act } from 'react-test-renderer';
-import { describe, expect, it, vi } from 'vitest';
+import { Linking } from 'react-native';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderOnPhone } from '../test/render';
 import { Text } from '../theme/Text';
 import { Button } from '../ui/primitives';
-import { HomePagesOver, homePagesOver, useOpenHomePages } from './over';
+import { homePagesOver, useOpenHomePages } from './over';
 
-const navigate = vi.fn();
-vi.mock('../navigation/hooks', () => ({ useAppNavigation: () => ({ navigate }) }));
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 
 function Place() {
@@ -23,59 +21,31 @@ function Place() {
   );
 }
 
-const pages = (start: { screen: string; box?: string }, back: () => void) => (
-  <>
-    <Text>{`Pages of ${start.box ?? 'add'}`}</Text>
-    <Button label="Back" onPress={back} />
-  </>
-);
+const opened = () => vi.mocked(Linking.openURL).mock.calls.map(([url]) => url);
 
-describe('a Home box’s pages over a place', () => {
-  it('open over the place, which stays under them, and back closes them', async () => {
-    const screen = await renderOnPhone(
-      <HomePagesOver pages={pages}>
-        <Place />
-      </HomePagesOver>,
-    );
-    await screen
-      .buttons()
-      .find((b) => b.label === 'Open Linden Lane')
-      ?.press();
-    expect(screen.texts()).toEqual(expect.arrayContaining(['The Whombat', 'Pages of box_linden']));
-    expect(navigate).not.toHaveBeenCalled();
-    await screen
-      .buttons()
-      .find((b) => b.label === 'Back')
-      ?.press();
-    expect(screen.texts()).not.toContain('Pages of box_linden');
-    await screen.unmount();
-  });
+describe('Whombat’s way to Whombat Home', () => {
+  afterEach(() => vi.restoreAllMocks());
 
-  it('take a link over the open Whombat; with none, the app opens them by themselves', async () => {
-    expect(homePagesOver.open({ screen: 'add' })).toBe(false);
-    const screen = await renderOnPhone(
-      <HomePagesOver app pages={pages}>
-        <Text>The Whombat</Text>
-      </HomePagesOver>,
-    );
-    await act(async () => {
-      expect(homePagesOver.open({ screen: 'box', box: 'box_linden' })).toBe(true);
-    });
-    expect(screen.texts()).toContain('Pages of box_linden');
-    // What a link or a tap opens in the Whombat shows: the pages close.
-    await act(async () => homePagesOver.close());
-    expect(screen.texts()).not.toContain('Pages of box_linden');
-    await screen.unmount();
-    expect(homePagesOver.open({ screen: 'add' })).toBe(false);
-  });
-
-  it('open in the demo world’s own navigator, which has no such place', async () => {
+  it('opens a home in Whombat Home, with the Whombat still shown', async () => {
+    vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
     const screen = await renderOnPhone(<Place />);
     await screen
       .buttons()
       .find((b) => b.label === 'Open Linden Lane')
       ?.press();
-    expect(navigate).toHaveBeenCalledWith('HomeBox', { box: 'box_linden' });
+    expect(opened()).toEqual([expect.stringMatching(/^https:\/\/[^/]+\/homebox\/box_linden$/)]);
+    expect(screen.texts()).toContain('The Whombat');
     await screen.unmount();
+  });
+
+  it('takes every link and tap for a home, and never puts an invite in the link', () => {
+    vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    expect(homePagesOver.open({ screen: 'add', invite: 'box.secret' })).toBe(true);
+    expect(homePagesOver.open({ screen: 'box', box: 'box_linden', page: 'settings' })).toBe(true);
+    homePagesOver.close();
+    const urls = opened();
+    expect(urls[0]).toMatch(/\/homebox$/);
+    expect(urls[1]).toMatch(/\/homebox\/box_linden\/settings$/);
+    expect(urls.join(' ')).not.toContain('secret');
   });
 });

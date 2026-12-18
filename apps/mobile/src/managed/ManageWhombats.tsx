@@ -3,15 +3,9 @@
  * (`AccountWhombats`): the account's Whombat Link and its older organization's list from control, and the Whombats this
  * phone keeps in both its registries (the account's, and the ones it joined with a link or its passkey). Without an
  * account (`JoinedWhombats`): the joined ones alone. A Whombat opens through the registry that keeps it; one this phone
- * isn't let in to yet is let in first (its pairing, its setup, or at its own address).
+ * isn't let in to yet is let in first (its pairing, its setup, or at its own address). Homes are Whombat Home's: this
+ * page keeps nothing of them and opens none (docs/decisions/product-apps.md).
  */
-import { homeBoxEntries } from '@whombat/client/home-box/v2';
-import {
-  type HomeAppApi,
-  type OwnHomeBox,
-  ownHomeBoxOfLinked,
-  ownLinkHostOf,
-} from '@whombat/client/home-box-app';
 import {
   type ApplianceRegistry,
   type ApplianceSummary,
@@ -23,11 +17,8 @@ import {
   type KnownAppliance,
   knownFor,
   type LinkAccount,
-  type LinkedBox,
   linkAccountErrorText,
-  linkBoxClaimUrl,
   linkNotice,
-  linkWhombatLine,
   type NearbyClaimStep,
   nearbyClaimStep,
   PasskeyCancelled,
@@ -37,21 +28,14 @@ import {
   whombatLinkText,
   type YourKeyHint,
 } from '@whombat/client/managed';
-import type { HeldHomeSession } from '@whombat/client/managed/react';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Linking } from 'react-native';
 import { WhombatLive } from '../../modules/whombat-live';
-import { holdHomeBox } from '../homeBoxApp/held';
-import type { HomeOnlyStart } from '../homeBoxApp/homeOnly';
-import { nativeHomeDevice } from '../homeBoxApp/native';
-import { forgetHomePhonePush } from '../homeBoxApp/notify';
-import { connectHomeBox } from '../homeBoxApp/scope';
 import { useI18n } from '../i18n';
 import { type BoxAddress, COMMUNITY_ORG, readBoxAddress } from './community';
 import { connectJoinedAppliance, connectManagedAppliance } from './connectAppliance';
 import { managedCopy } from './copy';
 import type { EndpointKey, ManagedEnvironment } from './env';
-import { HomeOnlyPages } from './HomeOnlyPages';
 import { ManageWhombatsScreen } from './ManageWhombatsScreen';
 import { MobileDirectEnroll, type MobileDirectEnrollIntent } from './MobileDirectEnroll';
 import { openAllWithMobilePasskey } from './MobilePersonalSignIn';
@@ -83,41 +67,6 @@ export function forgetOnPhone(registry: ApplianceRegistry, device: string): void
 
 const isJoined = (k: KnownAppliance) => k.orgId === COMMUNITY_ORG;
 
-/**
- * Manage's session to a home this phone keeps: the same one its pages share when they open over Manage, trying the
- * ways this phone's record of it lists at each try (its home network, then its own Link).
- */
-export function holdPhoneHome(home: OwnHomeBox, locale: () => string): HeldHomeSession {
-  const device = nativeHomeDevice();
-  const latest = {
-    get current() {
-      const now = device.own.list().find((b) => b.box === home.box) ?? home;
-      return { entry: homeBoxEntries({ own: [now], app: 'phone' })[0] ?? null, locale: locale() };
-    },
-  };
-  const held = holdHomeBox(home.box, () => connectHomeBox(home.box, device, latest));
-  return { connection: held.connection, release: () => held.release() };
-}
-
-/** What forgetting a home stops on this phone besides its record, as the home's own Forget does. */
-export async function tidyPhoneHome(box: string, api: HomeAppApi | null): Promise<void> {
-  void WhombatLive.clearHomeWidget(box).catch(() => {});
-  // Who's home stops going to it too (loaded only now: it brings in the phone's location).
-  void (require('../homePresence/runtime') as typeof import('../homePresence/runtime'))
-    .homeGeofence()
-    .stop(box)
-    .catch(() => {});
-  await forgetHomePhonePush(nativeHomeDevice().push, api, box);
-}
-
-/** The phone's own ways for Manage's homes, in the app's language. */
-function usePhoneHomes(locale: string) {
-  const latest = useRef(locale);
-  latest.current = locale;
-  const holdHome = useCallback((home: OwnHomeBox) => holdPhoneHome(home, () => latest.current), []);
-  return { holdHome, tidyHome: tidyPhoneHome };
-}
-
 export function AccountWhombats({
   env,
   keyPair,
@@ -129,7 +78,6 @@ export function AccountWhombats({
   note,
   onOpenDirectory,
   onOpenKnown,
-  onOpenHome,
   onMigrate,
   onForgotten,
   onClaim,
@@ -151,8 +99,6 @@ export function AccountWhombats({
   onOpenDirectory: (appliance: ApplianceSummary, path?: string) => void;
   /** A Whombat the account's registry keeps: opened, or its pairing. */
   onOpenKnown: (known: KnownAppliance, path?: string) => void;
-  /** Opens a Whombat Home box's own pages (or Add a Whombat Home). */
-  onOpenHome?: (start: HomeOnlyStart) => void;
   /** Opens the guided 4-step passkey setup / migration wizard. */
   onMigrate?: () => void;
   onForgotten: () => void;
@@ -162,7 +108,6 @@ export function AccountWhombats({
   onSignOut: () => void;
 }) {
   const { rawLocale } = useI18n();
-  const phoneHomes = usePhoneHomes(rawLocale);
   const [account, setAccount] = useState<LinkAccount | null | 'error'>(null);
   const [hosted, setHosted] = useState<ApplianceSummary[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -176,7 +121,6 @@ export function AccountWhombats({
   const [personalResult, setPersonalResult] = useState<{
     result: PersonalSignIn;
     open: string | null;
-    homes: string[];
   } | null>(null);
   const [inlineEnroll, setInlineEnroll] = useState<MobileDirectEnrollIntent | null>(null);
   const [, bump] = useState(0);
@@ -187,11 +131,6 @@ export function AccountWhombats({
     },
     [],
   );
-
-  const ownStore = nativeHomeDevice().own;
-  const subscribeOwn = useCallback((listener: () => void) => ownStore.subscribe(listener), [ownStore]);
-  const readOwn = useCallback(() => ownStore.list(), [ownStore]);
-  const ownList = useSyncExternalStore(subscribeOwn, readOwn, readOwn);
 
   const unreachable = managedCopy(rawLocale).signIn.unreachable;
   const load = useCallback(async () => {
@@ -223,53 +162,29 @@ export function AccountWhombats({
   };
 
   const linked = account && account !== 'error' ? account : null;
-  // A Home box found by its address alone keeps its device id from now on, so it is still found after a rename.
-  useEffect(() => {
-    if (!linked) return;
-    for (const box of linked.boxes) {
-      if (box.kind !== 'homebox') continue;
-      const rec = ownHomeBoxOfLinked(ownList, box);
-      const host = ownLinkHostOf(box.host);
-      if (rec && (!rec.device || (host && rec.host !== host))) {
-        ownStore.put({ ...rec, device: box.device, ...(host ? { host } : {}) });
-      }
-    }
-  }, [linked, ownList, ownStore]);
 
   const known = [...registry.list(), ...joined.registry.list()];
   const enrolledList = known.filter((k) => k.enrolled);
   const registryOf = (k: KnownAppliance) => (isJoined(k) ? joined.registry : registry);
 
-  const homeKeyOf = useCallback((box: LinkedBox) => ownHomeBoxOfLinked(ownList, box)?.box ?? null, [ownList]);
-  const linkBoxes = linked?.boxes ?? [];
+  // The account's Link lists homes too: they are Whombat Home's, so the passkey here opens Whombats only.
+  const linkBoxes = useMemo(() => (linked?.boxes ?? []).filter((b) => b.kind !== 'homebox'), [linked]);
   const hasUnenrolledLinkBox =
-    Boolean(PASSKEYS) &&
-    linkBoxes.some((b) =>
-      b.kind === 'homebox'
-        ? !homeKeyOf(b) && !linkBoxClaimUrl(b) && linkWhombatLine(b).opens
-        : !knownFor(enrolledList, b.device, b.host),
-    );
-  const hasEnrolledHere = enrolledList.length > 0 || ownList.length > 0;
+    Boolean(PASSKEYS) && linkBoxes.some((b) => !knownFor(enrolledList, b.device, b.host));
+  const hasEnrolledHere = enrolledList.length > 0;
   const needsMigration =
     Boolean(onMigrate && PASSKEYS && linkBoxes.length > 0 && yourKey === null) &&
     (hasUnenrolledLinkBox || hasEnrolledHere);
   const firstPasskey = needsMigration && accountPasskeys === 0 && !hasEnrolledHere;
 
   const enterUnlocked = useCallback(
-    (openDevice: string | null, homes: readonly string[]) => {
-      if (openDevice) {
-        const k = registry.get(openDevice);
-        if (k) {
-          joined.registry.setLastUsed(null);
-          onOpenKnown(k);
-          return;
-        }
-      }
-      if (homes[0] && onOpenHome) {
-        onOpenHome({ screen: 'box', box: homes[0] });
-      }
+    (openDevice: string | null) => {
+      const k = openDevice ? registry.get(openDevice) : undefined;
+      if (!k) return;
+      joined.registry.setLastUsed(null);
+      onOpenKnown(k);
     },
-    [joined.registry, onOpenHome, onOpenKnown, registry],
+    [joined.registry, onOpenKnown, registry],
   );
 
   const runOpenAll = useCallback(async () => {
@@ -291,9 +206,9 @@ export function AccountWhombats({
       if (!live.current) return;
       bump((n) => n + 1);
       if (kept.needsResult) {
-        setPersonalResult({ result, open: kept.open, homes: kept.homes });
+        setPersonalResult({ result, open: kept.open });
       } else {
-        enterUnlocked(kept.open, kept.homes);
+        enterUnlocked(kept.open);
       }
     } catch (error) {
       if (!live.current) return;
@@ -311,8 +226,8 @@ export function AccountWhombats({
   // Nothing to list at all: look for a Whombat on this network first, and claim it straight away when there is one.
   // Once per visit; what was found goes to the claim, so it doesn't ask again.
   const lookedNearby = useRef(false);
-  // A person with homes on this phone has something to list: the page doesn't go looking for a Whombat to claim.
-  const empty = nothingToList(linked, hosted, known) && ownList.length === 0;
+  // A person whose Link lists homes has something there already: the page doesn't go looking for a Whombat to claim.
+  const empty = nothingToList(linked, hosted, known);
   useEffect(() => {
     if (!empty || lookedNearby.current) return;
     lookedNearby.current = true;
@@ -336,14 +251,6 @@ export function AccountWhombats({
       : (note ?? (OFFER_LINK && linked ? linkNotice(linked, undefined, rawLocale) : null));
 
   const open = (way: NonNullable<RowOpenWay>, path?: string) => {
-    if (way.kind === 'home') {
-      onOpenHome?.({ screen: 'box', box: way.box });
-      return;
-    }
-    if (way.kind === 'claimHome') {
-      onOpenHome?.({ screen: 'add' });
-      return;
-    }
     if (way.kind === 'unlock') return;
     if (way.kind === 'address') {
       const address = readBoxAddress(way.host);
@@ -384,13 +291,11 @@ export function AccountWhombats({
   }
 
   if (personalResult) {
-    const { result, open: openDevice, homes: openedHomes } = personalResult;
+    const { result, open: openDevice } = personalResult;
     const summary = personalSignInSummary(result.outcomes, rawLocale);
     const nameOf = (peer: string) =>
-      registry.list().find((a) => a.peerId === peer)?.name ??
-      registry.get(peer)?.name ??
-      ownStore.list().find((b) => b.box === peer)?.name;
-    const canContinue = Boolean(openDevice || (openedHomes[0] && onOpenHome));
+      registry.list().find((a) => a.peerId === peer)?.name ?? registry.get(peer)?.name;
+    const canContinue = Boolean(openDevice);
     return (
       <YourPasskeyResultScreen
         title={summary.title}
@@ -400,7 +305,7 @@ export function AccountWhombats({
           canContinue
             ? () => {
                 setPersonalResult(null);
-                enterUnlocked(openDevice, openedHomes);
+                enterUnlocked(openDevice);
               }
             : null
         }
@@ -461,8 +366,6 @@ export function AccountWhombats({
         }
       }}
       onAdd={() => onClaim(null)}
-      ownHomes={ownStore}
-      {...phoneHomes}
       needsMigration={needsMigration}
       firstPasskey={firstPasskey}
       {...(onMigrate && { onMigrate })}
@@ -477,13 +380,6 @@ export function AccountWhombats({
         if (!row.host) return;
         setInlineEnroll({ device: row.device, host: row.host, name: row.name, way });
       }}
-      {...(onOpenHome && {
-        onOpenHomeBox: (box, page) => onOpenHome({ screen: 'box', box, ...(page && { page }) }),
-        onClaimHome: () => onOpenHome({ screen: 'add' }),
-      })}
-      homePages={(start, back) => (
-        <HomeOnlyPages start={start} control={env.control} name={cloud.account.name ?? null} onBack={back} />
-      )}
       you={{
         email: cloud.account.email,
         name: cloud.account.name ?? null,
@@ -512,8 +408,6 @@ export function JoinedWhombats({
   onBack: () => void;
 }) {
   const [, bump] = useState(0);
-  const { rawLocale } = useI18n();
-  const phoneHomes = usePhoneHomes(rawLocale);
   const { registry } = joined;
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -546,9 +440,6 @@ export function JoinedWhombats({
       }}
       onAdd={joined.join}
       onSignIn={onSignIn}
-      ownHomes={nativeHomeDevice().own}
-      {...phoneHomes}
-      homePages={(start, back) => <HomeOnlyPages start={start} control={null} name={null} onBack={back} />}
     />
   );
 }
