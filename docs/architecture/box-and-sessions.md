@@ -99,6 +99,23 @@ code pairing is off, and the person links it to their account with a code
 a full set with the person's own passkeys (below; never a member's). The certificate watch judges every served host; Cloudflare's two certificates for `*.whombat.app`
 (`OWN_ADDRESS_ZONE_CERTIFICATES`) are known, not foreign, within their dates.
 
+**Open route** ([open-route.md](../decisions/open-route.md)): a client reaches the box through the relay by its PeerId,
+without a ticket. The relay client declares `open` in its control hello only while its ticket's `pid` is the box's own
+PeerId and the owner lets visitors in at the address (`OwnAddressService.takesOpen`); when either stops it says hello
+anew without it and ends the open streams it holds. An open stream arrives as an `incoming` or a standby `ready` with
+`open`, the visitor's address (`src`) and the page's origin as the relay checked it (none for a native app). It takes a
+`web` slot of the door's budget and goes to the door's listener (`DirectListener.acceptOpen`), which counts it in the same
+per-address sockets, upgrade rate and handshakes, lets in only a native app or the hosted app's origin, and starts the
+session as a door session (`network: 'door'`, `door: 'open'`, `tls: false`) with no TLS and no HTTP upgrade. From there
+every rule of the door applies unchanged: the places for unenrolled devices and their per-address share (one set for both
+ways), the claim link in the hello, the claim on an A3 box's own page, pairing off. It arrived at no host, so box
+passkeys use the current host and no page origin makes it the box's own page. While the box declares `open`, the
+welcome names the relay worker to use (`openRelay`, session minor 143, `wss://` only) and device links and invitations
+open on `https://app.whombat.com/` with the same fragment (`localLinkFor({hosted: true})`); the screen's claim link stays
+at the own address. The runtime counts sessions per way in (local network, Tailscale, door, open route, relay) and per
+app build in memory (`session/route-counts.ts`), logs them once a day and answers them at the root socket's
+`GET /sessions/routes`, with no addresses, PeerIds or accounts.
+
 - **Enrolment** (`managed/trust.ts`, the service in `managed/trust-*.ts`): a session's endpoint key is enrolled to one
   account: the owner's, the one that claimed the box, or a member's (below). A device gets in through the claim (a CPace exchange bound to both Noise keys, with the console's
   code; on a box without a secure address the phone app makes it at the box's address on its local network). On the

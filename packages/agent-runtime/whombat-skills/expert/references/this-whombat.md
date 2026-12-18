@@ -21,6 +21,9 @@ Whombat Team.
   to 3 Whombats or Home boxes, €1.50 a month for each one more (€40 and €15 a year). The pages show control's price.
   An account that subscribed earlier keeps its earlier price while it has one Whombat, and the account page says so.
   “Reach my Whombat’s page from anywhere” off means only the apps, the home network and Tailscale reach it.
+  Away from home, devices can also reach it through Whombat’s relay, which finds the box by its id instead of its own
+  `<name>.whombat.app` address; it is end-to-end encrypted like every way in, lets in no more than that address does,
+  and the same switch turns it off. While it is on, new device links and invitations open on app.whombat.com.
 - Email: through Whombat Link, or through the person’s own mail server (Email under Network and access).
 - Updates: it looks for a newer version every hour. Production gets tested versions; Beta gets new ones first.
   “Ask before updating” makes each update wait for the owner’s yes. “When to update” sets the hours it may install.
