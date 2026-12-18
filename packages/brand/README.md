@@ -32,7 +32,9 @@ pnpm --filter @whombat/brand export-icons
 writes `apps/web/public` (favicon.ico/.svg, apple-touch-icon, icon-192/512 + manifest.webmanifest, badge-96 for
 web push, the Open Graph image) and `apps/mobile/assets` (icon, adaptive-icon, splash-icon(-dark),
 notification-icon) plus the Android status-bar vector of `modules/whombat-live`. It also renders the Android widget marks,
-Home notification icons, inline mail logo and both sets of downloads on `/brand` with Playwright’s Chromium.
+Home’s status-bar vector, inline mail logo and both sets of downloads on `/brand` with Playwright’s Chromium.
+`pnpm --filter @whombat/brand export-home-icons` writes the Whombat Home app’s own icons (`src/homeIcon.ts`, `home-*`
+files): its iPhone, Android and web install icons, splash and alert badge.
 The appliance console takes the brand source through `appliance/console/ui/scripts/vendor-app.sh`.
 Whombat Home keeps the paper horizontal logo and small icon in `services/installer/ui/brand.ts`.
 
