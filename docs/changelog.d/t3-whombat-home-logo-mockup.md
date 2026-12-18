@@ -1,0 +1,1 @@
+- Whombat has a new wombat face and Whombat Home has a matching house, with larger symbols on the app icons.

@@ -338,7 +338,7 @@ async function showManaged(payload) {
     renotify: false,
     data: { path: `/?${query}` },
     icon,
-    badge: '/badge-96.png',
+    badge: home ? '/home-badge-96.png' : '/badge-96.png',
   });
   // The open pages count what waits on each box from what shows: something new does.
   if (from) {

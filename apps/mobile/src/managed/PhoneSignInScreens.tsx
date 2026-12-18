@@ -4,7 +4,7 @@
  * let this phone in” → “Confirm on your computer”). Thin: what happens and when is `phoneSignIn.ts`.
  */
 
-import { SYMBOL_SMALL_PATH, SYMBOL_TRANSFORM } from '@whombat/brand';
+import { SYMBOL_HEIGHT, SYMBOL_SMALL_PATH, SYMBOL_TRANSFORM, SYMBOL_WIDTH } from '@whombat/brand';
 import {
   type LocalLinkParts,
   type PhoneSignInLink,
@@ -110,7 +110,7 @@ export function PhoneHero() {
   // The phone's viewfinder: 40 × 40 at (226, 92).
   const lineY = sweep.interpolate({ inputRange: [0, 1], outputRange: [96, 128] });
   const qr = { x: 104, y: 44, size: 63 };
-  const mark = 20 / 114;
+  const mark = 20 / SYMBOL_WIDTH;
   return (
     <View
       accessibilityElementsHidden
@@ -129,9 +129,11 @@ export function PhoneHero() {
         <G transform={`translate(${qr.x} ${qr.y}) scale(${qr.size / 21})`}>
           <Path d={QR_PATH} fill={c.ink} />
         </G>
-        <G transform={`translate(${qr.x + qr.size / 2 - 10} ${qr.y + qr.size / 2 - 8}) scale(${mark})`}>
+        <G
+          transform={`translate(${qr.x + qr.size / 2 - 10} ${qr.y + qr.size / 2 - (SYMBOL_HEIGHT * mark) / 2}) scale(${mark})`}
+        >
           <G transform={SYMBOL_TRANSFORM}>
-            <Path d={SYMBOL_SMALL_PATH} fill={c.logo} />
+            <Path d={SYMBOL_SMALL_PATH} fillRule="evenodd" fill={c.logo} />
           </G>
         </G>
         <Path d="M36 146 H234 L226 154 H44 Z" fill={c.line2} />

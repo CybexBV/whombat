@@ -10,6 +10,7 @@
  */
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, Outlet, useParams, useRouterState } from '@tanstack/react-router';
+import { WhombatLogo } from '@whombat/brand/logo';
 import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
 import {
   fillWords,
@@ -88,6 +89,16 @@ export function HomeBoxShell() {
     if (hub && services.managed?.unified) hub.open(box, rest);
     else window.dispatchEvent(new Event('whombat:navigate'));
   }, [handOver, hub, box, pathname, services.managed]);
+
+  useEffect(() => {
+    if (handOver || typeof document === 'undefined') return;
+    const icon = document.createElement('link');
+    icon.rel = 'icon';
+    icon.type = 'image/svg+xml';
+    icon.href = '/home-favicon.svg';
+    document.head.append(icon);
+    return () => icon.remove();
+  }, [handOver]);
 
   const connection = useMemo(() => (hub && entry ? hub.connection(entry.box) : null), [hub, entry]);
   const name = entry ? homeBoxName(entry) : w.nav.home;
@@ -513,7 +524,7 @@ function Notice({
     <div className={styles.notice} data-home-connection={tone}>
       <div className={styles.noticeCard} role={tone === 'bad' ? 'alert' : 'status'}>
         <span className={styles.noticeMark} aria-hidden="true">
-          <Icon icon={House} size={22} />
+          <WhombatLogo product="home" height={22} />
         </span>
         <p className={styles.noticeLine}>{line}</p>
         {detail ? <p className={styles.noticeDetail}>{detail}</p> : null}

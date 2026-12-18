@@ -2,14 +2,15 @@
  * Only the Whombat logo: its geometry and `<WhombatLogo>`, without the other marks (`@whombat/brand/react` has those
  * too). Boot, loading and sign-in screens import this, so the first page doesn't carry every connection's logo.
  */
-import { type CSSProperties, type ReactElement, useId, useMemo } from 'react';
-import { buildLogo, type LogoVariant } from './logoShapes.js';
+import { type CSSProperties, type ReactElement, useMemo } from 'react';
+import { buildLogo, type LogoProduct, type LogoVariant } from './logoShapes.js';
 import { renderNode } from './renderNode.js';
 
 export * from './logoShapes.js';
 
 export interface WhombatLogoProps {
-  /** `symbol` (the face, default) or `lockup` (face + wordmark). */
+  product?: LogoProduct;
+  /** `symbol` (default) or `lockup` (symbol + wordmark). */
   variant?: LogoVariant;
   /** Height in px; the width follows. At 32 px and below the small symbol is drawn. */
   height: number;
@@ -24,20 +25,21 @@ export interface WhombatLogoProps {
  * forbid other colors, so there is no color prop.
  */
 export function WhombatLogo({
+  product = 'whombat',
   variant = 'symbol',
   height,
   label,
   className,
   style,
 }: WhombatLogoProps): ReactElement {
-  const id = useId().replace(/[^A-Za-z0-9_-]/g, '');
   const tree = useMemo(
-    () => buildLogo({ variant, height, color: 'currentColor', idPrefix: `wl${id}` }),
-    [variant, height, id],
+    () => buildLogo({ product, variant, height, color: 'currentColor' }),
+    [product, variant, height],
   );
   const a11y = label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true };
   return renderNode(tree, {
     'data-logo': variant,
+    'data-product': product,
     focusable: 'false',
     className,
     style: { display: 'block', flex: 'none', ...style, color: 'var(--logo)' },

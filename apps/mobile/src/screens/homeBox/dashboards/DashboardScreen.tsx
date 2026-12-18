@@ -371,7 +371,7 @@ function Dashboard({
             <View>
               {lifted ? (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <WhombatLogo height={25} />
+                  <WhombatLogo product="home" height={25} />
                   <View style={{ flex: 1 }}>
                     <DashboardName here={here} view={view} o={o} navigation={navigation} />
                     {!greeting ? (

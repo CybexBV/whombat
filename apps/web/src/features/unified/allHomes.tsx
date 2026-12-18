@@ -3,6 +3,8 @@
  * is on is read over the person's own sealed session to it, and its problems become at most one row per kind, drawn
  * in the Inbox's row look with the home's house and name first on its line. A row opens the home's page for it.
  */
+
+import { WhombatLogo } from '@whombat/brand/logo';
 import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
 import { homeBoxName, homeBoxPath } from '@whombat/client/home-box-app';
 import {
@@ -12,7 +14,7 @@ import {
   homeInboxRows,
   watchHomeHealth,
 } from '@whombat/client/unified';
-import { HardDrive, House, Pause, TriangleAlert, UserPlus } from 'lucide-react';
+import { HardDrive, Pause, TriangleAlert, UserPlus } from 'lucide-react';
 import { type MouseEvent, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -144,11 +146,11 @@ export function HomeInboxRowView({ row }: { row: HomeInboxRow }) {
   );
 }
 
-/** The home a row belongs to: its house in Home's wood tone and its name, where a Whombat's dot and name sit. */
+/** The home a row belongs to: its house and its name, where a Whombat's dot and name sit. */
 export function HomeTag({ name }: { name: string }) {
   return (
     <span className={unifiedStyles.tag} data-home-tag="">
-      <Icon icon={House} size={12} className={own.house} />
+      <WhombatLogo product="home" height={10} />
       {name}
     </span>
   );
