@@ -26,6 +26,11 @@ export const NL_MOBILE_HOME = {
   'mobileHome.signIn.qrLabel': 'QR-code die je telefoon bij Whombat Home inlogt',
   'mobileHome.signIn.doneBodyApp': 'Ga verder in Whombat Home op je telefoon. Elk huis laat hem daar binnen.',
   'mobileHome.download.name': 'Whombat Home voor Android',
+  'mobileHome.beta.tag': 'Bèta',
+  'mobileHome.beta.meta': 'Bèta {version} · {size}',
+  'mobileHome.beta.button': 'De bèta downloaden',
+  'mobileHome.beta.note':
+    'Van de Android-app is tot nu toe alleen een bèta uit: een testversie die nog kan veranderen. Download hem alleen als je hem nu al wilt proberen.',
   'mobileHome.iphone.name': 'Whombat Home op iPhone',
   'mobileHome.iphone.web':
     'Nog geen iPhone-app. Open {address} in Safari, tik op Deel en dan op Zet op beginscherm.',

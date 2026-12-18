@@ -647,6 +647,8 @@ interface WorldState {
   releaseSummaries?: Record<string, string>;
   /** A missing override uses the app's fixture. Null means it has no published build. */
   androidApks?: Partial<Record<AppProduct, AndroidDownload | null>>;
+  /** Builds only Beta has, per app; asking Beta without one answers Production's, like control. */
+  androidBetaApks?: Partial<Record<AppProduct, AndroidDownload | null>>;
   /** A directory that lies (AP-64): the content PeerId control reports instead of the box's own. */
   lies?: Record<string, string>;
   /**
@@ -1151,8 +1153,8 @@ export interface FakeFaults {
   checkoutLag(ms: number): void;
   /** This Whombat already had a free trial in another org (BL-17). */
   trialUsed(device: string): void;
-  /** The APK control hands out from now on (CT-191); null: none published. */
-  androidDownload(value: AndroidDownload | null, app?: AppProduct): void;
+  /** The APK control hands out from now on (CT-191); null: none published. `beta`: the build only Beta has. */
+  androidDownload(value: AndroidDownload | null, app?: AppProduct, channel?: 'production' | 'beta'): void;
   /** Every phone sign-in handoff this page made (CT-190), oldest first. */
   phoneHandoffs(): { handoffId: string; state: PhoneHandoffView['state'] }[];
   /**
@@ -4825,13 +4827,14 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       h.state = report.kind === 'pairing' ? 'ready' : 'done';
       await later(null);
     },
-    async androidDownload(_channel, options) {
+    async androidDownload(channel, options) {
       guard();
       const app = appProductOf(options?.app);
       const override = state.androidApks?.[app];
-      return later(
-        override === undefined ? { ...fixtureDownload(app), app } : androidDownloadFor(app, override),
-      );
+      const production =
+        override === undefined ? { ...fixtureDownload(app), app } : androidDownloadFor(app, override);
+      const beta = channel === 'beta' ? androidDownloadFor(app, state.androidBetaApks?.[app] ?? null) : null;
+      return later(beta ?? production);
     },
     async releaseSummary(release) {
       guard();
@@ -5433,9 +5436,9 @@ export async function createFakeWorld(): Promise<FakeWorld> {
         state.trialUsed = [...(state.trialUsed ?? []), device];
         save();
       },
-      androidDownload(value, app = appProductOf(value?.app)) {
-        state.androidApks ??= {};
-        state.androidApks[app] = value;
+      androidDownload(value, app = appProductOf(value?.app), channel = 'production') {
+        if (channel === 'beta') state.androidBetaApks = { ...state.androidBetaApks, [app]: value };
+        else state.androidApks = { ...state.androidApks, [app]: value };
         save();
       },
       phoneHandoffs: () => [...handoffs.values()].map((h) => ({ handoffId: h.handoffId, state: h.state })),

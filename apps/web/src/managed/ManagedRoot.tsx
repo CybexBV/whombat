@@ -84,6 +84,7 @@ import {
   openedFromHome,
   withFromHome,
 } from '../features/homeBoxApp/homeOnlyPath';
+import { controlAndroidDownload } from '../features/mobile/androidDownload';
 import { isAllPath } from '../features/unified/allContext';
 import { PASSKEY_COPY } from '../i18n/clientWords/managed';
 import { COPY, connectingTitle, finishingText } from '../i18n/managed';
@@ -475,8 +476,8 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   }, [env, navigate]);
 
   // The Android APK, public (CT-191): the phone sign-in link's landing offers it too. Whombat Home has its own app.
-  const loadAndroid = useCallback(() => env.control.androidDownload(), [env]);
-  const loadHomeAndroid = useCallback(() => env.control.androidDownload(undefined, { app: 'home' }), [env]);
+  const loadAndroid = useMemo(() => controlAndroidDownload(env.control, 'whombat'), [env]);
+  const loadHomeAndroid = useMemo(() => controlAndroidDownload(env.control, 'home'), [env]);
 
   // What's new opened as a page of its own (the phone's link, an address typed in). Inside the app the router shows it
   // in the shell, and going back and forward there must never close the app for it.

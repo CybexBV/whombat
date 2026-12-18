@@ -24,6 +24,11 @@ export const EN_MOBILE_HOME = {
   'mobileHome.signIn.qrLabel': 'QR code that signs your phone in to Whombat Home',
   'mobileHome.signIn.doneBodyApp': 'Carry on in Whombat Home on your phone. Each home lets it in there.',
   'mobileHome.download.name': 'Whombat Home for Android',
+  'mobileHome.beta.tag': 'Beta',
+  'mobileHome.beta.meta': 'Beta {version} · {size}',
+  'mobileHome.beta.button': 'Download the Beta',
+  'mobileHome.beta.note':
+    'Only a Beta of the Android app is out so far: a test version that can still change. Download it only if you want to try it now.',
   'mobileHome.iphone.name': 'Whombat Home on iPhone',
   'mobileHome.iphone.web': 'No iPhone app yet. Open {address} in Safari, tap Share, then Add to Home Screen.',
   'mobileHome.iphone.open': 'Open Whombat Home',

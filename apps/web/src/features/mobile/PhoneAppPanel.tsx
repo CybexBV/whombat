@@ -7,8 +7,9 @@ import { createLink } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import { useAppServices } from '../../app/providers';
 import { ButtonLink } from '../../components/Button';
+import { controlAndroidDownload, type DownloadLoader } from './androidDownload';
 import { MOBILE_TEXT } from './copy';
-import { type DownloadLoader, useAndroidDownload } from './DownloadCard';
+import { useAndroidDownload } from './DownloadCard';
 import { PhoneAppBody } from './MobilePage';
 import styles from './mobile.module.css';
 import type { AppProduct } from './product';
@@ -44,9 +45,7 @@ export function usePhoneAppSources(app: AppProduct = 'whombat'): {
   const loadDownload = useMemo<DownloadLoader>(
     () =>
       control
-        ? app === 'home'
-          ? () => control.androidDownload(undefined, { app: 'home' })
-          : () => control.androidDownload()
+        ? controlAndroidDownload(control, app)
         : fixtures
           ? () => Promise.resolve(fixtureDownload(app))
           : boxAndroidDownload,

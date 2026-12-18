@@ -511,6 +511,14 @@
   font: var(--type-name);
 }
 
+/* A Beta build's name and its tag, side by side (onto two lines when narrow). */
+.downloadNameLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
 .downloadMeta {
   color: var(--mut);
   font: var(--type-mono-meta);
@@ -538,6 +546,11 @@
   color: var(--mut);
   font: var(--type-meta);
   line-height: 1.5;
+}
+
+/* What a Beta build is, before what Android asks: read first. */
+.downloadBeta {
+  color: var(--ink2);
 }
 
 /* The `/auth/phone` landing ---------------------------------------------------------------------------------- */
