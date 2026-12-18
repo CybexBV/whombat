@@ -9,6 +9,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { type CDPSession, expect, type Page, test } from '@playwright/test';
+import { hostedPasskeyBox } from './hostedPasskeyBox';
 import { claimAndSaveKit, fake, fresh, signIn } from './support';
 
 const SHOTS = process.env.RH_SHOTS ?? '';
@@ -141,6 +142,7 @@ test('a customer box: a passkey confirms it, the help code, and Look stops at wh
 }) => {
   test.setTimeout(120_000);
   const c = await setup(page);
+  await hostedPasskeyBox(page, c.device);
   await authenticator(page);
   await page.goto('/settings?tab=security');
   const passkeys = page.getByRole('region', { name: 'PASSKEYS' });

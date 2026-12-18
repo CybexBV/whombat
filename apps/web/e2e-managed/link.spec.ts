@@ -57,7 +57,10 @@ test('signed out, the box’s code and an email: the link comes back to /link, w
   await expect(page.getByText(/Whombat Link · Free month · until /)).toBeVisible();
   const row = page.locator('[data-link-state="on"]');
   await expect(row).toContainText('Home');
-  await expect(row).toContainText('calm-otter-reef.whombat.app');
+  await expect(row.getByRole('button', { name: 'Unlock Home' })).toBeVisible();
+  await expect(row).not.toContainText('calm-otter-reef.whombat.app');
+  await row.getByRole('button', { name: 'More for Home' }).click();
+  await expect(row.getByRole('link')).toHaveAttribute('href', 'https://calm-otter-reef.whombat.app/#passkey');
   // The account's Link org is in the session now; it is never the hosted list's organization.
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Your Whombat', exact: true })).toBeVisible();

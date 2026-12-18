@@ -66,7 +66,7 @@ describe('remote help over the session', () => {
   });
 
   it('hints a passkey only where one of the viewer’s confirms: a box passkey on its address, a hosted one elsewhere', async () => {
-    const HOST = 'maple-otter-river.box.whombat.test';
+    const HOST = 'maple-otter-river.whombat.app';
     const passkey = (id: string, rpId?: string) => ({
       id,
       name: 'iCloud Keychain',
@@ -87,16 +87,25 @@ describe('remote help over the session', () => {
       });
       return createSecureSession({ connector: appliance.connector });
     };
+    const personal = withPasskeys([passkey('cred_personal', 'app.whombat.com')]);
+    const own = withPasskeys([passkey('cred_own', 'whombat.app')]);
     const hosted = withPasskeys([passkey('cred_hosted')]);
     const box = withPasskeys([passkey('cred_box', HOST)]);
     try {
       // The hint reads the open session's account: a first request opens it.
       await Promise.all([sessionOps.passkeysList(hosted), sessionOps.passkeysList(box)]);
+      await Promise.all([sessionOps.passkeysList(personal), sessionOps.passkeysList(own)]);
+      expect(await remoteHelpApi(personal).hasPasskey()).toBe(true);
+      expect(await remoteHelpApi(personal, { boxHost: HOST }).hasPasskey()).toBe(false);
+      expect(await remoteHelpApi(own).hasPasskey()).toBe(false);
+      expect(await remoteHelpApi(own, { boxHost: HOST }).hasPasskey()).toBe(true);
       expect(await remoteHelpApi(hosted).hasPasskey()).toBe(true);
       expect(await remoteHelpApi(hosted, { boxHost: HOST }).hasPasskey()).toBe(false);
       expect(await remoteHelpApi(box).hasPasskey()).toBe(false);
       expect(await remoteHelpApi(box, { boxHost: HOST }).hasPasskey()).toBe(true);
     } finally {
+      personal.close();
+      own.close();
       hosted.close();
       box.close();
     }
