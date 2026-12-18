@@ -47,6 +47,7 @@ import { type CommandScope, CommandStopped, type EffectEnd, runInCommandScope } 
 import { ConnectionChangedError } from '../connections/call-target';
 import type { Tx } from '../db/client';
 import { binarySchema } from '../db/migrate';
+import type { EndpointPlatform } from '../db/schema/managed';
 import { DESK_SESSION_HANDLERS } from '../desk/ops';
 import type { ScreenSessions } from '../desk/screen-sessions';
 import type { DeskService } from '../desk/service';
@@ -112,6 +113,14 @@ import type { ManagedExplanation } from './ops';
 import { ownAddressFor } from './own-address/older-apps';
 import { OWN_ADDRESS_SESSION_HANDLERS } from './own-address/ops';
 import type { OwnAddressService } from './own-address/state';
+import {
+  isPasskeyCeremonyOp,
+  logPasskeyRefusal,
+  markPasskeyRefusalLogged,
+  type PasskeyCeremonyResponse,
+  type PasskeyRefusalReason,
+  wasPasskeyRefusalLogged,
+} from './passkey-refusal-log';
 import { PERSONAL_PASSKEY_SESSION_HANDLERS } from './personal-passkeys';
 import { feedbackIntakeGuard, managedPolicy, managedRefusal, passkeysUnavailableHere } from './policy';
 import type { ManagerPort } from './ports';
@@ -582,6 +591,8 @@ export class RequestControl {
    * unnecessary `JSON.parse` on cached read hits and single-flight joins.
    */
   rawJsonResult = false;
+  /** True when a passkey ceremony handler already emitted its structured refusal log for this request. */
+  passkeyRefusalLogged = false;
   constructor(
     readonly deadlineAt: Date | null,
     /** The session's own state (the connection's), for ops that keep some (`enroll.claim.begin`). */
@@ -636,6 +647,43 @@ export function errorOf(
     ...(extra.fields ? { fields: extra.fields } : {}),
     replayed: false,
   };
+}
+
+/** Extracts the WebAuthn response field from a passkey ceremony input for closed-set site/kind classification only. */
+function ceremonyResponseOf(input: unknown): PasskeyCeremonyResponse {
+  if (!input || typeof input !== 'object') return undefined;
+  const obj = input as { response?: unknown; passkey?: unknown };
+  const candidate = obj.response ?? obj.passkey;
+  if (!candidate || typeof candidate !== 'object') return undefined;
+  const inner = (candidate as { response?: unknown }).response;
+  if (!inner || typeof inner !== 'object') return undefined;
+  return candidate as PasskeyCeremonyResponse;
+}
+
+/** Extracts a valid endpoint platform from an unenrolled passkey request when the principal has no endpoint yet. */
+function ceremonyPlatformOf(input: unknown): EndpointPlatform | undefined {
+  if (!input || typeof input !== 'object') return undefined;
+  const platform = (input as { endpoint?: { platform?: unknown } }).endpoint?.platform;
+  if (
+    platform === 'ios' ||
+    platform === 'android' ||
+    platform === 'web' ||
+    platform === 'desktop' ||
+    platform === 'cli'
+  )
+    return platform;
+  return undefined;
+}
+
+/** Maps a dispatcher-level refusal of a passkey ceremony (before the handler ran) to a closed reason code. */
+function dispatcherPasskeyReason(answer: ErrorAnswer): PasskeyRefusalReason {
+  const detail = (answer.details as { code?: unknown } | undefined)?.code;
+  if (detail === 'passkeys_unavailable_here') return 'passkeys_unavailable_here';
+  if (detail === 'own_address_unavailable') return 'own_address_unavailable';
+  if (answer.code === 'rate_limited') return 'rate_limited';
+  if (answer.code === 'validation_failed') return 'validation_failed';
+  if (answer.code === 'unavailable') return 'draining_unavailable';
+  return 'not_allowed';
 }
 
 export function errorAnswer(err: unknown, services: Services): ErrorAnswer {
@@ -840,19 +888,28 @@ export class SessionDispatcher {
       answer = await this.#handle(principal, request, sink, control);
     } catch (err) {
       answer = errorAnswer(err, this.services);
+      if (wasPasskeyRefusalLogged(err)) markPasskeyRefusalLogged(answer);
     }
-    // Every refused passkey enrollment says why in the log (PK-D10): codes and fields only, no input.
-    if (request.op === 'enroll.passkey' && answer.type === 'error')
-      this.services.log.info(
-        {
-          code: answer.code,
-          detail: (answer.details as { code?: unknown } | undefined)?.code ?? null,
-          fields: answer.fields ? Object.keys(answer.fields) : null,
-          message: answer.message.slice(0, 200),
-          peer: principal.peerId.slice(-8),
-        },
-        'passkey: an enroll was refused',
-      );
+    // Every refused passkey ceremony logs exactly one structured, PII-free line; handlers log with full ceremony
+    // context and mark the error, so the dispatcher only logs early refusals (validation, rate limit, drain, channel).
+    if (
+      isPasskeyCeremonyOp(request.op) &&
+      answer.type === 'error' &&
+      !answer.replayed &&
+      !control.passkeyRefusalLogged &&
+      !wasPasskeyRefusalLogged(answer)
+    ) {
+      logPasskeyRefusal(this.services.log, {
+        op: request.op,
+        reason: dispatcherPasskeyReason(answer),
+        transport: control.session?.transport,
+        response: ceremonyResponseOf(request.input),
+        ownHosts: this.trust.ownAddress?.hosts(),
+        hostedOrigins: this.trust.personalPasskeys.hostedOrigins(),
+        relyingPartyRpId: this.trust.relyingParty()?.rpId,
+        platform: principal.endpoint?.platform ?? ceremonyPlatformOf(request.input),
+      });
+    }
     sink.result(answer);
   }
 
@@ -1011,6 +1068,9 @@ export class SessionDispatcher {
           result = await runInCommandScope(scope, () =>
             this.run(spec, principal, request.input, control.session),
           );
+          if (result.type === 'error' && wasPasskeyRefusalLogged(result)) {
+            control.passkeyRefusalLogged = true;
+          }
         } finally {
           scope.active = false;
         }
@@ -1244,7 +1304,9 @@ export class SessionDispatcher {
           details: { keyNeeded: body.keyNeeded, eventId: body.eventId },
         });
       }
-      return errorAnswer(err, this.services);
+      const answer = errorAnswer(err, this.services);
+      if (wasPasskeyRefusalLogged(err)) markPasskeyRefusalLogged(answer);
+      return answer;
     }
   }
 
@@ -1293,8 +1355,23 @@ export class SessionDispatcher {
     if (!handler) throw new ApiError('not_implemented', `${spec.op} isn’t available on this appliance yet.`);
     // A page the box serves can't run a passkey ceremony (direct-connection.md DC-11): say so rather than fail later.
     // A community box's passkeys work only on its Tailscale page while that has HTTPS (HE-S230).
-    if (PAGE_PASSKEY_OPS.has(spec.op) && !passkeysWorkHere(session?.transport, this.trust.relyingParty()))
-      throw passkeysUnavailableHere(this.trust.community);
+    if (PAGE_PASSKEY_OPS.has(spec.op) && !passkeysWorkHere(session?.transport, this.trust.relyingParty())) {
+      const err = passkeysUnavailableHere(this.trust.community);
+      if (isPasskeyCeremonyOp(spec.op)) {
+        logPasskeyRefusal(this.services.log, {
+          op: spec.op,
+          reason: 'passkeys_unavailable_here',
+          transport: session?.transport,
+          response: ceremonyResponseOf(input),
+          ownHosts: this.trust.ownAddress?.hosts(),
+          hostedOrigins: this.trust.personalPasskeys.hostedOrigins(),
+          relyingPartyRpId: this.trust.relyingParty()?.rpId,
+          platform: principal.endpoint?.platform ?? ceremonyPlatformOf(input),
+        });
+        markPasskeyRefusalLogged(err);
+      }
+      throw err;
+    }
     return handler(
       {
         principal,

@@ -165,6 +165,7 @@ decision gets a row in the section it belongs to.
 | ORT-13, ORT-14 | The door stays until nothing uses it, and nothing about who reaches a box through the open route is logged. (`open-route.md`) |
 | SPK-01…SPK-08 | One shared passkey signs in, opens every Whombat of the person and unlocks the backups. (`shared-passkey.md`) |
 | OPK-01…OPK-17 | Your own passkey under app.whombat.com (keeping whombat.app for older passkeys) opens every Whombat you own or joined; each checks it itself, and holds the backup key. (`one-passkey.md`) |
+| OPK-18 | Every refused passkey ceremony logs one structured line with closed-set site, passkey kind, route, op and reason, with no names, IDs, hosts or raw origins. (`one-passkey.md`) |
 | RH-* | **Remote help** is the person's to grant and stop; every step lands in their record. (`remote-help.md`) |
 | DK-101…DK-125 | The desk screen is a calm glance the person shapes. (`desk-display.md`) |
 | DK-126…DK-150 | Every screen is a grid of widgets the person arranges. (`desk-display.md`) |
@@ -554,6 +555,7 @@ decision gets a row in the section it belongs to.
 | HOM-148…HOM-152 | A Home box with its own Link sends its nightly sealed backup to Link Backup when no Whombat keeps it: newest 14 plus 8 weekly. (`home.md`) |
 | BKO-40…BKO-49 | One thing can be brought back from a backup without restoring the whole Whombat. (`backup-look.md`) |
 | BPK-15…BPK-20, BKO-50…BKO-53 | After bringing a Whombat back, the lost box is really stopped. (`backup-passkey.md`, `backup-options.md`) |
+| BPK-22 | Backup envelopes Control skips log once, force one re-declaration if declarable, then back off (5 m, 30 m, 6 h) and stop retrying until a passkey or Link change. (`backup-passkey.md`) |
 | PRT-01…PRT-26 | What's protected lists everything that holds data, and restore tests prove a backup comes back. (`backup-trust.md`) |
 | FDY-30…FDY-31 | **First screens have one step, no empty sections** (Connections' empty card, no empty SERVICES). (`first-day.md`) |
 | FDY-33…FDY-39, FDY-45…FDY-46 | Setup is one count of four steps from the link page to Chat, with no backups step. (`first-day.md`) |
