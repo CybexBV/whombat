@@ -363,11 +363,30 @@ export function pushBoxNames(
   return { names, icons };
 }
 
-/** Clears cached Whombat labels and pictures in the service worker on sign-out so the next user never sees them. */
+/**
+ * Signing out, in either product (one origin, one browser): the service worker forgets each box's name and picture and
+ * which codes are homes', and the notifications this browser still shows are put away, so the next person here sees
+ * none of them. Told to the worker that controls the page and to the active one, which a page it doesn't control yet
+ * (the first visit, a hard reload) reaches only through its registration.
+ */
 export function clearPushWhombatNames(): void {
   clearPushDeviceMap();
-  if (typeof navigator === 'undefined') return;
-  navigator.serviceWorker?.controller?.postMessage({ type: 'whombats', names: {}, icons: {} });
+  const workers = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker;
+  if (!workers) return;
+  const forget = (worker: ServiceWorker | null | undefined) => {
+    worker?.postMessage({ type: 'whombats', names: {}, icons: {} });
+    worker?.postMessage({ type: 'homes', homes: [] });
+  };
+  const controller = workers.controller;
+  forget(controller);
+  void (async () => {
+    const registration = await workers.getRegistration?.('/sw.js');
+    if (!registration) return;
+    if (registration.active && registration.active !== controller) forget(registration.active);
+    for (const shown of await registration.getNotifications()) shown.close();
+  })().catch(() => {
+    // Blocked service workers: nothing was kept or shown through them.
+  });
 }
 
 /**

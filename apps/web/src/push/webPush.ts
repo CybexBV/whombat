@@ -45,9 +45,15 @@ export function serviceWorkerUrl(language: string | null = workerLanguage): stri
   return clean === DEFAULT_LANGUAGE ? '/sw.js' : `/sw.js?lang=${clean}`;
 }
 
+/**
+ * The worker's scope: the whole origin, for both products. Whombat and Whombat Home are installed apart but share this
+ * one registration, so a browser has one push subscription, and a Home page never starts a narrower one of its own.
+ */
+export const SERVICE_WORKER_SCOPE = '/';
+
 /** Registers (or reuses) the shell's service worker. Idempotent — the browser dedupes by script URL. */
 export function registerServiceWorker(): Promise<ServiceWorkerRegistration> {
-  return navigator.serviceWorker.register(serviceWorkerUrl());
+  return navigator.serviceWorker.register(serviceWorkerUrl(), { scope: SERVICE_WORKER_SCOPE });
 }
 
 /**
@@ -65,7 +71,7 @@ export function setServiceWorkerLanguage(language: string): Promise<void> {
       if (!registration) return;
       registration.active?.postMessage({ type: 'locale', lang: next });
       // Register again under the new address so a fresh worker starts in this language too.
-      await navigator.serviceWorker.register(serviceWorkerUrl(next));
+      await navigator.serviceWorker.register(serviceWorkerUrl(next), { scope: SERVICE_WORKER_SCOPE });
     } catch {
       // No worker yet: the next registration uses the new address.
     }
