@@ -252,6 +252,23 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       window.history.replaceState(null, '', verify.app === 'home' ? HOME_VERIFY_PATH : '/auth/verify');
   }, [verify]);
   const [verifying, setVerifying] = useState(false);
+  // Opening a second email link in this tab can change only the fragment. The router watches paths,
+  // so read that link here too. Each new token still needs its own tap on Sign in.
+  useEffect(() => {
+    const onHashChange = () => {
+      const incoming = readVerifyFragment();
+      if (!incoming) return;
+      // A pending exchange belongs to the old page. Its reply must not navigate away from the new prompt.
+      if (verifying) {
+        window.location.reload();
+        return;
+      }
+      setVerifyError(null);
+      setVerify(incoming);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [verifying]);
   const signInWithLink = useCallback(() => {
     if (!verify) return;
     setVerifying(true);

@@ -4,7 +4,6 @@ import { fake, requestProductLink } from './support';
 
 const products = {
   home: {
-    entry: '/homebox',
     verify: '/home/auth/verify',
     mobile: '/mobile?app=home',
     phone: '/home/auth/phone',
@@ -12,7 +11,6 @@ const products = {
     apk: /\/whombat-home-1\.0\.0\.apk$/,
   },
   whombat: {
-    entry: '/',
     verify: '/auth/verify',
     mobile: '/mobile',
     phone: '/auth/phone',
@@ -65,6 +63,23 @@ for (const app of ['home', 'whombat'] as const) {
     }
     expect(await fake<number>(page, 'verifyCalls')).toBe(1);
     expect((await fake<{ signedIn: boolean }>(page, 'state')).signedIn).toBe(true);
+  });
+
+  test(`${app}: a new email link on the same verification page needs a fresh confirmation`, async ({
+    page,
+  }) => {
+    const link = await requestProductLink(page, app);
+    await confirmLink(page, product.verify, '#token=invalid');
+    await expect(page.getByRole('button', { name: 'Ask for a new link' })).toBeVisible();
+    await page.goto(link.href);
+    const confirm = page.getByRole('button', { name: 'Sign in', exact: true });
+    await expect(confirm).toBeVisible();
+    await expect(page).toHaveURL(product.verify);
+    expect(await fake<number>(page, 'verifyCalls')).toBe(1);
+    expect((await fake<{ signedIn: boolean }>(page, 'state')).signedIn).toBe(false);
+    await confirm.click();
+    await expect(page).toHaveURL(app === 'home' ? '/homebox/homes' : '/');
+    expect(await fake<number>(page, 'verifyCalls')).toBe(2);
   });
 
   test(`${app}: public mobile and phone links offer its APK and leave redemption to its app`, async ({
