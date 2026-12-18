@@ -1,7 +1,8 @@
 /**
  * Add a box, in the switcher's sheet (docs/decisions/home.md): one row that opens the choice in place, a Whombat (the
  * way a phone adds one today) or a Whombat Home (joining one by its letters or an invite). Each choice is one button,
- * 44dp at least, read as its name and line. Where the phone can't add a Whombat here (the demo), only Home is offered.
+ * 44dp at least, read as its name and line. Where the phone adds no Whombat here (the Home app, the demo), the row is
+ * Add a Whombat Home itself, in the Home entry's words, and opens it at once: a choice of one is no choice.
  * Manage your boxes offers the same two choices (`AddBoxOption`) under its own Add a box row.
  */
 import { homeBoxAppWords } from '@whombat/client/home-box-app';
@@ -44,6 +45,22 @@ export function AddBoxChoice({
     borderTopWidth: 1,
     borderTopColor: theme.colors.line,
   } as const;
+  if (!onWhombat)
+    return (
+      <Touchable
+        onPress={onHome}
+        feedback="wash"
+        accessibilityRole="button"
+        accessibilityLabel={words.standalone.phone.addHome}
+        testID="add-box-home"
+        style={row}
+      >
+        <Plus size={20} color={theme.colors.mut} strokeWidth={2} />
+        <Text size={16} weight={500} color={theme.colors.ink2}>
+          {words.standalone.phone.addHome}
+        </Text>
+      </Touchable>
+    );
   return (
     <>
       <Touchable
@@ -61,7 +78,7 @@ export function AddBoxChoice({
       </Touchable>
       {choosing ? (
         <View accessibilityLabel={w.lead}>
-          {onWhombat ? <AddBoxOption title={w.whombat} line={w.whombatLine} onPress={onWhombat} /> : null}
+          <AddBoxOption title={w.whombat} line={w.whombatLine} onPress={onWhombat} />
           <AddBoxOption home title={w.home} line={w.homeLine} onPress={onHome} />
         </View>
       ) : null}

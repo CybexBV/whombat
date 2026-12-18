@@ -5,7 +5,12 @@
  * owner’s yes”) and what waits there as a count, as a Whombat's row has. A row runs edge to edge, 60dp, read as its
  * name, line and count. A home still waiting for the owner's yes has nothing to open.
  */
-import { type HomeSeen, type HomeSwitchRow, homeBoxAppWords } from '@whombat/client/home-box-app';
+import {
+  type HomeConnectionState,
+  type HomeSeen,
+  type HomeSwitchRow,
+  homeBoxAppWords,
+} from '@whombat/client/home-box-app';
 import { View } from 'react-native';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
@@ -29,6 +34,26 @@ export function noteHomeSeen(box: string, at: Date = new Date()): void {
 export function phoneHomeSeen(box: string): HomeSeen | null {
   const at = lastOpen.get(box);
   return at ? { phase: null, lastSeen: at } : null;
+}
+
+/**
+ * What the sheet says of each home: the open home's own session as it stands, so its dot is green while that session
+ * answers, as its page's line is; every other home only from when the phone last had it open. The sheet opens no
+ * session and asks nothing just to draw a dot, so a home the phone isn't connected to never looks live.
+ */
+export function phoneHomesSeen(
+  open: { box: string; state: HomeConnectionState } | null,
+): (box: string) => HomeSeen | null {
+  return (box) => {
+    const last = phoneHomeSeen(box);
+    if (!open || open.box !== box) return last;
+    const st = open.state;
+    return {
+      phase: st.phase,
+      route: st.phase === 'open' ? (st.reach?.route ?? null) : null,
+      lastSeen: last?.lastSeen ?? null,
+    };
+  };
 }
 
 export function HomeBoxSwitchRows({
