@@ -2,8 +2,10 @@
  * Links to a Whombat Home: which links are one, where each opens in the Home app, and the hosted app's address the
  * Whombat app hands each on to.
  */
+
 import { homeInviteLink } from '@whombat/client/home-box-app';
 import { describe, expect, it, vi } from 'vitest';
+import { appUrl } from '../managed/incoming';
 import {
   type HomeLink,
   homeForwardUrl,

@@ -40,21 +40,6 @@ const WHOMBAT_CODE = [
   'src/demo/DemoRoot.tsx',
 ];
 
-/**
- * Whombat's files that still reach Home's code while the separation goes on in their own changes (Manage your boxes,
- * the name menu and the first screen; passkeys and the Account screen; the Inbox's homes; Ask Whombat). The walk stops
- * at them, and each must still reach Home's code, so this list only gets shorter.
- */
-const WHOMBAT_SEPARATING = new Set<string>([
-  'src/all/homes.tsx',
-  'src/managed/AccountScreen.tsx',
-  'src/managed/MobilePersonalSignIn.ts',
-  'src/managed/YourPasskey.tsx',
-  'src/managed/YourPasskeyAccountRow.tsx',
-  'src/managed/YourPasskeySignIn.tsx',
-  'src/managed/migration/useMobilePasskeyMigration.ts',
-  'src/screens/ThreadScreen.tsx',
-]);
 const EXTENSIONS = [
   '.ts',
   '.tsx',
@@ -180,7 +165,7 @@ describe('each app loads only its own code', () => {
   });
 
   it('starts Whombat without Whombat Home’s modules, pages or key', () => {
-    const w = walk(['src/boot/whombat.tsx'], WHOMBAT_SEPARATING);
+    const w = walk(['src/boot/whombat.tsx'], new Set());
     expect(w.files.size).toBeGreaterThan(100);
     expect(reached(w, HOME_CODE, homeOnly)).toEqual([]);
   });
@@ -189,11 +174,5 @@ describe('each app loads only its own code', () => {
     const w = walk(['src/boot/home.tsx'], new Set());
     expect(w.files.has('src/homePresence/tasks.ts')).toBe(true);
     expect(reached(w, WHOMBAT_CODE, workOnly)).toEqual([]);
-  });
-
-  it('keeps only files that still reach the other app on the lists of those being separated', () => {
-    const stale = (list: Set<string>, code: string[], natives: string[]) =>
-      [...list].filter((file) => reached(walk([file], new Set()), code, natives).length === 0);
-    expect(stale(WHOMBAT_SEPARATING, HOME_CODE, homeOnly)).toEqual([]);
   });
 });

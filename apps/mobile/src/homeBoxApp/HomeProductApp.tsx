@@ -8,7 +8,7 @@
  * here. The pop-up for a newer app is Home's own. Presence and the widget's taps are App.tsx's.
  */
 import type { ControlApi, ControlSession, PhoneSignInLink, SyncStorage } from '@whombat/client/managed';
-import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, BackHandler, Linking } from 'react-native';
 import { WhombatLive } from '../../modules/whombat-live';
 import { useI18n } from '../i18n';
@@ -23,12 +23,16 @@ import { lastHomeStart, useOnlyHomesStart } from '../managed/homeStart';
 import { appUrl } from '../managed/incoming';
 import { keepPhoneLastBoxIn } from '../managed/lastBox';
 import { PhoneProgressScreen } from '../managed/PhoneSignInScreens';
+import { PASSKEYS } from '../managed/passkeyEnv';
 import { type PhoneFrame, PhoneFrameContext } from '../managed/phoneFrame';
-import { type PhoneSignInError, redeemErrorOf } from '../managed/phoneSignIn';
-import { VerifyScreen } from '../managed/screens';
+import { type PhoneSignInError, redeemErrorOf, redeemPhoneToken } from '../managed/phoneSignIn';
+import { SignInScreen, VerifyScreen } from '../managed/screens';
 import { secureStore } from '../managed/secureStore';
+import { requestProductSignInLink, verifyProductSignIn } from '../managed/signInProduct';
 import { preloadedStorage } from '../managed/stores';
 import { expoNativePush } from '../managed/usePush';
+import { watchAppUpdates } from '../managed/watchAppUpdates';
+import { useHomePasskeySignIn } from '../managed/YourPasskeySignInHome';
 import { phoneNotifications } from '../push/phoneNotifications';
 import { initialNotificationUrl, onNotificationTap } from '../push/taps';
 import { pushAddress } from '../push/useElsewhere';
@@ -41,14 +45,6 @@ import {
   homeAppUrlOf,
   WELCOME,
 } from './homeEntry';
-import {
-  HomeSignInScreen,
-  redeemHomePhoneSignIn,
-  requestHomeSignInLink,
-  useHomePasskeySignIn,
-  verifyHomeSignIn,
-  watchHomeAppUpdates,
-} from './homeEntrySeams';
 import type { HomeOnlyStart } from './homeOnly';
 import { nativeHomeDevice } from './native';
 import { holdHomePhoneTap, homeBoxOfPhoneTap } from './notify';
@@ -81,7 +77,7 @@ export function startHomeProductApp(): HomeStart {
   const env = createMobileEnvironment();
   const storage = preloadedStorage(documentTextFile(HOME_APP_FILE));
   keepPhoneLastBoxIn(storage);
-  watchHomeAppUpdates(storage, CONTROL_URL, nativeHomeDevice().own);
+  watchAppUpdates(storage, CONTROL_URL, nativeHomeDevice().own);
   const kept = cloudSessionStore(secureStore);
   const check = env.control.session();
   // Handled where it is awaited.
@@ -98,12 +94,6 @@ export function startHomeProductApp(): HomeStart {
 }
 
 type Cloud = ControlSession | null | 'loading' | 'unreachable';
-
-/** Your passkey for homes, or nothing where this phone or this build has none (the same for the app's whole run). */
-const usePasskey: (input: Parameters<NonNullable<typeof useHomePasskeySignIn>>[0]) => {
-  run(): Promise<void>;
-  screen: ReactElement | null;
-} | null = useHomePasskeySignIn ?? (() => null);
 
 /** The way to Home's first screen, whatever opened. */
 const toWelcome = (): HomeView => WELCOME;
@@ -230,7 +220,7 @@ export function HomeProductApp() {
   useEffect(() => {
     if (!verifying) return;
     let live = true;
-    verifyHomeSignIn(env, verifying).then(
+    verifyProductSignIn(env, verifying, 'home').then(
       (s) => {
         if (!live) return;
         cloudEpoch.current++;
@@ -252,7 +242,7 @@ export function HomeProductApp() {
   useEffect(() => {
     if (!redeeming) return;
     let live = true;
-    redeemHomePhoneSignIn(env.control, redeeming.link.token).then(
+    redeemPhoneToken(env.control, redeeming.link.token, 'home').then(
       ({ session, handoffId }) => {
         if (!live) return;
         cloudEpoch.current++;
@@ -309,7 +299,7 @@ export function HomeProductApp() {
     return () => sub.remove();
   }, [signingIn]);
 
-  const passkey = usePasskey({ env, onOpenHome: (box) => open({ screen: 'box', box }) });
+  const passkey = useHomePasskeySignIn({ env, onOpenHome: (box) => open({ screen: 'box', box }) });
 
   const body = (() => {
     if (phone)
@@ -340,16 +330,16 @@ export function HomeProductApp() {
           }}
         />
       );
-    if (passkey?.screen) return passkey.screen;
+    if (passkey.screen) return passkey.screen;
     if (signIn)
       return (
-        <HomeSignInScreen
+        <SignInScreen
           key={signIn.email ? 'email' : 'scan'}
           onBack={() => setSignIn(null)}
           initialMode={signIn.email ? 'email' : 'scan'}
-          onSend={(email) => requestHomeSignInLink(env.control, email)}
+          onSend={(email) => requestProductSignInLink(env.control, { email, next: '/homebox' }, 'home')}
           onPhoneLink={startPhone}
-          {...(passkey && { onPasskey: passkey.run })}
+          {...(PASSKEYS && { onPasskey: passkey.run })}
         />
       );
     if (view.name === 'homes')
@@ -370,7 +360,7 @@ export function HomeProductApp() {
         onAdd={() => open({ screen: 'add' })}
         onSignIn={() => setSignIn({ email: false })}
         onSignOut={() => void signOut()}
-        onPasskey={passkey?.run}
+        onPasskey={PASSKEYS ? passkey.run : undefined}
       />
     );
   })();

@@ -10,7 +10,6 @@ import {
   holdBackupKey,
   PasskeyCancelled,
   PasskeyError,
-  type PersonalHomeSignIn,
   type PersonalSignIn,
   personalPasskeyNoneHere,
   signInWithPersonalPasskey,
@@ -117,16 +116,9 @@ export function useYourPasskeySignIn(input: {
       appliance: string;
       host: string | null;
     }) => ReturnType<typeof openPhonePersonalEnroll>,
-    /** Never given here: the Whombat app opens no home (kept so callers written for it still fit). */
-    personalHome?: PersonalHomeSignIn,
   ) => Promise<PersonalSignIn | undefined>;
   /** Opens a Whombat it let this phone in at. */
   onOpen: (device: string) => void;
-  /**
-   * Never called: the Whombat app opens no home (the Home app's `useHomePasskeySignIn` does). Kept so callers written
-   * for the combined app still fit.
-   */
-  onOpenHome?: (box: string) => void;
 }): YourPasskeySignIn {
   const { rawLocale } = useI18n();
   const latest = useRef(input);

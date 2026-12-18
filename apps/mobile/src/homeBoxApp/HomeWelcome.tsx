@@ -11,13 +11,13 @@ import { useCallback, useState, useSyncExternalStore } from 'react';
 import { Alert } from 'react-native';
 import { useI18n } from '../i18n';
 import { mobileTranslator } from '../i18n/translate';
-import { PhoneYourHomes } from '../managed/ManageWhombatsHomes';
 import { Card, ErrorLine, Frame, Note, Row } from '../managed/ui';
 import { useAppUpdate } from '../managed/useAppUpdate';
-import { YourPasskeyButton } from '../managed/YourPasskey';
+import { YourPasskeyButton } from '../managed/YourPasskeyButton';
 import { UpdateRow } from '../settings/UpdateCard';
 import { Button } from '../ui/primitives';
 import type { HomeAccountLine } from './homeEntry';
+import { PhoneYourHomes } from './PhoneYourHomes';
 import { HomeMark } from './parts';
 
 const NO_HOMES: readonly OwnHomeBox[] = [];

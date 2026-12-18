@@ -32,7 +32,7 @@ vi.mock('../ui/nativeMenu', () => ({
 vi.mock('../managed/useAppUpdate', () => ({ useAppUpdate: () => null }));
 vi.mock('../settings/UpdateCard', () => ({ UpdateRow: () => null }));
 // Your passkey's button asks the phone's passkeys, which a test hasn't got: a plain button with its words.
-vi.mock('../managed/YourPasskey', async () => {
+vi.mock('../managed/YourPasskeyButton', async () => {
   const { createElement } = await import('react');
   const { Pressable } = await import('react-native');
   return {

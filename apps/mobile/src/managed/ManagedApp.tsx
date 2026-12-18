@@ -28,7 +28,6 @@ import {
   type NearbyClaimStep,
   openDecision,
   type PasskeySignInOutcome,
-  type PersonalHomeSignIn,
   type PhoneSignInLink,
   pairingFingerprint,
   passkeyCopy,
@@ -140,6 +139,7 @@ import { preloadedStorage } from './stores';
 import { expoNativePush, pushStore } from './usePush';
 import { watchAppUpdates } from './watchAppUpdates';
 import { useYourPasskeySignIn } from './YourPasskeySignIn';
+import { whombatPeersOf } from './yourPasskey';
 
 type Route =
   | { name: 'appliances' }
@@ -563,7 +563,7 @@ export function ManagedApp() {
   }, []);
 
   const runPasskey = useCallback(
-    async (openPersonalEnroll?: OpenPersonalEnroll, personalHome?: PersonalHomeSignIn) => {
+    async (openPersonalEnroll?: OpenPersonalEnroll) => {
       if (!key || key === 'error') return;
       let outcome: PasskeySignInOutcome;
       try {
@@ -574,7 +574,7 @@ export function ManagedApp() {
           (name) => setPasskeyOpening({ name }),
           rawLocale,
           openPersonalEnroll,
-          personalHome,
+          whombatPeersOf(communityRegistry),
         );
       } catch (error) {
         const code = passkeyErrorOf(error);
@@ -597,7 +597,7 @@ export function ManagedApp() {
       setPasskeyEpoch((n) => n + 1);
       return undefined;
     },
-    [env, key, rawLocale],
+    [env, key, rawLocale, communityRegistry],
   );
   const openCommunity = (device: string) => {
     switchActiveAppliance(communityRegistry, WhombatLive, device);
@@ -1102,7 +1102,6 @@ function SignedIn({
             openKnown(k);
           },
           // A home opens in Whombat Home: here the list shows what the passkey opened.
-          onOpenedHome: backToList,
           onIdentityChanged: (device) => setRoute({ name: 'identityChanged', device }),
           onDone: backToList,
           ...(onPasskey && { fallback: onPasskey }),

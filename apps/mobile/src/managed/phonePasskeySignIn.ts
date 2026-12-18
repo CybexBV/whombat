@@ -7,7 +7,6 @@ import {
   createRegistry,
   PasskeyError,
   type PasskeySignInOutcome,
-  type PersonalHomeSignIn,
   passkeyCopy,
   passkeySignIn,
 } from '@whombat/client/managed';
@@ -32,11 +31,6 @@ export function phonePasskeySignIn(
   onOpening: (name: string | null) => void,
   locale?: string | null,
   openPersonalEnroll?: OpenPersonalEnroll,
-  /**
-   * The Home boxes this phone knows, which it then leaves closed for sure. Nothing opens a home here: the sign-in is
-   * scoped to the Whombat app.
-   */
-  personalHome?: PersonalHomeSignIn,
   /** The Whombats this phone was let in to without an account, besides the account's records. */
   whombats?: readonly string[],
 ): Promise<PasskeySignInOutcome> {
@@ -54,7 +48,6 @@ export function phonePasskeySignIn(
     },
     openEnroll: (t) => openEnrollSession(env, keyPair, t),
     ...(openPersonalEnroll && { openPersonalEnroll }),
-    ...(personalHome && { personalHome }),
     scope: WHOMBAT_SIGN_IN_SCOPE,
     ...(whombats && { whombats }),
     onStep: (step, appliance) => {

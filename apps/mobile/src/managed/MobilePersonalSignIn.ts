@@ -202,8 +202,6 @@ export async function unlockInSignedInAccount(input: {
   orgId: string;
   locale: string;
   onOpenedWhombat: (known: KnownAppliance) => void;
-  /** Never called: the Whombat app opens no home. Kept so callers written for the combined app still fit. */
-  onOpenedHome?: (box: string) => void;
   onIdentityChanged?: (device: string) => void;
   onDone: () => void;
   fallback?: () => Promise<void>;

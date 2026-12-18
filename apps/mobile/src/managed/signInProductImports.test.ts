@@ -166,11 +166,8 @@ describe('the Home app’s sign-in', () => {
     expect(WHOMBAT_ONLY.filter((f) => graph.files.includes(f)).map(graph.wayTo)).toEqual([]);
   });
 
-  it('loads no native module only Whombat’s build has, but the photo picker of Settings', () => {
-    // Settings' profile photo reaches the picker from the Account screen until it is split off for Home.
-    const found = nativeFound(graph, otherAppModules('home')).filter(
-      (way) => !(way.startsWith('expo-image-picker ') && way.includes('src/settings/')),
-    );
+  it('loads no native module only Whombat’s build has', () => {
+    const found = nativeFound(graph, otherAppModules('home'));
     expect(found).toEqual([]);
   });
 });
