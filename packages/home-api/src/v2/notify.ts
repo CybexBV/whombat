@@ -28,6 +28,8 @@ import { ClockTime } from './rules.js';
 
 /** The minor of major 2 that brings per-person push registration and notification settings to the Home box. */
 export const HOME_NOTIFY_MINOR = 8;
+/** The box identifies each known notification app without sharing its token or package id. */
+export const HOME_NOTIFY_APP_MINOR = 44;
 
 /** Push transports a Home box registers with control (`@whombat/protocol` `NativePushToken`). */
 export const HOME_PUSH_PLATFORMS = ['apns', 'fcm', 'webpush'] as const;
@@ -92,6 +94,8 @@ export const NotifyDeviceRow = z.object({
   way: WayInId,
   name: Name,
   platform: HomePushPlatform,
+  /** Absent on older boxes and for unrecognised registrations. This is a label, never proof of a shared phone. */
+  app: z.enum(['home', 'whombat', 'browser']).optional(),
   /** True for the phone or browser making this call. */
   thisOne: z.boolean(),
   /** True when control holds a live handle for this device; false while waiting for the box's own Link. */

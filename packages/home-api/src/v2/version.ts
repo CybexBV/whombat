@@ -230,6 +230,7 @@ export {
  * box waits once for `app_inbox` with an assertion over its own challenge (`homeInboxChallenge`). It answers with
  * the home's name, the joins waiting,
  * a late backup, the devices that need a look and the pause (`app_inbox_summary`), or `app_refused`, and closes. No
- * session opens and no way in is added. An older Home box is never asked.
+ * session opens and no way in is added. An older Home box is never asked. On the person's own connection,
+ * `notify.devices` can name the app receiving each alert so they can tell two installations apart.
  */
 export const HOME_API: HomeApiVersion = { major: 2, minor: 44 };
