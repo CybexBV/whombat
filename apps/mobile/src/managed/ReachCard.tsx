@@ -195,7 +195,7 @@ export function ReachCard({
             first={!own && !link}
             dot={open.tone}
             title={open.title}
-            body={open.meta}
+            meta={open.meta}
             action={
               <Switch
                 accessibilityLabel={open.title}
