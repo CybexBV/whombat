@@ -27,6 +27,7 @@ import {
   MEMBERS_MINOR,
   negotiateCapabilities,
   negotiateVersion,
+  OPEN_RELAY_MINOR,
   RETRYABLE_ERROR_CODES,
   SESSION_PROTOCOL,
   type SessionErrorCode,
@@ -63,6 +64,7 @@ import { isMemberSession, isScreenSession, type SessionPrincipal } from '../trus
 import { compressControlPayload, mayCompressEvent, mayCompressOp } from '../wire-compression';
 import { CollabBudget } from './collab-decoder';
 import type { SessionWay } from './registry';
+import { sessionRoute } from './route-counts';
 import { CONNECTION_SEND_BUDGET, SendBudget, SessionStream } from './streams';
 
 export type CloseReason =
@@ -652,10 +654,17 @@ export class SessionConnection {
     this.minor = version.minor;
     this.principal = { ...identity, protocolMinor: version.minor };
     this.runtime.counters.bump('sessionsOpened');
+    const route = sessionRoute(this.scope.transport);
+    this.runtime.routeCounts.opened(route, msg.client);
     // Which device opened a session, with which app build and which way: the box's own log of who was here when.
     if (identity.endpoint)
       this.runtime.services.log.info(
-        { endpointId: identity.endpoint.id, build: msg.client.build, via: this.scope.transport?.via ?? null },
+        {
+          endpointId: identity.endpoint.id,
+          build: msg.client.build,
+          via: this.scope.transport?.via ?? null,
+          way: route,
+        },
         'session opened',
       );
     if (!identity.endpoint) {
@@ -677,6 +686,7 @@ export class SessionConnection {
           );
     const agreedCaps = negotiateCapabilities(offeredCaps, msg.capabilities);
     this.capabilities = new Set(agreedCaps);
+    const openRelay = version.minor >= OPEN_RELAY_MINOR ? this.runtime.openRelay() : null;
     await this.send({
       t: 'welcome',
       version,
@@ -704,6 +714,8 @@ export class SessionConnection {
       direct: identity.endpoint ? (this.runtime.direct?.addresses() ?? null) : null,
       // Which edition this box is (CT-1300, HE-S205): every channel, so a page knows before it enrols.
       edition: this.runtime.edition,
+      // Where the apps reach this box by its PeerId next time, while it takes open streams (it vouches for it here).
+      ...(openRelay ? { openRelay } : {}),
     });
     return true;
   }

@@ -11,6 +11,7 @@
 import { X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { OPEN_RELAY_MINOR } from '@whombat/protocol';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { useManagedRuntime } from '../test/managed';
 import type { SessionTransport } from './direct/transport';
@@ -52,6 +53,22 @@ const LAN: SessionTransport = {
   tls: false,
   page: null,
 };
+/** Through the relay by the box's PeerId, without a ticket: from the hosted app, and from a native app. */
+const OPEN: SessionTransport = {
+  via: 'direct',
+  network: 'door',
+  tls: false,
+  page: { origin: 'https://app.whombat.com', secureContext: true },
+  door: 'open',
+};
+const OPEN_NATIVE: SessionTransport = {
+  via: 'direct',
+  network: 'door',
+  tls: false,
+  page: null,
+  door: 'open',
+};
+const RELAY: SessionTransport = { via: 'relay' };
 
 // A box that started with its own address only: claimed on the pages it serves, at the address with the claim link.
 const m = useManagedRuntime();
@@ -268,5 +285,70 @@ describe('new letters asked for at the box', () => {
     expect(sessions().unenrolledClaimLinkSize).toBe(1);
     expect(refusal(await person.client.request('enroll.claim.local.start', { link }))).toBeNull();
     await leaveAll();
+  });
+});
+
+describe('a visitor through the relay by the box’s PeerId', () => {
+  it('is a visitor at the door: the enrol channel, one share of the door’s places with its address, counted apart', async () => {
+    const before = m.runtime.routeCounts.today().routes;
+    const from = '203.0.113.70';
+    expect((await arrive(OPEN, { from })).answer).toMatchObject({ t: 'welcome', channel: 'enroll' });
+    let opened = 1;
+    // The same address at the door and on the open route holds the one share it has at the door, never two.
+    for (let i = 1; i < UNENROLLED_DOOR_PER_PEER; i++) {
+      const transport: SessionTransport = i % 2 ? DOOR : OPEN_NATIVE;
+      if (transport === OPEN_NATIVE) opened += 1;
+      expect((await arrive(transport, { from })).answer.t).toBe('welcome');
+    }
+    expect((await arrive(OPEN, { from })).answer).toMatchObject({ t: 'error', code: 'too_many' });
+    expect((await arrive(DOOR, { from })).answer).toMatchObject({ t: 'error', code: 'too_many' });
+    const after = m.runtime.routeCounts.today().routes;
+    expect(after.open - before.open).toBe(opened);
+    expect(after.door - before.door).toBe(UNENROLLED_DOOR_PER_PEER - opened);
+    await leaveAll();
+  });
+
+  it('sets an A3 box up only with the claim link, as at the door, where the relay with a ticket may not', async () => {
+    const link = own().claimLink.current;
+    const stranger = await arrive(OPEN, { from: '203.0.113.71' });
+    expect(refusal(await stranger.client.request('enroll.claim.local.start', {}))).toBe('claim_link');
+    expect(refusal(await stranger.client.request('enroll.claim.local.start', { link: wrongLink(0) }))).toBe(
+      'claim_link',
+    );
+    const relayed = await arrive(RELAY);
+    expect(relayed.answer.t).toBe('welcome');
+    expect(refusal(await relayed.client.request('enroll.claim.local.start', { link }))).toBe(
+      'claim_here_unavailable',
+    );
+    const person = await arrive(OPEN_NATIVE, { from: '198.51.100.70', claimLink: link });
+    expect(person.answer.t).toBe('welcome');
+    expect(sessions().unenrolledClaimLinkSize).toBe(1);
+    expect(refusal(await person.client.request('enroll.claim.local.start', { link }))).toBeNull();
+    expect(own().claimLink.current).toBe(link);
+    await leaveAll();
+  });
+
+  it('is told where the open route is only while the box takes it, by an app new enough to use it', async () => {
+    const url = 'wss://relay.example.com/v1/connect';
+    m.runtime.openRelay = () => url;
+    try {
+      expect((await arrive(OPEN, { from: '203.0.113.72' })).answer).toMatchObject({
+        t: 'welcome',
+        openRelay: url,
+      });
+      expect((await arrive(LAN)).answer).toMatchObject({ t: 'welcome', openRelay: url });
+      const older = new TestSessionClient(m.runtime, testIdentity(), { transport: LAN });
+      open.push(older);
+      const answer = await older.hello({}, OPEN_RELAY_MINOR - 1);
+      expect(answer.t).toBe('welcome');
+      expect(answer).not.toHaveProperty('openRelay');
+      m.runtime.openRelay = () => null;
+      const after = (await arrive(LAN)).answer;
+      expect(after.t).toBe('welcome');
+      expect(after).not.toHaveProperty('openRelay');
+    } finally {
+      m.runtime.openRelay = () => null;
+      await leaveAll();
+    }
   });
 });

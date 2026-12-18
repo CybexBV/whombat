@@ -19,6 +19,11 @@
  * that host (port 443 implied) and a WebSocket's Origin the address itself or none. Its limits are per visitor address
  * as the door saw it, without lockouts.
  *
+ * The own address's listener also takes **open streams** (`acceptOpen`, docs/decisions/open-route.md): a client that
+ * reached the box through the relay by its PeerId, without a ticket. Only TLS and the WebSocket upgrade are skipped:
+ * the visitor's address counts in the same limits as the door's, the page's origin (as the relay checked it) must be
+ * one the door lets in without a host of its own, and its session is a door session (`network: 'door'`, `door: 'open'`).
+ *
  * Nothing here is authentication: the Noise session is, end to end. What this layer does is keep the listener to the
  * ways it is for (`network.ts`), keep everyone's use of it bounded (`limits.ts`), and refuse Host and Origin values
  * that aren't this box (DNS rebinding, other sites' pages).
@@ -47,6 +52,7 @@ import {
   doorHostAllowed,
   parseClientHelloSni,
 } from '@whombat/box-link/door';
+import type { RelayOpenStream } from '@whombat/box-link/relay';
 import {
   DIRECT_HEARTBEAT_MS,
   DIRECT_HELLO_TIMEOUT_MS,
@@ -90,6 +96,8 @@ export interface DirectMeta extends DirectArrival {
   /** Whether that page is a secure context (https, or loopback in development); null for a native client. */
   secureContext: boolean | null;
   hello: DirectHello;
+  /** An open stream at the own address (`acceptOpen`): no TLS name, so no host it arrived at. */
+  door?: 'open';
 }
 
 export { type DirectDoor, DOOR_HTTP2, parseClientHelloSni };
@@ -422,6 +430,84 @@ export class DirectListener {
       return;
     }
     this.doorTls.accept(stream, src);
+  }
+
+  /**
+   * One open stream (a client that named the box by its PeerId at the relay, without a ticket) on the own address's
+   * listener: the door's admission, minus TLS and the WebSocket upgrade. In the door's order: a socket of the visitor's
+   * address, a new connection from its bucket, the page's origin, the box's places for visitors, a handshake slot; then
+   * the session as at the door. Its counts are the door's, so a visitor gets no more by using both ways.
+   */
+  acceptOpen(stream: ByteStream, open: RelayOpenStream): void {
+    const remote = open.src;
+    if (!this.options.door || !this.guard.openSocket(remote)) {
+      open.refuse('busy');
+      return;
+    }
+    open.onClose(() => this.guard.closeSocket(remote));
+    if (this.guard.upgrade(remote) !== 'ok') {
+      open.refuse('busy');
+      return;
+    }
+    if (!this.openOriginAllowed(open.origin)) {
+      open.refuse('origin');
+      return;
+    }
+    if (this.options.admit() !== 'ok' || !this.guard.beginHandshake(remote)) {
+      open.refuse('busy');
+      return;
+    }
+    const meta: DirectMeta = {
+      network: 'door',
+      iface: 'open',
+      local: '',
+      remote,
+      tls: false,
+      origin: open.origin,
+      secureContext: open.origin === null ? null : open.origin.startsWith('https://'),
+      hello: { t: 'hello', v: DIRECT_PROTOCOL_VERSION, class: open.class },
+      door: 'open',
+    };
+    let closed = false;
+    open.onClose(() => {
+      closed = true;
+    });
+    void this.options
+      .onStream(stream, meta)
+      .catch(() => 'failed' as const)
+      .then((outcome) => {
+        this.guard.endHandshake(remote);
+        if (outcome === 'session') {
+          this.counts.sessions += 1;
+          if (closed) return;
+          this.sessions += 1;
+          open.onClose(() => {
+            this.sessions -= 1;
+          });
+          return;
+        }
+        this.counts[outcome] += 1;
+        this.guard.failed(remote);
+      });
+  }
+
+  /**
+   * The door's Origin rule for an open stream: no page (a native app), or one of the other pages the door lets in (the
+   * hosted app). The door also lets in a page of the host the visitor's TLS named, which an open stream doesn't have:
+   * the strictest reading leaves it out (and the box's own page talks only to its own origin anyway).
+   */
+  private openOriginAllowed(origin: string | null): boolean {
+    if (origin === null) return true;
+    let url: URL;
+    try {
+      url = new URL(origin);
+    } catch {
+      return false;
+    }
+    if (url.origin !== origin) return false;
+    const origins = this.options.origins;
+    const allowedOrigins = typeof origins === 'function' ? origins() : origins;
+    return allowedOrigins?.includes(url.origin) ?? false;
   }
 
   /* Sockets ------------------------------------------------------------------------------------------------------ */

@@ -7,9 +7,11 @@ export {
   type RelayClientCounters,
   type RelayClientOptions,
   type RelayDoorPort,
+  type RelayOpenStream,
   type RelayStatus,
   type RelayTicketPort,
   relayUnreachable,
   relayUrl,
   ticketLabel,
+  ticketPeerId,
 } from '@whombat/box-link/relay';
