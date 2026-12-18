@@ -288,6 +288,7 @@ function WhombatPasskey({
         list={list}
         onChanged={() => setRead((n) => n + 1)}
         member={!owner}
+        accountTheirs
       />
     </div>
   );

@@ -72,7 +72,7 @@ function personsControl() {
   };
 }
 
-function rows(control: ReturnType<typeof personsControl>) {
+function rows(control: ReturnType<typeof personsControl>, accountTheirs = false) {
   const list = {
     passkeys: [
       {
@@ -104,6 +104,7 @@ function rows(control: ReturnType<typeof personsControl>) {
         list={list as never}
         onChanged={() => {}}
         member
+        accountTheirs={accountTheirs}
       />
     </ToastProvider>,
   );
@@ -145,5 +146,13 @@ describe('a member’s passkey rows', () => {
       </ToastProvider>,
     );
     expect(ops.passkeysList).toHaveBeenCalledWith(session);
+  });
+
+  it('on the account page, where the account is theirs, keep its passkey hint and every Whombat', async () => {
+    const control = personsControl();
+    rows(control, true);
+    await waitFor(() => expect(control.yourKey).toHaveBeenCalled());
+    expect(setup.input).toMatchObject({ armBackups: false, control });
+    expect(everywhere.input).toMatchObject({ linkedHere: true, owner: false });
   });
 });

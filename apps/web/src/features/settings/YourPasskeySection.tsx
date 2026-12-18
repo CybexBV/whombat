@@ -142,12 +142,15 @@ export function PasskeyRows({
   list,
   onChanged,
   member = false,
+  accountTheirs = false,
 }: {
   here: PasskeyHere;
   list: PasskeysList | null;
   /** The list changed: read it again. */
   onChanged: () => void;
   member?: boolean;
+  /** The account signed in at control is this person's own (the account page), not maybe another's in this browser. */
+  accountTheirs?: boolean;
 }) {
   const { session, pageRpId } = here;
   const { locale } = useWebI18n();
@@ -157,11 +160,12 @@ export function PasskeyRows({
   const canCreateHere = pageRpId === HOSTED_APP_RP_ID;
   const [note, setNote] = useState<string | null>(null);
   const [yourKey, setYourKey] = useState<YourKeyHint | null | undefined>(undefined);
-  // The account's passkey hint at control is the person's: a member's rows never read it (the account signed in in
-  // this browser may be the Whombat's person's).
+  // Inside a Whombat, a member's account signed in at control may be another person's in a shared browser: their rows
+  // then leave control, the kept list and the other Whombats here alone.
+  const shared = member && !accountTheirs;
   useEffect(() => {
     let live = true;
-    if (!member && canCreateHere && here.control?.yourKey) {
+    if (!shared && canCreateHere && here.control?.yourKey) {
       void here.control.yourKey().then(
         (k) => live && setYourKey(k),
         () => live && setYourKey(null),
@@ -172,7 +176,7 @@ export function PasskeyRows({
     return () => {
       live = false;
     };
-  }, [member, canCreateHere, here.control]);
+  }, [shared, canCreateHere, here.control]);
   const setup = {
     session,
     appliance: here.appliance,
@@ -183,11 +187,12 @@ export function PasskeyRows({
     },
   };
   const ps = usePersonalPasskeySetup(
-    member
+    shared
       ? { ...setup, member: true }
       : {
           ...setup,
-          armBackups: true,
+          // Only the Whombat's own person arms its backups.
+          armBackups: !member,
           hasExistingKey: yourKey === undefined ? null : yourKey !== null,
           credentialId: yourKey?.credentialId ?? null,
           control: here.control,
@@ -206,11 +211,10 @@ export function PasskeyRows({
     name: here.name,
     endpoint: here.endpoint,
     owner: !member,
-    // A member links their passkey one Whombat at a time: on a shared browser the other Whombats here may be another
-    // person's.
-    linkedHere: !member && pageRpId === HOSTED_APP_RP_ID && hasHere,
-    control: member ? null : (here.control ?? here.personalPasskeys),
-    hub: member ? null : here.hub,
+    // Inside a Whombat a member links their passkey one Whombat at a time: the other Whombats here may be another's.
+    linkedHere: !shared && pageRpId === HOSTED_APP_RP_ID && hasHere,
+    control: shared ? null : (here.control ?? here.personalPasskeys),
+    hub: shared ? null : here.hub,
   });
   const missingNames = [
     ...everywhere.missing.map((m) => m.name ?? signInWords.unnamedWhombat),
@@ -220,7 +224,7 @@ export function PasskeyRows({
     if (!window.confirm(here.words?.removeConfirm ?? P.removeConfirm)) return;
     try {
       await sessionOps.passkeyRemove(session, id);
-      if (!member && yourKey?.credentialId === id && yourKey.appliancesCount <= 1) {
+      if (!shared && yourKey?.credentialId === id && yourKey.appliancesCount <= 1) {
         void here.control?.clearYourKey?.().catch(() => {});
         setYourKey(null);
       }
