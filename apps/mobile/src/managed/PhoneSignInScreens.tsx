@@ -7,12 +7,15 @@
 
 import { SYMBOL_SMALL_PATH, SYMBOL_TRANSFORM } from '@whombat/brand';
 import { type LocalLinkParts, type PhoneSignInLink, readLocalLink } from '@whombat/client/managed';
+import type { AppProduct } from '@whombat/protocol/session';
 import ScanQrCode from 'lucide-react-native/icons/scan-qr-code';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Animated, Easing, View } from 'react-native';
-import Svg, { G, Path, Rect } from 'react-native-svg';
+import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 import { DustyMoment } from '../avatars/DustyMoment';
+import { useHomeTint } from '../homeBoxApp/parts';
 import { useI18n } from '../i18n';
+import { PRODUCT } from '../product';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Check, X } from '../ui/icons';
@@ -77,8 +80,54 @@ function useReducedMotion(): boolean {
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
 
+/** Lucide's `house` (24 × 24), the house Home's own mark draws (`HomeMark`), as paths inside the hero's drawing. */
+export const HOUSE_PATHS = [
+  'M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8',
+  'M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+] as const;
+
+/**
+ * The mark in the middle of the computer's code, centred on (`cx`, `cy`): Whombat's face in Whombat, Home's house on
+ * its wood tone in Whombat Home, as Home's frame draws it at the top of the screen.
+ */
+function CodeMark({ cx, cy, product }: { cx: number; cy: number; product: AppProduct }) {
+  const theme = useTheme();
+  const c = theme.colors;
+  const tint = useHomeTint(c.sf);
+  if (product === 'home') {
+    const r = 10;
+    // The house half as wide as its circle, as in `HomeMark`.
+    const house = r;
+    return (
+      <G>
+        <Circle cx={cx} cy={cy} r={r} fill={tint.fill} />
+        <G transform={`translate(${cx - house / 2} ${cy - house / 2}) scale(${house / 24})`}>
+          {HOUSE_PATHS.map((d) => (
+            <Path
+              key={d}
+              d={d}
+              fill="none"
+              stroke={tint.glyph}
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ))}
+        </G>
+      </G>
+    );
+  }
+  return (
+    <G transform={`translate(${cx - 10} ${cy - 8}) scale(${20 / 114})`}>
+      <G transform={SYMBOL_TRANSFORM}>
+        <Path d={SYMBOL_SMALL_PATH} fill={c.logo} />
+      </G>
+    </G>
+  );
+}
+
 /** The sign-in screen's picture: the computer's “Mobile app” page with its code, and this phone in front. */
-export function PhoneHero() {
+export function PhoneHero({ product = PRODUCT }: { product?: AppProduct } = {}) {
   const theme = useTheme();
   const c = theme.colors;
   const reduced = useReducedMotion();
@@ -107,7 +156,6 @@ export function PhoneHero() {
   // The phone's viewfinder: 40 × 40 at (226, 92).
   const lineY = sweep.interpolate({ inputRange: [0, 1], outputRange: [96, 128] });
   const qr = { x: 104, y: 44, size: 63 };
-  const mark = 20 / 114;
   return (
     <View
       accessibilityElementsHidden
@@ -126,11 +174,7 @@ export function PhoneHero() {
         <G transform={`translate(${qr.x} ${qr.y}) scale(${qr.size / 21})`}>
           <Path d={QR_PATH} fill={c.ink} />
         </G>
-        <G transform={`translate(${qr.x + qr.size / 2 - 10} ${qr.y + qr.size / 2 - 8}) scale(${mark})`}>
-          <G transform={SYMBOL_TRANSFORM}>
-            <Path d={SYMBOL_SMALL_PATH} fill={c.logo} />
-          </G>
-        </G>
+        <CodeMark cx={qr.x + qr.size / 2} cy={qr.y + qr.size / 2} product={product} />
         <Path d="M36 146 H234 L226 154 H44 Z" fill={c.line2} />
         <Rect x={32} y={140} width={206} height={7} rx={3.5} fill={c.sf} stroke={c.line2} strokeWidth={1.5} />
         {/* This phone */}
@@ -425,6 +469,7 @@ export function PhoneProgressScreen({
   onAction,
   onLink,
   onCancel,
+  product = PRODUCT,
 }: {
   view: PhoneSignInView;
   signedIn: boolean;
@@ -432,6 +477,7 @@ export function PhoneProgressScreen({
   onLink: (link: PhoneSignInLink) => void;
   /** Stops waiting (not offered while the token is being exchanged, which is quick and can't be undone). */
   onCancel?: () => void;
+  product?: AppProduct;
 }) {
   const { rawLocale } = useI18n();
   const T = managedCopy(rawLocale).phone;
@@ -459,8 +505,9 @@ export function PhoneProgressScreen({
       setScanning(true);
     } else onAction(a);
   };
-  // The phone couldn't reach the Whombat: Dusty holds up the unplugged cable above the words.
-  const unreachable = view.kind === 'failed' && view.error === 'whombatUnreachable';
+  // The phone couldn't reach the Whombat: Dusty holds up the unplugged cable above the words. Dusty is Whombat's
+  // assistant, so Whombat Home says it in words alone.
+  const unreachable = product !== 'home' && view.kind === 'failed' && view.error === 'whombatUnreachable';
   return (
     <Frame
       kicker={T.kicker}

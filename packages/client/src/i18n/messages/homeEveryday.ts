@@ -25,9 +25,9 @@ export const HOME_EVERYDAY_WORDS = treeCatalogs(
       },
       phone: {
         title: 'Add your phone',
-        todo: 'Install Whombat on your phone and add this home with the letters on the Home box, or send yourself an invite from People.',
+        todo: 'Get Whombat Home on your phone and sign in with your passkey. No passkey? Send yourself an invite from People and open it on your phone.',
         todoAsk:
-          'Install Whombat on your phone and add this home with the letters on the Home box, or ask the owner for an invite.',
+          'Get Whombat Home on your phone and sign in with your passkey. No passkey? Ask the owner for an invite in your name.',
         done: 'Your phone is in.',
         action: 'Open People',
       },
@@ -207,9 +207,9 @@ export const HOME_EVERYDAY_WORDS = treeCatalogs(
       },
       phone: {
         title: 'Voeg je telefoon toe',
-        todo: 'Installeer Whombat op je telefoon en voeg dit huis toe met de letters op de Home box, of stuur jezelf een uitnodiging via Mensen.',
+        todo: 'Zet Whombat Home op je telefoon en log in met je passkey. Geen passkey? Stuur jezelf een uitnodiging via Mensen en open die op je telefoon.',
         todoAsk:
-          'Installeer Whombat op je telefoon en voeg dit huis toe met de letters op de Home box, of vraag de eigenaar om een uitnodiging.',
+          'Zet Whombat Home op je telefoon en log in met je passkey. Geen passkey? Vraag de eigenaar om een uitnodiging op jouw naam.',
         done: 'Je telefoon is gekoppeld.',
         action: 'Naar Mensen',
       },

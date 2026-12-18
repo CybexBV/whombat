@@ -36,8 +36,8 @@ export const LINK_ACCOUNT_WORDS = treeCatalogs(
     countryOutside:
       'Whombat Link is only sold in EU countries for now. Your Whombat keeps working at home without it.',
     vatNumber: 'Buying for a business? Add your VAT number on the payment page.',
-    needsBox: 'Add a Whombat to start your free month.',
-    needsBoxAgain: 'Add a Whombat first, then subscribe.',
+    needsBox: 'Add a Whombat or a Home box to start your free month.',
+    needsBoxAgain: 'Add a Whombat or a Home box first, then subscribe.',
     backToPage: 'Back to the payment page ({price})',
     termsAgree: 'I agree to the',
     termsLink: 'Whombat Subscription Terms',
@@ -159,7 +159,7 @@ export const LINK_ACCOUNT_WORDS = treeCatalogs(
       terms_required: 'Agree to the Whombat Subscription Terms first.',
       promotion_code_invalid: 'That code doesn’t work. Check it, or leave it empty.',
       checkout_busy: 'Try again in a moment.',
-      link_no_boxes: 'Add a Whombat first, then subscribe.',
+      link_no_boxes: 'Add a Whombat or a Home box first, then subscribe.',
       link_off: 'Link Backup works while Whombat Link runs. Subscribe first, then turn it on.',
       link_country:
         'Whombat Link is only sold in EU countries for now. Your Whombat keeps working at home without it.',
@@ -205,8 +205,8 @@ export const LINK_ACCOUNT_WORDS = treeCatalogs(
     countryOutside:
       'Whombat Link is voorlopig alleen te koop in EU-landen. Je Whombat blijft thuis gewoon werken zonder.',
     vatNumber: 'Koop je voor een bedrijf? Vul je btw-nummer in op de betaalpagina.',
-    needsBox: 'Voeg een Whombat toe om je gratis maand te beginnen.',
-    needsBoxAgain: 'Voeg eerst een Whombat toe en neem dan een abonnement.',
+    needsBox: 'Voeg een Whombat of een Home-box toe om je gratis maand te beginnen.',
+    needsBoxAgain: 'Voeg eerst een Whombat of een Home-box toe en neem dan een abonnement.',
     backToPage: 'Terug naar de betaalpagina ({price})',
     termsAgree: 'Ik ga akkoord met de',
     termsLink: 'Whombat-abonnementsvoorwaarden',
@@ -332,7 +332,7 @@ export const LINK_ACCOUNT_WORDS = treeCatalogs(
       terms_required: 'Ga eerst akkoord met de Whombat-abonnementsvoorwaarden.',
       promotion_code_invalid: 'Die code werkt niet. Controleer hem, of laat het veld leeg.',
       checkout_busy: 'Probeer het zo nog eens.',
-      link_no_boxes: 'Voeg eerst een Whombat toe en neem dan een abonnement.',
+      link_no_boxes: 'Voeg eerst een Whombat of een Home-box toe en neem dan een abonnement.',
       link_off: 'Link Backup werkt zolang Whombat Link loopt. Neem eerst een abonnement en zet het dan aan.',
       link_country:
         'Whombat Link is voorlopig alleen te koop in EU-landen. Je Whombat blijft thuis gewoon werken zonder.',

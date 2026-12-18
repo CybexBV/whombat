@@ -4,6 +4,8 @@ import type { ReactNode } from 'react';
 import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { WhombatAvatar } from '../avatars/Avatars';
 import { DustyFigure } from '../avatars/DustyFigure';
+import { useI18n } from '../i18n';
+import { mobileTranslator } from '../i18n/translate';
 import { PRODUCT } from '../product';
 import { Text } from '../theme/Text';
 import { TextInput } from '../theme/TextInput';
@@ -36,13 +38,20 @@ export function Frame({
   tip?: string;
   /** Dusty standing beside the tip in place of his head (the sign-in screen's welcome). */
   tipFigure?: FigureName;
-  back?: { label: string; onPress: () => void };
+  /**
+   * `label` names the place back goes to (“‹ Your homes”, read as “Back to Your homes”). Leave it out where back
+   * abandons this step instead: the button then says the app's own Back, and a screen reader never hears “Back to
+   * Cancel”.
+   */
+  back?: { label?: string; onPress: () => void };
   /** A picture between the logo and the kicker (the sign-in screen's, AP-530). */
   hero?: ReactNode;
   children?: ReactNode;
 }) {
   const bottomRoom = useBottomRoom();
   const theme = useTheme();
+  const { rawLocale } = useI18n();
+  const backLabel = back ? (back.label ?? mobileTranslator(rawLocale).t('managed.back')) : '';
   return (
     <Screen>
       <KeyboardAvoidingView style={{ flex: 1 }}>
@@ -51,7 +60,7 @@ export function Frame({
           contentContainerStyle={{ paddingBottom: 32 + bottomRoom }}
         >
           {back ? (
-            <BackBar label={back.label} onPress={back.onPress} />
+            <BackBar label={backLabel} onPress={back.onPress} />
           ) : (
             <View style={{ flexDirection: 'row', paddingHorizontal: 22, paddingTop: 18 }}>
               <FrameBrand />

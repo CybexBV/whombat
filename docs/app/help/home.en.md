@@ -11,8 +11,11 @@ You don’t need an account, a subscription or the Whombat assistant to use it.
 - **Android:** open [app.whombat.com/mobile?app=home](https://app.whombat.com/mobile?app=home) on your phone and download
   the app. The first time, Android asks to allow installs from your browser. Allow it, then open the file. The app
   tells you when a new version is ready.
-- **iPhone:** there is no iPhone app yet. Open [app.whombat.com/homebox](https://app.whombat.com/homebox) in Safari,
-  tap Share, then Add to Home Screen. Whombat Home then opens from its own icon.
+- **iPhone:** the iPhone app is still in testing and isn’t in the App Store yet. Until it is, open
+  [app.whombat.com/homebox](https://app.whombat.com/homebox) in Safari, tap Share, then Add to Home Screen. Whombat Home
+  then opens from its own icon. There you can sign in, join with an invite and add a home that has Link. Setting up a
+  home without Link, joining at home with the six letters and the owner’s recovery code need the app: use an Android
+  phone for those for now.
 
 Whombat Home and the Whombat app are two separate apps. You can have one, the other or both on the same phone. Each
 has its own icon, sign-in, notifications and settings.
@@ -20,7 +23,7 @@ has its own icon, sign-in, notifications and settings.
 ## Get started
 
 **A new Home box with Link.** On Android, tap My Home box shows eight letters and enter the code on the box.
-On iPhone, enter it at [app.whombat.com/add](https://app.whombat.com/add?app=home). Sign in to Whombat Home
+On iPhone, enter it at [app.whombat.com/homebox/add](https://app.whombat.com/homebox/add). Sign in to Whombat Home
 with the same account and choose Claim when the home appears. Follow the instructions for the six letters.
 
 **A new Home box without Link.** On the same Wi-Fi as the Home box, tap Add a Whombat Home. The app finds the
@@ -47,7 +50,7 @@ Nothing was moved or deleted. Your home, its people, rooms, routines, dashboards
 The Whombat app keeps everything of its own. Whombat Home makes its own key and doesn’t take anything from the Whombat
 app.
 
-1. Install Whombat Home and open it.
+1. Install Whombat Home and open it. On iPhone, open it from your Home Screen (see Get the app).
 2. Tap Sign in with your passkey. You come in as yourself, with your role, dashboards and favourites.
 3. **No passkey?** Use a phone or browser that still opens your home, such as
    [app.whombat.com/homebox](https://app.whombat.com/homebox) on your computer. In People, make an invite for yourself
@@ -57,8 +60,9 @@ app.
    recovery code you wrote down. This phone becomes one of your ways in, as the same owner. Your other ways in stay.
 4. Allow notifications again. Turn on Use this phone’s location and Phone battery again if you used them, and add
    the widget again.
-5. When alerts arrive in Whombat Home, open the home’s Settings → Phone messages. Under Your phones and browsers,
-   remove the old entry for this phone. You can also remove the old app under People → You → Your ways in.
+5. Open the home’s Settings → Phone messages. Under Your phones and browsers, each entry shows its app and device.
+   Check that Whombat Home on this phone is chosen. Once an alert arrives in Whombat Home, remove the old Whombat entry
+   for this phone, so you don’t get every alert twice. Leave your ways in as they are.
 
 Don’t join with only the six letters. That makes you a new person in the home, without your role, dashboards and
 favourites.
@@ -81,9 +85,9 @@ Whombat Home never asks for your microphone or your photos, and it doesn’t rea
 
 ## Alerts
 
-Your home’s alerts come to Whombat Home, not to the Whombat app. In the home’s Settings → Phone messages you choose
-which of your phones and browsers get them, and what you hear about. Alerts reach your phone only while the home’s own
-Link is on.
+In the home’s Settings → Phone messages you choose which phones and browsers get your home’s alerts, and what you
+hear about. Each entry shows its app and device. An entry the Whombat app made earlier keeps getting alerts until you
+remove it. Alerts reach your phone only while the home’s own Link is on.
 
 ## Your account and Whombat Link
 
@@ -105,7 +109,7 @@ Without Link, the owner can allow signed updates over the internet in the Home b
 - **Moving from Home Assistant.** In Whombat Home you can type Home Assistant’s address and a token. To use a Home
   Assistant one of your Whombats already reaches, the app continues at app.whombat.com and comes back to the same step.
 
-Whombat never controls your home and never sends you your home’s alerts.
+Whombat never controls your home, and its Inbox never sends you an alert.
 
 ## Your privacy
 
