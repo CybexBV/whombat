@@ -8,6 +8,7 @@ import type { DirectRoute } from '@whombat/protocol/session';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ByteStreamLike, RelaySocket, SecureChannelPort, SecureConnectionLike } from './connector';
 import { createDirectConnector, createRoutedConnector } from './direct';
+import type { ConnectRoute } from './open';
 import { ConnectError, type SessionConnector, type WireConnection } from './wire';
 
 const BOX = '12D3KooWbox';
@@ -157,7 +158,7 @@ function fakeTimers() {
 describe('the direct connector (AP-5302)', () => {
   it('offers v2 and falls back to v1 hello/welcome on an older box, with the box pinned', async () => {
     const net = network({ [lan.socket]: { peer: BOX } });
-    const used: DirectRoute[] = [];
+    const used: ConnectRoute[] = [];
     const c = createDirectConnector({
       routes: () => [lan],
       secure: net.secure,

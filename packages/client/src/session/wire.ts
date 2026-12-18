@@ -44,8 +44,21 @@ export interface ConnectRequest {
   signal: AbortSignal;
 }
 
+/** What a box's welcome says that a connector may keep for its next connection. */
+export interface ConnectorWelcome {
+  /**
+   * The relay worker where the box takes open streams now (`Welcome.openRelay`, Whombat open-route.md), or null when
+   * the welcome names none (the box doesn't take them, or it is older).
+   */
+  openRelay: string | null;
+  /** The box's edition (`welcome.edition`): a community box has no relay, so the open route isn't tried for it. */
+  edition: 'commercial' | 'community';
+}
+
 export interface SessionConnector {
   connect(request: ConnectRequest): Promise<WireConnection>;
+  /** Told what each welcome on one of its connections says (`createSecureSession`); optional. */
+  welcomed?(welcome: ConnectorWelcome): void;
 }
 
 /** A connection attempt failed; `reason` decides whether and when the session retries. */

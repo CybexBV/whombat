@@ -1,7 +1,8 @@
 /**
  * The direct connection (Whombat hermes-engine.md HE-50; contracts CT-1250…CT-1252, secure-channel SC-12;
  * hermes-engine-app.md AP-5302): the same Noise session as through the relay, on a WebSocket straight to the box —
- * its address on the local network or its Tailscale name.
+ * its address on the local network, its Tailscale name or its own address — or through the relay by the box's PeerId
+ * without a ticket (the open route, Whombat open-route.md; `open.ts`).
  *
  *   1. a WebSocket to a route the box reported (`DirectRoute.socket`, `ws://<address>:<port>/v1/direct` or
  *      `wss://<name>:<port>/v1/direct`), subprotocol `whombat-direct.v1`; the client sends `DirectHello`, the box
@@ -12,7 +13,9 @@
  *
  * `createDirectConnector` dials the box's routes in order (the one that worked last first), each a moment after the one
  * before rather than after it gave up, uses the first the box answers on, and fails as `offline` when none answers;
- * another box answering at a remembered address is just a route that didn't work (SC-12), never the identity stop.
+ * another box answering at a remembered address is just a route that didn't work (SC-12), never the identity stop. The
+ * open route is one of those routes: it answers on the relay's `ready`, a relay that doesn't know the box (4404) is a
+ * route that didn't work, and something else answering there is the identity stop, as on the ticketed relay.
  * `createRoutedConnector` gives it a head start over the relay: the relay starts beside it after a second, or at once
  * when every route failed, and the first to open is used (docs/app/decisions/open-speed.md).
  */
@@ -24,10 +27,11 @@ import {
   directSubprotocolV2,
   parseDirectDownstream,
 } from '@whombat/protocol/direct';
-import type { DirectRoute } from '@whombat/protocol/session';
 import {
   type ByteStreamLike,
   type DirectSocketFactory,
+  dialRelay,
+  openRelayCloseReason,
   type RelaySocket,
   relayCloseReason,
   type SecureChannelPort,
@@ -35,12 +39,16 @@ import {
   secureHandshake,
   secureWire,
 } from './connector';
+import type { ConnectRoute } from './open';
 import type { DisconnectReason } from './types';
 import { ConnectError, type ConnectRequest, type SessionConnector, type WireConnection } from './wire';
 
 export interface DirectConnectorOptions<Identity> {
-  /** The routes to try, best first; read on every connection (the box's last `welcome.direct`, `directRoutesFor`). */
-  routes: () => readonly DirectRoute[];
+  /**
+   * The routes to try, best first; read on every connection (`boxRoutes`: the box's last `welcome.direct`, the open
+   * route, its own address).
+   */
+  routes: () => readonly ConnectRoute[];
   secure: SecureChannelPort<Identity>;
   /** This endpoint's key. */
   identity: () => Promise<Identity>;
@@ -58,10 +66,15 @@ export interface DirectConnectorOptions<Identity> {
    * and a silent one doesn't hold up the routes after it for its whole timeout.
    */
   staggerMs?: number;
+  /**
+   * The open route's relay `hello` → `ready`, which waits for the box to take the stream. Default 10 s; the routes after
+   * it start on the stagger all the same.
+   */
+  openDialTimeoutMs?: number;
   /** The Noise handshake after the welcome. Default 10 s. */
   handshakeTimeoutMs?: number;
   /** The route that opened (the next connection tries it first). */
-  onRoute?: (route: DirectRoute) => void;
+  onRoute?: (route: ConnectRoute) => void;
   /**
    * Single-origin pages (the box's own page) surface `PEER_MISMATCH` as `identity_mismatch` instead of treating it as a
    * stale route (`offline`), so a swapped box triggers the identity stop even without a prior `GET /v1/direct`.
@@ -182,7 +195,7 @@ function defaultSocket(url: string, protocol: string | string[]): RelaySocket {
 
 /** A route the box welcomed on: its byte stream, ready for the Noise handshake. */
 interface Answered {
-  route: DirectRoute;
+  route: ConnectRoute;
   socket: RelaySocket;
   stream: ByteStreamLike;
   /** Close code seen from the moment the socket entered the binary phase (before microtasks settle). */
@@ -201,7 +214,7 @@ export function createDirectConnector<Identity>(options: DirectConnectorOptions<
    * Dials `routes` in order, each `staggerMs` after the one before or as soon as that one failed, and resolves with the
    * first the box welcomes on; the others are given up. Rejects with the last failure once every route failed.
    */
-  function dialFirst(routes: readonly DirectRoute[], request: ConnectRequest): Promise<Answered> {
+  function dialFirst(routes: readonly ConnectRoute[], request: ConnectRequest): Promise<Answered> {
     return new Promise<Answered>((resolve, reject) => {
       if (request.signal.aborted) {
         reject(new ConnectError('closed'));
@@ -232,29 +245,44 @@ export function createDirectConnector<Identity>(options: DirectConnectorOptions<
         next += 1;
         const attempt = new AbortController();
         tries.push(attempt);
-        dialDirect(
-          socketFactory,
-          {
-            url: route.socket,
-            class: request.class,
-            timeoutMs: options.dialTimeoutMs ?? 3000,
-            signal: attempt.signal,
-          },
-          (socket, welcome) => {
-            let code: number | null = null;
-            const onClose = (event: { code?: number }) => {
-              code = event.code ?? null;
-            };
-            socket.addEventListener('close', onClose);
-            return {
-              route,
-              socket,
-              stream: options.secure.byteStream(socket, { maxMessageBytes: welcome.maxMessage }),
-              closeCode: () => code,
-              detachClose: () => socket.removeEventListener('close', onClose),
-            };
-          },
-        ).then(
+        const answered = (socket: RelaySocket, welcome: { maxMessage: number }): Answered => {
+          let code: number | null = null;
+          const onClose = (event: { code?: number }) => {
+            code = event.code ?? null;
+          };
+          socket.addEventListener('close', onClose);
+          return {
+            route,
+            socket,
+            stream: options.secure.byteStream(socket, { maxMessageBytes: welcome.maxMessage }),
+            closeCode: () => code,
+            detachClose: () => socket.removeEventListener('close', onClose),
+          };
+        };
+        const dialed =
+          route.way === 'open'
+            ? dialRelay(
+                socketFactory,
+                {
+                  url: route.socket,
+                  to: options.appliance.peerId,
+                  class: request.class,
+                  timeoutMs: options.openDialTimeoutMs ?? 10_000,
+                  signal: attempt.signal,
+                },
+                answered,
+              )
+            : dialDirect(
+                socketFactory,
+                {
+                  url: route.socket,
+                  class: request.class,
+                  timeoutMs: options.dialTimeoutMs ?? 3000,
+                  signal: attempt.signal,
+                },
+                answered,
+              );
+        dialed.then(
           (answered) => {
             if (settled) {
               answered.detachClose();
@@ -296,8 +324,10 @@ export function createDirectConnector<Identity>(options: DirectConnectorOptions<
       );
     } catch (error) {
       answered.socket.close(1000);
+      const open = answered.route.way === 'open';
       if (error instanceof ConnectError && error.reason === 'identity_mismatch') {
-        if (options.strictIdentity) throw error;
+        // Through the relay by PeerId nothing else should ever answer: the identity stop, as on the ticketed relay.
+        if (options.strictIdentity || open) throw error;
         // Another box at a remembered address on a multi-route client: try the other routes instead of hard-stopping.
         throw new ConnectError('offline', 'Another Whombat answered at this address.');
       }
@@ -305,6 +335,8 @@ export function createDirectConnector<Identity>(options: DirectConnectorOptions<
       // Under v2 fast-open, post-upgrade admission closes (rate-limited, draining, forbidden) arrive during Noise
       // instead of before DirectWelcome: map them the same way as v1.
       const closeCode = answered.closeCode();
+      if (open && closeCode !== null)
+        throw new ConnectError(openRelayCloseReason(closeCode), `closed (${closeCode})`);
       if (
         closeCode === DIRECT_CLOSE.rateLimited ||
         closeCode === DIRECT_CLOSE.draining ||
@@ -320,7 +352,7 @@ export function createDirectConnector<Identity>(options: DirectConnectorOptions<
       secure,
       options.secure.secureByteStream(secure),
       () => answered.socket,
-      directCloseReason,
+      answered.route.way === 'open' ? openRelayCloseReason : directCloseReason,
     );
   }
 
