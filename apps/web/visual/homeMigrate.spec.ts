@@ -1,6 +1,6 @@
 /**
  * Migrate from Home Assistant against its mock (docs/design-handoff/home-migrate/index.html): Connect (the list and the
- * address and token), Bring in and its page after, Take over (the owner's and an admin's), what Home runs with Hand
+ * address and token), Bring in (with the folder as a zip from this computer) and its page after, Take over (the owner's and an admin's), what Home runs with Hand
  * back everything, What still needs Home Assistant with Start over (its tabs for Home Assistant's automations, entries
  * and maintenance jobs are this app's own), the card on Rooms, Settings' row and the page of a Home box below 2.23.
  * Light and dark at 1440×900; the steps also at 390 wide and in Dutch. Fixture mode's made-up home is not the mock's
@@ -138,6 +138,11 @@ async function openMove(page: Page, path: string, view: View, { role = 'owner', 
   await openApp(page, { path: `${BASE}${path}${lang}`, theme: view.theme, width: view.width ?? 1440 });
 }
 
+/** Connect opens on the address and token: the person's Whombats are looked through once the person asks. */
+async function askWhombats(page: Page) {
+  await page.locator('[data-home-migrate-from-whombats]').click();
+}
+
 /** A page's head: the kicker, title and lead, and on a step the stepper. */
 function head({ stepper = true, lead = true } = {}): Probe[] {
   const out: Probe[] = [
@@ -208,6 +213,7 @@ for (const theme of THEMES) {
     const mock = await context.newPage();
     await openMock(mock, 'connect', view);
     await openMove(page, '/migrate', view, { migration: 'not_started' });
+    await askWhombats(page);
     await page.locator('[data-home-migrate-ha-state="works"]').waitFor();
     await settle(page);
     await compare(mock, page, [
@@ -280,6 +286,39 @@ for (const theme of THEMES) {
       ...foot(),
     ]);
     await mock.close();
+  });
+
+  // The mock draws no zip from this computer: its line is the mock's quiet line and its links the mock's quiet link.
+  // Like the other quiet links, not their colour: the mock's `.app button` rule draws its quiet links in ink.
+  test(`Bring in: the folder as a zip (${theme})`, async ({ page, context }) => {
+    const quiet = await context.newPage();
+    await openMock(quiet, 'bringin-done', view);
+    const link = await context.newPage();
+    await openMock(link, 'connect-manual', view);
+    await openMove(page, '/migrate', view, { migration: 'bring_in' });
+    await page.locator('[data-home-migrate-file-choose]').waitFor();
+    await settle(page);
+    const LINK: Prop[] = ['height', 'font-size', 'font-weight'];
+    await compare(quiet, page, [
+      ['the line', '.page .body > p.quiet', '[data-home-migrate-file] > p', [...TYPE, 'line-height']],
+    ]);
+    await compare(link, page, [
+      ['Add the folder as a zip', '.qlink', '[data-home-migrate-file-choose]', LINK],
+    ]);
+    // An empty zip is enough for fixture mode's Home box, which reads it beside its own connection.
+    const empty = Buffer.from([0x50, 0x4b, 0x05, 0x06, ...new Array(18).fill(0)]);
+    await page
+      .locator('[data-home-migrate-file-input]')
+      .setInputFiles({ name: 'config.zip', mimeType: 'application/zip', buffer: empty });
+    await page.locator('[data-home-migrate-file-leave-out]').waitFor();
+    await settle(page);
+    await compare(link, page, [
+      ['Choose another zip', '.qlink', '[data-home-migrate-file-choose]', LINK],
+      ['Leave the zip out', '.qlink', '[data-home-migrate-file-leave-out]', LINK],
+    ]);
+    await expect(page.locator('[data-home-migrate-step="bring_in"]')).toBeVisible();
+    await quiet.close();
+    await link.close();
   });
 
   test(`brought in, with Home's guesses (${theme})`, async ({ page, context }) => {
@@ -516,6 +555,7 @@ for (const [screen, path, migration, ready] of [
     const mock = await context.newPage();
     await openMock(mock, screen, view);
     await openMove(page, path, view, { migration });
+    if (screen === 'connect') await askWhombats(page);
     await page.locator(ready).first().waitFor();
     await settle(page);
     await compare(mock, page, [
@@ -548,6 +588,7 @@ for (const [screen, path, migration, ready, stepper] of [
     const mock = await context.newPage();
     await openMock(mock, screen, view);
     await openMove(page, path, view, { migration });
+    if (screen === 'connect') await askWhombats(page);
     await page.locator(ready).first().waitFor();
     await settle(page);
     const probes: Probe[] = [...head({ stepper })];

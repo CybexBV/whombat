@@ -120,6 +120,7 @@ export * from './groups';
 export * from './handover';
 export * from './homeMove';
 export * from './homeMoveCard';
+export * from './homeMoveFile';
 export * from './homeMoveFolder';
 export * from './homeMoveLook';
 export * from './homeMoveTakeOver';

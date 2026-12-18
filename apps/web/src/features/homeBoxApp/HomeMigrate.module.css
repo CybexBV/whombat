@@ -563,6 +563,17 @@
   gap: 10px;
 }
 
+/* Bring in's quiet file part: the folder as a zip from this computer. */
+.file {
+  display: grid;
+  gap: 6px;
+}
+
+.file .linkrow {
+  column-gap: 20px;
+  row-gap: 0;
+}
+
 /* The foot: Back and Later beside the step's one button; on a phone the button on top, Back and Later under it. */
 
 .foot {

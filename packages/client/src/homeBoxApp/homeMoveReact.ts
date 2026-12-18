@@ -35,6 +35,15 @@ import {
 } from './homeMove';
 import { homeMoveReadsNote } from './homeMoveCard';
 import {
+  type HomeMoveFile,
+  HomeMoveFileError,
+  type HomeMoveFileSource,
+  type HomeMoveFileState,
+  homeMoveFileName,
+  homeMoveFileProblemOf,
+  homeMoveFileRead,
+} from './homeMoveFile';
+import {
   type HomeFolderBox,
   type HomeFolderChoice,
   type HomeFolderStage,
@@ -119,8 +128,10 @@ async function favouritesOf(api: HomeAppApi): Promise<FavouriteRow[] | null> {
 /**
  * Bring in's read and Bring in itself. The read starts by itself once the person's Whombats are found (`looking` is
  * false: `useHomeMoveLooking`) and were asked whether they read the configuration folder: both sources in one preview
- * where one does, else the Home box's own connection. When the preview has got too old by Bring in, Home reads again
- * first and says so (`fresh`).
+ * where one does, else the Home box's own connection. `file` adds the folder as a zip the person chooses on this
+ * device instead (`homeMoveFile.ts`): the Home box reads it beside its own connection, and the zip stays only in this
+ * page's memory, so a read too old is read again with it. When the preview has got too old by Bring in, Home reads
+ * again first and says so (`fresh`).
  */
 export function useHomeMoveBringIn(
   app: HomeAppApi | null,
@@ -147,11 +158,45 @@ export function useHomeMoveBringIn(
   });
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [fresh, setFresh] = useState(false);
+  /** The person's own zip while it is in the preview; held in this page's memory only. */
+  const held = useRef<HomeMoveFile | null>(null);
+  const [heldName, setHeldName] = useState<string | null>(null);
+  const [fileStage, setFileStage] = useState<{ name: string; stage: HomeFolderStage } | null>(null);
+  /** The file under way: leaving the page stops sending it. */
+  const fileRun = useRef<AbortController | null>(null);
+  useEffect(() => () => fileRun.current?.abort(), []);
+  /** One preview of the Home box's own connection and the zip; never the zip alone. */
+  const previewFile = useCallback(
+    async (file: HomeMoveFile, signal?: AbortSignal, say?: (stage: HomeFolderStage) => void) => {
+      if (!app?.callWithBytes) throw unreachable();
+      // Let the page say so before hashing a large file holds the thread.
+      await new Promise((done) => setTimeout(done, 0));
+      const sha256 = sha256Hex(file.bytes);
+      say?.({ step: 'sending', sent: 0 });
+      const result = (await app.callWithBytes(
+        'import.preview',
+        { from: { kind: 'zip', bytes: file.bytes.byteLength, sha256, combineLive: true } },
+        file.bytes,
+        (sent, total) =>
+          say?.(
+            sent >= total || total <= 0 ? { step: 'previewing' } : { step: 'sending', sent: sent / total },
+          ),
+        signal,
+      )) as ImportPreview;
+      // A changed or downgraded endpoint must never turn this into a silent read of the zip alone.
+      if (!(result.sources?.live && result.sources.files)) throw new HomeMoveFileError('failed');
+      return result;
+    },
+    [app],
+  );
   const choice = folder.choices.find((c) => c.ready && c.combines) ?? null;
   const readFolder = folder.read.mutateAsync;
   const readLive = folder.live.mutateAsync;
   const read = useMutation<ImportPreview, unknown, void>({
     mutationFn: async () => {
+      // The person's own zip, while it is in the preview: read again with it, never quietly without it.
+      const own = held.current;
+      if (own) return previewFile(own);
       if (choice) {
         try {
           return await readFolder({ device: choice.device, connection: choice.connection, combines: true });
@@ -161,7 +206,11 @@ export function useHomeMoveBringIn(
       }
       return readLive();
     },
-    onSuccess: setPreview,
+    onSuccess: (next) => {
+      setPreview(next);
+      // Read without the zip: the page names it no more.
+      if (!held.current) setHeldName(null);
+    },
   });
   const { mutate, isPending, isError, isIdle } = read;
   const looking = options.looking === true;
@@ -208,6 +257,44 @@ export function useHomeMoveBringIn(
       void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox'] });
     },
   });
+  const fileRead = useMutation<{ file: HomeMoveFile; preview: ImportPreview }, unknown, HomeMoveFileSource>({
+    mutationFn: async (source) => {
+      fileRun.current?.abort();
+      const run = new AbortController();
+      fileRun.current = run;
+      const name = homeMoveFileName(source.name);
+      // Only the file under way says where it is.
+      const say = (stage: HomeFolderStage) => {
+        if (!run.signal.aborted) setFileStage({ name, stage });
+      };
+      try {
+        say({ step: 'reading' });
+        const file = await homeMoveFileRead(source);
+        if (run.signal.aborted) throw new HomeMoveFileError('failed');
+        return { file, preview: await previewFile(file, run.signal, say) };
+      } finally {
+        if (fileRun.current === run) {
+          fileRun.current = null;
+          setFileStage(null);
+        }
+      }
+    },
+    onSuccess: ({ file, preview: next }) => {
+      held.current = file;
+      setHeldName(file.name);
+      setFresh(false);
+      setPreview(next);
+    },
+  });
+  const resetFile = fileRead.reset;
+  const fileName = fileRead.variables ? homeMoveFileName(fileRead.variables.name) : '';
+  const fileState: HomeMoveFileState = fileRead.isPending
+    ? { phase: 'busy', ...(fileStage ?? { name: fileName, stage: { step: 'reading' } }) }
+    : fileRead.isError
+      ? { phase: 'failed', problem: homeMoveFileProblemOf(fileRead.error), held: heldName }
+      : heldName
+        ? { phase: 'read', name: heldName }
+        : { phase: 'idle' };
   return {
     preview,
     /** Read again after the read got too old: the page says so above the preview. */
@@ -220,6 +307,26 @@ export function useHomeMoveBringIn(
       mutate();
     }, [mutate]),
     commit,
+    /** The folder as a zip from this device: choose one (it is read and previewed, never brought in), or leave it out. */
+    file: {
+      state: fileState,
+      busy: fileRead.isPending,
+      /** Whether a zip of the person's is in the preview now. */
+      held: heldName !== null,
+      choose: fileRead.mutate,
+      /** Reads again without the zip; the page keeps naming it until that read is in, and keeps it if the read fails. */
+      leaveOut: useCallback(() => {
+        const was = held.current;
+        held.current = null;
+        resetFile();
+        setFresh(false);
+        mutate(undefined, {
+          onError: () => {
+            held.current ??= was;
+          },
+        });
+      }, [mutate, resetFile]),
+    },
   };
 }
 

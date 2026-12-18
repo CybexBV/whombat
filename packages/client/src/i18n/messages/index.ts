@@ -60,6 +60,7 @@ import { HOME_MEDIA_WORDS } from './homeMedia';
 import { HOME_MEDIA_SCENE_WORDS } from './homeMediaScenes';
 import { HOME_MODES_WORDS } from './homeModes';
 import { HOME_MOVE_WORDS } from './homeMove';
+import { HOME_MOVE_FILE_WORDS } from './homeMoveFile';
 import { HOME_NOTIFY_WORDS } from './homeNotify';
 import { HOME_ONLINE_WORDS } from './homeOnline';
 import { HOME_ONLINE_SIGN_IN_WORDS } from './homeOnlineSignIn';
@@ -168,6 +169,7 @@ const AREAS = [
   HOME_WORKFLOWS_WORDS,
   HOME_OPERATION_WORDS,
   HOME_MOVE_WORDS,
+  HOME_MOVE_FILE_WORDS,
   HOME_QUESTION_WORDS,
   HOME_HANDOFF_WORDS,
   HOME_RECOVERY_WORDS,

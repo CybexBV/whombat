@@ -10,9 +10,11 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { HomeCallName, ImportPreview, Migration, TakeOverGroup } from '@whombat/home-api/v2';
 import { createElement, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { FAKE_HOME_ASSISTANT } from '../homeBox/fakeMigration';
 import { HomeBoxV2Error, type WhombatHomeApi } from '../homeBox/v2/whombat';
 import { type HomeAppApi, homeAppApi } from './api';
 import { createFakeHomeApp, fakeHaFolderZip, fakeWhombatHomeCall } from './fake';
+import { HOME_MOVE_FILE_MAX_BYTES, type HomeMoveFileSource } from './homeMoveFile';
 import {
   type HomeMigrateWhombat,
   useHomeMigration,
@@ -283,6 +285,224 @@ describe('Bring in waits for the person’s Whombats', () => {
     hook.rerender({ looking: true });
     expect(hook.result.current).toBe(false);
     expect(renderHook(() => useHomeMoveLooking(false, 80)).result.current).toBe(false);
+  });
+});
+
+describe('Bring in with a zip from this device', () => {
+  /** The made-up Home box with its byte calls, and every call recorded with the bytes that went with it. */
+  function withBytes(answer?: (call: string, input: unknown, out: () => Promise<unknown>) => unknown) {
+    const fake = createFakeHomeApp({ as: 'owner', migration: 'bring_in' });
+    const api = homeAppApi(() => fake.connection.session());
+    const sent: { call: string; input: unknown; bytes?: number }[] = [];
+    const app: HomeAppApi = {
+      call: ((call: HomeCallName, input: unknown) => {
+        sent.push({ call, input });
+        const out = () => api.call(call, input as never);
+        return Promise.resolve(answer ? answer(call, input, out) : out());
+      }) as HomeAppApi['call'],
+      callWithBytes: ((call: HomeCallName, input: unknown, bytes: Uint8Array, ...rest: unknown[]) => {
+        sent.push({ call, input, bytes: bytes.byteLength });
+        const out = () =>
+          (api.callWithBytes as (...a: unknown[]) => Promise<unknown>)(call, input, bytes, ...rest);
+        return Promise.resolve(answer ? answer(call, input, out) : out());
+      }) as HomeAppApi['callWithBytes'],
+    };
+    return { app, sent };
+  }
+
+  function bringing(app: HomeAppApi) {
+    const { wrapper } = wrapperOf();
+    return renderHook(
+      () => {
+        const migration = useHomeMigration(app);
+        return { bring: useHomeMoveBringIn(app, { whombats: [], migration: migration.data }) };
+      },
+      { wrapper },
+    );
+  }
+
+  /** The zip as the device's file chooser gives it: a name, a size it may leave out, and a bounded read. */
+  async function chosen(
+    name = 'config.zip',
+    size: number | null = null,
+  ): Promise<HomeMoveFileSource & { read: ReturnType<typeof vi.fn> }> {
+    const bytes = await fakeHaFolderZip(FAKE_HOME_ASSISTANT.connection);
+    return { name, size, read: vi.fn(async (limit: number) => bytes.subarray(0, limit)) };
+  }
+
+  const previews = (sent: { call: string; input: unknown }[]) =>
+    sent.filter((s) => s.call === 'import.preview').map((s) => (s.input as { from: unknown }).from);
+
+  it('reads the zip beside Home’s own connection and shows it, bringing nothing in', async () => {
+    const { app, sent } = withBytes();
+    const hook = bringing(app);
+    await waitFor(() => expect(hook.result.current.bring.preview).not.toBeNull());
+    expect(hook.result.current.bring.preview?.sources?.files).toBe(false);
+    expect(hook.result.current.bring.file.state).toEqual({ phase: 'idle' });
+    const source = await chosen();
+    await act(async () => {
+      hook.result.current.bring.file.choose(source);
+    });
+    await waitFor(() =>
+      expect(hook.result.current.bring.file.state).toEqual({ phase: 'read', name: 'config.zip' }),
+    );
+    expect(previews(sent)).toEqual([
+      { kind: 'home_assistant' },
+      expect.objectContaining({
+        kind: 'zip',
+        combineLive: true,
+        sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+      }),
+    ]);
+    const zip = sent.find((s) => s.bytes !== undefined);
+    if (!zip) throw new Error('no zip sent');
+    expect((zip.input as { from: { bytes: number } }).from.bytes).toBe(zip.bytes);
+    expect(hook.result.current.bring.preview?.sources).toMatchObject({ live: true, files: true });
+    expect(hook.result.current.bring.file.held).toBe(true);
+    // Choosing a file only shows it: Bring in stays the person's own press.
+    expect(sent.some((s) => s.call === 'import.commit')).toBe(false);
+  });
+
+  it('reads a read too old again with the same zip, then brings in what it shows', async () => {
+    let zips = 0;
+    const { app, sent } = withBytes(async (call, input, out) => {
+      const answer = await out();
+      const zip = (input as { from?: { kind?: string } }).from?.kind === 'zip';
+      if (call !== 'import.preview' || !zip || zips++ > 0) return answer;
+      return { ...(answer as ImportPreview), until: new Date(Date.now() - 60_000).toISOString() };
+    });
+    const hook = bringing(app);
+    await waitFor(() => expect(hook.result.current.bring.preview).not.toBeNull());
+    const source = await chosen();
+    await act(async () => {
+      hook.result.current.bring.file.choose(source);
+    });
+    await waitFor(() => expect(hook.result.current.bring.file.held).toBe(true));
+    let out: { brought: boolean } | undefined;
+    await act(async () => {
+      out = await hook.result.current.bring.commit.mutateAsync();
+    });
+    expect(out).toEqual({ brought: false });
+    expect(hook.result.current.bring.fresh).toBe(true);
+    expect(previews(sent).slice(1)).toEqual([
+      expect.objectContaining({ kind: 'zip', combineLive: true }),
+      expect.objectContaining({ kind: 'zip', combineLive: true }),
+    ]);
+    // The device's file was read once; the second read sent what the page held.
+    expect(source.read).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.bring.preview?.sources).toMatchObject({ live: true, files: true });
+    await act(async () => {
+      out = await hook.result.current.bring.commit.mutateAsync();
+    });
+    expect(out).toEqual({ brought: true });
+  });
+
+  it('leaves the zip out: reads Home’s own connection again and forgets the file', async () => {
+    const { app, sent } = withBytes();
+    const hook = bringing(app);
+    await waitFor(() => expect(hook.result.current.bring.preview).not.toBeNull());
+    const source = await chosen();
+    await act(async () => {
+      hook.result.current.bring.file.choose(source);
+    });
+    await waitFor(() => expect(hook.result.current.bring.file.held).toBe(true));
+    await act(async () => {
+      hook.result.current.bring.file.leaveOut();
+    });
+    await waitFor(() => expect(hook.result.current.bring.preview?.sources?.files).toBe(false));
+    expect(hook.result.current.bring.file.state).toEqual({ phase: 'idle' });
+    expect(previews(sent).at(-1)).toEqual({ kind: 'home_assistant' });
+  });
+
+  it('keeps the zip and what it showed when reading without it fails', async () => {
+    let live = true;
+    const { app, sent } = withBytes((call, input, out) => {
+      const kind = (input as { from?: { kind?: string } }).from?.kind;
+      if (call === 'import.preview' && kind === 'home_assistant' && !live)
+        throw new HomeBoxV2Error({ code: 'home_assistant', problem: 'refused' });
+      return out();
+    });
+    const hook = bringing(app);
+    await waitFor(() => expect(hook.result.current.bring.preview).not.toBeNull());
+    await act(async () => {
+      hook.result.current.bring.file.choose(await chosen());
+    });
+    await waitFor(() => expect(hook.result.current.bring.file.held).toBe(true));
+    const withZip = hook.result.current.bring.preview;
+    live = false;
+    await act(async () => {
+      hook.result.current.bring.file.leaveOut();
+    });
+    await waitFor(() => expect(previews(sent).at(-1)).toEqual({ kind: 'home_assistant' }));
+    await waitFor(() => expect(hook.result.current.bring.reading).toBe(false));
+    expect(hook.result.current.bring.file.held).toBe(true);
+    expect(hook.result.current.bring.file.state).toEqual({ phase: 'read', name: 'config.zip' });
+    expect(hook.result.current.bring.preview).toBe(withZip);
+    // The next read still sends the zip the page holds.
+    live = true;
+    await act(async () => {
+      hook.result.current.bring.again();
+    });
+    await waitFor(() => expect(previews(sent).at(-1)).toMatchObject({ kind: 'zip', combineLive: true }));
+  });
+
+  it('keeps the preview it had when the Home box turns the zip away, and says why', async () => {
+    const { app, sent } = withBytes((call, input, out) => {
+      if (call === 'import.preview' && (input as { from: { kind: string } }).from.kind === 'zip')
+        throw new HomeBoxV2Error({ code: 'import_source', source: 'zip', problem: 'not_found' });
+      return out();
+    });
+    const hook = bringing(app);
+    await waitFor(() => expect(hook.result.current.bring.preview).not.toBeNull());
+    const before = hook.result.current.bring.preview;
+    await act(async () => {
+      hook.result.current.bring.file.choose(await chosen());
+    });
+    await waitFor(() =>
+      expect(hook.result.current.bring.file.state).toEqual({
+        phase: 'failed',
+        problem: 'other_home',
+        held: null,
+      }),
+    );
+    expect(hook.result.current.bring.preview).toBe(before);
+    expect(hook.result.current.bring.file.held).toBe(false);
+    expect(sent.some((s) => s.call === 'import.commit')).toBe(false);
+  });
+
+  it('sends nothing for a file too big or not a zip', async () => {
+    const { app, sent } = withBytes();
+    const hook = bringing(app);
+    await waitFor(() => expect(hook.result.current.bring.preview).not.toBeNull());
+    const big = await chosen('everything.zip', HOME_MOVE_FILE_MAX_BYTES + 1);
+    await act(async () => {
+      hook.result.current.bring.file.choose(big);
+    });
+    await waitFor(() => expect(hook.result.current.bring.file.state).toMatchObject({ problem: 'too_big' }));
+    expect(big.read).not.toHaveBeenCalled();
+    const tar = { name: 'backup.tar', size: 512, read: vi.fn(async () => new Uint8Array(512)) };
+    await act(async () => {
+      hook.result.current.bring.file.choose(tar);
+    });
+    await waitFor(() => expect(hook.result.current.bring.file.state).toMatchObject({ problem: 'not_zip' }));
+    expect(sent.some((s) => s.bytes !== undefined)).toBe(false);
+  });
+
+  it('never takes the zip alone for both: an answer without Home’s own connection is turned away', async () => {
+    const { app } = withBytes(async (call, input, out) => {
+      const answer = await out();
+      if (call !== 'import.preview' || (input as { from: { kind: string } }).from.kind !== 'zip')
+        return answer;
+      return { ...(answer as ImportPreview), sources: { live: false, files: true, fromFiles: null } };
+    });
+    const hook = bringing(app);
+    await waitFor(() => expect(hook.result.current.bring.preview).not.toBeNull());
+    const before = hook.result.current.bring.preview;
+    await act(async () => {
+      hook.result.current.bring.file.choose(await chosen());
+    });
+    await waitFor(() => expect(hook.result.current.bring.file.state).toMatchObject({ problem: 'failed' }));
+    expect(hook.result.current.bring.preview).toBe(before);
   });
 });
 
