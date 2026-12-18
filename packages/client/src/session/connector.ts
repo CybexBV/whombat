@@ -169,14 +169,40 @@ export function relayCloseReason(code: number): { reason: DisconnectReason; deta
 }
 
 /**
- * Opens the relay WebSocket, authenticates with the ticket in the first message and resolves with `wrap(socket)`
- * called synchronously on `ready` (so no binary message can be missed).
+ * Why an open hello ended before `ready` (the open route, Whombat open-route.md): the relay's limits are “busy”, and
+ * everything else, a 4404 (the box isn't there by that PeerId), an older relay's 4400 or a refused origin included, is
+ * “offline”: the next way in is tried, and none of it is ever the identity stop or a refusal of the person.
+ */
+export function openRelayFailure(code: number, retryAfterMs?: number): ConnectError {
+  if (code === RELAY_CLOSE.rateLimited || code === RELAY_CLOSE.draining)
+    return new ConnectError('busy', 'the relay is busy', retryAfterMs);
+  return new ConnectError('offline', `The Whombat isn’t reachable through the relay (${code}).`);
+}
+
+/**
+ * After `ready` on the open route, close codes mean what the relay's do, except that nothing there is a refusal of a
+ * ticket or of the person: a session over it never ends as `ticket_denied`.
+ */
+export function openRelayCloseReason(code: number): DisconnectReason {
+  if (
+    code === RELAY_CLOSE.forbidden ||
+    code === RELAY_CLOSE.badHello ||
+    code === RELAY_CLOSE.badTicket ||
+    code === RELAY_CLOSE.replayedTicket
+  )
+    return 'lost';
+  return relayCloseReason(code).reason;
+}
+
+/**
+ * Opens the relay WebSocket, sends the first message and resolves with `wrap(socket)` called synchronously on `ready`
+ * (so no binary message can be missed). With `ticket` the hello carries control's ticket; with `to` it is an open hello
+ * (4.29, the open route): the box's PeerId and no ticket, and the relay's refusals read as `openRelayFailure`.
  */
 export function dialRelay<T>(
   socketFactory: RelaySocketFactory,
-  request: {
+  request: ({ ticket: string; to?: undefined } | { to: string; ticket?: undefined }) & {
     url: string;
-    ticket: string;
     class: 'interactive' | 'bulk';
     timeoutMs: number;
     signal: AbortSignal;
@@ -225,7 +251,10 @@ export function dialRelay<T>(
     const onAbort = () => fail(new ConnectError('closed'));
     request.signal.addEventListener('abort', onAbort, { once: true });
     const onOpen = () => {
-      const hello: RelayHello = { t: 'hello', v: 1, ticket: request.ticket, class: request.class };
+      const hello: RelayHello =
+        request.to !== undefined
+          ? { t: 'hello', v: 1, to: request.to, class: request.class }
+          : { t: 'hello', v: 1, ticket: request.ticket, class: request.class };
       socket.send(JSON.stringify(hello));
     };
     const onMessage = (event: { data: unknown }) => {
@@ -260,6 +289,10 @@ export function dialRelay<T>(
         if (typeof parsed?.retryAfterMs === 'number') retryAfterMs = parsed.retryAfterMs;
       } catch {
         // plain-text reason
+      }
+      if (request.to !== undefined) {
+        fail(openRelayFailure(code, retryAfterMs));
+        return;
       }
       fail(
         new ConnectError(code === 1006 && !welcome ? 'offline' : mapped.reason, mapped.detail, retryAfterMs),

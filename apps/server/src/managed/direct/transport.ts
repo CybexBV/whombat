@@ -17,14 +17,22 @@ export type SessionTransport =
       page: { origin: string; secureContext: boolean } | null;
       /** At the box's own address: the host the session arrived at (its current one, or the one it is leaving). */
       host?: string;
+      /**
+       * `open`: a visitor at the door that came through the relay by the box's PeerId, without a ticket
+       * (docs/decisions/open-route.md). Run under every rule of the door (`network: 'door'`), but it arrived at no host
+       * and its page's origin is what the relay checked.
+       */
+      door?: 'open';
     };
 
 /**
  * The own-address host a session arrived at: a door session's TLS name, else its page's host (the listener let only a
- * page of that host in). Null for every other way in.
+ * page of that host in). Null for every other way in, and for an open stream: it named no host, and the page that
+ * opened it is the hosted app's, never one of the box's own.
  */
 export function arrivalHost(transport: SessionTransport | undefined): string | null {
   if (transport?.via !== 'direct' || transport.network !== 'door') return null;
+  if (transport.door === 'open') return null;
   if (transport.host) return transport.host;
   if (!transport.page) return null;
   try {
@@ -104,10 +112,12 @@ export function stepUpPasskeysHere(
 ): 'hosted' | 'box' | null {
   if (passkeysWorkHere(transport, relyingParty)) return 'hosted';
   const page = transport?.via === 'direct' ? transport.page : null;
+  // An open stream arrived at no host: a page of the box's own never opened it, whatever its origin says.
+  const atOwnHost = transport?.via === 'direct' && transport.door !== 'open';
   if (
     page?.secureContext &&
     ownHosts.length > 0 &&
-    (ownHosts.some((h) => page.origin === `https://${h}`) ||
+    ((atOwnHost && ownHosts.some((h) => page.origin === `https://${h}`)) ||
       page.origin === HOSTED_APP_ORIGIN ||
       page.origin === hostedOrigin)
   )

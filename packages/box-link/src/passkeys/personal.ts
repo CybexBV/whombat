@@ -44,13 +44,14 @@ export function verifyPersonalPasskeyRecord(input: {
   readonly appliancePeerId: string;
 }): OwnerPasskeyRecord {
   const verified = verifyOwnerPasskey(input.record, input.expectedHandle);
-  if (!verified) throw new PasskeyCheckError('not signed by its owner handle');
-  if (verified.credentialId !== input.credentialId) throw new PasskeyCheckError('names another credential');
+  if (!verified) throw new PasskeyCheckError('not signed by its owner handle', 'record_invalid');
+  if (verified.credentialId !== input.credentialId)
+    throw new PasskeyCheckError('names another credential', 'record_invalid');
   if (input.publicKey && !sameKey(verified.publicKey, input.publicKey)) {
-    throw new PasskeyCheckError('names another public key');
+    throw new PasskeyCheckError('names another public key', 'record_invalid');
   }
   if (!verified.appliances.includes(input.appliancePeerId)) {
-    throw new PasskeyCheckError('doesn’t name this Whombat');
+    throw new PasskeyCheckError('doesn’t name this Whombat', 'record_invalid');
   }
   return verified;
 }
@@ -71,7 +72,7 @@ export async function verifyPersonalPasskeyRegistration(input: {
     hosts: input.hosts,
     ...(input.hostedOrigins ? { hostedOrigins: input.hostedOrigins } : {}),
   });
-  if (!expectedOrigins.length) throw new PasskeyCheckError('no own address');
+  if (!expectedOrigins.length) throw new PasskeyCheckError('no own address', 'own_address_unavailable');
   const registration = await verifyPasskeyRegistration({
     response: input.response,
     expectedChallenge: personalPasskeyRegisterChallengeBase64url({
@@ -83,7 +84,7 @@ export async function verifyPersonalPasskeyRegistration(input: {
     expectedRPID: input.rpId,
   });
   if (!registration.rpId || registration.rpId !== input.rpId) {
-    throw new PasskeyCheckError('missing or mismatched rpId');
+    throw new PasskeyCheckError('missing or mismatched rpId', 'rp_id_mismatch');
   }
   const rpOrigins = personalPasskeyOriginsFor({
     rpId: registration.rpId,
@@ -91,7 +92,7 @@ export async function verifyPersonalPasskeyRegistration(input: {
     ...(input.hostedOrigins ? { hostedOrigins: input.hostedOrigins } : {}),
   });
   if (!isPersonalPasskeyRpId(registration.rpId) || !rpOrigins.includes(registration.origin)) {
-    throw new PasskeyCheckError('origin does not match rpId');
+    throw new PasskeyCheckError('origin does not match rpId', 'origin_mismatch');
   }
   const record = verifyPersonalPasskeyRecord({
     record: input.record,
@@ -118,7 +119,7 @@ export async function verifyPersonalPasskeyAssertion(input: {
   readonly allowHostedAppOrigin?: boolean;
 }): Promise<VerifiedPasskeyAssertion> {
   if (!isPersonalPasskeyRpId(input.credential.rpId) || !input.credential.rpId) {
-    throw new PasskeyCheckError('not your passkey here');
+    throw new PasskeyCheckError('not your passkey here', 'rp_id_mismatch');
   }
   const rpId = input.credential.rpId;
   const origins = personalPasskeyOriginsFor({
@@ -128,7 +129,7 @@ export async function verifyPersonalPasskeyAssertion(input: {
     appsOnly: input.appsOnly === true,
     allowHostedAppOrigin: input.allowHostedAppOrigin === true,
   });
-  if (!origins.length) throw new PasskeyCheckError('no own address');
+  if (!origins.length) throw new PasskeyCheckError('no own address', 'own_address_unavailable');
   return verifyPasskeyAssertion({
     response: input.response,
     credential: input.credential,
@@ -184,14 +185,15 @@ export async function verifyPersonalPasskeyLink(input: {
   readonly hostedOrigins?: readonly string[];
 }): Promise<{ readonly assertion: VerifiedPasskeyAssertion; readonly record: OwnerPasskeyRecord }> {
   const origins = allPersonalPasskeyOrigins(input.hosts, input.hostedOrigins);
-  if (!origins.length) throw new PasskeyCheckError('no own address');
+  if (!origins.length) throw new PasskeyCheckError('no own address', 'own_address_unavailable');
   const namesThisBox = input.items.some(
     (i) => i.appliance === input.appliancePeerId && i.nonce === input.nonce,
   );
-  if (!namesThisBox) throw new PasskeyCheckError('items do not name this box');
+  if (!namesThisBox) throw new PasskeyCheckError('items do not name this box', 'items_mismatch');
   const handle = input.response.response.userHandle;
-  if (!handle) throw new PasskeyCheckError('no user handle');
-  if (input.response.id !== input.response.rawId) throw new PasskeyCheckError('id and rawId differ');
+  if (!handle) throw new PasskeyCheckError('no user handle', 'missing_user_handle');
+  if (input.response.id !== input.response.rawId)
+    throw new PasskeyCheckError('id and rawId differ', 'id_mismatch');
   const record = verifyPersonalPasskeyRecord({
     record: input.record,
     expectedHandle: handle,

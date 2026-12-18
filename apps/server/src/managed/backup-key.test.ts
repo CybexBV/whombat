@@ -7,11 +7,14 @@ import { BACKUP_PASSKEY_HREF, isBackupPasskeyHref } from '@whombat/protocol/sess
 import { describe, expect, it } from 'vitest';
 import {
   bringBackFrom,
+  isPushRetryDue,
   lockDigest,
   nasDigest,
+  nextSkippedEnvelopeState,
   pushBatches,
   relockDue,
   reportOf,
+  SKIP_RETRY_BACKOFF_MS,
   secretsDigest,
   somethingWaits,
 } from './backup-key';
@@ -115,6 +118,64 @@ describe('what makes the box lock again', () => {
     expect(
       somethingWaits({ keys: [kept], state: { ...failed, nasTriedAt: new Date(now - 2 * 3_600_000) }, now }),
     ).toBe(true);
+  });
+
+  it('backs off skipped envelopes, logs only on the first skip, and stops retrying after the schedule ends', () => {
+    const [delay0 = 0, delay1 = 0, delay2 = 0] = SKIP_RETRY_BACKOFF_MS;
+    const t0 = Date.parse('2026-12-18T12:00:00Z');
+    const first = nextSkippedEnvelopeState(undefined, t0);
+    expect(first.firstSkip).toBe(true);
+    expect(first.state).toEqual({ attempts: 1, nextRetryAt: t0 + delay0 });
+
+    const skipped = new Map([['cred-dead', first.state]]);
+    expect(isPushRetryDue('cred-dead', skipped, t0 + 60_000)).toBe(false);
+    expect(isPushRetryDue('cred-dead', skipped, t0 + delay0)).toBe(true);
+    expect(isPushRetryDue('cred-good', skipped, t0 + 60_000)).toBe(true);
+
+    const second = nextSkippedEnvelopeState(first.state, t0 + delay0);
+    expect(second.firstSkip).toBe(false);
+    expect(second.state.attempts).toBe(2);
+    expect(second.state.nextRetryAt).toBe(t0 + delay0 + delay1);
+
+    const thirdAt = second.state.nextRetryAt ?? 0;
+    const third = nextSkippedEnvelopeState(second.state, thirdAt);
+    expect(third.firstSkip).toBe(false);
+    expect(third.state.attempts).toBe(3);
+    expect(third.state.nextRetryAt).toBe(thirdAt + delay2);
+
+    const stopped = nextSkippedEnvelopeState(third.state, third.state.nextRetryAt ?? 0);
+    expect(stopped.firstSkip).toBe(false);
+    expect(stopped.state).toEqual({ attempts: 4, nextRetryAt: null });
+
+    const stoppedMap = new Map([['cred-dead', stopped.state]]);
+    expect(isPushRetryDue('cred-dead', stoppedMap, t0 + 365 * 24 * 60 * 60_000)).toBe(false);
+
+    const fresh = {
+      adoptedFrom: null,
+      adoptedReportedAt: null,
+      nasAt: new Date(t0 - 60_000),
+      nasTriedAt: null,
+    };
+    const deadKey = { credentialId: 'cred-dead', envelope: 'wbkit1.a.b', storedAt: null };
+    const goodKey = { credentialId: 'cred-good', envelope: 'wbkit1.c.d', storedAt: new Date(t0 - 60_000) };
+    // While backed off or stopped, the skipped credential does not keep the 5-minute job waking up.
+    expect(somethingWaits({ keys: [goodKey, deadKey], state: fresh, now: t0 + 60_000, skipped })).toBe(false);
+    expect(
+      somethingWaits({
+        keys: [goodKey, deadKey],
+        state: fresh,
+        now: t0 + delay0,
+        skipped,
+      }),
+    ).toBe(true);
+    expect(
+      somethingWaits({
+        keys: [goodKey, deadKey],
+        state: { ...fresh, nasAt: new Date(t0 + 48 * 60 * 60_000 - 60_000) },
+        now: t0 + 48 * 60 * 60_000,
+        skipped: stoppedMap,
+      }),
+    ).toBe(false);
   });
 });
 

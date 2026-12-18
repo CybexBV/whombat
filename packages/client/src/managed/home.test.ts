@@ -10,6 +10,7 @@ import {
   LINK_QUIET_S,
   linkWhombatLine,
 } from './home';
+import { whombatLinkText } from './link';
 import type { KnownAppliance } from './registry';
 
 const now = 1_790_000_000_000;
@@ -257,7 +258,7 @@ describe('the menu under a box’s name', () => {
       now,
     );
     expect(rows.map((r) => r.name)).toEqual(['Cabin', 'Studio']);
-    expect(rows[0]).toMatchObject({ url: null, text: 'Getting its address…', tone: 'warn' });
+    expect(rows[0]).toMatchObject({ url: null, text: whombatLinkText('en').boxStarting, tone: 'warn' });
     expect(rows[1]).toMatchObject({
       url: 'https://cedar-lark-meadow.box.whombat.app/#passkey',
       text: 'cedar-lark-meadow.box.whombat.app',

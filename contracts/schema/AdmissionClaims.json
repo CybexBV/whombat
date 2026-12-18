@@ -85,6 +85,10 @@
       "minLength": 3,
       "maxLength": 32,
       "pattern": "^[a-z](-?[a-z0-9])+$"
+    },
+    "pid": {
+      "type": "string",
+      "pattern": "^12D3KooW[1-9A-HJ-NP-Za-km-z]{44}$"
     }
   },
   "required": [

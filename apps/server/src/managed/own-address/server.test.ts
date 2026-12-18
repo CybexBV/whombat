@@ -12,8 +12,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Duplex } from 'node:stream';
 import { createSecureContext, connect as tlsConnect } from 'node:tls';
+import type { RelayOpenStream } from '@whombat/box-link/relay';
 import { DIRECT_SUBPROTOCOL, DIRECT_SUBPROTOCOL_V2_INTERACTIVE } from '@whombat/protocol/direct';
 import { BOX_ASSET_LINKS } from '@whombat/protocol/own-address';
+import type { ByteStream } from '@whombat/secure-channel';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
 import { silentLogger } from '../../services';
@@ -605,6 +607,113 @@ describe('the WebSocket on the own address', () => {
     ws.send(Buffer.from([4, 5, 6]));
     expect([...(await echoed)]).toEqual([4, 5, 6]);
     ws.close();
+  });
+});
+
+describe('an open stream at the own address', () => {
+  /** An open stream as the relay client hands it over: its bytes, address and page origin, and how it ends. */
+  function openStream(origin: string | null, from = '198.51.100.20') {
+    const closers: (() => void)[] = [];
+    const refused: string[] = [];
+    const end = () => {
+      for (const fn of closers.splice(0)) fn();
+    };
+    const stream: ByteStream = {
+      read: () => new Promise(() => {}),
+      write: () => true,
+      drained: async () => {},
+      close: async () => end(),
+      abort: () => end(),
+    };
+    const open: RelayOpenStream = {
+      class: 'interactive',
+      src: from,
+      origin,
+      refuse: (why) => {
+        refused.push(why);
+        end();
+      },
+      onClose: (fn) => closers.push(fn),
+    };
+    return { stream, open, refused, end };
+  }
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+  it('runs as a door session without a host, for a native app and the configured hosted app', async () => {
+    const sockets = guard.openSockets;
+    const sessions = listener.status().sessions;
+    const native = openStream(null);
+    listener.acceptOpen(native.stream, native.open);
+    await settle();
+    expect(metas.at(-1)).toMatchObject({
+      network: 'door',
+      door: 'open',
+      remote: '198.51.100.20',
+      tls: false,
+      origin: null,
+      secureContext: null,
+      hello: { class: 'interactive' },
+    });
+    expect(metas.at(-1)?.local).toBe('');
+    const hosted = openStream('https://app.whombat.test');
+    listener.acceptOpen(hosted.stream, hosted.open);
+    await settle();
+    expect(metas.at(-1)).toMatchObject({
+      door: 'open',
+      origin: 'https://app.whombat.test',
+      secureContext: true,
+    });
+    expect(native.refused).toEqual([]);
+    expect(hosted.refused).toEqual([]);
+    // They count with the door's sockets and sessions while they last.
+    expect(guard.openSockets).toBe(sockets + 2);
+    expect(listener.status().sessions).toBe(sessions + 2);
+    native.end();
+    hosted.end();
+    expect(guard.openSockets).toBe(sockets);
+    expect(listener.status().sessions).toBe(sessions);
+  });
+
+  it('is refused for any other page, the box’s own page included, as there is no host it arrived at', async () => {
+    const sockets = guard.openSockets;
+    const seen = metas.length;
+    for (const origin of [
+      `https://${HOST}`,
+      'https://evil.example',
+      'https://app.whombat.test/',
+      'https://app.whombat.test:8443',
+      'http://app.whombat.test',
+    ]) {
+      const s = openStream(origin);
+      listener.acceptOpen(s.stream, s.open);
+      expect(s.refused).toEqual(['origin']);
+    }
+    await settle();
+    expect(metas.length).toBe(seen);
+    expect(guard.openSockets).toBe(sockets);
+  });
+
+  it('is refused past the visitor’s sockets, and on a listener that isn’t the door', () => {
+    const busy = new DirectGuard({ ...DOOR_LIMITS, socketsPerPeer: 0 });
+    Object.assign(listener, { guard: busy });
+    const s = openStream(null);
+    listener.acceptOpen(s.stream, s.open);
+    Object.assign(listener, { guard });
+    expect(s.refused).toEqual(['busy']);
+    const plain = new DirectListener({
+      port: 0,
+      hosts: [],
+      interfaces: [],
+      hostnames: () => [],
+      appliancePeerId: '12D3KooWBoxBoxBoxBoxBoxBoxBoxBoxBoxBoxBoxBoxBoxBox',
+      development: false,
+      log: silentLogger,
+      admit: () => 'ok',
+      onStream: async () => 'session',
+    });
+    const t = openStream(null);
+    plain.acceptOpen(t.stream, t.open);
+    expect(t.refused).toEqual(['busy']);
   });
 });
 

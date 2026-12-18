@@ -683,7 +683,7 @@ export const NL = {
     'De link opent deze app. Opent hij je browser, log daar dan in of open de link opnieuw in deze app.',
   'copy.copy.signIn.scanTitle': 'Inloggen met je computer',
   'copy.copy.signIn.scanSub':
-    'Open Whombat op je computer en ga naar Instellingen → Inloggen en beveiliging. Scan de code op de pagina Telefoonapp op app.whombat.com, of de code die “QR-code tonen” laat zien op het eigen adres van je Whombat.',
+    'Open Whombat op je computer en ga naar Instellingen → Inloggen en beveiliging. Scan de code op de pagina Telefoonapp op app.whombat.com, of de code die “QR-code tonen” laat zien op de pagina van je Whombat.',
   'copy.copy.signIn.scan': 'Scan de QR-code',
   'copy.copy.signIn.scanTip':
     'Met één scan log je in en vraag je toegang voor deze telefoon. Bevestig op je computer.',
@@ -865,10 +865,10 @@ export const NL = {
   'community.phoneCommunityText.start.scan': 'Scan de QR-code',
   'community.phoneCommunityText.start.address': 'Adres',
   'community.phoneCommunityText.start.addressHint':
-    'Bijvoorbeeld name.whombat.app, de Tailscale-naam of het adres op het scherm.',
+    'Bijvoorbeeld de Tailscale-naam of het adres op het scherm.',
   'community.phoneCommunityText.start.go': 'Doorgaan',
   'community.phoneCommunityText.start.bad':
-    'Dat is geen adres. Typ het zoals name.whombat.app of 192.168.1.20.',
+    'Dat is geen adres. Typ het zoals de Tailscale-naam of 192.168.1.20.',
   'community.phoneCommunityText.start.signIn': 'Inloggen met een Whombat-account',
   'community.phoneCommunityText.noWhombat.title': 'Hier is nog geen Whombat',
   'community.phoneCommunityText.noWhombat.sub':

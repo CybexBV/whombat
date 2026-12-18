@@ -1,15 +1,16 @@
 /**
  * Where a box's sessions come from (AP-20): the real environment (control over HTTPS, relay WebSockets,
- * `@whombat/secure-channel` pinned to the appliance — and the box itself first, on its Tailscale name, HE-50) or the fake
- * world (development, e2e). Both hand out `SessionConnector`s; everything above is the same `createSecureSession`.
+ * `@whombat/secure-channel` pinned to the appliance — the box's own ways first: its Tailscale name, the relay by its
+ * PeerId (the open route) and its own address, HE-50, open-route.md) or the fake world (development, e2e). Both hand out
+ * `SessionConnector`s; everything above is the same `createSecureSession`.
  */
 
 import {
+  boxRoutes,
   type ControlApi,
   clientBuildNumber,
   controlTickets,
   createHttpControl,
-  ownAddressRoute,
   storageTokenStore,
 } from '@whombat/client/managed';
 import { secureChannelPort } from '@whombat/client/secure-channel';
@@ -17,9 +18,11 @@ import {
   createDirectConnector,
   createManagedConnector,
   createRoutedConnector,
+  openRelayMemory,
+  rememberingOpenRelay,
   type SessionConnector,
 } from '@whombat/client/session';
-import { type DirectAddresses, directRoutesFor } from '@whombat/protocol/session';
+import type { DirectAddresses } from '@whombat/protocol/session';
 import type { EndpointKey } from './keys';
 
 /**
@@ -42,13 +45,13 @@ export interface ConnectTarget {
   channel: 'app' | 'enroll';
   key: EndpointKey;
   /**
-   * The box's direct ways as its last welcome said (`welcome.direct`), read on every connection: an app session tries
-   * them first and the door/relay after.
+   * The box's direct ways as its last welcome said (`welcome.direct`), read on every connection: a session tries them
+   * first, then the open route and the door, and the ticketed relay after its head start.
    */
   direct?: () => DirectAddresses | null | undefined;
   /**
-   * The box's own address (`https://<name>.whombat.app/`): opens the encrypted session straight through the box's
-   * door (`wss://<name>.whombat.app/v1/direct`) without needing a legacy relay organization.
+   * The box's own address (`https://<name>.whombat.app/`): the box's door (`wss://<name>.whombat.app/v1/direct`),
+   * tried after the open route, without needing a relay organization.
    */
   ownAddress?: () => string | null | undefined;
 }
@@ -84,42 +87,41 @@ export function realEnvironment(controlUrl: string): ManagedEnvironment {
   // frame), and the page must still start; the control client keeps a token it can't store for this page (AP-594).
   const control = createHttpControl(controlUrl, { tokens: storageTokenStore(() => window.localStorage) });
   const secure = secureChannelPort({ receiveWindowBytes: 4 * 1024 * 1024 });
+  // Each box's open relay as its last welcome named it, kept in this browser (reaching storage may throw).
+  const openRelays = openRelayMemory(() => window.localStorage);
   return {
     control,
     connector: (t) => {
-      const directRoutes = () => {
-        const tailscale = t.direct ? directRoutesFor(t.direct(), { secureOnly: window.isSecureContext }) : [];
-        const door = ownAddressRoute(t.ownAddress?.());
-        if (!door) return tailscale;
-        return tailscale.some((r) => r.socket === door.socket) ? tailscale : [...tailscale, door];
-      };
-      const directConnector =
-        t.direct || t.ownAddress
-          ? createDirectConnector({
-              routes: directRoutes,
-              secure,
-              identity: async () => t.key.identity,
-              appliance: { peerId: t.peerId },
-            })
-          : null;
-      // Whombat Link and member-invited boxes without a legacy org connect directly
-      // (Tailscale first, then wss://<name>.whombat.app/v1/direct), evaluated dynamically on every dial.
-      if (!t.orgId && directConnector) {
-        return directConnector;
-      }
-      const relay = createManagedConnector({
-        // Control's refusals by name: signed out, or a Whombat that's retired or not this organization's.
-        tickets: controlTickets(control, t),
+      // The box's own ways, read on every dial: Tailscale, the open route by its PeerId, then its door.
+      const own = createDirectConnector({
+        routes: () =>
+          boxRoutes({
+            direct: t.direct?.(),
+            own: t.ownAddress?.(),
+            openRelay: openRelays.get(t.peerId),
+            secureOnly: window.isSecureContext,
+          }),
         secure,
         identity: async () => t.key.identity,
         appliance: { peerId: t.peerId },
-        channel: t.channel,
       });
-      if (!directConnector) return relay;
-      return createRoutedConnector({
-        direct: directConnector,
-        relay,
-      });
+      const chosen = (): SessionConnector => {
+        // Whombat Link and member-invited boxes without a relay organization: only their own ways.
+        if (!t.orgId) return own;
+        const relay = createManagedConnector({
+          // Control's refusals by name: signed out, or a Whombat that's retired or not this organization's.
+          tickets: controlTickets(control, t),
+          secure,
+          identity: async () => t.key.identity,
+          appliance: { peerId: t.peerId },
+          channel: t.channel,
+        });
+        // An organization's box: its own ways with a head start, the ticketed relay beside them after it. Its claim,
+        // pairing and recovery keep to the ticketed relay unless the box's own ways are known.
+        if (t.channel === 'enroll' && !t.direct && !t.ownAddress) return relay;
+        return createRoutedConnector({ direct: own, relay });
+      };
+      return rememberingOpenRelay(chosen(), openRelays, t.peerId);
     },
   };
 }

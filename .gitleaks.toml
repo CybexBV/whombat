@@ -13,6 +13,12 @@ regexes = ['''^tok_0123456789abcdefABCDEF$''']
 paths = ['''^apps/mobile/src/managed/incomingHome\.test\.ts$''']
 
 [[allowlists]]
+description = "Made-up link secret in the open-route contract tests (base64 of foobarbazquxquux1234)"
+condition = "AND"
+regexes = ['''^Zm9vYmFyYmF6cXV4cXV1eDEyMzQ$''', '''^foobarbazquxquux1234$''']
+paths = ['''^packages/protocol/src/open-route\.test\.ts$''']
+
+[[allowlists]]
 description = "Conformance vectors and their generator: development keys derived from public seeds, dummy secrets"
 paths = [
   '''^contracts/vectors/''',

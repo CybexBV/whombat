@@ -157,9 +157,21 @@ decision gets a row in the section it belongs to.
 | OS-01…OS-17 | Opening uses bounded admission, v2 direct/TLS resume, encrypted scoped web cache, warm pool and fast resume probes. (`open-speed.md`, `docs/app/decisions/open-speed.md`) |
 | BX-01…BX-10 | **No recovery kit at the claim; the box's screen lets a device in** with six letters and the claim's CPace exchange. (`signin-at-box.md`) |
 | PK-* | **Passkeys** open a Whombat on a new device, verified by the Whombat itself. (`passkeys.md`) |
-| OWA-* | **Own address**: each Whombat's page at its own address, TLS on the box. (`own-address.md`) |
+| OWA-* | **Own address**: each Whombat's page at its own address, TLS on the box; the name is drawn for it, and nobody sees, chooses or changes it. (`own-address.md`) |
+| ORT-01…ORT-04, ORT-08 | **The open route**: a client reaches a box through the relay by its PeerId, without a ticket, and the box admits it as a visitor at its door. (`open-route.md`) |
+| ORT-05…ORT-07 | Control signs the box's PeerId into its ticket behind a switch; the box takes open streams only while it does; relay first, switch last. (`open-route.md`) |
+| ORT-09, ORT-10 | The box tells its devices where it takes open streams; control's list of an account's boxes carries each box's PeerId. (`open-route.md`) |
+| ORT-11, ORT-12 | Device links and invitations may open on app.whombat.com while the box is on the open route; the screen's claim link stays at its own address. (`open-route.md`) |
+| ORT-13, ORT-14 | The door stays until nothing uses it, and nothing about who reaches a box through the open route is logged. (`open-route.md`) |
+| ORT-16, ORT-17 | The box takes open streams while its ticket names it and its owner lets visitors in; they share the door's budgets and places. (`open-route.md`) |
+| ORT-18…ORT-20 | An open stream gets no more than a door session: no host, the hosted app or a native app only, the door's claim and trust rules. (`open-route.md`) |
+| ORT-21, ORT-22 | The welcome names the open route's relay to every device; the box counts sessions per way in and app build, in memory. (`open-route.md`) |
+| ORT-23 | Links to a box's own page stay until app.whombat.com has a page for them. (`open-route.md`) |
+| ORT-24, ORT-25 | The apps try the open route after the home network and Tailscale, before the door; a way counts after its handshake, a refusal means the next way, another box the identity stop. (`open-route.md`) |
+| ORT-26…ORT-29 | The apps remember each box's open relay, reach it by PeerId from every hosted way in, try it first for a Home box, and the hosted page's CSP allows it. (`open-route.md`) |
 | SPK-01…SPK-08 | One shared passkey signs in, opens every Whombat of the person and unlocks the backups. (`shared-passkey.md`) |
 | OPK-01…OPK-17 | Your own passkey under app.whombat.com (keeping whombat.app for older passkeys) opens every Whombat you own or joined; each checks it itself, and holds the backup key. (`one-passkey.md`) |
+| OPK-18 | Every refused passkey ceremony logs one structured line with closed-set site, passkey kind, route, op and reason, with no names, IDs, hosts or raw origins. (`one-passkey.md`) |
 | RH-* | **Remote help** is the person's to grant and stop; every step lands in their record. (`remote-help.md`) |
 | DK-101…DK-125 | The desk screen is a calm glance the person shapes. (`desk-display.md`) |
 | DK-126…DK-150 | Every screen is a grid of widgets the person arranges. (`desk-display.md`) |
@@ -549,6 +561,7 @@ decision gets a row in the section it belongs to.
 | HOM-148…HOM-152 | A Home box with its own Link sends its nightly sealed backup to Link Backup when no Whombat keeps it: newest 14 plus 8 weekly. (`home.md`) |
 | BKO-40…BKO-49 | One thing can be brought back from a backup without restoring the whole Whombat. (`backup-look.md`) |
 | BPK-15…BPK-20, BKO-50…BKO-53 | After bringing a Whombat back, the lost box is really stopped. (`backup-passkey.md`, `backup-options.md`) |
+| BPK-22 | Backup envelopes Control skips log once, force one re-declaration if declarable, then back off (5 m, 30 m, 6 h) and stop retrying until a passkey or Link change. (`backup-passkey.md`) |
 | PRT-01…PRT-26 | What's protected lists everything that holds data, and restore tests prove a backup comes back. (`backup-trust.md`) |
 | FDY-30…FDY-31 | **First screens have one step, no empty sections** (Connections' empty card, no empty SERVICES). (`first-day.md`) |
 | FDY-33…FDY-39, FDY-45…FDY-46 | Setup is one count of four steps from the link page to Chat, with no backups step. (`first-day.md`) |

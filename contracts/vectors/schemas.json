@@ -80,8 +80,8 @@
     },
     {
       "schema": "RelayHello",
-      "name": "missing ticket",
-      "valid": false,
+      "name": "no ticket (the route check closes it 4401)",
+      "valid": true,
       "value": {
         "t": "hello",
         "v": 1,
@@ -49084,7 +49084,7 @@
     },
     {
       "schema": "RelayHello",
-      "name": "three door classes",
+      "name": "four classes",
       "valid": false,
       "value": {
         "t": "hello",
@@ -49094,6 +49094,7 @@
         "accepts": [
           "web",
           "acme",
+          "open",
           "web"
         ]
       }
@@ -53432,6 +53433,513 @@
         "t": "ready",
         "session": "ses_12345678",
         "class": "video"
+      }
+    },
+    {
+      "schema": "RelayHello",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "t": "hello",
+        "v": 1,
+        "to": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH",
+        "class": "interactive"
+      }
+    },
+    {
+      "schema": "RelayHello",
+      "name": "bulk",
+      "valid": true,
+      "value": {
+        "t": "hello",
+        "v": 1,
+        "to": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH",
+        "class": "bulk"
+      }
+    },
+    {
+      "schema": "RelayHello",
+      "name": "to that is no PeerId",
+      "valid": false,
+      "value": {
+        "t": "hello",
+        "v": 1,
+        "to": "box-1",
+        "class": "interactive"
+      }
+    },
+    {
+      "schema": "RelayHello",
+      "name": "to of 51 characters",
+      "valid": false,
+      "value": {
+        "t": "hello",
+        "v": 1,
+        "to": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQst",
+        "class": "interactive"
+      }
+    },
+    {
+      "schema": "RelayHello",
+      "name": "to with a 0 (not base58)",
+      "valid": false,
+      "value": {
+        "t": "hello",
+        "v": 1,
+        "to": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQst0",
+        "class": "interactive"
+      }
+    },
+    {
+      "schema": "RelayHello",
+      "name": "to null",
+      "valid": false,
+      "value": {
+        "t": "hello",
+        "v": 1,
+        "to": null,
+        "class": "interactive"
+      }
+    },
+    {
+      "schema": "RelayHello",
+      "name": "to and a ticket (the shape takes it; the route check closes 4400)",
+      "valid": true,
+      "value": {
+        "t": "hello",
+        "v": 1,
+        "to": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH",
+        "class": "interactive",
+        "ticket": "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlLXNpZ25hdHVyZQ"
+      }
+    },
+    {
+      "schema": "RelayHello",
+      "name": "a control hello taking open streams",
+      "valid": true,
+      "value": {
+        "t": "hello",
+        "v": 1,
+        "ticket": "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlLXNpZ25hdHVyZQ",
+        "class": "interactive",
+        "accepts": [
+          "open"
+        ]
+      }
+    },
+    {
+      "schema": "RelayHello",
+      "name": "a control hello taking all three",
+      "valid": true,
+      "value": {
+        "t": "hello",
+        "v": 1,
+        "ticket": "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlLXNpZ25hdHVyZQ",
+        "class": "interactive",
+        "accepts": [
+          "web",
+          "acme",
+          "open"
+        ]
+      }
+    },
+    {
+      "schema": "RelayHello",
+      "name": "an unknown thing to take",
+      "valid": false,
+      "value": {
+        "t": "hello",
+        "v": 1,
+        "ticket": "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlLXNpZ25hdHVyZQ",
+        "class": "interactive",
+        "accepts": [
+          "open",
+          "ssh"
+        ]
+      }
+    },
+    {
+      "schema": "RelayIncoming",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": true,
+        "origin": "https://app.whombat.com"
+      }
+    },
+    {
+      "schema": "RelayIncoming",
+      "name": "from a native app (no origin)",
+      "valid": true,
+      "value": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": true
+      }
+    },
+    {
+      "schema": "RelayIncoming",
+      "name": "open false",
+      "valid": false,
+      "value": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": false,
+        "origin": "https://app.whombat.com"
+      }
+    },
+    {
+      "schema": "RelayIncoming",
+      "name": "open as a string",
+      "valid": false,
+      "value": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": "yes",
+        "origin": "https://app.whombat.com"
+      }
+    },
+    {
+      "schema": "RelayIncoming",
+      "name": "an origin with a port",
+      "valid": true,
+      "value": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": true,
+        "origin": "https://app.whombat.com:8443"
+      }
+    },
+    {
+      "schema": "RelayIncoming",
+      "name": "an origin of one label",
+      "valid": true,
+      "value": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": true,
+        "origin": "https://localhost"
+      }
+    },
+    {
+      "schema": "RelayIncoming",
+      "name": "an origin on http",
+      "valid": false,
+      "value": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": true,
+        "origin": "http://app.whombat.com"
+      }
+    },
+    {
+      "schema": "RelayIncoming",
+      "name": "an origin in upper case",
+      "valid": false,
+      "value": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": true,
+        "origin": "https://App.whombat.com"
+      }
+    },
+    {
+      "schema": "RelayIncoming",
+      "name": "an origin with a trailing slash",
+      "valid": false,
+      "value": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": true,
+        "origin": "https://app.whombat.com/"
+      }
+    },
+    {
+      "schema": "RelayIncoming",
+      "name": "an origin with a path",
+      "valid": false,
+      "value": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": true,
+        "origin": "https://app.whombat.com/add"
+      }
+    },
+    {
+      "schema": "RelayIncoming",
+      "name": "an origin with a user",
+      "valid": false,
+      "value": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": true,
+        "origin": "https://u@app.whombat.com"
+      }
+    },
+    {
+      "schema": "RelayIncoming",
+      "name": "an origin with a query",
+      "valid": false,
+      "value": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": true,
+        "origin": "https://app.whombat.com?x=1"
+      }
+    },
+    {
+      "schema": "RelayIncoming",
+      "name": "an origin of an IPv6 address",
+      "valid": false,
+      "value": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": true,
+        "origin": "https://[2001:db8::7]"
+      }
+    },
+    {
+      "schema": "RelayIncoming",
+      "name": "an origin ending in a hyphen",
+      "valid": false,
+      "value": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": true,
+        "origin": "https://app-.whombat.com"
+      }
+    },
+    {
+      "schema": "RelayIncoming",
+      "name": "the null origin",
+      "valid": false,
+      "value": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": true,
+        "origin": "null"
+      }
+    },
+    {
+      "schema": "RelayIncoming",
+      "name": "an origin of 256 bytes",
+      "valid": true,
+      "value": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": true,
+        "origin": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com"
+      }
+    },
+    {
+      "schema": "RelayIncoming",
+      "name": "an origin of 257 bytes",
+      "valid": false,
+      "value": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": true,
+        "origin": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com"
+      }
+    },
+    {
+      "schema": "RelayReady",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "t": "ready",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": true,
+        "origin": "https://app.whombat.com"
+      }
+    },
+    {
+      "schema": "RelayReady",
+      "name": "a standby open assignment from a native app",
+      "valid": true,
+      "value": {
+        "t": "ready",
+        "session": "ses_12345678",
+        "class": "bulk",
+        "src": "2001:db8::7",
+        "open": true
+      }
+    },
+    {
+      "schema": "RelayReady",
+      "name": "a bad origin",
+      "valid": false,
+      "value": {
+        "t": "ready",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": true,
+        "origin": "https://APP.whombat.com"
+      }
+    },
+    {
+      "schema": "AdmissionClaims",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "iss": "https://api.whombat.com",
+        "aud": "whombat-relay:prod",
+        "rol": "appliance",
+        "apl": "apl_7Hq2mX",
+        "sub": "dev_1",
+        "org": "org_42",
+        "wrk": "prod-w1",
+        "chn": "app",
+        "iat": 1790000000,
+        "nbf": 1790000000,
+        "exp": 1790000120,
+        "jti": "vYt9-2mQx_7LkP0aZbW3cA",
+        "lbl": "maple-otter-river",
+        "pid": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH"
+      }
+    },
+    {
+      "schema": "AdmissionClaims",
+      "name": "a leaving label beside the PeerId",
+      "valid": true,
+      "value": {
+        "iss": "https://api.whombat.com",
+        "aud": "whombat-relay:prod",
+        "rol": "appliance",
+        "apl": "apl_7Hq2mX",
+        "sub": "dev_1",
+        "org": "org_42",
+        "wrk": "prod-w1",
+        "chn": "app",
+        "iat": 1790000000,
+        "nbf": 1790000000,
+        "exp": 1790000120,
+        "jti": "vYt9-2mQx_7LkP0aZbW3cA",
+        "lbl": "maple-otter-river",
+        "pid": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH",
+        "plbl": "old-name"
+      }
+    },
+    {
+      "schema": "AdmissionClaims",
+      "name": "the PeerId alone, without a label",
+      "valid": true,
+      "value": {
+        "iss": "https://api.whombat.com",
+        "aud": "whombat-relay:prod",
+        "rol": "appliance",
+        "apl": "apl_7Hq2mX",
+        "sub": "dev_1",
+        "org": "org_42",
+        "wrk": "prod-w1",
+        "chn": "app",
+        "iat": 1790000000,
+        "nbf": 1790000000,
+        "exp": 1790000120,
+        "jti": "vYt9-2mQx_7LkP0aZbW3cA",
+        "pid": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH"
+      }
+    },
+    {
+      "schema": "AdmissionClaims",
+      "name": "a PeerId in lower case",
+      "valid": false,
+      "value": {
+        "iss": "https://api.whombat.com",
+        "aud": "whombat-relay:prod",
+        "rol": "appliance",
+        "apl": "apl_7Hq2mX",
+        "sub": "dev_1",
+        "org": "org_42",
+        "wrk": "prod-w1",
+        "chn": "app",
+        "iat": 1790000000,
+        "nbf": 1790000000,
+        "exp": 1790000120,
+        "jti": "vYt9-2mQx_7LkP0aZbW3cA",
+        "lbl": "maple-otter-river",
+        "pid": "12d3koow9w6dsvsh3c1ea57akzvt1uaciqa5tdwyzebxd9gjqsth"
+      }
+    },
+    {
+      "schema": "AdmissionClaims",
+      "name": "a PeerId of an RSA key",
+      "valid": false,
+      "value": {
+        "iss": "https://api.whombat.com",
+        "aud": "whombat-relay:prod",
+        "rol": "appliance",
+        "apl": "apl_7Hq2mX",
+        "sub": "dev_1",
+        "org": "org_42",
+        "wrk": "prod-w1",
+        "chn": "app",
+        "iat": 1790000000,
+        "nbf": 1790000000,
+        "exp": 1790000120,
+        "jti": "vYt9-2mQx_7LkP0aZbW3cA",
+        "lbl": "maple-otter-river",
+        "pid": "QmYyQSo1c1Ym7orWxLYvCrM2EmxFTANf8wXmmE7DWjhx5N"
+      }
+    },
+    {
+      "schema": "AdmissionClaims",
+      "name": "a PeerId null",
+      "valid": false,
+      "value": {
+        "iss": "https://api.whombat.com",
+        "aud": "whombat-relay:prod",
+        "rol": "appliance",
+        "apl": "apl_7Hq2mX",
+        "sub": "dev_1",
+        "org": "org_42",
+        "wrk": "prod-w1",
+        "chn": "app",
+        "iat": 1790000000,
+        "nbf": 1790000000,
+        "exp": 1790000120,
+        "jti": "vYt9-2mQx_7LkP0aZbW3cA",
+        "lbl": "maple-otter-river",
+        "pid": null
       }
     }
   ]

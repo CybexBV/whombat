@@ -5,6 +5,11 @@ them once they have been tried on Beta.
 
 ## 18 December 2026
 
+- Your Whombat opens at app.whombat.com. You no longer pick or change a name for its own web address, and Settings
+  doesn't show that address any more.
+- [Whombat and Home] Opening your Whombat away from home is quicker: the apps reach it through Whombat's own
+  relay. Device links and invitations now open on app.whombat.com.
+- A Whombat no longer keeps retrying, every few minutes, to save its backup key for a passkey that was removed.
 - [Home] The house in the Whombat Home logo has a rectangular door that’s easier to recognise at a glance.
 - [Whombat and Home] On sharper phone screens, the house logo shows its four window panes and door, and the wombat shows its smile.
 - [Home] The Whombat Home icon keeps its house and now has the same dark background as Whombat.

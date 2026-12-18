@@ -80,12 +80,9 @@ import {
   NetworkStateResponse,
   OwnAddressCertRequest,
   OwnAddressCertResponse,
-  OwnAddressCheckRequest,
-  OwnAddressCheckResponse,
   OwnAddressCtRequest,
   OwnAddressCtResponse,
   OwnAddressRegisterRequest,
-  OwnAddressRenameRequest,
   OwnAddressStateRequest,
   OwnAddressStateResponse,
   RuntimeAccountLinkLookupRequest,
@@ -380,28 +377,6 @@ export class ManagerSocketClient implements ManagerPort {
       await this.call(
         MANAGER_PATHS.ownAddressCert,
         OwnAddressCertRequest.parse({ v: LOCAL_API_VERSION, ...(host ? { host } : {}) }),
-      ),
-    );
-  }
-
-  /** What control says of another name for this box (the manager forwards `address.check`). */
-  async ownAddressCheck(label: string) {
-    return OwnAddressCheckResponse.parse(
-      await this.call(
-        MANAGER_PATHS.ownAddressCheck,
-        OwnAddressCheckRequest.parse({ v: LOCAL_API_VERSION, label }),
-        KIT_ENVELOPES_TIMEOUT_MS,
-      ),
-    );
-  }
-
-  /** Changing the name waits for control (the manager forwards `address.rename`); the answer is the new state. */
-  async ownAddressRename(label: string) {
-    return OwnAddressStateResponse.parse(
-      await this.call(
-        MANAGER_PATHS.ownAddressRename,
-        OwnAddressRenameRequest.parse({ v: LOCAL_API_VERSION, label }),
-        KIT_ENVELOPES_TIMEOUT_MS,
       ),
     );
   }

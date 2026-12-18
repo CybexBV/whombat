@@ -344,6 +344,12 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
         }
         settled = true;
         clearTimeout(timer);
+        // The connector keeps what the box says about its ways in (the open route's relay) for the next connection.
+        try {
+          options.connector.welcomed?.({ openRelay: m.openRelay ?? null, edition: editionOf(m.edition) });
+        } catch {
+          // A connector's memory never stops a session.
+        }
         const principal = m.principal;
         c = {
           gen,

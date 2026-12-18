@@ -9,6 +9,7 @@ device is lost, and the person's own profile.
   the Vault, automations, backups, your sign-ins and memory.
 - The owner may invite up to 20 people. Only by invitation: Settings → People (`you.people`) makes a link that works
   once, for 7 days, and is shown only then (copy it or scan its QR code). Whoever opens it says their name and is in.
+  It opens on app.whombat.com, or on the Whombat's own page when the box can't be reached through Whombat's relay.
 - Roles: Member (“Sees the channels you give them”) or Admin (“Sees every channel, makes channels and invites
   people”). Admins invite at “Talk only” or “Ask” only. Only the owner makes admins, removes people and changes what
   someone may do with you.

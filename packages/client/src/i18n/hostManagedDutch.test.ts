@@ -94,9 +94,6 @@ describe('This Whombat and the managed journeys in Dutch', () => {
   it('reads the setup at a Whombat’s own address in Dutch', () => {
     const t = ownAddressWords('nl');
     expect(t.stepLabel(0, 3)).toBe('STAP 1 VAN 3');
-    expect(t.link.linked('jij@example.com')).toBe('Gekoppeld aan jij@example.com.');
-    expect(t.settings.busy(null)).not.toBe(ownAddressWords('en').settings.busy(null));
-    expect(t.settings.retryOn('3 dec', '14:00')).toBe('op 3 dec om 14:00');
     expect(communityText('nl').stepLabel(1)).toBe('STAP 2 VAN 3');
   });
 

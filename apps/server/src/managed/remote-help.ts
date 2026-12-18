@@ -72,8 +72,16 @@ import { ApiError, notFound } from '../lib/errors';
 import type { Services } from '../services';
 import { appendApplianceEvent } from './audit';
 import type { SessionScope } from './claim';
-import { stepUpPasskeysHere } from './direct/transport';
+import { type SessionTransport, stepUpPasskeysHere } from './direct/transport';
 import { FakeSupport } from './fake-support';
+import {
+  logPasskeyRefusal,
+  markPasskeyRefusalLogged,
+  type PasskeyCeremonyOp,
+  type PasskeyCeremonyResponse,
+  type PasskeyRefusalKind,
+  type PasskeyRefusalReason,
+} from './passkey-refusal-log';
 import type { PasskeyService } from './passkeys';
 import { COMMUNITY_TEXT } from './policy';
 import type { ControlPush } from './push';
@@ -111,7 +119,13 @@ export interface RemoteHelpBegin {
 export type StepUpKind = 'hosted' | 'box';
 
 /** One kind of passkey's step-up: the hosted app's (`PasskeyService`) or the box's own (`BoxPasskeyService`). */
-export type StepUpPasskeys = Pick<PasskeyService, 'hasPasskey' | 'stepUpOptions' | 'confirm'> & {
+export type StepUpPasskeys = Pick<PasskeyService, 'hasPasskey' | 'stepUpOptions'> & {
+  confirm(
+    accountId: string,
+    response: WebAuthnAuthenticationResponse,
+    challenge: () => string,
+    transport?: SessionTransport,
+  ): Promise<boolean>;
   /** True when the account has a passkey on this box that cannot run on this origin (preventing dialog downgrade). */
   hasOtherPasskey?(accountId: string, onBrowserPage?: boolean): Promise<boolean>;
 };
@@ -446,6 +460,10 @@ export interface RemoteHelpOptions {
   boxPasskeys?: StepUpPasskeys | ((session: SessionScope | null) => StepUpPasskeys | null) | null;
   /** Which passkeys this session can use (`stepUpPasskeysHere`); absent: the hosted app's everywhere (tests). */
   passkeysHere?: (session: SessionScope | null) => StepUpKind | null;
+  /** This box's own hosts and hosted app origins, used to classify refusal logs without exposing raw origins. */
+  ownHosts?: () => readonly string[];
+  hostedOrigins?: () => readonly string[];
+  relyingPartyRpId?: () => string | null | undefined;
   /** Security pushes to the person's devices. */
   push?: Pick<ControlPush, 'security'> | null;
   /** How the agent tells the person (`desk/tell.ts`). */
@@ -508,6 +526,30 @@ export class RemoteHelpService {
   onChange(fn: () => void): () => void {
     this.#listeners.add(fn);
     return () => this.#listeners.delete(fn);
+  }
+
+  #refusePasskey(
+    err: SessionOpError,
+    input: {
+      op: PasskeyCeremonyOp;
+      reason: PasskeyRefusalReason;
+      transport?: SessionTransport | undefined;
+      response?: PasskeyCeremonyResponse;
+      fallbackKind?: PasskeyRefusalKind | undefined;
+      platform?: SessionPrincipal['endpoint'] extends infer E
+        ? E extends { platform: infer P }
+          ? P | null | undefined
+          : never
+        : never;
+    },
+  ): SessionOpError {
+    logPasskeyRefusal(this.services.log, {
+      ...input,
+      ownHosts: this.options.ownHosts?.(),
+      hostedOrigins: this.options.hostedOrigins?.(),
+      relyingPartyRpId: this.options.relyingPartyRpId?.(),
+    });
+    return markPasskeyRefusalLogged(err);
   }
 
   /** Which passkeys this session confirms with. */
@@ -763,7 +805,12 @@ export class RemoteHelpService {
     if (!kind || !passkeys) return { nonce: null, options: null };
     if (!(await passkeys.hasPasskey(account.id))) {
       if (await passkeys.hasOtherPasskey?.(account.id, onBrowserPage))
-        throw remoteHelpRefusal('passkey_required');
+        throw this.#refusePasskey(remoteHelpRefusal('passkey_required'), {
+          op: 'remoteHelp.confirmBegin',
+          reason: 'passkey_on_other_site',
+          transport: session.transport,
+          platform: endpoint.platform,
+        });
       return { nonce: null, options: null };
     }
     const nonce = randomBytes(32).toString('hex');
@@ -812,7 +859,14 @@ export class RemoteHelpService {
         begin.duration !== input.duration ||
         !passkeys
       )
-        throw remoteHelpRefusal('passkey_failed');
+        throw this.#refusePasskey(remoteHelpRefusal('passkey_failed'), {
+          op: 'remoteHelp.start',
+          reason: begin && begin.expiresAt <= now ? 'begin_expired' : 'begin_invalid',
+          transport: session?.transport,
+          response: input.passkey as WebAuthnAuthenticationResponse,
+          fallbackKind: begin?.kind === 'box' ? 'box' : undefined,
+          platform: endpoint.platform,
+        });
       const confirmed = await passkeys.confirm(
         account.id,
         input.passkey as WebAuthnAuthenticationResponse,
@@ -823,19 +877,33 @@ export class RemoteHelpService {
             level: input.level,
             duration: input.duration,
           }),
+        session?.transport,
       );
-      if (!confirmed) throw remoteHelpRefusal('passkey_failed');
+      // `passkeys.confirm` already logged the structured refusal with the verified credential kind and reason.
+      if (!confirmed) throw markPasskeyRefusalLogged(remoteHelpRefusal('passkey_failed'));
     } else {
       // Someone with a passkey that works where they are confirms with it; someone whose passkey only works on the
       // box's own page is refused instead of silently downgraded to the dialog.
-      const passkeys = this.#stepUp(this.#passkeysHere(session), session);
+      const kind = this.#passkeysHere(session);
+      const passkeys = this.#stepUp(kind, session);
       const onBrowserPage = Boolean(session?.transport?.via === 'direct' && session.transport.page !== null);
-      if (
-        passkeys &&
-        ((await passkeys.hasPasskey(account.id)) ||
-          (await passkeys.hasOtherPasskey?.(account.id, onBrowserPage)))
-      )
-        throw remoteHelpRefusal('passkey_required');
+      if (passkeys) {
+        if (await passkeys.hasPasskey(account.id))
+          throw this.#refusePasskey(remoteHelpRefusal('passkey_required'), {
+            op: 'remoteHelp.start',
+            reason: 'passkey_required',
+            transport: session?.transport,
+            fallbackKind: kind === 'box' ? 'box' : undefined,
+            platform: endpoint.platform,
+          });
+        if (await passkeys.hasOtherPasskey?.(account.id, onBrowserPage))
+          throw this.#refusePasskey(remoteHelpRefusal('passkey_required'), {
+            op: 'remoteHelp.start',
+            reason: 'passkey_on_other_site',
+            transport: session?.transport,
+            platform: endpoint.platform,
+          });
+      }
     }
     try {
       // The service opens the box to support (CS-01): not idempotent; a refusal or a socket nobody listens on did
@@ -972,8 +1040,12 @@ interface RemoteHelpOpContext {
 export function remoteHelpPasskeys(
   trust: Pick<TrustService, 'passkeys' | 'boxPasskeys' | 'relyingParty' | 'ownAddress'> & {
     hostedAppOrigin?: () => string;
+    personalPasskeys?: Pick<TrustService['personalPasskeys'], 'hostedOrigins'>;
   },
-): Pick<RemoteHelpOptions, 'passkeys' | 'boxPasskeys' | 'passkeysHere'> {
+): Pick<
+  RemoteHelpOptions,
+  'passkeys' | 'boxPasskeys' | 'passkeysHere' | 'ownHosts' | 'hostedOrigins' | 'relyingPartyRpId'
+> {
   return {
     passkeys: trust.passkeys,
     boxPasskeys: (session) => trust.boxPasskeys.at(session?.transport),
@@ -984,6 +1056,10 @@ export function remoteHelpPasskeys(
         trust.ownAddress?.hosts() ?? [],
         trust.hostedAppOrigin?.(),
       ),
+    ownHosts: () => trust.ownAddress?.hosts() ?? [],
+    hostedOrigins: () =>
+      trust.personalPasskeys?.hostedOrigins() ?? (trust.hostedAppOrigin ? [trust.hostedAppOrigin()] : []),
+    relyingPartyRpId: () => trust.relyingParty()?.rpId,
   };
 }
 

@@ -1,7 +1,8 @@
 /**
  * The direct connection (Whombat hermes-engine.md HE-50; contracts CT-1250…CT-1252, secure-channel SC-12;
  * hermes-engine-app.md AP-5302): the same Noise session as through the relay, on a WebSocket straight to the box —
- * its address on the local network or its Tailscale name.
+ * its address on the local network, its Tailscale name or its own address — or through the relay by the box's PeerId
+ * without a ticket (the open route, Whombat open-route.md; `open.ts`).
  *
  *   1. a WebSocket to a route the box reported (`DirectRoute.socket`, `ws://<address>:<port>/v1/direct` or
  *      `wss://<name>:<port>/v1/direct`), subprotocol `whombat-direct.v1`; the client sends `DirectHello`, the box
@@ -11,8 +12,12 @@
  *   3. session frames, as through the relay (`secureWire`).
  *
  * `createDirectConnector` dials the box's routes in order (the one that worked last first), each a moment after the one
- * before rather than after it gave up, uses the first the box answers on, and fails as `offline` when none answers;
- * another box answering at a remembered address is just a route that didn't work (SC-12), never the identity stop.
+ * before rather than after it gave up, uses the first whose Noise handshake completes, and fails as `offline` when none
+ * does; another box answering at a remembered address is just a route that didn't work (SC-12), never the identity
+ * stop. The open route is one of those routes: the relay's `ready` only says the box took the stream, and the box lets
+ * it in or closes it (4429, 4403, 4404) only after that, so it counts once its handshake completed. A relay that doesn't
+ * know the box, or a box that closes before the handshake completed, is a route that didn't work while the others go on;
+ * something else answering there is the identity stop, as on the ticketed relay.
  * `createRoutedConnector` gives it a head start over the relay: the relay starts beside it after a second, or at once
  * when every route failed, and the first to open is used (docs/app/decisions/open-speed.md).
  */
@@ -24,10 +29,11 @@ import {
   directSubprotocolV2,
   parseDirectDownstream,
 } from '@whombat/protocol/direct';
-import type { DirectRoute } from '@whombat/protocol/session';
 import {
   type ByteStreamLike,
   type DirectSocketFactory,
+  dialRelay,
+  openRelayCloseReason,
   type RelaySocket,
   relayCloseReason,
   type SecureChannelPort,
@@ -35,12 +41,16 @@ import {
   secureHandshake,
   secureWire,
 } from './connector';
+import type { ConnectRoute } from './open';
 import type { DisconnectReason } from './types';
 import { ConnectError, type ConnectRequest, type SessionConnector, type WireConnection } from './wire';
 
 export interface DirectConnectorOptions<Identity> {
-  /** The routes to try, best first; read on every connection (the box's last `welcome.direct`, `directRoutesFor`). */
-  routes: () => readonly DirectRoute[];
+  /**
+   * The routes to try, best first; read on every connection (`boxRoutes`: the box's last `welcome.direct`, the open
+   * route, its own address).
+   */
+  routes: () => readonly ConnectRoute[];
   secure: SecureChannelPort<Identity>;
   /** This endpoint's key. */
   identity: () => Promise<Identity>;
@@ -53,15 +63,20 @@ export interface DirectConnectorOptions<Identity> {
    */
   dialTimeoutMs?: number;
   /**
-   * The next route is dialed this long after the one before when that one hasn't answered yet (at once when it failed).
-   * Default 250 ms: a box on the same network answers well within it, so a working first route opens no other socket,
+   * The next route is dialed this long after the one before when that one hasn't opened yet (at once when it failed).
+   * Default 250 ms: a box on the same network opens well within it, so a working first route opens no other socket,
    * and a silent one doesn't hold up the routes after it for its whole timeout.
    */
   staggerMs?: number;
+  /**
+   * The open route's relay `hello` → `ready`, which waits for the box to take the stream. Default 10 s; the routes after
+   * it start on the stagger all the same.
+   */
+  openDialTimeoutMs?: number;
   /** The Noise handshake after the welcome. Default 10 s. */
   handshakeTimeoutMs?: number;
-  /** The route that opened (the next connection tries it first). */
-  onRoute?: (route: DirectRoute) => void;
+  /** The route that opened, through its handshake (the next connection tries it first). */
+  onRoute?: (route: ConnectRoute) => void;
   /**
    * Single-origin pages (the box's own page) surface `PEER_MISMATCH` as `identity_mismatch` instead of treating it as a
    * stale route (`offline`), so a swapped box triggers the identity stop even without a prior `GET /v1/direct`.
@@ -182,7 +197,7 @@ function defaultSocket(url: string, protocol: string | string[]): RelaySocket {
 
 /** A route the box welcomed on: its byte stream, ready for the Noise handshake. */
 interface Answered {
-  route: DirectRoute;
+  route: ConnectRoute;
   socket: RelaySocket;
   stream: ByteStreamLike;
   /** Close code seen from the moment the socket entered the binary phase (before microtasks settle). */
@@ -197,91 +212,42 @@ export function createDirectConnector<Identity>(options: DirectConnectorOptions<
   let last: string | null = null;
   let lastNetwork: string | null | undefined;
 
-  /**
-   * Dials `routes` in order, each `staggerMs` after the one before or as soon as that one failed, and resolves with the
-   * first the box welcomes on; the others are given up. Rejects with the last failure once every route failed.
-   */
-  function dialFirst(routes: readonly DirectRoute[], request: ConnectRequest): Promise<Answered> {
-    return new Promise<Answered>((resolve, reject) => {
-      if (request.signal.aborted) {
-        reject(new ConnectError('closed'));
-        return;
-      }
-      const tries: AbortController[] = [];
-      let next = 0;
-      let failed = 0;
-      let settled = false;
-      let failure = new ConnectError('offline', 'The Whombat didn’t answer.');
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const settle = (done: () => void) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        request.signal.removeEventListener('abort', onAbort);
-        done();
+  /** One route's socket, up to the welcome (the relay's `ready` on the open route). */
+  function dial(route: ConnectRoute, cls: ConnectRequest['class'], signal: AbortSignal): Promise<Answered> {
+    const answered = (socket: RelaySocket, welcome: { maxMessage: number }): Answered => {
+      let code: number | null = null;
+      const onClose = (event: { code?: number }) => {
+        code = event.code ?? null;
       };
-      const onAbort = () =>
-        settle(() => {
-          for (const t of tries) t.abort();
-          reject(new ConnectError('closed'));
-        });
-      const start = () => {
-        clearTimeout(timer);
-        const route = routes[next];
-        if (settled || !route) return;
-        next += 1;
-        const attempt = new AbortController();
-        tries.push(attempt);
-        dialDirect(
+      socket.addEventListener('close', onClose);
+      return {
+        route,
+        socket,
+        stream: options.secure.byteStream(socket, { maxMessageBytes: welcome.maxMessage }),
+        closeCode: () => code,
+        detachClose: () => socket.removeEventListener('close', onClose),
+      };
+    };
+    return route.way === 'open'
+      ? dialRelay(
           socketFactory,
           {
             url: route.socket,
-            class: request.class,
-            timeoutMs: options.dialTimeoutMs ?? 3000,
-            signal: attempt.signal,
+            to: options.appliance.peerId,
+            class: cls,
+            timeoutMs: options.openDialTimeoutMs ?? 10_000,
+            signal,
           },
-          (socket, welcome) => {
-            let code: number | null = null;
-            const onClose = (event: { code?: number }) => {
-              code = event.code ?? null;
-            };
-            socket.addEventListener('close', onClose);
-            return {
-              route,
-              socket,
-              stream: options.secure.byteStream(socket, { maxMessageBytes: welcome.maxMessage }),
-              closeCode: () => code,
-              detachClose: () => socket.removeEventListener('close', onClose),
-            };
-          },
-        ).then(
-          (answered) => {
-            if (settled) {
-              answered.detachClose();
-              answered.socket.close(1000);
-              return;
-            }
-            settle(() => {
-              for (const t of tries) if (t !== attempt) t.abort();
-              resolve(answered);
-            });
-          },
-          (error: unknown) => {
-            if (settled) return;
-            failed += 1;
-            if (error instanceof ConnectError && error.reason !== 'closed') failure = error;
-            if (failed === routes.length) settle(() => reject(failure));
-            else start();
-          },
+          answered,
+        )
+      : dialDirect(
+          socketFactory,
+          { url: route.socket, class: cls, timeoutMs: options.dialTimeoutMs ?? 3000, signal },
+          answered,
         );
-        if (next < routes.length) timer = setTimeout(start, staggerMs);
-      };
-      request.signal.addEventListener('abort', onAbort, { once: true });
-      start();
-    });
   }
 
-  async function handshake(answered: Answered, identity: Identity, request: ConnectRequest) {
+  async function handshake(answered: Answered, identity: Identity, signal: AbortSignal) {
     let secure: SecureConnectionLike;
     try {
       secure = await secureHandshake(
@@ -292,19 +258,25 @@ export function createDirectConnector<Identity>(options: DirectConnectorOptions<
         },
         identity,
         answered.stream,
-        request.signal,
+        signal,
       );
     } catch (error) {
+      // The box's close code, if it closed, before this end's own close.
+      const closeCode = answered.closeCode();
       answered.socket.close(1000);
+      const open = answered.route.way === 'open';
       if (error instanceof ConnectError && error.reason === 'identity_mismatch') {
-        if (options.strictIdentity) throw error;
+        // Through the relay by PeerId nothing else should ever answer: the identity stop, as on the ticketed relay.
+        if (options.strictIdentity || open) throw error;
         // Another box at a remembered address on a multi-route client: try the other routes instead of hard-stopping.
         throw new ConnectError('offline', 'Another Whombat answered at this address.');
       }
       if (error instanceof ConnectError && error.reason === 'closed') throw error;
-      // Under v2 fast-open, post-upgrade admission closes (rate-limited, draining, forbidden) arrive during Noise
-      // instead of before DirectWelcome: map them the same way as v1.
-      const closeCode = answered.closeCode();
+      // The box admits a stream only after the welcome (the relay's `ready` on the open route; the upgrade under v2
+      // fast-open), so its refusals (busy, draining, an origin or a place it doesn't give) close the socket during the
+      // handshake: the route didn't work, with what the close code says.
+      if (open && closeCode !== null)
+        throw new ConnectError(openRelayCloseReason(closeCode), `closed (${closeCode})`);
       if (
         closeCode === DIRECT_CLOSE.rateLimited ||
         closeCode === DIRECT_CLOSE.draining ||
@@ -320,8 +292,83 @@ export function createDirectConnector<Identity>(options: DirectConnectorOptions<
       secure,
       options.secure.secureByteStream(secure),
       () => answered.socket,
-      directCloseReason,
+      answered.route.way === 'open' ? openRelayCloseReason : directCloseReason,
     );
+  }
+
+  /**
+   * Opens `routes` in order, each `staggerMs` after the one before or as soon as that one failed, each through its Noise
+   * handshake, and resolves with the first whose handshake completed; the others are given up wherever they are (their
+   * dial or their handshake). A route counts only once the box let it in: a close after the welcome but before the
+   * handshake completed (a box that refuses the stream after the relay's `ready`) is a route that didn't work, and the
+   * others go on. Rejects at once on the identity stop, else with the last failure once every route failed.
+   */
+  function connectFirst(
+    routes: readonly ConnectRoute[],
+    identity: Identity,
+    request: ConnectRequest,
+  ): Promise<{ wire: WireConnection; route: ConnectRoute }> {
+    return new Promise((resolve, reject) => {
+      if (request.signal.aborted) {
+        reject(new ConnectError('closed'));
+        return;
+      }
+      const tries: AbortController[] = [];
+      let next = 0;
+      let failed = 0;
+      let settled = false;
+      let failure = new ConnectError('offline', 'The Whombat didn’t answer.');
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const settle = (done: () => void, winner?: AbortController) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        request.signal.removeEventListener('abort', onAbort);
+        for (const t of tries) if (t !== winner) t.abort();
+        done();
+      };
+      const onAbort = () => settle(() => reject(new ConnectError('closed')));
+      const start = () => {
+        clearTimeout(timer);
+        const route = routes[next];
+        if (settled || !route) return;
+        next += 1;
+        const attempt = new AbortController();
+        tries.push(attempt);
+        dial(route, request.class, attempt.signal)
+          .then((answered) => {
+            if (attempt.signal.aborted) {
+              answered.detachClose();
+              answered.socket.close(1000);
+              throw new ConnectError('closed');
+            }
+            return handshake(answered, identity, attempt.signal);
+          })
+          .then(
+            (wire) => {
+              if (settled) {
+                wire.close('closed');
+                return;
+              }
+              settle(() => resolve({ wire, route }), attempt);
+            },
+            (error: unknown) => {
+              if (settled) return;
+              if (!(error instanceof ConnectError) || error.reason === 'identity_mismatch') {
+                settle(() => reject(error));
+                return;
+              }
+              failed += 1;
+              if (error.reason !== 'closed') failure = error;
+              if (failed === routes.length) settle(() => reject(failure));
+              else start();
+            },
+          );
+        if (next < routes.length) timer = setTimeout(start, staggerMs);
+      };
+      request.signal.addEventListener('abort', onAbort, { once: true });
+      start();
+    });
   }
 
   return {
@@ -333,27 +380,13 @@ export function createDirectConnector<Identity>(options: DirectConnectorOptions<
       }
       const all = options.routes();
       if (!all.length) throw new ConnectError('offline', 'No way to reach the Whombat directly.');
-      let routes = [...all].sort((a, b) => Number(b.socket === last) - Number(a.socket === last));
+      const routes = [...all].sort((a, b) => Number(b.socket === last) - Number(a.socket === last));
       const identity = await options.identity();
-      // A route whose handshake failed (another box answered there) is dropped and the rest are dialed again.
-      for (;;) {
-        const answered = await dialFirst(routes, request);
-        routes = routes.filter((r) => r !== answered.route);
-        try {
-          const wire = await handshake(answered, identity, request);
-          last = answered.route.socket;
-          options.onRoute?.(answered.route);
-          return wire;
-        } catch (error) {
-          if (
-            !(error instanceof ConnectError) ||
-            error.reason === 'closed' ||
-            error.reason === 'identity_mismatch' ||
-            !routes.length
-          )
-            throw error;
-        }
-      }
+      const { wire, route } = await connectFirst(routes, identity, request);
+      // Only a route the box let in through the handshake goes first next time.
+      last = route.socket;
+      options.onRoute?.(route);
+      return wire;
     },
   };
 }
@@ -386,7 +419,8 @@ export interface RoutedConnectorOptions {
 
 /**
  * Direct first, with a head start over the relay. A direct failure is never the session's ending by itself — the relay
- * is tried — except for answers only the box gives (revoked, not enrolled, too old), which the relay would give too.
+ * is tried — except for answers only the box gives (revoked, not enrolled, too old), which the relay would give too,
+ * and the identity stop (another box behind the relay on the open route).
  * While the direct ways don't open they are left alone for `directPauseMs`, so each reconnect doesn't wait for them
  * first.
  */
@@ -468,7 +502,9 @@ export function createRoutedConnector(options: RoutedConnectorOptions): SessionC
         },
         (error: unknown) => {
           if (settled) return;
-          if (!(error instanceof ConnectError)) {
+          // Another box behind the relay on the open route is the identity stop, as on the ticketed relay: the relay
+          // isn't asked instead.
+          if (!(error instanceof ConnectError) || error.reason === 'identity_mismatch') {
             settle(() => {
               relayTry.abort();
               reject(error);

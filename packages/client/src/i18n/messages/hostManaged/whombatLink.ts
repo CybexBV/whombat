@@ -1,7 +1,7 @@
 import { treeCatalogs } from '../../tree';
 
 /**
- * Reach in This Whombat (Whombat Link, its address, Tailscale), Easy or Expert, the update channel, the Link-ended
+ * Reach in This Whombat (Whombat Link, Tailscale), Easy or Expert, the update channel, the Link-ended
  * banner, the setup on the box's page and the boxes this device knows (`managed/whombat-link.ts`). The offer sentence
  * with the price is `managed/link-offer.ts`'s, from control's offer.
  */
@@ -19,11 +19,10 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
         more: 'What you get',
         points: {
           one: 'Open your Whombat from anywhere, with nothing to set up on your devices',
-          two: 'Its own secure web address',
-          three: 'Notifications on your iPhone and Android phone, even with the app closed',
-          four: 'A message when your Whombat goes offline',
-          five: 'Share a chat with a link, and get remote help from the Whombat Team when you ask',
-          six: 'Supports Whombat’s open-source work',
+          two: 'Notifications on your iPhone and Android phone, even with the app closed',
+          three: 'A message when your Whombat goes offline',
+          four: 'Share a chat with a link, and get remote help from the Whombat Team when you ask',
+          five: 'Supports Whombat’s open-source work',
         },
       },
       expert: {
@@ -55,8 +54,8 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
         startingPlain: 'Whombat Link is starting',
         startingPlainMeta: 'Finish it where you turned it on.',
         gettingCode: 'Getting a code…',
-        waitingAddress: 'Waiting for an address',
-        waitingAddressMeta: 'Your address usually comes within a few minutes. It arrives by itself.',
+        waitingAddress: 'Getting Whombat Link ready',
+        waitingAddressMeta: 'This usually takes a few minutes. It finishes by itself.',
         on: 'Whombat Link is on',
         onMeta: 'Open this Whombat from anywhere, with notifications on your phones.',
         trial: 'Free month until {date}.',
@@ -75,7 +74,7 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
         endedBack: 'To turn it on again, subscribe at app.whombat.com.',
         offConfirm: 'Turn off Whombat Link?',
         offConfirmMeta:
-          'Your Whombat’s address and notifications on your phones stop. It keeps working at home and on Tailscale.',
+          'You can’t open it at app.whombat.com any more, and notifications on your phones stop. It keeps working at home and on Tailscale.',
         errors: {
           unavailable: 'Whombat Link isn’t available on this Whombat.',
           busy: 'Whombat Link is changing. Try again in a moment.',
@@ -83,13 +82,6 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
           unreachable: 'Whombat’s service didn’t answer. Try again in a moment.',
           failed: 'That didn’t work. Try again.',
         },
-      },
-      address: {
-        title: 'Its address',
-        none: 'No address yet',
-        noneMeta: 'It gets one when Whombat Link is on.',
-        coming: 'Getting its address…',
-        comingMeta: 'Its own web address shows here once it’s ready.',
       },
       tailscale: {
         title: 'Tailscale',
@@ -179,11 +171,10 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
         more: 'Wat je krijgt',
         points: {
           one: 'Open je Whombat overal, zonder iets in te stellen op je apparaten',
-          two: 'Een eigen beveiligd webadres',
-          three: 'Meldingen op je iPhone en Android-telefoon, ook als de app dicht is',
-          four: 'Een bericht als je Whombat offline gaat',
-          five: 'Deel een chat met een link, en krijg hulp op afstand van het Whombat-team als je erom vraagt',
-          six: 'Steunt het opensourcewerk van Whombat',
+          two: 'Meldingen op je iPhone en Android-telefoon, ook als de app dicht is',
+          three: 'Een bericht als je Whombat offline gaat',
+          four: 'Deel een chat met een link, en krijg hulp op afstand van het Whombat-team als je erom vraagt',
+          five: 'Steunt het opensourcewerk van Whombat',
         },
       },
       expert: {
@@ -215,8 +206,8 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
         startingPlain: 'Whombat Link start',
         startingPlainMeta: 'Rond het af waar je het hebt aangezet.',
         gettingCode: 'Code ophalen…',
-        waitingAddress: 'Wacht op een adres',
-        waitingAddressMeta: 'Je adres komt meestal binnen een paar minuten. Het komt vanzelf.',
+        waitingAddress: 'Whombat Link wordt klaargemaakt',
+        waitingAddressMeta: 'Dat duurt meestal een paar minuten. Het gaat vanzelf.',
         on: 'Whombat Link staat aan',
         onMeta: 'Open deze Whombat overal, met meldingen op je telefoons.',
         trial: 'Gratis maand tot {date}.',
@@ -235,7 +226,7 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
         endedBack: 'Wil je het weer aanzetten, neem dan een abonnement op app.whombat.com.',
         offConfirm: 'Whombat Link uitzetten?',
         offConfirmMeta:
-          'Het adres van je Whombat en de meldingen op je telefoons stoppen. Hij blijft thuis en via Tailscale werken.',
+          'Je kunt hem dan niet meer openen op app.whombat.com en de meldingen op je telefoons stoppen. Hij blijft thuis en via Tailscale werken.',
         errors: {
           unavailable: 'Whombat Link is niet beschikbaar op deze Whombat.',
           busy: 'Whombat Link is aan het veranderen. Probeer het zo opnieuw.',
@@ -243,13 +234,6 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
           unreachable: 'De dienst van Whombat antwoordde niet. Probeer het zo opnieuw.',
           failed: 'Dat lukte niet. Probeer het opnieuw.',
         },
-      },
-      address: {
-        title: 'Het adres',
-        none: 'Nog geen adres',
-        noneMeta: 'Hij krijgt er een als Whombat Link aan staat.',
-        coming: 'Adres ophalen…',
-        comingMeta: 'Zijn eigen webadres staat hier zodra het klaar is.',
       },
       tailscale: {
         title: 'Tailscale',

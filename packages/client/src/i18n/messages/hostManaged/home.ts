@@ -163,7 +163,6 @@ export const HOME_WORDS = treeCatalogs(
       gets: {
         one: 'Open it from anywhere',
         two: 'Its notifications on your phone',
-        three: 'Its own web address',
       },
       confirm: 'Add it',
       confirming: 'Adding…',
@@ -353,7 +352,6 @@ export const HOME_WORDS = treeCatalogs(
       gets: {
         one: 'Open hem overal',
         two: 'Zijn meldingen op je telefoon',
-        three: 'Een eigen webadres',
       },
       confirm: 'Toevoegen',
       confirming: 'Toevoegen…',

@@ -1,13 +1,25 @@
 /**
- * Pure URL intent parsing and matching for hosted direct-door enrollment (`?open=`, `/invite#…`, `/add-device#…`).
+ * Pure URL intent parsing and matching for hosted enrollment (`?open=`, `/join#…`, `/add-device#…`).
  * Kept separate from `HostedDirectEnroll.tsx` so boot routing (`ManagedRoot`, `UnifiedEntry`, `UnifiedApp`) can
- * detect direct-door handoffs without pulling the enrollment screen UI.
+ * detect handoffs and links without pulling the enrollment screen UI.
  */
-import { type KnownAppliance, ownAddressRoute, readLocalLink } from '@whombat/client/managed';
+import { type KnownAppliance, linkAddresses, ownAddressRoute, readLocalLink } from '@whombat/client/managed';
+import type { DirectAddresses } from '@whombat/protocol/session';
 import { PERSONAL_LIST } from './personalPasskey';
 
 export type HostedOpenIntent =
-  | { kind: 'invite' | 'device'; host: string; peerId: string; secret: string }
+  | {
+      kind: 'invite' | 'device';
+      /**
+       * The box's own address the link names (`o`), or null: a link opens by its PeerId through the relay (the open
+       * route, open-route.md) whether it names one or not.
+       */
+      host: string | null;
+      peerId: string;
+      secret: string;
+      /** The link's ways to the box (`welcome.direct`'s shape); a page on `https://` keeps only the `wss://` ones. */
+      direct?: DirectAddresses;
+    }
   | { kind: 'open'; host: string; peerId: string }
   | { kind: 'open-need-pin'; host: string; way?: 'screen' | 'recover' };
 
@@ -22,25 +34,29 @@ export function normalizeHost(raw: string | null | undefined): string | null {
   return ownAddressRoute(`https://${trimmed}/`) ? trimmed : null;
 }
 
-/** Parses an invite link, device link, or `/?open=<host>#peer=<peerId>` handoff URL for hosted direct-door enrollment. */
+/** An invite or device link's intent: its PeerId, secret, own address (when it names one) and ways. */
+export function linkIntentOf(text: string): Extract<HostedOpenIntent, { kind: 'invite' | 'device' }> | null {
+  const link = readLocalLink(text);
+  if (!link) return null;
+  return {
+    kind: link.kind,
+    host: normalizeHost(link.own),
+    peerId: link.appliance,
+    secret: link.secret,
+    ...(link.routes.length > 0 && { direct: linkAddresses(link.routes) }),
+  };
+}
+
+/** Parses an invite link, device link, or `/?open=<host>#peer=<peerId>` handoff URL for hosted enrollment. */
 export function parseHostedOpenIntent(
   pathname: string,
   search: string,
   hash: string,
 ): HostedOpenIntent | null {
-  // 1. Invite or device link in path + fragment (`/invite#…` or `/add-device#…`).
-  const link = readLocalLink(`https://app.whombat.com${pathname}${search}${hash}`);
-  if (link) {
-    const host = normalizeHost(link.own);
-    if (host) {
-      return {
-        kind: link.kind,
-        host,
-        peerId: link.appliance,
-        secret: link.secret,
-      };
-    }
-  }
+  // 1. Invite or device link in path + fragment (`/join#…` or `/add-device#…`): opened by its PeerId (`p`), with its
+  // own address (`o`) and ways as fallbacks. The hosted links the box makes land here; so does one pasted.
+  const link = linkIntentOf(`https://app.whombat.com${pathname}${search}${hash}`);
+  if (link) return link;
   // 2. Box handoff (`/?open=<host>#peer=<peerId>`): ignore untrusted name/device parameters and keep peer in fragment only.
   if (pathname !== '/') return null;
   const params = new URLSearchParams(search);

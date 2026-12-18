@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { onePasskeyText, onePasskeyWords, passkeySetupWords } from '../managed/one-passkey';
-import { ownAddressDay, ownAddressRenameErrorText, ownNameLine } from '../managed/own-name';
+import { ownAddressDay } from '../managed/own-name';
 import {
   type RemoteHelpVisit,
   remoteHelpCard,
@@ -8,7 +8,6 @@ import {
   remoteHelpText,
   remoteHelpVisitGroups,
 } from '../managed/remote-help';
-import { OperationError } from '../session/managed-ops';
 
 const now = new Date('2026-11-27T12:00:00Z');
 
@@ -79,13 +78,7 @@ describe('one passkey and the own name in Dutch', () => {
     );
     expect(said).toContain('Nog te controleren: Kantoor');
     expect(said).toContain('online');
-    // The own name: the check, a refusal and the day.
-    expect(
-      ownNameLine({ kind: 'done', name: 'thuis', verdict: 'free', host: null }, 'whombat.app', 'nl')?.text,
-    ).toBe('thuis.whombat.app is vrij.');
-    expect(
-      ownAddressRenameErrorText(new OperationError('ownAddress.rename', 400, 'rename_limit', 'x'), 'nl'),
-    ).toContain('3 keer per jaar');
+    // The day an old address stops.
     expect(ownAddressDay('2026-12-23T12:00:00Z', 'UTC', 'nl')).toBe('23 december');
     expect(ownAddressDay('2026-12-23T12:00:00Z', 'UTC')).toBe('23 December');
   });

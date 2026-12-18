@@ -11,8 +11,6 @@
  * - `own_address.moved`: the address changed (the person renamed it, or the box moved to `whombat.app`); the old one
  *   works until its date. A calm heads-up while the old one works.
  * - `own_address.leaving`: 3 days before the old address stops, while some device has box passkeys only for it.
- *
- * The windows the watch couldn't check are on This Whombat's page, with their dates (`missedWindowsText`).
  */
 import type { NeedsYouItem } from '@whombat/core';
 import { OWN_ADDRESS_LEAVING_DAYS } from '@whombat/protocol/own-address';

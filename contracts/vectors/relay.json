@@ -1,0 +1,457 @@
+{
+  "description": "The open route (4.29): `hellos` — what the relay does with a hello before any ticket (`route` ticket or open, else the `close` code; a hello the schema refuses closes 4400); `incoming` and `ready` — whether a schema-valid message keeps an open stream’s rules.",
+  "hellos": [
+    {
+      "name": "a client with a ticket",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "ticket": "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlLXNpZ25hdHVyZQ",
+        "class": "interactive"
+      },
+      "route": "ticket"
+    },
+    {
+      "name": "a bulk client with a ticket",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "ticket": "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlLXNpZ25hdHVyZQ",
+        "class": "bulk"
+      },
+      "route": "ticket"
+    },
+    {
+      "name": "a control connection taking door and open streams",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "ticket": "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlLXNpZ25hdHVyZQ",
+        "class": "interactive",
+        "accepts": [
+          "web",
+          "acme",
+          "open"
+        ]
+      },
+      "route": "ticket"
+    },
+    {
+      "name": "a data connection",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "ticket": "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlLXNpZ25hdHVyZQ",
+        "class": "web",
+        "session": "ses_12345678"
+      },
+      "route": "ticket"
+    },
+    {
+      "name": "a standby data connection",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "ticket": "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlLXNpZ25hdHVyZQ",
+        "class": "interactive",
+        "standby": true
+      },
+      "route": "ticket"
+    },
+    {
+      "name": "an open client",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "to": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH",
+        "class": "interactive"
+      },
+      "route": "open"
+    },
+    {
+      "name": "an open bulk client",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "to": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH",
+        "class": "bulk"
+      },
+      "route": "open"
+    },
+    {
+      "name": "an unknown member of a newer minor beside to",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "to": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH",
+        "class": "interactive",
+        "resume": 1
+      },
+      "route": "open"
+    },
+    {
+      "name": "both a ticket and to",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "ticket": "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlLXNpZ25hdHVyZQ",
+        "class": "interactive",
+        "to": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH"
+      },
+      "close": 4400
+    },
+    {
+      "name": "neither a ticket nor to",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "class": "interactive"
+      },
+      "close": 4401
+    },
+    {
+      "name": "an open hello of the web class",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "to": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH",
+        "class": "web"
+      },
+      "close": 4400
+    },
+    {
+      "name": "an open hello of the acme class",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "to": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH",
+        "class": "acme"
+      },
+      "close": 4400
+    },
+    {
+      "name": "an open hello with a session",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "to": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH",
+        "class": "interactive",
+        "session": "ses_12345678"
+      },
+      "close": 4400
+    },
+    {
+      "name": "an open hello as a standby",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "to": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH",
+        "class": "interactive",
+        "standby": true
+      },
+      "close": 4400
+    },
+    {
+      "name": "an open hello with standby false",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "to": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH",
+        "class": "interactive",
+        "standby": false
+      },
+      "close": 4400
+    },
+    {
+      "name": "an open hello declaring what it takes",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "to": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH",
+        "class": "interactive",
+        "accepts": [
+          "open"
+        ]
+      },
+      "close": 4400
+    },
+    {
+      "name": "an open hello with an empty accepts",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "to": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH",
+        "class": "interactive",
+        "accepts": []
+      },
+      "close": 4400
+    },
+    {
+      "name": "to that is no PeerId",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "to": "box-1",
+        "class": "interactive"
+      },
+      "close": 4400
+    },
+    {
+      "name": "to in lower case",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "to": "12d3koow9w6dsvsh3c1ea57akzvt1uaciqa5tdwyzebxd9gjqsth",
+        "class": "interactive"
+      },
+      "close": 4400
+    },
+    {
+      "name": "to null",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "to": null,
+        "class": "interactive"
+      },
+      "close": 4400
+    },
+    {
+      "name": "accepts an unknown class",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "ticket": "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlLXNpZ25hdHVyZQ",
+        "class": "interactive",
+        "accepts": [
+          "ssh"
+        ]
+      },
+      "close": 4400
+    },
+    {
+      "name": "accepts four classes",
+      "hello": {
+        "t": "hello",
+        "v": 1,
+        "ticket": "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlLXNpZ25hdHVyZQ",
+        "class": "interactive",
+        "accepts": [
+          "web",
+          "acme",
+          "open",
+          "web"
+        ]
+      },
+      "close": 4400
+    }
+  ],
+  "incoming": [
+    {
+      "name": "an app session",
+      "message": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "interactive"
+      },
+      "valid": true
+    },
+    {
+      "name": "a door session",
+      "message": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "web",
+        "src": "203.0.113.7"
+      },
+      "valid": true
+    },
+    {
+      "name": "an open stream from a native app",
+      "message": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": true
+      },
+      "valid": true
+    },
+    {
+      "name": "an open bulk stream from a browser",
+      "message": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "bulk",
+        "src": "203.0.113.7",
+        "open": true,
+        "origin": "https://app.whombat.com"
+      },
+      "valid": true
+    },
+    {
+      "name": "an open stream without src",
+      "message": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "open": true
+      },
+      "valid": false
+    },
+    {
+      "name": "an open stream of the web class",
+      "message": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "web",
+        "src": "203.0.113.7",
+        "open": true
+      },
+      "valid": false
+    },
+    {
+      "name": "an open stream of the acme class",
+      "message": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "acme",
+        "src": "203.0.113.7",
+        "open": true
+      },
+      "valid": false
+    },
+    {
+      "name": "an origin on a door session",
+      "message": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "web",
+        "src": "203.0.113.7",
+        "origin": "https://app.whombat.com"
+      },
+      "valid": false
+    },
+    {
+      "name": "an origin on an app session",
+      "message": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "origin": "https://app.whombat.com"
+      },
+      "valid": false
+    }
+  ],
+  "ready": [
+    {
+      "name": "a plain ready",
+      "message": {
+        "t": "ready"
+      },
+      "valid": true
+    },
+    {
+      "name": "a standby assignment",
+      "message": {
+        "t": "ready",
+        "session": "ses_12345678",
+        "class": "interactive"
+      },
+      "valid": true
+    },
+    {
+      "name": "a standby door assignment",
+      "message": {
+        "t": "ready",
+        "session": "ses_12345678",
+        "class": "web",
+        "src": "203.0.113.7"
+      },
+      "valid": true
+    },
+    {
+      "name": "a standby open assignment",
+      "message": {
+        "t": "ready",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": true
+      },
+      "valid": true
+    },
+    {
+      "name": "a standby open assignment from a browser",
+      "message": {
+        "t": "ready",
+        "session": "ses_12345678",
+        "class": "bulk",
+        "src": "203.0.113.7",
+        "open": true,
+        "origin": "https://app.whombat.com"
+      },
+      "valid": true
+    },
+    {
+      "name": "open without a session",
+      "message": {
+        "t": "ready",
+        "class": "interactive",
+        "src": "203.0.113.7",
+        "open": true
+      },
+      "valid": false
+    },
+    {
+      "name": "open without a class",
+      "message": {
+        "t": "ready",
+        "session": "ses_12345678",
+        "src": "203.0.113.7",
+        "open": true
+      },
+      "valid": false
+    },
+    {
+      "name": "open without src",
+      "message": {
+        "t": "ready",
+        "session": "ses_12345678",
+        "class": "interactive",
+        "open": true
+      },
+      "valid": false
+    },
+    {
+      "name": "open of a door class",
+      "message": {
+        "t": "ready",
+        "session": "ses_12345678",
+        "class": "web",
+        "src": "203.0.113.7",
+        "open": true
+      },
+      "valid": false
+    },
+    {
+      "name": "an origin without open",
+      "message": {
+        "t": "ready",
+        "session": "ses_12345678",
+        "class": "web",
+        "src": "203.0.113.7",
+        "origin": "https://app.whombat.com"
+      },
+      "valid": false
+    },
+    {
+      "name": "an origin on a plain ready",
+      "message": {
+        "t": "ready",
+        "origin": "https://app.whombat.com"
+      },
+      "valid": false
+    }
+  ]
+}

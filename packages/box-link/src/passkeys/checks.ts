@@ -17,11 +17,51 @@ import {
   type WebAuthnRequestOptions,
 } from '@whombat/protocol/session';
 
+/** Closed-set reason code for a WebAuthn passkey check failure (safe for structured logs). */
+export type PasskeyCheckReason =
+  | 'id_mismatch'
+  | 'missing_user_handle'
+  | 'user_handle_mismatch'
+  | 'own_address_unavailable'
+  | 'origin_mismatch'
+  | 'rp_id_mismatch'
+  | 'challenge_mismatch'
+  | 'type_mismatch'
+  | 'user_verification_failed'
+  | 'user_presence_failed'
+  | 'counter_replay'
+  | 'signature_invalid'
+  | 'attestation_invalid'
+  | 'unsupported_algorithm'
+  | 'record_invalid'
+  | 'items_mismatch'
+  | 'verification_failed';
+
+/** Classifies a raw WebAuthn verification error into a stable, PII-free reason code. */
+export function classifyWebAuthnError(err: unknown): PasskeyCheckReason {
+  if (err instanceof PasskeyCheckError) return err.reason;
+  const text = err instanceof Error ? `${err.name} ${err.message}` : String(err);
+  if (/unexpected .*origin|cross-origin|top origin/i.test(text)) return 'origin_mismatch';
+  if (/unexpected rp id hash|\brp\s*id\b|\brpid\b/i.test(text)) return 'rp_id_mismatch';
+  if (/unexpected .*challenge|challenge verifier/i.test(text)) return 'challenge_mismatch';
+  if (/unexpected .*type/i.test(text)) return 'type_mismatch';
+  if (/user verification/i.test(text)) return 'user_verification_failed';
+  if (/user presence|user not present/i.test(text)) return 'user_presence_failed';
+  if (/counter/i.test(text)) return 'counter_replay';
+  if (/signature|not verified/i.test(text)) return 'signature_invalid';
+  if (/attestation/i.test(text)) return 'attestation_invalid';
+  if (/public key alg|pqc|unsupported .*alg/i.test(text)) return 'unsupported_algorithm';
+  return 'verification_failed';
+}
+
 /** Thrown when a WebAuthn registration or assertion fails any check; the message is for logs, never an oracle. */
 export class PasskeyCheckError extends Error {
-  constructor(message: string) {
+  readonly reason: PasskeyCheckReason;
+
+  constructor(message: string, reason: PasskeyCheckReason = 'verification_failed') {
     super(message);
     this.name = 'PasskeyCheckError';
+    this.reason = reason;
   }
 }
 
@@ -83,13 +123,13 @@ export async function verifyPasskeyRegistration(input: {
   readonly requireUserVerification?: boolean;
 }): Promise<VerifiedPasskeyRegistration> {
   if (input.response.id !== input.response.rawId) {
-    throw new PasskeyCheckError('id and rawId differ');
+    throw new PasskeyCheckError('id and rawId differ', 'id_mismatch');
   }
   const expectedOrigin =
     typeof input.expectedOrigin === 'string' ? input.expectedOrigin : [...input.expectedOrigin];
   const expectedRPID = typeof input.expectedRPID === 'string' ? input.expectedRPID : [...input.expectedRPID];
   if (Array.isArray(expectedOrigin) && expectedOrigin.length === 0) {
-    throw new PasskeyCheckError('no allowed origins');
+    throw new PasskeyCheckError('no allowed origins', 'own_address_unavailable');
   }
   let info: Awaited<ReturnType<typeof verifyRegistrationResponse>>['registrationInfo'];
   try {
@@ -102,15 +142,15 @@ export async function verifyPasskeyRegistration(input: {
       requireUserVerification: input.requireUserVerification ?? true,
     });
     if (!verified.verified || verified.registrationInfo.credential.id !== input.response.id) {
-      throw new PasskeyCheckError('not verified');
+      throw new PasskeyCheckError('not verified', 'verification_failed');
     }
     info = verified.registrationInfo;
   } catch (err) {
     if (err instanceof PasskeyCheckError) throw err;
-    throw new PasskeyCheckError(`registration: ${String(err)}`);
+    throw new PasskeyCheckError(`registration: ${String(err)}`, classifyWebAuthnError(err));
   }
   if (!info.rpID) {
-    throw new PasskeyCheckError('missing rpId');
+    throw new PasskeyCheckError('missing rpId', 'rp_id_mismatch');
   }
   const publicKey = new Uint8Array(info.credential.publicKey);
   return {
@@ -144,7 +184,7 @@ export async function verifyPasskeyAssertion(input: {
   readonly requireUserVerification?: boolean;
 }): Promise<VerifiedPasskeyAssertion> {
   if (input.response.id !== input.response.rawId || input.response.id !== input.credential.id) {
-    throw new PasskeyCheckError('id and rawId differ');
+    throw new PasskeyCheckError('id and rawId differ', 'id_mismatch');
   }
   if (input.checkUserHandle !== undefined) {
     const handle = input.response.response.userHandle;
@@ -152,13 +192,13 @@ export async function verifyPasskeyAssertion(input: {
       typeof input.checkUserHandle === 'string'
         ? handle === input.checkUserHandle
         : input.checkUserHandle(handle);
-    if (!ok) throw new PasskeyCheckError('another user handle');
+    if (!ok) throw new PasskeyCheckError('another user handle', 'user_handle_mismatch');
   }
   const expectedOrigin =
     typeof input.expectedOrigin === 'string' ? input.expectedOrigin : [...input.expectedOrigin];
   const expectedRPID = typeof input.expectedRPID === 'string' ? input.expectedRPID : [...input.expectedRPID];
   if (Array.isArray(expectedOrigin) && expectedOrigin.length === 0) {
-    throw new PasskeyCheckError('no allowed origins');
+    throw new PasskeyCheckError('no allowed origins', 'own_address_unavailable');
   }
   const rawPublicKey =
     typeof input.credential.publicKey === 'string'
@@ -182,17 +222,17 @@ export async function verifyPasskeyAssertion(input: {
       },
       requireUserVerification: input.requireUserVerification ?? true,
     });
-    if (!result.verified) throw new Error('not verified');
+    if (!result.verified) throw new PasskeyCheckError('not verified', 'signature_invalid');
     info = result.authenticationInfo;
   } catch (err) {
     if (err instanceof PasskeyCheckError) throw err;
-    throw new PasskeyCheckError(`assertion: ${String(err)}`);
+    throw new PasskeyCheckError(`assertion: ${String(err)}`, classifyWebAuthnError(err));
   }
   if (!passkeyCounterMoved(input.credential.counter, info.newCounter)) {
-    throw new PasskeyCheckError('counter did not advance');
+    throw new PasskeyCheckError('counter did not advance', 'counter_replay');
   }
   if (input.checkRpOrigin && !input.checkRpOrigin(info.rpID, info.origin)) {
-    throw new PasskeyCheckError('origin does not match rpId');
+    throw new PasskeyCheckError('origin does not match rpId', 'origin_mismatch');
   }
   const backupEligible = info.credentialDeviceType === 'multiDevice';
   const backedUp = info.credentialBackedUp;

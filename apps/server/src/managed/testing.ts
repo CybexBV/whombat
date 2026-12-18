@@ -23,7 +23,6 @@ import {
   MANAGER_PATHS,
   NetworkStateResponse,
   type OwnAddressCertResponse,
-  type OwnAddressCheckResponse,
   type OwnAddressCtResponse,
   type OwnAddressStateResponse,
   type RuntimeFeedbackAckRequest,
@@ -298,6 +297,9 @@ export class FakeManager implements ManagerPort {
   /** The passkey-locked backup details pushed (`kitEnvelopes`); `kitFails` answers with that error instead. */
   kitPushes: z.output<typeof RuntimeKitEnvelopesRequest>[] = [];
   kitFails: ManagerCallError | null = null;
+  /** Credentials Control skips as not belonging to this Whombat; set `kitOmitSkippedIds` to mimic an older Control. */
+  kitSkipped: Set<string> | ((credentialId: string) => boolean) | null = null;
+  kitOmitSkippedIds = false;
   /** A manager (or control) from before names: a push with `applianceName` is refused as a bad request. */
   refusesNames = false;
   async kitEnvelopes(request: z.input<typeof RuntimeKitEnvelopesRequest>) {
@@ -311,7 +313,19 @@ export class FakeManager implements ManagerPort {
       );
     const parsed = RuntimeKitEnvelopesRequest.parse(request);
     this.kitPushes.push(parsed);
-    return { stored: parsed.envelopes.length, skipped: 0 };
+    const isSkipped = (id: string) =>
+      this.kitSkipped instanceof Set
+        ? this.kitSkipped.has(id)
+        : typeof this.kitSkipped === 'function'
+          ? this.kitSkipped(id)
+          : false;
+    const skippedCredentialIds = parsed.envelopes.map((e) => e.credentialId).filter(isSkipped);
+    const stored = parsed.envelopes.length - skippedCredentialIds.length;
+    return {
+      stored,
+      skipped: skippedCredentialIds.length,
+      ...(skippedCredentialIds.length > 0 && !this.kitOmitSkippedIds ? { skippedCredentialIds } : {}),
+    };
   }
   /**
    * Shared links kept as control would (share-links.md): the sealed copy and expiry by id, how often each was opened
@@ -422,44 +436,6 @@ export class FakeManager implements ManagerPort {
     if (!pair) throw new ManagerCallError('/v1/own-address/cert', 409, 'own_address.no_cert', 'none');
     return pair;
   }
-  /** Control's verdicts of other names (`free` when not set); a refusal answered first; the names checked. */
-  checkVerdicts = new Map<string, OwnAddressCheckResponse['verdict']>();
-  checkRefusal: ManagerCallError | null = null;
-  checked: string[] = [];
-  async ownAddressCheck(label: string): Promise<OwnAddressCheckResponse> {
-    this.checked.push(label);
-    const refusal = this.checkRefusal;
-    this.checkRefusal = null;
-    if (refusal) throw refusal;
-    return { v: 1, label, verdict: this.checkVerdicts.get(label) ?? 'free' };
-  }
-  /**
-   * A rename as control does it: the new name in the current host's zone, no certificate yet, and the earlier host
-   * leaving for 30 days (an address already leaving keeps its date). A refusal answered first; the names asked for.
-   */
-  renameRefusal: ManagerCallError | null = null;
-  renamed: string[] = [];
-  async ownAddressRename(label: string): Promise<OwnAddressStateResponse> {
-    this.renamed.push(label);
-    const before = this.ownAddress;
-    if (!before?.host || !before.label)
-      throw new ManagerCallError('/v1/own-address/rename', 404, 'own_address.off', 'off');
-    const refusal = this.renameRefusal;
-    this.renameRefusal = null;
-    if (refusal) throw refusal;
-    if (label === before.label) return before;
-    const zone = before.host.slice(before.host.indexOf('.') + 1);
-    const until = new Date(Date.now() + 30 * 86_400_000).toISOString();
-    const { cert: _cert, ...rest } = before;
-    this.ownAddress = {
-      ...rest,
-      label,
-      host: `${label}.${zone}`,
-      acme: { state: 'probing' },
-      leaving: before.leaving ?? { label: before.label, host: before.host, until },
-    };
-    return this.ownAddress;
-  }
   async ownAddressCt(): Promise<OwnAddressCtResponse> {
     if (!this.ownAddressWatch)
       throw new ManagerCallError('/v1/own-address/ct', 404, 'own_address.off', 'off');
@@ -501,11 +477,17 @@ export class FakeManager implements ManagerPort {
   }
   /** The own-address label control signs into the tickets (`lbl`); null: none, as before contracts 4.3. */
   ticketLabel: string | null = null;
+  /** The box's PeerId control signs into the tickets (`pid`) while the open route is on; null: none. */
+  ticketPeerId: string | null = null;
   async ticket(cls: 'interactive' | 'bulk'): Promise<AdmissionTicket> {
     this.tickets++;
     this.classes.push(cls);
-    const payload = this.ticketLabel
-      ? Buffer.from(JSON.stringify({ lbl: this.ticketLabel })).toString('base64url')
+    const claims = {
+      ...(this.ticketLabel ? { lbl: this.ticketLabel } : {}),
+      ...(this.ticketPeerId ? { pid: this.ticketPeerId } : {}),
+    };
+    const payload = Object.keys(claims).length
+      ? Buffer.from(JSON.stringify(claims)).toString('base64url')
       : 'bbbbbbbb';
     return {
       ticket: `aaaaaaaaaaaaaaaa.${payload}.c${this.tickets}`,

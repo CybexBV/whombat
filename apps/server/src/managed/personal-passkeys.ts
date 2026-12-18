@@ -72,11 +72,19 @@ import { dbWrite } from '../db/writes';
 import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
 import { appendApplianceEvent } from './audit';
-import { relockSoon } from './backup-key';
+import { clearSkippedBackupEnvelopes, relockSoon } from './backup-key';
 import { loadBackupKeyState, loadBackupKeys, removeBackupKeysOf } from './backup-key-store';
 import { boxBackupStatus } from './box-backup';
 import type { SessionScope } from './claim';
 import type { SessionTransport } from './direct/transport';
+import {
+  classifyPasskeyErrorReason,
+  logPasskeyRefusal,
+  markPasskeyRefusalLogged,
+  type PasskeyCeremonyOp,
+  type PasskeyCeremonyResponse,
+  type PasskeyRefusalReason,
+} from './passkey-refusal-log';
 import { type PasskeyRow, passkeyInvalid } from './passkeys';
 import { linkRuns } from './policy';
 import { ManagerCallError, type ManagerPort, managerUnreachable } from './ports';
@@ -108,7 +116,14 @@ export interface PersonalPasskeyBegin {
 }
 
 /** A check of your passkey that failed: answered as `passkey_invalid` by the caller (the reason stays in the log). */
-export class PersonalPasskeyRefused extends Error {}
+export class PersonalPasskeyRefused extends Error {
+  readonly reason: PasskeyRefusalReason;
+
+  constructor(message: string, reason: PasskeyRefusalReason = 'verification_failed') {
+    super(message);
+    this.reason = reason;
+  }
+}
 
 /** Whether a row is a personal passkey (under `app.whombat.com` or `whombat.app`, not a single box's own host). */
 export function isPersonalPasskey(row: Pick<PasskeyRow, 'rpId'>): boolean {
@@ -307,7 +322,33 @@ export class PersonalPasskeyService {
     return rows.filter((r): r is { id: string; transports: string[]; rpId: string } => r.rpId !== null);
   }
 
-  /* Signing in and confirming ------------------------------------------------------------------------------------ */
+  private logRefusal(input: {
+    op: PasskeyCeremonyOp;
+    reason: PasskeyRefusalReason;
+    transport?: SessionTransport | undefined;
+    response?: PasskeyCeremonyResponse;
+    row?: { rpId: string | null; ownerHandle?: string | null } | null | undefined;
+    expectedRpId?: string | null | undefined;
+    platform?: SessionPrincipal['endpoint'] extends infer E
+      ? E extends { platform: infer P }
+        ? P | null | undefined
+        : never
+      : never;
+  }): void {
+    logPasskeyRefusal(this.services.log, {
+      ...input,
+      ownHosts: this.hosts(),
+      hostedOrigins: this.hostedOrigins(),
+      relyingPartyRpId: this.trust.relyingParty()?.rpId,
+    });
+  }
+
+  private refuse<T extends object>(err: T, input: Parameters<PersonalPasskeyService['logRefusal']>[0]): T {
+    this.logRefusal(input);
+    return markPasskeyRefusalLogged(err);
+  }
+
+  /** Signing in and confirming ------------------------------------------------------------------------------------ */
 
   /**
    * Every check of a touch of your passkey but the counter's race and the policy, which the caller applies in its own
@@ -323,9 +364,12 @@ export class PersonalPasskeyService {
     options: { appsOnly?: boolean; allowHostedAppOrigin?: boolean } = {},
   ): Promise<{ row: PasskeyRow; newCounter: number; synced: boolean }> {
     if (!isPersonalPasskey(row) || row.removedAt || !row.rpId)
-      throw new PersonalPasskeyRefused('not your passkey here');
+      throw new PersonalPasskeyRefused(
+        'not your passkey here',
+        row.removedAt ? 'removed_credential' : 'rp_id_mismatch',
+      );
     if (!(await this.trust.passkeys.accountActive(this.db, row.accountId)))
-      throw new PersonalPasskeyRefused('account gone, disabled or removed');
+      throw new PersonalPasskeyRefused('account gone, disabled or removed', 'account_inactive');
     let info: VerifiedPasskeyAssertion;
     try {
       info = await verifyPersonalPasskeyAssertion({
@@ -347,7 +391,7 @@ export class PersonalPasskeyService {
         allowHostedAppOrigin: options.allowHostedAppOrigin === true,
       });
     } catch (err) {
-      if (err instanceof PasskeyCheckError) throw new PersonalPasskeyRefused(err.message);
+      if (err instanceof PasskeyCheckError) throw new PersonalPasskeyRefused(err.message, err.reason);
       throw err;
     }
     return {
@@ -366,10 +410,23 @@ export class PersonalPasskeyService {
     requestedRpId?: string | null,
   ): Promise<PersonalPasskeyBeginOutput> {
     const { account, endpoint } = requireEnrolled(viewer);
-    if (!session) throw new ApiError('bad_request', 'Set up your passkey over a session.');
+    if (!session)
+      throw this.refuse(new ApiError('bad_request', 'Set up your passkey over a session.'), {
+        op: 'personalPasskey.begin',
+        reason: 'no_session',
+        expectedRpId: requestedRpId,
+        platform: endpoint.platform,
+      });
     const host = this.trust.ownAddress?.host();
     const rpId = this.rpIdFor(session.transport, requestedRpId);
-    if (!host || !rpId) throw ownAddressUnavailable();
+    if (!host || !rpId)
+      throw this.refuse(ownAddressUnavailable(), {
+        op: 'personalPasskey.begin',
+        reason: 'own_address_unavailable',
+        transport: session.transport,
+        expectedRpId: requestedRpId,
+        platform: endpoint.platform,
+      });
     // Its time lets control take a link touch for the list only while it is fresh.
     const nonce = personalPasskeyNonce(this.now().getTime(), randomBytes(24));
     session.personalPasskeyBegin = {
@@ -447,11 +504,14 @@ export class PersonalPasskeyService {
     const begin = this.beginOf(session, input.nonce, account.id, endpoint.id, true);
     const expectedOrigins = begin ? this.originsFor(begin.rpId) : [];
     if (!begin || !expectedOrigins.length) {
-      this.services.log.info(
-        { reason: begin ? 'no own address' : 'no begin of this session' },
-        'your passkey: a new one was refused',
-      );
-      throw passkeyInvalid();
+      throw this.refuse(passkeyInvalid(), {
+        op: 'personalPasskey.register',
+        reason: begin ? 'own_address_unavailable' : 'begin_invalid',
+        transport: session?.transport,
+        response: input.response,
+        expectedRpId: begin?.rpId,
+        platform: endpoint.platform,
+      });
     }
     let info: VerifiedPasskeyRegistration;
     let verifiedRpId: string;
@@ -471,24 +531,48 @@ export class PersonalPasskeyService {
       verifiedRpId = info.rpId;
       record = verified.record;
     } catch (err) {
-      this.services.log.info({ err: String(err) }, 'your passkey: a registration did not verify');
-      throw passkeyInvalid();
+      throw this.refuse(passkeyInvalid(), {
+        op: 'personalPasskey.register',
+        reason: classifyPasskeyErrorReason(err),
+        transport: session?.transport,
+        response: input.response,
+        expectedRpId: begin.rpId,
+        platform: endpoint.platform,
+      });
     }
     const backupEligible = info.backupEligible;
     const list = { record, places: this.placesFor(record, input.places) };
     const now = this.now();
     const row = await this.services.pipeline.transactAccount(async (tx) => {
-      await this.trust.passkeys.lockForNew(tx, account.id);
+      await this.trust.passkeys.lockForNew(tx, account.id, () =>
+        this.refuse(passkeyInvalid(), {
+          op: 'personalPasskey.register',
+          reason: 'account_inactive',
+          transport: session?.transport,
+          response: input.response,
+          expectedRpId: verifiedRpId,
+          platform: endpoint.platform,
+        }),
+      );
       if (backupEligible && (await this.deviceBoundOnly(tx))) {
-        this.services.log.info(
-          { reason: 'synced, device-bound only' },
-          'your passkey: a new one was refused',
-        );
-        throw passkeyNotAllowed();
+        throw this.refuse(passkeyNotAllowed(), {
+          op: 'personalPasskey.register',
+          reason: 'policy_device_bound_only',
+          transport: session?.transport,
+          response: input.response,
+          expectedRpId: verifiedRpId,
+          platform: endpoint.platform,
+        });
       }
       if ((await this.liveIds(account.id, tx)).length >= PASSKEYS_PER_ACCOUNT_MAX) {
-        this.services.log.info({ reason: 'limit' }, 'your passkey: a new one was refused');
-        throw passkeyLimit();
+        throw this.refuse(passkeyLimit(), {
+          op: 'personalPasskey.register',
+          reason: 'passkey_limit',
+          transport: session?.transport,
+          response: input.response,
+          expectedRpId: verifiedRpId,
+          platform: endpoint.platform,
+        });
       }
       const [inserted] = await tx
         .insert(appliancePasskeys)
@@ -512,9 +596,19 @@ export class PersonalPasskeyService {
         .onConflictDoNothing()
         .returning();
       if (!inserted)
-        throw new ApiError('conflict', 'This passkey is already registered on this Whombat.', {
-          details: { code: 'passkey_exists' },
-        });
+        throw this.refuse(
+          new ApiError('conflict', 'This passkey is already registered on this Whombat.', {
+            details: { code: 'passkey_exists' },
+          }),
+          {
+            op: 'personalPasskey.register',
+            reason: 'passkey_exists',
+            transport: session?.transport,
+            response: input.response,
+            expectedRpId: verifiedRpId,
+            platform: endpoint.platform,
+          },
+        );
       await appendApplianceEvent(tx, this.services.custody, {
         type: 'passkey.registered',
         actorAccountId: account.id,
@@ -549,15 +643,43 @@ export class PersonalPasskeyService {
   ): Promise<PersonalPasskeyRecordOutput> {
     const { account, endpoint } = requireEnrolled(viewer);
     const begin = this.beginOf(session, input.nonce, account.id, endpoint.id, false);
-    if (
-      !begin ||
-      begin.recorded ||
-      !this.itemsNameThisBox(input.items, begin.nonce) ||
-      !this.touchIsFor(viewer, input)
-    )
-      throw passkeyInvalid();
+    const invalidReason: PasskeyRefusalReason | null = !begin
+      ? 'begin_invalid'
+      : begin.recorded
+        ? 'record_already_asked'
+        : !this.itemsNameThisBox(input.items, begin.nonce)
+          ? 'items_mismatch'
+          : !this.touchIsFor(viewer, input)
+            ? 'touch_invalid'
+            : null;
+    if (invalidReason || !begin)
+      throw this.refuse(passkeyInvalid(), {
+        op: 'personalPasskey.record',
+        reason: invalidReason ?? 'begin_invalid',
+        transport: session?.transport,
+        response: input.response,
+        expectedRpId: begin?.rpId,
+        platform: endpoint.platform,
+      });
     const get = this.manager.passkeyRecordGet?.bind(this.manager);
-    if (!get || !linkRuns(this.services) || !this.mayAsk(account.id)) throw recordUnavailable();
+    if (!get || !linkRuns(this.services))
+      throw this.refuse(recordUnavailable(), {
+        op: 'personalPasskey.record',
+        reason: 'record_unavailable',
+        transport: session?.transport,
+        response: input.response,
+        expectedRpId: begin.rpId,
+        platform: endpoint.platform,
+      });
+    if (!this.mayAsk(account.id))
+      throw this.refuse(recordUnavailable(), {
+        op: 'personalPasskey.record',
+        reason: 'rate_limited',
+        transport: session?.transport,
+        response: input.response,
+        expectedRpId: begin.rpId,
+        platform: endpoint.platform,
+      });
     begin.recorded = true;
     let answer: { list: string | null };
     try {
@@ -575,15 +697,23 @@ export class PersonalPasskeyService {
       // Control answers a touch it doesn't accept with no list; a refusal is about this Whombat (its Link ended, say),
       // so the device asks another one.
       if (refusedByControl(err) || err.status === 413) {
-        this.services.log.info(
-          { status: err.status, code: err.code },
-          'your passkey: control refused the ask',
-        );
-        throw recordUnavailable();
+        throw this.refuse(recordUnavailable(), {
+          op: 'personalPasskey.record',
+          reason: 'control_refused',
+          transport: session?.transport,
+          response: input.response,
+          expectedRpId: begin.rpId,
+          platform: endpoint.platform,
+        });
       }
-      if (err.status === 404 || err.status === 501 || managerUnreachable(err)) throw recordUnavailable();
-      this.services.log.warn({ status: err.status, code: err.code }, 'your passkey: the list wasn’t read');
-      throw recordUnavailable();
+      throw this.refuse(recordUnavailable(), {
+        op: 'personalPasskey.record',
+        reason: 'record_unavailable',
+        transport: session?.transport,
+        response: input.response,
+        expectedRpId: begin.rpId,
+        platform: endpoint.platform,
+      });
     }
     if (!answer.list) return { record: null, places: [] };
     let parsed: PersonalPasskeyList | null = null;
@@ -596,7 +726,14 @@ export class PersonalPasskeyService {
     const handle = input.response.response.userHandle;
     const record = parsed && handle ? verifyOwnerPasskey(parsed.record, handle) : null;
     if (!parsed || !record || record.credentialId !== input.response.id) {
-      this.services.log.warn('your passkey: control’s list didn’t verify with the touch');
+      this.logRefusal({
+        op: 'personalPasskey.record',
+        reason: 'record_invalid',
+        transport: session?.transport,
+        response: input.response,
+        expectedRpId: begin.rpId,
+        platform: endpoint.platform,
+      });
       return { record: null, places: [] };
     }
     return { record, places: parsed.places };
@@ -646,8 +783,13 @@ export class PersonalPasskeyService {
     const { account, endpoint } = requireEnrolled(viewer);
     const begin = this.beginOf(session, input.nonce, account.id, endpoint.id, true);
     if (!begin) {
-      this.services.log.info('your passkey: a link was refused before its touch was checked');
-      throw passkeyInvalid();
+      throw this.refuse(passkeyInvalid(), {
+        op: 'personalPasskey.link',
+        reason: 'begin_invalid',
+        transport: session?.transport,
+        response: input.response,
+        platform: endpoint.platform,
+      });
     }
     // Only the caller's own live row lends its counter. A removed one is taken over below, so whoever kept it (a member
     // who forged the id with a counter near its end, say) can't make the real holder's touch look like a replay.
@@ -680,15 +822,38 @@ export class PersonalPasskeyService {
       verifiedRpId = info.rpId;
       record = verified.record;
     } catch (err) {
-      this.services.log.info({ err: String(err) }, 'your passkey: a link’s touch did not verify');
-      throw passkeyInvalid();
+      throw this.refuse(passkeyInvalid(), {
+        op: 'personalPasskey.link',
+        reason: classifyPasskeyErrorReason(err),
+        transport: session?.transport,
+        response: input.response,
+        expectedRpId: begin.rpId,
+        platform: endpoint.platform,
+      });
     }
     const synced = info.backupEligible || info.backedUp;
     const list = { record, places: this.placesFor(record, input.places) };
     const now = this.now();
     const row = await this.services.pipeline.transactAccount(async (tx) => {
-      await this.trust.passkeys.lockForNew(tx, account.id);
-      if (synced && (await this.deviceBoundOnly(tx))) throw passkeyNotAllowed();
+      await this.trust.passkeys.lockForNew(tx, account.id, () =>
+        this.refuse(passkeyInvalid(), {
+          op: 'personalPasskey.link',
+          reason: 'account_inactive',
+          transport: session?.transport,
+          response: input.response,
+          expectedRpId: verifiedRpId,
+          platform: endpoint.platform,
+        }),
+      );
+      if (synced && (await this.deviceBoundOnly(tx)))
+        throw this.refuse(passkeyNotAllowed(), {
+          op: 'personalPasskey.link',
+          reason: 'policy_device_bound_only',
+          transport: session?.transport,
+          response: input.response,
+          expectedRpId: verifiedRpId,
+          platform: endpoint.platform,
+        });
       const [existing] = await tx
         .select()
         .from(appliancePasskeys)
@@ -707,8 +872,15 @@ export class PersonalPasskeyService {
           !sameKey(record.publicKey, existing.publicKey) ||
           existing.accountId !== account.id)
       ) {
-        this.services.log.info('your passkey: a link named a credential kept here for someone else');
-        throw passkeyInvalid();
+        throw this.refuse(passkeyInvalid(), {
+          op: 'personalPasskey.link',
+          reason: 'credential_conflict',
+          transport: session?.transport,
+          response: input.response,
+          row: existing,
+          expectedRpId: verifiedRpId,
+          platform: endpoint.platform,
+        });
       }
       if (existing && existing.accountId === account.id && !existing.removedAt) {
         const newer = (existing.ownerRecord?.record.revision ?? 0) < record.revision;
@@ -733,7 +905,15 @@ export class PersonalPasskeyService {
       }
       // Not here yet, or removed (whoever had it, whatever key it named: a removed passkey opens nothing, and this
       // touch proved the key in the list, so one forged under someone else's id holds it no longer): the caller's now.
-      if ((await this.liveIds(account.id, tx)).length >= PASSKEYS_PER_ACCOUNT_MAX) throw passkeyLimit();
+      if ((await this.liveIds(account.id, tx)).length >= PASSKEYS_PER_ACCOUNT_MAX)
+        throw this.refuse(passkeyLimit(), {
+          op: 'personalPasskey.link',
+          reason: 'passkey_limit',
+          transport: session?.transport,
+          response: input.response,
+          expectedRpId: verifiedRpId,
+          platform: endpoint.platform,
+        });
       const values = {
         id: record.credentialId,
         accountId: account.id,
@@ -767,8 +947,14 @@ export class PersonalPasskeyService {
         })
         .returning();
       if (!saved) {
-        this.services.log.info('your passkey: a link raced another account’s link of the same passkey');
-        throw passkeyInvalid();
+        throw this.refuse(passkeyInvalid(), {
+          op: 'personalPasskey.link',
+          reason: 'credential_conflict',
+          transport: session?.transport,
+          response: input.response,
+          expectedRpId: verifiedRpId,
+          platform: endpoint.platform,
+        });
       }
       await appendApplianceEvent(tx, this.services.custody, {
         type: 'passkey.registered',
@@ -791,18 +977,34 @@ export class PersonalPasskeyService {
   async retireLegacy(
     viewer: SessionPrincipal,
     input: z.output<typeof PersonalPasskeyRetireLegacyInput>,
+    transport?: SessionTransport,
   ): Promise<PersonalPasskeyRetireLegacyOutput> {
     const { account, endpoint } = requireEnrolled(viewer);
     if (isMemberSession(viewer)) {
-      throw new ApiError('forbidden', 'Only the owner can retire older passkeys.', {
-        details: { code: 'owner_only' },
-      });
+      throw this.refuse(
+        new ApiError('forbidden', 'Only the owner can retire older passkeys.', {
+          details: { code: 'owner_only' },
+        }),
+        {
+          op: 'personalPasskey.retireLegacy',
+          reason: 'owner_only',
+          transport,
+          platform: endpoint.platform,
+        },
+      );
     }
     const now = this.now();
     // Query local backup status outside the DB transaction so we never hold a transaction across HTTP.
     const backupStatus = await boxBackupStatus(this.services).catch(() => null);
     const removed = await this.services.pipeline.transactAccount(async (tx) => {
-      await this.trust.passkeys.lockForNew(tx, account.id);
+      await this.trust.passkeys.lockForNew(tx, account.id, () =>
+        this.refuse(passkeyInvalid(), {
+          op: 'personalPasskey.retireLegacy',
+          reason: 'account_inactive',
+          transport,
+          platform: endpoint.platform,
+        }),
+      );
       const [keep] = await tx
         .select()
         .from(appliancePasskeys)
@@ -814,7 +1016,14 @@ export class PersonalPasskeyService {
           ),
         )
         .for('update');
-      if (!keep || keep.rpId !== HOSTED_APP_RP_ID) throw passkeyInvalid();
+      if (!keep || keep.rpId !== HOSTED_APP_RP_ID)
+        throw this.refuse(passkeyInvalid(), {
+          op: 'personalPasskey.retireLegacy',
+          reason: 'keep_credential_invalid',
+          transport,
+          row: keep ?? null,
+          platform: endpoint.platform,
+        });
       // Only retire explicit legacy (`whombat.app` and `<box>.whombat.app`) passkeys; keep other `app.whombat.com`
       // keys and null-`rpId` hosted-app keys (e.g. a phone app's key or another shared key) live.
       const others = await tx
@@ -884,10 +1093,19 @@ export class PersonalPasskeyService {
         const generationOk = expectedGen === 0 || keepKey?.generation === expectedGen;
         const digestOk = latestLockedDigest === null || keepKey?.lockedDigest === latestLockedDigest;
         if (!keepKey?.envelope || !keepKey.storedAt || !keepKey.verifiedAt || !generationOk || !digestOk) {
-          throw new ApiError(
-            'conflict',
-            'Verify your backups with your new passkey before retiring older passkeys.',
-            { details: { code: 'backup_not_verified' } },
+          throw this.refuse(
+            new ApiError(
+              'conflict',
+              'Verify your backups with your new passkey before retiring older passkeys.',
+              { details: { code: 'backup_not_verified' } },
+            ),
+            {
+              op: 'personalPasskey.retireLegacy',
+              reason: 'backup_not_verified',
+              transport,
+              row: keep,
+              platform: endpoint.platform,
+            },
           );
         }
       }
@@ -1031,7 +1249,10 @@ export class PersonalPasskeyService {
                 { status: err.status, code: err.code, said: err.message.slice(0, 120) },
                 'your passkey: a list wasn’t taken; it goes again later',
               );
-            if (kitsMayGo) relockSoon(this.services);
+            if (kitsMayGo) {
+              clearSkippedBackupEnvelopes(this.services);
+              relockSoon(this.services);
+            }
             return 'later';
           }
           answer = listStale(err) ? 'stale' : 'refused';
@@ -1077,7 +1298,10 @@ export class PersonalPasskeyService {
       );
       if (noted.length && row.acked === null) kitsMayGo = true;
     }
-    if (kitsMayGo) relockSoon(this.services);
+    if (kitsMayGo) {
+      clearSkippedBackupEnvelopes(this.services);
+      relockSoon(this.services);
+    }
     return 'done';
   }
 }
@@ -1094,5 +1318,5 @@ export const PERSONAL_PASSKEY_SESSION_HANDLERS = {
   'personalPasskey.link': (c: Context, input: z.output<typeof PersonalPasskeyLinkInput>) =>
     c.trust.personalPasskeys.link(c.principal, c.session, input),
   'personalPasskey.retireLegacy': (c: Context, input: z.output<typeof PersonalPasskeyRetireLegacyInput>) =>
-    c.trust.personalPasskeys.retireLegacy(c.principal, input),
+    c.trust.personalPasskeys.retireLegacy(c.principal, input, c.session?.transport),
 } as const;

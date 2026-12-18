@@ -155,6 +155,8 @@ class Relay {
 }
 
 const log = { info() {}, warn() {}, debug() {}, error() {} } as never;
+/** The box's PeerId as control signs it into a ticket while the open route is on. */
+const BOX_PEER = '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH';
 
 function until(check: () => boolean, ms = 3000): Promise<void> {
   const end = Date.now() + ms;
@@ -486,7 +488,7 @@ describe('ticketLabel', () => {
 });
 
 describe('outbound relay dial efficiency', () => {
-  it('reuses TLS sessions across wss:// control and data connections', async () => {
+  it('reuses TLS sessions across wss:// control and data connections, and names that worker for the open route', async () => {
     const pem = readFileSync(
       join(import.meta.dirname, '..', 'own-address', '__fixtures__', 'own-address-pair.pem'),
       'utf8',
@@ -497,10 +499,11 @@ describe('outbound relay dial efficiency', () => {
     const wss = new WebSocketServer({ server: tlsServer, path: '/v1/connect' });
     const reused: boolean[] = [];
     let controlWs: WebSocket | null = null;
+    let accepts: unknown;
     wss.on('connection', (ws, req) => {
       reused.push((req.socket as TLSSocket).isSessionReused());
       ws.once('message', (raw) => {
-        const hello = JSON.parse(raw.toString()) as { session?: string };
+        const hello = JSON.parse(raw.toString()) as { session?: string; accepts?: unknown };
         if (hello.session) {
           ws.send(
             JSON.stringify({
@@ -515,6 +518,7 @@ describe('outbound relay dial efficiency', () => {
           return;
         }
         controlWs = ws;
+        accepts = hello.accepts;
         ws.send(
           JSON.stringify({ t: 'welcome', v: 1, conn: 'conn-ctl', heartbeatMs: 20_000, maxMessage: 262_144 }),
         );
@@ -525,17 +529,27 @@ describe('outbound relay dial efficiency', () => {
     const port = typeof addr === 'object' && addr ? addr.port : 0;
     const manager = new FakeManager();
     manager.relayUrl = `wss://127.0.0.1:${port}/v1/connect`;
+    manager.ticketPeerId = BOX_PEER;
     const streams: unknown[] = [];
     const tlsClient = new RelayClient({
       manager,
       log,
       accept: () => true,
       onStream: (s) => streams.push(s),
+      door: {
+        accepts: () => [],
+        admit: () => () => {},
+        onStream: () => {},
+        takesOpen: (pid) => pid === BOX_PEER,
+        onOpenStream: () => {},
+      },
       tlsOptions: { ca: cert, rejectUnauthorized: false },
     });
     try {
       tlsClient.start();
       await until(() => tlsClient.status === 'connected' && controlWs !== null);
+      expect(accepts).toEqual(['open']);
+      expect(tlsClient.openRelayUrl()).toBe(`wss://127.0.0.1:${port}/v1/connect`);
       (controlWs as unknown as WebSocket).send(
         JSON.stringify({ t: 'incoming', session: 'sess-tls00001', class: 'interactive' }),
       );

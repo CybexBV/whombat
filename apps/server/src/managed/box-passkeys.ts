@@ -57,10 +57,19 @@ import { dbWrite } from '../db/writes';
 import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
 import { appendApplianceEvent } from './audit';
-import { ownNameOf, relockSoon } from './backup-key';
+import { clearSkippedBackupEnvelopes, onBackupKeyRedeclare, ownNameOf, relockSoon } from './backup-key';
 import { removeBackupKeysOf } from './backup-key-store';
 import type { SessionScope } from './claim';
 import { arrivalHost, type SessionTransport } from './direct/transport';
+import {
+  classifyPasskeyErrorReason,
+  logPasskeyRefusal,
+  markPasskeyRefusalLogged,
+  type PasskeyCeremonyOp,
+  type PasskeyCeremonyResponse,
+  type PasskeyRefusalKind,
+  type PasskeyRefusalReason,
+} from './passkey-refusal-log';
 import { type PasskeyRow, passkeyInvalid } from './passkeys';
 import { isPersonalPasskey, PersonalPasskeyRefused } from './personal-passkeys';
 import { linkRuns } from './policy';
@@ -87,7 +96,20 @@ export interface BoxPasskeyBegin {
 }
 
 /** Thrown inside verification: answered as `passkey_invalid` (the reason stays in the log). */
-class Refused extends Error {}
+class Refused extends Error {
+  readonly reason: PasskeyRefusalReason;
+  readonly row: Pick<PasskeyRow, 'rpId' | 'ownerHandle'> | null | undefined;
+
+  constructor(
+    message: string,
+    reason: PasskeyRefusalReason = 'verification_failed',
+    row?: Pick<PasskeyRow, 'rpId' | 'ownerHandle'> | null,
+  ) {
+    super(message);
+    this.reason = reason;
+    this.row = row;
+  }
+}
 
 const passkeyLimit = () =>
   new ApiError(
@@ -112,6 +134,7 @@ export class BoxPasskeyService {
   private declaring: Promise<void> | null = null;
   /** The set may have changed while a declaration was on its way: one more goes once it is done. */
   private declareAgain = false;
+  private declareAgainForce = false;
   private retry: NodeJS.Timeout | null = null;
   private retryMs = DECLARE_RETRY_MS;
 
@@ -121,6 +144,7 @@ export class BoxPasskeyService {
     private readonly manager: ManagerPort,
   ) {
     this.failures = new PasskeyFailureWindow({ now: () => this.now().getTime() });
+    onBackupKeyRedeclare(services, () => this.declareSoon({ force: true }));
   }
 
   private get db() {
@@ -129,6 +153,29 @@ export class BoxPasskeyService {
 
   private now(): Date {
     return this.services.clock();
+  }
+
+  private logRefusal(input: {
+    op: PasskeyCeremonyOp;
+    reason: PasskeyRefusalReason;
+    transport?: SessionTransport | undefined;
+    response?: PasskeyCeremonyResponse;
+    row?: { rpId: string | null; ownerHandle?: string | null } | null | undefined;
+    expectedRpId?: string | null | undefined;
+    fallbackKind?: PasskeyRefusalKind | undefined;
+    platform?: EndpointPlatform | null | undefined;
+  }): void {
+    logPasskeyRefusal(this.services.log, {
+      ...input,
+      ownHosts: this.trust.ownAddress?.hosts(),
+      hostedOrigins: this.trust.personalPasskeys.hostedOrigins(),
+      relyingPartyRpId: this.trust.relyingParty()?.rpId,
+    });
+  }
+
+  private refuse<T extends object>(err: T, input: Parameters<BoxPasskeyService['logRefusal']>[0]): T {
+    this.logRefusal(input);
+    return markPasskeyRefusalLogged(err);
   }
 
   /**
@@ -184,11 +231,48 @@ export class BoxPasskeyService {
 
   async registerBegin(viewer: SessionPrincipal, session: SessionScope | null) {
     const { account, endpoint } = requireEnrolled(viewer);
-    if (!session) throw new ApiError('bad_request', 'Add a passkey over a session.');
-    const { rpId, current } = this.rp(session.transport);
-    if (rpId !== current) throw addressMoved(current);
+    if (!session)
+      throw this.refuse(new ApiError('bad_request', 'Add a passkey over a session.'), {
+        op: 'boxPasskey.register.begin',
+        reason: 'no_session',
+        fallbackKind: 'box',
+        platform: endpoint.platform,
+      });
+    let rpId: string;
+    let current: string;
+    try {
+      ({ rpId, current } = this.rp(session.transport));
+    } catch (err) {
+      if (err instanceof ApiError) {
+        throw this.refuse(err, {
+          op: 'boxPasskey.register.begin',
+          reason: 'own_address_unavailable',
+          transport: session.transport,
+          fallbackKind: 'box',
+          platform: endpoint.platform,
+        });
+      }
+      throw err;
+    }
+    if (rpId !== current)
+      throw this.refuse(addressMoved(current), {
+        op: 'boxPasskey.register.begin',
+        reason: 'address_moved',
+        transport: session.transport,
+        expectedRpId: rpId,
+        fallbackKind: 'box',
+        platform: endpoint.platform,
+      });
     const ids = await this.liveIds(account.id);
-    if (ids.length >= PASSKEYS_PER_ACCOUNT_MAX) throw passkeyLimit();
+    if (ids.length >= PASSKEYS_PER_ACCOUNT_MAX)
+      throw this.refuse(passkeyLimit(), {
+        op: 'boxPasskey.register.begin',
+        reason: 'passkey_limit',
+        transport: session.transport,
+        expectedRpId: rpId,
+        fallbackKind: 'box',
+        platform: endpoint.platform,
+      });
     const nonce = randomBytes(32).toString('hex');
     session.boxPasskeyRegister = {
       nonce,
@@ -228,9 +312,49 @@ export class BoxPasskeyService {
       begin.accountId !== account.id ||
       begin.endpointId !== endpoint.id
     )
-      throw passkeyInvalid();
-    const { rpId, current } = this.rp(session?.transport);
-    if (rpId !== begin.rpId || rpId !== current) throw passkeyInvalid();
+      throw this.refuse(passkeyInvalid(), {
+        op: 'boxPasskey.register',
+        reason: !begin
+          ? 'begin_invalid'
+          : begin.nonce !== input.nonce
+            ? 'nonce_mismatch'
+            : begin.expiresAt <= now
+              ? 'begin_expired'
+              : 'begin_invalid',
+        transport: session?.transport,
+        response: input.response,
+        expectedRpId: begin?.rpId,
+        fallbackKind: 'box',
+        platform: endpoint.platform,
+      });
+    let rpId: string;
+    let current: string;
+    try {
+      ({ rpId, current } = this.rp(session?.transport));
+    } catch (err) {
+      if (err instanceof ApiError) {
+        throw this.refuse(err, {
+          op: 'boxPasskey.register',
+          reason: 'own_address_unavailable',
+          transport: session?.transport,
+          response: input.response,
+          expectedRpId: begin.rpId,
+          fallbackKind: 'box',
+          platform: endpoint.platform,
+        });
+      }
+      throw err;
+    }
+    if (rpId !== begin.rpId || rpId !== current)
+      throw this.refuse(passkeyInvalid(), {
+        op: 'boxPasskey.register',
+        reason: rpId !== current ? 'address_moved' : 'rp_id_mismatch',
+        transport: session?.transport,
+        response: input.response,
+        expectedRpId: begin.rpId,
+        fallbackKind: 'box',
+        platform: endpoint.platform,
+      });
     const origins = this.originsOf(rpId);
     let info: VerifiedPasskeyRegistration;
     try {
@@ -245,19 +369,54 @@ export class BoxPasskeyService {
         expectedRPID: rpId,
       });
     } catch (err) {
-      this.services.log.info({ err: String(err) }, 'box passkey: a registration did not verify');
-      throw passkeyInvalid();
+      throw this.refuse(passkeyInvalid(), {
+        op: 'boxPasskey.register',
+        reason: classifyPasskeyErrorReason(err),
+        transport: session?.transport,
+        response: input.response,
+        expectedRpId: rpId,
+        fallbackKind: 'box',
+        platform: endpoint.platform,
+      });
     }
     const backupEligible = info.backupEligible;
     const handle = await this.userHandle(account.id);
     const row = await this.services.pipeline.transactAccount(async (tx) => {
-      await this.trust.passkeys.lockForNew(tx, account.id);
-      if (backupEligible && (await this.deviceBoundOnly())) throw passkeyNotAllowed();
+      await this.trust.passkeys.lockForNew(tx, account.id, () =>
+        this.refuse(passkeyInvalid(), {
+          op: 'boxPasskey.register',
+          reason: 'account_inactive',
+          transport: session?.transport,
+          response: input.response,
+          expectedRpId: rpId,
+          fallbackKind: 'box',
+          platform: endpoint.platform,
+        }),
+      );
+      if (backupEligible && (await this.deviceBoundOnly()))
+        throw this.refuse(passkeyNotAllowed(), {
+          op: 'boxPasskey.register',
+          reason: 'policy_device_bound_only',
+          transport: session?.transport,
+          response: input.response,
+          expectedRpId: rpId,
+          fallbackKind: 'box',
+          platform: endpoint.platform,
+        });
       const live = await tx
         .select({ id: appliancePasskeys.id })
         .from(appliancePasskeys)
         .where(and(eq(appliancePasskeys.accountId, account.id), isNull(appliancePasskeys.removedAt)));
-      if (live.length >= PASSKEYS_PER_ACCOUNT_MAX) throw passkeyLimit();
+      if (live.length >= PASSKEYS_PER_ACCOUNT_MAX)
+        throw this.refuse(passkeyLimit(), {
+          op: 'boxPasskey.register',
+          reason: 'passkey_limit',
+          transport: session?.transport,
+          response: input.response,
+          expectedRpId: rpId,
+          fallbackKind: 'box',
+          platform: endpoint.platform,
+        });
       const [inserted] = await tx
         .insert(appliancePasskeys)
         .values({
@@ -278,9 +437,20 @@ export class BoxPasskeyService {
         .onConflictDoNothing()
         .returning();
       if (!inserted)
-        throw new ApiError('conflict', 'This passkey is already registered on this Whombat.', {
-          details: { code: 'passkey_exists' },
-        });
+        throw this.refuse(
+          new ApiError('conflict', 'This passkey is already registered on this Whombat.', {
+            details: { code: 'passkey_exists' },
+          }),
+          {
+            op: 'boxPasskey.register',
+            reason: 'passkey_exists',
+            transport: session?.transport,
+            response: input.response,
+            expectedRpId: rpId,
+            fallbackKind: 'box',
+            platform: endpoint.platform,
+          },
+        );
       await appendApplianceEvent(tx, this.services.custody, {
         type: 'passkey.registered',
         actorAccountId: account.id,
@@ -306,8 +476,26 @@ export class BoxPasskeyService {
    * same nonce joins with either.
    */
   async enrollBegin(session: SessionScope | null) {
-    if (!session) throw new ApiError('bad_request', 'Sign in over a session.');
-    const { rpId } = this.rp(session.transport);
+    if (!session)
+      throw this.refuse(new ApiError('bad_request', 'Sign in over a session.'), {
+        op: 'boxPasskey.enroll.begin',
+        reason: 'no_session',
+        fallbackKind: 'box',
+      });
+    let rpId: string;
+    try {
+      ({ rpId } = this.rp(session.transport));
+    } catch (err) {
+      if (err instanceof ApiError) {
+        throw this.refuse(err, {
+          op: 'boxPasskey.enroll.begin',
+          reason: 'own_address_unavailable',
+          transport: session.transport,
+          fallbackKind: 'box',
+        });
+      }
+      throw err;
+    }
     const nonce = randomBytes(32).toString('hex');
     session.boxPasskeyEnroll = { nonce, rpId, expiresAt: new Date(this.now().getTime() + BEGIN_TTL_MS) };
     const personalRpId = this.trust.personalPasskeys.rpIdFor(session.transport);
@@ -334,28 +522,54 @@ export class BoxPasskeyService {
     },
   ) {
     if (this.failures.limited(identity.peerId))
-      throw new ApiError(
-        'rate_limited',
-        'Too many passkey attempts from this device. Wait an hour and try again.',
+      throw this.refuse(
+        new ApiError(
+          'rate_limited',
+          'Too many passkey attempts from this device. Wait an hour and try again.',
+        ),
+        {
+          op: 'boxPasskey.enroll',
+          reason: 'rate_limited',
+          transport: session?.transport,
+          response: input.response,
+          platform: input.endpoint.platform,
+        },
       );
     const begin = session?.boxPasskeyEnroll ?? null;
     if (session) session.boxPasskeyEnroll = null;
     const now = this.now();
     let verified: { row: PasskeyRow; newCounter: number; synced: boolean };
     try {
-      if (!begin || begin.nonce !== input.nonce || begin.expiresAt <= now)
-        throw new Refused('not this session’s nonce');
-      if (!(this.trust.ownAddress?.joinsAllowed() ?? false)) throw new Refused('joins are shut');
+      if (!begin) throw new Refused('not this session’s nonce', 'begin_invalid');
+      if (begin.nonce !== input.nonce) throw new Refused('not this session’s nonce', 'nonce_mismatch');
+      if (begin.expiresAt <= now) throw new Refused('not this session’s nonce', 'begin_expired');
+      if (!(this.trust.ownAddress?.joinsAllowed() ?? false))
+        throw new Refused('joins are shut', 'joins_paused');
       verified = await this.verifyAssertion(input.response, begin.rpId, () =>
         passkeyEnrollChallengeBase64url({ nonce: input.nonce, endpoint: identity.peerId }),
       );
     } catch (err) {
       if (!(err instanceof Refused) && !(err instanceof ApiError)) throw err;
       this.recordFailure(identity.peerId);
-      this.services.log.info({ reason: String(err) }, 'box passkey: a join did not verify');
-      throw passkeyInvalid();
+      throw this.refuse(passkeyInvalid(), {
+        op: 'boxPasskey.enroll',
+        reason: err instanceof Refused ? err.reason : 'not_allowed',
+        transport: session?.transport,
+        response: input.response,
+        row: err instanceof Refused ? err.row : undefined,
+        expectedRpId: begin?.rpId,
+        platform: input.endpoint.platform,
+      });
     }
-    if (verified.synced && (await this.deviceBoundOnly())) throw passkeyNotAllowed();
+    if (verified.synced && (await this.deviceBoundOnly()))
+      throw this.refuse(passkeyNotAllowed(), {
+        op: 'boxPasskey.enroll',
+        reason: 'policy_device_bound_only',
+        transport: session?.transport,
+        response: input.response,
+        row: verified.row,
+        platform: input.endpoint.platform,
+      });
     const endpointId = await this.services.pipeline.transactAccount(async (tx) => {
       const [row] = await tx
         .select()
@@ -363,14 +577,24 @@ export class BoxPasskeyService {
         .where(eq(appliancePasskeys.id, verified.row.id))
         .for('update');
       const counterOk = passkeyCounterMoved(row?.counter ?? 0, verified.newCounter);
-      if (
-        !row ||
-        row.removedAt ||
-        !counterOk ||
-        !(await this.trust.passkeys.accountActive(tx, row.accountId))
-      ) {
+      const raceReason: PasskeyRefusalReason | null =
+        !row || row.removedAt
+          ? 'removed_credential'
+          : !counterOk
+            ? 'counter_replay'
+            : !(await this.trust.passkeys.accountActive(tx, row.accountId))
+              ? 'account_inactive'
+              : null;
+      if (raceReason || !row) {
         this.recordFailure(identity.peerId);
-        throw passkeyInvalid();
+        throw this.refuse(passkeyInvalid(), {
+          op: 'boxPasskey.enroll',
+          reason: raceReason ?? 'removed_credential',
+          transport: session?.transport,
+          response: input.response,
+          row: row ?? verified.row,
+          platform: input.endpoint.platform,
+        });
       }
       const id = await this.trust.insertEndpoint(tx, {
         identity,
@@ -399,24 +623,28 @@ export class BoxPasskeyService {
     challenge: () => string,
   ): Promise<{ row: PasskeyRow; newCounter: number; synced: boolean }> {
     // The current host, or the one the box is leaving until its date: a host it stopped answering at signs in nobody.
-    if (!this.trust.ownAddress?.servesHost(rpId)) throw new Refused('the box doesn’t answer at that host');
-    if (response.id !== response.rawId) throw new Refused('id and rawId differ');
+    if (!this.trust.ownAddress?.servesHost(rpId))
+      throw new Refused('the box doesn’t answer at that host', 'host_not_served');
+    if (response.id !== response.rawId) throw new Refused('id and rawId differ', 'id_mismatch');
     const handle = response.response.userHandle;
-    if (!handle) throw new Refused('no user handle');
+    if (!handle) throw new Refused('no user handle', 'missing_user_handle');
     const [row] = await this.db.select().from(appliancePasskeys).where(eq(appliancePasskeys.id, response.id));
-    if (!row || row.removedAt) throw new Refused('unknown or removed credential');
+    if (!row) throw new Refused('unknown or removed credential', 'unknown_credential', null);
+    if (row.removedAt) throw new Refused('unknown or removed credential', 'removed_credential', row);
     if (isPersonalPasskey(row))
       try {
         return await this.trust.personalPasskeys.verifyAssertion(row, response, challenge);
       } catch (err) {
-        if (err instanceof PersonalPasskeyRefused) throw new Refused(`your passkey: ${err.message}`);
+        if (err instanceof PersonalPasskeyRefused)
+          throw new Refused(`your passkey: ${err.message}`, err.reason, row);
         throw err;
       }
     // Only a passkey made for this box's own host: one under the hosted app's RP never joins here.
-    if (row.rpId !== rpId || !row.userHandle || handle !== row.userHandle)
-      throw new Refused('not a box passkey of this host');
+    if (row.rpId !== rpId) throw new Refused('not a box passkey of this host', 'rp_id_mismatch', row);
+    if (!row.userHandle || handle !== row.userHandle)
+      throw new Refused('not a box passkey of this host', 'user_handle_mismatch', row);
     if (!(await this.trust.passkeys.accountActive(this.db, row.accountId)))
-      throw new Refused('account gone or disabled');
+      throw new Refused('account gone or disabled', 'account_inactive', row);
     let info: VerifiedPasskeyAssertion;
     try {
       info = await verifyPasskeyAssertion({
@@ -433,7 +661,11 @@ export class BoxPasskeyService {
         },
       });
     } catch (err) {
-      throw new Refused(err instanceof PasskeyCheckError ? err.message : `assertion: ${String(err)}`);
+      throw new Refused(
+        err instanceof PasskeyCheckError ? err.message : `assertion: ${String(err)}`,
+        classifyPasskeyErrorReason(err),
+        row,
+      );
     }
     return {
       row,
@@ -454,7 +686,8 @@ export class BoxPasskeyService {
       hasPasskey: (accountId) => this.hasPasskey(accountId, host, personalRpId),
       hasOtherPasskey: (accountId) => this.hasOtherPasskey(accountId, host, personalRpId),
       stepUpOptions: (accountId, challenge) => this.stepUpOptions(accountId, challenge, host, personalRpId),
-      confirm: (accountId, response, challenge) => this.confirm(accountId, response, challenge, host),
+      confirm: (accountId, response, challenge, confirmTransport) =>
+        this.confirm(accountId, response, challenge, host, confirmTransport ?? transport),
     };
   }
 
@@ -533,20 +766,31 @@ export class BoxPasskeyService {
     response: WebAuthnAuthenticationResponse,
     challenge: () => string,
     at?: string,
+    transport?: SessionTransport,
   ): Promise<boolean> {
     const host = at ?? this.trust.ownAddress?.host();
     let verified: { row: PasskeyRow; newCounter: number; synced: boolean };
     try {
-      if (!host) throw new Refused('no address of its own');
+      if (!host) throw new Refused('no address of its own', 'own_address_unavailable');
       verified = await this.verifyAssertion(response, host, challenge);
-      if (verified.row.accountId !== accountId) throw new Refused('another account’s passkey');
-      if (verified.synced && (await this.deviceBoundOnly())) throw new Refused('synced under the policy');
+      if (verified.row.accountId !== accountId)
+        throw new Refused('another account’s passkey', 'wrong_account', verified.row);
+      if (verified.synced && (await this.deviceBoundOnly()))
+        throw new Refused('synced under the policy', 'policy_device_bound_only', verified.row);
     } catch (err) {
       if (!(err instanceof Refused) && !(err instanceof ApiError)) throw err;
-      this.services.log.info({ reason: String(err) }, 'box passkey: a confirmation did not verify');
+      this.logRefusal({
+        op: 'remoteHelp.start',
+        reason: err instanceof Refused ? err.reason : 'not_allowed',
+        transport,
+        response,
+        row: err instanceof Refused ? err.row : undefined,
+        expectedRpId: host,
+      });
       return false;
     }
     const now = this.now();
+    let raceReason: PasskeyRefusalReason | null = null;
     const ok = await this.services.pipeline.transactAccount(async (tx) => {
       const [row] = await tx
         .select()
@@ -554,14 +798,32 @@ export class BoxPasskeyService {
         .where(eq(appliancePasskeys.id, verified.row.id))
         .for('update');
       const counterOk = passkeyCounterMoved(row?.counter ?? 0, verified.newCounter);
-      if (!row || row.removedAt || row.accountId !== accountId || !counterOk) return false;
+      if (!row || row.removedAt) {
+        raceReason = 'removed_credential';
+        return false;
+      }
+      if (row.accountId !== accountId) {
+        raceReason = 'wrong_account';
+        return false;
+      }
+      if (!counterOk) {
+        raceReason = 'counter_replay';
+        return false;
+      }
       await tx
         .update(appliancePasskeys)
         .set({ counter: verified.newCounter, lastUsedAt: now })
         .where(eq(appliancePasskeys.id, row.id));
       return true;
     });
-    if (!ok) this.services.log.info('box passkey: a confirmation lost its race (removed or replayed)');
+    if (!ok)
+      this.logRefusal({
+        op: 'remoteHelp.start',
+        reason: raceReason ?? 'removed_credential',
+        transport,
+        response,
+        row: verified.row,
+      });
     return ok;
   }
 
@@ -647,22 +909,23 @@ export class BoxPasskeyService {
    * Declares the set now (and again later while control can't take it). One at a time; a call while one is on its way
    * sends again after it, so a passkey removed meanwhile never stays declared.
    */
-  declareSoon(): void {
+  declareSoon(options: { force?: boolean } = {}): void {
     if (this.stopped) return;
     if (this.retry) clearTimeout(this.retry);
     this.retry = null;
     if (this.declaring) {
       this.declareAgain = true;
+      if (options.force) this.declareAgainForce = true;
       return;
     }
-    this.declaring = this.declare()
+    this.declaring = this.declare(options)
       .then((outcome) => {
         if (this.stopped) return;
         if (outcome === 'done') {
           this.retryMs = DECLARE_RETRY_MS;
           return;
         }
-        this.retry = setTimeout(() => this.declareSoon(), this.retryMs);
+        this.retry = setTimeout(() => this.declareSoon(options), this.retryMs);
         this.retry.unref?.();
         this.retryMs = Math.min(this.retryMs * 2, DECLARE_RETRY_MAX_MS);
       })
@@ -670,8 +933,10 @@ export class BoxPasskeyService {
       .finally(() => {
         this.declaring = null;
         if (this.stopped || !this.declareAgain) return;
+        const nextForce = this.declareAgainForce;
         this.declareAgain = false;
-        this.declareSoon();
+        this.declareAgainForce = false;
+        this.declareSoon(nextForce ? { force: true } : {});
       });
   }
 
@@ -679,6 +944,7 @@ export class BoxPasskeyService {
   stop(): void {
     this.stopped = true;
     this.declareAgain = false;
+    this.declareAgainForce = false;
     if (this.retry) clearTimeout(this.retry);
     this.retry = null;
   }
@@ -689,11 +955,11 @@ export class BoxPasskeyService {
   }
 
   /**
-   * Sends the full set when it differs from what control last acknowledged. Only a box linked to an account: control
-   * keeps envelopes for linked boxes alone (`device_unlinked` otherwise, then the link declares), and only while Whombat
-   * Link runs (whombat-link.md LNK-05: kit envelope copies are a Link feature; Link starting declares again).
+   * Sends the full set when it differs from what control last acknowledged (or when forced after Control skipped a
+   * declarable credential). Only a box linked to an account: control keeps envelopes for linked boxes alone
+   * (`device_unlinked` otherwise, then the link declares), and only while Whombat Link runs.
    */
-  async declare(): Promise<'done' | 'later'> {
+  async declare(options: { force?: boolean } = {}): Promise<'done' | 'later'> {
     const send = this.manager.kitCredentials?.bind(this.manager);
     if (!send || !linkRuns(this.services)) return 'done';
     const [state] = await this.db
@@ -702,7 +968,7 @@ export class BoxPasskeyService {
       .where(eq(applianceState.id, STATE_ID));
     const ids = await this.declaredSet();
     if (!state?.linkedAt && !ids.length) return 'done';
-    if (state?.declared && state.declared.join(',') === ids.join(',')) return 'done';
+    if (!options.force && state?.declared && state.declared.join(',') === ids.join(',')) return 'done';
     try {
       await send({ credentialIds: ids });
     } catch (err) {
@@ -719,8 +985,9 @@ export class BoxPasskeyService {
         .set({ kitDeclaredIds: ids, kitDeclaredAt: this.now() })
         .where(eq(applianceState.id, STATE_ID)),
     );
-    // Control keeps a passkey's backup kit only once it was declared: one that waited for this goes now, not with the
+    // Control keeps a passkey's backup kit only once it was declared: clear skip backoff and push now, not with the
     // job's next retry minutes later.
+    clearSkippedBackupEnvelopes(this.services);
     relockSoon(this.services);
     return 'done';
   }
@@ -741,14 +1008,13 @@ export const BOX_PASSKEY_SESSION_HANDLERS = {
     ),
   'boxPasskey.register.begin': (c: {
     trust: TrustService;
-    services: Services;
     session: SessionScope | null;
     principal: SessionPrincipal;
-  }) => logRefusal(c.services, 'begin', c.trust.boxPasskeys.registerBegin(c.principal, c.session)),
+  }) => c.trust.boxPasskeys.registerBegin(c.principal, c.session),
   'boxPasskey.register': (
-    c: { trust: TrustService; services: Services; session: SessionScope | null; principal: SessionPrincipal },
+    c: { trust: TrustService; session: SessionScope | null; principal: SessionPrincipal },
     input: Parameters<BoxPasskeyService['register']>[2],
-  ) => logRefusal(c.services, 'register', c.trust.boxPasskeys.register(c.principal, c.session, input)),
+  ) => c.trust.boxPasskeys.register(c.principal, c.session, input),
   'boxPasskey.failed': async (
     c: { services: Services; principal: SessionPrincipal },
     input: BoxPasskeyFailedInput,
@@ -767,24 +1033,3 @@ export const BOX_PASSKEY_SESSION_HANDLERS = {
     return { ok: true as const };
   },
 } as const;
-
-/**
- * Making a passkey that the box refused, in its log with the reason: the page shows the person only a short sentence,
- * and support reads the rest here.
- */
-async function logRefusal<T>(services: Services, stage: 'begin' | 'register', work: Promise<T>): Promise<T> {
-  try {
-    return await work;
-  } catch (err) {
-    const reason =
-      err instanceof ApiError
-        ? {
-            code: err.code,
-            detail: (err.extra.details as { code?: unknown } | undefined)?.code,
-            err: err.message,
-          }
-        : { err: String(err) };
-    services.log.warn({ stage, ...reason }, 'box passkey: making one was refused');
-    throw err;
-  }
-}
