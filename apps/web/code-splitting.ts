@@ -27,20 +27,21 @@ export function codeSplitting(isBoot: (id: string) => boolean) {
   const homeWebScreens =
     /[\\/]apps[\\/]web[\\/]src[\\/]features[\\/](?:homeBox|homeBoxApp|homeDashboards)[\\/]/;
   const homeWebBridge =
-    /[\\/]apps[\\/]web[\\/]src[\\/]features[\\/](?:homeBox[\\/]search|homeBoxApp[\\/](?:homeOnlyPath|ownHomesPeek|startCacheWipe|homePushPeek|homeHubContext|lazyHub|frameAccount))\.tsx?$/;
+    /[\\/]apps[\\/]web[\\/]src[\\/]features[\\/](?:homeBox[\\/]search|homeBoxApp[\\/](?:homeOnlyPath|ownHomesPeek|startCacheWipe|homePushPeek|homeHubContext|lazyHub|frameAccount|routes|HomeMigrateSearch))\.tsx?$/;
   const homePackages =
     /[\\/]packages[\\/](?:home-api[\\/]src|client[\\/]src[\\/](?:homeBox|homeBoxApp|i18n[\\/]messages[\\/](?:homeBox|homeBoxApp|homeMove|homeEntities|homeHousehold|homeRules|homeSetup|homeQuick|homeOperation|homeFlows|homeGroups|homeQuestion|homeDashboard|homeNotify|homeRecovery|dash)))[\\/.]/;
-  // Home-package modules legitimately referenced by cross-product code (`personal-passkeys.ts`, `boxMenu.ts`);
-  // keeping them out of `home-pkg` prevents threshold merges from pulling Home-only packages into boot or Work.
+  // Home-package modules legitimately referenced by cross-product code (`personal-passkeys.ts`, `boxMenu.ts`,
+  // `unified/homeRows.ts`, `unified/homeWatch.ts`, `manage-home-reach.ts`); keeping them out of `home-pkg`
+  // prevents threshold merges from pulling `homeBoxApp/index.ts` and Home-only packages into boot or Work.
   const homePackageShared =
-    /[\\/]packages[\\/](?:home-api[\\/]src[\\/](?:v2[\\/](?:app-session|errors|fast-start|people|tunnel|dashboards|favourites|mode|overview|presence)|pairing|common|version|base64|envelope|live|sizes|control)|client[\\/]src[\\/](?:homeBox[\\/]v2[\\/](?:passkey|whombat)|homeBoxApp[\\/](?:menu|words)|i18n[\\/]messages[\\/](?:homeBoxApp|homeNotify|homeRecovery)))\.ts$/;
+    /[\\/]packages[\\/](?:home-api[\\/]src[\\/](?:v2[\\/](?:app-session|errors|fast-start|people|tunnel|dashboards|favourites|mode|overview|presence)|pairing|common|version|base64|envelope|live|sizes|control)|client[\\/]src[\\/](?:homeBox[\\/](?:api|format|health|when|v2[\\/](?:passkey|whombat))|homeBoxApp[\\/](?:api|menu|words)|i18n[\\/]messages[\\/](?:homeBox|homeBoxApp|homeHealth|homeNotify|homeRecovery)))\.ts$/;
   // Workspace package modules re-exported by `@whombat/client/managed` or `@whombat/client/unified` barrels that
   // hosted boot (`ManagedRoot`) does not use, but which statically import Home-only or Work-only packages.
   const nonBootPkgBarrels =
     /[\\/]packages[\\/]client[\\/]src[\\/](?:managed[\\/](?:react|manageHomes|manage-home-reach|passkey-migration)|unified[\\/](?:boxMenu|homeRows|homeWatch|merge))\.ts$/;
   // Work-only screens and shell; explicitly excludes shared browser utilities like `features/screens/wakeLock.ts`.
   const workWebOnly =
-    /[\\/]apps[\\/]web[\\/]src[\\/](?:features[\\/](?!(?:homeBox|homeBoxApp|homeDashboards|mobile|whatsNew)[\\/]|screens[\\/]wakeLock\.ts$|unified[\\/](?:WhombatMark|WhombatPill|allContext|unified\.module))|app[\\/](?:App|router|services|providers|shell[\\/](?:BurrowShell|AssistantSidebar|ShellLayout|firstReads|hosts|hooks|keyboard|shellState|channelsSidebar|threadOrigin|assistantSidebarModel|AgentsBlockedNotice))|managed[\\/](?:ApplianceApp|browserCache\.ts|BoxRoot))/;
+    /[\\/]apps[\\/]web[\\/]src[\\/](?:features[\\/](?!(?:homeBox|homeBoxApp|homeDashboards|mobile|whatsNew)[\\/]|screens[\\/]wakeLock\.ts$|unified[\\/](?:WhombatMark|WhombatPill|allContext|unified\.module))|app[\\/](?:App|router|services|providers|shell[\\/](?:BurrowShell|AssistantSidebar\.tsx$|ShellLayout\.tsx$|firstReads|hosts|hooks|keyboard|shellState|channelsSidebar|threadOrigin|assistantSidebarModel|AgentsBlockedNotice))|managed[\\/](?:ApplianceApp|browserCache\.ts|BoxRoot))/;
   const workPackages =
     /[\\/]packages[\\/]client[\\/]src[\\/](?:hosts|finance|desk|voice|query|react|connections|i18n[\\/]messages[\\/](?:chatWork|connectionsHosts|finance|deskScreens))[\\/.]/;
 
@@ -123,13 +124,21 @@ export function codeSplitting(isBoot: (id: string) => boolean) {
         entriesAwareMergeThreshold: 20_000,
         priority: 26,
       },
+      // Keep `manage-home-reach.ts` out of the `shared` catch-all so `@whombat/client/managed/react`
+      // never co-bundles it with `Home.tsx` (which imports the full Home hub and `@whombat/client/home-box-app`).
+      {
+        name: 'manage-home-reach',
+        test: /[\\/]packages[\\/]client[\\/]src[\\/]managed[\\/]manage-home-reach\.ts$/,
+        includeDependenciesRecursively: false,
+        priority: 26,
+      },
       // Home-only screens and Home-only packages stay in disjoint non-recursive groups.
       {
         name: 'home-screens',
         test: isHomeScreen,
         includeDependenciesRecursively: false,
         entriesAware: true,
-        entriesAwareMergeThreshold: 20_000,
+        entriesAwareMergeThreshold: 0,
         priority: 25,
       },
       {
@@ -137,7 +146,7 @@ export function codeSplitting(isBoot: (id: string) => boolean) {
         test: isHomePkgOnly,
         includeDependenciesRecursively: false,
         entriesAware: true,
-        entriesAwareMergeThreshold: 20_000,
+        entriesAwareMergeThreshold: 0,
         priority: 24,
       },
       // Work-only screens and Work-only packages stay in disjoint non-recursive groups.

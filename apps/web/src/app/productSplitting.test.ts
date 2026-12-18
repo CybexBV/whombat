@@ -197,15 +197,22 @@ describe('Vite entries-aware codeSplitting and chunk naming', () => {
     const config = codeSplitting(() => true);
     const homeScreens = config.groups.find((g) => g.name === 'home-screens');
     const homePkg = config.groups.find((g) => g.name === 'home-pkg');
+    const manageHomeReach = config.groups.find((g) => g.name === 'manage-home-reach');
     const workScreens = config.groups.find((g) => g.name === 'work-screens');
     const workPkg = config.groups.find((g) => g.name === 'work-pkg');
     const bootPkg = config.groups.find((g) => g.name === 'boot-pkg');
     const appGroup = config.groups.find((g) => g.name === 'app');
     const contractsGroup = config.groups.find((g) => g.name === 'contracts');
     expect(homeScreens?.entriesAware).toBe(true);
+    expect(homeScreens?.entriesAwareMergeThreshold).toBe(0);
     expect(homeScreens?.includeDependenciesRecursively).toBe(false);
     expect(homePkg?.entriesAware).toBe(true);
+    expect(homePkg?.entriesAwareMergeThreshold).toBe(0);
     expect(homePkg?.includeDependenciesRecursively).toBe(false);
+    expect(manageHomeReach?.includeDependenciesRecursively).toBe(false);
+    const manageHomeReachTest = manageHomeReach?.test as RegExp | undefined;
+    expect(manageHomeReachTest?.test('/repo/packages/client/src/managed/manage-home-reach.ts')).toBe(true);
+    expect(manageHomeReachTest?.test('/repo/apps/web/src/managed/Home.tsx')).toBe(false);
     expect(workScreens?.entriesAware).toBe(true);
     expect(workScreens?.includeDependenciesRecursively).toBe(false);
     expect(workPkg?.entriesAware).toBe(true);
@@ -234,6 +241,10 @@ describe('Vite entries-aware codeSplitting and chunk naming', () => {
     expect(testNonBootWorkScreen('/repo/apps/web/src/app/fixtureWorld.ts')).toBe(false);
     expect(testNonBootWorkScreen('/repo/apps/web/src/features/screens/wakeLock.ts')).toBe(false);
     expect(testNonBootWorkScreen('/repo/apps/web/src/features/screens/ScreensPage.tsx')).toBe(true);
+    expect(testNonBootWorkScreen('/repo/apps/web/src/app/shell/AssistantSidebar.module.css')).toBe(false);
+    expect(testNonBootWorkScreen('/repo/apps/web/src/app/shell/ShellLayout.module.css')).toBe(false);
+    expect(testNonBootWorkScreen('/repo/apps/web/src/app/shell/AssistantSidebar.tsx')).toBe(true);
+    expect(testNonBootWorkScreen('/repo/apps/web/src/app/shell/ShellLayout.tsx')).toBe(true);
     expect(testBootPkg('/repo/packages/client/src/managed/manage-home-reach.ts')).toBe(false);
     expect(testBootPkg('/repo/packages/client/src/managed/react.ts')).toBe(false);
     expect(testBootPkg('/repo/packages/client/src/managed/session-hooks.ts')).toBe(true);
@@ -254,6 +265,8 @@ describe('Vite entries-aware codeSplitting and chunk naming', () => {
     expect(testHomePkg('/repo/packages/home-api/src/v2/app-session.ts')).toBe(false);
     expect(testHomePkg('/repo/packages/client/src/homeBoxApp/menu.ts')).toBe(false);
     expect(testHomePkg('/repo/packages/client/src/homeBoxApp/words.ts')).toBe(false);
+    expect(testHomePkg('/repo/packages/client/src/homeBoxApp/api.ts')).toBe(false);
+    expect(testHomePkg('/repo/packages/client/src/homeBox/health.ts')).toBe(false);
 
     // Workspace package barrels stay out of the non-entriesAware `app` boot chunk.
     expect(testApp('/repo/packages/client/src/managed/manageHomes.ts')).toBe(false);
@@ -267,6 +280,8 @@ describe('Vite entries-aware codeSplitting and chunk naming', () => {
     expect(testHomeScreen('/repo/apps/web/src/features/homeBoxApp/homeHubContext.tsx')).toBe(false);
     expect(testHomeScreen('/repo/apps/web/src/features/homeBoxApp/lazyHub.ts')).toBe(false);
     expect(testHomeScreen('/repo/apps/web/src/features/homeBoxApp/frameAccount.ts')).toBe(false);
+    expect(testHomeScreen('/repo/apps/web/src/features/homeBoxApp/routes.tsx')).toBe(false);
+    expect(testHomeScreen('/repo/apps/web/src/features/homeBoxApp/HomeMigrateSearch.ts')).toBe(false);
     expect(testHomeScreen('/repo/apps/web/src/features/homeBox/search.ts')).toBe(false);
   });
 });
