@@ -23,3 +23,4 @@
 - [Whombat and Home] With previews off, browser alerts hide your Whombat’s name and picture and use your language.
 - Signing out of the Whombat phone app clears the list of homes from its Inbox before someone else signs in.
 - [Whombat and Home] On a small screen you can switch between both apps and still reach your account menu.
+- [Home] If Android can’t open the browser for a question or a Home Assistant move, you can try again.

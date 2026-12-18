@@ -359,7 +359,7 @@ function standInBrowser() {
   const opened: string[] = [];
   let close = () => {};
   const opener: HomeWebOpener = {
-    waits: true,
+    platform: 'ios',
     browser: (url) => {
       opened.push(url);
       return new Promise((resolve) => {
