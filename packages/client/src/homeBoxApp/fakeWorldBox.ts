@@ -101,6 +101,7 @@ import {
   fakeWorldHomeWayOf,
 } from './fakeWorld';
 import { fakeWorldInviteJoins, fakeWorldOtherJoins } from './fakeWorldJoiners';
+import { newHomeHouseholdAnswer } from './fakeWorldNewHousehold';
 import { fakeWorldStreamPipe } from './fakeWorldStreamPipe';
 import { createFakeWorkshop } from './workshopFake';
 
@@ -1111,6 +1112,9 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         return { ok: true, output: { way: me(who.way).ways.find((w) => w.way === way) } };
       }
       default: {
+        // A home nobody has set up yet answers the household reads from its own empty state.
+        const household = home.newHome ? newHomeHouseholdAnswer(call, input, person, now()) : null;
+        if (household) return household;
         const helped = remoteHelp.answer(call, input, {
           person: person.person,
           name: person.name,
