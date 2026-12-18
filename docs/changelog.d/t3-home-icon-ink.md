@@ -1,1 +1,0 @@
-- [Home] The Whombat Home icon keeps its house and now has the same dark background as Whombat.
