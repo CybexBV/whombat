@@ -12,7 +12,9 @@
  * Home controller's room replay (`room-replay.json`, `pending` then `late`).
  *
  * `clock` is what Home API 2.45's pages say of Home's calendar clock: `untrusted` while it isn't set (the room's ends
- * then read as the time left). Without it the pages leave it out, as a box below 2.45 does.
+ * then read as the time left). Then, as Home's engine does, a pause can't be extended (its later end would be judged
+ * against that clock) while a switch and Resume, which need only Home's own order, still go through. Without it the pages
+ * leave it out, as a box below 2.45 does.
  */
 import {
   HOME_TARGETS_MINOR,
@@ -138,6 +140,8 @@ export function createFakeRoomPilot(options: {
   clock?: TargetClock;
 }): FakeRoomPilot {
   const { scenario } = options;
+  // Home's calendar clock isn't set: it orders choices but can't judge a later end.
+  const clockUnset = options.clock === 'untrusted';
   // Home's own clock: the test's clock plus what the script let pass.
   let skew = 0;
   const home = () => options.now().getTime() + skew;
@@ -303,8 +307,8 @@ export function createFakeRoomPilot(options: {
   const paused = scenario === 'paused';
 
   const holdOf = (l: Light, now: number): TargetHold | null => {
-    // A pause past its end has ended: Home plans again.
-    if (l.hold && 'at' in l.hold.end && Date.parse(l.hold.end.at) <= now) l.hold = null;
+    // Only a trusted clock can end the pause.
+    if (!clockUnset && l.hold && 'at' in l.hold.end && Date.parse(l.hold.end.at) <= now) l.hold = null;
     return l.hold;
   };
 
@@ -342,7 +346,12 @@ export function createFakeRoomPilot(options: {
       ],
       unavailable,
       handover: paused ? { state: 'paused', writer: null } : { state: 'active', writer: 'home' },
-      hold: hold && blocked ? { ...hold, resume: false, extend: false } : hold,
+      hold:
+        hold && blocked
+          ? { ...hold, resume: false, extend: false }
+          : hold && clockUnset
+            ? { ...hold, extend: false }
+            : hold,
       decision: l.decision,
       dependencies: [],
     };
@@ -447,6 +456,7 @@ export function createFakeRoomPilot(options: {
       if (!hold?.resume) return refuse('unsupported');
       proposed = null;
     } else {
+      if (clockUnset) return refuse('untrusted_clock');
       if (!hold?.extend || !('at' in hold.end)) return refuse('unsupported');
       proposed = { kind: 'timer', at: iso(Date.parse(hold.end.at) + choice.seconds * 1000) };
     }

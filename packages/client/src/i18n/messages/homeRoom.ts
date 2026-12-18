@@ -5,7 +5,8 @@ import { treeCatalogs } from '../tree';
  * docs/design-handoff/home-room/): what each light reads now, why, until when routines wait, Resume, Extend,
  * switching a light, and Good night's preview and result for each light. Plain words a resident understands, in English
  * and informal-“je” Dutch, for the web and the phone. `{n}` and `{N}` are number words (“two”, “Two”). From Home API
- * 2.45 also Home's review when a control elsewhere would replace a choice, and times while Home's clock isn't set.
+ * 2.45 also Home's review when a control elsewhere would replace a choice, and times while Home's clock isn't set:
+ * `untimed` says what happened without a time of day, which Home can't vouch for then.
  */
 export const HOME_ROOM_WORDS = treeCatalogs(
   'homeRoom',
@@ -107,6 +108,16 @@ export const HOME_ROOM_WORDS = treeCatalogs(
       otherWriter: 'Another system controls this light now. Home won’t change it.',
       changed: 'This light changed. Home is checking it before anything changes.',
     },
+    untimed: {
+      wallBackOn: 'The wall switch turned it back on.',
+      yours: 'You chose {value}. The lamp confirmed it.',
+      someone: 'Someone chose {value}.',
+      routine: 'A routine chose {value}.',
+      plan: 'Home’s plan for this room chose {value}.',
+      safety: 'A safety check chose {value}.',
+      reported: 'Home has a current reading from this light.',
+      lastSeen: 'Last seen {value}',
+    },
     notice: {
       paused: 'The owner paused control. You can still use the wall switch.',
       restore: 'Home is restoring a backup, so control is paused. You can still use the wall switch.',
@@ -119,6 +130,7 @@ export const HOME_ROOM_WORDS = treeCatalogs(
       lost: 'Home didn’t answer. Check the light before you try again.',
       lostNight: 'Home didn’t answer. Check the lights before you try again.',
       clock: 'Home’s clock isn’t set, so times show how long is left.',
+      clockNothing: 'Home’s clock isn’t set, so nothing was sent.',
     },
     state: {
       loading: 'Reading the room…',
@@ -324,6 +336,16 @@ export const HOME_ROOM_WORDS = treeCatalogs(
       otherWriter: 'Een ander systeem bedient deze lamp nu. Home verandert er niets aan.',
       changed: 'Deze lamp is gewijzigd. Home controleert hem voordat er iets verandert.',
     },
+    untimed: {
+      wallBackOn: 'De wandschakelaar zette de lamp weer aan.',
+      yours: 'Je koos voor {value}. De lamp heeft dat bevestigd.',
+      someone: 'Iemand koos voor {value}.',
+      routine: 'Een routine koos voor {value}.',
+      plan: 'Het plan van Home voor deze ruimte koos voor {value}.',
+      safety: 'Een veiligheidscontrole koos voor {value}.',
+      reported: 'Home heeft een actuele meting van deze lamp.',
+      lastSeen: 'Voor het laatst {value} gezien',
+    },
     notice: {
       paused: 'De eigenaar heeft de bediening gepauzeerd. De wandschakelaar werkt nog.',
       restore: 'Home zet een back-up terug, dus de bediening is gepauzeerd. De wandschakelaar werkt nog.',
@@ -336,6 +358,7 @@ export const HOME_ROOM_WORDS = treeCatalogs(
       lost: 'Home gaf geen antwoord. Kijk eerst naar de lamp voordat je het opnieuw probeert.',
       lostNight: 'Home gaf geen antwoord. Kijk eerst naar de lampen voordat je het opnieuw probeert.',
       clock: 'De klok van Home is niet gelijkgezet, dus tijden laten zien hoelang het nog duurt.',
+      clockNothing: 'De klok van Home is niet gelijkgezet, dus er is niets verstuurd.',
     },
     state: {
       loading: 'Ruimte ophalen…',

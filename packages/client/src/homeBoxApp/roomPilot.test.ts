@@ -2,22 +2,32 @@
  * Reading a room for the room-first page: every page checked against the contract, nothing of another room kept, and
  * the pilot page only where Home says so.
  */
-import type { TargetsPage } from '@whombat/home-api/v2';
+import type { LogicalTarget, TargetClock, TargetReview, TargetsPage } from '@whombat/home-api/v2';
 import { describe, expect, it } from 'vitest';
 import { homeAppApi } from './api';
 import { createFakeHomeApp } from './fake';
 import {
   homeRoomWords,
+  type RoomPilotInput,
   RoomReadError,
   readRoomTargets,
+  roomChoiceFits,
+  roomChoiceRequest,
+  roomEndAt,
   roomHomeNow,
+  roomNightResults,
   roomPage,
   roomPilotView,
+  roomRefusalText,
+  roomReviewView,
   roomTargetsCurrent,
 } from './roomPilot';
 import { EMPTY_ROOM_MEMORY } from './roomPilotMemory';
 
 const NOW = Date.parse('2026-12-12T21:01:30Z');
+/** A time of day, as `22:01` or `22.01`. */
+const TIME_OF_DAY = /\b\d{1,2}[:.]\d{2}\b/;
+const iso = (ms: number) => new Date(ms).toISOString();
 
 async function livingRoomPage(): Promise<TargetsPage> {
   const fake = createFakeHomeApp({ as: 'member', room: 'ready', now: () => new Date(NOW) });
@@ -133,8 +143,173 @@ describe('Home API 2.45', () => {
     expect(view.clock).toBe('Home’s clock isn’t set, so times show how long is left.');
     expect(view.lights[0]?.end).toMatch(/^(Routines resume in|Choice for) 25 minutes( more)?$/);
     const trusted = roomPilotView({ ...input, targets: read({ ...held, clock: 'trusted' }) });
+    const overdue = { ...held, at: new Date(Date.parse(page.at) + 26 * 60_000).toISOString() };
+    const w = homeRoomWords('en');
+    expect(roomPilotView({ ...input, targets: read(overdue) }).lights[0]?.end).toBe(w.end.unknown);
+    expect(roomEndAt({ w, now: Date.parse(overdue.at), o: input.o, clock: 'untrusted' }, overdue.at)).toBe(
+      w.end.notKnown,
+    );
     expect(trusted.clock).toBeNull();
     expect(trusted.lights[0]?.end).not.toContain('minutes');
+  });
+
+  it('never puts a time of day on what happened while Home’s clock isn’t set, and keeps local control', async () => {
+    const w = homeRoomWords('en');
+    // The design's evening: Good night at 22:00, then the wall switch turned the reading lamp back on at 22:01.
+    const evening = async (clock: TargetClock): Promise<RoomPilotInput> => {
+      const fake = createFakeHomeApp({ as: 'member', room: 'wall', clock, now: () => new Date(NOW) });
+      const api = homeAppApi(() => fake.connection.session());
+      const page = (await api.call('targets', { room: 'living-room' } as never)) as TargetsPage;
+      return {
+        room: 'living-room',
+        roomName: 'Living room',
+        minor: 45,
+        targets: read(page),
+        memory: { ...EMPTY_ROOM_MEMORY, ...fake.roomPilot?.seed() },
+        localNow: NOW,
+        o: { locale: 'en', timeZone: 'Europe/Amsterdam' },
+      };
+    };
+
+    const unset = await evening('untrusted');
+    const view = roomPilotView(unset);
+    const lamp = view.focus;
+    if (!lamp) throw new Error('no light in focus');
+    // The wall press keeps its source and what it did; only the time Home can't vouch for goes.
+    expect(lamp.why).toBe(w.untimed.wallBackOn);
+    expect(lamp.end).toBe(w.end.resumeIn.replace('{left}', w.end.left(1, { count: 1 })));
+    expect(view.activity.map((r) => [r.time, r.glyph])).toEqual([
+      ['', 'toggle'],
+      ['', 'check'],
+      ['', 'check'],
+      ['', 'moon'],
+    ]);
+    expect(view.activity[0]?.detail).toBe(w.untimed.wallBackOn);
+    // One list without days: no date is known either.
+    expect(view.days).toEqual([{ key: 'recent', title: w.recent, date: '', rows: view.activity }]);
+    const results = roomNightResults(unset);
+    expect(results?.when).toBe('Living room');
+    const shown = [
+      ...view.lights.flatMap((l) => [l.why, l.detail, l.end]),
+      ...view.activity.flatMap((r) => [r.time, r.detail]),
+      ...view.days.flatMap((d) => [d.title, d.date]),
+      results?.when,
+      ...(results?.changed ?? []),
+    ];
+    for (const text of shown) expect(text ?? '').not.toMatch(TIME_OF_DAY);
+
+    // Home doesn't extend a pause without a set clock; the switch and Resume still go through.
+    expect(lamp).toMatchObject({ extend: false, resume: true, set: { on: false, label: w.act.turnOff } });
+    const extend = roomChoiceRequest(lamp, 'extend', 'extend-0001');
+    expect(extend && roomChoiceFits(unset, extend)).toBe(false);
+    const resume = roomChoiceRequest(lamp, 'resume', 'resume-0001');
+    expect(resume && roomChoiceFits(unset, resume)).toBe(true);
+    const set = roomChoiceRequest(lamp, 'set', 'switch-0001');
+    if (!set) throw new Error('no switch');
+    expect(roomChoiceFits(unset, set)).toBe(true);
+    // Its review says the same facts, and Home's ends as time left.
+    const review: Extract<TargetReview, { status: 'review' }> = {
+      status: 'review',
+      review: 'review-0001',
+      request: set,
+      expires: iso(NOW + 120_000),
+      current: { kind: 'timer', at: iso(NOW + 30_000) },
+      proposed: { kind: 'timer', at: iso(NOW + 29.5 * 60_000) },
+      confirm: true,
+    };
+    const words = roomReviewView(unset, review, 'set');
+    expect(words?.sub).toContain(w.untimed.wallBackOn);
+    for (const text of [words?.sub, words?.current, words?.proposed, words?.hint])
+      expect(text ?? '').not.toMatch(TIME_OF_DAY);
+
+    // With Home's clock set, the same evening keeps its times and days.
+    const withClock = roomPilotView(await evening('trusted'));
+    expect(withClock.focus?.why).toBe(w.why.wallBackOn.replace('{time}', '22:01'));
+    expect(withClock.focus?.extend).toBe(true);
+    expect(withClock.activity.map((r) => r.time)).toEqual(['22:01', '22:00:25', '22:00:01', '22:00']);
+    expect(withClock.days.map((d) => d.title)).toEqual([w.today]);
+  });
+
+  it('says who chose a light, and its last reading, without a time of day while Home’s clock isn’t set', async () => {
+    const w = homeRoomWords('en');
+    const page = await livingRoomPage();
+    const lamp = page.targets.find((t) => t.kind === 'light');
+    if (!lamp?.channels.power) throw new Error('no light');
+    const channel = lamp.channels.power;
+    const earlier = NOW - 10 * 60_000; // 21:51 in Amsterdam
+    const on = (freshness: 'fresh' | 'stale'): LogicalTarget['state'] => ({
+      basis: 'measured',
+      reading: { kind: 'on', on: true },
+      source: channel,
+      freshness:
+        freshness === 'fresh'
+          ? { state: 'fresh', at: iso(earlier), validUntil: iso(NOW + 60_000) }
+          : { state: 'stale', at: iso(earlier), validUntil: iso(earlier + 60_000) },
+    });
+    const view = (target: LogicalTarget, clock: TargetClock) =>
+      roomPilotView({
+        room: 'living-room',
+        roomName: 'Living room',
+        minor: 45,
+        targets: read({ ...page, clock, targets: [target] }),
+        memory: EMPTY_ROOM_MEMORY,
+        localNow: NOW,
+        o: { locale: 'en', timeZone: 'Europe/Amsterdam' },
+      });
+    const reasons = [
+      ['rule', w.why.routine, w.untimed.routine],
+      ['goal', w.why.plan, w.untimed.plan],
+      ['safety', w.why.safety, w.untimed.safety],
+      ['manual', w.why.someone, w.untimed.someone],
+    ] as const;
+    for (const [reason, timed, untimed] of reasons) {
+      const chosen: LogicalTarget = {
+        ...lamp,
+        state: on('fresh'),
+        hold: null,
+        decision: {
+          request: `chosen-${reason}`,
+          at: iso(earlier),
+          requested: { action: 'power', value: true },
+          reason,
+          result: {
+            kind: 'chosen',
+            chosen: { action: 'power', value: true },
+            channel,
+            feedback: { status: 'confirmed', at: iso(earlier), reading: { kind: 'on', on: true } },
+          },
+        },
+      };
+      const unset = view(chosen, 'untrusted');
+      const line = untimed.replace('{value}', w.value.on);
+      expect(unset.lights[0]?.why, reason).toBe(line);
+      expect(unset.activity.find((r) => r.key === `decision:chosen-${reason}`)?.detail, reason).toBe(line);
+      expect(view(chosen, 'trusted').lights[0]?.why, reason).toBe(
+        timed.replace('{value}', w.value.on).replace('{time}', '21:51'),
+      );
+    }
+    // A current reading: Home can say it is current, not when it came.
+    const quiet: LogicalTarget = { ...lamp, state: on('fresh'), hold: null, decision: null };
+    expect(view(quiet, 'untrusted').lights[0]?.why).toBe(w.untimed.reported);
+    expect(view(quiet, 'trusted').lights[0]?.why).toBe(w.why.reportedAt.replace('{time}', '21:51'));
+    // An old reading: its last value, not its time.
+    const old: LogicalTarget = { ...lamp, state: on('stale'), hold: null, decision: null };
+    expect(view(old, 'untrusted').lights[0]?.detail).toBe(w.untimed.lastSeen.replace('{value}', w.lower.on));
+    expect(view(old, 'trusted').lights[0]?.detail).toContain('21:51');
+    // Even when a page offers Extend, it waits for Home's clock; a refusal for it says why.
+    const held: LogicalTarget = {
+      ...quiet,
+      hold: {
+        origin: 'another',
+        scope: 'target',
+        end: { kind: 'timer', at: iso(NOW + 25 * 60_000) },
+        resume: true,
+        extend: true,
+      },
+    };
+    expect(view(held, 'untrusted').lights[0]).toMatchObject({ extend: false, resume: true });
+    expect(view(held, 'trusted').lights[0]).toMatchObject({ extend: true, resume: true });
+    expect(roomRefusalText('untrusted_clock', 'en')).toBe(w.notice.clockNothing);
   });
 
   it('reads a light that never reports back as sent, not as a failure', async () => {

@@ -6,13 +6,20 @@
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
+import type { TargetClock } from '@whombat/home-api/v2';
 import { createElement, type ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { homeAppApi } from './api';
 import { createFakeHomeApp, type FakeHomePerson, type FakeRoomScenario } from './fake';
 import { homeAppQueryKey, makeHomeBoxQueryClient } from './react';
-import { homeRoomWords, roomNightPreview, roomNightResults, roomReviewView } from './roomPilot';
+import {
+  homeRoomWords,
+  ROOM_EXTEND_SECONDS,
+  roomNightPreview,
+  roomNightResults,
+  roomReviewView,
+} from './roomPilot';
 import { roomPilotMemory } from './roomPilotMemory';
 import { type RoomPilotHere, useRoomPilot, useRoomPilotChoice } from './roomPilotReact';
 
@@ -29,8 +36,8 @@ function must<T>(value: T | null | undefined, what = 'value'): T {
   return value;
 }
 
-function setup(scenario: FakeRoomScenario, as: FakeHomePerson = 'member', minor = 13) {
-  const fake = createFakeHomeApp({ as, room: scenario, now: () => new Date(NOW) });
+function setup(scenario: FakeRoomScenario, as: FakeHomePerson = 'member', minor = 13, clock?: TargetClock) {
+  const fake = createFakeHomeApp({ as, room: scenario, now: () => new Date(NOW), ...(clock && { clock }) });
   const api = homeAppApi(() => fake.connection.session());
   const calls: { call: string; input: unknown }[] = [];
   // Calls Home refuses to this person from now on, as when an owner takes their access away.
@@ -153,6 +160,45 @@ describe('the room-first page', () => {
     await act(() => h.hook.result.current.choose(resume.review, 'resume'));
     await waitFor(() => expect(light(h, LAMP).end).toBeNull());
     expect(light(h, LAMP).resume).toBe(false);
+  });
+
+  it('keeps the switch and Resume while Home’s clock isn’t set, but not Extend, which Home refuses then', async () => {
+    const h = setup('wall', 'member', 45, 'untrusted');
+    await ready(h);
+    expect(light(h, LAMP)).toMatchObject({
+      resume: true,
+      extend: false,
+      set: { on: false, label: w.act.turnOff },
+    });
+    // Home itself won't extend without a set clock, so asking anyway changes nothing.
+    const asked = await h.here.app?.call('targets.review', {
+      target: LAMP,
+      revision: light(h, LAMP).revision,
+      request: 'extend-anyway',
+      choice: { kind: 'extend', seconds: ROOM_EXTEND_SECONDS },
+    } as never);
+    expect(asked).toEqual({ status: 'refused', problem: 'untrusted_clock' });
+    const resume = await act(() => h.hook.result.current.review(light(h, LAMP), 'resume'));
+    expect(resume.ok).toBe(true);
+
+    // The switch: Home's review counts its ends from Home's own clock, it is sent once and the lamp confirms off.
+    const reviewed = await act(() => h.hook.result.current.review(light(h, LAMP), 'set'));
+    if (!reviewed.ok) throw new Error(reviewed.notice);
+    const fromNow = (n: number) => w.end.fromNow.replace('{left}', w.end.left(n, { count: n }));
+    expect(roomReviewView(must(h.hook.result.current.input), reviewed.review, 'set')).toMatchObject({
+      current: fromNow(1),
+      proposed: fromNow(30),
+    });
+    await act(() => h.hook.result.current.choose(reviewed.review, 'set'));
+    expect(h.sent().map((c) => c.call)).toEqual(['targets.choose']);
+    await act(() => h.hook.result.current.checkAgain());
+    await waitFor(() => expect(light(h, LAMP).power).toBe('off'));
+    // What happened says who chose and that the lamp confirmed it, never at what time.
+    expect(light(h, LAMP).why).toBe(w.untimed.yours.replace('{value}', w.value.off));
+    const view = must(h.hook.result.current.view);
+    expect(view.activity.length).toBeGreaterThan(4);
+    expect(view.activity.every((r) => r.time === '')).toBe(true);
+    expect(h.sent().map((c) => c.call)).toEqual(['targets.choose']);
   });
 
   it('keeps a pending light apart from confirmed ones, and a late reply arrives on Check again', async () => {

@@ -11,7 +11,9 @@
  * - A held blind: the Garden blind's slider and its Stop open the same review. Cancel and Escape leave the other choice,
  *   say so under the value and give focus back; Change moves the blind.
  * - Home's clock isn't set: the living room says so above the room, and its ends and a held review's read as the time
- *   left, never a time of day.
+ *   left, never a time of day. What happened (the wall switch in Right now, Recent activity, Activity) keeps its source
+ *   and result but no time of day or date, and Right now offers Turn off and Resume but not Extend, which Home refuses
+ *   without a set clock.
  *
  * The review sheet is compared with the room design's review (docs/design-handoff/home-room/index.html,
  * `screen=review`), whose Turn off is the same button, and the clock notice with the design's owner-pause notice
@@ -450,6 +452,22 @@ for (const theme of THEMES) {
       expect(await end.textContent(), 'the end has no time of day').not.toMatch(TIME_OF_DAY);
       expect(await clipped(page, '[data-home-clock]'), 'nothing in the notice is cut off').toEqual([]);
       expect(await clipped(page, '[data-hero]'), 'nothing in Right now is cut off').toEqual([]);
+      // The wall press keeps its source and what it did, without a time of day Home can't vouch for. Right now offers
+      // what Home allows without a set clock: the switch and Resume, not Extend.
+      const hero = page.locator('[data-hero]');
+      await expect(hero.locator('h2 + p')).toHaveText(w.untimed.wallBackOn);
+      expect(await hero.textContent(), 'Right now has no time of day').not.toMatch(TIME_OF_DAY);
+      expect(await controlNames(hero), 'Right now’s controls').toEqual([
+        `${w.act.turnOff} · Reading lamp`,
+        `${w.act.resume} · Reading lamp`,
+      ]);
+      const recent = page.locator('[data-room-activity="recent"]');
+      expect(await recent.locator('time').allTextContents(), 'recent rows have no time').toEqual([
+        '',
+        '',
+        '',
+      ]);
+      expect(await recent.textContent(), 'Recent activity has no time of day').not.toMatch(TIME_OF_DAY);
       await shot(page, testInfo, `clock-notice-${at}`, true);
       if (!HAS_MOCK)
         testInfo.annotations.push({ type: 'note', description: 'no design reference here to compare' });
@@ -477,6 +495,23 @@ for (const theme of THEMES) {
         await mock.close();
       }
 
+      // Turn off still opens Home's review: the same facts, its ends as time left. Cancel leaves the lamp.
+      await hero.getByRole('button', { name: `${w.act.turnOff} · Reading lamp` }).click();
+      const turnOff = page.getByRole('dialog', { name: `${w.act.turnOff} · Reading lamp` });
+      await expect(turnOff).toBeVisible();
+      await page.mouse.move(0, 0);
+      await settle(page);
+      await expect(turnOff.locator('h2 + p')).toContainText(w.untimed.wallBackOn);
+      await expect(turnOff.locator('dd')).toHaveText([fromNow(1), fromNow(30)]);
+      await expect(turnOff.locator('dl + p')).toContainText(w.end.left(30, { count: 30 }));
+      expect(await turnOff.textContent(), 'no time of day in the review').not.toMatch(TIME_OF_DAY);
+      expect(await clipped(page, '[role="dialog"]'), 'nothing in the review is cut off').toEqual([]);
+      expect(await smallTargets(turnOff, width < 600 ? 48 : 44), 'touch targets').toEqual([]);
+      await shot(page, testInfo, `clock-room-review-${at}`);
+      await turnOff.getByRole('button', { name: w.act.cancel, exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(hero.locator('h2')).toContainText(w.value.on);
+
       // The room's front blind below is held too, and its review counts from Home's own clock.
       const rest = page.locator('[data-room-rest] [data-home-row="living-blind"]');
       const slider = rest.getByRole('slider');
@@ -502,6 +537,22 @@ for (const theme of THEMES) {
       await expect(slider).toHaveAttribute('aria-valuenow', String(Math.min(100, Number(before) + 10)), {
         timeout: 15_000,
       });
+
+      // Activity: one list newest first, under no day or date, and no row with a time of day.
+      await page.locator('[data-room-page] nav').getByRole('button', { name: w.nav.activity }).click();
+      const log = page.locator('[data-room-activity="all"]');
+      await expect(log.locator('h2')).toHaveText([w.recent]);
+      expect(await log.locator('time').allTextContents(), 'activity rows have no time').toEqual([
+        '',
+        '',
+        '',
+        '',
+      ]);
+      await expect(log.locator('li').first()).toContainText(w.untimed.wallBackOn);
+      expect(await log.textContent(), 'Activity has no time of day').not.toMatch(TIME_OF_DAY);
+      expect(await clipped(page, '[data-room-activity="all"]'), 'nothing in Activity is cut off').toEqual([]);
+      await settle(page);
+      await shot(page, testInfo, `clock-activity-${at}`, true);
     });
   }
 }

@@ -415,7 +415,7 @@ function ActivityLine({
       )}
       <PilotMark icon={ACTIVITY_ICONS[row.glyph]} tone={row.tone} round />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <View accessible accessibilityLabel={`${row.title}, ${row.time}, ${row.detail}`}>
+        <View accessible accessibilityLabel={[row.title, row.time, row.detail].filter(Boolean).join(', ')}>
           <View
             style={{
               flexDirection: 'row',
