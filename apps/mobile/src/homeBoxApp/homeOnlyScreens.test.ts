@@ -1,7 +1,8 @@
 /**
  * Every page a Home box's own pages open is one the Home-only navigator has (`HomeOnlyRoot`): the managed app opens a
  * Home box there, in a navigator of its own, so a page only `RootNavigator` has (a dashboard's, once) is a button that
- * does nothing. A static guard over the Home pages' `navigation.push|navigate|replace('…')`.
+ * does nothing. A static guard over the Home pages' `navigation.push|navigate|replace('…')` and the pages a link
+ * starts them at (`homeOnlyRoutes`).
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -36,6 +37,13 @@ describe('the Home-only navigator', () => {
     const missing = [...opened].filter((name) => !registered.has(name) && !WHOMBAT_ONLY.has(name)).sort();
     expect(opened.size).toBeGreaterThan(10);
     expect(missing).toEqual([]);
+  });
+
+  it('has every page a link starts the Home-only pages at', () => {
+    const starts = readFileSync(join(SRC, 'homeBoxApp/homeOnly.ts'), 'utf8');
+    const named = new Set([...starts.matchAll(/\bname: '([A-Za-z]+)'/g)].map((m) => m[1]));
+    expect(named.size).toBeGreaterThan(10);
+    expect([...named].filter((name) => !registered.has(name)).sort()).toEqual([]);
   });
 
   it('has the dashboards’ pages', () => {
