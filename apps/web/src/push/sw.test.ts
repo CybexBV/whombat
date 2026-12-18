@@ -251,7 +251,9 @@ describe('a push without a preview', () => {
   it('shows the box’s own push as it came when previews are on', async () => {
     const w = worker();
     await w.push({ ...secret, kind: 'mention', path: '/c/general', notificationId: 'n3', burrow: 'b' });
-    expect(w.shown.map((s) => [s.title, s.options.body])).toEqual([[secret.title, secret.body]]);
+    expect(w.shown.map((s) => [s.title, s.options.body, s.options.badge])).toEqual([
+      [secret.title, secret.body, '/badge-96.png'],
+    ]);
   });
 
   it('carries `from` in click URL and prefixes the Whombat name only when previews are enabled', async () => {
@@ -344,10 +346,10 @@ describe('a home’s push without a preview', () => {
     await w.push({ ...boxProblem, kind: 'mention', ref: 'r41' });
     // A Whombat's push without a preview keeps its own words.
     await w.push({ ...boxProblem, from: office, ref: 'r42' });
-    expect(w.shown.map((s) => [s.title, s.options.body, s.options.icon])).toEqual([
-      ['Whombat Home', homePushText().backup, '/home-icon-192.png'],
-      ['Whombat Home', homePushText().generic, '/home-icon-192.png'],
-      ['Whombat', pushText().backup, '/icon-192.png'],
+    expect(w.shown.map((s) => [s.title, s.options.body, s.options.icon, s.options.badge])).toEqual([
+      ['Whombat Home', homePushText().backup, '/home-icon-192.png', '/home-badge-96.png'],
+      ['Whombat Home', homePushText().generic, '/home-icon-192.png', '/home-badge-96.png'],
+      ['Whombat', pushText().backup, '/icon-192.png', '/badge-96.png'],
     ]);
     // The tap opens Home's pages, which open the home by the code it came with.
     expect(w.shown[0]?.options.data).toEqual({
@@ -384,11 +386,21 @@ describe('a home’s push without a preview', () => {
     await w.push({ title: 'Front door', body: 'Opened at 22:10', kind: 'run', ref: 'r43', from: linden });
     await w.message({ type: 'homes', homes: [] });
     await w.push({ ...boxProblem, ref: 'r44' });
-    expect(w.shown.map((s) => [s.title, s.options.body, s.options.icon])).toEqual([
-      // A home's push is Home's, with the house, also with its preview.
-      ['Front door', 'Opened at 22:10', '/home-icon-192.png'],
-      ['Whombat', pushText().backup, '/icon-192.png'],
+    expect(w.shown.map((s) => [s.title, s.options.body, s.options.icon, s.options.badge])).toEqual([
+      // A home's push is Home's, with the house and Home's badge, also with its preview.
+      ['Front door', 'Opened at 22:10', '/home-icon-192.png', '/home-badge-96.png'],
+      ['Whombat', pushText().backup, '/icon-192.png', '/badge-96.png'],
     ]);
+  });
+
+  it('carries Home’s small mark: the file Home’s Android notifications use, served beside Whombat’s', () => {
+    const publicDir = resolve(import.meta.dirname, '../../public');
+    const badge = readFileSync(resolve(publicDir, 'home-badge-96.png'));
+    expect(badge).toEqual(
+      readFileSync(resolve(import.meta.dirname, '../../../mobile/assets/home-notification-icon.png')),
+    );
+    expect([badge.readUInt32BE(16), badge.readUInt32BE(20)]).toEqual([96, 96]);
+    expect(badge).not.toEqual(readFileSync(resolve(publicDir, 'badge-96.png')));
   });
 });
 

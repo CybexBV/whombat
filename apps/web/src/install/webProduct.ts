@@ -27,6 +27,13 @@ export function webProductOfPath(pathname: string): WebProduct {
   return HOME_WEB_PAGES.includes(pathname) || pathname.startsWith(`${HOME_WEB_START}/`) ? 'home' : 'whombat';
 }
 
+/** One of the tab's icons (`<link rel="icon">`). */
+export interface WebProductIcon {
+  href: string;
+  type?: string;
+  sizes?: string;
+}
+
 /** What a page tells the browser about the app it installs as. */
 export interface WebProductIdentity {
   /** Its web app manifest. */
@@ -35,10 +42,26 @@ export interface WebProductIdentity {
   appleTouchIcon: string;
   /** Its name under that icon, and the page's title until the page names itself. */
   name: string;
+  /** The tab's icons, in the order the page names them. */
+  icons: readonly WebProductIcon[];
 }
 
 export const WEB_PRODUCT_IDENTITY: Readonly<Record<WebProduct, WebProductIdentity>> = {
   // Whombat's files and name stay as they were: an installed Whombat is recognised by them.
-  whombat: { manifest: '/manifest.webmanifest', appleTouchIcon: '/apple-touch-icon.png', name: 'Whombat' },
-  home: { manifest: '/home.webmanifest', appleTouchIcon: '/home-apple-touch-icon.png', name: 'Whombat Home' },
+  whombat: {
+    manifest: '/manifest.webmanifest',
+    appleTouchIcon: '/apple-touch-icon.png',
+    name: 'Whombat',
+    icons: [
+      { href: '/favicon.ico', sizes: 'any' },
+      { href: '/favicon.svg', type: 'image/svg+xml' },
+    ],
+  },
+  // Home's tab shows Home's own icon, the one it installs with.
+  home: {
+    manifest: '/home.webmanifest',
+    appleTouchIcon: '/home-apple-touch-icon.png',
+    name: 'Whombat Home',
+    icons: [{ href: '/home-icon-192.png', type: 'image/png', sizes: '192x192' }],
+  },
 };

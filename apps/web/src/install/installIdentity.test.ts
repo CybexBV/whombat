@@ -109,6 +109,23 @@ describe('the hosted app’s two products', () => {
       `<link rel="apple-touch-icon" href="${WEB_PRODUCT_IDENTITY.whombat.appleTouchIcon}" />`,
     );
     expect(html).toContain('<meta name="apple-mobile-web-app-title" content="Whombat" />');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    expect(
+      [...doc.head.querySelectorAll('link[rel="icon"]')].map((link) => ({
+        href: link.getAttribute('href'),
+        ...(link.getAttribute('type') && { type: link.getAttribute('type') }),
+        ...(link.getAttribute('sizes') && { sizes: link.getAttribute('sizes') }),
+      })),
+    ).toEqual(WEB_PRODUCT_IDENTITY.whombat.icons);
+  });
+
+  it('give Home’s tab Home’s own icon, a file it installs with', () => {
+    const home = manifest(WEB_PRODUCT_IDENTITY.home.manifest);
+    for (const icon of WEB_PRODUCT_IDENTITY.home.icons) {
+      expect(home.icons.map((i) => i.src)).toContain(icon.href);
+      expect(pngSize(icon.href).join('x')).toBe(icon.sizes);
+      expect(icon.type).toBe('image/png');
+    }
   });
 });
 
@@ -168,6 +185,44 @@ describe('the page’s install identity', () => {
     expect(shown().manifest).toBe('/home.webmanifest');
     window.dispatchEvent(new PopStateEvent('popstate'));
     expect(shown().manifest).toBe('/manifest.webmanifest');
+  });
+
+  const tabIcons = () =>
+    [...document.head.querySelectorAll('link[rel="icon"]')].map((link) => link.getAttribute('href'));
+
+  it('shows each product’s own icon in the tab, and leaves one that already says so', () => {
+    document.head.insertAdjacentHTML(
+      'afterbegin',
+      '<link rel="icon" href="/favicon.ico" sizes="any" /><link rel="icon" href="/favicon.svg" type="image/svg+xml" />',
+    );
+    const whombat = [...document.head.querySelectorAll('link[rel="icon"]')];
+    undo = watchInstallIdentity(window);
+    // Whombat's page keeps the icons it came with, the very same elements.
+    const kept = [...document.head.querySelectorAll('link[rel="icon"]')];
+    expect(kept).toHaveLength(2);
+    expect(kept.every((link, i) => link === whombat[i])).toBe(true);
+    window.history.pushState(null, '', '/homebox/k1');
+    expect(tabIcons()).toEqual(['/home-icon-192.png']);
+    // Where the page's icons were, not after its manifest.
+    expect(document.head.firstElementChild?.getAttribute('href')).toBe('/home-icon-192.png');
+    window.history.pushState(null, '', '/chat');
+    expect(tabIcons()).toEqual(['/favicon.ico', '/favicon.svg']);
+  });
+
+  it('never gives a Home page back Whombat’s icon when a page puts back an icon it changed itself', () => {
+    document.head.insertAdjacentHTML(
+      'afterbegin',
+      '<link rel="icon" href="/favicon.svg" type="image/svg+xml" />',
+    );
+    undo = watchInstallIdentity(window);
+    // Whombat's unread dot: it remembers the original on the element it changed, and puts it back later.
+    const dotted = document.head.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    dotted?.setAttribute('data-original-href', '/favicon.svg');
+    dotted?.setAttribute('href', 'data:image/png;base64,AAAA');
+    window.history.pushState(null, '', '/homebox');
+    for (const link of document.head.querySelectorAll('link[rel="icon"][data-original-href]'))
+      link.setAttribute('href', link.getAttribute('data-original-href') ?? '');
+    expect(tabIcons()).toEqual(['/home-icon-192.png']);
   });
 
   it('leaves a title the page gave itself', () => {

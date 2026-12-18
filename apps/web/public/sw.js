@@ -23,9 +23,9 @@
  * this browser takes messages from, whose pushes without a preview read as a home's.
  *
  * One origin holds two products, Whombat and Whombat Home, each installable as its own app, and this one worker (scope
- * `/`) with this browser's one subscription serves both. A home's push shows the house and its tap opens Home's pages
- * (`/homebox?push=…`); a tap goes to a window of its own product (an installed Home or Whombat, or a tab on its pages),
- * never into the other product's window, and opens one when there is none.
+ * `/`) with this browser's one subscription serves both. A home's push shows the house and Home's badge, and its tap
+ * opens Home's pages (`/homebox?push=…`); a tap goes to a window of its own product (an installed Home or Whombat, or a
+ * tab on its pages), never into the other product's window, and opens one when there is none.
  */
 
 const GENERIC_TEXT = {
@@ -87,6 +87,13 @@ function homeLinesFor(language) {
 
 /** A home's pushes carry the house (the page's `HOME_PUSH_ICON`). */
 const HOME_ICON = '/home-icon-192.png';
+
+/**
+ * The small mark in the status bar: Whombat's face, or for a home's push Home's (the roof over the face, the same file
+ * as Home's Android notification icon). White on transparent; the browser uses its shape only.
+ */
+const BADGE = '/badge-96.png';
+const HOME_BADGE = '/home-badge-96.png';
 
 /**
  * Home's pages on this origin: its start page and its homes (`/homebox…`), its invitation and its own sign-in pages. The
@@ -358,7 +365,7 @@ async function showManaged(payload) {
     renotify: false,
     data: { path: `${home ? HOME_START : '/'}?${query}`, product },
     icon,
-    badge: '/badge-96.png',
+    badge: home ? HOME_BADGE : BADGE,
   });
   // The open pages count what waits on each box from what shows: something new does.
   if (from) {
@@ -400,7 +407,7 @@ async function showRouted(payload) {
     tag: payload.notificationId || payload.path || undefined,
     data: { path: payload.path || '/' },
     icon: '/icon-192.png',
-    badge: '/badge-96.png',
+    badge: BADGE,
   });
 }
 

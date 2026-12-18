@@ -1,10 +1,11 @@
 /**
- * Which app the open page installs as. `index.html` names Whombat's manifest and icon for every address; on Home's
- * pages this swaps in Home's (its own id, start page `/homebox`, scope and icons), at the first load and whenever the
- * address changes in the page (a link, Back), so Install, Add to Home Screen and an installed app's updates always see
- * the product that is showing. No inline script: it runs from the page's own module, under the strict policy.
+ * Which app the open page installs as. `index.html` names Whombat's manifest and icons for every address; on Home's
+ * pages this swaps in Home's (its own id, start page `/homebox`, scope, icons and tab icon), at the first load and
+ * whenever the address changes in the page (a link, Back), so Install, Add to Home Screen, an installed app's updates
+ * and the tab always show the product that is showing. No inline script: it runs from the page's own module, under the
+ * strict policy.
  */
-import { WEB_PRODUCT_IDENTITY, type WebProduct, webProductOfPath } from './webProduct';
+import { WEB_PRODUCT_IDENTITY, type WebProduct, type WebProductIcon, webProductOfPath } from './webProduct';
 
 /** Titles nothing has named yet: a page's own title (an unread count, a shared page's name) is left alone. */
 const BARE_TITLES = new Set(['', ...Object.values(WEB_PRODUCT_IDENTITY).map((i) => i.name)]);
@@ -29,9 +30,44 @@ function setMeta(doc: Document, name: string, content: string): void {
   if (meta.content !== content) meta.content = content;
 }
 
-/** Points the page at `product`'s manifest, home-screen icon and name. */
+/**
+ * Gives the tab `icons`. Ones that already say so are left alone; otherwise the page's icons are replaced by new
+ * elements, so a page that later puts back an icon it changed itself (the unread dot) puts back none of the other
+ * product's.
+ */
+function setIcons(doc: Document, icons: readonly WebProductIcon[]): void {
+  const links = [...doc.head.querySelectorAll<HTMLLinkElement>('link[rel="icon"]')];
+  if (
+    links.length === icons.length &&
+    links.every((link, i) => {
+      const icon = icons[i];
+      return (
+        icon !== undefined &&
+        link.getAttribute('href') === icon.href &&
+        (link.getAttribute('type') ?? undefined) === icon.type &&
+        (link.getAttribute('sizes') ?? undefined) === icon.sizes
+      );
+    })
+  )
+    return;
+  const made = icons.map((icon) => {
+    const link = doc.createElement('link');
+    link.rel = 'icon';
+    link.setAttribute('href', icon.href);
+    if (icon.type) link.setAttribute('type', icon.type);
+    if (icon.sizes) link.setAttribute('sizes', icon.sizes);
+    return link;
+  });
+  const first = links[0];
+  if (first) first.before(...made);
+  else doc.head.append(...made);
+  for (const link of links) link.remove();
+}
+
+/** Points the page at `product`'s manifest, home-screen icon, tab icon and name. */
 export function applyInstallIdentity(doc: Document, product: WebProduct): void {
   const identity = WEB_PRODUCT_IDENTITY[product];
+  setIcons(doc, identity.icons);
   setLink(doc, 'manifest', identity.manifest);
   setLink(doc, 'apple-touch-icon', identity.appleTouchIcon);
   setMeta(doc, 'apple-mobile-web-app-title', identity.name);
