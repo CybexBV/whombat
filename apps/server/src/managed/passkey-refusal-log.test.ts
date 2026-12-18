@@ -49,7 +49,9 @@ describe('passkey refusal classification', () => {
   it('classifies session transport routes into the closed set', () => {
     expect(classifyPasskeyRoute({ via: 'relay' })).toBe('relay');
     expect(classifyPasskeyRoute({ via: 'direct', network: 'door', tls: true, page: null })).toBe('door');
-    expect(classifyPasskeyRoute({ via: 'direct', network: 'door', tls: false, page: null, door: 'open' })).toBe('open');
+    expect(
+      classifyPasskeyRoute({ via: 'direct', network: 'door', tls: false, page: null, door: 'open' }),
+    ).toBe('open');
     expect(classifyPasskeyRoute({ via: 'direct', network: 'tailscale', tls: true, page: null })).toBe(
       'tailscale',
     );
