@@ -59,8 +59,11 @@ const WHOMBAT_SEPARATING = new Set<string>([
   'src/settings/WhombatsSheet.tsx',
   'src/ui/whombatButton.tsx',
 ]);
-/** The same for Whombat Home's files that still reach Whombat's code. */
-const HOME_SEPARATING = new Set<string>([]);
+/**
+ * The same for Whombat Home's files that still reach Whombat's code: the profile photo's picker, which Home's Account
+ * screen reaches through the settings pages and a Home build leaves out.
+ */
+const HOME_SEPARATING = new Set<string>(['src/settings/photo.ts']);
 
 const EXTENSIONS = [
   '.ts',
