@@ -224,5 +224,11 @@ export {
  * supply the Home box proves the opening by the valve's own reading, starts the pump, then waits for water. Left out,
  * it is the valve's position. An older app never sends it, never reads such a zone and can't edit a water setup that
  * holds one (`unsupported_version`).
+ *
+ * 2.44 lets the owner's Whombat read what needs them at home for its Inbox, once, with a touch of their passkey
+ * (`app-inbox.ts`): on the app session's sealed channel the app sends `app_inbox` instead of `app_hello`, with an
+ * assertion over its own challenge (`homeInboxChallenge`), and the Home box answers the home's name, the joins waiting,
+ * a late backup, the devices that need a look and the pause (`app_inbox_summary`), or `app_refused`, and closes. No
+ * session opens and no way in is added. An older Home box is never asked.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 43 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 44 };

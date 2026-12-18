@@ -89,6 +89,7 @@ export {
   HERON_NEXT_SETUP,
   HERON_SETUP,
 } from './alarm-examples.js';
+export * from './app-inbox-examples.js';
 export {
   APP_SENSOR_CALL_EXAMPLES,
   APP_SENSOR_EXAMPLES,
