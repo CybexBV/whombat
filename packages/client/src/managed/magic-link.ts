@@ -73,21 +73,25 @@ export function signInErrorText(error: unknown): string {
   return COPY.signIn.failed;
 }
 
-const verifications = new Map<string, Promise<ControlSession>>();
+type Verifier = Pick<ControlApi, 'verifySignIn'>;
+const verifications = new WeakMap<Verifier, Map<string, Promise<ControlSession>>>();
 
 /**
  * Exchanges a magic-link token once; a second caller gets the same answer. The Home app passes `app: 'home'`: control
  * exchanges a link only in the app it was asked for.
  */
-export function verifyOnce(
-  env: { control: Pick<ControlApi, 'verifySignIn'> },
-  token: string,
-  options?: ControlAppOptions,
-) {
-  let p = verifications.get(token);
+export function verifyOnce(env: { control: Verifier }, token: string, options?: ControlAppOptions) {
+  // A refusal by one app leaves the link usable in the other, even in the same browser tab.
+  const key = `${options?.app ?? 'whombat'}:${token}`;
+  let tokens = verifications.get(env.control);
+  if (!tokens) {
+    tokens = new Map();
+    verifications.set(env.control, tokens);
+  }
+  let p = tokens.get(key);
   if (!p) {
     p = options?.app ? env.control.verifySignIn(token, options) : env.control.verifySignIn(token);
-    verifications.set(token, p);
+    tokens.set(key, p);
   }
   return p;
 }
