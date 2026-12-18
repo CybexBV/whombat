@@ -58,4 +58,5 @@ export * from './status-copy';
 export * from './switcher';
 export * from './this-whombat';
 export * from './updates';
+export * from './whatsNewApps';
 export * from './whombat-link';

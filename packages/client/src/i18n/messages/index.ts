@@ -87,6 +87,7 @@ import { REMOTE_HELP_CLIENT_WORDS } from './remoteHelp';
 import { HERMES_WORDS_TREE, THIS_WHOMBAT_WORDS, WHOMBAT_NAME_WORDS } from './thisWhombat';
 import { UNIFIED_WORDS } from './unified';
 import { VAULT_ROW_WORDS } from './vaultRow';
+import { WHATS_NEW_APPS_WORDS } from './whatsNewApps';
 
 const AREAS = [
   DESK_WORDS,
@@ -173,6 +174,7 @@ const AREAS = [
   HOME_TEACHING_WORDS,
   HOME_EVERYDAY_WORDS,
   FINANCE_STANDING_WORDS,
+  WHATS_NEW_APPS_WORDS,
   ...CHAT_WORK_AREAS,
   ...CONNECTIONS_HOSTS_AREAS,
   ...HOST_MANAGED_AREAS,

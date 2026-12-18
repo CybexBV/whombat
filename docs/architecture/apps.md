@@ -194,7 +194,9 @@ link, and the phone keeps the address the box reports ([own-address.md](../app/d
 pages are
 `apps/web/src/legal/*.md` at `/legal/…`; What’s new is `docs/changelog.md`: on the web a window over the page (`?whatsNew=1`) from Help and about, the
 update notice and the finished update, reading the box's served `/whats-new.txt` on its own page; `/settings/whats-new`
-is its page for links and the phone. After an update both apps say so once per device ([whats-new.md](../app/decisions/whats-new.md)). Development and the visual harness:
+is its page for links and the phone. One file serves both apps: a line tagged `[Home]` is Whombat Home's, one tagged
+`[Whombat and Home]` both apps', an untagged one Whombat's; `/settings/whats-new?app=home` and a home's Settings show
+Home's. After an update both apps say so once per device ([whats-new.md](../app/decisions/whats-new.md)). Development and the visual harness:
 [docs/app/README.md](../app/README.md).
 
 What a person reads follows one word list (your Whombat, Whombat’s helper, machine, app, storage, sign in again,
