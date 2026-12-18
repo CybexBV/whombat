@@ -1,8 +1,8 @@
 /**
- * Writes Whombat Home's own app icons (`src/homeIcon.ts`: Home's portrait in paper on Home's wood) next to Whombat's,
+ * Writes Whombat Home's own app icons (`src/homeIcon.ts`: Home's portrait in paper on burrow ink) next to Whombat's,
  * under names of their own, so the two apps never share an icon file:
  *
- * - apps/mobile/assets: home-icon.png (the iPhone's: the wood tile), home-adaptive-icon.png (Expo's Android
+ * - apps/mobile/assets: home-icon.png (the iPhone's: the ink tile), home-adaptive-icon.png (Expo's Android
  *   foreground and monochrome), home-splash-icon.png / home-splash-icon-dark.png, home-notification-icon.png, and the
  *   Android launcher icon's vector layers android/home-whombat_launcher_{foreground,monochrome}.xml;
  * - apps/web/public: home-icon-192.png and home-icon-512.png (an installable Home web app's manifest icons, `any` and
@@ -17,12 +17,11 @@
  */
 import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { brandColors, councilRoomColors } from '@whombat/tokens';
+import { brandColors } from '@whombat/tokens';
 import { chromium } from 'playwright';
 import {
   HOME_ICON_RENDERS,
   HOME_LAUNCHER_FILES,
-  type HomeIconPalette,
   homeIconSvg,
   homeLauncherForegroundXml,
   homeLauncherMonochromeXml,
@@ -30,20 +29,12 @@ import {
 
 const repo = resolve(import.meta.dirname, '../../..');
 
-/** Home's wood (the room's wood tone Home's pages draw a home's mark on) with the logo's paper and ink. */
-const PALETTE: HomeIconPalette = {
-  tile: councilRoomColors.light.wood,
-  mark: brandColors.paper,
-  ink: brandColors.ink,
-  paper: brandColors.paper,
-};
-
 function write(file: string, data: string | Buffer) {
   writeFileSync(join(repo, file), data);
   console.log(`wrote ${file}`);
 }
 
-write(HOME_LAUNCHER_FILES.foreground, homeLauncherForegroundXml(PALETTE));
+write(HOME_LAUNCHER_FILES.foreground, homeLauncherForegroundXml(brandColors));
 write(HOME_LAUNCHER_FILES.monochrome, homeLauncherMonochromeXml());
 
 const browser = await chromium.launch();
@@ -52,7 +43,7 @@ try {
   for (const render of HOME_ICON_RENDERS) {
     await page.setViewportSize({ width: render.size, height: render.size });
     await page.setContent(
-      `<style>body{margin:0}body>svg{display:block;width:100%;height:100%}</style>${homeIconSvg(render, PALETTE)}`,
+      `<style>body{margin:0}body>svg{display:block;width:100%;height:100%}</style>${homeIconSvg(render, brandColors)}`,
     );
     // A tile is opaque all over, so its PNG has no alpha channel; a mark on its own keeps it.
     const image = await page.screenshot({ omitBackground: !render.tile });

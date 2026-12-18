@@ -6,7 +6,7 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 
 Whombat on the web and phone uses the tilted, smiling wombat face. Small symbols at 32 px and below
 keep the eyes and nose. Whombat Home uses the house on its dashboards,
-box entries, browser tab, widgets and supported notification icons. Both come from
+box entries, browser tab, widgets and supported notification icons. Both install icons use paper on burrow ink. The artwork comes from
 [`@whombat/brand`](../../packages/brand/README.md). The public `/brand` page offers both sets of
 logos, app icons and wordmarks. See [the brand decisions](../decisions/brand.md).
 

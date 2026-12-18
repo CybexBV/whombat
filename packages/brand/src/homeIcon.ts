@@ -1,9 +1,6 @@
 /**
- * Whombat Home's own app icons: Home's portrait (`logoShapes.ts`'s house, its doorway the wombat's muzzle) in paper on
- * Home's wood, the tone Home's pages draw a home's mark on. Whombat's icon is the wombat in paper on burrow ink, so the
- * two apps read as a pair and apart at a glance: the artwork has the size of Whombat's on every tile, the shape and the
- * tile's colour differ. Pure, no I/O: `scripts/export-home-icons.ts` writes the files from `HOME_ICON_RENDERS`, and a
- * test fails when a committed file is stale or no longer made.
+ * Home’s paper house and Whombat’s paper wombat share the ink background and proportions.
+ * The Home export writes the phone and web files listed in HOME_ICON_RENDERS.
  */
 import { ICON_FRACTION, LAUNCHER_FACE_DP } from './files.js';
 import {
@@ -18,10 +15,6 @@ import {
 
 /** The colours Home's icons are drawn in. */
 export interface HomeIconPalette {
-  /** The app icon's tile: Home's wood. */
-  tile: string;
-  /** The artwork on the tile: the logo's paper. */
-  mark: string;
   /** The logo on light grounds (the light splash). */
   ink: string;
   /** The logo on dark grounds (the dark splash). */
@@ -36,8 +29,8 @@ export interface HomeIconRender {
   /** The artwork's width as a share of the canvas. */
   fraction: number;
   /** The artwork's colour: the palette's, or white where only the alpha counts (alerts). */
-  color: 'mark' | 'ink' | 'paper' | 'white';
-  /** On the opaque wood tile (the App Store refuses an icon with alpha); transparent without. */
+  color: 'ink' | 'paper' | 'white';
+  /** On the opaque ink tile (the App Store refuses an icon with alpha); transparent without. */
   tile?: boolean;
   /** The small symbol (the round window), for a picture seen at 32 px and below. */
   small?: boolean;
@@ -61,26 +54,26 @@ const web = (file: string) => `apps/web/public/${file}`;
 /** Every bitmap Home's apps and web install use, beside Whombat's and under names of their own. */
 export const HOME_ICON_RENDERS: readonly HomeIconRender[] = [
   // The app icon (the iPhone's, and Android's before adaptive icons) and the web install's, full-bleed.
-  { files: [mobile('home-icon.png')], size: 1024, fraction: HOME_TILE_FRACTION, color: 'mark', tile: true },
-  { files: [web('home-icon-512.png')], size: 512, fraction: HOME_TILE_FRACTION, color: 'mark', tile: true },
+  { files: [mobile('home-icon.png')], size: 1024, fraction: HOME_TILE_FRACTION, color: 'paper', tile: true },
+  { files: [web('home-icon-512.png')], size: 512, fraction: HOME_TILE_FRACTION, color: 'paper', tile: true },
   // A browser still running the previous push worker requests home-192.png.
   {
     files: [web('home-icon-192.png'), web('home-192.png')],
     size: 192,
     fraction: HOME_TILE_FRACTION,
-    color: 'mark',
+    color: 'paper',
     tile: true,
   },
   {
     files: [web('home-apple-touch-icon.png')],
     size: 180,
     fraction: HOME_TILE_FRACTION,
-    color: 'mark',
+    color: 'paper',
     tile: true,
   },
   // Expo's own adaptive icon, as wide as the launcher vectors' artwork; transparent, so Android 13's themed icon can
   // use its alpha.
-  { files: [mobile('home-adaptive-icon.png')], size: 1024, fraction: HOME_LAUNCHER_DP / 108, color: 'mark' },
+  { files: [mobile('home-adaptive-icon.png')], size: 1024, fraction: HOME_LAUNCHER_DP / 108, color: 'paper' },
   // Splash: on the theme's `bg`, ink on light and paper on dark, as Whombat's.
   { files: [mobile('home-splash-icon.png')], size: 1024, fraction: HOME_SPLASH_FRACTION, color: 'ink' },
   {
@@ -117,7 +110,7 @@ export function homeIconSvg(render: HomeIconRender, palette: HomeIconPalette): s
     height: small ? SMALL_SYMBOL_MAX : SYMBOL_HEIGHT,
     color: fill,
   });
-  const ground = tile ? `<rect width="${size}" height="${size}" fill="${palette.tile}"/>` : '';
+  const ground = tile ? `<rect width="${size}" height="${size}" fill="${palette.ink}"/>` : '';
   const x = (size - SYMBOL_WIDTH * scale) / 2;
   const y = (size - SYMBOL_HEIGHT * scale) / 2;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${ground}<g transform="translate(${x} ${y}) scale(${scale})">${symbol.children.map(renderLogoSvg).join('')}</g></svg>`;
@@ -150,11 +143,11 @@ function launcherVector(comment: string, color: string, d: string): string {
 `;
 }
 
-/** Whombat Home's Android launcher foreground (adaptive icon), over the wood tile: the portrait in paper. */
-export function homeLauncherForegroundXml(palette: Pick<HomeIconPalette, 'mark'>): string {
+/** Whombat Home's Android launcher foreground (adaptive icon), over the ink tile: the portrait in paper. */
+export function homeLauncherForegroundXml(palette: Pick<HomeIconPalette, 'paper'>): string {
   return launcherVector(
-    'Whombat Home launcher icon foreground: Home’s portrait over the wood tile.',
-    argb(palette.mark),
+    'Whombat Home launcher icon foreground: Home’s portrait over the ink tile.',
+    argb(palette.paper),
     HOME_SYMBOL_PATH,
   );
 }

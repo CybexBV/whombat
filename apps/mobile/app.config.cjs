@@ -61,8 +61,8 @@ function versionCodeOf(version) {
 
 /** tokens `themeColors.light.bg` / `themeColors.dark.bg` (checked by src/data/app-config.test.ts). */
 const BG = { light: '#fbf9f5', dark: '#1c1815' };
-/** Whombat uses ink and cocoa. Home uses the wood tone from the room palette. */
-const BRAND = { tile: home ? '#a77748' : '#2b221d', accent: home ? '#a77748' : '#7d6353' };
+/** Both launcher icons use burrow ink. Notification accents stay specific to each app. */
+const BRAND = { tile: '#2b221d', accent: home ? '#a77748' : '#7d6353' };
 // Each iPhone app needs its own provisioned group before its home-screen widget can share data.
 // Whombat also uses its group for the Share Extension. Keep both off until Apple has registered them.
 const IOS_APP_GROUP = `group.${appId}`;
@@ -98,7 +98,7 @@ module.exports = {
   android: {
     package: appId,
     versionCode: versionCodeOf(VERSION),
-    // The product tile: the paper face on its own background; Android 13 themed icons use the face's alpha.
+    // Each paper symbol sits on ink. Android 13 themed icons use the symbol’s alpha.
     adaptiveIcon: {
       foregroundImage: asset('adaptive-icon.png'),
       monochromeImage: asset('adaptive-icon.png'),
