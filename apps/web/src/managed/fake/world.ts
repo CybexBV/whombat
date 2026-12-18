@@ -68,10 +68,12 @@ import {
   ticketConnectError,
 } from '@whombat/client/session';
 import {
+  androidDownloadFor,
   applianceTermsAccepted,
   isSafeNext,
   type KitEnvelopeInput,
   linkSoldIn,
+  magicLinkUrl,
   normaliseSignupCode,
   SUBSCRIPTION_TERMS_VERSION,
   subscriptionTermsAccepted,
@@ -113,6 +115,8 @@ import {
 } from '@whombat/protocol/claim';
 import type { DirectIdentity } from '@whombat/protocol/direct';
 import {
+  type AppProduct,
+  appProductOf,
   boxPasskeyRegisterChallengeBase64url,
   claimSecretHash,
   claimVerifier,
@@ -164,6 +168,7 @@ import {
 } from '../../app/fixtureFetch';
 import { hostMetricsFixture, hostPowerFixture } from '../../app/hostFixtures';
 import { machineFixtureKind } from '../../app/machineFixtures';
+import { fixtureDownload } from '../../features/mobile/sources';
 import { ownRoute } from '../boxEnv';
 import type { ConnectTarget } from '../connect';
 import { createFakeAi, FAKE_AI_OPS, type FakeAi, type FakeAiSnapshot, sessionAnswer } from './ai';
@@ -637,8 +642,8 @@ interface WorldState {
   majors?: Record<string, number[]>;
   /** What control says each release brought (`rollout.releaseSummary`, CT-138); a release without one is a 404. */
   releaseSummaries?: Record<string, string>;
-  /** The APK control hands out (CT-191); absent: `FAKE_APK`, null: none published. */
-  androidApk?: AndroidDownload | null;
+  /** A missing override uses the app's fixture. Null means it has no published build. */
+  androidApks?: Partial<Record<AppProduct, AndroidDownload | null>>;
   /** A directory that lies (AP-64): the content PeerId control reports instead of the box's own. */
   lies?: Record<string, string>;
   /**
@@ -736,6 +741,9 @@ const SIGNUP_CODES = [
 ];
 
 const STORAGE = 'whombat:fake-world';
+// A tab with an older copy of the world must not restore a link spent in another tab when it saves.
+const PENDING_LINK = `${STORAGE}:magic:`;
+const linkKey = (token: string) => PENDING_LINK + sha256Hex(utf8ToBytes(token));
 const ORG: ControlOrg = { orgId: 'org_burrowhq', name: 'Burrow HQ' };
 /** The letters of a box's link code (`LINK_CODE_RE`). */
 const LINK_LETTERS = 'ABCDEFGHJKMNPQRTVWXY';
@@ -914,6 +922,7 @@ function hex(n: number): string {
 
 /** A phone sign-in handoff as the fake control keeps it (CT-190). */
 interface FakeHandoff {
+  app: AppProduct;
   handoffId: string;
   token: string;
   tokenExpiresAt: number;
@@ -925,16 +934,6 @@ interface FakeHandoff {
 /** A QR code's token works 5 minutes; its handoff lives 15 (`PHONE_HANDOFF_TOKEN_TTL_S`, `PHONE_HANDOFF_TTL_S`). */
 const PHONE_TOKEN_MS = 300_000;
 const PHONE_HANDOFF_MS = 900_000;
-
-/** The APK the fake control hands out (CT-191); `androidDownload(null)` takes it away. */
-const FAKE_APK: AndroidDownload = {
-  version: '0.16.0',
-  versionCode: 16000,
-  size: 41_234_567,
-  sha256: 'a3f1c9d27b6e4f80a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718',
-  publishedAt: '2026-09-30T12:00:00.000Z',
-  url: 'https://api.whombat.com/v1/downloads/android/whombat-0.16.0.apk',
-};
 
 export interface FakeFaults {
   reset(): void;
@@ -1049,6 +1048,8 @@ export interface FakeFaults {
   state(): WorldState;
   /** How many times the sign-in token was exchanged since this page loaded. */
   verifyCalls(): number;
+  /** A browser opening a QR link must leave redemption to the app. */
+  phoneRedeemCalls(): number;
   /**
    * The directory lies about this device (AP-64): `true` reports an impostor's identity, a string that PeerId, `false`
    * the truth again. Only control's list changes; the box keeps its identity. Survives a reload.
@@ -1148,7 +1149,7 @@ export interface FakeFaults {
   /** This Whombat already had a free trial in another org (BL-17). */
   trialUsed(device: string): void;
   /** The APK control hands out from now on (CT-191); null: none published. */
-  androidDownload(value: AndroidDownload | null): void;
+  androidDownload(value: AndroidDownload | null, app?: AppProduct): void;
   /** Every phone sign-in handoff this page made (CT-190), oldest first. */
   phoneHandoffs(): { handoffId: string; state: PhoneHandoffView['state'] }[];
   /**
@@ -1229,6 +1230,7 @@ export async function createFakeWorld(): Promise<FakeWorld> {
   });
   let controlDown = false;
   let verifyCalls = 0;
+  let phoneRedeemCalls = 0;
   /** Passkeys (PK-04, PK-06): control's challenges and the Whombats' begins, in memory like the real ones' TTLs. */
   const authChallenges = new Map<string, string>();
   let registerChallenge: { challenge: string; appliance: string; ownerHandle?: string } | null = null;
@@ -1252,12 +1254,22 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       document.querySelector<HTMLElement>('[data-phone-link]')?.getAttribute('data-phone-link') ??
       lastScanned ??
       '';
-    return parsePhoneSignInLink(text, [window.location.origin]);
+    for (const app of ['whombat', 'home'] as const) {
+      const parsed = parsePhoneSignInLink(text, [window.location.origin], app);
+      if (parsed) return { ...parsed, app, text };
+    }
+    return null;
   };
-  const handoffFor = (link?: string): FakeHandoff | null => {
-    const parsed = shownLink(link);
-    const h = parsed && [...handoffs.values()].find((x) => x.token === parsed.token);
+  const handoffFor = (token: string, app: AppProduct): FakeHandoff | null => {
+    const h = [...handoffs.values()].find((x) => x.token === token && x.app === app);
     return h ? liveHandoff(h.handoffId) : null;
+  };
+  /** Both the simulated scan and the phone API exchange the same one-use token. */
+  const redeemHandoff = (token: string, app: AppProduct) => {
+    const h = handoffFor(token, app);
+    if (h?.state !== 'waiting') return null;
+    h.state = 'scanned';
+    return h;
   };
   /** The phone that signs in by QR code and asks to be let in. */
   const qrPhonePeer = await peerIdFor('pixel-by-qr-code');
@@ -4028,11 +4040,12 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       guard();
       return later(state.signedIn ? cloudSession() : null);
     },
-    async requestSignInLink(_email, next) {
+    async requestSignInLink(_email, next, _code, options) {
       guard();
-      // Control's format: the token in the fragment (control src/auth/magic-link.ts); `next` only when given and safe.
-      const nextPart = next && isSafeNext(next) ? `&next=${encodeURIComponent(next)}` : '';
-      state.lastLink = `/auth/verify#token=${hex(16)}${nextPart}`;
+      const app = appProductOf(options?.app);
+      const token = hex(16);
+      localStorage.setItem(linkKey(token), app);
+      state.lastLink = magicLinkUrl({ uiUrl: '', token, app, ...(next && isSafeNext(next) && { next }) });
       save();
       await later(null);
     },
@@ -4270,11 +4283,13 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       save();
       await later(null);
     },
-    async verifySignIn(token) {
+    async verifySignIn(token, options) {
       verifyCalls += 1;
       guard();
-      if (!/^[A-Za-z0-9_-]{22,}$/.test(token))
+      const key = linkKey(token);
+      if (localStorage.getItem(key) !== appProductOf(options?.app))
         throw new ControlError('invalid_link', 'That sign-in link doesn’t work any more.');
+      localStorage.removeItem(key);
       state.signedIn = true;
       save();
       return later(cloudSession());
@@ -4701,11 +4716,12 @@ export async function createFakeWorld(): Promise<FakeWorld> {
     },
     // Phone sign-in by QR code (CT-190, AP-527): handoffs as control keeps them; the fake phone is `phoneScan` /
     // `phoneReport` below.
-    async createPhoneHandoff() {
+    async createPhoneHandoff(options) {
       guard();
       if (!state.signedIn) throw new ControlError('signed_out', 'Sign in again.');
       const now = Date.now();
       const h: FakeHandoff = {
+        app: appProductOf(options?.app),
         handoffId: `ph_${hex(8)}`,
         token: b64url(32),
         tokenExpiresAt: now + PHONE_TOKEN_MS,
@@ -4732,12 +4748,11 @@ export async function createFakeWorld(): Promise<FakeWorld> {
         report: h.report,
       });
     },
-    async redeemPhoneHandoff(token) {
+    async redeemPhoneHandoff(token, options) {
+      phoneRedeemCalls += 1;
       guard();
-      const h = [...handoffs.values()].find((x) => x.token === token);
-      if (!h || !liveHandoff(h.handoffId) || h.state !== 'waiting')
-        throw new ControlError('invalid_link', 'This sign-in code has expired or was already used.');
-      h.state = 'scanned';
+      const h = redeemHandoff(token, appProductOf(options?.app));
+      if (!h) throw new ControlError('invalid_link', 'This sign-in code has expired or was already used.');
       return later({ session: cloudSession(), handoffId: h.handoffId });
     },
     async reportPhoneHandoff(handoffId, report) {
@@ -4749,9 +4764,13 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       h.state = report.kind === 'pairing' ? 'ready' : 'done';
       await later(null);
     },
-    async androidDownload() {
+    async androidDownload(_channel, options) {
       guard();
-      return later(state.androidApk === undefined ? FAKE_APK : state.androidApk);
+      const app = appProductOf(options?.app);
+      const override = state.androidApks?.[app];
+      return later(
+        override === undefined ? { ...fixtureDownload(app), app } : androidDownloadFor(app, override),
+      );
     },
     async releaseSummary(release) {
       guard();
@@ -4853,6 +4872,10 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       ai: (device) => aiFor(device),
       reset() {
         ais.clear();
+        for (const key of Object.keys(localStorage))
+          if (key.startsWith(PENDING_LINK)) localStorage.removeItem(key);
+        handoffs.clear();
+        lastScanned = null;
         remoteHelps.clear();
         home.reset();
         state = initial();
@@ -5339,25 +5362,22 @@ export async function createFakeWorld(): Promise<FakeWorld> {
         state.trialUsed = [...(state.trialUsed ?? []), device];
         save();
       },
-      androidDownload(value) {
-        state.androidApk = value;
+      androidDownload(value, app = appProductOf(value?.app)) {
+        state.androidApks ??= {};
+        state.androidApks[app] = value;
         save();
       },
       phoneHandoffs: () => [...handoffs.values()].map((h) => ({ handoffId: h.handoffId, state: h.state })),
       phoneScan(link) {
-        const h = handoffFor(link);
-        if (h?.state !== 'waiting') return false;
-        h.state = 'scanned';
-        lastScanned =
-          link ??
-          document.querySelector<HTMLElement>('[data-phone-link]')?.getAttribute('data-phone-link') ??
-          null;
+        const parsed = shownLink(link);
+        if (!parsed || !redeemHandoff(parsed.token, parsed.app)) return false;
+        lastScanned = parsed.text;
         return true;
       },
       phoneReport(link, options = {}) {
         const parsed = shownLink(link);
-        const h = handoffFor(link);
-        if (!parsed || !h) return null;
+        const h = parsed && handoffFor(parsed.token, parsed.app);
+        if (!parsed || h?.state !== 'scanned') return null;
         if (options.kind === 'signed_in' || !parsed.appliance) {
           h.report = { kind: 'signed_in' };
           h.state = 'done';
@@ -5408,6 +5428,7 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       consolesOpened: () => consolesWorld.opened(),
       state: () => state,
       verifyCalls: () => verifyCalls,
+      phoneRedeemCalls: () => phoneRedeemCalls,
       homeBox: home.controls,
     },
   };

@@ -19,6 +19,7 @@ import { type ApplianceSession, createSecureSession, sessionOps } from '@whombat
 import { toBase64url } from '@whombat/core/backup';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WEB_CLIENT } from './connect';
+import { requestFakeLink } from './fake/signIn';
 import { createFakeWorld, FAKE_OWN_CLAIM_LINK, FAKE_OWN_HOST } from './fake/world';
 
 const json = (o: unknown) => toBase64url(new TextEncoder().encode(JSON.stringify(o)));
@@ -64,7 +65,7 @@ describe('setting up a box at its own address (fake world)', () => {
     const world = await createFakeWorld();
     world.faults.ownBox(true);
     // The account at app.whombat.com, signed in, with its org.
-    await world.control.verifySignIn('a'.repeat(22));
+    await world.control.verifySignIn(await requestFakeLink(world));
     const org = await world.control.createOrg({
       name: 'Burrow HQ',
       terms: { version: SUBSCRIPTION_TERMS_VERSION },
