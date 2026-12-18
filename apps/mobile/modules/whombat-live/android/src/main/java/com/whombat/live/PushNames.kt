@@ -48,6 +48,13 @@ object PushNames {
   fun fromHome(homes: Set<String>, from: String?, preview: Boolean): Boolean =
     !preview && from != null && from in homes
 
+  /**
+   * Whether a push reads as a home's (its title, its line without a preview, its lock-screen version): always in Whombat
+   * Home, where every push is a home's; in Whombat only one without a preview from a code marked as a home's.
+   */
+  fun readsAsHome(homeApp: Boolean, homes: Set<String>, from: String?, preview: Boolean): Boolean =
+    homeApp || fromHome(homes, from, preview)
+
   /** A home's push without a preview: the home's name when the person has more than one box, else `fallback`. */
   fun homeTitle(names: Map<String, String>, from: String?, fallback: String): String =
     from?.let { names[it] }?.trim()?.ifEmpty { null } ?: fallback

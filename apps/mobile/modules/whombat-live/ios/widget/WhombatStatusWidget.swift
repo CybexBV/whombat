@@ -1,7 +1,7 @@
 import SwiftUI
 import WidgetKit
 
-/// Saved calm status written by the main app into the shared App Group (`group.com.whombat.mobile`).
+/// Saved calm status written by Whombat into the App Group it shares with this widget (`group.com.whombat.mobile`).
 /// The widget never fetches on its own: it stores the status timestamp and formats the “as of” label
 /// when drawing (“as of 14:05” today, “as of yesterday 23:50”, or “as of 21 Nov” for older dates).
 private struct StatusWidgetSnapshot: Decodable {
@@ -225,19 +225,10 @@ struct WhombatStatusEntry: TimelineEntry {
 }
 
 struct WhombatStatusProvider: TimelineProvider {
-  private static let appGroupInfoKey = "WhombatStatusWidgetAppGroup"
-  private static let defaultAppGroup = "group.com.whombat.mobile"
   private static let defaultsKey = "com.whombat.live.widget.status"
 
-  private static var groupDefaults: UserDefaults? {
-    let group = (Bundle.main.object(forInfoDictionaryKey: appGroupInfoKey) as? String)
-      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-      .flatMap { $0.isEmpty ? nil : $0 } ?? defaultAppGroup
-    return UserDefaults(suiteName: group)
-  }
-
   private static func readSnapshot() -> StatusWidgetSnapshot? {
-    guard let raw = groupDefaults?.string(forKey: defaultsKey),
+    guard let raw = LiveProduct.sharedDefaults?.string(forKey: defaultsKey),
           let data = raw.data(using: .utf8),
           let snapshot = try? JSONDecoder().decode(StatusWidgetSnapshot.self, from: data),
           !snapshot.boxName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -368,66 +359,5 @@ private extension View {
         .padding(16)
         .background(color)
     }
-  }
-}
-
-/// The Whombat face mark from `@whombat/brand`, drawn as silhouette minus eye/muzzle cutouts so it stays crisp
-/// in light, dark and tinted widget modes without requiring an asset catalog in the extension. The Home widget
-/// (`WhombatHomeWidget.swift`) draws it too.
-struct WhombatMark: View {
-  let color: Color
-
-  var body: some View {
-    ZStack {
-      WhombatSilhouette().fill(color)
-      WhombatCutouts().fill(Color.black).blendMode(.destinationOut)
-    }
-    .compositingGroup()
-  }
-}
-
-private struct WhombatSilhouette: Shape {
-  func path(in rect: CGRect) -> Path {
-    var path = Path()
-    let sx = rect.width / 114.0
-    let sy = rect.height / 90.0
-    func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-      CGPoint(x: rect.minX + (x - 3.0) * sx, y: rect.minY + (y - 8.0) * sy)
-    }
-    func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
-      CGRect(x: rect.minX + (x - 3.0) * sx, y: rect.minY + (y - 8.0) * sy, width: w * sx, height: h * sy)
-    }
-    path.addEllipse(in: box(11, 8, 28, 28))
-    path.addEllipse(in: box(81, 8, 28, 28))
-    path.move(to: pt(60, 14))
-    path.addCurve(to: pt(117, 60), control1: pt(94, 14), control2: pt(117, 32))
-    path.addCurve(to: pt(60, 98), control1: pt(117, 86), control2: pt(94, 98))
-    path.addCurve(to: pt(3, 60), control1: pt(26, 98), control2: pt(3, 86))
-    path.addCurve(to: pt(60, 14), control1: pt(3, 32), control2: pt(26, 14))
-    path.closeSubpath()
-    return path
-  }
-}
-
-private struct WhombatCutouts: Shape {
-  func path(in rect: CGRect) -> Path {
-    var path = Path()
-    let sx = rect.width / 114.0
-    let sy = rect.height / 90.0
-    func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-      CGPoint(x: rect.minX + (x - 3.0) * sx, y: rect.minY + (y - 8.0) * sy)
-    }
-    func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
-      CGRect(x: rect.minX + (x - 3.0) * sx, y: rect.minY + (y - 8.0) * sy, width: w * sx, height: h * sy)
-    }
-    path.addEllipse(in: box(25.5, 36.5, 15, 15))
-    path.addEllipse(in: box(79.5, 36.5, 15, 15))
-    path.move(to: pt(60, 51))
-    path.addCurve(to: pt(35, 65.48), control1: pt(43, 51), control2: pt(35, 53.17))
-    path.addCurve(to: pt(60, 87.21), control1: pt(35, 79.24), control2: pt(45, 87.21))
-    path.addCurve(to: pt(85, 65.48), control1: pt(75, 87.21), control2: pt(85, 79.24))
-    path.addCurve(to: pt(60, 51), control1: pt(85, 53.17), control2: pt(77, 51))
-    path.closeSubpath()
-    return path
   }
 }

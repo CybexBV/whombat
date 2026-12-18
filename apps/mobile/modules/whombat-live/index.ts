@@ -5,6 +5,10 @@
  * came from the app's realtime updates (`show`) or, on Android, from a data push handled natively. iOS's activity tokens
  * aren't sent anywhere yet, so there an activity updates only while the app runs.
  *
+ * Both apps have the module; what it does is its build's product (`product()`, set by `app.plugin.cjs`): Whombat shows
+ * live activities and keeps the status widget, Whombat Home keeps the Home widget, and each draws its own notifications. A
+ * call for the other app's part does nothing there, so shared code may call it in either app.
+ *
  * Without the native module (tests, web, an old build) every call is a no-op and `supported()` is false.
  */
 import type { LiveActivityAttributes, LiveActivityDisplay, PushPayload } from '@whombat/core';
@@ -34,6 +38,8 @@ export type {
 /** The native module's surface (`WhombatLiveModule` on Android and iOS). */
 interface NativeWhombatLive {
   isSupported(): boolean;
+  /** The app this build is: `whombat` or `home` (absent in a build before the split). */
+  product?(): string;
   configure(colorsJson: string): void;
   setLocale?(locale: string): void;
   /** Start or update; resolves with the activity's push token when there is one (iOS). */
@@ -93,9 +99,28 @@ function on(event: string, listener: (e: Record<string, string>) => void): () =>
   return () => sub.remove();
 }
 
+/** Which app the native module was built for. */
+export type LiveProduct = 'whombat' | 'home';
+
 export const WhombatLive = {
-  /** False until the native module is built into the app (and where live activities are off). */
+  /**
+   * False until the native module is built into the app. On iPhone also false where live activities are off, which is
+   * always in Whombat Home.
+   */
   supported: (): boolean => native?.isSupported() ?? false,
+
+  /**
+   * The product this build's native side was made for, or null without the module. A build before the split is
+   * Whombat.
+   */
+  product(): LiveProduct | null {
+    if (!native) return null;
+    try {
+      return native.product?.() === 'home' ? 'home' : 'whombat';
+    } catch {
+      return 'whombat';
+    }
+  },
 
   /** Tone colors from the tokens, kept natively for pushes that arrive while the app is closed. */
   setLocale(locale: string): void {
@@ -133,7 +158,7 @@ export const WhombatLive = {
     await native?.endAll();
   },
 
-  /** Save the latest calm status for the home-screen widget (never gated on Live Activities permission). */
+  /** Save the latest calm status for Whombat's status widget (never gated on Live Activities permission; not in Home). */
   setStatusWidget(payload: StatusWidgetPayload): Promise<void> {
     return statusWidget.setStatusWidget(payload);
   },
@@ -148,7 +173,7 @@ export const WhombatLive = {
     return statusWidget.onClearStatusWidget(listener);
   },
 
-  /** Save the Whombat Home widget's snapshot (`src/live/homeWidget.ts` in the app) and redraw the widget. */
+  /** Save the Home widget's snapshot (`src/live/homeWidget.ts` in the app) and redraw it (Whombat Home only). */
   setHomeWidget(snapshotJson: string): Promise<void> {
     return inHomeWidgetQueue(async () => {
       await native?.setHomeWidget?.(snapshotJson);
@@ -174,7 +199,7 @@ export const WhombatLive = {
     });
   },
 
-  /** The Whombat Home widget's saved snapshot, or null (none, or a build without the widget). */
+  /** The Home widget's saved snapshot, or null (none, Whombat, or a build without the widget). */
   savedHomeWidget(): string | null {
     try {
       return native?.homeWidget?.() ?? null;

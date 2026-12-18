@@ -133,7 +133,7 @@ class WhombatStatusWidgetProvider : AppWidgetProvider() {
     private fun openAppIntent(context: Context): PendingIntent {
       val intent = (
         context.packageManager.getLaunchIntentForPackage(context.packageName)
-          ?: Intent(Intent.ACTION_VIEW, Uri.parse("${LiveDisplay.SCHEME}://")).setPackage(context.packageName)
+          ?: Intent(Intent.ACTION_VIEW, Uri.parse("${LiveProduct.scheme(context)}://")).setPackage(context.packageName)
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
       return PendingIntent.getActivity(
         context,

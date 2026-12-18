@@ -5,8 +5,8 @@ import Foundation
 ///
 /// One attributes type for both kinds, so a device has a single push-to-start token
 /// (`IOS_LIVE_ACTIVITY_ATTRIBUTES` in `@whombat/core`, the `attributes-type` of the server's APNs push).
-/// This file is compiled into the app (the WhombatLive pod) and into the widget extension (copied there by
-/// `app.plugin.cjs`); ActivityKit matches the two by the type's name.
+/// This file is compiled into the app (the WhombatLive pod) and into Whombat's widget extension (copied there by
+/// `app.plugin.cjs`); ActivityKit matches the two by the type's name. Whombat Home has no live activities.
 public struct WhombatLiveAttributes: ActivityAttributes {
   /// `LiveActivityDisplay` from `@whombat/core`, decoded as is: the server's `content-state` and the app's
   /// `upsert` carry the same JSON. The widget renders it without building copy of its own.
@@ -59,9 +59,10 @@ public extension WhombatLiveAttributes.ContentState {
     }
   }
 
-  /// The app screen for this activity (`whombat://runs/1907`, `whombat://approvals/12`).
+  /// The app screen for this activity, in the app's own scheme (`whombat://runs/1907`, `whombat://approvals/12`).
   var url: URL? {
-    URL(string: kind == "run" ? "whombat://runs/\(number)" : "whombat://approvals/\(number)")
+    let scheme = LiveProduct.current.scheme
+    return URL(string: kind == "run" ? "\(scheme)://runs/\(number)" : "\(scheme)://approvals/\(number)")
   }
 }
 
@@ -75,20 +76,4 @@ private struct ActivityActionWords {
     "en": english,
     "nl": Self(review: "Bekijken", details: "Details", openRun: "Open uitvoering"),
   ]
-}
-
-enum LiveWidgetLocale {
-  static let key = "com.whombat.live.locale"
-
-  static var shared: String? {
-    let group = (Bundle.main.object(forInfoDictionaryKey: "WhombatStatusWidgetAppGroup") as? String)
-      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-      .flatMap { $0.isEmpty ? nil : $0 } ?? "group.com.whombat.mobile"
-    return UserDefaults(suiteName: group)?.string(forKey: key)
-      ?? Locale.preferredLanguages.first
-  }
-
-  static func languageCode(_ tag: String?) -> String {
-    Locale(identifier: tag ?? "en-GB").language.languageCode?.identifier ?? "en"
-  }
 }
