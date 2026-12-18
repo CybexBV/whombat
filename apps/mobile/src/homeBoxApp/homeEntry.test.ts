@@ -16,7 +16,7 @@ import {
 
 const UI = ['https://app.whombat.com'];
 const BOX = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
-const read = (url: string) => homeAppUrlOf(appUrl(url, UI));
+const read = (url: string) => homeAppUrlOf(appUrl(url, UI, 'home'));
 
 describe('where Whombat Home starts', () => {
   it('opens the home used last, else its first screen', () => {
@@ -54,7 +54,8 @@ describe('links Whombat Home opens', () => {
       kind: 'home',
       start: { screen: 'box', box: BOX, page: 'people' },
     });
-    expect(read(`whombat://homebox/${BOX}/settings`)).toEqual({
+    expect(read(`whombat://homebox/${BOX}/settings`)).toBeNull();
+    expect(read(`whombat-home://homebox/${BOX}/settings`)).toEqual({
       kind: 'home',
       start: { screen: 'box', box: BOX, page: 'settings' },
     });
