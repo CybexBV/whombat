@@ -1,12 +1,13 @@
 # @whombat/brand
 
-The Whombat logo. `assets/` is the logo package exactly as delivered (read `assets/README.md` for the colors,
-files and rules); `src/` draws the same shapes for the apps.
+The Whombat and Whombat Home logos. `src/logoShapes.ts` defines both symbols and the outlined names.
+The export script draws the [downloadable assets](assets/README.md) from those paths.
 
 ```tsx
 import { WhombatLogo } from '@whombat/brand/react';
 
 <WhombatLogo height={16} />                                   // symbol, decorative; ≤ 32 px → small symbol
+<WhombatLogo product="home" height={24} />                    // Whombat Home
 <WhombatLogo variant="lockup" height={24} label="Whombat" />  // horizontal logo, an image named “Whombat”
 ```
 
@@ -30,9 +31,10 @@ pnpm --filter @whombat/brand export-icons
 
 writes `apps/web/public` (favicon.ico/.svg, apple-touch-icon, icon-192/512 + manifest.webmanifest, badge-96 for
 web push, the Open Graph image) and `apps/mobile/assets` (icon, adaptive-icon, splash-icon(-dark),
-notification-icon) plus the Android status-bar vector of `modules/whombat-live`. Tiles the package ships are
-copied, transparent marks rendered with Playwright's Chromium. A test fails when the generated text files are
-stale.
+notification-icon) plus the Android status-bar vector of `modules/whombat-live`. It also renders the Android widget marks,
+Home notification icons, inline mail logo and both sets of downloads on `/brand` with Playwright’s Chromium.
+The appliance console takes the brand source through `appliance/console/ui/scripts/vendor-app.sh`.
+Whombat Home keeps the paper horizontal logo and small icon in `services/installer/ui/brand.ts`.
 
 ## Other companies' marks
 

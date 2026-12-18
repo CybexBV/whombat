@@ -10,16 +10,7 @@ import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
-import {
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Globe,
-  House,
-  KeyRound,
-  type LucideIcon,
-  Smartphone,
-} from '../ui/icons';
+import { Check, ChevronDown, ChevronUp, Globe, KeyRound, type LucideIcon, Smartphone } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
 import { WhombatLogo } from '../ui/WhombatLogo';
 
@@ -41,14 +32,11 @@ export function mixColor(a: string, b: string, share: number): string {
   return `#${channel(0)}${channel(2)}${channel(4)}`;
 }
 
-/** Home's wood tone for a home's mark: the wall at 16 % over the surface, the glyph 72 % toward ink. */
-export function useHomeTint(surface?: string): { fill: string; glyph: string } {
+/** Home's wood tone for a home's mark: the wall at 16 % over the surface. */
+export function useHomeTint(surface?: string): string {
   const theme = useTheme();
   const wall = theme.room.roomWall;
-  return {
-    fill: mixColor(wall, surface ?? theme.colors.sf, 0.16),
-    glyph: mixColor(wall, theme.colors.ink, 0.72),
-  };
+  return mixColor(wall, surface ?? theme.colors.sf, 0.16);
 }
 
 /**
@@ -78,10 +66,10 @@ export function HomeMark({
         borderRadius: size / 2,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: tint.fill,
+        backgroundColor: tint,
       }}
     >
-      <House size={size >= 36 ? 18 : 16} color={tint.glyph} strokeWidth={2} />
+      <WhombatLogo product="home" height={Math.round(size * 0.49)} />
       {dot ? (
         <View
           style={{

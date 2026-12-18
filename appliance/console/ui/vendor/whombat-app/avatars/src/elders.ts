@@ -1,5 +1,5 @@
 /**
- * The council's elders (app council-web.md, council-phone.md): each member of a council painted as an old, wise wombat
+ * The council's elders (app archive/council-web.md, archive/council-phone.md): each member of a council painted as an old, wise wombat
  * from Dusty's world, seated to the chest at the council's table, in front of the burrow's painted wall
  * (docs/design-handoff/dusty/approved/council/). Each wears its maker's colour, so a glance tells who sits where: Claude
  * the weaver in her orange shawl, ChatGPT the tinker in his green waistcoat, Gemini the scholar in his blue cardigan, any

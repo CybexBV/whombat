@@ -278,7 +278,8 @@ object LiveNotifications {
     val kind = if (GENERIC_TEXT.containsKey(push.kind)) push.kind else "generic"
     val words = LiveLocale.localized(context)
     // A home's push without a preview reads as a home's: its name (with more than one box) or “Whombat Home”.
-    val home = PushNames.fromHome(PushNames.readHomes(context), push.from, push.title != null)
+    val homes = PushNames.readHomes(context)
+    val home = PushNames.fromHome(homes, push.from, push.title != null)
     val generic = words.getString(
       if (home) HOME_GENERIC_TEXT[kind] ?: R.string.whombat_home_push_generic else GENERIC_TEXT.getValue(kind),
     )
@@ -294,15 +295,16 @@ object LiveNotifications {
     val color = LiveColors.forTone(context, if (needsYou) "warn" else "neutral")
     val category = if (needsYou) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_MESSAGE
     val priority = if (needsYou) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT
+    val smallIcon = if (push.from != null && push.from in homes) R.drawable.whombat_home_small else R.drawable.whombat_live_small
     val lockScreen = NotificationCompat.Builder(context, channel)
-      .setSmallIcon(R.drawable.whombat_live_small)
+      .setSmallIcon(smallIcon)
       .setColor(color)
       .setContentTitle(publicTitle)
       .setContentText(generic)
       .setCategory(category)
       .build()
     val builder = NotificationCompat.Builder(context, channel)
-      .setSmallIcon(R.drawable.whombat_live_small)
+      .setSmallIcon(smallIcon)
       .setColor(color)
       .setContentTitle(title)
       .setContentText(text)

@@ -34,7 +34,7 @@
             android:layout_width="16dp"
             android:layout_height="16dp"
             android:importantForAccessibility="no"
-            android:src="@drawable/whombat_widget_logo" />
+            android:src="@drawable/whombat_home_widget_logo" />
 
         <TextView
             android:id="@+id/whombat_home_box_name"

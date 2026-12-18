@@ -5,10 +5,13 @@ import {
   BRAND_MARKS,
   buildLogo,
   HOME_MARKS,
+  HOME_SYMBOL_PATH,
+  HOME_SYMBOL_SMALL_PATH,
   homeBrandMarkName,
   isBrandMark,
   isSmallSymbol,
   renderLogoSvg,
+  SYMBOL_PATH,
   SYMBOL_SMALL_PATH,
 } from './index.js';
 
@@ -16,12 +19,22 @@ describe('buildLogo', () => {
   it('uses the small symbol at 32px and below', () => {
     expect(isSmallSymbol(32)).toBe(true);
     expect(isSmallSymbol(33)).toBe(false);
-    const small = renderLogoSvg(buildLogo({ height: 16, color: '#2b221d' }));
-    expect(small).toContain(SYMBOL_SMALL_PATH);
-    expect(small).not.toContain('<mask');
-    const full = renderLogoSvg(buildLogo({ height: 64, color: '#2b221d', idPrefix: 'x' }));
-    expect(full).toContain('<mask id="x-mask" maskUnits="userSpaceOnUse"');
-    expect(full).toContain('mask="url(#x-mask)"');
+    for (const [product, full, small] of [
+      ['whombat', SYMBOL_PATH, SYMBOL_SMALL_PATH],
+      ['home', HOME_SYMBOL_PATH, HOME_SYMBOL_SMALL_PATH],
+    ] as const) {
+      for (const variant of ['symbol', 'lockup'] as const) {
+        const render = (height: number) =>
+          renderLogoSvg(buildLogo({ product, variant, height, color: '#2b221d' }));
+        expect(render(32)).toContain(small);
+        expect(render(33)).toContain(full);
+        expect(render(33)).toContain('fill-rule="evenodd"');
+        const name = product === 'home' ? 'whombat-home' : 'whombat';
+        const stem = variant === 'symbol' ? 'symbol' : 'logo-horizontal';
+        const file = new URL(`../assets/svg/${name}-${stem}-ink.svg`, import.meta.url);
+        expect(readFileSync(file, 'utf8')).toBe(render(variant === 'symbol' ? 92 : 112.5));
+      }
+    }
   });
 });
 

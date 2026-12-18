@@ -26,8 +26,9 @@ import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { tint } from '../ui/glanceColors';
-import { ChevronRight, HardDrive, House, type LucideIcon, Pause, TriangleAlert, UserPlus } from '../ui/icons';
+import { ChevronRight, HardDrive, type LucideIcon, Pause, TriangleAlert, UserPlus } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
+import { WhombatLogo } from '../ui/WhombatLogo';
 import { homeInboxCounted as counted } from './homeCount';
 
 /** A home the Inbox can read: one the person is on, with a way to reach it now. */
@@ -176,7 +177,7 @@ export function HomeInboxRowItem({ row, first }: { row: HomeInboxRow; first: boo
         ) : null}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 }}>
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <House size={11} color={theme.colors.mut} strokeWidth={2} />
+            <WhombatLogo product="home" height={10} />
           </View>
           <Text size={11.5} mono color={theme.colors.mut} numberOfLines={1} style={{ flexShrink: 1 }}>
             {row.home}

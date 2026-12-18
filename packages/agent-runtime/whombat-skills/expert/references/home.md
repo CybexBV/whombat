@@ -15,6 +15,9 @@ the combined installer with `--keep-guests`.
 
 ## How it works
 
+- The shared app has a wombat face on its icon. Look for the house with an arched doorway to find
+  Whombat Home in the list of boxes or on the Home widget.
+
 - A notification without a preview identifies Whombat Home. When you have several boxes,
   Android and the web can also show the home's name. iPhone uses the general Whombat Home title.
 - The Home box keeps its own list of people: one owner, admins and members. Members read and control the home; admins

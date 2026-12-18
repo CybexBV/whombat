@@ -296,6 +296,11 @@ describe('a home’s push without a preview', () => {
       ['Whombat Home', homePushText().generic, '/home-192.png'],
       ['Whombat', pushText().backup, '/icon-192.png'],
     ]);
+    expect(w.shown.map((s) => s.options.badge)).toEqual([
+      '/home-badge-96.png',
+      '/home-badge-96.png',
+      '/badge-96.png',
+    ]);
     // The tap still opens the home by the code it came with.
     expect(w.shown[0]?.options.data).toEqual({ path: `/?push=backup&ref=r40&from=${linden}` });
   });

@@ -533,7 +533,7 @@ describe('a Whombat Home without a Whombat', () => {
     // One row, with its house, under Your homes; none among the Whombats.
     const section = screen.getByRole('region', { name: homesTitle });
     expect(within(section).getAllByRole('listitem')).toHaveLength(1);
-    expect(section.querySelector('.lucide-house')).toBeTruthy();
+    expect(section.querySelector('svg[data-logo="symbol"][data-product="home"]')).toBeTruthy();
     expect(rowOf('wb-linden')).toBeNull();
     // Its Settings are its own pages'.
     await user.click(screen.getByRole('button', { name: HOME_TEXT.settingsName('Linden Lane') }));

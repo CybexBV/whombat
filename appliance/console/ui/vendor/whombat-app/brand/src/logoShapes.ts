@@ -1,73 +1,32 @@
-/**
- * The Whombat logo as renderer-agnostic geometry, copied from the logo package in `assets/` (see
- * `assets/README.md` and docs/decisions/brand.md). Web (`./react`), mobile (react-native-svg) and the icon
- * export draw these shapes, so the mark is identical everywhere.
- *
- * - The symbol is the full face: ears with inner ears, eyes, nose and mouth cut out of one flat shape (an SVG
- *   mask, as in the package). At 32 px and below the small symbol replaces it: larger eyes and nose, no mouth
- *   or inner ears, and a single path (ears and head clockwise, eyes and nose counter-clockwise: holes under
- *   the nonzero fill rule), so it also works where masks don't (Android vector drawables).
- * - The lockup is the horizontal logo: the symbol at 1.25× and the outlined wordmark (Bricolage Grotesque
- *   ExtraBold, −3.5% tracking).
- *
- * Shapes keep the package's coordinates (a 120-unit face) under its `translate(-3 -8)`.
- */
-
-/** Symbol box (the package's `viewBox="0 0 114 90"`). */
-export const SYMBOL_WIDTH = 114;
-export const SYMBOL_HEIGHT = 90;
-/** Offset of the face inside the symbol box. */
-export const SYMBOL_TRANSFORM = 'translate(-3 -8)';
-
-/** Height (px) at and below which the small symbol is used (package rule). */
+/** The muzzle and the doorway share a curve. Both use a single even-odd path
+ * so the same holes work in a browser, React Native and Android vector drawables. */
+export type LogoProduct = 'whombat' | 'home';
+export const SYMBOL_WIDTH = 128;
+export const SYMBOL_HEIGHT = 92;
+export const SYMBOL_TRANSFORM = 'translate(-16 -10)';
 export const SMALL_SYMBOL_MAX = 32;
+const ARCH = 'C112 76 101 57 80 57C59 57 48 76 48 101C30 101 16 90 16 70Z';
+const HEAD =
+  'M16 70C16 60 20 47 27 38C19 27 21 14 26 12C31 10 43 12 51 21C69 15 91 15 109 21C117 12 129 10 134 12C139 14 141 27 133 38C140 47 144 60 144 70C144 90 130 101 112 101' +
+  ARCH;
+export const SYMBOL_PATH =
+  HEAD +
+  'M80 66C94 66 99 68 99 75C99 84 92 88 83 90V91Q86 96 92 93C95 91 98 95 95 98Q88 104 80 98Q72 104 65 98C62 95 65 91 68 93Q74 96 77 91V90C68 88 61 84 61 75C61 68 66 66 80 66ZM41.2 55a5.8 5.8 0 1 1 11.6 0a5.8 5.8 0 1 1 -11.6 0ZM107.2 55a5.8 5.8 0 1 1 11.6 0a5.8 5.8 0 1 1 -11.6 0Z';
+export const SYMBOL_SMALL_PATH =
+  HEAD +
+  'M80 66C94 66 99 68 99 75C99 84 90 90 80 90C70 90 61 84 61 75C61 68 66 66 80 66ZM39 54a7 7 0 1 1 14 0a7 7 0 1 1 -14 0ZM107 54a7 7 0 1 1 14 0a7 7 0 1 1 -14 0Z';
+const HOME =
+  'M16 61Q16 51 25 44L67 15Q80 6 93 15L105 23.3V17Q105 12 110 12H119Q124 12 124 17V36.4L135 44Q144 51 144 61V70C144 90 130 101 112 101' +
+  ARCH;
+export const HOME_SYMBOL_PATH =
+  HOME +
+  'M58 101C58 80 66 67 80 67C94 67 102 80 102 101ZM72 25h4q2 0 2 2v4q0 2 -2 2h-4q-2 0 -2 -2v-4q0 -2 2 -2ZM72 37h4q2 0 2 2v4q0 2 -2 2h-4q-2 0 -2 -2v-4q0 -2 2 -2ZM84 25h4q2 0 2 2v4q0 2 -2 2h-4q-2 0 -2 -2v-4q0 -2 2 -2ZM84 37h4q2 0 2 2v4q0 2 -2 2h-4q-2 0 -2 -2v-4q0 -2 2 -2ZM85 86a4 4 0 1 1 8 0a4 4 0 1 1 -8 0Z';
+export const HOME_SYMBOL_SMALL_PATH = `${HOME}M70 35a10 10 0 1 1 20 0a10 10 0 1 1 -20 0Z`;
 
-/** Head outline, clockwise. */
-const HEAD = 'M60 14 C94 14 117 32 117 60 C117 86 94 98 60 98 C26 98 3 86 3 60 C3 32 26 14 60 14Z';
-
-/** A circle as a path; `clockwise` on screen (y down) for fills, counter-clockwise for holes. */
-function circle(cx: number, cy: number, r: number, clockwise: boolean): string {
-  const s = clockwise ? 1 : 0;
-  return `M${cx - r} ${cy} A${r} ${r} 0 1 ${s} ${cx + r} ${cy} A${r} ${r} 0 1 ${s} ${cx - r} ${cy}Z`;
+export function symbolPath(product: LogoProduct, small: boolean): string {
+  if (product === 'home') return small ? HOME_SYMBOL_SMALL_PATH : HOME_SYMBOL_PATH;
+  return small ? SYMBOL_SMALL_PATH : SYMBOL_PATH;
 }
-
-/** The small symbol as one nonzero path (package `whombat-symbol-small`). */
-export const SYMBOL_SMALL_PATH = [
-  circle(25, 22, 14, true),
-  circle(95, 22, 14, true),
-  HEAD,
-  circle(33, 44, 7.5, false),
-  circle(87, 44, 7.5, false),
-  // The package's nose, reversed.
-  'M60 51 C43 51 35 53.17 35 65.48 C35 79.24 45 87.21 60 87.21 C75 87.21 85 79.24 85 65.48 C85 53.17 77 51 60 51Z',
-].join(' ');
-
-/** The full symbol's mask (package `whombat-symbol`), in paint order: white keeps, black cuts. */
-export const SYMBOL_MASK: readonly MaskShape[] = [
-  { kind: 'circle', cx: 25, cy: 22, r: 14, keep: true },
-  { kind: 'circle', cx: 95, cy: 22, r: 14, keep: true },
-  { kind: 'circle', cx: 26.5, cy: 21, r: 7, keep: false },
-  { kind: 'circle', cx: 93.5, cy: 21, r: 7, keep: false },
-  { kind: 'path', d: HEAD, keep: true },
-  { kind: 'circle', cx: 37, cy: 47, r: 5, keep: false },
-  { kind: 'circle', cx: 83, cy: 47, r: 5, keep: false },
-  {
-    kind: 'path',
-    d: 'M60 52 C74.28 52 81 53.74 81 63.59 C81 74.59 72.6 80.97 60 80.97 C47.4 80.97 39 74.59 39 63.59 C39 53.74 45.72 52 60 52Z',
-    keep: false,
-  },
-  {
-    kind: 'stroke',
-    d: 'M60 79.97 V85.97 M52 83.97 Q56 88.97 60 85.97 Q64 88.97 68 83.97',
-    width: 3,
-    keep: false,
-  },
-];
-
-export type MaskShape =
-  | { kind: 'circle'; cx: number; cy: number; r: number; keep: boolean }
-  | { kind: 'path'; d: string; keep: boolean }
-  | { kind: 'stroke'; d: string; width: number; keep: boolean };
 
 /** Outlined wordmark "Whombat", baseline at y = 0 (package `whombat-wordmark`). */
 export const WORDMARK_PATH =
@@ -76,7 +35,10 @@ export const WORDMARK_PATH =
 /** Horizontal logo box and the wordmark's place in it (package `whombat-logo-horizontal`). */
 export const LOCKUP_WIDTH = 582.8;
 export const LOCKUP_HEIGHT = 112.5;
-export const LOCKUP_SYMBOL_SCALE = 1.25;
+export const HOME_LOCKUP_WIDTH = 854.3;
+export const HOME_WORD_PATH =
+  'M4813 700V40H4975V700ZM4418 700V40H4580V700ZM4539 436V300H4898V436ZM5262 714Q5186 714 5127 683.5Q5068 653 5035 591.5Q5002 530 5002 437Q5002 340 5036.5 278.5Q5071 217 5130.5 187.5Q5190 158 5265 158Q5343 158 5401.5 188.5Q5460 219 5492.5 280.5Q5525 342 5525 436Q5525 533 5490.5 594.5Q5456 656 5396.5 685.0Q5337 714 5262 714ZM5266 595Q5297 595 5318 577.5Q5339 560 5350 526.0Q5361 492 5361 445Q5361 393 5349 357.5Q5337 322 5314.5 303.0Q5292 284 5260 284Q5230 284 5209 301.5Q5188 319 5177 353.0Q5166 387 5166 435Q5166 511 5192.5 553.0Q5219 595 5266 595ZM5548 700V407V172H5685V387H5693Q5700 303 5720.5 253.0Q5741 203 5775.5 180.5Q5810 158 5858 158Q5908 158 5939 182.5Q5970 207 5985 257.5Q6000 308 5999 387H6007Q6014 304 6036 254.0Q6058 204 6094 181.0Q6130 158 6179 158Q6220 158 6250 173.0Q6280 188 6300.5 218.0Q6321 248 6331 293.5Q6341 339 6341 400V700H6179V414Q6179 376 6172.5 350.5Q6166 325 6153 312.5Q6140 300 6120 300Q6094 300 6072 323.5Q6050 347 6036.5 394.0Q6023 441 6023 513V700H5865V410Q5865 372 5858.5 348.0Q5852 324 5838.5 312.0Q5825 300 5805 300Q5780 300 5758.5 320.5Q5737 341 5723.5 388.0Q5710 435 5710 513V700ZM6624 714Q6549 714 6498.5 692.5Q6448 671 6417 633.5Q6386 596 6372.5 548.0Q6359 500 6359 447Q6359 390 6373.5 338.0Q6388 286 6418.5 245.5Q6449 205 6497.5 181.5Q6546 158 6614 158Q6682 158 6730.5 181.5Q6779 205 6808 247.0Q6837 289 6845.5 344.0Q6854 399 6843 463L6460 469V381L6719 376L6698 427Q6704 381 6696.5 349.5Q6689 318 6669 301.5Q6649 285 6614 285Q6577 285 6555 304.0Q6533 323 6524 357.5Q6515 392 6515 439Q6515 520 6542 557.0Q6569 594 6625 594Q6649 594 6665 588.0Q6681 582 6691 570.5Q6701 559 6705 542.5Q6709 526 6708 505L6856 513Q6859 546 6849.5 581.0Q6840 616 6814 646.0Q6788 676 6741.5 695.0Q6695 714 6624 714Z';
+export const LOCKUP_SYMBOL_SCALE = 1.15;
 export const LOCKUP_WORDMARK_TRANSFORM = 'translate(167.3 95)';
 
 export type LogoVariant = 'symbol' | 'lockup';
@@ -96,66 +58,51 @@ const el = (tag: LogoTag, attrs: LogoNode['attrs'] = {}, children: LogoNode[] = 
 });
 
 export interface LogoOptions {
+  product?: LogoProduct;
   variant?: LogoVariant;
   /** Rendered height in px; decides the small symbol (≤ 32). */
   height: number;
   /** The one flat color (`brandColors.ink` / `.paper`, the `logo` theme token, or `currentColor`). */
   color: string;
-  /** Unique id prefix for the full symbol's mask (several logos can share a document). */
-  idPrefix?: string;
 }
 
 /** Size of a logo drawn `height` px tall. */
-export function logoSize(variant: LogoVariant, height: number): { width: number; height: number } {
-  const ratio = variant === 'lockup' ? LOCKUP_WIDTH / LOCKUP_HEIGHT : SYMBOL_WIDTH / SYMBOL_HEIGHT;
+export function logoSize(
+  variant: LogoVariant,
+  height: number,
+  product: LogoProduct = 'whombat',
+): { width: number; height: number } {
+  const lockupWidth = product === 'home' ? HOME_LOCKUP_WIDTH : LOCKUP_WIDTH;
+  const ratio = variant === 'lockup' ? lockupWidth / LOCKUP_HEIGHT : SYMBOL_WIDTH / SYMBOL_HEIGHT;
   return { width: Math.round(height * ratio * 100) / 100, height };
 }
 
 /** Whether a symbol drawn `height` px tall uses the small variant. In the lockup the symbol is the full height. */
 export const isSmallSymbol = (height: number): boolean => height <= SMALL_SYMBOL_MAX;
 
-function symbolNodes(small: boolean, color: string, maskId: string): LogoNode[] {
-  if (small) return [el('path', { d: SYMBOL_SMALL_PATH, fill: color })];
-  const shapes = SYMBOL_MASK.map((s) => {
-    const fill = s.keep ? '#fff' : '#000';
-    if (s.kind === 'circle') return el('circle', { cx: s.cx, cy: s.cy, r: s.r, fill });
-    if (s.kind === 'path') return el('path', { d: s.d, fill });
-    return el('path', {
-      d: s.d,
-      fill: 'none',
-      stroke: fill,
-      strokeWidth: s.width,
-      strokeLinecap: 'round',
-      strokeLinejoin: 'round',
-    });
+/** The symbol and outlined name, aligned to the same baseline in both products. */
+export function buildLogo({ product = 'whombat', variant = 'symbol', height, color }: LogoOptions): LogoNode {
+  const { width } = logoSize(variant, height, product);
+  const mark = el('path', {
+    transform: SYMBOL_TRANSFORM,
+    d: symbolPath(product, isSmallSymbol(height)),
+    fillRule: 'evenodd',
+    fill: color,
   });
-  const box = { x: -10, y: -10, width: 140, height: 120 };
-  return [
-    el('mask', { id: maskId, maskUnits: 'userSpaceOnUse', ...box }, shapes),
-    el('rect', { ...box, fill: color, mask: `url(#${maskId})` }),
-  ];
-}
-
-/** The logo as a node tree: root `<svg>` with its viewBox, width and height. */
-export function buildLogo({
-  variant = 'symbol',
-  height,
-  color,
-  idPrefix = 'whombat-logo',
-}: LogoOptions): LogoNode {
-  const { width } = logoSize(variant, height);
-  const face = el(
-    'g',
-    { transform: SYMBOL_TRANSFORM },
-    symbolNodes(isSmallSymbol(height), color, `${idPrefix}-mask`),
+  if (variant === 'symbol')
+    return el('svg', { viewBox: `0 0 ${SYMBOL_WIDTH} ${SYMBOL_HEIGHT}`, width, height }, [mark]);
+  const home = product === 'home';
+  return el(
+    'svg',
+    { viewBox: `0 0 ${home ? HOME_LOCKUP_WIDTH : LOCKUP_WIDTH} ${LOCKUP_HEIGHT}`, width, height },
+    [
+      el('g', { transform: `translate(0 3.35) scale(${LOCKUP_SYMBOL_SCALE})` }, [mark]),
+      el('path', { d: WORDMARK_PATH, transform: LOCKUP_WORDMARK_TRANSFORM, fill: color }),
+      ...(home
+        ? [el('path', { d: HOME_WORD_PATH, transform: 'translate(168.5 25) scale(0.1)', fill: color })]
+        : []),
+    ],
   );
-  if (variant === 'symbol') {
-    return el('svg', { viewBox: `0 0 ${SYMBOL_WIDTH} ${SYMBOL_HEIGHT}`, width, height }, [face]);
-  }
-  return el('svg', { viewBox: `0 0 ${LOCKUP_WIDTH} ${LOCKUP_HEIGHT}`, width, height }, [
-    el('g', { transform: `scale(${LOCKUP_SYMBOL_SCALE})` }, [face]),
-    el('path', { d: WORDMARK_PATH, transform: LOCKUP_WORDMARK_TRANSFORM, fill: color }),
-  ]);
 }
 
 const kebab = (name: string) =>

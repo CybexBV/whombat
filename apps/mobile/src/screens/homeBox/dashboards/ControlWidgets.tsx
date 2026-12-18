@@ -63,7 +63,6 @@ import {
 } from '../../../ui/icons';
 import { Sheet, SheetScrollView } from '../../../ui/sheet';
 import { Touchable } from '../../../ui/Touchable';
-import { hitSlopFor } from '../../../ui/touchTarget';
 import type { DashCtx } from './sections';
 
 const STROKE = 1.8;
@@ -492,7 +491,7 @@ function AlertsCard({
       accessibilityRole="button"
       accessibilityLabel={w.rules}
       onPress={() => setOpen('rules')}
-      hitSlop={hitSlopFor(28)}
+      style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' }}
       feedback="fade"
     >
       <Text size={13} weight={600} color={theme.colors.brand}>
@@ -596,24 +595,27 @@ function PowerCard({
       accessibilityRole="button"
       accessibilityLabel={v.chipSpoken}
       onPress={() => setOpen('filter')}
-      hitSlop={hitSlopFor(28)}
+      style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' }}
       feedback="wash"
       ringRadius={9}
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 5,
-        paddingHorizontal: 8,
-        paddingVertical: 4,
-        borderWidth: 1,
-        borderColor: theme.colors.line,
-        borderRadius: 9,
-      }}
     >
-      <ListFilter size={15} color={theme.colors.mut} strokeWidth={STROKE} />
-      <Text size={13} color={theme.colors.mut}>
-        {v.chip}
-      </Text>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 5,
+          paddingHorizontal: 8,
+          paddingVertical: 4,
+          borderWidth: 1,
+          borderColor: theme.colors.line,
+          borderRadius: 9,
+        }}
+      >
+        <ListFilter size={15} color={theme.colors.mut} strokeWidth={STROKE} />
+        <Text size={13} color={theme.colors.mut}>
+          {v.chip}
+        </Text>
+      </View>
     </Touchable>
   );
   return (
