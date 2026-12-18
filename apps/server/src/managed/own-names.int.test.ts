@@ -127,6 +127,13 @@ let owner: TestSessionClient;
 let atOld = '';
 let atMoved = '';
 
+/** `days` before the leaving host stops. */
+function daysBeforeLeaving(days: number): Date {
+  const until = own().leaving()?.until;
+  if (!until) throw new Error('nothing leaving');
+  return new Date(until.getTime() - days * 86_400_000);
+}
+
 /** A box passkey made by the owner's session at `host`. */
 async function register(host: string): Promise<string> {
   const session = await m.client(ownerId, { transport: door(host) });
@@ -227,6 +234,13 @@ describe('the move to whombat.app', () => {
       ownAddress: { host: MOVED, leaving: { host: OLD, url: `https://${OLD}/` } },
     });
   });
+
+  it('warns 3 days before the old host stops while a device has passkeys only there', async () => {
+    const items = await ownAddressItems(own(), daysBeforeLeaving(1), m.runtime.trust.boxPasskeys);
+    expect(items.map((i) => i.ref.id)).toEqual(
+      expect.arrayContaining([`own_address.moved:${MOVED}`, `own_address.leaving:${OLD}`]),
+    );
+  });
 });
 
 describe('box passkeys at two hosts', () => {
@@ -297,17 +311,12 @@ describe('certificates for whombat.app', () => {
 });
 
 describe('when the old host stops', () => {
-  it('warns 3 days before while a device has passkeys only there', async () => {
-    const until = own().leaving()?.until;
-    if (!until) throw new Error('nothing leaving');
-    const items = await ownAddressItems(
-      own(),
-      new Date(until.getTime() - 86_400_000),
-      m.runtime.trust.boxPasskeys,
+  it('no longer warns once that device has a passkey at the current host', async () => {
+    const items = (await ownAddressItems(own(), daysBeforeLeaving(1), m.runtime.trust.boxPasskeys)).map(
+      (i) => i.ref.id,
     );
-    expect(items.map((i) => i.ref.id)).toEqual(
-      expect.arrayContaining([`own_address.moved:${MOVED}`, `own_address.leaving:${OLD}`]),
-    );
+    expect(items).toContain(`own_address.moved:${MOVED}`);
+    expect(items).not.toContain(`own_address.leaving:${OLD}`);
   });
 
   it('stops answering there, removes its passkeys and declares the smaller set', async () => {
