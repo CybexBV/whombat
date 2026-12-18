@@ -1,10 +1,9 @@
 /**
- * A Home box's own pages on the phone (docs/decisions/home.md): every way of opening a Home box, or adding one, comes
- * here, as a Home box works on its own and no Whombat frames it. Add a Whombat Home, the Home box's Home page with its
- * rooms, devices and automations, its dashboards, its Settings and People, in a navigator of their own. Each opens the Home box by its
- * own ways first: on the home network, or through its own Link at its own address; one of the person's Whombats is the
- * last way, when the place that opened the pages holds them (`whombats`). Back from the first page goes to where they
- * came from (a Whombat, Your Whombats, or the first screen).
+ * A Home box's own pages on the phone (docs/decisions/home.md), the Home app's whole navigator: Add a Whombat Home, a
+ * Home box's Home page with its rooms, devices and automations, its dashboards, its Settings and People. Each opens the
+ * Home box by its own ways: on the home network, or through its own Link at its own address. No Whombat is under these
+ * pages and none is asked: they stand on the Home box's own session (`HomeBoxScope`) and a burrow of the person alone
+ * for their name, the clock and the time zone. Back from the first page goes to the Home app's first screen.
  */
 import {
   createNavigationContainerRef,
@@ -14,7 +13,6 @@ import {
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { WhombatClientProvider } from '@whombat/client/react';
 import * as Notifications from 'expo-notifications';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler } from 'react-native';
@@ -34,7 +32,7 @@ import {
 } from './dashboardScreens';
 import { type HomeDevice, HomeDeviceContext } from './device';
 import { HomeLanguageProvider } from './homeLanguage';
-import { type HomeOnlyStart, homeOnlyBurrow, homeOnlyRoutes, noWhombatClient } from './homeOnly';
+import { type HomeOnlyStart, homeOnlyBurrow, homeOnlyRoutes } from './homeOnly';
 import { HomeChatHost } from './questionHost';
 import {
   HomeAlertScreen,
@@ -69,14 +67,14 @@ export function HomeOnlyRoot({
   start: HomeOnlyStart;
   /** This phone's key for Home and its own list of Home boxes. */
   device: HomeDevice;
-  /** The person's Whombat account, to add a Home box's own Link to it; null on a phone with no account. */
+  /** The person's Whombat account, to add a Home box's own Link to it; null on a phone signed in to none. */
   account: HomeAccount | null;
   /** The person's name, the one they give a Home box when they join. */
   name: string;
-  /** Leaves the Home-only pages. */
+  /** Leaves the home's pages, for the Home app's first screen. */
   onBack: () => void;
 }) {
-  // Leaving the home's pages: the next start is the Whombat used last, or the list.
+  // Leaving the home's pages: the next start is the Home app's first screen.
   const onBackRef = useRef(onBack);
   onBackRef.current = onBack;
   const [leave] = useState(() => () => {
@@ -88,7 +86,6 @@ export function HomeOnlyRoot({
   const [queryClient] = useState(
     () => new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 15_000 } } }),
   );
-  const [client] = useState(noWhombatClient);
   const [navRef] = useState(() => createNavigationContainerRef<RootStackParamList>());
   const burrow = useMemo(() => homeOnlyBurrow({ name, locale: rawLocale }), [name, rawLocale]);
   const [initialState] = useState(() => {
@@ -122,59 +119,57 @@ export function HomeOnlyRoot({
     return () => sub.remove();
   }, [navRef, leave]);
 
-  // The pages have their own client and language. Only the private Chat picker can reach open Whombats.
+  // The pages have their own query cache and language, and no Whombat client: nothing here waits for a Whombat.
   return (
     <HomeChatHost>
       <HomeLanguageProvider>
         <QueryClientProvider client={queryClient}>
-          <WhombatClientProvider client={client} connect={false}>
-            <BurrowContextsProvider value={burrow}>
-              <HomeDeviceContext.Provider value={device}>
-                {/* No Whombat's tabs are under these pages: the shade is read and the app icon counted here. */}
-                <ElsewhereBridge />
-                <IconBadge />
-                <HomeAccountContext.Provider value={account}>
-                  <NavigationContainer ref={navRef} theme={navTheme} initialState={initialState}>
-                    <Stack.Navigator
-                      screenOptions={{
-                        headerShown: false,
-                        contentStyle: { backgroundColor: theme.colors.bg },
-                        animation: 'slide_from_right',
-                      }}
-                    >
-                      <Stack.Screen name="HomeBoxAdd" component={HomeBoxAddScreen} />
-                      <Stack.Screen name="HomeBox" component={HomeBoxScreen} />
-                      <Stack.Screen name="HomeBoxSettings" component={HomeBoxSettingsScreen} />
-                      <Stack.Screen name="HomeAlert" component={HomeAlertScreen} />
-                      <Stack.Screen name="HomeBoxPeople" component={HomeBoxPeopleScreen} />
-                      <Stack.Screen name="HomeBoxHandover" component={HomeBoxHandoverScreen} />
-                      <Stack.Screen name="HomeBoxWorkflows" component={HomeBoxWorkflowsScreen} />
-                      <Stack.Screen name="HomeBoxAssistance" component={HomeBoxAssistanceScreen} />
-                      <Stack.Screen name="Account" component={AccountScreen} />
-                      <Stack.Screen name="HomeBoxMigrate" component={HomeBoxMigrateScreen} />
-                      <Stack.Screen name="HomeBoxChannels" component={HomeBoxChannelsScreen} />
-                      <Stack.Screen name="HomeRoom" component={HomeRoomScreen} />
-                      <Stack.Screen name="HomeDevice" component={HomeDeviceScreen} />
-                      <Stack.Screen name="HomeRule" component={HomeRuleScreen} />
-                      <Stack.Screen name="HomeRuleEdit" component={HomeRuleEditScreen} />
-                      <Stack.Screen name="HomeSceneEdit" component={HomeSceneEditScreen} />
-                      <Stack.Screen name="HomeSwitchOver" component={HomeSwitchOverScreen} />
-                      <Stack.Screen name="HomeBringIn" component={HomeBringInScreen} />
-                      <Stack.Screen name="HomeMapping" component={HomeMappingScreen} />
-                      {/* A Home box's dashboards (Home API 2.14): Manage, one dashboard and its editor. */}
-                      <Stack.Screen name="HomeBoxDashboards" component={HomeBoxDashboardsScreen} />
-                      <Stack.Screen name="HomeBoxDashboard" component={HomeBoxDashboardScreen} />
-                      <Stack.Screen name="HomeBoxDashboardEdit" component={HomeBoxDashboardEditScreen} />
-                      {/* The pages' way out when nothing is under them (a Whombat's tabs, inside a Whombat). */}
-                      <Stack.Screen name="Tabs">{() => <Leave onBack={leave} />}</Stack.Screen>
-                    </Stack.Navigator>
-                    {/* What Bring in and Set up Compare say when they're done. */}
-                    <ToastHost />
-                  </NavigationContainer>
-                </HomeAccountContext.Provider>
-              </HomeDeviceContext.Provider>
-            </BurrowContextsProvider>
-          </WhombatClientProvider>
+          <BurrowContextsProvider value={burrow}>
+            <HomeDeviceContext.Provider value={device}>
+              {/* No Whombat's tabs are under these pages: the shade is read and the app icon counted here. */}
+              <ElsewhereBridge />
+              <IconBadge />
+              <HomeAccountContext.Provider value={account}>
+                <NavigationContainer ref={navRef} theme={navTheme} initialState={initialState}>
+                  <Stack.Navigator
+                    screenOptions={{
+                      headerShown: false,
+                      contentStyle: { backgroundColor: theme.colors.bg },
+                      animation: 'slide_from_right',
+                    }}
+                  >
+                    <Stack.Screen name="HomeBoxAdd" component={HomeBoxAddScreen} />
+                    <Stack.Screen name="HomeBox" component={HomeBoxScreen} />
+                    <Stack.Screen name="HomeBoxSettings" component={HomeBoxSettingsScreen} />
+                    <Stack.Screen name="HomeAlert" component={HomeAlertScreen} />
+                    <Stack.Screen name="HomeBoxPeople" component={HomeBoxPeopleScreen} />
+                    <Stack.Screen name="HomeBoxHandover" component={HomeBoxHandoverScreen} />
+                    <Stack.Screen name="HomeBoxWorkflows" component={HomeBoxWorkflowsScreen} />
+                    <Stack.Screen name="HomeBoxAssistance" component={HomeBoxAssistanceScreen} />
+                    <Stack.Screen name="Account" component={AccountScreen} />
+                    <Stack.Screen name="HomeBoxMigrate" component={HomeBoxMigrateScreen} />
+                    <Stack.Screen name="HomeBoxChannels" component={HomeBoxChannelsScreen} />
+                    <Stack.Screen name="HomeRoom" component={HomeRoomScreen} />
+                    <Stack.Screen name="HomeDevice" component={HomeDeviceScreen} />
+                    <Stack.Screen name="HomeRule" component={HomeRuleScreen} />
+                    <Stack.Screen name="HomeRuleEdit" component={HomeRuleEditScreen} />
+                    <Stack.Screen name="HomeSceneEdit" component={HomeSceneEditScreen} />
+                    <Stack.Screen name="HomeSwitchOver" component={HomeSwitchOverScreen} />
+                    <Stack.Screen name="HomeBringIn" component={HomeBringInScreen} />
+                    <Stack.Screen name="HomeMapping" component={HomeMappingScreen} />
+                    {/* A Home box's dashboards (Home API 2.14): Manage, one dashboard and its editor. */}
+                    <Stack.Screen name="HomeBoxDashboards" component={HomeBoxDashboardsScreen} />
+                    <Stack.Screen name="HomeBoxDashboard" component={HomeBoxDashboardScreen} />
+                    <Stack.Screen name="HomeBoxDashboardEdit" component={HomeBoxDashboardEditScreen} />
+                    {/* The pages' way out when a page goes to the tabs, which the Home app hasn't got. */}
+                    <Stack.Screen name="Tabs">{() => <Leave onBack={leave} />}</Stack.Screen>
+                  </Stack.Navigator>
+                  {/* What Bring in and Set up Compare say when they're done. */}
+                  <ToastHost />
+                </NavigationContainer>
+              </HomeAccountContext.Provider>
+            </HomeDeviceContext.Provider>
+          </BurrowContextsProvider>
         </QueryClientProvider>
       </HomeLanguageProvider>
     </HomeChatHost>
