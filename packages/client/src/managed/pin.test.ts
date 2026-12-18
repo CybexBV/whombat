@@ -2,7 +2,7 @@
  * The identity pin (MA-24, AP-63…AP-69): the registry never lets anything but a claim change a pin, the directory is
  * only compared with it, and links and kits name the identity a device may pin — tested as a directory that lies.
  */
-import { localLinkFor } from '@whombat/protocol/session';
+import { localLinkFor, parseLocalLink } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { parseApplianceLinkPath } from './links';
 import { phoneSignInLink } from './phone-handoff';
@@ -284,30 +284,32 @@ describe('a link pasted on “Set up this device”', () => {
     expect(parsePastedSetupLink(`  ${device}\n`, ui)).toMatchObject({ kind: 'device' });
   });
 
-  it('on a computer, opens only this page’s add-a-device link and a device link at the box’s own address', () => {
+  it('on a computer, opens only this page: its add-a-device link, or a device link as its own /add-device link', () => {
     expect(computerSetupLinkTarget(` ${add} `, ui)).toBe(add);
     // The app's own form of the same link opens here, never as `whombat:`.
     expect(computerSetupLinkTarget(addDeviceAppLink('dev_1', REAL), ui)).toBe(add);
-    expect(computerSetupLinkTarget(device, ui)).toBe(device);
-    expect(new URL(computerSetupLinkTarget(device, ui) as string).host).toBe('quiet-otter-lamp.whombat.app');
-    // A page that only names the own address opens the own address, not itself.
+    // A device link opens here, by its PeerId, with the same fragment: the page reaches the box through the relay.
+    const here = `${ui[0]}/add-device${device.slice(device.indexOf('#'))}`;
+    expect(computerSetupLinkTarget(device, ui)).toBe(here);
+    expect(parseLocalLink(here)).toMatchObject({ kind: 'device', appliance: REAL, secret: SECRET });
+    // A link on another page still opens only this one.
     const elsewhere = device.replace('https://quiet-otter-lamp.whombat.app', 'https://evil.example.com');
     expect(parsePastedSetupLink(elsewhere, ui)).toMatchObject({ kind: 'device' });
-    expect(new URL(computerSetupLinkTarget(elsewhere, ui) as string).host).toBe(
-      'quiet-otter-lamp.whombat.app',
-    );
-    // A link with only the local network's way names an address this page can't check: refused.
+    expect(new URL(computerSetupLinkTarget(elsewhere, ui) as string).origin).toBe(ui[0]);
+    // A link with only the local network's way opens here too: the PeerId is enough to reach the box.
     const lanOnly = localLinkFor({
       kind: 'device',
       appliance: REAL,
       secret: SECRET,
       routes: [{ way: 'lan', web: 'http://10.100.0.5:4480/', socket: 'ws://10.100.0.5:4480/v1/direct' }],
     });
-    expect(parsePastedSetupLink(lanOnly, ui)).toMatchObject({ kind: 'device' });
-    expect(computerSetupLinkTarget(lanOnly, ui)).toBeNull();
+    expect(computerSetupLinkTarget(lanOnly, ui)).toBe(
+      `${ui[0]}/add-device${lanOnly.slice(lanOnly.indexOf('#'))}`,
+    );
     // A phone's sign-in code is for a phone.
     expect(computerSetupLinkTarget(phone, ui)).toBeNull();
     expect(computerSetupLinkTarget('hello', ui)).toBeNull();
+    expect(computerSetupLinkTarget(device, [])).toBeNull();
   });
 
   it('refuses what doesn’t set up a device of your own', () => {
