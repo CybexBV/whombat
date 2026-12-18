@@ -40,7 +40,7 @@ export type PasskeyRefusalKind =
   | 'unknown';
 
 /** Closed set describing how the session reached the box. */
-export type PasskeyRefusalRoute = 'lan' | 'tailscale' | 'door' | 'relay' | 'unknown';
+export type PasskeyRefusalRoute = 'lan' | 'tailscale' | 'door' | 'open' | 'relay' | 'unknown';
 
 /** All box session operations that perform a passkey ceremony. */
 export const PASSKEY_CEREMONY_OPS = [
@@ -167,7 +167,8 @@ export function classifyPasskeyRoute(transport: SessionTransport | undefined): P
     case 'tailscale':
       return 'tailscale';
     case 'door':
-      return 'door';
+      // A visitor that came through the relay by the box's PeerId runs under the door's rules, but is counted apart.
+      return transport.door === 'open' ? 'open' : 'door';
   }
 }
 
