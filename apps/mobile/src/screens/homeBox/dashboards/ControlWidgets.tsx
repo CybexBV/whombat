@@ -494,6 +494,7 @@ function AlertsCard({
       onPress={() => setOpen('rules')}
       hitSlop={hitSlopFor(28)}
       feedback="fade"
+      style={{ minHeight: 28, justifyContent: 'center' }}
     >
       <Text size={13} weight={600} color={theme.colors.brand}>
         {w.rules}
@@ -596,7 +597,8 @@ function PowerCard({
       accessibilityRole="button"
       accessibilityLabel={v.chipSpoken}
       onPress={() => setOpen('filter')}
-      hitSlop={hitSlopFor(28)}
+      // The chip is about 26dp tall (a 13pt line, 4dp padding, the border): 10dp above and below reach 44dp.
+      hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
       feedback="wash"
       ringRadius={9}
       style={{
