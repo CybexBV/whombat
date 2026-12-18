@@ -10,6 +10,9 @@
  * after it, a pending light on the next results read, an old reading on the next room read. Times run on a Home clock of
  * its own, so a late reply reads 25 seconds later even under a frozen test clock. The two Good night reads follow the
  * Home controller's room replay (`room-replay.json`, `pending` then `late`).
+ *
+ * `clock` is what Home API 2.45's pages say of Home's calendar clock: `untrusted` while it isn't set (the room's ends
+ * then read as the time left). Without it the pages leave it out, as a box below 2.45 does.
  */
 import {
   HOME_TARGETS_MINOR,
@@ -18,6 +21,7 @@ import {
   type LightResult,
   type LightsOffOutput,
   type LogicalTarget,
+  type TargetClock,
   type TargetDecision,
   type TargetHold,
   type TargetIntent,
@@ -128,7 +132,11 @@ export interface FakeRoomPilot {
 const command = (value: string) => `command-${value.replace('.', '-')}`;
 const iso = (ms: number) => new Date(ms).toISOString();
 
-export function createFakeRoomPilot(options: { scenario: FakeRoomScenario; now: () => Date }): FakeRoomPilot {
+export function createFakeRoomPilot(options: {
+  scenario: FakeRoomScenario;
+  now: () => Date;
+  clock?: TargetClock;
+}): FakeRoomPilot {
   const { scenario } = options;
   // Home's own clock: the test's clock plus what the script let pass.
   let skew = 0;
@@ -382,6 +390,7 @@ export function createFakeRoomPilot(options: { scenario: FakeRoomScenario; now: 
       permissions: permissions(role, room === FAKE_PILOT_ROOM || room === undefined ? 'pilot' : 'existing'),
       at: iso(now),
       expires: iso(now + 15_000),
+      ...(options.clock && { clock: options.clock }),
       targets,
       next: null,
     };

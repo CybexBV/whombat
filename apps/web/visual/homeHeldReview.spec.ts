@@ -1,0 +1,538 @@
+/**
+ * Home's review of a control Home's one engine held (Home API 2.45, docs/contracts/home-targets.md “Native control”),
+ * and the room's notice while Home's clock isn't set, drawn by the web's own Home components in fixture mode, in both
+ * themes, at the desktop's 1440 and a phone's 390, then at 320 with text at 200 %. Teo, a member, on the design's
+ * evening (12 December, 22:01:30 in Amsterdam). The made-up Home box's stories (`whombat:fixture-home-held` = `another`,
+ * `whombat:fixture-home-clock` = `untrusted`, `fakeHeldControl.ts`): another resident chose the kitchen's Ceiling, its
+ * Garden blind and the living room's Front blind until 22:15, and Home proposes 30 minutes from the minute.
+ *
+ * - A held light: the Ceiling's switch sends nothing and Home's review opens with the other choice's end, the proposed
+ *   one, Cancel and Turn off. Turn off sends it once and the switch follows the light.
+ * - A held blind: the Garden blind's slider and its Stop open the same review. Cancel and Escape leave the other choice,
+ *   say so under the value and give focus back; Change moves the blind.
+ * - Home's clock isn't set: the living room says so above the room, and its ends and a held review's read as the time
+ *   left, never a time of day.
+ *
+ * The review sheet is compared with the room design's review (docs/design-handoff/home-room/index.html,
+ * `screen=review`), whose Turn off is the same button, and the clock notice with the design's owner-pause notice
+ * (`state=paused`), which it shares: sizes, places, type and surfaces, as homeRoom.spec.ts compares the room. Each state
+ * also checks Home's words and ends, exactly the right controls, 44px targets (48 on a phone) and that nothing is cut
+ * off or sticks out. There are no baselines: with `HOME_HELD_SHOTS=<folder>` each state is saved there as a picture.
+ */
+import { existsSync, mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type { Locator, Page, TestInfo } from '@playwright/test';
+import { homeBoxWords } from '@whombat/client/home-box';
+import { homeRoomWords } from '@whombat/client/home-box-app';
+import { REPO_ROOT } from '@whombat/visual-tools';
+import { expect, settle, THEMES, type Theme, test } from './support/harness';
+
+const SHOTS = process.env.HOME_HELD_SHOTS ? resolve(process.env.HOME_HELD_SHOTS) : null;
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+
+const MOCK_FILE = resolve(REPO_ROOT, 'docs/design-handoff/home-room/index.html');
+const HAS_MOCK = existsSync(MOCK_FILE);
+const BOX = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
+const KITCHEN = `/homebox/${BOX}/rooms/kitchen`;
+const LIVING_ROOM = `/homebox/${BOX}/rooms/living-room`;
+// The room design's evening, Europe/Amsterdam: the other choice ends at 22:15, Home proposes 22:31.
+const NOW = new Date('2026-12-12T21:01:30Z');
+const OTHER_END = '22:15';
+const PROPOSED_END = '22:31';
+const TIME_OF_DAY = /\b\d{1,2}[:.]\d{2}\b/;
+
+const w = homeRoomWords('en');
+const W = homeBoxWords('en');
+/** An end as Home's review says it while Home's clock isn't set: “In 14 minutes”. */
+const fromNow = (minutes: number) => w.end.fromNow.replace('{left}', w.end.left(minutes, { count: minutes }));
+
+// The fixture keys of apps/web/src/app/homeBoxAppFixtures.ts.
+const HELD = { 'whombat:fixture-home-held': 'another' };
+const CLOCK_UNSET = { 'whombat:fixture-home-clock': 'untrusted', 'whombat:fixture-home-room': 'wall' };
+
+type Prop =
+  | 'width'
+  | 'height'
+  | 'left'
+  | 'top'
+  | 'bottom'
+  | 'font-size'
+  | 'font-weight'
+  | 'color'
+  | 'background-color'
+  | 'border-top-color'
+  | 'border-top-left-radius'
+  | 'padding-top'
+  | 'padding-left';
+
+type Probe = readonly [label: string, mock: string, app: string, props: readonly Prop[]];
+
+const BOX_SIZE: readonly Prop[] = ['width', 'height'];
+const TYPE: readonly Prop[] = ['font-size', 'font-weight', 'color'];
+const SURFACE: readonly Prop[] = ['background-color', 'border-top-color', 'border-top-left-radius'];
+
+async function read(page: Page, selector: string, props: readonly Prop[]) {
+  const found = page.locator(selector).first();
+  await found.waitFor({ state: 'attached', timeout: 10_000 });
+  return found.evaluate((el, props) => {
+    const cs = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    const out: Record<string, string | number> = {};
+    for (const p of props) {
+      if (p === 'width') out[p] = r.width;
+      else if (p === 'height') out[p] = r.height;
+      else if (p === 'left') out[p] = r.left;
+      else if (p === 'top') out[p] = r.top;
+      else if (p === 'bottom') out[p] = r.bottom;
+      else out[p] = cs.getPropertyValue(p);
+    }
+    return out;
+  }, props);
+}
+
+/** Sizes and type within a pixel; places from the page's title down (`offset`), as homeRoom.spec.ts compares them. */
+async function compare(mock: Page, app: Page, probes: readonly Probe[], offset = { mock: 0, app: 0 }) {
+  for (const [label, inMock, inApp, props] of probes) {
+    const want = await read(mock, inMock, props);
+    const got = await read(app, inApp, props);
+    for (const p of props) {
+      let wanted = want[p];
+      let gotten = got[p];
+      if (p === 'top' && typeof wanted === 'number' && typeof gotten === 'number') {
+        wanted -= offset.mock;
+        gotten -= offset.app;
+      }
+      if (typeof wanted === 'number' && typeof gotten === 'number')
+        expect
+          .soft(Math.abs(gotten - wanted), `${label}: ${p} is ${gotten}, the mock's ${wanted}`)
+          .toBeLessThanOrEqual(1);
+      else expect.soft(gotten, `${label}: ${p}`).toBe(wanted);
+    }
+  }
+}
+
+const viewport = (width: number) => ({ width, height: width < 600 ? 844 : 900 });
+
+async function openMock(page: Page, query: string, theme: Theme, width: number) {
+  await page.setViewportSize(viewport(width));
+  await page.emulateMedia({ colorScheme: theme });
+  await page.goto(`${pathToFileURL(MOCK_FILE).href}?shot=1&theme=${theme}&${query}`);
+  await page.evaluate(() => document.fonts.ready);
+}
+
+/** The app in fixture mode as Teo, a member, with the made-up Home box's stories in `keys`. */
+async function openHome(
+  page: Page,
+  path: string,
+  theme: Theme,
+  width: number,
+  keys: Readonly<Record<string, string>>,
+) {
+  await page.setViewportSize(viewport(width));
+  await page.emulateMedia({ colorScheme: theme });
+  await page.addInitScript(
+    ([t, k]) => {
+      localStorage.setItem('whombat:theme', t);
+      localStorage.setItem('whombat:fixture-homeboxes', 'member');
+      for (const [key, value] of Object.entries(k)) localStorage.setItem(key, value);
+    },
+    [theme, keys] as const,
+  );
+  await page.clock.setFixedTime(NOW);
+  await page.goto(path);
+}
+
+async function openKitchen(page: Page, theme: Theme, width: number) {
+  await openHome(page, KITCHEN, theme, width, HELD);
+  await page.locator('[data-home-row="kitchen-ceiling"] [role="switch"]').waitFor();
+  await page.locator('[data-home-row="kitchen-blind"] [role="slider"]').waitFor();
+  await settle(page);
+}
+
+async function shot(page: Page, testInfo: TestInfo, name: string, fullPage = false) {
+  if (!SHOTS) return;
+  const path = resolve(SHOTS, `${name}.png`);
+  await page.screenshot({ path, fullPage, animations: 'disabled' });
+  await testInfo.attach(name, { path, contentType: 'image/png' });
+}
+
+/**
+ * What is cut off or sticks out inside `scope`: the part itself wider than the screen, words or a control past the
+ * part's sides, words wider or taller than the box that holds them (an ellipsis, a clipped line), and words or a control
+ * reaching past a box inside the part that hides what overflows it. Decoration (a knob, a drawing) isn't words.
+ */
+async function clipped(page: Page, scope: string): Promise<string[]> {
+  return page.evaluate((scope) => {
+    const root = document.querySelector<HTMLElement>(scope);
+    if (!root) return [`nothing matches ${scope}`];
+    const name = (el: Element) =>
+      `${el.tagName.toLowerCase()} “${(el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40)}”`;
+    const shown = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      // Words only a screen reader reads are clipped to a pixel on purpose.
+      return r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.clipPath === 'none';
+    };
+    const words = (el: Element) =>
+      [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim() !== '');
+    const hiding = ['hidden', 'clip', 'auto', 'scroll'];
+    const hides = (el: Element) => {
+      const cs = getComputedStyle(el);
+      return hiding.includes(cs.overflowX) || hiding.includes(cs.overflowY);
+    };
+    const out: string[] = [];
+    const box = root.getBoundingClientRect();
+    if (box.left < -0.5 || box.right > window.innerWidth + 0.5)
+      out.push(`${name(root)} is wider than the screen`);
+    for (const el of [root, ...root.querySelectorAll<HTMLElement>('*')]) {
+      if (el.closest('svg') || !shown(el)) continue;
+      const said = words(el);
+      if (!said && !el.matches('button, a[href], [role="switch"], [role="slider"]')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.left < box.left - 0.5 || r.right > box.right + 0.5)
+        out.push(`${name(el)} sticks out of ${scope}`);
+      if (said) {
+        const cs = getComputedStyle(el);
+        if (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1)
+          out.push(`${name(el)} is cut off at its side`);
+        if ((cs.overflowY === 'hidden' || cs.overflowY === 'clip') && el.scrollHeight > el.clientHeight + 1)
+          out.push(`${name(el)} is cut off below`);
+        if (cs.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth)
+          out.push(`${name(el)} ends in …`);
+      }
+      for (let up = el.parentElement; up && root.contains(up); up = up.parentElement) {
+        if (!hides(up)) continue;
+        const u = up.getBoundingClientRect();
+        if (
+          r.left < u.left - 0.5 ||
+          r.right > u.right + 0.5 ||
+          r.top < u.top - 0.5 ||
+          r.bottom > u.bottom + 0.5
+        ) {
+          out.push(`${name(el)} is cut off by ${name(up)}`);
+          break;
+        }
+      }
+    }
+    return out;
+  }, scope);
+}
+
+/** Each control's name in `scope`, in order: its label, else its words. */
+const controlNames = (scope: Locator) =>
+  scope
+    .locator('button, a[href], [role="switch"], [role="slider"]')
+    .evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') || (el.textContent ?? '').trim()));
+
+/** Controls in `scope` smaller than `least` px either way. */
+const smallTargets = (scope: Locator, least: number) =>
+  scope.locator('button, a[href]').evaluateAll(
+    (els, least) =>
+      els
+        .filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && (r.width < least || r.height < least);
+        })
+        .map((el) => el.getAttribute('aria-label') || (el.textContent ?? '').trim()),
+    least,
+  );
+
+/**
+ * Home's review as the person sees it: named after the change, Home's held words, the other choice's end and the
+ * proposed one, the hint, and only Close, Cancel and the change's own button, which isn't busy. Everything shows at once
+ * inside the screen without being cut off, every button is a touch target, and focus starts on its title.
+ */
+async function expectReview(
+  page: Page,
+  review: { title: string; action: string; ends: readonly [string, string]; hint: string },
+  width: number,
+) {
+  const dialog = page.getByRole('dialog', { name: review.title });
+  await expect(dialog).toBeVisible();
+  // The pointer that tapped the control may rest over the sheet: away from it, no button shows its hover.
+  await page.mouse.move(0, 0);
+  await settle(page);
+  await expect(dialog.getByRole('heading', { name: review.title })).toBeFocused();
+  await expect(dialog.locator('h2 + p')).toHaveText(w.review.held);
+  await expect(dialog.locator('dt')).toHaveText([w.review.resumes, w.review.after]);
+  await expect(dialog.locator('dd')).toHaveText([...review.ends]);
+  await expect(dialog.locator('dl + p')).toContainText(review.hint);
+  expect(await controlNames(dialog), 'the review’s controls').toEqual([
+    w.act.close,
+    w.act.cancel,
+    review.action,
+  ]);
+  await expect(dialog.getByRole('button', { name: review.action, exact: true })).toBeEnabled();
+  expect(await clipped(page, '[role="dialog"]'), 'nothing in the review is cut off').toEqual([]);
+  const fits = await dialog.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return {
+      whole: el.scrollHeight <= el.clientHeight + 1,
+      inside: r.top >= -0.5 && r.bottom <= window.innerHeight + 0.5,
+    };
+  });
+  expect(fits, 'the whole review shows at once, inside the screen').toEqual({ whole: true, inside: true });
+  expect(await smallTargets(dialog, width < 600 ? 48 : 44), 'touch targets').toEqual([]);
+  return dialog;
+}
+
+const REVIEW_PROBES: readonly Probe[] = [
+  ['sheet', 'dialog', '[role="dialog"]', ['width', 'left', ...SURFACE]],
+  [
+    'mark',
+    'dialog .sheet-body > .line > .mark',
+    '[role="dialog"] div:has(+ h2) > :first-child',
+    [...BOX_SIZE, 'background-color', 'color'],
+  ],
+  ['close', 'dialog .close', `[role="dialog"] [aria-label="${w.act.close}"]`, BOX_SIZE],
+  ['title', 'dialog h2', '[role="dialog"] h2', TYPE],
+  ['sub', 'dialog #sheet-sub', '[role="dialog"] h2 + p', ['font-size', 'color']],
+  ['ends', 'dialog dl', '[role="dialog"] dl', ['width', 'border-top-color', 'padding-top']],
+  ['an end’s name', 'dialog dt', '[role="dialog"] dt', ['font-size', 'color']],
+  ['an end', 'dialog dd', '[role="dialog"] dd', TYPE],
+  ['hint', 'dialog .hint', '[role="dialog"] dl + p', ['font-size', 'color']],
+  [
+    'Cancel',
+    'dialog .actions button:first-child',
+    '[role="dialog"] [data-sheet-actions] button:first-child',
+    [...BOX_SIZE, ...SURFACE],
+  ],
+  [
+    'Turn off',
+    'dialog .actions .primary',
+    '[role="dialog"] [data-sheet-actions] button:last-child',
+    [...BOX_SIZE, ...SURFACE, ...TYPE],
+  ],
+];
+
+const NOTICE_PROBES: readonly Probe[] = [
+  [
+    'notice',
+    'main .notice',
+    '[data-home-clock]',
+    [
+      'width',
+      'left',
+      'top',
+      'padding-top',
+      'padding-left',
+      'border-top-color',
+      'border-top-left-radius',
+      ...TYPE,
+    ],
+  ],
+];
+
+for (const theme of THEMES) {
+  for (const width of [1440, 390]) {
+    const at = `${width}-${theme}`;
+
+    test(`a held light opens Home’s review, and only Turn off sends it (${at})`, async ({
+      page,
+      context,
+    }, testInfo) => {
+      await openKitchen(page, theme, width);
+      const row = page.locator('[data-home-row="kitchen-ceiling"]');
+      const sw = row.getByRole('switch', { name: 'Ceiling' });
+      await expect(sw).toHaveAttribute('aria-checked', 'true');
+      await sw.click();
+      await expectReview(
+        page,
+        {
+          title: `${w.act.turnOff} · Ceiling`,
+          action: w.act.turnOff,
+          ends: [OTHER_END, PROPOSED_END],
+          hint: PROPOSED_END,
+        },
+        width,
+      );
+      // Nothing was sent: the light is still on behind the review.
+      await expect(sw).toHaveAttribute('aria-checked', 'true');
+      await shot(page, testInfo, `held-light-review-${at}`);
+      if (!HAS_MOCK)
+        testInfo.annotations.push({ type: 'note', description: 'no design reference here to compare' });
+      else {
+        const mock = await context.newPage();
+        await openMock(mock, 'screen=review&state=wall', theme, width);
+        await compare(
+          mock,
+          page,
+          width < 600
+            ? [...REVIEW_PROBES, ['sheet’s foot', 'dialog', '[role="dialog"]', ['bottom']]]
+            : REVIEW_PROBES,
+        );
+        await mock.close();
+      }
+
+      await page.getByRole('dialog').getByRole('button', { name: w.act.turnOff, exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      // Sent once: the switch follows the light when it reports off, and nothing says the choice was held.
+      await expect(sw).toHaveAttribute('aria-checked', 'false', { timeout: 10_000 });
+      await expect(row.getByText(W.control.held)).toHaveCount(0);
+      await settle(page);
+      expect(await clipped(page, '[data-home-row="kitchen-ceiling"]'), 'the row after the change').toEqual(
+        [],
+      );
+      await shot(page, testInfo, `held-light-confirmed-${at}`, true);
+    });
+
+    test(`a held blind: Cancel and Escape keep the other choice, Change moves it (${at})`, async ({
+      page,
+    }, testInfo) => {
+      await openKitchen(page, theme, width);
+      const row = page.locator('[data-home-row="kitchen-blind"]');
+      const slider = row.getByRole('slider');
+      const before = await slider.getAttribute('aria-valuenow');
+      const asked = String(Math.min(100, Number(before) + 10));
+      const review = {
+        title: `${w.act.change} · Garden blind`,
+        action: w.act.change,
+        ends: [OTHER_END, PROPOSED_END] as const,
+        hint: PROPOSED_END,
+      };
+
+      // Page Up asks ten steps more, as a let-go would: Home holds it and opens its review.
+      await slider.focus();
+      await page.keyboard.press('PageUp');
+      let dialog = await expectReview(page, review, width);
+      await shot(page, testInfo, `held-blind-review-${at}`);
+      await dialog.getByRole('button', { name: w.act.cancel, exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      // The other choice stands: the blind didn't move, the value says so, and focus is back on the slider.
+      await expect(slider).toHaveAttribute('aria-valuenow', String(before));
+      await expect(row.getByText(W.control.held)).toBeVisible();
+      await expect(slider).toBeFocused();
+      await settle(page);
+      expect(await clipped(page, '[data-home-row="kitchen-blind"]'), 'the row after Cancel').toEqual([]);
+      await shot(page, testInfo, `held-blind-cancelled-${at}`, true);
+
+      // Its Stop is held the same way; Escape leaves it as Cancel does.
+      const stop = row.locator('[data-home-control="stop"]');
+      await stop.click();
+      dialog = await expectReview(
+        page,
+        { ...review, title: `${w.act.stop} · Garden blind`, action: w.act.stop },
+        width,
+      );
+      await shot(page, testInfo, `held-blind-stop-review-${at}`);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(stop).toBeFocused();
+
+      await slider.focus();
+      await page.keyboard.press('PageUp');
+      dialog = await expectReview(page, review, width);
+      await dialog.getByRole('button', { name: w.act.change, exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      // Sent once: the blind moves there in steps and the slider follows what it reports.
+      await expect(slider).toHaveAttribute('aria-valuenow', asked, { timeout: 15_000 });
+      await expect(row.getByText(W.control.held)).toHaveCount(0);
+      await settle(page);
+      await shot(page, testInfo, `held-blind-confirmed-${at}`, true);
+    });
+
+    test(`Home’s clock isn’t set: the room says so, and ends read as time left (${at})`, async ({
+      page,
+      context,
+    }, testInfo) => {
+      await openHome(page, LIVING_ROOM, theme, width, { ...HELD, ...CLOCK_UNSET });
+      await page.locator('[data-room-page] h1').filter({ hasText: 'Living room' }).waitFor();
+      await page.locator('[data-hero]').waitFor();
+      await settle(page);
+      const notice = page.locator('[data-home-clock]');
+      await expect(notice).toHaveText(w.notice.clock);
+      await expect(page.locator('[data-room-page] p').filter({ hasText: w.notice.clock })).toHaveCount(1);
+      // The wall's choice ends in a minute on Home's own clock: said as time left, never as a time of day.
+      const end = page.locator('[data-hero] p + div');
+      await expect(end).toContainText(w.end.left(1, { count: 1 }));
+      expect(await end.textContent(), 'the end has no time of day').not.toMatch(TIME_OF_DAY);
+      expect(await clipped(page, '[data-home-clock]'), 'nothing in the notice is cut off').toEqual([]);
+      expect(await clipped(page, '[data-hero]'), 'nothing in Right now is cut off').toEqual([]);
+      await shot(page, testInfo, `clock-notice-${at}`, true);
+      if (!HAS_MOCK)
+        testInfo.annotations.push({ type: 'note', description: 'no design reference here to compare' });
+      else {
+        const mock = await context.newPage();
+        await openMock(mock, 'screen=room&state=paused', theme, width);
+        // Places from under the room's Room and Activity tabs: the owner's pause takes Good night from the heading.
+        const below = (p: Page, selector: string) =>
+          p
+            .locator(selector)
+            .first()
+            .evaluate((el) => el.getBoundingClientRect().bottom);
+        const offset = {
+          mock: await below(mock, 'main nav'),
+          app: await below(page, '[data-room-page] nav'),
+        };
+        await compare(
+          mock,
+          page,
+          width < 600
+            ? NOTICE_PROBES
+            : [...NOTICE_PROBES, ['notice’s height', 'main .notice', '[data-home-clock]', ['height']]],
+          offset,
+        );
+        await mock.close();
+      }
+
+      // The room's front blind below is held too, and its review counts from Home's own clock.
+      const rest = page.locator('[data-room-rest] [data-home-row="living-blind"]');
+      const slider = rest.getByRole('slider');
+      await slider.scrollIntoViewIfNeeded();
+      const before = await slider.getAttribute('aria-valuenow');
+      await slider.focus();
+      await page.keyboard.press('PageUp');
+      const dialog = await expectReview(
+        page,
+        {
+          title: `${w.act.change} · Front blind`,
+          action: w.act.change,
+          ends: [fromNow(14), fromNow(30)],
+          hint: w.end.left(30, { count: 30 }),
+        },
+        width,
+      );
+      for (const text of await dialog.locator('dd, dl + p').allTextContents())
+        expect(text, 'no time of day while Home’s clock isn’t set').not.toMatch(TIME_OF_DAY);
+      await shot(page, testInfo, `clock-held-review-${at}`);
+      await dialog.getByRole('button', { name: w.act.change, exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(slider).toHaveAttribute('aria-valuenow', String(Math.min(100, Number(before) + 10)), {
+        timeout: 15_000,
+      });
+    });
+  }
+}
+
+test('a held review at 320px with text at 200 %: nothing wider than the screen, every control in reach', async ({
+  page,
+}, testInfo) => {
+  await openKitchen(page, 'light', 320);
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  await settle(page);
+  await page.locator('[data-home-row="kitchen-ceiling"]').getByRole('switch', { name: 'Ceiling' }).click();
+  const dialog = page.getByRole('dialog', { name: `${w.act.turnOff} · Ceiling` });
+  await expect(dialog).toBeVisible();
+  await settle(page);
+  const wide = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('[role="dialog"], [role="dialog"] *')]
+      .filter((el) => !el.closest('svg') && el.getBoundingClientRect().right > window.innerWidth + 0.5)
+      .map((el) => `${el.tagName.toLowerCase()} “${(el.textContent ?? '').trim().slice(0, 40)}”`),
+  );
+  expect(wide, 'nothing wider than the screen').toEqual([]);
+  // Taller than the screen, the review scrolls inside itself, so its ends and both buttons stay in reach.
+  const scrolls = await dialog.evaluate((el) => {
+    const y = getComputedStyle(el).overflowY;
+    return el.scrollHeight <= el.clientHeight + 1 || y === 'auto' || y === 'scroll';
+  });
+  expect(scrolls, 'a review taller than the screen scrolls').toBe(true);
+  await expect(dialog.locator('dd')).toHaveText([OTHER_END, PROPOSED_END]);
+  for (const name of [w.act.cancel, w.act.turnOff]) {
+    const button = dialog.getByRole('button', { name, exact: true });
+    await button.scrollIntoViewIfNeeded();
+    await expect(button).toBeInViewport();
+  }
+  expect(await smallTargets(dialog, 48), 'touch targets').toEqual([]);
+  await shot(page, testInfo, 'held-light-review-320-large-text');
+});

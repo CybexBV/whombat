@@ -16,6 +16,7 @@ import {
   type FakeAssistanceScenario,
   type FakeHandover,
   type FakeHandoverScenario,
+  type FakeHeldScenario,
   type FakeHomeApp,
   type FakeHomeHealthOption,
   type FakeHomeHealthPreset,
@@ -27,6 +28,7 @@ import {
   fakeWhombatHomeCall,
   isFakeAssistanceScenario,
   isFakeHandoverScenario,
+  isFakeHeldScenario,
   isFakeHomeHealthPreset,
   isFakeHouseholdScenario,
   isFakeMigrationScenario,
@@ -65,6 +67,20 @@ export const HOME_HEALTH_FIXTURE_KEY = 'whombat:fixture-home-health';
  * `wall`, `pending`, `offline`, …); without it every room keeps its existing page.
  */
 export const HOME_ROOM_FIXTURE_KEY = 'whombat:fixture-home-room';
+
+/**
+ * Where the visual checks and a reviewer pick a story of Home's engine holding a control (Home API 2.45,
+ * `FAKE_HELD_SCENARIOS`): `another`, another resident chose the kitchen's Ceiling and Garden blind and the living
+ * room's Front blind until 22:15, so a switch, slider or Stop on them opens Home's review and only Confirm sends it.
+ * Without it every control goes through as before.
+ */
+export const HOME_HELD_FIXTURE_KEY = 'whombat:fixture-home-held';
+
+/**
+ * `untrusted`: the made-up Home box's calendar clock isn't set (Home API 2.45), so the living room's story and a held
+ * control say so and ends read as the time left. Without it the clock is left out, as before.
+ */
+export const HOME_CLOCK_FIXTURE_KEY = 'whombat:fixture-home-clock';
 
 /**
  * Where the visual checks and a reviewer pick a story for the household views (`FAKE_HOUSEHOLD_SCENARIOS`: `ready`,
@@ -186,6 +202,28 @@ export function homeRoomFixtureScenario(): FakeRoomScenario | undefined {
   return isFakeRoomScenario(stored) ? stored : undefined;
 }
 
+/** Home's engine's held control story in fixture mode, or undefined for controls that always go through. */
+export function homeHeldFixtureScenario(): FakeHeldScenario | undefined {
+  let stored: string | null = null;
+  try {
+    stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(HOME_HELD_FIXTURE_KEY);
+  } catch {
+    stored = null;
+  }
+  return isFakeHeldScenario(stored) ? stored : undefined;
+}
+
+/** Whether the fixture Home box's calendar clock is unset (`untrusted`), or undefined to leave it out. */
+export function homeClockFixture(): 'untrusted' | undefined {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(HOME_CLOCK_FIXTURE_KEY) === 'untrusted'
+      ? 'untrusted'
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The household views' story in fixture mode, or undefined for a home without household goals and plans. */
 export function homeHouseholdFixtureScenario(): FakeHouseholdScenario | undefined {
   let stored: string | null = null;
@@ -258,6 +296,10 @@ export interface FixtureHomeBoxHubOptions {
   room?: FakeRoomScenario;
   /** The household views' story; `HOME_HOUSEHOLD_FIXTURE_KEY` by default. */
   household?: FakeHouseholdScenario;
+  /** Home's engine's held control story; `HOME_HELD_FIXTURE_KEY` by default, none when neither names one. */
+  held?: FakeHeldScenario | false;
+  /** `untrusted`: Home's calendar clock isn't set; `HOME_CLOCK_FIXTURE_KEY` by default. */
+  clock?: 'trusted' | 'untrusted';
   /** Whether people start on a dashboard; `HOME_DASHBOARDS_FIXTURE_KEY` by default. */
   dashboards?: 'none' | 'family' | 'many';
   /** The handover rehearsal's story; `HOME_HANDOVER_FIXTURE_KEY` by default, none when neither names one. */
@@ -278,6 +320,8 @@ export function fixtureHomeBoxHub(
   const health = options.health ?? homeHealthFixture();
   const room = options.room ?? homeRoomFixtureScenario();
   const household = options.household ?? homeHouseholdFixtureScenario();
+  const held = options.held === false ? undefined : (options.held ?? homeHeldFixtureScenario());
+  const clock = options.clock ?? homeClockFixture();
   const minor = fixtureHomeApiMinor();
   const app = createFakeHomeApp({
     ...(minor !== null && { minor }),
@@ -290,6 +334,8 @@ export function fixtureHomeBoxHub(
     ...(health !== undefined && { health }),
     ...(room !== undefined && { room }),
     ...(household !== undefined && { household }),
+    ...(held !== undefined && { held }),
+    ...(clock !== undefined && { clock }),
   });
   // One rehearsal for the page's life: a reload starts its story again.
   const handoverStory =
