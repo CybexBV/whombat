@@ -4,7 +4,8 @@
  * the home) and for how long; nothing is picked for them. Their own sharings with when each ends and Stop, Send now
  * for this phone's, and what people share with everyone. The phone measures only while the app is open and in front
  * (`appSensorsHere.ts`, kept by the Home box's pages); in the background, offline or without a sharing it measures
- * nothing. Never where the phone is or its network.
+ * nothing. Never where the phone is or its network. The demo's made-up phone sends its made-up battery
+ * (`phoneBattery.ts`), never the phone's own.
  */
 import {
   APP_SENSOR_KINDS,
@@ -37,7 +38,6 @@ import {
 } from '@whombat/client/home-box-app/react';
 import { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
-import { readPhoneBattery } from '../../modules/whombat-battery';
 import { useI18n } from '../i18n';
 import { Card, ErrorLine } from '../managed/ui';
 import { Text } from '../theme/Text';
@@ -46,9 +46,11 @@ import { tint } from '../ui/glanceColors';
 import { ShieldCheck, Smartphone, TriangleAlert } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { homeVersionOf, useAppInFront, useHalfMinuteClock } from './appSensorsHere';
+import { useHomeDevice } from './device';
 import { Pill, Tick } from './HomeChoices';
 import type { HomeBoxHere } from './here';
 import { MoveChip } from './moveParts';
+import { homePhoneBattery } from './phoneBattery';
 
 type Words = ReturnType<typeof homeAppSensorsWords>;
 
@@ -75,7 +77,8 @@ export function HomeAppSensorsPart({ here }: { here: HomeBoxHere }) {
   const now = useHalfMinuteClock();
   const binding = homeAppSensorThisBinding(mine.data, now);
   const canReport = useAppInFront() && access.view === 'shown' && access.canBind;
-  const report = useHomeAppSensorReport(canReport ? here.app : null, binding, readPhoneBattery);
+  const device = useHomeDevice();
+  const report = useHomeAppSensorReport(canReport ? here.app : null, binding, homePhoneBattery(device));
   const [draft, setDraft] = useState<HomeAppSensorDraft>(HOME_APP_SENSOR_EMPTY_DRAFT);
   const mineView = useMemo(
     () => (mine.data ? homeAppSensorMineView(mine.data, now, o) : null),
