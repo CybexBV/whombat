@@ -6,6 +6,7 @@ import { FINANCE_PAYMENTS_EN } from './messages/financePayments';
 import { FINANCE_TODO_EN } from './messages/financeTodo';
 import { HOME_BOX_APP_EN } from './messages/homeBoxApp';
 import { HOME_ENTRY_EN } from './messages/homeEntry';
+import { HOME_RECOVER_EN } from './messages/homeRecover';
 import { HOME_WIDGET_EN } from './messages/homeWidget';
 import { MEMBERS_EN } from './messages/members';
 import { SCREENS_EN } from './messages/screens';
@@ -23,6 +24,7 @@ export const EN = {
   ...HOME_BOX_APP_EN,
   ...HOME_WIDGET_EN,
   ...HOME_ENTRY_EN,
+  ...HOME_RECOVER_EN,
   ...FINANCE_CHAT_EN,
   'language.saveFailed': 'The language didn’t save. Try again.',
   'language.needsUpdate':
