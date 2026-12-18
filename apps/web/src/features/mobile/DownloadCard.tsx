@@ -1,4 +1,5 @@
 import type { AndroidDownload } from '@whombat/client/managed';
+import { androidDownloadFor } from '@whombat/control-contracts';
 import { Smartphone } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Button, ButtonLink } from '../../components/Button';
@@ -6,9 +7,12 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { SectionLabel } from '../../components/SectionLabel';
 import { formatDownloadSize, MOBILE_TEXT } from './copy';
+import { mobileText } from './homeCopy';
 import styles from './mobile.module.css';
-import { PUBLIC_MOBILE_PAGE } from './sources';
+import { type AppProduct, hasIphoneListing } from './product';
+import { publicMobilePage } from './sources';
 
+/** Asks for the page's own app's APK (a Home page's loader asks control for Home's). */
 export type DownloadLoader = () => Promise<AndroidDownload | null | 'elsewhere'>;
 
 /**
@@ -23,8 +27,15 @@ export interface AndroidDownloadQuery {
   retry: () => void;
 }
 
-/** The Android APK control hands out (CT-191), asked for once per mount and again on `retry`. No loader: nothing asked. */
-export function useAndroidDownload(load: DownloadLoader | null): AndroidDownloadQuery {
+/**
+ * The Android APK control hands out (CT-191), asked for once per mount and again on `retry`. No loader: nothing asked.
+ * Only `app`'s own APK counts: an answer for the other app (an older control that doesn't know Home's answers
+ * Whombat's) is none published, never offered in its place.
+ */
+export function useAndroidDownload(
+  load: DownloadLoader | null,
+  app: AppProduct = 'whombat',
+): AndroidDownloadQuery {
   const [state, setState] = useState<DownloadState>('loading');
   const [round, setRound] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `round` asks again
@@ -33,13 +44,13 @@ export function useAndroidDownload(load: DownloadLoader | null): AndroidDownload
     let live = true;
     setState('loading');
     load().then(
-      (d) => live && setState(d),
+      (d) => live && setState(typeof d === 'object' && d !== null ? androidDownloadFor(app, d) : d),
       () => live && setState('failed'),
     );
     return () => {
       live = false;
     };
-  }, [load, round]);
+  }, [load, app, round]);
   const retry = useCallback(() => setRound((r) => r + 1), []);
   return { state, retry };
 }
@@ -48,25 +59,28 @@ export function useAndroidDownload(load: DownloadLoader | null): AndroidDownload
  * “Get the app” (AP-525): the APK while the app isn't in the stores (a plain link to control's file, served as an
  * attachment), its size and what Android asks the first time; then the iPhone app, in testing on TestFlight, with its
  * public link. Give it `download` when the page needs the answer too (the Mobile app page's steps), or
- * `load` and it asks by itself.
+ * `load` and it asks by itself. `app` names the app it offers: Home's card names Whombat Home and, with no iPhone
+ * listing to join yet, has no iPhone row.
  */
 export function DownloadCard({
   load,
   download,
   className,
+  app = 'whombat',
 }: {
   load?: DownloadLoader;
   download?: AndroidDownloadQuery;
   className?: string;
+  app?: AppProduct;
 }) {
-  const t = MOBILE_TEXT.download;
-  const own = useAndroidDownload(download ? null : (load ?? null));
+  const t = mobileText(app).download;
+  const own = useAndroidDownload(download ? null : (load ?? null), app);
   const { state, retry } = download ?? own;
   const ready = typeof state === 'object' && state !== null;
   return (
     <section className={cx(styles.section, className)} aria-label={t.label}>
       <SectionLabel as="h2">{t.label}</SectionLabel>
-      <div className={styles.card} data-testid="android-download">
+      <div className={styles.card} data-testid="android-download" data-app={app}>
         <div className={styles.downloadRow}>
           <span className={styles.appTile} aria-hidden="true">
             <Icon icon={Smartphone} size={22} />
@@ -101,7 +115,7 @@ export function DownloadCard({
               variant="primary"
               size="xl"
               className={styles.downloadButton}
-              href={PUBLIC_MOBILE_PAGE}
+              href={publicMobilePage(app)}
               target="_blank"
               rel="noopener noreferrer"
               iconStart={<Icon name="download" size={16} />}
@@ -115,25 +129,27 @@ export function DownloadCard({
           ) : null}
         </div>
         {ready && <p className={styles.downloadHint}>{t.hint}</p>}
-        <div className={cx(styles.downloadRow, styles.downloadRowNext)} data-testid="iphone-download">
-          <span className={styles.appTile} aria-hidden="true">
-            <Icon icon={Smartphone} size={22} />
-          </span>
-          <div className={styles.downloadText}>
-            <span className={styles.downloadName}>{t.iphoneName}</span>
-            <span className={styles.downloadNote}>{t.iphoneMeta}</span>
+        {hasIphoneListing(app) && (
+          <div className={cx(styles.downloadRow, styles.downloadRowNext)} data-testid="iphone-download">
+            <span className={styles.appTile} aria-hidden="true">
+              <Icon icon={Smartphone} size={22} />
+            </span>
+            <div className={styles.downloadText}>
+              <span className={styles.downloadName}>{t.iphoneName}</span>
+              <span className={styles.downloadNote}>{t.iphoneMeta}</span>
+            </div>
+            <ButtonLink
+              variant="secondary"
+              size="lg"
+              className={styles.downloadButton}
+              href={MOBILE_TEXT.download.iphoneLink}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {t.iphoneJoin}
+            </ButtonLink>
           </div>
-          <ButtonLink
-            variant="secondary"
-            size="lg"
-            className={styles.downloadButton}
-            href={t.iphoneLink}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {t.iphoneJoin}
-          </ButtonLink>
-        </div>
+        )}
       </div>
     </section>
   );

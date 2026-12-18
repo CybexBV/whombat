@@ -1,13 +1,13 @@
 import { type ControlApi, parsePhoneSignInLink, platformName } from '@whombat/client/managed';
 import { Check, CircleAlert, CircleCheck } from 'lucide-react';
-import { type ReactNode, useCallback, useMemo } from 'react';
+import { type ReactNode, useCallback, useMemo, useState } from 'react';
 import { AuthLayout } from '../../app/auth/AuthLayout';
 import { Button, ButtonLink } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { QrCode } from '../../components/QrCode';
 import { SectionLabel } from '../../components/SectionLabel';
-import { MOBILE_TEXT, signInErrorText } from './copy';
+import { signInErrorText } from './copy';
 import {
   type AndroidDownloadQuery,
   DownloadCard,
@@ -16,9 +16,11 @@ import {
   useAndroidDownload,
 } from './DownloadCard';
 import { FingerprintConfirm, useFocusOnMount } from './FingerprintConfirm';
+import { type MobileText, mobileText } from './homeCopy';
 import styles from './mobile.module.css';
 import { appLink } from './PhoneLinkPage';
 import { countdown, type PhoneSignInState } from './phoneSignIn';
+import { type AppProduct, mobileAppOf } from './product';
 import { phoneSignInDeps } from './sources';
 import { type PhoneSignInDeps, usePhoneSignIn } from './usePhoneSignIn';
 
@@ -32,6 +34,8 @@ export interface MobilePageProps {
   back: ReactNode;
   /** Once a phone is in: the way to Settings → Sign-in and security, where a phone is removed (only with a Whombat open). */
   devices?: ReactNode;
+  /** The app the page gets and signs in (absent: Whombat). Home's names Whombat Home, its download and its code. */
+  app?: AppProduct;
 }
 
 /**
@@ -40,17 +44,24 @@ export interface MobilePageProps {
  * (`PhoneAppPanel`; settings-phone-link.md SPL-23). The page asks for the Android download once, so the steps can say
  * when there is none.
  */
-export function MobilePage({ signIn, whombatName, loadDownload, back, devices }: MobilePageProps) {
-  const t = MOBILE_TEXT;
-  const download = useAndroidDownload(loadDownload);
+export function MobilePage({
+  signIn,
+  whombatName,
+  loadDownload,
+  back,
+  devices,
+  app = 'whombat',
+}: MobilePageProps) {
+  const t = mobileText(app);
+  const download = useAndroidDownload(loadDownload, app);
   return (
     <AuthLayout
       kicker={t.kicker}
       title={t.title}
-      sub={<PhoneAppSub qr={signIn !== null} />}
-      tip={signIn ? t.tip : t.tipSelfHosted}
+      sub={<PhoneAppSub qr={signIn !== null} app={app} />}
+      tip={signIn ? t.tip : app === 'home' ? t.public.tip : t.tipSelfHosted}
     >
-      <PhoneAppBody signIn={signIn} whombatName={whombatName} download={download} devices={devices}>
+      <PhoneAppBody signIn={signIn} whombatName={whombatName} download={download} devices={devices} app={app}>
         <div className={styles.back}>{back}</div>
       </PhoneAppBody>
     </AuthLayout>
@@ -58,9 +69,10 @@ export function MobilePage({ signIn, whombatName, loadDownload, back, devices }:
 }
 
 /** The line under the page's title: what the app is for, and on a phone's own screen getting it there first. */
-export function PhoneAppSub({ qr }: { qr: boolean }) {
-  const t = MOBILE_TEXT;
-  if (!qr) return <>{t.subSelfHosted}</>;
+export function PhoneAppSub({ qr, app = 'whombat' }: { qr: boolean; app?: AppProduct }) {
+  const t = mobileText(app);
+  // Home has no self-hosted sign-in to describe: without a code (a Whombat's own page), its page is the download.
+  if (!qr) return <>{app === 'home' ? t.public.sub : t.subSelfHosted}</>;
   return (
     <>
       <span className={styles.wideOnly}>{t.sub}</span>
@@ -76,41 +88,70 @@ export function PhoneAppBody({
   download,
   devices,
   children,
+  app = 'whombat',
 }: {
   signIn: PhoneSignInDeps | null;
   whombatName: string | null;
   download: AndroidDownloadQuery;
   devices?: ReactNode;
   children?: ReactNode;
+  app?: AppProduct;
 }) {
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} data-app={app}>
       {signIn ? (
-        <PhoneSignIn deps={signIn} whombatName={whombatName} download={download.state} devices={devices} />
-      ) : (
-        <p className={styles.note}>{MOBILE_TEXT.selfHosted}</p>
-      )}
-      <DownloadCard download={download} className={styles.downloadFirst} />
+        <PhoneSignIn
+          deps={(signIn.app ?? 'whombat') === app ? signIn : forApp(signIn, app)}
+          whombatName={whombatName}
+          download={download.state}
+          devices={devices}
+        />
+      ) : app === 'whombat' ? (
+        <p className={styles.note}>{mobileText(app).selfHosted}</p>
+      ) : null}
+      <DownloadCard download={download} className={styles.downloadFirst} app={app} />
       {children}
     </div>
   );
 }
 
+/** The same sign-in for `app`: Home's code never names a Whombat, so its pairing calls go. */
+function forApp(deps: PhoneSignInDeps, app: AppProduct): PhoneSignInDeps {
+  return { ...deps, app, appliance: app === 'home' ? null : deps.appliance };
+}
+
 /**
  * `/mobile` signed in with no Whombat open (ManagedRoot, AP-521): the code names no Whombat, so it only signs the phone
- * in; the phone then asks a Whombat to let it in the usual way.
+ * in; the phone then asks a Whombat to let it in the usual way. `/mobile?app=home` is Whombat Home's: its code is made
+ * for the Home app (`createPhoneHandoff({ app: 'home' })`) and its download is Home's APK (`app` when the page around
+ * it already knows; else the address says).
  */
-export function AccountMobilePage({ control, onBack }: { control: ControlApi; onBack: () => void }) {
-  const signIn = useMemo(() => phoneSignInDeps(control, null, null), [control]);
-  const loadDownload = useCallback(() => control.androidDownload(), [control]);
+export function AccountMobilePage({
+  control,
+  onBack,
+  app,
+}: {
+  control: ControlApi;
+  onBack: () => void;
+  app?: AppProduct;
+}) {
+  const [fromAddress] = useState<AppProduct>(() => mobileAppOf(window.location.search));
+  const product = app ?? fromAddress;
+  const signIn = useMemo(() => phoneSignInDeps(control, null, null, product), [control, product]);
+  const loadDownload = useCallback(
+    () =>
+      product === 'home' ? control.androidDownload(undefined, { app: 'home' }) : control.androidDownload(),
+    [control, product],
+  );
   return (
     <MobilePage
       signIn={signIn}
       whombatName={null}
       loadDownload={loadDownload}
+      app={product}
       back={
         <button type="button" onClick={onBack}>
-          {MOBILE_TEXT.backToWhombats}
+          {mobileText(product).backToWhombats}
         </button>
       }
     />
@@ -133,7 +174,9 @@ export function PhoneSignIn({
   devices?: ReactNode;
 }) {
   const { state, now, dispatch } = usePhoneSignIn(deps);
-  const t = MOBILE_TEXT.signIn;
+  const app = deps.app ?? 'whombat';
+  const words = mobileText(app);
+  const t = words.signIn;
   const whombat = whombatName ?? 'your Whombat';
   const named = deps.appliance !== null;
   const notice =
@@ -144,9 +187,9 @@ export function PhoneSignIn({
     <section className={styles.section} aria-label={t.label}>
       <SectionLabel as="h2">{t.label}</SectionLabel>
       <p className={styles.srOnly} aria-live="polite" data-testid="phone-signin-live">
-        {announcement(state, whombat)}
+        {announcement(words, state, named ? whombat : null)}
       </p>
-      {state.step === 'waiting' && <OpenHere link={state.code.link} />}
+      {state.step === 'waiting' && <OpenHere link={state.code.link} app={app} words={words} />}
       {state.step === 'confirm' ? (
         <FingerprintConfirm
           label={t.confirmLabel}
@@ -168,6 +211,7 @@ export function PhoneSignIn({
         />
       ) : state.step === 'success' ? (
         <Success
+          words={words}
           state={state}
           whombat={named ? whombat : null}
           devices={named ? devices : undefined}
@@ -201,7 +245,7 @@ export function PhoneSignIn({
           )}
           <div className={styles.signIn}>
             <div className={styles.qrColumn}>
-              <QrSlot state={state} whombat={named ? whombat : null} />
+              <QrSlot words={words} state={state} whombat={named ? whombat : null} />
               {state.step === 'waiting' && (
                 <span className={styles.countdown} data-testid="phone-qr-countdown">
                   {t.refreshesIn(countdown(state.code.expiresAt, now))}
@@ -253,14 +297,14 @@ export function PhoneSignIn({
  * On a phone's own screen (narrow viewports): the same code opens the app on this phone, where there is nothing to
  * scan (AP-524). It comes before the code, which is for another phone. Hidden on wider screens by CSS.
  */
-function OpenHere({ link }: { link: string }) {
-  const parsed = parsePhoneSignInLink(link, [new URL(link).origin]);
+function OpenHere({ link, app, words }: { link: string; app: AppProduct; words: MobileText }) {
+  const parsed = parsePhoneSignInLink(link, [new URL(link).origin], app);
   if (!parsed) return null;
   return (
     <div className={styles.openHere}>
-      <span className={styles.openHereText}>{MOBILE_TEXT.signIn.onThisPhone}</span>
-      <ButtonLink variant="secondary" size="xl" href={appLink(parsed)}>
-        {MOBILE_TEXT.landing.open}
+      <span className={styles.openHereText}>{words.signIn.onThisPhone}</span>
+      <ButtonLink variant="secondary" size="xl" href={appLink(parsed, app)}>
+        {words.landing.open}
       </ButtonLink>
     </div>
   );
@@ -268,13 +312,15 @@ function OpenHere({ link }: { link: string }) {
 
 /** Where the QR code sits: the code, or what's happening instead of it (same place, same size). */
 function QrSlot({
+  words,
   state,
   whombat,
 }: {
+  words: MobileText;
   state: Exclude<PhoneSignInState, { step: 'confirm' | 'success' | 'error' }>;
   whombat: string | null;
 }) {
-  const t = MOBILE_TEXT.signIn;
+  const t = words.signIn;
   if (state.step === 'waiting')
     return (
       <div className={styles.plate} data-testid="phone-qr" {...fakeLink(state.code.link)}>
@@ -304,17 +350,19 @@ function QrSlot({
 }
 
 function Success({
+  words,
   state,
   whombat,
   devices,
   onAgain,
 }: {
+  words: MobileText;
   state: Extract<PhoneSignInState, { step: 'success' }>;
   whombat: string | null;
   devices?: ReactNode;
   onAgain: () => void;
 }) {
-  const t = MOBILE_TEXT.signIn;
+  const t = words.signIn;
   const heading = useFocusOnMount<HTMLHeadingElement>();
   return (
     <div className={cx(styles.card, styles.signInArea, styles.success)} data-testid="phone-success">
@@ -349,14 +397,17 @@ function Success({
 /** The largest the QR code gets (its modules snap to whole pixels below this). */
 const QR_SIZE = 272;
 
-/** What a screen reader hears when the state changes (the page's one live region). */
-function announcement(state: PhoneSignInState, whombat: string): string {
-  const t = MOBILE_TEXT.signIn;
+/**
+ * What a screen reader hears when the state changes (the page's one live region). `whombat`: the Whombat the code
+ * names, null when it only signs the phone in.
+ */
+function announcement(words: MobileText, state: PhoneSignInState, whombat: string | null): string {
+  const t = words.signIn;
   switch (state.step) {
     case 'waiting':
       return state.notice ? t.notice[state.notice] : '';
     case 'scanned':
-      return `${t.scannedTitle}. ${t.scannedWaiting(whombat)}`;
+      return `${t.scannedTitle}. ${whombat ? t.scannedWaiting(whombat) : t.scannedSigningIn}`;
     case 'lookingUp':
       return t.lookingUp;
     case 'confirm':

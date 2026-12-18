@@ -16,6 +16,7 @@ import {
   type PhoneSignInState,
   phoneSignInReducer,
 } from './phoneSignIn';
+import type { AppProduct } from './product';
 
 /** What signing a phone in needs from the page around it. */
 export interface PhoneSignInDeps {
@@ -32,6 +33,11 @@ export interface PhoneSignInDeps {
   } | null;
   /** The hosted UI's origin (the QR code's link). */
   origin: string;
+  /**
+   * The app the phone signs in to (absent: Whombat). Home's handoff is made for the Home app and its code opens
+   * `/home/auth/phone`, which only the Home app takes; control refuses it from the other app.
+   */
+  app?: AppProduct;
 }
 
 function subscribeVisibility(on: () => void) {
@@ -86,9 +92,9 @@ export function usePhoneSignIn(deps: PhoneSignInDeps): {
   useEffect(() => {
     if (!starting || !visible || !once(starting)) return;
     const startingGen = starting.gen;
-    const { control, appliance, origin } = depsRef.current;
+    const { control, appliance, origin, app = 'whombat' } = depsRef.current;
     const key = newPhoneHandoffKey();
-    control.createPhoneHandoff().then(
+    (app === 'home' ? control.createPhoneHandoff({ app }) : control.createPhoneHandoff()).then(
       (h) =>
         dispatch({
           type: 'created',
@@ -96,11 +102,15 @@ export function usePhoneSignIn(deps: PhoneSignInDeps): {
           code: {
             handoffId: h.handoffId,
             key,
-            link: phoneSignInLink(origin, {
-              token: h.token,
-              key,
-              appliance: appliance ? { device: appliance.device, peerId: appliance.peerId } : null,
-            }),
+            link: phoneSignInLink(
+              origin,
+              {
+                token: h.token,
+                key,
+                appliance: appliance ? { device: appliance.device, peerId: appliance.peerId } : null,
+              },
+              app,
+            ),
             expiresAt: Date.parse(h.expiresAt),
             appliance: appliance !== null,
           },

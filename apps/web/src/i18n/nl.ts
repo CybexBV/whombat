@@ -8,6 +8,7 @@ import type { EN_BOOT } from './en';
 import { NL_ACTIONS } from './nl-actions';
 import { NL_CHAT_WORK } from './nl-chat-work';
 import { NL_MEMBERS } from './nl-members';
+import { NL_MOBILE_HOME } from './nl-mobile-home';
 import { NL_VAULT } from './nl-vault';
 
 export const NL = {
@@ -3119,6 +3120,7 @@ export const NL = {
   'fin.place': 'Financiën',
   // @end
   ...NL_MEMBERS,
+  ...NL_MOBILE_HOME,
   ...NL_VAULT,
   ...NL_ACTIONS,
   ...NL_CHAT_WORK,
