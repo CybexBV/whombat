@@ -560,8 +560,11 @@ makes its own endpoint keys (section 3.2) and opens its own sessions. Neither re
 sign-in or saved data passes between them: not by link, clipboard, browser or cloud. Installing, updating or removing
 one leaves the other's data alone. When Whombat stopped opening homes, nothing moved and nothing was deleted: a home
 still lists the old app's way in under its person until that person removes it, and Whombat Home joins the home as
-a new way in, with the person's passkey or an invite for that person (Home's own ways in; letters only for someone
-new).
+a new way in with the person's passkey or an invite for that person. On the home network, the owner can also
+recover access using the six letters on the box and their private recovery code. The app sends the recovery
+code directly to the box over the protected connection after the box proves it knows the letters. The app
+keeps the code only in memory for the recovery attempt. Joining with the letters alone creates a new person
+and needs the owner's approval when the home already has an owner.
 
 **What each app may ask the phone for.** Each app's permission texts are its own (`apps/mobile/locales/`), and each
 build leaves out the other's native modules and permissions (`apps/mobile/plugins/with-product-modules.cjs`,

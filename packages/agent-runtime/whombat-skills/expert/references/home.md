@@ -89,6 +89,11 @@ the combined installer with `--keep-guests`.
 - Anyone joining later waits up to ten minutes for the owner's yes and reads a short code to the owner, who approves it
   in People. An owner's invite link adds a phone or browser; while the Home box's own Link is on, the invite carries its
   own address and works from anywhere.
+- To open an existing home in Whombat Home on a new phone, use your passkey or an invite for your existing
+  profile. This keeps your role, dashboards and favourites. Joining with the six letters alone starts a new profile.
+  An owner who has lost access can join the Home box's Wi-Fi network and choose Add a Whombat Home → I’m the owner
+  and have the recovery code. Enter the six letters on the box and the private code in the app. Other ways in stay.
+  Never ask for the recovery code in a message.
 - Your passkey (the same one that opens your Whombats) opens your Home boxes too. Right after claiming or joining, the
   app defaults to creating a passkey when this device has none saved yet, or linking your existing passkey when it does,
   with a button right there to switch between the two (and “Not now” to skip). Signing in with that passkey in a new
