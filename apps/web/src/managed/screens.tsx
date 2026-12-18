@@ -371,6 +371,7 @@ export function VerifyScreen({
       title={home ? liveT('pe.home.signInTitle') : t.title}
       sub={error ?? t.linkSub}
       tip={home ? liveT('pe.home.verifyTip') : t.tip}
+      product={home ? 'home' : 'whombat'}
     >
       <div className={styles.form}>
         <div className={styles.actions}>

@@ -53,7 +53,7 @@ export function PhoneLinkPage({ loadDownload, app }: { loadDownload: DownloadLoa
   const [link] = useState(() => takePhoneLink(window.location));
   const t = mobileText(product).landing;
   return (
-    <AuthLayout kicker={t.kicker} title={t.title} sub={t.sub} tip={t.tip}>
+    <AuthLayout kicker={t.kicker} title={t.title} sub={t.sub} tip={t.tip} product={product}>
       <div className={styles.stack} data-app={product}>
         <div className={styles.landingOpen}>
           {link ? (
@@ -91,7 +91,7 @@ export function PublicMobilePage({
   const [product] = useState<AppProduct>(() => app ?? mobileAppOf(window.location.search));
   const t = mobileText(product).public;
   return (
-    <AuthLayout kicker={MOBILE_TEXT.kicker} title={t.title} sub={t.sub} tip={t.tip}>
+    <AuthLayout kicker={MOBILE_TEXT.kicker} title={t.title} sub={t.sub} tip={t.tip} product={product}>
       <div className={styles.stack} data-app={product}>
         <DownloadCard load={loadDownload} app={product} />
         <div>

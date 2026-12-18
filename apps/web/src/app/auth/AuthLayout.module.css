@@ -147,3 +147,13 @@
   padding: 0;
   list-style: none;
 }
+
+/* Whombat Home's tip: its app icon in Dusty's place, the bubble's sharp corner beside it. */
+.tipHome {
+  display: block;
+  flex: none;
+  width: 64px;
+  height: 64px;
+  margin-right: 6px;
+  border-radius: var(--radius-card);
+}

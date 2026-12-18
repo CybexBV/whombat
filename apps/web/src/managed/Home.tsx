@@ -340,7 +340,8 @@ export function HomeScreen(props: HomeScreenProps) {
     return frame(
       <>
         <div className={styles.intro}>
-          <h1 className={styles.title}>{HOME_TEXT.titleHomes(1)}</h1>
+          {/* No home yet: the page is still Your homes, as its ways back call it. */}
+          <h1 className={styles.title}>{HOME_TEXT.titleHomes(0)}</h1>
           <p className={styles.sub}>{liveT('pe.home.listEmpty')}</p>
         </div>
         {noticeBox}

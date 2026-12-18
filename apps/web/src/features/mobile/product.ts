@@ -46,8 +46,18 @@ export function appSchemeLink(app: AppProduct, fragment: URLSearchParams): strin
 
 /**
  * The iPhone app's public TestFlight link, where there is one: Whombat's is in its words (`download.iphoneLink`); Home
- * has no iPhone listing anyone can join yet, so its page shows no iPhone row rather than a link that goes nowhere.
+ * has no iPhone listing anyone can join yet, so its page never links to one. An iPhone uses Home's web pages instead
+ * (`homeWebEntry`).
  */
 export function hasIphoneListing(app: AppProduct): boolean {
   return app === 'whombat';
+}
+
+/**
+ * Where an iPhone opens Whombat Home while it has no iPhone app: Home's front door on this site, or on the account site
+ * from a page that isn't on it (a Whombat's own page, `elsewhere`). `address` is how a person types it in Safari.
+ */
+export function homeWebEntry(here: string, elsewhere: string | null): { href: string; address: string } {
+  const url = new URL(HOME_ENTRY_PATH, elsewhere ?? here);
+  return { href: elsewhere ? url.toString() : HOME_ENTRY_PATH, address: `${url.host}${url.pathname}` };
 }

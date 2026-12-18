@@ -21,14 +21,21 @@ export const NL_MOBILE_HOME = {
   'mobileHome.signIn.steps.1.title': 'Open de app en tik op “Scan de QR-code”',
   'mobileHome.signIn.steps.2.title': 'Richt je telefoon op deze code',
   'mobileHome.signIn.steps.2.body': 'Open daarna je huis in de app.',
-  'mobileHome.signIn.installNone': 'De Android-app staat hier nog niet.',
+  'mobileHome.signIn.installNone':
+    'De Android-app staat hier nog niet. Op een iPhone gebruik je Whombat Home in Safari: zie Haal de app.',
   'mobileHome.signIn.qrLabel': 'QR-code die je telefoon bij Whombat Home inlogt',
   'mobileHome.signIn.doneBodyApp': 'Ga verder in Whombat Home op je telefoon. Elk huis laat hem daar binnen.',
   'mobileHome.download.name': 'Whombat Home voor Android',
+  'mobileHome.iphone.name': 'Whombat Home op iPhone',
+  'mobileHome.iphone.web':
+    'Nog geen iPhone-app. Open {address} in Safari, tik op Deel en dan op Zet op beginscherm.',
+  'mobileHome.iphone.open': 'Whombat Home openen',
   'mobileHome.landing.title': 'Open dit met de Whombat Home-app',
   'mobileHome.landing.sub':
     'Deze code logt een telefoon in bij Whombat Home. Hij werkt in de app, niet in een browser.',
   'mobileHome.landing.open': 'Openen in de Whombat Home-app',
+  'mobileHome.landing.noApp':
+    'Nog geen app? Installeer hem op Android en scan de code dan opnieuw. Op een iPhone: zie Haal de app.',
   'mobileHome.landing.computer':
     'Op een computer? Deze code is voor je telefoon: scan hem met de Whombat Home-app.',
   'mobileHome.landing.tip':

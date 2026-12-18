@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { liveWordsGaps } from '../../i18n/live';
 import { MOBILE_TEXT } from './copy';
-import { MOBILE_HOME_TEXT, MOBILE_HOME_TEXT_EN, mobileText } from './homeCopy';
+import {
+  MOBILE_HOME_IPHONE,
+  MOBILE_HOME_IPHONE_EN,
+  MOBILE_HOME_IPHONE_PARAMS,
+  MOBILE_HOME_TEXT,
+  MOBILE_HOME_TEXT_EN,
+  mobileText,
+} from './homeCopy';
 
 describe('Whombat Home’s phone page words', () => {
   it('has every word in the web catalog, in the same English', () => {
     expect(liveWordsGaps(MOBILE_HOME_TEXT_EN, 'mobileHome')).toEqual([]);
+    expect(liveWordsGaps(MOBILE_HOME_IPHONE_EN, 'mobileHome.iphone', MOBILE_HOME_IPHONE_PARAMS)).toEqual([]);
+    const address = 'app.example.com/homebox';
+    expect(MOBILE_HOME_IPHONE.web(address)).toBe(MOBILE_HOME_IPHONE_EN.web(address));
   });
 
   it('names Home where it differs, and keeps Whombat’s words where it doesn’t', () => {

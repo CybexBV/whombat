@@ -1,7 +1,7 @@
 /**
  * The web app's English words for Whombat Home's “Mobile app” pages (`/mobile?app=home`, `/home/auth/phone`;
  * docs/decisions/product-apps.md): only those that differ from Whombat's `mobile.…` words. Part of `EN` (`en.ts`);
- * `nl-mobile-home.ts` has their Dutch. The source table is `features/mobile/homeCopy.ts`.
+ * `nl-mobile-home.ts` has their Dutch. The source tables are in `features/mobile/homeCopy.ts`.
  */
 export const EN_MOBILE_HOME = {
   'mobileHome.title': 'Get Whombat Home on your phone',
@@ -19,14 +19,20 @@ export const EN_MOBILE_HOME = {
   'mobileHome.signIn.steps.1.title': 'Open the app and tap “Scan the QR code”',
   'mobileHome.signIn.steps.2.title': 'Point your phone at this code',
   'mobileHome.signIn.steps.2.body': 'Then open your home in the app.',
-  'mobileHome.signIn.installNone': 'The Android app isn’t published here yet.',
+  'mobileHome.signIn.installNone':
+    'The Android app isn’t published here yet. On an iPhone, use Whombat Home in Safari: see Get the app.',
   'mobileHome.signIn.qrLabel': 'QR code that signs your phone in to Whombat Home',
   'mobileHome.signIn.doneBodyApp': 'Carry on in Whombat Home on your phone. Each home lets it in there.',
   'mobileHome.download.name': 'Whombat Home for Android',
+  'mobileHome.iphone.name': 'Whombat Home on iPhone',
+  'mobileHome.iphone.web': 'No iPhone app yet. Open {address} in Safari, tap Share, then Add to Home Screen.',
+  'mobileHome.iphone.open': 'Open Whombat Home',
   'mobileHome.landing.title': 'Open this with the Whombat Home app',
   'mobileHome.landing.sub':
     'This code signs a phone in to Whombat Home. It works in the app, not in a browser.',
   'mobileHome.landing.open': 'Open in the Whombat Home app',
+  'mobileHome.landing.noApp':
+    'No app yet? On Android, install it, then scan the code again. On an iPhone, see Get the app.',
   'mobileHome.landing.computer':
     'On a computer? This code is for your phone: scan it with the Whombat Home app.',
   'mobileHome.landing.tip':

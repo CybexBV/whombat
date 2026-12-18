@@ -45,4 +45,7 @@ export const NL_PRODUCT_ENTRY = {
   'pe.home.passkeyNone': 'Geen van de huizen op je passkey reageerde nu.',
   'pe.home.whombatLine': 'Zoek je Whombat?',
   'pe.home.whombatOpen': 'Whombat openen',
+  'pe.account.linkAbout': 'Bereik je huizen overal en krijg hun meldingen op je telefoon.',
+  'pe.account.phoneMeta': 'Whombat Home voor Android, of in Safari op iPhone',
+  'pe.account.keepsWorking': 'Je huizen blijven thuis werken zonder account.',
 } as const satisfies Record<keyof typeof EN_PRODUCT_ENTRY, MessageEntry>;

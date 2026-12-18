@@ -11,7 +11,8 @@ hebt geen account, abonnement of Whombat-assistent nodig.
 - **Android:** open [app.whombat.com/mobile?app=home](https://app.whombat.com/mobile?app=home) op je telefoon en download
   de app. De eerste keer vraagt Android of je browser apps mag installeren. Sta dat toe en open dan het bestand.
   De app laat weten wanneer er een nieuwe versie klaarstaat.
-- **iPhone:** op dezelfde pagina staat hoe je Whombat Home op een iPhone krijgt.
+- **iPhone:** er is nog geen iPhone-app. Open [app.whombat.com/homebox](https://app.whombat.com/homebox) in Safari,
+  tik op Deel en dan op Zet op beginscherm. Whombat Home opent dan vanaf zijn eigen icoon.
 
 Whombat Home en de Whombat-app zijn twee aparte apps. Je kunt de een, de ander of allebei op dezelfde telefoon hebben.
 Elke app heeft een eigen icoon, eigen inlog, eigen meldingen en eigen instellingen.

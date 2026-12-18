@@ -11,7 +11,8 @@ You don’t need an account, a subscription or the Whombat assistant to use it.
 - **Android:** open [app.whombat.com/mobile?app=home](https://app.whombat.com/mobile?app=home) on your phone and download
   the app. The first time, Android asks to allow installs from your browser. Allow it, then open the file. The app
   tells you when a new version is ready.
-- **iPhone:** the same page says how to get Whombat Home on an iPhone.
+- **iPhone:** there is no iPhone app yet. Open [app.whombat.com/homebox](https://app.whombat.com/homebox) in Safari,
+  tap Share, then Add to Home Screen. Whombat Home then opens from its own icon.
 
 Whombat Home and the Whombat app are two separate apps. You can have one, the other or both on the same phone. Each
 has its own icon, sign-in, notifications and settings.
