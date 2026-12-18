@@ -1,17 +1,17 @@
 import { type ControlApi, parsePhoneSignInLink, platformName } from '@whombat/client/managed';
 import { Check, CircleAlert, CircleCheck } from 'lucide-react';
-import { type ReactNode, useCallback, useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { AuthLayout } from '../../app/auth/AuthLayout';
 import { Button, ButtonLink } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { QrCode } from '../../components/QrCode';
 import { SectionLabel } from '../../components/SectionLabel';
+import { controlAndroidDownload, type DownloadLoader } from './androidDownload';
 import { signInErrorText } from './copy';
 import {
   type AndroidDownloadQuery,
   DownloadCard,
-  type DownloadLoader,
   type DownloadState,
   useAndroidDownload,
 } from './DownloadCard';
@@ -139,11 +139,7 @@ export function AccountMobilePage({
   const [fromAddress] = useState<AppProduct>(() => mobileAppOf(window.location.search));
   const product = app ?? fromAddress;
   const signIn = useMemo(() => phoneSignInDeps(control, null, null, product), [control, product]);
-  const loadDownload = useCallback(
-    () =>
-      product === 'home' ? control.androidDownload(undefined, { app: 'home' }) : control.androidDownload(),
-    [control, product],
-  );
+  const loadDownload = useMemo(() => controlAndroidDownload(control, product), [control, product]);
   return (
     <MobilePage
       signIn={signIn}

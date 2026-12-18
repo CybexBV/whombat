@@ -79,6 +79,28 @@ export const MOBILE_HOME_IPHONE: typeof MOBILE_HOME_IPHONE_EN = liveWords(
   MOBILE_HOME_IPHONE_PARAMS,
 );
 
+/**
+ * An Android build offered from Beta because its app has none in Production yet (Whombat Home's first builds), under
+ * `mobileHome.beta.…`: named Beta on the card, its version shown, and a plain word on what that means.
+ */
+export const MOBILE_BETA_DOWNLOAD_EN = {
+  tag: 'Beta',
+  meta: (version: string, size: string) => `Beta ${version} · ${size}`,
+  button: 'Download the Beta',
+  note: 'Only a Beta of the Android app is out so far: a test version that can still change. Download it only if you want to try it now.',
+} as const;
+
+/** The argument names of `MOBILE_BETA_DOWNLOAD`'s template words. */
+export const MOBILE_BETA_DOWNLOAD_PARAMS: Readonly<Record<string, readonly string[]>> = {
+  'mobileHome.beta.meta': ['version', 'size'],
+};
+
+export const MOBILE_BETA_DOWNLOAD: typeof MOBILE_BETA_DOWNLOAD_EN = liveWords(
+  MOBILE_BETA_DOWNLOAD_EN,
+  'mobileHome.beta',
+  MOBILE_BETA_DOWNLOAD_PARAMS,
+);
+
 /** The words of one app's pages: Whombat's shape, any words. */
 export type MobileText = Words<typeof MOBILE_TEXT_EN>;
 type Words<T> = T extends string
