@@ -6,6 +6,7 @@ import type { HomeSealedPipe } from '../homeBox/v2/session';
 import type { RelaySocket } from '../session/connector';
 import {
   clearRememberedHomeRoutes,
+  HOME_ROUTE_ANSWER_MS,
   HOME_ROUTE_STAGGER_MS,
   homeNetworkAddressOf,
   homeNetworkLettersUrl,
@@ -464,6 +465,62 @@ describe('the own-Link way the Home box answers on (open-route.md ORT-28)', () =
       `own:${DOOR}`,
       'relay:wss://relay.example.com/v1/connect',
     ]);
+    await pipe.close();
+  });
+
+  it('moves to the door when the Home box keeps quiet on the open stream after `ready`', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const log: string[] = [];
+    const relay = relayWith(log, { hold: true });
+    const door = doorWith(log);
+    const pipe = await openHomeOwnLinkPipe(target, {
+      relaySocket: relay.socket,
+      ownAddressSocket: door.socket,
+    });
+    const answered = handshake(pipe);
+    await vi.advanceTimersByTimeAsync(HOME_ROUTE_STAGGER_MS);
+    // The door opened meanwhile and waits as a spare; nothing went there yet.
+    expect(binary(door.sockets[0]?.sent ?? [])).toEqual([]);
+    await vi.advanceTimersByTimeAsync(HOME_ROUTE_ANSWER_MS);
+    await expect(answered).resolves.toEqual(ANSWER);
+    expect(binary(door.sockets[0]?.sent ?? [])).toEqual([FIRST, LAST]);
+    expect(relay.sockets[0]?.readyState).toBe(3);
+    await pipe.close();
+  });
+
+  it('dials the ticketed relay at once when the Home box keeps quiet and the door doesn’t open', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const log: string[] = [];
+    let tickets = 0;
+    const relay = relayWith(log, { hold: true });
+    const pipe = await openHomeOwnLinkPipe(
+      {
+        ...target,
+        ticket: async () => {
+          tickets += 1;
+          return { ticket: 'tkt_home', relayUrl: 'wss://relay.example.com/v1/connect' };
+        },
+      },
+      {
+        relaySocket: relay.socket,
+        ownAddressSocket: doorWith(log, { silent: true }).socket,
+      },
+    );
+    const answered = handshake(pipe);
+    await vi.advanceTimersByTimeAsync(HOME_ROUTE_STAGGER_MS);
+    expect(tickets).toBe(0);
+    await vi.advanceTimersByTimeAsync(HOME_ROUTE_ANSWER_MS);
+    expect(tickets).toBe(1);
+    expect(log).toEqual([
+      `relay:${DEFAULT_OPEN_RELAY_URL}`,
+      `own:${DOOR}`,
+      'relay:wss://relay.example.com/v1/connect',
+    ]);
+    // The app's first message went again on the ticketed relay, whose Home box answers.
+    await vi.waitFor(() => expect(binary(relay.sockets[1]?.sent ?? [])).toHaveLength(2));
+    relay.answer();
+    await expect(answered).resolves.toEqual(ANSWER);
+    expect(relay.sockets[0]?.readyState).toBe(3);
     await pipe.close();
   });
 

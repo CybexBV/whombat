@@ -411,13 +411,17 @@ function stopListening(opened: OpenedWay): void {
  * still close it then (busy, an origin it doesn't take, not taking open streams: 4429, 4403, 4404). Until then the
  * caller's bytes are kept, and a way closed before its answer is only a way that didn't work: the caller's bytes go
  * again on the next way that opens, and the ways still dialing go on. Once the Home box answered, the others are given
- * up wherever they are. Rejects when every way failed before one opened; the pipe closes as unreachable when every way
- * failed after.
+ * up wherever they are. A way the Home box keeps quiet on for `answerMs` is given up for one that opened meanwhile, or
+ * the next way is dialed at once (the ticketed relay too, even while an earlier way is still dialing); the quiet way
+ * still counts when the Home box answers there first. Rejects when every way failed before one opened; the pipe closes as
+ * unreachable when every way failed after.
  */
 function firstAnsweringPipe(
   ways: readonly OwnLinkWay[],
   options: {
     staggerMs: number;
+    /** How long the Home box may stay quiet on the way in use before another way is tried. */
+    answerMs?: number;
     signal?: AbortSignal;
     /** The way the app got in on: the Home box answered there and the app wrote on (its handshake completed). */
     onLetIn?: (way: OwnLinkWayName) => void;
@@ -439,11 +443,16 @@ function firstAnsweringPipe(
     let failed = 0;
     let lastError: unknown = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let answerTimer: ReturnType<typeof setTimeout> | undefined;
+    /** The way in use that the Home box kept quiet on past `answerMs`, while no other way had opened. */
+    let quiet: OpenedWay | null = null;
+    const answerMs = options.answerMs ?? HOME_ROUTE_ANSWER_MS;
 
     const end = (why: TunnelClosedWhy) => {
       if (ended) return;
       ended = true;
       clearTimeout(timer);
+      clearTimeout(answerTimer);
       options.signal?.removeEventListener('abort', onAbort);
       for (const t of tries) t.abort();
       for (const held of [current, ...spares]) {
@@ -476,7 +485,9 @@ function firstAnsweringPipe(
 
     const letIn = (way: OwnLinkWay) => {
       answered = way;
+      quiet = null;
       clearTimeout(timer);
+      clearTimeout(answerTimer);
       sent.length = 0;
       for (const t of tries) t.abort();
       for (const spare of spares.splice(0)) {
@@ -495,15 +506,41 @@ function firstAnsweringPipe(
         else for (const listener of [...dataListeners]) listener(bytes);
       });
       for (const bytes of sent) void opened.pipe.send(bytes).catch(() => {});
+      quiet = null;
+      clearTimeout(answerTimer);
+      if (!answered) answerTimer = setTimeout(() => keptQuiet(opened), answerMs);
       if (!given) {
         given = true;
         resolve(pipe);
       }
     };
 
+    /** Gives up the way in use for `next` (a way that opened since): it counts as a way that didn't work. */
+    const replace = (opened: OpenedWay, next: OpenedWay) => {
+      current = null;
+      quiet = null;
+      stopListening(opened);
+      void opened.pipe.close().catch(() => {});
+      failed += 1;
+      use(next);
+    };
+
+    /** The Home box hasn't answered on `opened` in time: a hung or overloaded box keeps a stream open and quiet. */
+    const keptQuiet = (opened: OpenedWay) => {
+      if (ended || answered || opened !== current) return;
+      const spare = spares.shift();
+      if (spare) {
+        replace(opened, spare);
+        return;
+      }
+      quiet = opened;
+      start();
+    };
+
     const closed = (opened: OpenedWay, why: TunnelClosedWhy) => {
       if (ended) return;
       stopListening(opened);
+      if (opened === quiet) quiet = null;
       if (opened === current) {
         if (answered) {
           end(why);
@@ -539,7 +576,8 @@ function firstAnsweringPipe(
         return;
       }
       placed = true;
-      if (current) spares.push(opened);
+      if (current && current === quiet) replace(current, opened);
+      else if (current) spares.push(opened);
       else use(opened);
     };
 
@@ -547,7 +585,8 @@ function firstAnsweringPipe(
       clearTimeout(timer);
       const way = ways[next];
       if (ended || answered || !way) return;
-      if (way.lastResort && failed < next) return;
+      // The ticketed relay waits until every way before it failed, or until the Home box kept quiet on one.
+      if (way.lastResort && failed < next && !quiet) return;
       next += 1;
       const attempt = new AbortController();
       tries.push(attempt);
@@ -743,6 +782,8 @@ export interface HomeRouteOpenerOptions {
 
 /** Head start (ms) for the preferred/local Home route before dialing fallback routes in parallel. */
 export const HOME_ROUTE_STAGGER_MS = 150;
+/** How long the app waits for the Home box's first answer on a way before it tries another. */
+export const HOME_ROUTE_ANSWER_MS = 3_000;
 
 /** Timeout (ms) for opening a Home box WebSocket on the local network. */
 export const HOME_NETWORK_DIAL_TIMEOUT_MS = 2_500;
