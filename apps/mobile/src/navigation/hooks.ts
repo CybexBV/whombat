@@ -1,10 +1,4 @@
-import {
-  createNavigationContainerRef,
-  getActionFromState,
-  getStateFromPath,
-  type NavigationProp,
-  useNavigation,
-} from '@react-navigation/native';
+import { getActionFromState, getStateFromPath } from '@react-navigation/native';
 import { WHATS_NEW_PATH } from '@whombat/client/managed';
 import type { LinkRef } from '@whombat/core';
 import { useCallback } from 'react';
@@ -14,6 +8,7 @@ import { UI_ORIGINS } from '../managed/config';
 import { useBurrowSwitch, useManaged } from '../managed/context';
 import { openSignInPage } from '../managed/openSignInPage';
 import { WHATS_NEW_URL } from '../managed/whatsNew';
+import { type AppNavigation, navigateTo, navigationRef, useAppNavigation } from './appNavigation';
 import { phoneFinanceUrl } from './financeLinks';
 import { forwardHomeLink } from './homeForward';
 import {
@@ -22,27 +17,13 @@ import {
   appScreenUrlForPath,
   financeWebUrl,
   LINKING_SCREENS,
-  type RootStackParamList,
-  type Route,
   routeForLink,
   stripLinkedActionParams,
   urlTarget,
   webUrlForLink,
 } from './routes';
 
-export type AppNavigation = NavigationProp<RootStackParamList>;
-
-/** The app's one navigation container, for what lives outside it (notification taps, the share bridge). */
-export const navigationRef = createNavigationContainerRef<RootStackParamList>();
-
-export function useAppNavigation(): AppNavigation {
-  return useNavigation<AppNavigation>();
-}
-
-export function navigateTo(navigation: AppNavigation, route: Route): void {
-  // The union is exhaustive over the stack's routes; TypeScript cannot pair name and params itself.
-  (navigation.navigate as (name: string, params: unknown) => void)(route.name, route.params);
-}
+export { type AppNavigation, navigateTo, navigationRef, useAppNavigation };
 
 /** The web app's origins whose links open the app's screens (AP-709). */
 export const APP_ORIGINS = appOrigins(UI_ORIGINS);

@@ -182,7 +182,7 @@ vi.mock('@react-navigation/native-stack', async () => {
   }
   return { createNativeStackNavigator: () => ({ Navigator, Screen: () => null }) };
 });
-vi.mock('../navigation/hooks', () => ({ useAppNavigation: () => nav.current }));
+vi.mock('../navigation/appNavigation', () => ({ useAppNavigation: () => nav.current }));
 
 // A home's pages: stand-ins naming the page and the home. Its Home page has the home switcher open, and a way back;
 // its Settings say whether a hand-off to the website (the move from Home Assistant's) would open one.
@@ -270,7 +270,7 @@ vi.mock('../ui/nativeMenu', () => ({
   NativeMenu: ({ children }: { children?: ReactNode }) => children,
   MenuSheet: () => null,
 }));
-vi.mock('../settings/SettingsPages', async () => {
+vi.mock('../settings/SettingsPageFrame', async () => {
   const { View } = await import('react-native');
   return {
     SettingsPage: ({ title, children }: { title: string; children: ReactNode }) =>

@@ -5,12 +5,12 @@
  */
 import type { AppProduct } from '@whombat/protocol/session';
 import { View } from 'react-native';
-import { HomeMark } from '../homeBoxApp/parts';
 import { useI18n } from '../i18n';
 import { mobileTranslator } from '../i18n/translate';
 import { PRODUCT } from '../product';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
+import { HomeMark } from '../ui/HomeMark';
 import { WhombatLogo } from '../ui/WhombatLogo';
 
 /** The app's name at the top of a frame without a Back button. */

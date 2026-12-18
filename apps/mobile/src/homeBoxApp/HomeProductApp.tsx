@@ -32,8 +32,9 @@ import { createMobileEnvironment, type ManagedEnvironment } from '../managed/env
 import { documentTextFile } from '../managed/expoStores';
 import { HomeOnlyPages } from '../managed/HomeOnlyPages';
 import { lastHomeStart, useOnlyHomesStart } from '../managed/homeStart';
-import { appUrl } from '../managed/incoming';
+import { homeAppUrl } from '../managed/incomingHome';
 import { keepPhoneLastBoxIn, notePhoneLastBox } from '../managed/lastBox';
+import { expoNativePush } from '../managed/nativePush';
 import { PhoneProgressScreen } from '../managed/PhoneSignInScreens';
 import { PASSKEYS } from '../managed/passkeyEnv';
 import { type PhoneFrame, PhoneFrameContext } from '../managed/phoneFrame';
@@ -42,7 +43,6 @@ import { SignInScreen, VerifyScreen } from '../managed/screens';
 import { secureStore } from '../managed/secureStore';
 import { requestProductSignInLink, verifyProductSignIn } from '../managed/signInProduct';
 import { preloadedStorage } from '../managed/stores';
-import { expoNativePush } from '../managed/usePush';
 import { watchAppUpdates } from '../managed/watchAppUpdates';
 import { useHomePasskeySignIn } from '../managed/YourPasskeySignInHome';
 import { phoneNotifications } from '../push/phoneNotifications';
@@ -236,7 +236,7 @@ export function HomeProductApp() {
   const onUrl = useCallback(
     (url: string | null) => {
       if (!url) return;
-      const got = homeAppUrlOf(appUrl(url, UI_ORIGINS));
+      const got = homeAppUrlOf(homeAppUrl(url, UI_ORIGINS));
       if (!got) return;
       if (got.kind === 'magic') {
         setVerifyError(null);

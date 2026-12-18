@@ -37,13 +37,8 @@ import {
   useHomeRules,
   useHomeScenes,
 } from '@whombat/client/home-box-app/react';
-import { useStartChat } from '@whombat/client/react';
 import type { AgentLook } from '@whombat/core';
-import { useCallback, useMemo, useRef, useState } from 'react';
-import { useAllWhombats } from '../../all/host';
-import { newChatHop } from '../../all/model';
-import { useBurrowBase } from '../../data/BurrowProvider';
-import { startedChatRoute } from '../../data/chatRoom';
+import { useMemo, useRef } from 'react';
 import { type HomeBoxHere, useHomeBoxScope } from '../../homeBoxApp/here';
 import type { RootStackParamList } from '../../navigation/routes';
 import { type HomeRuleRowOptions, homeAssistantWords } from './rules';
@@ -205,41 +200,18 @@ export function useHomeRulesAssistant(
 /** What the automations' pages need of the navigator: pushing a page over them. */
 export type HomeRulesNavigation = Pick<NativeStackNavigationProp<RootStackParamList>, 'push'>;
 
+const IDLE_RULES_ASK = {
+  ask: async (_text: string, _back: string, _navigation: HomeRulesNavigation) => {},
+  busy: false,
+  failed: false,
+};
+
 /**
- * Starts the chat Edit with Dusty opens, on the assistant's Whombat, with what it is about as its first message. On
- * the Whombat the phone has open the chat goes over the Home box's pages, so Back comes back here (`back` names this
- * page); another Whombat opens with the new chat and the words waiting in it.
+ * Placeholder for starting an assistant chat from automations: Whombat Home holds no Whombat session and
+ * `useHomeRulesAssistant` returns null, so this stays idle without pulling Whombat's All Whombats host or chat routes.
  */
-export function useHomeRulesAsk(assistant: HomeRulesAssistant | null) {
-  const { slug } = useBurrowBase();
-  const start = useStartChat(slug);
-  const all = useAllWhombats();
-  const [failed, setFailed] = useState(false);
-  const ask = useCallback(
-    async (text: string, back: string, navigation: HomeRulesNavigation) => {
-      if (!assistant) return;
-      setFailed(false);
-      if (!assistant.open) {
-        if (all) all.hop(assistant.device, newChatHop(), text);
-        else setFailed(true);
-        return;
-      }
-      try {
-        const result = await start.mutateAsync({ text });
-        if (result.status !== 'ok') {
-          setFailed(true);
-          return;
-        }
-        const to = startedChatRoute(result.data, back);
-        if (to.name === 'Thread') navigation.push('Thread', to.params);
-        else navigation.push('Chat', to.params);
-      } catch {
-        setFailed(true);
-      }
-    },
-    [assistant, all, start],
-  );
-  return { ask, busy: start.isPending, failed };
+export function useHomeRulesAsk(_assistant: HomeRulesAssistant | null) {
+  return IDLE_RULES_ASK;
 }
 
 /**

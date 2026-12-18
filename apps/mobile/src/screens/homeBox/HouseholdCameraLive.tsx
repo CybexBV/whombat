@@ -20,7 +20,7 @@ import { Image } from 'expo-image';
 import { useEffect, useMemo, useState } from 'react';
 import { AppState, View } from 'react-native';
 import { homeCameraPictureUri } from '../../homeBoxApp/camerasHere';
-import { type AppNavigation, useAppNavigation } from '../../navigation/hooks';
+import { type AppNavigation, useAppNavigation } from '../../navigation/appNavigation';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { CircleAlert, Square, Video } from '../../ui/icons';

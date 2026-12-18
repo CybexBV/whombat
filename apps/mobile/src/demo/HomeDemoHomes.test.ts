@@ -13,7 +13,7 @@ import { connectHomeBox } from '../homeBoxApp/scope';
 import { homeDemoKept } from './HomeDemoHomes';
 
 // The pages' navigation isn't drawn here: only their connection to each home is asked for.
-vi.mock('../navigation/hooks', () => ({ useAppNavigation: () => ({ navigate: () => {} }) }));
+vi.mock('../navigation/appNavigation', () => ({ useAppNavigation: () => ({ navigate: () => {} }) }));
 
 /** The demo phone with Birch Row as a demo build with `EXPO_PUBLIC_WHOMBAT_HOME=new` has it. */
 async function phoneWithBothHomes(): Promise<HomeDevice> {

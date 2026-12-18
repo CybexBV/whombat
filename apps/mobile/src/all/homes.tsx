@@ -13,9 +13,9 @@ import type { HomeInboxRow } from '@whombat/client/unified';
 import { formatClock } from '@whombat/core';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { AppState, View } from 'react-native';
-import { useOpenHomePages } from '../homeBoxApp/over';
 import { useI18n, useMobileT } from '../i18n';
 import { deviceTimeZone } from '../lib/time';
+import { openHomeProduct } from '../managed/homeProductLink';
 import { Section } from '../screens/home/Section';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -353,12 +353,11 @@ function pageOf(path: HomeInboxRow['path']): { page?: 'people' | 'settings' } {
  */
 export function HomeInboxRowItem({ row, first }: { row: HomeInboxRow; first: boolean }) {
   const theme = useTheme();
-  const open = useOpenHomePages();
   const color = row.tone === 'warn' ? theme.colors.warn : theme.chart.chart1;
   const Icon = KIND_ICONS[row.kind];
   return (
     <Touchable
-      onPress={() => open({ screen: 'box', box: row.box, ...pageOf(row.path) })}
+      onPress={() => openHomeProduct({ screen: 'box', box: row.box, ...pageOf(row.path) })}
       feedback="wash"
       accessibilityRole="button"
       accessibilityLabel={row.label}

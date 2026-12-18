@@ -26,7 +26,7 @@ vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('../../ui/screenBottom', () => ({ useBottomRoom: () => 0 }));
 vi.mock('../../ui/places', () => ({ PlacesButton: () => null }));
 vi.mock('../../ui/place', () => ({ PlaceState: () => null }));
-vi.mock('../../navigation/hooks', () => ({
+vi.mock('../../navigation/appNavigation', () => ({
   useAppNavigation: () => ({ navigate: vi.fn(), goBack: vi.fn(), push: vi.fn(), canGoBack: () => true }),
 }));
 vi.mock('../../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));

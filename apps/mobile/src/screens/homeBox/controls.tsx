@@ -31,9 +31,8 @@ import { useHomeControl, useHomeControlRefusals, useHomeOverview } from '@whomba
 import { useMemo, useRef, useState } from 'react';
 import { Alert, PanResponder, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-import { useIsOwner } from '../../data/role';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
-import { type HomeHere, homeBoxMe, useHomeMe } from '../../managed/useHomeBox';
+import { type HomeHere, useHomeMe, useHomeOwner } from '../../managed/useHomeBox';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { tint } from '../../ui/glanceColors';
@@ -57,11 +56,9 @@ export function useHomeControls(
   const box: PairedBox | null = here.box;
   const overview = useHomeOverview(here.api, box !== null);
   const scope = useHomeBoxScope();
-  const whombatMe = useHomeMe();
-  const whombatOwner = useIsOwner();
-  // On a shared Home box the name and the right to pause are the person's there, never on a Whombat.
-  const me = scope ? homeBoxMe(scope) : whombatMe;
-  const owner = scope ? scope.powers.decide : whombatOwner;
+  // On a shared Home box the name and the right to pause come from the current home, never a Whombat Who am I call.
+  const me = useHomeMe();
+  const owner = useHomeOwner();
   const refusals = useHomeControlRefusals();
   const controls = useHomeControl(here.api, me);
   const pause = overview.data?.pause ?? null;

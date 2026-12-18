@@ -1,11 +1,10 @@
 /**
- * Dusty standing, as the phone bundles him (painted-dusty.md). Metro reads `@3x` as a scale and bundles each figure's 2×
- * and 3× files together, so a phone shows the one for its screen. Metro needs each `require` literal.
+ * Dusty's standing figures, as the phone bundles him (painted-dusty.md). Metro reads `@3x` as a scale and bundles each
+ * figure's 2× and 3× files together, so a phone shows the one for its screen. Metro needs each `require` literal.
+ * Alternate agent looks live in `figureLooks.ts` so Whombat Home bundles only Dusty's figures.
  */
 import type { FigureName } from '@whombat/avatars/figures';
-import { type AvatarLook, friendOf } from '@whombat/avatars/looks';
 import type { ImageSourcePropType } from 'react-native';
-import { LOOK_FIGURE_FILES } from './lookFiles';
 
 export const FIGURE_FILES: Record<FigureName, ImageSourcePropType> = {
   morning: require('@whombat/avatars/art/figures/morning@3x.webp') as ImageSourcePropType,
@@ -22,9 +21,3 @@ export const FIGURE_FILES: Record<FigureName, ImageSourcePropType> = {
   cheering: require('@whombat/avatars/art/figures/cheering@3x.webp') as ImageSourcePropType,
   welcome: require('@whombat/avatars/art/figures/welcome@3x.webp') as ImageSourcePropType,
 };
-
-/** A figure as the agent's `look` stands in it: the friend's own, or Dusty's where the friend has none (the welcome). */
-export function figureFileFor(figure: FigureName, look?: AvatarLook | null): ImageSourcePropType {
-  const friend = friendOf(look);
-  return (friend ? LOOK_FIGURE_FILES[friend][figure] : undefined) ?? FIGURE_FILES[figure];
-}

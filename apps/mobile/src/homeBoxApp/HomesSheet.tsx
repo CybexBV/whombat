@@ -7,7 +7,7 @@
 import { homeBoxAppWords, homeSwitchRows } from '@whombat/client/home-box-app';
 import { ScrollView } from 'react-native';
 import { useI18n } from '../i18n';
-import { useAppNavigation } from '../navigation/hooks';
+import { useAppNavigation } from '../navigation/appNavigation';
 import { useElsewhere } from '../push/elsewhereStore';
 import { Sheet, useAfterSheet } from '../ui/sheet';
 import { AddBoxChoice } from './AddBoxChoice';

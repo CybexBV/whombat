@@ -30,7 +30,6 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { BackBar, Screen } from '../../ui/headers';
 import { Cable, GitCompare, SlidersHorizontal } from '../../ui/icons';
-import { PlacesButton } from '../../ui/places';
 import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { HomePauseCard, HomeValueControlRow, useHomeControls } from './controls';
@@ -108,11 +107,7 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
 
   return (
     <Screen>
-      <BackBar
-        label={route.params.back ?? w.section.backToHome}
-        onPress={goBack}
-        right={<PlacesButton current="home" here={view?.name ?? w.section.placeName} />}
-      />
+      <BackBar label={route.params.back ?? w.section.backToHome} onPress={goBack} />
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{

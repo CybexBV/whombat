@@ -52,7 +52,10 @@ import { Touchable } from '../ui/Touchable';
 import { backupErrorText } from './BackupDestination';
 import { CardButton } from './BackupPlaceCards';
 import { shortDate } from './backupOptions';
+import { Tag } from './Tag';
 import { Note } from './ui';
+
+export { Tag };
 
 /** The first rows the list shows before Show all (the web's 9). */
 export const BACKUP_LIST_FIRST = 9;
@@ -686,25 +689,6 @@ export function BackupDetailsCard({
           ) : null}
         </Panel>
       ) : null}
-    </View>
-  );
-}
-
-/** The green mono tag (“RECOMMENDED”). */
-export function Tag({ text }: { text: string }) {
-  const theme = useTheme();
-  return (
-    <View
-      style={{
-        borderRadius: 999,
-        paddingVertical: 2,
-        paddingHorizontal: 8,
-        backgroundColor: tint(theme.colors.ok, 0.14),
-      }}
-    >
-      <Text size={10.5} weight={500} mono tracking={0.05} color={theme.colors.okText}>
-        {text}
-      </Text>
     </View>
   );
 }

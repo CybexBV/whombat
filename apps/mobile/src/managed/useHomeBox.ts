@@ -8,17 +8,27 @@
  * as on the web.
  */
 import { useQueryClient } from '@tanstack/react-query';
-import { type BoxStatus, type HomeBoxApi, homeBoxApi } from '@whombat/client/home-box';
+import { type BoxStatus, type HomeBoxApi, type HomeLiveMessage, homeBoxApi } from '@whombat/client/home-box';
 import { useHomeBoxLive, useHomeBoxStatus } from '@whombat/client/home-box/react';
 import { applyHomeBoxMessage } from '@whombat/client/query';
-import { useMe } from '@whombat/client/react';
 import { useEffect, useMemo, useRef } from 'react';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { useIsOwner } from '../data/role';
-import { demoHomeBox } from '../fixtures/homeBox';
 import { type HomeBoxHere, useHomeBoxScope } from '../homeBoxApp/here';
 import { useI18n } from '../i18n';
 import { useManaged } from './context';
+
+type DemoHomeBoxFactory = (options: { owner: string; now?: () => Date }) => {
+  api: HomeBoxApi;
+  subscribeLive(listener: (message: HomeLiveMessage) => void): () => void;
+};
+
+let demoHomeBoxFactory: DemoHomeBoxFactory | null = null;
+
+/** Registered by `fixtures/homeBox.ts` when loaded in tests or demo builds so release Home builds bundle no fixtures. */
+export function registerDemoHomeBox(factory: DemoHomeBoxFactory): void {
+  demoHomeBoxFactory = factory;
+}
 
 /** Whombat Home's calls here, or null where there is neither a session nor the demo. */
 export function useHomeBoxApi(): HomeBoxApi | null {
@@ -35,8 +45,8 @@ export function useHomeBoxApi(): HomeBoxApi | null {
     () =>
       session
         ? homeBoxApi(session, () => locale.current)
-        : demo
-          ? demoHomeBox({ owner: me.name, now: clock }).api
+        : demo && demoHomeBoxFactory
+          ? demoHomeBoxFactory({ owner: me.name, now: clock }).api
           : null,
     [session, demo, me.name, clock],
   );
@@ -51,6 +61,13 @@ export function useHomeMaySetUp(): boolean {
   const scope = useHomeBoxScope();
   const owner = useIsOwner();
   return scope ? scope.powers.setUp : owner;
+}
+
+/** Whether the person may decide (pause/resume control) on the current home. */
+export function useHomeOwner(): boolean {
+  const scope = useHomeBoxScope();
+  const owner = useIsOwner();
+  return scope ? scope.powers.decide : owner;
 }
 
 /** Whether the phone talks to the demo world's made-up Home box rather than a session's. */
@@ -102,11 +119,11 @@ export function useHomeLive(here: HomeHere): void {
   const unpaired = here.status.data?.paired === false && !inBox;
   useHomeBoxLive(currentBootstrap().burrow.id, paired && !demo);
   useEffect(() => {
-    if (!demo || !paired) return;
+    if (!demo || !paired || !demoHomeBoxFactory) return;
     // Home and a room or device above it each ask; the made-up box's messages go into the cache once, as the session's.
     demoLive.users += 1;
     if (demoLive.users === 1)
-      demoLive.stop = demoHomeBox({ owner: me.name, now: clock }).subscribeLive((message) =>
+      demoLive.stop = demoHomeBoxFactory({ owner: me.name, now: clock }).subscribeLive((message) =>
         applyHomeBoxMessage(qc, message),
       );
     return () => {
@@ -121,11 +138,12 @@ export function useHomeLive(here: HomeHere): void {
   }, [unpaired, qc]);
 }
 
-/** The person's name on this Whombat, as the Home box writes who set a value (the demo's own person there). */
+/** The person's name on the current home, or the demo world's person in fixture tests; never makes a live Who am I call. */
 export function useHomeMe(): string | null {
+  const scope = useHomeBoxScope();
   const { mode, me } = useBurrowBase();
-  const account = useMe(mode === 'fixtures' ? null : {}).data?.account.name;
-  return mode === 'fixtures' ? (me?.name ?? null) : (account ?? me?.name ?? null);
+  if (scope) return homeBoxMe(scope);
+  return mode === 'fixtures' ? (me?.name ?? null) : null;
 }
 
 /** The name a shared Home box writes for this person, so a change of their own reads “You set …”. */

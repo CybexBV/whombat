@@ -19,7 +19,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { useI18n } from '../i18n';
 import type { KeyValueStore } from '../lib/kv';
-import { useAppNavigation } from '../navigation/hooks';
+import { useAppNavigation } from '../navigation/appNavigation';
 import { HomeCard, HomeSmallButton } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';

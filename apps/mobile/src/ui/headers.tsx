@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Tab } from '../data/shell';
 import { useI18n, useMobileT } from '../i18n';
 import { HeaderLineContext, ListToggleContext, usePaneRole } from '../navigation/panes';
-import { backButtonLabel } from '../navigation/routes';
+import { backButtonLabel } from '../navigation/pushTapUrl';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { BackGlyph } from './BackGlyph';

@@ -47,7 +47,7 @@ const nav = vi.hoisted(() => ({
 
 vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('../../ui/BrandMark', () => ({ BrandMark: () => null }));
-vi.mock('../../navigation/hooks', () => ({ useAppNavigation: () => nav }));
+vi.mock('../../navigation/appNavigation', () => ({ useAppNavigation: () => nav }));
 // The page's frame (its back row, the Places button and the room at the bottom) is every page's; drawn plainly here.
 vi.mock('../../ui/headers', async () => {
   const { createElement } = await import('react');

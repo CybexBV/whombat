@@ -54,7 +54,7 @@ vi.mock('react-native', async (original) => ({
 vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('../../managed/openSignInPage', () => ({ openSignInPage: vi.fn(async () => {}) }));
 vi.mock('../../ui/BrandMark', () => ({ BrandMark: () => null }));
-vi.mock('../../navigation/hooks', () => ({
+vi.mock('../../navigation/appNavigation', () => ({
   useAppNavigation: () => ({ navigate: vi.fn(), goBack: vi.fn(), push: vi.fn(), canGoBack: () => true }),
 }));
 vi.mock('../../ui/headers', async () => {

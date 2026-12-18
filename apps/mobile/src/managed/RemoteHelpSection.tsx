@@ -35,6 +35,7 @@ import { type ReactNode, useMemo, useState } from 'react';
 import { Alert, type LayoutChangeEvent, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { useI18n } from '../i18n';
+import { useForeground } from '../lib/useForeground';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { tint } from '../ui/glanceColors';
@@ -56,7 +57,6 @@ import {
 } from './remoteHelp';
 import { transcriptFiles } from './remoteHelpFiles';
 import { Card, IconTile, LinkRow, Row } from './ui';
-import { useForeground } from './useHostStatus';
 import type { RemoteHelpHere } from './useRemoteHelpHere';
 
 type OffCard = Extract<RemoteHelpCard, { kind: 'off' }>;

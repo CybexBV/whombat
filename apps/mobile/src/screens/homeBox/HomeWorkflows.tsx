@@ -54,7 +54,7 @@ import { ScrollView, View } from 'react-native';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { type HomeWorkflowsPlace, useHomeWorkflowsPlace } from '../../homeBoxApp/workflowsHere';
 import { useI18n } from '../../i18n';
-import { useAppNavigation } from '../../navigation/hooks';
+import { useAppNavigation } from '../../navigation/appNavigation';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { BackBar, Screen } from '../../ui/headers';

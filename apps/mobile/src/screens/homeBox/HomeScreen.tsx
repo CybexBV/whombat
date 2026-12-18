@@ -45,7 +45,6 @@ import { useTheme } from '../../theme/theme';
 import { BackBar, Screen } from '../../ui/headers';
 import { House, Settings as SettingsIcon } from '../../ui/icons';
 import { PlaceState } from '../../ui/place';
-import { PlacesButton } from '../../ui/places';
 import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
@@ -218,9 +217,7 @@ export function HomeScreen({ navigation, route }: Props) {
                 onPress={() => navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name })}
               />
             </View>
-          ) : (
-            <PlacesButton current="home" here={w.section.placeName} />
-          )
+          ) : undefined
         }
       />
       <ScrollView

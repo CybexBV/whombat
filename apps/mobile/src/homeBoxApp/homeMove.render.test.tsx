@@ -43,6 +43,7 @@ import { act } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../data/config';
+import { demoHaFolder, demoWhombatHomeApi } from '../fixtures/homeBoxApp';
 import { renderOnPhone } from '../test/render';
 import { type HomeDevice, HomeDeviceContext } from './device';
 import { type HomeBoxHere, HomeBoxHereProvider, useHomeBoxScope } from './here';
@@ -87,7 +88,7 @@ const nav = vi.hoisted(() => ({
   setParams: vi.fn(),
   canGoBack: () => true,
 }));
-vi.mock('../navigation/hooks', () => ({ useAppNavigation: () => nav }));
+vi.mock('../navigation/appNavigation', () => ({ useAppNavigation: () => nav }));
 // The page's bar is every page's: drawn as its back button (by its words) and what stands at its right.
 vi.mock('../ui/headers', async () => {
   const { createElement } = await import('react');
@@ -104,7 +105,7 @@ vi.mock('../ui/headers', async () => {
   };
 });
 // Settings' frame is every settings page's; drawn here as its title and parts alone.
-vi.mock('../settings/SettingsPages', async () => {
+vi.mock('../settings/SettingsPageFrame', async () => {
   const { createElement } = await import('react');
   const { Text, View } = await import('react-native');
   return {
@@ -323,7 +324,11 @@ function hereFor(as: FakeHomePerson, migration?: FakeMigrationScenario, minor?: 
     identity: memoryHomeIdentityStore(),
     appVersion: 'test',
     phoneName: () => 'Phone',
-    demo: { app: fake, whombat: HOME_WHOMBAT },
+    demo: {
+      app: fake,
+      whombat: HOME_WHOMBAT,
+      moveWhombat: { api: demoWhombatHomeApi(fake), folder: demoHaFolder },
+    },
   };
   return { here, fake, device };
 }

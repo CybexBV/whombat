@@ -35,7 +35,7 @@ import {
 } from '@whombat/client/home-box-app/react';
 import { Fragment, useMemo, useState } from 'react';
 import { View } from 'react-native';
-import { useAppNavigation } from '../navigation/hooks';
+import { useAppNavigation } from '../navigation/appNavigation';
 import { HomeImportOperationsNote } from '../screens/homeBox/operationReview';
 import { HomeCard } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';

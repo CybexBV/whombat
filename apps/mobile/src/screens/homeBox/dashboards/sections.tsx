@@ -44,7 +44,7 @@ import {
 import List from 'lucide-react-native/icons/list';
 import { type ReactNode, useMemo } from 'react';
 import { Alert, View } from 'react-native';
-import { HumanAvatar } from '../../../avatars/Avatars';
+import { HumanAvatar } from '../../../avatars/HumanAvatar';
 import { Text } from '../../../theme/Text';
 import { useTheme } from '../../../theme/theme';
 import {

@@ -13,24 +13,11 @@ import {
   hostMetricsLoader,
 } from '@whombat/client';
 import type { HostMetricsRange } from '@whombat/protocol/session';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { AppState } from 'react-native';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useForeground } from '../lib/useForeground';
 import { useManagedOrThrow } from './context';
 
-/**
- * Whether the app shows (not `background`; an unknown start counts as showing). `inactive` still shows: the app beside
- * another in Split View on the iPhone Duo (docs/app/decisions/iphone-duo.md), or under a pulled-down notice.
- */
-const foreground = (state: string | null | undefined) => state !== 'background';
-
-export function useForeground(): boolean {
-  const [active, setActive] = useState(foreground(AppState.currentState));
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (next) => setActive(foreground(next)));
-    return () => sub.remove();
-  }, []);
-  return active;
-}
+export { useForeground };
 
 /** A poller over `loadMetrics` and `loadSpend` (both stable), active while the screen is in front and the app foreground. */
 export function useHostPoller(

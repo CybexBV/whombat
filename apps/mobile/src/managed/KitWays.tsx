@@ -32,7 +32,6 @@ import { useTheme } from '../theme/theme';
 import { FileIcon, type LucideIcon, Printer, Square, SquareCheck, UserKey } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
-import { Tag } from './BackupsOverview';
 import {
   backupPhoneText,
   initialKitWays,
@@ -44,6 +43,7 @@ import {
 import { managedCopy } from './copy';
 import { phoneLabel } from './env';
 import { PERSONAL_LIST } from './passkeyEnv';
+import { Tag } from './Tag';
 import { ErrorLine, Frame, Note } from './ui';
 
 /** Shares the kit's print page (an HTML file the share sheet hands to a browser or a printer app; AP-6857). */

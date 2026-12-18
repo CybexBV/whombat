@@ -19,10 +19,10 @@ vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('../ui/BrandMark', () => ({ BrandMark: () => null }));
 vi.mock('../ui/place', () => ({ PlaceState: () => null }));
 vi.mock('../ui/WhombatLogo', () => ({ WhombatLogo: () => null }));
-vi.mock('../navigation/hooks', () => ({
+vi.mock('../navigation/appNavigation', () => ({
   useAppNavigation: () => ({ navigate: () => {}, goBack: () => {}, canGoBack: () => true }),
 }));
-vi.mock('../settings/SettingsPages', async () => {
+vi.mock('../settings/SettingsPageFrame', async () => {
   const { createElement } = await import('react');
   const { Text, View } = await import('react-native');
   return {

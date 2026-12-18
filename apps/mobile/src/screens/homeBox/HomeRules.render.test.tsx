@@ -66,7 +66,7 @@ vi.mock('../../managed/openSignInPage', () => ({ openSignInPage: vi.fn(async () 
 vi.mock('../../ui/BrandMark', () => ({ BrandMark: () => null }));
 // The move's card and line open its page through the app's navigation, which a test doesn't load.
 const appNavigation = vi.hoisted(() => ({ navigate: vi.fn() }));
-vi.mock('../../navigation/hooks', () => ({
+vi.mock('../../navigation/appNavigation', () => ({
   useAppNavigation: () => ({ navigate: appNavigation.navigate, goBack: () => {}, canGoBack: () => true }),
 }));
 // The page's frame (its back row, the Places button and the room at the bottom) is every page's; drawn plainly here.

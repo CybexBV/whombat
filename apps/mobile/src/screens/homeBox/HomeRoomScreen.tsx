@@ -22,7 +22,6 @@ import { useHomeHere, useHomeLive } from '../../managed/useHomeBox';
 import type { RootStackParamList } from '../../navigation/routes';
 import { BackBar, Screen } from '../../ui/headers';
 import { Eye, Info } from '../../ui/icons';
-import { PlacesButton } from '../../ui/places';
 import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { HomePauseCard, useHomeControls } from './controls';
@@ -137,11 +136,7 @@ export function HomeRoomScreen({ navigation, route }: Props) {
 
   const page = (pilot: RoomPilotState | null) => (
     <Screen>
-      <BackBar
-        label={route.params.back ?? w.section.backToHome}
-        onPress={goBack}
-        right={<PlacesButton current="home" here={view?.name ?? w.section.placeName} />}
-      />
+      <BackBar label={route.params.back ?? w.section.backToHome} onPress={goBack} />
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{

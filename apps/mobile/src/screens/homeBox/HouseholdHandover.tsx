@@ -37,7 +37,7 @@ import { AccessibilityInfo, findNodeHandle, ScrollView, View } from 'react-nativ
 import { useHomeHandover } from '../../homeBoxApp/device';
 import { type HomeRole, useHomeBoxScope } from '../../homeBoxApp/here';
 import { useI18n } from '../../i18n';
-import { useAppNavigation } from '../../navigation/hooks';
+import { useAppNavigation } from '../../navigation/appNavigation';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { tint } from '../../ui/glanceColors';

@@ -36,7 +36,7 @@ vi.mock('@react-navigation/native-stack', () => ({
     Screen: ({ children }: { children: () => ReactNode }) => children(),
   }),
 }));
-vi.mock('../navigation/hooks', () => ({
+vi.mock('../navigation/appNavigation', () => ({
   useAppNavigation: () => ({ navigate: vi.fn(), goBack: vi.fn(), canGoBack: () => false }),
 }));
 // No home on this phone.

@@ -88,7 +88,7 @@ const DEMO_FILES = readdirSync(join(APP, 'src/demo'))
  */
 const REAL = [
   /\/homeBoxApp\/(?:native|HomeProductApp|HomeAccountRoot|HomeWelcome|phoneHomes)$/,
-  /\/managed\/(?:HomeOnlyPages|env|cloudSession|secureStore|usePush|watchAppUpdates|AppUpdatePrompt)$/,
+  /\/managed\/(?:HomeOnlyPages|env|cloudSession|secureStore|usePush|nativePush|watchAppUpdates|AppUpdatePrompt)$/,
   /\/managed\/(?:AccountScreen|lastBox)$/,
   /\/push\//,
   /\/live\//,
