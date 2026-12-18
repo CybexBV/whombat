@@ -70,7 +70,7 @@ export function androidLauncherForegroundXml(colors: { paper: string }): string 
 }
 
 export function androidLauncherMonochromeXml(): string {
-  return androidVector(108, LAUNCHER_FACE_DP, '#FFFFFFFF', symbolPath('whombat', true));
+  return androidVector(108, LAUNCHER_FACE_DP, '#FFFFFFFF', symbolPath('whombat', false));
 }
 
 /** `manifest.webmanifest` for the web app (installable; icons are the Ink tile, full-bleed). */

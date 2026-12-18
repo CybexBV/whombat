@@ -15,7 +15,7 @@ the combined installer with `--keep-guests`.
 
 ## How it works
 
-- The shared app has a wombat face on its icon. Look for the house with an arched doorway to find
+- The shared app icon shows a smiling wombat with its head tilted. Look for the house with an arched doorway to find
   Whombat Home in the list of boxes or on the Home widget.
 
 - A notification without a preview identifies Whombat Home. When you have several boxes,
