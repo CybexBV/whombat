@@ -157,7 +157,7 @@ decision gets a row in the section it belongs to.
 | OS-01…OS-17 | Opening uses bounded admission, v2 direct/TLS resume, encrypted scoped web cache, warm pool and fast resume probes. (`open-speed.md`, `docs/app/decisions/open-speed.md`) |
 | BX-01…BX-10 | **No recovery kit at the claim; the box's screen lets a device in** with six letters and the claim's CPace exchange. (`signin-at-box.md`) |
 | PK-* | **Passkeys** open a Whombat on a new device, verified by the Whombat itself. (`passkeys.md`) |
-| OWA-* | **Own address**: each Whombat's page at its own address, TLS on the box. (`own-address.md`) |
+| OWA-* | **Own address**: each Whombat's page at its own address, TLS on the box; the name is drawn for it, and nobody sees, chooses or changes it. (`own-address.md`) |
 | SPK-01…SPK-08 | One shared passkey signs in, opens every Whombat of the person and unlocks the backups. (`shared-passkey.md`) |
 | OPK-01…OPK-17 | Your own passkey under app.whombat.com (keeping whombat.app for older passkeys) opens every Whombat you own or joined; each checks it itself, and holds the backup key. (`one-passkey.md`) |
 | RH-* | **Remote help** is the person's to grant and stop; every step lands in their record. (`remote-help.md`) |

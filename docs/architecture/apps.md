@@ -220,9 +220,10 @@ elsewhere keeps Name your Whombat and Meet your agent (its name and look, with i
 Whombats use). Empty first screens show one step, not empty sections
 ([first-day.md](../decisions/first-day.md)). The hosted app is also the account site for Whombat Link: open sign-up and sign-in by email magic link; Manage your Whombats (`/whombats`, which `/appliances` opens, and `/` when signed in with no open Whombat) lists the Link boxes, an organization's made before Link, and the ones this device is let in to, each staying inside `app.whombat.com` (with **Open** when enrolled, in-app **Unlock** when locked, **Settings**, and ⋯ for Rename, Purpose and colour, Open box’s own page, Forget on this browser, and Remove from Whombat Link), plus a banner linking to `/migrate` while older passkeys remain, **Add a Whombat** (`/add`, claiming new Whombats in-tab inside `app.whombat.com` with single-passkey setup), and **Your homes** for Whombat Home boxes (`manageHomeRows`, `removeManageHome`). The account page (`/account`, `/billing`) holds the Link subscription (Stripe Checkout and portal through control), its price per account (`LinkAccount.offer` / `earlierPrice`), Link Backup (`GET|POST /v1/link/backup`), the email, the phone app, and signing out. While `/whombats` shows, it holds a session to each enrolled Whombat (`manageReach.ts`) for live online state, ownership, and linked Home boxes; a rename goes to the box, which passes it on ([link-account-site.md](../app/decisions/link-account-site.md), [account-home.md](../app/decisions/account-home.md), [unified-app.md](../decisions/unified-app.md)).
 On a box's own page with Link, the name at the top of the sidebar opens the account's other Whombats (`link.whombats`,
-through the manager and control) and the way back to the account site. Settings → This Whombat changes the address's
-name; for the 30 days the old address still works, its page says where the box moved and opens the new one with a device
-link, and the phone keeps the address the box reports ([own-address.md](../app/decisions/own-address.md)). The legal
+through the manager and control) and the way back to the account site. The apps never show the address's name or offer
+to choose or change it; while an address an earlier rename replaced still works, its page says where the box moved and
+opens the new one with a device link, and the phone keeps the address the box reports
+([own-address.md](../app/decisions/own-address.md)). The legal
 pages are
 `apps/web/src/legal/*.md` at `/legal/…`; What’s new is `docs/changelog.md`: on the web a window over the page (`?whatsNew=1`) from Help and about, the
 update notice and the finished update, reading the box's served `/whats-new.txt` on its own page; `/settings/whats-new`
