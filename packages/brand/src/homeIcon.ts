@@ -1,106 +1,126 @@
 /**
- * Whombat Home's own icon: the Whombat face under a house's roof, on Home's wood tone. The face is the logo unchanged
- * (one flat colour, never stretched); the roof is the house Home draws for a home in the apps (Lucide's `house`: its
- * 6-in-7 roof pitch, round joins and caps), so the icon reads as Whombat's and as Home's at once, and as neither of
- * Whombat's own icon (the face alone on burrow ink). Pure, no I/O: `scripts/export-home-icons.ts` writes the files, and
- * a test fails when a committed text file is stale.
- *
- * Coordinates are the face's own (the head spans x 3…117, y 14…98, the ears reach y 8), as in `logoShapes.ts`.
+ * Whombat Home's own app icons: Home's portrait (`logoShapes.ts`'s house, its doorway the wombat's muzzle) in paper on
+ * Home's wood, the tone Home's pages draw a home's mark on. Whombat's icon is the wombat in paper on burrow ink, so the
+ * two apps read as a pair and apart at a glance: the artwork has the size of Whombat's on every tile, the shape and the
+ * tile's colour differ. Pure, no I/O: `scripts/export-home-icons.ts` writes the files from `HOME_ICON_RENDERS`, and a
+ * test fails when a committed file is stale or no longer made.
  */
-import { buildLogo, type LogoNode, SYMBOL_MASK, SYMBOL_SMALL_PATH } from './logoShapes.js';
+import { ICON_FRACTION, LAUNCHER_FACE_DP } from './files.js';
+import {
+  buildLogo,
+  HOME_SYMBOL_PATH,
+  HOME_SYMBOL_SMALL_PATH,
+  renderLogoSvg,
+  SMALL_SYMBOL_MAX,
+  SYMBOL_HEIGHT,
+  SYMBOL_WIDTH,
+} from './logoShapes.js';
 
-/** The roof's pitch: Lucide's house rises 6 for every 7 across. */
-export const HOME_ROOF_PITCH = 6 / 7;
-/** The roof's line width, in face units (about Lucide's 2 of 24 at the icon's size). */
-export const HOME_ROOF_STROKE = 16;
-/**
- * The roof and the stubs of its walls, one open line: up the left wall, over the ridge, down the right wall. The ridge
- * sits 60 above the eaves (70 across at the 6-in-7 pitch), so the roof's underside clears each ear by about 7 units;
- * the walls come down 26, beside the eyes, and leave the cheeks and chin free.
- */
-export const HOME_ROOF_POINTS: readonly (readonly [number, number])[] = [
-  [-10, 40],
-  [-10, 14],
-  [60, -46],
-  [130, 14],
-  [130, 40],
-];
-export const HOME_ROOF_PATH = `M${HOME_ROOF_POINTS.map(([x, y]) => `${x} ${y}`).join(' L')}`;
-
-/** The mark's box in face units: the roof's round caps and ridge (half a line out) to the chin. */
-export const HOME_MARK_BOX = { x: -18, y: -54, width: 156, height: 152 } as const;
-
-/** The house's tones in the icon. */
-export interface HomeIconColors {
-  /** The tile behind the mark: Home's wood. */
+/** The colours Home's icons are drawn in. */
+export interface HomeIconPalette {
+  /** The app icon's tile: Home's wood. */
   tile: string;
-  /** The mark on the tile. */
+  /** The artwork on the tile: the logo's paper. */
   mark: string;
+  /** The logo on light grounds (the light splash). */
+  ink: string;
+  /** The logo on dark grounds (the dark splash). */
+  paper: string;
 }
 
-/**
- * How wide the mark is on Android's 108 dp launcher canvas, in dp: as wide as Whombat's face (`LAUNCHER_FACE_DP`), two
- * thirds of the 72 dp a launcher shows. Its farthest point (a wall's cap) stays 26 dp from the centre, inside the 33 dp
- * every launcher's mask keeps.
- */
-export const HOME_LAUNCHER_MARK_DP = 48;
+/** One picture the export renders, written to each of `files` (paths from the repository's root). */
+export interface HomeIconRender {
+  files: readonly string[];
+  /** Square canvas, px. */
+  size: number;
+  /** The artwork's width as a share of the canvas. */
+  fraction: number;
+  /** The artwork's colour: the palette's, or white where only the alpha counts (alerts). */
+  color: 'mark' | 'ink' | 'paper' | 'white';
+  /** On the opaque wood tile (the App Store refuses an icon with alpha); transparent without. */
+  tile?: boolean;
+  /** The small symbol (the round window), for a picture seen at 32 px and below. */
+  small?: boolean;
+}
 
-/** The mark's width as a share of a full-bleed tile (iPhone icon, web icons): the 60% of Whombat's face. */
-export const HOME_TILE_MARK_WIDTH = 0.6;
-
+/** The artwork's width on a full-bleed tile (iPhone icon, web icons), as on Whombat's. */
+export const HOME_TILE_FRACTION = ICON_FRACTION;
+/** The artwork's width on Android's 108 dp launcher canvas, as Whombat's face: 68% of the 72 dp a launcher shows. */
+export const HOME_LAUNCHER_DP = LAUNCHER_FACE_DP;
+/** The splash's artwork, as Whombat's. */
+export const HOME_SPLASH_FRACTION = 0.56;
 /**
- * The mark as an SVG node tree, `height` px tall. The face follows the logo's size rule on its own height: at 32 px
- * and below it is the small symbol (larger eyes and nose, no mouth), so a notification icon stays readable.
+ * The alert badge's artwork, as Whombat's: it fills 20 of a 24 dp status-bar icon, inside Android's 22 dp live area,
+ * so the small symbol stays above the logo's 16 px minimum.
  */
-export function buildHomeMark({
-  height,
-  color,
-  idPrefix = 'whombat-home-mark',
-}: {
-  height: number;
-  color: string;
-  idPrefix?: string;
-}): LogoNode {
-  const { x, y, width: w, height: h } = HOME_MARK_BOX;
-  // The face's own height in this mark decides its variant, not the mark's.
-  const face = buildLogo({ variant: 'symbol', height: (height * 90) / h, color, idPrefix });
-  const roof: LogoNode = {
-    tag: 'path',
-    attrs: {
-      d: HOME_ROOF_PATH,
-      fill: 'none',
-      stroke: color,
-      strokeWidth: HOME_ROOF_STROKE,
-      strokeLinecap: 'round',
-      strokeLinejoin: 'round',
-    },
-    children: [],
-  };
-  return {
-    tag: 'svg',
-    attrs: { viewBox: `${x} ${y} ${w} ${h}`, width: Math.round(((height * w) / h) * 100) / 100, height },
-    // The logo puts its face in a `translate(-3 -8)` group (into its symbol box). This box is in face units, so the
-    // face's shapes go in without that group.
-    children: [roof, ...face.children.flatMap((g) => g.children)],
-  };
+export const HOME_BADGE_FRACTION = 0.84;
+
+const mobile = (file: string) => `apps/mobile/assets/${file}`;
+const web = (file: string) => `apps/web/public/${file}`;
+
+/** Every bitmap Home's apps and web install use, beside Whombat's and under names of their own. */
+export const HOME_ICON_RENDERS: readonly HomeIconRender[] = [
+  // The app icon (the iPhone's, and Android's before adaptive icons) and the web install's, full-bleed.
+  { files: [mobile('home-icon.png')], size: 1024, fraction: HOME_TILE_FRACTION, color: 'mark', tile: true },
+  { files: [web('home-icon-512.png')], size: 512, fraction: HOME_TILE_FRACTION, color: 'mark', tile: true },
+  { files: [web('home-icon-192.png')], size: 192, fraction: HOME_TILE_FRACTION, color: 'mark', tile: true },
+  {
+    files: [web('home-apple-touch-icon.png')],
+    size: 180,
+    fraction: HOME_TILE_FRACTION,
+    color: 'mark',
+    tile: true,
+  },
+  // Expo's own adaptive icon, as wide as the launcher vectors' artwork; transparent, so Android 13's themed icon can
+  // use its alpha.
+  { files: [mobile('home-adaptive-icon.png')], size: 1024, fraction: HOME_LAUNCHER_DP / 108, color: 'mark' },
+  // Splash: on the theme's `bg`, ink on light and paper on dark, as Whombat's.
+  { files: [mobile('home-splash-icon.png')], size: 1024, fraction: HOME_SPLASH_FRACTION, color: 'ink' },
+  {
+    files: [mobile('home-splash-icon-dark.png')],
+    size: 1024,
+    fraction: HOME_SPLASH_FRACTION,
+    color: 'paper',
+  },
+  // Alerts: white on transparent (Android and a browser's badge use the alpha only). One picture for the phone's
+  // notifications and the web's push badge, so a home's alert looks the same wherever it shows.
+  {
+    files: [web('home-badge-96.png'), mobile('home-notification-icon.png')],
+    size: 96,
+    fraction: HOME_BADGE_FRACTION,
+    color: 'white',
+    small: true,
+  },
+];
+
+/** The Android launcher icon's vector layers, by repository path. */
+export const HOME_LAUNCHER_FILES = {
+  foreground: mobile('android/home-whombat_launcher_foreground.xml'),
+  monochrome: mobile('android/home-whombat_launcher_monochrome.xml'),
+} as const;
+
+/** A render as an SVG on its canvas: the symbol centred, `fraction` of the width, on the tile when it has one. */
+export function homeIconSvg(render: HomeIconRender, palette: HomeIconPalette): string {
+  const { size, fraction, color, tile, small = false } = render;
+  const fill = color === 'white' ? '#ffffff' : palette[color];
+  const scale = (size * fraction) / SYMBOL_WIDTH;
+  // The symbol's variant goes by its own height (`buildLogo`'s size rule), not the canvas's.
+  const symbol = buildLogo({
+    product: 'home',
+    height: small ? SMALL_SYMBOL_MAX : SYMBOL_HEIGHT,
+    color: fill,
+  });
+  const ground = tile ? `<rect width="${size}" height="${size}" fill="${palette.tile}"/>` : '';
+  const x = (size - SYMBOL_WIDTH * scale) / 2;
+  const y = (size - SYMBOL_HEIGHT * scale) / 2;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${ground}<g transform="translate(${x} ${y}) scale(${scale})">${symbol.children.map(renderLogoSvg).join('')}</g></svg>`;
 }
 
 const argb = (hex: string) => `#FF${hex.replace('#', '').toUpperCase()}`;
-const round3 = (n: number) => Math.round(n * 1000) / 1000;
-const circlePath = (cx: number, cy: number, r: number) =>
-  `M${cx - r} ${cy} a${r} ${r} 0 1 0 ${2 * r} 0 a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
 
-const roofXml = (color: string) => `      <path
-          android:strokeColor="${color}"
-          android:strokeWidth="${HOME_ROOF_STROKE}"
-          android:strokeLineCap="round"
-          android:strokeLineJoin="round"
-          android:pathData="${HOME_ROOF_PATH}" />`;
-
-/** The mark centred on the 108 dp canvas, `HOME_LAUNCHER_MARK_DP` wide, around `body` (face units). */
-function launcherVector(comment: string, body: string): string {
-  const { x, y, width, height } = HOME_MARK_BOX;
-  const scale = round3(HOME_LAUNCHER_MARK_DP / width);
+/** The symbol centred on the 108 dp canvas, `HOME_LAUNCHER_DP` wide: one even-odd path, its holes the tile. */
+function launcherVector(comment: string, color: string, d: string): string {
+  const scale = HOME_LAUNCHER_DP / SYMBOL_WIDTH;
   return `<?xml version="1.0" encoding="utf-8"?>
 <!-- ${comment} Generated by
      packages/brand/scripts/export-home-icons.ts from @whombat/brand; do not edit. -->
@@ -112,49 +132,31 @@ function launcherVector(comment: string, body: string): string {
   <group
       android:scaleX="${scale}"
       android:scaleY="${scale}"
-      android:translateX="${round3((108 - width * scale) / 2)}"
-      android:translateY="${round3((108 - height * scale) / 2)}">
-    <group android:translateX="${-x}" android:translateY="${-y}">
-${body}
+      android:translateX="${(108 - HOME_LAUNCHER_DP) / 2}"
+      android:translateY="${(108 - SYMBOL_HEIGHT * scale) / 2}">
+    <group android:translateX="-16" android:translateY="-10">
+      <path android:fillColor="${color}" android:fillType="evenOdd"
+          android:pathData="${d}" />
     </group>
   </group>
 </vector>
 `;
 }
 
-/**
- * Whombat Home's Android launcher foreground (adaptive icon), over the wood tile: the roof and the full face in the
- * mark's colour, the face's features painted in the tile's (the logo's mask in paint order, as Whombat's launcher
- * does). A vector: sharp at every size.
- */
-export function homeLauncherForegroundXml(colors: HomeIconColors): string {
-  const face = SYMBOL_MASK.map((s) => {
-    const color = argb(s.keep ? colors.mark : colors.tile);
-    if (s.kind === 'stroke')
-      return `      <path
-          android:strokeColor="${color}"
-          android:strokeWidth="${s.width}"
-          android:strokeLineCap="round"
-          android:strokeLineJoin="round"
-          android:pathData="${s.d}" />`;
-    const d = s.kind === 'circle' ? circlePath(s.cx, s.cy, s.r) : s.d;
-    return `      <path
-          android:fillColor="${color}"
-          android:pathData="${d}" />`;
-  });
+/** Whombat Home's Android launcher foreground (adaptive icon), over the wood tile: the portrait in paper. */
+export function homeLauncherForegroundXml(palette: Pick<HomeIconPalette, 'mark'>): string {
   return launcherVector(
-    'Whombat Home launcher icon foreground: the roof and the Whombat face, its features in the wood tile’s colour.',
-    [roofXml(argb(colors.mark)), ...face].join('\n'),
+    'Whombat Home launcher icon foreground: Home’s portrait over the wood tile.',
+    argb(palette.mark),
+    HOME_SYMBOL_PATH,
   );
 }
 
-/** Its Android 13 themed-icon layer: the roof and the small symbol (one path, the features as holes), white. */
+/** Its Android 13 themed-icon layer: the small symbol, white, as Whombat's. */
 export function homeLauncherMonochromeXml(): string {
   return launcherVector(
-    'Whombat Home launcher icon, themed: the roof and the small Whombat symbol, white.',
-    `${roofXml('#FFFFFFFF')}
-      <path
-          android:fillColor="#FFFFFFFF"
-          android:pathData="${SYMBOL_SMALL_PATH}" />`,
+    'Whombat Home launcher icon, themed: Home’s small symbol, white.',
+    '#FFFFFFFF',
+    HOME_SYMBOL_SMALL_PATH,
   );
 }
