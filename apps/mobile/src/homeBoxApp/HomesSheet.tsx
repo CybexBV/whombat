@@ -1,8 +1,8 @@
 /**
  * The sheet of the person's homes in Whombat Home (docs/decisions/product-apps.md), opened from a home's name button:
- * their homes, the open one ticked, each with its line from what the phone just saw of it and what it sent as a count;
- * then Add a box's home. A tap opens a home's pages once the sheet is down, in Home's own navigator. Whombat Home lists
- * no Whombat: Whombats have their own app.
+ * their homes, the open one ticked with its dot from its own session, each other with its line from what the phone last
+ * saw of it and what it sent as a count; then Add a Whombat Home. A tap opens a home's pages once the sheet is down, in
+ * Home's own navigator. Whombat Home lists no Whombat: Whombats have their own app.
  */
 import { homeBoxAppWords, homeSwitchRows } from '@whombat/client/home-box-app';
 import { ScrollView } from 'react-native';
@@ -14,8 +14,9 @@ import { AddBoxChoice } from './AddBoxChoice';
 import { useHomeDevice } from './device';
 import { useHomeBoxes } from './entries';
 import { warmHomeBox } from './held';
+import { useHomeBoxScope } from './here';
 import { type HomeOnlyStart, homeOnlyFirstRoute } from './homeOnly';
-import { HomeBoxSwitchRows, phoneHomeSeen } from './SwitchRows';
+import { HomeBoxSwitchRows, phoneHomesSeen } from './SwitchRows';
 import { connectHomeBox } from './scope';
 
 export interface HomesSheetProps {
@@ -30,12 +31,13 @@ export function HomesSheet({ visible, onClose, home }: HomesSheetProps) {
   const words = homeBoxAppWords(rawLocale).menu;
   const device = useHomeDevice();
   const homes = useHomeBoxes();
+  const scope = useHomeBoxScope();
   const elsewhere = useElsewhere(null, home);
   const navigation = useAppNavigation();
   const { later, onDismissed } = useAfterSheet();
   const rows = homeSwitchRows(homes.entries, home, rawLocale, {
     app: 'phone',
-    seen: phoneHomeSeen,
+    seen: phoneHomesSeen(scope && scope.box === home ? { box: home, state: scope.state } : null),
     waiting: (box) => elsewhere.ofHome(box)?.count ?? 0,
   });
   // What a row opens waits until the sheet is down: iOS shows nothing new under a sheet it still shows.

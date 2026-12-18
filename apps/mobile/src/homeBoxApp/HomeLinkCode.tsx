@@ -95,10 +95,10 @@ export function HomeLinkCode({
   const confirm = control?.linkConfirm?.bind(control);
   const load = control?.linkAccount?.bind(control);
 
-  // Android signed out: the account first, then the code goes in here.
+  // Android signed out: the account first, then the code goes in here (no field yet, so the lead says so).
   if (!control && offerLink)
     return (
-      <Frame title={t('homeLink.title')} sub={t('homeLink.sub')} back={back}>
+      <Frame title={t('homeLink.title')} sub={t('homeLink.subSignIn')} back={back}>
         <Note text={t('homeLink.signInFirst')} />
         <Button label={t('homeLink.signIn')} size="lg" onPress={onSignIn} />
       </Frame>

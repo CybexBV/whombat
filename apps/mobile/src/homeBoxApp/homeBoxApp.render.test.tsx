@@ -45,6 +45,7 @@ import { FIXTURE_BURROW } from '../data/config';
 import { useI18n } from '../i18n';
 import { type PhoneFrame, PhoneFrameContext } from '../managed/phoneFrame';
 import { renderOnPhone } from '../test/render';
+import { AddBoxChoice } from './AddBoxChoice';
 import { HomeBoxAddPage } from './AddPage';
 import { type HomeDevice, HomeDeviceContext } from './device';
 import { useHomeBoxes } from './entries';
@@ -52,7 +53,7 @@ import { type HomeBoxHere, HomeBoxHereProvider } from './here';
 import type { HomeJoinDeps } from './joinDeps';
 import { HomeBoxPeoplePage } from './PeoplePage';
 import { HomeBoxSettingsPage } from './SettingsPage';
-import { HomeBoxSwitchRows } from './SwitchRows';
+import { HomeBoxSwitchRows, phoneHomesSeen } from './SwitchRows';
 import { memoryHomeIdentityStore } from './stores';
 
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
@@ -246,6 +247,39 @@ describe('Whombat Home on the phone', () => {
     const row = screen.all('Pressable').find((n) => n.props.testID === 'homebox-hbx-waiting');
     expect(row?.props.disabled).toBe(true);
     expect(screen.texts()).toContain(W.menu.waiting);
+  });
+
+  it('gives the open home a green dot while its session answers, and no other home one the phone hasn’t reached', () => {
+    const fake = createFakeHomeApp({ as: 'owner', via: HOME_WHOMBAT });
+    const open = fake.entry();
+    const other = { ...open, box: 'hbx-birch', name: 'Birch Row' };
+    const live = fake.connection.state();
+    expect(live.phase).toBe('open');
+    const rows = (state: typeof live) =>
+      homeSwitchRows([open, other], open.box, 'en', {
+        app: 'phone',
+        seen: phoneHomesSeen({ box: open.box, state }),
+      });
+    const [here, birch] = rows(live);
+    expect(here).toMatchObject({ here: true, dot: 'on', line: W.menu.here });
+    // Nothing asked the other home: it says what it is, and its dot stays grey.
+    expect(birch).toMatchObject({ here: false, dot: 'off', reachable: false });
+    // While the open home's session is down, its dot is grey too.
+    expect(rows({ phase: 'connecting' })[0]).toMatchObject({ here: true, dot: 'off' });
+  });
+
+  it('offers Add a Whombat Home in the Home app’s sheet, straight to it', async () => {
+    const onHome = vi.fn();
+    const screen = await renderOnPhone(<AddBoxChoice open onHome={onHome} />);
+    const add = W.standalone.phone.addHome;
+    expect(screen.texts()).toContain(add);
+    expect(screen.texts()).not.toContain(W.menu.add);
+    const buttons = screen.all('Pressable');
+    expect(buttons).toHaveLength(1);
+    await act(async () => {
+      buttons[0]?.props.onPress?.({});
+    });
+    expect(onHome).toHaveBeenCalledOnce();
   });
 
   it('shows People in the mock’s order, with others’ ways in by kind only, to the owner', async () => {
