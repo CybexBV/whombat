@@ -41,6 +41,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "export-icons": "tsx scripts/export-icons.ts",
+    "export-home-icons": "tsx scripts/export-home-icons.ts",
     "export-marks": "tsx scripts/export-marks.ts"
   },
   "peerDependencies": {

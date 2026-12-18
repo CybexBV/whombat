@@ -292,8 +292,8 @@ describe('a home’s push without a preview', () => {
     // A Whombat's push without a preview keeps its own words.
     await w.push({ ...boxProblem, from: office, ref: 'r42' });
     expect(w.shown.map((s) => [s.title, s.options.body, s.options.icon])).toEqual([
-      ['Whombat Home', homePushText().backup, '/home-192.png'],
-      ['Whombat Home', homePushText().generic, '/home-192.png'],
+      ['Whombat Home', homePushText().backup, '/home-icon-192.png'],
+      ['Whombat Home', homePushText().generic, '/home-icon-192.png'],
       ['Whombat', pushText().backup, '/icon-192.png'],
     ]);
     // The tap still opens the home by the code it came with.

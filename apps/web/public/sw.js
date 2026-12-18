@@ -81,7 +81,7 @@ function homeLinesFor(language) {
 }
 
 /** A home's pushes carry the house (the page's `HOME_PUSH_ICON`). */
-const HOME_ICON = '/home-192.png';
+const HOME_ICON = '/home-icon-192.png';
 
 /** Control's text when the appliance sent no preview (control `GENERIC_ALERT`). */
 const CONTROL_GENERIC = { title: 'Whombat', body: 'Whombat needs you' };

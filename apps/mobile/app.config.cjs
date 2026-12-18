@@ -61,8 +61,8 @@ function versionCodeOf(version) {
 
 /** tokens `themeColors.light.bg` / `themeColors.dark.bg` (checked by src/data/app-config.test.ts). */
 const BG = { light: '#fbf9f5', dark: '#1c1815' };
-/** tokens `brandColors`: the Ink icon tile, and cocoa for the notification accent. */
-const BRAND = { ink: '#2b221d', cocoa: '#7d6353' };
+/** Whombat uses ink and cocoa. Home uses the wood tone from the room palette. */
+const BRAND = { tile: home ? '#a77748' : '#2b221d', accent: home ? '#a77748' : '#7d6353' };
 // Each iPhone app needs its own provisioned group before its home-screen widget can share data.
 // Whombat also uses its group for the Share Extension. Keep both off until Apple has registered them.
 const IOS_APP_GROUP = `group.${appId}`;
@@ -98,11 +98,11 @@ module.exports = {
   android: {
     package: appId,
     versionCode: versionCodeOf(VERSION),
-    // The Ink tile: the paper face on burrow ink; Android 13 themed icons use the face's alpha.
+    // The product tile: the paper face on its own background; Android 13 themed icons use the face's alpha.
     adaptiveIcon: {
       foregroundImage: asset('adaptive-icon.png'),
       monochromeImage: asset('adaptive-icon.png'),
-      backgroundColor: BRAND.ink,
+      backgroundColor: BRAND.tile,
     },
     softwareKeyboardLayoutMode: 'resize',
     // Android 13+'s predictive back: the system's back gesture previews where it goes (the screen under this one, or
@@ -199,8 +199,8 @@ module.exports = {
       },
     ],
     ['./plugins/with-dark-window-background.cjs', { backgroundColor: BG.dark }],
-    // The launcher icon: vectors under a name of their own, the Ink tile's background.
-    ['./plugins/with-launcher-icon.cjs', { background: BRAND.ink, prefix }],
+    // The launcher icon: vectors under a name of their own, the product tile's background.
+    ['./plugins/with-launcher-icon.cjs', { background: BRAND.tile, prefix }],
     // No white film over the area under the tab bar on the unfolded screen (AP-2751).
     './plugins/with-navigation-bar.cjs',
     './plugins/with-english-resources.cjs',
@@ -212,7 +212,7 @@ module.exports = {
       {
         enableBackgroundRemoteNotifications: false,
         icon: asset('notification-icon.png'),
-        color: BRAND.cocoa,
+        color: BRAND.accent,
       },
     ],
     'expo-document-picker',

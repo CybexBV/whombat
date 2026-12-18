@@ -304,7 +304,7 @@ export function pushIconPath(
 const PUSH_ICON_SIZE = 48;
 
 /** A home's pushes carry a house in place of an agent's picture (a path on this page's origin). */
-export const HOME_PUSH_ICON = '/home-192.png';
+export const HOME_PUSH_ICON = '/home-icon-192.png';
 
 /** A box whose pushes the service worker names: a Whombat (its agent's picture) or a home (the house). */
 export interface PushBoxName {
