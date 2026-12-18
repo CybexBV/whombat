@@ -31,6 +31,7 @@ import {
   type PersonalHomeTouch,
   personalPasskeyNoneHere,
 } from '../managed/personal-passkeys';
+import type { OpenRelayMemory } from '../session/open';
 import type { HomeIdentityStore, OwnHomeBoxStore } from './own';
 import { homeBoxHandleOf } from './ownLink';
 
@@ -126,6 +127,8 @@ export async function signInHomeBoxWithTouch(input: {
   lang?: 'en' | 'nl';
   /** What the Home box lists the new way in as (“Chrome on a Mac”). */
   device?: string;
+  /** Per-box open-route relay URLs updated only after an authenticated `app_welcome`. */
+  openRelays?: OpenRelayMemory;
   crypto?: InitiatorOptions['crypto'];
 }): Promise<PersonalHomeTouch> {
   if (input.reach.length === 0) return { kind: 'offline', reason: 'unreachable' };
@@ -138,6 +141,9 @@ export async function signInHomeBoxWithTouch(input: {
     appVersion: input.appVersion,
     ...(input.lang && { lang: input.lang }),
     ...(input.device && { device: input.device }),
+    ...(input.openRelays && {
+      onWelcome: ({ openRelay }) => input.openRelays?.set(input.box, openRelay),
+    }),
     ...(input.crypto && { crypto: input.crypto }),
     makePasskey: async (ctx) => ({
       passkey: input.touch.response,
@@ -192,6 +198,8 @@ export function homePersonalSignIn(input: {
   lang?: () => 'en' | 'nl';
   device?: () => string;
   now?: () => Date;
+  /** Per-box open-route relay URLs updated only after an authenticated `app_welcome`. */
+  openRelays?: OpenRelayMemory;
   /** The platform's own crypto for the secure channel (the phone's native one). */
   crypto?: InitiatorOptions['crypto'];
 }): PersonalHomeSignIn {
@@ -216,6 +224,7 @@ export function homePersonalSignIn(input: {
         appVersion: input.appVersion,
         ...(input.lang && { lang: input.lang() }),
         ...(input.device && { device: input.device() }),
+        ...(input.openRelays && { openRelays: input.openRelays }),
         ...(input.crypto && { crypto: input.crypto }),
       });
       if (got.kind === 'open')

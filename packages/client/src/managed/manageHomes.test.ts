@@ -65,6 +65,17 @@ describe('Your homes', () => {
       device: 'wb-home',
       claimUrl: claim,
     });
+    const [withPeer] = manageHomes({
+      account: { boxes: [linked({ claimUrl: claim, peerId: HOME_BOX.key })] },
+      own: [],
+      now,
+    });
+    expect(manageHomeActions(withPeer as never, { app: 'web' }).open).toEqual({
+      kind: 'claim',
+      device: 'wb-home',
+      claimUrl: claim,
+      peerId: HOME_BOX.key,
+    });
   });
 
   it('a home this device keeps: Open and Settings, Forget here, Remove only while the Link lists it', () => {

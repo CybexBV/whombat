@@ -16,6 +16,7 @@ import type { Identity, InitiatorOptions } from '@whombat/secure-channel';
 import { type HomePasskeyMaker, openHomeAppSession } from '../homeBox/v2/app-session';
 import type { HomeBoxReach } from '../homeBox/v2/boxes';
 import type { HomeAppSession, HomeLiveEvent, HomeRouteOpener, HomeSessionState } from '../homeBox/v2/session';
+import type { OpenRelayMemory } from '../session/open';
 import { HOME_ROUTE_STAGGER_MS, orderHomeBoxReach, preferredHomeRouteKey, rememberHomeRoute } from './routes';
 
 export type HomeConnectionState =
@@ -99,6 +100,8 @@ export interface HomeConnectionOptions {
   network?: () => { readonly cellular: boolean; readonly key: string | null } | null;
   /** Fast-start request sent in `app_hello.start` on Home API 2.18+ (`false` disables; default `{}`). */
   start?: AppHelloStart | false;
+  /** Per-box open-route relay URLs updated only after an authenticated `app_welcome`. */
+  openRelays?: OpenRelayMemory;
   crypto?: InitiatorOptions['crypto'];
 }
 
@@ -201,6 +204,9 @@ export function createHomeConnection(options: HomeConnectionOptions): HomeConnec
       ...(options.callTimeoutMs !== undefined && { callTimeoutMs: options.callTimeoutMs }),
       ...(options.keepaliveMs !== undefined && { keepaliveMs: options.keepaliveMs }),
       ...(options.start !== undefined && { start: options.start }),
+      ...(options.openRelays && {
+        onWelcome: ({ openRelay }) => options.openRelays?.set(options.box, openRelay),
+      }),
       ...(options.crypto && { crypto: options.crypto }),
     }).catch(() => null);
     if (closed || mine !== generation) {

@@ -9,15 +9,17 @@
 import {
   HOME_BOX_PORTS,
   type HomeChannel,
+  HomeClaimSecret,
   type HomeRoute,
   homeRelayPreface,
+  PeerIdString,
   type TunnelClosedWhy,
 } from '@whombat/home-api/v2';
 import type { WebSocketLike } from '@whombat/secure-channel';
 import type { HomeBoxReach } from '../homeBox/v2/boxes';
 import type { HomeRouteOpener, HomeSealedPipe } from '../homeBox/v2/session';
 import { dialRelay, type RelaySocket, type RelaySocketFactory, type Ticket } from '../session/connector';
-import { openRelayRoute } from '../session/open';
+import { type OpenRelayMemory, openRelayRoute } from '../session/open';
 
 const encoder = new TextEncoder();
 const OPEN = 1;
@@ -96,23 +98,26 @@ export function ownAddressHomeUrl(
   return `wss://${trimmed}/${channel}${suffix}`;
 }
 
-const CLAIM_SECRET = /^[abcdefghjkmnpqrtvwxy]{6}$/;
-
 /**
- * Extracts `{ host, claim }` from a Home box's own-address claim URL (`https://<host>/c/<6-letter-secret>`), or null
- * when the URL isn't a valid claim link.
+ * Extracts `{ host, claim }` (and optional `peerId` from `#p=<PeerId>`) from a Home box's own-address claim URL
+ * (`https://<host>/c/<6-letter-secret>[#p=<PeerId>]`), or null when the URL isn't a valid claim link.
  */
 export function parseHomeClaimUrl(
   claimUrl: string | null | undefined,
-): { host: string; claim: string } | null {
+): { host: string; claim: string; peerId?: PeerIdString } | null {
   if (!claimUrl) return null;
   try {
     const parsed = new URL(claimUrl);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
     const match = /^\/c\/([^/]+)$/.exec(parsed.pathname);
     const claim = match?.[1]?.trim().toLowerCase() ?? '';
-    if (!CLAIM_SECRET.test(claim) || !parsed.hostname) return null;
-    return { host: parsed.host.toLowerCase(), claim };
+    if (!HomeClaimSecret.safeParse(claim).success || !parsed.hostname) return null;
+    const rawHash = parsed.hash.startsWith('#') ? parsed.hash.slice(1) : '';
+    const peerParam = rawHash ? new URLSearchParams(rawHash).get('p') : null;
+    const peerId = peerParam && PeerIdString.safeParse(peerParam).success ? peerParam : undefined;
+    return peerId
+      ? { host: parsed.host.toLowerCase(), claim, peerId }
+      : { host: parsed.host.toLowerCase(), claim };
   } catch {
     return null;
   }
@@ -687,6 +692,8 @@ export interface HomeOwnLinkOptions {
   ownAddressSocket?: (url: string) => WebSocketLike;
   /** WebSocket factory for relay connections (`whombat-relay.v1`). Defaults to `globalThis.WebSocket`. */
   relaySocket?: RelaySocketFactory;
+  /** Per-box open-route relay URLs remembered from authenticated `app_welcome` frames. */
+  openRelays?: OpenRelayMemory;
   timeoutMs?: number;
 }
 
@@ -694,7 +701,8 @@ export interface HomeOwnLinkOptions {
  * Opens a Home box channel over its own Link: the open route by its PeerId first and its own address a moment later
  * (`HOME_ROUTE_STAGGER_MS`, not after the relay said no), the ticketed relay when both failed; the first way the Home box
  * answers on is used (`firstAnsweringPipe`), and the others are given up. The own address goes first when it let the
- * app in last.
+ * app in last. For claims, the secret never goes to the relay (only inside the encrypted channel on the open route, or
+ * in `?claim=` on the TLS door fallback).
  */
 export async function openHomeOwnLinkPipe(
   target: HomeOwnLinkTarget,
@@ -702,6 +710,7 @@ export async function openHomeOwnLinkPipe(
     channel?: HomeChannel;
     ownAddressSocket?: (url: string) => WebSocketLike;
     relaySocket?: RelaySocketFactory;
+    openRelays?: OpenRelayMemory;
     timeoutMs?: number;
     signal?: AbortSignal;
   } = {},
@@ -711,13 +720,15 @@ export async function openHomeOwnLinkPipe(
 
   const raced: OwnLinkWay[] = [];
   const peerId = target.peerId;
-  if (peerId && !target.claim) {
+  const remembered = peerId ? options.openRelays?.get(peerId) : null;
+  const openRelay = target.openRelay ?? (typeof remembered === 'string' ? remembered : null);
+  if (peerId) {
     raced.push({
       way: 'open',
       open: (signal) =>
         openOpenRelayHomePipe({
           peerId,
-          ...(target.openRelay ? { url: target.openRelay } : {}),
+          ...(openRelay ? { url: openRelay } : {}),
           channel,
           ...(options.relaySocket ? { socket: options.relaySocket } : {}),
           timeoutMs,
@@ -880,6 +891,7 @@ export function homeRouteOpener(options: HomeRouteOpenerOptions): HomeRouteOpene
         channel: 'app',
         ownAddressSocket: options.ownLink?.ownAddressSocket ?? options.webSocket,
         relaySocket: options.ownLink?.relaySocket,
+        openRelays: options.ownLink?.openRelays,
         timeoutMs: options.ownLink?.timeoutMs,
       });
     }

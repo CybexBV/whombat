@@ -132,7 +132,7 @@ export function manageHomeLine(
 /** How a home row opens: its own pages (by its key), its claim, or unlocking it here with the person's passkey. */
 export type ManageHomeOpen =
   | { kind: 'home'; box: string }
-  | { kind: 'claim'; device: string; claimUrl: string }
+  | { kind: 'claim'; device: string; claimUrl: string; peerId?: string }
   | { kind: 'unlock'; row: HomeRow }
   | null;
 
@@ -161,7 +161,12 @@ export function manageHomeActions(
         ? { kind: 'home', box: home.box }
         : null
       : linkOpen?.kind === 'home_claim'
-        ? { kind: 'claim', device: linkOpen.device, claimUrl: linkOpen.claimUrl }
+        ? {
+            kind: 'claim',
+            device: linkOpen.device,
+            claimUrl: linkOpen.claimUrl,
+            ...(linkOpen.peerId ? { peerId: linkOpen.peerId } : {}),
+          }
         : linkOpen?.kind === 'unlock' && home.link
           ? { kind: 'unlock', row: home.link }
           : null;
