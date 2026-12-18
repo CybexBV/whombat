@@ -37,8 +37,10 @@ class MiniRelay {
   renews: string[] = [];
   lease: number | null = null;
   standbyMax: number | null = null;
+  holdReady = new Set<string>();
   private readonly hellos = new Map<WebSocket, Record<string, unknown>>();
   private readonly data = new Map<string, WebSocket>();
+  private readonly dataWaiters = new Map<string, (ws: WebSocket) => void>();
 
   constructor() {
     this.wss.on('connection', (ws) => {
@@ -54,8 +56,10 @@ class MiniRelay {
         if (typeof hello.session === 'string') {
           this.dataClasses.push(String(hello.class));
           this.data.set(hello.session, ws);
+          this.dataWaiters.get(hello.session)?.(ws);
+          this.dataWaiters.delete(hello.session);
           ws.send(JSON.stringify({ ...welcome, conn: 'conn-data' }));
-          ws.send(JSON.stringify({ t: 'ready' }));
+          if (!this.holdReady.has(hello.session)) ws.send(JSON.stringify({ t: 'ready' }));
           return;
         }
         this.controls.push(ws);
@@ -90,12 +94,22 @@ class MiniRelay {
     return this.hellos.get(this.controls.at(-1) as WebSocket)?.accepts;
   }
 
+  helloOf(ws: WebSocket): Record<string, unknown> | undefined {
+    return this.hellos.get(ws);
+  }
+
   send(message: unknown): void {
     this.controls.at(-1)?.send(JSON.stringify(message));
   }
 
   dataOf(session: string): WebSocket | undefined {
     return this.data.get(session);
+  }
+
+  waitData(session: string): Promise<WebSocket> {
+    const existing = this.data.get(session);
+    if (existing) return Promise.resolve(existing);
+    return new Promise((resolve) => this.dataWaiters.set(session, resolve));
   }
 
   async close(): Promise<void> {
@@ -247,6 +261,74 @@ describe('declaring open streams', () => {
     expect(await ended).toBe(4404);
     await waitFor(() => d.state.open === 0);
   });
+
+  it('closes an in-flight open dial with 4404 on ready and releases its door slot when reach turns off', async () => {
+    const d = door();
+    const { relay, client } = await start(d.port, () => ({ pid: PEER }));
+    relay.holdReady.add('sess-flight01');
+    const dialing = relay.waitData('sess-flight01');
+    relay.send({
+      t: 'incoming',
+      session: 'sess-flight01',
+      class: 'interactive',
+      src: '203.0.113.10',
+      open: true,
+    });
+    const data = await dialing;
+    expect(d.state.open).toBe(1);
+    expect(d.got).toHaveLength(0);
+
+    // Reach turns off while the data dial is waiting for ready.
+    d.state.on = false;
+    await client.refresh();
+    await waitFor(() => relay.controls.length === 2 && client.status === 'connected');
+    expect(relay.accepts()).toBeUndefined();
+
+    const closed = new Promise<number>((resolve) => data.once('close', (code) => resolve(code)));
+    data.send(JSON.stringify({ t: 'ready' }));
+    expect(await closed).toBe(4404);
+    expect(d.state.open).toBe(0);
+    expect(d.got).toHaveLength(0);
+    expect(client.stats.openStreams).toBe(0);
+    expect(client.stats.openRefused).toBe(1);
+  });
+
+  it('closes an in-flight open dial with 4404 on ready and releases its door slot when renewal drops pid', async () => {
+    const d = door();
+    let claims: Record<string, unknown> = { pid: PEER };
+    const { relay, client } = await start(
+      d.port,
+      () => claims,
+      (r) => {
+        r.lease = 1;
+      },
+    );
+    relay.holdReady.add('sess-flight02');
+    const dialing = relay.waitData('sess-flight02');
+    relay.send({
+      t: 'incoming',
+      session: 'sess-flight02',
+      class: 'interactive',
+      src: '203.0.113.11',
+      open: true,
+    });
+    const data = await dialing;
+    expect(d.state.open).toBe(1);
+    expect(d.got).toHaveLength(0);
+
+    // Renewal fetches a ticket without pid while the data dial is in flight (door.takesOpen stays true).
+    claims = {};
+    await waitFor(() => relay.controls.length === 2 && client.status === 'connected');
+    expect(relay.accepts()).toBeUndefined();
+
+    const closed = new Promise<number>((resolve) => data.once('close', (code) => resolve(code)));
+    data.send(JSON.stringify({ t: 'ready' }));
+    expect(await closed).toBe(4404);
+    expect(d.state.open).toBe(0);
+    expect(d.got).toHaveLength(0);
+    expect(client.stats.openStreams).toBe(0);
+    expect(client.stats.openRefused).toBe(1);
+  });
 });
 
 describe('an open stream', () => {
@@ -335,8 +417,8 @@ describe('an open stream', () => {
     expect(relay.controls).toHaveLength(1);
   });
 
-  it('on a standby socket reaches the door the same way, and is refused there when not declared', async () => {
-    const d = door();
+  it('on a standby socket reaches the door, closes 4429 over budget, and closes 4404 when open is unavailable', async () => {
+    const d = door(1);
     let claims: Record<string, unknown> = { pid: PEER };
     const { relay, client } = await start(
       d.port,
@@ -364,12 +446,10 @@ describe('an open stream', () => {
     });
     expect(d.admitted).toEqual(['web 198.51.100.4']);
 
-    claims = {};
-    await client.refresh(true);
-    await waitFor(() => relay.controls.length === 2 && relay.standbys.length >= 4);
-    const parked = relay.standbys.at(-1) as WebSocket;
-    const refused = new Promise<number>((resolve) => parked.once('close', (code) => resolve(code)));
-    parked.send(
+    // Over the door budget while still taking open streams: 4429.
+    const overBudget = relay.standbys[1] as WebSocket;
+    const busy = new Promise<number>((resolve) => overBudget.once('close', (code) => resolve(code)));
+    overBudget.send(
       JSON.stringify({
         t: 'ready',
         session: 'sess-stby0002',
@@ -378,7 +458,51 @@ describe('an open stream', () => {
         open: true,
       }),
     );
-    expect(await refused).toBe(4429);
+    expect(await busy).toBe(4429);
+    expect(d.got).toHaveLength(1);
+
+    // Reach turns off before redeclare: 4404, even with budget free.
+    d.got[0]?.open.refuse('busy');
+    await waitFor(() => d.state.open === 0 && relay.standbys.length >= 3);
+    d.state.on = false;
+    const reachOff = relay.standbys[2] as WebSocket;
+    const closedOff = new Promise<number>((resolve) => reachOff.once('close', (code) => resolve(code)));
+    reachOff.send(
+      JSON.stringify({
+        t: 'ready',
+        session: 'sess-stby0003',
+        class: 'interactive',
+        src: '198.51.100.6',
+        open: true,
+      }),
+    );
+    expect(await closedOff).toBe(4404);
+    expect(d.got).toHaveLength(1);
+
+    // Control no longer declares open (no pid): 4404.
+    d.state.on = true;
+    claims = {};
+    await client.refresh(true);
+    let parked: WebSocket | undefined;
+    await waitFor(() => {
+      if (relay.controls.length < 2) return false;
+      parked = relay.standbys.find(
+        (ws) => ws.readyState === ws.OPEN && ticketPeerId(String(relay.helloOf(ws)?.ticket ?? '')) === null,
+      );
+      return parked !== undefined;
+    });
+    const nonOpenStandby = parked as WebSocket;
+    const refused = new Promise<number>((resolve) => nonOpenStandby.once('close', (code) => resolve(code)));
+    nonOpenStandby.send(
+      JSON.stringify({
+        t: 'ready',
+        session: 'sess-stby0004',
+        class: 'interactive',
+        src: '198.51.100.7',
+        open: true,
+      }),
+    );
+    expect(await refused).toBe(4404);
     expect(d.got).toHaveLength(1);
   });
 });
