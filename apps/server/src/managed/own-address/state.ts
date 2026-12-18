@@ -10,8 +10,8 @@
  * - draws the label (three words of the curated list) and has the manager register it; when control says it was used,
  *   draws again, at most 5 times, then waits an hour;
  * - records each new certificate's serial and public key before it serves it, then swaps the TLS context;
- * - serves the host it is leaving too (after a rename, or the move to `whombat.app`) with that host's last pair, until
- *   the manager's date (`leaving.until`) or the manager drops it; then it stops answering there (`onHosts`);
+ * - serves the host it is leaving too (after an earlier rename, or the move to `whombat.app`) with that host's last
+ *   pair, until the manager's date (`leaving.until`) or the manager drops it; then it stops answering there (`onHosts`);
  * - reads the certificate watch every `OWN_ADDRESS_CT_POLL_S` and keeps what is foreign for any host it answers at;
  * - keeps the owner's switch, and says which door classes the box takes: none without a label, `acme` with one, and
  *   `web` too while a certificate is served, the switch is on and browsers may open it (`webOpen`).
@@ -112,7 +112,7 @@ export class OwnAddressService {
   /** A foreign certificate was found (`notices.ts` tells the person). */
   onForeign: ((found: ForeignCertificate[]) => void) | null = null;
   /**
-   * The hosts the box answers at changed (a rename, a move, the leaving host stopping): `now` and `before`, current
+   * The hosts the box answers at changed (a move, the leaving host stopping): `now` and `before`, current
    * first. Only between two definite answers of the manager, never while it can't be read or the address is off.
    */
   onHosts: ((now: readonly string[], before: readonly string[]) => void) | null = null;
@@ -289,18 +289,6 @@ export class OwnAddressService {
       for (const h of [...this.served.keys()]) if (!hosts.includes(h)) this.served.delete(h);
     }
     this.checkHosts();
-  }
-
-  /**
-   * Takes a state the manager answered outside the regular read (a rename): serves what it can, tells the relay and
-   * the screen, and reads quickly for the new host's certificate.
-   */
-  async accept(state: OwnAddressStateResponse): Promise<void> {
-    this.state = state.enabled ? state : null;
-    this.soon();
-    await this.settle();
-    this.scheduleTick();
-    this.onReady?.();
   }
 
   /**

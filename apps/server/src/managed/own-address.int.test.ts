@@ -156,8 +156,10 @@ describe('the A3 flag', () => {
       expect(tick).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       expect(tick).toHaveBeenCalledTimes(1);
+      // The manager moved the address and orders its certificate; Link's move asks for quick reads.
       manager.ownAddress = { v: 1, enabled: true, label: LABEL, host: HOST, acme: { state: 'ordering' } };
-      await service.accept(manager.ownAddress);
+      await service.poll();
+      service.soon();
       await vi.advanceTimersByTimeAsync(OWN_ADDRESS_SOON_POLL_MS);
       expect(tick).toHaveBeenCalledTimes(2);
       await service.poll();

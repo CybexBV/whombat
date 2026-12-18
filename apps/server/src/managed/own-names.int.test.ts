@@ -1,9 +1,9 @@
 /**
- * Own names on a box (own-address.md): the move from `box.whombat.app` to `whombat.app` and a rename after it, with the
- * box answering at the current host and the one it is leaving; box passkeys per arrival host (new ones only at the
- * current host, sign-in at either), the rename through the manager with control's refusals, the passkeys of a host it
- * stopped answering at removed and the set declared again, older apps that can't read the new hosts, and Cloudflare's
- * certificates for `*.whombat.app`. Postgres holds the passkeys, their removal, the certificates and the declared set.
+ * Own names on a box (own-address.md): the move from `box.whombat.app` to `whombat.app`, with the box answering at the
+ * current host and the one it is leaving; box passkeys per arrival host (new ones only at the current host, sign-in at
+ * either), a rename refused because names no longer change, the passkeys of a host it stopped answering at removed and
+ * the set declared again, older apps that can't read the new hosts, and Cloudflare's certificates for `*.whombat.app`.
+ * Postgres holds the passkeys, their removal, the certificates and the declared set.
  */
 import { execFileSync } from 'node:child_process';
 import { randomBytes, X509Certificate } from 'node:crypto';
@@ -11,16 +11,15 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { OWN_ADDRESS_ZONE_CERTIFICATES } from '@whombat/protocol/own-address';
-import { assistantAccessFor, passkeyEnrollChallengeBase64url } from '@whombat/protocol/session';
+import { passkeyEnrollChallengeBase64url } from '@whombat/protocol/session';
 import { and, eq, isNull } from 'drizzle-orm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { appliancePasskeys, principals } from '../db/schema/index';
+import { appliancePasskeys } from '../db/schema/index';
 import { useManagedRuntime } from '../test/managed';
 import { SoftwareAuthenticator } from '../test/webauthn';
 import type { SessionTransport } from './direct/transport';
 import { ownAddressItems } from './own-address/notices';
 import { spkiSha256 } from './own-address/state';
-import { ManagerCallError } from './ports';
 import { pakeLocalClaim, type TestIdentity, type TestSessionClient, testIdentity } from './testing';
 
 const LABEL = 'maple-otter-river';
@@ -28,8 +27,6 @@ const LABEL = 'maple-otter-river';
 const OLD = `${LABEL}.box.whombat.app`;
 /** Where it moved, same label. */
 const MOVED = `${LABEL}.whombat.app`;
-/** The name the owner chose after the move. */
-const HOME = 'home.whombat.app';
 
 const certDir = mkdtempSync(join(tmpdir(), 'wb-own-names-'));
 /** Self-signed certificate naming `host` in its SAN so host verification accepts it. */
@@ -251,77 +248,14 @@ describe('box passkeys at two hosts', () => {
   });
 });
 
-describe('renaming', () => {
-  it('checks a name at control, and answers the rules every box knows itself', async () => {
+describe('names stay as they are', () => {
+  it('calls every name unavailable and refuses a rename, changing nothing', async () => {
     expect(out(await owner.request('ownAddress.check', { label: 'home' }))).toEqual({
       label: 'home',
-      verdict: 'free',
-      host: HOME,
-    });
-    m.manager.checkVerdicts.set('cozy-den', 'taken');
-    expect(out(await owner.request('ownAddress.check', { label: 'cozy-den' }))).toEqual({
-      label: 'cozy-den',
-      verdict: 'taken',
-    });
-    const asked = m.manager.checked.length;
-    expect(out(await owner.request('ownAddress.check', { label: 'admin' }))).toMatchObject({
       verdict: 'reserved',
     });
-    expect(out(await owner.request('ownAddress.check', { label: 'ab' }))).toMatchObject({
-      verdict: 'invalid',
-    });
-    expect(m.manager.checked).toHaveLength(asked);
-  });
-
-  it('lets the assistant check a name for the person, and asks the person before a rename', async () => {
-    expect(assistantAccessFor('ownAddress.check', { label: 'home' })).toBe('read');
-    expect(assistantAccessFor('ownAddress.rename', { label: 'home' })).toBe('ask');
-    const account = owner.connection.principal?.account;
-    const [agent] = await m.t.services.db
-      .select({ id: principals.id })
-      .from(principals)
-      .where(eq(principals.kind, 'agent'))
-      .limit(1);
-    if (!account) throw new Error('no account');
-    expect(
-      await m.runtime.dispatcher.runForAssistant(account, agent?.id ?? 'agt_test', 'ownAddress.check', {
-        label: 'home',
-      }),
-    ).toMatchObject({ type: 'result', output: { verdict: 'free', host: HOME } });
-  });
-
-  it('carries control’s refusals as their codes, and changes nothing then', async () => {
-    m.manager.renameRefusal = new ManagerCallError(
-      '/v1/own-address/rename',
-      409,
-      'own_address.rename_limit',
-      'x',
-    );
-    expect(codeOf(await owner.request('ownAddress.rename', { label: 'home' }))).toBe('rename_limit');
-    m.manager.renameRefusal = new ManagerCallError(
-      '/v1/own-address/rename',
-      409,
-      'own_address.label_taken',
-      'x',
-    );
-    expect(codeOf(await owner.request('ownAddress.rename', { label: 'home' }))).toBe('label_taken');
-    m.manager.renameRefusal = new ManagerCallError('/v1/own-address/rename', 503, 'control_unreachable', 'x');
-    expect(codeOf(await owner.request('ownAddress.rename', { label: 'home' }))).toBe('control_unreachable');
-    expect(codeOf(await owner.request('ownAddress.rename', { label: 'www' }))).toBe('label_reserved');
-    expect(own().host()).toBe(MOVED);
-  });
-
-  it('renames through the manager: the address leaving keeps its date, the one in between stops at once', async () => {
-    const answer = out<{ ownAddress: { host: string; leaving?: { host: string } } }>(
-      await owner.request('ownAddress.rename', { label: 'home' }),
-    );
-    expect(m.manager.renamed.at(-1)).toBe('home');
-    expect(answer.ownAddress).toMatchObject({ host: HOME, leaving: { host: OLD } });
-    expect(own().hosts()).toEqual([HOME, OLD]);
-    // The passkey made at the name in between goes with it; the one at the old host stays until its date.
-    await vi.waitFor(async () => expect(await live(atMoved)).toBe(false));
-    expect(await live(atOld)).toBe(true);
-    expect((await joinAt(MOVED)).answer).toMatchObject({ details: { code: 'passkey_invalid' } });
+    expect(codeOf(await owner.request('ownAddress.rename', { label: 'home' }))).toBe('label_reserved');
+    expect(own().hosts()).toEqual([MOVED, OLD]);
   });
 });
 
@@ -344,7 +278,7 @@ describe('certificates for whombat.app', () => {
       checkingSince: '2026-11-01T00:00:00Z',
       lastFreshAt: new Date().toISOString(),
       missed: [],
-      hosts: [HOME, OLD],
+      hosts: [MOVED, OLD],
       certs: [
         cert(gts?.spkiSha256 ?? '', ['*.whombat.app', 'whombat.app'], gts?.notAfter),
         cert(le?.spkiSha256 ?? '', ['*.whombat.app', 'whombat.app'], le?.notAfter),
@@ -372,7 +306,7 @@ describe('when the old host stops', () => {
       m.runtime.trust.boxPasskeys,
     );
     expect(items.map((i) => i.ref.id)).toEqual(
-      expect.arrayContaining([`own_address.moved:${HOME}`, `own_address.leaving:${OLD}`]),
+      expect.arrayContaining([`own_address.moved:${MOVED}`, `own_address.leaving:${OLD}`]),
     );
   });
 
@@ -386,9 +320,11 @@ describe('when the old host stops', () => {
       leaving: { ...state.leaving, until: new Date(Date.now() - 1000).toISOString() },
     };
     await own().poll();
-    expect(own().hosts()).toEqual([HOME]);
+    expect(own().hosts()).toEqual([MOVED]);
     expect(own().contextFor(OLD)).toBeNull();
     await vi.waitFor(async () => expect(await live(atOld)).toBe(false));
+    // The passkey made at the current host stays.
+    expect(await live(atMoved)).toBe(true);
     expect(await m.runtime.trust.boxPasskeys.declaredSet()).not.toContain(atOld);
     // A certificate found for the host it left is no opening any more.
     expect(
