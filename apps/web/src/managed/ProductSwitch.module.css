@@ -59,6 +59,17 @@
   }
 }
 
+/* The narrowest phones: the bar's own spacing sits between the logo and the switch (home.module.css). */
+@media (max-width: 399px) {
+  .switch {
+    margin-left: 0;
+  }
+
+  .item {
+    padding-inline: 6px;
+  }
+}
+
 /* A page of Home's own, marked for the browser journeys: it adds no box of its own to the layout. */
 .page {
   display: contents;

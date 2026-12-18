@@ -11,10 +11,10 @@ import styles from './HomeBrand.module.css';
 export const HOME_APP_ICON = '/home-icon-192.png';
 
 /** Home's horizontal logo, `height` px tall like Whombat's beside it (23 in the aside, 22 in the top bar). */
-export function HomeBrand({ height = 23 }: { height?: number }) {
+export function HomeBrand({ height = 23, className }: { height?: number; className?: string }) {
   const { t } = useWebI18n();
   return (
-    <span className={styles.brand} data-brand="home">
+    <span className={className ? `${styles.brand} ${className}` : styles.brand} data-brand="home">
       <WhombatLogo product="home" variant="lockup" height={height} label={t('pe.home.name')} />
     </span>
   );

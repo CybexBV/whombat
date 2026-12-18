@@ -101,9 +101,17 @@ export function AccountFrame({
   children,
 }: AccountFrameProps) {
   const home = brand === 'home';
+  const signIn = !session && !noSignIn;
   return (
     <div className={styles.page}>
-      <header className={styles.top}>
+      <header
+        className={cx(
+          styles.top,
+          products && styles.topProducts,
+          products && home && styles.topProductsHome,
+          products && signIn && styles.topProductsSignIn,
+        )}
+      >
         <a
           href={home ? HOME_LIST_PATH : '/'}
           className={styles.home}
@@ -113,16 +121,28 @@ export function AccountFrame({
             onHome();
           }}
         >
-          {home ? <HomeBrand height={22} /> : <WhombatLogo variant="lockup" height={22} label="Whombat" />}
+          {home ? (
+            <HomeBrand height={22} className={styles.brandLockup} />
+          ) : (
+            <span className={styles.brandLockup}>
+              <WhombatLogo variant="lockup" height={22} label="Whombat" />
+            </span>
+          )}
+          {/* Beside the switch, which names both products, a narrow bar keeps only the symbol; the link keeps its name. */}
+          {products ? (
+            <span className={styles.brandSymbol}>
+              <WhombatLogo product={home ? 'home' : 'whombat'} height={22} />
+            </span>
+          ) : null}
         </a>
         {products ? <ProductSwitch {...products} /> : null}
         {session ? (
           <AccountMenu session={session} onAccount={onAccount} onPhone={onPhone} onSignOut={onSignOut} />
-        ) : noSignIn ? null : (
+        ) : signIn ? (
           <Button variant="secondary" size="sm" onClick={onAccount}>
             {HOME_TEXT.menu.signIn}
           </Button>
-        )}
+        ) : null}
       </header>
       <main className={styles.column}>{children}</main>
     </div>
