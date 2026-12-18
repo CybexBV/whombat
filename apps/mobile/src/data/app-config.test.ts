@@ -315,6 +315,43 @@ describe('the Android passkey origin (PK-02)', () => {
 });
 
 describe('Android app links of burrow pages (AP-367, AP-709)', () => {
+  it('leaves Home links to Home, including automation pages with the same suffix as a burrow page', () => {
+    const handles = (app: Config, path: string) =>
+      app.android.intentFilters.some((f) =>
+        f.data.some((d) => {
+          if (d.pathPrefix) return path.startsWith(d.pathPrefix);
+          if (!d.pathPattern) return d.path === path;
+          // Android PatternMatcher.matchGlobPattern stops at the first slash after the slug.
+          // It never backtracks to a later slash as a regular expression would.
+          const tail = d.pathPattern.slice('/.*/'.length);
+          expect(d.pathPattern).toMatch(/^\/\.\*\/[a-z-]+(?:\/\.\*)?$/);
+          const end = path.indexOf('/', 1);
+          if (end === -1) return false;
+          const under = path.slice(end + 1);
+          return tail.endsWith('/.*') ? under.startsWith(tail.slice(0, -2)) : under === tail;
+        }),
+      );
+    const pages = ['/automations', '/automations/new', '/automations/hr_123', '/automations/hr_123/edit'];
+    for (const path of pages) {
+      expect(handles(config, `/burrow-hq${path}`)).toBe(true);
+      expect(handles(home, `/burrow-hq${path}`)).toBe(false);
+    }
+    const box = '/homebox/12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
+    for (const path of [
+      '/home/auth/verify',
+      '/home/auth/phone',
+      '/home/join',
+      '/homebox',
+      '/homebox/add',
+      box,
+      `${box}/wall`,
+      ...pages.map((page) => box + page),
+    ]) {
+      expect(handles(home, path), path).toBe(true);
+      expect(handles(config, path), path).toBe(false);
+    }
+  });
+
   it('open the pages the phone has a screen for, in both forms, and nothing outside the burrow app', async () => {
     const { isBurrowRoutePath } = await import('@whombat/client');
     const { appScreenUrlForPath } = await import('../navigation/routes');
