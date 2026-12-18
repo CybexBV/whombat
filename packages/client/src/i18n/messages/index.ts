@@ -49,6 +49,7 @@ import { HOME_EVERYDAY_WORDS } from './homeEveryday';
 import { HOME_FLOWS_WORDS } from './homeFlows';
 import { HOME_GROUP_ACTIONS_WORDS } from './homeGroupActions';
 import { HOME_GROUPS_WORDS } from './homeGroups';
+import { HOME_HANDOFF_WORDS } from './homeHandoff';
 import { HOME_HANDOVER_WORDS } from './homeHandover';
 import { HOME_HEALTH_WORDS } from './homeHealth';
 import { HOME_HOUSEHOLD_WORDS } from './homeHousehold';
@@ -167,6 +168,7 @@ const AREAS = [
   HOME_OPERATION_WORDS,
   HOME_MOVE_WORDS,
   HOME_QUESTION_WORDS,
+  HOME_HANDOFF_WORDS,
   HOME_RECOVERY_WORDS,
   HOME_DEVICE_SETUP_WORDS,
   HOME_DISCOVERY_WORDS,

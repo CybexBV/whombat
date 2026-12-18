@@ -1,6 +1,7 @@
 /**
  * Step 2 of Migrate from Home Assistant on the phone: Bring in, on one page. Home reads Home Assistant by itself as the
- * page opens (with its configuration folder where a Whombat reads it) and shows what comes in and what stays; Bring in
+ * page opens (with its configuration folder where a Whombat reads it, once the person picked their Home Assistant through
+ * one) and shows what comes in and what stays; Bring in
  * reads again first when the read got too old. Brought in shows the rooms by floor with Home's guesses in place: each
  * counts as right, with Change beside it. Until Take over, Home only reads. Under the routines, what the read counted of
  * calls without an exact Home operation (a Home box that says so).
@@ -18,12 +19,14 @@ import {
   homeMoveHead,
 } from '@whombat/client/home-box-app';
 import {
+  type HomeMigrateWhombat,
   useHomeDevicePlace,
   useHomeImportReview,
   useHomeMigrationSet,
   useHomeMoveBringIn,
   useHomeMoveBroughtIn,
   useHomeMoveFavourites,
+  useHomeMoveLook,
   useHomeReviewCheck,
 } from '@whombat/client/home-box-app/react';
 import { Fragment, useMemo, useState } from 'react';
@@ -54,9 +57,16 @@ import { Choices, SelectField } from './parts';
 
 /* Bring in ---------------------------------------------------------------------------------------------------------- */
 
+/** None of the person's Whombats, the same list every time, while the move may not ask them. */
+const NO_WHOMBATS: readonly HomeMigrateWhombat[] = [];
+
 export function BringInScreen({ ctx }: { ctx: MoveCtx }) {
   const { here, o, w, m: mig } = ctx;
-  const { whombats, looking } = useMoveWhombats();
+  // The person's Whombats are asked for the folder only once the person picked a Home Assistant through one.
+  const look = useHomeMoveLook(here.box);
+  const found = useMoveWhombats();
+  const whombats = look.asked ? found.whombats : NO_WHOMBATS;
+  const looking = look.asked && found.looking;
   const overview = useHomeOverview(here.api);
   const bring = useHomeMoveBringIn(here.app, { whombats, looking, migration: mig, locale: o.locale ?? null });
   const p = bring.preview;

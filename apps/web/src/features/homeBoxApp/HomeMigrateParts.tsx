@@ -19,7 +19,12 @@ import {
   homeMoveSpoken,
   homeMoveWords,
 } from '@whombat/client/home-box-app';
-import { useHomeHaCandidates, useHomeMigration, useHomePeople } from '@whombat/client/home-box-app/react';
+import {
+  useHomeHaCandidates,
+  useHomeMigration,
+  useHomeMoveLook,
+  useHomePeople,
+} from '@whombat/client/home-box-app/react';
 import { Check, Eye, TriangleAlert, X } from 'lucide-react';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
@@ -29,6 +34,7 @@ import hb from '../homeBox/HomeBox.module.css';
 import sec from '../homeBox/HomeSection.module.css';
 import type { HomeBoxHere } from './context';
 import p from './HomeMigrateParts.module.css';
+import { NO_WHOMBATS } from './homeMigrateLook';
 import { useMoveWhombats } from './moveWhombats';
 
 /** Where this device remembers that the person closed the card after Take over, per Home box. */
@@ -57,11 +63,13 @@ export function HomeMigrateCard({
   const migration = useHomeMigration(here.app, runs && !!card);
   const people = useHomePeople(here.app, spoken && !!card && card.state !== 'not_started');
   const owner = people.data?.people.find((x) => x.role === 'owner')?.name ?? null;
-  // Before the move starts, the card shows only while a Whombat of the person's reaches a Home Assistant that works.
-  const starting = runs && card?.state === 'not_started';
+  // Before the move starts, the card shows only while a Whombat of the person's reaches a Home Assistant that works, and
+  // only once the person asked to look through their Whombats here: Rooms asks none of them by itself.
+  const look = useHomeMoveLook(here.box);
+  const starting = runs && card?.state === 'not_started' && look.asked;
   // Kept open while the card asks them, as the move's own pages do.
   const { whombats } = useMoveWhombats(here, starting);
-  const candidates = useHomeHaCandidates(starting ? whombats : [], starting);
+  const candidates = useHomeHaCandidates(starting ? whombats : NO_WHOMBATS, starting);
   const reaches = starting
     ? (homeMoveConnectView(candidates.answers, homeBoxName(here.entry), { locale: tag }).rows.find(
         (r) => r.state === 'works',
