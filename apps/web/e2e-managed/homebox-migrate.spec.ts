@@ -1,8 +1,10 @@
 /**
- * Moving a Whombat Home box from Home Assistant (docs/decisions/home.md), in the hosted app against the fake world: the
- * Home box runs in the page, answers at its own address and keeps the move, and Mara's Whombat reaches the made-up Home
- * Assistant (Linden Lane), so the journey runs the apps' own code from Add a box through the four steps, Shadow (ready
- * at once, as a Home box that reads Home Assistant only for Bring in), Take over and Hand back.
+ * Moving a Whombat Home box from Home Assistant (`docs/design-handoff/home-migrate/`), in the hosted app against the
+ * fake world: the Home box runs in the page, answers at its own address and keeps the move, and Mara's Whombat reaches
+ * the made-up Home Assistant (Linden Lane). The move opens on the address and token and asks her Whombat nothing until
+ * she picks a Home Assistant through it. The journey runs the apps' own code from Add a box through Connect, Bring in
+ * and Take over; a reload at each stage opens the move where the Home box says it stands; then she hands a room back
+ * and, after being asked once, everything.
  */
 import { expect, type Page, test } from '@playwright/test';
 import { claimFresh, claimHomeByLink, fake, fresh, homeBox, signIn } from './support';
@@ -24,10 +26,13 @@ async function moveState(page: Page): Promise<string | undefined> {
   return (await homeBox<{ state: string } | null>(page, 'migration'))?.state;
 }
 
-test('the owner moves from Home Assistant: four steps, Shadow, Take over a room, Hand back everything', async ({
+/** The page of the move that shows now. */
+const step = (page: Page, name: string) => page.locator(`[data-home-migrate-step="${name}"]`);
+
+test('the owner moves from Home Assistant: Connect once asked, Bring in, Take over, reloads, Hand back', async ({
   page,
 }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(300_000);
   await oneWhombat(page, 'fresh');
 
   const key =
@@ -37,97 +42,124 @@ test('the owner moves from Home Assistant: four steps, Shadow, Take over a room,
       return key;
     });
 
-  await test.step('step 1: Linden Lane works through her Whombat, picked by itself; Continue hands over a token', async () => {
-    const pick = page.locator('[data-home-migrate-step="home_assistant"]');
-    await expect(pick).toBeVisible({ timeout: 20_000 });
-    const works = pick.locator('[data-home-migrate-ha-state="works"]');
-    await expect(works).toHaveCount(1, { timeout: 20_000 });
+  await test.step('Connect opens on the address and token, with no Home Assistant looked for yet', async () => {
+    const connect = step(page, 'connect');
+    await expect(connect).toBeVisible({ timeout: 30_000 });
+    await expect(connect.locator('[data-home-migrate-ha-url]')).toBeVisible();
+    await expect(connect.locator('[data-home-migrate-ha-token]')).toBeVisible();
+    await expect(page.locator('[data-home-migrate-ha-state]')).toHaveCount(0);
+    expect(await moveState(page)).toBe('not_started');
+  });
+
+  await test.step('picked through her Whombat: Linden Lane works, chosen by itself; Continue hands over a token', async () => {
+    await page.locator('[data-home-migrate-from-whombats]').click();
+    const works = page.locator('[data-home-migrate-ha-state="works"]');
+    await expect(works).toHaveCount(1, { timeout: 30_000 });
     await expect(works).toContainText('Linden Lane');
-    await expect(works).toHaveAttribute('aria-checked', 'true');
-    await page.locator('[data-home-migrate-continue]').click();
-    await expect(page.locator('[data-home-migrate-step="bring_in"]')).toBeVisible({ timeout: 20_000 });
+    // The address and token stay one press away.
+    await expect(page.locator('[data-home-migrate-manual]').first()).toBeVisible();
+    const go = page.locator('[data-home-migrate-primary="connect"]');
+    await expect(go).toBeEnabled({ timeout: 20_000 });
+    await go.click();
+    await expect(step(page, 'bring_in')).toBeVisible({ timeout: 30_000 });
+    expect(await moveState(page)).toBe('setting_up');
+    expect(
+      (await homeBox<{ homeAssistant: { url: string } | null }>(page, 'migration'))?.homeAssistant,
+    ).not.toBeNull();
+  });
+
+  await test.step('a reload on Bring in opens Bring in again, read again from the Home box', async () => {
+    await page.reload();
+    await expect(step(page, 'bring_in')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-home-migrate-card="devices"]')).toBeVisible({ timeout: 30_000 });
     expect(await moveState(page)).toBe('setting_up');
   });
 
-  await test.step('step 2: Bring in reads at once, and its button brings the home in', async () => {
-    const step = page.locator('[data-home-migrate-step="bring_in"]');
-    await expect(step.locator('[data-home-migrate-group="devices"]')).toBeVisible({ timeout: 20_000 });
-    await expect(step.locator('[data-home-migrate-group="left"]')).toBeVisible();
-    const bring = step.locator('[data-home-migrate-continue]');
-    await expect(bring).toContainText(/Bring in \d+ devices/);
+  await test.step('Bring in shows what comes in; its button brings the home in and pauses control', async () => {
+    const bringIn = step(page, 'bring_in');
+    await expect(bringIn.locator('[data-home-migrate-card="devices"]')).toBeVisible({ timeout: 30_000 });
+    await expect(bringIn.locator('[data-home-migrate-card="left-out"]')).toBeVisible();
+    // Nothing comes in by reading it.
+    expect(await moveState(page)).toBe('setting_up');
+    const bring = page.locator('[data-home-migrate-primary="bring-in"]');
+    await expect(bring).toContainText(/Bring in \d+ devices?/);
+    await expect(bring).toBeEnabled({ timeout: 20_000 });
     await bring.click();
-    await expect(page.locator('[data-home-migrate-step="rooms"]')).toBeVisible({ timeout: 20_000 });
+    const broughtIn = step(page, 'brought_in');
+    await expect(broughtIn).toBeVisible({ timeout: 30_000 });
+    await expect(
+      broughtIn.locator('[data-home-migrate-guess] [data-home-migrate-change]').first(),
+    ).toBeVisible({
+      timeout: 20_000,
+    });
+    // Until Take over, Home only reads.
+    await expect.poll(() => moveState(page), { timeout: 20_000 }).toBe('shadow');
+    await page.locator('[data-home-migrate-primary="brought-in"]').click();
+    await expect(step(page, 'take_over')).toBeVisible({ timeout: 30_000 });
   });
 
-  await test.step('step 3: one guess answered Right, then Continue', async () => {
-    const step = page.locator('[data-home-migrate-step="rooms"]');
-    const guess = step
-      .locator('[data-home-migrate-guess]')
-      .filter({ has: page.locator('[data-home-migrate-right]') });
-    await expect(guess.first()).toBeVisible({ timeout: 20_000 });
-    const item = (await guess.first().getAttribute('data-home-migrate-guess')) ?? '';
-    const answered = step.locator(`[data-home-migrate-guess="${item}"]`);
-    await answered.locator('[data-home-migrate-right]').click();
-    await expect(answered.locator('[data-home-migrate-right]')).toHaveCount(0, { timeout: 20_000 });
-    await expect(answered).toContainText('Checked');
-    await step.locator('[data-home-migrate-continue]').click();
-    await expect(page.locator('[data-home-migrate-step="choose"]')).toBeVisible({ timeout: 20_000 });
-  });
-
-  await test.step('step 4: Start Shadow: Home listens, with nothing to wait for', async () => {
-    await page.locator('[data-home-migrate-start-shadow]').click();
-    const shadow = page.locator('[data-home-migrate-screen="shadow"][data-home-migrate-shadow="paused"]');
-    await expect(shadow).toBeVisible({ timeout: 20_000 });
-    await expect(shadow.locator('[data-home-migrate-free]')).toBeVisible();
-    await expect(shadow.locator('[data-home-migrate-day], [data-home-migrate-ready]')).toHaveCount(0);
+  await test.step('paused, Rooms says Home only reads; its card and a reload open Take over', async () => {
+    await page.goto(`/homebox/${key}`);
+    const card = page.locator('[data-home-migrate-card="reads"]');
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    await card.locator('[data-home-migrate-card-open]').click();
+    await expect(step(page, 'take_over')).toBeVisible({ timeout: 30_000 });
+    await page.reload();
+    await expect(step(page, 'take_over')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-home-migrate-take="control"]')).toHaveAttribute(
+      'data-home-migrate-take-show',
+      'ready',
+      { timeout: 20_000 },
+    );
     expect(await moveState(page)).toBe('shadow');
   });
 
-  await test.step('Home doesn’t need Home Assistant to take over: Take over now, at once', async () => {
-    await page.locator('[data-home-migrate-take-now]').click();
-    await expect(page.locator('[data-home-migrate-screen="take_over"]')).toBeVisible({ timeout: 20_000 });
+  await test.step('one button takes over control, each room and the energy manager: Home runs it', async () => {
+    await page.locator('[data-home-migrate-primary="take-over"]').click();
+    await expect(step(page, 'runs')).toBeVisible({ timeout: 120_000 });
+    await expect.poll(() => moveState(page), { timeout: 20_000 }).toBe('done');
+    await expect(page.locator('[data-home-migrate-card="rest"]')).toHaveCount(0);
   });
 
-  await test.step('Take over: control first, then one room, which she hands back', async () => {
-    const control = page.locator('[data-home-migrate-stage="control"]');
-    const rooms = page.locator('[data-home-migrate-stage="rooms"]');
-    await expect(control).toHaveAttribute('data-home-migrate-stage-state', 'now');
-    await expect(rooms).toHaveAttribute('data-home-migrate-stage-state', 'wait');
-    await control.locator('[data-home-migrate-take="control"]').click();
-    await expect(control).toHaveAttribute('data-home-migrate-stage-state', 'done', { timeout: 20_000 });
-    await expect(rooms).toHaveAttribute('data-home-migrate-stage-state', 'now');
-    expect(await moveState(page)).toBe('taking_over');
-
-    const bathroom = rooms.locator('[data-home-migrate-group="bathroom"]');
-    await expect(bathroom).toHaveAttribute('data-home-migrate-group-state', 'ready');
-    await bathroom.locator('[data-home-migrate-take-group="bathroom"]').click();
-    await expect(bathroom).toHaveAttribute('data-home-migrate-group-state', 'taken', { timeout: 20_000 });
-    await bathroom.locator('[data-home-migrate-hand-back-group="bathroom"]').click();
-    await expect(bathroom).toHaveAttribute('data-home-migrate-group-state', 'ready', { timeout: 20_000 });
+  await test.step('a reload while Home runs it opens the same page, and control stays Home’s', async () => {
+    await page.reload();
+    await expect(step(page, 'runs')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-home-migrate-hand-back]').first()).toBeVisible({ timeout: 20_000 });
+    expect(await moveState(page)).toBe('done');
   });
 
-  await test.step('Hand back everything, asked first, and Home listens again', async () => {
+  await test.step('Hand back one room: it is Home Assistant’s again, with Take over the rest', async () => {
+    const back = page.locator('[data-home-migrate-hand-back]').first();
+    const room = (await back.getAttribute('data-home-migrate-hand-back')) ?? '';
+    expect(room).not.toBe('');
+    await back.click();
+    await expect(page.locator(`[data-home-migrate-take="${room}"]`)).toHaveAttribute(
+      'data-home-migrate-take-show',
+      'handed',
+      { timeout: 30_000 },
+    );
+    await expect(page.locator('[data-home-migrate-card="rest"] [data-home-migrate-take-rest]')).toBeVisible();
+  });
+
+  await test.step('Hand back everything, asked once: Home only reads again', async () => {
     await page.locator('[data-home-migrate-everything]').click();
-    const dialog = page.getByRole('dialog');
+    const dialog = page.locator('[data-home-migrate-dialog="hand-back"]');
     await expect(dialog).toBeVisible();
-    await dialog.locator('[data-home-migrate-everything-yes]').click();
-    await expect(dialog).toHaveCount(0, { timeout: 20_000 });
-    await expect(page.locator('[data-home-migrate-screen="shadow"]')).toBeVisible({ timeout: 20_000 });
-    await expect.poll(() => moveState(page)).toBe('shadow');
+    await dialog.locator('[data-home-migrate-everything-confirm]').click();
+    await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+    await expect(step(page, 'take_over')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-home-migrate-primary="take-over"]')).toBeEnabled({ timeout: 20_000 });
+    await expect.poll(() => moveState(page), { timeout: 20_000 }).toBe('shadow');
   });
 
-  await test.step('Settings and Home say where the move stands, and lead back into it', async () => {
+  await test.step('Settings says where the move stands and leads back into it', async () => {
     await page.goto(`/homebox/${key}/settings`);
     const row = page.locator('[data-home-box-row="migrate"]');
     await expect(row).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator('[data-home-box-row="home-assistant"]')).toContainText('Linden Lane');
-    await expect(row.locator('[data-home-migrate-row]')).toHaveAttribute('data-home-migrate-row', 'shadow');
-    await page.goto(`/homebox/${key}`);
-    // Shadow is ready the moment it starts again: the card offers Take over.
-    const card = page.locator('[data-home-migrate-card="ready"]');
-    await expect(card).toBeVisible({ timeout: 30_000 });
-    await card.locator('[data-home-migrate-card-open]').click();
-    await expect(page.locator('[data-home-migrate-screen="take_over"]')).toBeVisible({ timeout: 20_000 });
+    const open = row.locator('[data-home-migrate-row]');
+    await expect(open).toHaveAttribute('data-home-migrate-row', 'shadow');
+    await open.click();
+    await expect(step(page, 'take_over')).toBeVisible({ timeout: 30_000 });
   });
 });
 
@@ -138,14 +170,12 @@ test('a member opening the move sees it isn’t theirs', async ({ page }) => {
   await page.goto(`/home/join${new URL(link).hash}`);
   const done = page.locator('[data-add-box="done"]');
   await expect(done).toBeVisible({ timeout: 30_000 });
-  // A member's Add a box offers no move.
-  await expect(done.locator('[data-add-box-ha]')).toHaveCount(0);
   // The passkey is offered first; Not now leaves it for later and shows Open.
   await done.getByRole('button', { name: 'Not now' }).click();
   await done.locator('[data-add-box-open]').click();
   await expect(page.locator('[data-homebox-me]')).toHaveAttribute('data-role', 'member', { timeout: 20_000 });
   const key = decodeURIComponent(/\/homebox\/([^/?#]+)/.exec(page.url())?.[1] ?? '');
   await page.goto(`/homebox/${key}/migrate`);
-  await expect(page.locator('[data-home-migrate="not-yours"]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-home-migrate="member"]')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('[data-home-migrate-step]')).toHaveCount(0);
 });

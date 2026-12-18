@@ -21,6 +21,8 @@ import {
   homeHandoffWords,
   homeLedgerWords,
   homeMaintenanceReviewWords,
+  homeMoveFileWords,
+  homeMoveFill,
   homeMoveWords,
   homeOperationWords,
   homePowers,
@@ -31,6 +33,8 @@ import {
   createFakeHomeApp,
   type FakeHomePerson,
   type FakeMigrationScenario,
+  fakeHaFolderZip,
+  fakeWhombatHomeCall,
 } from '@whombat/client/home-box-app/fake';
 import { makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
@@ -132,6 +136,11 @@ vi.mock('../managed/ui', async () => {
     Row: ({ title }: { title: string }) => createElement(Text, null, title),
   };
 });
+// The zip the person chooses with the phone's file chooser for Bring in (`picked.next`; null: they backed out).
+const picked = vi.hoisted(() => ({
+  next: null as null | { name: string; size: number | null; read: (limit: number) => Promise<Uint8Array> },
+}));
+vi.mock('./moveFilePick', () => ({ pickHomeMoveZip: async () => picked.next }));
 // The person's other Whombats: none here.
 vi.mock('../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));
 // The made-up Whombat can offer only the Home Assistants it can't use (`world.noneWorks`), or a second one that works
@@ -164,11 +173,13 @@ vi.mock('@whombat/client/home-box-app/fake', async (load) => {
 
 const W = homeMoveWords('en');
 const HW = homeHandoffWords('en');
+const FW = homeMoveFileWords('en');
 
 // The person's request to look through their Whombats lives in the app's memory: each test starts without it.
 beforeEach(() => {
   forgetHomeMoveLook();
   world.candidates = 0;
+  picked.next = null;
 });
 const LW = homeLedgerWords('en');
 const EW = homeEntitiesWords('en');
@@ -554,6 +565,72 @@ describe('Connect and Bring in on the phone', () => {
     await until(screen, () => has(screen, 'home-move-bring-in'));
     await screen.unmount();
   });
+
+  it('adds Home Assistant’s folder as a zip from this phone, with no Whombat, and brings in nothing by it', async () => {
+    const moving = hereFor('admin', 'bring_in');
+    // The made-up Home Assistant's own folder, zipped as a person would on their computer.
+    const reached = fakeWhombatHomeCall(moving.fake, 'ha.candidates', {});
+    const ha = reached.ok ? (reached.output as { candidates: { connection: string }[] }).candidates[0] : null;
+    const zip = await fakeHaFolderZip(ha?.connection ?? '');
+    const read = vi.fn(async (limit: number) => zip.subarray(0, limit));
+    picked.next = { name: 'config.zip', size: zip.byteLength, read };
+    const sent: unknown[] = [];
+    const real = moving.here.app;
+    moving.here.app = {
+      ...real,
+      callWithBytes: ((call: string, input: unknown, bytes: Uint8Array, ...rest: unknown[]) => {
+        sent.push((input as { from: unknown }).from);
+        return (real.callWithBytes as (...a: unknown[]) => Promise<unknown>)(call, input, bytes, ...rest);
+      }) as typeof real.callWithBytes,
+    };
+    const screen = await drawMove(moving, { step: 'bring_in' }, { noWhombat: true });
+    await until(screen, () => has(screen, 'home-move-file'), 10_000);
+    expect(screen.texts()).toContain(FW.line);
+    expect(screen.texts().some((t) => t.startsWith(W.bringIn.readLive.split('{')[0] ?? ''))).toBe(true);
+    await tap(screen, 'home-move-file-choose');
+    const line = homeMoveFill(FW.read, { name: 'config.zip' });
+    await until(screen, () => screen.texts().includes(line));
+    // One read of both: Home's own connection beside the zip, which went whole to this Home box and no further.
+    expect(sent).toEqual([
+      expect.objectContaining({ kind: 'zip', combineLive: true, bytes: zip.byteLength }),
+    ]);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(screen.texts().some((t) => t.startsWith(W.bringIn.read.split('{')[0] ?? ''))).toBe(true);
+    // Choosing it only shows it: nothing came in, and Bring in is still the person's press.
+    expect(moving.fake.migration.migration().takeOver).toBeNull();
+    expect(screen.buttons().some((b) => /^Bring in \d+ devices?$/.test(b.label))).toBe(true);
+    await tap(screen, 'home-move-file-leave-out');
+    await until(screen, () => screen.texts().includes(FW.line));
+    expect(has(screen, 'home-move-file-leave-out')).toBe(false);
+    await screen.unmount();
+  }, 20_000);
+
+  it('says why a file didn’t come in, sends nothing of it, and keeps what Home read', async () => {
+    const tar = new TextEncoder().encode('homeassistant.tar.gz'.padEnd(512, '\0'));
+    picked.next = { name: 'backup.tar', size: tar.byteLength, read: async (limit) => tar.subarray(0, limit) };
+    const moving = hereFor('owner', 'bring_in');
+    let bytes = 0;
+    const real = moving.here.app;
+    moving.here.app = {
+      ...real,
+      callWithBytes: ((...args: unknown[]) => {
+        bytes += 1;
+        return (real.callWithBytes as (...a: unknown[]) => Promise<unknown>)(...args);
+      }) as typeof real.callWithBytes,
+    };
+    const screen = await drawMove(moving, { step: 'bring_in' }, { noWhombat: true });
+    await until(screen, () => has(screen, 'home-move-file'), 10_000);
+    await tap(screen, 'home-move-file-choose');
+    await until(screen, () => screen.texts().includes(FW.problems.not_zip));
+    expect(bytes).toBe(0);
+    expect(has(screen, 'home-move-devices')).toBe(true);
+    expect(screen.buttons().some((b) => b.label === FW.another)).toBe(true);
+    // Backing out of the chooser changes nothing.
+    picked.next = null;
+    await tap(screen, 'home-move-file-choose');
+    expect(screen.texts()).toContain(FW.problems.not_zip);
+    await screen.unmount();
+  }, 20_000);
 
   it('opens the website at this move for a Whombat’s Home Assistant, and opens where the move stands once back', async () => {
     const moving = hereFor('owner', 'not_started');

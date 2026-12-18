@@ -24,6 +24,7 @@ import {
   homeEntitiesWords,
   homeLedgerWords,
   homeMaintenanceReviewWords,
+  homeMoveFileWords,
   homeMoveFill,
   homeMoveWords,
 } from '@whombat/client/home-box-app';
@@ -40,6 +41,7 @@ import { HomeMigratePage } from './HomeMigratePage';
 import { HomeMigrateCard } from './HomeMigrateParts';
 
 const W = homeMoveWords('en');
+const FW = homeMoveFileWords('en');
 
 // The made-up Whombat can offer only the Home Assistants it can't use (`world.noneWorks`), or a second one that works
 // (`world.twoWork`). `world.candidates` counts how often the move asked a Whombat for them.
@@ -425,6 +427,95 @@ describe('Connect and Bring in', () => {
     await found('[data-home-migrate-card="devices"]');
     expect(shown(W.bringIn.readLive.split('{')[0] ?? '')).toBe(true);
     expect(shown(W.bringIn.read.split('{')[0] ?? '')).toBe(false);
+  });
+
+  /** The session with every zip it sends recorded: what the call said of it and how many bytes went. */
+  function sendingZips(connection: HomeConnection, sent: { from: unknown; bytes: number }[]): HomeConnection {
+    const made = new WeakMap<HomeAppSession, HomeAppSession>();
+    const recording = (session: HomeAppSession): HomeAppSession =>
+      new Proxy(session, {
+        get(target, key) {
+          if (key === 'callWithBytes' && target.callWithBytes) {
+            const send = target.callWithBytes.bind(target) as (...args: unknown[]) => Promise<unknown>;
+            return (call: string, input: { from: unknown }, bytes: Uint8Array, ...rest: unknown[]) => {
+              sent.push({ from: input.from, bytes: bytes.byteLength });
+              return send(call, input, bytes, ...rest);
+            };
+          }
+          const value = Reflect.get(target, key);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+    return new Proxy(connection, {
+      get(target, key) {
+        if (key === 'session')
+          return () => {
+            const session = target.session();
+            if (!session) return null;
+            const known = made.get(session) ?? recording(session);
+            made.set(session, known);
+            return known;
+          };
+        const value = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  }
+
+  /** A made-up zip as a person makes one of the configuration folder (the made-up Home box reads any). */
+  const ZIP = new Uint8Array([0x50, 0x4b, 0x05, 0x06, ...new Array(18).fill(0)]);
+
+  it('adds Home Assistant’s folder as a zip from this computer, with no Whombat, and brings in nothing by it', async () => {
+    const user = userEvent.setup();
+    const sent: { from: unknown; bytes: number }[] = [];
+    renderIn(
+      services('admin', 'bring_in'),
+      <InHomeBox wrap={(c) => sendingZips(c, sent)}>
+        <HomeMigratePage />
+      </InHomeBox>,
+    );
+    await found('[data-home-migrate-card="devices"]');
+    const part = await found('[data-home-migrate-file]');
+    expect(part.textContent).toContain(FW.line);
+    expect(shown(W.bringIn.readLive.split('{')[0] ?? '')).toBe(true);
+    const input = part.querySelector('[data-home-migrate-file-input]') as HTMLInputElement;
+    expect(input.accept).toContain('.zip');
+    await user.upload(input, new File([ZIP], 'config.zip', { type: 'application/zip' }));
+    await waitFor(() => expect(shown(homeMoveFill(FW.read, { name: 'config.zip' }))).toBe(true), {
+      timeout: 5_000,
+    });
+    // One read of both, the zip whole and only to this Home box; the page shows it and still waits for Bring in.
+    expect(sent).toEqual([
+      { from: expect.objectContaining({ kind: 'zip', combineLive: true }), bytes: ZIP.length },
+    ]);
+    expect(shown(W.bringIn.read.split('{')[0] ?? '')).toBe(true);
+    expect(document.querySelector('[data-home-migrate-step="bring_in"]')).not.toBeNull();
+    expect(document.querySelector('[data-home-migrate-primary="bring-in"]')).not.toBeNull();
+    await user.click(await found('[data-home-migrate-file-leave-out]'));
+    await waitFor(() => expect(shown(W.bringIn.read.split('{')[0] ?? '')).toBe(false), { timeout: 5_000 });
+    expect((await found('[data-home-migrate-file]')).textContent).toContain(FW.line);
+    expect(document.querySelector('[data-home-migrate-file-leave-out]')).toBeNull();
+  });
+
+  it('says why a file didn’t come in, sends nothing of it, and keeps what Home read', async () => {
+    const user = userEvent.setup();
+    const sent: { from: unknown; bytes: number }[] = [];
+    renderIn(
+      services('owner', 'bring_in'),
+      <InHomeBox wrap={(c) => sendingZips(c, sent)}>
+        <HomeMigratePage />
+      </InHomeBox>,
+    );
+    const part = await found('[data-home-migrate-file]');
+    const input = part.querySelector('[data-home-migrate-file-input]') as HTMLInputElement;
+    // Named as a zip, but a tar inside: Home Assistant's own backups aren't what Bring in opens.
+    const tar = new TextEncoder().encode('homeassistant.tar.gz'.padEnd(512, '\0'));
+    await user.upload(input, new File([tar], 'backup.zip', { type: 'application/zip' }));
+    await waitFor(() => expect(shown(FW.problems.not_zip)).toBe(true), { timeout: 5_000 });
+    expect(part.querySelector('[role="alert"]')?.textContent).toBe(FW.problems.not_zip);
+    expect(sent).toEqual([]);
+    expect(document.querySelector('[data-home-migrate-card="devices"]')).not.toBeNull();
+    expect(part.querySelector('[data-home-migrate-file-choose]')?.textContent).toBe(FW.another);
   });
 
   it('says nothing of Home Assistant’s calls the Home box doesn’t count, and each kind it counted', async () => {
