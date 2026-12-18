@@ -49,13 +49,18 @@ Whombat-app.
 3. **Geen passkey?** Gebruik een telefoon of browser die je huis nog wel opent, zoals
    [app.whombat.com/homebox](https://app.whombat.com/homebox) op je computer. Maak bij Mensen een uitnodiging voor
    jezelf en open die in Whombat Home. Ben je niet de eigenaar, vraag de eigenaar dan om een uitnodiging op jouw naam.
+   **Ben je de eigenaar en opent niets anders je huis?** Ga naar huis en gebruik dezelfde Wi-Fi als de Home-box. Tik op
+   Een Whombat Home toevoegen en daarna op Ik ben de eigenaar en heb de herstelcode. Typ de zes letters op het scherm
+   van de Home-box en de herstelcode die je opschreef. Deze telefoon wordt een van je toegangen, als dezelfde eigenaar.
+   Je andere toegangen blijven.
 4. Sta meldingen opnieuw toe. Zet Locatie van deze telefoon gebruiken en Batterij van je telefoon weer aan als je
    die gebruikte, en zet de widget opnieuw neer.
 5. Komen de meldingen binnen in Whombat Home? Open dan bij het huis Instellingen → Berichten op je telefoon. Verwijder
    onder Je telefoons en browsers de oude regel van deze telefoon. Je kunt de oude app ook weghalen bij Mensen → Jij →
    Je toegangen.
 
-Doe niet mee met de zes letters. Dan word je een nieuw persoon in het huis, zonder je rol, dashboards en favorieten.
+Doe niet mee met alleen de zes letters. Dan word je een nieuw persoon in het huis, zonder je rol, dashboards en
+favorieten.
 
 Lukt het allemaal niet en ben je de eigenaar? Mail dan naar [info@whombat.com](mailto:info@whombat.com) en zeg bij
 welke stap het vastliep. Zet de Home-box niet terug naar de fabrieksinstellingen.

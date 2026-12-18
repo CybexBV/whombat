@@ -19,6 +19,7 @@ import { FAKE_HOME_LETTERS } from '@whombat/client/home-box-app/fake';
 import { PasskeyCancelled, personalPasskeyNoneHere } from '@whombat/client/managed';
 import { browseHomeBoxes } from '../../modules/whombat-lan';
 import type { HomeDevice } from './device';
+import { type OwnerRecoveryOutcome, recoverOwnerDirectly } from './ownerRecovery';
 
 /** A Home box showing letters on the home network. */
 export interface FoundHomeBox {
@@ -61,6 +62,16 @@ export interface HomeJoinDeps {
     onWaiting: (waiting: { until: string; code: string; home: string }) => void;
     signal: AbortSignal;
   }): Promise<JoinThroughOutcome>;
+  /**
+   * The owner gets the Home box back straight on the home network at its address: the letters, then the recovery code,
+   * add this phone to the same owner. Never an ordinary join.
+   */
+  recoverDirect?(input: {
+    address: string;
+    letters: string;
+    recoveryCode: string;
+    signal: AbortSignal;
+  }): Promise<OwnerRecoveryOutcome>;
   /**
    * Signs this phone in at a Home box on the home network with the person's passkey, over the Home box's own challenge
    * (no internet needed): a session pinned to `box`, a PeerId the phone already knows, at `address`. Absent where the
@@ -114,6 +125,17 @@ export function phoneJoinDeps(input: { device: HomeDevice; locale: () => string 
         joiner: { kind: 'phone', device: device.phoneName(locale()) },
         onWaiting,
         lang: locale,
+        signal,
+        ...(device.crypto && { crypto: device.crypto }),
+      });
+    },
+    async recoverDirect({ address, letters, recoveryCode, signal }) {
+      return recoverOwnerDirectly({
+        transport: { homeNetwork: { address, ...(device.webSocket && { webSocket: device.webSocket }) } },
+        letters: letters as never,
+        recoveryCode,
+        identity: await device.identity.get(),
+        joiner: { kind: 'phone', device: device.phoneName(locale()) },
         signal,
         ...(device.crypto && { crypto: device.crypto }),
       });
@@ -179,7 +201,10 @@ async function signInNearby(
   }
 }
 
-/** The demo's: the made-up Home box shows letters, and joining it says the person is on it already. */
+/**
+ * The demo's: the made-up Home box shows letters, and joining it (or getting it back as its owner) says the person is on
+ * it already.
+ */
 export function demoJoinDeps(): HomeJoinDeps {
   return {
     async findNearby() {
@@ -195,6 +220,11 @@ export function demoJoinDeps(): HomeJoinDeps {
     },
     async inviteDirect() {
       return { ok: false, error: { code: 'already_joined' } };
+    },
+    async recoverDirect({ letters }) {
+      return letters === FAKE_HOME_LETTERS
+        ? { ok: false, error: { code: 'already_joined' } }
+        : { ok: false, error: { code: 'wrong_letters' } };
     },
   };
 }

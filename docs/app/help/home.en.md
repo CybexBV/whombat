@@ -48,12 +48,15 @@ app.
 3. **No passkey?** Use a phone or browser that still opens your home, such as
    [app.whombat.com/homebox](https://app.whombat.com/homebox) on your computer. In People, make an invite for yourself
    and open it in Whombat Home. If you aren’t the owner, ask the owner to make an invite in your name.
+   **The owner, and nothing else opens your home?** Go home and join the same Wi-Fi as the Home box. Tap Add a
+   Whombat Home, then I’m the owner and have the recovery code. Type the six letters on the Home box’s screen and the
+   recovery code you wrote down. This phone becomes one of your ways in, as the same owner. Your other ways in stay.
 4. Allow notifications again. Turn on Use this phone’s location and Phone battery again if you used them, and add
    the widget again.
 5. When alerts arrive in Whombat Home, open the home’s Settings → Phone messages. Under Your phones and browsers,
    remove the old entry for this phone. You can also remove the old app under People → You → Your ways in.
 
-Don’t join with the six letters instead. That makes you a new person in the home, without your role, dashboards and
+Don’t join with only the six letters. That makes you a new person in the home, without your role, dashboards and
 favourites.
 
 If none of these work and you are the owner, write to [info@whombat.com](mailto:info@whombat.com). Say which step

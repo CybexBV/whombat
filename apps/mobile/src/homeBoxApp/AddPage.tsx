@@ -10,10 +10,12 @@
  * passkey there (skippable), and the Home box goes in the phone's own list and opens. Someone already on it adds this
  * phone with the owner's invite link instead: at home through a Whombat that sees it, else straight at the Home box's
  * own address when the invite carries one. A Home box on the Wi-Fi whose key this phone already knows (your passkey's
- * list, its own Home list) also takes the person's passkey, with no internet needed. Open on the last screen opens the
- * Home box; the move from Home Assistant starts from its Rooms card or Settings.
+ * list, its own Home list) also takes the person's passkey, with no internet needed. The owner with no other way in gets
+ * the Home box back on the home network with its letters and the recovery code (`OwnerRecoveryPart.tsx`): a mode of
+ * its own, never a join. Open on the last screen opens the Home box; the move from Home Assistant starts from its Rooms
+ * card or Settings.
  */
-import { homeLettersInput, homeLettersReady, homeSince, PAIR_LETTERS_LENGTH } from '@whombat/client/home-box';
+import { homeLettersInput, homeLettersReady, homeSince } from '@whombat/client/home-box';
 import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
 import {
   fillWords,
@@ -45,6 +47,7 @@ import { Check } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
 import { knownNearbyPeer, offersOwnLink } from './addFlow';
+import { LetterBoxes, TextButton } from './addParts';
 import { useHomeDevice } from './device';
 import { useHomeBoxes } from './entries';
 import { useHomeBoxScope } from './here';
@@ -55,7 +58,9 @@ import {
   type NearbyPasskeyOutcome,
   phoneJoinDeps,
 } from './joinDeps';
+import { OwnerRecoveryForm } from './OwnerRecoveryPart';
 import { OwnLinkOffer } from './OwnLinkPart';
+import { type OwnerRecoveryOutcome, ownerRecoveredText, ownerRecoveryTarget } from './ownerRecovery';
 import { HomePasskeyOffer } from './PasskeyPart';
 import { FieldLabel, Hint, HomeMark, Label, mixColor, NoteBox, PlainButton } from './parts';
 import { HomeBoxScope } from './scope';
@@ -65,9 +70,10 @@ type Stage =
   | { stage: 'joining' }
   | { stage: 'waiting'; until: string; code: string; home: string }
   /**
-   * In: `owner` when the person claimed it (or joined as its owner), who is offered its own Link; `role` theirs there.
+   * In: `owner` when the person claimed it (or joined as its owner), who is offered its own Link; `role` theirs there;
+   * `line` what else to say (the owner back: their other ways in stay).
    */
-  | { stage: 'done'; box: string; text: string; home: string; owner: boolean; role: HomeRole };
+  | { stage: 'done'; box: string; text: string; line?: string; home: string; owner: boolean; role: HomeRole };
 
 export function HomeBoxAddPage({
   invite: givenInvite,
@@ -119,6 +125,8 @@ export function HomeBoxAddPage({
   const [name, setName] = useState(defaultName);
   const [inviteText, setInviteText] = useState(givenInvite ?? '');
   const [byInvite, setByInvite] = useState(Boolean(givenInvite));
+  // The owner getting the Home box back with its letters and the recovery code: a mode of its own, never a join.
+  const [recovering, setRecovering] = useState(false);
   const [stage, setStage] = useState<Stage>({ stage: 'form' });
   // The own Link's offer after a claim: still asked, turned on, or “Not now”.
   const [offer, setOffer] = useState<'ask' | 'on' | 'later'>('ask');
@@ -304,6 +312,44 @@ export function HomeBoxAddPage({
     }
   };
 
+  // The owner back on the Home box: kept like a join, then the last screen says so. A failure stays in this mode.
+  const recover = async (input: {
+    letters: string;
+    recoveryCode: string;
+  }): Promise<OwnerRecoveryOutcome | null> => {
+    if (!deps?.recoverDirect || !target || ownerRecoveryTarget(target) !== 'ready') return null;
+    setError(null);
+    setStage({ stage: 'joining' });
+    stop.current?.abort();
+    const controller = new AbortController();
+    stop.current = controller;
+    let outcome: OwnerRecoveryOutcome;
+    try {
+      outcome = await deps.recoverDirect({ address: target.address, ...input, signal: controller.signal });
+    } catch {
+      outcome = { ok: false, error: null };
+    }
+    if (controller.signal.aborted) return null;
+    if (!outcome.ok) {
+      setStage({ stage: 'form' });
+      return outcome;
+    }
+    keep(outcome.box, outcome.fingerprint, outcome.home, target);
+    const said = ownerRecoveredText(outcome.home, rawLocale);
+    setOffer('ask');
+    setPasskeyStep({ asked: true, said: null });
+    setStage({
+      stage: 'done',
+      box: outcome.box,
+      text: said.title,
+      line: said.line,
+      home: outcome.home,
+      owner: true,
+      role: 'owner',
+    });
+    return null;
+  };
+
   const takeInvite = async () => {
     const invite = readHomeInviteLink(inviteText);
     if (!invite) {
@@ -353,7 +399,10 @@ export function HomeBoxAddPage({
     setError(w.inviteNoRoute);
   };
 
-  const frame = (children: React.ReactNode, title = byInvite ? w.inviteTitle : w.title) => (
+  const frame = (
+    children: React.ReactNode,
+    title = byInvite ? w.inviteTitle : recovering ? t('homeRecover.title') : w.title,
+  ) => (
     <SettingsPage title={title} titleSize={28} back={back ?? w.cancel}>
       {children}
     </SettingsPage>
@@ -421,6 +470,11 @@ export function HomeBoxAddPage({
         <Text size={21} weight={700} lh={1.3} accessibilityRole="header">
           {stage.text}
         </Text>
+        {stage.line ? (
+          <Text size={15.5} lh={1.45} color={theme.colors.ink2}>
+            {stage.line}
+          </Text>
+        ) : null}
         {passkeyStep.said ? (
           <Text size={15.5} lh={1.45} color={theme.colors.ink2}>
             {passkeyStep.said}
@@ -492,7 +546,15 @@ export function HomeBoxAddPage({
                 <FoundRow
                   key={f.box}
                   title={fillWords(w.boxAt, { address: f.address })}
-                  line={f.typed ? null : f.claimed ? w.hasOwner : w.isNew}
+                  line={
+                    f.typed
+                      ? null
+                      : recovering
+                        ? t(f.claimed ? 'homeRecover.hasOwner' : 'homeRecover.noOwnerLine')
+                        : f.claimed
+                          ? w.hasOwner
+                          : w.isNew
+                  }
                   chosen={f.box === handle}
                   choosable={found.length > 1 && !byInvite}
                   onPress={() => setHandle(f.box)}
@@ -555,7 +617,19 @@ export function HomeBoxAddPage({
         </View>
       ) : null}
 
-      {byInvite ? (
+      {recovering ? (
+        <OwnerRecoveryForm
+          target={ownerRecoveryTarget(target)}
+          busy={busy}
+          demo={Boolean(device?.demo)}
+          pageError={error}
+          recover={recover}
+          onBack={() => {
+            setRecovering(false);
+            setError(null);
+          }}
+        />
+      ) : byInvite ? (
         <View style={{ gap: 14 }}>
           <NoteBox>{w.inviteLead}</NoteBox>
           <Field
@@ -643,6 +717,16 @@ export function HomeBoxAddPage({
                   setError(null);
                 }}
               />
+              {deps.recoverDirect ? (
+                <TextButton
+                  label={t('homeRecover.start')}
+                  disabled={busy}
+                  onPress={() => {
+                    setRecovering(true);
+                    setError(null);
+                  }}
+                />
+              ) : null}
             </View>
           </View>
         </>
@@ -757,101 +841,6 @@ function FoundRow({
       style={style}
     >
       {body}
-    </Touchable>
-  );
-}
-
-/**
- * The six letters on the Home box's screen as six boxes, three and three: one field under them takes the typing (and
- * a paste), the boxes show it, the next box to fill marked while it has the focus.
- */
-function LetterBoxes({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-}) {
-  const theme = useTheme();
-  const [focused, setFocused] = useState(false);
-  const input = useRef<TextInput>(null);
-  const chars = [...value];
-  return (
-    <View>
-      <View
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
-      >
-        {Array.from({ length: PAIR_LETTERS_LENGTH }, (_, i) => {
-          const current = focused && i === Math.min(chars.length, PAIR_LETTERS_LENGTH - 1);
-          return (
-            <View
-              // biome-ignore lint/suspicious/noArrayIndexKey: the boxes are the six places, in order
-              key={i}
-              style={{
-                width: 48,
-                height: 58,
-                marginLeft: i === PAIR_LETTERS_LENGTH / 2 ? 10 : 0,
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderWidth: current ? 2 : 1,
-                borderColor: current ? theme.colors.ink : theme.colors.line2,
-                borderRadius: theme.radii.buttonLarge,
-                backgroundColor: theme.colors.bg,
-              }}
-            >
-              <Text size={26} weight={500} mono maxFontSizeMultiplier={1.2}>
-                {chars[i] ?? ''}
-              </Text>
-            </View>
-          );
-        })}
-      </View>
-      <TextInput
-        ref={input}
-        value={value}
-        onChangeText={onChange}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        accessibilityLabel={label}
-        autoCapitalize="characters"
-        autoCorrect={false}
-        autoComplete="off"
-        spellCheck={false}
-        caretHidden
-        maxLength={PAIR_LETTERS_LENGTH + 2}
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          color: 'transparent',
-          backgroundColor: 'transparent',
-          fontSize: 1,
-        }}
-      />
-    </View>
-  );
-}
-
-/** “I have an invite link”: words in the brand colour, centred, 44 high. */
-function TextButton({ label, onPress }: { label: string; onPress: () => void }) {
-  const theme = useTheme();
-  return (
-    <Touchable
-      onPress={onPress}
-      feedback="fade"
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={{ alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}
-    >
-      <Text size={14.5} weight={600} color={theme.colors.brand}>
-        {label}
-      </Text>
     </Touchable>
   );
 }

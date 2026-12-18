@@ -10,6 +10,7 @@ import { HOME_APP_NL } from './messages/homeApp';
 import { HOME_BOX_APP_NL } from './messages/homeBoxApp';
 import { HOME_ENTRY_NL } from './messages/homeEntry';
 import { HOME_INBOX_NL } from './messages/homeInbox';
+import { HOME_RECOVER_NL } from './messages/homeRecover';
 import { HOME_SIGN_IN_NL } from './messages/homeSignIn';
 import { HOME_WIDGET_NL } from './messages/homeWidget';
 import { MEMBERS_NL } from './messages/members';
@@ -33,6 +34,7 @@ export const NL = {
   ...PRODUCT_NAV_NL,
   ...HOME_INBOX_NL,
   ...HOME_SIGN_IN_NL,
+  ...HOME_RECOVER_NL,
   ...FINANCE_CHAT_NL,
   'language.saveFailed': 'De taal is niet opgeslagen. Probeer het opnieuw.',
   'language.needsUpdate':
