@@ -1376,4 +1376,187 @@ describe('app.whombat.com personal passkey', () => {
       await m.t.services.db.delete(backupKeyState);
     }
   });
+
+  it('logs one structured PII-free line for every refused passkey ceremony', async () => {
+    await m.t.services.db.delete(appliancePasskeys);
+    const legacy = owned();
+    const unknownHosted = owned();
+    expect(await register(owner, mara.peerId, legacy)).toMatchObject({ t: 'result' });
+    const infoSpy = vi.spyOn(m.t.services.log, 'info');
+    const capturedAll: unknown[] = [];
+    const refusalLogs = () => {
+      const batch = infoSpy.mock.calls
+        .filter((args) => args[1] === 'passkey ceremony refused')
+        .map((args) => args[0]);
+      capturedAll.push(...batch);
+      return batch;
+    };
+
+    const doorJoiner = await m.client(testIdentity(), { transport: DOOR });
+    const appJoiner = await m.client(testIdentity(), { transport: APP_DOOR });
+    const appOwner = await m.client(mara, { transport: APP_DOOR });
+    try {
+      // 1. boxPasskey.enroll with an unknown app.whombat.com passkey from the box's own address page:
+      // still identifies site='own_address', passkeyKind='personal_hosted', route='door', reason='unknown_credential'.
+      infoSpy.mockClear();
+      const begun = out<{ nonce: string }>(await doorJoiner.request('boxPasskey.enroll.begin', {}));
+      const unknownAssertion = unknownHosted.auth.get({
+        rpId: HOSTED_APP_RP_ID,
+        origin: HOSTED_APP_ORIGIN,
+        challenge: passkeyEnrollChallengeBase64url({
+          nonce: begun.nonce,
+          endpoint: doorJoiner.identity.peerId,
+        }),
+        userHandle: unknownHosted.owner.userHandle,
+      });
+      expect(
+        codeOf(
+          await doorJoiner.request('boxPasskey.enroll', {
+            nonce: begun.nonce,
+            response: unknownAssertion,
+            endpoint: { label: 'Browser', platform: 'web' },
+          }),
+        ),
+      ).toBe('passkey_invalid');
+      expect(refusalLogs()).toEqual([
+        {
+          op: 'boxPasskey.enroll',
+          site: 'own_address',
+          passkeyKind: 'personal_hosted',
+          route: 'door',
+          reason: 'unknown_credential',
+        },
+      ]);
+
+      // 2. enroll.passkey hosted-page rule: whombat.app personal passkey sent over a direct browser page
+      // logs ONE structured line (never a duplicate dispatcher line) with reason='browser_page_must_use_box_passkey'.
+      infoSpy.mockClear();
+      const nonce = hex32();
+      const legacyOnAppPage = legacy.auth.get({
+        rpId: PERSONAL_PASSKEY_RP_ID,
+        origin: HOSTED_APP_ORIGIN,
+        challenge: passkeyEnrollChallengeBase64url({ nonce, endpoint: appJoiner.identity.peerId }),
+        userHandle: legacy.owner.userHandle,
+      });
+      expect(
+        codeOf(
+          await appJoiner.request('enroll.passkey', {
+            nonce,
+            response: legacyOnAppPage,
+            endpoint: { label: 'Browser', platform: 'web' },
+          }),
+        ),
+      ).toBe('passkey_invalid');
+      expect(refusalLogs()).toEqual([
+        {
+          op: 'enroll.passkey',
+          site: 'hosted',
+          passkeyKind: 'personal_legacy',
+          route: 'door',
+          reason: 'browser_page_must_use_box_passkey',
+        },
+      ]);
+
+      // 3. personalPasskey.register with wrong origin logs origin_mismatch and zero raw origin/host.
+      infoSpy.mockClear();
+      const b = await begin(owner);
+      const wrongOriginKey = owned();
+      const badReg = wrongOriginKey.auth.create({
+        rpId: PERSONAL_PASSKEY_RP_ID,
+        origin: OTHER_BOX_ORIGIN,
+        challenge: personalPasskeyRegisterChallengeBase64url({
+          nonce: b.nonce,
+          appliance: m.appliance.peerId,
+          endpoint: mara.peerId,
+        }),
+        userId: wrongOriginKey.owner.userHandle,
+      });
+      expect(
+        codeOf(
+          await owner.request('personalPasskey.register', {
+            nonce: b.nonce,
+            response: badReg,
+            record: wrongOriginKey.list({ appliances: [m.appliance.peerId] }),
+            name: 'Wrong origin',
+            places: [],
+          }),
+        ),
+      ).toBe('passkey_invalid');
+      expect(refusalLogs()).toEqual([
+        {
+          op: 'personalPasskey.register',
+          site: 'own_address',
+          passkeyKind: 'personal_legacy',
+          route: 'door',
+          reason: 'origin_mismatch',
+        },
+      ]);
+
+      // 4. remoteHelp step-up refusal on app.whombat.com when only a whombat.app passkey is registered.
+      const prevRemoteHelp = m.runtime.dispatcher.remoteHelp;
+      m.manager.setLink('on');
+      const support = new FakeSupport(() => m.t.services.clock().getTime(), { visitAfterMs: null });
+      m.runtime.dispatcher.remoteHelp = new RemoteHelpService(m.t.services, support, {
+        ...remoteHelpPasskeys(m.runtime.trust),
+        waitS: 0,
+      });
+      try {
+        infoSpy.mockClear();
+        const choice = { level: 'look' as const, duration: 'hour' as const };
+        expect(codeOf(await appOwner.request('remoteHelp.confirmBegin', choice))).toBe('passkey_required');
+        expect(refusalLogs()).toEqual([
+          {
+            op: 'remoteHelp.confirmBegin',
+            site: 'hosted',
+            passkeyKind: 'unknown',
+            route: 'door',
+            reason: 'passkey_on_other_site',
+          },
+        ]);
+
+        // Remote-help start with a bad assertion logs ONE structured line from confirm (not two).
+        infoSpy.mockClear();
+        const rhBegin = out<{ nonce: string; options: { challenge: string } }>(
+          await owner.request('remoteHelp.confirmBegin', choice),
+        );
+        const wrongKeyAssertion = unknownHosted.auth.get({
+          rpId: PERSONAL_PASSKEY_RP_ID,
+          origin: ORIGIN,
+          challenge: rhBegin.options.challenge,
+          userHandle: unknownHosted.owner.userHandle,
+        });
+        expect(
+          codeOf(await owner.request('remoteHelp.start', { ...choice, passkey: wrongKeyAssertion })),
+        ).toBe('passkey_failed');
+        expect(refusalLogs()).toEqual([
+          {
+            op: 'remoteHelp.start',
+            site: 'own_address',
+            passkeyKind: 'personal_legacy',
+            route: 'door',
+            reason: 'unknown_credential',
+          },
+        ]);
+      } finally {
+        m.runtime.dispatcher.remoteHelp = prevRemoteHelp;
+      }
+
+      // Privacy invariant: none of the captured refusal log lines contain hosts, labels, origins, or IDs.
+      expect(capturedAll.length).toBe(5);
+      const allLogged = JSON.stringify(capturedAll);
+      expect(allLogged).not.toContain(LABEL);
+      expect(allLogged).not.toContain(HOST);
+      expect(allLogged).not.toContain(OTHER_BOX_ORIGIN);
+      expect(allLogged).not.toContain('https://');
+      expect(allLogged).not.toContain(mara.accountId);
+      expect(allLogged).not.toContain(mara.peerId);
+      expect(allLogged).not.toContain(legacy.auth.id);
+      expect(allLogged).not.toContain(unknownHosted.auth.id);
+    } finally {
+      infoSpy.mockRestore();
+      doorJoiner.close();
+      appJoiner.close();
+      appOwner.close();
+    }
+  });
 });

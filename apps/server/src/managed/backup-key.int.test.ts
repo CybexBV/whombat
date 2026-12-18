@@ -19,13 +19,20 @@ import {
 } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from 'vitest';
-import { appliancePasskeys, backupPasskeyKeys } from '../db/schema/index';
+import { appliancePasskeys, applianceState, backupPasskeyKeys } from '../db/schema/index';
 import { loadOwnName } from '../desk/store';
 import { IDS } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
 import { SoftwareAuthenticator } from '../test/webauthn';
 import type { BackupPort } from './backup';
-import { noteBroughtBack, relock, startBackupKeys, useBackupKeys } from './backup-key';
+import {
+  clearSkippedBackupEnvelopes,
+  noteBroughtBack,
+  relock,
+  SKIP_RETRY_BACKOFF_MS,
+  startBackupKeys,
+  useBackupKeys,
+} from './backup-key';
 import { backupPasskeyNeedsYou } from './backup-key-inbox';
 import { useBoxBackup } from './box-backup';
 import { ManagerCallError } from './ports';
@@ -111,7 +118,10 @@ beforeAll(async () => {
 
 afterEach(() => {
   m.manager.kitFails = null;
+  m.manager.kitSkipped = null;
+  m.manager.kitOmitSkippedIds = false;
   m.manager.refusesNames = false;
+  clearSkippedBackupEnvelopes(m.t.services, undefined, { clearForceDeclare: true });
 });
 
 const opened = (envelope: string) => {
@@ -547,5 +557,236 @@ describe('a passkey’s backup key', () => {
       },
       { timeout: 5_000, interval: 20 },
     );
+  });
+
+  it('backs off and stops retrying a credential control skipped, logs once, and keeps storing real envelopes', async () => {
+    const dead = 'ZGVhZC1ob3N0ZWQ';
+    await m.t.services.db
+      .insert(appliancePasskeys)
+      .values({
+        id: dead,
+        accountId: owner.accountId,
+        name: 'Retired hosted passkey',
+        publicKey: Buffer.from([7, 8, 9]),
+        backupEligible: true,
+        backedUp: true,
+        rpId: null,
+      })
+      .onConflictDoNothing();
+    const realClock = m.t.services.clock;
+    let fakeNow = Date.parse('2026-12-18T10:00:00Z');
+    m.t.services.clock = () => new Date(fakeNow);
+    const infoSpy = vi.spyOn(m.t.services.log, 'info');
+    const c = await m.client(owner);
+    try {
+      m.manager.kitSkipped = new Set([dead]);
+      const pushStart = m.manager.kitPushes.length;
+      expect(
+        await c.request('backup.passkeyKey.set', {
+          credentialId: dead,
+          salt: KIT_PRF_SALT_V2_B64,
+          key: toBase64url(key),
+        }),
+      ).toMatchObject({ t: 'result' });
+
+      const skipLogs = () =>
+        infoSpy.mock.calls.filter(
+          (args) => args[1] === 'backup passkey: control kept fewer envelopes than were sent',
+        );
+      expect(skipLogs()).toHaveLength(1);
+
+      // Immediate relock and a new backup during backoff skip `dead` while storing the real credential's envelope.
+      const beforeNewBackup = m.manager.kitPushes.length;
+      material = {
+        ...material,
+        head: { seq: 15, manifestSha256: '1'.repeat(64), at: '2026-12-18T10:02:00Z' },
+      };
+      fakeNow += 2 * 60_000;
+      expect(await relock(m.t.services)).toBe('locked');
+      const sentIds = m.manager.kitPushes
+        .slice(beforeNewBackup)
+        .flatMap((p) => p.envelopes.map((e) => e.credentialId));
+      expect(sentIds).toContain(CREDENTIAL);
+      expect(sentIds).not.toContain(dead);
+      expect(skipLogs()).toHaveLength(1);
+
+      // Walk through the backoff schedule: 3 quiet retries, then retries stop completely.
+      for (const delay of SKIP_RETRY_BACKOFF_MS) {
+        fakeNow += delay;
+        const countBefore = m.manager.kitPushes.length;
+        await relock(m.t.services);
+        const retried = m.manager.kitPushes
+          .slice(countBefore)
+          .flatMap((p) => p.envelopes.map((e) => e.credentialId));
+        expect(retried).toContain(dead);
+      }
+      // Still only logged once across all retries.
+      expect(skipLogs()).toHaveLength(1);
+
+      // After the backoff schedule is exhausted, even 48 hours and a new backup later `dead` is not sent again,
+      // while the real credential's new envelope is still stored.
+      fakeNow += 48 * 60 * 60_000;
+      material = {
+        ...material,
+        head: { seq: 16, manifestSha256: '2'.repeat(64), at: '2026-12-20T10:00:00Z' },
+      };
+      const afterStop = m.manager.kitPushes.length;
+      expect(await relock(m.t.services)).toBe('locked');
+      const afterStopIds = m.manager.kitPushes
+        .slice(afterStop)
+        .flatMap((p) => p.envelopes.map((e) => e.credentialId));
+      expect(afterStopIds).toContain(CREDENTIAL);
+      expect(afterStopIds).not.toContain(dead);
+      expect(skipLogs()).toHaveLength(1);
+      expect(m.manager.kitPushes.slice(pushStart).length).toBeLessThan(10);
+    } finally {
+      m.t.services.clock = realClock;
+      infoSpy.mockRestore();
+      await c.request('passkey.remove', { id: dead }).catch(() => {});
+      c.close();
+    }
+  });
+
+  it('heals stale declared_credentials once when control skips a declarable box passkey, without looping', async () => {
+    const boxCred = 'Ym94LWRyaWZ0LWNyZWQ';
+    m.manager.setLink('on', { label: 'quiet-otter-lamp' });
+    await m.runtime.link.refresh();
+    await m.runtime.trust.boxPasskeys.settled();
+    await m.t.services.db
+      .insert(appliancePasskeys)
+      .values({
+        id: boxCred,
+        accountId: owner.accountId,
+        name: 'Box passkey',
+        publicKey: Buffer.from([9, 8, 7]),
+        backupEligible: true,
+        backedUp: true,
+        rpId: 'quiet-otter-lamp.whombat.app',
+      })
+      .onConflictDoNothing();
+    // Pretend this box's local cache already thinks `boxCred` was declared, while Control lacks it.
+    const declaredSet = await m.runtime.trust.boxPasskeys.declaredSet();
+    await m.t.services.db
+      .update(applianceState)
+      .set({ kitDeclaredIds: declaredSet, accountLinkedAt: new Date() })
+      .where(eq(applianceState.id, 1));
+    m.manager.declared.length = 0;
+
+    const c = await m.client(owner);
+    try {
+      m.manager.kitSkipped = (id) =>
+        id === boxCred && !m.manager.declared.some((set) => set.includes(boxCred));
+      expect(
+        await c.request('backup.passkeyKey.set', {
+          credentialId: boxCred,
+          salt: KIT_PRF_SALT_V2_B64,
+          key: toBase64url(key),
+        }),
+      ).toMatchObject({ t: 'result' });
+
+      // Forced re-declaration healed Control's declared_credentials and stored the envelope.
+      await vi.waitFor(
+        async () => {
+          expect(m.manager.declared.some((set) => set.includes(boxCred))).toBe(true);
+          const [row] = await m.t.services.db
+            .select()
+            .from(backupPasskeyKeys)
+            .where(eq(backupPasskeyKeys.credentialId, boxCred));
+          expect(row?.storedAt).not.toBeNull();
+        },
+        { timeout: 5_000, interval: 20 },
+      );
+
+      // Even if Control keeps skipping after a forced declare (e.g. 64-kit limit), we do not loop declares.
+      const declaresBefore = m.manager.declared.length;
+      m.manager.kitSkipped = new Set([boxCred]);
+      material = {
+        ...material,
+        head: { seq: 17, manifestSha256: '3'.repeat(64), at: '2026-12-20T11:00:00Z' },
+      };
+      await relock(m.t.services);
+      await m.runtime.trust.boxPasskeys.settled();
+      expect(m.manager.declared.length - declaresBefore).toBe(1);
+      // A second immediate relock does not force-declare again.
+      await relock(m.t.services);
+      await m.runtime.trust.boxPasskeys.settled();
+      expect(m.manager.declared.length - declaresBefore).toBe(1);
+    } finally {
+      await c.request('passkey.remove', { id: boxCred }).catch(() => {});
+      c.close();
+    }
+  });
+
+  it('logs one structured PII-free line when backup-kit passkey unlock or arming is refused', async () => {
+    const infoSpy = vi.spyOn(m.t.services.log, 'info');
+    const c = await m.client(owner, {
+      transport: {
+        via: 'direct',
+        network: 'door',
+        tls: true,
+        page: { origin: 'https://app.whombat.com', secureContext: true },
+      },
+    });
+    const refusalLogs = () =>
+      infoSpy.mock.calls.filter((args) => args[1] === 'passkey ceremony refused').map((args) => args[0]);
+    try {
+      infoSpy.mockClear();
+      expect(
+        await c.request('backup.passkeyKey.set', {
+          credentialId: 'dW5rbm93bi1iYWNrdXA',
+          salt: KIT_PRF_SALT_V2_B64,
+          key: toBase64url(key),
+        }),
+      ).toMatchObject({ t: 'error', details: { code: 'backup_passkey_unknown' } });
+      expect(refusalLogs()).toEqual([
+        {
+          op: 'backup.passkeyKey.set',
+          site: 'hosted',
+          passkeyKind: 'unknown',
+          route: 'door',
+          reason: 'unknown_credential',
+        },
+      ]);
+
+      infoSpy.mockClear();
+      const wrongProof = toBase64url(Buffer.alloc(32, 9));
+      expect(await c.request('backup.passkeyKey.verifyConfirm', { proof: wrongProof })).toMatchObject({
+        t: 'error',
+        details: { code: 'backup_passkey_verification_failed' },
+      });
+      expect(refusalLogs()).toEqual([
+        {
+          op: 'backup.passkeyKey.verifyConfirm',
+          site: 'hosted',
+          passkeyKind: 'unknown',
+          route: 'door',
+          reason: 'begin_invalid',
+        },
+      ]);
+
+      infoSpy.mockClear();
+      const begin = await c.request('backup.passkeyKey.verifyBegin', { credentialId: CREDENTIAL });
+      expect(begin).toMatchObject({ t: 'result' });
+      expect(await c.request('backup.passkeyKey.verifyConfirm', { proof: wrongProof })).toMatchObject({
+        t: 'error',
+        details: { code: 'backup_passkey_verification_failed' },
+      });
+      expect(refusalLogs()).toEqual([
+        {
+          op: 'backup.passkeyKey.verifyConfirm',
+          site: 'hosted',
+          passkeyKind: 'hosted_legacy',
+          route: 'door',
+          reason: 'proof_invalid',
+        },
+      ]);
+      const serialized = JSON.stringify(refusalLogs());
+      expect(serialized).not.toContain(CREDENTIAL);
+      expect(serialized).not.toContain(owner.accountId);
+      expect(serialized).not.toContain(owner.peerId);
+    } finally {
+      infoSpy.mockRestore();
+      c.close();
+    }
   });
 });

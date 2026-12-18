@@ -57,6 +57,7 @@ import { outsideCommandScope } from '../commit/scope';
 import { appliancePasskeys, applianceState, backupPasskeyKeys } from '../db/schema/index';
 import { loadOwnName } from '../desk/store';
 import { ApiError } from '../lib/errors';
+import { personAccountId } from '../read/principals';
 import type { Services } from '../services';
 import { appendApplianceEvent } from './audit';
 import { whenDestinationSet } from './backup';
@@ -75,6 +76,12 @@ import {
 } from './backup-key-store';
 import { boxBackupOf, boxBackupStatus } from './box-backup';
 import type { SessionOpContext } from './dispatcher';
+import {
+  logPasskeyRefusal,
+  markPasskeyRefusalLogged,
+  type PasskeyCeremonyOp,
+  type PasskeyRefusalReason,
+} from './passkey-refusal-log';
 import { dropUnsupported, ManagerCallError, type ManagerPort, managerUnreachable } from './ports';
 import { isMemberSession, requireEnrolled } from './trust';
 
@@ -83,6 +90,12 @@ type Material = z.output<typeof BackupRecoveryMaterial>;
 /** How often the job looks at the backup service's report, and how often it tries again what didn't go. */
 export const BACKUP_KEY_LOOK_MS = 60_000;
 export const BACKUP_KEY_RETRY_MS = 5 * 60_000;
+/**
+ * Backoff delays after Control skips a backup-key envelope ("not this Whombat's passkeys" or the 64-kit limit).
+ * Short initial retries absorb a brief race against declaration or account binding; once exhausted, the box stops
+ * retrying that credential until a passkey, declaration, personal-list, or Link event resets it (or restart).
+ */
+export const SKIP_RETRY_BACKOFF_MS: readonly number[] = [5 * 60_000, 30 * 60_000, 6 * 60 * 60_000];
 /** The copy next to the backups is written again at least this often, and after a failure not sooner than this. */
 export const NAS_COPY_EVERY_MS = 24 * 60 * 60_000;
 export const NAS_COPY_RETRY_MS = 60 * 60_000;
@@ -97,14 +110,142 @@ export interface BackupKeyWorld {
   manager: Pick<ManagerPort, 'kitEnvelopes'> | null;
 }
 
+export interface SkippedEnvelopeState {
+  /** Consecutive times Control skipped this credential. */
+  readonly attempts: number;
+  /** Epoch ms when the next retry is allowed, or `null` once retries stopped. */
+  readonly nextRetryAt: number | null;
+}
+
 const worlds = new WeakMap<Services, BackupKeyWorld>();
 const chains = new WeakMap<Services, Promise<unknown>>();
 /** The name control was last told with this box's envelopes (in memory: every start tells it once more). */
 const namesTold = new WeakMap<Services, string>();
 /** A manager or control from before names refused one: none is sent again until the runtime restarts. */
 const nameRefused = new WeakSet<Services>();
+/** Per-credential skip backoff state when Control reports `skipped > 0`. */
+const skippedEnvelopes = new WeakMap<Services, Map<string, SkippedEnvelopeState>>();
+/** Credentials already logged as skipped in this episode (so retries stay quiet). */
+const loggedSkipped = new WeakMap<Services, Set<string>>();
+/** Credentials for which we already forced one re-declaration to heal stale `declared_credentials` on Control. */
+const forceDeclared = new WeakMap<Services, Set<string>>();
+/** Registered callback to force a fresh `kit.credentials.declare` when Control skips a declarable credential. */
+const redeclareHooks = new WeakMap<Services, () => void>();
 /** Names go to control and the backups at most this long (control's and the kit file's bound). */
 const NAME_MAX = 80;
+
+function skippedMapOf(services: Services): Map<string, SkippedEnvelopeState> {
+  let map = skippedEnvelopes.get(services);
+  if (!map) {
+    map = new Map();
+    skippedEnvelopes.set(services, map);
+  }
+  return map;
+}
+
+function loggedSkippedOf(services: Services): Set<string> {
+  let set = loggedSkipped.get(services);
+  if (!set) {
+    set = new Set();
+    loggedSkipped.set(services, set);
+  }
+  return set;
+}
+
+function forceDeclaredOf(services: Services): Set<string> {
+  let set = forceDeclared.get(services);
+  if (!set) {
+    set = new Set();
+    forceDeclared.set(services, set);
+  }
+  return set;
+}
+
+/** Registers the callback `BoxPasskeyService` uses to force a fresh `kit.credentials.declare`. */
+export function onBackupKeyRedeclare(services: Services, fn: () => void): void {
+  redeclareHooks.set(services, fn);
+}
+
+/** Whether a credential's envelope is eligible to be sent at `nowMs` given any prior Control skips. */
+export function isPushRetryDue(
+  credentialId: string | undefined,
+  skipped: ReadonlyMap<string, SkippedEnvelopeState> | undefined,
+  nowMs: number,
+): boolean {
+  if (!credentialId || !skipped) return true;
+  const entry = skipped.get(credentialId);
+  if (!entry) return true;
+  return entry.nextRetryAt !== null && nowMs >= entry.nextRetryAt;
+}
+
+/**
+ * Computes the next backoff state after Control skipped a credential at `nowMs`.
+ * Once the schedule is exhausted, `nextRetryAt` becomes `null` so the box stops retrying until a real change occurs.
+ */
+export function nextSkippedEnvelopeState(
+  previous: SkippedEnvelopeState | undefined,
+  nowMs: number,
+  schedule: readonly number[] = SKIP_RETRY_BACKOFF_MS,
+): { state: SkippedEnvelopeState; firstSkip: boolean } {
+  const attempts = (previous?.attempts ?? 0) + 1;
+  const delay = schedule[attempts - 1];
+  return {
+    state: { attempts, nextRetryAt: delay !== undefined ? nowMs + delay : null },
+    firstSkip: previous === undefined,
+  };
+}
+
+/**
+ * Clears skip backoff timers so affected credentials get a fresh attempt after a relevant local change
+ * (declaration landed, personal list acked, key re-armed, or Link re-enabled).
+ * `clearForceDeclare` is only set for an explicit key re-arm or Link transition, never by a forced declaration itself,
+ * so a 64-kit limit on Control cannot bounce between `declare` and `pushEnvelopes`.
+ */
+export function clearSkippedBackupEnvelopes(
+  services: Services,
+  credentialId?: string,
+  options: { clearForceDeclare?: boolean } = {},
+): void {
+  const map = skippedEnvelopes.get(services);
+  const logged = loggedSkipped.get(services);
+  const forced = forceDeclared.get(services);
+  if (credentialId !== undefined) {
+    map?.delete(credentialId);
+    if (options.clearForceDeclare) {
+      logged?.delete(credentialId);
+      forced?.delete(credentialId);
+    }
+    return;
+  }
+  map?.clear();
+  if (options.clearForceDeclare) {
+    logged?.clear();
+    forced?.clear();
+  }
+}
+
+/**
+ * Live owner passkeys among `ids`, mapped to their stored `rpId` (`null` for older hosted-RP passkeys).
+ * Removed passkeys or another account's rows are excluded so stale backup rows are never pushed to Control.
+ */
+async function liveOwnerPasskeys(
+  services: Services,
+  ids: readonly string[],
+): Promise<Map<string, string | null>> {
+  if (ids.length === 0) return new Map();
+  const [person, rows] = await Promise.all([
+    personAccountId(services.db),
+    services.db
+      .select({
+        id: appliancePasskeys.id,
+        accountId: appliancePasskeys.accountId,
+        rpId: appliancePasskeys.rpId,
+      })
+      .from(appliancePasskeys)
+      .where(and(inArray(appliancePasskeys.id, [...ids]), isNull(appliancePasskeys.removedAt))),
+  ]);
+  return new Map(rows.filter((r) => person === null || r.accountId === person).map((r) => [r.id, r.rpId]));
+}
 
 /**
  * Your own passkeys whose list control doesn't count this Whombat a sender of yet: their kits wait for it. Control names
@@ -446,9 +587,24 @@ async function pushEnvelopes(services: Services, world: BackupKeyWorld): Promise
   const adoptedFrom = state?.adoptedFrom && !state.adoptedReportedAt ? state.adoptedFrom : null;
   const name = nameRefused.has(services) ? null : await ownNameOf(services);
   const renamed = name !== null && namesTold.get(services) !== name;
-  const waiting = await listNotAtControl(services);
-  const locked = keys.filter((k) => k.envelope && k.generation !== null && !waiting.has(k.credentialId));
-  const held = keys.some((k) => k.envelope && waiting.has(k.credentialId));
+  const [waiting, livePasskeys] = await Promise.all([
+    listNotAtControl(services),
+    liveOwnerPasskeys(
+      services,
+      keys.map((k) => k.credentialId),
+    ),
+  ]);
+  const liveKeys = keys.filter((k) => livePasskeys.has(k.credentialId));
+  const nowMs = services.clock().getTime();
+  const skipped = skippedEnvelopes.get(services);
+  const locked = liveKeys.filter(
+    (k) =>
+      k.envelope &&
+      k.generation !== null &&
+      !waiting.has(k.credentialId) &&
+      isPushRetryDue(k.credentialId, skipped, nowMs),
+  );
+  const held = liveKeys.some((k) => k.envelope && waiting.has(k.credentialId));
   const due = adoptedFrom || renamed ? locked : locked.filter((k) => !k.storedAt);
   if (due.length === 0 && !adoptedFrom) return held ? 'later' : 'done';
   const push = world.manager?.kitEnvelopes?.bind(world.manager);
@@ -468,8 +624,12 @@ async function pushEnvelopes(services: Services, world: BackupKeyWorld): Promise
       ...(adoptedFrom ? { adoptedFrom } : {}),
       ...(named ? { applianceName: named } : {}),
     });
+  let triggerRedeclare = false;
   for (const batch of batches.length > 0 ? batches : [[]]) {
     let stored: typeof batch = [];
+    let skippedIds: string[] = [];
+    let answerSkipped = 0;
+    let answerStored = 0;
     try {
       const answer = await send(batch).catch(async (err: unknown) => {
         // A manager or control from before names refuses the member: sent again without it, and not until a restart.
@@ -478,15 +638,13 @@ async function pushEnvelopes(services: Services, world: BackupKeyWorld): Promise
         named = null;
         return send(batch);
       });
-      // A skipped one is a passkey control neither holds nor was told of for this Whombat: it stays unstored and goes
-      // again with the next round (a box passkey's declaration may land meanwhile). A control that doesn't say which
-      // it skipped leaves the whole batch unstored.
-      if (answer.skipped > 0)
-        services.log.info(
-          { sent: batch.length, stored: answer.stored, skipped: answer.skipped },
-          'backup passkey: control kept fewer envelopes than were sent',
-        );
+      answerSkipped = answer.skipped;
+      answerStored = answer.stored;
       stored = storedOf(batch, answer);
+      if (answer.skipped > 0) {
+        const storedIds = new Set(stored.map((e) => e.credentialId));
+        skippedIds = batch.filter((e) => !storedIds.has(e.credentialId)).map((e) => e.credentialId);
+      }
     } catch (err) {
       // Away or older: tried again later, without a word each time.
       if (!managerUnreachable(err) && !dropUnsupported(err))
@@ -494,11 +652,43 @@ async function pushEnvelopes(services: Services, world: BackupKeyWorld): Promise
       return 'later';
     }
     const at = services.clock();
-    for (const e of stored)
+    const atMs = at.getTime();
+    const skippedMap = skippedMapOf(services);
+    const loggedSet = loggedSkippedOf(services);
+    const forcedSet = forceDeclaredOf(services);
+    for (const e of stored) {
+      skippedMap.delete(e.credentialId);
+      loggedSet.delete(e.credentialId);
+      forcedSet.delete(e.credentialId);
       await updateBackupKey(services, world.appliance, e.credentialId, { storedAt: at });
+    }
+    if (skippedIds.length > 0) {
+      let logNow = false;
+      for (const id of skippedIds) {
+        const { state: next } = nextSkippedEnvelopeState(skippedMap.get(id), atMs);
+        skippedMap.set(id, next);
+        if (!loggedSet.has(id)) {
+          loggedSet.add(id);
+          logNow = true;
+        }
+        // If Control skipped a live declarable passkey (`rpId` set), force one fresh `kit.credentials.declare`
+        // in case Control dropped `declared_credentials` while this box's local `kit_declared_ids` cache stayed set.
+        if (livePasskeys.get(id) !== null && livePasskeys.has(id) && !forcedSet.has(id)) {
+          forcedSet.add(id);
+          triggerRedeclare = true;
+        }
+      }
+      if (logNow) {
+        services.log.info(
+          { sent: batch.length, stored: answerStored, skipped: answerSkipped },
+          'backup passkey: control kept fewer envelopes than were sent',
+        );
+      }
+    }
     if (adoptedFrom) await updateBackupKeyState(services, world.appliance, { adoptedReportedAt: at });
   }
   if (named) namesTold.set(services, named);
+  if (triggerRedeclare) redeclareHooks.get(services)?.();
   return held ? 'later' : 'done';
 }
 
@@ -614,7 +804,8 @@ export async function noteBroughtBack(
       .set({ removedAt: at, removedByAccountId: null })
       .where(and(isNull(appliancePasskeys.removedAt), lte(appliancePasskeys.createdAt, before)))
       .returning();
-    for (const row of gone)
+    for (const row of gone) {
+      await removeBackupKeysOf(tx, row.id);
       await appendApplianceEvent(tx, services.custody, {
         type: 'passkey.removed',
         actorAccountId: null,
@@ -627,6 +818,7 @@ export async function noteBroughtBack(
         },
         at,
       });
+    }
   });
 }
 
@@ -670,15 +862,17 @@ export function relockDue(input: {
  * copy next to the backups due (a day since it was written, or an hour since a failed try).
  */
 export function somethingWaits(input: {
-  keys: readonly Pick<BackupPasskeyKeyRow, 'envelope' | 'storedAt'>[];
+  keys: readonly (Pick<BackupPasskeyKeyRow, 'envelope' | 'storedAt'> & { credentialId?: string })[];
   state: Pick<BackupKeyStateRow, 'adoptedFrom' | 'adoptedReportedAt' | 'nasAt' | 'nasTriedAt'> | null;
   now: number;
+  skipped?: ReadonlyMap<string, SkippedEnvelopeState> | undefined;
 }): boolean {
-  const { keys, state, now } = input;
+  const { keys, state, now, skipped } = input;
   // The Whombat this one was brought back from waits to be named, envelope or not.
   if (state?.adoptedFrom && !state.adoptedReportedAt) return true;
   if (keys.length === 0) return false;
-  if (keys.some((k) => k.envelope && !k.storedAt)) return true;
+  if (keys.some((k) => k.envelope && !k.storedAt && isPushRetryDue(k.credentialId, skipped, now)))
+    return true;
   const nasAt = state?.nasAt?.getTime() ?? null;
   const triedAt = state?.nasTriedAt?.getTime() ?? null;
   if (triedAt !== null && (nasAt === null || triedAt > nasAt)) return now - triedAt >= NAS_COPY_RETRY_MS;
@@ -713,11 +907,22 @@ export function startBackupKeys(
       const changed = seen === undefined || report !== seen;
       const retry = !changed && now - lastRun >= retryMs;
       const waits = retry
-        ? somethingWaits({
-            keys: await loadBackupKeys(services.db, world.appliance),
-            state: await loadBackupKeyState(services.db, world.appliance),
-            now: services.clock().getTime(),
-          })
+        ? await (async () => {
+            const [allKeys, state] = await Promise.all([
+              loadBackupKeys(services.db, world.appliance),
+              loadBackupKeyState(services.db, world.appliance),
+            ]);
+            const live = await liveOwnerPasskeys(
+              services,
+              allKeys.map((k) => k.credentialId),
+            );
+            return somethingWaits({
+              keys: allKeys.filter((k) => live.has(k.credentialId)),
+              state,
+              now: services.clock().getTime(),
+              skipped: skippedEnvelopes.get(services),
+            });
+          })()
         : false;
       if (!relockDue({ seen, report, lastRun, now, retryMs, waits })) {
         // Nothing waited: the next look at it is a retry period on.
@@ -743,12 +948,37 @@ export function startBackupKeys(
 
 /* The ops ----------------------------------------------------------------------------------------------------------- */
 
-function worldOf(c: SessionOpContext): BackupKeyWorld {
+function refuseBackupPasskey<T extends object>(
+  c: SessionOpContext,
+  err: T,
+  input: {
+    op: PasskeyCeremonyOp;
+    reason: PasskeyRefusalReason;
+    row?: { rpId: string | null; ownerHandle?: string | null } | null | undefined;
+  },
+): T {
+  logPasskeyRefusal(c.services.log, {
+    op: input.op,
+    reason: input.reason,
+    transport: c.session?.transport,
+    row: input.row,
+    ownHosts: c.trust.ownAddress?.hosts(),
+    hostedOrigins: c.trust.personalPasskeys.hostedOrigins(),
+    relyingPartyRpId: c.trust.relyingParty()?.rpId,
+    platform: c.principal.endpoint?.platform,
+  });
+  return markPasskeyRefusalLogged(err);
+}
+
+function worldOf(c: SessionOpContext, op?: PasskeyCeremonyOp): BackupKeyWorld {
   const world = worlds.get(c.services);
-  if (!world || !boxBackupOf(c.services))
-    throw new ApiError('not_implemented', 'This Whombat has no backups a passkey could open.', {
+  if (!world || !boxBackupOf(c.services)) {
+    const err = new ApiError('not_implemented', 'This Whombat has no backups a passkey could open.', {
       details: { code: 'backup_unavailable' },
     });
+    if (op) throw refuseBackupPasskey(c, err, { op, reason: 'backup_unavailable' });
+    throw err;
+  }
   return world;
 }
 
@@ -765,34 +995,58 @@ export const BACKUP_KEY_HANDLERS: Readonly<Record<string, Handler>> = {
     const { account, endpoint } = requireEnrolled(c.principal);
     // The backups are the owner's: a member's passkey never opens them (one-passkey.md).
     if (isMemberSession(c.principal))
-      throw new ApiError('forbidden', 'Only the owner’s passkeys keep this Whombat’s backup key.', {
-        details: { code: 'backup_passkey_unknown' },
-      });
-    const world = worldOf(c);
+      throw refuseBackupPasskey(
+        c,
+        new ApiError('forbidden', 'Only the owner’s passkeys keep this Whombat’s backup key.', {
+          details: { code: 'backup_passkey_unknown' },
+        }),
+        { op: 'backup.passkeyKey.set', reason: 'owner_only' },
+      );
+    const world = worldOf(c, 'backup.passkeyKey.set');
     const key = fromBase64url(input.key);
     if (!key || key.length !== KIT_KEY_BYTES)
-      throw new ApiError('validation_failed', 'That isn’t a backup key.', {
-        details: { code: 'backup_passkey_key_invalid' },
-      });
+      throw refuseBackupPasskey(
+        c,
+        new ApiError('validation_failed', 'That isn’t a backup key.', {
+          details: { code: 'backup_passkey_key_invalid' },
+        }),
+        { op: 'backup.passkeyKey.set', reason: 'backup_key_invalid' },
+      );
     try {
       const at = c.services.clock();
       await c.services.pipeline.transactAccount(async (tx) => {
         // Serialize first saves and removal on the credential before checking its existing backup key.
-        const [live] = await tx
-          .select({ id: appliancePasskeys.id })
+        const [passkeyRow] = await tx
+          .select({
+            id: appliancePasskeys.id,
+            accountId: appliancePasskeys.accountId,
+            removedAt: appliancePasskeys.removedAt,
+            rpId: appliancePasskeys.rpId,
+            ownerHandle: appliancePasskeys.ownerHandle,
+          })
           .from(appliancePasskeys)
-          .where(
-            and(
-              eq(appliancePasskeys.id, input.credentialId),
-              eq(appliancePasskeys.accountId, account.id),
-              isNull(appliancePasskeys.removedAt),
-            ),
-          )
+          .where(eq(appliancePasskeys.id, input.credentialId))
           .for('update');
+        const live =
+          passkeyRow && passkeyRow.accountId === account.id && passkeyRow.removedAt === null
+            ? passkeyRow
+            : null;
         if (!live)
-          throw new ApiError('forbidden', 'That passkey isn’t one of yours on this Whombat.', {
-            details: { code: 'backup_passkey_unknown' },
-          });
+          throw refuseBackupPasskey(
+            c,
+            new ApiError('forbidden', 'That passkey isn’t one of yours on this Whombat.', {
+              details: { code: 'backup_passkey_unknown' },
+            }),
+            {
+              op: 'backup.passkeyKey.set',
+              reason: !passkeyRow
+                ? 'unknown_credential'
+                : passkeyRow.removedAt !== null
+                  ? 'removed_credential'
+                  : 'wrong_account',
+              row: passkeyRow ?? null,
+            },
+          );
         const [had] = await tx
           .select()
           .from(backupPasskeyKeys)
@@ -810,10 +1064,14 @@ export const BACKUP_KEY_HANDLERS: Readonly<Record<string, Handler>> = {
           } finally {
             previous?.fill(0);
           }
-          throw new ApiError(
-            'conflict',
-            'This passkey returned a different backup key. Your saved backup details have been kept.',
-            { details: { code: 'backup_passkey_key_changed' } },
+          throw refuseBackupPasskey(
+            c,
+            new ApiError(
+              'conflict',
+              'This passkey returned a different backup key. Your saved backup details have been kept.',
+              { details: { code: 'backup_passkey_key_changed' } },
+            ),
+            { op: 'backup.passkeyKey.set', reason: 'backup_key_changed', row: live },
           );
         }
         await saveBackupKey(
@@ -838,6 +1096,7 @@ export const BACKUP_KEY_HANDLERS: Readonly<Record<string, Handler>> = {
     } finally {
       key.fill(0);
     }
+    clearSkippedBackupEnvelopes(c.services, input.credentialId, { clearForceDeclare: true });
     // Locked at once (the answer waits a little for it); what doesn't go now the job tries again. Your passkey's list
     // and any in-flight credential declaration go to control first so its kit isn't skipped.
     const locking = Promise.allSettled([c.trust.personalPasskeys.send(), c.trust.boxPasskeys.settled()])
@@ -851,19 +1110,36 @@ export const BACKUP_KEY_HANDLERS: Readonly<Record<string, Handler>> = {
 
   'backup.passkeyKey.verifyBegin': async (c, input: { credentialId: string }) => {
     const { account, endpoint } = requireEnrolled(c.principal);
-    const world = worldOf(c);
-    if (!c.session) throw new ApiError('bad_request', 'Verify your passkey over a session.');
+    const world = worldOf(c, 'backup.passkeyKey.verifyBegin');
+    if (!c.session)
+      throw refuseBackupPasskey(c, new ApiError('bad_request', 'Verify your passkey over a session.'), {
+        op: 'backup.passkeyKey.verifyBegin',
+        reason: 'no_session',
+      });
     c.session.backupVerify = null;
+    const [passkeyRow] = await c.services.db
+      .select({ rpId: appliancePasskeys.rpId, ownerHandle: appliancePasskeys.ownerHandle })
+      .from(appliancePasskeys)
+      .where(eq(appliancePasskeys.id, input.credentialId));
     const row = (await loadBackupKeys(c.services.db, world.appliance)).find(
       (k) => k.credentialId === input.credentialId && k.accountId === account.id,
     );
     const status = await boxBackupStatus(c.services, { fresh: true });
     if (!row?.envelope || !row.storedAt || row.generation !== status?.kitGeneration)
-      throw new ApiError('conflict', 'Your backup details are still being saved. Try again in a moment.', {
-        details: { code: 'backup_passkey_saving' },
-      });
+      throw refuseBackupPasskey(
+        c,
+        new ApiError('conflict', 'Your backup details are still being saved. Try again in a moment.', {
+          details: { code: 'backup_passkey_saving' },
+        }),
+        { op: 'backup.passkeyKey.verifyBegin', reason: 'backup_envelope_not_ready', row: passkeyRow ?? null },
+      );
     const key = openBackupKey(c.services.custody, row);
-    if (!key) throw new ApiError('conflict', 'Touch your passkey again to save your backup key.');
+    if (!key)
+      throw refuseBackupPasskey(
+        c,
+        new ApiError('conflict', 'Touch your passkey again to save your backup key.'),
+        { op: 'backup.passkeyKey.verifyBegin', reason: 'backup_key_unreadable', row: passkeyRow ?? null },
+      );
     const proof = randomBytes(32).toString('base64url');
     try {
       const challenge = sealKitWithKey(proof, key, `verification:${world.appliance}`);
@@ -883,22 +1159,37 @@ export const BACKUP_KEY_HANDLERS: Readonly<Record<string, Handler>> = {
   },
   'backup.passkeyKey.verifyConfirm': async (c, input: { proof: string }) => {
     const { account, endpoint } = requireEnrolled(c.principal);
-    const world = worldOf(c);
+    const world = worldOf(c, 'backup.passkeyKey.verifyConfirm');
     const begin = c.session?.backupVerify;
     if (c.session) c.session.backupVerify = null;
-    const invalid = () =>
-      new ApiError('forbidden', 'That passkey could not verify your backups. Try again.', {
-        details: { code: 'backup_passkey_verification_failed' },
-      });
+    const invalid = (
+      reason: PasskeyRefusalReason,
+      row?: { rpId: string | null; ownerHandle?: string | null } | null,
+    ) =>
+      refuseBackupPasskey(
+        c,
+        new ApiError('forbidden', 'That passkey could not verify your backups. Try again.', {
+          details: { code: 'backup_passkey_verification_failed' },
+        }),
+        { op: 'backup.passkeyKey.verifyConfirm', reason, row },
+      );
+    const beginPasskeyRow = begin
+      ? ((
+          await c.services.db
+            .select({ rpId: appliancePasskeys.rpId, ownerHandle: appliancePasskeys.ownerHandle })
+            .from(appliancePasskeys)
+            .where(eq(appliancePasskeys.id, begin.credentialId))
+        )[0] ?? null)
+      : null;
+    if (!begin) throw invalid('begin_invalid', null);
+    if (begin.expiresAt <= c.services.clock()) throw invalid('begin_expired', beginPasskeyRow);
+    if (begin.accountId !== account.id || begin.endpointId !== endpoint.id)
+      throw invalid('begin_invalid', beginPasskeyRow);
     if (
-      !begin ||
-      begin.expiresAt <= c.services.clock() ||
-      begin.accountId !== account.id ||
-      begin.endpointId !== endpoint.id ||
       Buffer.byteLength(input.proof) !== Buffer.byteLength(begin.proof) ||
       !timingSafeEqual(Buffer.from(input.proof), Buffer.from(begin.proof))
     )
-      throw invalid();
+      throw invalid('proof_invalid', beginPasskeyRow);
     const status = await boxBackupStatus(c.services, { fresh: true });
     await c.services.pipeline.transactAccount(async (tx) => {
       const [row] = await tx
@@ -912,7 +1203,11 @@ export const BACKUP_KEY_HANDLERS: Readonly<Record<string, Handler>> = {
         )
         .for('update');
       const [live] = await tx
-        .select({ id: appliancePasskeys.id })
+        .select({
+          id: appliancePasskeys.id,
+          rpId: appliancePasskeys.rpId,
+          ownerHandle: appliancePasskeys.ownerHandle,
+        })
         .from(appliancePasskeys)
         .where(
           and(
@@ -921,15 +1216,15 @@ export const BACKUP_KEY_HANDLERS: Readonly<Record<string, Handler>> = {
             isNull(appliancePasskeys.removedAt),
           ),
         );
+      if (!live) throw invalid('removed_credential', beginPasskeyRow);
       if (
         !row ||
-        !live ||
         row.keySealed !== begin.keySealed ||
         row.envelope !== begin.envelope ||
         !row.storedAt ||
         row.generation !== status?.kitGeneration
       )
-        throw invalid();
+        throw invalid('backup_envelope_stale', live);
       await appendApplianceEvent(tx, c.services.custody, {
         type: 'backup.passkey_key_verified',
         actorAccountId: account.id,

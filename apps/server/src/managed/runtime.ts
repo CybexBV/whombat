@@ -15,7 +15,7 @@ import { type DropTimings, FeedbackDropService } from '../feedback/drop/index';
 import { onLocaleChange } from '../i18n/locale';
 import type { Services } from '../services';
 import type { BackupPort } from './backup';
-import { ownNameOf } from './backup-key';
+import { clearSkippedBackupEnvelopes, ownNameOf } from './backup-key';
 import { changesBurrows, namesTheBox } from './console-burrows';
 import { RuntimeCounters } from './counters';
 import { DiagnosticsService } from './diagnostics';
@@ -461,7 +461,10 @@ export class ManagedRuntime {
     this.trust.boxPasskeys.declareSoon();
     // So do your passkey's lists: what waited for Link goes now.
     this.trust.personalPasskeys.sendSoon();
-    if (this.link.active()) this.startDropOnce();
+    if (this.link.active()) {
+      clearSkippedBackupEnvelopes(this.services, undefined, { clearForceDeclare: true });
+      this.startDropOnce();
+    }
     this.trust.ceremony.refresh();
   }
 

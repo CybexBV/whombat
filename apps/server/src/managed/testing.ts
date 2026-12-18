@@ -298,6 +298,9 @@ export class FakeManager implements ManagerPort {
   /** The passkey-locked backup details pushed (`kitEnvelopes`); `kitFails` answers with that error instead. */
   kitPushes: z.output<typeof RuntimeKitEnvelopesRequest>[] = [];
   kitFails: ManagerCallError | null = null;
+  /** Credentials Control skips as not belonging to this Whombat; set `kitOmitSkippedIds` to mimic an older Control. */
+  kitSkipped: Set<string> | ((credentialId: string) => boolean) | null = null;
+  kitOmitSkippedIds = false;
   /** A manager (or control) from before names: a push with `applianceName` is refused as a bad request. */
   refusesNames = false;
   async kitEnvelopes(request: z.input<typeof RuntimeKitEnvelopesRequest>) {
@@ -311,7 +314,19 @@ export class FakeManager implements ManagerPort {
       );
     const parsed = RuntimeKitEnvelopesRequest.parse(request);
     this.kitPushes.push(parsed);
-    return { stored: parsed.envelopes.length, skipped: 0 };
+    const isSkipped = (id: string) =>
+      this.kitSkipped instanceof Set
+        ? this.kitSkipped.has(id)
+        : typeof this.kitSkipped === 'function'
+          ? this.kitSkipped(id)
+          : false;
+    const skippedCredentialIds = parsed.envelopes.map((e) => e.credentialId).filter(isSkipped);
+    const stored = parsed.envelopes.length - skippedCredentialIds.length;
+    return {
+      stored,
+      skipped: skippedCredentialIds.length,
+      ...(skippedCredentialIds.length > 0 && !this.kitOmitSkippedIds ? { skippedCredentialIds } : {}),
+    };
   }
   /**
    * Shared links kept as control would (share-links.md): the sealed copy and expiry by id, how often each was opened
