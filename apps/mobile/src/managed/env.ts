@@ -136,8 +136,12 @@ export function nativeSocket(url: string, protocol?: string | string[]): RelaySo
 
 /** Each box's open relay as its last welcome named it, kept in a file of its own (read once per app run). */
 let openRelays: OpenRelayMemory | null = null;
+let openRelayFile: ReturnType<typeof preloadedStorage> | null = null;
 function openRelayBook(): OpenRelayMemory {
-  openRelays ??= openRelayMemory(() => preloadedStorage(documentTextFile('whombat-open-relay.json')));
+  openRelays ??= openRelayMemory(() => {
+    openRelayFile ??= preloadedStorage(documentTextFile('whombat-open-relay.json'));
+    return openRelayFile;
+  });
   return openRelays;
 }
 
