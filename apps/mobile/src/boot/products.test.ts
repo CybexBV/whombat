@@ -8,7 +8,9 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { AppProduct } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
+import { keptFor } from '../test/keptFor';
 
 const APP = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -61,9 +63,10 @@ function filesOf(from: string, spec: string): string[] {
 }
 
 /** What a file loads when it runs: imports that aren't types only, `export … from`, `require(…)` and `import(…)`. */
-function loads(file: string): string[] {
+function loads(file: string, product?: AppProduct): string[] {
   // Comment lines go first: a comment that names a module loads nothing.
-  const code = readFileSync(file, 'utf8').replace(/^\s*(?:\/\/|\/?\*).*$/gm, '');
+  const source = readFileSync(file, 'utf8').replace(/^\s*(?:\/\/|\/?\*).*$/gm, '');
+  const code = product ? keptFor(source, product) : source;
   const specs: string[] = [];
   for (const m of code.matchAll(/^\s*(?:import|export)\s+(type\s+)?([^;]*?)\s*from\s*['"]([^'"]+)['"]/gms)) {
     const clause = (m[2] ?? '').trim();
@@ -89,8 +92,8 @@ interface Walk {
   modules: Map<string, string>;
 }
 
-/** The app's own files and the modules they load, from `entries`, not going past `stops` or any file `skip` names. */
-function walk(entries: string[], stops: Set<string>, skip: (spec: string) => boolean = () => false): Walk {
+/** The app's own files and the modules they load, from `entries`, following this build’s side of each product switch. */
+function walk(entries: string[], product?: AppProduct, skip: (spec: string) => boolean = () => false): Walk {
   const files = new Map<string, string | null>();
   const modules = new Map<string, string>();
   const queue = entries.map((e) => join(APP, e)).filter((f) => existsSync(f));
@@ -98,8 +101,7 @@ function walk(entries: string[], stops: Set<string>, skip: (spec: string) => boo
   while (queue.length > 0) {
     const file = queue.shift() as string;
     const here = relative(APP, file);
-    if (stops.has(here)) continue;
-    for (const spec of loads(file)) {
+    for (const spec of loads(file, product)) {
       if (skip(spec)) continue;
       if (!spec.startsWith('.')) {
         if (!modules.has(spec)) modules.set(spec, here);
@@ -160,18 +162,18 @@ describe('each app loads only its own code', () => {
       expect(code.indexOf("boot/home'"), file).toBeGreaterThan(pick);
       expect(code.indexOf("boot/whombat'"), file).toBeGreaterThan(code.indexOf("boot/home'"));
     }
-    const shared = walk(['index.ts', 'src/App.tsx'], new Set(), boots);
+    const shared = walk(['index.ts', 'src/App.tsx'], undefined, boots);
     expect(reached(shared, [...HOME_CODE, ...WHOMBAT_CODE], [...homeOnly, ...workOnly])).toEqual([]);
   });
 
   it('starts Whombat without Whombat Home’s modules, pages or key', () => {
-    const w = walk(['src/boot/whombat.tsx'], new Set());
+    const w = walk(['src/boot/whombat.tsx'], 'whombat');
     expect(w.files.size).toBeGreaterThan(100);
     expect(reached(w, HOME_CODE, homeOnly)).toEqual([]);
   });
 
   it('starts Whombat Home without Whombat’s modules or pages', () => {
-    const w = walk(['src/boot/home.tsx'], new Set());
+    const w = walk(['src/boot/home.tsx'], 'home');
     expect(w.files.has('src/homePresence/tasks.ts')).toBe(true);
     expect(reached(w, WHOMBAT_CODE, workOnly)).toEqual([]);
   });
