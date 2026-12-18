@@ -14,6 +14,8 @@ import { HOME_MAKER_NAMES, HOME_TAB_NAMES, isHomeTab, validateHomeSearch } from 
 import { homeBoxUrl } from '../features/homeBoxApp/homeOnlyPath';
 import {
   createLazyHomeBoxHub,
+  ensureHomeBoxHubReady,
+  getReadyHomeBoxHub,
   haWhombatConnecting,
   homeBoxDisplayName,
 } from '../features/homeBoxApp/lazyHub';
@@ -136,7 +138,7 @@ describe('lazy passkey, lazy hub, and offline cache wipe boundaries', () => {
     expect(bridge.known).toEqual([SAMPLE_OWN_HOME.box]);
   });
 
-  it('keeps lazy HomeBoxHub synchronous for Work-only navigation and exposes preview entries when homes exist', () => {
+  it('keeps lazy HomeBoxHub synchronous for Work-only navigation and exposes preview entries when homes exist', async () => {
     const open = vi.fn();
     const openWhombat = vi.fn();
     const refresh = vi.fn();
@@ -156,6 +158,7 @@ describe('lazy passkey, lazy hub, and offline cache wipe boundaries', () => {
 
     window.localStorage.setItem(OWN_HOME_BOXES_KEY, JSON.stringify(writeOwnHomeBoxes([SAMPLE_OWN_HOME])));
     const hubWithHome = createLazyHomeBoxHub({ open, openWhombat });
+    expect(getReadyHomeBoxHub(hubWithHome)).toBeNull();
     expect(hubWithHome.entries()).toEqual([
       {
         kind: 'homebox',
@@ -168,6 +171,20 @@ describe('lazy passkey, lazy hub, and offline cache wipe boundaries', () => {
         via: [],
       },
     ]);
+
+    const plainHub = { ...hubWithHome };
+    delete (plainHub as Partial<typeof hubWithHome>).getReady;
+    delete (plainHub as Partial<typeof hubWithHome>).ensureReady;
+    expect(getReadyHomeBoxHub(plainHub)).toBe(plainHub);
+    await expect(ensureHomeBoxHubReady(plainHub)).resolves.toBe(plainHub);
+
+    // An ownLink entry with neither host nor device stays unreachable, matching homeBoxEntries.
+    window.localStorage.setItem(
+      OWN_HOME_BOXES_KEY,
+      JSON.stringify(writeOwnHomeBoxes([{ ...SAMPLE_OWN_HOME, host: null, device: null }])),
+    );
+    const hubWithoutHost = createLazyHomeBoxHub({ open, openWhombat });
+    expect(hubWithoutHost.entries()[0]?.reach).toEqual([]);
   });
 
   it('triggers Home start-snapshot wipe synchronously from browserCacheWipe without loading Home chunks', async () => {

@@ -58,15 +58,16 @@ export function homeBoxDisplayName(entry: Pick<HomeBoxEntry, 'name' | 'fingerpri
 function peekToEntries(list: readonly OwnHomeBoxPeek[]): readonly HomeBoxEntry[] {
   if (list.length === 0) return EMPTY_ENTRIES;
   return list.map((b) => {
-    const reach: HomeBoxReach[] = b.ownLink
-      ? [
-          {
-            route: 'own_link',
-            ...(b.host !== undefined && { host: b.host }),
-            ...(b.device !== undefined && { device: b.device }),
-          },
-        ]
-      : [];
+    const reach: HomeBoxReach[] =
+      b.ownLink && (b.host || b.device)
+        ? [
+            {
+              route: 'own_link',
+              ...(b.host ? { host: b.host } : {}),
+              ...(b.device ? { device: b.device } : {}),
+            },
+          ]
+        : [];
     return {
       kind: 'homebox',
       box: b.box,
@@ -153,7 +154,7 @@ export function createLazyHomeBoxHub(options: LazyHomeBoxHubOptions): LazyHomeBo
       if (peekRaw !== before) emit();
     };
     window.addEventListener('storage', (ev) => {
-      if (ev.key === OWN_HOME_BOXES_KEY) onBoxesChanged();
+      if (ev.key === OWN_HOME_BOXES_KEY || ev.key === null) onBoxesChanged();
     });
     window.addEventListener(SAME_PAGE_HOME_BOXES_EVENT, onBoxesChanged);
   }
@@ -234,7 +235,7 @@ export function createLazyHomeBoxHub(options: LazyHomeBoxHubOptions): LazyHomeBo
     },
     assistantSources() {
       if (real) return real.assistantSources?.() ?? EMPTY_HA;
-      return options.whombats?.() ?? EMPTY_HA;
+      return (options.whombats?.() ?? EMPTY_HA).filter((w) => w.owner || w.connecting);
     },
     haLooking() {
       return real ? real.haLooking() : false;
@@ -254,8 +255,17 @@ export function lazySingleWhombatHomeBoxHub(): LazyHomeBoxHub {
   });
 }
 
+/** Returns the loaded `HomeBoxHub` synchronously, or null while a `LazyHomeBoxHub` has not loaded yet. */
+export function getReadyHomeBoxHub(hub: HomeBoxHub | null | undefined): HomeBoxHub | null {
+  if (!hub) return null;
+  if ('getReady' in hub && typeof (hub as LazyHomeBoxHub).getReady === 'function') {
+    return (hub as LazyHomeBoxHub).getReady();
+  }
+  return hub;
+}
+
 /** Ensures a `HomeBoxHub` has loaded its real backing if it is a `LazyHomeBoxHub`. */
-export function ensureHomeBoxHubReady(hub: HomeBoxHub | undefined): Promise<HomeBoxHub | undefined> {
+export function ensureHomeBoxHubReady(hub: HomeBoxHub | null | undefined): Promise<HomeBoxHub | undefined> {
   if (!hub) return Promise.resolve(undefined);
   if ('ensureReady' in hub && typeof (hub as LazyHomeBoxHub).ensureReady === 'function') {
     return (hub as LazyHomeBoxHub).ensureReady();

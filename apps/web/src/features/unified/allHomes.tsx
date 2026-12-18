@@ -18,7 +18,8 @@ import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
 import { useHomeBoxEntries, useHomeHub } from '../homeBoxApp/homeHubContext';
 import { homeBoxUrl } from '../homeBoxApp/homeOnlyPath';
-import { homeBoxDisplayName } from '../homeBoxApp/lazyHub';
+import type { HomeBoxHub } from '../homeBoxApp/hub';
+import { ensureHomeBoxHubReady, getReadyHomeBoxHub, homeBoxDisplayName } from '../homeBoxApp/lazyHub';
 import styles from '../needsYou/NeedsYouScreen.module.css';
 import own from './allHomes.module.css';
 import unifiedStyles from './unified.module.css';
@@ -83,22 +84,39 @@ export function useAllHomeRows(): readonly HomeInboxRow[] {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the watches follow which homes there are (`boxes`), not each new entry object.
   useEffect(() => {
-    if (!hub) return;
-    const watches = homes.flatMap((entry) => {
-      const connection = hub.connection(entry.box);
-      if (!connection) return [];
-      return [
-        watchHomeHealth(connection, (read) =>
-          setHealth((cur) => {
-            if (cur.get(entry.box) === read) return cur;
-            const next = new Map(cur);
-            next.set(entry.box, read);
-            return next;
-          }),
-        ),
-      ];
-    });
+    if (!hub || homes.length === 0) return;
+    let live = true;
+    const watches: { stop(): void }[] = [];
+    const attach = (target: HomeBoxHub) => {
+      if (!live) return;
+      for (const entry of homes) {
+        const connection = target.connection(entry.box);
+        if (!connection) continue;
+        watches.push(
+          watchHomeHealth(connection, (read) =>
+            setHealth((cur) => {
+              if (cur.get(entry.box) === read) return cur;
+              const next = new Map(cur);
+              next.set(entry.box, read);
+              return next;
+            }),
+          ),
+        );
+      }
+    };
+    const ready = getReadyHomeBoxHub(hub);
+    if (ready) {
+      attach(ready);
+    } else {
+      void ensureHomeBoxHubReady(hub).then(
+        (resolved) => {
+          if (resolved) attach(resolved);
+        },
+        () => {},
+      );
+    }
     return () => {
+      live = false;
       for (const w of watches) w.stop();
     };
   }, [hub, boxes]);

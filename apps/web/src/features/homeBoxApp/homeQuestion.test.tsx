@@ -7,6 +7,8 @@ import { burrow, cnv_dm_dusty, DM_DUSTY_MESSAGES, dusty, mara } from '@whombat/f
 import { expect, it, vi } from 'vitest';
 import type { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
 import { fixtureServices, renderApp } from '../../test/renderApp';
+import type { HomeBoxHub } from './hub';
+import type { LazyHomeBoxHub } from './lazyHub';
 
 const w = homeQuestionWords('en');
 function destination(name: string, delivery?: Promise<void>) {
@@ -204,4 +206,133 @@ it('asks from a device page and requires review and confirmation in private Chat
   await act(async () => hub.app.setReachable(true));
   expect(review.getByText(w.confirmed)).toBeTruthy();
   expect(writes()).toHaveLength(1);
+});
+
+function deferredLazyHub(target: HomeBoxHub) {
+  let real: HomeBoxHub | null = null;
+  let resolveReady!: (hub: HomeBoxHub) => void;
+  let rejectReady!: (err: Error) => void;
+  const pending = new Promise<HomeBoxHub>((resolve, reject) => {
+    resolveReady = resolve;
+    rejectReady = reject;
+  });
+  const listeners = new Set<() => void>();
+  const ensureReady = vi.fn(() => {
+    if (real) return Promise.resolve(real);
+    return pending;
+  });
+  const lazyHub: LazyHomeBoxHub = {
+    ...target,
+    ensureReady,
+    getReady: () => real,
+    subscribe(listener) {
+      listeners.add(listener);
+      const off = target.subscribe(listener);
+      return () => {
+        listeners.delete(listener);
+        off();
+      };
+    },
+    entries: () => target.entries(),
+    connection: (box) => (real ? real.connection(box) : null),
+  };
+  return {
+    lazyHub,
+    ensureReady,
+    finish() {
+      real = target;
+      for (const fn of [...listeners]) fn();
+      resolveReady(target);
+    },
+    fail(err: Error) {
+      rejectReady(err);
+    },
+  };
+}
+
+it('waits for an unloaded lazy HomeBoxHub before reviewing and confirming a suggested change', async () => {
+  const user = userEvent.setup({ delay: null });
+  const { services, hub, home } = await homeServices();
+  const assistant = destination('MineFail');
+  hub.assistantSources = () => [{ ...assistant.source, session: services.session }];
+  hub.openWhombat = vi.fn();
+  const normal = services.session.call.bind(services.session);
+  vi.spyOn(services.session, 'call').mockImplementation((ep, input, options) =>
+    ['me.get', 'chats.list', 'chats.start', 'messages.thread'].includes(ep.id)
+      ? assistant.source.session.call(ep, input, options)
+      : normal(ep, input, options),
+  );
+  const calls = vi.spyOn(home, 'call');
+  const writes = () => calls.mock.calls.filter(([call]) => call === 'control');
+  const app = renderApp('/chat', services);
+  await waitFor(() => expect(services.session.state().status).toBe('open'));
+  act(() => app.history.push(`${homeBoxPath(hub.app.box)}/devices/kitchen-ceiling`));
+  await user.click(await screen.findByRole('button', { name: w.ask }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await dialog.findByRole('option', { name: /MineFail/ });
+  await user.selectOptions(dialog.getByRole('combobox', { name: w.destination }), 'MineFail');
+  await user.selectOptions(dialog.getByRole('combobox', { name: w.topic }), 'control');
+  await user.selectOptions(await dialog.findByRole('combobox', { name: w.target }), 'kitchen-ceiling.on');
+  await user.type(dialog.getByRole('textbox', { name: w.question }), 'Turn it off.');
+  await user.click(dialog.getByRole('button', { name: w.send }));
+  await waitFor(() =>
+    expect(hub.openWhombat).toHaveBeenCalledWith('MineFail', chatThreadHref('chat', 'msg_home')),
+  );
+
+  // Simulate opening private Chat in a fresh ApplianceApp holding an unloaded LazyHomeBoxHub.
+  const lazy = deferredLazyHub(hub);
+  services.homeBoxes = lazy.lazyHub;
+  act(() => app.history.push(chatThreadHref('chat', 'msg_home')));
+  await user.click(await screen.findByRole('button', { name: w.review }));
+  const review = within(await screen.findByRole('dialog'));
+  expect(review.getByRole('status').textContent).toBe(w.checking);
+  expect(lazy.ensureReady).toHaveBeenCalled();
+  expect(review.queryByText(w.changed)).toBeNull();
+
+  await act(async () => lazy.finish());
+  const confirm = await review.findByRole('button', { name: /Set to Off/i });
+  expect(writes()).toHaveLength(0);
+  await user.click(confirm);
+  expect(await review.findByText(w.confirmed)).toBeTruthy();
+  expect(writes()).toHaveLength(1);
+});
+
+it('fails closed without writing if loading the lazy HomeBoxHub fails during review', async () => {
+  const user = userEvent.setup({ delay: null });
+  const { services, hub, home } = await homeServices();
+  const assistant = destination('MineFail');
+  hub.assistantSources = () => [{ ...assistant.source, session: services.session }];
+  hub.openWhombat = vi.fn();
+  const normal = services.session.call.bind(services.session);
+  vi.spyOn(services.session, 'call').mockImplementation((ep, input, options) =>
+    ['me.get', 'chats.list', 'chats.start', 'messages.thread'].includes(ep.id)
+      ? assistant.source.session.call(ep, input, options)
+      : normal(ep, input, options),
+  );
+  const calls = vi.spyOn(home, 'call');
+  const writes = () => calls.mock.calls.filter(([call]) => call === 'control');
+  const app = renderApp('/chat', services);
+  await waitFor(() => expect(services.session.state().status).toBe('open'));
+  act(() => app.history.push(`${homeBoxPath(hub.app.box)}/devices/kitchen-ceiling`));
+  await user.click(await screen.findByRole('button', { name: w.ask }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await dialog.findByRole('option', { name: /MineFail/ });
+  await user.selectOptions(dialog.getByRole('combobox', { name: w.destination }), 'MineFail');
+  await user.selectOptions(dialog.getByRole('combobox', { name: w.topic }), 'control');
+  await user.selectOptions(await dialog.findByRole('combobox', { name: w.target }), 'kitchen-ceiling.on');
+  await user.type(dialog.getByRole('textbox', { name: w.question }), 'Turn it off.');
+  await user.click(dialog.getByRole('button', { name: w.send }));
+  await waitFor(() =>
+    expect(hub.openWhombat).toHaveBeenCalledWith('MineFail', chatThreadHref('chat', 'msg_home')),
+  );
+
+  const lazy = deferredLazyHub(hub);
+  services.homeBoxes = lazy.lazyHub;
+  act(() => app.history.push(chatThreadHref('chat', 'msg_home')));
+  await user.click(await screen.findByRole('button', { name: w.review }));
+  const review = within(await screen.findByRole('dialog'));
+  await act(async () => lazy.fail(new Error('chunk failed')));
+  expect(await review.findByText(w.changed)).toBeTruthy();
+  expect(review.queryByRole('button', { name: /Set to /i })).toBeNull();
+  expect(writes()).toHaveLength(0);
 });
