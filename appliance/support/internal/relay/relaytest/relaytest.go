@@ -374,7 +374,11 @@ func (r *Relay) handleControl(c *wsw) {
 		delete(r.pending, ref.Session)
 		r.mu.Unlock()
 		if s != nil {
-			r.Refused <- ref.Session
+			// Tests read only the first refusals: a full channel must never hold up telling Open the session ended.
+			select {
+			case r.Refused <- ref.Session:
+			default:
+			}
 			s.ended <- protocol.RelayCloseRateLimited
 		}
 	}
