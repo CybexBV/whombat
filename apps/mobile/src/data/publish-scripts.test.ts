@@ -56,6 +56,57 @@ esac`,
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+// The fixture keeps aapt's indentation and resource IDs, including nested intent filters.
+function manifest(product: 'home' | 'whombat') {
+  const home = product === 'home';
+  const permissions = [
+    'INTERNET',
+    'CAMERA',
+    'VIBRATE',
+    'POST_NOTIFICATIONS',
+    'ACCESS_NETWORK_STATE',
+    'ACCESS_WIFI_STATE',
+    'REQUEST_INSTALL_PACKAGES',
+    'RECEIVE_BOOT_COMPLETED',
+    ...(home
+      ? [
+          'CHANGE_WIFI_MULTICAST_STATE',
+          'ACCESS_FINE_LOCATION',
+          'ACCESS_COARSE_LOCATION',
+          'ACCESS_BACKGROUND_LOCATION',
+        ]
+      : ['RECORD_AUDIO', 'POST_PROMOTED_NOTIFICATIONS', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE']),
+  ];
+  return `  E: manifest (line=1)
+${permissions
+  .map(
+    (key) => `    E: uses-permission (line=2)
+      A: android:name(0x01010003)="android.permission.${key}"`,
+  )
+  .join('\n')}
+    E: application (line=3)
+      E: meta-data (line=4)
+        A: android:name(0x01010003)="com.whombat.live.product"
+        A: android:value(0x01010024)="${product}" (Raw: "${product}")
+      E: receiver (line=5)
+        A: android:name(0x01010003)="com.whombat.live.Whombat${home ? 'Home' : 'Status'}WidgetProvider"
+        E: intent-filter (line=6)
+          E: action (line=7)
+            A: android:name(0x01010003)="android.appwidget.action.APPWIDGET_UPDATE"
+        E: meta-data (line=8)
+          A: android:name(0x01010003)="android.appwidget.provider"
+      E: activity (line=9)
+        E: intent-filter (line=10)
+${
+  home
+    ? ''
+    : `          E: action (line=11)
+            A: android:name(0x01010003)="android.intent.action.SEND"
+          E: action (line=12)
+            A: android:name(0x01010003)="android.intent.action.SEND_MULTIPLE"`
+}`;
+}
+
 function android() {
   const packages = ['com.whombat.mobile', 'com.whombat.home'];
   write('.config/whombat/android/whombat-release.p12', '');
@@ -75,6 +126,8 @@ function android() {
     ),
   );
   write('apps/mobile/app.config.cjs', '');
+  write('whombat.tree', manifest('whombat'));
+  write('home.tree', manifest('home'));
   // The fake APK is its own manifest. Keep the existing Gradle project between builds
   // so switching products must regenerate it, just as on a developer's machine.
   write(
@@ -95,9 +148,18 @@ case "$(cat product)" in
   whombat) info="name='com.whombat.mobile' versionCode='4002003' versionName='4.2.3'" ;;
 esac
 echo "package: $info" > app/build/outputs/apk/release/app-release.apk
+cat "$HOME/$(cat product).tree" >> app/build/outputs/apk/release/app-release.apk
 cp product app/build/generated/sourcemaps/react/release/index.bundle.map`,
   );
-  write('Android/Sdk/build-tools/36/aapt', '#!/bin/sh\ncat "$3"');
+  write(
+    'Android/Sdk/build-tools/36/aapt',
+    `#!/bin/sh
+case "$2" in
+  badging) head -1 "$3" ;;
+  xmltree) test "$4" = AndroidManifest.xml && tail -n +2 "$3" ;;
+  *) exit 1 ;;
+esac`,
+  );
   write(
     'Android/Sdk/build-tools/36/apksigner',
     `#!/bin/sh\necho 'Signer #1 certificate SHA-256 digest: ${fingerprint}'`,
@@ -153,6 +215,45 @@ it('refuses another app, version or signer even when reusing an existing APK', (
   expect(existsSync(join(root, 'out/android/latest.json'))).toBe(false);
 });
 
+it.each(['home', 'whombat'] as const)('checks the merged %s manifest on --skip-build', (product) => {
+  android();
+  const home = product === 'home';
+  const slug = home ? 'whombat-home' : 'whombat';
+  const header = home
+    ? "package: name='com.whombat.home' versionCode='1000000' versionName='1.0.0'"
+    : "package: name='com.whombat.mobile' versionCode='4002003' versionName='4.2.3'";
+  const tree = manifest(product);
+  const missing = home ? 'ACCESS_BACKGROUND_LOCATION' : 'RECORD_AUDIO';
+  const forbidden = home ? 'READ_EXTERNAL_STORAGE' : 'ACCESS_FINE_LOCATION';
+  const module = home
+    ? 'expo.modules.imagepicker.ExpoCropImageActivity'
+    : 'expo.modules.location.services.LocationTaskService';
+  const request = (key: string) =>
+    tree.replace(
+      '    E: application',
+      `    E: uses-permission-sdk-23 (line=3)
+      A: android:name(0x01010003)="android.permission.${key}"
+    E: application`,
+    );
+  for (const [invalid, error] of [
+    [tree.replace(missing, 'OTHER'), missing],
+    [request(forbidden), forbidden],
+    [request('FOREGROUND_SERVICE_LOCATION'), 'FOREGROUND_SERVICE_LOCATION'],
+    [
+      `${tree}\n      E: ${home ? 'activity' : 'service'} (line=15)\n        A: android:name(0x01010003)="${module}"`,
+      module,
+    ],
+    [tree.replace(/(Home|Status)WidgetProvider/, 'OtherWidgetProvider'), 'WidgetProvider'],
+    [tree.replace('android.permission.CAMERA', 'android.permission.OTHER'), 'CAMERA'],
+    [tree.replace('com.whombat.live.product', 'other'), 'widget product'],
+  ] as const) {
+    write(`apps/mobile/build/${slug}-release.apk`, `${header}\n${invalid}`);
+    const result = run('publish-apk.mjs', ['--dir', 'out', '--skip-build'], product);
+    expect(result.stderr).toContain(error);
+    expect(existsSync(join(root, 'out/android/latest.json'))).toBe(false);
+  }
+});
+
 it.each([
   [undefined, 'Code/Whombat-publish', 'whombat', '4.2.3'],
   ['home', 'whombat-home-ios-publish', 'whombat-home', '1.0.0'],
@@ -176,15 +277,25 @@ it.each([
   },
 );
 
-it('checks the Home archive before export and keeps its crash symbols under its own build number', () => {
-  // Exercise the Mac half offline. The API only accepts reads for the Home app.
-  write(
-    'platform.mjs',
-    `
+it.each(['home', 'whombat'] as const)(
+  'checks the signed %s app and extensions before --check returns',
+  (product) => {
+    const home = product === 'home';
+    const scheme = home ? 'WhombatHome' : 'Whombat';
+    const bundle = home ? 'com.whombat.home' : 'com.whombat.mobile';
+    const build = home ? '1000000' : '4002003';
+    const dir = home ? 'whombat-home-ios-build' : 'whombat-ios-build';
+    const source = fileURLToPath(new URL('../..', import.meta.url));
+    for (const item of ['app.config.cjs', 'locales'])
+      cpSync(join(source, item), join(root, mobile, item), { recursive: true });
+    // Exercise the Mac half offline. The API only accepts reads for the selected app.
+    write(
+      'platform.mjs',
+      `
 Object.defineProperty(process, 'platform', { value: 'darwin' });
 globalThis.fetch = async (url, { method }) => {
   const replies = {
-    '/v1/apps?filter[bundleId]=com.whombat.home': [],
+    '/v1/apps?filter[bundleId]=${bundle}': [],
     '/v1/apps/home/betaGroups?limit=200': [{ id: 'group', attributes: { name: 'Whombat Home' } }],
     '/v1/betaGroups/group/betaTesters?limit=200': [],
     '/v1/users?limit=200': [],
@@ -194,43 +305,141 @@ globalThis.fetch = async (url, { method }) => {
     status: method === 'GET' && replies[path] ? 200 : 400,
   });
 };`,
-  );
-  const config = '.config/whombat/ios';
-  write(`${config}/asc.json`, '{"keyId":"fixture","issuerId":"fixture"}');
-  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-  write(`${config}/AuthKey_fixture.p8`, privateKey.export({ type: 'pkcs8', format: 'pem' }).toString());
-  write(`${config}/identity.json`, '{"sha1":"fixture","expirationDate":"2099-01-01"}');
-  write(`${config}/keychain.pass`, 'fixture');
-  write('Library/Keychains/whombat-build.keychain-db', '');
-  write('bin/security', '#!/bin/sh\necho fixture');
-  write('bin/pnpm', '#!/bin/sh\ntest "$EXPO_PUBLIC_WHOMBAT_PRODUCT" = home');
-  write('bin/pod', '#!/bin/sh\nmkdir -p WhombatHome.xcworkspace');
-  write('apps/mobile/ios/Podfile', '');
-  write('scripts/scan-artifacts.sh', 'test "$WHOMBAT_GUARDS_REQUIRED" = 1 && test -d "$1"');
-  write(
-    'bin/xcodebuild',
-    `#!/bin/sh
+    );
+    const config = '.config/whombat/ios';
+    write(`${config}/asc.json`, '{"keyId":"fixture","issuerId":"fixture"}');
+    const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    write(`${config}/AuthKey_fixture.p8`, privateKey.export({ type: 'pkcs8', format: 'pem' }).toString());
+    write(`${config}/identity.json`, '{"sha1":"fixture","expirationDate":"2099-01-01"}');
+    write(`${config}/keychain.pass`, 'fixture');
+    write('Library/Keychains/whombat-build.keychain-db', '');
+    write('bin/security', '#!/bin/sh\necho fixture');
+    write('bin/pnpm', `#!/bin/sh\ntest "$EXPO_PUBLIC_WHOMBAT_PRODUCT" = ${product}`);
+    write('bin/pod', `#!/bin/sh\nmkdir -p ${scheme}.xcworkspace`);
+    write('apps/mobile/ios/Podfile', '');
+    write('scripts/scan-artifacts.sh', 'test "$WHOMBAT_GUARDS_REQUIRED" = 1 && test -d "$1"');
+    write(
+      'bin/xcodebuild',
+      `#!/bin/sh
 set -eu
-test "$2" = WhombatHome.xcworkspace
-test "$4" = WhombatHome
+test "$2" = ${scheme}.xcworkspace
+test "$4" = ${scheme}
 while [ "$1" != -archivePath ]; do shift; done
+cp -R "$HOME/archive" "$2"
 mkdir -p "$2/dSYMs"
 echo symbol > "$2/dSYMs/Home"
 echo map > "$SOURCEMAP_FILE"`,
-  );
-  const check = () => run('publish-ios.mjs', ['--check'], 'home');
-  const archive = (bundle: string) =>
+    );
     write(
       'bin/plutil',
       `#!/bin/sh
-echo '{"CFBundleIdentifier":"${bundle}","CFBundleShortVersionString":"1.0.0","CFBundleVersion":"1000000"}'`,
+case "$1" in
+  -extract) cat "$6" ;;
+  -convert) cat "$5" ;;
+  *) exit 1 ;;
+esac`,
     );
-  archive('com.whombat.mobile');
-  expect(check().stderr).toContain('Archive does not match');
-  archive('com.whombat.home');
-  const result = check();
-  expect(result.status, result.stderr).toBe(0);
-  expect(read('whombat-home-ios-build/dsyms/1000000-local/Home').trim()).toBe('symbol');
-  expect(read('whombat-home-ios-build/sourcemaps/1000000-local.map').trim()).toBe('map');
-  expect(existsSync(join(root, 'whombat-ios-build'))).toBe(false);
-});
+    write('bin/codesign', '#!/bin/sh\ntest "$4" = --xml && cat "$5/entitlements"');
+    const check = () => run('publish-ios.mjs', ['--check'], product);
+    const identity = {
+      CFBundleIdentifier: bundle,
+      CFBundleShortVersionString: home ? '1.0.0' : '4.2.3',
+      CFBundleVersion: build,
+    };
+    const ApplicationPath = `Applications/${scheme}.app`;
+    const app = `archive/Products/${ApplicationPath}`;
+    const info = {
+      ...identity,
+      WhombatLiveProduct: product,
+      ...JSON.parse(read(`apps/mobile/locales/${home ? 'home-' : ''}en.json`)).ios,
+      ...(home
+        ? { NSBonjourServices: ['_whombat-homebox._tcp'], UIBackgroundModes: ['location', 'fetch'] }
+        : { NSSupportsLiveActivities: true, NSSupportsLiveActivitiesFrequentUpdates: true }),
+    };
+    const archive = (id: string) =>
+      write('archive/Info.plist', JSON.stringify({ ...identity, ApplicationPath, CFBundleIdentifier: id }));
+    const main = (overrides = {}) => write(`${app}/Info.plist`, JSON.stringify({ ...info, ...overrides }));
+    archive('other');
+    expect(check().stderr).toContain('Archive does not match');
+    archive(bundle);
+    write(`${app}/entitlements`, '{}');
+    main(home ? { NSMicrophoneUsageDescription: 'unexpected' } : { NSMotionUsageDescription: 'unexpected' });
+    expect(check().stderr).toContain('usage descriptions');
+    main({ NSCameraUsageDescription: undefined });
+    expect(check().stderr).toContain('NSCameraUsageDescription');
+    main({ NSBonjourServices: ['_other._tcp'] });
+    expect(check().stderr).toContain('NSBonjourServices');
+    main({ UIBackgroundModes: home ? ['fetch'] : ['location'] });
+    expect(check().stderr).toContain('UIBackgroundModes');
+    main();
+    write(`${app}/entitlements`, '{"com.apple.security.application-groups":["group.other"]}');
+    expect(check().stderr).toContain('App Groups');
+    write(`${app}/entitlements`, '{}');
+    const widget = `${app}/PlugIns/WhombatLiveWidget.appex`;
+    if (home) {
+      write(`${widget}/Info.plist`, '{}');
+      expect(check().stderr).toContain('app extensions');
+      rmSync(join(root, widget), { recursive: true });
+    } else {
+      expect(check().stderr).toContain('app extensions');
+      const extension = (id: string) =>
+        write(
+          `${widget}/Info.plist`,
+          JSON.stringify({
+            CFBundleIdentifier: id,
+            WhombatLiveProduct: product,
+            NSExtension: { NSExtensionPointIdentifier: 'com.apple.widgetkit-extension' },
+          }),
+        );
+      write(`${widget}/entitlements`, '{}');
+      extension('com.whombat.home.WhombatHomeWidgets');
+      expect(check().stderr).toContain('com.whombat.mobile.WhombatLiveWidget');
+      extension('com.whombat.mobile.WhombatLiveWidget');
+    }
+    const result = check();
+    expect(result.status, result.stderr).toBe(0);
+    expect(read(`${dir}/dsyms/${build}-local/Home`).trim()).toBe('symbol');
+    expect(read(`${dir}/sourcemaps/${build}-local.map`).trim()).toBe('map');
+    expect(existsSync(join(root, home ? 'whombat-ios-build' : 'whombat-home-ios-build'))).toBe(false);
+
+    // Simulate provisioning in this fixture alone. Every signed target must have exactly its own group.
+    const configFile = 'apps/mobile/app.config.cjs';
+    write(
+      configFile,
+      `${read(configFile)}
+module.exports.plugins.find(([name]) => name === './modules/whombat-live/app.plugin.cjs')[1].iosStatusWidget = true;`,
+    );
+    const group = `group.${bundle}`;
+    const entitlements = JSON.stringify({ 'com.apple.security.application-groups': [group] });
+    const target = home ? 'WhombatHomeWidgets' : 'WhombatLiveWidget';
+    const enabled = `${app}/PlugIns/${target}.appex`;
+    main({ WhombatStatusWidgetAppGroup: group, AppGroupIdentifier: home ? undefined : group });
+    write(`${app}/entitlements`, entitlements);
+    write(
+      `${enabled}/Info.plist`,
+      JSON.stringify({
+        CFBundleIdentifier: `${bundle}.${target}`,
+        WhombatLiveProduct: product,
+        WhombatStatusWidgetAppGroup: group,
+        NSExtension: { NSExtensionPointIdentifier: 'com.apple.widgetkit-extension' },
+      }),
+    );
+    if (!home) {
+      const share = `${app}/PlugIns/ShareExtension.appex`;
+      write(
+        `${share}/Info.plist`,
+        JSON.stringify({
+          CFBundleIdentifier: `${bundle}.share-extension`,
+          AppGroupIdentifier: group,
+          NSExtension: { NSExtensionPointIdentifier: 'com.apple.share-services' },
+        }),
+      );
+      write(`${share}/entitlements`, entitlements);
+    }
+    write(`${enabled}/entitlements`, '{}');
+    expect(check().stderr).toContain(`${bundle}.${target} App Groups`);
+    write(`${enabled}/entitlements`, entitlements);
+    const provisioned = check();
+    expect(provisioned.status, provisioned.stderr).toBe(0);
+  },
+);
