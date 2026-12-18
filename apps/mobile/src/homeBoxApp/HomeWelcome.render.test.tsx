@@ -6,6 +6,7 @@
  * in, or that control can't be reached while the homes still open. In English and Dutch.
  */
 
+import { HOME_SYMBOL_PATH } from '@whombat/brand';
 import { memoryOwnHomeBoxStore } from '@whombat/client/home-box-app';
 import { accountPageWords, type ControlApi, type LinkAccount, type LinkedBox } from '@whombat/client/managed';
 import { describe, expect, it, vi } from 'vitest';
@@ -13,8 +14,7 @@ import { renderOnPhone } from '../test/render';
 import { HomeWelcome } from './HomeWelcome';
 
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
-// The Whombat mark is drawn with react-native-svg, which a test doesn't load.
-vi.mock('../ui/WhombatLogo', () => ({ WhombatLogo: () => null }));
+vi.mock('../product', () => ({ PRODUCT: 'home', IS_HOME: true, APP_ID: 'com.whombat.home' }));
 vi.mock('../ui/screenBottom', () => ({ useBottomRoom: () => 0 }));
 // Following the keyboard runs on the display thread, which a test hasn't got.
 vi.mock('../ui/keyboard', () => ({
@@ -157,6 +157,12 @@ const button = (buttons: { label: string; press: () => Promise<void> }[], label:
 };
 
 describe('Whombat Home’s first screen', () => {
+  it('shows the full house in the header and home row on a high-density phone', async () => {
+    const screen = await draw({ homes: true }).drawn;
+    const houses = screen.all('Path').filter((path) => path.props.d === HOME_SYMBOL_PATH);
+    expect(houses.map((path) => path.props.fillRule)).toEqual(['evenodd', 'evenodd']);
+  });
+
   it('starts a new phone on adding a home, with no Whombat and no account in the way', async () => {
     const { drawn, calls } = draw({});
     const screen = await drawn;

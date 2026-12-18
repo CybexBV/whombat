@@ -16,6 +16,14 @@ import {
 } from './index.js';
 
 describe('buildLogo', () => {
+  it('uses screen pixels for the detail while keeping the same layout size', () => {
+    const logo = (pixelRatio: number) =>
+      buildLogo({ product: 'home', height: 16, pixelRatio, color: 'currentColor' });
+    expect(logo(2).children[0]?.attrs.d).toBe(HOME_SYMBOL_SMALL_PATH);
+    expect(logo(3).children[0]?.attrs.d).toBe(HOME_SYMBOL_PATH);
+    expect(logo(3).attrs).toEqual(logo(2).attrs);
+  });
+
   it('uses the small symbol at 32px and below', () => {
     expect(isSmallSymbol(32)).toBe(true);
     expect(isSmallSymbol(33)).toBe(false);

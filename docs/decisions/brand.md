@@ -59,6 +59,7 @@ usage rules).
   share an arch. Both have an outlined Bricolage Grotesque name and use the same ink and paper.
   The artwork fills 68% of a tile’s width, including the visible 72 dp of an Android launcher icon.
   At 32 px and below the small symbols keep the eyes and nose or the round window and open doorway.
+  On phones this threshold counts physical screen pixels. Layout dimensions stay in logical units.
   Each draws as one even-odd path in `@whombat/brand`. Each app uses its own portrait.
   Home has its own mark on its pages, box entries, widgets and alerts. Personal box initials and agent
   pictures still tell individual Whombats apart. The logo package overrides older marks in the screen mocks.

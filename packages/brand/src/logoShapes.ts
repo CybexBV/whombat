@@ -59,8 +59,10 @@ const el = (tag: LogoTag, attrs: LogoNode['attrs'] = {}, children: LogoNode[] = 
 export interface LogoOptions {
   product?: LogoProduct;
   variant?: LogoVariant;
-  /** Rendered height in px; decides the small symbol (≤ 32). */
+  /** Height in layout units. */
   height: number;
+  /** Screen pixels per layout unit. Only the choice of artwork depends on this. */
+  pixelRatio?: number;
   /** The one flat color (`brandColors.ink` / `.paper`, the `logo` theme token, or `currentColor`). */
   color: string;
 }
@@ -80,11 +82,17 @@ export function logoSize(
 export const isSmallSymbol = (height: number): boolean => height <= SMALL_SYMBOL_MAX;
 
 /** The symbol and outlined name, aligned to the same baseline in both products. */
-export function buildLogo({ product = 'whombat', variant = 'symbol', height, color }: LogoOptions): LogoNode {
+export function buildLogo({
+  product = 'whombat',
+  variant = 'symbol',
+  height,
+  pixelRatio = 1,
+  color,
+}: LogoOptions): LogoNode {
   const { width } = logoSize(variant, height, product);
   const mark = el('path', {
     transform: SYMBOL_TRANSFORM,
-    d: symbolPath(product, isSmallSymbol(height)),
+    d: symbolPath(product, isSmallSymbol(height * pixelRatio)),
     fillRule: 'evenodd',
     fill: color,
   });
