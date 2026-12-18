@@ -157,9 +157,11 @@ export function PasskeyRows({
   const canCreateHere = pageRpId === HOSTED_APP_RP_ID;
   const [note, setNote] = useState<string | null>(null);
   const [yourKey, setYourKey] = useState<YourKeyHint | null | undefined>(undefined);
+  // The account's passkey hint at control is the person's: a member's rows never read it (the account signed in in
+  // this browser may be the Whombat's person's).
   useEffect(() => {
     let live = true;
-    if (canCreateHere && here.control?.yourKey) {
+    if (!member && canCreateHere && here.control?.yourKey) {
       void here.control.yourKey().then(
         (k) => live && setYourKey(k),
         () => live && setYourKey(null),
@@ -170,20 +172,27 @@ export function PasskeyRows({
     return () => {
       live = false;
     };
-  }, [canCreateHere, here.control]);
-  const ps = usePersonalPasskeySetup({
+  }, [member, canCreateHere, here.control]);
+  const setup = {
     session,
     appliance: here.appliance,
     endpoint: here.endpoint,
-    armBackups: !member,
-    hasExistingKey: yourKey === undefined ? null : yourKey !== null,
-    credentialId: yourKey?.credentialId ?? null,
-    control: here.control,
     onDone: () => {
       setNote(PERSONAL_PASSKEY_TEXT.done.linked);
       onChanged();
     },
-  });
+  };
+  const ps = usePersonalPasskeySetup(
+    member
+      ? { ...setup, member: true }
+      : {
+          ...setup,
+          armBackups: true,
+          hasExistingKey: yourKey === undefined ? null : yourKey !== null,
+          credentialId: yourKey?.credentialId ?? null,
+          control: here.control,
+        },
+  );
   const me = accountOf(session);
   const myAllPasskeys = (list?.passkeys ?? []).filter((p) => p.accountId === me);
   const classified = classifyBoxPasskeys(myAllPasskeys);
@@ -209,7 +218,7 @@ export function PasskeyRows({
     if (!window.confirm(here.words?.removeConfirm ?? P.removeConfirm)) return;
     try {
       await sessionOps.passkeyRemove(session, id);
-      if (yourKey?.credentialId === id && yourKey.appliancesCount <= 1) {
+      if (!member && yourKey?.credentialId === id && yourKey.appliancesCount <= 1) {
         void here.control?.clearYourKey?.().catch(() => {});
         setYourKey(null);
       }
