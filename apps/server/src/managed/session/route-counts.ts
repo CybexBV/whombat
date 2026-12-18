@@ -4,8 +4,9 @@
  * day with the day's counts, and the root socket reads the day so far and the last whole day.
  *
  * Nothing about who: no addresses, PeerIds, account or endpoint ids, only the way and the build the app said in its
- * hello. That build is a visitor's own words before it enrols, so it is trimmed to plain characters and only so many
- * builds are kept apart; the rest count together as `other`.
+ * hello. A device that hasn't enrolled is any visitor, so its build is never kept, only its platform: a stranger can't
+ * fill the list of builds or put words of its own in the log. Builds are trimmed to plain characters and only so many
+ * are kept apart; the rest count together as `other`.
  */
 import type { ClientInfo } from '@whombat/protocol/session';
 import type { SessionTransport } from '../direct/transport';
@@ -63,10 +64,13 @@ export class SessionRouteCounts {
     this.since = now();
   }
 
-  /** A session opened (its welcome went out) on `route`, from an app of this build. */
-  opened(route: SessionRoute, client: Pick<ClientInfo, 'platform' | 'build'>): void {
+  /**
+   * A session opened (its welcome went out) on `route`, from an app of this build. `enrolled` false: a device the box
+   * doesn't know yet, counted under its platform alone.
+   */
+  opened(route: SessionRoute, client: Pick<ClientInfo, 'platform' | 'build'>, enrolled = true): void {
     this.routes[route] += 1;
-    let key = buildKey(client);
+    let key = enrolled ? buildKey(client) : `${client.platform} (not enrolled)`;
     if (!this.builds.has(key) && this.builds.size >= ROUTE_COUNT_BUILDS_MAX) key = OTHER;
     const tally = this.builds.get(key) ?? {};
     tally[route] = (tally[route] ?? 0) + 1;

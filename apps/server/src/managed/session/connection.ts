@@ -655,7 +655,11 @@ export class SessionConnection {
     this.principal = { ...identity, protocolMinor: version.minor };
     this.runtime.counters.bump('sessionsOpened');
     const route = sessionRoute(this.scope.transport);
-    this.runtime.routeCounts.opened(route, msg.client);
+    this.runtime.routeCounts.opened(
+      route,
+      msg.client,
+      identity.endpoint !== null && identity.endpoint !== undefined,
+    );
     // Which device opened a session, with which app build and which way: the box's own log of who was here when.
     if (identity.endpoint)
       this.runtime.services.log.info(

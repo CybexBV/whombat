@@ -52,6 +52,18 @@ describe('SessionRouteCounts', () => {
     expect(counts.today().since).toBe('2026-12-18T01:00:00.000Z');
   });
 
+  it('counts a device that has not enrolled under its platform alone', () => {
+    const counts = new SessionRouteCounts({ info: () => {} });
+    for (let i = 0; i < ROUTE_COUNT_BUILDS_MAX + 5; i++)
+      counts.opened('open', { platform: 'web', build: `stranger ${i}` }, false);
+    counts.opened('open', { platform: 'web', build: '3.359.0' });
+    expect(counts.today().routes.open).toBe(ROUTE_COUNT_BUILDS_MAX + 6);
+    expect(counts.today().builds).toEqual({
+      'web (not enrolled)': { open: ROUTE_COUNT_BUILDS_MAX + 5 },
+      'web 3.359.0': { open: 1 },
+    });
+  });
+
   it('keeps only so many builds apart; the rest count together', () => {
     const counts = new SessionRouteCounts({ info: () => {} });
     for (let i = 0; i < ROUTE_COUNT_BUILDS_MAX + 5; i++)
