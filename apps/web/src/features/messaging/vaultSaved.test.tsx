@@ -68,6 +68,8 @@ describe('a message the Vault took a secret from (AP-4007)', () => {
     expect(row.querySelectorAll('[data-vault-saved]')).toHaveLength(1);
     await user.click(link);
     await waitFor(() => expect(app.location()).toBe('/vault?entry=vlt_plex'));
+    // The URL changes before the Vault’s queries settle. Keep the page mounted through that render.
+    await screen.findByRole('list', { name: 'YOUR ENTRIES' });
   });
 
   it('says a password used once in the thread pane, opening the SSH key it put there', async () => {
