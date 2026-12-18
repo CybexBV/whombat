@@ -7,6 +7,7 @@ import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
 import type { EN_BOOT } from './en';
 import { NL_ACTIONS } from './nl-actions';
 import { NL_CHAT_WORK } from './nl-chat-work';
+import { NL_HOME_ISSUES } from './nl-home-issues';
 import { NL_MEMBERS } from './nl-members';
 import { NL_MOBILE_HOME } from './nl-mobile-home';
 import { NL_VAULT } from './nl-vault';
@@ -3124,4 +3125,5 @@ export const NL = {
   ...NL_VAULT,
   ...NL_ACTIONS,
   ...NL_CHAT_WORK,
+  ...NL_HOME_ISSUES,
 } as const satisfies Record<keyof typeof EN_BOOT, MessageEntry>;
