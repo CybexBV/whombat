@@ -42,6 +42,7 @@ export const EN_PRODUCT_ENTRY = {
   'pe.home.back': 'Back to your homes',
   'pe.home.addCodeSignedOut':
     'Enter the code your home shows on its screen and your email address. We email you a link to sign in, or to make your account.',
+  'pe.home.passkeyMissing': 'We couldn’t find any homes for this passkey. Try another passkey.',
   'pe.home.passkeyNone': 'None of the homes on your passkey answered right now.',
   'pe.home.whombatLine': 'Looking for Whombat?',
   'pe.home.whombatOpen': 'Open Whombat',

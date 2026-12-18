@@ -14,7 +14,7 @@ export const PRODUCT_NAV_EN = {
     'Your Whombat account opens the door to your homes. What happens at home stays there.',
   'productNav.homeSignIn.scanSub':
     'On your computer, open Whombat Home in your browser and sign in. Then scan the code it shows for your phone.',
-  'productNav.homeSignIn.scanTip': 'One scan signs this phone in. You confirm it on your computer.',
+  'productNav.homeSignIn.scanTip': 'One scan signs this phone in. Each home still decides who gets in.',
   'productNav.homeSignIn.emailPlaceholder': 'you@example.com',
   'productNav.homeBrand.name': 'Whombat Home',
 };
@@ -29,7 +29,8 @@ export const PRODUCT_NAV_NL: Record<keyof typeof PRODUCT_NAV_EN, MessageValue> =
     'Je Whombat-account opent de deur naar je huizen. Wat thuis gebeurt, blijft thuis.',
   'productNav.homeSignIn.scanSub':
     'Open Whombat Home in de browser op je computer en log in. Scan daarna de code die hij voor je telefoon laat zien.',
-  'productNav.homeSignIn.scanTip': 'Met één scan log je in op deze telefoon. Bevestig op je computer.',
+  'productNav.homeSignIn.scanTip':
+    'Met één scan log je in op deze telefoon. Elk huis beslist zelf wie er binnenkomt.',
   'productNav.homeSignIn.emailPlaceholder': 'jij@example.com',
   'productNav.homeBrand.name': 'Whombat Home',
 };

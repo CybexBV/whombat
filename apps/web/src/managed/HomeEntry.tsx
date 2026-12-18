@@ -7,9 +7,13 @@
 import { readHomeInviteLink } from '@whombat/client/home-box-app';
 import {
   type ApplianceRegistry,
+  ControlError,
   type ControlSession,
   createRegistry,
   linkPagePath,
+  PersonalPasskeyListMissing,
+  PersonalPasskeyUnusable,
+  passkeyErrorText,
   signInErrorText,
 } from '@whombat/client/managed';
 import { normalizeLinkCode } from '@whombat/protocol';
@@ -274,7 +278,7 @@ function WhombatFoot({ navigate }: { navigate: (to: string) => void }) {
 
 /** The welcome: Home's sign-in (an emailed link back to Home, or a passkey for homes), joining, setting one up. */
 function HomeWelcome({ env, keyPair, navigate }: HomeEntryProps) {
-  const { t } = useWebI18n();
+  const { t, tag } = useWebI18n();
   const id = useId();
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState<string | null>(null);
@@ -321,7 +325,11 @@ function HomeWelcome({ env, keyPair, navigate }: HomeEntryProps) {
       navigate(homeEntryTarget(false));
     } catch (err) {
       prepared.refresh();
-      setError(signInErrorText(err));
+      const reason = err instanceof PersonalPasskeyUnusable ? err.cause : err;
+      const missing =
+        reason instanceof PersonalPasskeyListMissing ||
+        (reason instanceof ControlError && reason.reason === 'passkey_unknown');
+      setError(missing ? t('pe.home.passkeyMissing') : passkeyErrorText(reason, tag));
     } finally {
       setBusy(false);
     }

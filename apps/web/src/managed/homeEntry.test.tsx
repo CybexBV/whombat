@@ -6,11 +6,31 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
+import {
+  ControlError,
+  PasskeyCancelled,
+  PasskeyError,
+  PersonalPasskeyListMissing,
+  PersonalPasskeyUnusable,
+  passkeyErrorText,
+} from '@whombat/client/managed';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { COPY } from '../i18n/managed';
 import type { ManagedEnvironment } from './connect';
 import { HomeEntry, homeAddCodePath, homeInviteOf } from './HomeEntry';
 import type { EndpointKey } from './keys';
+
+const passkey = vi.hoisted(() => ({ open: vi.fn(), refresh: vi.fn() }));
+vi.mock('./passkeyEnv', async (original) => ({
+  ...(await original<typeof import('./passkeyEnv')>()),
+  webAuthnExists: () => true,
+}));
+vi.mock('./WebPersonalSignIn', async (original) => ({
+  ...(await original<typeof import('./WebPersonalSignIn')>()),
+  openAllWithPersonalPasskey: passkey.open,
+  useWebHomeKey: () => ({ peerId: 'home' }),
+  usePreparedPersonalSignIn: () => ({ take: () => null, refresh: passkey.refresh }),
+}));
 
 const CODE = 'qrstuvwxyzABCDEFGHIJKL';
 const INVITE = `${FAKE_HOME_BOX.key}.${CODE}`;
@@ -30,6 +50,8 @@ function setUp() {
 }
 
 afterEach(() => {
+  passkey.open.mockReset();
+  passkey.refresh.mockReset();
   window.localStorage.clear();
   window.history.replaceState(null, '', '/');
 });
@@ -53,6 +75,34 @@ describe('Whombat Home’s own pages', () => {
     expect(await screen.findByText(COPY.signIn.sent('a@b.example'))).toBeTruthy();
     // The sign-in page itself offers no second Sign in.
     expect(screen.queryByRole('button', { name: /^Sign in$/ })).toBeNull();
+  });
+
+  it('lets someone dismiss the passkey prompt and retry with a fresh challenge', async () => {
+    const user = userEvent.setup();
+    const { props, navigate } = setUp();
+    const unsupported = new PasskeyError('unsupported');
+    passkey.open
+      .mockRejectedValueOnce(new PasskeyCancelled())
+      .mockRejectedValueOnce(new PersonalPasskeyUnusable('browser', { cause: unsupported }))
+      .mockRejectedValueOnce(
+        new PersonalPasskeyUnusable('unknown', {
+          cause: new ControlError('passkey_invalid', 'unknown', {}, 'passkey_unknown'),
+        }),
+      )
+      .mockRejectedValueOnce(new PersonalPasskeyListMissing());
+    render(<HomeEntry page="welcome" {...props} />);
+    const button = screen.getByTestId('home-entry-passkey');
+    await user.click(button);
+    expect(passkey.refresh).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.click(button);
+    expect((await screen.findByRole('alert')).textContent).toContain(passkeyErrorText(unsupported));
+    await user.click(button);
+    expect((await screen.findByRole('alert')).textContent).toMatch(/another passkey/i);
+    await user.click(button);
+    expect((await screen.findByRole('alert')).textContent).toMatch(/another passkey/i);
+    expect(passkey.refresh).toHaveBeenCalledTimes(4);
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('opens an invite on Home’s join page, keeping it in the fragment, and refuses anything else', async () => {
