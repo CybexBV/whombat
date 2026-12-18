@@ -903,7 +903,7 @@ export function startBackupKeys(
       // The service asked each time (a local call), so a backup is seen within a minute whatever the manager reports.
       const status = await boxBackupStatus(services, { fresh: true });
       const report = status ? reportOf(status) : seen === undefined ? null : seen;
-      const now = Date.now();
+      const now = services.clock().getTime();
       const changed = seen === undefined || report !== seen;
       const retry = !changed && now - lastRun >= retryMs;
       const waits = retry
@@ -919,7 +919,7 @@ export function startBackupKeys(
             return somethingWaits({
               keys: allKeys.filter((k) => live.has(k.credentialId)),
               state,
-              now: services.clock().getTime(),
+              now,
               skipped: skippedEnvelopes.get(services),
             });
           })()
