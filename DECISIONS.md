@@ -163,6 +163,8 @@ decision gets a row in the section it belongs to.
 | ORT-09, ORT-10 | The box tells its devices where it takes open streams; control's list of an account's boxes carries each box's PeerId. (`open-route.md`) |
 | ORT-11, ORT-12 | Device links and invitations may open on app.whombat.com while the box is on the open route; the screen's claim link stays at its own address. (`open-route.md`) |
 | ORT-13, ORT-14 | The door stays until nothing uses it, and nothing about who reaches a box through the open route is logged. (`open-route.md`) |
+| ORT-16, ORT-17 | The apps try the open route after the home network and Tailscale and before the door; a refusal there means the next way, another box behind it the identity stop. (`open-route.md`) |
+| ORT-18…ORT-21 | The apps remember each box's open relay, reach it by PeerId from every hosted way in, try it first for a Home box, and the hosted page's CSP allows it. (`open-route.md`) |
 | SPK-01…SPK-08 | One shared passkey signs in, opens every Whombat of the person and unlocks the backups. (`shared-passkey.md`) |
 | OPK-01…OPK-17 | Your own passkey under app.whombat.com (keeping whombat.app for older passkeys) opens every Whombat you own or joined; each checks it itself, and holds the backup key. (`one-passkey.md`) |
 | RH-* | **Remote help** is the person's to grant and stop; every step lands in their record. (`remote-help.md`) |

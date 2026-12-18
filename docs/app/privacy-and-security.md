@@ -107,9 +107,11 @@ relay WebSocket (TLS to the relay; the relay splices)       packages/protocol/sr
   message; only its 32-byte ephemeral key has left the client.
 - **Close and rekey:** close is authenticated (a connection ending without a CLOSE record is reported as
   truncated). Rekeying means reconnecting with fresh keys, after 2^30 messages, 2^40 bytes or 12 hours.
-- **Admission:** the relay admits a connection only with a short-lived EdDSA-signed ticket from the cloud service,
-  single-use for clients (`packages/protocol/src/admission.ts`). A ticket only admits bytes; the appliance
-  authenticates every session itself.
+- **Admission:** the relay admits a connection with a short-lived EdDSA-signed ticket from the cloud service,
+  single-use for clients (`packages/protocol/src/admission.ts`), or by the appliance's PeerId alone (the open route,
+  `docs/decisions/open-route.md`), which reaches only an appliance that said it takes such streams; it applies the
+  rules of a visitor at its own address. Either only admits bytes; the appliance authenticates every session itself,
+  and the client's pin holds on every way in.
 
 The dependency choice, the pinned versions and the risks we accepted are recorded in an internal design record
 that isn't published yet. `@libp2p/noise` has no public audit. Its primitives
@@ -308,7 +310,8 @@ The relay pairs a client WebSocket with a data connection from the appliance and
 unchanged. It never parses them.
 
 **What it sees while a connection is open:** both ends' IP addresses; the ticket's contents (pseudonymous relay
-subject, organization id, appliance route id, channel, ticket id, the appliance's own-address label); the browser's
+subject, organization id, appliance route id, channel, ticket id, the appliance's own-address label), or on the open
+route the appliance's PeerId the client asked for; the browser's
 `Origin` header; connection times; and the size, direction and timing of every message.
 
 **The door to each appliance's own address.** A browser's TLS connection to `<name>.whombat.app` (or
