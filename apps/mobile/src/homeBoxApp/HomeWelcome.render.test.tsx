@@ -1,11 +1,13 @@
 /**
  * Whombat Home's own first screen: what Home is and Add a Whombat Home on a new phone, no Whombat and no account in the
- * way; the phone's homes, each one tap; your passkey where the phone has one; and the account, which Home needs only for
- * Link: signed in as, sign in, or that control can't be reached while the homes still open. In English and Dutch.
+ * way; the phone's homes, each one tap; signed in, the homes of the account's Whombat Link too (Claim one nobody set up,
+ * Unlock one this phone isn't let in to, Remove from Link asked first), never a Whombat; a Home box's code of eight
+ * letters; your passkey where the phone has one; and the account, which Home needs only for Link: signed in as, sign
+ * in, or that control can't be reached while the homes still open. In English and Dutch.
  */
 
 import { memoryOwnHomeBoxStore } from '@whombat/client/home-box-app';
-import type { ControlApi } from '@whombat/client/managed';
+import { accountPageWords, type ControlApi, type LinkAccount, type LinkedBox } from '@whombat/client/managed';
 import { describe, expect, it, vi } from 'vitest';
 import { renderOnPhone } from '../test/render';
 import { HomeWelcome } from './HomeWelcome';
@@ -22,12 +24,36 @@ vi.mock('../ui/sheet', () => ({
   Sheet: ({ visible, children }: { visible: boolean; children?: unknown }) => (visible ? children : null),
   useAfterSheet: () => ({ later: (fn: () => void) => fn(), onDismissed: () => {} }),
 }));
-// A home's ⋯ menu: none is opened here.
-vi.mock('../ui/nativeMenu', () => ({
-  hasNativeMenu: false,
-  NativeMenu: ({ children }: { children?: unknown }) => children,
-  MenuSheet: () => null,
-}));
+// A home's ⋯ menu: its sheet draws each choice as a button.
+vi.mock('../ui/nativeMenu', async () => {
+  const { createElement, Fragment } = await import('react');
+  const { Pressable } = await import('react-native');
+  return {
+    hasNativeMenu: false,
+    NativeMenu: ({ children }: { children?: unknown }) => children,
+    MenuSheet: ({
+      spec,
+      onPick,
+    }: {
+      spec: { sections: { id: string; title: string }[][] } | null;
+      onPick: (id: string) => void;
+    }) =>
+      spec
+        ? createElement(
+            Fragment,
+            null,
+            ...spec.sections.flat().map((item) =>
+              createElement(Pressable, {
+                key: item.id,
+                accessibilityRole: 'button',
+                accessibilityLabel: item.title,
+                onPress: () => onPick(item.id),
+              }),
+            ),
+          )
+        : null,
+  };
+});
 // No newer app in these cases: the first screen's update row has its own tests.
 vi.mock('../managed/useAppUpdate', () => ({ useAppUpdate: () => null }));
 vi.mock('../settings/UpdateCard', () => ({ UpdateRow: () => null }));
@@ -48,9 +74,36 @@ vi.mock('../managed/YourPasskeyButton', async () => {
 const BOX = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
 const control = {} as ControlApi;
 
+/** A box in the account's Link, as control lists it. */
+const linked = (box: Partial<LinkedBox> & Pick<LinkedBox, 'device'>): LinkedBox => ({
+  name: null,
+  state: 'on',
+  since: 1_765_000_000,
+  graceEndsAt: null,
+  label: null,
+  host: null,
+  lastSeenAt: null,
+  kind: 'homebox',
+  ...box,
+});
+
+/** The account's Link: a Home box nobody claimed yet, one this phone isn't let in to, and a Whombat. */
+const LINK = {
+  boxes: [
+    linked({
+      device: 'wb-home-new',
+      host: 'maple-otter-river.whombat.app',
+      claimUrl: 'https://maple-otter-river.whombat.app/c/kxmprt',
+    }),
+    linked({ device: 'wb-home-oak', name: 'Oak Row', host: 'oak-row.whombat.app' }),
+    linked({ device: 'wb-work', name: 'Studio', host: 'studio.whombat.app', kind: 'whombat' }),
+  ],
+} as unknown as LinkAccount;
+
 function draw(input: {
   homes?: boolean;
   account?: Parameters<typeof HomeWelcome>[0]['account'];
+  link?: Parameters<typeof HomeWelcome>[0]['link'];
   passkey?: boolean;
   locale?: string;
 }) {
@@ -70,7 +123,11 @@ function draw(input: {
     add: vi.fn(),
     signIn: vi.fn(),
     signOut: vi.fn(),
+    account: vi.fn(),
     passkey: vi.fn(async () => {}),
+    code: vi.fn(),
+    claim: vi.fn(),
+    remove: vi.fn(async (_device: string) => null),
   };
   const drawn = renderOnPhone(
     <HomeWelcome
@@ -81,7 +138,12 @@ function draw(input: {
       onAdd={calls.add}
       onSignIn={calls.signIn}
       onSignOut={calls.signOut}
+      onAccount={calls.account}
       onPasskey={input.passkey ? calls.passkey : undefined}
+      onCode={calls.code}
+      onClaim={calls.claim}
+      onRemove={calls.remove}
+      {...(input.link && { link: input.link })}
     />,
     { locale: input.locale ?? 'en' },
   );
@@ -121,7 +183,10 @@ describe('Whombat Home’s first screen', () => {
   });
 
   it('says who is signed in, with a way to sign out, and keeps the homes when control can’t be reached', async () => {
-    const signedIn = await draw({ account: { kind: 'signedIn', email: 'noor@example.com' } }).drawn;
+    const { drawn, calls } = draw({ account: { kind: 'signedIn', email: 'noor@example.com' } });
+    const signedIn = await drawn;
+    await button(signedIn.buttons(), accountPageWords('en').screen.row).press();
+    expect(calls.account).toHaveBeenCalledOnce();
     expect(signedIn.texts().join('\n')).toContain('noor@example.com');
     expect(signedIn.buttons().map((b) => b.label)).toContain('Sign out');
     const offline = await draw({ homes: true, account: { kind: 'unreachable' } }).drawn;
@@ -130,10 +195,63 @@ describe('Whombat Home’s first screen', () => {
     expect(texts).toContain('Linden Lane');
   });
 
+  it('lists the homes of the account’s Link, never its Whombats: Claim, Unlock with your passkey, Remove asked first', async () => {
+    const { drawn, calls } = draw({
+      account: { kind: 'signedIn', email: 'noor@example.com' },
+      link: LINK,
+      passkey: true,
+    });
+    const screen = await drawn;
+    const texts = screen.texts().join('\n');
+    expect(texts).toContain('Oak Row');
+    expect(texts).not.toContain('Studio');
+    // Nobody set it up yet: claimed at its own address with its claim secret.
+    await button(screen.buttons(), 'Claim').press();
+    expect(calls.claim).toHaveBeenCalledWith({
+      device: 'wb-home-new',
+      host: 'maple-otter-river.whombat.app',
+      claim: 'kxmprt',
+    });
+    // Not on this phone yet: your passkey lets it in.
+    const unlock = screen.buttons().find((b) => /Oak Row/.test(b.label) && b.label !== 'More for Oak Row');
+    await unlock?.press();
+    expect(calls.passkey).toHaveBeenCalled();
+    // Out of Link, asked first.
+    const more = screen.buttons().find((b) => /Oak Row/.test(b.label) && /more|⋯/i.test(b.label));
+    if (!more)
+      throw new Error(
+        `no ⋯ for Oak Row in ${screen
+          .buttons()
+          .map((b) => b.label)
+          .join(', ')}`,
+      );
+    await more.press();
+    await button(screen.buttons(), 'Remove from Whombat Link').press();
+    expect(calls.remove).not.toHaveBeenCalled();
+    await button(screen.buttons(), 'Remove it').press();
+    expect(calls.remove).toHaveBeenCalledWith('wb-home-oak');
+  });
+
+  it('takes a Home box’s code of eight letters, and says when the Link’s homes couldn’t be read', async () => {
+    const { drawn, calls } = draw({
+      homes: true,
+      account: { kind: 'signedIn', email: 'noor@example.com' },
+      link: 'error',
+    });
+    const screen = await drawn;
+    const texts = screen.texts().join('\n');
+    expect(texts).toContain('Linden Lane');
+    expect(texts).toContain('couldn’t be loaded');
+    await button(screen.buttons(), 'My Home box shows eight letters').press();
+    expect(calls.code).toHaveBeenCalledOnce();
+  });
+
   it('speaks Dutch', async () => {
     const screen = await draw({ locale: 'nl' }).drawn;
     const texts = screen.texts().join('\n');
     expect(texts).toContain('zonder account');
-    expect(screen.buttons().map((b) => b.label)).toContain('Inloggen met een Whombat-account');
+    expect(screen.buttons().map((b) => b.label)).toEqual(
+      expect.arrayContaining(['Inloggen met een Whombat-account', 'Mijn Home-box toont acht letters']),
+    );
   });
 });

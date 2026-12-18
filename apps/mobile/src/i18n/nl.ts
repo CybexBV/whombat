@@ -11,6 +11,7 @@ import { HOME_APP_NL } from './messages/homeApp';
 import { HOME_BOX_APP_NL } from './messages/homeBoxApp';
 import { HOME_ENTRY_NL } from './messages/homeEntry';
 import { HOME_INBOX_NL } from './messages/homeInbox';
+import { HOME_LINK_NL } from './messages/homeLink';
 import { HOME_RECOVER_NL } from './messages/homeRecover';
 import { HOME_SIGN_IN_NL } from './messages/homeSignIn';
 import { HOME_WIDGET_NL } from './messages/homeWidget';
@@ -32,6 +33,7 @@ export const NL = {
   ...HOME_APP_NL,
   ...HOME_WIDGET_NL,
   ...HOME_ENTRY_NL,
+  ...HOME_LINK_NL,
   ...PRODUCT_NAV_NL,
   ...HOME_INBOX_NL,
   ...HOME_SIGN_IN_NL,

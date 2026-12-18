@@ -16,6 +16,7 @@ import {
 
 const UI = ['https://app.whombat.com'];
 const BOX = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
+// Read as the Home build reads them: a test runs as Whombat's build unless told otherwise.
 const read = (url: string) => homeAppUrlOf(appUrl(url, UI, 'home'));
 
 describe('where Whombat Home starts', () => {

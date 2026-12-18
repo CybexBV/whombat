@@ -1,9 +1,9 @@
 /**
- * Your homes on the phone's Manage page (docs/decisions/multi-box.md): every Whombat Home the person has, once, whether
- * the account's Whombat Link lists it, this phone keeps it, or both. Each row has its house with a dot for what was
- * just seen, its name, its line (“Online” only while the page's own session to it answers) and the devices that need a
- * look; under it Settings, Open (or Claim, or Unlock) and ⋯ with Rename (its owners and admins), Forget on this phone
- * and Remove from Whombat Link, each that can't be undone here asked first.
+ * Your homes on Whombat Home's first screen (docs/decisions/multi-box.md, docs/decisions/product-apps.md): every Whombat
+ * Home the person has, once, whether the account's Whombat Link lists it, this phone keeps it, or both. Each row has
+ * its house with a dot for what was just seen, its name, its line (“Online” only while the screen's own session to it
+ * answers) and the devices that need a look; under it Settings, Open (or Claim, or Unlock) and ⋯ with Rename (its
+ * owners and admins), Forget on this phone and Remove from Whombat Link, each that can't be undone here asked first.
  */
 import {
   type HomeRow,
@@ -42,8 +42,8 @@ export interface PhoneYourHomesProps {
   onOpenHome: (box: string, page?: 'settings') => void;
   /** A home only the account's Link lists: unlocking it with the person's passkey. */
   onUnlock: (row: HomeRow) => void;
-  /** An unclaimed home in the account. */
-  onClaim: (device: string) => void;
+  /** An unclaimed home in the account, with the claim link control gave for it. */
+  onClaim: (claim: { device: string; claimUrl: string }) => void;
   /** Names it over the page's session to it: why it failed, or null. */
   onRename?: ((home: ManageHome, name: string) => Promise<string | null>) | undefined;
   /** This phone forgets it. */
@@ -204,7 +204,7 @@ function HomeRowItem(
                   label={w.homeBox.claim}
                   grow
                   arrow
-                  onPress={() => props.onClaim(open.device)}
+                  onPress={() => props.onClaim({ device: open.device, claimUrl: open.claimUrl })}
                   testID={`manage-claim-${home.id}`}
                 />
               ) : open?.kind === 'unlock' ? (

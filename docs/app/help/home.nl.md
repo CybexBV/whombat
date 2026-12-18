@@ -18,10 +18,13 @@ Elke app heeft een eigen icoon, eigen inlog, eigen meldingen en eigen instelling
 
 ## Zo begin je
 
-**Een nieuwe Home-box.** Tik op Box toevoegen. Toont je Home-box een code van acht letters, dan gebruikt hij Whombat
-Link: typ die code in de app of op [app.whombat.com/add](https://app.whombat.com/add). Zonder Link blijf je op
-dezelfde Wi-Fi als de Home-box. De app vindt hem, of je typt het adres op zijn scherm in. Typ daarna de zes letters op
-zijn scherm. Wie dat als eerste doet, wordt de eigenaar van het huis.
+**Een nieuwe Home-box met Link.** Tik op Android op Mijn Home-box toont acht letters en voer de code op de box in.
+Op de iPhone voer je de code in op [app.whombat.com/add](https://app.whombat.com/add?app=home). Log met hetzelfde
+account in bij Whombat Home. Zodra je huis verschijnt, kun je het claimen. Volg de stappen voor de zes letters.
+
+**Een nieuwe Home-box zonder Link.** Ga op dezelfde Wi-Fi als de Home-box en tik op Een Whombat Home toevoegen.
+De app vindt de box, of je typt het adres op zijn scherm in. Typ de zes letters op de box. Wie dat als eerste doet,
+wordt de eigenaar van het huis.
 
 **Je bent uitgenodigd.** Open de uitnodigingslink op je telefoon. Die opent Whombat Home, of je browser als de app er
 nog niet op staat. Een uitnodiging werkt overal zolang de eigen Link van het huis aanstaat. Zonder Link open je hem
@@ -30,7 +33,7 @@ thuis.
 **Je hoort al bij het huis.** Tik op Inloggen met je passkey. Het is dezelfde passkey als voor je account en je
 Whombats.
 
-**Je bent nieuw en thuis.** Tik op Box toevoegen op dezelfde Wi-Fi en typ de zes letters op het scherm van de
+**Je bent nieuw en thuis.** Tik op Een Whombat Home toevoegen op dezelfde Wi-Fi en typ de zes letters op het scherm van de
 Home-box. De eigenaar heeft dan tien minuten om ja te zeggen. Lees de korte code op je scherm aan hem of haar voor.
 
 Direct nadat je bent toegevoegd, biedt de app aan om een passkey te maken, of om de passkey te koppelen die je al

@@ -18,10 +18,13 @@ has its own icon, sign-in, notifications and settings.
 
 ## Get started
 
-**A new Home box.** Tap Add a box. When your Home box shows a code of eight letters, it uses Whombat Link: type that
-code in the app or at [app.whombat.com/add](https://app.whombat.com/add). Without Link, stay on the same Wi-Fi as the
-Home box. The app finds it, or you type the address on its screen. Then type the six letters on its screen. The first
-person to do this becomes the home’s owner.
+**A new Home box with Link.** On Android, tap My Home box shows eight letters and enter the code on the box.
+On iPhone, enter it at [app.whombat.com/add](https://app.whombat.com/add?app=home). Sign in to Whombat Home
+with the same account and choose Claim when the home appears. Follow the instructions for the six letters.
+
+**A new Home box without Link.** On the same Wi-Fi as the Home box, tap Add a Whombat Home. The app finds the
+box, or you type the address on its screen. Enter the six letters on the box. The first person to do this becomes
+the home’s owner.
 
 **You were invited.** Open the invite link on your phone. It opens Whombat Home, or your browser when the app isn’t
 there yet. An invite works from anywhere while the home’s own Link is on. Without it, open the invite at home.
@@ -29,7 +32,7 @@ there yet. An invite works from anywhere while the home’s own Link is on. With
 **You already belong to the home.** Tap Sign in with your passkey. It is the same passkey you use for your account and
 your Whombats.
 
-**You’re new and at home.** Tap Add a box on the same Wi-Fi and type the six letters on the Home box’s screen. The
+**You’re new and at home.** Tap Add a Whombat Home on the same Wi-Fi and type the six letters on the Home box’s screen. The
 owner then has ten minutes to say yes. Read them the short code on your screen.
 
 Right after you join, the app offers to make a passkey, or to link the one you have. Do it: a passkey is the easiest
