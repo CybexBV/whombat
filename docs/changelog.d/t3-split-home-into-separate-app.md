@@ -5,3 +5,4 @@
 - [Home] Set up Home Assistant with its address and token, or ask a Whombat to find it for you.
 - [Home] Ask Whombat about your home and review its suggestion in one browser tab before you decide what to do.
 - [Whombat and Home] Signing out in one browser tab signs you out of both products in your other tabs too.
+- [Home] You can delete your Whombat account in Whombat Home even before you add a home.

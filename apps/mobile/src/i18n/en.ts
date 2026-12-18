@@ -1,3 +1,4 @@
+import { ACCOUNT_DELETE_EN } from './messages/accountDelete';
 import { DATA_EN } from './messages/data';
 import { FINANCE_EN } from './messages/finance';
 import { FINANCE_CHAT_EN } from './messages/financeChat';
@@ -33,6 +34,7 @@ export const EN = {
   ...HOME_INBOX_EN,
   ...HOME_SIGN_IN_EN,
   ...HOME_RECOVER_EN,
+  ...ACCOUNT_DELETE_EN,
   ...FINANCE_CHAT_EN,
   'language.saveFailed': 'The language didn’t save. Try again.',
   'language.needsUpdate':

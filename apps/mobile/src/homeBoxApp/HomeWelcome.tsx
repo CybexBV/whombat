@@ -2,19 +2,21 @@
  * Whombat Home's own first screen on the phone (docs/decisions/home.md): no Whombat, no account and nothing to buy.
  * The homes this phone opens, each one tap (the one used last opens by itself); your passkey, which lets this phone in
  * at your homes; Add a Whombat Home, which finds a Home box on this Wi-Fi or takes an invite; and the person's Whombat
- * account, which Home needs only for Link. A newer app shows first. Without control it still opens every home.
+ * account, which Home needs only for Link: signed in, its Account page opens here too, also before there is a home.
+ * A newer app shows first. Without control it still opens every home.
  */
 import type { OwnHomeBox, OwnHomeBoxStore } from '@whombat/client/home-box-app';
 import { homeBoxAppWords } from '@whombat/client/home-box-app';
-import { type ControlApi, manageHomes } from '@whombat/client/managed';
+import { accountPageWords, type ControlApi, manageHomes } from '@whombat/client/managed';
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import { Alert } from 'react-native';
 import { useI18n } from '../i18n';
 import { mobileTranslator } from '../i18n/translate';
-import { Card, ErrorLine, Frame, Note, Row } from '../managed/ui';
+import { Card, ErrorLine, Frame, LinkRow, Note, Row } from '../managed/ui';
 import { useAppUpdate } from '../managed/useAppUpdate';
 import { YourPasskeyButton } from '../managed/YourPasskeyButton';
 import { UpdateRow } from '../settings/UpdateCard';
+import { User } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import type { HomeAccountLine } from './homeEntry';
 import { PhoneYourHomes } from './PhoneYourHomes';
@@ -61,6 +63,7 @@ export function HomeWelcome({
   onAdd,
   onSignIn,
   onSignOut,
+  onAccount,
   onPasskey,
 }: {
   /** This phone's own list of Home boxes. */
@@ -74,12 +77,15 @@ export function HomeWelcome({
   onAdd: () => void;
   onSignIn: () => void;
   onSignOut: () => void;
+  /** Opens the account's page (its email, Link, your passkey, signing out, deleting it); shown while signed in. */
+  onAccount?: () => void;
   /** Your passkey for homes; absent where this phone has none. Rejects with the failure. */
   onPasskey?: (() => Promise<void>) | undefined;
 }) {
   const { rawLocale } = useI18n();
   const { t } = mobileTranslator(rawLocale);
   const homeWords = homeBoxAppWords(rawLocale).standalone.phone;
+  const accountWords = accountPageWords(rawLocale).screen;
   const homes = useOwnHomes(own);
   const rows = manageHomes({ account: null, own: homes, locale: rawLocale });
   const update = useAppUpdate(control);
@@ -127,11 +133,22 @@ export function HomeWelcome({
       <Note text={t('homeEntry.invite')} />
       <Card label={t('homeEntry.account')}>
         {account.kind === 'signedIn' ? (
-          <Row
-            first
-            title={t('homeEntry.signedIn', { email: account.email })}
-            meta={t('homeEntry.accountLine')}
-          />
+          <>
+            <Row
+              first
+              title={t('homeEntry.signedIn', { email: account.email })}
+              meta={t('homeEntry.accountLine')}
+            />
+            {onAccount ? (
+              <LinkRow
+                icon={User}
+                title={accountWords.row}
+                body={accountWords.rowMeta}
+                label={accountWords.row}
+                onPress={onAccount}
+              />
+            ) : null}
+          </>
         ) : (
           <Row
             first

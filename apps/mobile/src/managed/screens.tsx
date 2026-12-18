@@ -1184,75 +1184,9 @@ export function RecoverScreen({
   );
 }
 
-/* Deleting the cloud account (CT-78, AP-73) --------------------------------------------------------------- */
+/* Deleting the cloud account: a module of its own, which the Account screen loads alone. */
 
-export function DeleteAccountScreen({
-  email,
-  onDelete,
-  onBack,
-}: {
-  email: string;
-  /** Deletes the account; answers the words of a refusal, or null once it's gone. */
-  onDelete: (typed: string) => Promise<string | null>;
-  onBack: () => void;
-}) {
-  const { rawLocale } = useI18n();
-  const managedCopyHere = managedCopy(rawLocale);
-
-  const t = managedCopyHere.account;
-  const [typed, setTyped] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const matches = typed.trim().toLowerCase() === email.toLowerCase();
-  const submit = async () => {
-    if (!matches) return;
-    setBusy(true);
-    setError(null);
-    const refused = await onDelete(typed.trim());
-    if (refused) {
-      setError(refused);
-      setBusy(false);
-    }
-  };
-  return (
-    <Frame
-      kicker={t.kicker}
-      title={t.title}
-      sub={t.sub}
-      tip={t.tip}
-      back={{ label: managedCopyHere.appliances.title, onPress: onBack }}
-    >
-      <Card label={t.deleted}>
-        {t.deletedItems.map((item, i) => (
-          <Row key={item} first={i === 0} title={item} />
-        ))}
-      </Card>
-      <Card label={t.kept}>
-        {t.keptItems.map((item, i) => (
-          <Row key={item} first={i === 0} title={item} />
-        ))}
-      </Card>
-      <Field
-        label={t.email}
-        hint={email}
-        value={typed}
-        onChangeText={setTyped}
-        keyboardType="email-address"
-        autoCapitalize="none"
-        autoCorrect={false}
-        autoComplete="off"
-      />
-      <ErrorLine text={error} />
-      <Button
-        label={busy ? t.deleting : t.go}
-        size="lg"
-        busy={busy}
-        disabled={!matches}
-        onPress={() => void submit()}
-      />
-    </Frame>
-  );
-}
+export { DeleteAccountScreen } from './DeleteAccountScreen';
 
 /* Setting up a phone that doesn't know this Whombat yet (AP-64) ---------------------------------------------- */
 

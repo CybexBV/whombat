@@ -293,7 +293,8 @@ without your account. Kept: audit rows up to
 400 days under your pseudonymous account id (no email), hashed rate-limit rows up to 2 days, request logs up to
 14 days (no emails or addresses), backups up to 35 days. The cloud service can't delete what lives on an appliance:
 that data stays on the appliance.
-Export anything you want to keep first. The web app (Your Whombats → Delete account) and the phone app offer it.
+Export anything you want to keep first. Choose Delete account in Your Whombats on the web or in the Whombat app,
+or on the Account page in Whombat Home. Home keeps the homes and their keys on the phone.
 Afterwards the app forgets that account's list of Whombats and their pinned identities on the device. The device's
 endpoint key stays: it belongs to the browser or phone, not to the cloud account, and it stays enrolled on the
 appliance until you remove the device there (Settings → This Whombat → Devices).
