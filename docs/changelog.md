@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 18 December 2026
 
+- [Whombat and Home] On sharper phone screens, the house logo shows its four window panes and door, and the wombat shows its smile.
 - [Home] The Whombat Home icon keeps its house and now has the same dark background as Whombat.
 - [Whombat and Home] Whombat Home has its own app for your household, with the same passkey and Whombat Link plan.
 - [Home] Open Whombat Home to add a home, see your rooms and routines, and choose which alerts you receive.

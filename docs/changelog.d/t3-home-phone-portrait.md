@@ -1,1 +1,0 @@
-- [Whombat and Home] On sharper phone screens, the house logo shows its four window panes and door, and the wombat shows its smile.
