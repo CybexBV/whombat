@@ -12,7 +12,7 @@ licences below, and uses some that is not open source (“Not open source”).
 
 | What | Where | Licence |
 |---|---|---|
-| Nous Research’s Claude Subscription DirectSDK, the Hermes model provider of NousResearch/hermes-official-plugins (<https://github.com/NousResearch/hermes-official-plugins>), installed with Whombat’s Hermes plugin | `packages/hermes-whombat/vendor/claude-subscription-directsdk/` | MIT; the included `LICENSE` and `UPSTREAM.json` record the licence, the version and exact upstream revision (the one the pinned Hermes release names) and file checksums. |
+| Genymobile [scrcpy-server v3.3.4](https://github.com/Genymobile/scrcpy/releases/tag/v3.3.4), unmodified. SHA-256 `8588238c9a5a00aa542906b6ec7e6d5541d9ffb9b5d0f6e1bc0e365e2303079e`. The owner’s browser verifies it before sending it to the Pixel. | `apps/web/src/features/things/pixel/vendor/scrcpy/` | Apache-2.0, Genymobile, Inc. (see LICENSE in that directory) |
 | One release of this repository’s own contracts, as the archives `pnpm contracts:release` writes (its `RELEASE.json` names the release and its commit): the appliance’s test harness installs them | `appliance/harness/vendor/whombat-contracts/` | AGPL-3.0-only (ours) |
 | A copy of this repository’s `packages/avatars`, `packages/brand` and `packages/tokens` and of the web app’s fonts; its `PIN` names the app’s version and each copied folder’s git object id: the appliance’s console page is built from them | `appliance/console/ui/vendor/whombat-app/` | AGPL-3.0-only (ours); the fonts and the marks as described under Fonts and Service and system marks below, and in the copy’s own `THIRD_PARTY_NOTICES.md` |
 | A copy of some files of this repository’s contracts (`packages/core`, `packages/protocol`); its `PIN` names the contracts’ version and each copied file’s git object id: the console page reads the desk’s wire types from them | `appliance/console/ui/vendor/whombat-contracts/` | AGPL-3.0-only (ours) |
@@ -204,7 +204,7 @@ The mobile app loads its fonts from the `@expo-google-fonts` packages listed und
 ### Service and system marks (`packages/brand`)
 
 The marks of the services people connect and the systems their servers run, listed one by one with their sources in
-`packages/brand/assets/marks/SOURCES.md`. 86 of them are path data from Simple Icons (<https://simpleicons.org>), released under
+`packages/brand/assets/marks/SOURCES.md`. 90 of them are path data from Simple Icons (<https://simpleicons.org>), released under
 CC0 1.0 Universal. The others:
 
 | Mark | From | Licence |
@@ -225,10 +225,13 @@ CC0 1.0 Universal. The others:
 | Gemini | LobeHub Icons `gemini` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its colour gradients left out | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
 | Gentoo | Simple Icons `gentoo` (<https://wiki.gentoo.org/wiki/Project:Artwork/Artwork#Variations_of_the_.22g.22_logo>) | CC BY-SA 2.5 |
 | Google | Google's Sign-In branding “G” | Google’s brand terms |
+| HomeWizard | the bolt of homewizard.com's own logo (`/wp-content/themes/smart-home-child-6/images/blackhwlogo.svg`), its lime-to-blue gradient as one colour | HomeWizard’s brand, drawn as published |
 | Email | Lucide `mail` | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | iPhone | Lucide `smartphone` (Apple’s logo is a trademark and isn’t drawn) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Kimi | LobeHub Icons `kimi` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its white letter in `currentColor` | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
+| Link | Link's own glyph, `docs/design/icon/link-glyph.svg` in Link's repository (16 December 2026): its two interlocking bubbles on the 512-unit grid, cropped to the glyph; the green bubble in Link's `#34DA4F`, the white one (`#F4F5F7`) in `currentColor`, as Link's one-colour notification icon (`ic_link_mark.xml`) draws the same outline | Link’s brand (Link Gateway), its white bubble drawn in the text colour |
 | Mac | Lucide `monitor` (Apple’s logo is a trademark and isn’t drawn) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
+| Matter | the symbol of the Connectivity Standards Alliance's Matter logo (<https://commons.wikimedia.org/wiki/File:Logo_of_Matter_connectivity_standard.svg>, from buildwithmatter.com), black so drawn in `currentColor` | the Connectivity Standards Alliance’s brand (Matter), drawn as published |
 | Meta | LobeHub Icons `meta` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its blue gradients drawn as flat blues | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
 | Microsoft | Microsoft's logo (four squares) | Microsoft’s brand terms |
 | Mollie | the “m” of docs.mollie.com `Mollie-Logo-Black-2023-Clearspace.svg`, on its app icon’s tile | Mollie’s brand, drawn as published |
@@ -403,20 +406,19 @@ Fetched by the Go toolchain; each module's own licence applies.
 | modernc.org/memory | v1.12.1 | BSD-3-Clause |
 | modernc.org/sqlite | v1.60.1 | Apache-2.0 AND BSD-3-Clause AND MIT |
 
-### Hermes Agent and agent-browser
+### Skills and browser
 
-`pnpm hermes:install` installs, for development, Hermes Agent 1.0.0 (Nous Research,
-<https://github.com/NousResearch/hermes-agent>, MIT, below) from its git tag with the Python packages its `uv.lock`
-pins, each under its own licence, and agent-browser 0.26.0 (Vercel, <https://github.com/vercel-labs/agent-browser>,
-Apache-2.0) from the npm registry (`packages/hermes-whombat/agent-browser.json`). The appliance image builds both in
-(`appliance/nix/packages/hermes`), and its notices list them too. The agent’s skills are Hermes’s own: its
-built-in and optional skills come with Hermes under its MIT licence, and each skill an owner installs from Hermes’s
-hub keeps its own licence.
+Whombat includes built-in and optional skills from Hermes Agent 1.0.2
+(<https://github.com/NousResearch/hermes-agent>, MIT). Skills installed through the hub keep their own licences.
+The Digger model client includes a TypeScript adaptation of Nous Research’s Claude Subscription DirectSDK
+(<https://github.com/NousResearch/hermes-official-plugins>, MIT).
+The appliance also includes agent-browser 0.26.0 (Vercel, <https://github.com/vercel-labs/agent-browser>, Apache-2.0).
 
 ```text
 MIT License
 
 Copyright (c) 2025 Nous Research
+Copyright (c) 2026 Nous Research and contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -447,7 +449,7 @@ Every licence below allows distributing Whombat under AGPL-3.0-only (`pnpm notic
 
 | Licence | Packages | Next to the AGPL |
 |---|---|---|
-| MIT | 760 | permissive |
+| MIT | 771 | permissive |
 | ISC | 64 | permissive |
 | Apache-2.0 | 26 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
 | BSD-3-Clause | 25 | permissive |
@@ -569,7 +571,7 @@ Corrected from the package's own files:
 | @expo/env | 2.4.3 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/env#readme> |
 | @expo/expo-modules-macros-plugin | 0.6.1 | MIT | <https://github.com/expo/expo-modules-macros-plugin> |
 | @expo/fingerprint | 0.20.13 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/fingerprint#readme> |
-| @expo/image-utils | 0.11.5 | MIT | <https://github.com/expo/expo/tree/main/packages/%40expo/image-utils#readme> |
+| @expo/image-utils | 0.11.5, 0.11.7 | MIT | <https://github.com/expo/expo/tree/main/packages/%40expo/image-utils#readme> |
 | @expo/inline-modules | 0.1.7 | MIT | <https://github.com/expo/expo#readme> |
 | @expo/json-file | 11.0.1 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/json-file#readme> |
 | @expo/local-build-cache-provider | 57.0.8 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/local-build-cache-provider#readme> |
@@ -581,7 +583,7 @@ Corrected from the package's own files:
 | @expo/package-manager | 1.13.1 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/package-manager#readme> |
 | @expo/plist | 0.8.1 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/plist#readme> |
 | @expo/prebuild-config | 57.0.16 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/prebuild-config#readme> |
-| @expo/require-utils | 57.0.5 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/require-utils#readme> |
+| @expo/require-utils | 57.0.5, 57.0.7 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/require-utils#readme> |
 | @expo/router-server | 57.0.10 | MIT | <https://docs.expo.dev/routing/introduction/> |
 | @expo/schema-utils | 57.0.2 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/schema-utils#readme> |
 | @expo/sdk-runtime-versions | 1.0.0 | MIT |  |
@@ -760,6 +762,14 @@ Corrected from the package's own files:
 | @xmldom/xmldom | 0.8.15, 0.9.12 | MIT | <https://github.com/xmldom/xmldom> |
 | @xterm/addon-fit | 0.11.0 | MIT | <https://github.com/xtermjs/xterm.js/tree/master#readme> |
 | @xterm/xterm | 6.0.0 | MIT | <https://github.com/xtermjs/xterm.js#readme> |
+| @yume-chan/adb | 2.6.4 | MIT | <https://github.com/yume-chan/ya-webadb/tree/main/libraries/adb#readme> |
+| @yume-chan/adb-scrcpy | 2.3.2 | MIT | <https://github.com/yume-chan/ya-webadb/tree/main/packages/adb-scrcpy#readme> |
+| @yume-chan/async | 4.2.2 | MIT | <https://github.com/yume-chan/async#readme> |
+| @yume-chan/event | 2.0.0 | MIT | <https://github.com/yume-chan/ya-webadb/tree/main/libraries/event#readme> |
+| @yume-chan/no-data-view | 2.0.0 | MIT | <https://github.com/yume-chan/ya-webadb/tree/main/packages/no-data-view#readme> |
+| @yume-chan/scrcpy | 2.3.0 | MIT | <https://github.com/yume-chan/ya-webadb/tree/main/packages/scrcpy#readme> |
+| @yume-chan/stream-extra | 2.6.1 | MIT | <https://github.com/yume-chan/ya-webadb/tree/main/packages/stream-extra#readme> |
+| @yume-chan/struct | 2.3.2 | MIT | <https://github.com/yume-chan/ya-webadb/tree/main/packages/struct#readme> |
 | @zone-eu/mailsplit | 5.4.26 | (MIT OR EUPL-1.1+) | <https://github.com/zone-eu/mailsplit#readme> |
 | abort-controller | 3.0.0 | MIT | <https://github.com/mysticatea/abort-controller#readme> |
 | abort-error | 1.0.2 | Apache-2.0 OR MIT | <https://github.com/achingbrain/abort-error#readme> |
@@ -948,6 +958,7 @@ Corrected from the package's own files:
 | expo-image-picker | 57.0.19 | MIT | <https://docs.expo.dev/versions/latest/sdk/imagepicker/> |
 | expo-keep-awake | 57.0.2 | MIT | <https://docs.expo.dev/versions/latest/sdk/keep-awake/> |
 | expo-linking | 57.0.10 | MIT | <https://docs.expo.dev/versions/latest/sdk/linking> |
+| expo-location | 57.0.24 | MIT | <https://docs.expo.dev/versions/latest/sdk/location/> |
 | expo-modules-autolinking | 57.0.13 | MIT | <https://github.com/expo/expo/tree/main/packages/expo-modules-autolinking#readme> |
 | expo-modules-core | 57.0.18 | MIT | <https://github.com/expo/expo/tree/main/packages/expo-modules-core> |
 | expo-modules-jsi | 57.1.0 | MIT | <https://github.com/expo/expo/tree/main/packages/expo-modules-jsi> |
@@ -959,6 +970,7 @@ Corrected from the package's own files:
 | expo-splash-screen | 57.0.9 | MIT | <https://docs.expo.dev/versions/latest/sdk/splash-screen/> |
 | expo-status-bar | 57.0.1 | MIT | <https://docs.expo.dev/versions/latest/sdk/status-bar/> |
 | expo-system-ui | 57.0.4 | MIT | <https://docs.expo.dev/versions/latest/sdk/system-ui> |
+| expo-task-manager | 57.0.24 | MIT | <https://docs.expo.dev/versions/latest/sdk/task-manager/> |
 | expo-web-browser | 57.0.3 | MIT | <https://docs.expo.dev/versions/latest/sdk/webbrowser/> |
 | exponential-backoff | 3.1.3 | Apache-2.0 | <https://github.com/coveooss/exponential-backoff#readme> |
 | express | 5.2.1 | MIT | <https://expressjs.com/> |
@@ -1337,6 +1349,7 @@ Corrected from the package's own files:
 | unicode-match-property-ecmascript | 2.0.0 | MIT | <https://github.com/mathiasbynens/unicode-match-property-ecmascript> |
 | unicode-match-property-value-ecmascript | 2.2.1 | MIT | <https://github.com/mathiasbynens/unicode-match-property-value-ecmascript> |
 | unicode-property-aliases-ecmascript | 2.2.0 | MIT | <https://github.com/mathiasbynens/unicode-property-aliases-ecmascript> |
+| unimodules-app-loader | 57.0.2 | MIT | <https://github.com/expo/expo/tree/main/packages/unimodules-app-loader> |
 | unlimited-timeout | 0.1.0 | MIT | <https://github.com/sindresorhus/unlimited-timeout#readme> |
 | unpipe | 1.0.0 | MIT | <https://github.com/stream-utils/unpipe#readme> |
 | update-browserslist-db | 1.3.3 | MIT | <https://github.com/browserslist/update-db#readme> |
