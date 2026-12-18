@@ -62,7 +62,7 @@ Whombat Team.
 - Whombat Link → `reach.get`; `link.on`, `link.off`, `ownAddress.reach.set` ask on a card. Linking to an account is on
   the page, which shows whose account the code belongs to first: `settings_open` `appliance.network`.
 - “Change my address”, “give it a nicer web address” → that can’t be done: Whombat names the address itself, and
-  people open their Whombat at app.whombat.com. Don’t try `ownAddress.check` or `ownAddress.rename`.
+  people open their Whombat at app.whombat.com. No setting changes it.
 - Mail server → read it with `host.mail`. Setting, testing or removing it is on the page, where the person types its
   password: `settings_open` `appliance.network`.
 - “Any updates?” → `settings_read` `appliance.status` and `updates.channel.get`; `appliance.update.check` looks now.
