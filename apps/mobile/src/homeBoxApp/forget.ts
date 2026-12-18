@@ -3,8 +3,8 @@
  * unregister when no session is open / the box is unreachable), stops geofencing immediately, and removes the local
  * Home record. Used by both People's Forget action and Manage your Whombats' Remove action.
  *
- * The demo's made-up homes never reached the phone's widget or notifications, and watch only the demo's circles in
- * memory: forgetting one there changes the demo's own state and nothing of the phone's.
+ * The demo's made-up homes never reached the phone's widget, notifications or encrypted start snapshots, and watch only
+ * the demo's circles in memory: forgetting one there changes the demo's own state and nothing of the phone's.
  */
 import type { HomeAppApi } from '@whombat/client/home-box-app';
 import { WhombatLive } from '../../modules/whombat-live';
@@ -27,5 +27,5 @@ export function forgetHomeOnPhone(
     .stop(box)
     .catch(() => {});
   device.own.remove(box);
-  dropHomeBox(box);
+  dropHomeBox(box, device);
 }

@@ -90,7 +90,8 @@ export function HomeBoxScope({ box, children }: { box: string; children: ReactNo
       held: holdHomeBox(
         box,
         () => connectHomeBox(box, device, latest),
-        device.demo ? { idleMs: 0 } : undefined,
+        // The demo's made-up homes stay in memory alone: nothing of them is kept on the phone.
+        device.demo ? { device, idleMs: 0 } : { device },
       ),
     };
   }

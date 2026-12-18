@@ -75,7 +75,8 @@ describe('forgetting a home', () => {
     await vi.waitFor(async () => expect(await location.watched(BOX)).toBeNull());
 
     expect(device.own.list().map((h) => h.box)).toEqual([]);
-    expect(phone.drop).toHaveBeenCalledWith(BOX);
+    // The demo's own session goes; its pool keeps nothing on the phone (`held.test.ts`).
+    expect(phone.drop).toHaveBeenCalledWith(BOX, device);
     expect(phone.widget).not.toHaveBeenCalled();
     expect(phone.push).not.toHaveBeenCalled();
     expect(phone.stop).not.toHaveBeenCalled();
@@ -92,7 +93,7 @@ describe('forgetting a home', () => {
     expect(phone.push).toHaveBeenCalledWith(device.push, app, BOX);
     await vi.waitFor(() => expect(phone.stop).toHaveBeenCalledWith(BOX));
     expect(device.own.list().map((h) => h.box)).toEqual([]);
-    expect(phone.drop).toHaveBeenCalledWith(BOX);
+    expect(phone.drop).toHaveBeenCalledWith(BOX, device);
   });
 });
 

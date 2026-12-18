@@ -3,10 +3,12 @@
  * Home box that answers `me` and `app.sensors` for a made-up home, Elm Court: nothing is picked for the person and
  * Start names what is missing; a start sends exactly what they chose, once; a lost one goes again only on Try again;
  * only the Home app on a phone may start, and offline nothing is asked; Stop ends a sharing; a report carries only what
- * the sharing grants, measured when it is sent, and with no sharing the battery is never read. Dutch too.
+ * the sharing grants, measured when it is sent, and with no sharing the battery is never read. The demo's made-up
+ * phone sends its made-up battery and never reads the phone's own. Dutch too.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { type HomeAppApi, homeAppSensorsWords } from '@whombat/client/home-box-app';
+import type { FakeHomeApp } from '@whombat/client/home-box-app/fake';
 import { makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import type { ReactNode } from 'react';
 import { AppState } from 'react-native';
@@ -17,7 +19,9 @@ import { renderOnPhone } from '../test/render';
 import { ThemeProvider, useTheme } from '../theme/theme';
 import { HomeAppSensorsPart, homeAppSensorsPartShown } from './AppSensorsPart';
 import { HomeAppSensorsHere } from './appSensorsHere';
+import { type HomeDevice, HomeDeviceContext } from './device';
 import type { HomeBoxHere } from './here';
+import { DEMO_PHONE_BATTERY } from './phoneBattery';
 
 const battery = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock('../../modules/whombat-battery', () => ({ readPhoneBattery: battery.read }));
@@ -417,6 +421,42 @@ describe('this phone’s reports', () => {
       } finally {
         await screen.unmount();
       }
+    }
+  });
+});
+
+/** The device the Settings page is on, as far as the battery goes: the demo's made-up phone, or the phone's own. */
+const deviceOf = (demo: boolean) =>
+  ({
+    demo: demo ? { app: {} as FakeHomeApp, whombat: { device: 'demo-whombat', name: 'Home Whombat' } } : null,
+  }) as unknown as HomeDevice;
+
+describe('Send now on each device', () => {
+  it.each([
+    ['the demo’s made-up phone sends its made-up battery, never the phone’s own', true],
+    ['the phone’s own device sends the phone’s battery', false],
+  ])('%s', async (_, demo) => {
+    // One sharing for the whole test: a report refreshes the list, and its consent window stays fixed.
+    const granted = thisPhone();
+    const { app, sent } = homeBox({
+      over: { mine: () => ({ status: 'mine', bindings: [granted] }) },
+    });
+    const screen = await draw(
+      'light',
+      <HomeDeviceContext.Provider value={deviceOf(demo)}>
+        <HomeAppSensorsPart here={hereOf(app)} />
+      </HomeDeviceContext.Provider>,
+    );
+    try {
+      await until(screen, () => hasId(screen, `home-app-sensors-binding-${REF.phone}`));
+      await press(screen, 'button', W.sendNow);
+      await until(screen, () => hasId(screen, 'home-app-sensors-report-reported'));
+      expect(battery.read).toHaveBeenCalledTimes(demo ? 0 : 1);
+      expect(of(sent, 'report')[0]?.readings).toEqual([
+        { sensor: 'battery_level', percent: demo ? DEMO_PHONE_BATTERY.percent : 64, at: expect.any(String) },
+      ]);
+    } finally {
+      await screen.unmount();
     }
   });
 });
