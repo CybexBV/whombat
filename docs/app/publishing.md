@@ -1,22 +1,26 @@
 # Publishing the app
 
-The app is built from this repository wherever it is published; nothing vendors a build of it any more
-(`docs/decisions/one-repo.md` OR-08). Its version is `apps/web/package.json`'s `version`, and `app-vX.Y.Z` tags the
-commit a version was published from.
+The apps are built from this repository wherever they are published; nothing vendors a build of them any more
+(`docs/decisions/one-repo.md` OR-08). The web app and the Whombat phone app share one version, `apps/web/package.json`'s
+`version`, and `app-vX.Y.Z` tags the commit it was published from. Whombat Home's phone app has its own,
+`apps/mobile/home-version.json`, tagged `home-app-vX.Y.Z` ([product-apps.md](../decisions/product-apps.md)). Each phone
+app is published on its own, and a web-only change deploys without either.
 
 | What | Built by | From |
 |---|---|---|
 | The box's own page (the page browsers open on its local-network address or Tailscale name; Whombat hermes-engine.md HE-50, direct-connection.md DC-08; hermes-engine-app.md AP-5327) | the appliance's Nix runtime package, `pnpm --filter @whombat/web build:prod` (`VITE_WHOMBAT_TARGET=box`, no fixtures) | the Whombat commit the appliance pins |
 | The hosted app (app.whombat.com): `pnpm build:web:hosted` | control's deploy (`infra/hetzner/deploy.sh`) | the newest `app-vX.Y.Z` tag, or a ref you name |
 | The Feedback widget's embed tree: `pnpm build:embed --control-url …` | control's deploy | the same |
-| The Android APK: `pnpm --filter @whombat/mobile publish:apk --dir <control's DOWNLOADS_DIR>`, on Beta, and in Production with the release it goes with (`docs/app/decisions/app-channels.md`) | by hand on the build machine (release key, Firebase config) | a checkout of the published commit |
-| The iOS app | a Mac (`apps/mobile/README.md` “iOS”) | a copy of a checkout |
+| The Android APKs: `pnpm --filter @whombat/mobile publish:apk --dir <output>` for Whombat, the same with `EXPO_PUBLIC_WHOMBAT_PRODUCT=home` and an output of its own for Whombat Home; each on Beta, and in Production with the release it goes with (`docs/app/decisions/app-channels.md`) | by hand on the build machine (one release key for both, a Firebase config with a client for each package) | a checkout of the published commit |
+| The iOS apps: `publish:ios`, with `EXPO_PUBLIC_WHOMBAT_PRODUCT=home` for Whombat Home (its own App Store Connect record and TestFlight groups) | a Mac (`apps/mobile/README.md` “iOS”) | a copy of a checkout |
 
 ## Releasing a version
 
-1. Set `version` in `apps/web/package.json`, commit, and tag the commit `git tag -a app-vX.Y.Z -m "app X.Y.Z"`. A
-   phone installs only a higher `versionCode`, so publish an APK only from a higher version.
-2. Publish what the version is for: the APK, the hosted app through control's deploy.
+1. Set `version` in `apps/web/package.json`, commit, and tag the commit `git tag -a app-vX.Y.Z -m "app X.Y.Z"`. For
+   Whombat Home, set `version` in `apps/mobile/home-version.json` and tag `home-app-vX.Y.Z`. A phone installs only a
+   higher `versionCode`, so publish an APK only from a higher version of that app.
+2. Publish what the version is for: an app's APK and iPhone build, the hosted app through control's deploy. Check the
+   phone builds against the release evidence below first.
 3. A record of the box's page as one file, when wanted: `pnpm app:release` (from a clean tree; `--allow-dirty` for
    local trials, `--skip-build` to package the current `apps/web/dist`)
    writes `dist-release/app/<version>/`:
@@ -42,7 +46,8 @@ from the app origin with its own CSP; the Feedback widget is built on its own (`
 ### Build number and `version.json` (AP-259)
 
 The web's build number (what `hello.client.buildNumber` carries and a box's client security floor compares, CT-53) and
-Android's `versionCode` both come from the app's version in `apps/web/package.json`:
+Android's `versionCode` both come from the app's version in `apps/web/package.json` (Whombat Home's `versionCode` and
+iPhone build number from `apps/mobile/home-version.json`, the same way):
 `major × 1 000 000 + minor × 1 000 + patch` (0.12.0 → 12000). Building a tag always gives the same number, with or
 without git history; the deploy sets nothing (`VITE_WHOMBAT_BUILD_NUMBER` overrides it, digits only, for a local
 trial). `VITE_WHOMBAT_BUILD` defaults to `<version>+<short commit>`, and to the version alone without git (the
@@ -57,3 +62,28 @@ Every web build writes `version.json` at its root, fixed at build time:
 `protocol` is the session protocol major the build speaks (`SESSION_PROTOCOL.major` of `@whombat/protocol`): a box on
 another major refuses it and the page says who must update (HE-52, CT-1260). `contracts` is the version of the
 workspace's `@whombat/protocol`. There is no API level or window any more.
+
+## Store text, help and privacy answers
+
+Each phone app's listing text, in English and Dutch, and the answers for the stores' privacy forms are in
+[store/](store/README.md); the help pages people read are in [help/](help/). A version that changes what an app asks
+for, collects or sends updates them, and [privacy-and-security.md](privacy-and-security.md), in the same branch.
+
+## Release evidence for a phone app
+
+One record per signed candidate, before it goes to Beta. For each check note the device and OS, the app and box
+versions, the starting state, what was expected and what happened, and how it was put right. Use test homes and
+made-up names; record a failure without personal data (no invite links, passkeys, readings or message text).
+
+| Check | Evidence |
+|---|---|
+| Installation | Android and iPhone: a fresh install and an update in place of each app; each app alone and both, in either order; one removed and installed again. Each app updates on its own channel and never installs the other's package. |
+| Identity | Owner, admin and member: signing in to Whombat Home with an existing passkey keeps the same person, role, dashboards and favourites; an invite for an existing person does too; the letters let in only someone new. An expired invite, a way in removed midway and a full list of ways in say what to do. The old Whombat app's way in stays on the home until its person removes it. |
+| Routing | Email sign-in, the phone sign-in QR code, an invite, a claim, a dashboard and a wall screen link, a push, the widget, a copied link and Back each open the right app, or the browser when it isn't installed. A link for the other app, an old link and a used one fail safely. |
+| Permissions | The signed packages hold only their own app's permissions and modules: no location, motion or Home discovery in Whombat; no microphone, photos or share sheet in Whombat Home. Saying no to any optional permission leaves a home's controls working. |
+| Safety | No action on the wrong home or as the wrong person, no command repeated after an interruption, nothing done from a link alone, no Home or Away sent twice. |
+| Alerts | A home's alerts reach Whombat Home only, once on each phone that has them on; Whombat shows none and its badge counts none. Refusing notifications, a new push token and the home's Link going off and on again behave as the person expects. |
+| On its own | Whombat Home works at home without the internet and without Whombat; Whombat works without a home. An older and a newer box, an ended Link and a poor network each still work. |
+| Where they meet | Home issues in Whombat's Inbox stay off until turned on, take the owner's passkey and give counts only; an older home offers the web overview. Ask my Whombat continues on the web, reviews the exact text, rejects a stale or changed reply and changes nothing without Home's confirmation. A Home Assistant move resumes at the same step. |
+| Web and design | Both installable web apps and their shortcuts, phone and desktop browsers, light and dark, English and Dutch, the wall screen, and nothing of the person's left in the browser after signing out. |
+| Release | One app updated without the other, a wrong app's update refused, and a corrected build with a higher version. Prices and box counts on the account unchanged. |
