@@ -106,7 +106,7 @@ export interface PersonSetupInput extends SetupHere {
 }
 
 /**
- * A member of the Whombat: their own passkey and nothing of the person's (one-passkey.md OPK-19). The browser may be
+ * A member of the Whombat: their own passkey and nothing of the person's (docs/decisions/one-passkey.md). The browser may be
  * the person's too, with their account signed in at control and their list kept here, so nothing at control is read or
  * written, no backups are armed, and the kept list is used or replaced only when the box names its passkey as this
  * member's.

@@ -1,5 +1,5 @@
 /**
- * Review screenshots of the account's side of the own address (own-address.md OWA-13, OWA-59; the app's OA-05; not
+ * Review screenshots of the account's side of the own address (docs/decisions/own-address.md; not
  * baselines): the list with a Whombat set up at its own address (how it is doing, never its address), “Link a Whombat”
  * with the terms, then the code with its countdown and the account passkey beside it. Light and dark, 1440×900.
  * `OWN_SHOTS=<dir>` writes them.

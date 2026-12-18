@@ -410,7 +410,7 @@ describe('where the open route opens', () => {
     expect(openRelayRoute('wss://relay.example/elsewhere').socket).toBe(DEFAULT_OPEN_RELAY_URL);
   });
 
-  it('keeps only a relay on Whombat’s own relay hosts and standard port, whatever a box names (ORT-33)', () => {
+  it('keeps only a relay on Whombat’s own relay hosts and standard port, whatever a box names', () => {
     expect(openRelayUrlOf(DEFAULT_OPEN_RELAY_URL)).toBe(DEFAULT_OPEN_RELAY_URL);
     expect(openRelayUrlOf(WORKER)).toBe(WORKER);
     expect(openRelayUrlOf('wss://w2.eu.relay.whombat.com:443/v1/connect')).not.toBeNull();

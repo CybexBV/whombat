@@ -53,7 +53,7 @@ export function switcherRows(
     current: string;
     known: (device: string) => KnownAppliance | undefined;
     now?: number;
-    /** The list is the boxes this device knows (LNK-43): no last-seen from a directory, so each says whether it opens here. */
+    /** The list is the boxes this device knows: no last-seen from a directory, so each says whether it opens here. */
     local?: boolean;
     /** The language of the lines (English when none is given). */
     locale?: string | null;

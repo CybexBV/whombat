@@ -7,7 +7,7 @@
  * A member gets only the part of the move that is theirs: a sign-in passkey of their own at app.whombat.com. The
  * guided switch moves the Whombat's person's account, backup keys and backup checks, which a member doesn't have.
  */
-import type { PasskeySummary } from '@whombat/protocol/session';
+import { type PasskeySummary, UNIFIED_APP_MINOR } from '@whombat/protocol/session';
 import type { sessionOps } from '../session/managed-ops';
 import type { ControlApi, Passkey, YourKeyHint } from './control';
 import { classifyBoxPasskeys, computeMigrationSummary, type MigrationBackupState } from './passkey-migration';
@@ -84,6 +84,9 @@ function kitRef(k: BannerKitEnvelope) {
  * passkey at all there is offered one by “Use your passkey here too”, as anyone who joined there.
  */
 function memberBannerMode(f: PasskeyBannerFacts): PasskeyBannerMode | null {
+  // A Whombat not yet updated for app.whombat.com can't take a passkey made there: nothing to do from here yet.
+  if (f.protocolMinor != null && f.protocolMinor < UNIFIED_APP_MINOR)
+    return f.place === 'legacy' ? 'legacyMove' : null;
   const classified = f.mine ? classifyBoxPasskeys(f.mine) : null;
   if (f.place === 'legacy')
     return classified && classified.unified.length === 0 ? 'memberMove' : 'legacyMove';

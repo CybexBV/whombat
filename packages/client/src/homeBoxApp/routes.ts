@@ -379,7 +379,7 @@ export interface HomeOwnLinkTarget {
   ticket?: () => Promise<Ticket>;
   /**
    * The Home box's PeerId: the open route through Whombat's relay is tried first, unless its own address let the app in
-   * last (never with `claim`, which only its own address carries).
+   * last. With `claim`, the open route carries the secret only inside the encrypted channel, to a box on Home API 2.45.
    */
   peerId?: string | null;
   /** The relay for the open route; the default relay without one. */

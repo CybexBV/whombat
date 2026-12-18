@@ -1,5 +1,5 @@
 /**
- * Setting your passkey up here as a member of the Whombat (one-passkey.md OPK-19), in a browser the Whombat's person
+ * Setting your passkey up here as a member of the Whombat (docs/decisions/one-passkey.md), in a browser the Whombat's person
  * may share: nothing at control, no backups, and the list this browser keeps is used or replaced only when the box
  * names its passkey as the member's.
  */

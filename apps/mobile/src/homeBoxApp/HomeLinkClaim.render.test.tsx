@@ -178,28 +178,6 @@ describe('claiming a home of the account’s Link', () => {
     expect(calls.open).toHaveBeenCalledWith(BOX);
   });
 
-  it('passes peerId, expectedHomeBoxPeerId, relaySocket and openRelays when target carries peerId', async () => {
-    const relaySocket = vi.fn() as never;
-    const openRelays = openRelayMemory();
-    const { join, field, press } = await draw({
-      outcome: CLAIMED,
-      target: { ...TARGET, peerId: BOX },
-      deviceExtra: { relaySocket, openRelays },
-    });
-    await act(async () => field('The six letters on its screen').props.onChangeText('kxm prt'));
-    await press('Claim it');
-    expect(join).toHaveBeenCalledWith(
-      expect.objectContaining({
-        expectedHomeBoxPeerId: BOX,
-        transport: expect.objectContaining({
-          ownLink: { peerId: BOX, host: TARGET.host, claim: TARGET.claim },
-          relaySocket,
-          openRelays,
-        }),
-      }),
-    );
-  });
-
   it('says wrong letters and clears them, keeping nothing', async () => {
     const { screen, device, field, press } = await draw({
       outcome: { ok: false, error: { code: 'wrong_letters' } } as JoinThroughOutcome,

@@ -206,9 +206,11 @@ export function PasskeyRows({
     name: here.name,
     endpoint: here.endpoint,
     owner: !member,
-    linkedHere: pageRpId === HOSTED_APP_RP_ID && hasHere,
-    control: here.control ?? here.personalPasskeys,
-    hub: here.hub,
+    // A member links their passkey one Whombat at a time: on a shared browser the other Whombats here may be another
+    // person's.
+    linkedHere: !member && pageRpId === HOSTED_APP_RP_ID && hasHere,
+    control: member ? null : (here.control ?? here.personalPasskeys),
+    hub: member ? null : here.hub,
   });
   const missingNames = [
     ...everywhere.missing.map((m) => m.name ?? signInWords.unnamedWhombat),
@@ -372,7 +374,8 @@ export function YourPasskeySection({
 } = {}) {
   const { session, managed } = useAppServices();
   const onPage = usePersonalPasskeyPage();
-  const atAccount = Boolean(managed?.control && !managed.page);
+  // The account signed in at control may be another person's: a member keeps their passkey here.
+  const atAccount = Boolean(!member && managed?.control && !managed.page);
   const [list, setList] = useState<PasskeysList | null>(null);
   const load = useCallback(() => {
     if (atAccount) return;

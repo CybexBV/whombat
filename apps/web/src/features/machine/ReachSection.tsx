@@ -90,7 +90,12 @@ export function LinkRow({ reach, offerLink = true }: { reach: Reach; offerLink?:
   const [confirmOff, setConfirmOff] = useState(false);
   const { locale, T, C } = useReachWords();
   if (!link) return null;
-  const v = linkRowView(link, { offerLink, now, locale });
+  const v = linkRowView(link, {
+    offerLink,
+    now,
+    locale,
+    openFromAnywhere: reach.reach?.ownAddress?.reachable !== false,
+  });
   const t = T.link;
   const action =
     v.action === 'on' || v.action === 'newCode' ? (

@@ -262,7 +262,13 @@ export interface LinkRowView {
  */
 export function linkRowView(
   link: LinkSummary,
-  options: { offerLink: boolean; now?: number; locale?: string | null },
+  options: {
+    offerLink: boolean;
+    now?: number;
+    locale?: string | null;
+    /** False while Open from anywhere is off: the on-row then promises no reach from anywhere. */
+    openFromAnywhere?: boolean;
+  },
 ): LinkRowView {
   const t = reachText(options.locale).link;
   const { offerLink, locale } = options;
@@ -300,7 +306,7 @@ export function linkRowView(
     case 'on': {
       const trial = link.trialEndsAt && Date.parse(link.trialEndsAt) > now ? link.trialEndsAt : null;
       const lines = [
-        trial ? t.trial(day(trial, locale)) : t.onMeta,
+        trial ? t.trial(day(trial, locale)) : options.openFromAnywhere === false ? t.onMetaClosed : t.onMeta,
         offerLink && link.email ? t.account(link.email) : null,
       ].filter(Boolean);
       return {

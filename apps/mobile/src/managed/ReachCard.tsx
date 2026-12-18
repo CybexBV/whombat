@@ -111,7 +111,14 @@ export function ReachCard({
         <Card label={T.section}>{own}</Card>
       </View>
     ) : null;
-  const link = r.link ? linkRowView(r.link, { offerLink: OFFER_LINK, now, locale: rawLocale }) : null;
+  const link = r.link
+    ? linkRowView(r.link, {
+        offerLink: OFFER_LINK,
+        now,
+        locale: rawLocale,
+        openFromAnywhere: r.ownAddress?.reachable !== false,
+      })
+    : null;
   const open = openRowView(r, rawLocale);
   const tailscale = tailscaleRow ? tailscaleRowView(tailscaleOn.state ?? r.tailscale, rawLocale) : null;
   const confirmOff = () =>

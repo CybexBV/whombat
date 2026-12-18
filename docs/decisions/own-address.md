@@ -1,4 +1,4 @@
-# Own address per box (OWA-01…OWA-64)
+# Own address per box (OWA-01…OWA-62)
 
 Each Whombat serves its own page at its own address, `<name>.whombat.app` (boxes that haven't moved yet:
 `<label>.box.whombat.app`; DEV: `<label>.dev.whombat.app`), with TLS ending on the box. Phase 1: the address, the door, the certificate and its watch, the claim and link at the address,

@@ -122,6 +122,16 @@ describe('linkRowView', () => {
     // What Link gives is no price: the iPhone says it too.
     expect(ios.more).toBe(true);
     expect(linkRowView(link({ state: 'on' }), { offerLink: true, now: NOW }).more).toBe(false);
+    // With Open from anywhere off, the on-row doesn't promise reach from anywhere.
+    const open = linkRowView(link({ state: 'on' }), { offerLink: false, now: NOW, locale: 'en' }).meta;
+    const closed = linkRowView(link({ state: 'on' }), {
+      offerLink: false,
+      now: NOW,
+      locale: 'en',
+      openFromAnywhere: false,
+    }).meta;
+    expect(closed).not.toBe(open);
+    expect(closed).not.toMatch(/anywhere/i);
   });
 
   it('shows the code and where to type it while Link starts, never on the iPhone', () => {

@@ -1,5 +1,5 @@
 /** Pure banner mode & backup state decisions shared by web and mobile (`PasskeyMigrationBanner`). */
-import type { PasskeySummary } from '@whombat/protocol/session';
+import { type PasskeySummary, UNIFIED_APP_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { type BannerBackupStatus, bannerBackupState, passkeyBannerMode } from './passkey-banner';
 
@@ -73,6 +73,15 @@ describe('passkeyBannerMode', () => {
     expect(member('unified', [])).toBeNull();
     expect(member('unified', null)).toBeNull();
     expect(passkeyBannerMode({ place: 'unified', member: false, mine: null, backup: null })).toBeNull();
+  });
+
+  it('leaves a member alone on a Whombat that can’t take an app.whombat.com passkey yet', () => {
+    const older = pk({ id: 'old_1', rpId: 'whombat.app' });
+    const member = (place: 'legacy' | 'unified', protocolMinor: number) =>
+      passkeyBannerMode({ place, member: true, mine: [older], backup: null, protocolMinor });
+    expect(member('unified', UNIFIED_APP_MINOR - 1)).toBeNull();
+    expect(member('legacy', UNIFIED_APP_MINOR - 1)).toBe('legacyMove');
+    expect(member('unified', UNIFIED_APP_MINOR)).toBe('memberSetup');
   });
 
   it('returns setup when no passkeys exist anywhere on the unified app', () => {

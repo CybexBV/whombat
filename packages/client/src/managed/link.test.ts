@@ -625,7 +625,7 @@ describe('claiming a linked Whombat here', () => {
     });
     expect(linkedWhombatClaim(box({ host: null, claimUrl }))).toBeNull();
     expect(linkedWhombatClaim(box({ host: null, claimUrl, peerId: 'not-a-peer-id' }))).toBeNull();
-    // No claim link, one that isn't a box's, Link not running, or a Home box (its claim goes to its door).
+    // No claim link, one that isn't a box's, Link not running, or a Home box (its own claim flow takes the claim link).
     expect(linkedWhombatClaim(box({ host, peerId: PEER }))).toBeNull();
     expect(linkedWhombatClaim(box({ claimUrl: 'https://example.com/c/pqrtvw', peerId: PEER }))).toBeNull();
     expect(linkedWhombatClaim(box({ host, claimUrl, peerId: PEER, state: 'ended' }))).toBeNull();
@@ -709,7 +709,7 @@ describe('after linking, waiting for the Whombat’s own address', () => {
     });
     expect(out).toMatchObject({ claim: true, box: { peerId: PEER, host: null } });
     expect(answers).toHaveLength(0);
-    // A Home box's claim travels in its door's address: it waits for that as before.
+    // A Home box's own claim flow reads the claim link on its address: it waits for that as before.
     const home = { ...byPeer, kind: 'homebox' as const };
     expect(
       await pollLinkAddress({

@@ -1,5 +1,5 @@
 /**
- * A member's passkey rows in Sign-in and security on app.whombat.com (one-passkey.md OPK-19): the browser may be the
+ * A member's passkey rows in Sign-in and security on app.whombat.com: the browser may be the
  * Whombat's person's too, so the rows never read, bind or clear the account's passkey hint at control.
  */
 import { render, screen, waitFor } from '@testing-library/react';
@@ -11,7 +11,16 @@ import { PASSKEY_COPY } from '../../i18n/clientWords';
 
 const ME = 'acct_member';
 
-const ops = vi.hoisted(() => ({ passkeyRemove: vi.fn(async () => ({})) }));
+const ops = vi.hoisted(() => ({
+  passkeyRemove: vi.fn(async () => ({})),
+  // Never answers: the section's own rows stay out of these tests.
+  passkeysList: vi.fn(() => new Promise<never>(() => {})),
+}));
+const services = vi.hoisted(() => ({ value: null as null | Record<string, unknown> }));
+vi.mock('../../app/providers', async (original) => ({
+  ...(await original<typeof import('../../app/providers')>()),
+  useAppServices: () => services.value,
+}));
 vi.mock('@whombat/client/session', async (original) => {
   const real = await original<typeof import('@whombat/client/session')>();
   return { ...real, sessionOps: { ...real.sessionOps, ...ops } };
@@ -32,18 +41,22 @@ vi.mock('../../managed/personalPasskey', async (original) => ({
     };
   },
 }));
+const everywhere = vi.hoisted(() => ({ input: null as null | Record<string, unknown> }));
 vi.mock('../../managed/webLinkEverywhere', () => ({
-  useWebLinkEverywhere: () => ({
-    missing: [],
-    homes: [],
-    busy: false,
-    prompt: null,
-    said: null,
-    run: vi.fn(),
-  }),
+  useWebLinkEverywhere: (input: Record<string, unknown>) => {
+    everywhere.input = input;
+    return {
+      missing: [],
+      homes: [],
+      busy: false,
+      prompt: null,
+      said: null,
+      run: vi.fn(),
+    };
+  },
 }));
 
-const { PasskeyRows } = await import('./YourPasskeySection');
+const { PasskeyRows, YourPasskeySection } = await import('./YourPasskeySection');
 
 const session = {
   state: () => ({ status: 'open', info: { account: { id: ME } } }),
@@ -100,6 +113,8 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.restoreAllMocks();
   setup.input = null;
+  everywhere.input = null;
+  services.value = null;
 });
 
 describe('a member’s passkey rows', () => {
@@ -115,5 +130,20 @@ describe('a member’s passkey rows', () => {
     await waitFor(() => expect(ops.passkeyRemove).toHaveBeenCalledWith(session, 'cred_member'));
     expect(control.yourKey).not.toHaveBeenCalled();
     expect(control.clearYourKey).not.toHaveBeenCalled();
+  });
+
+  it('never link their passkey onto the other Whombats in this browser', () => {
+    rows(personsControl());
+    expect(everywhere.input).toMatchObject({ linkedHere: false, control: null, hub: null });
+  });
+
+  it('keep their rows here rather than the account signed in at control', () => {
+    services.value = { session, managed: { control: personsControl(), page: null } };
+    render(
+      <ToastProvider>
+        <YourPasskeySection member />
+      </ToastProvider>,
+    );
+    expect(ops.passkeysList).toHaveBeenCalledWith(session);
   });
 });
