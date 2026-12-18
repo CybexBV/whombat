@@ -5,14 +5,10 @@ import './src/polyfills';
 import './src/errors/start';
 import { registerRootComponent } from 'expo';
 import { App } from './src/App';
-import { startHomePresenceUpkeep } from './src/homePresence/runtime';
-import { defineHomePresenceTasks } from './src/homePresence/tasks';
-import { startShareCapture } from './src/navigation/ShareIntentBridge';
 
-// Shares from other apps (AP-715) are held from the start, before anyone is signed in.
-startShareCapture();
-// Who's home from the phone's location: a crossing can start the app without a screen, and the phone runs the task it
-// was given at once, so the task exists before anything else. The circles are watched again and what waits goes out.
-defineHomePresenceTasks();
-startHomePresenceUpkeep();
+// Each app starts only its own phone services (docs/decisions/product-apps.md). The product is fixed when the app is
+// built (`src/product.ts`): Expo writes it into this condition, so a release bundle holds only its own app's start.
+if (process.env.EXPO_PUBLIC_WHOMBAT_PRODUCT === 'home')
+  (require('./src/boot/home') as typeof import('./src/boot/home')).bootHome();
+else (require('./src/boot/whombat') as typeof import('./src/boot/whombat')).bootWhombat();
 registerRootComponent(App);

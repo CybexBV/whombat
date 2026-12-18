@@ -1,11 +1,13 @@
 /**
  * Links to a Whombat Home (docs/decisions/home.md): a Home box's pages (`whombat://homebox/<key>`, and `/settings`,
  * `/people`; the web's `/homebox/<key>`) and an owner's invite (`app.whombat.com/home/join#<box>.<code>[.<host>]`).
- * A Home box works on its own, so a link always opens its own pages, never a Whombat's: over the Whombat shown now when
- * there is one (it stays open under them, the last way in), else by themselves. A box opens by the phone's own ways to
- * it first, an invite straight at the Home box's own address or on the home network. Pure, so it is unit-tested.
+ * A Home box works on its own, so a link always opens its own pages, never a Whombat's. In the Home app they open its
+ * pages; the Whombat app has none and hands the link on (`homeForwardUrl`, docs/decisions/product-apps.md). A box opens
+ * by the phone's own ways to it first, an invite straight at the Home box's own address or on the home network. Pure,
+ * so it is unit-tested.
  */
 import { readHomeInviteLink } from '@whombat/client/home-box-app';
+import { appForLinkPath } from '@whombat/protocol';
 import type { HomeOnlyStart } from '../homeBoxApp/homeOnly';
 
 export type HomeBoxPage = 'home' | 'settings' | 'people';
@@ -163,4 +165,39 @@ export type HomeLinkWay =
 export function homeLinkWay(link: { home: HomeLink }, over: (start: HomeOnlyStart) => boolean): HomeLinkWay {
   const start = homeOnlyStartOf(link.home);
   return over(start) ? { way: 'over' } : { way: 'homeOnly', start };
+}
+
+/** Where Whombat Home starts on the hosted app (docs/decisions/product-apps.md). */
+const HOME_ENTRY = '/homebox';
+
+/**
+ * The address a Home link has on the hosted app, which the Whombat app hands on: Whombat Home opens it where it is
+ * installed (the address is one of its verified links), the browser elsewhere, and the Whombat app never does (it
+ * doesn't claim those paths). Null for a link that isn't Home's.
+ *
+ * - The hosted app's own Home address (`/homebox…`, `/home/join`, Home's sign-in callbacks), from one of `uiOrigins`:
+ *   unchanged, so whatever it carries stays where the sender put it (an invite or a sign-in token in the fragment,
+ *   which never reaches a server).
+ * - The app's own `whombat://` address for a Home box's page or an invite: the same page on the hosted app, the invite
+ *   back in the fragment. Any other `whombat://homebox…` or `whombat://home…` (a Whombat's old Home section): Home's
+ *   start, carrying nothing.
+ */
+export function homeForwardUrl(url: string, uiOrigins: readonly string[]): string | null {
+  const custom = /^whombat:\/\/(.*)$/.exec(url);
+  if (!custom) {
+    const m = /^(https?:\/\/[^/?#]+)(\/[^?#]*)?/.exec(url);
+    const origin = m?.[1]
+      ? uiOrigins.find((o) => o.replace(/\/+$/, '').toLowerCase() === m[1]?.toLowerCase())
+      : null;
+    if (!origin) return null;
+    return appForLinkPath(m?.[2] ?? '/') === 'home' ? url : null;
+  }
+  const ui = uiOrigins[0]?.replace(/\/+$/, '');
+  const { pathname } = partsOf(`/${custom[1] ?? ''}`);
+  if (!ui || !/^\/home(?:box)?(?:\/|$)/.test(pathname)) return null;
+  const link = homeLinkOf(url, uiOrigins)?.home;
+  if (!link) return `${ui}${HOME_ENTRY}`;
+  if (link.to === 'join') return `${ui}/home/join${link.invite ? `#${encodeURIComponent(link.invite)}` : ''}`;
+  // The box's key is letters, digits, `_` and `-` only (`BOX_KEY`): nothing to escape.
+  return `${ui}${homeLinkPath(link)}`;
 }
