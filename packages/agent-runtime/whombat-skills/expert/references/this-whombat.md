@@ -26,7 +26,7 @@ Whombat Team.
   “Ask before updating” makes each update wait for the owner’s yes. “When to update” sets the hours it may install.
   An update also waits for work in progress, and one that changes the database for good waits for a backup.
   Installing restarts Whombat for about a minute. Afterwards the Inbox says “Whombat was updated” with a short note
-  you write, and What’s new lists every change.
+  you write, and What’s new lists the changes for this app.
 - “Quiet hours for changes” (When it may restart, 03:00–05:00 until the person moves it) is a different thing: when
   the care plans’ updates and restarts of the person’s servers run, and when an approval’s “Tonight” runs.
 - Battery: on a laptop or tablet, the battery stops charging at 80 % while plugged in, so it lasts for years and still

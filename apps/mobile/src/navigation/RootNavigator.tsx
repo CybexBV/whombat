@@ -988,8 +988,9 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
           <Stack.Screen
             name="SettingsProfile"
             getComponent={() =>
-              (require('../settings/SettingsPages') as typeof import('../settings/SettingsPages'))
-                .SettingsProfileScreen
+              (
+                require('../settings/SettingsProfileScreen') as typeof import('../settings/SettingsProfileScreen')
+              ).SettingsProfileScreen
             }
           />
           {/* Settings → You → Prompts and a prompt being kept or changed (prompts-phone.md). */}

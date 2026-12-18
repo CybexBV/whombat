@@ -267,10 +267,6 @@ export const LazyLegalRoute = suspended(
 
 export const WhatsNewPage = suspended(
   lazy(() =>
-    Promise.all([import('../features/whatsNew/changelog'), import('../legal/LegalPage')]).then(
-      ([changelog, legal]) => ({
-        default: () => <legal.LegalPage text={changelog.WHATS_NEW_MARKDOWN} governing={false} />,
-      }),
-    ),
+    import('../features/whatsNew/WhatsNewPublicPage').then((m) => ({ default: m.WhatsNewPublicPage })),
   ),
 );

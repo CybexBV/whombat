@@ -78,7 +78,6 @@ let started: HomeStart | null = null;
  */
 export function startHomeProductApp(): HomeStart {
   if (started) return started;
-  // The phone's Home key, its homes and their saved start pages begin loading here too (`createMobileEnvironment`).
   const env = createMobileEnvironment();
   const storage = preloadedStorage(documentTextFile(HOME_APP_FILE));
   keepPhoneLastBoxIn(storage);

@@ -48,23 +48,13 @@ const WHOMBAT_CODE = [
 const WHOMBAT_SEPARATING = new Set<string>([
   'src/all/homes.tsx',
   'src/managed/AccountScreen.tsx',
-  'src/managed/CommunityApp.tsx',
-  'src/managed/ManageWhombats.tsx',
   'src/managed/MobilePersonalSignIn.ts',
   'src/managed/YourPasskey.tsx',
   'src/managed/YourPasskeyAccountRow.tsx',
   'src/managed/YourPasskeySignIn.tsx',
   'src/managed/migration/useMobilePasskeyMigration.ts',
   'src/screens/ThreadScreen.tsx',
-  'src/settings/WhombatsSheet.tsx',
-  'src/ui/whombatButton.tsx',
 ]);
-/**
- * The same for Whombat Home's files that still reach Whombat's code: the profile photo's picker, which Home's Account
- * screen reaches through the settings pages and a Home build leaves out.
- */
-const HOME_SEPARATING = new Set<string>(['src/settings/photo.ts']);
-
 const EXTENSIONS = [
   '.ts',
   '.tsx',
@@ -196,7 +186,7 @@ describe('each app loads only its own code', () => {
   });
 
   it('starts Whombat Home without Whombat’s modules or pages', () => {
-    const w = walk(['src/boot/home.tsx'], HOME_SEPARATING);
+    const w = walk(['src/boot/home.tsx'], new Set());
     expect(w.files.has('src/homePresence/tasks.ts')).toBe(true);
     expect(reached(w, WHOMBAT_CODE, workOnly)).toEqual([]);
   });
@@ -205,6 +195,5 @@ describe('each app loads only its own code', () => {
     const stale = (list: Set<string>, code: string[], natives: string[]) =>
       [...list].filter((file) => reached(walk([file], new Set()), code, natives).length === 0);
     expect(stale(WHOMBAT_SEPARATING, HOME_CODE, homeOnly)).toEqual([]);
-    expect(stale(HOME_SEPARATING, WHOMBAT_CODE, workOnly)).toEqual([]);
   });
 });

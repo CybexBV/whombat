@@ -3,7 +3,6 @@
  * reaches Whombat's pages or the phone services only Whombat has (sharing into the app, photos for Chat, voice typing),
  * which a Home build leaves out of the app (plugins/with-product-modules.cjs).
  */
-import type { ComponentType } from 'react';
 import { DEMO } from '../data/config';
 import type { ProductStart } from './start';
 
@@ -24,10 +23,8 @@ export function bootHome(): void {
  * everything the app shows, its sign-in and its newer-app prompt; taps on the Home widget do what the tile says beside it.
  */
 export function startHome(): ProductStart {
-  const { HomeProductApp, startHomeProductApp } = require('../homeBoxApp/HomeProductApp') as {
-    HomeProductApp: ComponentType;
-    startHomeProductApp(): unknown;
-  };
+  const { HomeProductApp, startHomeProductApp } =
+    require('../homeBoxApp/HomeProductApp') as typeof import('../homeBoxApp/HomeProductApp');
   if (!DEMO) {
     (require('../homeBoxApp/native') as typeof import('../homeBoxApp/native')).prewarmHomeDevice();
     startHomeProductApp();
