@@ -1220,7 +1220,7 @@ export const sessionOps = {
   /** Its address, certificate and certificate watch; null when it has none. */
   ownAddressStatus: (s: ApplianceSession, o?: CallOptions) =>
     run(s, 'ownAddress.status', {}, OwnAddressStatusOutput, o),
-  /** The owner's switch “Reach my Whombat's page from anywhere”. */
+  /** The owner's switch Open from anywhere (Network and access). */
   ownAddressReachSet: (s: ApplianceSession, on: boolean, o?: CallOptions) =>
     run(s, 'ownAddress.reach.set', OwnAddressReachSetInput.parse({ on }), OwnAddressReachSetOutput, o),
   /**

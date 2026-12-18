@@ -319,7 +319,7 @@ describe('the account’s list and its link code', () => {
     orgs: [{ orgId: 'org_burrowhq', name: 'Burrow HQ' }],
   };
 
-  it('shows a Whombat set up at its own address by name only, with nothing to open', () => {
+  it('shows a Whombat set up at its own address without its address, with nothing to open', () => {
     const noLink = {
       plan: {
         state: 'none' as const,
@@ -348,7 +348,7 @@ describe('the account’s list and its link code', () => {
     );
     const own = document.querySelector('[data-whombat="dev_4WNBX8QA"]') as HTMLElement;
     const other = document.querySelector('[data-whombat="dev_7KQ2M4XD"]') as HTMLElement;
-    expect(within(own).getByText(HOME_TEXT.elsewhere)).toBeTruthy();
+    expect(within(own).queryByText(/whombat\.app/)).toBeNull();
     expect(within(own).queryByRole('button')).toBeNull();
     expect(
       within(other).getByRole('button', { name: HOME_TEXT.device('browser').letInName('Studio') }),

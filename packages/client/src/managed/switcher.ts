@@ -53,7 +53,7 @@ export function switcherRows(
     current: string;
     known: (device: string) => KnownAppliance | undefined;
     now?: number;
-    /** The list is the boxes this device knows (LNK-43): no last-seen from a directory, so each says where it opens. */
+    /** The list is the boxes this device knows (LNK-43): no last-seen from a directory, so each says whether it opens here. */
     local?: boolean;
     /** The language of the lines (English when none is given). */
     locale?: string | null;
@@ -83,7 +83,7 @@ export function switcherRows(
               : a.lastSeenAt !== null
                 ? copy.appliances.offline(agoText(a.lastSeenAt, now, locale))
                 : copy.appliances.neverSeen;
-      // A Whombat this phone hasn't seen named yet says “Your Whombat” with its address, never its key.
+      // A Whombat this phone hasn't seen named yet says “Your Whombat”, never its key.
       const name = a.name ?? local?.name ?? a.device;
       return { device: a.device, name, here, online, setUp, meta, appliance: a };
     });

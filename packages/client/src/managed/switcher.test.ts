@@ -66,7 +66,7 @@ describe('switcherRows', () => {
     expect(by.get('dev_new')).toMatchObject({ name: 'dev_new', setUp: true });
   });
 
-  it('names a Whombat this phone knows by its address, never its key, until it says its name', () => {
+  it('names a Whombat this phone knows without its key or its address until it says its name', () => {
     const peer = `12D3KooW${'B'.repeat(44)}`;
     const work: KnownAppliance = {
       ...known(peer, true),
@@ -80,8 +80,8 @@ describe('switcherRows', () => {
       now: NOW,
     });
     const row = local.find((r) => r.device === peer);
-    expect(row?.name).not.toContain(peer);
-    expect(row?.meta).toBe('work.whombat.app');
+    expect(row?.name).toBe('Your Whombat');
+    expect(row?.meta).toBe('On this device');
   });
 });
 
