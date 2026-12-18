@@ -16,10 +16,10 @@ export const SYMBOL_SMALL_PATH =
   'M51.75 51a7.25 7.25 0 1 0 14.5 0a7.25 7.25 0 1 0 -14.5 0ZM113.4 42a6.6 6.6 0 1 0 13.2 0a6.6 6.6 0 1 0 -13.2 0Z' +
   'M77 67C76 60 83 57 97 56C112 55 119 57 119 64C120 76 112 82 101 83C87 84 78 77 77 67Z';
 const HOME =
-  'M16 61Q16 51 25 44L67 15Q80 6 93 15L105 23.3V17Q105 12 110 12H119Q124 12 124 17V36.4L135 44Q144 51 144 61V70C144 90 130 101 112 101C112 76 101 57 80 57C59 57 48 76 48 101C30 101 16 90 16 70Z';
+  'M16 61Q16 51 25 44L67 15Q80 6 93 15L105 23.3V17Q105 12 110 12H119Q124 12 124 17V36.4L135 44Q144 51 144 61V70C144 90 130 101 112 101H102V56H58V101H48C30 101 16 90 16 70Z';
 export const HOME_SYMBOL_PATH =
   HOME +
-  'M58 101C58 80 66 67 80 67C94 67 102 80 102 101ZM72 25h4q2 0 2 2v4q0 2 -2 2h-4q-2 0 -2 -2v-4q0 -2 2 -2ZM72 37h4q2 0 2 2v4q0 2 -2 2h-4q-2 0 -2 -2v-4q0 -2 2 -2ZM84 25h4q2 0 2 2v4q0 2 -2 2h-4q-2 0 -2 -2v-4q0 -2 2 -2ZM84 37h4q2 0 2 2v4q0 2 -2 2h-4q-2 0 -2 -2v-4q0 -2 2 -2ZM85 86a4 4 0 1 1 8 0a4 4 0 1 1 -8 0Z';
+  'M67 101V65H93V101ZM72 25h4q2 0 2 2v4q0 2 -2 2h-4q-2 0 -2 -2v-4q0 -2 2 -2ZM72 37h4q2 0 2 2v4q0 2 -2 2h-4q-2 0 -2 -2v-4q0 -2 2 -2ZM84 25h4q2 0 2 2v4q0 2 -2 2h-4q-2 0 -2 -2v-4q0 -2 2 -2ZM84 37h4q2 0 2 2v4q0 2 -2 2h-4q-2 0 -2 -2v-4q0 -2 2 -2ZM82.5 84a3.5 3.5 0 1 1 7 0a3.5 3.5 0 1 1 -7 0Z';
 export const HOME_SYMBOL_SMALL_PATH = `${HOME}M70 35a10 10 0 1 1 20 0a10 10 0 1 1 -20 0Z`;
 
 export function symbolPath(product: LogoProduct, small: boolean): string {
@@ -59,8 +59,10 @@ const el = (tag: LogoTag, attrs: LogoNode['attrs'] = {}, children: LogoNode[] = 
 export interface LogoOptions {
   product?: LogoProduct;
   variant?: LogoVariant;
-  /** Rendered height in px; decides the small symbol (≤ 32). */
+  /** Height in layout units. */
   height: number;
+  /** Screen pixels per layout unit. Only the choice of artwork depends on this. */
+  pixelRatio?: number;
   /** The one flat color (`brandColors.ink` / `.paper`, the `logo` theme token, or `currentColor`). */
   color: string;
 }
@@ -80,11 +82,17 @@ export function logoSize(
 export const isSmallSymbol = (height: number): boolean => height <= SMALL_SYMBOL_MAX;
 
 /** The symbol and outlined name, aligned to the same baseline in both products. */
-export function buildLogo({ product = 'whombat', variant = 'symbol', height, color }: LogoOptions): LogoNode {
+export function buildLogo({
+  product = 'whombat',
+  variant = 'symbol',
+  height,
+  pixelRatio = 1,
+  color,
+}: LogoOptions): LogoNode {
   const { width } = logoSize(variant, height, product);
   const mark = el('path', {
     transform: SYMBOL_TRANSFORM,
-    d: symbolPath(product, isSmallSymbol(height)),
+    d: symbolPath(product, isSmallSymbol(height * pixelRatio)),
     fillRule: 'evenodd',
     fill: color,
   });
