@@ -202,6 +202,26 @@ describe('Only the permitted view', () => {
 });
 
 describe('Review and feedback', () => {
+  it('lets a resident resume a current hold that Home cannot expire without trusted time', () => {
+    const t = LogicalTarget.parse(lamp);
+    const request = TargetRequest.parse({
+      ...CALL_EXAMPLES['targets.review'].input,
+      revision: t.revision,
+      choice: { kind: 'resume' },
+    });
+    const overdue = LogicalTarget.parse({
+      ...t,
+      hold: { ...t.hold, end: { kind: 'timer', at: new Date(now - 1000).toISOString() } },
+    });
+    expect(targetRequestFits(overdue, request, now)).toBe(false);
+    expect(targetRequestFits(overdue, request, now, 'untrusted')).toBe(true);
+    expect(targetRequestFits({ ...overdue, hold: null }, request, now, 'untrusted')).toBe(false);
+    expect(targetRequestFits(overdue, request, Date.parse(page.expires), 'untrusted')).toBe(false);
+    expect(
+      targetRequestFits(t, { ...request, choice: { kind: 'extend', seconds: 60 } }, now, 'untrusted'),
+    ).toBe(false);
+  });
+
   it('ties a change to the exact target and revision and distinguishes zero from an extension', () => {
     const t = LogicalTarget.parse(lamp);
     const choice = { ...CALL_EXAMPLES['targets.review'].input, revision: t.revision };

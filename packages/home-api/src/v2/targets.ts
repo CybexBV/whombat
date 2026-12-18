@@ -377,15 +377,22 @@ function targetIsCurrent(t: LogicalTarget, now: number) {
 }
 
 /** A local preflight only. The controller checks again at review, acceptance and dispatch. */
-export function targetRequestFits(t: LogicalTarget, request: TargetRequest, now: number): boolean {
+export function targetRequestFits(
+  t: LogicalTarget,
+  request: TargetRequest,
+  now: number,
+  clock: TargetClock = 'trusted',
+): boolean {
   if (!LogicalTarget.safeParse(t).success || !TargetRequest.safeParse(request).success) return false;
   if (!targetIsCurrent(t, now)) return false;
   if (t.target !== request.target || t.revision !== request.revision) return false;
   const choice = request.choice;
   if (choice.kind !== 'set') {
     const hold = t.hold;
-    if (!hold || hold.end.kind === 'unknown' || ('at' in hold.end && Date.parse(hold.end.at) <= now))
-      return false;
+    // While Home cannot judge the deadline, only an explicit Resume can end the pause.
+    if (!hold) return false;
+    if (clock === 'untrusted') return choice.kind === 'resume' && hold.resume;
+    if (hold.end.kind === 'unknown' || ('at' in hold.end && Date.parse(hold.end.at) <= now)) return false;
     if (choice.kind === 'resume') return hold.resume;
     return (
       hold.extend &&

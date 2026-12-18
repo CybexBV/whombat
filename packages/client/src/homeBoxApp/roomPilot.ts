@@ -628,7 +628,7 @@ function lightView(c: Ctx, t: LogicalTarget): RoomLightView {
   // While Good night's request for it waits or went unconfirmed, the light is only checked, never asked again.
   const nightOpen = (r?.status === 'pending' || r?.status === 'not_confirmed') && !offNow(c, t);
   const fits = (choice: TargetRequest['choice']) =>
-    c.current && !waiting && !nightOpen && targetRequestFits(t, preflight(t, choice), c.now);
+    c.current && !waiting && !nightOpen && targetRequestFits(t, preflight(t, choice), c.now, c.clock);
   const on = readingPower(t) === 'on';
   const canSet =
     power !== 'unknown' &&
@@ -1346,7 +1346,7 @@ export function roomChoiceFits(input: RoomPilotInput, request: TargetRequest): b
   if (!c.current) return false;
   const t = c.targets.find((x) => x.target === request.target);
   if (!t || (request.choice.kind === 'extend' && !extendable(c, t))) return false;
-  return targetRequestFits(t, request, c.now);
+  return targetRequestFits(t, request, c.now, c.clock);
 }
 
 export interface RoomReviewView {
