@@ -7,10 +7,18 @@ import type { PhoneSignInLink } from '@whombat/client/managed';
 import type { AppUrl } from '../managed/incoming';
 import { homeOnlyStartOf } from '../navigation/homeLinks';
 import type { PushTap } from '../navigation/routes';
+import type { HomeClaimTarget } from './homeLinkAccount';
 import type { HomeOnlyStart } from './homeOnly';
 
-/** What the Home app shows under any sign-in: its first screen, or one home's pages. */
-export type HomeView = { name: 'welcome' } | { name: 'homes'; start: HomeOnlyStart };
+/**
+ * What the Home app shows under any sign-in: its first screen, one home's pages, a Home box's code of eight letters
+ * going into the account's Link, or the claim of an unclaimed home in it.
+ */
+export type HomeView =
+  | { name: 'welcome' }
+  | { name: 'homes'; start: HomeOnlyStart }
+  | { name: 'code' }
+  | { name: 'claim'; target: HomeClaimTarget };
 
 export const WELCOME: HomeView = Object.freeze({ name: 'welcome' });
 

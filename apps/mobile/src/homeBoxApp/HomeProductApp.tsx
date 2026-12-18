@@ -3,11 +3,21 @@
  * build. A home works without Whombat and without an account: the app starts in the home used last (or the phone's
  * only home), else on its own first screen, which lists the phone's homes and adds one on this Wi-Fi or with an
  * invite. The person's Whombat account is optional, for Link and for the account page: signed in with the link control
- * mails to Home, the computer's sign-in code or your passkey, which lets this phone in at your homes only. Links and
+ * mails to Home, the computer's sign-in code or your passkey, which lets this phone in at your homes only. Signed in,
+ * the first screen lists the homes of the account's Whombat Link too: an unclaimed one is claimed at its own address,
+ * and a Home box's code of eight letters adds one to the account first; only Home boxes, never a Whombat. Links and
  * tapped notifications open a home's pages, from a cold start or while the app runs; Whombat's links open nothing
  * here. The pop-up for a newer app is Home's own. Presence and the widget's taps are App.tsx's.
  */
-import type { ControlApi, ControlSession, PhoneSignInLink, SyncStorage } from '@whombat/client/managed';
+import type { OwnHomeBox } from '@whombat/client/home-box-app';
+import {
+  type ControlApi,
+  type ControlSession,
+  linkAccountErrorText,
+  type PhoneSignInLink,
+  type SyncStorage,
+  whombatLinkText,
+} from '@whombat/client/managed';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, BackHandler, Linking } from 'react-native';
 import { WhombatLive } from '../../modules/whombat-live';
@@ -36,6 +46,8 @@ import { useHomePasskeySignIn } from '../managed/YourPasskeySignInHome';
 import { phoneNotifications } from '../push/phoneNotifications';
 import { initialNotificationUrl, onNotificationTap } from '../push/taps';
 import { pushAddress } from '../push/useElsewhere';
+import { HomeLinkClaim } from './HomeLinkClaim';
+import { HomeLinkCode } from './HomeLinkCode';
 import { HomeWelcome } from './HomeWelcome';
 import {
   firstHomeView,
@@ -45,9 +57,11 @@ import {
   homeAppUrlOf,
   WELCOME,
 } from './homeEntry';
+import { ownHomesFromLink, useHomeLinkAccount } from './homeLinkAccount';
 import type { HomeOnlyStart } from './homeOnly';
 import { nativeHomeDevice } from './native';
 import { holdHomePhoneTap, homeBoxOfPhoneTap } from './notify';
+import { holdPhoneHome, tidyPhoneHome } from './phoneHomes';
 
 /** Home's own file in the app's documents: the home used last and the app's update channel. */
 const HOME_APP_FILE = 'whombat-home.json';
@@ -156,6 +170,47 @@ export function HomeProductApp() {
     });
     return () => sub.remove();
   }, [env, askCloud]);
+
+  // The account's Link, while signed in: its homes join this phone's own on the first screen. Asked again whenever the
+  // first screen shows again and when the app comes back, so a home claimed or removed elsewhere shows as it is.
+  const account = cloud !== null && typeof cloud === 'object' ? cloud : null;
+  const link = useHomeLinkAccount(account ? env.control : null, account?.account.email ?? null);
+  const onWelcome = view.name === 'welcome';
+  const reloadLink = link.reload;
+  const wasWelcome = useRef(onWelcome);
+  useEffect(() => {
+    if (onWelcome && !wasWelcome.current) reloadLink();
+    wasWelcome.current = onWelcome;
+  }, [onWelcome, reloadLink]);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') reloadLink();
+    });
+    return () => sub.remove();
+  }, [reloadLink]);
+  // A home found by its address alone keeps its device id from now on, so it is still found after a rename.
+  const linkList = link.list;
+  useEffect(() => {
+    if (typeof linkList !== 'object') return;
+    const own = nativeHomeDevice().own;
+    for (const rec of ownHomesFromLink(own.list(), linkList.boxes)) own.put(rec);
+  }, [linkList]);
+  const locale = useRef(rawLocale);
+  locale.current = rawLocale;
+  const holdHome = useCallback((home: OwnHomeBox) => holdPhoneHome(home, () => locale.current), []);
+  const setLink = link.set;
+  const removeFromLink = useCallback(
+    async (device: string): Promise<string | null> => {
+      if (!env.control.linkRemove) return whombatLinkText(locale.current).errors.unavailable;
+      try {
+        setLink(await env.control.linkRemove(device));
+        return null;
+      } catch (e) {
+        return linkAccountErrorText(e, locale.current);
+      }
+    },
+    [env, setLink],
+  );
 
   /** A home's pages, from a link, a notification or the first screen; the sign-in in the way goes. */
   const open = useCallback((at: HomeOnlyStart) => {
@@ -298,6 +353,16 @@ export function HomeProductApp() {
     });
     return () => sub.remove();
   }, [signingIn]);
+  // … and from a Link code or a claim, to the first screen.
+  const linkStep = view.name === 'code' || view.name === 'claim';
+  useEffect(() => {
+    if (!linkStep || signingIn) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setView(toWelcome);
+      return true;
+    });
+    return () => sub.remove();
+  }, [linkStep, signingIn]);
 
   const passkey = useHomePasskeySignIn({ env, onOpenHome: (box) => open({ screen: 'box', box }) });
 
@@ -342,6 +407,26 @@ export function HomeProductApp() {
           {...(PASSKEYS && { onPasskey: passkey.run })}
         />
       );
+    if (view.name === 'code')
+      return (
+        <HomeLinkCode
+          control={signedIn ? env.control : null}
+          onSignIn={() => setSignIn({ email: false })}
+          onClaim={(target) => setView({ name: 'claim', target })}
+          onListed={() => setView(toWelcome)}
+          onBack={() => setView(toWelcome)}
+        />
+      );
+    if (view.name === 'claim')
+      return (
+        <HomeLinkClaim
+          key={view.target.device}
+          target={view.target}
+          defaultName={signedIn ? (cloud.account.name ?? '') : ''}
+          onOpen={(box) => open({ screen: 'box', box })}
+          onBack={() => setView(toWelcome)}
+        />
+      );
     if (view.name === 'homes')
       return (
         <HomeOnlyPages
@@ -356,8 +441,14 @@ export function HomeProductApp() {
         own={nativeHomeDevice().own}
         control={env.control}
         account={homeAccountLine(cloud)}
+        link={link.list}
+        holdHome={holdHome}
+        tidyHome={tidyPhoneHome}
         onOpen={(box, page) => open(page ? { screen: 'box', box, page } : { screen: 'box', box })}
         onAdd={() => open({ screen: 'add' })}
+        onCode={() => setView({ name: 'code' })}
+        onClaim={(target) => setView({ name: 'claim', target })}
+        onRemove={removeFromLink}
         onSignIn={() => setSignIn({ email: false })}
         onSignOut={() => void signOut()}
         onPasskey={PASSKEYS ? passkey.run : undefined}
