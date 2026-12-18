@@ -228,6 +228,8 @@ func TestRefusesAtTheLimit(t *testing.T) {
 		if ctx.Err() != nil {
 			t.Fatal("the slot never came back")
 		}
+		// The box frees the slot when it sees the first session close: give it a moment rather than spin.
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 
