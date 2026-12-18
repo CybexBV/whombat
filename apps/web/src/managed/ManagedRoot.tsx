@@ -18,6 +18,7 @@ import {
   ADD_DEVICE_PATH,
   type ApplianceRegistry,
   type ApplianceSummary,
+  type ControlApi,
   type ControlSession,
   computerSetupLinkTarget,
   createRegistry,
@@ -174,6 +175,22 @@ export function readVerifyFragment(
   const home = loc.pathname.replace(/\/+$/, '') === HOME_VERIFY_PATH ? readFragment(loc, 'home') : null;
   if (home) return { token: home.token, next: home.next === '/' ? HOME_ENTRY_PATH : home.next, app: 'home' };
   return readFragment(loc);
+}
+
+/**
+ * Emails the signed-out adding page's sign-in link, which comes back to the page with the code. Opened from Whombat Home
+ * (`?app=home`) it is Home's link: it signs in to Home only, and the page it comes back to is still Home's.
+ */
+export function requestAddLink(
+  control: Pick<ControlApi, 'requestSignInLink'>,
+  search: string,
+  email: string,
+  code: string | null,
+): Promise<void> {
+  const next = linkPagePath(code, linkHomeOf(search));
+  return openedFromHome(search)
+    ? control.requestSignInLink(email, withFromHome(next), undefined, { app: 'home' })
+    : control.requestSignInLink(email, next);
 }
 
 export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
@@ -588,12 +605,8 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     return (
       <LinkSignedOutScreen
         initialCode={linkCodeOf(url.search)}
-        onSend={(email, code) => {
-          const next = linkPagePath(code, linkHomeOf(url.search));
-          return fromHome
-            ? env.control.requestSignInLink(email, withFromHome(next), undefined, { app: 'home' })
-            : env.control.requestSignInLink(email, next);
-        }}
+        onSend={(email, code) => requestAddLink(env.control, url.search, email, code)}
+        {...(fromHome && { product: 'home' as const })}
       />
     );
   if (!cloud) {
