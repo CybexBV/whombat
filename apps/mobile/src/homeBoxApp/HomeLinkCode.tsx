@@ -3,10 +3,11 @@
  * (docs/decisions/home.md, docs/decisions/product-apps.md): the code is looked up, the screen says what one
  * more box adds and asks for the Subscription Terms when control does, and “Add it” puts the Home box in the account.
  * Then it waits for the Home box's own address and claim link, and the claim takes the six letters on its screen
- * (`HomeLinkClaim.tsx`). Only Home boxes: a Whombat's code is the Whombat app's. It needs the account, so a phone signed
- * out is asked to sign in first; the iPhone sells nothing, so there it says where the code goes instead.
+ * (`HomeLinkClaim.tsx`). Only Home boxes: a Whombat's code is the Whombat app's. It needs the account, so an Android
+ * phone signed out is asked to sign in first. The iPhone takes no code at all, signed in or not, as it sells nothing, and
+ * neither does an older control: there the screen names Home's own Add a home page on the web, which takes it.
  */
-import { homeBoxAppWords } from '@whombat/client/home-box-app';
+import { HOME_BOX_PATH, homeBoxAppWords } from '@whombat/client/home-box-app';
 import {
   addText,
   type ControlApi,
@@ -34,6 +35,13 @@ import {
   lookupIsHome,
   waitForHomeClaim,
 } from './homeLinkAccount';
+
+/**
+ * Home's own Add a home page on the hosted app (`app.whombat.com/homebox/add`), where a code goes when this phone can't
+ * take it. Only named, never a button: on the iPhone a link there would lead to buying Link, and on Android the Home
+ * app opens `/homebox` links itself.
+ */
+const ADD_PAGE = `${(UI_ORIGINS[0] ?? 'https://app.whombat.com').replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')}${HOME_BOX_PATH}/add`;
 
 type Stage =
   | { stage: 'code' }
@@ -87,17 +95,22 @@ export function HomeLinkCode({
   const confirm = control?.linkConfirm?.bind(control);
   const load = control?.linkAccount?.bind(control);
 
-  if (!control || !offerLink || !lookup || !confirm || !load)
+  // Android signed out: the account first, then the code goes in here.
+  if (!control && offerLink)
     return (
       <Frame title={t('homeLink.title')} sub={t('homeLink.sub')} back={back}>
-        {!control ? (
-          <>
-            <Note text={t('homeLink.signInFirst')} />
-            <Button label={t('homeLink.signIn')} size="lg" onPress={onSignIn} />
-          </>
-        ) : (
-          // The iPhone sells nothing (and an older control can't add a code): where the code goes instead.
-          <Note text={t('homeLink.where')} />
+        <Note text={t('homeLink.signInFirst')} />
+        <Button label={t('homeLink.signIn')} size="lg" onPress={onSignIn} />
+      </Frame>
+    );
+  // The iPhone, signed in or not, and an older control: the code goes in on Home's page on the web. Signing in here
+  // still matters, as the home then shows under the account's homes.
+  if (!control || !offerLink || !lookup || !confirm || !load)
+    return (
+      <Frame title={t('homeLink.title')} sub={t('homeLink.subElsewhere', { page: ADD_PAGE })} back={back}>
+        <Note text={t(control ? 'homeLink.where' : 'homeLink.whereSignIn')} />
+        {control ? null : (
+          <Button label={t('homeLink.signIn')} variant="secondary" size="lg" onPress={onSignIn} />
         )}
       </Frame>
     );

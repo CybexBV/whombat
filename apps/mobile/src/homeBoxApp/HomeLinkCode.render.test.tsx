@@ -1,12 +1,14 @@
 /**
- * A Home box's code of eight letters in Whombat Home's own app: signed out, it asks for the account first; on the
- * iPhone it says where the code goes; a Whombat's code stays the Whombat app's; a Home box's code goes into the account
- * once the Subscription Terms are ticked, and the claim follows with its claim link. In English and Dutch.
+ * A Home box's code of eight letters in Whombat Home's own app: on Android signed out, it asks for the account first; on
+ * the iPhone, signed in or not, and with an older control, it names Home's own Add a home page on the web and takes no
+ * code; a Whombat's code stays the Whombat app's; a Home box's code goes into the account once the Subscription Terms
+ * are ticked, and the claim follows with its claim link. In English and Dutch.
  */
 
 import type { ControlApi, LinkAccount, LinkedBox, LinkLookup } from '@whombat/client/managed';
 import { act } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
+import { HOME_LINK_EN, HOME_LINK_NL } from '../i18n/messages/homeLink';
 import { renderOnPhone } from '../test/render';
 import { HomeLinkCode } from './HomeLinkCode';
 
@@ -18,6 +20,8 @@ vi.mock('../ui/keyboard', () => ({
 }));
 
 const HOST = 'maple-otter-river.whombat.app';
+/** Home's own Add a home page on the hosted app, as this build names it. */
+const ADD_PAGE = 'app.whombat.com/homebox/add';
 
 const lookupOf = (over: Partial<LinkLookup> = {}): LinkLookup => ({
   code: 'ABCD-EFGH',
@@ -61,7 +65,7 @@ function controlWith(lookup: LinkLookup) {
 }
 
 async function draw(input: {
-  control: ReturnType<typeof controlWith> | null;
+  control: Pick<ControlApi, 'linkLookup' | 'linkConfirm' | 'linkAccount'> | null;
   offerLink?: boolean;
   locale?: string;
 }) {
@@ -99,20 +103,47 @@ async function draw(input: {
 }
 
 describe('a Home box’s code of eight letters', () => {
-  it('asks a phone that isn’t signed in to sign in first', async () => {
+  it('asks an Android phone that isn’t signed in to sign in first, then takes the code here', async () => {
     const { screen, calls, press } = await draw({ control: null });
-    expect(screen.texts().join('\n')).toContain('Sign in with your Whombat account first');
+    const texts = screen.texts().join('\n');
+    expect(texts).toContain(HOME_LINK_EN['homeLink.sub']);
+    expect(texts).toContain(HOME_LINK_EN['homeLink.signInFirst']);
+    expect(texts).not.toContain(ADD_PAGE);
     expect(screen.all('TextInput')).toHaveLength(0);
     await press('Sign in');
     expect(calls.signIn).toHaveBeenCalledOnce();
   });
 
-  it('says on the iPhone where the code goes, and sells nothing', async () => {
+  it('names Home’s page on the web on an iPhone that isn’t signed in, and never asks for the code here', async () => {
+    const { screen, calls, press } = await draw({ control: null, offerLink: false });
+    const texts = screen.texts().join('\n');
+    expect(texts).toContain(ADD_PAGE);
+    expect(texts).not.toContain(HOME_LINK_EN['homeLink.sub']);
+    expect(texts).not.toContain(HOME_LINK_EN['homeLink.signInFirst']);
+    expect(screen.all('TextInput')).toHaveLength(0);
+    // Signing in still shows the home under the account's homes once the page has added it.
+    await press('Sign in');
+    expect(calls.signIn).toHaveBeenCalledOnce();
+  });
+
+  it('names Home’s page on the web on a signed-in iPhone, and sells nothing', async () => {
     const control = controlWith(lookupOf());
     const { screen } = await draw({ control, offerLink: false });
-    expect(screen.texts().join('\n')).toContain('app.whombat.com/add');
+    const texts = screen.texts().join('\n');
+    expect(texts).toContain(ADD_PAGE);
+    expect(texts).not.toContain(HOME_LINK_EN['homeLink.sub']);
     expect(screen.all('TextInput')).toHaveLength(0);
+    // Only the way back: nothing to sign up or buy, and no link to the page.
+    expect(screen.buttons()).toHaveLength(1);
+    expect(screen.all('Pressable').filter((n) => n.props.accessibilityRole === 'link')).toHaveLength(0);
     expect(control.linkLookup).not.toHaveBeenCalled();
+  });
+
+  it('names Home’s page on the web when the account’s control can’t add a code', async () => {
+    const { linkAccount } = controlWith(lookupOf());
+    const { screen } = await draw({ control: { linkAccount } as unknown as Pick<ControlApi, 'linkAccount'> });
+    expect(screen.texts().join('\n')).toContain(ADD_PAGE);
+    expect(screen.all('TextInput')).toHaveLength(0);
   });
 
   it('leaves a Whombat’s code to the Whombat app', async () => {
@@ -149,10 +180,18 @@ describe('a Home box’s code of eight letters', () => {
     expect(calls.claim).toHaveBeenCalledWith({ device: 'wb-home-new', host: HOST, claim: 'kxmprt' });
   });
 
-  it('speaks Dutch', async () => {
-    const { screen } = await draw({ control: null, locale: 'nl' });
-    const texts = screen.texts().join('\n');
-    expect(texts).toContain('Je Home-box aan Link toevoegen');
-    expect(texts).toContain('Log eerst in');
+  it('speaks Dutch on Android and on the iPhone', async () => {
+    const android = (await draw({ control: null, locale: 'nl' })).screen.texts().join('\n');
+    expect(android).toContain(HOME_LINK_NL['homeLink.title']);
+    expect(android).toContain(HOME_LINK_NL['homeLink.signInFirst']);
+    const iphone = (await draw({ control: null, offerLink: false, locale: 'nl' })).screen.texts().join('\n');
+    expect(iphone).toContain(ADD_PAGE);
+    expect(iphone).toContain(HOME_LINK_NL['homeLink.whereSignIn']);
+    expect(iphone).not.toContain(HOME_LINK_NL['homeLink.sub']);
+    const signedIn = (await draw({ control: controlWith(lookupOf()), offerLink: false, locale: 'nl' })).screen
+      .texts()
+      .join('\n');
+    expect(signedIn).toContain(ADD_PAGE);
+    expect(signedIn).toContain(HOME_LINK_NL['homeLink.where']);
   });
 });
