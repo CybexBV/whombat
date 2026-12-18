@@ -15,7 +15,9 @@ logos, app icons and wordmarks. See [the brand decisions](../decisions/brand.md)
 Each is a separate install. The Expo project builds Whombat (`com.whombat.mobile`) by default and Whombat Home
 (`com.whombat.home`) with `EXPO_PUBLIC_WHOMBAT_PRODUCT=home`. Home has its own version in `home-version.json`.
 Each app owns its local keys, sign-in callbacks, last selection, push registrations, widgets and Android update
-channel. Whombat handles shares. Home owns presence, phone sensors and local home discovery. Each product verifies
+channel. The web offers the Production APK. If Home has none, it checks Home’s Beta channel and labels that
+download as Beta. This choice leaves automatic updates alone. Whombat handles shares. Home owns presence, phone sensors
+and local home discovery. Each product verifies
 the entire signed passkey list and limits enrolment to its own boxes. Adding an installation leaves other entries intact.
 Whombat clears the cached list when its signed-in account leaves the phone. It compares the saved account with
 the incoming session before showing the Inbox. Home keeps its local access when the Link account signs out.

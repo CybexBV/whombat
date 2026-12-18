@@ -77,6 +77,7 @@ made-up names; record a failure without personal data (no invite links, passkeys
 
 | Check | Evidence |
 |---|---|
+| Android downloads | Open `/mobile?app=home` with only Home Beta available. The link says Beta and downloads Home. As soon as Home has a Production APK, the page offers that file. Whombat’s page always offers only Whombat on Production. |
 | Installation | Android and iPhone: a fresh install and an update in place of each app; each app alone and both, in either order; one removed and installed again. Each app updates on its own channel and never installs the other's package. |
 | Identity | Owner, admin and member: signing in to Whombat Home with an existing passkey keeps the same person, role, dashboards and favourites; an invite for an existing person does too; the letters let in only someone new. An expired invite, a way in removed midway and a full list of ways in say what to do. The old Whombat app's way in stays on the home until its person removes it. |
 | Routing | Email sign-in, the phone sign-in QR code, an invite, a claim, a dashboard and a wall screen link, a push, the widget, a copied link and Back each open the right app, or the browser when it isn't installed. A link for the other app, an old link and a used one fail safely. |

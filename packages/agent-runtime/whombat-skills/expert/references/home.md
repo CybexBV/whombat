@@ -415,7 +415,9 @@ the combined installer with `--keep-guests`.
 - Whombat Home is its own phone app, for Android and iPhone, beside the Whombat app. It needs no Whombat, no assistant
   and no account: at home it reaches the Home box on the Wi-Fi, also without the internet. Away from home it needs the
   Home box's own Link. The download page, app.whombat.com/mobile (for Home app.whombat.com/mobile?app=home), says how
-  to get each app; the Android app updates itself, from its own channel: Beta when one of the person's homes is on Beta.
+  to get each app. If Home has no Production download yet, the page can offer a Beta version. Explain that it’s a
+  test version and the person can also use the web. The Android app checks for updates on its own channel. It follows
+  Beta when one of the person’s homes is on Beta.
 - Until the iPhone app is out, an iPhone opens app.whombat.com/homebox in Safari and adds it to the Home Screen. Setting
   up a home without Link, joining with the letters, the owner's recovery code and “Use this phone's location” need the
   app, so for now they work only on Android.
