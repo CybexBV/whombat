@@ -11,7 +11,7 @@ import { View } from 'react-native';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
-import { ChevronRight, House, Plus } from '../ui/icons';
+import { ChevronRight, Plus } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
 import { WhombatLogo } from '../ui/WhombatLogo';
 import { useHomeTint } from './parts';
@@ -133,10 +133,10 @@ export function AddBoxOption({
           borderRadius: theme.radii.button,
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: home ? tint.fill : theme.colors.sf2,
+          backgroundColor: home ? tint : theme.colors.sf2,
         }}
       >
-        {home ? <House size={18} color={tint.glyph} strokeWidth={2} /> : <WhombatLogo height={18} />}
+        <WhombatLogo product={home ? 'home' : 'whombat'} height={18} />
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
         <Text size={15.5} weight={600}>

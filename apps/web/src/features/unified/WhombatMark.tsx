@@ -1,4 +1,5 @@
 import { WhombatAvatar } from '@whombat/avatars/react';
+import { WhombatLogo } from '@whombat/brand/logo';
 import {
   unifiedWords,
   type WhombatHealthTone,
@@ -6,7 +7,7 @@ import {
   whombatLetter,
 } from '@whombat/client/unified';
 import { type AgentLook, agentLookCharacter, type BurrowAccent, DEFAULT_AGENT_LOOK } from '@whombat/core';
-import { House, Layers } from 'lucide-react';
+import { Layers } from 'lucide-react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
@@ -98,7 +99,7 @@ export function WhombatMark({
       {all ? (
         <Icon icon={Layers} size={small ? 13 : large ? 20 : 16} />
       ) : home ? (
-        <Icon icon={House} size={small ? 13 : large ? 20 : 16} />
+        <WhombatLogo product="home" height={small ? 11 : large ? 22 : 15} />
       ) : (
         whombatLetter(name)
       )}

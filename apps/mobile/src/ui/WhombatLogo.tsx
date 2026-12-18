@@ -1,6 +1,6 @@
 /** The Whombat logo for React Native: `@whombat/brand`'s node tree drawn with react-native-svg. */
-import { buildLogo, type LogoNode, type LogoTag, type LogoVariant } from '@whombat/brand';
-import { type ComponentType, createElement, memo, type ReactElement, useId, useMemo } from 'react';
+import { buildLogo, type LogoNode, type LogoProduct, type LogoTag, type LogoVariant } from '@whombat/brand';
+import { type ComponentType, createElement, memo, type ReactElement, useMemo } from 'react';
 import Svg, { Circle, G, Mask, Path, Rect } from 'react-native-svg';
 import { useTheme } from '../theme/theme';
 
@@ -20,7 +20,8 @@ function render(node: LogoNode, rootProps: Record<string, unknown>, key?: number
 }
 
 export interface WhombatLogoProps {
-  /** `symbol` (the face, default) or `lockup` (face + wordmark). */
+  product?: LogoProduct;
+  /** `symbol` (default) or `lockup` (symbol + wordmark). */
   variant?: LogoVariant;
   /** Height in dp; the small symbol is drawn at 32 and below. */
   height: number;
@@ -30,17 +31,17 @@ export interface WhombatLogoProps {
 
 /** One flat color, the theme's `logo` (burrow ink on light, paper on dark). */
 export const WhombatLogo = memo(function WhombatLogo({
+  product = 'whombat',
   variant = 'symbol',
   height,
   label,
 }: WhombatLogoProps) {
   const theme = useTheme();
-  const id = useId().replace(/[^A-Za-z0-9_-]/g, '');
   return useMemo(() => {
-    const tree = buildLogo({ variant, height, color: theme.colors.logo, idPrefix: `wl${id}` });
+    const tree = buildLogo({ product, variant, height, color: theme.colors.logo });
     const a11y = label
       ? { accessible: true, accessibilityRole: 'image', accessibilityLabel: label }
       : { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' };
     return render(tree, a11y);
-  }, [variant, height, label, theme.colors.logo, id]);
+  }, [product, variant, height, label, theme.colors.logo]);
 });

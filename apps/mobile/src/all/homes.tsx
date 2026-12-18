@@ -34,6 +34,7 @@ import {
   homeIssueRows,
   homeWebUrl,
 } from './homeIssues';
+import { WhombatLogo } from '../ui/WhombatLogo';
 
 const IDLE: HomeCheck = { state: 'idle' };
 
@@ -399,7 +400,7 @@ export function HomeInboxRowItem({ row, first }: { row: HomeInboxRow; first: boo
         ) : null}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 }}>
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <House size={11} color={theme.colors.mut} strokeWidth={2} />
+            <WhombatLogo product="home" height={10} />
           </View>
           <Text size={11.5} mono color={theme.colors.mut} numberOfLines={1} style={{ flexShrink: 1 }}>
             {row.home}

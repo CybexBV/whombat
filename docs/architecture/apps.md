@@ -2,6 +2,13 @@
 
 Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 
+## Product logos
+
+The shared web and phone app uses the wombat face. Whombat Home uses the house on its dashboards,
+box entries, browser tab, widgets and supported notification icons. Both come from
+[`@whombat/brand`](../../packages/brand/README.md). The public `/brand` page offers both sets of
+logos, app icons and wordmarks. See [the brand decisions](../decisions/brand.md).
+
 ## Clients (`apps/web`, `apps/mobile`, `packages/client`)
 
 [Whombat and Whombat Home](../decisions/product-apps.md) share a Link account, personal passkey and libraries.

@@ -34,28 +34,28 @@ const LOGOS: {
   {
     name: 'Horizontal logo',
     use: 'The primary logo.',
-    stem: 'whombat-logo-horizontal',
+    stem: 'logo-horizontal',
     png: 2000,
     height: 56,
   },
   {
     name: 'Stacked logo',
     use: 'Square and centred formats.',
-    stem: 'whombat-logo-stacked',
+    stem: 'logo-stacked',
     png: 1200,
     height: 112,
   },
-  { name: 'Symbol', use: 'Icon only, 48 px and up.', stem: 'whombat-symbol', png: 1024, height: 88 },
+  { name: 'Symbol', use: 'Icon only, above 32 px.', stem: 'symbol', png: 1024, height: 88 },
   {
     name: 'Small symbol',
-    use: 'Icon only, 32 px and below: larger eyes and nose, no mouth or inner ears.',
-    stem: 'whombat-symbol-small',
+    use: 'Simplified for 32 px and below.',
+    stem: 'symbol-small',
     height: 32,
   },
   {
     name: 'Wordmark',
     use: 'When the symbol is already on screen.',
-    stem: 'whombat-wordmark',
+    stem: 'wordmark',
     png: 2000,
     height: 44,
   },
@@ -70,7 +70,7 @@ const COLORS: { name: string; key: keyof typeof brandColors; use: string }[] = [
 ];
 
 const TILES: { name: string; tone: 'ink' | 'cocoa' | 'paper'; note: string }[] = [
-  { name: 'Ink', tone: 'ink', note: 'Whombat’s app icon: iOS, Android and the web.' },
+  { name: 'Ink', tone: 'ink', note: 'Paper on burrow ink.' },
   { name: 'Cocoa', tone: 'cocoa', note: 'Alternate tile.' },
   { name: 'Paper', tone: 'paper', note: 'Alternate tile.' },
 ];
@@ -79,7 +79,7 @@ const SMALL_SIZES = [16, 20, 24, 32];
 const LARGE_SIZES = [48, 64, 96];
 
 const RULES = [
-  'Clear space: the height of one ear on every side.',
+  'Clear space: a quarter of the symbol’s height on every side.',
   'Minimum size: symbol 16 px, horizontal logo 20 px tall.',
   'Switch to the small symbol at 32 px and below.',
   'One flat color only. Never recolor with agent accents, stretch, rotate or add effects.',
@@ -94,6 +94,7 @@ const HTML_SNIPPET = `<link rel="icon" href="/favicon.ico" sizes="any">
 const CODE_SNIPPET = `import { WhombatLogo } from '@whombat/brand/react';
 
 <WhombatLogo height={16} />                                   // symbol; ≤ 32 px draws the small symbol
+<WhombatLogo product="home" height={24} />
 <WhombatLogo variant="lockup" height={24} label="Whombat" />  // horizontal logo
 
 // Regenerate every web and mobile icon from the package:
@@ -141,6 +142,11 @@ function CodeBlock({ code, copied }: { code: string; copied: string }) {
   );
 }
 
+const products = [
+  { id: 'whombat', name: 'Whombat', stem: 'whombat' },
+  { id: 'home', name: 'Whombat Home', stem: 'whombat-home' },
+] as const;
+
 export function BrandPage() {
   return (
     <div className={styles.page}>
@@ -152,55 +158,64 @@ export function BrandPage() {
       <main className={styles.main}>
         <div className={styles.intro}>
           <span className={styles.kicker}>BRAND</span>
-          <h1 className={styles.title}>The Whombat logo</h1>
+          <h1 className={styles.title}>Whombat and Whombat Home</h1>
           <p className={styles.sub}>
-            A full-face symbol and a Bricolage Grotesque wordmark, in one flat color: burrow ink on light
-            grounds, paper on dark ones. Every file below is the logo package as delivered.
+            The wombat’s muzzle and the doorway share a curve. Both logos use Bricolage Grotesque, with burrow
+            ink on light backgrounds and paper on dark ones.
           </p>
         </div>
 
-        <Section title="Logo" sub="Transparent masters: -ink for light backgrounds, -paper for dark ones.">
-          <div className={styles.logos}>
-            {LOGOS.map((logo) => (
-              <article key={logo.stem} className={styles.card}>
-                <div className={styles.grounds}>
-                  {(['ink', 'paper'] as const).map((tone) => (
-                    <div
-                      key={tone}
-                      className={styles.ground}
-                      style={{ background: tone === 'ink' ? brandColors.paper : brandColors.night }}
-                    >
-                      <img
-                        src={brandAsset(`svg/${logo.stem}-${tone}.svg`)}
-                        alt={`${logo.name}, ${tone}`}
-                        style={{ height: logo.height }}
+        {products.map(({ id, name, stem: prefix }) => (
+          <Section
+            key={id}
+            title={name}
+            sub="Transparent masters: -ink for light backgrounds, -paper for dark ones."
+          >
+            <div className={styles.logos}>
+              {LOGOS.map((logo) => {
+                const stem = `${prefix}-${logo.stem}`;
+                return (
+                  <article key={stem} className={styles.card}>
+                    <div className={styles.grounds}>
+                      {(['ink', 'paper'] as const).map((tone) => (
+                        <div
+                          key={tone}
+                          className={styles.ground}
+                          style={{ background: tone === 'ink' ? brandColors.paper : brandColors.night }}
+                        >
+                          <img
+                            src={brandAsset(`svg/${stem}-${tone}.svg`)}
+                            alt={`${name} ${logo.name}, ${tone}`}
+                            style={{ height: logo.height }}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    <div className={styles.cardBody}>
+                      <div>
+                        <h3 className={styles.cardTitle}>{logo.name}</h3>
+                        <p className={styles.cardNote}>{logo.use}</p>
+                      </div>
+                      <Downloads
+                        items={(['ink', 'paper'] as const).flatMap((tone) => [
+                          { label: `SVG · ${tone}`, path: `svg/${stem}-${tone}.svg` },
+                          ...(logo.png
+                            ? [
+                                {
+                                  label: `PNG ${logo.png} · ${tone}`,
+                                  path: `png/${stem}-${tone}-${logo.png}.png`,
+                                },
+                              ]
+                            : []),
+                        ])}
                       />
                     </div>
-                  ))}
-                </div>
-                <div className={styles.cardBody}>
-                  <div>
-                    <h3 className={styles.cardTitle}>{logo.name}</h3>
-                    <p className={styles.cardNote}>{logo.use}</p>
-                  </div>
-                  <Downloads
-                    items={(['ink', 'paper'] as const).flatMap((tone) => [
-                      { label: `SVG · ${tone}`, path: `svg/${logo.stem}-${tone}.svg` },
-                      ...(logo.png
-                        ? [
-                            {
-                              label: `PNG ${logo.png} · ${tone}`,
-                              path: `png/${logo.stem}-${tone}-${logo.png}.png`,
-                            },
-                          ]
-                        : []),
-                    ])}
-                  />
-                </div>
-              </article>
-            ))}
-          </div>
-        </Section>
+                  </article>
+                );
+              })}
+            </div>
+          </Section>
+        ))}
 
         <Section
           title="Colors"
@@ -225,22 +240,21 @@ export function BrandPage() {
           </div>
         </Section>
 
-        <Section
-          title="Sizes"
-          sub="The symbol at 32 px and below is the small symbol; from 48 px the full face."
-        >
-          <div className={styles.sizes}>
-            {[...SMALL_SIZES, ...LARGE_SIZES].map((size) => (
-              <figure key={size} className={styles.size}>
-                <div className={styles.sizeBox}>
-                  <WhombatLogo height={size} />
-                </div>
-                <figcaption className={styles.sizeLabel}>
-                  {size} px{size <= 32 ? ' · small' : ''}
-                </figcaption>
-              </figure>
-            ))}
-          </div>
+        <Section title="Sizes" sub="The small symbols appear at 32 px and below.">
+          {products.map(({ id, name }) => (
+            <section key={id} aria-label={name} className={styles.sizes}>
+              {[...SMALL_SIZES, ...LARGE_SIZES].map((size) => (
+                <figure key={size} className={styles.size}>
+                  <div className={styles.sizeBox}>
+                    <WhombatLogo product={id} height={size} />
+                  </div>
+                  <figcaption className={styles.sizeLabel}>
+                    {size} px{size <= 32 ? ' · small' : ''}
+                  </figcaption>
+                </figure>
+              ))}
+            </section>
+          ))}
         </Section>
 
         <Section
@@ -248,27 +262,31 @@ export function BrandPage() {
           sub="Full-bleed square tiles; stores apply their own corner mask. The rounded SVGs are for previews and decks."
         >
           <div className={styles.tiles}>
-            {TILES.map((t) => (
-              <article key={t.tone} className={styles.tile}>
-                <img
-                  className={styles.tileImage}
-                  src={brandAsset(`app-icon/whombat-app-icon-${t.tone}-rounded.svg`)}
-                  alt={`${t.name} app icon`}
-                />
-                <div>
-                  <h3 className={styles.cardTitle}>{t.name}</h3>
-                  <p className={styles.cardNote}>{t.note}</p>
-                </div>
-                <Downloads
-                  items={[
-                    { label: 'SVG', path: `app-icon/whombat-app-icon-${t.tone}.svg` },
-                    { label: 'SVG · rounded', path: `app-icon/whombat-app-icon-${t.tone}-rounded.svg` },
-                    { label: 'PNG 1024', path: `app-icon/whombat-app-icon-${t.tone}-1024.png` },
-                    { label: 'PNG 512', path: `app-icon/whombat-app-icon-${t.tone}-512.png` },
-                  ]}
-                />
-              </article>
-            ))}
+            {products.flatMap(({ name, stem }) =>
+              TILES.map((t) => (
+                <article key={`${stem}-${t.tone}`} className={styles.tile}>
+                  <img
+                    className={styles.tileImage}
+                    src={brandAsset(`app-icon/${stem}-app-icon-${t.tone}-rounded.svg`)}
+                    alt={`${name} ${t.name} app icon`}
+                  />
+                  <div>
+                    <h3 className={styles.cardTitle}>
+                      {name} · {t.name}
+                    </h3>
+                    <p className={styles.cardNote}>{t.note}</p>
+                  </div>
+                  <Downloads
+                    items={[
+                      { label: 'SVG', path: `app-icon/${stem}-app-icon-${t.tone}.svg` },
+                      { label: 'SVG · rounded', path: `app-icon/${stem}-app-icon-${t.tone}-rounded.svg` },
+                      { label: 'PNG 1024', path: `app-icon/${stem}-app-icon-${t.tone}-1024.png` },
+                      { label: 'PNG 512', path: `app-icon/${stem}-app-icon-${t.tone}-512.png` },
+                    ]}
+                  />
+                </article>
+              )),
+            )}
           </div>
           <div className={styles.row}>
             <span className={styles.rowLabel}>Platform exports (Ink)</span>
@@ -303,6 +321,7 @@ export function BrandPage() {
               items={[
                 { label: 'favicon.ico', path: 'favicon/favicon.ico' },
                 { label: 'favicon.svg', path: '/favicon.svg' },
+                { label: 'Whombat Home SVG', path: '/home-favicon.svg' },
                 { label: 'PNG 16', path: 'favicon/favicon-16.png' },
                 { label: 'PNG 32', path: 'favicon/favicon-32.png' },
                 { label: 'PNG 48', path: 'favicon/favicon-48.png' },

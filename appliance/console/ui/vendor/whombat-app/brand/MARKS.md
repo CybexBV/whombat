@@ -9,10 +9,11 @@ and 16.35.0 (the operating systems', Gmail, MCP, and the connections of Whombat 
 column is Simple Icons' record for the mark. The TrueNAS connection draws `truenas.svg`, the operating system's. A
 connection always shows its maker's own logo: GPL artwork (SABnzbd, NZBHydra2, Sonarr, Radarr) is carried under Whombat's AGPL-3.0, and a
 Lucide icon stands only where nobody makes the thing (an AI gateway, an API, a website) or its maker doesn't allow its
-logo there (Apple's for a Mac and Find My, Windows' for a PC). Pterodactyl's and QNAP's navy vanished on the dark theme,
-so they are drawn in `currentColor` like CentOS's; Synology publishes its
-wordmark black, so it is too; T3 Code's logo, white letters on a black tile, is drawn as its letters alone, in
-`currentColor`. The marks and names are trademarks of their owners; showing them names the service or system and
+logo there (Apple's for a Mac and Find My, Windows' for a PC; Home Connect's is not drawn at all, “Not drawn”
+below). Pterodactyl's and QNAP's navy vanished on the dark theme, so they are drawn in `currentColor` like CentOS's;
+Synology publishes its wordmark black, so it is too; T3 Code's logo, white letters on a black tile, is drawn as its letters alone, in
+`currentColor`; Link's white bubble is drawn in `currentColor` too, so the glyph reads on a light tile. The marks and
+names are trademarks of their owners; showing them names the service or system and
 implies no endorsement.
 
 | File | Mark | From | Licence |
@@ -60,6 +61,7 @@ implies no endorsement.
 | `grafana.svg` | Grafana | Simple Icons `grafana` (<https://grafana.com>) | CC0-1.0 |
 | `hetzner.svg` | Hetzner | Simple Icons `hetzner` (<https://www.hetzner.com>) | CC0-1.0 |
 | `homeassistant.svg` | Home Assistant | Simple Icons `homeassistant` (<https://github.com/home-assistant/assets/blob/0f69676da79c3881e7dfca6d6c0a5739f88273d8/logo/home-assistant-logo.zip>) | CC0-1.0 |
+| `homewizard.svg` | HomeWizard | the bolt of homewizard.com's own logo (`/wp-content/themes/smart-home-child-6/images/blackhwlogo.svg`), its lime-to-blue gradient as one colour | HomeWizard brand |
 | `hubspot.svg` | HubSpot | Simple Icons `hubspot` (<https://www.hubspot.com/style-guide>) | CC0-1.0 |
 | `imap.svg` | Email | Lucide `mail` | ISC |
 | `immich.svg` | Immich | Simple Icons `immich` (<https://github.com/immich-app/immich/blob/25c9b779e4d19bc34551f8b137266a459e0d70e1/design/immich-logo.svg>) | CC0-1.0 |
@@ -69,6 +71,7 @@ implies no endorsement.
 | `kdeneon.svg` | KDE neon | Simple Icons `kdeneon` (<https://community.kde.org/Neon>) | CC0-1.0 |
 | `kimi.svg` | Kimi | LobeHub Icons `kimi` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its white letter in `currentColor` | MIT (LobeHub) |
 | `kubuntu.svg` | Kubuntu | Simple Icons `kubuntu` (<https://kubuntu.org>) | CC0-1.0 |
+| `link_gateway.svg` | Link | Link's own glyph, `docs/design/icon/link-glyph.svg` in Link's repository (16 December 2026): its two interlocking bubbles on the 512-unit grid, cropped to the glyph; the green bubble in Link's `#34DA4F`, the white one (`#F4F5F7`) in `currentColor`, as Link's one-colour notification icon (`ic_link_mark.xml`) draws the same outline | Link brand |
 | `linux.svg` | Linux | Simple Icons `linux` (<https://www.linuxfoundation.org/the-linux-mark/>) | CC0-1.0 |
 | `linuxcontainers.svg` | Linux Containers | Simple Icons `linuxcontainers` (<https://github.com/lxc/linuxcontainers.org/blob/29d3299ddf8718099b6de1464570fbbadbaabecb/static/img/containers.svg>) | CC0-1.0 |
 | `linuxmint.svg` | Linux Mint | Simple Icons `linuxmint` (<https://github.com/linuxmint/brand-logo/blob/540ac3b08e987866d77a340f557f994c988ac2ae/ring-mono-green.svg>) | CC0-1.0 |
@@ -76,6 +79,7 @@ implies no endorsement.
 | `mac.svg` | Mac | Lucide `monitor` (Apple’s logo is a trademark and isn’t drawn) | ISC |
 | `mail.svg` | Email | Lucide `mail` | ISC |
 | `manjaro.svg` | Manjaro | Simple Icons `manjaro` (<https://manjaro.org>) | CC0-1.0 |
+| `matter.svg` | Matter | the symbol of the Connectivity Standards Alliance's Matter logo (<https://commons.wikimedia.org/wiki/File:Logo_of_Matter_connectivity_standard.svg>, from buildwithmatter.com), black so drawn in `currentColor` | CSA brand |
 | `meta.svg` | Meta | LobeHub Icons `meta` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its blue gradients drawn as flat blues | MIT (LobeHub) |
 | `microsoft.svg` | Microsoft | Microsoft's logo (four squares) | Microsoft brand terms |
 | `mollie.svg` | Mollie | the “m” of docs.mollie.com `Mollie-Logo-Black-2023-Clearspace.svg`, on its app icon’s tile | Mollie brand |
@@ -98,6 +102,7 @@ implies no endorsement.
 | `paperless.svg` | Paperless-ngx | Simple Icons `paperlessngx` (<https://github.com/paperless-ngx/paperless-ngx/blob/e16645b146da24f07004eb772a455450354a37a7/resources/logo/web/svg/square.svg>) | CC0-1.0 |
 | `parrotsecurity.svg` | Parrot Security | Simple Icons `parrotsecurity` (<https://gitlab.com/parrotsec/project/documentation/-/blob/d1d426b9cb3ea0efd16a2b34056c1ebb21bb9af9/static/img/parrot-logo.svg>) | CC0-1.0 |
 | `pc.svg` | Windows PC | Lucide `pc-case` (Microsoft’s logo is a trademark and isn’t drawn) | ISC |
+| `philips_hue.svg` | Philips Hue | Simple Icons `philipshue` (<https://www.philips-hue.com/en-us/support/faq>) | CC0-1.0 |
 | `picnic.svg` | Picnic | Simple Icons `picnic` (<https://picnic.app>), with white backing so its cutout letters stay white on dark tiles | CC0-1.0 |
 | `pihole.svg` | Pi-hole | Simple Icons `pihole` (<https://docs.pi-hole.net>) | CC0-1.0 |
 | `pipedrive.svg` | Pipedrive | pipedrive.com's site mark (the “p” on its green circle) | Pipedrive brand |
@@ -119,9 +124,11 @@ implies no endorsement.
 | `redhat.svg` | Red Hat | Simple Icons `redhat` (<https://www.redhat.com/en/about/brand/new-brand/details>) | CC0-1.0 |
 | `rockylinux.svg` | Rocky Linux | Simple Icons `rockylinux` (<https://github.com/rocky-linux/branding/blob/94e97dd30b87d909cc4f6a6838a2926f77f9ac47/logo/src/icon-black.svg>) | CC-BY-SA-4.0 |
 | `sabnzbd.svg` | SABnzbd | SABnzbd's `icons/logo-arrow.svg` (<https://github.com/sabnzbd/sabnzbd>, commit b9210a280193): the arrow and its outline | GPL-2.0-or-later (the SABnzbd team) |
+| `shelly.svg` | Shelly | Simple Icons `shelly` (<https://shelly.com>) | CC0-1.0 |
 | `slackware.svg` | Slackware | Simple Icons `slackware` (<https://en.wikipedia.org/wiki/Slackware>) | CC0-1.0 |
 | `solus.svg` | Solus | Simple Icons `solus` (<https://getsol.us/branding/>) | CC0-1.0 |
 | `sonarr.svg` | Sonarr | Sonarr's `Logo/Sonarr.svg` (<https://github.com/Sonarr/Sonarr/blob/ef70df1db3f66ae99bf4d7054335310b9fa317fa/Logo/Sonarr.svg>, commit ef70df1db3f6; `Logo/sonarr-simple.svg` there is the same drawing): the disc, ring, eye and lines in its own colours, centred on a square box; Simple Icons has no Sonarr | GPL-3.0 (Sonarr) |
+| `sonos.svg` | Sonos | Simple Icons `sonos` (<https://www.sonos.com/en-gb/home>) | CC0-1.0 |
 | `suse.svg` | SUSE | Simple Icons `suse` (<https://brand.suse.com>) | CC0-1.0 |
 | `synology.svg` | Synology | Simple Icons `synology` (<https://www.synology.com/en-global/company/branding>) | CC0-1.0 |
 | `t3code.svg` | T3 Code | the “T3” of T3 Code's `assets/prod/logo.svg` (<https://github.com/pingdotgg/t3code>), without its black tile | MIT (T3 Tools Inc.) |
@@ -144,4 +151,19 @@ implies no endorsement.
 | `voidlinux.svg` | Void Linux | Simple Icons `voidlinux` (<https://alpha.de.repo.voidlinux.org/logos/void-dark2.svg>) | CC0-1.0 |
 | `xai.svg` | Grok | LobeHub Icons `grok` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT (LobeHub) |
 | `xubuntu.svg` | Xubuntu | Simple Icons `xubuntu` (<https://commons.wikimedia.org/wiki/File:Xubuntu_Icon.svg>) | CC0-1.0 |
+| `zigbee.svg` | Zigbee | Simple Icons `zigbee` (<https://csa-iot.org>) | CC0-1.0 |
 | `zorin.svg` | Zorin | Simple Icons `zorin` (<https://zorin.com/press>) | CC0-1.0 |
+
+## Not drawn
+
+A maker that allows its logo only with a consent Whombat doesn't have gets no mark here: the apps show the plain icon
+or the status they would show anyway and name the maker in words.
+
+- **Home Connect** (Home API 2.35's online accounts, provider `home_connect`). Home Connect GmbH allows its brand or
+  logo only through a separate approval, asked for with a client's publication request, and then only as its HC
+  Co-branding Guidelines say (Developer Agreement §8.5, <https://developer.home-connect.com/developer_agreement>); its
+  developer guide rules out any Home Connect branding “in the app icon, app, service or any other graphics without our
+  written consent” (<https://developer.home-connect.com/how_it_works>). Naming it in words is allowed (§8.3). Simple
+  Icons 16.35.0 has no Home Connect mark, and the press logos on home-connect.com come with no licence for an app.
+  Whombat has no such consent, so an account shows its status icon and says “Home Connect” in its text. Checked 17
+  December 2026; draw the logo only once Home Connect GmbH has given that consent in writing.

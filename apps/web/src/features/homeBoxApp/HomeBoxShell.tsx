@@ -10,6 +10,7 @@
  */
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, Outlet, useParams, useRouterState } from '@tanstack/react-router';
+import { WhombatLogo } from '@whombat/brand/logo';
 import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
 import {
   fillWords,
@@ -118,6 +119,16 @@ export function HomeBoxShell() {
     () => (readyHub && entry ? readyHub.connection(entry.box) : null),
     [readyHub, entry],
   );
+
+  useEffect(() => {
+    if (handOver || typeof document === 'undefined') return;
+    const icon = document.createElement('link');
+    icon.rel = 'icon';
+    icon.type = 'image/svg+xml';
+    icon.href = '/home-favicon.svg';
+    document.head.append(icon);
+    return () => icon.remove();
+  }, [handOver]);
   const name = entry ? homeBoxName(entry) : w.nav.home;
   // The Home box's own answers, shared by the page and the frame's foot (kept warm across quick navigation per hub).
   const client = useWarmWebHomeQueryClient(box, readyHub);
@@ -541,7 +552,7 @@ function Notice({
     <div className={styles.notice} data-home-connection={tone}>
       <div className={styles.noticeCard} role={tone === 'bad' ? 'alert' : 'status'}>
         <span className={styles.noticeMark} aria-hidden="true">
-          <Icon icon={House} size={22} />
+          <WhombatLogo product="home" height={22} />
         </span>
         <p className={styles.noticeLine}>{line}</p>
         {detail ? <p className={styles.noticeDetail}>{detail}</p> : null}

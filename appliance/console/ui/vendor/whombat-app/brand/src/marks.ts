@@ -14,6 +14,7 @@
  * white letter in `currentColor`.
  */
 import { CONNECTION_MARK_DEFINITIONS, CONNECTION_MARKS, ENVELOPE_MARK } from './connectionMarks.js';
+import { HOME_MARK_DEFINITIONS, HOME_MARKS } from './homeMarks.js';
 import type { LogoNode } from './logoShapes.js';
 import { OS_MARK_DEFINITIONS, OS_MARKS } from './osMarks.js';
 import { PLATFORM_MARK_DEFINITIONS, PLATFORM_MARKS } from './platformMarks.js';
@@ -38,6 +39,7 @@ export const BRAND_MARKS = [
   'devin',
   'github',
   ...CONNECTION_MARKS,
+  ...HOME_MARKS,
   ...PLATFORM_MARKS,
   ...OS_MARKS,
 ] as const;
@@ -77,6 +79,7 @@ const rect = (x: number, y: number, w: number, h: number) => `M${x} ${y}h${w}v${
 
 export const BRAND_MARK_DEFINITIONS: Record<BrandMarkName, BrandMarkDefinition> = {
   ...CONNECTION_MARK_DEFINITIONS,
+  ...HOME_MARK_DEFINITIONS,
   ...PLATFORM_MARK_DEFINITIONS,
   ...OS_MARK_DEFINITIONS,
   google: {

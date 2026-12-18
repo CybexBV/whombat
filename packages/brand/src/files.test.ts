@@ -17,13 +17,19 @@ const STALE = 'stale: run `pnpm --filter @whombat/brand export-icons`';
 describe('generated files', () => {
   it('are committed up to date', () => {
     expect(repoFile('apps/web/public/favicon.svg'), STALE).toBe(faviconSvg(brandColors));
+    expect(repoFile('apps/web/public/home-favicon.svg'), STALE).toBe(faviconSvg(brandColors, 'home'));
     expect(repoFile('apps/web/public/manifest.webmanifest'), STALE).toBe(
       webManifest({ background: themeColors.light.bg }),
     );
-    expect(
-      repoFile('apps/mobile/modules/whombat-live/android/src/main/res/drawable/whombat_live_small.xml'),
-      STALE,
-    ).toBe(androidSmallIconXml());
+    const drawable = 'apps/mobile/modules/whombat-live/android/src/main/res/drawable';
+    for (const product of ['home', 'whombat'] as const) {
+      const prefix = product === 'home' ? 'whombat_home' : 'whombat';
+      const notification = product === 'home' ? 'whombat_home_small' : 'whombat_live_small';
+      expect(repoFile(`${drawable}/${notification}.xml`), STALE).toBe(androidSmallIconXml(product));
+      expect(repoFile(`${drawable}/${prefix}_widget_logo.xml`), STALE).toBe(
+        androidSmallIconXml(product, true),
+      );
+    }
     expect(repoFile('apps/mobile/assets/android/whombat_launcher_foreground.xml'), STALE).toBe(
       androidLauncherForegroundXml(brandColors),
     );

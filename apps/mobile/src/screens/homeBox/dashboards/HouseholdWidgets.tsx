@@ -827,7 +827,7 @@ function TimersCard({ title, h, can, ctx, notes }: PartProps) {
                 feedback="wash"
                 ringRadius={8}
                 style={{
-                  width: 32,
+                  width: 44,
                   height: 44,
                   alignItems: 'center',
                   justifyContent: 'center',

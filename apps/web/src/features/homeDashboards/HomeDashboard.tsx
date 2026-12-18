@@ -384,7 +384,7 @@ export function Dashboard({
         {!head || head.tab ? (
           <>
             <div className={cx(s.top, illustrated && s.widgetTop)}>
-              {illustrated ? <WhombatLogo height={narrow ? 23 : 30} /> : null}
+              {illustrated ? <WhombatLogo product="home" height={narrow ? 23 : 30} /> : null}
               <div className={s.dashboardHeading}>
                 <h1 className={s.title}>
                   <DashboardMenu here={here} view={view} o={o} narrow={narrow} />

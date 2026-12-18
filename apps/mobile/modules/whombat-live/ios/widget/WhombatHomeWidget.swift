@@ -198,7 +198,7 @@ private struct WhombatHomeWidgetView: View {
 
   private var header: some View {
     HStack(spacing: 6) {
-      WhombatMark(color: Palette.logo)
+      WhombatMark(color: Palette.logo, home: true)
         .frame(width: 16, height: 13)
         .accessibilityHidden(true)
       Text(entry.data?.boxName ?? "Whombat Home")

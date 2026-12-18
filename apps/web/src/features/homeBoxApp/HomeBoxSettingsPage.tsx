@@ -10,6 +10,8 @@
  * they hear about. From Home API 2.13 the household's part leads: the person's privacy, the setup Home lets them do
  * and this device (HouseholdSettings.tsx). Everything goes through the person's own sealed session (`useHomeApi`).
  */
+
+import { WhombatLogo } from '@whombat/brand/logo';
 import {
   type HomeBoxSettingsRowsView,
   homeBoxChannelChoice,
@@ -41,10 +43,9 @@ import {
   useHomeUpdatesChannelSet,
 } from '@whombat/client/home-box-app/react';
 import { accountPageWords } from '@whombat/client/managed';
-import { House } from 'lucide-react';
 import { useId, useMemo } from 'react';
 import { cx } from '../../components/cx';
-import { Icon } from '../../components/Icon';
+
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
@@ -129,7 +130,7 @@ function Settings({ here }: { here: HomeBoxHere }) {
         <section className={hb.card} aria-labelledby={titleId} data-home-box-about="">
           <div className={hb.head}>
             <span className={hb.tile} aria-hidden="true">
-              <Icon icon={House} size={18} />
+              <WhombatLogo product="home" height={17} />
             </span>
             <span className={hb.headText}>
               <h2 id={titleId} className={hb.headTitle}>
