@@ -1,0 +1,3 @@
+- [Whombat and Home] Whombat Home has its own app for your household, with the same passkey and Whombat Link plan.
+- [Home] Open Whombat Home to add a home, see your rooms and routines, and choose which alerts you receive.
+- You can check for issues at home from your Whombat Inbox and open Whombat Home to take care of them.
