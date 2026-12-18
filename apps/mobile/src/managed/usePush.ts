@@ -16,6 +16,7 @@ import * as Notifications from 'expo-notifications';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Linking, Platform } from 'react-native';
 import { WhombatLive } from '../../modules/whombat-live';
+import { APP_ID } from '../product';
 import { allowedQuietly, osMajor, type PushFacts, pushFacts, pushStart } from '../push/autoOn';
 import { phoneNotifications } from '../push/phoneNotifications';
 import { pushPrompt } from '../push/promptStore';
@@ -58,7 +59,7 @@ export function onPushTokenChanged(listener: () => void): () => void {
 
 export const expoNativePush: NativePush = {
   platform: Platform.OS === 'ios' ? 'apns' : 'fcm',
-  appId: 'com.whombat.mobile',
+  appId: APP_ID,
   async permission(how) {
     const current = await Notifications.getPermissionsAsync();
     if (current.granted) return 'granted';

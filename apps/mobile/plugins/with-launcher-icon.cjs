@@ -30,7 +30,7 @@ const LEGACY = `<?xml version="1.0" encoding="utf-8"?>
 </layer-list>
 `;
 
-/** @param {import('expo/config').ExpoConfig} config @param {{ background: string }} props */
+/** @param {import('expo/config').ExpoConfig} config @param {{ background: string, prefix: string }} props */
 module.exports = function withLauncherIcon(config, props) {
   config = withDangerousMod(config, [
     'android',
@@ -45,7 +45,7 @@ module.exports = function withLauncherIcon(config, props) {
         write(
           'drawable',
           file,
-          fs.readFileSync(path.join(c.modRequest.projectRoot, 'assets/android', file), 'utf8'),
+          fs.readFileSync(path.join(c.modRequest.projectRoot, 'assets/android', props.prefix + file), 'utf8'),
         );
       }
       write('mipmap-anydpi-v26', `${NAME}.xml`, ADAPTIVE);
