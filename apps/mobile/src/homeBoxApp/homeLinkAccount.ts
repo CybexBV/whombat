@@ -18,7 +18,7 @@ import {
   normalizeLinkCode,
   pollLinkAddress,
 } from '@whombat/client/managed';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 /** An unclaimed Home box in the account's Link: claimed straight at its own address, with its claim secret. */
 export interface HomeClaimTarget {
@@ -58,38 +58,46 @@ export function useHomeLinkAccount(
   /** Takes what a change (Remove) answered, without asking again. */
   set: (account: LinkAccount) => void;
 } {
-  const load = control?.linkAccount
-    ? () => control.linkAccount?.() ?? Promise.reject(new Error('no Link'))
-    : null;
-  const [list, setList] = useState<HomeLinkList>(load ? 'loading' : 'none');
+  // The client is reused across sign-ins. Keep a distinct owner for every sign-in, even A → B → A.
+  const owner = useMemo(() => ({ control, account }), [control, account]);
+  const empty = control?.linkAccount ? 'loading' : 'none';
+  const [record, setRecord] = useState<{ owner: typeof owner; list: HomeLinkList }>({ owner, list: empty });
   const [asked, setAsked] = useState(0);
   const latest = useRef(0);
-  const whose = useRef<{ control: unknown; account: string | null }>({ control, account });
-  const ask = useRef(load);
-  ask.current = load;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` is the reason to ask again; `load` is read fresh.
+  const current = useRef(owner);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each reload asks again without hiding this account's list.
   useEffect(() => {
     const n = ++latest.current;
-    const now = ask.current;
-    const changed = whose.current.control !== control || whose.current.account !== account;
-    whose.current = { control, account };
-    if (!now) {
-      setList('none');
-      return;
-    }
-    if (changed) setList('loading');
-    now().then(
-      (got) => n === latest.current && setList(got),
-      // A list already shown stays: no answer is not an empty Link.
-      () => n === latest.current && setList((was) => (typeof was === 'object' ? was : 'error')),
+    current.current = owner;
+    setRecord((old) => (old.owner === owner ? old : { owner, list: empty }));
+    const answer = owner.control?.linkAccount?.();
+    if (!answer) return;
+    void answer.then(
+      (got) => {
+        if (n === latest.current) setRecord({ owner, list: got });
+      },
+      () => {
+        if (n !== latest.current) return;
+        // A temporary failure can keep a previously loaded list for this account alone.
+        setRecord((old) =>
+          old.owner === owner && typeof old.list === 'object' ? old : { owner, list: 'error' },
+        );
+      },
     );
-  }, [control, account, asked]);
+    return () => {
+      latest.current++;
+    };
+  }, [owner, empty, asked]);
   const reload = useCallback(() => setAsked((n) => n + 1), []);
-  const set = useCallback((got: LinkAccount) => {
-    latest.current++;
-    setList(got);
-  }, []);
-  return { list, reload, set };
+  const set = useCallback(
+    (got: LinkAccount) => {
+      if (current.current !== owner) return;
+      latest.current++;
+      setRecord({ owner, list: got });
+    },
+    [owner],
+  );
+  return { list: record.owner === owner ? record.list : empty, reload, set };
 }
 
 /** The account's Link from the list, or null while there is none to show. */

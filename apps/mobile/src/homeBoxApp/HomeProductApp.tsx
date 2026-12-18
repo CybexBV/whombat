@@ -176,7 +176,7 @@ export function HomeProductApp() {
   // The account's Link, while signed in: its homes join this phone's own on the first screen. Asked again whenever the
   // first screen shows again and when the app comes back, so a home claimed or removed elsewhere shows as it is.
   const account = cloud !== null && typeof cloud === 'object' ? cloud : null;
-  const link = useHomeLinkAccount(account ? env.control : null, account?.account.email ?? null);
+  const link = useHomeLinkAccount(account ? env.control : null, account?.account.accountId ?? null);
   const onWelcome = view.name === 'welcome';
   const reloadLink = link.reload;
   const wasWelcome = useRef(onWelcome);
