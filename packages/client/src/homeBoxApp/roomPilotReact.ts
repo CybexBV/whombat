@@ -16,6 +16,7 @@ import {
 } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { newControlRequest } from '../homeBox/control';
+import { elapsedNow } from '../homeBox/elapsed';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeViewOptions } from '../homeBox/when';
 import { type HomeAppApi, homeAppError } from './api';
@@ -150,7 +151,7 @@ export function useRoomTargets(here: RoomPilotHere, room: string, options: { kee
     refetchInterval: (query) => {
       const data = query.state.data;
       if (!keepCurrent || !data || roomPage(here.minor, data) !== 'pilot') return false;
-      return untilExpiry(data, Date.now());
+      return untilExpiry(data, elapsedNow());
     },
   });
 }
@@ -285,7 +286,7 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
       minor: here.minor,
       targets: targets.data,
       memory: remembered,
-      localNow: Date.now(),
+      localNow: elapsedNow(),
       o,
     };
   }, [targets.data, here.minor, remembered, room, roomName, o, tick]);
@@ -313,7 +314,8 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
       const app = hereRef.current.app;
       const now = inputRef.current;
       const request = roomChoiceRequest(light, kind, newControlRequest(), on);
-      if (!app || !now || !request || !roomChoiceFits(now, request)) {
+      // Checked on time passed until now, not at the last render: the page is drawn again only every few seconds.
+      if (!app || !now || !request || !roomChoiceFits({ ...now, localNow: elapsedNow() }, request)) {
         await readAgain().catch(() => {});
         return { ok: false, notice: w.notice.stale };
       }
@@ -355,7 +357,8 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
       const app = hereRef.current.app;
       const now = inputRef.current;
       if (!app || !now) return { ok: false, notice: w.notice.nothingSent };
-      const homeNow = roomHomeNow(now.targets, Date.now());
+      // Home's time is its read's plus the time passed here since, whatever this phone's own clock did meanwhile.
+      const homeNow = roomHomeNow(now.targets, elapsedNow());
       // An expired review is asked again, never sent.
       if (!still() || kind !== reviewed.request.choice.kind || Date.parse(reviewed.expires) <= homeNow) {
         await readAgain().catch(() => {});

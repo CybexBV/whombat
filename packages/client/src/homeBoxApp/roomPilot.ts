@@ -32,6 +32,7 @@ import {
   targetRequestFits,
   targetView,
 } from '@whombat/home-api/v2';
+import { elapsedNow } from '../homeBox/elapsed';
 import type { HomeViewOptions } from '../homeBox/when';
 import { homeClock, homeDayKey } from '../homeBox/when';
 import { HOME_ROOM_WORDS } from '../i18n/messages/homeRoom';
@@ -53,7 +54,10 @@ export const ROOM_EXTEND_SECONDS = 1800;
 
 /* Reading a room ---------------------------------------------------------------------------------------------- */
 
-/** One `targets` page and when this app received it (its own clock, only to measure time passed since). */
+/**
+ * One `targets` page and when this app received it, on the device's steady clock (`elapsedNow`): only to measure time
+ * passed since, in this run of the app, so a step of the phone's wall clock moves no end or expiry. Never stored.
+ */
 export interface RoomTargetsPage {
   page: TargetsPage;
   receivedAt: number;
@@ -81,7 +85,7 @@ export class RoomReadError extends Error {
 export async function readRoomTargets(
   room: string,
   read: (after: string | undefined) => Promise<unknown>,
-  clock: () => number = () => Date.now(),
+  clock: () => number = elapsedNow,
 ): Promise<RoomTargets> {
   const pages: RoomTargetsPage[] = [];
   const seen = new Set<string>();
@@ -137,7 +141,10 @@ export async function readPressResults(
   throw new RoomReadError('too many pages');
 }
 
-/** Home's clock now: each page's own time plus what passed since it arrived, never the phone's clock itself. */
+/**
+ * Home's clock now: each page's own time plus what passed since it arrived, never the phone's clock itself. `localNow`
+ * is read on the same clock as the pages' `receivedAt`.
+ */
 export function roomHomeNow(targets: RoomTargets, localNow: number): number {
   let now = Number.NEGATIVE_INFINITY;
   for (const { page, receivedAt } of targets.pages)
@@ -228,7 +235,7 @@ export interface RoomPilotInput {
   minor: number;
   targets: RoomTargets;
   memory: RoomMemory;
-  /** This app's clock, only to know how much time passed since each page arrived. */
+  /** This app's steady clock (`elapsedNow`), as the pages' `receivedAt`: only to know how much time passed since. */
   localNow: number;
   o: HomeViewOptions;
 }

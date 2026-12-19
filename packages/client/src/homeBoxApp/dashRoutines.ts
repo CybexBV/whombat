@@ -237,12 +237,18 @@ export interface DashHoldRow {
   rehearsal: boolean;
 }
 
-/** Every page of the person's targets, as read, with when this app received each (its own clock). */
+/**
+ * Every page of the person's targets, as read, with when this app received each on the device's steady clock
+ * (`elapsedNow`): only to measure time passed since, in this run of the app. Never stored.
+ */
 export interface DashTargetPages {
   pages: readonly { page: TargetsPage; receivedAt: number }[];
 }
 
-/** Home's clock now: each page's own time plus what passed since it arrived, never this device's clock itself. */
+/**
+ * Home's clock now: each page's own time plus what passed since it arrived, never this device's clock itself. `localNow`
+ * is read on the same clock as the pages' `receivedAt`.
+ */
 export function dashHomeNow(targets: DashTargetPages, localNow: number): number {
   let now = Number.NEGATIVE_INFINITY;
   for (const { page, receivedAt } of targets.pages)

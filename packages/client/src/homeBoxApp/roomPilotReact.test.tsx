@@ -8,7 +8,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { TargetChoiceResult, TargetClock, TargetRequest } from '@whombat/home-api/v2';
 import { createElement, type ReactNode } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { homeAppApi } from './api';
 import { createFakeHomeApp, type FakeHomePerson, type FakeRoomScenario } from './fake';
@@ -42,9 +42,13 @@ function setup(scenario: FakeRoomScenario, as: FakeHomePerson = 'member', minor 
   const calls: { call: string; input: unknown }[] = [];
   // Calls Home refuses to this person from now on, as when an owner takes their access away.
   const denied = new Set<string>();
+  // While the phone is offline every call is tried and none reaches Home.
+  const net = { offline: false };
   const app = {
     call: ((call: string, input: unknown) => {
       calls.push({ call, input });
+      if (net.offline)
+        return Promise.reject(new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() }));
       if (denied.has(call))
         return Promise.reject(new HomeBoxV2Error({ code: 'not_allowed', need: 'member' }));
       return api.call(call as never, input as never);
@@ -56,7 +60,7 @@ function setup(scenario: FakeRoomScenario, as: FakeHomePerson = 'member', minor 
     createElement(QueryClientProvider, { client: qc }, children);
   const hook = renderHook(() => useRoomPilot(here, 'living-room', 'Living room', O), { wrapper });
   const sent = () => calls.filter((c) => c.call === 'targets.choose' || c.call === 'lights.off');
-  return { fake, hook, here, wrapper, calls, sent, denied, qc };
+  return { fake, hook, here, wrapper, calls, sent, denied, net, qc };
 }
 
 /** What the cache still holds for a call: every query's data, none when they are gone or empty. */
@@ -517,5 +521,59 @@ describe('the room-first page', () => {
       ),
     );
     expect(noTargets.result.current).toBe('existing');
+  });
+});
+
+describe('the room while this phone’s clock steps', () => {
+  // This phone's clocks as the tests drive them: `Date` is its wall clock, which a person or a correction can step, and
+  // `performance` its steady clock of time passed. Home's own clock stays where the made-up Home box keeps it.
+  const phoneClocks = () =>
+    vi.useFakeTimers({
+      toFake: ['Date', 'performance', 'setInterval', 'clearInterval'],
+      shouldAdvanceTime: true,
+    });
+  const HOUR = 3_600_000;
+
+  it('keeps the room current and its choices on offer when the clock steps forward, and sends the confirmed one', async () => {
+    phoneClocks();
+    try {
+      const h = setup('wall');
+      await ready(h);
+      act(() => vi.setSystemTime(Date.now() + HOUR));
+      // Ten seconds of the read's fifteen passed: the room is still current on Home's clock.
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(h.hook.result.current.view?.live).toBe(true);
+      expect(light(h, LAMP)).toMatchObject({ resume: true, set: { on: false, label: w.act.turnOff } });
+      const reviewed = await act(() => h.hook.result.current.review(light(h, LAMP), 'set'));
+      if (!reviewed.ok) throw new Error(reviewed.notice);
+      expect(roomReviewView(must(h.hook.result.current.input), reviewed.review, 'set')?.expired).toBe(false);
+      const chosen = await act(() => h.hook.result.current.choose(reviewed.review, 'set'));
+      expect(chosen.ok).toBe(true);
+      expect(h.sent().map((c) => c.call)).toEqual(['targets.choose']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lets an offline read and its review expire on time passed when the clock steps back, and Confirm sends nothing', async () => {
+    phoneClocks();
+    try {
+      const h = setup('wall');
+      await ready(h);
+      const reviewed = await act(() => h.hook.result.current.review(light(h, LAMP), 'set'));
+      if (!reviewed.ok) throw new Error(reviewed.notice);
+      h.net.offline = true;
+      act(() => vi.setSystemTime(Date.now() - HOUR));
+      // Past the read's expiry and the review's on Home's clock, whatever this phone's own clock reads.
+      act(() => vi.advanceTimersByTime(31_000));
+      expect(h.hook.result.current.view?.live).toBe(false);
+      expect(light(h, LAMP)).toMatchObject({ set: null, resume: false, extend: false });
+      expect(roomReviewView(must(h.hook.result.current.input), reviewed.review, 'set')?.expired).toBe(true);
+      const chosen = await act(() => h.hook.result.current.choose(reviewed.review, 'set'));
+      expect(chosen).toEqual({ ok: false, notice: w.notice.changed });
+      expect(h.sent()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

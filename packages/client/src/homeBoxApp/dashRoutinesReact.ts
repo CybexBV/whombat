@@ -21,6 +21,7 @@ import {
 } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { newControlRequest } from '../homeBox/control';
+import { elapsedNow } from '../homeBox/elapsed';
 import type { HomeRulesOptions } from '../homeBox/rules';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeViewOptions } from '../homeBox/when';
@@ -113,7 +114,7 @@ function useDashTargets(app: HomeAppApi | null, minor: number | null, enabled: b
       for (let i = 0; i < TARGET_PAGES_MAX; i++) {
         const parsed = TargetsPage.safeParse(await app.call('targets', after ? { after } : {}));
         if (!parsed.success) throw new Error('targets: invalid page');
-        pages.push({ page: parsed.data, receivedAt: Date.now() });
+        pages.push({ page: parsed.data, receivedAt: elapsedNow() });
         const next = parsed.data.next;
         if (next === null || next === after) break;
         after = next;
@@ -127,7 +128,7 @@ function useDashTargets(app: HomeAppApi | null, minor: number | null, enabled: b
     refetchInterval: (query) => {
       const data = query.state.data;
       if (!data?.pages.length) return READ_EVERY_MS;
-      const now = dashHomeNow(data, Date.now());
+      const now = dashHomeNow(data, elapsedNow());
       const expires = Math.min(...data.pages.map(({ page }) => Date.parse(page.expires)));
       return Math.min(READ_EVERY_MS, Math.max(2_000, expires - now - 1_000));
     },
@@ -206,7 +207,7 @@ export function useDashHolds(place: DashRoutinesPlace | null, o: HomeViewOptions
   const rows = useMemo((): DashHoldRow[] => {
     void tick;
     const all: DashHoldRow[] = [];
-    if (minor !== null && targets.data) all.push(...dashTargetHolds(minor, targets.data, Date.now(), o));
+    if (minor !== null && targets.data) all.push(...dashTargetHolds(minor, targets.data, elapsedNow(), o));
     for (const kind of FAMILIES) {
       const family = overview.families.find((f) => f.kind === kind);
       const pages = kind === 'climate' ? climatePages : kind === 'water' ? waterPages : chargingPages;
@@ -277,14 +278,19 @@ export function useDashHolds(place: DashRoutinesPlace | null, o: HomeViewOptions
   /** Whether a Resume or Extend still fits the newest read at Home's clock; checked before asking and before sending. */
   const fits = useCallback(
     (request: Omit<TargetRequest, 'request'>) =>
-      minor !== null && !!latest.current && dashTargetChoiceFits(minor, latest.current, Date.now(), request),
+      minor !== null &&
+      !!latest.current &&
+      dashTargetChoiceFits(minor, latest.current, elapsedNow(), request),
     [minor],
   );
 
-  /** Whether a review has expired at Home's clock; without a read there is no Home time to judge it by. */
+  /**
+   * Whether a review has expired at Home's clock: the read's time plus the time passed here since, whatever this
+   * device's own clock did meanwhile. Without a read there is no Home time to judge it by.
+   */
   const expired = useCallback((review: DashReviewed) => {
     const read = latest.current;
-    return !read || Date.parse(review.expires) <= dashHomeNow(read, Date.now());
+    return !read?.pages.length || Date.parse(review.expires) <= dashHomeNow(read, elapsedNow());
   }, []);
 
   const choose = useCallback(
@@ -373,7 +379,7 @@ export function useDashHolds(place: DashRoutinesPlace | null, o: HomeViewOptions
         }
         if (review.confirm) {
           // Home wants the person to see its end first: its own end on its own clock, never the app's guess.
-          const text = dashReviewText(choice.kind, row.name, review, read, Date.now(), o);
+          const text = dashReviewText(choice.kind, row.name, review, read, elapsedNow(), o);
           setAsking({ key, kind: choice.kind, review, still, text });
           return;
         }
@@ -454,7 +460,7 @@ export function useDashHolds(place: DashRoutinesPlace | null, o: HomeViewOptions
       return;
     }
     const read = latest.current;
-    const left = read ? Date.parse(asking.review.expires) - dashHomeNow(read, Date.now()) : 0;
+    const left = read ? Date.parse(asking.review.expires) - dashHomeNow(read, elapsedNow()) : 0;
     const wait = Number.isFinite(left) ? Math.min(READ_EVERY_MS, Math.max(0, left) + 1) : READ_EVERY_MS;
     const id = setTimeout(() => setDue((n) => n + 1), wait);
     return () => clearTimeout(id);

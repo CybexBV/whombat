@@ -8,7 +8,8 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { TARGET_CALL_EXAMPLES } from '@whombat/home-api/v2/examples';
 import { createElement, type ReactNode } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { dashRoutinesWords } from '../i18n/messages/dashRoutines';
 import type { HomeAppApi } from './api';
 import type { DashHoldChoice } from './dashRoutines';
@@ -414,5 +415,130 @@ describe('Temporary changes in React: a confirmation only while it still holds',
     await act(async () => h.hook.result.current.confirm());
     await waitFor(() => expect(h.hook.result.current.notice).toBe(w.notice.extended));
     expect(h.chosen()).toHaveLength(1);
+  });
+});
+
+describe('Temporary changes in React while this phone’s clock steps', () => {
+  // This phone's clocks as the tests drive them: `Date` is its wall clock, which a person or a correction can step, and
+  // `performance` its steady clock of time passed.
+  const phoneClocks = () =>
+    vi.useFakeTimers({
+      toFake: ['Date', 'performance', 'setInterval', 'clearInterval'],
+      shouldAdvanceTime: true,
+    });
+  const HOUR = 3_600_000;
+  const START = Date.parse('2026-12-12T13:00:00Z');
+
+  /**
+   * Home's side: its own clock runs on with time passed, whatever this phone's wall clock does. Each read is current for
+   * a minute and holds the lamp for an hour from the start; each review expires a minute after it is asked. Offline,
+   * nothing reaches Home.
+   */
+  function home() {
+    const p0 = performance.now();
+    const now = () => START + (performance.now() - p0);
+    const net = { offline: false };
+    const unreachable = () => new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
+    const lamp = TARGET_CALL_EXAMPLES.targets.output.targets[0];
+    const read = () => {
+      if (net.offline) throw unreachable();
+      const at = now();
+      const fresh = { state: 'fresh', at: iso(at), validUntil: iso(at + 600_000) };
+      return {
+        ...TARGET_CALL_EXAMPLES.targets.output,
+        at: iso(at),
+        expires: iso(at + 60_000),
+        targets: [
+          {
+            ...lamp,
+            state: { ...lamp.state, freshness: fresh },
+            dependencies: lamp.dependencies.map((d) => ({ ...d, freshness: fresh })),
+            hold: { ...lamp.hold, end: { kind: 'timer', at: iso(START + HOUR) } },
+          },
+        ],
+      };
+    };
+    const review = (input: { request: string; target: string; revision: number }) => {
+      if (net.offline) throw unreachable();
+      return {
+        status: 'review',
+        review: 'review-0003',
+        request: input,
+        expires: iso(now() + 60_000),
+        current: null,
+        proposed: { kind: 'timer', at: iso(START + 3 * HOUR) },
+        confirm: true,
+      };
+    };
+    const h = setup(review, 46, { targets: read });
+    return { ...h, net };
+  }
+
+  /** Extend pressed on the held lamp, and Home's review shown for the person to confirm. */
+  async function asked(h: ReturnType<typeof home>) {
+    const row = await held(h);
+    expect(row.extend).not.toBeNull();
+    await act(async () => h.hook.result.current.press(row, row.extend as never));
+    await waitFor(() => expect(h.hook.result.current.ask).not.toBeNull());
+  }
+
+  it('keeps the hold, its Extend and the review when the clock steps forward offline, and sends the confirmed one', async () => {
+    phoneClocks();
+    try {
+      const h = home();
+      await asked(h);
+      h.net.offline = true;
+      act(() => vi.setSystemTime(Date.now() + HOUR));
+      // Half the read's minute passed on Home's clock, and the card was drawn again meanwhile.
+      act(() => vi.advanceTimersByTime(31_000));
+      expect(h.hook.result.current.rows).toHaveLength(1);
+      expect(h.hook.result.current.rows[0]?.extend).not.toBeNull();
+      expect(h.hook.result.current.ask).not.toBeNull();
+      expect(h.hook.result.current.notice).toBeNull();
+      h.net.offline = false;
+      await act(async () => h.hook.result.current.confirm());
+      await waitFor(() => expect(h.hook.result.current.notice).toBe(w.notice.extended));
+      expect(h.chosen()).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('dismisses the review once it expires on time passed after the clock stepped back offline, and sends nothing', async () => {
+    phoneClocks();
+    try {
+      const h = home();
+      await asked(h);
+      h.net.offline = true;
+      act(() => vi.setSystemTime(Date.now() - HOUR));
+      act(() => vi.advanceTimersByTime(61_000));
+      await waitFor(() => expect(h.hook.result.current.ask).toBeNull());
+      expect(h.hook.result.current.notice).toBe(w.notice.stale);
+      // The read expired too: nothing is offered on it any more.
+      expect(h.hook.result.current.rows[0]?.extend ?? null).toBeNull();
+      h.net.offline = false;
+      await act(async () => h.hook.result.current.confirm());
+      expect(h.chosen()).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('sends nothing from a Confirm kept since the review showed, once it expired after the clock stepped back', async () => {
+    phoneClocks();
+    try {
+      const h = home();
+      await asked(h);
+      const kept = h.hook.result.current.confirm;
+      h.net.offline = true;
+      act(() => vi.setSystemTime(Date.now() - HOUR));
+      act(() => vi.advanceTimersByTime(61_000));
+      h.net.offline = false;
+      await act(async () => kept());
+      expect(h.chosen()).toHaveLength(0);
+      expect(h.hook.result.current.notice).toBe(w.notice.stale);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
