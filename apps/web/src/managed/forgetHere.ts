@@ -2,7 +2,7 @@
  * This browser forgets a Whombat: its record (and with it the pin and the right to open it here), its encrypted cache,
  * its held links and its push handle. The Whombat itself and the account are untouched.
  */
-import { type ApplianceRegistry, forgetAppliance } from '@whombat/client/managed';
+import { type ApplianceRegistry, forgetAppliance } from '@whombat/client/managed/boot';
 import { browserStorageScope, clearBoxBrowserCache } from './browserCacheWipe';
 import { forgetHeldFor } from './held';
 import { localPushStore } from './webPush';

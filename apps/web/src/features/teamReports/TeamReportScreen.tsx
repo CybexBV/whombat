@@ -8,7 +8,7 @@
  * report (the box marks it read).
  */
 import { useNavigate } from '@tanstack/react-router';
-import { WhombatLogo } from '@whombat/brand/react';
+import { WhombatLogo } from '@whombat/brand/logo';
 import {
   type TeamReportEntry,
   teamReportKindWords,

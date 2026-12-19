@@ -1,31 +1,32 @@
 /**
  * The friends' figures, daily paintings, cards and ways of talking for the web, each falling back to Dusty's where a
- * friend has none (the welcome and burrow figures, a picture not painted). Apart from `figureUrls.ts` and its
- * neighbours so the box's console, which vendors those, doesn't need the friends' files.
+ * friend has none (the welcome figure, a picture not painted). Uses `APP_FIGURE_URLS` so the web app omits the
+ * installer-only burrow poses while the box's console keeps `figureUrls.ts`.
  */
 
+import { APP_FIGURE_URLS } from './appFigureUrls';
 import type { DustyCardId } from './cards';
 import { CARD_URLS, type CardFiles } from './cardUrls';
 import type { DailyFigure } from './daily';
 import { DAILY_URLS } from './dailyUrls';
-import type { AnyFigure } from './figures';
-import { FIGURE_URLS, type FigureFiles } from './figureUrls';
+import type { FigureName } from './figures';
+import type { FigureFiles } from './figureUrls';
 import { LOOK_CARD_URLS, LOOK_DAILY_URLS, LOOK_FIGURE_URLS, LOOK_VOICE_URLS } from './lookArtUrls';
 import { type AvatarLook, friendOf } from './looks';
 import { VOICE_URLS, type VoiceFace } from './voiceUrls';
 
-const srcSet = (f: FigureFiles | CardFiles) => `${f.x2} 2x, ${f.x3} 3x`;
+const srcSet = (f: FigureFiles) => `${f.x2} 2x, ${f.x3} 3x`;
 
 /** A figure as `look` stands in it. */
-export function figureFilesFor(figure: AnyFigure, look?: AvatarLook | null): FigureFiles {
+export function figureFilesFor(figure: FigureName, look?: AvatarLook | null): FigureFiles {
   const friend = friendOf(look);
   const own =
     friend && figure in LOOK_FIGURE_URLS[friend] ? LOOK_FIGURE_URLS[friend][figure as never] : undefined;
-  return own ?? FIGURE_URLS[figure];
+  return own ?? APP_FIGURE_URLS[figure];
 }
 
 /** A figure's `srcSet` for `look`: the 600 px tall file for 2× and the 900 px one for 3×. */
-export function figureSrcSetFor(figure: AnyFigure, look?: AvatarLook | null): string {
+export function figureSrcSetFor(figure: FigureName, look?: AvatarLook | null): string {
   return srcSet(figureFilesFor(figure, look));
 }
 
@@ -45,9 +46,9 @@ export function cardFilesFor(card: DustyCardId, look?: AvatarLook | null): CardF
   return (friend && LOOK_CARD_URLS[friend][card]) || CARD_URLS[card];
 }
 
-/** A card's `srcSet` for `look`: the 720 px file for 2× and the 1080 px one for 3×. */
+/** A card's `srcSet` for `look`: the 720 px file. */
 export function cardSrcSetFor(card: DustyCardId, look?: AvatarLook | null): string {
-  return srcSet(cardFilesFor(card, look));
+  return `${cardFilesFor(card, look).x2} 2x`;
 }
 
 /** `look` dressed for a way of talking (Settings → Agent): a 240 px bust. */

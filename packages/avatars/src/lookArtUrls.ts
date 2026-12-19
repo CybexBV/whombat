@@ -614,121 +614,93 @@ export const LOOK_CARD_URLS: Readonly<Record<FriendLook, Partial<Record<DustyCar
   penny: {
     asking: {
       x2: new URL('../art/looks/penny/cards/asking@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/penny/cards/asking@3x.webp', import.meta.url).href,
     },
     mac: {
       x2: new URL('../art/looks/penny/cards/mac@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/penny/cards/mac@3x.webp', import.meta.url).href,
     },
     minipc: {
       x2: new URL('../art/looks/penny/cards/minipc@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/penny/cards/minipc@3x.webp', import.meta.url).href,
     },
     nas: {
       x2: new URL('../art/looks/penny/cards/nas@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/penny/cards/nas@3x.webp', import.meta.url).href,
     },
     rack: {
       x2: new URL('../art/looks/penny/cards/rack@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/penny/cards/rack@3x.webp', import.meta.url).href,
     },
     screen: {
       x2: new URL('../art/looks/penny/cards/screen@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/penny/cards/screen@3x.webp', import.meta.url).href,
     },
     tower: {
       x2: new URL('../art/looks/penny/cards/tower@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/penny/cards/tower@3x.webp', import.meta.url).href,
     },
   },
   clover: {
     asking: {
       x2: new URL('../art/looks/clover/cards/asking@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/clover/cards/asking@3x.webp', import.meta.url).href,
     },
     mac: {
       x2: new URL('../art/looks/clover/cards/mac@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/clover/cards/mac@3x.webp', import.meta.url).href,
     },
     minipc: {
       x2: new URL('../art/looks/clover/cards/minipc@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/clover/cards/minipc@3x.webp', import.meta.url).href,
     },
     nas: {
       x2: new URL('../art/looks/clover/cards/nas@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/clover/cards/nas@3x.webp', import.meta.url).href,
     },
     rack: {
       x2: new URL('../art/looks/clover/cards/rack@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/clover/cards/rack@3x.webp', import.meta.url).href,
     },
     screen: {
       x2: new URL('../art/looks/clover/cards/screen@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/clover/cards/screen@3x.webp', import.meta.url).href,
     },
     tower: {
       x2: new URL('../art/looks/clover/cards/tower@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/clover/cards/tower@3x.webp', import.meta.url).href,
     },
   },
   bram: {
     asking: {
       x2: new URL('../art/looks/bram/cards/asking@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/bram/cards/asking@3x.webp', import.meta.url).href,
     },
     mac: {
       x2: new URL('../art/looks/bram/cards/mac@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/bram/cards/mac@3x.webp', import.meta.url).href,
     },
     minipc: {
       x2: new URL('../art/looks/bram/cards/minipc@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/bram/cards/minipc@3x.webp', import.meta.url).href,
     },
     nas: {
       x2: new URL('../art/looks/bram/cards/nas@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/bram/cards/nas@3x.webp', import.meta.url).href,
     },
     rack: {
       x2: new URL('../art/looks/bram/cards/rack@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/bram/cards/rack@3x.webp', import.meta.url).href,
     },
     screen: {
       x2: new URL('../art/looks/bram/cards/screen@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/bram/cards/screen@3x.webp', import.meta.url).href,
     },
     tower: {
       x2: new URL('../art/looks/bram/cards/tower@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/bram/cards/tower@3x.webp', import.meta.url).href,
     },
   },
   romy: {
     asking: {
       x2: new URL('../art/looks/romy/cards/asking@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/romy/cards/asking@3x.webp', import.meta.url).href,
     },
     mac: {
       x2: new URL('../art/looks/romy/cards/mac@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/romy/cards/mac@3x.webp', import.meta.url).href,
     },
     minipc: {
       x2: new URL('../art/looks/romy/cards/minipc@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/romy/cards/minipc@3x.webp', import.meta.url).href,
     },
     nas: {
       x2: new URL('../art/looks/romy/cards/nas@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/romy/cards/nas@3x.webp', import.meta.url).href,
     },
     rack: {
       x2: new URL('../art/looks/romy/cards/rack@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/romy/cards/rack@3x.webp', import.meta.url).href,
     },
     screen: {
       x2: new URL('../art/looks/romy/cards/screen@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/romy/cards/screen@3x.webp', import.meta.url).href,
     },
     tower: {
       x2: new URL('../art/looks/romy/cards/tower@2x.webp', import.meta.url).href,
-      x3: new URL('../art/looks/romy/cards/tower@3x.webp', import.meta.url).href,
     },
   },
 };

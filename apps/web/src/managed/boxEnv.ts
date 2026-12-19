@@ -4,9 +4,9 @@
  * CT-1300) and this origin's direct socket — or, in development and the e2e suite (`VITE_WHOMBAT_FAKE=1`), the fake
  * world's community box behind the same interface.
  */
-import { ownAddressOfPage } from '@whombat/client/managed';
+import { ownAddressOfPage } from '@whombat/client/managed/boot';
 import { secureChannelPort } from '@whombat/client/secure-channel';
-import { createDirectConnector, type SessionConnector } from '@whombat/client/session';
+import { createDirectConnector, type SessionConnector } from '@whombat/client/session/boot';
 import { DIRECT_PATH, DirectIdentity } from '@whombat/protocol/direct';
 import type { DirectRoute } from '@whombat/protocol/session';
 import type { EndpointKey } from './keys';

@@ -20,7 +20,11 @@ import { DIRECT_PATH } from '@whombat/protocol/direct';
 import { AccountLinkCode, type DirectRoute } from '@whombat/protocol/session';
 import { clientTree } from '../i18n/catalog';
 import { OWN_ADDRESS_WORDS } from '../i18n/messages/hostManaged/ownAddress';
-import { OperationError, type OwnAddressSummary, sessionOps } from '../session/managed-ops';
+import {
+  OperationError,
+  type OwnAddressSummary,
+  bootSessionOps as sessionOps,
+} from '../session/managed-ops-boot';
 import type { ApplianceSession } from '../session/types';
 import { operationReason, passkeyCopy, passkeyErrorOf } from './passkeys';
 

@@ -678,7 +678,9 @@ export function backupBlocksText(
  * The web app's “What’s new” page: `docs/changelog.md` in plain words, served by the app itself. On the hosted app it
  * opens without signing in, so the phone opens it in the browser.
  */
-export const WHATS_NEW_PATH = '/settings/whats-new';
+import { WHATS_NEW_PATH } from './links';
+
+export { WHATS_NEW_PATH };
 
 export const WHATS_NEW_TEXT = {
   link: EN['whatsNew.link'],

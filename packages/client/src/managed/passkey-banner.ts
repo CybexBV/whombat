@@ -8,7 +8,7 @@
  * guided switch moves the Whombat's person's account, backup keys and backup checks, which a member doesn't have.
  */
 import { type PasskeySummary, UNIFIED_APP_MINOR } from '@whombat/protocol/session';
-import type { sessionOps } from '../session/managed-ops';
+import type { bootSessionOps as sessionOps } from '../session/managed-ops-boot';
 import type { ControlApi, Passkey, YourKeyHint } from './control';
 import { classifyBoxPasskeys, computeMigrationSummary, type MigrationBackupState } from './passkey-migration';
 

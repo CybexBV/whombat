@@ -28,6 +28,11 @@ vi.mock('@whombat/client/managed', async (original) => ({
   joinWithBoxPasskey: touch.own,
   setUpPersonalPasskeyHere: touch.setUp,
 }));
+vi.mock('@whombat/client/managed/boot', async (original) => ({
+  ...(await original<typeof import('@whombat/client/managed/boot')>()),
+  joinWithPersonalPasskey: touch.personal,
+  joinWithBoxPasskey: touch.own,
+}));
 
 const { BoxRoot } = await import('./BoxRoot');
 const { createFakeWorld, FAKE_OWN_CLAIM_LINK, FAKE_OWN_HOST } = await import('./fake/world');

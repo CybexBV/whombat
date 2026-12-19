@@ -15,7 +15,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import type { LinkRef } from '@whombat/core/domain';
 import { base64urlEncode } from '@whombat/protocol';
 import { clientTranslator } from '../i18n/catalog';
-import { OperationError, sessionOps } from '../session/managed-ops';
+import { OperationError, bootSessionOps as sessionOps } from '../session/managed-ops-boot';
 import type { ApplianceSession } from '../session/types';
 import type { ControlApi, PushRegistration } from './control';
 

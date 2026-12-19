@@ -167,14 +167,14 @@ function Temperature({ text, size, quiet = false }: { text: string; size: number
 /* The lights hero ---------------------------------------------------------------------------------------------- */
 
 export const PHONE_ART = [
-  require('@whombat/brand/assets/home/phone-0.png'),
-  require('@whombat/brand/assets/home/phone-1.png'),
-  require('@whombat/brand/assets/home/phone-2.png'),
+  require('@whombat/brand/assets/home/phone-0.webp'),
+  require('@whombat/brand/assets/home/phone-1.webp'),
+  require('@whombat/brand/assets/home/phone-2.webp'),
 ] as const;
 export const WIDE_ART = [
-  require('@whombat/brand/assets/home/dusk-0.png'),
-  require('@whombat/brand/assets/home/dusk-1.png'),
-  require('@whombat/brand/assets/home/dusk-2.png'),
+  require('@whombat/brand/assets/home/dusk-0.webp'),
+  require('@whombat/brand/assets/home/dusk-1.webp'),
+  require('@whombat/brand/assets/home/dusk-2.webp'),
 ] as const;
 
 /** Wider than this the hero draws the wide artwork at its height, its left fading into the sky. */

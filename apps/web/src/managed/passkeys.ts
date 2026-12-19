@@ -17,7 +17,7 @@ import {
   type PasskeyRegistrationJSON,
   type PasskeyRequestOptionsJSON,
   passkeyPrfBytes,
-} from '@whombat/client/managed';
+} from '@whombat/client/managed/boot';
 import { base64urlDecode, base64urlEncode } from '@whombat/protocol';
 
 /** The browser speaks WebAuthn at all: a passkey on this computer, a security key or a phone nearby (hybrid). */

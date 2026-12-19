@@ -1,7 +1,8 @@
 /** A secure session's connections, requests and subscriptions as its parts share them, and small helpers they use. */
 
 import { type Frame, STREAM_RESET } from '@whombat/protocol/frame';
-import { type ApplianceMessage, SECRET_API_OPS, SESSION_OPERATIONS } from '@whombat/protocol/session';
+import type { ApplianceMessage } from '@whombat/protocol/session';
+import { SECRET_OPS } from './op-meta';
 import type { RetryPolicy } from './secure-policy';
 import {
   type CallOptions,
@@ -142,9 +143,9 @@ export interface StatusWaiter {
   fail(error: Error): void;
 }
 
-/** `secret` ops (CT-44): session-native ones from their spec, `api` ones from `SECRET_API_OPS`. */
+/** Secret operations that must never be compressed or cached. */
 export function isSecretOp(op: string): boolean {
-  return SESSION_OPERATIONS.get(op)?.secret === true || SECRET_API_OPS.includes(op);
+  return SECRET_OPS.has(op);
 }
 
 /** `STREAM_RESET` code → name. */

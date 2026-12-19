@@ -426,6 +426,8 @@ export interface ApplianceSession {
   hydrateEtags?(entries: readonly PersistedEtagEntry[]): void;
   /** Clear all cached conditional read ETags immediately. */
   clearEtags?(): void;
+  /** Shrink the conditional read ETag cache to the given entry/byte bounds (for background sessions). */
+  trimEtags?(maxEntries?: number, maxBytes?: number): void;
   /**
    * A new running SHA-256, the one the session hashes its downloads with (the phone's own when it has one), for a caller
    * that hashes a whole file across several streams. Absent: the pure-JS one.

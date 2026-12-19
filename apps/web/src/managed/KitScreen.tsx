@@ -5,7 +5,7 @@
  * as a file. The print is a layout of its own that only paper shows (`@media print`), so `window.print()` prints the
  * kit and nothing else of the page.
  */
-import { kitQrPayload } from '@whombat/client/managed';
+import { kitQrPayload } from '@whombat/client/managed/boot';
 import { File, Printer, UserKey } from 'lucide-react';
 import { useId, useMemo } from 'react';
 import { AuthLayout } from '../app/auth/AuthLayout';

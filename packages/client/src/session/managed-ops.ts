@@ -1,54 +1,7 @@
-import {
-  AccountLinkInput,
-  AccountLinkLookupInput,
-  AccountLinkLookupOutput,
-  AccountLinkOutput,
-  BackupPasskeyVerifyBeginInput,
-  BackupPasskeyVerifyBeginOutput,
-  BackupPasskeyVerifyConfirmInput,
-  BoxPasskeyEnrollBeginOutput,
-  BoxPasskeyEnrollInput,
-  BoxPasskeyFailedInput,
-  BoxPasskeyRegisterBeginOutput,
-  BoxPasskeyRegisterInput,
-  EnrollClaimLocalStartInput,
-  LinkMailSetInput,
-  LinkOutput,
-  LinkWhombatsOutput,
-  OwnAddressCheckInput,
-  OwnAddressCheckOutput,
-  OwnAddressClosedSetInput,
-  OwnAddressClosedSetOutput,
-  OwnAddressReachSetInput,
-  OwnAddressReachSetOutput,
-  OwnAddressRenameInput,
-  OwnAddressRenameOutput,
-  OwnAddressStatusOutput,
-  PasskeyLinkInput,
-  PasskeyRegisterBeginInput,
-  PersonalPasskeyBeginOutput,
-  PersonalPasskeyLinkInput,
-  PersonalPasskeyRecordInput,
-  PersonalPasskeyRecordOutput,
-  PersonalPasskeyRegisterInput,
-  PersonalPasskeyRetireLegacyInput,
-  PersonalPasskeyRetireLegacyOutput,
-  PushTokenSetInput,
-  PushTokenSetOutput,
-  protocolAtLeast,
-  ReachGetOutput,
-  UNIFIED_APP_MINOR,
-  UpdatesChannelOutput,
-  UpdatesChannelSetInput,
-} from '@whombat/protocol/session';
 /**
- * Managed-appliance operations for the UI (AP-18): typed calls of the protocol's session-native operations
- * (`enroll.*`, `recovery.*`, `endpoints.*` from `@whombat/protocol/session`, validated with its schemas on the
- * way out, and decoded tolerantly on the way in: an item carrying something only a newer app knows is left
- * out, not the whole answer, AP-255), including `appliance.status` (claim, recovery kit, revocations, backups, updates, managed
- * policy, provider sign-ins, versions).
+ * Full managed-appliance session operations. Core boot-safe operations live in `managed-ops-boot.ts` so boot
+ * screens avoid pulling non-boot host, backup management, members, diagnostics, remote-help, desk, and voice schemas.
  */
-
 import {
   DeskCatalog,
   DeskPreview,
@@ -59,7 +12,6 @@ import {
   VoiceTyping,
 } from '@whombat/core/domain';
 import {
-  ApplianceStatusOutput,
   ApplianceUpdateAskInput,
   ApplianceUpdateAskOutput,
   ApplianceUpdateCheckOutput,
@@ -77,7 +29,6 @@ import {
   BackupConfigureDestinationInput,
   BackupConfigureDestinationOutput,
   BackupCopyOffsiteOutput,
-  BackupFindKitsOutput,
   BackupFinishRestoreInput,
   BackupFinishRestoreOutput,
   BackupForgetPlaceInput,
@@ -95,18 +46,14 @@ import {
   BackupMoveLocalOutput,
   BackupOffsiteOutput,
   BackupOverviewOutput,
-  BackupPaperCopyConfirmInput,
-  BackupPaperCopyConfirmOutput,
   BackupPasskeyKeyOutput,
   BackupPasskeyKeyRemoveInput,
-  BackupPasskeyKeySetInput,
   BackupPlaceByHandInput,
   BackupPlaceByHandOutput,
   BackupPlaceCheckInput,
   BackupPlaceCheckOutput,
   BackupPlacesOutput,
   BackupPolicyOutput,
-  BackupRecoveryMaterial,
   BackupRemoveLocalOutput,
   BackupRemoveOffsiteOutput,
   BackupRestoreInput,
@@ -118,7 +65,6 @@ import {
   BackupSetPolicyInput,
   BackupSetPolicyOutput,
   BackupSshPublicKey,
-  BackupStatusOutput,
   BackupUsePlaceInput,
   BackupUsePlaceOutput,
   DESK_VOICE_SAMPLE_WAV_MAX_BYTES,
@@ -150,41 +96,10 @@ import {
   DiagnosticsDeleteOutput,
   DiagnosticsListOutput,
   DiagnosticsPreviewOutput,
-  EndpointsListOutput,
-  EndpointsRevokeOutput,
-  EnrollClaimBeginInput,
-  EnrollClaimBeginOutput,
-  EnrollClaimInput,
-  EnrollClaimLocalBeginInput,
-  EnrollClaimLocalBeginOutput,
-  EnrollClaimLocalInput,
-  EnrollClaimLocalProveInput,
-  EnrollClaimLocalProveOutput,
-  EnrollClaimLocalStartOutput,
-  EnrollClaimOutput,
-  EnrollDevInput,
   EnrollDisplayRequestInput,
   EnrollDisplayRequestOutput,
   EnrollDisplayStatusInput,
   EnrollDisplayStatusOutput,
-  EnrolledOutput as EnrolledOutputSchema,
-  EnrollInviteAcceptInput,
-  EnrollInviteCheckOutput,
-  EnrollLinkAcceptInput,
-  EnrollLinkCreateOutput,
-  EnrollPairApproveInput,
-  EnrollPairApproveOutput,
-  EnrollPairLookupOutput,
-  EnrollPairRequestInput,
-  EnrollPairRequestOutput,
-  EnrollPairStatusOutput,
-  EnrollPasskeyInput,
-  EnrollScreenBeginInput,
-  EnrollScreenBeginOutput,
-  EnrollScreenInput,
-  EnrollScreenOutput,
-  EnrollScreenRequestInput,
-  EnrollScreenRequestOutput,
   HomeBoxCallInput,
   HomeBoxCallOutput,
   HostBatterySetInput,
@@ -228,19 +143,6 @@ import {
   MembersSetRoleOutput,
   MembersWithdrawInviteOutput,
   OkOutput,
-  PasskeyRegisterBeginOutput,
-  PasskeyRegisterInput,
-  PasskeyRegisterOutput,
-  PasskeyRemoveInput,
-  PasskeysListOutput,
-  PasskeysPolicyInput,
-  PushHandlesSetInput,
-  PushResolveInput,
-  PushResolveOutput,
-  RecoveryEnrollInput,
-  RecoveryKitConfirmOutput,
-  RecoveryKitRegisterOutput,
-  RecoveryKitRotateInput,
   RemoteHelpConfirmBeginInput,
   RemoteHelpConfirmBeginOutput,
   RemoteHelpStartInput,
@@ -259,264 +161,40 @@ import {
   ScreenStateInput,
   ScreenStateOutput,
   ScreenUnlockInput,
-  SESSION_OPERATIONS,
   ViewingSetInput,
   VoiceDutchInput,
   VoiceModelInput,
   VoiceUpdateInput,
 } from '@whombat/protocol/session';
 import type { z } from 'zod';
-import { issuesToFields, NeedsNewerAppError } from '../http/errors';
-import { isStrictSessionOp } from '../strict';
-import { decodeForUi, noteSkipped, noteStrict } from '../tolerant';
-import { type ExportFile, readExportFile } from './resources';
-import { type ApplianceSession, type CallOptions, StreamError } from './types';
+import { bootSessionOps, exportFile, exportRun, OperationError, run } from './managed-ops-boot';
+import type { ApplianceSession, CallOptions } from './types';
 
-/** A session-native operation answered with an error (`code` is the protocol's or the application's). */
-export class OperationError extends Error {
-  override name = 'OperationError';
-  constructor(
-    readonly op: string,
-    readonly status: number,
-    readonly code: string,
-    message: string,
-    readonly details?: unknown,
-  ) {
-    super(message);
-  }
-}
+export {
+  type ApplianceStatus,
+  type BoxPasskeyEnrollBegin,
+  type BoxPasskeyRegisterBegin,
+  type DeviceLinkCreated,
+  type EndpointSummary,
+  type EnrolledOutput,
+  type EnrollInviteCheckOutput,
+  type KitBackup,
+  KitMaterial,
+  OperationError,
+  type OwnAddressSummary,
+  type PairLookupOutput,
+  type PasskeysList,
+  type PersonalPasskeyBegin,
+  type ProviderStatus,
+  type ScreenEnrolledOutput,
+} from './managed-ops-boot';
 
-/** The most backups bring back reads after joining an earlier Whombat's (newest first). */
 const ADOPT_LIST_READ_MAX = 1_000;
-
-async function run<O extends z.ZodType>(
-  session: ApplianceSession,
-  op: string,
-  input: unknown,
-  output: O,
-  options: CallOptions & { read?: boolean } = {},
-): Promise<z.output<O>> {
-  const mutating = options.read ? false : (SESSION_OPERATIONS.get(op)?.mutating ?? true);
-  const r = await session.invoke(op, input, { ...options, mutating });
-  if (r.status >= 200 && r.status < 300) {
-    if (isStrictSessionOp(op)) {
-      // A security view (AP-266): decoded strictly; a mismatch says the app needs an update.
-      const parsed = output.safeParse(r.body);
-      noteStrict(op, !parsed.success);
-      if (!parsed.success) throw new NeedsNewerAppError(op, issuesToFields(parsed.error.issues), r.body);
-      return parsed.data;
-    }
-    const decoded = decodeForUi(output, r.body);
-    if (!decoded.ok) throw decoded.error;
-    noteSkipped(op, decoded.skipped);
-    return decoded.data;
-  }
-  const error = (r.body as { error?: { code?: string; message?: string; details?: unknown } } | undefined)
-    ?.error;
-  throw new OperationError(
-    op,
-    r.status,
-    error?.code ?? 'failed',
-    error?.message ?? 'Failed.',
-    error?.details,
-  );
-}
-
-/**
- * A session op that changes nothing, read through an export stream because its answer can be larger than one session
- * message (64 KiB): `open{spec: {kind: 'export', op, input}}`, the stream's UTF-8 JSON decoded as `run` decodes an
- * answer, at most `maxBytes`. A refusal is the stream's `stream_refused` with the reason's code in `details.code`
- * (CT-21): thrown as the `OperationError` the op would have answered, so its words are the same. A stream that broke
- * (lost, damaged, too large, cancelled) throws as it did.
- */
-async function exportRun<O extends z.ZodType>(
-  session: ApplianceSession,
-  op: string,
-  input: unknown,
-  output: O,
-  maxBytes: number,
-  options: { signal?: AbortSignal } = {},
-): Promise<z.output<O>> {
-  const file = await exportFile(session, op, input, maxBytes, options);
-  let body: unknown;
-  try {
-    body = JSON.parse(new TextDecoder().decode(file.bytes));
-  } catch {
-    throw new StreamError('integrity', `${op} didn’t answer JSON.`);
-  }
-  const decoded = decodeForUi(output, body);
-  if (!decoded.ok) throw decoded.error;
-  noteSkipped(op, decoded.skipped);
-  return decoded.data;
-}
-
-/**
- * A session op's file read whole through an export stream, at most `maxBytes` (`readExportFile`: checked against what
- * the appliance announced). A refusal is thrown as the `OperationError` the op would have answered (CT-21).
- */
-async function exportFile(
-  session: ApplianceSession,
-  op: string,
-  input: unknown,
-  maxBytes: number,
-  options: { signal?: AbortSignal } = {},
-): Promise<ExportFile> {
-  try {
-    const stream = await session.openResource(
-      { kind: 'export', op, input },
-      options.signal ? { signal: options.signal } : {},
-    );
-    return await readExportFile(stream, maxBytes);
-  } catch (error) {
-    const reason = (error as { details?: { code?: unknown } } | null)?.details?.code;
-    if (error instanceof StreamError && typeof reason === 'string')
-      throw new OperationError(op, 409, 'stream_refused', error.message, error.details);
-    throw error;
-  }
-}
-
-/** The most `desk.voiceSample`'s JSON can be: the WAV's 1 MiB in base64, and the braces around it. */
 const DESK_VOICE_SAMPLE_JSON_MAX_BYTES = Math.ceil(DESK_VOICE_SAMPLE_WAV_MAX_BYTES / 3) * 4 + 1024;
-
-/** The most `screen.image`'s JSON can be: the contract's base64 and the braces around it. */
 const SCREEN_IMAGE_JSON_MAX_BYTES = 4_500_000 + 1024;
 
-/**
- * The recovery kit's backup section as the appliance hands it (`backup.recoveryMaterial`, contracts 0.5, 0.22 CT-142,
- * and `head` since 0.22.3), with nothing else: read strictly, so no credential a restore needs is silently left out
- * of a kit (AP-265).
- */
-export const KitMaterial = BackupRecoveryMaterial.strict();
-
-/** The recovery kit's backup section (`KitMaterial`). */
-export type KitBackup = z.output<typeof KitMaterial>;
-
-type ClaimBeginInput = z.input<typeof EnrollClaimBeginInput>;
-type ClaimInput = z.input<typeof EnrollClaimInput>;
-/** A device link the box made (`enroll.link.create`, CT-1305): shown once, good for `DEVICE_LINK_TTL_S`. */
-export type DeviceLinkCreated = z.output<typeof EnrollLinkCreateOutput>;
-export type EnrolledOutput = z.output<typeof EnrollClaimOutput>;
-/** `enroll.screen`'s answer: enrolled, with the box's confirmation tag (BX-03). */
-export type ScreenEnrolledOutput = z.output<typeof EnrollScreenOutput>;
-/** The device behind a pairing code, as the approving device shows it (CT-46). */
-export type PairLookupOutput = z.output<typeof EnrollPairLookupOutput>;
-/** Who invites to which Whombat, and until when (`enroll.invite.check`). */
-export type { EnrollInviteCheckOutput } from '@whombat/protocol/session';
-export type DiagnosticBundleSummary = z.output<typeof DiagnosticsCreateOutput>;
-export type EndpointSummary = z.output<typeof EndpointsListOutput>['endpoints'][number];
-export type ApplianceStatus = z.output<typeof ApplianceStatusOutput>;
-/** What Settings → This Whombat → Subscription shows (LC-13); null on an unclaimed appliance. */
-export type LicenceView = NonNullable<z.output<typeof LicenceStatusOutput>['licence']>;
-
 export const sessionOps = {
-  /**
-   * Claim, step 1 (CC-07): this side's CPace share for control's claim; the appliance answers its own. Ephemeral: no
-   * receipt, never resent. Use the ceremony (`runClaimCeremony`), not this directly.
-   */
-  claimBegin: (s: ApplianceSession, input: ClaimBeginInput, o?: CallOptions) =>
-    run(s, 'enroll.claim.begin', EnrollClaimBeginInput.parse(input), EnrollClaimBeginOutput, o),
-  /**
-   * Claim, step 2 (CC-07): the client's confirmation tag; enrolls this endpoint key as the person's. The answer's
-   * `confirm` must be checked against the appliance's tag before anything is trusted (`runClaimCeremony`).
-   */
-  claim: (s: ApplianceSession, input: ClaimInput, o?: CallOptions) =>
-    run(s, 'enroll.claim', EnrollClaimInput.parse(input), EnrollClaimOutput, o),
-  /*
-   * The claim on a community box's own page (CT-1301; HE-59): the box's own claim id, CPace with the four letters on its
-   * screen bound to both Noise keys, the proofs, then the person's account. Use the ceremony (`runLocalClaim`), not
-   * these directly.
-   */
-  /** Step 0: the box's claim id for this key (ephemeral; refusals say whether a claim can start). */
-  claimLocalStart: (
-    s: ApplianceSession,
-    input: z.input<typeof EnrollClaimLocalStartInput> = {},
-    o?: CallOptions,
-  ) =>
-    run(
-      s,
-      'enroll.claim.local.start',
-      EnrollClaimLocalStartInput.parse(input),
-      EnrollClaimLocalStartOutput,
-      o,
-    ),
-  /** Step 1: this side's share; the box answers its own (ephemeral, never resent). */
-  claimLocalBegin: (
-    s: ApplianceSession,
-    input: z.input<typeof EnrollClaimLocalBeginInput>,
-    o?: CallOptions,
-  ) =>
-    run(
-      s,
-      'enroll.claim.local.begin',
-      EnrollClaimLocalBeginInput.parse(input),
-      EnrollClaimLocalBeginOutput,
-      o,
-    ),
-  /** Step 2: the client's tag alone; the answer's `confirm` must be the box's tag before anything else is sent. */
-  claimLocalProve: (
-    s: ApplianceSession,
-    input: z.input<typeof EnrollClaimLocalProveInput>,
-    o?: CallOptions,
-  ) =>
-    run(
-      s,
-      'enroll.claim.local.prove',
-      EnrollClaimLocalProveInput.parse(input),
-      EnrollClaimLocalProveOutput,
-      o,
-    ),
-  /** Step 3: the person's account, once, on the session whose proofs both checked out. */
-  claimLocal: (
-    s: ApplianceSession,
-    input: Omit<z.input<typeof EnrollClaimLocalInput>, 'confirm'>,
-    o?: CallOptions,
-  ) => run(s, 'enroll.claim.local', EnrollClaimLocalInput.parse(input), EnrolledOutputSchema, o),
-  /*
-   * Signing in at the box's screen (Whombat signin-at-box.md BX-02…BX-05; contracts 0.106.0): the box shows six letters
-   * on its own screen for this device, the person types them here, and CPace bound to both Noise keys lets this device
-   * in to the person's account. Use the step machine (`screen-signin.ts`), not these directly.
-   */
-  /** Ask the box to show a code for this device (ephemeral: no receipt, never resent). */
-  screenRequest: (s: ApplianceSession, input: z.input<typeof EnrollScreenRequestInput>, o?: CallOptions) =>
-    run(s, 'enroll.screen.request', EnrollScreenRequestInput.parse(input), EnrollScreenRequestOutput, o),
-  /** CPace step 1 with the typed letters: this side's share, the box answers its own (ephemeral). */
-  screenBegin: (s: ApplianceSession, input: z.input<typeof EnrollScreenBeginInput>, o?: CallOptions) =>
-    run(s, 'enroll.screen.begin', EnrollScreenBeginInput.parse(input), EnrollScreenBeginOutput, o),
-  /**
-   * CPace step 2: the client's tag lets this device in (never retried by itself). The answer's `confirm` must be the
-   * box's tag before anything is trusted or pinned.
-   */
-  screenEnroll: (s: ApplianceSession, input: z.input<typeof EnrollScreenInput>, o?: CallOptions) =>
-    run(s, 'enroll.screen', EnrollScreenInput.parse(input), EnrollScreenOutput, o),
-  pairRequest: (s: ApplianceSession, input: z.input<typeof EnrollPairRequestInput>, o?: CallOptions) =>
-    run(s, 'enroll.pair.request', EnrollPairRequestInput.parse(input), EnrollPairRequestOutput, o),
-  pairStatus: (s: ApplianceSession, pairingId: string, o?: CallOptions) =>
-    run(s, 'enroll.pair.status', { pairingId }, EnrollPairStatusOutput, o),
-  /**
-   * On a trusted endpoint: which device shows this code (label, platform, fingerprint), before approving it
-   * (CT-46). A query.
-   */
-  pairLookup: (s: ApplianceSession, code: string, o?: CallOptions) =>
-    run(s, 'enroll.pair.lookup', { code }, EnrollPairLookupOutput, o),
-  /**
-   * On a trusted endpoint: approve (or deny) the code the new endpoint shows, with the fingerprint
-   * `pairLookup` returned (`pairing_fingerprint_mismatch` when the code now belongs to another device).
-   */
-  pairApprove: (s: ApplianceSession, input: z.input<typeof EnrollPairApproveInput>, o?: CallOptions) =>
-    run(s, 'enroll.pair.approve', EnrollPairApproveInput.parse(input), EnrollPairApproveOutput, o),
-  recoveryKitRegister: (s: ApplianceSession, recoveryPublicKey: string, o?: CallOptions) =>
-    run(s, 'recovery.kit.register', { recoveryPublicKey }, RecoveryKitRegisterOutput, o),
-  recoveryKitConfirm: (s: ApplianceSession, input: { kitId: string; signature: string }, o?: CallOptions) =>
-    run(s, 'recovery.kit.confirm', input, RecoveryKitConfirmOutput, o),
-  /** The recovery ceremony (CT-45): lets this endpoint in to the person's account (`recoveryEnrollRequest`, AP-41). */
-  recoveryEnroll: (s: ApplianceSession, input: z.input<typeof RecoveryEnrollInput>, o?: CallOptions) =>
-    run(s, 'recovery.enroll', RecoveryEnrollInput.parse(input), EnrolledOutputSchema, o),
-  endpointsList: (s: ApplianceSession, o?: CallOptions) =>
-    run(s, 'endpoints.list', {}, EndpointsListOutput, o),
-  endpointsRename: (s: ApplianceSession, input: { endpointId: string; label: string }, o?: CallOptions) =>
-    run(s, 'endpoints.rename', input, OkOutput, o),
-  applianceStatus: (s: ApplianceSession, o?: CallOptions) =>
-    run(s, 'appliance.status', {}, ApplianceStatusOutput, o),
+  ...bootSessionOps,
   /** “Ask before updating” on or off (Whombat ask-before-updating.md): the setting the box's manager now keeps. */
   applianceUpdateAsk: (s: ApplianceSession, askFirst: boolean, o?: CallOptions) =>
     run(s, 'appliance.update.ask', ApplianceUpdateAskInput.parse({ askFirst }), ApplianceUpdateAskOutput, o),
@@ -832,8 +510,6 @@ export const sessionOps = {
   /** Asks the manager to renew now; a renewal that couldn't reach control is `licence.renew_failed`. */
   licenceRefresh: (s: ApplianceSession, o?: CallOptions) =>
     run(s, 'licence.refresh', {}, LicenceRefreshOutput, o),
-  /* Backups (CT-30). */
-  backupStatus: (s: ApplianceSession, o?: CallOptions) => run(s, 'backup.status', {}, BackupStatusOutput, o),
   /** A `secret` op: the receipt keeps no digest of the input (credentials). */
   backupConfigure: (
     s: ApplianceSession,
@@ -847,12 +523,6 @@ export const sessionOps = {
       BackupConfigureDestinationOutput,
       o,
     ),
-  /**
-   * The kit's backup section (a query: its secrets never land in a receipt), strictly (AP-265): a member this app
-   * doesn't know would be missing from the kit, so it's a `NeedsNewerAppError` instead.
-   */
-  backupRecoveryMaterial: (s: ApplianceSession, o?: CallOptions) =>
-    run(s, 'backup.recoveryMaterial', {}, KitMaterial, o),
   backupRunNow: (s: ApplianceSession, o?: CallOptions) => run(s, 'backup.runNow', {}, BackupRunNowOutput, o),
   /**
    * The key this Whombat uses for an SFTP destination (CT-142), made on the first call: the person adds `publicKey` to
@@ -1003,28 +673,6 @@ export const sessionOps = {
       BackupLetAssistantSetUpOutput,
       o,
     ),
-  /** A `secret` op: this Whombat's backup key from one of the person's passkeys (Whombat backup-passkey.md). */
-  backupPasskeyKeySet: (
-    s: ApplianceSession,
-    input: z.input<typeof BackupPasskeyKeySetInput>,
-    o?: CallOptions,
-  ) => run(s, 'backup.passkeyKey.set', BackupPasskeyKeySetInput.parse(input), BackupPasskeyKeyOutput, o),
-  backupPasskeyVerifyBegin: (s: ApplianceSession, credentialId: string, o?: CallOptions) =>
-    run(
-      s,
-      'backup.passkeyKey.verifyBegin',
-      BackupPasskeyVerifyBeginInput.parse({ credentialId }),
-      BackupPasskeyVerifyBeginOutput,
-      o,
-    ),
-  backupPasskeyVerifyConfirm: (s: ApplianceSession, proof: string, o?: CallOptions) =>
-    run(
-      s,
-      'backup.passkeyKey.verifyConfirm',
-      BackupPasskeyVerifyConfirmInput.parse({ proof }),
-      BackupPasskeyKeyOutput,
-      o,
-    ),
   backupPasskeyKeyRemove: (s: ApplianceSession, credentialId: string, o?: CallOptions) =>
     run(
       s,
@@ -1033,49 +681,6 @@ export const sessionOps = {
       BackupPasskeyKeyOutput,
       o,
     ),
-  /** The person printed or saved the paper copy of the backup details at that generation. */
-  backupPaperCopyConfirm: (
-    s: ApplianceSession,
-    input: z.input<typeof BackupPaperCopyConfirmInput>,
-    o?: CallOptions,
-  ) =>
-    run(
-      s,
-      'backup.paperCopy.confirm',
-      BackupPaperCopyConfirmInput.parse(input),
-      BackupPaperCopyConfirmOutput,
-      o,
-    ),
-  /** On a new Whombat: envelopes kept next to backups on this network (may take a minute). */
-  backupFindKits: (s: ApplianceSession, o?: CallOptions) =>
-    run(s, 'backup.findKits', {}, BackupFindKitsOutput, o),
-  endpointsRevoke: (s: ApplianceSession, endpointId: string, o?: CallOptions) =>
-    run(s, 'endpoints.revoke', { endpointId }, EndpointsRevokeOutput, o),
-  /** This endpoint's opaque push handle from control (MA-10, MA-18): the appliance asks control to wake it. */
-  pushHandlesSet: (s: ApplianceSession, handle: string, o?: CallOptions) =>
-    run(s, 'push.handles.set', PushHandlesSetInput.parse({ handle }), OkOutput, o),
-  pushHandlesClear: (s: ApplianceSession, o?: CallOptions) => run(s, 'push.handles.clear', {}, OkOutput, o),
-  /** A tapped notification's opaque ref → the burrow and link it is about (CT-49; `not_found` otherwise). */
-  pushResolve: (s: ApplianceSession, ref: string, o?: CallOptions) =>
-    run(s, 'push.resolve', PushResolveInput.parse({ ref }), PushResolveOutput, o),
-  /*
-   * A device of your own by QR code or link (CT-1305; HE-60): the device you use makes the link (one per account, five
-   * minutes), the new one opens it and is let in to the same account over the box's direct ways.
-   */
-  linkCreate: (s: ApplianceSession, o?: CallOptions) =>
-    run(s, 'enroll.link.create', {}, EnrollLinkCreateOutput, o),
-  /** The new device, enrollment channel (a `secret` op). */
-  linkAccept: (s: ApplianceSession, input: z.input<typeof EnrollLinkAcceptInput>, o?: CallOptions) =>
-    run(s, 'enroll.link.accept', EnrollLinkAcceptInput.parse(input), EnrolledOutputSchema, o),
-  /*
-   * Joining a shared Whombat by the owner's invitation (minor 24; Whombat members-channels.md), enrollment channel: who
-   * invites them to what (nothing changes), then joining with their name, which lets this device in as a new member.
-   */
-  inviteCheck: (s: ApplianceSession, secret: string, o?: CallOptions) =>
-    run(s, 'enroll.invite.check', { secret }, EnrollInviteCheckOutput, { ...o, read: true }),
-  /** A `secret` op: the invitation is used up once it answers. */
-  inviteAccept: (s: ApplianceSession, input: z.input<typeof EnrollInviteAcceptInput>, o?: CallOptions) =>
-    run(s, 'enroll.invite.accept', EnrollInviteAcceptInput.parse(input), EnrolledOutputSchema, o),
   /* Settings → People, the owner's (minor 24): the members, their invitations, what each may do, removing one. */
   membersList: (s: ApplianceSession, o?: CallOptions) =>
     run(s, 'members.list', {}, MembersListOutput, { ...o, read: true }),
@@ -1106,169 +711,6 @@ export const sessionOps = {
   diagnosticsDelete: (s: ApplianceSession, bundleId: string, o?: CallOptions) =>
     run(s, 'diagnostics.delete', { bundleId }, DiagnosticsDeleteOutput, o),
   /**
-   * Replace the recovery key (CT-45): the current key signs the new one (`recoveryRotationSignature`); confirm the
-   * new kit as usual. A `secret` op.
-   */
-  recoveryKitRotate: (
-    s: ApplianceSession,
-    input: { newRecoveryPublicKey: string; currentKeySignature: string },
-    o?: CallOptions,
-  ) => run(s, 'recovery.kit.rotate', RecoveryKitRotateInput.parse(input), RecoveryKitRegisterOutput, o),
-  /* Passkeys that open the Whombat (PK-04…PK-08, CT-281; runtimes with the `passkeys` feature). */
-  /**
-   * Enrollment channel: lets this endpoint in with a passkey assertion bound to its key (`passkeyEnrollChallenge`);
-   * the Whombat verifies it itself. Use `passkeySignIn`, not this directly.
-   */
-  enrollPasskey: (s: ApplianceSession, input: z.input<typeof EnrollPasskeyInput>, o?: CallOptions) =>
-    run(s, 'enroll.passkey', EnrollPasskeyInput.parse(input), EnrolledOutputSchema, o),
-  /**
-   * Enrollment channel, a development runtime only (CT-1257, HE-49): lets this browser on the developer's own machine in
-   * as the account with `email` (made with `name` when new). Any other box: `dev_only`.
-   */
-  enrollDev: (s: ApplianceSession, input: z.input<typeof EnrollDevInput>, o?: CallOptions) =>
-    run(s, 'enroll.dev', EnrollDevInput.parse(input), EnrolledOutputSchema, o),
-  /** Registration, step 1: the Whombat's nonce, RP ID, user and the account's credentials (ephemeral). */
-  passkeyRegisterBegin: (s: ApplianceSession, o?: CallOptions) =>
-    run(s, 'passkey.register.begin', {}, PasskeyRegisterBeginOutput, o),
-  passkeySharedBegin: (s: ApplianceSession, ownerHandle: string, o?: CallOptions) =>
-    run(
-      s,
-      'passkey.register.begin',
-      PasskeyRegisterBeginInput.parse({ ownerHandle }),
-      PasskeyRegisterBeginOutput,
-      o,
-    ),
-  passkeyLink: (s: ApplianceSession, input: z.input<typeof PasskeyLinkInput>, o?: CallOptions) =>
-    run(s, 'passkey.link', PasskeyLinkInput.parse(input), PasskeyRegisterOutput, o),
-  /** Registration, step 3: the Whombat verifies and stores the new passkey for the caller's account. */
-  passkeyRegister: (s: ApplianceSession, input: z.input<typeof PasskeyRegisterInput>, o?: CallOptions) =>
-    run(s, 'passkey.register', PasskeyRegisterInput.parse(input), PasskeyRegisterOutput, o),
-  /** The person's passkeys and the device-bound setting; a security view, read strictly. */
-  passkeysList: (s: ApplianceSession, o?: CallOptions) => run(s, 'passkeys.list', {}, PasskeysListOutput, o),
-  passkeyRemove: (s: ApplianceSession, id: string, o?: CallOptions) =>
-    run(s, 'passkey.remove', PasskeyRemoveInput.parse({ id }), OkOutput, o),
-  /** “Only passkeys that stay on one device” (PK-07). */
-  passkeysPolicy: (s: ApplianceSession, deviceBoundOnly: boolean, o?: CallOptions) =>
-    run(s, 'passkeys.policy', PasskeysPolicyInput.parse({ deviceBoundOnly }), OkOutput, o),
-  /*
-   * Box passkeys (4.3; Whombat own-address.md): RP ID the box's own host, nonces and checks the box's own. Use the
-   * ceremonies (`managed/box-passkeys.ts`), not these directly.
-   */
-  /** Joining, step 1 (enrolled or not, any session; ephemeral): the box's nonce and its RP ID. */
-  boxPasskeyEnrollBegin: (s: ApplianceSession, o?: CallOptions) =>
-    run(s, 'boxPasskey.enroll.begin', {}, BoxPasskeyEnrollBeginOutput, o),
-  /** Joining, step 2: lets this session's device in with the assertion bound to its key. */
-  boxPasskeyEnroll: (s: ApplianceSession, input: z.input<typeof BoxPasskeyEnrollInput>, o?: CallOptions) =>
-    run(s, 'boxPasskey.enroll', BoxPasskeyEnrollInput.parse(input), EnrolledOutputSchema, o),
-  /** Making one, step 1 (enrolled; ephemeral): what `navigator.credentials.create` needs. */
-  boxPasskeyRegisterBegin: (s: ApplianceSession, o?: CallOptions) =>
-    run(s, 'boxPasskey.register.begin', {}, BoxPasskeyRegisterBeginOutput, o),
-  /** Making one, step 2: the box checks and keeps it for the caller's account. */
-  boxPasskeyRegister: (
-    s: ApplianceSession,
-    input: z.input<typeof BoxPasskeyRegisterInput>,
-    o?: CallOptions,
-  ) => run(s, 'boxPasskey.register', BoxPasskeyRegisterInput.parse(input), PasskeyRegisterOutput, o),
-  /** Why making one failed, for the box's log; a box before this answers `unknown_op`. */
-  boxPasskeyFailed: (s: ApplianceSession, input: z.input<typeof BoxPasskeyFailedInput>, o?: CallOptions) =>
-    run(s, 'boxPasskey.failed', BoxPasskeyFailedInput.parse(input), OkOutput, o),
-  /*
-   * Your passkey (4.20; Whombat one-passkey.md): one passkey under the own-address zone for every Whombat of the
-   * person's. Use the ceremonies (`managed/personal-passkeys.ts`), not these directly.
-   */
-  /** Making or linking, step 1 (enrolled; ephemeral): the box's nonce, RP ID, PeerId, own address and the user's name. */
-  personalPasskeyBegin: (s: ApplianceSession, o?: CallOptions & { rpId?: string }) => {
-    const st = s.state();
-    const body =
-      o?.rpId && st.status === 'open' && protocolAtLeast(st.info.protocol, UNIFIED_APP_MINOR)
-        ? { rpId: o.rpId }
-        : {};
-    return run(s, 'personalPasskey.begin', body, PersonalPasskeyBeginOutput, o);
-  },
-  /** Making one: the box checks the registration and the signed list, keeps it and gives control the list. */
-  personalPasskeyRegister: (
-    s: ApplianceSession,
-    input: z.input<typeof PersonalPasskeyRegisterInput>,
-    o?: CallOptions,
-  ) =>
-    run(s, 'personalPasskey.register', PersonalPasskeyRegisterInput.parse(input), PasskeyRegisterOutput, o),
-  /** Linking without the list on this device: the touch, which the box passes to control for the list it keeps. */
-  personalPasskeyRecord: (
-    s: ApplianceSession,
-    input: z.input<typeof PersonalPasskeyRecordInput>,
-    o?: CallOptions,
-  ) =>
-    run(s, 'personalPasskey.record', PersonalPasskeyRecordInput.parse(input), PersonalPasskeyRecordOutput, o),
-  /** Linking: the same touch and the list with this Whombat in it; the box keeps the credential for the caller. */
-  personalPasskeyLink: (
-    s: ApplianceSession,
-    input: z.input<typeof PersonalPasskeyLinkInput>,
-    o?: CallOptions,
-  ) => run(s, 'personalPasskey.link', PersonalPasskeyLinkInput.parse(input), PasskeyRegisterOutput, o),
-  /** Guarded retirement of older passkeys once `keepCredentialId` is live under `app.whombat.com` and backups are verified. */
-  personalPasskeyRetireLegacy: (
-    s: ApplianceSession,
-    input: z.input<typeof PersonalPasskeyRetireLegacyInput>,
-    o?: CallOptions,
-  ) =>
-    run(
-      s,
-      'personalPasskey.retireLegacy',
-      PersonalPasskeyRetireLegacyInput.parse(input),
-      PersonalPasskeyRetireLegacyOutput,
-      o,
-    ),
-  /* The box's own address (4.3): a box before 4.3 answers `unknown_op` (no own address yet). */
-  /** Its address, certificate and certificate watch; null when it has none. */
-  ownAddressStatus: (s: ApplianceSession, o?: CallOptions) =>
-    run(s, 'ownAddress.status', {}, OwnAddressStatusOutput, o),
-  /** The owner's switch Open from anywhere (Network and access). */
-  ownAddressReachSet: (s: ApplianceSession, on: boolean, o?: CallOptions) =>
-    run(s, 'ownAddress.reach.set', OwnAddressReachSetInput.parse({ on }), OwnAddressReachSetOutput, o),
-  /** The owner's switch Old address (Network and access): close the address, or open it again. */
-  ownAddressClosedSet: (s: ApplianceSession, closed: boolean, o?: CallOptions) =>
-    run(s, 'ownAddress.closed.set', OwnAddressClosedSetInput.parse({ closed }), OwnAddressClosedSetOutput, o),
-  /**
-   * Whether a name is free for this box's address (owners, 4.16): `free`, `yours` (it had it before), `taken`,
-   * `reserved` or `invalid`; `host` when it could be the box's. A box before 4.16 answers `unknown_op`.
-   */
-  ownAddressCheck: (s: ApplianceSession, label: string, o?: CallOptions) =>
-    run(s, 'ownAddress.check', OwnAddressCheckInput.parse({ label }), OwnAddressCheckOutput, o),
-  /** Changes the box's address (owners, 4.16); the old one keeps working for 30 days. The answer is the new state. */
-  ownAddressRename: (s: ApplianceSession, label: string, o?: CallOptions) =>
-    run(s, 'ownAddress.rename', OwnAddressRenameInput.parse({ label }), OwnAddressRenameOutput, o),
-  /*
-   * Whombat Link, Reach and Updates (4.4; docs/decisions/whombat-link.md): a box before 4.4 answers `unknown_op`, which
-   * the apps read as “no Link or channel on this Whombat yet”.
-   */
-  /** How this Whombat is reached: Link, its own address and Tailscale (each null when it can't have it). */
-  reachGet: (s: ApplianceSession, o?: CallOptions) =>
-    run(s, 'reach.get', {}, ReachGetOutput, { ...o, read: true }),
-  /** The owner turns Link on: the box answers `starting` with the code to type at the account site. */
-  linkOn: (s: ApplianceSession, o?: CallOptions) => run(s, 'link.on', {}, LinkOutput, o),
-  /** The owner turns Link off. */
-  linkOff: (s: ApplianceSession, o?: CallOptions) => run(s, 'link.off', {}, LinkOutput, o),
-  /** The owner's choices for email through Whombat Link (4.15); a member left out keeps its value. */
-  linkMailSet: (
-    s: ApplianceSession,
-    input: { offline?: boolean; notifications?: boolean },
-    o?: CallOptions,
-  ) => run(s, 'link.mail.set', LinkMailSetInput.parse(input), LinkOutput, o),
-  /** The other Whombats of this one's Whombat Link account (4.14): the menu under its name. */
-  linkWhombats: (s: ApplianceSession, o?: CallOptions) =>
-    run(s, 'link.whombats', {}, LinkWhombatsOutput, { ...o, read: true }),
-  /** Which channel this Whombat takes its updates from. */
-  updatesChannelGet: (s: ApplianceSession, o?: CallOptions) =>
-    run(s, 'updates.channel.get', {}, UpdatesChannelOutput, { ...o, read: true }),
-  /** The owner chooses Production or Development. */
-  updatesChannelSet: (s: ApplianceSession, channel: 'production' | 'development', o?: CallOptions) =>
-    run(s, 'updates.channel.set', UpdatesChannelSetInput.parse({ channel }), UpdatesChannelOutput, o),
-  /** The phone hands its APNs or FCM token to the box, which sends its pushes through Link. */
-  pushTokenSet: (s: ApplianceSession, token: z.input<typeof PushTokenSetInput>['token'], o?: CallOptions) =>
-    run(s, 'push.token.set', PushTokenSetInput.parse({ token }), PushTokenSetOutput, o),
-  /** This device wants no more pushes through the box (signed out). */
-  pushTokenClear: (s: ApplianceSession, o?: CallOptions) => run(s, 'push.token.clear', {}, OkOutput, o),
-  /**
    * What is on screen (minor 27): the conversation and the thread open in it, or null when nothing is. Use
    * `ViewingReporter`, which sends only changes, only over an open session to a box that knows it.
    */
@@ -1284,12 +726,6 @@ export const sessionOps = {
       OkOutput,
       o,
     ),
-  /** Whose account a link code belongs to, before linking (a read: nothing is used up). */
-  accountLinkLookup: (s: ApplianceSession, code: string, o?: CallOptions) =>
-    run(s, 'account.link.lookup', AccountLinkLookupInput.parse({ code }), AccountLinkLookupOutput, o),
-  /** Links this Whombat to the code's account (owners). */
-  accountLink: (s: ApplianceSession, code: string, o?: CallOptions) =>
-    run(s, 'account.link', AccountLinkInput.parse({ code }), AccountLinkOutput, o),
   /*
    * Remote help (Whombat remote-help.md RH-01…RH-09; contracts 0.120, feature `remote_help`; app remote-help.md
    * AP-4441): the state, turning it on (a passkey assertion bound to the choice, `remoteHelp.confirmBegin`, or none for
@@ -1334,14 +770,9 @@ export const sessionOps = {
     ),
 };
 
+export type DiagnosticBundleSummary = z.output<typeof DiagnosticsCreateOutput>;
+export type LicenceView = NonNullable<z.output<typeof LicenceStatusOutput>['licence']>;
 export type RemoteHelpConfirmBegin = z.output<typeof RemoteHelpConfirmBeginOutput>;
-export type PasskeysList = z.output<typeof PasskeysListOutput>;
-export type OwnAddressSummary = NonNullable<z.output<typeof OwnAddressStatusOutput>['ownAddress']>;
-export type BoxPasskeyRegisterBegin = z.output<typeof BoxPasskeyRegisterBeginOutput>;
-export type BoxPasskeyEnrollBegin = z.output<typeof BoxPasskeyEnrollBeginOutput>;
-export type PersonalPasskeyBegin = z.output<typeof PersonalPasskeyBeginOutput>;
-
-export type ProviderStatus = ApplianceStatus['providers'][number];
 export type BackupDestinationInput = z.input<typeof BackupConfigureDestinationInput>;
 export type BackupPlacesList = z.output<typeof BackupPlacesOutput>;
 export type BackupPlaceByHand = z.output<typeof BackupPlaceByHandOutput>;

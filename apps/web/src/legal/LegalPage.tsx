@@ -9,7 +9,7 @@
  * above them (docs/decisions/i18n.md), and the versions don't change.
  */
 
-import { WhombatLogo } from '@whombat/brand/react';
+import { WhombatLogo } from '@whombat/brand/logo';
 import type { Inline } from '@whombat/core';
 import { type ReactNode, useMemo } from 'react';
 import { useWebI18n } from '../i18n/provider';

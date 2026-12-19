@@ -20,7 +20,11 @@ import {
   screenSignInPakeInitiatorFinish,
 } from '@whombat/protocol/claim';
 import { type EndpointPlatform, ScreenBackoffDetails } from '@whombat/protocol/session';
-import { OperationError, type ScreenEnrolledOutput, sessionOps } from '../session/managed-ops';
+import {
+  OperationError,
+  type ScreenEnrolledOutput,
+  bootSessionOps as sessionOps,
+} from '../session/managed-ops-boot';
 import type { ApplianceSession } from '../session/types';
 import { managedCopyText } from './copy';
 import { pinnedRecord } from './pin';

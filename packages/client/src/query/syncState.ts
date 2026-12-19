@@ -6,7 +6,7 @@ import type { QueryClient } from '@tanstack/query-core';
 import { type CalmRefetches, createCalmRefetches } from './calm';
 
 /** Maximum entries kept per sync-state table so long-running screens never grow unbounded. */
-export const SYNC_STATE_CAP = 10_000;
+export const SYNC_STATE_CAP = 2_000;
 
 export function setBounded<K, V>(map: Map<K, V>, key: K, value: V, cap: number): void {
   if (map.has(key)) map.delete(key);

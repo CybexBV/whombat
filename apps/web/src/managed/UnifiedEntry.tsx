@@ -11,8 +11,8 @@ import {
   linkPagePath,
   type ManagedWhombats,
   moveHeldBackupKey,
-} from '@whombat/client/managed';
-import { unifiedWords } from '@whombat/client/unified';
+} from '@whombat/client/managed/boot';
+import { unifiedWords } from '@whombat/client/unified/boot';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HomeFrameAccountProvider } from '../features/homeBoxApp/frameAccount';
 import {
@@ -54,7 +54,7 @@ import {
   StartProductChoiceIfBoth,
   UnifiedApp,
 } from './lazyManaged';
-import { PERSONAL_LIST } from './personalPasskey';
+import { PERSONAL_LIST } from './personalPasskeyStore';
 import { reconcileLinkBoxes } from './reconcileLinkBoxes';
 import { DeleteAccountScreen } from './screens';
 import { clearPushWhombatNames, localPushStore } from './webPush';

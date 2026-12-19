@@ -18,7 +18,7 @@ import {
   toBase64url,
 } from '@whombat/core/backup';
 import { type BackupPasskeyKeyOutput, kitMaterialOf } from '@whombat/protocol/session';
-import { OperationError, sessionOps } from '../session/managed-ops';
+import { OperationError, bootSessionOps as sessionOps } from '../session/managed-ops-boot';
 import type { ApplianceSession } from '../session/types';
 
 /** What `backup.passkeyKey.set` takes. */

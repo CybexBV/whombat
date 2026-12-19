@@ -420,7 +420,7 @@ function PlayerCard({
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }} testID={`dash-media-${card.key}`}>
         <Image
-          source={require('@whombat/brand/assets/home/media-coast.png')}
+          source={require('@whombat/brand/assets/home/media-coast.webp')}
           accessible={false}
           style={{ width: 86, height: 86, borderRadius: 12 }}
         />

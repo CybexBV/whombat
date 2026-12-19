@@ -20,7 +20,7 @@ import type {
 } from '@whombat/protocol/session';
 import { clientTree } from '../i18n/catalog';
 import { WHOMBAT_LINK_WORDS } from '../i18n/messages/hostManaged/whombatLink';
-import { OperationError, sessionOps } from '../session/managed-ops';
+import { OperationError, bootSessionOps as sessionOps } from '../session/managed-ops-boot';
 import type { ApplianceSession } from '../session/types';
 import type { ApplianceSummary } from './control';
 import { type LinkOffer, linkOfferSentence } from './link-offer';

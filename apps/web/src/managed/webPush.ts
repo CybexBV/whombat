@@ -17,8 +17,8 @@ import {
   pushFromCode,
   type SavedPush,
   tellAppliance,
-} from '@whombat/client/managed';
-import { type ApplianceSession, sessionOps } from '@whombat/client/session';
+} from '@whombat/client/managed/boot';
+import { type ApplianceSession, sessionOps } from '@whombat/client/session/boot';
 import { BOX_WEBPUSH_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { announceSignOut } from '../app/boot/signedOutElsewhere';
 
@@ -435,13 +435,14 @@ export function hasSavedBoxPush(applianceId?: string, store?: PushStorage): bool
 }
 
 export function createBoxWebPush(input: {
-  client: WhombatClient;
+  client: WhombatClient | (() => WhombatClient);
   /** Optional appliance id to isolate direct-box push registrations on shared hosted origins. */
   applianceId?: string;
   /** When true, allows viewing and disabling an already-enabled subscription without re-enabling alongside other boxes. */
   disableOnly?: boolean;
   store?: PushStorage;
 }): ManagedWebPush {
+  const client = () => (typeof input.client === 'function' ? input.client() : input.client);
   const reach = () => input.store ?? window.localStorage;
   const storageKey = input.applianceId ? `${BOX_KEY}:${input.applianceId}` : BOX_KEY;
   let vapid: Promise<string | null> | null = null;
@@ -456,10 +457,12 @@ export function createBoxWebPush(input: {
   return {
     vapidKey() {
       if (input.disableOnly && !saved()) return Promise.resolve(null);
-      vapid ??= input.client.devices.vapidKey({}).then(
-        (r) => r.publicKey,
-        () => null,
-      );
+      vapid ??= client()
+        .devices.vapidKey({})
+        .then(
+          (r) => r.publicKey,
+          () => null,
+        );
       return vapid;
     },
     async registered(endpoint) {
@@ -468,7 +471,7 @@ export function createBoxWebPush(input: {
     async enable(sub) {
       if (input.disableOnly) throw new Error('direct box push is disabled with multiple Whombats');
       if (!sub.endpoint || !sub.keys?.p256dh || !sub.keys.auth) throw new Error('incomplete subscription');
-      const r = await input.client.devices.register({
+      const r = await client().devices.register({
         body: {
           platform: 'web',
           provider: 'webpush',
@@ -485,7 +488,10 @@ export function createBoxWebPush(input: {
     },
     async disable() {
       const s = saved();
-      if (s) await input.client.devices.remove({ params: { deviceId: s.deviceId } }).catch(() => {});
+      if (s)
+        await client()
+          .devices.remove({ params: { deviceId: s.deviceId } })
+          .catch(() => {});
       try {
         reach().removeItem(storageKey);
       } catch {

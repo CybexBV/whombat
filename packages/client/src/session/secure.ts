@@ -24,30 +24,33 @@
 
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { TYPING_TTL_MS } from '@whombat/core/contracts';
 import {
   inflateRawLimited,
   SESSION_INITIAL_STREAM_CREDIT,
   SESSION_MAX_DATA_BYTES,
   SESSION_MAX_DECOMPRESSED_CONTROL_BYTES,
 } from '@whombat/protocol';
+
+/** Matches the shared typing indicator expiry (`TYPING_TTL_MS` in `@whombat/core/contracts`) without importing the contracts barrel into session boot. */
+const TYPING_TTL_MS = 6_000;
+
 import type { Frame } from '@whombat/protocol/frame';
 import {
   type ClientMessage,
   editionOf,
-  encodeSessionMessage,
   SESSION_PROTOCOL,
   UnsupportedVersionDetails,
   WIRE_EFFICIENCY_MINOR,
   whoMustUpdate,
 } from '@whombat/protocol/session';
 import { backoffDelay } from '../realtime/realtime';
-import { decodeControl } from './control-decode';
+import { decodeControl, encodeControl } from './control-decode';
+import { createSessionEtagCache } from './etag-cache';
 import { guardListeners } from './listeners';
 import { type CollabHandle, createChannels } from './secure-channels';
 import { abortError, type Conn, isSecretOp, type Pending, type StatusWaiter, type Sub } from './secure-conn';
 import { errorResponse, type SecureSessionOptions } from './secure-policy';
-import { createRequests, type EtagEntry } from './secure-requests';
+import { createRequests } from './secure-requests';
 import { createStreams } from './secure-streams';
 import {
   type ApplianceSession,
@@ -98,47 +101,11 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
   // The reads last answered `use_export_stream`, oldest first.
   const tooLarge = new Set<string>();
   // Bounded per-session conditional read ETag cache (LRU by insertion order, bounded by entry count and bytes).
-  const ETAG_CACHE_MAX = 128;
-  const ETAG_CACHE_MAX_BYTES = 4 * 1024 * 1024;
-  const ETAG_ENTRY_MAX_BYTES = 1024 * 1024;
-  const etagCache = new Map<string, EtagEntry>();
-  let etagCacheBytes = 0;
-  function clearEtagCache() {
-    etagCache.clear();
-    etagCacheBytes = 0;
-  }
-  function deleteEtag(key: string) {
-    const prev = etagCache.get(key);
-    if (!prev) return;
-    etagCacheBytes = Math.max(0, etagCacheBytes - prev.bytes);
-    etagCache.delete(key);
-  }
-  function estimateEtagBytes(value: unknown): number {
-    try {
-      const s = JSON.stringify(value ?? null);
-      return s ? s.length * 2 : 8;
-    } catch {
-      return ETAG_ENTRY_MAX_BYTES + 1;
-    }
-  }
-  function rememberEtag(key: string, etag: string, value: unknown, knownBytes?: number) {
-    const bytes = knownBytes ?? estimateEtagBytes(value);
-    if (bytes > ETAG_ENTRY_MAX_BYTES) {
-      deleteEtag(key);
-      return;
-    }
-    deleteEtag(key);
-    while (
-      (etagCache.size >= ETAG_CACHE_MAX || etagCacheBytes + bytes > ETAG_CACHE_MAX_BYTES) &&
-      etagCache.size > 0
-    ) {
-      const oldest = etagCache.keys().next().value;
-      if (oldest === undefined) break;
-      deleteEtag(oldest);
-    }
-    etagCache.set(key, { etag, value, bytes });
-    etagCacheBytes += bytes;
-  }
+  const etags = createSessionEtagCache();
+  const etagCache = etags.map;
+  const clearEtagCache = etags.clear;
+  const deleteEtag = etags.delete;
+  const rememberEtag = etags.remember;
   /**
    * Refreshes only the box's wall-clock `serverTime` on a 304 hit; preserves snapshot/measurement timestamps
    * (`asOf`, `generatedAt`) so conditional responses never make an earlier snapshot look newly measured.
@@ -267,7 +234,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
   /* Connections ---------------------------------------------------------------------------------------- */
 
   function sendRaw(wire: WireConnection, message: ClientMessage) {
-    wire.send({ type: 'control', streamId: 0, payload: encodeSessionMessage(message) });
+    wire.send({ type: 'control', streamId: 0, payload: encodeControl(message) });
   }
 
   /** Opens one connection and runs hello/welcome on it. */
@@ -447,7 +414,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
    */
   function send(c: Conn, message: ClientMessage): boolean {
     if (c.closed) return false;
-    const payload = encodeSessionMessage(message);
+    const payload = encodeControl(message);
     try {
       c.wire.send({ type: 'control', streamId: 0, payload });
       watch(c);
@@ -1453,24 +1420,10 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
       bulkCloseWhenIdle = true;
       maybeCloseIdleBulk();
     },
-    exportEtags() {
-      const out: { key: string; etag: string; value: unknown; bytes: number }[] = [];
-      for (const [key, e] of etagCache) out.push({ key, etag: e.etag, value: e.value, bytes: e.bytes });
-      return out;
-    },
-    hydrateEtags(entries) {
-      for (const e of entries) {
-        if (!e || typeof e.key !== 'string' || typeof e.etag !== 'string') continue;
-        if (etagCache.has(e.key)) continue;
-        rememberEtag(
-          e.key,
-          e.etag,
-          e.value,
-          typeof e.bytes === 'number' && e.bytes > 0 ? e.bytes : undefined,
-        );
-      }
-    },
+    exportEtags: etags.exportEntries,
+    hydrateEtags: etags.hydrate,
     clearEtags: clearEtagCache,
+    trimEtags: etags.trim,
     sha256: newHash,
     supports: (capability) => capabilities().has(capability),
     call,

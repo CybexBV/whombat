@@ -9,7 +9,7 @@
 #   dusty-<state>-480.webp  the bust from 54 px up
 #   dusty-<state>-head.webp the head crop for 25–39 px: the square from x 99, y 0, 1056 wide
 # and the small head (one drawing, simplified for tiny sizes) gives dusty-small.webp for 24 px and below.
-# Card masters are 828 × 391 (36:17) and give <name>@2x.webp (720 × 340) and <name>@3x.webp (1080 × 510).
+# Card masters are 828 × 391 (36:17) and give <name>@2x.webp (720 × 340).
 # Figure masters (Dusty standing) are 1024 × 1536 with a transparent background and give figures/<pose>@2x.webp
 # (400 × 600) and figures/<pose>@3x.webp (600 × 900); the daily paintings (the empty Inbox's) are figures too, in
 # daily/<name>@2x.webp and daily/<name>@3x.webp, apart so the box's console page doesn't copy them.
@@ -32,8 +32,16 @@ src="$root/docs/design-handoff/dusty/approved"
 out="$root/packages/avatars/art"
 ffmpeg=${FFMPEG:-ffmpeg}
 
+# Clean Lanczos alpha ringing on transparent outputs: snap near-empty and near-opaque pixels and quantize
+# intermediate edge alpha to 4-step levels so WebP's lossless ALPH chunk stays compact without visible haloing.
+alpha_clean="geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(lt(alpha(X,Y),4),0,if(gt(alpha(X,Y),251),255,round(alpha(X,Y)/4)*4))'"
+
 webp() { # <input> <filter> <quality> <output>
   "$ffmpeg" -loglevel error -y -i "$1" -vf "$2" -c:v libwebp -quality "$3" -compression_level 6 -map_metadata -1 "$4"
+}
+
+webp_alpha() { # <input> <filter> <quality> <output>
+  webp "$1" "format=rgba,$2,$alpha_clean" "$3" "$4"
 }
 
 rm -rf "$out"
@@ -42,29 +50,28 @@ mkdir -p "$out/cards" "$out/figures" "$out/daily" "$out/voices" "$out/council"
 for master in "$src"/avatar/*.webp; do
   state=$(basename "$master" .webp)
   [ "$state" = small ] && continue
-  webp "$master" 'scale=160:160:flags=lanczos' 88 "$out/dusty-$state-160.webp"
-  webp "$master" 'scale=480:480:flags=lanczos' 86 "$out/dusty-$state-480.webp"
-  webp "$master" 'crop=1056:1056:99:0,scale=120:120:flags=lanczos' 88 "$out/dusty-$state-head.webp"
+  webp_alpha "$master" 'scale=160:160:flags=lanczos' 80 "$out/dusty-$state-160.webp"
+  webp_alpha "$master" 'scale=480:480:flags=lanczos' 78 "$out/dusty-$state-480.webp"
+  webp_alpha "$master" 'crop=1056:1056:99:0,scale=120:120:flags=lanczos' 80 "$out/dusty-$state-head.webp"
 done
-webp "$src/avatar/small.webp" 'scale=72:72:flags=lanczos' 90 "$out/dusty-small.webp"
+webp_alpha "$src/avatar/small.webp" 'scale=72:72:flags=lanczos' 80 "$out/dusty-small.webp"
 
 for master in "$src"/cards/*.webp; do
   name=$(basename "$master" .webp)
-  webp "$master" 'scale=720:340:flags=lanczos' 84 "$out/cards/$name@2x.webp"
-  webp "$master" 'scale=1080:510:flags=lanczos' 84 "$out/cards/$name@3x.webp"
+  webp "$master" 'scale=720:340:flags=lanczos' 78 "$out/cards/$name@2x.webp"
 done
 
 # A figure stands on the page itself, so its empty parts must stay fully clear: scaled in its own colour format they
-# come out at alpha 1, a faint box around him. Scaling in RGBA keeps them at 0.
+# come out at alpha 1, a faint box around him. Scaling in RGBA and snapping edge ringing keeps them at 0.
 for master in "$src"/figures/*.webp; do
   pose=$(basename "$master" .webp)
-  webp "$master" 'format=rgba,scale=400:600:flags=lanczos' 86 "$out/figures/$pose@2x.webp"
-  webp "$master" 'format=rgba,scale=600:900:flags=lanczos' 86 "$out/figures/$pose@3x.webp"
+  webp_alpha "$master" 'scale=400:600:flags=lanczos' 78 "$out/figures/$pose@2x.webp"
+  webp_alpha "$master" 'scale=600:900:flags=lanczos' 78 "$out/figures/$pose@3x.webp"
 done
 for master in "$src"/daily/*.webp; do
   name=$(basename "$master" .webp)
-  webp "$master" 'format=rgba,scale=400:600:flags=lanczos' 86 "$out/daily/$name@2x.webp"
-  webp "$master" 'format=rgba,scale=600:900:flags=lanczos' 86 "$out/daily/$name@3x.webp"
+  webp_alpha "$master" 'scale=400:600:flags=lanczos' 78 "$out/daily/$name@2x.webp"
+  webp_alpha "$master" 'scale=600:900:flags=lanczos' 78 "$out/daily/$name@3x.webp"
 done
 
 # Each elder's head as a square of its agreeing painting (x, y, side in the master's pixels): the heads differ in
@@ -77,19 +84,19 @@ declare -A FACES=(
 )
 for master in "$src"/council/*-*.webp; do
   name=$(basename "$master" .webp)
-  webp "$master" 'format=rgba,scale=300:300:flags=lanczos' 86 "$out/council/$name@2x.webp"
-  webp "$master" 'format=rgba,scale=450:450:flags=lanczos' 86 "$out/council/$name@3x.webp"
+  webp_alpha "$master" 'scale=300:300:flags=lanczos' 78 "$out/council/$name@2x.webp"
+  webp_alpha "$master" 'scale=450:450:flags=lanczos' 78 "$out/council/$name@3x.webp"
 done
 for elder in "${!FACES[@]}"; do
   IFS=: read -r x y side <<<"${FACES[$elder]}"
-  webp "$src/council/$elder-agrees.webp" "format=rgba,crop=$side:$side:$x:$y,scale=96:96:flags=lanczos" 88 \
+  webp_alpha "$src/council/$elder-agrees.webp" "crop=$side:$side:$x:$y,scale=96:96:flags=lanczos" 80 \
     "$out/council/$elder-face.webp"
 done
-webp "$src/council/room.webp" 'scale=1536:512:flags=lanczos' 82 "$out/council/room.webp"
+webp "$src/council/room.webp" 'scale=1536:512:flags=lanczos' 78 "$out/council/room.webp"
 
-webp "$src/avatar/idle.webp" 'format=rgba,scale=240:240:flags=lanczos' 88 "$out/voices/dusty.webp"
+webp_alpha "$src/avatar/idle.webp" 'scale=240:240:flags=lanczos' 80 "$out/voices/dusty.webp"
 for master in "$src"/voices/*.webp; do
-  webp "$master" 'format=rgba,scale=240:240:flags=lanczos' 88 "$out/voices/$(basename "$master")"
+  webp_alpha "$master" 'scale=240:240:flags=lanczos' 80 "$out/voices/$(basename "$master")"
 done
 
 # A friend's head square, where its ears or head thing reach further than Dusty's (crop=w:h:x:y in the master).
@@ -108,19 +115,19 @@ export_friend() { # <approved/friends/<look>/>: one friend's files, as Dusty's a
   for master in "$dir"avatar/*.webp; do
     state=$(basename "$master" .webp)
     [ -e "$master" ] && [ "$state" != small ] || continue
-    webp "$master" 'scale=160:160:flags=lanczos' 88 "$dest/$look-$state-160.webp"
-    webp "$master" 'scale=480:480:flags=lanczos' 86 "$dest/$look-$state-480.webp"
-    webp "$master" "crop=$head,scale=120:120:flags=lanczos" 88 "$dest/$look-$state-head.webp"
+    webp_alpha "$master" 'scale=160:160:flags=lanczos' 80 "$dest/$look-$state-160.webp"
+    webp_alpha "$master" 'scale=480:480:flags=lanczos' 78 "$dest/$look-$state-480.webp"
+    webp_alpha "$master" "crop=$head,scale=120:120:flags=lanczos" 80 "$dest/$look-$state-head.webp"
   done
   if [ -f "$dir/avatar/small.webp" ]; then
-    webp "$dir/avatar/small.webp" 'scale=72:72:flags=lanczos' 90 "$dest/$look-small.webp"
+    webp_alpha "$dir/avatar/small.webp" 'scale=72:72:flags=lanczos' 80 "$dest/$look-small.webp"
   fi
   for kind in figures daily; do
     for master in "$dir$kind"/*.webp; do
       [ -e "$master" ] || continue
       name=$(basename "$master" .webp)
-      webp "$master" 'format=rgba,scale=400:600:flags=lanczos' 86 "$dest/$kind/$name@2x.webp"
-      webp "$master" 'format=rgba,scale=600:900:flags=lanczos' 86 "$dest/$kind/$name@3x.webp"
+      webp_alpha "$master" 'scale=400:600:flags=lanczos' 78 "$dest/$kind/$name@2x.webp"
+      webp_alpha "$master" 'scale=600:900:flags=lanczos' 78 "$dest/$kind/$name@3x.webp"
     done
   done
   cards=()
@@ -138,15 +145,14 @@ export_friend() { # <approved/friends/<look>/>: one friend's files, as Dusty's a
   for card in "${cards[@]}"; do
     name=$(basename "${card%.*}")
     name=${name#"$look-"}
-    webp "$card" 'scale=720:340:flags=lanczos' 84 "$dest/cards/$name@2x.webp"
-    webp "$card" 'scale=1080:510:flags=lanczos' 84 "$dest/cards/$name@3x.webp"
+    webp "$card" 'scale=720:340:flags=lanczos' 78 "$dest/cards/$name@2x.webp"
   done
   if [ -f "$dir/avatar/idle.webp" ]; then
-    webp "$dir/avatar/idle.webp" 'format=rgba,scale=240:240:flags=lanczos' 88 "$dest/voices/dusty.webp"
+    webp_alpha "$dir/avatar/idle.webp" 'scale=240:240:flags=lanczos' 80 "$dest/voices/dusty.webp"
   fi
   for master in "$dir"voices/*.webp; do
     [ -e "$master" ] || continue
-    webp "$master" 'format=rgba,scale=240:240:flags=lanczos' 88 "$dest/voices/$(basename "$master")"
+    webp_alpha "$master" 'scale=240:240:flags=lanczos' 80 "$dest/voices/$(basename "$master")"
   done
 }
 # The friends one per process at once: each is as many files as Dusty.

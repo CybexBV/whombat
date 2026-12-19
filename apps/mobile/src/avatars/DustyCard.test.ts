@@ -8,14 +8,14 @@ const here = import.meta.dirname;
 const ART = join(here, '../../../../packages/avatars/art/cards');
 
 describe('Dusty’s cards on the phone', () => {
-  it('bundle the 3× file of every card', () => {
+  it('bundle the 2× file of every card', () => {
     const files = readFileSync(join(here, 'cardFiles.ts'), 'utf8');
     const required = [
       ...files.matchAll(/(\w+): require\('@whombat\/avatars\/art\/cards\/([\w@]+\.webp)'\)/g),
     ];
     expect(required.map(([, id]) => id)).toEqual([...DUSTY_CARDS]);
     for (const [, id, file] of required) {
-      expect(file).toBe(`${id}@3x.webp`);
+      expect(file).toBe(`${id}@2x.webp`);
       expect(existsSync(join(ART, file as string))).toBe(true);
     }
   });

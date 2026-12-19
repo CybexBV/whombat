@@ -8,9 +8,9 @@ import {
   isNotNearby,
   type NearbyClaimStep,
   nearbyClaimStep,
-} from '@whombat/client/managed';
+} from '@whombat/client/managed/boot';
 import { useEffect, useState } from 'react';
-import { WHOMBAT_LINK_TEXT } from '../i18n/clientWords/managed';
+import { WHOMBAT_LINK_TEXT } from '../i18n/clientWords/managedBoot';
 import { claimantLocale } from '../i18n/locale';
 import { COPY } from '../i18n/managed';
 import { useWebI18n, useWebLocaleControl } from '../i18n/provider';

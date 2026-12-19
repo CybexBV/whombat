@@ -12,7 +12,6 @@
  *   immediately without another box consuming or wiping the query string.
  */
 
-import { createClient } from '@whombat/client';
 import {
   type ApplianceRegistry,
   fingerprintOf,
@@ -54,7 +53,7 @@ import {
 } from 'react';
 import { type AppServices, createAppServices } from '../../app/services';
 import { currentLocale } from '../../i18n/provider';
-import { ApplianceApp, hostedBoxPush, type PooledApplianceSetup } from '../../managed/ApplianceApp';
+import { ApplianceApp, type PooledApplianceSetup } from '../../managed/ApplianceApp';
 import {
   browserCacheAvailable,
   browserStorageScope,
@@ -79,9 +78,6 @@ import { registryAgents } from '../../managed/knownAgents';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
 import {
   BOX_LINK_PUSH_HANDLE,
-  createBoxLinkWebPush,
-  createManagedWebPush,
-  hasSavedBoxPush,
   localPushStore,
   type PushBoxName,
   readPushTap,
@@ -104,6 +100,7 @@ import { clearDrafts } from '../messaging/drafts';
 import { resetUploads } from '../messaging/useUploads';
 import { AllWhombats } from './AllWhombats';
 import { type AllBox, isAllPath } from './allContext';
+import { buildBundlePushConfig, trimDemotedBundles } from './bundleMemory';
 import styles from './unified.module.css';
 import type { UnifiedSwitch } from './unifiedSwitch';
 
@@ -361,6 +358,7 @@ export function UnifiedApp({
         bundle: PooledApplianceSetup | null;
         services: AppServices;
         dispose: () => void;
+        demoted?: boolean;
       }
     >(),
   );
@@ -1069,43 +1067,18 @@ export function UnifiedApp({
       const activeScope = () => guardRef?.scope() ?? hydratedScopeRef.current;
       const hasOthers = () => appliancesRef.current.length > 1;
       const isLiveSession = typeof session.onState === 'function';
-      const curEnv = envRef.current;
-      const pushConfig = !isLiveSession
-        ? {}
-        : curEnv.control
-          ? {
-              push: createManagedWebPush({ control: curEnv.control, session, device }),
-              control: curEnv.control,
-              personalPasskeys: curEnv.control,
-            }
-          : curEnv.pushVapidKey && window.isSecureContext
-            ? {
-                push: createBoxLinkWebPush({
-                  pushVapidKey: curEnv.pushVapidKey,
-                  session,
-                  device,
-                  fallback: hostedBoxPush({
-                    client: createClient({ session }),
-                    device,
-                    hasOthers,
-                  }),
-                }),
-                ...(curEnv.personalPasskeyPut && {
-                  personalPasskeys: { personalPasskeyPut: curEnv.personalPasskeyPut },
-                }),
-              }
-            : window.isSecureContext && (!hasOthers() || hasSavedBoxPush(device))
-              ? {
-                  push: hostedBoxPush({
-                    client: createClient({ session }),
-                    device,
-                    hasOthers,
-                  }),
-                  ...(curEnv.personalPasskeyPut && {
-                    personalPasskeys: { personalPasskeyPut: curEnv.personalPasskeyPut },
-                  }),
-                }
-              : {};
+      let servicesRef: AppServices | null = null;
+      const pushConfig = buildBundlePushConfig({
+        isLiveSession,
+        env: envRef.current,
+        session,
+        device,
+        hasOthers,
+        client: () => {
+          if (!servicesRef) throw new Error('Appliance services are not initialized yet.');
+          return servicesRef.client;
+        },
+      });
 
       const services = createAppServices({
         session,
@@ -1161,6 +1134,7 @@ export function UnifiedApp({
           devicePeerId: keyPair.peerId,
         },
       });
+      servicesRef = services;
 
       const hasFullServices =
         isLiveSession &&
@@ -1368,6 +1342,12 @@ export function UnifiedApp({
     }
     if (created) setBundleVersion((v) => v + 1);
   }, [pool, selection, selectedAppliance, allMode, displaySnapshots, ensureSessionBundle]);
+
+  // Dispose blob URLs and trim ETag caches post-commit once a demoted Whombat's view has unmounted.
+  useEffect(() => {
+    void bundleVersion;
+    trimDemotedBundles(bundlesBySession.current, selection);
+  }, [selection, bundleVersion]);
 
   const focusedBundle = useMemo((): PooledApplianceSetup | undefined => {
     void bundleVersion;

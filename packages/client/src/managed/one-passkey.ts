@@ -4,9 +4,9 @@ import { clientTree } from '../i18n/catalog';
 import { ONE_PASSKEY_WORDS } from '../i18n/messages/onePasskey';
 import { OperationError, sessionOps } from '../session/managed-ops';
 import type { ApplianceSession, ConnectionState } from '../session/types';
+import { bindYourKey } from './bind-your-key';
 import { type ControlApi, ControlError, type Passkey } from './control';
 import { armBackupKey, verifyPasskeyBackups } from './kit-passkey';
-import { bindYourKey } from './passkey-migration';
 import {
   operationReason,
   PasskeyCancelled,

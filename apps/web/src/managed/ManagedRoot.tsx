@@ -23,7 +23,6 @@ import {
   computerSetupLinkTarget,
   createRegistry,
   deleteAccountErrorKey,
-  finishGoogleConnection,
   forgetAppliance,
   forgetEnrollments,
   type GoneReason,
@@ -40,6 +39,7 @@ import {
   linkCodeOf,
   linkHomeOf,
   linkPagePath,
+  MANAGED_GOOGLE_REDIRECT_PATH as managedGoogleRedirectPath,
   openDecision,
   type PasskeySignInOutcome,
   type PersonalSignIn,
@@ -63,10 +63,13 @@ import {
   verifyOnce,
   WHATS_NEW_PATH,
   withConnectError,
-} from '@whombat/client/managed';
+} from '@whombat/client/managed/boot';
 import { useDirectoryEntry, useLeaveWhenGone, useOpenWhenLetIn } from '@whombat/client/managed/session-hooks';
-import { type ApplianceSession, type ConnectionState, createSecureSession } from '@whombat/client/session';
-import { managedGoogleRedirectPath } from '@whombat/core/domain';
+import {
+  type ApplianceSession,
+  type ConnectionState,
+  createSecureSession,
+} from '@whombat/client/session/boot';
 import type { AppProduct } from '@whombat/protocol/session';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { clearOpenTimings } from '../app/openTiming';
@@ -86,7 +89,7 @@ import {
 } from '../features/homeBoxApp/homeOnlyPath';
 import { controlAndroidDownload } from '../features/mobile/androidDownload';
 import { isAllPath } from '../features/unified/allContext';
-import { PASSKEY_COPY } from '../i18n/clientWords/managed';
+import { PASSKEY_COPY } from '../i18n/clientWords/managedBoot';
 import { COPY, connectingTitle, finishingText } from '../i18n/managed';
 import { useWebI18n, WebI18nProvider } from '../i18n/provider';
 import { wipeAllBrowserCache } from './browserCacheWipe';
@@ -132,7 +135,7 @@ import {
 } from './lazyManaged';
 import { PASSKEY_NUDGE, PASSKEYS, webAuthnExists } from './passkeyEnv';
 import { signInFailure } from './passkeys';
-import { PERSONAL_LIST } from './personalPasskey';
+import { PERSONAL_LIST } from './personalPasskeyStore';
 import { createOpening, prepareOpening } from './prepareOpening';
 import { SignOutFailedGate } from './SignOutFailedGate';
 import {
@@ -1462,9 +1465,9 @@ function GoogleFinish({
       sent.current = true;
       if (next === 'give_up') onDone(withConnectError(returnTo, 'exchange_failed'));
       else
-        finishGoogleConnection(session, back).then(onDone, () =>
-          onDone(withConnectError(returnTo, 'exchange_failed')),
-        );
+        void import('@whombat/client/managed')
+          .then(({ finishGoogleConnection }) => finishGoogleConnection(session, back))
+          .then(onDone, () => onDone(withConnectError(returnTo, 'exchange_failed')));
     };
     step(session.state());
     return session.onState(step);

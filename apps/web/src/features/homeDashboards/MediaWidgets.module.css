@@ -198,7 +198,7 @@
   width: 86px;
   height: 86px;
   border-radius: 12px;
-  background: var(--sf2) url("@whombat/brand/assets/home/media-coast.png") center / cover;
+  background: var(--sf2) url("@whombat/brand/assets/home/media-coast.webp") center / cover;
 }
 
 .volume [role="slider"] {

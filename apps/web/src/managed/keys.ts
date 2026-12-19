@@ -10,7 +10,7 @@
  * can read) that an older box's plain-HTTP page made; it is never used, and the person forgets this browser to start
  * again (`weakKey`).
  */
-import { fingerprintOf } from '@whombat/client/managed';
+import { fingerprintOf } from '@whombat/client/managed/boot';
 import {
   deserializeIdentity,
   generateWebCryptoIdentity,

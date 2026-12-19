@@ -50,6 +50,7 @@ export function codeSplitting(isBoot: (id: string) => boolean) {
   const isHomePkgOnly = (id: string) => !isDemo(id) && homePackages.test(id) && !homePackageShared.test(id);
   const isWorkScreen = (id: string) => !isBoot(id) && !isDemo(id) && workWebOnly.test(id);
   const isWorkPkgOnly = (id: string) => !isBoot(id) && !isDemo(id) && workPackages.test(id);
+  const lucideIcons = NODE_MODULES('lucide-react');
 
   return {
     groups: [
@@ -69,14 +70,20 @@ export function codeSplitting(isBoot: (id: string) => boolean) {
         ),
         priority: 38,
       },
-      { name: 'icons', test: NODE_MODULES('lucide-react'), priority: 38 },
-      // The contracts are workspace packages: their sources under packages/.
+      // Partition icons by actual entry usage so boot loads only the icons it renders and lazy screens load theirs on demand.
+      {
+        name: 'icons',
+        test: lucideIcons,
+        includeDependenciesRecursively: false,
+        entriesAware: true,
+        entriesAwareMergeThreshold: 20_000,
+        priority: 38,
+      },
+      // Boot contract modules consolidate into one compact chunk without entry-aware fragmentation.
       {
         name: 'contracts',
         test: (id: string) => contracts.test(id) && isBoot(id),
         includeDependenciesRecursively: false,
-        entriesAware: true,
-        entriesAwareMergeThreshold: 20_000,
         priority: 30,
       },
       {
@@ -100,7 +107,7 @@ export function codeSplitting(isBoot: (id: string) => boolean) {
         includeDependenciesRecursively: false,
         priority: 28,
       },
-      // Boot-walked workspace package modules partitioned by entry usage, excluding non-boot Home/Work barrel targets.
+      // Boot-walked workspace package modules stay in one compact chunk, excluding non-boot Home/Work barrel targets.
       {
         name: 'boot-pkg',
         test: (id: string) =>
@@ -111,8 +118,6 @@ export function codeSplitting(isBoot: (id: string) => boolean) {
           !isHomePkgOnly(id) &&
           !nonBootPkgBarrels.test(id),
         includeDependenciesRecursively: false,
-        entriesAware: true,
-        entriesAwareMergeThreshold: 20_000,
         priority: 27,
       },
       // On-demand mock world & fixture helpers stay isolated from Work and Home product chunks.

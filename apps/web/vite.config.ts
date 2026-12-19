@@ -6,8 +6,10 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { buildNumberOfVersion } from '../../packages/client/src/managed/build';
 import { bootPreload } from './boot-preload';
 import { codeSplitting, splitChunkName } from './code-splitting';
+import { debarrelWorkspaceContracts } from './debarrel';
 import { fixtureChunks } from './fixture-chunks';
 import { hostedHardening, sandboxHeaders } from './hosted';
+import { lazyZod } from './lazy-zod';
 import { precompress } from './precompress';
 import { NO_FLASH_SCRIPT } from './src/app/theme/noFlash';
 import { contractsVersion, versionFile } from './version-file';
@@ -246,6 +248,8 @@ export default defineConfig(({ mode, command }) => {
     plugins: [
       noFixtureMode({ lazyDemo: target === 'hosted' }),
       lazyWordParts(),
+      lazyZod(),
+      debarrelWorkspaceContracts(),
       boot.plugin,
       react(),
       themeNoFlash(),

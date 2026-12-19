@@ -12,7 +12,7 @@ import {
   controlTickets,
   createHttpControl,
   storageTokenStore,
-} from '@whombat/client/managed';
+} from '@whombat/client/managed/boot';
 import { secureChannelPort } from '@whombat/client/secure-channel';
 import {
   createDirectConnector,
@@ -20,7 +20,7 @@ import {
   createRoutedConnector,
   rememberingOpenRelay,
   type SessionConnector,
-} from '@whombat/client/session';
+} from '@whombat/client/session/boot';
 import type { DirectAddresses } from '@whombat/protocol/session';
 import type { EndpointKey } from './keys';
 import { webOpenRelays } from './openRelays';

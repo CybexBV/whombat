@@ -3,7 +3,7 @@
  * welcome (`Welcome.openRelay` for Whombats, `app_welcome.openRelay` for Home boxes). One instance per page so both
  * kinds share the same in-memory cache over `window.localStorage` without overwriting each other.
  */
-import { type OpenRelayMemory, openRelayMemory } from '@whombat/client/session';
+import { type OpenRelayMemory, openRelayMemory } from '@whombat/client/session/boot';
 
 let shared: OpenRelayMemory | null = null;
 

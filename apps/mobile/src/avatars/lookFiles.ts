@@ -1,5 +1,5 @@
 /**
- * Dusty's friends as the phone bundles them, as `files.ts` and its neighbours have Dusty. Metro reads `@3x` as a scale and bundles a figure's or a card's 2× and 3× files together; it needs each `require` literal.
+ * Dusty's friends as the phone bundles them, as `files.ts` and its neighbours have Dusty. Metro reads `@2x`/`@3x` as a scale and needs each `require` literal.
  * Written by `scripts/look-maps.mjs` from what `art/looks/` holds (export-art.sh runs it): don't edit it by hand. A
  * picture a friend lacks isn't here, and the apps show Dusty's in its place.
  */
@@ -433,40 +433,40 @@ export const LOOK_CARD_FILES: Readonly<
   Record<FriendLook, Partial<Record<DustyCardId, ImageSourcePropType>>>
 > = {
   penny: {
-    asking: require('@whombat/avatars/art/looks/penny/cards/asking@3x.webp') as ImageSourcePropType,
-    mac: require('@whombat/avatars/art/looks/penny/cards/mac@3x.webp') as ImageSourcePropType,
-    minipc: require('@whombat/avatars/art/looks/penny/cards/minipc@3x.webp') as ImageSourcePropType,
-    nas: require('@whombat/avatars/art/looks/penny/cards/nas@3x.webp') as ImageSourcePropType,
-    rack: require('@whombat/avatars/art/looks/penny/cards/rack@3x.webp') as ImageSourcePropType,
-    screen: require('@whombat/avatars/art/looks/penny/cards/screen@3x.webp') as ImageSourcePropType,
-    tower: require('@whombat/avatars/art/looks/penny/cards/tower@3x.webp') as ImageSourcePropType,
+    asking: require('@whombat/avatars/art/looks/penny/cards/asking@2x.webp') as ImageSourcePropType,
+    mac: require('@whombat/avatars/art/looks/penny/cards/mac@2x.webp') as ImageSourcePropType,
+    minipc: require('@whombat/avatars/art/looks/penny/cards/minipc@2x.webp') as ImageSourcePropType,
+    nas: require('@whombat/avatars/art/looks/penny/cards/nas@2x.webp') as ImageSourcePropType,
+    rack: require('@whombat/avatars/art/looks/penny/cards/rack@2x.webp') as ImageSourcePropType,
+    screen: require('@whombat/avatars/art/looks/penny/cards/screen@2x.webp') as ImageSourcePropType,
+    tower: require('@whombat/avatars/art/looks/penny/cards/tower@2x.webp') as ImageSourcePropType,
   },
   clover: {
-    asking: require('@whombat/avatars/art/looks/clover/cards/asking@3x.webp') as ImageSourcePropType,
-    mac: require('@whombat/avatars/art/looks/clover/cards/mac@3x.webp') as ImageSourcePropType,
-    minipc: require('@whombat/avatars/art/looks/clover/cards/minipc@3x.webp') as ImageSourcePropType,
-    nas: require('@whombat/avatars/art/looks/clover/cards/nas@3x.webp') as ImageSourcePropType,
-    rack: require('@whombat/avatars/art/looks/clover/cards/rack@3x.webp') as ImageSourcePropType,
-    screen: require('@whombat/avatars/art/looks/clover/cards/screen@3x.webp') as ImageSourcePropType,
-    tower: require('@whombat/avatars/art/looks/clover/cards/tower@3x.webp') as ImageSourcePropType,
+    asking: require('@whombat/avatars/art/looks/clover/cards/asking@2x.webp') as ImageSourcePropType,
+    mac: require('@whombat/avatars/art/looks/clover/cards/mac@2x.webp') as ImageSourcePropType,
+    minipc: require('@whombat/avatars/art/looks/clover/cards/minipc@2x.webp') as ImageSourcePropType,
+    nas: require('@whombat/avatars/art/looks/clover/cards/nas@2x.webp') as ImageSourcePropType,
+    rack: require('@whombat/avatars/art/looks/clover/cards/rack@2x.webp') as ImageSourcePropType,
+    screen: require('@whombat/avatars/art/looks/clover/cards/screen@2x.webp') as ImageSourcePropType,
+    tower: require('@whombat/avatars/art/looks/clover/cards/tower@2x.webp') as ImageSourcePropType,
   },
   bram: {
-    asking: require('@whombat/avatars/art/looks/bram/cards/asking@3x.webp') as ImageSourcePropType,
-    mac: require('@whombat/avatars/art/looks/bram/cards/mac@3x.webp') as ImageSourcePropType,
-    minipc: require('@whombat/avatars/art/looks/bram/cards/minipc@3x.webp') as ImageSourcePropType,
-    nas: require('@whombat/avatars/art/looks/bram/cards/nas@3x.webp') as ImageSourcePropType,
-    rack: require('@whombat/avatars/art/looks/bram/cards/rack@3x.webp') as ImageSourcePropType,
-    screen: require('@whombat/avatars/art/looks/bram/cards/screen@3x.webp') as ImageSourcePropType,
-    tower: require('@whombat/avatars/art/looks/bram/cards/tower@3x.webp') as ImageSourcePropType,
+    asking: require('@whombat/avatars/art/looks/bram/cards/asking@2x.webp') as ImageSourcePropType,
+    mac: require('@whombat/avatars/art/looks/bram/cards/mac@2x.webp') as ImageSourcePropType,
+    minipc: require('@whombat/avatars/art/looks/bram/cards/minipc@2x.webp') as ImageSourcePropType,
+    nas: require('@whombat/avatars/art/looks/bram/cards/nas@2x.webp') as ImageSourcePropType,
+    rack: require('@whombat/avatars/art/looks/bram/cards/rack@2x.webp') as ImageSourcePropType,
+    screen: require('@whombat/avatars/art/looks/bram/cards/screen@2x.webp') as ImageSourcePropType,
+    tower: require('@whombat/avatars/art/looks/bram/cards/tower@2x.webp') as ImageSourcePropType,
   },
   romy: {
-    asking: require('@whombat/avatars/art/looks/romy/cards/asking@3x.webp') as ImageSourcePropType,
-    mac: require('@whombat/avatars/art/looks/romy/cards/mac@3x.webp') as ImageSourcePropType,
-    minipc: require('@whombat/avatars/art/looks/romy/cards/minipc@3x.webp') as ImageSourcePropType,
-    nas: require('@whombat/avatars/art/looks/romy/cards/nas@3x.webp') as ImageSourcePropType,
-    rack: require('@whombat/avatars/art/looks/romy/cards/rack@3x.webp') as ImageSourcePropType,
-    screen: require('@whombat/avatars/art/looks/romy/cards/screen@3x.webp') as ImageSourcePropType,
-    tower: require('@whombat/avatars/art/looks/romy/cards/tower@3x.webp') as ImageSourcePropType,
+    asking: require('@whombat/avatars/art/looks/romy/cards/asking@2x.webp') as ImageSourcePropType,
+    mac: require('@whombat/avatars/art/looks/romy/cards/mac@2x.webp') as ImageSourcePropType,
+    minipc: require('@whombat/avatars/art/looks/romy/cards/minipc@2x.webp') as ImageSourcePropType,
+    nas: require('@whombat/avatars/art/looks/romy/cards/nas@2x.webp') as ImageSourcePropType,
+    rack: require('@whombat/avatars/art/looks/romy/cards/rack@2x.webp') as ImageSourcePropType,
+    screen: require('@whombat/avatars/art/looks/romy/cards/screen@2x.webp') as ImageSourcePropType,
+    tower: require('@whombat/avatars/art/looks/romy/cards/tower@2x.webp') as ImageSourcePropType,
   },
 };
 

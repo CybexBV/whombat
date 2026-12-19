@@ -29,15 +29,15 @@
 }
 
 .dusk[data-art="living"] {
-  background-image: url("@whombat/brand/assets/home/room-living.png");
+  background-image: url("@whombat/brand/assets/home/room-living.webp");
 }
 
 .dusk[data-art="bedroom"] {
-  background-image: url("@whombat/brand/assets/home/room-bedroom.png");
+  background-image: url("@whombat/brand/assets/home/room-bedroom.webp");
 }
 
 .dusk[data-art="hall"] {
-  background-image: url("@whombat/brand/assets/home/room-hall.png");
+  background-image: url("@whombat/brand/assets/home/room-hall.webp");
 }
 
 .duskTop {
@@ -653,7 +653,7 @@
   margin: auto 0 2px;
   overflow: hidden;
   border-radius: 5px;
-  background: url("@whombat/brand/assets/home/room-window.png") center / 100% 100% no-repeat;
+  background: url("@whombat/brand/assets/home/room-window.webp") center / 100% 100% no-repeat;
   box-shadow: 0 0 0 3px var(--line2);
 }
 
@@ -662,7 +662,7 @@
   inset: 0 0 auto;
   min-height: 0;
   border-bottom: 4px solid color-mix(in srgb, var(--chart2) 45%, var(--home-dusk-sky));
-  background: url("@whombat/brand/assets/home/room-slats.png") top / 100% auto no-repeat;
+  background: url("@whombat/brand/assets/home/room-slats.webp") top / 100% auto no-repeat;
   transition: height 0.4s ease;
 }
 
@@ -905,15 +905,15 @@
   }
 
   .dusk[data-art="living"]::before {
-    background-image: url("@whombat/brand/assets/home/room-living.png");
+    background-image: url("@whombat/brand/assets/home/room-living.webp");
   }
 
   .dusk[data-art="bedroom"]::before {
-    background-image: url("@whombat/brand/assets/home/room-bedroom.png");
+    background-image: url("@whombat/brand/assets/home/room-bedroom.webp");
   }
 
   .dusk[data-art="hall"]::before {
-    background-image: url("@whombat/brand/assets/home/room-hall.png");
+    background-image: url("@whombat/brand/assets/home/room-hall.webp");
   }
 
   .dusk::after {
