@@ -134,6 +134,7 @@ in a later read, a live event or after Check again, takes the local one's place,
 thread. Send again appears only after Check again found that the box never got it (`not_delivered`), and sends the
 tracked request: the same request id and input, with its client id, files, thread and runtime. A reply to a question
 that isn't confirmed waits in its box. If the question needs approval, the reply moves to the new chat’s composer.
+When Check again finds that a reply needs approval, the thread drops the local copy until the box posts it.
 Rules both apps use (the
 automation asker, notification words, the Vault form's rules, schedules' and tracker reports' words, the managed app's
 session hooks) are `@whombat/client`'s. Shared

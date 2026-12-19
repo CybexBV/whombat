@@ -194,13 +194,14 @@ export function sendFailure(error: unknown): 'lost' | 'stored' | 'uncertain' {
 
 /** Read again what can hold the box's copy of a send: its conversation's list and, for a reply, its thread. */
 export function readSendAgain(qc: QueryClient, send: Pick<PendingSend, 'conversationId' | 'threadRootId'>) {
-  void qc.invalidateQueries({
+  const list = qc.invalidateQueries({
     queryKey: queryKeys.scope('messages.list', { conversationId: send.conversationId }),
   });
   if (send.threadRootId)
-    void qc.invalidateQueries({
+    return qc.invalidateQueries({
       queryKey: queryKeys.scope('messages.thread', { messageId: send.threadRootId }),
     });
+  return list;
 }
 
 /** The box's copy of a send among `messages` (same client id, not a local copy). */

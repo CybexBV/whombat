@@ -251,6 +251,29 @@ describe('a new question whose answer was lost', () => {
 });
 
 describe('a reply whose answer was lost', () => {
+  it('clears the local reply when a check finds a completed request awaiting approval', async () => {
+    const s = onBox();
+    const lost = loseAnswers(s, { stored: false });
+    renderApp(`/chat?thread=${PVE_THREAD}`, s);
+    const thread = await pane();
+    const words = 'Check the backup first.';
+    await send('Reply to Neo…', words, thread);
+    const check = await within(thread).findByRole('button', { name: 'Check again' });
+    expect(said(thread, words)).toHaveLength(1);
+    boxSays(s, {
+      state: 'completed',
+      response: {
+        status: 202,
+        body: { status: 'pending_approval' },
+        requestId: lost.sent[0]?.requestId ?? '',
+      },
+    });
+    fireEvent.click(check);
+    await waitFor(() => expect(said(thread, words)).toHaveLength(0));
+    expect(lost.sent).toHaveLength(1);
+    expect(s.commands.list()).toHaveLength(0);
+  });
+
   it('keeps a channel message on screen when the room refreshes and restores its words on refusal', async () => {
     const s = onBox({ channels: 'owner' });
     const lost = loseAnswers(s, { stored: false });

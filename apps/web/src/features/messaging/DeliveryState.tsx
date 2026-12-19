@@ -15,7 +15,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Button } from '../../components/Button';
 import { liveText } from '../../i18n/live';
 import styles from './MessageList.module.css';
-import { readSendAgain } from './pendingSends';
+import { pendingSend, readSendAgain, sendArrived } from './pendingSends';
 
 export const DELIVERY_TEXT = liveText({
   pending_delivery: 'appText.delivery.sending',
@@ -58,8 +58,13 @@ export function DeliveryState({
   if (command.phase === 'completed' || (!shown && command.phase === 'pending_delivery')) return null;
   const check = async () => {
     const phase = await commands.check(requestId);
-    // It was applied: the list or the thread shows the stored message in its place.
-    if (phase === 'completed') readSendAgain(qc, message);
+    if (phase === 'completed') {
+      const send = pendingSend(commands, requestId);
+      await readSendAgain(qc, message);
+      // The refreshed room or thread now owns the result. A reply awaiting approval
+      // has no stored message yet. New questions also need their thread address settled.
+      if (send && !send.room && pendingSend(commands, requestId) === send) sendArrived(commands, requestId);
+    }
     if (phase === 'rejected') onRejected(requestId);
   };
   return (
