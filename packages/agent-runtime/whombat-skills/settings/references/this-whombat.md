@@ -34,7 +34,7 @@ The cable and Wi-Fi, Whombat Link, Open from anywhere, Old address, Tailscale an
 - Read which other Whombats share this Whombat Link account — `link.whombats` · read
 - Close or reopen the old address — `ownAddress.closed.set` · change, always asks
 - Turn “Open from anywhere” on or off — `ownAddress.reach.set` · change, always asks
-- Read how this Whombat is reached: Whombat Link, Open from anywhere, the old address and Tailscale — `reach.get` · read
+- Read how this Whombat is reached: Whombat Link, Open from anywhere and Tailscale — `reach.get` · read
 
 ## Settings → Voice and devices (`appliance.hardware`)
 
