@@ -8,9 +8,10 @@
  *   path to pick. An asker below 2.46 still reads `policy`, always `pilot` (`targetsPageForMinor`).
  * - `control` stays for every value. On a value a target names (its `channels`), Home handles it as that target's
  *   `set` (the review and the choice, unconfirmed, under the control's request id), so it answers as before when Home
- *   would ask nothing. When Home would ask to confirm (`confirmation_required`: someone else's choice, a wall switch's
- *   or one of unknown origin would be replaced), or can't take it now (`protection`, `other_writer`, `waiting`,
- *   `changed`, `stale`), it sends nothing and answers `held` (`HeldError`) with the target, its revision and the
+ *   would ask nothing. `confirmation_required` applies when the change would replace another person's choice,
+ *   a wall choice or one of unknown origin, and on every Ask me action on a direct light, blind or plug.
+ *   When Home needs confirmation or can't act now (`protection`, `other_writer`, `waiting`, `changed`, `stale`),
+ *   it sends nothing and answers `held` (`HeldError`) with the target, its revision and the
  *   control as a target intent, so the app can ask Home's review and let the person confirm. Below 2.46 `held` reads
  *   as `unsupported_version` (`errorForMinor`): an older app changes nothing. A value no target names keeps 1.2's
  *   `control` as it was.
