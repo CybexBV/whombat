@@ -274,6 +274,39 @@ describe('Bring back a Whombat you had, later', () => {
     expect(onList).not.toHaveBeenCalled();
   }, 20_000);
 
+  it('retries the final restart without saying the restore was undone', async () => {
+    const user = userEvent.setup();
+    const since = '2026-11-04T10:00:00Z';
+    const retry = vi.fn();
+    setup([], {}, { later: 'resume' }, async (op, input) => {
+      if (op === 'backup.restore') {
+        retry(input);
+        return { status: 200, body: { started: true } };
+      }
+      if (op !== 'backup.restoreState') return;
+      return {
+        status: 200,
+        body: {
+          since,
+          stage: null,
+          oldApplianceId: null,
+          relogin: [],
+          servers: null,
+          items: [],
+          restored: { checkpointId: 'ck-7', createdAt: since, schemaVersion: 1 },
+          ...(retry.mock.calls.length
+            ? { phase: 'released', error: null }
+            : { phase: 'failed', reason: 'restart_failed', error: 'Please restart.' }),
+        },
+      };
+    });
+    await screen.findByText(/Please restart/);
+    expect(screen.queryByText(B.failedLead)).toBeNull();
+    await user.click(screen.getByRole('button', { name: B.tryAgain }));
+    await vi.waitFor(() => expect(retry).toHaveBeenCalledWith({ checkpointId: 'ck-7' }));
+    await screen.findByRole('button', { name: B.openChat });
+  });
+
   it('goes back to Backups when there is nothing to finish', async () => {
     const { onList } = setup([], {}, { later: 'resume' });
     await vi.waitFor(() => expect(onList).toHaveBeenCalled());

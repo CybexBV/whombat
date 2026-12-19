@@ -33,7 +33,8 @@ protected across the person’s servers.
   or paper copy; a Whombat brought back from Link then backs up to its own disk, with the copy at Whombat Link while
   Link Backup is on.
 - After you answer, the app waits for Whombat to restart. Whombat tries again on its own if the restart fails.
-  You can reopen the app without repeating the answers.
+  You can reopen the app without repeating the answers. If the restart still fails, choose Try again in the
+  app or Inbox. Whombat keeps the restored data and your answers and tries just the restart again.
 - After 45 minutes of failing backups the Inbox warns you. Restarting keeps that warning until a backup works.
 - A backup file (“Move to another Whombat”) is a file of chosen parts to open on another Whombat. It isn’t a backup.
 - What’s protected lists everything that holds data (this Whombat, servers, Proxmox, Incus and QEMU/KVM machines,

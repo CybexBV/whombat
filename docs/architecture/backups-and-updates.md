@@ -123,10 +123,13 @@ available. The normal timers resume work after the mobile route goes away.
   quarantine, pushes the person once that it is back, `managed/restore-notice.ts`, and keeps an Inbox item while it
   waits), and `backup.finishRestore` takes the person's one answer (gone, or lost or stolen), resolves the checklist,
   saves the pending restart before release and has the assistant say what came back. The manager records the restore’s
-  original time on disk, restarts the hosts service when installed and the runtime, and retries with backoff until a new
-  runtime answers and the services are healthy. The runtime follows the same request after release and on startup
-  (`managed/restore-restart.ts`). Both apps see `restoring` at `start` until confirmation. With an earlier manager, the
-  calling runtime repeats the request after two minutes if it is still running. Trying again keeps the answers.
+  original time on disk. The helper restarts the hosts service when installed and always restarts the runtime. A hosts
+  failure is logged separately. The manager checks for a new, healthy runtime, allows it five minutes to start and
+  backs off between attempts. After six unsuccessful attempts it releases the lock and waits for Try again.
+  The runtime follows the request after release and on startup (`managed/restore-restart.ts`). Both apps see
+  `restoring` at `start` until confirmation or a stop. With an earlier manager the calling runtime repeats the request
+  every two minutes for up to an hour if it is still running. On a stop the apps show the restart error and the
+  Inbox offers Try again for a day. Retrying the same backup keeps the data and answers and repeats only the restart.
   Lost or stolen gives the place a new password once the box runs normally again. The restore's state says
   who can (`newPassword`: Whombat on a place it set up, else the person), so the question and the done screen promise
   only that. The restore's state is read in one place (`managed/restore-state.ts`): a restore a restart stopped

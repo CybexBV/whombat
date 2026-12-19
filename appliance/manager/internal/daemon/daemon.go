@@ -282,17 +282,7 @@ func New(cfg *config.Config, recovery bool, log *slog.Logger) (*Daemon, error) {
 		bc := backupclient.Client{Socket: cfg.BackupSocket}
 		d.Broker.Restarts = broker.NewRestoreRestarts(filepath.Join(cfg.StateRoot(), "restore-restart.json"),
 			func() string { return socketIdentity(cfg.Runtime.AdminSocket) },
-			func(ctx context.Context) bool {
-				if !d.Engine.Health.Check(ctx, "").OK {
-					return false
-				}
-				// The hosts service is optional and is outside the runtime target.
-				if _, err := os.Stat("/etc/systemd/system/whombat-hosts.service"); os.IsNotExist(err) {
-					return true
-				}
-				active, _ := (health.SystemdUnits{Systemctl: cfg.Systemctl, Units: []string{"whombat-hosts.service"}}).Active(ctx)
-				return active
-			})
+			func(ctx context.Context) bool { return d.Engine.Health.Check(ctx, "").OK })
 		d.Broker.RestoreState = func(ctx context.Context) (broker.RestoreState, error) {
 			phase, since, err := bc.Restore(ctx)
 			return broker.RestoreState{Phase: phase, Since: since}, err

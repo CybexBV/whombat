@@ -218,3 +218,87 @@ func TestRestoreRestartFromLockAfterLostRequest(t *testing.T) {
 		t.Fatalf("restart after a lost request: %v %v", h.ops, err)
 	}
 }
+
+// A new runtime can spend more than the first retry interval starting up.
+func TestRestoreRestartWaitsForNewRuntime(t *testing.T) {
+	w := testworld.New(t)
+	since := w.Clock.Now()
+	if _, err := w.Engine.AcquireLock("backup-restore", "restore", 6*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	h := &restoreHelper{}
+	socket := "original"
+	healthy := false
+	s := &broker.Server{Engine: w.Engine, Helper: h, Now: w.Clock.Now,
+		RestoreState: func(context.Context) (broker.RestoreState, error) {
+			return broker.RestoreState{Phase: "released", Since: &since}, nil
+		},
+		Restarts: broker.NewRestoreRestarts(filepath.Join(t.TempDir(), "restart.json"), func() string { return socket }, func(context.Context) bool { return healthy })}
+	s.CheckRestoreLock(t.Context())
+	w.Clock.Advance(30 * time.Second)
+	s.CheckRestoreLock(t.Context())
+	socket = "starting"
+	w.Clock.Advance(time.Minute)
+	s.CheckRestoreLock(t.Context())
+	w.Clock.Advance(30 * time.Second)
+	healthy = true
+	s.CheckRestoreLock(t.Context())
+	st, err := w.Engine.Load()
+	if err != nil || st.Lock != nil || len(h.ops) != 1 {
+		t.Fatalf("interrupted startup: %v %v", h.ops, err)
+	}
+}
+
+func TestRestoreRestartStopsUntilExplicitRetry(t *testing.T) {
+	w := testworld.New(t)
+	since := w.Clock.Now()
+	if _, err := w.Engine.AcquireLock("backup-restore", "restore", 6*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	h := &restoreHelper{}
+	s := &broker.Server{RuntimeUID: uint32(os.Getuid()), Engine: w.Engine, Helper: h, Now: w.Clock.Now,
+		RestoreState: func(context.Context) (broker.RestoreState, error) {
+			return broker.RestoreState{Phase: "released", Since: &since}, nil
+		},
+		Restarts: broker.NewRestoreRestarts(filepath.Join(t.TempDir(), "restart.json"), func() string { return "same" }, func(context.Context) bool { return true })}
+	for range 12 {
+		s.CheckRestoreLock(t.Context())
+		w.Clock.Advance(20 * time.Minute)
+	}
+	st, err := w.Engine.Load()
+	if err != nil || st.Lock != nil || len(h.ops) != 6 {
+		t.Fatalf("expected six attempts and unlocked: %v %v", h.ops, err)
+	}
+	sock := filepath.Join(t.TempDir(), "api.sock")
+	srv := serve(t, s, sock)
+	c := client(sock)
+	body := `{"since":"` + since.Format(time.RFC3339Nano) + `"`
+	for _, tc := range []struct {
+		extra   string
+		stopped bool
+	}{{"", true}, {`,"retry":true`, false}} {
+		resp, m := post(t, c, broker.PathBackupRestart, body+tc.extra+"}")
+		if resp.StatusCode != 200 || m["stopped"] != tc.stopped || m["restarted"] != false {
+			t.Fatalf("restart: %d %v", resp.StatusCode, m)
+		}
+	}
+	srv.cancel()
+	if err := srv.wait(t); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Engine.AcquireLock("other", "maintenance", time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	s.CheckRestoreLock(t.Context())
+	if len(h.ops) != 6 {
+		t.Fatal("retry interrupted maintenance")
+	}
+	if err := w.Engine.ReleaseLock("other"); err != nil {
+		t.Fatal(err)
+	}
+	s.CheckRestoreLock(t.Context())
+	st, err = w.Engine.Load()
+	if err != nil || st.Lock != nil || len(h.ops) != 7 {
+		t.Fatalf("retry didn't restart and release its lock: %v %v", h.ops, err)
+	}
+}

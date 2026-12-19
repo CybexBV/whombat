@@ -40,6 +40,7 @@ import {
 } from '@whombat/client/managed';
 import { type ApplianceSession, OperationError, sessionOps } from '@whombat/client/session';
 import {
+  BACKUP_RESTART_FAILED,
   type BackupCheckpoint,
   type BackupLinkCopiesOutput,
   type BackupRestoreState,
@@ -560,7 +561,7 @@ export function BringBackFlow({
   // It didn't finish: the service's plain words (never its technical detail), Try again, Start over.
   return layout(
     B.failedTitle,
-    B.failedLead,
+    state?.reason === BACKUP_RESTART_FAILED ? null : B.failedLead,
     <>
       {state?.error ? (
         <p className={styles.hint} data-restore-error="">

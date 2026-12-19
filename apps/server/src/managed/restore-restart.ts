@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import type { BackupRestoreState } from '@whombat/protocol/session';
+import { BACKUP_RESTART_FAILED, type BackupRestoreState } from '@whombat/protocol/session';
 import { changeBoxBackupNotes, loadBoxBackupNotes, without } from '../backup-places/notes';
 import { outsideCommandScope } from '../commit/scope';
+import { tServer } from '../i18n/catalog';
 import type { Services } from '../services';
 import type { BackupPort } from './backup-port';
 import type { ManagerPort } from './ports';
 import { readRestoreState } from './restore-state';
 
+const MAX_WAIT_MS = 60 * 60_000;
 const processId = randomUUID();
 const checking = new WeakMap<Services, { key: string; done: Promise<boolean> }>();
 const wake = new WeakMap<Services, () => void>();
@@ -17,16 +19,28 @@ export const restoreKey = (state: Pick<BackupRestoreState, 'since'>) => state.si
 export async function visibleRestore(
   services: Services,
   state: BackupRestoreState,
+  locale?: string | null,
 ): Promise<BackupRestoreState> {
   if (state.phase !== 'released') return state;
   const { restartPending } = await loadBoxBackupNotes(services.db);
-  return restartPending?.key === restoreKey(state) ? { ...state, phase: 'restoring', stage: 'start' } : state;
+  if (restartPending?.key !== restoreKey(state)) return state;
+  if (restartPending.stoppedAt)
+    return {
+      ...state,
+      phase: 'failed',
+      stage: null,
+      reason: BACKUP_RESTART_FAILED,
+      error: tServer(locale, 'managed.backup.restartFailed'),
+    };
+  return { ...state, phase: 'restoring', stage: 'start' };
 }
 
 /** Record the work before releasing quarantine. A lost release answer cannot lose the restart. */
 export async function expectRestart(services: Services, key: string): Promise<void> {
   await changeBoxBackupNotes(services, (n) =>
-    n.restartPending?.key === key ? null : { ...n, restartPending: { key } },
+    n.restartPending?.key === key
+      ? null
+      : { ...n, restartPending: { key, startedAt: services.clock().toISOString() } },
   );
 }
 
@@ -34,29 +48,70 @@ export function followRestart(services: Services): void {
   wake.get(services)?.();
 }
 
-async function check(services: Services, manager: ManagerPort, key: string): Promise<boolean> {
+async function check(
+  services: Services,
+  manager: ManagerPort,
+  key: string,
+  manual: boolean,
+): Promise<boolean> {
   const notes = await loadBoxBackupNotes(services.db);
   if (notes.restartedFor === key && !notes.restartPending) return true;
-  if (notes.restartPending && notes.restartPending.key !== key) return false;
-  if (!notes.restartPending) await expectRestart(services, key);
-  const legacy = notes.restartPending?.legacyCaller;
-  if (!legacy || legacy === processId) {
-    const done = key === 'unknown' ? null : await manager.backupRestart?.(key);
-    if (done === false) return false;
+  let pending = notes.restartPending;
+  if (pending && pending.key !== key) return false;
+  const now = services.clock();
+  if (pending?.stoppedAt && !manual) return false;
+  if (!pending || pending.stoppedAt) {
+    // A user retry survives losing the answer just as the first request does.
+    const next = {
+      key,
+      startedAt: now.toISOString(),
+      ...(pending?.stoppedAt ? { retry: true as const } : {}),
+    };
+    await changeBoxBackupNotes(services, (n) => ({ ...n, restartPending: next }));
+    pending = next;
+  }
+  const { legacyCaller, askedAt, startedAt, retry } = pending;
+  const stop = async () => {
+    await changeBoxBackupNotes(services, (n) =>
+      n.restartPending?.key === key
+        ? { ...n, restartPending: { key, startedAt, stoppedAt: now.toISOString() } }
+        : null,
+    );
+    return false;
+  };
+  if (!legacyCaller || legacyCaller === processId) {
+    // Limit a legacy manager or a prolonged outage too. The new manager has its own persistent attempt limit.
+    const expired = !!startedAt && now.getTime() - Date.parse(startedAt) >= MAX_WAIT_MS;
+    if (legacyCaller && Date.parse(askedAt ?? '') + 120_000 > now.getTime()) return false;
+    let done: boolean | 'stopped' | null | undefined;
+    try {
+      if (key !== 'unknown')
+        done = retry ? await manager.backupRestart?.(key, true) : await manager.backupRestart?.(key);
+    } catch (error) {
+      if (expired) return stop();
+      throw error;
+    }
+    if (done === 'stopped') return stop();
+    if (done === false) {
+      if (retry)
+        await changeBoxBackupNotes(services, (n) =>
+          n.restartPending?.key === key ? { ...n, restartPending: { key, startedAt } } : null,
+        );
+      return false;
+    }
     if (done == null) {
+      if (expired) return stop();
       // An older manager can't report progress. Keep asking while this very process is still serving.
       if (!manager.backupRestored) throw new Error('The manager cannot restart this Whombat');
-      if (legacy && Date.parse(notes.restartPending?.askedAt ?? '') + 120_000 > services.clock().getTime())
-        return false;
       await changeBoxBackupNotes(services, (n) => ({
         ...n,
-        restartPending: { key, legacyCaller: processId, askedAt: services.clock().toISOString() },
+        restartPending: { key, startedAt, legacyCaller: processId, askedAt: now.toISOString() },
       }));
       try {
         await manager.backupRestored();
       } catch (error) {
         await changeBoxBackupNotes(services, (n) =>
-          n.restartPending?.key === key ? { ...n, restartPending: { key } } : null,
+          n.restartPending?.key === key ? { ...n, restartPending: { key, startedAt } } : null,
         );
         throw error;
       }
@@ -70,10 +125,15 @@ async function check(services: Services, manager: ManagerPort, key: string): Pro
 }
 
 /** A retry from the person and a background check share one manager request. */
-export function checkRestart(services: Services, manager: ManagerPort, key: string): Promise<boolean> {
+export function checkRestart(
+  services: Services,
+  manager: ManagerPort,
+  key: string,
+  manual = false,
+): Promise<boolean> {
   const current = checking.get(services);
   if (current) return current.key === key ? current.done : Promise.resolve(false);
-  const done = check(services, manager, key).finally(() => checking.delete(services));
+  const done = check(services, manager, key, manual).finally(() => checking.delete(services));
   checking.set(services, { key, done });
   return done;
 }
@@ -84,7 +144,7 @@ export function startRestoreRestart(services: Services, port: BackupPort, manage
   let stopped = false;
   async function tick() {
     const { restartPending } = await loadBoxBackupNotes(services.db);
-    if (!restartPending) return;
+    if (!restartPending || restartPending.stoppedAt) return;
     const state = await readRestoreState(port);
     if (!state) return schedule(30_000);
     if (state.phase !== 'released' || restoreKey(state) !== restartPending.key) return;

@@ -22,6 +22,7 @@
 import { summarizeBackup } from '@whombat/control-contracts/local';
 import {
   BACKUP_PAGE_DEFAULT,
+  BACKUP_RESTART_FAILED,
   type BackupCheckpoint,
   BackupCheckpointList,
   type BackupCheckpointsOutput,
@@ -253,7 +254,7 @@ async function sayRestored(
 async function restartAfterRestore(c: SessionOpContext, state: BackupRestoreState) {
   try {
     if (!c.manager) throw new Error('No manager');
-    await checkRestart(c.services, c.manager, restoreKey(state));
+    await checkRestart(c.services, c.manager, restoreKey(state), true);
   } catch (err) {
     c.services.log.warn({ err: String(err) }, 'backup restore: the manager didn’t restart the runtime');
     const words = tServer(await principalLocale(c), 'managed.backup.restartFailed');
@@ -261,7 +262,7 @@ async function restartAfterRestore(c: SessionOpContext, state: BackupRestoreStat
   } finally {
     followRestart(c.services);
   }
-  return visibleRestore(c.services, state);
+  return visibleRestore(c.services, state, await principalLocale(c));
 }
 
 async function stateOf(c: SessionOpContext) {
@@ -484,7 +485,17 @@ export const BACKUP_OPTIONS_HANDLERS: Readonly<Record<string, Handler>> = {
       throw new ApiError('not_implemented', 'This Whombat can’t bring a backup back from the app.', {
         details: { code: 'backup_unavailable' },
       });
-    const state = await visibleRestore(c.services, await stateOf(c));
+    const raw = await stateOf(c);
+    const state = await visibleRestore(c.services, raw);
+    // Both apps retry a failed bring-back by checkpoint. Its data is already in place after release.
+    if (
+      raw.phase === 'released' &&
+      state.reason === BACKUP_RESTART_FAILED &&
+      (!state.restored || state.restored.checkpointId === input.checkpointId)
+    ) {
+      await restartAfterRestore(c, raw);
+      return { started: true as const };
+    }
     if (state.phase === 'restoring' || state.phase === 'checking')
       throw new ApiError('conflict', 'A restore is going already.', { details: { code: 'backup_busy' } });
     // Accepted before the manager is asked: the restore stops this runtime, so nothing answers after it.
@@ -495,7 +506,7 @@ export const BACKUP_OPTIONS_HANDLERS: Readonly<Record<string, Handler>> = {
 
   'backup.restoreState': async (c) => {
     requirePerson(c.principal);
-    return visibleRestore(c.services, await stateOf(c));
+    return visibleRestore(c.services, await stateOf(c), await principalLocale(c));
   },
 
   /**

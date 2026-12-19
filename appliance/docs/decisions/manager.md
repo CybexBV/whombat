@@ -3242,9 +3242,11 @@ checks Wi-Fi the same way, so an online phone cannot hide an outage from it.
 ## MG-206 Confirm a restore’s restart before giving the lock back (2026-12-19, supersedes the release part of MG-149)
 
 The runtime asks `POST /v1/backup/restart` with the released restore’s original `since`. The manager checks it against
-the backup service, saves one record in `restore-restart.json` under its state root, and answers `{restarted}`.
+the backup service, saves one record in `restore-restart.json` under its state root, and answers `{restarted, stopped}`.
 An earlier runtime’s `POST /v1/backup/restored` requests the same work with its existing reply. The manager’s restore
 watcher follows the record after a restart. A failed attempt waits a minute, doubling up to 16 minutes. The helper
-checks the hosts service when installed and restarts the runtime. Only a new admin socket, healthy runtime and
-active hosts service where installed finish the restart. The lock keeps its six-hour limit. Checking again after a
-lost reply or a manager restart can confirm recovery without restarting a healthy box twice.
+tries to restart the hosts service when installed. Even if that fails, it restarts the runtime and reports the error
+for the manager to log. A new admin socket and a healthy runtime confirm recovery. A starting runtime gets five
+minutes before another attempt. The lock keeps its six-hour limit and ends as soon as the restart succeeds or six
+attempts fail. Only a person’s Try again (`retry: true`) resumes a stopped restart. The manager checks for late
+recovery before acting and takes a short maintenance lock for the helper if the restore lock has ended.

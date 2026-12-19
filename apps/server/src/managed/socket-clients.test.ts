@@ -51,13 +51,16 @@ describe('manager socket response policy', () => {
       [404, 'not found'],
       [503, 'busy'],
       [200, '{"restarting":true}'],
+      [200, '{"restarted":false,"stopped":true}'],
+      [200, '{"restarted":false,"stopped":false}'],
     ] as const;
     const since = '2026-11-04T10:20:00.123456789Z';
     let index = 0;
     const path = await listen(async (req, res) => {
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(chunk);
-      if (req.url !== '/v1/backup/restart' || JSON.parse(Buffer.concat(chunks).toString()).since !== since) {
+      const input = JSON.parse(Buffer.concat(chunks).toString());
+      if (req.url !== '/v1/backup/restart' || input.since !== since || !!input.retry !== (index === 6)) {
         res.writeHead(400).end();
         return;
       }
@@ -70,6 +73,8 @@ describe('manager socket response policy', () => {
     expect(await client.backupRestart(since)).toBeNull();
     await expect(client.backupRestart(since)).rejects.toMatchObject({ status: 503 });
     await expect(client.backupRestart(since)).rejects.toThrow();
+    expect(await client.backupRestart(since)).toBe('stopped');
+    expect(await client.backupRestart(since, true)).toBe(false);
   });
 
   it.each([

@@ -760,11 +760,12 @@ export class ManagerSocketClient implements ManagerPort {
     await this.call('/v1/backup/restore', { checkpointId }, 30_000);
   }
 
-  async backupRestart(since: string) {
+  async backupRestart(since: string, retry = false) {
     const path = '/v1/backup/restart';
     try {
-      return BackupRestartResponse.parse(await this.call(path, BackupRestartRequest.parse({ since }), 30_000))
-        .restarted;
+      const body = BackupRestartRequest.parse({ since, ...(retry ? { retry: true } : {}) });
+      const reply = BackupRestartResponse.parse(await this.call(path, body, 30_000));
+      return reply.stopped ? ('stopped' as const) : reply.restarted;
     } catch (error) {
       if (error instanceof ManagerCallError && error.status === 404) return null;
       throw error;

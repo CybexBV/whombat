@@ -355,6 +355,52 @@ describe('backups v2 (backup-options.md BKO-S06…)', () => {
     }
   });
 
+  it('offers Try again after the manager stops and retries only the restart for this checkpoint', async () => {
+    const { restoreStoppedNeedsYou } = await import('../home/box-backup');
+    const { useBoxBackup } = await import('./box-backup');
+    const { checkRestart, expectRestart } = await import('./restore-restart');
+    const c = await m.client(owner);
+    const since = '2026-11-04T10:28:00Z';
+    const released = {
+      ...restoreState('released', since, []),
+      restored: restoreState('checking', since, []).restored,
+    };
+    answer = () => ({ status: 200, body: released });
+    const restore = vi.fn(async (_id: string) => {});
+    const restart = vi.fn(async (_key: string, retry?: boolean) => (retry ? true : ('stopped' as const)));
+    const mgr = { ...m.runtime.manager, backupRestart: restart, backupRestore: restore };
+    m.runtime.dispatcher.manager = mgr;
+    const services = m.t.services;
+    await expectRestart(services, since);
+    await checkRestart(services, mgr, since);
+    await checkRestart(services, mgr, since);
+    expect(restart).toHaveBeenCalledTimes(1);
+    expect(await c.request('backup.restoreState', {})).toMatchObject({
+      t: 'result',
+      output: { phase: 'failed', reason: 'restart_failed', restored: { checkpointId: 'ck-7' } },
+    });
+    const inbox = { ...services };
+    useBoxBackup(inbox, { port: fake, status: () => null });
+    const read = () =>
+      restoreStoppedNeedsYou({
+        db: services.db,
+        burrowId: 'b',
+        personId: IDS.mara,
+        now: services.clock(),
+        services: inbox,
+      });
+    expect(await read()).toMatchObject([{ severity: 'warn', actions: [{ id: 'again' }] }]);
+    expect(await c.request('backup.restore', { checkpointId: 'ck-7' })).toMatchObject({ t: 'result' });
+    expect(restart.mock.calls).toEqual([[since], [since, true]]);
+    expect(restore).not.toHaveBeenCalled();
+    expect(calls.every((call) => call.method === 'GET')).toBe(true);
+    expect(await read()).toEqual([]);
+    expect(await c.request('backup.restoreState', {})).toMatchObject({
+      t: 'result',
+      output: { phase: 'released' },
+    });
+  });
+
   it('tries an older manager again only if the caller is still here after the retry delay', async () => {
     const { checkRestart, expectRestart } = await import('./restore-restart');
     const { changeBoxBackupNotes } = await import('../backup-places/notes');
@@ -373,12 +419,17 @@ describe('backups v2 (backup-options.md BKO-S06…)', () => {
     now += 120_000;
     expect(await checkRestart(services, legacy, key)).toBe(false);
     expect(legacy.backupRestored).toHaveBeenCalledTimes(2);
+    now += 58 * 60_000;
+    expect(await checkRestart(services, legacy, key)).toBe(false);
+    expect(legacy.backupRestored).toHaveBeenCalledTimes(2);
+    expect(await checkRestart(services, legacy, key, true)).toBe(false);
+    expect(legacy.backupRestored).toHaveBeenCalledTimes(3);
     await changeBoxBackupNotes(services, (n) => ({
       ...n,
       restartPending: { key, legacyCaller: 'previous-process' },
     }));
     expect(await checkRestart(services, legacy, key)).toBe(true);
-    expect(legacy.backupRestored).toHaveBeenCalledTimes(2);
+    expect(legacy.backupRestored).toHaveBeenCalledTimes(3);
   });
 
   it('keeps a failing backup warning across a restart, clears it on success and waits on a new failure', async () => {
