@@ -68,7 +68,7 @@ function leaveQuestion(updateSearch: SearchUpdate, localId: string, fresh: boole
  * as the box's thread. A question the box says went through but that a read started afterwards doesn't show leaves
  * without its words coming back: the box has it, and the room's list shows it.
  */
-export function useStoredQuestions(burrow: string, conversationId: string | null | undefined): void {
+export function useStoredQuestions(burrow: string, conversationId: string | null | undefined) {
   const { commands, queries } = useWhombat();
   const qc = useQueryClient();
   const updateSearch = useSearchUpdate();
@@ -82,17 +82,22 @@ export function useStoredQuestions(burrow: string, conversationId: string | null
   );
   const open = useOpenStoredQuestion();
   const read = history.isSuccess && !history.isFetching ? history.data : undefined;
+  const confirmed = useMemo(() => {
+    const copies = new Map<string, Message>();
+    if (!history.data || !waiting.length) return copies;
+    const messages = history.data.pages.flatMap((page) => page.messages);
+    for (const send of waiting) {
+      const copy = storedCopy(messages, send);
+      if (copy) copies.set(send.message.id, copy);
+    }
+    return copies;
+  }, [waiting, history.data]);
   const refetch = history.refetch;
   const readAgain = useRef(new Set<string>());
   useEffect(() => {
     if (!read || !commands) return;
-    const copyIn = (data: typeof read, send: PendingSend) =>
-      storedCopy(
-        data.pages.flatMap((p) => p.messages),
-        send.clientId,
-      );
     for (const send of waiting) {
-      const real = copyIn(read, send);
+      const real = confirmed.get(send.message.id);
       if (real) {
         open(send, real);
         continue;
@@ -101,7 +106,8 @@ export function useStoredQuestions(burrow: string, conversationId: string | null
         continue;
       readAgain.current.add(send.requestId);
       void refetch().then((again) => {
-        if (!again.isSuccess || copyIn(again.data, send) || !pendingSend(commands, send.requestId)) return;
+        if (!again.isSuccess || !pendingSend(commands, send.requestId)) return;
+        if (again.data.pages.some((page) => storedCopy(page.messages, send))) return;
         const localId = send.message.id;
         rollbackOptimisticChatThread(qc, queries, {
           burrow,
@@ -112,7 +118,8 @@ export function useStoredQuestions(burrow: string, conversationId: string | null
         leaveQuestion(updateSearch, localId, false);
       });
     }
-  }, [read, waiting, commands, open, refetch, qc, queries, burrow, updateSearch]);
+  }, [read, waiting, confirmed, commands, open, refetch, qc, queries, burrow, updateSearch]);
+  return { questions, confirmed };
 }
 
 /** A refetch can replace the whole list. Keep unsettled messages until their stored copies arrive. */
@@ -125,11 +132,13 @@ export function useMessagesWithPending(
   const unsettled = usePendingSends(commands, conversationId, threadRootId);
   useEffect(() => {
     for (const p of unsettled) {
-      if (!p.room && storedCopy(read, p.clientId)) sendArrived(commands, p.requestId);
+      if (!p.room && storedCopy(read, p)) sendArrived(commands, p.requestId);
     }
   }, [read, unsettled, commands]);
   return useMemo(() => {
-    const missing = unsettled.filter((p) => !p.room && !read.some((m) => m.clientId === p.clientId));
+    const missing = unsettled.filter(
+      (p) => !p.room && !read.some((m) => m.clientId === p.clientId && m.authorId === p.message.authorId),
+    );
     return missing.length ? [...read, ...missing.map((p) => p.message)] : read;
   }, [read, unsettled]);
 }
@@ -252,8 +261,9 @@ export function useThreadsWithUnsettled(
   conversationId: string | null | undefined,
   threads: readonly ChatThread[],
 ): readonly ChatThread[] {
-  const { commands } = useWhombat();
-  const unsettled = usePendingSends(commands, conversationId ?? undefined, null);
-  useStoredQuestions(burrow, conversationId);
-  return useMemo(() => withPendingRows(threads, unsettled, room), [threads, unsettled, room]);
+  const { questions, confirmed } = useStoredQuestions(burrow, conversationId);
+  return useMemo(
+    () => withPendingRows(threads, questions, room, confirmed),
+    [threads, questions, room, confirmed],
+  );
 }

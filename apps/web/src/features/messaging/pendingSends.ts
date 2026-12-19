@@ -158,10 +158,24 @@ export function withPendingRows(
   threads: readonly ChatThread[],
   pending: readonly PendingSend[],
   room: ChatRoom,
+  confirmed: ReadonlyMap<string, Message>,
 ): readonly ChatThread[] {
-  const rows = pending.filter((s) => s.room === room && !threads.some((t) => t.rootId === s.message.id));
-  if (!rows.length) return threads;
-  return [...rows.map((s) => localThreadRow(s.message, room, s.conversationId)).reverse(), ...threads];
+  if (!pending.length) return threads;
+  // Thread rows have no client id. Only a message read can prove which local and stored roots
+  // are the same question. Hide the extra row immediately, even before the effect updates the URL.
+  const ids = new Set(threads.map((t) => t.rootId));
+  const kept = confirmed.size
+    ? threads.filter((t) => {
+        const real = confirmed.get(t.rootId);
+        return !real || !ids.has(real.id);
+      })
+    : threads;
+  const rows = pending.filter((s) => {
+    const real = confirmed.get(s.message.id);
+    return s.room === room && !ids.has(s.message.id) && !(real && ids.has(real.id));
+  });
+  if (!rows.length) return kept;
+  return [...rows.map((s) => localThreadRow(s.message, room, s.conversationId)).reverse(), ...kept];
 }
 
 /**
@@ -186,6 +200,8 @@ export function readSendAgain(qc: QueryClient, send: Pick<PendingSend, 'conversa
 }
 
 /** The box's copy of a send among `messages` (same client id, not a local copy). */
-export function storedCopy(messages: readonly Message[], clientId: string): Message | undefined {
-  return messages.find((m) => m.clientId === clientId && !isOptimisticMessage(m));
+export function storedCopy(messages: readonly Message[], send: PendingSend): Message | undefined {
+  return messages.find(
+    (m) => m.clientId === send.clientId && m.authorId === send.message.authorId && !isOptimisticMessage(m),
+  );
 }

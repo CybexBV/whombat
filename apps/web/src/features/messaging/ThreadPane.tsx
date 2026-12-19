@@ -415,18 +415,13 @@ const ThreadReplyComposer = memo(function ThreadReplyComposer({
           return;
         }
         forgetSend(commands, requestId);
-        if (sendWasLost({ error: err })) {
-          if (!readDraft(realDraftKey)) writeDraft(realDraftKey, text);
-          toast?.show(
-            refusalText(err, liveT('actionText.sendFailed'), {
-              notFound: liveT('messages.notAvailable'),
-              forbidden: liveT('actionText.notInConversation'),
-            }),
-          );
-        } else {
-          uploads.clearSent(files);
-          toast?.show(liveT('messages.notConfirmed'));
-        }
+        if (!readDraft(realDraftKey)) writeDraft(realDraftKey, text);
+        toast?.show(
+          refusalText(err, liveT('actionText.sendFailed'), {
+            notFound: liveT('messages.notAvailable'),
+            forbidden: liveT('actionText.notInConversation'),
+          }),
+        );
       }
       return;
     }
