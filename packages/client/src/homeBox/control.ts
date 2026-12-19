@@ -24,7 +24,7 @@ import {
   type ValueId,
   type ValueRange,
 } from '@whombat/home-api';
-import type { TargetIntent } from '@whombat/home-api/v2';
+import type { HomeError, TargetIntent } from '@whombat/home-api/v2';
 import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { HOME_RULES_WORDS } from '../i18n/messages/homeBoxRules';
@@ -51,12 +51,14 @@ const upperFirst = (s: string) => (s ? s[0]?.toLocaleUpperCase() + s.slice(1) : 
 /* What the person looking may do now ------------------------------------------------------------------------------ */
 
 /**
- * Why a control this app sent didn't go, said in a word under the value until the next control. From Home API 2.46
+ * A refusal or a send that the device has yet to confirm. A later reading resolves the latter.
+ * From Home API 2.46
  * Home's engine may hold one: another choice stands (`held`, which Home's review may replace), protection holds it
  * (`protected`), Home is checking it first (`not_now`), or the setting is set to Ask me and waits for the person's
  * own confirmation (`ask`).
  */
-export type HomeControlRefusal = 'paused' | 'no_answer' | 'failed' | 'held' | 'protected' | 'not_now' | 'ask';
+type RefusalWord = 'paused' | 'no_answer' | 'failed' | 'held' | 'protected' | 'not_now' | 'ask';
+export type HomeControlRefusal = RefusalWord | Extract<HomeError, { code: 'not_confirmed' }>;
 
 export interface HomeControlContext {
   /** The Home box switches: Home API 1.2 on both sides and its mode `switching`. Otherwise no control shows. */
@@ -304,7 +306,7 @@ function notConfirmedText(sort: ValueSort, o: HomeViewOptions): string {
   return words(o).control.notConfirmedNote[sort];
 }
 
-function refusalLine(refusal: HomeControlRefusal, o: HomeViewOptions): HomeControlLine {
+function refusalLine(refusal: RefusalWord, o: HomeViewOptions): HomeControlLine {
   const w = words(o).control;
   switch (refusal) {
     case 'paused':
@@ -343,15 +345,22 @@ function momentOf(
   if (set && onRow && set.state === 'overridden')
     note = { kind: 'overridden', text: homeOverriddenText(set, device, range, ctx, o) };
   // Not confirmed, until the device reports anything after it.
-  const unconfirmed =
-    !!set &&
-    onRow &&
-    set.state === 'not_confirmed' &&
-    !(v.since && new Date(v.since).getTime() > new Date(set.at).getTime());
+  const refusal = ctx.refusals?.get(v.id);
+  // A reviewed connector send has no optimistic lastSet. Keep its uncertainty only until a
+  // newer reading or command, or Home's final result for this very request.
+  let sentAt = set && onRow && set.state === 'not_confirmed' ? set.at : null;
+  if (typeof refusal === 'object') {
+    const resolved =
+      set &&
+      (set.request === refusal.request
+        ? set.state === 'confirmed' || set.state === 'overridden'
+        : Date.parse(set.at) >= Date.parse(refusal.sentAt));
+    if (!resolved) sentAt = refusal.sentAt;
+  }
+  const unconfirmed = sentAt && !(v.since && Date.parse(v.since) > Date.parse(sentAt));
   if (unconfirmed) note = { kind: 'not_confirmed', text: notConfirmedText(sort, o) };
 
-  const refusal = ctx.refusals?.get(v.id);
-  if (refusal) return { ...calm, line: refusalLine(refusal, o), note };
+  if (typeof refusal === 'string') return { ...calm, line: refusalLine(refusal, o), note };
   // Paused or out of reach: nothing waits, so nothing shows as waiting.
   if (ctx.paused || !ctx.reachable) return { ...calm, note };
   if (unconfirmed) return { ...calm, line: { text: w.notConfirmed, warn: true, busy: false }, note };

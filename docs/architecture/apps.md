@@ -355,6 +355,10 @@ Only Confirm sends `targets.choose`. For an Ask me connector setting outside the
 `confirm_control` provides the setting, its value, a single-use review and the new request ID. The same sheet
 shows the exact setting. Confirm sends `control` with that review. It grants no override. The app counts elapsed
 time while the review is open and checks the current session and newest press again before sending.
+When a hold blocks that setting, Home answers `not_controllable` with `why: held` and the app shows the hold
+without offering a review. A matching `not_confirmed` answer means the command went out. The app shows that
+the result is uncertain without suggesting a retry. Control notices belong to the session that sent the press.
+A session change hides them immediately, including late replies to the previous session.
 When Home explicitly allows manual control without a current reading
 (`manualWithoutState`), selecting the light in Lights opens Turn on and Turn off in Right now. The app keeps
 the state unknown and never works out a toggle from the last reading. Check again only reads. While Home's

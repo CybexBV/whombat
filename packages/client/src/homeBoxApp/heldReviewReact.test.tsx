@@ -356,7 +356,27 @@ describe('only what this tap was', () => {
     expect(outcome).toBe('refused');
     expect(calls('targets.choose')).toHaveLength(0);
     expect(hook.result.current.held.view).toBeNull();
-    expect(hook.result.current.refusals.get(BLIND.value)).toBe('held');
+    expect(hook.result.current.refusals.get(BLIND.value)).toBeUndefined();
+  });
+
+  it.each(['review', 'choose'])('keeps a late %s refusal out of the next session', async (step) => {
+    const late = async () => {
+      leave();
+      throw new Error('old session closed');
+    };
+    const { hook, leave, calls } = stand(step === 'review' ? { review: late } : { choose: late });
+    act(() => hook.result.current.control.tap(BLIND, 80));
+    if (step === 'choose') {
+      await waitFor(() => expect(hook.result.current.held.view).not.toBeNull());
+      await act(async () => {
+        await hook.result.current.held.confirm();
+      });
+    }
+    await waitFor(() => expect(calls('targets.review')).toHaveLength(1));
+    await settle();
+    expect(hook.result.current.held.view).toBeNull();
+    expect(hook.result.current.refusals.get(BLIND.value)).toBeUndefined();
+    expect(calls('targets.choose')).toHaveLength(step === 'choose' ? 1 : 0);
   });
 
   it('only says a held control while no review is drawn, and opens nothing later', async () => {

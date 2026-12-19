@@ -9,7 +9,7 @@
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import type { ConfirmControlError } from '@whombat/home-api/v2';
+import type { ConfirmControlError, HomeError } from '@whombat/home-api/v2';
 import { createElement, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { HomeControlTarget } from '../homeBox/control';
@@ -56,10 +56,13 @@ function confirmFor(input: Input, over: Partial<ConfirmControlError> = {}): Conf
 
 function stand({
   confirm,
+  firstError,
   confirmed,
   drawn = true,
 }: {
-  /** What Home's answer changes from the press's own (another request, setting, range or expiry). */
+  /** Return this error instead of offering a confirmation. */
+  firstError?: HomeError;
+  /** Change part of Home's confirmation, such as the request, setting, range or expiry. */
   confirm?: (input: Input) => Partial<ConfirmControlError>;
   /** How Home answers the confirmed control. */
   confirmed?: (input: Input) => Promise<unknown>;
@@ -86,7 +89,7 @@ function stand({
           again: false,
         };
       }
-      throw new HomeBoxV2Error(confirmFor(input, confirm?.(input)) as never);
+      throw new HomeBoxV2Error(firstError ?? confirmFor(input, confirm?.(input)));
     }) as HomeAppApi['call'],
   };
   const box = homeSessionApi({
@@ -198,6 +201,19 @@ describe('an Ask me connector setting', () => {
     expect(calls()).toHaveLength(1);
   });
 
+  it('hides a cancelled setting’s notice as soon as the session changes, even with no review open', async () => {
+    const { hook, leave, calls } = stand();
+    act(() => hook.result.current.control.tap(LAMP, 3000));
+    await waitFor(() => expect(hook.result.current.held.view).not.toBeNull());
+    act(() => hook.result.current.held.cancel());
+    expect(hook.result.current.held.view).toBeNull();
+    expect(hook.result.current.refusals.get(LAMP.value)).toBe('ask');
+    leave();
+    hook.rerender({ drawn: true });
+    expect(hook.result.current.refusals.has(LAMP.value)).toBe(false);
+    expect(calls()).toHaveLength(1);
+  });
+
   it('closes an older press’s review unsent on a newer press, and only the newer one’s Confirm sends', async () => {
     const { hook, calls, confirmedCalls } = stand();
     act(() => hook.result.current.control.tap(LAMP, 3000));
@@ -269,8 +285,70 @@ describe('an Ask me connector setting', () => {
     expect(outcome).toBe('refused');
     expect(confirmedCalls()).toHaveLength(0);
     expect(hook.result.current.held.view).toBeNull();
-    expect(hook.result.current.refusals.get(LAMP.value)).toBe('ask');
+    expect(hook.result.current.refusals.get(LAMP.value)).toBeUndefined();
   });
+
+  it('leaves no message from an earlier session when a confirmed setting gets a late refusal', async () => {
+    const { hook, confirmedCalls, leave } = stand({
+      confirmed: async () => {
+        leave();
+        throw new HomeBoxV2Error({ code: 'expired' });
+      },
+    });
+    act(() => hook.result.current.control.tap(LAMP, 3000));
+    await waitFor(() => expect(hook.result.current.held.view).not.toBeNull());
+    await act(async () => {
+      await hook.result.current.held.confirm();
+    });
+    expect(confirmedCalls()).toHaveLength(1);
+    expect(hook.result.current.refusals.get(LAMP.value)).toBeUndefined();
+  });
+
+  it('reports an existing hold without opening a connector setting review', async () => {
+    const { hook, calls } = stand({
+      firstError: { code: 'not_controllable', why: 'held', value: LAMP.value },
+    });
+    act(() => hook.result.current.control.tap(LAMP, 3000));
+    await waitFor(() => expect(hook.result.current.refusals.get(LAMP.value)).toBe('held'));
+    expect(hook.result.current.held.view).toBeNull();
+    expect(calls()).toHaveLength(1);
+  });
+
+  it.each(['same', 'another request', 'another value'])(
+    'reports an unconfirmed send without a retry prompt and checks the reply (%s)',
+    async (which) => {
+      const { hook, confirmedCalls } = stand({
+        confirmed: async (input) => {
+          throw new HomeBoxV2Error({
+            code: 'not_confirmed',
+            request: which === 'another request' ? 'wSomeoneElse01' : (input.request as string),
+            value: which === 'another value' ? 'reading-lamp.colour' : LAMP.value,
+            sentAt: AT,
+          });
+        },
+      });
+      act(() => hook.result.current.control.tap(LAMP, 3000));
+      await waitFor(() => expect(hook.result.current.held.view).not.toBeNull());
+      let outcome = '';
+      await act(async () => {
+        outcome = await hook.result.current.held.confirm();
+      });
+      expect(outcome).toBe(which === 'same' ? 'not_confirmed' : 'lost');
+      expect(hook.result.current.held.view).toBeNull();
+      expect(hook.result.current.refusals.get(LAMP.value)).toEqual(
+        which === 'same'
+          ? {
+              code: 'not_confirmed',
+              request: confirmedCalls()[0]?.input.request,
+              value: LAMP.value,
+              sentAt: AT,
+            }
+          : 'no_answer',
+      );
+      await settle();
+      expect(confirmedCalls()).toHaveLength(1);
+    },
+  );
 
   it('never takes a lost answer as done, and never sends again', async () => {
     const { hook, calls } = stand({ confirmed: () => Promise.reject(new Error('session dropped')) });

@@ -36,7 +36,7 @@ import {
   heldReviewView,
 } from './heldReview';
 
-export type HeldReviewOutcome = 'accepted' | 'refused' | 'lost' | 'cancelled';
+export type HeldReviewOutcome = 'accepted' | 'refused' | 'lost' | 'cancelled' | 'not_confirmed';
 
 /** How often an open review is worded again, so its time left and its expiry move on while it shows. */
 const HELD_REVIEW_TICK_MS = 10_000;
@@ -70,6 +70,8 @@ function confirmRefusal(error: HomeError): HomeControlRefusal {
       return 'paused';
     case 'held':
       return 'held';
+    case 'not_controllable':
+      return error.why === 'held' ? 'held' : 'failed';
     case 'confirm_control':
       return 'ask';
     default:
@@ -124,15 +126,16 @@ export function useHeldReview(app: HomeAppApi | null, o: HomeViewOptions, active
 
   // A new held control: ask Home's review of the same change, once, in the session open now.
   useEffect(() => {
-    if (!held || !drawn || asked.current === held || !claim(held)) return;
+    if (!held || !drawn || asked.current === held) return;
+    const current = appRef.current;
+    const still = held.session === undefined ? (current?.reviewSession?.() ?? null) : held.session;
+    if (!claim(held, still)) return;
     asked.current = held;
     pending.current = held;
     const finish = (refusal: HomeControlRefusal) => {
       if (pending.current === held) pending.current = null;
       done(held, refusal);
     };
-    const current = appRef.current;
-    const still = held.session === undefined ? (current?.reviewSession?.() ?? null) : held.session;
     // No session open to ask in: nothing was sent, and nothing is.
     if (!current || (current.reviewSession && !still) || (still && !still())) {
       finish(held.confirm ? 'ask' : 'no_answer');
@@ -209,6 +212,13 @@ export function useHeldReview(app: HomeAppApi | null, o: HomeViewOptions, active
         answer = await current.call('control', control.input);
       } catch (e) {
         const error = homeAppError(e);
+        if (error?.code === 'not_confirmed') {
+          // A send may already have acted. Never suggest trying again or attribute another request's result to it.
+          const same = error.request === control.input.request && error.value === control.confirm.value;
+          close(control, same ? error : 'no_answer');
+          void readAgain();
+          return same ? 'not_confirmed' : 'lost';
+        }
         close(control, !error || error.code === 'unreachable' ? 'no_answer' : confirmRefusal(error));
         void readAgain();
         return error && error.code !== 'unreachable' ? 'refused' : 'lost';

@@ -346,7 +346,7 @@ export function useHomeCompareMap(api: HomeBoxApi | null) {
 
 /* From Home API 1.2: control ------------------------------------------------------------------------------------- */
 
-interface RefusalEntry {
+interface RefusalEntry extends ControlSession {
   refusal: HomeControlRefusal;
   hold?: Pick<HeldError, 'target' | 'revision'>;
   until: number;
@@ -371,9 +371,26 @@ class RefusalStore {
 
   get = () => this.snapshot;
 
-  set(value: ValueId, refusal: HomeControlRefusal, held?: HeldError): void {
+  // The same query client can outlive a sealed session. A result from it must disappear
+  // even when a session switch is the only reason the page rendered again.
+  visible(snapshot: ReadonlyMap<string, HomeControlRefusal>): ReadonlyMap<string, HomeControlRefusal> {
+    let visible: Map<string, HomeControlRefusal> | undefined;
+    for (const [id, entry] of this.entries) {
+      if (!entry.session || entry.session()) continue;
+      visible ??= new Map(snapshot);
+      visible.delete(id);
+    }
+    return visible ?? snapshot;
+  }
+
+  set(
+    value: ValueId,
+    refusal: HomeControlRefusal,
+    held?: HeldError,
+    session?: ControlSession['session'],
+  ): void {
     const hold = held && refusal === 'held' ? { target: held.target, revision: held.revision } : undefined;
-    this.entries.set(value, { refusal, hold, until: Date.now() + REFUSAL_SHOWN_MS });
+    this.entries.set(value, { refusal, hold, session, until: Date.now() + REFUSAL_SHOWN_MS });
     this.changed();
   }
 
@@ -418,7 +435,7 @@ function refusalStore(qc: QueryClient): RefusalStore {
 /** The refusals this app got for its controls, by value id: shown in a word under the value. */
 export function useHomeControlRefusals(): ReadonlyMap<string, HomeControlRefusal> {
   const store = refusalStore(useQueryClient());
-  return useSyncExternalStore(store.subscribe, store.get, store.get);
+  return store.visible(useSyncExternalStore(store.subscribe, store.get, store.get));
 }
 
 interface ControlSession {
@@ -468,7 +485,7 @@ const NEWEST_WRITES_KEPT = 256;
  */
 class HeldStore {
   private current: HomeHeldControl | null = null;
-  private readonly claimed = new WeakSet<HomeHeldControl>();
+  private readonly claimed = new WeakMap<HomeHeldControl, ControlSession['session']>();
   private readonly listeners = new Set<() => void>();
   /** The newest write this app sent to each value, by its request id. */
   private readonly newest = new Map<string, string>();
@@ -518,9 +535,13 @@ class HeldStore {
     return true;
   }
 
-  claim(held: HomeHeldControl): boolean {
+  session(held: HomeHeldControl) {
+    return held.session ?? this.claimed.get(held);
+  }
+
+  claim(held: HomeHeldControl, still: ControlSession['session']): boolean {
     if (this.current !== held || this.claimed.has(held)) return false;
-    this.claimed.add(held);
+    this.claimed.set(held, still);
     return true;
   }
 
@@ -559,7 +580,7 @@ export function useHomeHeldControl() {
       /** A review that can show a held control is drawn here; call what it returns when it no longer is. */
       host: () => held.host(),
       /** Takes the held control for one review: true once, false for every other review asking. */
-      claim: (control: HomeHeldControl) => held.claim(control),
+      claim: (control: HomeHeldControl, still: ControlSession['session']) => held.claim(control, still),
       /** Whether the held control is still the one waiting: not withdrawn by a newer write or another held control. */
       isCurrent: (control: HomeHeldControl) => held.get() === control,
       /**
@@ -569,7 +590,9 @@ export function useHomeHeldControl() {
       done(control: HomeHeldControl, refusal: HomeControlRefusal | null) {
         const { value, request } = homeHeldWrite(control);
         if (held.isNewest(value, request)) {
-          if (refusal) refusals.set(value as ValueId, refusal, control.held);
+          const session = held.session(control);
+          if (session && !session()) refusals.clear(value as ValueId);
+          else if (refusal) refusals.set(value as ValueId, refusal, control.held, session);
           else if (control.held) refusals.accepted(control.held);
           else refusals.clear(value as ValueId);
         }
@@ -619,7 +642,7 @@ function homeConfirmAnswer(
   const held = heldStore(qc);
   const newest = held.isNewest(write.value, write.request);
   const say = (refusal: HomeControlRefusal): HomeHeldAnswer => {
-    if (newest) refusalStore(qc).set(write.value as ValueId, refusal);
+    if (newest) refusalStore(qc).set(write.value as ValueId, refusal, undefined, write.session);
     return 'said';
   };
   const parsed = ConfirmControlError.safeParse(error);
@@ -648,20 +671,22 @@ export function homeHeldAnswer(
 ): HomeHeldAnswer | null {
   const code = (error as { code?: unknown } | null)?.code;
   if (code === 'confirm_control') return homeConfirmAnswer(qc, error, write, review);
-  if (code !== 'held') return null;
+  const blocked = code === 'not_controllable' && (error as { why?: unknown }).why === 'held';
+  if (!blocked && code !== 'held') return null;
   const held = heldStore(qc);
   const newest = held.isNewest(write.value, write.request);
   const say = (refusal: HomeControlRefusal): HomeHeldAnswer => {
-    if (newest) refusalStore(qc).set(write.value as ValueId, refusal);
+    if (newest) refusalStore(qc).set(write.value as ValueId, refusal, undefined, write.session);
     return 'said';
   };
+  if (blocked) return say((error as { value?: unknown }).value === write.value ? 'held' : 'failed');
   const parsed = HeldError.safeParse(error);
   // Not an answer to this write: what became of it isn't known, and nothing of it may be confirmed.
   if (!parsed.success || parsed.data.value !== write.value || parsed.data.request !== write.request)
     return say('failed');
   const h = parsed.data;
   if (!heldNeedsReview(h)) return say(h.problem === 'protection' ? 'protected' : 'not_now');
-  if (newest) refusalStore(qc).set(write.value as ValueId, 'held', h);
+  if (newest) refusalStore(qc).set(write.value as ValueId, 'held', h, write.session);
   if (!review || !newest || !homeHeldFits(h, write)) return 'said';
   return held.offer({ held: h, session: write.session, receivedAt: elapsedNow() }) ? 'review' : 'said';
 }
@@ -730,7 +755,7 @@ export function useHomeControl(api: HomeBoxApi | null, me: string | null | undef
       const write = homeWriteBegins(qc, current, { value: target.value, request, set: value });
       // Only the value's newest control says why under it: an older control's late answer never covers a newer one's.
       const say = (refusal: HomeControlRefusal) => {
-        if (held.isNewest(target.value, request)) store.set(target.value, refusal);
+        if (held.isNewest(target.value, request)) store.set(target.value, refusal, undefined, write.session);
       };
       const before = waitFor(target, value, request);
       // Only this request's own set is taken back or moved on: a newer tap owns the value by then.

@@ -262,6 +262,29 @@ describe('never ahead of the device', () => {
     expect(later?.line).toBeNull();
   });
 
+  it('shows an unconfirmed setting until a reading or a later result resolves it', () => {
+    const sent = set('confirmed', { kind: 'on', on: true }, { at: ago(2) });
+    const report = {
+      code: 'not_confirmed' as const,
+      request: sent.request,
+      sentAt: sent.at,
+      value: 'kitchen-ceiling.on',
+    };
+    const ctx = { ...ON, refusals: new Map([[report.value, report]]) };
+    const before = light(false, 0, { since: ago(3) });
+    expect(homeRowControls(before, ctx, EN)?.line).toEqual({
+      text: 'Not confirmed',
+      warn: true,
+      busy: false,
+    });
+    expect(homeRowControls(before, ctx, NL)?.line?.text).toBe('Niet bevestigd');
+    expect(homeRowControls(before, ctx, EN)?.note?.kind).toBe('not_confirmed');
+    expect(homeRowControls(light(true, 0, { since: ago(1) }), ctx, EN)?.line).toBeNull();
+    expect(homeRowControls(light(true, 0, { lastSet: sent }), ctx, EN)?.line).toBeNull();
+    const newer = { ...sent, request: 'tap-7Qm2xK9b', at: ago(1) };
+    expect(homeRowControls(light(true, 0, { lastSet: newer }), ctx, EN)?.line).toBeNull();
+  });
+
   it('something else changed it: who set what when, and what else may have, by maker', () => {
     const by = (who: LastSet['by']) =>
       homeRowControls(

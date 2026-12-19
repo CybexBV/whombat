@@ -129,6 +129,8 @@ the combined installer with `--keep-guests`.
 - On a connector set to Ask me, check the device, setting and value before you confirm. This also applies to
   settings such as colour temperature. Confirm on your own phone or computer. A shared screen cannot approve
   an Ask me action. If the review expires or your session changes, start again only after checking what happened.
+  If another choice blocks that setting, Home says so without asking you to confirm. If the device hasn't confirmed
+  a change, check the device before doing anything else. The change may already have taken effect.
 - From Home 2.13 the Home box opens on Home, with Rooms, Routines, Energy and Activity beside it (the sidebar on a
   computer, tabs on a phone or a narrow window); an older Home box keeps Rooms, Devices, Energy and the rest. Home says
   what needs the person (a goal Home can't reach and why, a device offline, something else in control, an old reading)

@@ -4,5 +4,7 @@
 - [Whombat and Home] When Home’s clock needs checking, rooms and the dashboard show how long a choice has left.
   You can still resume routines from the latest app.
 - [Whombat and Home] Ask me shows the exact connector setting before you confirm it, including a lamp’s colour temperature.
+  If someone else’s choice blocks that setting, Home explains it before you confirm.
+  If the device hasn’t confirmed a change, Whombat tells you so and leaves the decision to you.
 - [Whombat and Home] The Temporary changes card keeps each button beside its device and marks which actions are rehearsals.
 - [Whombat and Home] When a light can still be controlled but hasn’t reported its state, you can choose Turn on or Turn off.
