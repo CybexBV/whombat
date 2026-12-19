@@ -15,6 +15,7 @@ import {
   roomChoiceRequest,
   roomEndAt,
   roomHomeNow,
+  roomNightPreview,
   roomNightResults,
   roomPage,
   roomPilotView,
@@ -583,5 +584,222 @@ describe('conflicting confirmations and expired Good night presses', () => {
       o: { locale: 'en', timeZone: 'Europe/Amsterdam' },
     });
     expect(expiredPress.lights[0]?.why).not.toBe(w.why.nightWaiting);
+  });
+});
+
+describe('a light Home can set without knowing what it reads (2.46)', () => {
+  const w = homeRoomWords('en');
+  const o = { locale: 'en', timeZone: 'Europe/Amsterdam' };
+  // The lamp last reported On 40 minutes ago (21:21 in Amsterdam) and has been quiet since.
+  const lastHeard = NOW - 40 * 60_000;
+
+  async function room(
+    change: (lamp: LogicalTarget) => LogicalTarget,
+    { minor = 46, localNow = NOW, clock = 'trusted' as TargetClock, memory = EMPTY_ROOM_MEMORY } = {},
+  ): Promise<RoomPilotInput> {
+    const page = await livingRoomPage();
+    const lamp = page.targets.find((t) => t.kind === 'light');
+    if (!lamp) throw new Error('no light');
+    return {
+      room: 'living-room',
+      roomName: 'Living room',
+      minor,
+      targets: {
+        room: 'living-room',
+        pages: [{ page: { ...page, clock, targets: [change(lamp)] }, receivedAt: NOW }],
+      },
+      memory,
+      localNow,
+      o,
+    };
+  }
+
+  /** Home's mark on a quiet lamp: its last reading has gone old, and Home can still send it an absolute On or Off. */
+  const quiet = (lamp: LogicalTarget, over: Partial<LogicalTarget> = {}): LogicalTarget => ({
+    ...lamp,
+    state: {
+      basis: 'measured',
+      reading: { kind: 'on', on: true },
+      source: lamp.channels.power ?? lamp.device,
+      freshness: { state: 'stale', at: iso(lastHeard), validUntil: iso(lastHeard + 30_000) },
+    },
+    capabilities: lamp.capabilities.map((c) => ({ ...c, permission: 'allowed' as const })),
+    unavailable: null,
+    hold: null,
+    decision: null,
+    manualWithoutState: true,
+    ...over,
+  });
+  const lightOf = (input: RoomPilotInput) => {
+    const light = roomPilotView(input).lights[0];
+    if (!light) throw new Error('no light');
+    return light;
+  };
+  const both = [
+    { on: true, label: w.act.turnOn },
+    { on: false, label: w.act.turnOff },
+  ];
+
+  it('offers Turn on and Turn off apart, never a switch, and still reads Unknown with its last reading', async () => {
+    const input = await room((lamp) => quiet(lamp));
+    const view = roomPilotView(input);
+    const light = lightOf(input);
+    expect(light).toMatchObject({ power: 'unknown', value: w.value.unknown, set: null, turn: both });
+    expect(light.detail).toBe(w.detail.lastSeen.replace('{time}', '21:21').replace('{value}', w.lower.on));
+    expect(view.focus?.target).toBe(light.target);
+    // Neither choice comes from the old reading: without saying which, nothing is asked.
+    expect(roomChoiceRequest(light, 'set', 'switch-0001')).toBeNull();
+    for (const on of [true, false]) {
+      const request = roomChoiceRequest(light, 'set', `turn-000${on ? 1 : 2}`, on);
+      expect(request?.choice).toEqual({ kind: 'set', intent: { action: 'power', value: on } });
+      if (!request) throw new Error('no request');
+      expect(roomChoiceFits(input, request)).toBe(true);
+      // Its review is the same as for a light with a reading: Home's ends, and the light as Unknown.
+      const words = roomReviewView(
+        input,
+        {
+          status: 'review',
+          review: 'review-0001',
+          request,
+          expires: iso(NOW + 120_000),
+          current: null,
+          proposed: { kind: 'timer', at: iso(NOW + 30 * 60_000) },
+          confirm: false,
+        },
+        'set',
+      );
+      expect(words?.title).toBe(`${on ? w.act.turnOn : w.act.turnOff} · ${light.name}`);
+      expect(words?.sub).toContain(w.value.unknown);
+      expect(words?.confirm).toBe(on ? w.act.turnOn : w.act.turnOff);
+    }
+    // Good night still waits for a reading: a group press never guesses.
+    expect(roomNightPreview(input).canStart).toBe(false);
+  });
+
+  it('offers the same to a light that never reports back, and says Home has no reading', async () => {
+    const input = await room((lamp) => quiet(lamp, { state: { basis: 'unknown', why: 'missing' } }));
+    expect(lightOf(input)).toMatchObject({
+      value: w.value.unknown,
+      detail: w.detail.noReading,
+      why: w.why.noReading,
+      set: null,
+      turn: both,
+    });
+  });
+
+  it('offers nothing without Home’s mark, to an older app, once the read expired or when the light may not be set', async () => {
+    // A reading current when Home sent the page that went old on this device: no mark, so only Check again.
+    const aged = await room(
+      (lamp) => ({
+        ...lamp,
+        state: {
+          basis: 'measured',
+          reading: { kind: 'on', on: true },
+          source: lamp.channels.power ?? lamp.device,
+          freshness: { state: 'fresh', at: iso(NOW - 25_000), validUntil: iso(NOW + 5_000) },
+        },
+        hold: null,
+        decision: null,
+      }),
+      { localNow: NOW + 10_000 },
+    );
+    expect(roomPilotView(aged).current).toBe(true);
+    expect(lightOf(aged)).toMatchObject({ power: 'unknown', set: null, turn: [], check: true });
+
+    const older = await room((lamp) => quiet(lamp), { minor: 45 });
+    expect(lightOf(older)).toMatchObject({ set: null, turn: [] });
+    const asked = roomChoiceRequest({ ...lightOf(older), turn: both }, 'set', 'turn-0003', true);
+    if (!asked) throw new Error('no request');
+    expect(roomChoiceFits(older, asked)).toBe(false);
+
+    const expired = await room((lamp) => quiet(lamp), { localNow: NOW + 60_000 });
+    expect(roomPilotView(expired).current).toBe(false);
+    expect(lightOf(expired).turn).toEqual([]);
+
+    const off = await room((lamp) => ({
+      ...quiet(lamp),
+      capabilities: lamp.capabilities.map((c) => ({ ...c, permission: 'off' as const })),
+    }));
+    expect(lightOf(off).turn).toEqual([]);
+  });
+
+  it('asks Home’s review for a light whose every change must be confirmed, with nobody else’s choice in the way', async () => {
+    const input = await room((lamp) => ({
+      ...quiet(lamp),
+      capabilities: lamp.capabilities.map((c) => ({ ...c, permission: 'ask' as const })),
+    }));
+    const light = lightOf(input);
+    expect(light.turn).toEqual(both);
+    const request = roomChoiceRequest(light, 'set', 'turn-0004', false);
+    if (!request) throw new Error('no request');
+    // The review, not the tap, is what the person confirms; the page always shows it before anything is sent.
+    expect(roomChoiceFits(input, request)).toBe(true);
+  });
+
+  it('keeps Resume and Extend to what Home allows, and offers nothing while its own request waits', async () => {
+    const end = iso(NOW + 20 * 60_000);
+    const held = (lamp: LogicalTarget) =>
+      quiet(lamp, {
+        hold: {
+          origin: 'another',
+          scope: 'target',
+          end: { kind: 'timer', at: end },
+          resume: true,
+          extend: true,
+        },
+      });
+    const trusted = lightOf(await room(held));
+    expect(trusted).toMatchObject({ turn: both, resume: true, extend: true });
+    expect(trusted.end).toBe(w.end.resume.replace('{time}', '22:21'));
+    expect(lightOf(await room(held, { clock: 'untrusted' }))).toMatchObject({
+      turn: both,
+      resume: true,
+      extend: false,
+    });
+
+    // The person's Turn on was accepted and waits for the lamp: nothing more until Home has its answer.
+    const request = 'turn-0005';
+    const waiting = lightOf(
+      await room(
+        (lamp) =>
+          quiet(lamp, {
+            decision: {
+              request,
+              at: iso(NOW - 2_000),
+              requested: { action: 'power', value: true },
+              reason: 'manual',
+              result: {
+                kind: 'chosen',
+                chosen: { action: 'power', value: true },
+                channel: lamp.channels.power ?? lamp.device,
+                feedback: { status: 'pending' },
+              },
+            },
+          }),
+        {
+          memory: {
+            ...EMPTY_ROOM_MEMORY,
+            own: [
+              {
+                request,
+                target: 'ht_g4nxa73wsyfkcazv',
+                kind: 'set',
+                intent: { action: 'power', value: true },
+                at: iso(NOW - 2_000),
+                hold: null,
+                decision: null,
+              },
+            ],
+          },
+        },
+      ),
+    );
+    expect(waiting).toMatchObject({
+      power: 'unknown',
+      set: null,
+      turn: [],
+      check: true,
+      why: w.why.youAskedOn,
+    });
   });
 });

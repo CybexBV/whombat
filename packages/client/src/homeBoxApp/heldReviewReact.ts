@@ -26,6 +26,9 @@ import {
 
 export type HeldReviewOutcome = 'accepted' | 'refused' | 'lost' | 'cancelled';
 
+/** How often an open review is worded again, so its time left and its expiry move on while it shows. */
+const HELD_REVIEW_TICK_MS = 10_000;
+
 interface Open {
   control: HomeHeldControl;
   review: HeldReviewed;
@@ -204,10 +207,19 @@ export function useHeldReview(app: HomeAppApi | null, o: HomeViewOptions, active
     if (open && !busy) close(open.control, 'held');
   }, [open, busy, close]);
 
-  const view: HeldReviewView | null = useMemo(
-    () => (open ? heldReviewView(open.control, open.review, o, Date.now()) : null),
-    [open, o],
-  );
+  // While a review shows, its words are made again now and then: “In 14 minutes” counts down on Home's clock on every
+  // screen, whether or not the screen's own options change.
+  const [tick, setTick] = useState(0);
+  const showing = open !== null;
+  useEffect(() => {
+    if (!showing) return;
+    const id = setInterval(() => setTick((n) => n + 1), HELD_REVIEW_TICK_MS);
+    return () => clearInterval(id);
+  }, [showing]);
+  const view: HeldReviewView | null = useMemo(() => {
+    void tick;
+    return open ? heldReviewView(open.control, open.review, o, Date.now()) : null;
+  }, [open, o, tick]);
   // A review of something else than what the person changed is never shown or sent.
   useEffect(() => {
     if (open && !view) close(open.control, 'held');

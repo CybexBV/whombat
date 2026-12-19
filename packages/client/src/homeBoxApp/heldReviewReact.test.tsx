@@ -12,7 +12,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { HeldError, TargetRequest } from '@whombat/home-api/v2';
 import { TARGET_FIXTURES } from '@whombat/home-api/v2/examples';
 import { createElement, type ReactNode } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { type HomeBoxApi, HomeBoxError } from '../homeBox/api';
 import type { HomeControlTarget } from '../homeBox/control';
 import { homeBoxQueryKey, useHomeControl, useHomeControlRefusals } from '../homeBox/react';
@@ -23,6 +23,7 @@ import { useHomeDashboardAct } from './dashboardsReact';
 import { useHeldReview } from './heldReviewReact';
 import { useHomeFavouriteAct } from './quickAccessReact';
 import { makeHomeBoxQueryClient } from './reactBase';
+import { homeRoomWords } from './roomPilot';
 
 const HELD = TARGET_FIXTURES.held as HeldError;
 const BLIND: HomeControlTarget = {
@@ -434,5 +435,46 @@ describe('a dashboard’s and a favourite’s tap', () => {
     expect(calls('targets.review')).toHaveLength(0);
     expect(hook.result.current.held.view).toBeNull();
     expect(calls('control')).toHaveLength(2);
+  });
+});
+
+describe('an open review', () => {
+  it('counts its time left down while it shows, on any screen, while Home’s clock isn’t set', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], shouldAdvanceTime: true });
+    try {
+      const w = homeRoomWords('en');
+      const inMinutes = (n: number) => w.end.fromNow.replace('{left}', w.end.left(n, { count: n }));
+      const later = (minutes: number) => new Date(Date.parse(HELD.at) + minutes * 60_000).toISOString();
+      const { hook, calls } = stand({
+        held: { clock: 'untrusted' },
+        review: (asked) => ({
+          status: 'review',
+          review: `rv-${asked.request}`,
+          request: asked,
+          expires: later(20),
+          current: null,
+          proposed: { kind: 'timer', at: later(15) },
+          confirm: true,
+        }),
+      });
+      act(() => hook.result.current.control.tap(BLIND, 80));
+      await waitFor(() => expect(hook.result.current.held.view).not.toBeNull());
+      expect(hook.result.current.held.view?.proposed).toBe(inMinutes(15));
+      // The screen's own options stay the same: the review moves on by itself.
+      act(() => vi.advanceTimersByTime(61_000));
+      expect(hook.result.current.held.view?.proposed).toBe(inMinutes(14));
+      expect(hook.result.current.held.view?.expired).toBe(false);
+      act(() => vi.advanceTimersByTime(19 * 60_000));
+      expect(hook.result.current.held.view?.expired).toBe(true);
+      // Past its expiry Confirm sends nothing: the next tap asks again.
+      let outcome = '';
+      await act(async () => {
+        outcome = await hook.result.current.held.confirm();
+      });
+      expect(outcome).toBe('refused');
+      expect(calls('targets.choose')).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

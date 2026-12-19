@@ -304,6 +304,42 @@ describe('a pilot room on the phone', () => {
     await room.screen.unmount();
   });
 
+  it('a quiet lamp offers Turn on and Turn off, each reviewed and sent once, and no switch that guesses', async () => {
+    const { here, calls, sent } = hereFor('quiet');
+    const room = await drawRoom(here);
+    await room.until(() => room.texts().includes(showing(LAMP, w.value.unknown)));
+    // No switch for a lamp whose state Home doesn't know; its last reading is said apart.
+    expect(room.switchNamed(LAMP)).toBeUndefined();
+    expect(room.switchNamed(DESK)).toBeUndefined();
+    expect(room.texts().some((t) => t.includes(w.lower.on))).toBe(true);
+    expect(room.labels()).toEqual(
+      expect.arrayContaining([
+        named(w.act.turnOn, LAMP),
+        named(w.act.turnOff, LAMP),
+        named(w.act.resume, LAMP),
+        named(w.act.extend, LAMP),
+        w.act.check,
+      ]),
+    );
+    // Check again only reads.
+    await room.pressButton(w.act.check);
+    expect(sent()).toEqual([]);
+
+    await room.pressButton(named(w.act.turnOn, LAMP));
+    await room.until(() => room.sheetOpen());
+    expect(calls.filter((c) => c.call === 'targets.review').map((c) => c.input)).toEqual([
+      expect.objectContaining({ choice: { kind: 'set', intent: { action: 'power', value: true } } }),
+    ]);
+    expect(sent()).toEqual([]);
+    await room.pressInSheet(named(w.act.turnOn, LAMP));
+    await room.until(() => !room.sheetOpen() && room.texts().includes(w.detail.waiting));
+    expect(sent().map((c) => c.call)).toEqual(['targets.choose']);
+    // While Home waits for the lamp, neither choice is offered again.
+    expect(room.labels()).not.toContain(named(w.act.turnOn, LAMP));
+    expect(room.labels()).not.toContain(named(w.act.turnOff, LAMP));
+    await room.screen.unmount();
+  });
+
   it('an offline lamp offers only Check again', async () => {
     const { here } = hereFor('offline');
     const room = await drawRoom(here);

@@ -301,11 +301,12 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
     [memory, room],
   );
 
+  /** Asks Home's review of a choice. `on` is Turn on or Turn off for a light that offers them apart (`turn`). */
   const review = useCallback(
-    async (light: RoomLightView, kind: RoomChoiceKind): Promise<RoomReviewOutcome> => {
+    async (light: RoomLightView, kind: RoomChoiceKind, on?: boolean): Promise<RoomReviewOutcome> => {
       const app = hereRef.current.app;
       const now = inputRef.current;
-      const request = roomChoiceRequest(light, kind, newControlRequest());
+      const request = roomChoiceRequest(light, kind, newControlRequest(), on);
       if (!app || !now || !request || !roomChoiceFits(now, request)) {
         await readAgain().catch(() => {});
         return { ok: false, notice: w.notice.stale };

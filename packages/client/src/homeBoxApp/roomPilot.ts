@@ -12,7 +12,9 @@
  * From Home API 2.46 (native control) there is no policy to pick: every room with a light Home controls gets this page.
  * While Home's calendar clock isn't set an end reads as the time left on Home's own clock, never a time of day; what
  * happened keeps its source and its result but no time of day or date, and nothing that judges the time (Extend) is
- * offered. Local control (a switch, Resume) stays.
+ * offered. Local control (a switch, Resume) stays. A light Home marks as safe to set without knowing what it reads (a
+ * quiet or write-only light, `manualWithoutState`) gets Turn on and Turn off as two choices, each reviewed like any
+ * other; it still reads Unknown or its last reading, and never gets a switch, which would have to guess.
  */
 import {
   HOME_NATIVE_CONTROL_MINOR,
@@ -185,6 +187,12 @@ export type RoomGlyph = 'floor' | 'ceiling' | 'desk' | 'bulb';
 export type RoomTone = 'lit' | 'ok' | 'warn' | null;
 export type RoomPower = 'on' | 'off' | 'unknown';
 
+/** Turn on or Turn off: the light's power after the change, and its button's words. */
+export interface RoomTurn {
+  on: boolean;
+  label: string;
+}
+
 export interface RoomLightView {
   target: string;
   revision: number;
@@ -200,8 +208,13 @@ export interface RoomLightView {
   why: string;
   /** When routines resume, or until when a choice lasts. */
   end: string | null;
-  /** Turn off or Turn on, when Home offers it now. */
-  set: { on: boolean; label: string } | null;
+  /** Turn off or Turn on, the light's switch, when Home offers it now and the light's reading is current. */
+  set: RoomTurn | null;
+  /**
+   * Turn on and Turn off, each a choice of its own, when Home lets the person set the light without knowing what it
+   * reads now (from 2.46); empty otherwise. Never a switch: one would have to guess which way it goes.
+   */
+  turn: readonly RoomTurn[];
   resume: boolean;
   extend: boolean;
   /** Check again reads Home again (never sends anything). */
@@ -614,6 +627,15 @@ function extendable(c: Pick<Ctx, 'clock'>, t: LogicalTarget): boolean {
   return Boolean(t.hold?.extend) && c.clock !== 'untrusted';
 }
 
+/**
+ * Whether Home lets the person set this light although it doesn't know what the light reads now: Home's own mark
+ * (`manualWithoutState`, from 2.46) on a light whose reading isn't current. A reading that went old on this device
+ * never says so by itself, and an older app never acts on the mark.
+ */
+function setsWithoutState(c: Pick<Ctx, 'minor' | 'now'>, t: LogicalTarget): boolean {
+  return t.manualWithoutState === true && c.minor >= HOME_NATIVE_CONTROL_MINOR && !fresh(t, c.now);
+}
+
 function preflight(t: LogicalTarget, choice: TargetRequest['choice']): TargetRequest {
   return { target: t.target, revision: t.revision, request: 'preflight-only', choice };
 }
@@ -630,14 +652,22 @@ function lightView(c: Ctx, t: LogicalTarget): RoomLightView {
   const fits = (choice: TargetRequest['choice']) =>
     c.current && !waiting && !nightOpen && targetRequestFits(t, preflight(t, choice), c.now, c.clock);
   const on = readingPower(t) === 'on';
+  const switchable = c.controls.has(`${t.target}:power`);
+  const turnTo = (value: boolean): RoomTurn => ({
+    on: value,
+    label: value ? c.w.act.turnOn : c.w.act.turnOff,
+  });
   const canSet =
-    power !== 'unknown' &&
-    c.controls.has(`${t.target}:power`) &&
-    fits({ kind: 'set', intent: { action: 'power', value: !on } });
-  const set = canSet ? { on: !on, label: on ? c.w.act.turnOff : c.w.act.turnOn } : null;
+    power !== 'unknown' && switchable && fits({ kind: 'set', intent: { action: 'power', value: !on } });
+  const set = canSet ? turnTo(!on) : null;
+  // Without a current reading, Turn on and Turn off are two separate choices: the last reading never picks one.
+  const turn =
+    power === 'unknown' && switchable && setsWithoutState(c, t)
+      ? [true, false].filter((value) => fits({ kind: 'set', intent: { action: 'power', value } })).map(turnTo)
+      : [];
   const resume = Boolean(t.hold?.resume) && fits({ kind: 'resume' });
   const extend = extendable(c, t) && fits({ kind: 'extend', seconds: ROOM_EXTEND_SECONDS });
-  const active = Boolean(set || resume || extend);
+  const active = Boolean(set || turn.length || resume || extend);
   let end: string | null = null;
   if (t.hold) {
     const line = active
@@ -664,6 +694,7 @@ function lightView(c: Ctx, t: LogicalTarget): RoomLightView {
     why: whyOf(c, t),
     end,
     set,
+    turn,
     resume,
     extend,
     check,
@@ -1317,19 +1348,25 @@ export function roomNightResults(input: RoomPilotInput): RoomNightResults | null
 
 export type RoomChoiceKind = 'set' | 'resume' | 'extend';
 
-/** The request a choice sends for review: Home resolves the duration and approves the end. */
+/**
+ * The request a choice sends for review: Home resolves the duration and approves the end. `on` picks Turn on or Turn
+ * off where the light offers them apart (`turn`); without it a set is the light's switch, and none without one.
+ */
 export function roomChoiceRequest(
-  light: Pick<RoomLightView, 'target' | 'revision' | 'set'>,
+  light: Pick<RoomLightView, 'target' | 'revision' | 'set'> & Partial<Pick<RoomLightView, 'turn'>>,
   kind: RoomChoiceKind,
   request: string,
+  on?: boolean,
 ): TargetRequest | null {
   if (kind === 'set') {
-    if (!light.set) return null;
+    const set =
+      on === undefined ? light.set : ([light.set, ...(light.turn ?? [])].find((t) => t?.on === on) ?? null);
+    if (!set) return null;
     return {
       target: light.target as TargetRequest['target'],
       revision: light.revision,
       request,
-      choice: { kind: 'set', intent: { action: 'power', value: light.set.on } },
+      choice: { kind: 'set', intent: { action: 'power', value: set.on } },
     };
   }
   return {
@@ -1346,6 +1383,8 @@ export function roomChoiceFits(input: RoomPilotInput, request: TargetRequest): b
   if (!c.current) return false;
   const t = c.targets.find((x) => x.target === request.target);
   if (!t || (request.choice.kind === 'extend' && !extendable(c, t))) return false;
+  // Home's mark for a light it can set without its state is for apps from 2.46 only.
+  if (t.manualWithoutState && c.minor < HOME_NATIVE_CONTROL_MINOR) return false;
   return targetRequestFits(t, request, c.now, c.clock);
 }
 

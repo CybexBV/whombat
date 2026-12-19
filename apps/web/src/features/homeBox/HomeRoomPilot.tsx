@@ -3,7 +3,8 @@
  * why, until when, and Resume, Extend or a reviewed choice ahead of any diagnostics; then the room's lights and what
  * happened, and Good night with a preview and each light's own result. Only a Home box at Home API 2.13 that puts this
  * person in the pilot gets it; every other room keeps its existing page. The room's blinds, heating and the rest,
- * its scenes and automations stay below, as they are.
+ * its scenes and automations stay below, as they are. A light Home can set without knowing what it reads offers Turn on
+ * and Turn off in Right now, each reviewed like its switch would be; it has no switch in Lights.
  */
 import { useSearch } from '@tanstack/react-router';
 import type { HomeViewOptions } from '@whombat/client/home-box';
@@ -140,11 +141,11 @@ export function RoomPilotPage({
     requestAnimationFrame(() => navRef.current?.querySelector<HTMLElement>('[aria-current]')?.focus());
   };
 
-  const review = async (light: RoomLightView, choice: RoomChoiceKind) => {
+  const review = async (light: RoomLightView, choice: RoomChoiceKind, on?: boolean) => {
     if (busy) return;
     setBusy(true);
     try {
-      const out = await pilot.review(light, choice);
+      const out = await pilot.review(light, choice, on);
       if (out.ok) {
         setNotice(null);
         setSheet({ kind: 'review', choice, review: out.review });
@@ -399,7 +400,7 @@ function Hero({
   compact?: boolean;
   heroRef: RefObject<HTMLHeadingElement | null>;
   busy: boolean;
-  onAct: (light: RoomLightView, kind: RoomChoiceKind) => void;
+  onAct: (light: RoomLightView, kind: RoomChoiceKind, on?: boolean) => void;
   onCheck: (inSheet: boolean) => void;
 }) {
   const light = view.focus;
@@ -407,7 +408,7 @@ function Hero({
   // The drawing's glow follows the floor lamp it draws; it carries nothing the words don't say.
   const floorLamp = view.lights.find((l) => l.glyph === 'floor') ?? light;
   const warm = floorLamp.power === 'on';
-  const actions = light.set || light.resume || light.extend || light.check;
+  const actions = light.set || light.turn.length || light.resume || light.extend || light.check;
   return (
     <section className={cx(s.card, s.hero, compact && s.compact, warm && s.warm)} data-hero="">
       <div className={s.copy}>
@@ -438,6 +439,18 @@ function Hero({
                 {light.set.label}
               </Button>
             ) : null}
+            {light.turn.map((turn) => (
+              <Button
+                key={turn.on ? 'on' : 'off'}
+                primary
+                icon={Power}
+                label={`${turn.label} · ${light.name}`}
+                disabled={busy}
+                onClick={() => onAct(light, 'set', turn.on)}
+              >
+                {turn.label}
+              </Button>
+            ))}
             {light.resume ? (
               <Button
                 icon={Play}

@@ -351,9 +351,10 @@ and `targets` has no policy: a room with a light Home sets opens room-first, eve
 ordinary control (room rows, a device's Set it here, dashboards, wall) still goes through `useHomeControl`; when Home
 answers `held`, nothing was sent, the value says so, and `heldReviewReact.ts` asks Home's review of the same change
 once and shows it (web `homeControls.tsx`, phone `screens/homeBox/HeldReviewSheet.tsx`, mounted once per Home box).
-Only Confirm sends `targets.choose`. A light can offer Turn on and Turn off when Home explicitly allows
-manual control without a current reading (`manualWithoutState`). The app keeps the state unknown and
-never works out a toggle from that reading. While Home's clock is unset (`clock: 'untrusted'`), ends read as time left.
+Only Confirm sends `targets.choose`. When Home explicitly allows manual control without a current reading
+(`manualWithoutState`), selecting the light in Lights opens Turn on and Turn off in Right now. The app keeps
+the state unknown and never works out a toggle from the last reading. Check again only reads. While Home's
+clock is unset (`clock: 'untrusted'`), the review shows time left and updates it while open.
 From Home API 2.13, Home's built-in dashboard reads the cached or live overview once. The shared views in
 `homeBoxApp/dashboardHome.ts` group rooms by floor and use the whole home's light count. The dashboard adds no
 per-room reads on open. The app asks before switching all lights off and keeps cached and paused views read-only.

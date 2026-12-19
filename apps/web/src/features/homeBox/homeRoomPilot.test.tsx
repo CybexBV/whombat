@@ -17,6 +17,7 @@ const w = homeRoomWords('en');
 const BASE = homeBoxPath(FAKE_HOME_BOX.key);
 const ROOM = `${BASE}/rooms/living-room`;
 const LAMP = 'ht_g4nxa73wsyfkcazv';
+const DESK = 'ht_byvgpzzvybdeapzf';
 
 type Hub = ReturnType<typeof fixtureHomeBoxHub>;
 
@@ -171,6 +172,81 @@ describe('the room-first page', () => {
         .getAllByRole('button')
         .map((b) => b.textContent),
     ).toEqual([w.act.check]);
+  });
+
+  it('turns a quiet lamp on or off as its own reviewed choice, with no switch that guesses what it reads', async () => {
+    const user = userEvent.setup();
+    const { sent, calls } = open('quiet');
+    await title();
+    const right = await waitFor(() => {
+      const found = document.querySelector('[data-hero]') as HTMLElement | null;
+      if (!found?.textContent?.includes('Reading lamp')) throw new Error('no Right now yet');
+      return found;
+    });
+    // It reads Unknown, with its last reading said apart; the list has no switch for it.
+    expect(within(right).getByRole('heading', { level: 2 }).textContent).toContain(w.value.unknown);
+    expect(row(LAMP).textContent).toContain(w.value.unknown);
+    expect(row(LAMP).textContent).toContain(w.lower.on);
+    expect(within(row(LAMP)).queryByRole('switch')).toBeNull();
+    expect(within(row(DESK)).queryByRole('switch')).toBeNull();
+    for (const name of [w.act.turnOn, w.act.turnOff, w.act.resume, w.act.extend])
+      expect(within(right).getByRole('button', { name: `${name} · Reading lamp` })).toBeTruthy();
+    // Check again only reads.
+    await user.click(within(right).getByRole('button', { name: w.act.check }));
+    await waitFor(() => expect(within(right).getByRole('button', { name: w.act.check })).toBeTruthy());
+    expect(sent()).toEqual([]);
+
+    // Turn off: Home's review of replacing the other resident's choice first; only Confirm sends it.
+    await user.click(within(right).getByRole('button', { name: `${w.act.turnOff} · Reading lamp` }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { level: 2 }).textContent).toContain(w.act.turnOff);
+    expect(within(dialog).getByRole('heading', { level: 2 }).textContent).toContain('Reading lamp');
+    expect(calls.filter((c) => c === 'targets.review')).toHaveLength(1);
+    expect(sent()).toEqual([]);
+    await user.click(within(dialog).getAllByRole('button').at(-1) as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent()).toEqual(['targets.choose']);
+    // While Home waits for the lamp, neither choice is offered again.
+    await waitFor(() => expect(row(LAMP).textContent).toContain(w.detail.waiting));
+    const after = await hero();
+    expect(within(after).queryByRole('button', { name: `${w.act.turnOn} · Reading lamp` })).toBeNull();
+    expect(within(after).queryByRole('button', { name: `${w.act.turnOff} · Reading lamp` })).toBeNull();
+    expect(sent()).toEqual(['targets.choose']);
+  });
+
+  it('shows the review of a lamp whose every change needs a yes, even with nobody else’s choice, and Cancel sends nothing', async () => {
+    const user = userEvent.setup();
+    const { sent } = open('quiet');
+    await title();
+    await waitFor(() => expect(row(DESK)).toBeTruthy());
+    await user.click(within(row(DESK)).getByRole('button', { name: 'Desk lamp' }));
+    const right = await waitFor(() => {
+      const found = document.querySelector('[data-hero]') as HTMLElement | null;
+      if (!found?.textContent?.includes('Desk lamp')) throw new Error('not in Right now yet');
+      return found;
+    });
+    expect(right.textContent).toContain(w.why.noReading);
+    expect(within(right).queryByRole('button', { name: `${w.act.resume} · Desk lamp` })).toBeNull();
+    await user.click(within(right).getByRole('button', { name: `${w.act.turnOn} · Desk lamp` }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { level: 2 }).textContent).toContain(w.act.turnOn);
+    await user.click(within(dialog).getByRole('button', { name: w.act.cancel }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent()).toEqual([]);
+    // Confirmed, it is sent once; the lamp never reports back, so it stays Unknown and can be chosen again.
+    await user.click(within(await hero()).getByRole('button', { name: `${w.act.turnOn} · Desk lamp` }));
+    const again = await screen.findByRole('dialog');
+    await user.click(within(again).getAllByRole('button').at(-1) as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent()).toEqual(['targets.choose']);
+    await waitFor(() =>
+      expect(
+        within(document.querySelector('[data-hero]') as HTMLElement).getByRole('button', {
+          name: `${w.act.turnOff} · Desk lamp`,
+        }),
+      ).toBeTruthy(),
+    );
+    expect(row(DESK).textContent).toContain(w.value.unknown);
   });
 
   it('says it can’t reach Home, and Try again reads the room', async () => {

@@ -2,7 +2,8 @@
  * A room on a Home box that runs the room pilot, on the phone (Home API 2.13; docs/design-handoff/home-room/, its
  * phone width): the room's name with its floor and Live, Good night, then Room and Activity. Room answers “What’s on
  * now?”: the light that most needs a look in Right now with why and until when, and what can be done about it, the
- * room's lights with a switch where Home allows a change, and the last few things that happened. Activity answers
+ * room's lights with a switch where Home allows a change (Turn on and Turn off in Right now for a light Home can set
+ * without knowing what it reads), and the last few things that happened. Activity answers
  * “What happened?”, day by day. Every change is reviewed by Home in a sheet first and sent once; Check again only
  * reads. Words, values and what is offered all come from the shared view (`@whombat/client/home-box-app`), so the
  * phone and the web say the same. The room's other things (blinds, heating, sensors, power), its scenes and its
@@ -37,7 +38,7 @@ import {
 } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
 import { HomeDot, HomeTitle } from './parts';
-import { LightsCard, RightNow, StateCard, Timeline } from './RoomPilotCards';
+import { LightsCard, RightNow, reviewStep, StateCard, Timeline } from './RoomPilotCards';
 import { type RoomPilotSheet, RoomPilotSheets, type RoomReviewed } from './RoomPilotSheets';
 import { announce, PILOT_TARGET, PilotNotice } from './roomPilotParts';
 
@@ -150,10 +151,10 @@ export function RoomPilotSection({
     announce(text);
   };
 
-  const review = (light: RoomLightView, kind: RoomChoiceKind) =>
-    run(`review:${light.target}:${kind}`, async () => {
+  const review = (light: RoomLightView, kind: RoomChoiceKind, on?: boolean) =>
+    run(reviewStep(light.target, kind, on), async () => {
       setNotice(null);
-      const out = await pilot.review(light, kind);
+      const out = await pilot.review(light, kind, on);
       if (out.ok) setSheet({ kind: 'review', review: out.review, choice: out.kind });
       else tell(out.notice);
     });
@@ -249,7 +250,7 @@ export function RoomPilotSection({
                 light={focused}
                 w={w}
                 busy={busy}
-                onChoose={(kind) => void review(focused, kind)}
+                onChoose={(kind, on) => void review(focused, kind, on)}
                 onCheck={() => void checkRoom()}
               />
             ) : null}
@@ -276,7 +277,7 @@ export function RoomPilotSection({
                 compact
                 w={w}
                 busy={busy}
-                onChoose={(kind) => void review(focused, kind)}
+                onChoose={(kind, on) => void review(focused, kind, on)}
                 onCheck={() => void checkRoom()}
               />
             ) : null}
