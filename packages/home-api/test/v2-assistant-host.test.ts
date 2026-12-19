@@ -179,6 +179,21 @@ describe('Home API 2.47: the assistant on the Home box', () => {
       expect(AssistantHostStatus.safeParse(status).success, JSON.stringify(status)).toBe(false);
   });
 
+  it('resumes a disabled guest and never authorizes installing over it', () => {
+    const disabled = { ...BOX, view: { ...BOX.view, state: 'disabled' } } as const;
+    expect(ASSISTANT_HOST_OFFERS.disabled).toEqual(['start']);
+    expect(assistantHostAuthorizeCheck(INSTALL, disabled)).toMatchObject({
+      do: 'refuse',
+      why: 'not_offered',
+    });
+    expect(
+      assistantHostAuthorizeCheck(
+        { action: 'authorize', purpose: 'start', revision: INSTALL.revision },
+        disabled,
+      ),
+    ).toEqual({ do: 'authorize' });
+  });
+
   it('makes a code of digits, for a few tries, and refusals carry the revision only when the report was read', () => {
     expect(ASSISTANT_HOST_CODE_DIGITS).toBeGreaterThanOrEqual(6);
     expect(ASSISTANT_HOST_CODE_SECONDS).toBeLessThanOrEqual(600);
