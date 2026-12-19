@@ -403,6 +403,10 @@ test('a scheduled valve may only close, and Chat explains a refused opening in t
   await dialog.getByLabel('Help with').selectOption('rule');
   const device = dialog.getByRole('combobox', { name: 'Device', exact: true });
   await expect(device.getByRole('option', { name: /Floor heating/ })).toHaveCount(1);
+  // A cover with no safety check from Home could be a garage door.
+  await device.selectOption('kitchen-blind');
+  await expect(dialog.getByText('No suitable controls here.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Share and ask' })).toBeDisabled();
   await device.selectOption('kitchen-floor-valve');
   await expect(dialog.getByRole('combobox', { name: 'Control', exact: true })).toHaveValue(
     'kitchen-floor-valve.position',
@@ -418,11 +422,21 @@ test('a scheduled valve may only close, and Chat explains a refused opening in t
     page.getByText('Not included: Opening doors, gates, windows or valves. Home never does this by itself.'),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Review in Home' })).toHaveCount(0);
-  await expect(page.getByText(/Review this suggestion where you asked/)).toHaveCount(0);
+  await expect(page.getByText(/where you asked/)).toHaveCount(0);
   await shots(page, info, 'valve-refused');
+  // The fake keeps saved rules in memory. Check before reloading.
+  const thread = page.url();
   await inTab(page, `/homebox/${key}/automations`);
   await expect(page.locator('[data-home-ask]')).toBeVisible();
   await expect(page.locator('[data-home-rule]').filter({ hasText: 'Morning heat' })).toHaveCount(0);
+  // A reloaded tab has no binding to this valve. It cannot say that this reply is reviewable.
+  await page.goto(thread);
+  await expect(page.getByText(/Check where you asked to see if there’s anything to review/)).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page.getByRole('button', { name: 'Review in Home' })).toHaveCount(0);
+  expect(await asked(page)).toHaveLength(1);
+  await shots(page, info, 'valve-reloaded');
 });
 
 /** A routine across the kitchen's four lights, thermostat and the home's mode, leaving out the alarm the person asked for. */
