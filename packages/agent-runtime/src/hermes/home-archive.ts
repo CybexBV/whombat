@@ -3,7 +3,12 @@
  * (`whombat-home.json`: format, kind, Hermes's version, the executable files), the files under `home/`. The runner
  * makes and reads them (`apps/runner/src/hermes-home/archive.ts`).
  */
-import type { HermesHomeRef } from '@whombat/core';
+import { HERMES_HOME_PROFILES, type HermesHomeRef } from '@whombat/core';
+
+export { HERMES_PIN } from './pin';
+
+/** Profile name used for isolated turns started by outside input. */
+export const HERMES_FEEDBACK_PROFILE = HERMES_HOME_PROFILES.outside;
 
 /** The manifest's name, first in every archive. */
 export const HERMES_HOME_MANIFEST = 'whombat-home.json';

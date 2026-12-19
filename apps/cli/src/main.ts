@@ -29,7 +29,7 @@ const printErr: Out = (t) => process.stderr.write(t.endsWith('\n') ? t : `${t}\n
 
 async function cmdVersion(argv: string[]): Promise<number> {
   const { values } = parseArgs({ args: argv, options: { json: { type: 'boolean' } } });
-  const { buildInfo, versionLine } = await import('@whombat/server/host');
+  const { buildInfo, versionLine } = await import('@whombat/server/version');
   const build = buildInfo();
   if (values.json) {
     print(JSON.stringify({ ...build, node: process.versions.node }));

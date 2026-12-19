@@ -2,7 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { verifySums } from '@whombat/cli/release';
 import { DIGGER_PROTOCOL_VERSION } from '@whombat/core';
@@ -16,10 +16,12 @@ import {
   APP_FILES,
   addOnePasswordSdk,
   bundleOptions,
+  bundleRuntimeApp,
   copyAppFiles,
   ENTRIES,
   LAUNCHERS,
   launcher,
+  REPO_ROOT,
 } from './build';
 import { keygen, signDir } from './sign';
 
@@ -50,15 +52,7 @@ describe('the release bundles load (MR-72, MR-76)', () => {
   // A bundle that fails while loading its modules (a native addon it can't find, an export read before esbuild's lazy
   // initialiser ran) fails every start. Each entry point must get as far as its own configuration check.
   it('server, runner, CLI and Digger get past their imports', async () => {
-    // Built and started side by side: esbuild and the child processes run in parallel, the test only waits.
-    await Promise.all(
-      (['server', 'runner', 'cli', 'agent-net', 'digger'] as const).map((app) =>
-        esbuild.build({
-          ...bundleOptions(ENTRIES[app], join(dir, 'app', `${app}.mjs`), build),
-          logLevel: 'error',
-        }),
-      ),
-    );
+    const { split } = await bundleRuntimeApp(join(dir, 'app'), build, 'error');
     const env = (more: Record<string, string>) => ({ PATH: process.env.PATH ?? '/usr/bin:/bin', ...more });
     const run = (app: string, more: Record<string, string>) =>
       started(process.execPath, [join(dir, 'app', `${app}.mjs`)], env(more));
@@ -68,7 +62,7 @@ describe('the release bundles load (MR-72, MR-76)', () => {
     const [server, runner, agentNet, cli] = await Promise.all([
       run('server', { NODE_ENV: 'production', WHOMBAT_MODE: 'managed' }),
       run('runner', { RUNNER_TOKEN_FILE: 'runner-token' }),
-      // The commands' network daemon (one-person.md OP-S106): a socket that isn't a full path stops it at once.
+      // The commands' network daemon: a socket that isn't a full path stops it at once.
       run('agent-net', { WHOMBAT_AGENT_NET_SOCKET: 'relative.sock' }),
       started(
         'sh',
@@ -83,8 +77,7 @@ describe('the release bundles load (MR-72, MR-76)', () => {
     expect(agentNet.stderr).toMatch(/WHOMBAT_AGENT_NET_SOCKET/);
     expect(cli.status, cli.stderr).toBe(0);
     expect(cli.stdout).toMatch(/Usage: whombat/);
-    // Every file a bundle opens next to itself is shipped there (MR-77: the runner's sandbox shim was not, and every
-    // managed turn failed with MODULE_NOT_FOUND while the sandbox probe, which doesn't start it, passed).
+    // Every file a bundle opens next to itself is shipped there (scan both entry bundles and shared chunks).
     const check = () =>
       started(
         process.execPath,
@@ -100,8 +93,9 @@ describe('the release bundles load (MR-72, MR-76)', () => {
     expect(installed.stdout).toMatch(/Digger .* ready/);
     expect(existsSync(join(dir, '.hermes'))).toBe(false);
     const siblings = new Set<string>();
-    for (const app of ['server', 'runner', 'cli', 'agent-net'] as const) {
-      const text = readFileSync(join(dir, 'app', `${app}.mjs`), 'utf8');
+    for (const outPath of Object.keys(split.metafile.outputs)) {
+      if (!outPath.endsWith('.mjs')) continue;
+      const text = readFileSync(resolve(REPO_ROOT, outPath), 'utf8');
       for (const m of text.matchAll(/new URL\(\s*["']\.\/([^"']+)["']\s*,\s*import\.meta\.url\s*\)/g))
         siblings.add(m[1] as string);
     }

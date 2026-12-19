@@ -1,18 +1,12 @@
 /**
- * Where `pnpm db:seed` gets its world. When `@whombat/fixtures` exports `seedWorld(): SeedWorld` (or a
- * `SEED_WORLD` object) that is used — the full mock world; until then the built-in test world is.
- *
- * The fixtures are imported statically (MR-76). A dynamic `import()` made esbuild wrap them, and everything they
- * import (`@whombat/core` among it), in lazy initialisers; a module that read one of core's exports while loading then
- * found it undefined, and a release's server failed at start.
+ * Where `pnpm db:seed` gets its world. Loaded lazily so production servers do not load fixture data at startup.
  */
-import * as fixtures from '@whombat/fixtures';
 import { testWorld } from './test-world';
 import type { SeedWorld } from './world';
 
 export async function seedWorldSource(): Promise<{ world: SeedWorld; source: string }> {
-  const f = fixtures as unknown as Record<string, unknown>;
   try {
+    const f = (await import('@whombat/fixtures')) as unknown as Record<string, unknown>;
     if (typeof f.seedWorld === 'function') {
       return { world: (await f.seedWorld()) as SeedWorld, source: '@whombat/fixtures seedWorld()' };
     }

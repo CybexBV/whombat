@@ -10,7 +10,7 @@
  * When no connected runner advertises Digger (for example an older runner, a runner with Digger disabled, or a
  * not-ready Digger), the server falls back to dormant Hermes on a fresh Hermes session automatically.
  */
-import { isScriptedHermes } from '@whombat/agent-runtime';
+import { isScriptedHermes } from '@whombat/agent-runtime/host';
 import {
   type AgentEngine,
   type AgentProvider,

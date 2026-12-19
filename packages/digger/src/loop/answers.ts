@@ -4,7 +4,7 @@
  * model going again with a runtime note. The notes go to the model only, never into the posted reply.
  */
 import { splitEndLines } from '@whombat/core';
-import { coreTranslator } from '@whombat/core/i18n';
+import { createTranslator, type LocaleCatalogs } from '@whombat/core/i18n/engine';
 import type { LoopTextKey } from './types.js';
 
 /** Wraps an instruction for the model so it reads as a note from the runtime, not as the person's words. */
@@ -66,13 +66,33 @@ export function wrapUpNote(reason: WrapUpReason): string {
   );
 }
 
+/** Local subset of turn-end strings so the standalone Digger bundle does not pull the full core i18n catalog. */
+const LOOP_TEXTS: LocaleCatalogs<Record<LoopTextKey, string>> = {
+  en: {
+    'turn.tooLong':
+      'This conversation has grown too long for me to take in, even after I shortened it. Start a fresh chat and I can carry on from there.',
+    'turn.stepLimit':
+      'I reached the limit of steps for one turn before finishing. Ask me to carry on and I’ll pick up where I left off.',
+    'turn.stuckRepeating':
+      'I got stuck repeating the same step, so I stopped. Tell me how you’d like me to go on, or ask me to try another way.',
+  },
+  nl: {
+    'turn.tooLong':
+      'Dit gesprek is te lang geworden om nog te overzien, ook nadat ik het heb ingekort. Begin een nieuwe chat, dan ga ik daar verder.',
+    'turn.stepLimit':
+      'Ik zat aan het maximum aantal stappen voor één beurt voordat ik klaar was. Vraag me om door te gaan, dan pak ik het op waar ik was.',
+    'turn.stuckRepeating':
+      'Ik bleef dezelfde stap herhalen, dus ben ik gestopt. Zeg hoe je wilt dat ik verder ga, of vraag me het anders te proberen.',
+  },
+};
+
 /**
  * Words the loop itself shows the person, in the turn's reply language. The notes above go to the model, which
- * answers in the person's language by itself; these reach the person as they are, so they come from the shared
- * catalog (English when the language is missing or not one Whombat speaks).
+ * answers in the person's language by itself; these reach the person as they are (English when the language is missing
+ * or not one Whombat speaks).
  */
 export function loopText(key: LoopTextKey, language?: string | null): string {
-  return coreTranslator(language ?? null).t(key);
+  return createTranslator(LOOP_TEXTS, language ?? null).t(key);
 }
 
 /** What the person reads when even the summary call gave nothing. */

@@ -13,46 +13,24 @@ import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { inflateSync } from 'node:zlib';
 import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
+import type {
+  IMAGE_WORKER_ROLE as IMAGE_WORKER_ROLE_TYPE,
+  ImageHeader,
+  ImageJobMessage,
+  ImageWorkerReply,
+  ModelFit,
+} from './image-worker-protocol';
 
-/** `workerData.role` of the image worker: the module only listens for jobs in a worker started with it. */
-export const IMAGE_WORKER_ROLE = 'whombat-feedback-images';
+export type {
+  ImageHeader,
+  ImageJobMessage,
+  ImageWorkerReply,
+  ModelFit,
+  ScreenshotType,
+} from './image-worker-protocol';
 
-export type ScreenshotType = 'image/png' | 'image/jpeg';
-
-export interface ImageHeader {
-  contentType: ScreenshotType;
-  width: number;
-  height: number;
-}
-
-/** A job as posted to the worker. */
-export interface ImageJobMessage extends ImageHeader {
-  id: number;
-  bytes: Uint8Array;
-  /** `FEEDBACK_IMAGE_MAX_PIXELS` (the header check already refused anything larger). */
-  maxPixels: number;
-  /** An attachment preview (managed runtime, MR-14): scale down to fit this many pixels a side. */
-  thumbnailMaxEdge?: number;
-  /** A copy for an AI model instead (`modelCopy`): a JPEG on white within these bounds. */
-  fit?: ModelFit;
-  /** Composite onto an opaque pure-white padded square PNG (product cutouts like Picnic). */
-  squareOnWhite?: boolean;
-  /** What a JPEG decode may allocate, for a job allowed more pixels than a screenshot (`JPEG_MAX_MEMORY_MB`). */
-  maxMemoryMb?: number;
-}
-
-/** The bounds of a picture a model is given: its longer side, its pixels and its bytes as a JPEG. */
-export interface ModelFit {
-  maxSide: number;
-  maxPixels: number;
-  maxBytes: number;
-}
-
-/** The worker's answers: `ready` once it listens, then one per job. */
-export type ImageWorkerReply =
-  | { ready: true }
-  | { id: number; ok: true; bytes: Uint8Array; width: number; height: number }
-  | { id: number; ok: false; error: string };
+/** Role marker in `workerData.role`, kept local so Node strips types without runtime relative imports. */
+export const IMAGE_WORKER_ROLE: typeof IMAGE_WORKER_ROLE_TYPE = 'whombat-feedback-images';
 
 /**
  * What a JPEG decode may allocate (jpeg-js's own accounting, typed arrays outside the worker's V8 heap). A 16 MP

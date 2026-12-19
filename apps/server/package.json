@@ -5,7 +5,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./host": "./src/host-api.ts"
+    "./host": "./src/host-api.ts",
+    "./version": "./src/version.ts"
   },
   "scripts": {
     "dev": "tsx watch --clear-screen=false src/index.ts",

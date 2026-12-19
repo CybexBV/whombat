@@ -43,6 +43,9 @@ export interface EncryptionKey {
 /** Serializes key creation and rotation (one runtime, but two quick calls must not both create a key). */
 const KEY_LOCK = sql`select pg_advisory_xact_lock(hashtext('whombat:feedback_drop_keys'))`;
 
+/** Maximum opened drop private keys cached in memory before evicting the least-recently used entry. */
+const OPENED_KEY_CACHE_MAX = 32;
+
 export class DropKeys {
   /** Opened private keys by kid (the rows are immutable; a deleted key is dropped by `sweep`). */
   readonly #opened = new Map<string, Uint8Array>();
@@ -51,10 +54,17 @@ export class DropKeys {
 
   #open(kid: string, sealed: string): Uint8Array {
     let key = this.#opened.get(kid);
-    if (!key) {
-      key = new Uint8Array(Buffer.from(this.services.custody.open(dropKeyAad(kid), sealed), 'base64url'));
+    if (key) {
+      this.#opened.delete(kid);
       this.#opened.set(kid, key);
+      return key;
     }
+    key = new Uint8Array(Buffer.from(this.services.custody.open(dropKeyAad(kid), sealed), 'base64url'));
+    if (this.#opened.size >= OPENED_KEY_CACHE_MAX) {
+      const oldest = this.#opened.keys().next().value;
+      if (oldest !== undefined) this.#opened.delete(oldest);
+    }
+    this.#opened.set(kid, key);
     return key;
   }
 

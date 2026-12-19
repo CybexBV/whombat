@@ -19,7 +19,6 @@
  *   person); the audit log keeps what happened before, as it must.
  */
 import { agentCommitEmail, type Check, type ExecutionOutcome, type PlanStep, topics } from '@whombat/core';
-import { LIVE_LOG_LINES, prApproved, RUN_STEPS_TIMELINE } from '@whombat/fixtures';
 import { and, asc, eq, gt, gte, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { nothingHappened } from '../approvals/unavailable';
@@ -52,7 +51,6 @@ import { ApiError, notFound } from '../lib/errors';
 import { loadPrincipalRow, toAgent } from '../read/principals';
 import { loadPlan, loadPullRequest, toApproval } from '../read/work';
 import { shiftTimestamps } from '../seed/load';
-import { seedWorldSource } from '../seed/source';
 import type { ParsedSeedWorld } from '../seed/world';
 import { SeedWorld } from '../seed/world';
 import type { Services } from '../services';
@@ -65,11 +63,9 @@ export const DEMO = {
   prNumber: 482,
   approvalNumber: 12,
   repo: 'whombat/billing',
-  /** The agent's push once the run is done (mock: "Pushed 7be20f"). */
-  push: { sha: prApproved.headSha, message: 'Round VAT before formatting' },
-  /** Checks on 7be20f: unit 41/41, pdf-snapshot passed. */
-  checks: prApproved.checks as Check[],
-  /** What the person says in the branch room when they approve 7be20f. */
+  /** Commit message for the agent's push once the run finishes. */
+  pushMessage: 'Round VAT before formatting',
+  /** What the person says in the branch room when they approve the PR. */
   review: { body: 'Approved. Rounding order is right.' },
   /** "Deployed to staging in 2m 14s. Try it: staging.burrowhq.example/invoices/2026-000142.pdf" */
   deploy: {
@@ -79,7 +75,24 @@ export const DEMO = {
   },
 } as const;
 
-const LIVE_TEXTS = new Set(LIVE_LOG_LINES.map((l) => l.text));
+type DemoFixtures = {
+  LIVE_LOG_LINES: readonly { text: string }[];
+  prApproved: { headSha: string; checks: Check[] };
+  RUN_STEPS_TIMELINE: readonly { title: string; detail: string }[];
+  liveTexts: ReadonlySet<string>;
+};
+
+let demoFixturesPromise: Promise<DemoFixtures> | null = null;
+
+function loadDemoFixtures(): Promise<DemoFixtures> {
+  demoFixturesPromise ??= import('@whombat/fixtures').then((f) => ({
+    LIVE_LOG_LINES: f.LIVE_LOG_LINES,
+    prApproved: { headSha: f.prApproved.headSha, checks: f.prApproved.checks as Check[] },
+    RUN_STEPS_TIMELINE: f.RUN_STEPS_TIMELINE,
+    liveTexts: new Set(f.LIVE_LOG_LINES.map((l) => l.text)),
+  }));
+  return demoFixturesPromise;
+}
 
 export interface DemoOptions {
   /** How long the demo deploy "runs" before it reports (it reports the mock's 2m 14s either way). */
@@ -185,7 +198,8 @@ export class DemoDirector {
         and(eq(dispatches.runId, s.run.id), inArray(dispatches.state, ['queued', 'claimed', 'running'])),
       );
     if (live) return { status: 'playing', runNumber: DEMO.runNumber, dispatchId: live.id };
-    const midPlay = s.run.status === 'live' && LIVE_TEXTS.has(s.run.activity);
+    const { liveTexts } = await loadDemoFixtures();
+    const midPlay = s.run.status === 'live' && liveTexts.has(s.run.activity);
     if (!midPlay) {
       if (s.run.status === 'live') {
         // At 11:22 (as seeded): keep everything a person did meanwhile (approve in advance), only lay out
@@ -292,6 +306,7 @@ export class DemoDirector {
       text: `${owner?.name ?? 'The owner'}’s PR #${DEMO.prNumber}`,
       principalId: s.ownerId,
     };
+    const { prApproved } = await loadDemoFixtures();
     const fake = this.services.github.fake;
     if (fake) {
       // GitHub plays its part through FakeGitHub: the agent's runner pushes 7be20f with its push token (so the
@@ -303,7 +318,7 @@ export class DemoDirector {
         agentId: s.agent,
         dispatchId: null,
         onBehalfOf,
-        sha: DEMO.push.sha,
+        sha: prApproved.headSha,
         expiresAt: new Date(this.services.clock().getTime() + 60 * 60_000),
       });
       await fake.simulatePush({
@@ -311,17 +326,17 @@ export class DemoDirector {
         branch: DEMO.branch,
         commits: [
           {
-            sha: DEMO.push.sha,
-            message: DEMO.push.message,
+            sha: prApproved.headSha,
+            message: DEMO.pushMessage,
             authorName: agentRow?.name ?? 'Dusty',
             authorEmail: agentCommitEmail(agentRow?.handle ?? 'dusty', b?.slug ?? 'burrow-hq'),
           },
         ],
       });
-      for (const check of DEMO.checks)
+      for (const check of prApproved.checks)
         await fake.simulateCheckRun({
           repo: DEMO.repo,
-          sha: DEMO.push.sha,
+          sha: prApproved.headSha,
           name: check.name,
           status: 'completed',
           conclusion:
@@ -335,12 +350,17 @@ export class DemoDirector {
     } else {
       await pipeline.commit(
         recordPush,
-        { repo: DEMO.repo, branch: DEMO.branch, sha: DEMO.push.sha, message: DEMO.push.message },
+        { repo: DEMO.repo, branch: DEMO.branch, sha: prApproved.headSha, message: DEMO.pushMessage },
         { burrowId, actorId: s.agent, onBehalfOf },
       );
       await pipeline.commit(
         recordChecks,
-        { prNumber: DEMO.prNumber, repo: DEMO.repo, headSha: DEMO.push.sha, checks: [...DEMO.checks] },
+        {
+          prNumber: DEMO.prNumber,
+          repo: DEMO.repo,
+          headSha: prApproved.headSha,
+          checks: [...prApproved.checks],
+        },
         { burrowId, actorId: s.agent },
       );
     }
@@ -364,6 +384,7 @@ export class DemoDirector {
   async rewind(burrowSlug?: string): Promise<void> {
     this.writer.stop();
     const s = await this.storyline(burrowSlug);
+    const { seedWorldSource } = await import('../seed/source');
     const { world } = await seedWorldSource();
     const parsed = SeedWorld.parse(world);
     const seedRun = parsed.runs.find((r) => r.number === DEMO.runNumber && r.branch === DEMO.branch);
@@ -388,6 +409,7 @@ export class DemoDirector {
 
 /** The storyline's five run steps at tick 0 (the seed may carry fewer), step one active since the start. */
 async function layOutSteps(tx: Tx, run: { id: string; startedAt: Date }): Promise<void> {
+  const { RUN_STEPS_TIMELINE } = await loadDemoFixtures();
   await tx.delete(runSteps).where(eq(runSteps.runId, run.id));
   await tx.insert(runSteps).values(
     RUN_STEPS_TIMELINE.map((step, idx) => ({
@@ -408,6 +430,7 @@ const PrepareRun = defineCommand({
   async apply(tx, ctx, input) {
     const [run] = await tx.select().from(runs).where(eq(runs.id, input.runId));
     if (!run) throw notFound('Run');
+    const { RUN_STEPS_TIMELINE } = await loadDemoFixtures();
     const steps = await tx
       .select()
       .from(runSteps)

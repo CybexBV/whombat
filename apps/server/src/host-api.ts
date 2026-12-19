@@ -3,8 +3,6 @@
  * its build (scripts/package) take from the server, in one place. They run these in their own process; they never
  * reach into other modules.
  */
-export { looseModeIssue } from './config';
-export { createDb } from './db/client';
 export {
   binarySchema,
   CheckpointRequired,
@@ -20,4 +18,6 @@ export {
   schemaExitCode,
   schemaVersion,
 } from './db/migrate';
+export { createSql } from './db/sql';
+export { looseModeIssue } from './loose-mode';
 export { buildInfo, versionLine } from './version';

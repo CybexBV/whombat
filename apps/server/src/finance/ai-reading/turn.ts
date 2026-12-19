@@ -17,7 +17,7 @@
  *   takes a moment, so consent is asked again once it is loaded, right before anything of it goes out.
  */
 import { createHash } from 'node:crypto';
-import { ATTACHMENT_LIMITS } from '@whombat/agent-runtime';
+import { ATTACHMENT_LIMITS } from '@whombat/agent-runtime/attachments';
 import {
   type AgentEngine,
   type AgentProvider,

@@ -13,7 +13,7 @@ import {
   type PdfPoolResponse,
   type PdfPoolWorkerData,
   type PdfReply,
-} from './pdf-worker';
+} from './pdf-worker-protocol';
 
 /** How long one PDF may take, from when its worker starts on it. */
 export const PDF_READ_TIMEOUT_MS = 20_000;

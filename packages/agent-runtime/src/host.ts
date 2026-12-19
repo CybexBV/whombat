@@ -7,6 +7,7 @@ import { lstat, mkdir } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+export { isScriptedHermes, SCRIPTED_HERMES_SUFFIX } from './hermes/scripted';
 export { sdNotifier } from './sd-notify';
 
 /** A path setting (`/…`, `~` or `~/…`) as an absolute path; null when it is empty or not a full path. */

@@ -25,15 +25,14 @@ import {
   vaultSshDestinationProblem,
   vaultSshFingerprintOfBlob,
 } from '@whombat/core';
-import ssh2, { type Client, type ClientChannel, type ConnectConfig, type PublicKeyAuthMethod } from 'ssh2';
+import type { Client, ClientChannel, ConnectConfig, PublicKeyAuthMethod } from 'ssh2';
 import type { Services } from '../services';
 import { VAULT_SSH_KEEPALIVE_MS } from './limits';
 import { vaultNetOf } from './net';
 import { startTail } from './scrub';
 import { holdsSshKey, type SshKeyForms } from './ssh-keys';
+import { loadSsh2 } from './ssh2-loader';
 import { destinationReach } from './store';
-
-const { Client: SshClient, utils } = ssh2;
 
 /* Where (VT-S06) ------------------------------------------------------------------------------------ */
 
@@ -154,7 +153,8 @@ export const SSH_ALGORITHMS = {
  * The client key, parsed, signing with SHA-2 only: an RSA key never signs `ssh-rsa` (SHA-1) — against a server that
  * offers nothing else, the sign-in fails as “The server refused the key.”.
  */
-export function clientKey(privateKey: string) {
+export async function clientKey(privateKey: string) {
+  const { utils } = await loadSsh2();
   const parsed = utils.parseKey(privateKey);
   const key = Array.isArray(parsed) ? parsed[0] : parsed;
   if (!key || key instanceof Error) throw new SshFailure('rejected');
@@ -239,7 +239,8 @@ export async function openSsh(
   if (problem) throw new SshFailure('not_allowed', problem.message);
   const address = addresses[0];
   if (!address) throw new SshFailure('unreachable');
-  const key = options.privateKey === null ? null : clientKey(options.privateKey);
+  const key = options.privateKey === null ? null : await clientKey(options.privateKey);
+  const { Client: SshClient } = await loadSsh2();
   const socket = await dial(services, address, target.port, deadlineMs);
   const left = Math.max(1, deadlineMs - (Date.now() - started));
   const client = new SshClient();

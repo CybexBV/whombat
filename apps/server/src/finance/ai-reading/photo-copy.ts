@@ -5,7 +5,7 @@
  * runs (`scan-cache.ts`). A photo no copy can be made of (a kind the box can't decode, or one too large to decode)
  * gives the model nothing, and the read fails as a file AI can't read.
  */
-import { ATTACHMENT_LIMITS } from '@whombat/agent-runtime';
+import { ATTACHMENT_LIMITS } from '@whombat/agent-runtime/attachments';
 import type { ImageRunner } from '../../feedback/image-pool';
 import { sniffBuffer } from '../../files/sniff';
 import type { ReadScan } from './scan-cache';

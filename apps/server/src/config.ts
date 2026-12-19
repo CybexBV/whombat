@@ -9,6 +9,9 @@ import { z } from 'zod';
 import { mergeRerunProblem } from './automations/merge-rerun';
 import { isDatabaseUrl } from './db/url';
 import { hostPathIssues } from './lib/host-paths';
+import { looseModeIssue } from './loose-mode';
+
+export { looseModeIssue };
 
 const bool = z
   .union([z.boolean(), z.string()])
@@ -532,18 +535,6 @@ export const SECRET_FILE_KEYS = [
   'APNS_PRIVATE_KEY',
   'WHOMBAT_GOOGLE_CLIENT_SECRET',
 ] as const;
-
-/** A file holding a secret must not be readable by group or others (production refuses it). */
-export function looseModeIssue(path: string): string | null {
-  try {
-    const mode = statSync(path).mode & 0o777;
-    return mode & 0o077
-      ? `${path} is readable by group or others (mode ${mode.toString(8)}); run chmod 600 ${path}`
-      : null;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Whether `file` is in this unit's systemd credentials directory (`$CREDENTIALS_DIRECTORY`, NX-20) and that directory

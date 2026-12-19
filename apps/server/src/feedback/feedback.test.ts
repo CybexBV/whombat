@@ -15,7 +15,8 @@ import {
 import { makePng } from '../test/files';
 import { FeedbackPublicFailure } from './errors';
 import { ImageJobError, ImagePool } from './image-pool';
-import { checkInterlacedPng, decodeScreenshots, pngThroughIend, processScreenshots } from './images';
+import { checkInterlacedPng, pngThroughIend } from './image-worker';
+import { decodeScreenshots, processScreenshots } from './images';
 import { normalizeSubmission } from './intake';
 import { checkStructure, SUBMISSION_BOUNDS, scanJsonShape } from './structure';
 import { bodyCapOf } from './submission';
@@ -237,6 +238,28 @@ parentPort.on('message', () => { const keep = []; for (;;) keep.push(new Array(1
       expect((await real.run(job(makePng(3, 3)))).width).toBe(3);
     } finally {
       await real.close();
+    }
+  });
+
+  it('retires an idle worker and spawns a fresh one on the next image without reporting failure', async () => {
+    const failures: string[] = [];
+    const pool = new ImagePool({
+      idleMs: 30,
+      onWorkerFailure: (info) => failures.push(info.reason),
+    });
+    try {
+      expect((await pool.run(job(makePng(4, 4)))).width).toBe(4);
+      expect(pool.started).toBe(1);
+      expect(pool.active).toBe(true);
+      await new Promise<void>((resolve) => setTimeout(resolve, 80));
+      expect(pool.active).toBe(false);
+      expect(failures).toEqual([]);
+      expect((await pool.run(job(makePng(5, 5)))).width).toBe(5);
+      expect(pool.started).toBe(2);
+      expect(pool.active).toBe(true);
+      expect(failures).toEqual([]);
+    } finally {
+      await pool.close();
     }
   });
 });

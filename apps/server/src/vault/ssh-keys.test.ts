@@ -48,33 +48,34 @@ describe('generated keys (docs/decisions/vault.md VT-S03, VT-D43)', () => {
 });
 
 describe('imported keys (VT-S03)', () => {
-  it('keeps the same key pair whatever the format it came in', () => {
+  it('keeps the same key pair whatever the format it came in', async () => {
     const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
     const pkcs1 = privateKey.export({ type: 'pkcs1', format: 'pem' }).toString();
     const pkcs8 = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
-    const a = importSshKey(ENTRY, pkcs1);
-    const b = importSshKey(ENTRY, pkcs8);
+    const a = await importSshKey(ENTRY, pkcs1);
+    const b = await importSshKey(ENTRY, pkcs8);
     if (!a.ok || !b.ok) throw new Error('refused');
     expect(a.key.auth.publicKey).toBe(b.key.auth.publicKey);
     expect(a.key.auth).toMatchObject({ keyType: 'rsa', origin: 'imported' });
-    // The stored key is the same private key: Node and ssh2 agree on its public half.
+    // The stored key is the same private key: Node and ssh2 agree on its public half and raw numbers.
     const back = parse(a.key.privateKey);
-    expect(createPrivateKey(back.getPrivatePEM()).export({ format: 'jwk' }).n).toBe(
-      privateKey.export({ format: 'jwk' }).n,
+    const jwk = privateKey.export({ format: 'jwk' });
+    expect(createPrivateKey(back.getPrivatePEM()).export({ format: 'jwk' }).n).toBe(jwk.n);
+    expect(rawPrivateNumbers(a.key.privateKey)).toEqual(
+      [jwk.d, jwk.p, jwk.q].map((v) => Buffer.from(v ?? '', 'base64url').toString('base64')),
     );
   });
 
-  it('reads ECDSA P-256, P-384 and P-521 with their padded points', () => {
+  it('reads ECDSA P-256, P-384 and P-521 with their padded points', async () => {
     for (const [curve, algorithm] of [
       ['P-256', 'ecdsa-sha2-nistp256'],
       ['P-384', 'ecdsa-sha2-nistp384'],
       ['P-521', 'ecdsa-sha2-nistp521'],
     ] as const) {
       for (let i = 0; i < 4; i++) {
-        const pem = generateKeyPairSync('ec', { namedCurve: curve })
-          .privateKey.export({ type: 'sec1', format: 'pem' })
-          .toString();
-        const made = importSshKey(ENTRY, pem);
+        const pair = generateKeyPairSync('ec', { namedCurve: curve });
+        const pem = pair.privateKey.export({ type: 'sec1', format: 'pem' }).toString();
+        const made = await importSshKey(ENTRY, pem);
         if (!made.ok) throw new Error(made.message);
         expect(made.key.auth.publicKey.startsWith(`${algorithm} `)).toBe(true);
         const key = parse(made.key.privateKey);
@@ -83,15 +84,19 @@ describe('imported keys (VT-S03)', () => {
           curve === 'P-256' ? 'sha256' : curve === 'P-384' ? 'sha384' : 'sha512',
         );
         expect(sig).toBeInstanceOf(Buffer);
+        const jwkD = Buffer.from(pair.privateKey.export({ format: 'jwk' }).d ?? '', 'base64url');
+        const size = curve === 'P-256' ? 32 : curve === 'P-384' ? 48 : 66;
+        const paddedD = jwkD.length >= size ? jwkD : Buffer.concat([Buffer.alloc(size - jwkD.length), jwkD]);
+        expect(rawPrivateNumbers(made.key.privateKey)).toEqual([paddedD.toString('base64')]);
       }
     }
   });
 
-  it('refuses short RSA, other curves, DSA and broken text', () => {
+  it('refuses short RSA, other curves, DSA and broken text', async () => {
     const short = generateKeyPairSync('rsa', { modulusLength: 1024 })
       .privateKey.export({ type: 'pkcs1', format: 'pem' })
       .toString();
-    expect(importSshKey(ENTRY, short)).toMatchObject({
+    expect(await importSshKey(ENTRY, short)).toMatchObject({
       ok: false,
       code: 'rsa_too_short',
       field: 'privateKey',
@@ -99,34 +104,40 @@ describe('imported keys (VT-S03)', () => {
     const k1 = generateKeyPairSync('ec', { namedCurve: 'secp256k1' })
       .privateKey.export({ type: 'pkcs8', format: 'pem' })
       .toString();
-    expect(importSshKey(ENTRY, k1)).toMatchObject({ ok: false, code: 'unsupported_type' });
+    expect(await importSshKey(ENTRY, k1)).toMatchObject({ ok: false, code: 'unsupported_type' });
     const ed448 = generateKeyPairSync('ed448').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
-    expect(importSshKey(ENTRY, ed448)).toMatchObject({ ok: false, code: 'unsupported_type' });
-    expect(importSshKey(ENTRY, 'hello')).toMatchObject({ ok: false, code: 'not_a_key' });
+    expect(await importSshKey(ENTRY, ed448)).toMatchObject({ ok: false, code: 'unsupported_type' });
+    expect(await importSshKey(ENTRY, 'hello')).toMatchObject({ ok: false, code: 'not_a_key' });
     const garbled = '-----BEGIN PRIVATE KEY-----\nAAAAAAAA\n-----END PRIVATE KEY-----\n';
-    expect(importSshKey(ENTRY, garbled)).toMatchObject({ ok: false, field: 'privateKey' });
+    expect(await importSshKey(ENTRY, garbled)).toMatchObject({ ok: false, field: 'privateKey' });
   });
 
-  it('asks for a passphrase, refuses a wrong one, and opens encrypted PEM keys', () => {
+  it('asks for a passphrase, refuses a wrong one, and opens encrypted PEM keys', async () => {
     const pem = generateKeyPairSync('ed25519')
       .privateKey.export({ type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase: 'open sesame' })
       .toString();
-    expect(importSshKey(ENTRY, pem)).toMatchObject({
+    expect(await importSshKey(ENTRY, pem)).toMatchObject({
       ok: false,
       code: 'passphrase_needed',
       field: 'passphrase',
     });
-    expect(importSshKey(ENTRY, pem, 'not this one')).toMatchObject({ ok: false, code: 'wrong_passphrase' });
-    expect(importSshKey(ENTRY, pem, 'open sesame')).toMatchObject({ ok: true });
+    expect(await importSshKey(ENTRY, pem, 'not this one')).toMatchObject({
+      ok: false,
+      code: 'wrong_passphrase',
+    });
+    expect(await importSshKey(ENTRY, pem, 'open sesame')).toMatchObject({ ok: true });
     const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 })
       .privateKey.export({ type: 'pkcs1', format: 'pem', cipher: 'aes-128-cbc', passphrase: 'open sesame' })
       .toString();
-    expect(importSshKey(ENTRY, rsa)).toMatchObject({ ok: false, code: 'passphrase_needed' });
-    expect(importSshKey(ENTRY, rsa, 'nope nope')).toMatchObject({ ok: false, code: 'wrong_passphrase' });
-    expect(importSshKey(ENTRY, rsa, 'open sesame')).toMatchObject({ ok: true });
+    expect(await importSshKey(ENTRY, rsa)).toMatchObject({ ok: false, code: 'passphrase_needed' });
+    expect(await importSshKey(ENTRY, rsa, 'nope nope')).toMatchObject({
+      ok: false,
+      code: 'wrong_passphrase',
+    });
+    expect(await importSshKey(ENTRY, rsa, 'open sesame')).toMatchObject({ ok: true });
   });
 
-  it('calls a wrong passphrase wrong even when it decrypts to another kind of key (TS-05)', () => {
+  it('calls a wrong passphrase wrong even when it decrypts to another kind of key (TS-05)', async () => {
     // This wrong passphrase decrypts the key to bytes Node reads as an unsupported key (about one in 200 do).
     const pem = [
       '-----BEGIN ENCRYPTED PRIVATE KEY-----',
@@ -137,11 +148,14 @@ describe('imported keys (VT-S03)', () => {
       '-----END ENCRYPTED PRIVATE KEY-----',
       '',
     ].join('\n');
-    expect(importSshKey(ENTRY, pem, 'wrong 209')).toMatchObject({ ok: false, code: 'wrong_passphrase' });
-    expect(importSshKey(ENTRY, pem, 'open sesame')).toMatchObject({ ok: true });
+    expect(await importSshKey(ENTRY, pem, 'wrong 209')).toMatchObject({
+      ok: false,
+      code: 'wrong_passphrase',
+    });
+    expect(await importSshKey(ENTRY, pem, 'open sesame')).toMatchObject({ ok: true });
   });
 
-  it('refuses a key whose passphrase protection would hold the server’s thread, before any KDF runs (VT-D55)', () => {
+  it('refuses a key whose passphrase protection would hold the server’s thread, before any KDF runs (VT-D55)', async () => {
     // An OpenSSH key asking for 2^32 − 1 bcrypt rounds (ssh2's pure-JS bcrypt: ~8 ms a round, i.e. a year).
     const pair = sshKeyPair('ed25519', {
       passphrase: 'open sesame',
@@ -160,21 +174,24 @@ describe('imported keys (VT-S03)', () => {
       return `${lines[0]}\n${b64.join('\n')}\n${lines.at(-1)}\n`;
     };
     for (const rounds of [0xffffffff, SSH_KEY_BCRYPT_ROUNDS_MAX + 1])
-      expect(importSshKey(ENTRY, withRounds(rounds), 'open sesame')).toEqual({
+      expect(await importSshKey(ENTRY, withRounds(rounds), 'open sesame')).toEqual({
         ok: false,
         code: 'unreadable',
         field: 'privateKey',
         message: SSH_KEY_TOO_SLOW_TEXT,
       });
-    expect(importSshKey(ENTRY, withRounds(16), 'open sesame')).toMatchObject({ ok: true });
+    expect(await importSshKey(ENTRY, withRounds(16), 'open sesame')).toMatchObject({ ok: true });
     // What is checked is what ssh2 opens: a body Node's lenient base64 would read differently is refused unread.
     // (ssh2 reads a line with a colon in it, skipping the colon; a reader that drops such lines sees other bytes.)
     const huge = withRounds(0xffffffff).split('\n');
     huge[2] = `${huge[2]?.slice(0, 10)}:${huge[2]?.slice(10)}`;
     const smuggled = huge.join('\n');
     expect(sshKeyWorkProblem(smuggled, 'openssh')).toBe('unreadable');
-    expect(importSshKey(ENTRY, smuggled, 'open sesame')).toMatchObject({ ok: false, field: 'privateKey' });
-    expect(importSshKey(ENTRY, withRounds(16).replace(/\n(.)/, '\n*$1'), 'open sesame')).toMatchObject({
+    expect(await importSshKey(ENTRY, smuggled, 'open sesame')).toMatchObject({
+      ok: false,
+      field: 'privateKey',
+    });
+    expect(await importSshKey(ENTRY, withRounds(16).replace(/\n(.)/, '\n*$1'), 'open sesame')).toMatchObject({
       ok: false,
       field: 'privateKey',
     });
@@ -224,15 +241,17 @@ describe('imported keys (VT-S03)', () => {
       ),
     );
     for (const pem of [encrypted(pbkdf2(Buffer.from([0x7f, 0xff, 0xff, 0xff]))), encrypted(scrypt)])
-      expect(importSshKey(ENTRY, pem, 'open sesame')).toMatchObject({
+      expect(await importSshKey(ENTRY, pem, 'open sesame')).toMatchObject({
         ok: false,
         message: SSH_KEY_TOO_SLOW_TEXT,
       });
     // Within the limit it is OpenSSL's to open (here: a wrong passphrase for made-up ciphertext).
-    expect(importSshKey(ENTRY, encrypted(pbkdf2(Buffer.from([0x08, 0]))), 'open sesame')).toMatchObject({
-      ok: false,
-      code: 'wrong_passphrase',
-    });
+    expect(await importSshKey(ENTRY, encrypted(pbkdf2(Buffer.from([0x08, 0]))), 'open sesame')).toMatchObject(
+      {
+        ok: false,
+        code: 'wrong_passphrase',
+      },
+    );
   });
 });
 

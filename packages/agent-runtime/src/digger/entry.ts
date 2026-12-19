@@ -61,6 +61,9 @@ function devReadablePaths(entry: string): string[] {
   return candidates.filter((p) => existsSync(p));
 }
 
+/** Young-generation cap passed directly to Node so idle pod engines keep a smaller V8 nursery. */
+const DIGGER_NODE_FLAGS = ['--max-semi-space-size=4'] as const;
+
 /**
  * Returns the pod launch config for Digger, or null when no runnable Digger entry exists on this host.
  */
@@ -72,7 +75,7 @@ export function resolveDiggerPodConfig(env: NodeJS.ProcessEnv = process.env): Po
       const loader = resolveTsxLoader();
       if (!loader) return null;
       return {
-        args: ['--import', loader, override],
+        args: [...DIGGER_NODE_FLAGS, '--import', loader, override],
         readable: [...new Set([dirname(override), ...devReadablePaths(override)])],
         installs: [],
         bundled: false,
@@ -80,7 +83,7 @@ export function resolveDiggerPodConfig(env: NodeJS.ProcessEnv = process.env): Po
       };
     }
     return {
-      args: [override],
+      args: [...DIGGER_NODE_FLAGS, override],
       readable: [dirname(override)],
       installs: [],
       bundled: true,
@@ -90,7 +93,7 @@ export function resolveDiggerPodConfig(env: NodeJS.ProcessEnv = process.env): Po
 
   if (existsSync(DIGGER_BUNDLE_PATH)) {
     return {
-      args: [DIGGER_BUNDLE_PATH],
+      args: [...DIGGER_NODE_FLAGS, DIGGER_BUNDLE_PATH],
       readable: [dirname(DIGGER_BUNDLE_PATH)],
       installs: [],
       bundled: true,
@@ -103,7 +106,7 @@ export function resolveDiggerPodConfig(env: NodeJS.ProcessEnv = process.env): Po
     const loader = resolveTsxLoader();
     if (!loader) return null;
     return {
-      args: ['--import', loader, DIGGER_DEV_ENTRY],
+      args: [...DIGGER_NODE_FLAGS, '--import', loader, DIGGER_DEV_ENTRY],
       readable: devReadablePaths(DIGGER_DEV_ENTRY),
       installs: [],
       bundled: false,

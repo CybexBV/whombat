@@ -16,6 +16,7 @@ import type {
   SettingsReadInput,
   SettingsReadOutput,
 } from '@whombat/core';
+import { unwrapZodSchema } from '@whombat/core/lazy-zod';
 import {
   type AssistantSetting,
   assistantAccessFor,
@@ -181,7 +182,10 @@ function takesBurrow(spec: OperationSpec): boolean {
 export function inputSchemaOf(spec: OperationSpec): Record<string, unknown> | null {
   let schema: Record<string, unknown>;
   try {
-    schema = z.toJSONSchema(spec.input, { io: 'input', unrepresentable: 'any' }) as Record<string, unknown>;
+    schema = z.toJSONSchema(unwrapZodSchema(spec.input), {
+      io: 'input',
+      unrepresentable: 'any',
+    }) as Record<string, unknown>;
   } catch {
     return null;
   }

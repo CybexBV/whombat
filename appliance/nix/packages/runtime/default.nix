@@ -289,25 +289,28 @@ stdenv.mkDerivation (finalAttrs: {
 
     # The activation's check under the name the host's unit runs, through an update and a go-back alike.
     makeWrapper ${lib.getExe nodejs} $out/bin/whombat-hermes-check \
-      --add-flags "$out/app/digger.mjs --check"
+      --add-flags "--max-semi-space-size=4 $out/app/digger.mjs --check"
     ln -s ${skillCatalog} $out/skill-catalog
-    # The entry points (NX-20). The units' PATH comes first (systemd-notify for sd_notify, MR-37); git is the
-    # workspace manager's (agent-runtime workspace/), appended so it's always there.
-    # The runner gets this bundle's skill catalog: `--set`, so the catalog always matches the runtime in use, whatever
-    # the host's unit says.
-    for pair in whombat:cli whombat-server:server whombat-runner:runner; do
+    # The entry points. Each wrapper passes its V8 young-generation cap directly to Node (never via NODE_OPTIONS so
+    # spawned child processes stay isolated). The units' PATH comes first (systemd-notify for sd_notify); git is the
+    # workspace manager's, appended so it is always available. The runner gets this bundle's skill catalog via `--set`.
+    for spec in whombat:cli:4 whombat-server:server:8 whombat-runner:runner:4; do
+      binName="''${spec%%:*}"
+      rest="''${spec#*:}"
+      appName="''${rest%%:*}"
+      semiSpace="''${rest##*:}"
       runnerFlags=
-      [ "''${pair%%:*}" != whombat-runner ] ||
+      [ "$binName" != whombat-runner ] ||
         runnerFlags="--set WHOMBAT_SKILL_CATALOG ${skillCatalog}"
-      makeWrapper ${lib.getExe nodejs} $out/bin/''${pair%%:*} \
-        --add-flags $out/app/''${pair##*:}.mjs \
+      makeWrapper ${lib.getExe nodejs} $out/bin/"$binName" \
+        --add-flags "--max-semi-space-size=$semiSpace $out/app/$appName.mjs" \
         --suffix PATH : ${lib.makeBinPath [ gitMinimal ]} \
         $runnerFlags
     done
-    # The agent's commands' network daemon (Whombat OP-07, I-4; NX-456), when the bundle has it: the whombat-agent-net
-    # unit runs bin/whombat-agent-net from the profile; a runtime without it has none, and the unit is skipped.
+    # The agent's commands' network daemon, when the bundle includes it.
     if [ -f $out/app/agent-net.mjs ]; then
-      makeWrapper ${lib.getExe nodejs} $out/bin/whombat-agent-net --add-flags $out/app/agent-net.mjs
+      makeWrapper ${lib.getExe nodejs} $out/bin/whombat-agent-net \
+        --add-flags "--max-semi-space-size=4 $out/app/agent-net.mjs"
     fi
 
     runHook postInstall

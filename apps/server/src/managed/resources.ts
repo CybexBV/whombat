@@ -51,7 +51,7 @@ import { makeThumbnail } from '../files/thumbnails';
 import { financeArchive } from '../finance/archive';
 import { financeEnabled, whenFinanceOff } from '../finance/module';
 import { financeDownloadable, financeUploadTarget } from '../finance/uploads';
-import { haFolderExport } from '../ha-handover/ops';
+import { haFolderExport } from '../ha-handover/lazy';
 import { openConsoleStream } from '../hosts/console';
 import { ApiError, badRequest, conflict, notFound, unauthorized } from '../lib/errors';
 import { isLinkGatewayBrowserConsole, openLinkGatewayBrowserConsole } from '../link-gateway/browser';

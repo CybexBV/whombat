@@ -25,11 +25,10 @@
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type postgres from 'postgres';
 import { BACKFILLS, type BackfillRegistry } from './backfills';
-import type { Sql } from './client';
 import {
   type BinarySchema,
   CHECKPOINT_CLASSES,
@@ -45,6 +44,8 @@ import {
   resolveCompat,
   type SchemaCheck,
 } from './compat';
+import { MIGRATIONS_FOLDER, migrationsFolder, schemaVersion } from './schema-version';
+import type { Sql } from './sql';
 
 export {
   type BinarySchema,
@@ -54,19 +55,9 @@ export {
   type SchemaCheck,
   schemaExitCode,
 } from './compat';
+export { MIGRATIONS_FOLDER, migrationsFolder, schemaVersion };
 
 type Queryable = Sql | postgres.TransactionSql;
-
-/**
- * Where the migrations are: `$WHOMBAT_APP_DIR/migrations` in a packaged release (the bundles set
- * `WHOMBAT_APP_DIR` to their release), else next to this file in the checkout.
- */
-export function migrationsFolder(env: Record<string, string | undefined> = process.env): string {
-  const app = env.WHOMBAT_APP_DIR?.trim();
-  return app ? join(app, 'migrations') : resolve(import.meta.dirname, 'migrations');
-}
-
-export const MIGRATIONS_FOLDER = migrationsFolder();
 
 /** The compatibility manifest next to the journal (docs/decisions/managed-db.md MD-03). */
 export const COMPAT_FILE = 'compat.json';
@@ -105,16 +96,6 @@ export function readMigrations(folder: string = MIGRATIONS_FOLDER): Migration[] 
       statements: text.split('--> statement-breakpoint'),
     };
   });
-}
-
-/** The newest migration of this build (`0017_bp_automations`): the schema version it expects. */
-export function schemaVersion(folder: string = MIGRATIONS_FOLDER): string | null {
-  try {
-    const journal = JSON.parse(readFileSync(join(folder, 'meta', '_journal.json'), 'utf8')) as Journal;
-    return journal.entries.at(-1)?.tag ?? null;
-  } catch {
-    return null;
-  }
 }
 
 /**

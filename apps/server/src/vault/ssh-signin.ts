@@ -8,20 +8,19 @@
  * The password lives in the auth handler's closure only while ssh2 signs in; nothing here logs, throws or returns it.
  */
 import type { VaultSshHostKey } from '@whombat/core';
-import ssh2, {
-  type AnyAuthMethod,
-  type Client,
-  type ConnectConfig,
-  type KeyboardInteractiveAuthMethod,
-  type PasswordAuthMethod,
-  type PublicKeyAuthMethod,
+import type {
+  AnyAuthMethod,
+  Client,
+  ConnectConfig,
+  KeyboardInteractiveAuthMethod,
+  PasswordAuthMethod,
+  PublicKeyAuthMethod,
 } from 'ssh2';
 import type { Services } from '../services';
 import { VAULT_SSH_KEEPALIVE_MS } from './limits';
 import { vaultNetOf } from './net';
 import { clientKey, dial, hostKeyOf, SSH_ALGORITHMS, SshFailure, sshDeadlineMs, sshDestination } from './ssh';
-
-const { Client: SshClient } = ssh2;
+import { loadSsh2 } from './ssh2-loader';
 
 export interface SignInTarget {
   /** The host as typed and checked (`parseVaultSshHost`'s canonical form). */
@@ -76,9 +75,10 @@ export async function openSshSignIn(
           {
             type: 'publickey',
             username: target.username,
-            key: clientKey(auth.privateKey),
+            key: await clientKey(auth.privateKey),
           } as PublicKeyAuthMethod,
         ];
+  const { Client: SshClient } = await loadSsh2();
   const pinned = new Set(options.pins.map((p) => p.fingerprint));
   const socket = await dial(services, address, target.port, deadlineMs);
   const localAddress = vaultNetOf(services).sourceAddress?.(address) ?? socket.localAddress ?? null;

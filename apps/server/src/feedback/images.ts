@@ -14,13 +14,9 @@ import { FEEDBACK_IMAGE_MAX_PIXELS, FEEDBACK_IMAGE_MAX_SIDE, type FeedbackSubmis
 import { sniffBuffer } from '../files/sniff';
 import { FeedbackPublicFailure } from './errors';
 import { ImageJobError, type ImageRunner } from './image-pool';
-import type { ScreenshotType } from './image-worker';
+import type { ScreenshotType } from './image-worker-protocol';
 
-export {
-  checkInterlacedPng,
-  pngThroughIend,
-  type ScreenshotType,
-} from './image-worker';
+export type { ScreenshotType } from './image-worker-protocol';
 
 /** A screenshot as sent (decoded from base64), with the hash the idempotency key uses. */
 export interface OriginalScreenshot {

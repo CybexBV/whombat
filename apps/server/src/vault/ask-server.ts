@@ -186,7 +186,7 @@ export async function saveServerAsk(
     const { problem } = await sshDestination(services, server.host, server.port, 'save');
     if (problem) throw new Refused('not_allowed');
     if (way === 'own_key') {
-      const imported = importSshKey(entryId, pasted, passphrase);
+      const imported = await importSshKey(entryId, pasted, passphrase);
       if (!imported.ok) {
         if (imported.code === 'passphrase_needed')
           throw onField(VAULT_ASK_FIELDS.passphrase, imported.message);

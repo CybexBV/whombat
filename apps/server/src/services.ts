@@ -30,7 +30,7 @@ import { createGoogleServices } from './connectors/index';
 import type { GoogleServices } from './connectors/types';
 import { type Database, drizzleFor, type Sql } from './db/client';
 import { guardWrites } from './db/writes';
-import { DemoDirector } from './demo/director';
+import { DemoHandle } from './demo/handle';
 import { LiveActivityBroadcaster } from './domain/live-activity';
 import { FeedbackService } from './feedback/service';
 import { AttachmentFiles } from './files/service';
@@ -93,7 +93,7 @@ export interface Services {
   /** Runner protocol: dispatch claims, leases, progress (runtime-server.md). */
   runtime: RunnerRuntime;
   /** The scripted demo storyline (play / rewind). */
-  demo: DemoDirector;
+  demo: DemoHandle;
   /** GitHub: the adapter (the host's gh or the fake), the poller, git credentials, deploys (docs/github.md). */
   github: GitHubService;
   /** Collaborative canvases: Hocuspocus at `/collab`, Yjs storage, awareness (collab-server.md). */
@@ -261,7 +261,7 @@ export function createServices(deps: ServiceDeps): Services {
   services.runtime = new RunnerRuntime(services, deps.runtime);
   services.github = new GitHubService(services);
   if (services.github.adapter) services.runtime.gitHost = services.github;
-  services.demo = new DemoDirector(services);
+  services.demo = new DemoHandle(services);
   services.collab = new CollabService(services, deps.collab);
   services.push = new PushSender(services.db, services.config, services.log);
   services.liveActivity = new LiveActivityBroadcaster(services.db, services.push, clock);
