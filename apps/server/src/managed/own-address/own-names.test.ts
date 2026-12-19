@@ -194,9 +194,15 @@ describe('the notices of a changed address', () => {
 
     // Members never see it, and closing clears it.
     expect(
-      await ownAddressItems(service(null, { closeWaiting: { onlyHere: 1, since } }), new Date(NOW), null, 'en', {
-        owner: false,
-      }),
+      await ownAddressItems(
+        service(null, { closeWaiting: { onlyHere: 1, since } }),
+        new Date(NOW),
+        null,
+        'en',
+        {
+          owner: false,
+        },
+      ),
     ).toEqual([]);
     expect(
       await ownAddressItems(

@@ -107,7 +107,6 @@ import { eq } from 'drizzle-orm';
 import { isFinanceAction } from '../approvals/finance-card';
 import { decideApproval } from '../commands/approvals';
 import type { CommandDef } from '../commit/types';
-import { managedAppOrigin } from '../config';
 import { foundScansFor, putFoundAway } from '../connections/found-scans';
 import { accounts, burrows } from '../db/schema/index';
 import { zoneOf } from '../domain/notify';
@@ -122,7 +121,7 @@ import { HostsError, hostsFor } from '../hosts/service';
 import { burrowLocale, onLocaleChange } from '../i18n/locale';
 import { ApiError, forbidden } from '../lib/errors';
 import { fixLook } from '../looks/research';
-import { type ControlPush, opaqueRef, PUSH_TTL_S, registerPushResolver } from '../managed/push';
+import { type ControlPush, PUSH_TTL_S, registerPushResolver } from '../managed/push';
 import type { RemoteHelpService } from '../managed/remote-help';
 import type { SessionPrincipal } from '../managed/trust';
 import { loadMessageRow } from '../read/messages';
@@ -468,24 +467,10 @@ export class DeskService {
       this.#cache = null;
       this.#dirty = true;
     });
-    // A tap on the unlock push opens This Whombat (DK-S21).
-    this.#offPush = registerPushResolver(services, async (accountId, ref) => {
-      let origin: string;
-      try {
-        origin = managedAppOrigin(services.config);
-      } catch {
-        return null;
-      }
-      const key = services.config.WHOMBAT_MASTER_KEY;
-      return this.#unlockPushes.resolve(
-        ref,
-        accountId,
-        this.#now(),
-        (what) => opaqueRef('ref', what, key),
-        origin,
-        services.links.boxParam,
-      );
-    });
+    // A tap on the unlock push opens This Whombat.
+    this.#offPush = registerPushResolver(services, async (accountId, ref) =>
+      this.#unlockPushes.resolveFor(services, ref, accountId, this.#now()),
+    );
   }
 
   /**

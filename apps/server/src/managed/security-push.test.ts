@@ -39,7 +39,12 @@ describe('security pushes', () => {
       link: { type: 'external', url: 'https://app.test/settings?tab=appliance' },
     });
     expect(
-      appPageTarget('hq', 'https://app.test/', '/settings?tab=appliance&section=about#remote-help', '12D3KooWBox'),
+      appPageTarget(
+        'hq',
+        'https://app.test/',
+        '/settings?tab=appliance&section=about#remote-help',
+        '12D3KooWBox',
+      ),
     ).toEqual({
       burrow: 'hq',
       link: {

@@ -5,9 +5,10 @@
  * kept as long as a push lives (`PUSH_TTL_S`).
  */
 import { deskWords } from '@whombat/core';
-import { withBoxParam } from '../config';
+import { managedAppOrigin, withBoxParam } from '../config';
 import { tServer } from '../i18n/catalog';
-import type { PushTarget } from '../managed/push';
+import { opaqueRef, type PushTarget } from '../managed/push';
+import type { Services } from '../services';
 
 /** The page a tap opens, under the hosted app's origin. */
 export const DESK_SETTINGS_PATH = '/settings?tab=appliance';
@@ -64,6 +65,25 @@ export class UnlockPushes {
       };
     }
     return null;
+  }
+
+  /** Resolves a tap ref against `services` using the current app origin and box parameter. */
+  resolveFor(services: Services, ref: string, accountId: string, now: number): PushTarget | null {
+    let origin: string;
+    try {
+      origin = managedAppOrigin(services.config);
+    } catch {
+      return null;
+    }
+    const key = services.config.WHOMBAT_MASTER_KEY;
+    return this.resolve(
+      ref,
+      accountId,
+      now,
+      (what) => opaqueRef('ref', what, key),
+      origin,
+      services.links.boxParam,
+    );
   }
 
   #prune(now: number): void {

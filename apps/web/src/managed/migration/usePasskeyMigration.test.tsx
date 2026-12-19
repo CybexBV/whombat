@@ -1547,11 +1547,17 @@ describe('usePasskeyMigration', () => {
   });
 
   it('probes the old address door and skips the handoff popup when it is closed', async () => {
-    expect(await probeOwnAddressOpen('open.whombat.app', vi.fn(async () => ({ ok: true }) as Response))).toBe(
-      true,
-    );
     expect(
-      await probeOwnAddressOpen('closed.whombat.app', vi.fn(async () => ({ ok: false, status: 403 }) as Response)),
+      await probeOwnAddressOpen(
+        'open.whombat.app',
+        vi.fn(async () => ({ ok: true }) as Response),
+      ),
+    ).toBe(true);
+    expect(
+      await probeOwnAddressOpen(
+        'closed.whombat.app',
+        vi.fn(async () => ({ ok: false, status: 403 }) as Response),
+      ),
     ).toBe(false);
     expect(
       await probeOwnAddressOpen(
@@ -1593,7 +1599,9 @@ describe('usePasskeyMigration', () => {
         usePasskeyMigration({ env, cloud: cloudSession, keyPair, registry, onNavigate: vi.fn() }),
       );
       await waitFor(() => expect(result.current.loading).toBe(false));
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('https://home.whombat.app/v1/direct', expect.any(Object)));
+      await waitFor(() =>
+        expect(fetchMock).toHaveBeenCalledWith('https://home.whombat.app/v1/direct', expect.any(Object)),
+      );
 
       await act(async () => {
         await result.current.connectBoxViaBridge('dev_closed');

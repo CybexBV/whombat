@@ -213,7 +213,6 @@ function initialSelectionFromUrl(
   fallback?: RailSelection,
 ): RailSelection {
   if (typeof window !== 'undefined') {
-    const params = new URLSearchParams(window.location.search);
     // 1. Desktop Web Push click (`/?push=<kind>&ref=<ref>&from=<from>`): match synchronously so no wrong box mounts.
     const tap = readPushTap(window.location.search);
     if (tap?.from) {
@@ -732,7 +731,10 @@ export function UnifiedApp({
     };
     const onNavigate = () => {
       const boxMatch = findEnrolledByBoxParam(appliancesRef.current, window.location.search);
-      if (boxMatch && (selectionRef.current.kind !== 'box' || selectionRef.current.device !== boxMatch.device)) {
+      if (
+        boxMatch &&
+        (selectionRef.current.kind !== 'box' || selectionRef.current.device !== boxMatch.device)
+      ) {
         applyPopSelection({ kind: 'box', device: boxMatch.device });
       }
     };
