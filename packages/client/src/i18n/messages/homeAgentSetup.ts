@@ -73,7 +73,8 @@ export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
       manual: 'You pick a Whombat each time you ask.',
       off: 'The assistant is off for this home.',
       skipped: 'Skipped. You can set this up in Settings.',
-      connected: 'Connected. Once your Whombat shows {ready} below, tap Use to pick it for this home.',
+      connected:
+        'Connected. Once your Whombat shows {ready} below, tap Use to pick it for this home. If it’s missing, tap “{look}”.',
     },
     settings: {
       label: 'Assistant',
@@ -160,7 +161,7 @@ export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
       off: 'De assistent staat uit voor dit huis.',
       skipped: 'Overgeslagen. Je kunt dit instellen bij Instellingen.',
       connected:
-        'Verbonden. Zodra je Whombat hieronder {ready} toont, tik je op Gebruiken om hem voor dit huis te kiezen.',
+        'Verbonden. Zodra je Whombat hieronder {ready} toont, tik je op Gebruiken om hem voor dit huis te kiezen. Zie je hem niet? Tik op ‘{look}’.',
     },
     settings: {
       label: 'Assistent',

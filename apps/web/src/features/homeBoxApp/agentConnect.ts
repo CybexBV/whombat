@@ -187,7 +187,7 @@ function tabStorage(): Storage | null {
 
 /**
  * This tab let this browser in at a Whombat on the person's tap and opens the page again: there the page for the same
- * home and person looks for their Whombats once more, as Look again does, and says how to pick it. It names no Whombat
+ * home and person says how to pick it. It names no Whombat
  * and picks nothing; only the home and the person are kept, in this tab, for a few minutes.
  */
 export function noteWebHomeAgentReopen(who: HomeAgentLinkKey, now: number = Date.now()): void {

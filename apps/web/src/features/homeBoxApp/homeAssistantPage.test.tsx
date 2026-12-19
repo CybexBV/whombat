@@ -353,13 +353,14 @@ describe('a home’s assistant page', () => {
     expect(await held(hub)).toMatchObject({ kind: 'unset' });
     expect(webHomeAgentLinks().get(who)).toEqual({ kind: 'unset' });
 
-    // The page again, as the reload opens it: it looks once more, as Look again does, and says how to pick.
+    // The page again, as the reload opens it: it explains how to pick without opening other Whombats.
     first.unmount();
     framed(services, hub.app.box, account);
-    await waitFor(() => expect(hub.holdWhombats).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(told()).toContain('Connected.'));
+    expect(hub.holdWhombats).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(told()).toBe(
-        'Connected. Once your Whombat shows Online below, tap Use to pick it for this home.',
+        'Connected. Once your Whombat shows Online below, tap Use to pick it for this home. If it’s missing, tap “Look again”.',
       ),
     );
     set([office.source]);
@@ -385,7 +386,8 @@ describe('a home’s assistant page', () => {
     sessionStorage.setItem(OLD_NOTE, JSON.stringify({ box: hub.app.box, appliance: OFFICE, at: Date.now() }));
     noteWebHomeAgentReopen(who);
     renderApp(page(hub.app.box), services);
-    await waitFor(() => expect(hub.holdWhombats).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(told()).toContain('Connected.'));
+    expect(hub.holdWhombats).not.toHaveBeenCalled();
     set([office.source]);
     expect(await screen.findByRole('button', { name: /Use Dusty/ })).toBeTruthy();
     await waitFor(() => expect(now()).toBe('off'));

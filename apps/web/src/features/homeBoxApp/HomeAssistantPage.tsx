@@ -160,7 +160,7 @@ function Assistant({ here }: { here: HomeBoxHere }) {
     // Connect only lets this browser in: the person picks the Whombat with a tap of its own, over the choice as it is then.
     pickAfterConnect: false,
     onConnected: () => {
-      // The page opens again so the app holding the person's Whombats opens the new one; there it looks once more.
+      // The page opens again so the app holding the person's Whombats opens the new one; it explains how to pick there.
       if (who) noteWebHomeAgentReopen(who);
       webHomeAgentReopen();
     },
@@ -173,16 +173,15 @@ function Assistant({ here }: { here: HomeBoxHere }) {
   // What the person just did, said once for screen readers and under the page's title.
   const [told, setTold] = useState<string | null>(null);
 
-  // Back from the same person's Connect in this tab: their tap asked for it, so the app opens its sessions with their
-  // Whombats once more, as Look again does. Nothing is picked: the page says how to pick it.
+  // The account site reopens its enrolled session after Connect. A follower tab may need Look again.
+  // Only that explicit tap may ask the pool to open sessions with all the person's other Whombats.
   const resumed = useRef(false);
   useEffect(() => {
     if (!who || resumed.current) return;
     resumed.current = true;
     if (!takeWebHomeAgentReopen(who)) return;
-    setTold(fillWords(p.told.connected, { ready: w.availability.ready }));
-    view.look();
-  }, [who, view, p, w]);
+    setTold(fillWords(p.told.connected, { ready: w.availability.ready, look: w.look }));
+  }, [who, p, w]);
 
   const pick = async (c: HomeAgentCandidate) => {
     setTold(null);
