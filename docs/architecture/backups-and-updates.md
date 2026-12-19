@@ -14,6 +14,14 @@ Home checks its own signed update channel. Its HTTPS update permission is separa
 The two updaters keep different root formats. Both exercise rejection of the other product's public test
 root in their verifier tests. Rollback uses each installation's boot counter and known-good generation.
 
+### Moving an assistant off a Home machine
+
+The assistant guest uses Whombat’s own backups. Its disk stays outside the Home archive. Take and
+check a whole Whombat backup away from the shared machine, and keep the recovery method with it.
+Stop and disable the guest before restoring the backup on the dedicated Whombat. Finish recovery
+there, verify Chat and any provider sign-ins, then select that Whombat in Home. Keep the old guest
+off while its replacement is active. The Home box, its devices and its running routines stay in place.
+
 ## Transfers over mobile backup
 
 While [Link Gateway](../decisions/link-gateway.md) carries the box's internet traffic, the appliance
