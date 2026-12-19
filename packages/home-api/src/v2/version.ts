@@ -257,7 +257,7 @@ export {
  * `assistant.choice`), so it follows them between their apps: their own choice only, read and written at the revision
  * seen, ids and names only, never through a screen, an assistant or the root socket. Below 2.47 each app keeps the choice
  * on its own device. Members cannot ask about a home or set a choice on the box.
- * On the device page, `assistantBlind` tells the app when the scene safety checks clear a blind for assistant drafts.
- * A cover without this check could be a door, gate or window. Manual controls keep their own rules.
+ * On the device page, `assistantRule` tells the app when Home allows a device in an assistant automation draft.
+ * A cover, light or relay can operate a door, gate or window. Manual controls keep their own rules.
  */
 export const HOME_API: HomeApiVersion = { major: 2, minor: 47 };

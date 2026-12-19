@@ -36,16 +36,16 @@ const examples = Object.values(ASSISTANT_CHOICE_EXAMPLES);
 const PICK = ASSISTANT_CHOICE_EXAMPLES.pick;
 
 describe('Home API 2.47: the assistant each owner and admin chose', () => {
-  it('carries Home’s blind check only to an app that knows it', () => {
+  it('carries Home’s automation safety check only to an app that knows it', () => {
     const page = CALL_EXAMPLES.device.output;
     const checked = homeAnswerOutput('device', {
       ...page,
       device: { ...page.device, kind: 'blind' },
-      assistantBlind: true,
+      assistantRule: true,
     });
-    expect(answerForMinor('device', checked, AT).assistantBlind).toBe(true);
-    expect(answerForMinor('device', checked, BEFORE)).not.toHaveProperty('assistantBlind');
-    expect(homeAnswerOutput('device', page)).not.toHaveProperty('assistantBlind');
+    expect(answerForMinor('device', checked, AT).assistantRule).toBe(true);
+    expect(answerForMinor('device', checked, BEFORE)).not.toHaveProperty('assistantRule');
+    expect(homeAnswerOutput('device', page)).not.toHaveProperty('assistantRule');
   });
 
   it('is 2.47, beside the assistant on the Home box, and an owner’s or admin’s own', () => {

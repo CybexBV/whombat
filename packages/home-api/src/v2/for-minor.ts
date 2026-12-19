@@ -1085,7 +1085,7 @@ export function answerForMinor<N extends HomeCallName>(
   }
   let before247 = given;
   if (call === 'device' && minor < HOME_ASSISTANT_CHOICE_MINOR) {
-    const { assistantBlind: _checked, ...page } = given as HomeCallOutput<'device'>;
+    const { assistantRule: _checked, ...page } = given as HomeCallOutput<'device'>;
     before247 = page as HomeCallOutput<N>;
   }
   const before242 =
