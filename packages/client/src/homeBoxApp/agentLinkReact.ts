@@ -7,6 +7,11 @@
  * app to open its sessions with the person's own Whombats (only on the person's tap), and `connect` lets this device in
  * at the one Whombat the person tapped, with a passkey touch the app makes (web only: the Home phone app never holds a
  * session with a Whombat, so it shows Connect as a hand-off to the website).
+ *
+ * Given the person's `connection` to the Home box, an owner's or admin's choice on a Home box at Home API 2.47 or newer
+ * is the Home box's (`agentChoice.ts`): every action writes it there at the revision the person saw, and a choice
+ * changed on another device shows here at once. While the Home box's word isn't known the choice reads as not known
+ * (`link` null, `sync` `waiting`), never as this device's own.
  */
 import type { PersonalPasskeyList } from '@whombat/protocol/session';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -18,6 +23,19 @@ import { PasskeyCancelled } from '../managed/passkeys';
 import type { PersonalSignInScope } from '../managed/personal-passkey-scope';
 import type { PersonalSignIn } from '../managed/personal-passkeys';
 import type { ApplianceSession } from '../session/types';
+import {
+  type HomeAgentChoiceConnection,
+  type HomeAgentChoiceRecord,
+  type HomeAgentChoiceView,
+  type HomeAgentChoiceWrite,
+  type HomeAgentNeed,
+  type HomeAgentTarget,
+  type HomeAgentVerdict,
+  homeAgentCheck,
+  homeAgentChoicesFor,
+  homeAgentChoiceToCarry,
+  sameHomeAgent,
+} from './agentChoice';
 import {
   checkHomeAgent,
   type HomeAgentCandidate,
@@ -53,10 +71,23 @@ export type HomeAgentProblem =
   | 'not_owner'
   | 'unsupported';
 
+/**
+ * Where the choice shown is kept: this device (`device`), the Home box (`home`), or not known yet (`waiting`: the Home
+ * box keeps it and hasn't answered, or no session says yet; `link` is null and nothing is allowed).
+ */
+export type HomeAgentSync = 'device' | 'home' | 'waiting';
+
 export interface HomeAgentLinkProps {
   /** The home and the person in it; null until Home's session says who (nothing is read or written then). */
   who: HomeAgentLinkKey | null;
+  /** This device's own choices: all of them without `connection`, else where the Home box doesn't keep them. */
   store: HomeAgentLinkStore;
+  /**
+   * The app's connection to this home's Home box (`HomeConnection`). From Home API 2.47 it keeps an owner's or admin's
+   * choice, so it follows them between their apps; a member's, or anyone's on an older Home box, stays `store`'s. Left
+   * out, `store` keeps every choice, as before.
+   */
+  connection?: HomeAgentChoiceConnection | null;
   /** The person's Whombats with the app's session to each, read again on every `subscribe` change. */
   sources: () => readonly HaWhombatSource[];
   subscribe: (listener: () => void) => () => void;
@@ -82,10 +113,12 @@ export interface HomeAgentLinkProps {
 
 export interface HomeAgentLinkView {
   w: ReturnType<typeof homeAgentLinkWords>;
-  /** The person's choice for this home; null until `who` is known. */
+  /** The person's choice for this home; null until `who` is known, and while the Home box's word isn't. */
   link: HomeAgentLink | null;
+  /** Where `link` is kept. */
+  sync: HomeAgentSync;
   discovery: HomeAgentDiscovery;
-  /** The choice against what was found; null until `who` is known. */
+  /** The choice against what was found; null until `who` is known, and while the Home box's word isn't. */
   resolved: HomeAgentResolved | null;
   busy: boolean;
   problem: HomeAgentProblem | null;
@@ -104,6 +137,11 @@ export interface HomeAgentLinkView {
   /** Forget the choice: Ask lets the person pick each time. */
   manual(): void;
   setRight(right: HomeAgentRight, on: boolean): void;
+  /**
+   * Reads the choice again where it is kept, right before Home shares with the assistant, shows its suggestion for
+   * review, or applies one the person confirmed (`homeAgentCheck`). Pass the first check's `revision` as `since`.
+   */
+  check(target: HomeAgentTarget, need: HomeAgentNeed, since?: string | null): Promise<HomeAgentVerdict>;
 }
 
 const sessionIds = new WeakMap<ApplianceSession, number>();
@@ -119,6 +157,17 @@ function sessionId(session: ApplianceSession | null): number | null {
 }
 
 const now = () => new Date().toISOString();
+const noSubscribe = () => () => {};
+const UNKNOWN: HomeAgentChoiceView = { where: 'unknown' };
+
+/** A Whombat connected on the person's tap, picked for the same person once it reads `ready`. */
+interface Pending {
+  who: string;
+  appliance: string;
+  sync: HomeAgentSync;
+  /** On the Home box, the revision the person saw when they tapped: a choice changed meanwhile isn't written over. */
+  seen: string | null;
+}
 
 export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
   const { who, store, locale } = props;
@@ -148,7 +197,38 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
     () => (who ? JSON.stringify(store.get(who)) : 'null'),
     () => (who ? JSON.stringify(store.get(who)) : 'null'),
   );
-  const link = useMemo(() => JSON.parse(linkStamp) as HomeAgentLink | null, [linkStamp]);
+  const localLink = useMemo(() => JSON.parse(linkStamp) as HomeAgentLink | null, [linkStamp]);
+
+  // The Home box's word, where it keeps the choice.
+  const choices = useMemo(
+    () => (props.connection ? homeAgentChoicesFor(props.connection) : null),
+    [props.connection],
+  );
+  const viewStamp = () =>
+    JSON.stringify(choices && who ? (choices.box === who.home ? choices.view(who.person) : UNKNOWN) : null);
+  const choiceStamp = useSyncExternalStore(choices ? choices.subscribe : noSubscribe, viewStamp, viewStamp);
+  const choiceView = useMemo(() => JSON.parse(choiceStamp) as HomeAgentChoiceView | null, [choiceStamp]);
+  const sync: HomeAgentSync = !choices
+    ? 'device'
+    : choiceView?.where === 'device'
+      ? 'device'
+      : choiceView?.where === 'home' && choiceView.record
+        ? 'home'
+        : 'waiting';
+  const record: HomeAgentChoiceRecord | null =
+    choiceView?.where === 'home' && choiceView.record ? choiceView.record : null;
+  const fresh = choiceView?.where === 'home' && choiceView.fresh;
+  const link: HomeAgentLink | null = !who
+    ? null
+    : sync === 'device'
+      ? localLink
+      : sync === 'home'
+        ? (record?.link ?? null)
+        : null;
+  const syncRef = useRef(sync);
+  syncRef.current = sync;
+  const recordRef = useRef(record);
+  recordRef.current = record;
 
   const [directory, setDirectory] = useState<readonly ApplianceSummary[] | null>(null);
   useEffect(() => {
@@ -233,17 +313,100 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
   const whoRef = useRef(whoKey);
   whoRef.current = whoKey;
 
-  const put = useCallback(
-    (next: Parameters<HomeAgentLinkStore['put']>[1]) => {
+  // The Home box's word read again for this person when they come into view, unless it is the open session's already.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new person or Home box reads again
+  useEffect(() => {
+    if (!choices || !who || choices.box !== who.home) return;
+    const view = choices.view(who.person);
+    if (view.where === 'home' && !view.fresh) choices.refresh(who.person);
+  }, [choices, whoKey]);
+
+  // The first time the Home box keeps the person's choice, a Whombat they chose or switching it off on this device
+  // goes there, so it doesn't read as nothing chosen on their other devices. Written only over nothing written yet.
+  const carried = useRef(new Set<string>());
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the record and its freshness stand for the Home box's word
+  useEffect(() => {
+    if (!choices || !who || sync !== 'home' || !fresh || record?.revision !== null) return;
+    const key = `${choices.box}\n${who.person}`;
+    if (carried.current.has(key)) return;
+    const carry = homeAgentChoiceToCarry(store.get(who));
+    if (!carry) return;
+    carried.current.add(key);
+    void choices.write(who.person, carry, null).then((r) => {
+      if (r.kind !== 'saved' && r.kind !== 'stale') carried.current.delete(key);
+    });
+  }, [choices, whoKey, sync, fresh, record]);
+
+  /** What a write to the Home box did, as the screen's problem; true when it holds the choice now. */
+  const settle = useCallback((result: HomeAgentChoiceWrite): boolean => {
+    switch (result.kind) {
+      case 'saved':
+        return true;
+      case 'stale':
+      case 'device':
+        setProblem('changed');
+        return false;
+      case 'offline':
+        setProblem('offline');
+        return false;
+      case 'refused':
+        setProblem(result.error.code === 'not_allowed' ? 'refused' : 'failed');
+        return false;
+      case 'unfit':
+        setProblem('unexpected');
+        return false;
+    }
+  }, []);
+
+  /**
+   * One change of the choice from what the person sees now: on the device, as before; on the Home box, written at the
+   * revision shown, one at a time. Nothing changes while the Home box's word isn't known.
+   */
+  const change = useCallback(
+    (make: (was: HomeAgentLink) => HomeAgentLink | null) => {
       if (!who) return;
-      store.put(who, next);
+      const mode = syncRef.current;
+      if (mode === 'device') {
+        const next = make(store.get(who));
+        if (!next) return;
+        if (next.kind === 'unset') store.forget(who);
+        else store.put(who, next);
+        return;
+      }
+      const seen = recordRef.current;
+      if (mode === 'waiting' || !seen || !choices) {
+        setProblem('offline');
+        return;
+      }
+      if (lock.current) return;
+      const next = make(seen.link);
+      if (!next) return;
+      lock.current = true;
+      setBusy(true);
+      setProblem(null);
+      const asked = whoRef.current;
+      void choices
+        .write(who.person, next, seen.revision)
+        .then((result) => {
+          if (mounted.current && whoRef.current === asked) settle(result);
+        })
+        .finally(() => {
+          lock.current = false;
+          if (mounted.current) setBusy(false);
+        });
     },
-    [who, store],
+    [who, store, choices, settle],
   );
 
-  const choose = useCallback(
-    async (id: string): Promise<boolean> => {
+  /** Pick a `ready` Whombat; `seen` names the Home box's revision the person saw, when not the one shown now. */
+  const pick = useCallback(
+    async (id: string, seen?: { revision: string | null }): Promise<boolean> => {
       if (!who || lock.current) return false;
+      const mode = syncRef.current;
+      if (mode === 'waiting') {
+        setProblem('offline');
+        return false;
+      }
       const candidate = discovery.candidates.find((c) => c.id === id);
       const source = current.current.sources().find((s) => s.device === candidate?.device);
       if (candidate?.availability !== 'ready' || !candidate.pin || !source) {
@@ -264,24 +427,35 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
         }
         const p = fresh.pin;
         const was = candidate.pin;
-        if (
-          p.device !== was.device ||
-          p.appliance !== was.appliance ||
-          p.account !== was.account ||
-          p.assistant !== was.assistant
-        ) {
+        if (p.device !== was.device || !sameHomeAgent(p, was)) {
           setProblem('changed');
           return false;
         }
-        const before = store.get(who);
-        // The rights stay with the same Whombat; another one doesn't inherit setting things.
+        // Where the choice is kept may not change under the person's tap.
+        if (syncRef.current !== mode) {
+          setProblem('changed');
+          return false;
+        }
+        const shown = recordRef.current;
+        if (mode === 'home' && (!shown || (seen && shown.revision !== seen.revision))) {
+          setProblem('changed');
+          return false;
+        }
+        const before = mode === 'home' && shown ? shown.link : store.get(who);
+        // The rights stay with the same Whombat, account and assistant; another one doesn't inherit setting things.
         const rights: HomeAgentRights =
           before.kind === 'chosen'
-            ? before.pin.appliance === p.appliance && before.pin.account === p.account
+            ? sameHomeAgent(before.pin, p)
               ? before.rights
               : withHomeAgentRight(before.rights, 'control', false)
             : HOME_AGENT_FIRST_RIGHTS;
-        store.put(who, { kind: 'chosen', pin: p, rights, at: now() });
+        const next: HomeAgentLink = { kind: 'chosen', pin: p, rights, at: now() };
+        if (mode === 'device') store.put(who, next);
+        else {
+          if (!choices || !shown) return false;
+          const result = await choices.write(who.person, next, shown.revision);
+          if (!mounted.current || whoRef.current !== asked || !settle(result)) return false;
+        }
         setChecks((had) =>
           new Map(had).set(source.device, { session: fresh.destination.session, check: fresh }),
         );
@@ -291,8 +465,9 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
         if (mounted.current) setBusy(false);
       }
     },
-    [who, store, discovery],
+    [who, store, discovery, choices, settle],
   );
+  const choose = useCallback((id: string) => pick(id), [pick]);
 
   const canConnect = useCallback(
     (candidate: HomeAgentCandidate) =>
@@ -301,8 +476,8 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
     [],
   );
 
-  // The Whombat connected on the person's tap, picked as soon as it reads `ready`.
-  const [pending, setPending] = useState<string | null>(null);
+  // The Whombat connected on the person's tap, picked for that same person as soon as it reads `ready`.
+  const [pending, setPending] = useState<Pending | null>(null);
   const connect = useCallback(
     async (id: string) => {
       if (!who || lock.current) return;
@@ -315,6 +490,13 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
         setProblem('not_listed');
         return;
       }
+      const mode = syncRef.current;
+      if (mode === 'waiting') {
+        setProblem('offline');
+        return;
+      }
+      const asked = whoRef.current;
+      const seen = mode === 'home' ? (recordRef.current?.revision ?? null) : null;
       lock.current = true;
       setBusy(true);
       setProblem(null);
@@ -323,16 +505,18 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
         try {
           result = await port(scope, candidate);
         } catch (error) {
-          if (mounted.current && !(error instanceof PasskeyCancelled)) setProblem('failed');
+          if (mounted.current && whoRef.current === asked && !(error instanceof PasskeyCancelled))
+            setProblem('failed');
           return;
         }
         const outcome = homeAgentConnectOutcome(result, candidate.appliance);
-        if (!mounted.current) return;
+        // Another home or person now: nothing of this tap is picked for them.
+        if (!mounted.current || whoRef.current !== asked || !asked) return;
         if (outcome.kind !== 'connected') {
           setProblem(outcome.kind);
           return;
         }
-        setPending(candidate.appliance);
+        setPending({ who: asked, appliance: candidate.appliance, sync: mode, seen });
         current.current.onConnected?.(outcome);
       } finally {
         lock.current = false;
@@ -343,16 +527,27 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
   );
   useEffect(() => {
     if (!pending) return;
-    const c = discovery.candidates.find((x) => x.appliance === pending);
+    if (pending.who !== whoRef.current) {
+      setPending(null);
+      return;
+    }
+    // While the Home box's word is away for a moment, it waits; where the choice is kept changing drops it.
+    if (sync === 'waiting') return;
+    if (pending.sync !== sync) {
+      setPending(null);
+      setProblem('changed');
+      return;
+    }
+    const c = discovery.candidates.find((x) => x.appliance === pending.appliance);
     if (!c) return;
     if (c.availability === 'ready') {
       setPending(null);
-      void choose(c.id);
+      void pick(c.id, pending.sync === 'home' ? { revision: pending.seen } : undefined);
     } else if (c.availability === 'not_owner' || c.availability === 'unsupported') {
       setPending(null);
       setProblem(c.availability);
     }
-  }, [pending, discovery, choose]);
+  }, [pending, discovery, pick, sync]);
   // Another home or person: nothing pending carries over.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a change of who clears it
   useEffect(() => {
@@ -360,9 +555,18 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
     setProblem(null);
   }, [whoKey]);
 
+  const check = useCallback(
+    (target: HomeAgentTarget, need: HomeAgentNeed, since?: string | null): Promise<HomeAgentVerdict> =>
+      who
+        ? homeAgentCheck({ key: who, local: store, choices, target, need, since })
+        : Promise.resolve({ ok: false, why: 'unknown' }),
+    [who, store, choices],
+  );
+
   return {
     w,
     link,
+    sync,
     discovery,
     resolved,
     busy,
@@ -371,20 +575,22 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
     choose,
     canConnect,
     connect,
-    skip: () => put({ kind: 'skipped', at: now() }),
+    skip: () => change(() => ({ kind: 'skipped', at: now() })),
     off: () => {
       setPending(null);
-      put({ kind: 'off', at: now() });
+      change(() => ({ kind: 'off', at: now() }));
     },
     manual: () => {
       setPending(null);
-      if (who) store.forget(who);
+      change(() => ({ kind: 'unset' }));
     },
     setRight(right, on) {
-      if (!who) return;
-      const was = store.get(who);
-      if (was.kind !== 'chosen') return;
-      store.put(who, { ...was, rights: withHomeAgentRight(was.rights, right, on), at: now() });
+      change((was) =>
+        was.kind === 'chosen'
+          ? { ...was, rights: withHomeAgentRight(was.rights, right, on), at: now() }
+          : null,
+      );
     },
+    check,
   };
 }

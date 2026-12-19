@@ -13,6 +13,7 @@ import {
   type CameraLiveInput,
   HOME_API,
   HOME_APP_SENSORS_MINOR,
+  HOME_ASSISTANT_CHOICE_MINOR,
   HOME_CALLS,
   HOME_CHANNEL_SETUP_MINOR,
   HOME_DASHBOARD_PLANNER_MINOR,
@@ -69,6 +70,7 @@ import { createFakeHomeRules, type FakeHomeRules } from '../homeBox/fakeRules';
 import type { HomeBoxEntry } from '../homeBox/v2/boxes';
 import type { HomeAppSession, HomeLiveEvent, HomeSessionState } from '../homeBox/v2/session';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
+import { createFakeAssistantChoices } from './agentChoiceFake';
 import type { HomeConnection, HomeConnectionState } from './connection';
 import { createDemoAlarm, isAlarmCall } from './fakeAlarm';
 import { createDemoAppSensors } from './fakeAppSensors';
@@ -97,6 +99,8 @@ import { createFakeWorkshop } from './workshopFake';
 /** The made-up dashboards' ids, for tests that open one. */
 export { FAKE_DASHBOARD_IDS, FAKE_MANY_LIGHTS } from '../homeBox/fakeDashboards';
 export { fakeHaFolderZip } from '../homeBox/fakeMigration';
+/** The Home box's side of each person's assistant choice (2.47), and their devices' sessions with it, for tests. */
+export { createFakeAssistantChoiceBox, createFakeAssistantChoices } from './agentChoiceFake';
 export { FAKE_TWO_CHANNEL_DASHBOARD, FAKE_TWO_CHANNEL_DASHBOARD_2_15 } from './fakeDashboardChannels';
 export { FAKE_MOVE_AI_SAFETY_NOW } from './fakeMoveAi';
 
@@ -478,6 +482,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   const changed = (
     ...what: ('people' | 'invites' | 'joins' | 'you' | 'remote_help' | 'notify' | 'settings')[]
   ) => emit({ kind: 'changed', what });
+  // Each owner's and admin's assistant choice (2.47), as the Home box keeps it.
+  const assistantChoices = createFakeAssistantChoices({ now });
   const sensors = createDemoAppSensors(
     () => now().getTime(),
     (id) => {
@@ -1088,6 +1094,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       )
         refuse({ code: 'unknown_call', call });
       if (call === 'groups' && reportedApi.minor < HOME_GROUPS_MINOR) refuse({ code: 'unknown_call', call });
+      if (call === 'assistant.choice' && reportedApi.minor < HOME_ASSISTANT_CHOICE_MINOR)
+        refuse({ code: 'unknown_call', call });
       if (call === 'migration.ledger' && reportedApi.minor < HOME_MIGRATION_LEDGER_MINOR)
         refuse({ code: 'unknown_call', call });
       if (spec?.answeredBy !== 'home_box') refuse({ code: 'unknown_call', call });
@@ -1099,6 +1107,17 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         spec as { needFor?: (i: unknown) => HomeRole }
       ).needFor;
       if (needFor) need(needFor(parsed.data));
+      if (call === 'assistant.choice') {
+        if (!people.some((p) => p.person === youPerson)) return refuse({ code: 'removed' });
+        const told = assistantChoices.answer(
+          { person: youPerson, role: role() },
+          parsed.data,
+          reportedApi.minor,
+        );
+        if (!told.ok) return refuse(told.error);
+        if (told.changed) emit({ kind: 'changed', what: ['you'] });
+        return homeAnswerOutput(call, told.output) as HomeCallOutput<N>;
+      }
       if (call === 'app.sensors' || call === 'migration.entities') {
         const way = youWays().find((w) => w.thisOne);
         if (!way || !people.some((p) => p.person === youPerson)) return refuse({ code: 'removed' });

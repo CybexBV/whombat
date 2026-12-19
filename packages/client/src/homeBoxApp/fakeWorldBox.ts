@@ -74,6 +74,7 @@ import { createFakeHomeQuickAccess } from '../homeBox/fakeQuickAccess';
 import { createFakeHomeRules } from '../homeBox/fakeRules';
 import { deriveHomeJoinConfirmTags } from '../homeBox/v2/join';
 import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
+import { createFakeAssistantChoices } from './agentChoiceFake';
 import { createDemoAlarm, isAlarmCall } from './fakeAlarm';
 import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
@@ -487,6 +488,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     (id) => home.people.find((p) => p.person === id),
     (person, people) => changed({ you: [person], people }),
   );
+  // Each owner's and admin's assistant choice (2.47): theirs alone, gone when they leave or stop being one.
+  const assistantChoices = createFakeAssistantChoices({ now });
   const migration = createFakeMigration({
     now,
     home: made,
@@ -904,6 +907,12 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       return { ok: true, output: cameras.answer(call, input, who, person.person, who.route) };
     if (isDemoSetupCall(call)) return setup(call, input, person, who.route, workshop, minor);
     switch (call) {
+      case 'assistant.choice': {
+        const told = assistantChoices.answer({ person: person.person, role: person.role }, input, minor);
+        if (!told.ok) return told;
+        if (told.changed) changed({ you: [person.person] });
+        return { ok: true, output: told.output };
+      }
       case 'app.sensors': {
         const way = person.ways.find((w) => w.way === who.way);
         if (!way) return { ok: false, error: { code: 'removed' } };
@@ -951,6 +960,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
           const p = h.people.find((x) => x.person === target.person);
           if (p) p.role = input.role as GivenRole;
         });
+        if (input.role === 'member') assistantChoices.drop(target.person);
         changed({ people: true });
         links(whombatKeys(target));
         // A new role is a new session for them.
@@ -1211,6 +1221,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     const target = home.people.find((p) => p.person === person);
     if (!target) return;
     sensors.forget(person);
+    assistantChoices.drop(person);
     notify.forget({ person });
     modes.forget(person);
     change((h) => {
