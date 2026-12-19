@@ -193,7 +193,7 @@ published automation details read their definition and publisher from one versio
   A run held by a gate uses its own `deadline_at` when that is later. A run that runs out of time first settles a step
   still under way (done, reconciled or `uncertain`), and a run that stops cancels the steps it waited on, as Cancel
   does. A schedule’s `cancel_previous` cancels the older run only when its replacement can start. A fire during
-  the cooldown or at the burrow’s hourly limit passes quietly. The daily limit and overlap policies record skipped runs.
+  the cooldown passes quietly. The burrow’s hourly limit, the daily limit and overlap policies record skipped runs.
 - **Identity**: each automation signs as its own system principal, with authority = its grants ∩ the publisher's
   current authority, checked before every step and inside approval execution; the rooms a step uses must still be the
   burrow's. The agent can only draft until the

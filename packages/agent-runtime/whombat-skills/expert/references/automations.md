@@ -39,7 +39,7 @@ talking to you; there is no editor.
   another stops after two hops. One started by Home Assistant or Protect rests 10 minutes after a run; one given a rest
   rests that long, on a schedule too.
 - A schedule replaces a running task only when the next one can start. A cooldown, the daily limit or the shared
-  limit of 120 runs per hour leaves the current task running.
+  limit of 120 runs per hour leaves the current task running. A skipped run shows when either limit was reached.
 - Schedules are cron in a time zone or every N minutes (at least 5), with what to do when a run is still going and
   with runs missed while Whombat was off (skip, or run once to catch up).
 - Automations follow an update by themselves: when a new release words its steps better, every automation that still

@@ -9,6 +9,8 @@ import { applyContext, loadBurrowRow } from '../../commit/pipeline';
 import type { ApplyContext, TxSession } from '../../commit/types';
 import { automationRuns, automations, automationVersions } from '../../db/schema/index';
 import { dbWrite } from '../../db/writes';
+import { tServer } from '../../i18n/catalog';
+import { burrowLocale } from '../../i18n/locale';
 import { iso } from '../../lib/time';
 import { loadPrincipalRow, toActor } from '../../read/principals';
 import type { Services } from '../../services';
@@ -229,7 +231,7 @@ export class Schedules {
           !skippedBecause &&
           (await burrowRunsLastHour(tx, burrowId, now)) >= this.options.burrowRunsPerHour
         )
-          continue;
+          skippedBecause = tServer(await burrowLocale(services, burrowId), 'automations.limit.hour');
         // Cancel only once the replacement can start. Stop its turns, tell the thread and release the lease.
         if (!skippedBecause && active.length && trigger.overlap === 'cancel_previous') {
           const ctx = await automationContext(session, a.principalId, now);

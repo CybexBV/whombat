@@ -473,7 +473,10 @@ describe('schedules', () => {
       options.burrowRunsPerHour = 1;
       w.setNow('2026-10-03T12:10:00.000Z');
       await w.settle();
-      expect(await w.runs(id)).toMatchObject([{ id: active?.id, status: 'waiting' }]);
+      expect(await w.runs(id)).toMatchObject([
+        { id: active?.id, status: 'waiting' },
+        { status: 'skipped', error: expect.stringContaining('hour') },
+      ]);
     } finally {
       options.burrowRunsPerHour = limit;
       await w.ok(IDS.mara, deleteAutomation, { automationId: id });
