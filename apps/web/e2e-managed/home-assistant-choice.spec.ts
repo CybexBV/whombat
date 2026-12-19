@@ -351,7 +351,7 @@ test('the person’s own Whombats are the choices after claiming a home: the one
   });
 });
 
-/** A routine across the kitchen's first two lights and the home's mode, leaving out the alarm the person asked for. */
+/** A routine across the kitchen's four lights, thermostat and the home's mode, leaving out the alarm the person asked for. */
 const ROUTINE = {
   name: 'Kitchen off when we leave',
   when: { on: 'presence', who: 'everyone', change: 'leaves' },
@@ -359,6 +359,9 @@ const ROUTINE = {
   steps: [
     { do: 'set', control: 'c1', value: false },
     { do: 'set', control: 'c2', value: false },
+    { do: 'set', control: 'c3', value: false },
+    { do: 'set', control: 'c4', value: false },
+    { do: 'set', control: 'c5', value: 17 },
     { do: 'mode', to: 'away' },
   ],
   missing: ['alarm'],
@@ -393,10 +396,11 @@ test('a routine of several devices from a reviewed question is saved switched of
     const one = await askForRoutine(
       await homePage(page, key, '/automations', true),
       0,
-      'When everyone leaves, turn off the kitchen lights, switch to Away and arm the alarm.',
+      'When everyone leaves, turn off the kitchen lights, lower the heating to 17 °C, switch to Away and arm the alarm.',
     );
     expect(one).toMatchObject({ device: hq, topic: 'rule', proposal: null, routine: { name: ROUTINE.name } });
     expect(one.text).not.toContain('Kitchen island');
+    expect(one.text).toContain('c5 · Climate 1');
     await expect(review).toBeVisible({ timeout: 30_000 });
   });
 
@@ -408,9 +412,11 @@ test('a routine of several devices from a reviewed question is saved switched of
     const routine = dialog.locator('[data-home-routine-review]');
     await expect(routine).toContainText('When everyone has left');
     await expect(routine).toContainText('Each resident must share presence');
-    // Both lights and the home's mode, one step each, and the guest exception.
+    // All four lights, the thermostat and the home's mode, one step each, and the guest exception.
     const steps = routine.getByRole('region', { name: 'What it does' });
-    await expect(steps.getByRole('listitem')).toHaveCount(3);
+    await expect(steps.getByRole('listitem')).toHaveCount(6);
+    await expect(steps.getByRole('listitem').nth(4)).toContainText('Thermostat');
+    await expect(steps.getByRole('listitem').nth(4)).toContainText('17 °C');
     await expect(steps.getByRole('listitem').last()).toContainText('Switch the home to');
     await expect(steps).toContainText('Not while guests are there.');
     // The alarm Mara asked for is left out in words: Home's alarm is a rehearsal only.
@@ -441,7 +447,7 @@ test('a routine of several devices from a reviewed question is saved switched of
     await askForRoutine(
       page.locator('[data-home-ask]'),
       1,
-      'At night, turn off the kitchen lights and arm the alarm.',
+      'At night, turn off the kitchen lights, lower the heating to 17 °C, switch to Away and arm the alarm.',
     );
     await expect(review).toBeVisible({ timeout: 30_000 });
     // To the home's assistant page in this tab, the way the app goes there: the suggestion stays in memory.
