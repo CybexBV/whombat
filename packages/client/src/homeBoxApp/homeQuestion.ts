@@ -37,7 +37,13 @@ import {
   homeAgentAllows,
 } from './agentLink';
 import type { HomeConnection } from './connection';
-import { homeRoutineFits, homeRoutineForm, homeRoutineLines, homeRoutinePlan } from './homeRoutine';
+import {
+  homeRoutineFits,
+  homeRoutineForm,
+  homeRoutineLines,
+  homeRoutinePlan,
+  homeRuleWouldOpen,
+} from './homeRoutine';
 import {
   checkHomeQuestion as check,
   currentHome,
@@ -393,7 +399,8 @@ function proposalIn(g: Grant, thread: HomeThread) {
   check(
     target &&
       controlValueFits(target.range, proposal.value) &&
-      (proposal.kind !== 'rule' || safeHomeQuestion(proposal.name)),
+      (proposal.kind !== 'rule' ||
+        (!homeRuleWouldOpen(target, proposal.value) && safeHomeQuestion(proposal.name))),
   );
   return { id: reply.id, proposal, routine: null };
 }
@@ -491,6 +498,7 @@ export async function reviewHomeOffer(
     check(
       live.session === home &&
         controlValueFits(live.current.range, proposal.value) &&
+        (proposal.kind !== 'rule' || !homeRuleWouldOpen(live.current, proposal.value)) &&
         active() &&
         fresh(made) &&
         chat.key === sessionKey(session),

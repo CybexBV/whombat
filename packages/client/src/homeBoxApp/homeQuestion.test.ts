@@ -148,7 +148,7 @@ function box() {
   return { auth, source, session, thread, call, chat, membership };
 }
 
-async function setup(proposal: HomeProposal = control, word = 'on') {
+async function setup(proposal: HomeProposal = control, word = 'on', valve = false) {
   const app = createFakeHomeApp({ health: 'fine' });
   const api = app.session;
   // Give the fake app a direct route and the same current way as its me answer.
@@ -162,6 +162,13 @@ async function setup(proposal: HomeProposal = control, word = 'on') {
   const peer = box();
   const [destination] = await homeDestinations([peer.source]);
   if (!destination) throw new Error('no destination');
+  if (valve) {
+    const page = await real('device', { device: 'kitchen-ceiling' });
+    const read = { ...page, device: { ...page.device, kind: 'valve' as const } };
+    calls.mockImplementation((name, input) =>
+      name === 'device' ? Promise.resolve(read) : real(name, input),
+    );
+  }
   const snapshot = await homeSnapshot(api, { device: 'kitchen-ceiling' });
   const target = snapshot.targets.find((t) => t.word === word);
   if (!target) throw new Error('no target');
@@ -586,6 +593,47 @@ describe('a routine from a sentence', () => {
     } as Message['card'];
     expect(c.offer()).toBeNull();
     expect([...a.writes(), ...b.writes(), ...c.writes()]).toHaveLength(0);
+  });
+
+  it('refuses opening a valve through the single scheduled action as well', async () => {
+    const a = await setup(rule, 'on', true);
+    expect(a.share.target.kind).toBe('valve');
+    expect(a.offer()).toBeNull();
+    expect(a.writes()).toHaveLength(0);
+  });
+
+  it('only closes valves, including percentage controls on heating devices', async () => {
+    const { snapshot } = await routine();
+    const [light] = snapshot.targets;
+    if (!light) throw new Error('no target');
+    const percent = { kind: 'number', min: 0, max: 100, step: 1, unit: '%' } as const;
+    const plan = (target: HomeTarget, value: number | boolean) =>
+      homeRoutinePlan(
+        HomeRoutine.parse({
+          name: 'Away',
+          when: { on: 'time', at: '08:00' },
+          steps: [
+            { do: 'set', control: 'c1', value },
+            { do: 'mode', to: 'away' },
+          ],
+        }),
+        [target],
+      );
+    const blocked = { steps: [{ do: 'mode', to: 'away' }], missing: ['open'] };
+    for (const [kind, word] of [
+      ['valve', 'position'],
+      ['climate', 'position'],
+      ['climate', 'valve-2'],
+      ['climate', 'heating'],
+    ] as const) {
+      const valve = { ...light, kind, word, range: percent };
+      for (const value of [1, 50, 100]) expect(plan(valve, value)).toEqual(blocked);
+      expect(plan(valve, 0)?.steps[0]).toMatchObject({ do: 'set', value: 0 });
+    }
+    const switched = { ...light, kind: 'valve' as const, range: { kind: 'on' as const } };
+    expect(plan(switched, true)).toEqual(blocked);
+    expect(plan(switched, false)?.steps[0]).toMatchObject({ do: 'set', value: false });
+    expect(plan({ ...light, kind: 'blind', word: 'closed', range: percent }, 100)?.missing).toEqual([]);
   });
 
   it('follows the same controls, not their readings, and refuses a replaced control, an edit or a replay', async () => {

@@ -76,6 +76,26 @@ export async function homeRoutineRooms(
   ];
 }
 
+// Home reports a valve's opening as a percentage, including KNX heating positions on climate devices
+// and numbered valve channels. A blind's percentage runs the other way. Never infer safety from the
+// current reading, which may change between the review and the time the automation runs.
+function closedOnly(target: HomeTarget) {
+  if (target.range.kind === 'open') return false;
+  if (
+    target.kind === 'valve' ||
+    /^(valve|heating)(-|$)/.test(target.word) ||
+    (target.kind === 'climate' && /^(position|closed)(-|$)/.test(target.word))
+  )
+    return target.range.kind === 'number' ? 0 : false;
+  return undefined;
+}
+
+/** Applies to both a single scheduled action and a step of a larger routine. */
+export function homeRuleWouldOpen(target: HomeTarget, value: boolean | number) {
+  const closed = closedOnly(target);
+  return closed !== undefined && value !== closed;
+}
+
 /**
  * The controls a routine may use in `room` (or the whole home), numbered in the order of `targets`. `info` says each by
  * kind, limits and reading; `extra` adds its room's name. Both say what a routine can't do from here.
@@ -125,10 +145,18 @@ export async function homeRoutineSnapshot(
   const more = rows.length > DEVICES_READ_MAX || found.length > listed.length;
   const targets = listed.map((f) => f.t);
   const line = (f: (typeof listed)[number], n: number, rooms: boolean) => {
-    const limits =
-      f.t.range.kind === 'open'
-        ? `${formatHomeReading({ kind: 'open', open: false }, locale)} (${w.routine.closedOnly})`
-        : f.t.allowed;
+    const closed = closedOnly(f.t);
+    let limits = f.t.allowed;
+    if (closed !== undefined) {
+      const reading =
+        f.t.range.kind === 'number'
+          ? `${closed} ${f.t.range.unit}`
+          : formatHomeReading(
+              f.t.range.kind === 'on' ? { kind: 'on', on: false } : { kind: 'open', open: false },
+              locale,
+            );
+      limits = `${reading} (${w.routine.closedOnly})`;
+    }
     return [`c${n + 1}`, f.label, ...(rooms ? [f.room ?? '–'] : []), limits, `${w.current} ${f.t.now}`].join(
       ' · ',
     );
@@ -175,7 +203,7 @@ export function homeRoutinePlan(routine: HomeRoutine, listed: readonly HomeTarge
     }
     const target = listed[Number(s.control.slice(1)) - 1];
     if (!target) return null;
-    if (target.range.kind === 'open' && s.value !== false) {
+    if (homeRuleWouldOpen(target, s.value)) {
       missing.add('open');
       continue;
     }
