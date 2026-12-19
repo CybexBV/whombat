@@ -32,6 +32,7 @@ import { clientTree } from '../i18n/catalog';
 import { ASSISTANT_HOST_WORDS } from '../i18n/messages/assistantHost';
 import { ACCOUNT_SITE_URL, ADD_PAGE_PATH, DOWNLOAD_URL } from '../managed/home';
 import { sinceText } from '../managed/updates';
+import { homeWebOrigin } from './homeWebHandoff';
 import { fillWords } from './words';
 
 export type {
@@ -248,7 +249,7 @@ export interface HomeAssistantHostApproval {
 }
 
 export function homeAssistantHostApproval(
-  status: Pick<AssistantHostStatus, 'internet' | 'downloads' | 'state'>,
+  status: Pick<AssistantHostStatus, 'internet' | 'downloads' | 'state' | 'installerFile'>,
   purpose: AssistantHostPurpose,
   o: HomeViewOptions = {},
 ): HomeAssistantHostApproval {
@@ -266,7 +267,14 @@ export function homeAssistantHostApproval(
       w.downloads[downloads],
       a.install.provider,
     ],
-    usb: { title: a.usb.title, line: a.usb.line, link: a.usb.link, href: DOWNLOAD_URL },
+    usb: {
+      title: a.usb.title,
+      line: a.usb.line,
+      link: status.installerFile ?? a.usb.link,
+      href: status.installerFile
+        ? `https://downloads.whombat.com/${encodeURIComponent(status.installerFile)}`
+        : DOWNLOAD_URL,
+    },
   };
 }
 
@@ -389,13 +397,7 @@ export interface HomeAssistantHostLinks {
 
 /** The pages on `origin` (the website the app opens; the account site when none is set). */
 export function homeAssistantHostLinks(origin?: string | null): HomeAssistantHostLinks {
-  let base = ACCOUNT_SITE_URL;
-  try {
-    const url = origin ? new URL(origin) : null;
-    if (url && (url.protocol === 'https:' || url.hostname === 'localhost')) base = url.origin;
-  } catch {
-    base = ACCOUNT_SITE_URL;
-  }
+  const base = homeWebOrigin(origin) ?? ACCOUNT_SITE_URL;
   return {
     add: `${base}${ADD_PAGE_PATH}`,
     backups: `${base}/settings?tab=backups`,

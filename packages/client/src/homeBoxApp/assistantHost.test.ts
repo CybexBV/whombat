@@ -159,6 +159,14 @@ describe('approving a step', () => {
       W.downloads.link,
       W.approve.install.provider,
     ]);
+    const file = 'whombat-installer-v0.20.iso';
+    expect(
+      homeAssistantHostApproval({ ...fakeAssistantHostStatus('available'), installerFile: file }, 'install')
+        .usb,
+    ).toMatchObject({
+      link: file,
+      href: `https://downloads.whombat.com/${file}`,
+    });
     expect(approval.usb?.href).toBe('https://whombat.com/download');
     expect(homeAssistantHostApproval(fakeAssistantHostStatus('running'), 'disable').usb).toBeNull();
   });
@@ -223,6 +231,8 @@ describe('once it runs, and moving it later', () => {
       download: 'https://whombat.com/download',
       site: 'app.whombat.com',
     });
+    for (const invalid of ['ftp://localhost', 'https://any@other.example', 'https://example.org/redirect'])
+      expect(homeAssistantHostLinks(invalid).add).toBe('https://app.whombat.com/add');
     expect(homeAssistantHostLinks('http://192.0.2.4:5180').add).toBe('https://app.whombat.com/add');
     expect(homeAssistantHostLinks('http://localhost:5180').backups).toBe(
       'http://localhost:5180/settings?tab=backups',
