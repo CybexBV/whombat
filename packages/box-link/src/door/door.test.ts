@@ -10,7 +10,9 @@ import { BOX_ASSET_LINKS } from '@whombat/protocol/own-address';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { silentBoxLinkLogger } from '../types';
 import {
+  CLOSED_DOOR_REDIRECT_URL,
   DirectGuard,
+  DOOR_CACHE_NONE,
   DOOR_LIMITS,
   DoorTlsTerminator,
   doorHostAllowed,
@@ -22,6 +24,7 @@ import {
   peerKey,
   plainAddress,
   ROBOTS_TXT,
+  sendClosedDoorResponse,
 } from './index';
 
 function generateSelfSigned(host: string): { keyPem: string; certPem: string } {
@@ -202,6 +205,71 @@ describe('ownAddressRoutes and doorHostAllowed', () => {
     expect(doorHostAllowed({ headers: { host: 'home.whombat.app:443' } }, 'home.whombat.app')).toBe(true);
     expect(doorHostAllowed({ headers: { ':authority': 'home.whombat.app' } }, 'home.whombat.app')).toBe(true);
     expect(doorHostAllowed({ headers: { host: 'other.whombat.app' } }, 'home.whombat.app')).toBe(false);
+  });
+
+  it('redirects GET and HEAD on a closed door to app.whombat.com, refuses other methods and /v1/direct', () => {
+    const call = (method: string, path: string, redirectTo?: string) => {
+      let status = 0;
+      let headers: Record<string, string> = {};
+      let body: string | undefined;
+      const res = {
+        writeHead(code: number, h: Record<string, string>) {
+          status = code;
+          headers = h;
+        },
+        end(data?: string) {
+          body = data;
+        },
+      } as unknown as ServerResponse;
+      sendClosedDoorResponse({ method }, res, path, redirectTo ? { redirectTo } : {});
+      return { status, headers, body };
+    };
+
+    for (const path of ['/', '/c/abcdef', '/robots.txt', '/.well-known/assetlinks.json']) {
+      for (const method of ['GET', 'HEAD']) {
+        const out = call(method, path);
+        expect(out.status).toBe(302);
+        expect(out.headers.location).toBe(CLOSED_DOOR_REDIRECT_URL);
+        expect(out.headers['cache-control']).toBe(DOOR_CACHE_NONE);
+        expect(out.headers['content-length']).toBe('0');
+        expect(out.body).toBeUndefined();
+      }
+    }
+    expect(call('GET', '/', 'https://app.example.com/').headers.location).toBe('https://app.example.com/');
+
+    for (const method of ['POST', 'PUT', 'DELETE', 'OPTIONS']) {
+      const out = call(method, '/');
+      expect(out.status).toBe(405);
+      expect(out.headers.allow).toBe('GET, HEAD');
+      expect(out.headers['cache-control']).toBe(DOOR_CACHE_NONE);
+    }
+
+    for (const method of ['GET', 'HEAD', 'OPTIONS', 'POST']) {
+      const out = call(method, '/v1/direct');
+      expect(out.status).toBe(403);
+      expect(out.headers['access-control-allow-origin']).toBeUndefined();
+      expect(out.headers['cache-control']).toBe(DOOR_CACHE_NONE);
+      if (method === 'HEAD') expect(out.body).toBeUndefined();
+      else expect(out.body).toBeTruthy();
+    }
+  });
+
+  it('wires optional closed and redirectTo on ownAddressDoor without changing default callers', () => {
+    const plain = ownAddressDoor({ webHosts: () => [], contextFor: () => null });
+    expect(plain.closed).toBeUndefined();
+    expect(plain.redirectTo).toBeUndefined();
+
+    let isClosed = false;
+    const toggleable = ownAddressDoor({
+      webHosts: () => [],
+      contextFor: () => null,
+      closed: () => isClosed,
+      redirectTo: 'https://app.example.com/',
+    });
+    expect(toggleable.closed?.()).toBe(false);
+    isClosed = true;
+    expect(toggleable.closed?.()).toBe(true);
+    expect(toggleable.redirectTo).toBe('https://app.example.com/');
   });
 });
 

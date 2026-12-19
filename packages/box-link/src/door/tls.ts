@@ -27,6 +27,14 @@ export interface DirectDoor {
   routes?(req: IncomingMessage, res: ServerResponse, path: string): boolean;
   /** The page's Content-Security-Policy as a header, in place of the listener's own. */
   policy: string;
+  /**
+   * Whether the owner closed this address (absent: open). Closed, the door still ends TLS for its hosts so plain HTTP
+   * requests get a temporary redirect to `redirectTo` (default `CLOSED_DOOR_REDIRECT_URL`), while `/v1/direct` and
+   * WebSocket upgrades are refused. Open streams are unaffected.
+   */
+  closed?(): boolean;
+  /** Where a closed address redirects browsers (default `CLOSED_DOOR_REDIRECT_URL`). */
+  redirectTo?: string;
 }
 
 /** The own address's HTTP/2 limits. */

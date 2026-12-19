@@ -1,5 +1,6 @@
 export { DOOR_BUDGETS, OwnAddressDoor, type OwnAddressDoorOptions } from './door';
 export {
+  CLOSED_DOOR_REDIRECT_URL,
   DOOR_CACHE_NONE,
   DOOR_SECURITY_HEADERS,
   doorHostAllowed,
@@ -7,6 +8,7 @@ export {
   ownAddressDoor,
   ownAddressRoutes,
   ROBOTS_TXT,
+  sendClosedDoorResponse,
   sendDoorText,
 } from './http';
 export {
