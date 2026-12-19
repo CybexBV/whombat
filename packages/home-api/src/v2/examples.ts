@@ -19,6 +19,7 @@ import {
 } from '../examples.js';
 import { ALARM_CALL_EXAMPLES, ALARM_REFUSED } from './alarm-examples.js';
 import { APP_SENSOR_CALL_EXAMPLES, APP_SENSOR_REFUSED } from './app-sensors-examples.js';
+import { ASSISTANT_HOST_CALL_EXAMPLES, ASSISTANT_HOST_REFUSED } from './assistant-host-examples.js';
 import type { HomeCallName } from './calls.js';
 import { CAMERA_LIVE_CALL_EXAMPLES, CAMERA_LIVE_REFUSED } from './camera-live-examples.js';
 import { CAMERA_CALL_EXAMPLES, CAMERAS_REFUSED } from './cameras-examples.js';
@@ -97,6 +98,7 @@ export {
   APP_SENSOR_REFS,
   APP_SENSOR_REFUSED,
 } from './app-sensors-examples.js';
+export * from './assistant-host-examples.js';
 export * from './camera-live-examples.js';
 export {
   CAMERA_CALL_EXAMPLES,
@@ -813,6 +815,7 @@ export const CALL_EXAMPLES = {
   ...EQUIPMENT_CALL_EXAMPLES,
   ...DASHBOARD_PLANNER_CALL_EXAMPLES,
   ...ONLINE_SIGN_IN_CALL_EXAMPLES,
+  ...ASSISTANT_HOST_CALL_EXAMPLES,
   'migration.clearImport': {
     input: {},
     output: {
@@ -1426,6 +1429,7 @@ export const REFUSED = [
   ...EQUIPMENT_REVIEW_REFUSED,
   ...DASHBOARD_PLANNER_REFUSED,
   ...ONLINE_SIGN_IN_REFUSED,
+  ...ASSISTANT_HOST_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

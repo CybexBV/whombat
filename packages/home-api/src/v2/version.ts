@@ -244,5 +244,13 @@ export {
  * so the app can show Home's review. Pages say whether Home's clock is trusted (`clock`), and a device that can't
  * report back ends `no_feedback`. Group actions and scenes leave a held target as it is. An older app still reads
  * `policy` (`pilot`), hears `held` as `unsupported_version` and sends nothing past a hold.
+ *
+ * 2.47 is the Whombat assistant on the Home box itself (`assistant-host.ts`: `assistant.host`). The owner reads how it
+ * stands on this host (`unknown`, `unsupported` with the hardware's reasons, `available`, `installing`, `running`,
+ * `stopped`, `failed`, `disabled`), whether it uses the internet from the box and whether the box may download updates
+ * through its own Link and directly. On the home network, in their own app session, the owner approves one step
+ * (install, start, stop or disable) at the revision seen, an install with the disclosure shown; the answer is a short
+ * numeric code, once, which they type at the box's own console before it ends. Nothing installs or runs by the call
+ * itself, and nothing in it carries a code, a claim secret or a person's data. Below 2.47 the call is unknown.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 46 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 47 };
