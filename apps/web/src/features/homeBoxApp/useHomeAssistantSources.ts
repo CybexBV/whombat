@@ -49,7 +49,7 @@ export function useHomeAssistantSources(hub: HomeBoxHub, enabled = true) {
     ];
   };
   const hold = () => {
-    if (local && me?.isError) void me.refetch();
+    if (local && me) void me.refetch();
     else hub.holdWhombats();
   };
   return { local, sources, subscribe, hold, known: () => !!local || !hub.haLooking() };

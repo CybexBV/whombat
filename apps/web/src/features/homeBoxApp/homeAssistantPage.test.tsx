@@ -257,10 +257,11 @@ describe('a home’s assistant page', () => {
     await shown(`${row}[data-availability="not_owner"]`);
     expect(office.calls).toHaveLength(count);
     expect(screen.queryByRole('button', { name: /Use Dusty/ })).toBeNull();
-    act(() => {
-      services.queryClient.setQueryData(key, me);
-      services.session.close();
-    });
+    // Look again checks the live account even after a successful read of an earlier role.
+    await userEvent.setup().click(screen.getAllByRole('button', { name: w.look })[0] as HTMLElement);
+    await shown(`${row}[data-availability="ready"]`);
+    expect(office.calls.length).toBeGreaterThan(count);
+    act(() => services.session.close());
     await shown(`${row}[data-availability="unreachable"]`);
     expect(document.querySelectorAll('[data-home-assistant-whombat]')).toHaveLength(1);
     expect(hub.holdWhombats).not.toHaveBeenCalled();
