@@ -18,7 +18,7 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       installing: 'Setting up',
       running: 'Running',
       stopped: 'Stopped',
-      failed: 'Didn’t work',
+      failed: 'Didn’t finish',
       disabled: 'Kept off',
     },
     state: {
@@ -47,8 +47,8 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
         line: 'It’s installed and stopped. Everything of it stays where it is.',
       },
       failed: {
-        title: 'The assistant didn’t work',
-        line: 'Home and your devices are fine. You can try again or keep it off.',
+        title: 'The assistant’s setup didn’t finish',
+        line: 'Home and your devices are fine. You can try again, or clear the unfinished setup.',
       },
       disabled: {
         title: 'The assistant is kept off',
@@ -66,7 +66,7 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       download: 'The download didn’t finish.',
       verification: 'What came didn’t match the genuine Whombat installer, so Home didn’t use it.',
       storage: 'There wasn’t enough room to keep it.',
-      start: 'It was installed but didn’t start.',
+      start: 'It was copied to this machine but didn’t start, so the setup didn’t finish.',
       other: 'Something else went wrong.',
     },
     internet: {
@@ -89,6 +89,7 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       start: 'start the assistant',
       stop: 'stop the assistant',
       disable: 'keep the assistant off',
+      discard: 'clear the unfinished setup',
     },
     act: {
       install: 'Set up the assistant',
@@ -97,6 +98,7 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       start: 'Start',
       stop: 'Stop',
       disable: 'Keep it off',
+      discard: 'Clear unfinished setup',
       check: 'Check again',
       checking: 'Checking…',
       code: 'Get a code',
@@ -112,10 +114,13 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
         start: 'Start the assistant',
         stop: 'Stop the assistant',
         disable: 'Keep the assistant off',
+        discard: 'Clear the unfinished setup',
       },
       lead: 'You approve here, then type a short code at the Home machine. Nothing happens until you do.',
       install: {
         own: 'Home sets up the standard Whombat in its own space on this machine, with its own storage, updates and backups.',
+        again:
+          'Trying again first clears what the unfinished setup left on this machine, if anything. Home and a Whombat that finished setting up are never touched.',
         home: 'Home keeps running. Your devices, rooms and routines stay as they are.',
         provider: 'No AI provider is included. Once it runs, you sign in with your own provider account.',
       },
@@ -123,6 +128,15 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       stop: 'The assistant stops. Home and everything of the assistant stay as they are.',
       disable:
         'The assistant stops and stays off, also after a restart. Its storage and backups stay as they are.',
+      discard: {
+        what: 'Home clears what the unfinished first setup left on this machine: the assistant’s disk, if one was made, and the error.',
+        never:
+          'It never touches Home or a Whombat that finished setting up. Your devices, rooms and routines stay as they are.',
+        console: 'At the machine, the console asks once more: press Y before you type the code.',
+        after: 'Afterwards you can set up the assistant on this machine again from the start.',
+        usb: 'If a USB stick is in the machine for the setup, you can take it out once the console says it’s done.',
+        final: 'This can’t be undone.',
+      },
       usb: {
         title: 'No internet here?',
         line: 'Download the Whombat installer on another computer, copy the file to the top level of a USB stick and insert it when the screen asks. Never boot from the stick. Home checks it’s the genuine installer before it uses it.',
@@ -135,7 +149,11 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       consoleKeys:
         'Ctrl+Alt+F1 goes back to Home’s own screen. Ctrl+Alt+F2 shows the Whombat’s screen once it runs.',
       type: 'Type the code and press Enter.',
+      typeDiscard:
+        'Choose “Clear the unfinished installation” and press Enter, then press Y to confirm. Type the code and press Enter.',
       after: 'When the console says it’s done, press Ctrl+Alt+F1 and come back here.',
+      afterDiscard:
+        'When the console says it’s done, the unfinished setup is gone and a USB stick can come out. Press Ctrl+Alt+F1 and come back here.',
       spelled: 'Code: {digits}',
       ends: 'Ends in {left}',
       tries: 'Tries at the machine: {attempts}',
@@ -200,7 +218,7 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       installing: 'Bezig met instellen',
       running: 'Draait',
       stopped: 'Gestopt',
-      failed: 'Werkte niet',
+      failed: 'Niet afgerond',
       disabled: 'Blijft uit',
     },
     state: {
@@ -229,8 +247,8 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
         line: 'Hij is geïnstalleerd en gestopt. Alles van hem blijft waar het is.',
       },
       failed: {
-        title: 'De assistent werkte niet',
-        line: 'Home en je apparaten zijn in orde. Je kunt het opnieuw proberen of hem uit laten.',
+        title: 'Het instellen van de assistent is niet afgerond',
+        line: 'Home en je apparaten zijn in orde. Je kunt het opnieuw proberen of de onafgemaakte installatie wissen.',
       },
       disabled: {
         title: 'De assistent blijft uit',
@@ -249,7 +267,7 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       verification:
         'Wat binnenkwam was niet het echte Whombat-installatieprogramma, dus Home heeft het niet gebruikt.',
       storage: 'Er was niet genoeg ruimte om het te bewaren.',
-      start: 'Hij is geïnstalleerd maar startte niet.',
+      start: 'Hij is op deze machine gezet maar startte niet, dus het instellen is niet afgerond.',
       other: 'Er ging iets anders mis.',
     },
     internet: {
@@ -272,6 +290,7 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       start: 'de assistent te starten',
       stop: 'de assistent te stoppen',
       disable: 'de assistent uit te laten',
+      discard: 'de onafgemaakte installatie te wissen',
     },
     act: {
       install: 'Assistent instellen',
@@ -280,6 +299,7 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       start: 'Starten',
       stop: 'Stoppen',
       disable: 'Uit laten',
+      discard: 'Onafgemaakte installatie wissen',
       check: 'Opnieuw controleren',
       checking: 'Controleren…',
       code: 'Code vragen',
@@ -295,10 +315,13 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
         start: 'Assistent starten',
         stop: 'Assistent stoppen',
         disable: 'Assistent uit laten',
+        discard: 'Onafgemaakte installatie wissen',
       },
       lead: 'Je keurt het hier goed en typt daarna een korte code bij de Home-machine. Er gebeurt niets tot je dat doet.',
       install: {
         own: 'Home zet de gewone Whombat in een eigen ruimte op deze machine, met eigen opslag, updates en back-ups.',
+        again:
+          'Opnieuw proberen wist eerst wat de onafgemaakte installatie op deze machine achterliet, als er iets is. Home en een Whombat die klaar is met instellen worden nooit aangeraakt.',
         home: 'Home blijft draaien. Je apparaten, kamers en routines blijven zoals ze zijn.',
         provider:
           'Er zit geen AI-aanbieder bij. Als hij draait, log je in met je eigen account bij een aanbieder.',
@@ -307,6 +330,15 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       stop: 'De assistent stopt. Home en alles van de assistent blijven zoals ze zijn.',
       disable:
         'De assistent stopt en blijft uit, ook na een herstart. Zijn opslag en back-ups blijven zoals ze zijn.',
+      discard: {
+        what: 'Home wist wat de onafgemaakte eerste installatie op deze machine achterliet: de schijf van de assistent, als die er al was, en de foutmelding.',
+        never:
+          'Home zelf en een Whombat die klaar is met instellen worden nooit aangeraakt. Je apparaten, kamers en routines blijven zoals ze zijn.',
+        console: 'Bij de machine vraagt de console het nog een keer: druk op J voordat je de code typt.',
+        after: 'Daarna kun je de assistent op deze machine opnieuw vanaf het begin instellen.',
+        usb: 'Zit er een USB-stick in de machine voor de installatie? Die kun je eruit halen zodra de console zegt dat het klaar is.',
+        final: 'Dit kan niet ongedaan worden gemaakt.',
+      },
       usb: {
         title: 'Hier geen internet?',
         line: 'Download het Whombat-installatieprogramma op een andere computer, zet het bestand op een USB-stick buiten de mappen en steek die in de machine als het scherm daarom vraagt. Start nooit op vanaf de stick. Home controleert of het het echte installatieprogramma is voordat het hem gebruikt.',
@@ -319,7 +351,11 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       consoleKeys:
         'Ctrl+Alt+F1 gaat terug naar het scherm van Home. Ctrl+Alt+F2 toont het scherm van de Whombat zodra hij draait.',
       type: 'Typ de code en druk op Enter.',
+      typeDiscard:
+        'Kies “Onafgemaakte installatie wissen” en druk op Enter, daarna op J om te bevestigen. Typ de code en druk op Enter.',
       after: 'Als de console zegt dat het klaar is, druk je op Ctrl+Alt+F1 en kom je hier terug.',
+      afterDiscard:
+        'Als de console zegt dat het klaar is, is de onafgemaakte installatie weg en mag een USB-stick eruit. Druk op Ctrl+Alt+F1 en kom hier terug.',
       spelled: 'Code: {digits}',
       ends: 'Verloopt over {left}',
       tries: 'Pogingen bij de machine: {attempts}',

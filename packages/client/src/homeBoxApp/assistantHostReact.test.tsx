@@ -114,6 +114,22 @@ describe('a code', () => {
     expect(box.calls.length).toBe(2);
   });
 
+  it('clears a first setup that didn’t finish with its own approval, and never keeps it off', async () => {
+    const box = createFakeAssistantHost({
+      status: fakeAssistantHostStatus('failed', { failure: 'storage' }),
+    });
+    const { result } = await read(box);
+    expect(result.current.mayApprove('discard')).toBe(true);
+    expect(result.current.mayApprove('disable')).toBe(false);
+    const seen = result.current.status?.revision ?? null;
+    await act(() => result.current.authorize('disable', seen));
+    expect(approvals(box)).toEqual([]);
+    await act(() => result.current.authorize('discard', seen));
+    expect(approvals(box)).toEqual([{ action: 'authorize', purpose: 'discard', revision: seen }]);
+    const step = result.current.step;
+    expect(step.step === 'code' && step.code.purpose).toBe('discard');
+  });
+
   it('goes when it runs out, and nothing is asked again', async () => {
     const box = createFakeAssistantHost({ status: fakeAssistantHostStatus('running') });
     const { result } = await read(box);

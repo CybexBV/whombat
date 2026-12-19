@@ -158,6 +158,33 @@ describe.each<Theme>(['light', 'dark'])('the assistant on the Home machine, %s',
     await screen.unmount();
   });
 
+  it('clears a first setup that didn’t finish only after saying it can’t be undone, with its own code', async () => {
+    const box = createFakeAssistantHost({
+      status: fakeAssistantHostStatus('failed', { failure: 'storage' }),
+    });
+    const screen = await renderOnPhone(page(theme, box));
+    await until(screen, () => hasId(screen, 'assistant-host-state-failed'));
+    expect(button(screen, W.act.disable)).toBeUndefined();
+    expect(hasId(screen, 'assistant-host-move')).toBe(false);
+    await press(screen, W.act.discard);
+    await until(screen, () => hasId(screen, 'assistant-host-approve-discard'));
+    expect(screen.texts()).toContain(W.approve.discard.what);
+    expect(screen.texts()).toContain(W.approve.discard.never);
+    expect(screen.texts()).toContain(W.approve.discard.final);
+    expect(hasId(screen, 'assistant-host-final')).toBe(true);
+    expect(hasId(screen, 'assistant-host-usb')).toBe(false);
+    expect(box.calls.filter((c) => c.action === 'authorize')).toEqual([]);
+
+    await press(screen, W.act.code);
+    await until(screen, () => hasId(screen, 'assistant-host-code'));
+    expect(box.calls.filter((c) => c.action === 'authorize')).toEqual([
+      { action: 'authorize', purpose: 'discard', revision: box.status().revision },
+    ]);
+    expect(screen.texts()).toContain(W.code.typeDiscard);
+    expect(screen.texts()).toContain(W.code.afterDiscard);
+    await screen.unmount();
+  });
+
   it('approves nothing away from home, and shows a member nothing', async () => {
     const away = createFakeAssistantHost({ status: fakeAssistantHostStatus('available'), route: 'own_link' });
     const screen = await renderOnPhone(page(theme, away));

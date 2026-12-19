@@ -16,6 +16,7 @@ import {
   homeAssistantHostApproval,
   homeAssistantHostAuthorizeInput,
   homeAssistantHostCode,
+  homeAssistantHostConsoleSteps,
   homeAssistantHostGroups,
   homeAssistantHostLeft,
   homeAssistantHostLinks,
@@ -69,7 +70,11 @@ describe('the status as words', () => {
       ['start', W.act.start, true],
       ['disable', W.act.disable, false],
     ]);
-    expect(at('failed')[0]).toEqual(['install', W.act.installAgain, true]);
+    // A first setup that didn't finish is tried again or cleared, never kept off: there is nothing finished to keep.
+    expect(at('failed')).toEqual([
+      ['install', W.act.installAgain, true],
+      ['discard', W.act.discard, false],
+    ]);
     // Kept off: it starts again from the disk it has, without installing again.
     expect(at('disabled')).toEqual([['start', W.act.switchOn, true]]);
     expect(at('unknown')).toEqual([]);
@@ -97,6 +102,10 @@ describe('the status as words', () => {
     expect(failed.downloads).toBe('none');
     expect(failed.downloadsLine).toBe(W.downloads.none);
     expect(failed.installed).toBe(false);
+    // Not even when its first start failed: an unfinished setup is never moved.
+    expect(homeAssistantHostView(fakeAssistantHostStatus('failed', { failure: 'start' }), o).installed).toBe(
+      false,
+    );
 
     const available = homeAssistantHostView(
       fakeAssistantHostStatus('available', { downloads: { ownLink: false, direct: true } }),
@@ -169,6 +178,63 @@ describe('approving a step', () => {
     });
     expect(approval.usb?.href).toBe('https://whombat.com/download');
     expect(homeAssistantHostApproval(fakeAssistantHostStatus('running'), 'disable').usb).toBeNull();
+  });
+
+  it('clears an unfinished setup only after saying what it erases, what it never touches and that it can’t be undone', () => {
+    const failed = fakeAssistantHostStatus('failed', { failure: 'storage' });
+    expect(homeAssistantHostAuthorizeInput(failed, 'discard')).toEqual({
+      action: 'authorize',
+      purpose: 'discard',
+      revision: failed.revision,
+    });
+    expect(homeAssistantHostAuthorizeInput(failed, 'disable')).toBeNull();
+    for (const state of ['available', 'running', 'stopped', 'disabled'] as const)
+      expect(homeAssistantHostAuthorizeInput(fakeAssistantHostStatus(state), 'discard')).toBeNull();
+
+    const clear = homeAssistantHostApproval(failed, 'discard', { locale: 'en' });
+    expect(clear.title).toBe(W.approve.title.discard);
+    expect(clear.facts).toEqual([
+      W.approve.discard.what,
+      W.approve.discard.never,
+      W.approve.discard.console,
+      W.approve.discard.after,
+      W.approve.discard.usb,
+    ]);
+    expect(clear.facts[0]).toContain('if one was made');
+    expect(clear.final).toBe('This can’t be undone.');
+    expect(clear.usb).toBeNull();
+    const nl = homeAssistantHostApproval(failed, 'discard', { locale: 'nl' });
+    expect(nl.final).toBe(NL.approve.discard.final);
+    expect(nl.facts).toContain(NL.approve.discard.console);
+    // No other step says it can't be undone.
+    for (const purpose of ['install', 'start', 'stop', 'disable'] as const)
+      expect(homeAssistantHostApproval(fakeAssistantHostStatus('running'), purpose).final).toBeNull();
+
+    // Trying again says it clears only what the unfinished setup left; a first install says nothing of clearing.
+    expect(homeAssistantHostApproval(failed, 'install', { locale: 'en' }).facts).toContain(
+      W.approve.install.again,
+    );
+    expect(
+      homeAssistantHostApproval(fakeAssistantHostStatus('available'), 'install', { locale: 'en' }).facts,
+    ).not.toContain(W.approve.install.again);
+
+    // At the machine: the console's own step, its Y before the code, and the USB stick out once it is done.
+    const keys = homeAssistantHostConsoleSteps({ locale: 'en' }, 'discard');
+    expect(keys.type).toContain('“Clear the unfinished installation”');
+    expect(keys.type).toContain('press Y');
+    expect(keys.after).toContain('USB stick');
+    expect(homeAssistantHostConsoleSteps({ locale: 'nl' }, 'discard').type).toContain('op J');
+    expect(homeAssistantHostConsoleSteps({ locale: 'en' }, 'install')).toEqual(
+      homeAssistantHostConsoleSteps({ locale: 'en' }),
+    );
+    expect(homeAssistantHostConsoleSteps({ locale: 'en' }).type).toBe(W.code.type);
+
+    const waiting = homeAssistantHostView(
+      { ...failed, pending: { purpose: 'discard', expires: '2026-12-19T10:04:00Z' } },
+      { locale: 'en', now: new Date(NOW), timeZone: 'UTC' },
+    );
+    expect(waiting.pending?.text).toContain(W.steps.discard);
+    expect(homeAssistantHostMayMoveOff(failed, { backup: true, key: true })).toBe(false);
   });
 
   it('shows a code only for the approval sent, and never for longer than the contract allows', () => {
@@ -264,6 +330,8 @@ describe('once it runs, and moving it later', () => {
     expect(NL.title).not.toBe(W.title);
     expect(NL.code.console).toContain('Ctrl+Alt+F3');
     expect(NL.setup.provider).not.toBe(W.setup.provider);
+    expect(NL.act.discard).not.toBe(W.act.discard);
+    expect(NL.approve.discard.what).not.toBe(W.approve.discard.what);
     expect(homeAssistantHostSetup(homeAssistantHostLinks(null), { locale: 'nl' }).steps[1]?.text).toContain(
       'app.whombat.com',
     );

@@ -1,7 +1,8 @@
 /**
  * A Whombat assistant on the Home machine itself, on the home's assistant page on the phone (Home API 2.47,
  * `assistant.host`): how it stands, why the machine can't run it, and the owner's approval of one step (set it up,
- * start, stop, keep it off), answered with a short code they type at the machine's console. Once it runs, the page walks
+ * start, stop, keep it off, or clear a first setup that didn't finish), answered with a short code they type at the
+ * machine's console. Clearing says what it erases, what it never touches and that it can't be undone before the code. Once it runs, the page walks
  * through an ordinary Whombat's setup on the account site; once it is installed, how to move it to a Whombat of its own
  * later with Whombat's own whole backup and Bring back.
  *
@@ -48,6 +49,7 @@ import {
   House,
   KeyRound,
   ShieldCheck,
+  TriangleAlert,
   Usb,
   WifiOff,
 } from '../ui/icons';
@@ -186,7 +188,7 @@ function Approval({
   const code = step.step === 'code' && step.code.purpose === purpose ? step.code : null;
   const asking = step.step === 'asking';
   const approval = status ? homeAssistantHostApproval(status, purpose, o) : null;
-  const keys = homeAssistantHostConsoleSteps(o);
+  const keys = homeAssistantHostConsoleSteps(o, purpose);
   // Closing while a code shows puts it away; an approval on its way finishes first.
   const close = () => {
     if (asking) return;
@@ -251,6 +253,11 @@ function Approval({
             {approval?.lead ?? ''}
           </Text>
           <Facts items={approval?.facts ?? []} testID="assistant-host-facts" />
+          {approval?.final ? (
+            <Note icon={TriangleAlert} tone="warn" testID="assistant-host-final">
+              {approval.final}
+            </Note>
+          ) : null}
           {approval?.usb ? (
             <View
               style={{

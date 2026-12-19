@@ -6,7 +6,9 @@
  *
  * Only the owner sees any of it, from 2.47; they approve a step only on the home network. The page offers exactly the
  * steps the Home box's status offers, in its order, so a state that later offers another step (`start` after `disable`)
- * needs no new app. A code is shown only when it answers the approval sent, for that step at the revision the owner saw
+ * needs no new app. A first setup that didn't finish offers trying again or clearing it (`discard`): clearing erases
+ * only that unfinished setup, with its disk if one was made, never Home or a Whombat that finished, and the page says
+ * so, and that it can't be undone, before the owner asks for its code. A code is shown only when it answers the approval sent, for that step at the revision the owner saw
  * (`assistantHostAnswers`), and never for longer than the contract allows from when it came, so a Home box's clock that
  * runs wrong can't keep it up. The code is never put in a link, a cache, storage or a log.
  */
@@ -128,6 +130,8 @@ export function homeAssistantHostActionLabel(
       return w.stop;
     case 'disable':
       return w.disable;
+    case 'discard':
+      return w.discard;
   }
 }
 
@@ -164,7 +168,10 @@ export interface HomeAssistantHostView {
   /** “Checked 10:02”; null when the machine never reported. */
   reported: string | null;
   actions: HomeAssistantHostAction[];
-  /** Whether the assistant exists on this machine, so moving it elsewhere is worth explaining. */
+  /**
+   * Whether a finished assistant exists on this machine, so moving it elsewhere is worth explaining. Never for a first
+   * setup that didn't finish: that is tried again or cleared, not moved.
+   */
   installed: boolean;
 }
 
@@ -211,11 +218,7 @@ export function homeAssistantHostView(
     pending,
     reported: status.reported ? fill(w.reported, { time: whenText(status.reported, o) }) : null,
     actions: homeAssistantHostActions(status, o),
-    installed:
-      status.state === 'running' ||
-      status.state === 'stopped' ||
-      status.state === 'disabled' ||
-      (status.state === 'failed' && status.failure === 'start'),
+    installed: status.state === 'running' || status.state === 'stopped' || status.state === 'disabled',
   };
 }
 
@@ -244,6 +247,8 @@ export interface HomeAssistantHostApproval {
   lead: string;
   /** What the step does, one fact a line; an install's are the disclosure the code is asked under. */
   facts: string[];
+  /** That the step can't be undone, said apart from the facts: only for clearing an unfinished setup. */
+  final: string | null;
   /** Where the installer can come from without the internet: only for an install. */
   usb: { title: string; line: string; link: string; href: string } | null;
 }
@@ -255,18 +260,32 @@ export function homeAssistantHostApproval(
 ): HomeAssistantHostApproval {
   const w = words(o);
   const a = w.approve;
-  if (purpose !== 'install') return { title: a.title[purpose], lead: a.lead, facts: [a[purpose]], usb: null };
+  if (purpose === 'discard') {
+    const d = a.discard;
+    return {
+      title: a.title.discard,
+      lead: a.lead,
+      facts: [d.what, d.never, d.console, d.after, d.usb],
+      final: d.final,
+      usb: null,
+    };
+  }
+  if (purpose !== 'install')
+    return { title: a.title[purpose], lead: a.lead, facts: [a[purpose]], final: null, usb: null };
   const downloads = homeAssistantHostDownloads(status);
   return {
     title: a.title.install,
     lead: a.lead,
     facts: [
       a.install.own,
+      // Trying a failed first setup again clears what it left first, if anything; never more.
+      ...(status.state === 'failed' ? [a.install.again] : []),
       a.install.home,
       status.internet ? w.internet.yes : w.internet.no,
       w.downloads[downloads],
       a.install.provider,
     ],
+    final: null,
     usb: {
       title: a.usb.title,
       line: a.usb.line,
@@ -324,15 +343,27 @@ export function homeAssistantHostSpelled(code: string, o: HomeViewOptions = {}):
   return fill(words(o).code.spelled, { digits: [...code].join(' ') });
 }
 
-/** What the code's panel says, in order: where to type it, and what comes after. */
-export function homeAssistantHostConsoleSteps(o: HomeViewOptions = {}): {
+/**
+ * What the code's panel says, in order: where to type it, and what comes after. Clearing an unfinished setup names its
+ * step on the console and the Y it asks for before the code, and that a USB stick may come out once it is done.
+ */
+export function homeAssistantHostConsoleSteps(
+  o: HomeViewOptions = {},
+  purpose?: AssistantHostPurpose,
+): {
   console: string;
   keys: string;
   type: string;
   after: string;
 } {
   const w = words(o).code;
-  return { console: w.console, keys: w.consoleKeys, type: w.type, after: w.after };
+  const discard = purpose === 'discard';
+  return {
+    console: w.console,
+    keys: w.consoleKeys,
+    type: discard ? w.typeDiscard : w.type,
+    after: discard ? w.afterDiscard : w.after,
+  };
 }
 
 /** How an approval came out, for what the page says. */

@@ -122,6 +122,43 @@ describe('setting it up, at home', () => {
   });
 });
 
+describe('a first setup that didn’t finish', () => {
+  it('offers trying again or clearing it, says what clearing erases and that it can’t be undone, then asks its own code', async () => {
+    const box = createFakeAssistantHost({
+      status: fakeAssistantHostStatus('failed', { failure: 'storage' }),
+    });
+    show(box);
+    await found('[data-assistant-host-state="failed"]');
+    expect(screen.getByText(W.state.failed.title)).toBeTruthy();
+    expect(screen.getByRole('button', { name: W.act.installAgain })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: W.act.disable })).toBeNull();
+    // Nothing finished to move.
+    expect(document.querySelector('[data-household-card="assistant-host-move"]')).toBeNull();
+
+    fireEvent.click(await screen.findByRole('button', { name: W.act.discard }));
+    const dialog = await sheet();
+    expect(within(dialog).getByRole('heading', { name: W.approve.title.discard })).toBeTruthy();
+    for (const fact of [W.approve.discard.what, W.approve.discard.never, W.approve.discard.console])
+      expect(within(dialog).getByText(fact)).toBeTruthy();
+    const final = dialog.querySelector('[data-household-notice="assistant-host-final"]');
+    expect(final?.textContent).toBe(W.approve.discard.final);
+    expect(dialog.querySelector('[data-assistant-host-usb]')).toBeNull();
+    expect(approvals(box)).toEqual([]);
+
+    const get = within(dialog).getByRole('button', { name: W.act.code });
+    await waitFor(() => expect(enabled(get)).toBe(true));
+    fireEvent.click(get);
+    await found('[data-assistant-host-code]');
+    expect(approvals(box)).toEqual([
+      { action: 'authorize', purpose: 'discard', revision: box.status().revision },
+    ]);
+    const panel = await sheet();
+    expect(within(panel).getByText(W.code.typeDiscard)).toBeTruthy();
+    expect(within(panel).getByText(W.code.afterDiscard)).toBeTruthy();
+    expect(within(panel).queryByText(W.code.type)).toBeNull();
+  });
+});
+
 describe('once it runs, and moving it later', () => {
   it('sets it up as any new Whombat on the account site, then picks it for the home', async () => {
     const box = createFakeAssistantHost({ status: fakeAssistantHostStatus('running') });
