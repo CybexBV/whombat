@@ -195,6 +195,12 @@ export const AssistantHostStatus = z
     /** Whether the assistant, set up as the box's operator set it up, uses the internet from the Home box. */
     internet: z.boolean(),
     downloads: AssistantHostDownloads,
+    /** File pinned by this Home image. Never a URL, a path or a caller's choice of installer. */
+    installerFile: z
+      .string()
+      .max(80)
+      .regex(/^whombat-installer-v[0-9]+(?:\.[0-9]+)+\.iso$/)
+      .optional(),
     offers: Offers,
     pending: AssistantHostPending.nullable(),
     /** When the host last reported; null when it didn't. */

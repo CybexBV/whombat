@@ -46,6 +46,13 @@ const BOX = {
 } as const;
 
 describe('Home API 2.47: the assistant on the Home box', () => {
+  it('only accepts a versioned USB installer from the fixed download site', () => {
+    const valid = 'whombat-installer-v0.20.iso';
+    expect(AssistantHostStatus.safeParse({ ...AVAILABLE, installerFile: valid }).success).toBe(true);
+    for (const installerFile of [`https://example.org/${valid}`, `../${valid}`, `${valid}?v=1`, 'latest.iso'])
+      expect(AssistantHostStatus.safeParse({ ...AVAILABLE, installerFile }).success).toBe(false);
+  });
+
   it('is 2.47 and brings one call for it, the owner’s alone, never a screen’s or an assistant’s', () => {
     expect(HOME_ASSISTANT_HOST_MINOR).toBe(47);
     expect(HOME_API.minor).toBeGreaterThanOrEqual(AT);
