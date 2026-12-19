@@ -378,6 +378,23 @@ describe('which boxes each app opens with your passkey', () => {
     expect(done.skipped).toEqual([{ appliance: STUDIO, host: 'studio.whombat.app', kind: 'whombat' }]);
   });
 
+  it('connecting the assistant a person picked opens that one Whombat and nothing else', async () => {
+    const world = boxes({ whombats: [OFFICE, STUDIO], homes: [LINDEN] });
+    const { done } = await signIn({
+      appliances: [OFFICE, STUDIO, LINDEN],
+      homeBoxes: [LINDEN],
+      whombats: [],
+      scope: { app: 'home', integration: [OFFICE], only: [OFFICE] },
+      world,
+    });
+    expect(world.asked.whombat).toEqual([OFFICE]);
+    expect(world.asked.home).toEqual([]);
+    expect(done.outcomes).toMatchObject([{ appliance: OFFICE, kind: 'open' }]);
+    expect(done.skipped?.map((s) => s.appliance)).toEqual([STUDIO, LINDEN]);
+    expect(personalBoxAction('whombat', { app: 'whombat', only: [] }, OFFICE)).toBe('skip');
+    expect(personalBoxAction('homebox', { app: 'home', only: [OFFICE] })).toBe('skip');
+  });
+
   it('a box that took the passkey away refuses, and the others still open', async () => {
     const world = boxes({ whombats: [OFFICE, STUDIO], homes: [], refuses: [STUDIO] });
     const { done } = await signIn({ appliances: [OFFICE, STUDIO], scope: { app: 'whombat' }, world });
