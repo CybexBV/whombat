@@ -43,6 +43,22 @@ If you own a home, the Whombat app can show what needs you there in your Inbox: 
 backup, devices that need a look, or paused control. It’s off until you turn it on. Each check asks for your passkey,
 and your Whombat gets only the home’s name and counts. A tap opens Whombat Home. The Inbox never sends you an alert.
 
+## Help with your home
+
+Your Whombat can help with a home you own or help run. You choose it in Whombat Home, for each home. It must be a
+Whombat you own, with your private Chat. See [Your assistant](home.en.md#your-assistant).
+
+- **What it gets.** A question from Home arrives in your private Chat with exactly what you shared. Your Whombat can’t
+  look into your Home box, watch it live or change anything there. To share more, ask again from Home.
+- **Talking it over.** You can reply in that Chat to say what you want.
+- **Changes.** A suggestion has Review in Home. Home checks it, and only Home makes the change, after you confirm. A new
+  automation saves switched off.
+
+**A Whombat on your Home box.** If your Home box is powerful enough, its owner can add a Whombat to it. Press
+Ctrl+Alt+F2 on that machine for its screen, then claim it and sign in to your AI provider as usual. Back it up like any
+Whombat. Later you can move it to a Whombat of its own with a whole backup. See
+[An assistant on your Home box](home.en.md#an-assistant-on-your-home-box).
+
 ## What the app asks for
 
 The app asks only when you use the feature.

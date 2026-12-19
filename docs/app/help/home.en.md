@@ -104,12 +104,90 @@ it at [app.whombat.com/account](https://app.whombat.com/account). The iPhone app
 
 Without Link, the owner can allow signed updates over the internet in the Home box’s Settings.
 
+## Your assistant
+
+Home runs your home by itself, also without the internet. An assistant is optional: it is your own Whombat. It can
+explain what happened and draft automations. Only Home changes your home, and only after you confirm.
+
+**Sign in or stay local.** Home needs no account. To add an assistant, sign in with your Whombat’s account, or create
+one. Or keep Home local: it works in full without an assistant, and you can add one later.
+
+**Choose your Whombat.** Once you’re signed in, Home looks for the Whombats you own. You can choose one only when it is
+yours and has your private Chat with its assistant. A Whombat where you are only a member can’t be chosen. Choose it in
+Your assistant. Each person chooses their own for each home. An up-to-date Home box keeps your choice on all your phones
+and browsers. An older one keeps it on this phone or browser only.
+
+- **Not connected here.** Tap Connect. Your passkey then opens only that Whombat.
+- **Can’t be reached.** It may be switched off or offline. Check that before you set up a new one. Home never asks
+  another Whombat instead.
+- **Skip for now** or **Pick each time.** You choose a Whombat each time you ask.
+- **Turn off for this home.** Ask my Whombat no longer shows in this home.
+
+**What it may do.** You choose for each home:
+
+| Permission | What it allows |
+|---|---|
+| Read | When you ask, share what Home reads, such as readings and energy. |
+| Suggest | Draft automations for you to review. |
+| Control | Suggest a setting. Home changes it after you confirm. |
+
+Read and Suggest are on when you choose a Whombat. Control starts off. Each one needs the one above it. When you
+choose another Whombat, Control is off again.
+
+### Ask and review
+
+Owners and admins tap Ask my Whombat on Energy or a device, or New with my Whombat in Automations. You see exactly what
+you share before you tap Share and ask. It goes to your private Chat and its AI provider, nowhere else. Your assistant
+can’t look into Home or watch it live. It knows only what you shared, as it was then.
+
+- *“Why did my car stop charging last night?”* Open the charger, tap Ask my Whombat and choose Check a device. Turn on
+  Include readings and the last day’s history. Home shares its readings and its own decisions from that time. The
+  answer explains what they show, or says that they don’t show why.
+- *“When everyone leaves the house, turn off the lights, lower the heating and activate the alarm.”* In Automations,
+  tap New with my Whombat and choose Plan a routine. Home drafts the steps for the lights and the heating. The alarm is
+  under Not included: a routine can’t arm it, and your assistant can’t control it. Home’s alarm is a rehearsal for
+  now. The routine starts only once someone shares their location with Home.
+
+A suggestion comes back to Review in Home. Home checks it again with your access and your home as it is now. Nothing
+changes until you confirm. A new automation saves switched off: turn it on in Automations when you’re ready. A review
+works once, for ten minutes, in the same browser tab.
+
+On your phone, asking, reviewing and connecting a Whombat continue at app.whombat.com in your browser, where you are
+signed in to both. A link never carries a sign-in, a question or a suggestion.
+
+## An assistant on your Home box
+
+If your Home box is powerful enough, its owner can add a standard Whombat to it. Home stays as it is: nothing is
+erased.
+
+1. On the home’s Wi-Fi, open the home in Whombat Home as its owner. It shows whether this box can run an assistant,
+   and whether that uses the internet from the box. Approve the setup.
+2. Whombat Home shows a six-digit code. On the Home box itself, press Ctrl+Alt+F3 and type it there. The code works
+   once, for five minutes. Never type it anywhere else or send it to anyone, not even your assistant.
+3. The box sets up Whombat from its installer on a USB stick, or from a download you allowed. It checks the installer
+   first. Leave the box on while it installs.
+4. Press Ctrl+Alt+F2 for Whombat’s screen. Set it up like any Whombat: claim it and sign in to your AI provider.
+   Ctrl+Alt+F1 brings Home back.
+5. In Whombat Home, choose it in Your assistant.
+
+Good to know:
+
+- Whombat gets its own share of memory, storage and network. Home keeps running when Whombat stops or restarts. Your
+  automations run on Home, also without the internet or the assistant.
+- Home still needs no account. Whombat is claimed as usual.
+- Back up each one on its own. Home’s backups don’t include Whombat.
+- Both run on one machine. When it is off, both are off.
+- To start, stop or turn off Whombat, approve it in Whombat Home and type a new code at Ctrl+Alt+F3.
+
+**Moving it to a Whombat of its own.** Make a whole Whombat backup away from the Home box and check it. Keep your
+recovery method with it. Stop the assistant on the Home box and turn it off. Restore the backup on the new Whombat,
+check Chat and your AI provider sign-in there, then choose it in Your assistant. Leave the old one off. Home, its
+devices and its routines stay as they are.
+
 ## If you also use Whombat
 
-- **Ask my Whombat.** An owner or admin who also has a Whombat can ask it about energy or a device, or ask for help with
-  an automation. On your phone this continues at app.whombat.com, where you are signed in to both. You see exactly
-  what is shared before you send it. A suggestion comes back to Review in Home, and nothing changes until you confirm
-  it there. A review works once, for ten minutes, in the same browser tab.
+- **Ask my Whombat.** Your own Whombat can explain things and draft automations for your home. See
+  [Your assistant](#your-assistant).
 - **Home in Whombat’s Inbox.** If you own a home, the Whombat app can show what needs you there: people waiting to
   join, a late backup, devices that need a look, or paused control. It’s off until you turn it on. Each check asks for
   your passkey and gives Whombat only your home’s name and counts. Tap a line to act on it in Whombat Home.
@@ -123,6 +201,7 @@ Whombat never controls your home, and its Inbox never sends you an alert.
 - What you see and do travels end-to-end encrypted between your phone and your Home box.
 - The app has no ads, no analytics and no tracking.
 - Your location stays on your phone. The home hears only Home or Away.
+- Your assistant gets only what you share, after you see it. It goes to your private Chat and its AI provider.
 - Phone battery is off until you choose it. Then the app tells your Home box only this phone’s battery level and
   whether it’s charging, while the app is open, for as long as you picked.
 - How we handle data: [Privacy policy](https://app.whombat.com/legal/privacy) and
@@ -131,6 +210,6 @@ Whombat never controls your home, and its Inbox never sends you an alert.
 ## Help and contact
 
 - Write to [info@whombat.com](mailto:info@whombat.com). Say which app, its version, and what you tapped.
-- Never send an invite link, a recovery code or a passkey. We never ask for them.
+- Never send an invite link, a recovery code, a six-digit code from Home or a passkey. We never ask for them.
 - Security problems: [security@whombat.com](mailto:security@whombat.com). Privacy questions:
   [privacy@whombat.com](mailto:privacy@whombat.com).

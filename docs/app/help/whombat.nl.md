@@ -47,6 +47,22 @@ meedoen, een back-up die te laat is, apparaten om even naar te kijken of bedieni
 tot je het aanzet. Elke keer vraagt het om je passkey, en je Whombat krijgt alleen de naam van het huis en de
 aantallen. Een tik opent Whombat Home. De Inbox stuurt je nooit een melding.
 
+## Hulp bij je huis
+
+Je Whombat kan helpen met een huis dat je bezit of mee beheert. Je kiest hem in Whombat Home, per huis. Het moet een
+Whombat van jezelf zijn, met je privéchat. Zie [Je assistent](home.nl.md#je-assistent).
+
+- **Wat hij krijgt.** Een vraag uit Home komt in je privéchat, met precies wat je deelde. Je Whombat kan niet in je
+  Home-box kijken, ziet hem niet live en verandert er niets. Wil je meer delen, vraag het dan opnieuw vanuit Home.
+- **Erover praten.** Je kunt in die chat antwoorden om te zeggen wat je wilt.
+- **Wijzigingen.** Bij een voorstel staat Bekijken in Home. Home controleert het, en alleen Home voert de wijziging
+  uit, nadat je bevestigt. Een nieuwe automatisering sla je uitgeschakeld op.
+
+**Een Whombat op je Home-box.** Is je Home-box krachtig genoeg, dan kan de eigenaar er een Whombat bij zetten. Druk op
+die machine op Ctrl+Alt+F2 voor zijn scherm, claim hem en log in bij je AI-aanbieder zoals altijd. Maak er een back-up
+van zoals van elke Whombat. Later kun je hem met een volledige back-up naar een eigen Whombat verhuizen. Zie
+[Een assistent op je Home-box](home.nl.md#een-assistent-op-je-home-box).
+
 ## Waar de app om vraagt
 
 De app vraagt het pas als je de functie gebruikt.
