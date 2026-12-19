@@ -111,17 +111,16 @@ Zonder Link kan de eigenaar in de instellingen van de Home-box ondertekende upda
 
 ## Je assistent
 
-Home regelt je huis zelf, ook zonder internet. Een assistent is een keuze: het is je eigen Whombat. Die kan uitleggen
+Home regelt je huis zelf, ook zonder internet. Je kunt je eigen Whombat als assistent kiezen. Die kan uitleggen
 wat er gebeurde en automatiseringen opstellen. Alleen Home verandert iets in je huis, en pas als jij bevestigt.
 
 **Inloggen of lokaal blijven.** Voor Home heb je geen account nodig. Wil je een assistent, log dan in met het account
 van je Whombat, of maak er een. Of houd Home lokaal: het werkt dan helemaal, zonder assistent. Je kunt er later een
 toevoegen.
 
-**Kies je Whombat.** Als je bent ingelogd, zoekt Home de Whombats waarvan je eigenaar bent. Je kunt er alleen een
-kiezen als hij van jou is en je daar een privéchat met de assistent hebt. Een Whombat waar je alleen lid bent, kun je
-niet kiezen. Kies hem bij Je assistent. Iedereen kiest per huis een eigen assistent. Een bijgewerkte Home-box onthoudt
-je keuze op al je telefoons en browsers. Een oudere bewaart hem alleen op deze telefoon of browser.
+**Kies je Whombat.** Na het inloggen zoekt Home naar je eigen Whombats. Open Instellingen → Je assistent en
+kies er een waar je een privéchat met de assistent hebt. Iedereen kiest per huis een eigen assistent. Een bijgewerkte
+Home-box onthoudt je keuze op al je telefoons en browsers. Een oudere bewaart hem alleen op dit apparaat.
 
 - **Hier niet verbonden.** Tik op Verbinden. Je passkey opent dan alleen die Whombat.
 - **Niet bereikbaar.** Misschien staat hij uit of is hij offline. Kijk dat na voordat je een nieuwe neerzet. Home
@@ -129,7 +128,7 @@ je keuze op al je telefoons en browsers. Een oudere bewaart hem alleen op deze t
 - **Nu overslaan** of **Elke keer kiezen.** Je kiest elke keer een Whombat als je iets vraagt.
 - **Uitzetten voor dit huis.** Vraag mijn Whombat staat dan niet meer in dit huis.
 
-**Wat hij mag doen.** Dit kies je per huis:
+**Kies per huis wat je assistent mag doen**
 
 | Toestemming | Wat het toestaat |
 |---|---|
@@ -152,11 +151,12 @@ alleen wat je deelde, zoals het toen was.
   tijd. Het antwoord legt uit wat daarin staat, of zegt dat het daar niet uit blijkt.
 - *“Als iedereen weg is, doe de lampen uit, zet de verwarming lager en zet het alarm aan.”* Tik bij Automatiseringen
   op Nieuw met mijn Whombat en kies Een routine plannen. Home stelt de stappen voor de lampen en de verwarming op. Het
-  alarm staat onder Niet inbegrepen: een routine kan het niet aanzetten, en je assistent kan het niet bedienen. Het
-  alarm van Home is voorlopig een oefening. De routine start pas als iemand zijn locatie met Home deelt.
+  alarm staat onder Niet inbegrepen. Het alarm van Home is een oefening. Een routine kan het niet aanzetten.
+  Home weet pas dat iedereen weg is als iedereen op deze Home-box aanwezigheid deelt en kort geleden heeft
+  gemeld weg te zijn.
 
 Een voorstel komt terug bij Bekijken in Home. Home controleert het opnieuw met jouw toegang en je huis zoals het nu
-is. Er verandert niets tot je bevestigt. Een nieuwe automatisering sla je uitgeschakeld op: zet hem aan in
+is. Er verandert niets tot je bevestigt. Een nieuwe automatisering sla je uitgeschakeld op. Zet hem aan in
 Automatiseringen als je zover bent. Bekijken werkt één keer, tien minuten lang, in hetzelfde browsertabblad.
 
 Op je telefoon gaan vragen, bekijken en een Whombat verbinden verder op app.whombat.com in je browser, waar je bij
@@ -164,8 +164,8 @@ allebei bent ingelogd. Een link bevat nooit een inlog, een vraag of een voorstel
 
 ## Een assistent op je Home-box
 
-Is je Home-box krachtig genoeg, dan kan de eigenaar er een gewone Whombat bij zetten. Home blijft zoals het is: er
-wordt niets gewist.
+Is je Home-box krachtig genoeg, dan kan de eigenaar er een gewone Whombat bij zetten. Je gegevens en instellingen in
+Home blijven bewaard.
 
 1. Open het huis als eigenaar in Whombat Home, op de Wi-Fi van het huis. Je ziet of deze box een assistent aankan, en
    of die vanaf de box internet gebruikt. Keur de installatie goed.

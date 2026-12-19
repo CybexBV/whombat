@@ -106,16 +106,15 @@ Without Link, the owner can allow signed updates over the internet in the Home b
 
 ## Your assistant
 
-Home runs your home by itself, also without the internet. An assistant is optional: it is your own Whombat. It can
+Home runs your home by itself, also without the internet. You can choose your own Whombat as an assistant. It can
 explain what happened and draft automations. Only Home changes your home, and only after you confirm.
 
 **Sign in or stay local.** Home needs no account. To add an assistant, sign in with your Whombat’s account, or create
-one. Or keep Home local: it works in full without an assistant, and you can add one later.
+one. You can also keep Home local and add an assistant later.
 
-**Choose your Whombat.** Once you’re signed in, Home looks for the Whombats you own. You can choose one only when it is
-yours and has your private Chat with its assistant. A Whombat where you are only a member can’t be chosen. Choose it in
-Your assistant. Each person chooses their own for each home. An up-to-date Home box keeps your choice on all your phones
-and browsers. An older one keeps it on this phone or browser only.
+**Choose your Whombat.** After sign-in, Home looks for the Whombats you own. Open Settings → Your assistant
+and choose one where you have a private Chat with the assistant. Each person chooses for each home. An up-to-date
+Home box remembers your choice across phones and browsers. Older boxes keep it only on the device you’re using.
 
 - **Not connected here.** Tap Connect. Your passkey then opens only that Whombat.
 - **Can’t be reached.** It may be switched off or offline. Check that before you set up a new one. Home never asks
@@ -123,7 +122,7 @@ and browsers. An older one keeps it on this phone or browser only.
 - **Skip for now** or **Pick each time.** You choose a Whombat each time you ask.
 - **Turn off for this home.** Ask my Whombat no longer shows in this home.
 
-**What it may do.** You choose for each home:
+**Choose permissions for each home**
 
 | Permission | What it allows |
 |---|---|
@@ -145,11 +144,11 @@ can’t look into Home or watch it live. It knows only what you shared, as it wa
   answer explains what they show, or says that they don’t show why.
 - *“When everyone leaves the house, turn off the lights, lower the heating and activate the alarm.”* In Automations,
   tap New with my Whombat and choose Plan a routine. Home drafts the steps for the lights and the heating. The alarm is
-  under Not included: a routine can’t arm it, and your assistant can’t control it. Home’s alarm is a rehearsal for
-  now. The routine starts only once someone shares their location with Home.
+  listed under Not included. Home’s alarm is a rehearsal. A routine cannot arm it. For Home to know everyone
+  has left, everyone on the box must share presence and have recently reported being away.
 
 A suggestion comes back to Review in Home. Home checks it again with your access and your home as it is now. Nothing
-changes until you confirm. A new automation saves switched off: turn it on in Automations when you’re ready. A review
+changes until you confirm. A new automation starts off. Turn it on in Automations when you’re ready. A review
 works once, for ten minutes, in the same browser tab.
 
 On your phone, asking, reviewing and connecting a Whombat continue at app.whombat.com in your browser, where you are
@@ -157,8 +156,8 @@ signed in to both. A link never carries a sign-in, a question or a suggestion.
 
 ## An assistant on your Home box
 
-If your Home box is powerful enough, its owner can add a standard Whombat to it. Home stays as it is: nothing is
-erased.
+If your Home box is powerful enough, its owner can add a standard Whombat to it. Your Home data and settings stay
+in place.
 
 1. On the home’s Wi-Fi, open the home in Whombat Home as its owner. It shows whether this box can run an assistant,
    and whether that uses the internet from the box. Approve the setup.
@@ -166,11 +165,11 @@ erased.
    once, for five minutes. Never type it anywhere else or send it to anyone, not even your assistant.
 3. The box sets up Whombat from its installer on a USB stick, or from a download you allowed. It checks the installer
    first. Leave the box on while it installs.
-4. Press Ctrl+Alt+F2 for Whombat’s screen. Set it up like any Whombat: claim it and sign in to your AI provider.
+4. Press Ctrl+Alt+F2 for Whombat’s screen. Claim it and sign in to your AI provider.
    Ctrl+Alt+F1 brings Home back.
 5. In Whombat Home, choose it in Your assistant.
 
-Good to know:
+### Running both on one machine
 
 - Whombat gets its own share of memory, storage and network. Home keeps running when Whombat stops or restarts. Your
   automations run on Home, also without the internet or the assistant.
