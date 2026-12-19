@@ -1,7 +1,8 @@
 /**
  * Settings → Network and access → REACH, and Updates' “Updates from”, on the phone (Whombat docs/decisions/whombat-link.md LNK-42, LNK-44,
  * LNK-06a; one-environment.md), as on the web, in the installer's words: Easy · Whombat Link in plain words with what it
- * gives, Open from anywhere (the owner's switch while Link runs, asked once before it goes off; own-address.md),
+ * gives, Open from anywhere and Old address (the owner's switches while Link runs, each asked once before it goes off;
+ * own-address.md),
  * Expert · Tailscale or Headscale with what to know and **Turn on Tailscale** while it isn't on; the
  * update channel, Production or Beta. On Android, Link is turned on here (the box shows a code to type at the account
  * site) and off, with the offer sentence; on the iPhone only its state and what it gives are said: no price, no sign-up,
@@ -14,6 +15,7 @@ import {
   channelText,
   channelView,
   linkRowView,
+  oldAddressRowView,
   openRowView,
   reachChoiceText,
   reachText,
@@ -120,6 +122,7 @@ export function ReachCard({
       })
     : null;
   const open = openRowView(r, rawLocale);
+  const old = oldAddressRowView(r, rawLocale);
   const tailscale = tailscaleRow ? tailscaleRowView(tailscaleOn.state ?? r.tailscale, rawLocale) : null;
   const confirmOff = () =>
     Alert.alert(T.link.offConfirm, T.link.offConfirmMeta, [
@@ -132,6 +135,15 @@ export function ReachCard({
       { text: T.link.cancel, style: 'cancel' },
       { text: T.link.turnOff, style: 'destructive', onPress: () => reach.setOpen(false) },
     ]);
+  // Closing can shut out whoever signs in only at the address: asked first, with how many; opening again isn't.
+  const confirmClose = () => {
+    if (!old) return;
+    const body = old.confirm.shutOut ? `${old.confirm.body}\n\n${old.confirm.shutOut}` : old.confirm.body;
+    Alert.alert(old.confirm.title, body, [
+      { text: T.link.cancel, style: 'cancel' },
+      { text: old.confirm.close, style: 'destructive', onPress: () => reach.setClosed(true) },
+    ]);
+  };
   const linkAction = !link
     ? null
     : link.action === 'on' || link.action === 'newCode'
@@ -218,9 +230,30 @@ export function ReachCard({
             <Note text={reach.openError} />
           </Row>
         ) : null}
-        {tailscale ? (
+        {old ? (
           <Row
             first={!own && !link && !open}
+            dot={old.tone}
+            title={old.title}
+            meta={old.meta}
+            action={
+              <Switch
+                accessibilityLabel={old.title}
+                accessibilityHint={old.meta}
+                value={old.open}
+                disabled={reach.closedBusy}
+                onValueChange={(next) => (next ? reach.setClosed(false) : confirmClose())}
+                {...switchColors(theme, old.open)}
+                style={{ minHeight: 44 }}
+              />
+            }
+          >
+            <Note text={reach.closedError} />
+          </Row>
+        ) : null}
+        {tailscale ? (
+          <Row
+            first={!own && !link && !open && !old}
             dot={tailscale.tone}
             kicker={C.expert.label}
             title={T.tailscale.title}

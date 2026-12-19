@@ -1,7 +1,7 @@
 /**
  * How this Whombat is reached on the phone (`reach.get`, 4.4; Whombat docs/decisions/whombat-link.md LNK-42, LNK-44):
- * Link, its own address and Tailscale, asked again while Link starts, with turning Link on and off and the owner's
- * Open from anywhere (`ownAddress.reach.set`); and turning Tailscale on from where Link's end is said, following it to
+ * Link, its own address and Tailscale, asked again while Link starts, with turning Link on and off, the owner's
+ * Open from anywhere (`ownAddress.reach.set`) and Old address (`ownAddress.closed.set`); and turning Tailscale on from where Link's end is said, following it to
  * Tailscale's sign-in link. `undefined` while asked the first time; `null` on a box before Link.
  */
 import {
@@ -15,6 +15,7 @@ import {
   linkPollMs,
   reachText,
   readReach,
+  setOldAddressClosed,
   setOpenFromAnywhere,
   whombatLinkErrorText,
 } from '@whombat/client/managed';
@@ -41,6 +42,11 @@ export interface PhoneReach {
   openBusy: boolean;
   /** Why Open from anywhere didn't change, until the next try. */
   openError: string | null;
+  /** Closes the old address, or opens it again. */
+  setClosed: (closed: boolean) => void;
+  closedBusy: boolean;
+  /** Why Old address didn't change, until the next try. */
+  closedError: string | null;
   reload: () => void;
 }
 
@@ -52,6 +58,8 @@ export function usePhoneReach(session: ApplianceSession, options: { pollMs?: num
   const [error, setError] = useState<string | null>(null);
   const [openBusy, setOpenBusy] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
+  const [closedBusy, setClosedBusy] = useState(false);
+  const [closedError, setClosedError] = useState<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` asks again.
   useEffect(() => {
     let live = true;
@@ -100,6 +108,21 @@ export function usePhoneReach(session: ApplianceSession, options: { pollMs?: num
     },
     [session, rawLocale],
   );
+  const setClosed = useCallback(
+    async (closed: boolean) => {
+      setClosedBusy(true);
+      setClosedError(null);
+      try {
+        // This phone may have come in by the very address it closes: a lost answer is read again once it is back.
+        const own = await setOldAddressClosed(session, closed);
+        if (own) setReach((r) => (r ? { ...r, ownAddress: own } : r));
+        else setClosedError(reachText(rawLocale).link.errors.failed);
+      } finally {
+        setClosedBusy(false);
+      }
+    },
+    [session, rawLocale],
+  );
   return {
     reach,
     busy,
@@ -109,6 +132,9 @@ export function usePhoneReach(session: ApplianceSession, options: { pollMs?: num
     setOpen: (on: boolean) => void setOpen(on),
     openBusy,
     openError,
+    setClosed: (closed: boolean) => void setClosed(closed),
+    closedBusy,
+    closedError,
     reload: () => setAsked((n) => n + 1),
   };
 }

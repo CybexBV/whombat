@@ -4,14 +4,15 @@
  * the offer sentence, what it gives and Turn on; starting with the code and “Open app.whombat.com/link and enter
  * ABCD-EFGH”, asked again until it is on; on with Turn off, asked once; during the free month and while it ends also
  * Keep Whombat Link, the account site's page to subscribe; ending or ended with what still works), Open from anywhere
- * (the owner's switch while Link runs, asked once before it goes off; own-address.md), and Expert · Tailscale or
- * Headscale with what to know (its full controls are the Overview's TAILSCALE). A box before Link shows nothing. Every
- * word is the client's `reachText` and `reachChoiceText` in the person's language; `linkRowView` and `openRowView`
- * decide the rows.
+ * and Old address (the owner's switches while Link runs, each asked once before it goes off; own-address.md), and
+ * Expert · Tailscale or Headscale with what to know (its full controls are the Overview's TAILSCALE). A box before Link
+ * shows nothing. Every word is the client's `reachText` and `reachChoiceText` in the person's language; `linkRowView`,
+ * `openRowView` and `oldAddressRowView` decide the rows.
  */
 import {
   type LinkRowView,
   linkRowView,
+  oldAddressRowView,
   openRowView,
   reachChoiceText,
   reachText,
@@ -55,6 +56,7 @@ export function ReachSection({ onTailscale }: { onTailscale?: () => void }) {
       <div className={styles.card}>
         {r.link ? <LinkRow reach={reach} /> : null}
         <OpenRow reach={reach} />
+        <OldAddressRow reach={reach} />
         {tailscale ? (
           <div className={styles.row} data-row="reach-tailscale">
             <StatusDot tone={tailscale.tone} size={8} label={null} />
@@ -248,6 +250,94 @@ function OpenRow({ reach }: { reach: Reach }) {
               onClick={() => void set(false).then((ok) => ok && setConfirmOff(false))}
             >
               {T.link.turnOff}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    </>
+  );
+}
+
+/**
+ * Old address: the owner's switch that closes the box's own address, under Open from anywhere. Closing it can shut out
+ * whoever signs in only there, so it asks first and says how many; opening it again asks nothing. A change that didn't
+ * take is said where the person is looking, as Open from anywhere does.
+ */
+function OldAddressRow({ reach }: { reach: Reach }) {
+  const id = useId();
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const { locale, T } = useReachWords();
+  const v = oldAddressRowView(reach.reach, locale);
+  if (!v) return null;
+  const set = async (closed: boolean) => {
+    setFailed(false);
+    const ok = await reach.setClosed(closed);
+    setFailed(!ok);
+    return ok;
+  };
+  return (
+    <>
+      <div className={styles.row} data-row="old-address" data-old-address={v.open ? 'on' : 'off'}>
+        <StatusDot tone={v.tone} size={8} label={null} />
+        <span className={styles.rowMain}>
+          <span className={styles.rowTitle} id={`${id}-title`}>
+            {v.title}
+          </span>
+          <span className={styles.rowMeta} id={`${id}-hint`}>
+            {v.meta}
+          </span>
+          {failed && !confirmClose ? (
+            <span className={styles.rowMeta} role="alert">
+              {T.link.errors.failed}
+            </span>
+          ) : null}
+        </span>
+        <Toggle
+          aria-labelledby={`${id}-title`}
+          aria-describedby={`${id}-hint`}
+          checked={v.open}
+          disabled={reach.closedBusy}
+          onCheckedChange={(next) => {
+            if (next) {
+              void set(false);
+              return;
+            }
+            // A failure from an earlier try isn't this question's.
+            setFailed(false);
+            setConfirmClose(true);
+          }}
+        />
+      </div>
+      <Modal open={confirmClose} onOpenChange={(next) => setConfirmClose(next)} width="md">
+        <div className={tw.dialog}>
+          <div className={tw.dialogHead}>
+            <ModalTitle className={tw.dialogTitle}>{v.confirm.title}</ModalTitle>
+            <ModalDescription className={tw.dialogLead}>{v.confirm.body}</ModalDescription>
+            {v.confirm.shutOut ? (
+              <p className={tw.dialogLead} data-shut-out="">
+                {v.confirm.shutOut}
+              </p>
+            ) : null}
+          </div>
+          {failed ? (
+            <span className={tw.dialogNote} role="alert">
+              {T.link.errors.failed}
+            </span>
+          ) : null}
+          <div className={tw.dialogActions}>
+            <ModalClose asChild>
+              <Button variant="secondary" size="lg">
+                {T.link.cancel}
+              </Button>
+            </ModalClose>
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={reach.closedBusy}
+              onClick={() => void set(true).then((ok) => ok && setConfirmClose(false))}
+            >
+              {v.confirm.close}
             </Button>
           </div>
         </div>

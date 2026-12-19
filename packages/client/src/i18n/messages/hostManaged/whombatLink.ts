@@ -1,7 +1,7 @@
 import { treeCatalogs } from '../../tree';
 
 /**
- * Reach in This Whombat (Whombat Link, Open from anywhere, Tailscale), Easy or Expert, the update channel, the Link-ended
+ * Reach in This Whombat (Whombat Link, Open from anywhere, Old address, Tailscale), Easy or Expert, the update channel, the Link-ended
  * banner, the setup on the box's page and the boxes this device knows (`managed/whombat-link.ts`). The offer sentence
  * with the price is `managed/link-offer.ts`'s, from control's offer.
  */
@@ -91,6 +91,20 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
         offConfirm: 'Stop opening it from anywhere?',
         offConfirmMeta:
           'Away from home, only Tailscale opens it then, for you and the people you invited. This device may disconnect now if it isn’t on Tailscale.',
+      },
+      old: {
+        title: 'Old address',
+        on: '{host} still opens your Whombat. You don’t need it: everything works at app.whombat.com.',
+        off: '{host} is closed. Anyone who opens it goes to app.whombat.com.',
+        closeConfirm: 'Close {host}?',
+        closeConfirmMeta:
+          'Your apps and app.whombat.com keep working. Passkeys made at {host} stop working there.',
+        onlyHere: {
+          one: '1 person can sign in only there, and can’t sign in any more once it’s closed. They can make a passkey at app.whombat.com from the old address first, or you can invite them again afterwards.',
+          other:
+            '{count} people can sign in only there, and can’t sign in any more once it’s closed. They can make a passkey at app.whombat.com from the old address first, or you can invite them again afterwards.',
+        },
+        close: 'Close it',
       },
       tailscale: {
         title: 'Tailscale',
@@ -252,6 +266,20 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
         offConfirm: 'Niet meer overal openen?',
         offConfirmMeta:
           'Buiten de deur opent hij dan alleen nog via Tailscale, voor jou en voor de mensen die je hebt uitgenodigd. Dit apparaat kan nu de verbinding verliezen als het niet op Tailscale zit.',
+      },
+      old: {
+        title: 'Oud adres',
+        on: '{host} opent je Whombat nog. Je hebt het niet nodig: alles werkt op app.whombat.com.',
+        off: '{host} is dicht. Wie het opent, komt op app.whombat.com.',
+        closeConfirm: '{host} sluiten?',
+        closeConfirmMeta:
+          'Je apps en app.whombat.com blijven werken. Passkeys die op {host} zijn gemaakt, werken daar niet meer.',
+        onlyHere: {
+          one: '1 persoon kan alleen daar inloggen, en kan dat niet meer zodra het dicht is. Die kan eerst vanaf het oude adres een passkey maken op app.whombat.com, of je nodigt die persoon daarna opnieuw uit.',
+          other:
+            '{count} mensen kunnen alleen daar inloggen, en kunnen dat niet meer zodra het dicht is. Ze kunnen eerst vanaf het oude adres een passkey maken op app.whombat.com, of je nodigt ze daarna opnieuw uit.',
+        },
+        close: 'Sluiten',
       },
       tailscale: {
         title: 'Tailscale',

@@ -25,10 +25,12 @@ import {
   linkPageText,
   linkPollMs,
   linkRowView,
+  oldAddressRowView,
   openRowView,
   reachChoiceText,
   reachText,
   readReach,
+  setOldAddressClosed,
   setOpenFromAnywhere,
   tailscalePageName,
   tailscaleRowView,
@@ -105,6 +107,47 @@ describe('setOpenFromAnywhere', () => {
       },
     });
     await expect(setOpenFromAnywhere(gone, false)).resolves.toBeNull();
+  });
+});
+
+describe('setOldAddressClosed', () => {
+  const own = (closed: boolean): OwnAddressSummary => ({
+    host: 'maple.whombat.app',
+    url: 'https://maple.whombat.app/',
+    state: 'ready',
+    reachable: true,
+    certificateEndsAt: null,
+    watch: { lastCheckAt: null, missed: [], foreign: [] },
+    closed,
+    onlyHere: 0,
+  });
+  function sessionOf(answers: Record<string, () => { status: number; body: unknown }>): ApplianceSession {
+    return { invoke: async (op: string) => answers[op]?.() } as unknown as ApplianceSession;
+  }
+  const nowClosed = () => ({
+    status: 200,
+    body: { link: link({ state: 'on' }), ownAddress: own(true), tailscale: null },
+  });
+
+  it('gives what the box answered, nothing on its refusal, and reads again when the answer was lost', async () => {
+    const answered = sessionOf({
+      'ownAddress.closed.set': () => ({ status: 200, body: { ownAddress: own(true) } }),
+    });
+    await expect(setOldAddressClosed(answered, true)).resolves.toMatchObject({ closed: true });
+    const refused = sessionOf({
+      'ownAddress.closed.set': () => ({ status: 403, body: { error: { code: 'forbidden', message: 'x' } } }),
+      'reach.get': nowClosed,
+    });
+    await expect(setOldAddressClosed(refused, true)).resolves.toBeNull();
+    // This device may have come in by the address it just closed: what the box says once it is back decides.
+    const lost = sessionOf({
+      'ownAddress.closed.set': () => {
+        throw new OutcomeUnknownError('ownAddress.closed.set', 'req_1');
+      },
+      'reach.get': nowClosed,
+    });
+    await expect(setOldAddressClosed(lost, true)).resolves.toMatchObject({ closed: true });
+    await expect(setOldAddressClosed(lost, false)).resolves.toBeNull();
   });
 });
 
@@ -247,6 +290,65 @@ describe('openRowView', () => {
     expect(openRowView({ link: link({ state: 'ended' }), ownAddress: own(true) })).toBeNull();
     expect(openRowView({ link: null, ownAddress: own(true) })).toBeNull();
     expect(openRowView(null)).toBeNull();
+  });
+});
+
+describe('oldAddressRowView', () => {
+  const HOST = 'maple.whombat.app';
+  const own = (over: Partial<OwnAddressSummary>): OwnAddressSummary => ({
+    host: HOST,
+    url: `https://${HOST}/`,
+    state: 'ready',
+    reachable: true,
+    certificateEndsAt: null,
+    watch: { lastCheckAt: null, missed: [], foreign: [] },
+    ...over,
+  });
+  const on = link({ state: 'on' });
+
+  it('names the host, on while the address answers and off once it is closed', () => {
+    const open = oldAddressRowView({ link: on, ownAddress: own({ closed: false, onlyHere: 0 }) });
+    expect(open).toMatchObject({ open: true, tone: 'ok', title: reachText('en').old.title });
+    expect(open?.meta).toBe(reachText('en').old.on(HOST));
+    expect(open?.confirm.title).toContain(HOST);
+    const closed = oldAddressRowView(
+      { link: link({ state: 'grace' }), ownAddress: own({ closed: true, onlyHere: 0 }) },
+      'nl',
+    );
+    expect(closed).toMatchObject({ open: false, tone: 'mut', title: reachText('nl').old.title });
+    expect(closed?.meta).toBe(reachText('nl').old.off(HOST));
+    // Open from anywhere off leaves the address its own switch.
+    const away = oldAddressRowView({ link: on, ownAddress: own({ reachable: false, closed: false }) });
+    expect(away?.open).toBe(true);
+  });
+
+  it('says how many it would shut out, in the plural each language needs', () => {
+    const none = oldAddressRowView({ link: on, ownAddress: own({ closed: false, onlyHere: 0 }) });
+    expect(none?.confirm.shutOut).toBeNull();
+    for (const locale of ['en', 'nl']) {
+      const t = reachText(locale).old;
+      const one = oldAddressRowView({ link: on, ownAddress: own({ closed: false, onlyHere: 1 }) }, locale);
+      const three = oldAddressRowView({ link: on, ownAddress: own({ closed: false, onlyHere: 3 }) }, locale);
+      expect(one?.confirm.shutOut).toBe(t.onlyHere(1));
+      expect(three?.confirm.shutOut).toBe(t.onlyHere(3));
+      expect(three?.confirm.shutOut).toContain('3');
+      expect(t.onlyHere(1)).not.toContain('{count}');
+      // One person and three people read differently, not one sentence with the number swapped.
+      expect(t.onlyHere(1).replace('1', '3')).not.toBe(t.onlyHere(3));
+    }
+  });
+
+  it('is there only from a box with the switch, while Link runs and the box has its own address', () => {
+    expect(oldAddressRowView({ link: on, ownAddress: own({}) })).toBeNull();
+    expect(oldAddressRowView({ link: on, ownAddress: null })).toBeNull();
+    expect(
+      oldAddressRowView({ link: link({ state: 'off' }), ownAddress: own({ closed: false }) }),
+    ).toBeNull();
+    expect(
+      oldAddressRowView({ link: link({ state: 'ended' }), ownAddress: own({ closed: true }) }),
+    ).toBeNull();
+    expect(oldAddressRowView({ link: null, ownAddress: own({ closed: false }) })).toBeNull();
+    expect(oldAddressRowView(null)).toBeNull();
   });
 });
 

@@ -1,6 +1,6 @@
 /**
  * Whombat Link in both apps (Whombat docs/decisions/whombat-link.md, LNK-06, LNK-40…LNK-44): how a box is reached
- * (Link, Open from anywhere, Tailscale) in Settings → This Whombat → Reach, turning Link on (the code the person types at
+ * (Link, Open from anywhere, the old address, Tailscale) in Settings → This Whombat → Reach, turning Link on (the code the person types at
  * the account site) or off, “Keep Whombat Link” while the free month runs or Link ends, the update channel, the
  * Link-ended banner with “Turn on Tailscale”, the one-time Link offer
  * on the setup of a box without Link, and the boxes this device knows for the switcher. Pure: the apps draw it.
@@ -60,6 +60,28 @@ export async function setOpenFromAnywhere(
   try {
     const now = (await readReach(session))?.ownAddress;
     return now?.reachable === on ? now : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Closes the box's old address or opens it again (`ownAddress.closed.set`): what the box has now, or null when it didn't
+ * change. This device may be connected through that very address, so, as with Open from anywhere, an answer lost on
+ * the way is settled by what the box says once the session is back. The box's own refusal is final.
+ */
+export async function setOldAddressClosed(
+  session: ApplianceSession,
+  closed: boolean,
+): Promise<OwnAddressSummary | null> {
+  try {
+    return (await sessionOps.ownAddressClosedSet(session, closed)).ownAddress;
+  } catch (error) {
+    if (error instanceof OperationError) return null;
+  }
+  try {
+    const now = (await readReach(session))?.ownAddress;
+    return now?.closed === closed ? now : null;
   } catch {
     return null;
   }
@@ -135,6 +157,17 @@ export function reachText(locale?: string | null, offer?: LinkOffer | null) {
     },
     /** Open from anywhere: the owner's switch for reaching the box away from home without Tailscale. */
     open: w.open,
+    /** Old address: the owner's switch that closes the box's own address, which nobody needs any more. */
+    old: {
+      title: w.old.title,
+      on: (host: string) => interpolate(w.old.on, { host }),
+      off: (host: string) => interpolate(w.old.off, { host }),
+      closeConfirm: (host: string) => interpolate(w.old.closeConfirm, { host }),
+      closeConfirmMeta: (host: string) => interpolate(w.old.closeConfirmMeta, { host }),
+      /** How many can then no longer sign in, and their two ways back. */
+      onlyHere: w.old.onlyHere,
+      close: w.old.close,
+    },
     tailscale: {
       ...w.tailscale,
       on: (name: string) => interpolate(w.tailscale.on, { name }),
@@ -363,6 +396,48 @@ export function openRowView(
   return own.reachable
     ? { on: true, tone: 'ok', title: t.title, meta: t.on }
     : { on: false, tone: 'mut', title: t.title, meta: t.off };
+}
+
+export interface OldAddressRowView {
+  /** The address still answers: the switch is on. */
+  open: boolean;
+  tone: 'ok' | 'mut';
+  title: string;
+  meta: string;
+  /**
+   * The question before it closes (opening it again asks nothing): what keeps working and what stops, and, when someone
+   * signs in only there, how many can then no longer sign in (`shutOut`).
+   */
+  confirm: { title: string; body: string; shutOut: string | null; close: string };
+}
+
+/**
+ * Old address, the owner's switch that closes the box's own address (`ownAddress.closed.set`): on, the address still
+ * opens the Whombat; off, it sends whoever opens it to app.whombat.com. The host is the one thing it names, since that
+ * is what the person may have bookmarked. It sits under Open from anywhere, so it is there on the same terms, and only
+ * from a box that has the switch (it reports `closed`); null otherwise.
+ */
+export function oldAddressRowView(
+  reach: Pick<ReachGetOutput, 'link' | 'ownAddress'> | null | undefined,
+  locale?: string | null,
+): OldAddressRowView | null {
+  const own = reach?.ownAddress;
+  if (!own || own.closed === undefined || !reach.link || !linkActive(reach.link.state)) return null;
+  const t = reachText(locale).old;
+  const open = !own.closed;
+  const onlyHere = own.onlyHere ?? 0;
+  return {
+    open,
+    tone: open ? 'ok' : 'mut',
+    title: t.title,
+    meta: open ? t.on(own.host) : t.off(own.host),
+    confirm: {
+      title: t.closeConfirm(own.host),
+      body: t.closeConfirmMeta(own.host),
+      shutOut: onlyHere > 0 ? t.onlyHere(onlyHere) : null,
+      close: t.close,
+    },
+  };
 }
 
 export interface TailscaleRowView {
