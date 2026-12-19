@@ -19,8 +19,8 @@ import {
   type HomeReview,
   type HomeThread,
   homeMayAsk,
-  homeOffer,
   homeQuestionWords,
+  homeSuggestion,
   homeSuggestionNote,
 } from '@whombat/client/home-box-app';
 import {
@@ -346,7 +346,7 @@ export function HomeSuggestion({ thread }: { thread: HomeThread }) {
   const [taken, take] = useState<HomeOffer | null>(null);
   const [closed, close] = useState(false);
   const w = homeQuestionWords(tag);
-  const offer = homeOffer(client.session, thread);
+  const offer = homeSuggestion(client.session, thread);
   if (closed) return null;
   if (taken)
     return (
@@ -357,6 +357,12 @@ export function HomeSuggestion({ thread }: { thread: HomeThread }) {
           close(true);
         }}
       />
+    );
+  if (offer === 'opening')
+    return (
+      <p className={ds.muted}>
+        {w.routine.notIncluded} {w.routine.missing.open}
+      </p>
     );
   if (!offer) {
     // Only the tab that asked holds the review: another tab, or this one after a reload, says where it is.

@@ -51,9 +51,14 @@ const pin = (device: string, appliance: string) => ({
   assistantName: dusty.name,
 });
 
+// Unused reviews remain bound to their own message until expiry, even across fixture sessions.
+let messageNumber = 0;
+
 /** One of the person's Whombats: its session, its private Chat with Dusty, and what the assistant answers. */
 function whombat(device: string, appliance: string, status: 'open' | 'closed' = 'open') {
   const started: string[] = [];
+  const rootId = `msg_home${++messageNumber}`;
+  let topic: string;
   let reply: Record<string, unknown> = { homeProposal: { kind: 'control', value: false } };
   const session = {
     state: () => ({
@@ -108,17 +113,20 @@ function whombat(device: string, appliance: string, status: 'open' | 'closed' = 
           },
         };
       if (ep.id !== 'chats.start' && ep.id !== 'messages.thread') throw new Error(ep.id);
-      if (ep.id === 'chats.start') started.push(input.body.text);
+      if (ep.id === 'chats.start') {
+        started.push(input.body.text);
+        topic = input.body.homeQuestion.topic;
+      }
       const root = {
         ...DM_DUSTY_MESSAGES[0],
         authorId: mara.id,
-        id: 'msg_home',
+        id: rootId,
         text: started[0],
         card: {
           kind: 'pill',
           text: 'Whombat Home',
           tone: 'neutral',
-          homeQuestion: input.body?.homeQuestion.topic ?? (reply.homeRoutine ? 'rule' : 'control'),
+          homeQuestion: topic,
         },
       };
       if (ep.id === 'messages.thread')
@@ -146,6 +154,7 @@ function whombat(device: string, appliance: string, status: 'open' | 'closed' = 
     },
   } as unknown as ApplianceSession;
   return {
+    rootId,
     started,
     answer: (card: Record<string, unknown>) => {
       reply = card;
@@ -216,7 +225,7 @@ it('picks the chosen assistant for the person, offers no other, and narrows what
   await waitFor(() => expect(send.disabled).toBe(false));
   await user.click(send);
   await waitFor(() =>
-    expect(hub.openWhombat).toHaveBeenCalledWith('dev_office', chatThreadHref('chat', 'msg_home')),
+    expect(hub.openWhombat).toHaveBeenCalledWith('dev_office', chatThreadHref('chat', office.rootId)),
   );
   expect(office.started).toHaveLength(1);
   expect(studio.started).toEqual([]);
@@ -319,7 +328,7 @@ async function askAndReview(
   await user.click(send);
   await waitFor(() => expect(hub.openWhombat).toHaveBeenCalled());
   expect(assistant.started).toHaveLength(1);
-  act(() => app.history.push(chatThreadHref('chat', 'msg_home')));
+  act(() => app.history.push(chatThreadHref('chat', assistant.rootId)));
   return assistant;
 }
 
@@ -342,6 +351,35 @@ it('shows no suggestion for review once the assistant was turned off after the q
   const review = within(await screen.findByRole('dialog'));
   expect(await review.findByText(g.review.refused)).toBeTruthy();
   expect(review.queryByRole('button', { name: /Set to /i })).toBeNull();
+  expect(h.writes()).toHaveLength(0);
+});
+
+it('explains a refused scheduled opening in the Chat that asked, without offering a review', async () => {
+  const user = userEvent.setup({ delay: null });
+  const h = await homeServices();
+  const page = await h.home.call('device', { device: 'kitchen-ceiling' });
+  h.calls.mockImplementation((async (name: string, input: { device?: string }) =>
+    name === 'device' && input.device === page.device.id
+      ? { ...page, device: { ...page.device, kind: 'valve' } }
+      : h.real(name, input)) as never);
+  const assistant = await askAndReview(
+    user,
+    h,
+    `${homeBoxPath(h.hub.app.box)}/automations`,
+    async (dialog) => {
+      await user.selectOptions(dialog.getByRole('combobox', { name: w.topic }), 'rule');
+      await dialog.findByRole('option', { name: /Ceiling/ });
+      await user.selectOptions(dialog.getByRole('combobox', { name: w.device }), 'kitchen-ceiling');
+      await user.selectOptions(await dialog.findByRole('combobox', { name: w.target }), 'kitchen-ceiling.on');
+      await user.type(dialog.getByRole('textbox', { name: w.question }), 'Open the valve at 06:00.');
+    },
+    { homeProposal: { kind: 'rule', name: 'Morning heat', value: true, when: { on: 'time', at: '06:00' } } },
+  );
+  expect(await screen.findByText(`${w.routine.notIncluded} ${w.routine.missing.open}`)).toBeTruthy();
+  expect(assistant.started[0]).toContain('Off (closed only)');
+  expect(screen.queryByRole('button', { name: w.review })).toBeNull();
+  expect(screen.queryByRole('button', { name: w.save })).toBeNull();
+  expect(h.calls.mock.calls.some(([name]) => name === 'rules.draft')).toBe(false);
   expect(h.writes()).toHaveLength(0);
 });
 
