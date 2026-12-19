@@ -12,12 +12,14 @@ import type { QueryClient } from '@tanstack/react-query';
 import { QueryClientProvider } from '@tanstack/react-query';
 import {
   type HomeSceneRow,
+  homeBoxWords,
   homeEditorChoices,
   homeMediaSceneWords,
   homeRuleEditorWords,
   homeRuleNames,
   homeSceneMediaFormOf,
 } from '@whombat/client/home-box';
+import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
 import {
   type HomeAppApi,
   homeAppApi,
@@ -351,6 +353,36 @@ describe('pressing a scene with player steps on the phone (Home API 2.40)', () =
       expect.arrayContaining([NS.ask.yes, NS.ask.without, NS.ask.cancel]),
     );
     expect(screen.texts()).toContain(fill(NS.ask.title, { scene: 'Film night' }));
+    await screen.unmount();
+  });
+
+  it('shows an unconfirmed favourite in Dutch and includes the warning in its spoken label', async () => {
+    const home = homeFor('owner');
+    await home.app.call('favourites.set', { items: [{ kind: 'value', value: 'kitchen-ceiling.on' }] });
+    const real = home.app.call.bind(home.app);
+    let sends = 0;
+    home.app.call = (async (name: string, input: Input) => {
+      if (name !== 'control') return real(name as never, input as never);
+      sends++;
+      throw new HomeBoxV2Error({
+        code: 'not_confirmed',
+        value: 'kitchen-ceiling.on',
+        request: String(input.request),
+        sentAt: new Date().toISOString(),
+      });
+    }) as HomeAppApi['call'];
+    const { screen } = await draw(
+      home.here,
+      <HomeFavourites open={() => {}} paused={false} roomNames={new Map()} o={{ locale: 'nl' }} />,
+      { locale: 'nl' },
+    );
+    const tile = () => screen.buttons().find((b) => b.label.includes('Ceiling'));
+    await until(screen, () => !!tile());
+    await tile()?.press();
+    const warning = homeBoxWords('nl').control.notConfirmed;
+    await until(screen, () => screen.texts().includes(warning));
+    expect(tile()?.label).toContain(warning);
+    expect(sends).toBe(1);
     await screen.unmount();
   });
 

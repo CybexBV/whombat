@@ -95,6 +95,37 @@ describe('Home’s controls', () => {
     expect(within(ceiling).queryByText(W.control.waiting)).toBeNull();
   });
 
+  it('shows and announces an unconfirmed favourite without sending it again', async () => {
+    const services = fixtureServices({ homeBoxes: 'owner' });
+    const { session } = (services.homeBoxes as ReturnType<typeof fixtureHomeBoxHub>).app;
+    await session.call('favourites.set', { items: [{ kind: 'value', value: 'kitchen-ceiling.on' }] });
+    let sends = 0;
+    const real = session.call.bind(session);
+    session.call = (async (call: string, input: Record<string, unknown>) => {
+      if (call !== 'control') return real(call as never, input as never);
+      sends++;
+      throw new HomeBoxV2Error({
+        code: 'not_confirmed',
+        value: 'kitchen-ceiling.on',
+        request: String(input.request),
+        sentAt: new Date().toISOString(),
+      });
+    }) as typeof session.call;
+    renderApp(BASE, services);
+    const tile = await waitFor(() => {
+      const t = document.querySelector<HTMLButtonElement>(
+        'button[data-home-favourite="value:kitchen-ceiling.on"]',
+      );
+      if (!t) throw new Error('No ceiling tile');
+      return t;
+    }, SLOW);
+    await userEvent.setup().click(tile);
+    await waitFor(() => expect(tile.textContent).toContain(W.control.notConfirmed));
+    expect(tile.getAttribute('aria-label')).toContain(W.control.notConfirmed);
+    expect(tile.querySelector('[aria-live="polite"]')?.textContent).toContain(W.control.notConfirmed);
+    expect(sends).toBe(1);
+  });
+
   it('a control Home holds opens Home’s review, and only Confirm sends the choice, once (Home API 2.46)', async () => {
     const user = userEvent.setup();
     const services = fixtureServices({ homeBoxes: 'owner' });

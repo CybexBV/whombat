@@ -31,6 +31,7 @@ import {
 } from '@whombat/client/home-box-app';
 import {
   type HomeFavouritePress,
+  homeFavouriteStatus,
   lightsWhereKey,
   useHomeFavouriteAct,
   useHomeFavourites,
@@ -178,6 +179,7 @@ export function HomeFavourites({
                 tile={tile}
                 press={press}
                 paused={paused}
+                locale={o.locale}
                 w={w}
                 spoken={
                   tile.action.kind === 'scene'
@@ -262,6 +264,7 @@ function FavouriteTile({
   tile,
   press,
   paused,
+  locale,
   w,
   spoken,
   partly = null,
@@ -271,6 +274,7 @@ function FavouriteTile({
   tile: FavouriteTileView;
   press: HomeFavouritePress | null;
   paused: boolean;
+  locale: HomeViewOptions['locale'];
   w: ReturnType<typeof homeQuickWords>['favourites'];
   /** What a screen reader hears before the state: its label, and from 2.40 a scene's player steps' words. */
   spoken?: string;
@@ -281,19 +285,7 @@ function FavouriteTile({
 }) {
   const theme = useTheme();
   const mine = press?.key === tile.key ? press : null;
-  const state =
-    mine?.state === 'sending'
-      ? w.sending
-      : mine?.state === 'applied'
-        ? w.applied
-        : mine?.state === 'partly' && partly
-          ? partly
-          : mine?.state === 'paused'
-            ? w.paused
-            : mine?.state === 'failed'
-              ? w.failed
-              : tile.state;
-  const warn = mine?.state === 'paused' || mine?.state === 'failed' || mine?.state === 'partly';
+  const { text: state, warn } = homeFavouriteStatus(mine, locale, tile.state, partly);
   const disabled = !edit && tile.action.kind !== 'open' && paused;
   const body = (
     <>
@@ -355,7 +347,8 @@ function FavouriteTile({
   return (
     <Touchable
       accessibilityRole="button"
-      accessibilityLabel={`${spoken ?? tile.label}, ${mine?.state === 'partly' && partly ? partly : tile.state}`}
+      accessibilityLabel={`${spoken ?? tile.label}, ${state}`}
+      accessibilityLiveRegion="polite"
       accessibilityState={{ disabled, busy: mine?.state === 'sending' }}
       disabled={disabled}
       feedback="wash"

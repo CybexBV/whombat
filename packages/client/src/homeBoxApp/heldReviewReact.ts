@@ -288,6 +288,21 @@ export function useHeldReview(app: HomeAppApi | null, o: HomeViewOptions, active
         void readAgain();
         return 'lost';
       }
+      const decision = result.decision;
+      if (decision?.result.kind === 'chosen' && decision.result.feedback.status === 'not_confirmed') {
+        // The decision can choose a different setting. Match what was requested and the channel it used.
+        const { intent, value } = control.held;
+        const same =
+          decision.result.channel === value &&
+          decision.requested.action === intent.action &&
+          decision.requested.value === intent.value;
+        close(
+          control,
+          same ? { code: 'not_confirmed', request: result.request, value, sentAt: decision.at } : 'no_answer',
+        );
+        void readAgain();
+        return same ? 'not_confirmed' : 'lost';
+      }
       close(control, null);
       void readAgain();
       return 'accepted';

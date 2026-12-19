@@ -39,6 +39,7 @@ import {
 } from '@whombat/client/home-box-app';
 import {
   type HomeFavouritePress,
+  homeFavouriteStatus,
   useHomeFavouriteAct,
   useHomeFavourites,
   useHomeFavouritesSave,
@@ -435,23 +436,9 @@ function FavouriteTile({
 }) {
   const theme = useTheme();
   const t = tones(theme);
-  const q = homeQuickWords(ctx.o.locale).favourites;
   const mine = press?.key === tile.key ? press : null;
   const busy = mine?.state === 'sending';
-  const half = mine?.state === 'partly' && partly ? partly : null;
-  const warn = mine?.state === 'paused' || mine?.state === 'failed' || half !== null;
-  const sub =
-    mine?.state === 'sending'
-      ? q.sending
-      : mine?.state === 'applied'
-        ? q.applied
-        : half
-          ? half
-          : mine?.state === 'paused'
-            ? q.paused
-            : mine?.state === 'failed'
-              ? q.failed
-              : tile.sub;
+  const { text: sub, warn } = homeFavouriteStatus(mine, ctx.o.locale, tile.sub, partly);
   const Glyph = FAVOURITE_ICONS[tile.icon];
   const quiet = tile.on ? t.lit : theme.colors.mut;
   // Opening a device stays possible while control waits; only what sets something does.
@@ -463,7 +450,8 @@ function FavouriteTile({
       }}
       disabled={disabled}
       accessibilityRole={tile.switch ? 'switch' : 'button'}
-      accessibilityLabel={half ? `${spoken ?? tile.label}, ${half}` : (spoken ?? tile.label)}
+      accessibilityLabel={warn ? `${spoken ?? tile.label}, ${sub}` : (spoken ?? tile.label)}
+      accessibilityLiveRegion="polite"
       accessibilityState={{ disabled, busy, ...(tile.switch ? { checked: tile.on } : {}) }}
       style={{
         flexBasis: '47%',

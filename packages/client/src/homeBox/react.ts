@@ -36,6 +36,7 @@ import {
   ConfirmControlError,
   confirmControlInput,
   HeldError,
+  type HomeError,
   heldNeedsReview,
   type NativeControlInput,
 } from '@whombat/home-api/v2';
@@ -390,7 +391,7 @@ class RefusalStore {
     session?: ControlSession['session'],
   ): void {
     const hold = held && refusal === 'held' ? { target: held.target, revision: held.revision } : undefined;
-    this.entries.set(value, { refusal, hold, session, until: Date.now() + REFUSAL_SHOWN_MS });
+    this.entries.set(value, { refusal, hold, session, until: elapsedNow() + REFUSAL_SHOWN_MS });
     this.changed();
   }
 
@@ -411,7 +412,7 @@ class RefusalStore {
   }
 
   private changed(): void {
-    const now = Date.now();
+    const now = elapsedNow();
     for (const [k, e] of this.entries) if (e.until <= now) this.entries.delete(k);
     this.snapshot = new Map([...this.entries].map(([k, e]) => [k, e.refusal]));
     if (this.timer) clearTimeout(this.timer);
@@ -622,6 +623,7 @@ export function homeWriteBegins(
   write: HomeWrite,
 ): HomeWrite {
   heldStore(qc).begin(write.value, write.request);
+  refusalStore(qc).clear(write.value as ValueId);
   return { ...write, session: api.reviewSession?.() };
 }
 
@@ -694,6 +696,36 @@ export function homeHeldAnswer(
 /** Reads again what Home's pages show, after a write whose answer was lost: what Home has decides what shows. */
 function readHomeAgain(qc: QueryClient): void {
   void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox'] }).catch(() => {});
+}
+
+/** A tile follows only its own latest tap, including the answer to an Ask me confirmation. */
+export type HomeTileWatch = { state: 'watching'; key: string; writes: HomeWrite[] };
+export type HomeTileNotice = { state: 'not_confirmed'; key: string };
+
+/** A review or an uncertain send needs no generic failure message. Read back, never repeat the write. */
+export function homeTileAnswer(qc: QueryClient, error: HomeError | null, write: HomeWrite, review: boolean) {
+  if (error?.code !== 'not_confirmed') return homeHeldAnswer(qc, error, write, review) === 'review';
+  if (heldStore(qc).isNewest(write.value, write.request)) {
+    const same = error.request === write.request && error.value === write.value;
+    refusalStore(qc).set(write.value as ValueId, same ? error : 'no_answer', undefined, write.session);
+    readHomeAgain(qc);
+  }
+  return true;
+}
+
+/** The review can finish after the tap returned. The value's notice expires or disappears on a session change. */
+export function useHomeTileNotice(watch: HomeTileWatch | null): HomeTileNotice | null {
+  const held = heldStore(useQueryClient());
+  const refusals = useHomeControlRefusals();
+  const uncertain = watch?.writes.some(({ value, request }) => {
+    const refusal = refusals.get(value);
+    return (typeof refusal === 'object' || refusal === 'no_answer') && held.isNewest(value, request);
+  });
+  // A dashboard announces it once. Keep the same object on unrelated renders.
+  return useMemo(
+    () => (watch && uncertain ? { state: 'not_confirmed', key: watch.key } : null),
+    [watch, uncertain],
+  );
 }
 
 /** The set a tap on minus or plus shows before it goes: the request is made when it is sent. */
@@ -796,6 +828,12 @@ export function useHomeControl(api: HomeBoxApi | null, me: string | null | undef
         if (sessionEnded()) return;
         const e = error instanceof HomeBoxError ? error.error : null;
         if (e?.code === 'not_confirmed') {
+          if (e.request !== request || e.value !== target.value) {
+            ownSet(() => before ?? null);
+            say('no_answer');
+            readHomeAgain(qc);
+            return;
+          }
           ownSet((set) => ({ ...set, state: 'not_confirmed', at: e.sentAt }));
           return;
         }

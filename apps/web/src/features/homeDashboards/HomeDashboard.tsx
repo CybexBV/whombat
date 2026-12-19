@@ -11,7 +11,7 @@
 
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { WhombatLogo } from '@whombat/brand/logo';
-import type { HomeViewOptions } from '@whombat/client/home-box';
+import { type HomeViewOptions, homeBoxWords } from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
 import type { DashboardView } from '@whombat/client/home-box-app';
 import {
@@ -346,7 +346,9 @@ export function Dashboard({
     told.current = press;
     if (press.state === 'paused') toast.show(w.page.paused);
     else if (press.state === 'failed') toast.show(w.page.failedAct);
-  }, [press, toast, w]);
+    else if (press.state === 'not_confirmed')
+      toast.show(homeBoxWords(o.locale).control.notConfirmedNote.other);
+  }, [press, toast, w, o.locale]);
 
   const current = page?.key ?? '';
   const bar = dashBar(view, current, homeLights);

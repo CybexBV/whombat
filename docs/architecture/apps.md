@@ -347,9 +347,9 @@ leave the cache at once, so the page falls back to what Home still lets them rea
 and boxes that answer `existing` keep the room page as it was. In fixture mode `whombat:fixture-home-room` picks the
 made-up living room's story (`fakeRoomPilot.ts`).
 From Home API 2.46 ([contract](../contracts/home-targets.md#native-control-246)) Home's one engine runs every target
-and `targets` has no policy: a room with a light Home sets opens room-first, every other room keeps its page. Every
-ordinary control (room rows, a device's Set it here, dashboards, wall) still goes through `useHomeControl`; when Home
-answers `held`, nothing was sent, the value says so, and `heldReviewReact.ts` asks Home's review of the same change
+and `targets` has no policy: a room with a light Home sets opens room-first, every other room keeps its page. Room rows and Set it here use
+`useHomeControl`. Dashboard and favourite taps use the same review and notice stores. When Home answers
+`held`, nothing was sent. The value says so and `heldReviewReact.ts` asks Home to review the same change
 once and shows it (web `homeControls.tsx`, phone `screens/homeBox/HeldReviewSheet.tsx`, mounted once per Home box).
 Only Confirm sends `targets.choose`. For an Ask me connector setting outside the direct target actions,
 `confirm_control` provides the setting, its value, a single-use review and the new request ID. The same sheet
@@ -359,6 +359,10 @@ When a hold blocks that setting, Home answers `not_controllable` with `why: held
 without offering a review. A matching `not_confirmed` answer means the command went out. The app shows that
 the result is uncertain without suggesting a retry. Control notices belong to the session that sent the press.
 A session change hides them immediately, including late replies to the previous session.
+The dashboard announces an uncertain result once. A favourite marks the affected tile and includes the warning
+in its spoken label. Both follow the original tap through a review, check which request and value Home answered,
+and read again without resending the command. A new tap on the value clears the warning. Transient notices
+expire after 20 seconds of elapsed time.
 When Home explicitly allows manual control without a current reading
 (`manualWithoutState`), selecting the light in Lights opens Turn on and Turn off in Right now. The app keeps
 the state unknown and never works out a toggle from the last reading. Check again only reads. While Home's

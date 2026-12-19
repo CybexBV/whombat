@@ -25,7 +25,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HomeBoxApi } from '../homeBox/api';
 import { newControlRequest } from '../homeBox/control';
 import { homeSceneApplyInput, homeSceneMediaMissed, type SceneMediaStep } from '../homeBox/mediaScene';
-import { homeBoxQueryKey, homeHeldAnswer, homeWriteBegins } from '../homeBox/react';
+import {
+  type HomeTileNotice,
+  type HomeTileWatch,
+  type HomeWrite,
+  homeBoxQueryKey,
+  homeTileAnswer,
+  homeWriteBegins,
+  useHomeTileNotice,
+} from '../homeBox/react';
 import type { HomeRoomCardView } from '../homeBox/roomCards';
 import type { HomeSceneOutcome } from '../homeBox/rules';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
@@ -302,6 +310,7 @@ export function useHomeDashboardStart(api: HomeAppApi | null) {
 
 /** How a tap on the dashboard is going, by the key of what was tapped. */
 export type DashPress =
+  | HomeTileNotice
   | { key: string; state: 'sending' }
   /**
    * Done; All lights off and “All off” say what came of it, also which lights didn't switch off, and a scene that
@@ -358,7 +367,8 @@ export function useHomeDashboardAct(
   const minorRef = useRef(options?.minor);
   minorRef.current = options?.minor;
   const asking = useHomeSceneAsk(api, options ?? { minor: null });
-  const [press, setPress] = useState<DashPress | null>(null);
+  const [press, setPress] = useState<DashPress | HomeTileWatch | null>(null);
+  const notice = useHomeTileNotice(press?.state === 'watching' ? press : null);
   const apiRef = useRef(api);
   apiRef.current = api;
   const namesRef = useRef(names);
@@ -383,6 +393,7 @@ export function useHomeDashboardAct(
       if (timer.current) clearTimeout(timer.current);
       setPress({ key, state: 'sending' });
       // One value may open Home's review when Home's engine held it; several at once never do.
+      const watches: HomeWrite[] = [];
       const control = async (
         target: DashTarget,
         value: ControlValue,
@@ -402,7 +413,10 @@ export function useHomeDashboardAct(
           })) as typeof out;
         } catch (e) {
           if (write.session && !write.session()) return 'silent';
-          if (homeHeldAnswer(qc, homeAppError(e), write, review) === 'review') return 'silent';
+          if (homeTileAnswer(qc, homeAppError(e), write, review)) {
+            watches.push(write);
+            return 'silent';
+          }
           throw e;
         }
         if (write.session && !write.session()) return 'silent';
@@ -419,10 +433,14 @@ export function useHomeDashboardAct(
             what.targets.map((t) => control(t.target, t.value, false)),
           );
           const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
-          if (failed) throw failed.reason;
-          went =
-            results.map((r) => (r as PromiseFulfilledResult<ControlWent>).value).find((x) => x !== 'done') ??
-            'done';
+          // A refusal of one value doesn't mean the others did nothing. Warn about any uncertain send first.
+          if (watches.length) went = 'silent';
+          else {
+            if (failed) throw failed.reason;
+            went =
+              results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : [])).find((x) => x !== 'done') ??
+              'done';
+          }
         } else if (what.kind === 'scene') {
           if (!current) throw unreachable();
           const request = newControlRequest();
@@ -451,9 +469,9 @@ export function useHomeDashboardAct(
           readAgain(qc, 'overview');
         }
         if (!newest()) return;
-        // A review is open, or this tap belonged to a previous session.
+        // A review is open, the send is uncertain, or the session has ended.
         if (went === 'silent') {
-          setPress(null);
+          setPress(watches.length ? { key, state: 'watching', writes: watches } : null);
           return;
         }
         if (went !== 'done') {
@@ -480,7 +498,6 @@ export function useHomeDashboardAct(
         }
         if (!newest()) return;
         if (error?.code === 'paused') setPress({ key, state: 'paused' });
-        else if (error?.code === 'not_confirmed') setPress(null);
         else setPress({ key, state: 'failed', error });
       }
     },
@@ -498,7 +515,7 @@ export function useHomeDashboardAct(
   );
   const clear = useCallback(() => setPress(null), []);
   return {
-    press,
+    press: press?.state === 'watching' ? notice : press,
     act,
     clear,
     /** From 2.40: the question open before a scene's press; null while none is. */

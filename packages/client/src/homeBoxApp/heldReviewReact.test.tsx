@@ -71,7 +71,7 @@ function stand({
   control?: (input: Input) => unknown;
   /** Home's review, from the one asked for. */
   review?: (input: Input) => unknown;
-  choose?: () => Promise<unknown>;
+  choose?: (input: Input) => Promise<unknown>;
   /** A second review on the same Home box (a stacked screen), in front or behind. */
   second?: 'front' | 'behind';
   /** Whether a review is drawn at first. */
@@ -100,7 +100,7 @@ function stand({
         };
       }
       if (call === 'targets.choose') {
-        if (choose) return choose();
+        if (choose) return choose(input);
         return {
           status: 'accepted',
           request: input.request,
@@ -431,6 +431,80 @@ describe('a dashboard’s and a favourite’s tap', () => {
     expect(calls('targets.review')).toHaveLength(2);
     expect(calls('control')).toHaveLength(2);
     expect(calls('targets.choose')).toHaveLength(0);
+  });
+
+  it.each(['same', 'channel', 'intent'])(
+    'checks the %s before reporting an uncertain held choice',
+    async (which) => {
+      const { hook, calls } = stand({
+        choose: async ({ request }) => ({
+          status: 'accepted',
+          request,
+          target: HELD.target,
+          revision: HELD.revision + 1,
+          hold: null,
+          decision: {
+            request,
+            at: HELD.at,
+            reason: 'manual',
+            requested: { action: 'position', value: which === 'intent' ? 45 : 80 },
+            result: {
+              kind: 'chosen',
+              chosen: { action: 'position', value: 80 },
+              channel: which === 'channel' ? 'other.position' : BLIND.value,
+              feedback: { status: 'not_confirmed' },
+            },
+          },
+        }),
+      });
+      await act(() =>
+        hook.result.current.dash.act('blind', { kind: 'control', target: BLIND_ON_DASH, value: 80 }),
+      );
+      await waitFor(() => expect(hook.result.current.held.view).not.toBeNull());
+      await act(async () => {
+        expect(await hook.result.current.held.confirm()).toBe(which === 'same' ? 'not_confirmed' : 'lost');
+      });
+      expect(hook.result.current.dash.press).toEqual({ key: 'blind', state: 'not_confirmed' });
+      expect(hook.result.current.refusals.get(BLIND.value)).toEqual(
+        which === 'same'
+          ? {
+              code: 'not_confirmed',
+              request: calls('targets.choose')[0]?.input.request,
+              value: BLIND.value,
+              sentAt: HELD.at,
+            }
+          : 'no_answer',
+      );
+      expect(calls('targets.choose')).toHaveLength(1);
+      expect(calls('control')).toHaveLength(1);
+    },
+  );
+
+  it('keeps the warning when another dashboard command is refused in the same tap', async () => {
+    const { hook, calls } = stand({
+      control: ({ device, request }) => {
+        if (device === BLIND_ON_DASH.device)
+          throw new HomeBoxV2Error({
+            code: 'not_confirmed',
+            request: String(request),
+            value: BLIND.value,
+            sentAt: HELD.at,
+          });
+        throw new HomeBoxV2Error({ code: 'not_allowed', need: 'member' });
+      },
+    });
+    await act(() =>
+      hook.result.current.dash.act('all', {
+        kind: 'controls',
+        targets: [
+          { target: LAMP_ON_DASH, value: true },
+          { target: BLIND_ON_DASH, value: 80 },
+        ],
+      }),
+    );
+    expect(hook.result.current.dash.press).toEqual({ key: 'all', state: 'not_confirmed' });
+    expect(calls('control')).toHaveLength(2);
+    expect(calls('targets.review')).toHaveLength(0);
   });
 
   it('never asks a review for several values at once, and sends each once', async () => {

@@ -61,7 +61,7 @@ function stand({
   drawn = true,
 }: {
   /** Return this error instead of offering a confirmation. */
-  firstError?: HomeError;
+  firstError?: HomeError | ((input: Input) => HomeError);
   /** Change part of Home's confirmation, such as the request, setting, range or expiry. */
   confirm?: (input: Input) => Partial<ConfirmControlError>;
   /** How Home answers the confirmed control. */
@@ -89,7 +89,11 @@ function stand({
           again: false,
         };
       }
-      throw new HomeBoxV2Error(firstError ?? confirmFor(input, confirm?.(input)));
+      throw new HomeBoxV2Error(
+        typeof firstError === 'function'
+          ? firstError(input)
+          : (firstError ?? confirmFor(input, confirm?.(input))),
+      );
     }) as HomeAppApi['call'],
   };
   const box = homeSessionApi({
@@ -117,6 +121,7 @@ function stand({
     hook,
     calls,
     confirmedCalls,
+    qc,
     leave: () => {
       session += 1;
     },
@@ -418,6 +423,102 @@ describe('an Ask me connector setting', () => {
     await settle();
     expect(hook.result.current.held.view).toBeNull();
     expect(calls()).toHaveLength(1);
+  });
+
+  it.each([
+    ['dash', false],
+    ['dash', true],
+    ['fav', false],
+    ['fav', true],
+  ] as const)('shows an uncertain write on its own %s tile (reviewed %s)', async (where, reviewed) => {
+    const uncertain = (input: Input): HomeError => ({
+      code: 'not_confirmed',
+      request: input.request as string,
+      value: LAMP.value,
+      sentAt: AT,
+    });
+
+    const { hook, calls, qc, leave } = stand(
+      reviewed
+        ? {
+            confirmed: async (input) => {
+              throw new HomeBoxV2Error(uncertain(input));
+            },
+          }
+        : { firstError: uncertain },
+    );
+    const readAgain = vi.spyOn(qc, 'invalidateQueries');
+    await act(async () => {
+      if (where === 'dash')
+        await hook.result.current.dash.act('lamp', { kind: 'control', target: LAMP, value: 3000 });
+      else
+        await hook.result.current.fav.act({
+          key: 'lamp',
+          action: { kind: 'control', device: LAMP.device, control: LAMP.control, value: 3000 },
+        });
+    });
+    if (reviewed) {
+      await waitFor(() => expect(hook.result.current.held.view).not.toBeNull());
+      expect(hook.result.current[where].press).toBeNull();
+      await act(async () => {
+        await hook.result.current.held.confirm();
+      });
+    }
+    const notice = hook.result.current[where].press;
+    expect(notice).toEqual({ key: 'lamp', state: 'not_confirmed' });
+    expect(hook.result.current[where === 'dash' ? 'fav' : 'dash'].press).toBeNull();
+    expect(hook.result.current.refusals.get(LAMP.value)).toEqual(uncertain(calls().at(-1)?.input ?? {}));
+    expect(readAgain).toHaveBeenCalled();
+    hook.rerender({ drawn: true });
+    expect(hook.result.current[where].press).toBe(notice);
+    leave();
+    hook.rerender({ drawn: true });
+    expect(hook.result.current[where].press).toBeNull();
+    expect(calls()).toHaveLength(reviewed ? 2 : 1);
+    hook.unmount();
+  });
+
+  it.each(['request', 'value'])(
+    'treats a different %s on a direct uncertain reply as a lost answer',
+    async (which) => {
+      const { hook, qc, calls } = stand({
+        firstError: (input) => ({
+          code: 'not_confirmed',
+          request: which === 'request' ? 'wOtherRequest' : (input.request as string),
+          value: which === 'value' ? 'reading-lamp.colour' : LAMP.value,
+          sentAt: AT,
+        }),
+      });
+      const readAgain = vi.spyOn(qc, 'invalidateQueries');
+      act(() => hook.result.current.control.tap(LAMP, 3000));
+      await waitFor(() => expect(hook.result.current.refusals.get(LAMP.value)).toBe('no_answer'));
+      expect(readAgain).toHaveBeenCalled();
+      expect(calls()).toHaveLength(1);
+    },
+  );
+
+  it('forgets a tile warning after 20 seconds of elapsed time despite a change to the phone clock', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
+    try {
+      const { hook } = stand({
+        firstError: (input) => ({
+          code: 'not_confirmed',
+          request: input.request as string,
+          value: LAMP.value,
+          sentAt: AT,
+        }),
+      });
+      await act(async () => {
+        await hook.result.current.dash.act('lamp', { kind: 'control', target: LAMP, value: 3000 });
+      });
+      expect(hook.result.current.dash.press?.state).toBe('not_confirmed');
+      vi.setSystemTime(Date.now() - 3_600_000);
+      act(() => vi.advanceTimersByTime(20_000));
+      expect(hook.result.current.dash.press).toBeNull();
+      hook.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('never asks for several values at once', async () => {

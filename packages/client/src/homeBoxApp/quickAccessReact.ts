@@ -19,8 +19,16 @@ import type {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { newControlRequest } from '../homeBox/control';
 import { homeSceneApplyInput, homeSceneMediaMissed, type SceneMediaStep } from '../homeBox/mediaScene';
-import { homeHeldAnswer, homeWriteBegins } from '../homeBox/react';
+import {
+  type HomeTileNotice,
+  type HomeTileWatch,
+  homeTileAnswer,
+  homeWriteBegins,
+  useHomeTileNotice,
+} from '../homeBox/react';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
+import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
+import { clientTree } from '../i18n/tree';
 import { type HomeAppApi, homeAppError } from './api';
 import {
   type HomeSceneAnswer,
@@ -29,7 +37,7 @@ import {
   homeScenePressRead,
   useHomeSceneAsk,
 } from './mediaScenesReact';
-import type { FavouriteAction, FavouriteTileView } from './quickAccess';
+import { type FavouriteAction, type FavouriteTileView, homeQuickWords } from './quickAccess';
 import { patchFavouriteReadings } from './quickAccessCache';
 import { homeAppQueryKey } from './reactBase';
 
@@ -76,6 +84,7 @@ export function useHomeFavouritesSave(api: HomeAppApi | null) {
 
 /** How a tap on a tile is going: sending, a scene just applied, or why it did nothing. */
 export type HomeFavouritePress =
+  | HomeTileNotice
   | { key: string; state: 'sending' }
   | { key: string; state: 'applied' }
   /**
@@ -92,6 +101,32 @@ export type HomeFavouritePress =
   | { key: string; state: 'paused' }
   | { key: string; state: 'failed'; error: HomeError | null };
 
+/** The same status and warning on a favourite, whether on Home, a wall screen or a dashboard. */
+export function homeFavouriteStatus(
+  press: HomeFavouritePress | null,
+  locale: string | null | undefined,
+  reading: string,
+  partly?: string | null,
+) {
+  const w = homeQuickWords(locale).favourites;
+  switch (press?.state) {
+    case 'sending':
+      return { text: w.sending, warn: false };
+    case 'applied':
+      return { text: w.applied, warn: false };
+    case 'partly':
+      return { text: partly ?? reading, warn: true };
+    case 'paused':
+      return { text: w.paused, warn: true };
+    case 'failed':
+      return { text: w.failed, warn: true };
+    case 'not_confirmed':
+      return { text: clientTree(locale, HOME_BOX_WORDS).control.notConfirmed, warn: true };
+    default:
+      return { text: reading, warn: false };
+  }
+}
+
 /** How long “Applied” stays on a scene's tile. */
 const APPLIED_MS = 2500;
 
@@ -105,7 +140,8 @@ const APPLIED_MS = 2500;
  */
 export function useHomeFavouriteAct(api: HomeAppApi | null, options?: HomeScenePressOptions) {
   const qc = useQueryClient();
-  const [press, setPress] = useState<HomeFavouritePress | null>(null);
+  const [press, setPress] = useState<HomeFavouritePress | HomeTileWatch | null>(null);
+  const notice = useHomeTileNotice(press?.state === 'watching' ? press : null);
   const apiRef = useRef(api);
   apiRef.current = api;
   const minorRef = useRef(options?.minor);
@@ -162,13 +198,12 @@ export function useHomeFavouriteAct(api: HomeAppApi | null, options?: HomeSceneP
                   request,
                 });
         } catch (e) {
-          // Held by Home's engine: nothing was sent. Home's review of it shows instead, and the tile says nothing more.
-          if (
-            write &&
-            ((write.session && !write.session()) ||
-              homeHeldAnswer(qc, homeAppError(e), write, true) === 'review')
-          ) {
+          if (write?.session && !write.session()) {
             if (newest()) setPress(null);
+            return;
+          }
+          if (write && homeTileAnswer(qc, homeAppError(e), write, true)) {
+            if (newest()) setPress({ key, state: 'watching', writes: [write] });
             return;
           }
           throw e;
@@ -201,7 +236,6 @@ export function useHomeFavouriteAct(api: HomeAppApi | null, options?: HomeSceneP
         if (!error || error.code === 'unreachable') readFavouritesAgain(qc);
         if (!newest()) return;
         if (error?.code === 'paused') setPress({ key, state: 'paused' });
-        else if (error?.code === 'not_confirmed') setPress(null);
         else setPress({ key, state: 'failed', error });
       }
     },
@@ -224,7 +258,7 @@ export function useHomeFavouriteAct(api: HomeAppApi | null, options?: HomeSceneP
   );
   const clear = useCallback(() => setPress(null), []);
   return {
-    press,
+    press: press?.state === 'watching' ? notice : press,
     act,
     clear,
     /** From 2.40: the question open before a scene's tap; null while none is. */
