@@ -7,32 +7,12 @@
  * A link names the home and the page, nothing else: no reading, question, token or anything to do goes in it. Pure, so
  * it is unit-tested.
  */
-import { homeBoxPath } from '@whombat/client/home-box-app';
+import type { HomeDoorKey } from '@whombat/client/unified';
 
-export type HomeDoorKey = 'rooms' | 'energy' | 'devices' | 'routine' | 'ask';
-
-/** The doors in their order, each with its page under `/homebox/<key>`. */
-export const HOME_DOORS: readonly { key: HomeDoorKey; path: string }[] = [
-  { key: 'rooms', path: '/rooms' },
-  { key: 'energy', path: '/energy' },
-  { key: 'devices', path: '/devices' },
-  { key: 'routine', path: '/automations/new' },
-  { key: 'ask', path: '/assistant' },
-];
+export { homeDoorUrl } from '@whombat/client/home-box-app';
+export { HOME_DOORS, type HomeDoorKey } from '@whombat/client/unified';
 
 /** Ask is a page only the website has: it opens in the browser, never through Whombat Home. */
 export function homeDoorOnWeb(key: HomeDoorKey): boolean {
   return key === 'ask';
-}
-
-/** The hosted app's address of a door, or null without an origin (a build that names none opens nothing). */
-export function homeDoorUrl(
-  uiOrigin: string | null | undefined,
-  box: string,
-  key: HomeDoorKey,
-): string | null {
-  const origin = uiOrigin?.replace(/\/+$/, '');
-  const door = HOME_DOORS.find((d) => d.key === key);
-  if (!origin || !door || !box.trim()) return null;
-  return `${origin}${homeBoxPath(box, door.path)}`;
 }

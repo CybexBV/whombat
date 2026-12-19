@@ -170,6 +170,10 @@ function fakeConnection() {
       phase = 'open';
       for (const l of [...listeners]) l();
     },
+    close() {
+      phase = 'closed';
+      for (const l of [...listeners]) l();
+    },
     say(event: unknown) {
       for (const l of [...live]) l(event);
     },
@@ -196,6 +200,29 @@ describe('reading a home while the Inbox shows', () => {
     expect(home.listening()).toBe(0);
     home.say({ type: 'read_again' });
     expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears the last reading on sign-out and discards a late reply even after reopening', async () => {
+    const home = fakeConnection();
+    const seen: HomeGlanceRead[] = [];
+    const stale = Promise.withResolvers<HomeOverview>();
+    const read = vi
+      .fn(async () => overview())
+      .mockResolvedValueOnce(overview())
+      .mockReturnValueOnce(stale.promise);
+    const watch = watchHomeGlance(home.connection, (r) => seen.push(r), { read });
+    home.open();
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    home.say({ type: 'read_again' });
+    home.close();
+    expect(seen.at(-1)).toEqual({ kind: 'waiting' });
+    home.open();
+    stale.resolve(overview({ devices: 99 }));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(seen.at(-1)?.kind).toBe('read'));
+    expect(seen).toHaveLength(3);
+    expect(seen.at(-1)).toMatchObject({ overview: { devices: 12 } });
+    watch.stop();
   });
 
   it('gives up on a read the home never answers', async () => {

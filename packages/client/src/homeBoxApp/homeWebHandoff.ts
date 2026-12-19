@@ -10,6 +10,7 @@
  */
 import { clientTree } from '../i18n/catalog';
 import { HOME_HANDOFF_WORDS } from '../i18n/messages/homeHandoff';
+import { HOME_DOORS, type HomeDoorKey } from '../unified/homeDoors';
 import { HOME_REVIEW_MS, type HomeThread } from './homeQuestion';
 import { type HomeAskStart, homeQuestionWords } from './homeSnapshot';
 import { homeBoxPath } from './menu';
@@ -72,6 +73,17 @@ export function homeWebOrigin(setting: string | null | undefined): string | null
   if (url.username || url.password || url.search || url.hash || (url.pathname !== '/' && url.pathname !== ''))
     return null;
   return url.origin;
+}
+
+/** Inbox links use the same origin and box checks as the Home app's own links. */
+export function homeDoorUrl(
+  setting: string | null | undefined,
+  box: string,
+  key: HomeDoorKey,
+): string | null {
+  const origin = homeWebOrigin(setting);
+  const door = HOME_DOORS.find((d) => d.key === key);
+  return origin && door && BOX.test(box) ? `${origin}${homeBoxPath(box, door.path)}` : null;
 }
 
 /** What the person reads before Home opens the website, and the address it opens. */

@@ -15,23 +15,9 @@ import {
   homeHealthWords,
 } from '@whombat/client/home-box';
 import type { HomeConnection, HomeOverview } from '@whombat/client/home-box-app';
-import { allWhombatsWords, homeHealthChanged } from '@whombat/client/unified';
+import { allWhombatsWords, HOME_DOORS, type HomeDoorKey, homeHealthChanged } from '@whombat/client/unified';
 
-/** A way into one of the home's own pages. */
-export type HomeDoorKey = 'rooms' | 'energy' | 'devices' | 'routine' | 'ask';
-
-/**
- * The doors in their order, each with the page it opens under `/homebox/<key>`: Rooms (the room dashboards), Energy,
- * Devices (where a device that needs a look says why), a new routine, and Ask, the home's assistant page where the person
- * picks which of their Whombats helps (Energy, Devices and Routines carry their own Ask once one does).
- */
-export const HOME_DOORS: readonly { key: HomeDoorKey; path: string }[] = [
-  { key: 'rooms', path: '/rooms' },
-  { key: 'energy', path: '/energy' },
-  { key: 'devices', path: '/devices' },
-  { key: 'routine', path: '/automations/new' },
-  { key: 'ask', path: '/assistant' },
-];
+export type { HomeDoorKey } from '@whombat/client/unified';
 
 /** The minor from which a Home box has Automations, and so a new routine (Home API 2.1). */
 const ROUTINES_FROM_MINOR = 1;
@@ -194,8 +180,8 @@ export const readHomeOverview: OverviewReader = async (connection) => {
 
 /**
  * Watches one home while the Inbox shows: reads its overview once its session is open, again when the home says its
- * health, devices or pause changed, never on a timer. Reads never overlap. A session that closes leaves the last read
- * standing; one that never opens leaves the card waiting.
+ * health, devices or pause changed, never on a timer. Closing the session clears the card and invalidates outstanding
+ * replies, even if a different person has already reconnected.
  */
 export function watchHomeGlance(
   connection: HomeGlanceConnection,
@@ -209,6 +195,7 @@ export function watchHomeGlance(
   let reading = false;
   let again = false;
   let wasOpen = false;
+  let generation = 0;
 
   const run = async () => {
     if (stopped) return;
@@ -217,6 +204,7 @@ export function watchHomeGlance(
       return;
     }
     if (connection.state().phase !== 'open') return;
+    const started = generation;
     reading = true;
     again = false;
     try {
@@ -227,8 +215,9 @@ export function watchHomeGlance(
       const overview = await Promise.race([read(connection), late])
         .catch(() => null)
         .finally(() => clearTimeout(timer));
-      if (stopped) return;
-      onRead(overview ? { kind: 'read', overview, at: now() } : { kind: 'failed' });
+      if (!stopped && started === generation && connection.state().phase === 'open') {
+        onRead(overview ? { kind: 'read', overview, at: now() } : { kind: 'failed' });
+      }
     } finally {
       reading = false;
     }
@@ -238,6 +227,11 @@ export function watchHomeGlance(
   const offState = connection.subscribe(() => {
     const open = connection.state().phase === 'open';
     if (open && !wasOpen) void run();
+    if (!open && wasOpen) {
+      generation++;
+      again = false;
+      onRead({ kind: 'waiting' });
+    }
     wasOpen = open;
   });
   const offLive = connection.onLive((event) => {

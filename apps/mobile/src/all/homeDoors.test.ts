@@ -18,6 +18,16 @@ describe('the doors from Whombat’s Inbox into a home', () => {
 
   it('open Ask on the web only, and nothing without an origin or a home', () => {
     expect(HOME_DOORS.filter((d) => homeDoorOnWeb(d.key)).map((d) => d.key)).toEqual(['ask']);
+    for (const origin of [
+      'http://app.example.com',
+      'https://x@y.example',
+      'https://app.example.com/?q=test',
+    ]) {
+      expect(homeDoorUrl(origin, LINDEN, 'devices')).toBeNull();
+    }
+    for (const box of ['..', ' ', `${LINDEN}/other`]) {
+      expect(homeDoorUrl('https://app.example.com', box, 'devices')).toBeNull();
+    }
     expect(homeDoorUrl(null, LINDEN, 'energy')).toBeNull();
     expect(homeDoorUrl('https://app.example.com', ' ', 'energy')).toBeNull();
   });
