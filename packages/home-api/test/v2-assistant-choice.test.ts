@@ -5,6 +5,7 @@ import {
   ASSISTANT_CHOICE_REFUSED,
   CALL_EXAMPLES,
 } from '../src/v2/examples.js';
+import { answerForMinor } from '../src/v2/for-minor.js';
 import {
   ASSISTANT_CHOICE_CALL_NAMES,
   ASSISTANT_CHOICE_ROLES,
@@ -35,6 +36,18 @@ const examples = Object.values(ASSISTANT_CHOICE_EXAMPLES);
 const PICK = ASSISTANT_CHOICE_EXAMPLES.pick;
 
 describe('Home API 2.47: the assistant each owner and admin chose', () => {
+  it('carries Home’s blind check only to an app that knows it', () => {
+    const page = CALL_EXAMPLES.device.output;
+    const checked = homeAnswerOutput('device', {
+      ...page,
+      device: { ...page.device, kind: 'blind' },
+      assistantBlind: true,
+    });
+    expect(answerForMinor('device', checked, AT).assistantBlind).toBe(true);
+    expect(answerForMinor('device', checked, BEFORE)).not.toHaveProperty('assistantBlind');
+    expect(homeAnswerOutput('device', page)).not.toHaveProperty('assistantBlind');
+  });
+
   it('is 2.47, beside the assistant on the Home box, and an owner’s or admin’s own', () => {
     expect(AT).toBe(47);
     expect(HOME_API.minor).toBeGreaterThanOrEqual(AT);

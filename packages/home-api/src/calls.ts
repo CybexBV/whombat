@@ -179,6 +179,9 @@ export const DevicesList = z.object({
 export type DevicesList = z.infer<typeof DevicesList>;
 
 export const DevicePage = z.object({
+  /** From 2.47. Only present for a blind whose channels passed Home's imported scene checks.
+   * Without this, an assistant draft must omit the cover. Its kind alone also includes garage doors. */
+  assistantBlind: z.literal(true).optional(),
   device: DeviceRow,
   values: z.array(Value).min(1).max(64),
   /** How its page groups its values (the ventilation's); empty when it shows them as one list. */
