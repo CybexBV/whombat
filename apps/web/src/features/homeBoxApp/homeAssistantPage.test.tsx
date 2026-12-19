@@ -231,10 +231,13 @@ describe('a home’s assistant page', () => {
     const session = office.source.session;
     if (!session) throw new Error('test session');
     const normal = services.session.call.bind(services.session);
+    let accountUnavailable = false;
     vi.spyOn(services.session, 'call').mockImplementation((ep, input, options) =>
-      ['me.get', 'chats.list'].includes(ep.id)
-        ? session.call(ep, input, options)
-        : normal(ep, input, options),
+      accountUnavailable && ep.id === 'me.get'
+        ? Promise.reject(new Error('account unavailable'))
+        : ['me.get', 'chats.list'].includes(ep.id)
+          ? session.call(ep, input, options)
+          : normal(ep, input, options),
     );
     services.session.connect();
     await waitFor(() => expect(services.session.state().status).toBe('open'));
@@ -261,6 +264,18 @@ describe('a home’s assistant page', () => {
     await userEvent.setup().click(screen.getAllByRole('button', { name: w.look })[0] as HTMLElement);
     await shown(`${row}[data-availability="ready"]`);
     expect(office.calls.length).toBeGreaterThan(count);
+    // A failed refresh leaves old owner data in the query cache, but it no longer proves readiness.
+    accountUnavailable = true;
+    const look = () =>
+      userEvent.setup().click(screen.getAllByRole('button', { name: w.look })[0] as HTMLElement);
+    await look();
+    await waitFor(() => expect(services.queryClient.getQueryState(key)?.status).toBe('error'));
+    expect(services.queryClient.getQueryData(key)).toBeTruthy();
+    await shown(`${row}[data-availability="unreachable"]`);
+    expect(screen.queryByRole('button', { name: /Use Dusty/ })).toBeNull();
+    accountUnavailable = false;
+    await look();
+    await shown(`${row}[data-availability="ready"]`);
     act(() => services.session.close());
     await shown(`${row}[data-availability="unreachable"]`);
     expect(document.querySelectorAll('[data-home-assistant-whombat]')).toHaveLength(1);

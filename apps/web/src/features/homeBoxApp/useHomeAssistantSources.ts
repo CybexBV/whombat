@@ -33,7 +33,9 @@ export function useHomeAssistantSources(hub: HomeBoxHub, enabled = true) {
     if (!local || !session) return hub.assistantSources?.() ?? [];
     const state = session.state();
     const account = state.status === 'open' ? state.info.account : null;
-    const role = account && me?.data?.account.id === account.id ? me.data.memberships[0]?.role : null;
+    // A failed refresh keeps the last successful data in the cache. It cannot confirm ownership.
+    const role =
+      account && !me?.isError && me?.data?.account.id === account.id ? me.data.memberships[0]?.role : null;
     const connecting = state.status === 'connecting' || (state.status === 'open' && !!me?.isPending);
     return [
       {
@@ -49,7 +51,7 @@ export function useHomeAssistantSources(hub: HomeBoxHub, enabled = true) {
     ];
   };
   const hold = () => {
-    if (local && me) void me.refetch();
+    if (local) void me?.refetch();
     else hub.holdWhombats();
   };
   return { local, sources, subscribe, hold, known: () => !!local || !hub.haLooking() };
