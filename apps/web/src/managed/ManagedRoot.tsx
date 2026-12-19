@@ -635,7 +635,13 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     if (directGate) return directGate;
     // A Whombat Home box's pages and its invites need no account: the browser's own key opens the Home box.
     if (isHomeOnlyPath(url.pathname))
-      return <HomeOnlyFramed navigate={navigate} pushVapidKey={() => env.control.pushVapidKey()} />;
+      return (
+        <HomeOnlyFramed
+          navigate={navigate}
+          pushVapidKey={() => env.control.pushVapidKey()}
+          whombats={webHomeAgentWhombats({ env, keyPair: key, registry: createRegistry('direct') })}
+        />
+      );
     // The demo world: its own chunks, loaded only now.
     if (lookAround)
       return (

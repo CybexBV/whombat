@@ -246,7 +246,9 @@ export function DirectUnifiedEntry({
   const knownTarget = knownLinkTarget(path, matchedOpen);
   if (knownTarget) return <ReplaceTo to={knownTarget} />;
   return (
-    <HomeFrameAccountProvider value={siteHomeAccount(navigate)}>
+    <HomeFrameAccountProvider
+      value={siteHomeAccount(navigate, undefined, webHomeAgentWhombats({ env, keyPair, registry }))}
+    >
       <UnifiedApp
         env={directEnv}
         registry={registry}

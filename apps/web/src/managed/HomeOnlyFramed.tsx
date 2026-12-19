@@ -8,7 +8,12 @@ import {
   HomeFrameAccountProvider,
   type HomeFrameWhombats,
 } from '../features/homeBoxApp/frameAccount';
-import { HOME_ACCOUNT_PATH, HOME_LIST_PATH, HOME_WELCOME_PATH } from '../features/homeBoxApp/homeOnlyPath';
+import {
+  HOME_ACCOUNT_PATH,
+  HOME_LIST_PATH,
+  HOME_WELCOME_PATH,
+  homeWelcomeFrom,
+} from '../features/homeBoxApp/homeOnlyPath';
 import { HomeOnlyApp } from './lazyManaged';
 
 /**
@@ -22,9 +27,12 @@ export function siteHomeAccount(
 ): HomeFrameAccount {
   return {
     signedIn: Boolean(signOut),
-    onAccount: () => navigate('/account'),
+    onAccount: () => {
+      const welcome = homeWelcomeFrom(window.location.pathname);
+      navigate(!signOut && welcome !== HOME_WELCOME_PATH ? welcome : '/account');
+    },
     onSignOut: signOut ?? null,
-    ...(signOut && whombats && { whombats }),
+    ...(whombats && { whombats }),
   };
 }
 
@@ -39,9 +47,9 @@ function homeOnlyAccount(
 ): HomeFrameAccount {
   return {
     signedIn: Boolean(signOut),
-    onAccount: () => navigate(signOut ? HOME_ACCOUNT_PATH : HOME_WELCOME_PATH),
+    onAccount: () => navigate(signOut ? HOME_ACCOUNT_PATH : homeWelcomeFrom(window.location.pathname)),
     onSignOut: signOut ?? null,
-    ...(signOut && whombats && { whombats }),
+    ...(whombats && { whombats }),
   };
 }
 
@@ -55,7 +63,7 @@ export function HomeOnlyFramed({
   navigate: (to: string) => void;
   /** Signs out of the account; absent when nobody is signed in (the menu offers signing in). */
   signOut?: () => void;
-  /** The signed-in person's Whombats, for a home's assistant page; absent when nobody is signed in. */
+  /** The passkey connection for this browser, with an account directory only when signed in. */
   whombats?: HomeFrameWhombats | null;
   /** Leaves the home's pages; to Whombat Home's list of homes by default. */
   onLeave?: () => void;

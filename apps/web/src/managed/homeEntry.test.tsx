@@ -15,6 +15,8 @@ import {
   passkeyErrorText,
 } from '@whombat/client/managed';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { homeWelcomeFrom } from '../features/homeBoxApp/homeOnlyPath';
+import { OWN_HOME_BOXES_KEY } from '../features/homeBoxApp/ownHomesPeek';
 import { COPY } from '../i18n/managed';
 import type { ManagedEnvironment } from './connect';
 import { HomeEntry, homeAddCodePath, homeInviteOf } from './HomeEntry';
@@ -75,6 +77,58 @@ describe('Whombat Home’s own pages', () => {
     expect(await screen.findByText(COPY.signIn.sent('a@b.example'))).toBeTruthy();
     // The sign-in page itself offers no second Sign in.
     expect(screen.queryByRole('button', { name: /^Sign in$/ })).toBeNull();
+  });
+
+  it('returns to Assistant without including the home key in the account sign-in link', async () => {
+    const user = userEvent.setup();
+    const { props, requestSignInLink, navigate } = setUp();
+    const key = FAKE_HOME_BOX.key;
+    const dest = `/homebox/${key}/assistant`;
+    const search = '?assistant=1';
+    expect(homeWelcomeFrom(dest)).toBe(`/homebox/welcome${search}`);
+    expect(homeWelcomeFrom('/homebox/homes/assistant')).toBe('/homebox/welcome');
+    const page = render(<HomeEntry page="welcome" {...props} search={search} />);
+    const part = within(screen.getByTestId('home-entry-signin'));
+    await user.type(part.getByRole('textbox'), 'home@example.org');
+    await user.click(part.getByRole('button', { name: COPY.signIn.send }));
+    expect(requestSignInLink).toHaveBeenCalledWith('home@example.org', '/homebox?assistant=1', undefined, {
+      app: 'home',
+    });
+    window.localStorage.setItem(
+      OWN_HOME_BOXES_KEY,
+      JSON.stringify({
+        v: 1,
+        boxes: [
+          {
+            box: key,
+            fingerprint: 'test',
+            name: 'Home',
+            handle: 'home',
+            address: null,
+            ownLink: true,
+            joined: 'today',
+          },
+        ],
+      }),
+    );
+    page.rerender(<HomeEntry page="entry" {...props} search={search} />);
+    await waitFor(() => expect(window.location.pathname).toBe(dest));
+    page.rerender(<HomeEntry page="welcome" {...props} search={search} />);
+    passkey.open.mockResolvedValueOnce({ kept: { homes: [key] } });
+    await user.click(screen.getByTestId('home-entry-passkey'));
+    expect(navigate).toHaveBeenCalledWith(dest);
+  });
+
+  it('never sends an unknown address or query to the account through Home sign-in', async () => {
+    const user = userEvent.setup();
+    const { props, requestSignInLink } = setUp();
+    render(<HomeEntry page="welcome" {...props} search="?assistant=1&next=//elsewhere" />);
+    const part = within(screen.getByTestId('home-entry-signin'));
+    await user.type(part.getByRole('textbox'), 'home@example.org');
+    await user.click(part.getByRole('button', { name: COPY.signIn.send }));
+    expect(requestSignInLink).toHaveBeenCalledWith('home@example.org', '/homebox', undefined, {
+      app: 'home',
+    });
   });
 
   it('lets someone dismiss the passkey prompt and retry with a fresh challenge', async () => {

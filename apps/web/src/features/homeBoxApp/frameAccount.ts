@@ -46,7 +46,7 @@ export interface HomeFrameAccount {
   /** Signs out on this browser; null where there is nothing to sign out of. */
   onSignOut: (() => void) | null;
   signedIn: boolean;
-  /** The person's Whombats for a home's assistant; absent where nobody is signed in or the place has none to give. */
+  /** The person’s passkey connection and, when signed in, the account’s Whombat directory. */
   whombats?: HomeFrameWhombats | null;
 }
 
