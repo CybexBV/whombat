@@ -96,10 +96,10 @@ describe('the website a hand-off opens', () => {
 
 describe('a suggestion this app holds no review for', () => {
   const sent = Date.parse('2026-12-18T09:00:00.000Z');
-  const thread = (proposal: boolean) =>
+  const thread = (proposal: boolean, key = 'homeProposal') =>
     ({
       root: { createdAt: new Date(sent).toISOString() },
-      replies: [{ card: proposal ? { kind: 'pill', homeProposal: { kind: 'control', value: true } } : null }],
+      replies: [{ card: proposal ? { kind: 'pill', [key]: { kind: 'control', value: true } } : null }],
     }) as unknown as Pick<ThreadView, 'root' | 'replies'>;
 
   it('says where to review it while the question is fresh, then to ask again, and nothing without one', () => {
@@ -108,6 +108,12 @@ describe('a suggestion this app holds no review for', () => {
       homeQuestionWords('nl').expired,
     );
     expect(homeSuggestionNote(thread(true), 'en', sent - 1)).toBe(homeQuestionWords('en').expired);
+    expect(homeSuggestionNote(thread(true, 'homeRoutine'), 'en', sent)).toBe(
+      homeHandoffWords('en').elsewhere,
+    );
+    expect(homeSuggestionNote(thread(true, 'homeRoutine'), 'nl', sent + HOME_REVIEW_MS)).toBe(
+      homeQuestionWords('nl').expired,
+    );
     expect(homeSuggestionNote(thread(false), 'en', sent)).toBeNull();
   });
 });

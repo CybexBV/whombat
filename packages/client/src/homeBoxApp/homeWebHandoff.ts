@@ -142,7 +142,7 @@ export function homeSuggestionNote(
   now: number = Date.now(),
 ): string | null {
   const card = thread.replies.at(-1)?.card;
-  if (card?.kind !== 'pill' || !card.homeProposal) return null;
+  if (card?.kind !== 'pill' || (!card.homeProposal && !card.homeRoutine)) return null;
   const age = now - Date.parse(thread.root.createdAt);
   return age >= 0 && age < HOME_REVIEW_MS
     ? homeHandoffWords(locale).elsewhere
