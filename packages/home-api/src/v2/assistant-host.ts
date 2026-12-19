@@ -45,7 +45,8 @@ export const HOME_ASSISTANT_HOST_MINOR = 47;
 /**
  * How the assistant stands on this host: not known (`unknown`: no report, or one that can't be read); the hardware
  * can't run it (`unsupported`); it can be installed (`available`); being installed (`installing`); `running`; installed
- * and stopped (`stopped`); the first setup failed (`failed`); installed and kept off by the owner (`disabled`).
+ * and stopped (`stopped`); the first setup failed (`failed`); installed and kept off by the owner (`disabled`),
+ * or Home cannot prove that the disk is safe to recover (`attention`, no approvals).
  */
 export const ASSISTANT_HOST_STATES = [
   'unknown',
@@ -56,6 +57,7 @@ export const ASSISTANT_HOST_STATES = [
   'stopped',
   'failed',
   'disabled',
+  'attention',
 ] as const;
 export const AssistantHostState = z.enum(ASSISTANT_HOST_STATES);
 export type AssistantHostState = z.infer<typeof AssistantHostState>;
@@ -89,6 +91,7 @@ export const ASSISTANT_HOST_OFFERS = {
   stopped: ['start', 'disable'],
   failed: ['install', 'discard'],
   disabled: ['start'],
+  attention: [],
 } as const satisfies Record<AssistantHostState, readonly AssistantHostPurpose[]>;
 
 export function assistantHostOffers(state: AssistantHostState): readonly AssistantHostPurpose[] {

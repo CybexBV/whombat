@@ -197,6 +197,16 @@ describe('Home API 2.47: the assistant on the Home box', () => {
     ).toMatchObject({ do: 'refuse', why: 'not_offered' });
   });
 
+  it('offers no codes when Home cannot confirm that a disk is safe to recover', () => {
+    const view = { ...BOX.view, state: 'attention' } as const;
+    expect(AssistantHostStatus.safeParse({ ...AVAILABLE, state: view.state, offers: [] }).success).toBe(true);
+    expect(AssistantHostStatus.safeParse({ ...AVAILABLE, state: view.state }).success).toBe(false);
+    expect(assistantHostAuthorizeCheck(INSTALL, { ...BOX, view })).toMatchObject({
+      do: 'refuse',
+      why: 'not_offered',
+    });
+  });
+
   it('only offers discard on failed first setup and never accepts disable in its place', () => {
     const discard = { action: 'authorize', purpose: 'discard', revision: INSTALL.revision } as const;
     expect(ASSISTANT_HOST_OFFERS.failed).toEqual(['install', 'discard']);
