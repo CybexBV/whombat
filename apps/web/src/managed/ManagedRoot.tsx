@@ -95,7 +95,12 @@ import { type ManagedEnvironment, WEB_CLIENT } from './connect';
 import { forgetOnThisBrowser } from './forgetHere';
 import { HomeOnlyFramed } from './HomeOnlyFramed';
 import { forgetHeld, held } from './held';
-import { findEnrolledForIntent, type HostedOpenIntent, parseHostedOpenIntent } from './hostedOpenIntent';
+import {
+  findEnrolledForIntent,
+  type HostedOpenIntent,
+  knownLinkTarget,
+  parseHostedOpenIntent,
+} from './hostedOpenIntent';
 import {
   browserLabel,
   deleteEndpointKey,
@@ -1222,6 +1227,9 @@ function SignedIn({
 
   const directIntent = parseHostedOpenIntent(path, search, hash);
   const matchedDirect = directIntent ? findEnrolledForIntent(registry.list(), directIntent) : null;
+  const knownTarget = knownLinkTarget(path, matchedDirect);
+  if (knownTarget && matchedDirect)
+    return <ReplaceTo to={knownTarget} first={() => registry.setLastUsed(matchedDirect.device)} />;
   if (directIntent && !matchedDirect)
     return (
       <SignedInDirectEnroll

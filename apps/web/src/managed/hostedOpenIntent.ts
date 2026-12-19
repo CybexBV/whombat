@@ -86,3 +86,13 @@ export function findEnrolledForIntent(
   }
   return appliances.find((a) => a.enrolled && normalizeHost(a.ownAddress) === intent.host) ?? null;
 }
+
+/**
+ * Where a link to a Whombat this browser already has goes: that Whombat's own page, in place of the link's address.
+ * A link's path (`/join`, `/add-device`) is no page inside a Whombat, and its fragment holds a secret this browser no
+ * longer needs. Null while there is no such Whombat, or the address is the start page already (`/?open=`).
+ */
+export function knownLinkTarget(path: string, matched: KnownAppliance | null): string | null {
+  if (!matched || path === '/') return null;
+  return `/?box=${encodeURIComponent(matched.device)}`;
+}

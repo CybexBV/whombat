@@ -33,7 +33,12 @@ import type { DirectEnvironment, ManagedEnvironment } from './connect';
 import { forgetOnThisBrowser } from './forgetHere';
 import { HomeOnlyFramed, siteHomeAccount } from './HomeOnlyFramed';
 import { forgetHeld } from './held';
-import { findEnrolledForIntent, type HostedOpenIntent, parseHostedOpenIntent } from './hostedOpenIntent';
+import {
+  findEnrolledForIntent,
+  type HostedOpenIntent,
+  knownLinkTarget,
+  parseHostedOpenIntent,
+} from './hostedOpenIntent';
 import type { EndpointKey } from './keys';
 import { webHomeAtOpen, whombatStartPath } from './lastBox';
 import {
@@ -237,6 +242,8 @@ export function DirectUnifiedEntry({
   if (isAccountOnlyPath(path) || enrolled.length === 0) return null;
 
   const matchedOpen = intent ? findEnrolledForIntent(enrolled, intent) : null;
+  const knownTarget = knownLinkTarget(path, matchedOpen);
+  if (knownTarget) return <ReplaceTo to={knownTarget} />;
   return (
     <HomeFrameAccountProvider value={siteHomeAccount(navigate)}>
       <UnifiedApp
@@ -374,6 +381,8 @@ export function LinkUnifiedEntry({
   if (isAccountOnlyPath(path) || enrolled.length === 0) return null;
 
   const matchedOpen = intent ? findEnrolledForIntent(enrolled, intent) : null;
+  const knownTarget = knownLinkTarget(path, matchedOpen);
+  if (knownTarget) return <ReplaceTo to={knownTarget} />;
   return (
     <HomeFrameAccountProvider value={siteHomeAccount(navigate, signOut)}>
       <UnifiedApp
@@ -488,9 +497,14 @@ export function OrgUnifiedEntry({
   );
 }
 
-/** Goes to `to` in place of this address: an old address that moved, never a place to come back to. */
-export function ReplaceTo({ to }: { to: string }) {
+/**
+ * Goes to `to` in place of this address: an old address that moved, never a place to come back to. `first` runs just
+ * before, once.
+ */
+export function ReplaceTo({ to, first }: { to: string; first?: () => void }) {
+  const before = useRef(first);
   useEffect(() => {
+    before.current?.();
     window.history.replaceState(null, '', to);
     window.dispatchEvent(new Event('whombat:navigate'));
   }, [to]);
