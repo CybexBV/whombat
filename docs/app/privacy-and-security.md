@@ -600,6 +600,10 @@ Home; Whombat's badge counts only what waits on Whombats.
 
 **Where the two meet.** Each of these is the person's choice, and none gives one box standing access to the other.
 
+- *Your homes in the browser.* When you have already signed in to Home in this browser, the Whombat Inbox
+  can show that home's rooms, temperatures, energy, lights, open doors and windows, and devices needing attention.
+  The page reads them through your Home session and discards them when you leave or that session closes. They
+  stay out of Chat and the links. Anyone looking at the open Inbox can see them.
 - *Home issues in Whombat's Inbox* (Home API 2.44, `docs/contracts/home-inbox.md`). Off for a phone until the owner
   turns it on. While the Inbox is open, the app makes a new key for one read, the owner touches their passkey for that
   box, key and the box's nonce, and the Home box answers only its name, how many people wait to join and how many

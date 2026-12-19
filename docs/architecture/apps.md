@@ -36,6 +36,11 @@ Whombat hands Home links in messages to the Home app or the browser. A dashboard
 page. Home opens the wall and other web-only pages in its own browser so the phone cannot send them straight
 back to the app. A page link conveys no permission to operate a device.
 
+For one Whombat and All Whombats, the web sidebar lists homes. The Inbox shows a timestamped overview for
+each home the person has already joined in this browser (`features/unified/homesNow.tsx`). Its in-memory
+readings expire with the page or Home session. The separate passkey check (PAPP-05) still returns counts
+only. The phone offers that check and links to Home. Only Home delivers household alerts.
+
 Home's optional assistant uses two independent app sessions (PAPP-18 and PAPP-19). At
 `/homebox/<key>/assistant`, `homeBoxApp/agentDiscovery.ts` combines known sessions with the account directory
 and signed passkey list. A directory entry cannot establish ownership. Connecting a single candidate restricts

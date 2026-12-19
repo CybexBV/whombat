@@ -51,6 +51,11 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   Sign out (on the phone: the home's Settings → You). Owners and admins rename it in its Settings or on Manage your
   boxes. On the web its problems (devices that need a look, joins waiting, control paused) also show in All Whombats' Inbox; the Whombat phone app shows a summary only when the owner turns that on. The owner sees a red count on People while someone
   waits to join.
+- On the web, open **Your homes** in the sidebar or Inbox of one or all Whombats. The Inbox shows the last
+  reading from each home you have open in that browser, including lights, doors, rooms and power when measured.
+  Look at the time beside it. Open the home for current details. On a phone, turn on **At home** to check for
+  problems with your passkey. From either Inbox you can open Rooms, Energy, Devices or New automation in Home,
+  or choose Ask a question to open your assistant on the web. The links never send these readings to Chat.
 - Home shows your rooms by floor and how many lights are on. Search for a room, fold a floor or switch between a
   grid and a list. A bulb opens the room’s lights. Turn all off asks first and covers the whole home, even if you
   filtered the rooms. If the home is offline or control is paused, you can still see the readings.
