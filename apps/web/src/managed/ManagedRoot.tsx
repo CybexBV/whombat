@@ -72,7 +72,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { clearOpenTimings } from '../app/openTiming';
 import { ThemeProvider } from '../app/theme';
 import { Button } from '../components/Button';
-import { webHomeAgentWhombats } from '../features/homeBoxApp/agentConnect';
+import { webHomeAgentDirectory, webHomeAgentWhombats } from '../features/homeBoxApp/agentConnect';
 import {
   HOME_ENTRY_PATH,
   HOME_PHONE_PATH,
@@ -1259,7 +1259,7 @@ function SignedIn({
           env,
           keyPair,
           registry,
-          directory: () => env.control.appliances(orgId),
+          directory: webHomeAgentDirectory(env.control, orgId),
           add: () => navigate('/add'),
         })}
       />

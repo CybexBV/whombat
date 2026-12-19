@@ -4,7 +4,7 @@
  * browser's own Whombat key (never its Home key) is the one let in. Afterwards the page opens again, so the app that
  * holds the person's Whombats opens the home and reads the new Whombat over its own session.
  */
-import type { HomeAgentCandidate } from '@whombat/client/home-box-app';
+import { type HomeAgentCandidate, homeAgentLinkDirectory } from '@whombat/client/home-box-app';
 import type { HomeAgentLinkProps } from '@whombat/client/home-box-app/react';
 import {
   type ApplianceRegistry,
@@ -60,6 +60,28 @@ export function webHomeAgentConnect(input: {
 /** After connecting: open this page again, so the app holding the person's Whombats opens the home. */
 export function webHomeAgentReopen(): void {
   if (typeof window !== 'undefined') window.location.reload();
+}
+
+/**
+ * The account's list of Whombats for a home's assistant page, from every list the signed-in account has: its
+ * organization's directory (`orgId`) and its Whombat Link list, where a personal account keeps its Whombats. Only a hint
+ * of which Whombats there are: none opens, and none answers for the home until its own session says the person owns it.
+ * Fails when any list it reads fails, so a list that broke never reads as an account without Whombats. Undefined where
+ * the account has no list to read.
+ */
+export function webHomeAgentDirectory(
+  control: Pick<ManagedEnvironment['control'], 'appliances' | 'linkAccount'>,
+  orgId?: string | null,
+): (() => Promise<readonly ApplianceSummary[]>) | undefined {
+  const link = control.linkAccount?.bind(control);
+  if (!orgId && !link) return undefined;
+  return async () => {
+    const [org, linked] = await Promise.all([
+      orgId ? control.appliances(orgId) : [],
+      link ? link().then((account) => homeAgentLinkDirectory(account.boxes)) : [],
+    ]);
+    return [...org, ...linked];
+  };
 }
 
 /**

@@ -31,7 +31,10 @@ export interface HomeFrameWhombats {
   prepare?(): Promise<PreparedPersonalSignIn>;
   /** This browser's Whombat key, which the touch lets in. */
   endpoint: string;
-  /** The account's Whombats, where the account lists them. */
+  /**
+   * The account's Whombats, where the account lists them (`webHomeAgentDirectory`: its organization's and its Whombat
+   * Link list); rejects when a list couldn't be read.
+   */
   directory?: () => Promise<readonly ApplianceSummary[]>;
   /** Adds a Whombat to the person's Whombat Link account (`/add`). */
   add?: () => void;
