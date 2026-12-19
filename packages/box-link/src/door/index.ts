@@ -1,6 +1,8 @@
 export { DOOR_BUDGETS, OwnAddressDoor, type OwnAddressDoorOptions } from './door';
 export {
+  CLOSED_DOOR_KEPT_PATHS,
   CLOSED_DOOR_REDIRECT_URL,
+  closedDoorRedirectUrl,
   DOOR_CACHE_NONE,
   DOOR_SECURITY_HEADERS,
   doorHostAllowed,

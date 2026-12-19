@@ -18,6 +18,20 @@ import type { DirectDoor } from './tls';
 export const DOOR_CACHE_NONE = 'no-store, max-age=0';
 /** Where a closed own address redirects browsers. */
 export const CLOSED_DOOR_REDIRECT_URL = 'https://app.whombat.com/';
+/** Paths preserved across a closed own-address redirect so older invite and add-device links keep working. */
+export const CLOSED_DOOR_KEPT_PATHS: ReadonlySet<string> = new Set(['/join', '/add-device']);
+
+/**
+ * Computes the `Location` target for a closed own-address redirect. Keeps `/join` and `/add-device` so older invite
+ * and add-device links (whose secret sits in the URL fragment, carried by the browser across the 302) still land on
+ * the hosted app's matching flow; every other path goes to the bare hosted-app origin.
+ */
+export function closedDoorRedirectUrl(path: string, redirectTo = CLOSED_DOOR_REDIRECT_URL): string {
+  const base = redirectTo.replace(/\/+$/, '');
+  const pathname = (path.split('?')[0] ?? '/').replace(/\/+$/, '') || '/';
+  if (CLOSED_DOOR_KEPT_PATHS.has(pathname)) return `${base}${pathname}`;
+  return `${base}/`;
+}
 
 /** Security headers applied to every own-address door answer. */
 export const DOOR_SECURITY_HEADERS: Readonly<Record<string, string>> = {
@@ -99,8 +113,9 @@ export function ownAddressRoutes(req: IncomingMessage, res: ServerResponse, path
  * Answers an HTTP request on a closed own-address door:
  *
  * - `DIRECT_PATH` (`/v1/direct`), any method: 403 without CORS or identity JSON, so no app starts a session there.
- * - Any other path with GET or HEAD: 302 temporary redirect (`no-store`) to `redirectTo` (`https://app.whombat.com/`),
- *   so browsers are not permanently cached if the owner opens the address again.
+ * - GET or HEAD: 302 temporary redirect (`no-store`) to `redirectTo` (`https://app.whombat.com/`), preserving `/join`
+ *   and `/add-device` (the browser keeps the `#…` fragment) and dropping all other paths, so browsers are not
+ *   permanently cached if the owner opens the address again.
  * - Any other method: 405 Method Not Allowed.
  */
 export function sendClosedDoorResponse(
@@ -133,7 +148,7 @@ export function sendClosedDoorResponse(
     res.end(text);
     return;
   }
-  const location = options.redirectTo ?? CLOSED_DOOR_REDIRECT_URL;
+  const location = closedDoorRedirectUrl(path, options.redirectTo);
   res.writeHead(302, {
     ...DOOR_SECURITY_HEADERS,
     location,
