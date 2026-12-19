@@ -1,0 +1,181 @@
+/*
+ * Your homes in the Inbox: each home in the Inbox's row look (its house on Home's wood tone, its name, the state line),
+ * then its readings as small tiles, its rooms as chips and the doors into Home's pages as the Inbox's buttons. Colours,
+ * radii and type come from the tokens.
+ */
+
+/* The home's words fill the row; there is no button column beside them at any width (above the list's own rule). */
+.home[data-your-home] {
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: start;
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The state line: a dot in the state's colour, the words (a link to the page that acts on it), when it was read. */
+.state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  margin: 2px 0 0;
+  color: var(--ink2);
+  font: 400 14.5px / 1.45 var(--font-sans);
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--mut);
+}
+
+.dot[data-tone="calm"] {
+  background: var(--ok);
+}
+
+.dot[data-tone="warn"] {
+  background: var(--warn);
+}
+
+.stateLink {
+  color: var(--ink2);
+  text-decoration: underline;
+  text-decoration-color: var(--line2);
+  text-underline-offset: 3px;
+}
+
+.stateLink:hover {
+  color: var(--ink);
+}
+
+.readAt {
+  color: var(--mut);
+  font: 400 12px / 1.4 var(--font-mono);
+}
+
+/* The readings: up to three small tiles side by side, one under the other when the card is narrow. */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.tileBox {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button-large);
+  background: var(--bg);
+}
+
+.tileLabel {
+  margin: 0;
+  color: var(--mut);
+  font: var(--type-label-small);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.tileValue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  margin: 4px 0 0;
+  color: var(--ink);
+  font: 600 15.5px / 1.35 var(--font-sans);
+}
+
+.tileSub {
+  color: var(--mut);
+  font: 400 13px / 1.4 var(--font-sans);
+}
+
+/* The rooms: a chip each, opening the room's page; the rest behind “6 more”. */
+.rooms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.room {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-pill);
+  color: var(--ink2);
+  font: 500 13.5px var(--font-sans);
+  text-decoration: none;
+}
+
+.room:hover {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+.room:focus-visible,
+.stateLink:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.roomName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.roomTemp {
+  color: var(--mut);
+  font: 400 11.5px var(--font-mono);
+}
+
+.roomMore {
+  color: var(--mut);
+}
+
+/* The doors into Home's pages: the Inbox's buttons, as links. */
+.doors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 0;
+}
+
+.door,
+.door:hover {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+/* The icon keeps its size however long the words are. */
+.door > svg {
+  flex: none;
+}
+
+/* On a phone every chip and door is a 44px target, and the doors fill each line they wrap onto, each as wide as its
+   words. */
+@media (max-width: 600px) {
+  .room {
+    min-height: 44px;
+  }
+
+  .door {
+    flex: 1 1 auto;
+    height: 44px;
+  }
+}

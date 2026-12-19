@@ -1,7 +1,8 @@
 /**
  * The web app's English words for what needs the person at home, in a Whombat's Inbox (docs/contracts/home-inbox.md):
- * the offer, the At home card and each home's line. Spread into `en.ts` (`nl-home-issues.ts` has their Dutch). The
- * issues' own words are the client's (`allWhombatsWords`, `homeHealthWords`), shared with the existing home rows.
+ * the offer, the At home card and each home's line, and Your homes (each home this browser is on, as it says now,
+ * with the ways into its own pages). Spread into `en.ts` (`nl-home-issues.ts` has their Dutch). The issues' own words
+ * are the client's (`allWhombatsWords`, `homeHealthWords`), shared with the existing home rows.
  */
 export const EN_HOME_ISSUES = {
   'homeIssues.title': 'At home',
@@ -21,4 +22,26 @@ export const EN_HOME_ISSUES = {
   'homeIssues.open': 'Open',
   'homeIssues.refused': 'Only the home’s owner can check it here.',
   'homeIssues.unreachable': 'Couldn’t reach it. Try again later.',
+  'homeDoors.title': 'Your homes',
+  'homeDoors.line': 'As your home says now. You change things in Whombat Home.',
+  'homeDoors.calm': 'All calm',
+  'homeDoors.waiting': 'Reaching your home…',
+  'homeDoors.failed': 'Your home didn’t answer just now. Open it to see how it is.',
+  'homeDoors.readAt': 'Read at {time}',
+  'homeDoors.using': 'Using now',
+  'homeDoors.fromSun': '{power} from the sun',
+  'homeDoors.lights': 'Lights',
+  'homeDoors.lightsOn': '{n} on',
+  'homeDoors.lightsIn': { one: 'in {n} room', other: 'in {n} rooms' },
+  'homeDoors.lightsOff': 'All off',
+  'homeDoors.open': 'Windows and doors',
+  'homeDoors.openNone': 'All closed',
+  'homeDoors.rooms': 'Rooms',
+  'homeDoors.moreRooms': { one: '{n} more', other: '{n} more' },
+  'homeDoors.door.rooms': 'Rooms',
+  'homeDoors.door.energy': 'Energy',
+  'homeDoors.door.devices': 'Devices',
+  'homeDoors.door.routine': 'New automation',
+  'homeDoors.door.ask': 'Ask a question',
+  'homeDoors.opens': 'Opens {page} in Whombat Home',
 } as const;

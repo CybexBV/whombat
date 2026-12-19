@@ -1,8 +1,9 @@
 /**
  * All Whombats' Inbox (unified-app.md): every Whombat's Inbox as one, group by group, drawn by the same groups, rows and
  * buttons as one Whombat's Inbox. Each row's line starts with its Whombat, and its buttons act there. The person's homes
- * add their problems among them while it shows (multi-box.md), each row opening the home's page for it. Homes the
- * browser isn't on show in the At home card at the end, when the person turned it on and checks them (`HomeIssues`).
+ * add their problems among them while it shows (multi-box.md), each row opening the home's page for it, and Your homes
+ * at the end shows each as it is now with the ways into its pages (`HomesNow`). Homes the browser isn't on show in the
+ * At home card after it, when the person turned it on and checks them (`HomeIssues`).
  */
 
 import { type NeedsYouListRow, type NeedsYouListView, needsYouListView } from '@whombat/client';
@@ -27,6 +28,7 @@ import styles from '../needsYou/NeedsYouScreen.module.css';
 import { BOX_ATTR, isReady, type ReadyBox, useAllWhombats } from './allContext';
 import { HomeInboxRowView, useAllHomeRowBoxes, useAllHomeRows } from './allHomes';
 import { HomeIssues } from './allHomesIssues';
+import { HomesNow } from './homesNow';
 import unifiedStyles from './unified.module.css';
 import { WhombatTag } from './WhombatMark';
 
@@ -184,6 +186,7 @@ export function AllInboxScreen() {
               ))}
             </>
           )}
+          <HomesNow />
           <HomeIssues exclude={homesRead} />
         </div>
       </div>
