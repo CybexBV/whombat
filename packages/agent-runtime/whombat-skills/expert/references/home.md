@@ -323,14 +323,19 @@ the combined installer with `--keep-guests`.
   over, the owner's, removes everything brought in for everyone and starts again at Connect; while Home runs the home
   it hands everything back first. Nothing is ever deleted in Home Assistant. Later keeps the person's place. A Home box
   below 2.23 says it updates itself first.
-- Take over asks Home Assistant once to switch its own automations off (Hand back: back on) and goes ahead whether it
-  answers or not, so check Home Assistant if two copies of a routine might both be running. A routine waits instead of
-  taking over only while Home's AI has a suggestion for it that nobody accepted, or while an automation made from the
-  same Home Assistant automation was deleted; the room and the automation's page say which, and the owner can still
-  take it over from the automation's page.
+- From Home 2.46, Take over asks Home Assistant once to stop the matching automations or switches.
+  If Home Assistant refuses, cannot find one or does not reply, Home leaves the affected routine or group
+  off. Other routines keep running. Check which copy is on and whether Home Assistant is reachable.
+  Try again once that is resolved. Home does not retry in the background.
+- Only the owner can choose **Take over anyway** after seeing the warning that Home Assistant may
+  still run the same routine. Both copies could then act. An older app can only retry. Accepting an
+  unmatched check is a separate choice. An unreviewed suggestion or a deleted part can also hold up
+  a routine. Read that routine's note before advising the owner.
+- Hand back stops Home's routines and waits for outstanding commands before asking Home Assistant
+  to restart what it ran before. If Home says it is busy, leave the other copy off and retry Hand back later.
 - When asked whether it's safe to turn Home Assistant off, check What still needs Home Assistant. An old reading
-  doesn't prove that a device works without it. Take over can finish without a reply from Home Assistant.
-  Check which controller actually writes to each device before saying the home works independently.
+  doesn't prove that a device works without it. Check which controller actually writes to each device before
+  saying the home works independently.
 - From Home 2.24 owners and admins can switch **What still needs Home Assistant** to **Automations**: each Home
   Assistant automation once, how far it got (Found, Draft ready, Accepted, Proven, On Home alone), why it isn't
   further, what it does and the next step. The score counts only automations on Home alone; one that still goes
@@ -518,9 +523,9 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
 - “An automation didn't run” → its row's line says why: what didn't hold (“the window was open”), that control was
   paused, or that a device didn't answer. A note under it says what keeps it from working (a device gone, Home doesn't
   know where the home is for the sun, Home Assistant didn't take its version back).
-- “It won't switch on: Home Assistant's version couldn't be switched off” → only older Home boxes refuse for this;
-  check whether Home Assistant is reachable and which copy is currently on before trying again. A current Home box
-  takes over anyway and only asks Home Assistant once.
+- “Home Assistant may still run this routine” → check the matching automation in Home Assistant and the
+  connection, then try again. Home leaves its own copy off until the switch succeeds or the owner explicitly
+  accepts the risk of both running.
 - “It says it waits to take over” → Home's AI has a suggestion for that automation nobody accepted (accept or decline it
   on What still needs Home Assistant), or an automation made from the same Home Assistant automation was deleted. The owner can take it
   over anyway from the automation's page.

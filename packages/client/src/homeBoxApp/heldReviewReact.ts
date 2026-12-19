@@ -16,8 +16,13 @@ import { type HomeHeldControl, useHomeHeldControl } from '../homeBox/react';
 import type { HomeViewOptions } from '../homeBox/when';
 import { QUERY_ROOT } from '../query/keys';
 import { type HomeAppApi, homeAppError } from './api';
-import { type HeldReviewed, heldReviewAnswer, heldReviewAsk, heldReviewView } from './heldReview';
-import type { RoomReviewView } from './roomPilot';
+import {
+  type HeldReviewed,
+  type HeldReviewView,
+  heldReviewAnswer,
+  heldReviewAsk,
+  heldReviewView,
+} from './heldReview';
 
 export type HeldReviewOutcome = 'accepted' | 'refused' | 'lost' | 'cancelled';
 
@@ -199,7 +204,7 @@ export function useHeldReview(app: HomeAppApi | null, o: HomeViewOptions, active
     if (open && !busy) close(open.control, 'held');
   }, [open, busy, close]);
 
-  const view: RoomReviewView | null = useMemo(
+  const view: HeldReviewView | null = useMemo(
     () => (open ? heldReviewView(open.control, open.review, o, Date.now()) : null),
     [open, o],
   );

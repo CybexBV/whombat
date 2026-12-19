@@ -86,6 +86,7 @@ describe('heldReviewView', () => {
       hint: 'Your choice pauses routines for it until 15:32.',
       confirm: 'Change',
       expired: false,
+      action: 'position',
     });
   });
 
@@ -106,6 +107,8 @@ describe('heldReviewView', () => {
     const view = heldReviewView(stop, review, { ...o, locale: 'nl' }, LOCAL);
     expect(view?.title).toBe('Stoppen · Garden blind');
     expect(view?.proposed).toBe('Nu');
+    // The review's mark follows what was held: Stop's own, not the blind's position.
+    expect(view?.action).toBe('stop');
   });
 
   it('shows no review of another target or another change than the one the person made', () => {

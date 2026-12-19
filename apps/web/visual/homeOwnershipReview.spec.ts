@@ -6,8 +6,9 @@
  *
  * - The owner: Good night's row says why Home didn't take it over and what to check in Home Assistant first, and offers
  *   Take over anyway, which asks first. Escape and Not now send nothing and give focus back. Switching it on only tries
- *   again: its review says nothing of Home Assistant. Yes to Take over anyway opens a fresh review that says Home
- *   Assistant may still run it, and Switch on there takes it over: the note goes.
+ *   again: its review says nothing of Home Assistant and gives Home's all-clear. Yes to Take over anyway opens a fresh
+ *   review that warns Home Assistant may still run it, with no all-clear, and Switch on there takes it over: the note
+ *   goes.
  * - An admin reads the same note, that only the owner can take it over anyway, and has no way to; switching on tries
  *   again, with a review that says nothing of Home Assistant.
  * - A member reads why, without a next step or a button.
@@ -18,7 +19,8 @@
  * corner and the colour it paints. Each state also checks Home's words, exactly the right controls, the keyboard (Tab
  * order, focus kept in the ask and given back), 44px targets in the ask and the review, and that nothing is cut off or
  * wider than the screen. Nothing sent is read from the page: the switch stays off, the note stays and no review opens.
- * There are no baselines: with `HOME_OWNER_SHOTS=<folder>` each state is saved there as a picture.
+ * At 320 with text at 200 % the ask and the review are also saved at their top, as they open, beside the view scrolled
+ * to their buttons. There are no baselines: with `HOME_OWNER_SHOTS=<folder>` each state is saved there as a picture.
  */
 import { existsSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -157,6 +159,20 @@ async function clipped(page: Page, scope: string): Promise<string[]> {
   }, scope);
 }
 
+/** What in `scope` reaches past the screen's right edge: the part or any of its words or controls. */
+const wider = (page: Page, scope: string) =>
+  page.evaluate(
+    (scope) =>
+      [...document.querySelectorAll<HTMLElement>(`${scope}, ${scope} *`)]
+        .filter(
+          (el) =>
+            !el.closest('svg') &&
+            el.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5,
+        )
+        .map((el) => `${el.tagName.toLowerCase()} “${(el.textContent ?? '').trim().slice(0, 40)}”`),
+    scope,
+  );
+
 /** Each control's name in `scope`, in order: its label, else its words. */
 const controlNames = (scope: Locator) =>
   scope
@@ -294,8 +310,19 @@ async function expectReview(page: Page, rule: string, ownership: boolean) {
     'every step it sends',
   ).toBeGreaterThan(0);
   const line = sheet.locator('[data-home-operation-ownership]');
-  if (ownership) await expect(line).toHaveText(fill(R.ownership.review));
-  else await expect(line).toHaveCount(0);
+  const allClear = sheet.locator('[data-home-operation-summary="ok"]');
+  if (ownership) {
+    await expect(line).toHaveText(fill(R.ownership.review));
+    await expectWarning(line);
+    // While Home Assistant may still run it, nothing in the review says all is clear.
+    await expect(allClear).toHaveCount(0);
+    await expect(sheet).not.toContainText(O.summary.ok);
+  } else {
+    await expect(line).toHaveCount(0);
+    // Trying again is an ordinary switch on: Home's all-clear stays.
+    await expect(allClear).toHaveCount(1);
+    await expect(allClear).toContainText(O.summary.ok);
+  }
   await expect(page.locator('[data-home-operation-switch]')).toHaveText(O.sheet.switchOn);
   await expect(page.locator('[data-home-operation-cancel]')).toHaveText(O.sheet.cancel);
   const sheetScope = `[data-home-operation-sheet="${rule}"]`;
@@ -332,6 +359,27 @@ async function expectReview(page: Page, rule: string, ownership: boolean) {
     'the focus is in the review',
   ).toBe(true);
   return sheet;
+}
+
+/**
+ * The review's note that Home Assistant may still run it is a warning, as the review's other warnings are: Home's warning
+ * mark in the warning colour, on a wash, not the lead's plain words.
+ */
+async function expectWarning(line: Locator) {
+  await expect(line.locator('svg.lucide-triangle-alert')).toHaveCount(1);
+  const look = await line.evaluate((el) => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--warn-text)';
+    el.append(probe);
+    const warn = getComputedStyle(probe).color;
+    probe.remove();
+    const mark = el.querySelector('svg');
+    return { mark: mark ? getComputedStyle(mark).color : null, warn };
+  });
+  expect(look.mark, 'the warning mark’s colour').toBe(look.warn);
+  expect(await painted(line, 'background-color'), 'the warning sits on a wash').not.toEqual([
+    255, 255, 255, 0, 0, 0,
+  ]);
 }
 
 /** Tab until `target` has the focus, as a keyboard alone would reach it. */
@@ -574,18 +622,7 @@ test('the note and its ask at 320px with text at 200 %: nothing wider than the s
   const { row, note } = await openNight(page, 'owner', 'light', 320);
   await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
   await settle(page);
-  const wide = (scope: string) =>
-    page.evaluate(
-      (scope) =>
-        [...document.querySelectorAll<HTMLElement>(`${scope}, ${scope} *`)]
-          .filter(
-            (el) =>
-              !el.closest('svg') &&
-              el.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5,
-          )
-          .map((el) => `${el.tagName.toLowerCase()} “${(el.textContent ?? '').trim().slice(0, 40)}”`),
-      scope,
-    );
+  const wide = (scope: string) => wider(page, scope);
   expect(await wide('[data-home-rule-ownership]'), 'nothing in the note is wider than the screen').toEqual(
     [],
   );
@@ -605,6 +642,11 @@ test('the note and its ask at 320px with text at 200 %: nothing wider than the s
     return el.scrollHeight <= el.clientHeight + 1 || y === 'auto' || y === 'scroll';
   });
   expect(scrolls, 'an ask taller than the screen scrolls').toBe(true);
+  // Its top as it opens: the question first, its buttons further down.
+  await ask.evaluate((el) => el.scrollTo(0, 0));
+  await settle(page, 100);
+  await expect(ask.getByRole('heading', { name: R.ownership.dlgTitle })).toBeInViewport();
+  await shot(page, testInfo, 'ask-owner-320-large-text-top');
   for (const name of [R.ownership.dlgKeep, R.ownership.anyway]) {
     const button = ask.getByRole('button', { name, exact: true });
     await button.scrollIntoViewIfNeeded();
@@ -613,5 +655,53 @@ test('the note and its ask at 320px with text at 200 %: nothing wider than the s
   expect(await smallTargets(ask, 44), 'the ask’s touch targets').toEqual([]);
   await shot(page, testInfo, 'ask-owner-320-large-text');
   await ask.getByRole('button', { name: R.ownership.dlgKeep, exact: true }).click();
+  await expectNothingSent(page, row);
+});
+
+test('Take over anyway’s review at 320px with text at 200 %: the warning at its top, no all-clear, every control in reach', async ({
+  page,
+}, testInfo) => {
+  const { rule, row, note } = await openNight(page, 'owner', 'light', 320);
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  await settle(page);
+  const anyway = note.getByRole('button', { name: R.ownership.anyway, exact: true });
+  await anyway.scrollIntoViewIfNeeded();
+  await anyway.click();
+  const ask = page.getByRole('dialog', { name: R.ownership.dlgTitle });
+  await expect(ask).toBeVisible();
+  const yes = ask.getByRole('button', { name: R.ownership.anyway, exact: true });
+  await yes.scrollIntoViewIfNeeded();
+  await yes.click();
+  const sheet = page.locator(`[data-home-operation-sheet="${rule}"]`);
+  await sheet.waitFor({ timeout: 15_000 });
+  const switchOn = page.locator('[data-home-operation-switch]');
+  await page.locator('[data-home-operation-switch]:enabled').waitFor({ timeout: 15_000 });
+  await page.mouse.move(0, 0);
+  await settle(page);
+  expect(await wider(page, '[role="dialog"]'), 'nothing in the review is wider than the screen').toEqual([]);
+
+  // Its top as it opens: the title, then the warning, before anything it sends.
+  await sheet.evaluate((el) => el.scrollTo(0, 0));
+  await settle(page, 100);
+  const line = sheet.locator('[data-home-operation-ownership]');
+  await expect(line).toHaveText(fill(R.ownership.review));
+  await expect(sheet.getByRole('heading', { name: REVIEW_TITLE })).toBeInViewport();
+  await expect(line).toBeInViewport();
+  await expectWarning(line);
+  await expect(sheet.locator('[data-home-operation-summary="ok"]')).toHaveCount(0);
+  await expect(sheet).not.toContainText(O.summary.ok);
+  await shot(page, testInfo, 'anyway-review-owner-320-large-text-top');
+
+  // Taller than the screen, the review scrolls, so Cancel and Switch on stay in reach as touch targets.
+  const cancel = page.locator('[data-home-operation-cancel]');
+  for (const button of [cancel, switchOn]) {
+    await button.scrollIntoViewIfNeeded();
+    await expect(button).toBeInViewport({ ratio: 1 });
+  }
+  expect(await smallTargets(sheet.locator(':scope > :last-child'), 44), 'the review’s touch targets').toEqual(
+    [],
+  );
+  await shot(page, testInfo, 'anyway-review-owner-320-large-text');
+  await cancel.click();
   await expectNothingSent(page, row);
 });

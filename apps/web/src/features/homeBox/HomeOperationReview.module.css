@@ -175,7 +175,9 @@
   background: var(--btn);
 }
 
-.refused {
+/* A refusal, and the head's warning that Home Assistant may still run what a Take over anyway takes over. */
+.refused,
+.doubt {
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -188,10 +190,15 @@
   line-height: 1.45;
 }
 
-.refused svg {
+.refused svg,
+.doubt svg {
   flex: none;
   margin-top: 2px;
   color: var(--warn-text);
+}
+
+.doubt {
+  margin-top: 10px;
 }
 
 /* What a review says first. */

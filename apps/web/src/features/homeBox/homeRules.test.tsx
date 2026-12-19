@@ -7,7 +7,13 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { homeBoxWords, homeRuleEditorWords, homeRulesWords } from '@whombat/client/home-box';
-import { homeBoxPath, homeFlowsWords, homeMoveWords, homeWorkshopWords } from '@whombat/client/home-box-app';
+import {
+  homeBoxPath,
+  homeFlowsWords,
+  homeMoveWords,
+  homeOperationWords,
+  homeWorkshopWords,
+} from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
 import { burrow } from '@whombat/fixtures';
 import { describe, expect, it, vi } from 'vitest';
@@ -269,11 +275,18 @@ describe('Automations on a shared Home box', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(sent('rules.switch')).toHaveLength(0);
 
-    // Yes: the review still shows what it sends, and says Home Assistant may still run it.
+    // Yes: the review still shows what it sends, and warns that Home Assistant may still run it, with no all-clear.
     await user.click(within(note).getByRole('button', { name: R.ownership.anyway }));
     const again = await waitForEl('[data-home-ownership-ask]');
     await user.click(within(again).getByRole('button', { name: R.ownership.anyway }));
-    await waitForEl('[data-home-operation-ownership]');
+    const warning = await waitForEl('[data-home-operation-ownership]');
+    expect(warning.querySelector('svg.lucide-triangle-alert')).not.toBeNull();
+    await waitForEl('[data-home-operation-switch]:enabled');
+    const sheet = document.querySelector('[data-home-operation-sheet]') as HTMLElement;
+    const summary = sheet.querySelector('[data-home-operation-summary]');
+    expect(summary).not.toBeNull();
+    expect(summary?.getAttribute('data-home-operation-summary')).not.toBe('ok');
+    expect(sheet.textContent).not.toContain(homeOperationWords('en').summary.ok);
     expect(sent('rules.switch')).toHaveLength(0);
     await switchOnReviewed(user);
     await waitFor(() => expect(hub.app.rules.rows().find((r) => r.rule === night)?.on).toBe(true));

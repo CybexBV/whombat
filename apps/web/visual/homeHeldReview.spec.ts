@@ -7,9 +7,9 @@
  * Garden blind and the living room's Front blind until 22:15, and Home proposes 30 minutes from the minute.
  *
  * - A held light: the Ceiling's switch sends nothing and Home's review opens with the other choice's end, the proposed
- *   one, Cancel and Turn off. Turn off sends it once and the switch follows the light.
- * - A held blind: the Garden blind's slider and its Stop open the same review. Cancel and Escape leave the other choice,
- *   say so under the value and give focus back; Change moves the blind.
+ *   one, Cancel and Turn off, under the power mark. Turn off sends it once and the switch follows the light.
+ * - A held blind: the Garden blind's slider and its Stop open the same review, under the blind's mark and Stop's square.
+ *   Cancel and Escape leave the other choice, say so under the value and give focus back; Change moves the blind.
  * - Home's clock isn't set: the living room says so above the room, and its ends and a held review's read as the time
  *   left, never a time of day. What happened (the wall switch in Right now, Recent activity, Activity) keeps its source
  *   and result but no time of day or date, and Right now offers Turn off and Resume but not Extend, which Home refuses
@@ -19,7 +19,9 @@
  * `screen=review`), whose Turn off is the same button, and the clock notice with the design's owner-pause notice
  * (`state=paused`), which it shares: sizes, places, type and surfaces, as homeRoom.spec.ts compares the room. Each state
  * also checks Home's words and ends, exactly the right controls, 44px targets (48 on a phone) and that nothing is cut
- * off or sticks out. There are no baselines: with `HOME_HELD_SHOTS=<folder>` each state is saved there as a picture.
+ * off or sticks out. At 320 with text at 200 % the review is also saved at its top, as it opens, beside the view
+ * scrolled to its buttons. There are no baselines: with `HOME_HELD_SHOTS=<folder>` each state is saved there as a
+ * picture.
  */
 import { existsSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -240,18 +242,25 @@ const smallTargets = (scope: Locator, least: number) =>
     least,
   );
 
+/** The review's mark: a switch's power, the blind's own mark for its position, Stop's square. */
+type Mark = 'power' | 'blinds' | 'square';
+const markOf = (dialog: Locator, mark: Mark) =>
+  dialog.locator(`div:has(+ h2) > :first-child svg.lucide-${mark}`);
+
 /**
- * Home's review as the person sees it: named after the change, Home's held words, the other choice's end and the
- * proposed one, the hint, and only Close, Cancel and the change's own button, which isn't busy. Everything shows at once
- * inside the screen without being cut off, every button is a touch target, and focus starts on its title.
+ * Home's review as the person sees it: under the control's own mark, named after the change, Home's held words, the
+ * other choice's end and the proposed one, the hint, and only Close, Cancel and the change's own button, which isn't
+ * busy. Everything shows at once inside the screen without being cut off, every button is a touch target, and focus
+ * starts on its title.
  */
 async function expectReview(
   page: Page,
-  review: { title: string; action: string; ends: readonly [string, string]; hint: string },
+  review: { title: string; action: string; ends: readonly [string, string]; hint: string; mark: Mark },
   width: number,
 ) {
   const dialog = page.getByRole('dialog', { name: review.title });
   await expect(dialog).toBeVisible();
+  await expect(markOf(dialog, review.mark), `the ${review.mark} mark`).toHaveCount(1);
   // The pointer that tapped the control may rest over the sheet: away from it, no button shows its hover.
   await page.mouse.move(0, 0);
   await settle(page);
@@ -346,6 +355,7 @@ for (const theme of THEMES) {
           action: w.act.turnOff,
           ends: [OTHER_END, PROPOSED_END],
           hint: PROPOSED_END,
+          mark: 'power',
         },
         width,
       );
@@ -393,6 +403,7 @@ for (const theme of THEMES) {
         action: w.act.change,
         ends: [OTHER_END, PROPOSED_END] as const,
         hint: PROPOSED_END,
+        mark: 'blinds' as const,
       };
 
       // Page Up asks ten steps more, as a let-go would: Home holds it and opens its review.
@@ -415,7 +426,7 @@ for (const theme of THEMES) {
       await stop.click();
       dialog = await expectReview(
         page,
-        { ...review, title: `${w.act.stop} · Garden blind`, action: w.act.stop },
+        { ...review, title: `${w.act.stop} · Garden blind`, action: w.act.stop, mark: 'square' },
         width,
       );
       await shot(page, testInfo, `held-blind-stop-review-${at}`);
@@ -526,6 +537,7 @@ for (const theme of THEMES) {
           action: w.act.change,
           ends: [fromNow(14), fromNow(30)],
           hint: w.end.left(30, { count: 30 }),
+          mark: 'blinds',
         },
         width,
       );
@@ -579,6 +591,12 @@ test('a held review at 320px with text at 200 %: nothing wider than the screen, 
     return el.scrollHeight <= el.clientHeight + 1 || y === 'auto' || y === 'scroll';
   });
   expect(scrolls, 'a review taller than the screen scrolls').toBe(true);
+  // Its top as it opens: the power mark, the title and Home's words; the ends and both buttons further down.
+  await dialog.evaluate((el) => el.scrollTo(0, 0));
+  await settle(page, 100);
+  await expect(markOf(dialog, 'power')).toBeInViewport();
+  await expect(dialog.getByRole('heading', { name: `${w.act.turnOff} · Ceiling` })).toBeInViewport();
+  await shot(page, testInfo, 'held-light-review-320-large-text-top');
   await expect(dialog.locator('dd')).toHaveText([OTHER_END, PROPOSED_END]);
   for (const name of [w.act.cancel, w.act.turnOff]) {
     const button = dialog.getByRole('button', { name, exact: true });

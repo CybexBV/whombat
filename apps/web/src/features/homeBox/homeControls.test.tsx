@@ -149,6 +149,9 @@ describe('Home’s controls', () => {
     await user.click(within(ceiling).getByRole('switch', { name: 'Ceiling' }));
     const review = await screen.findByRole('dialog', { name: 'Turn off · Ceiling' });
     expect(within(review).getByText(homeRoomWords('en').review.held)).toBeTruthy();
+    // A switch keeps the review's power mark.
+    const mark = review.querySelector('h2')?.previousElementSibling?.firstElementChild;
+    expect(mark?.querySelector('svg')?.classList.contains('lucide-power')).toBe(true);
     expect(sent.map((s) => s.call)).toEqual(['control', 'targets.review']);
     await user.click(within(review).getByRole('button', { name: 'Turn off' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

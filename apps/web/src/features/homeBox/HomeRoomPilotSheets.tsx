@@ -192,6 +192,7 @@ export function ReviewSheet({
   after,
   onClose,
   onConfirm,
+  icon,
 }: {
   open: boolean;
   kind: keyof typeof REVIEW_ICONS;
@@ -201,12 +202,14 @@ export function ReviewSheet({
   after: RefObject<HTMLElement | null>;
   onClose: () => void;
   onConfirm: () => void;
+  /** The mark in place of the kind's own: a held blind's, or its Stop's. */
+  icon?: LucideIcon | undefined;
 }) {
   return (
     <RoomSheet
       open={open}
       onClose={onClose}
-      icon={REVIEW_ICONS[kind]}
+      icon={icon ?? REVIEW_ICONS[kind]}
       title={view.title}
       sub={view.sub}
       words={words}

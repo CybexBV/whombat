@@ -265,6 +265,8 @@ export interface HomeOperationViewOptions extends HomeViewOptions {
   purpose?: HomeOperationPurpose;
   /** A saved rule can exceed its command limit even when each operation is valid on its own. */
   burstEffect?: string | null;
+  /** Home Assistant may still run the same routine. Keep any other notes, but omit the all-clear. */
+  ownershipInDoubt?: boolean;
 }
 
 export interface HomeOperationIssueView {
@@ -564,11 +566,15 @@ export function homeOperationReviewView(
   const accepts = review.accepts && !o.burstEffect;
   if (o.burstEffect) verdict.push(o.burstEffect);
   if (accepts) {
-    verdict.push(s.ok);
+    if (!o.ownershipInDoubt) verdict.push(s.ok);
     if (c.issues > c.blocking) verdict.push(s.passes(c.issues - c.blocking));
   } else if (!review.accepts && o.purpose === 'save' && review.complete) verdict.push(s.saveBlocked);
   else if (!review.accepts && o.purpose === 'switch' && review.complete) verdict.push(w.sheet.cant);
-  const tone: HomeOperationReviewView['tone'] = !accepts ? 'bad' : c.issues ? 'warn' : 'ok';
+  const tone: HomeOperationReviewView['tone'] = !accepts
+    ? 'bad'
+    : c.issues || o.ownershipInDoubt
+      ? 'warn'
+      : 'ok';
   const partial =
     partialCount > 0
       ? {

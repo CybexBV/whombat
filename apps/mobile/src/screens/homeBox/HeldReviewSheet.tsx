@@ -6,17 +6,24 @@
  * the review, so it shows once.
  */
 
-import { homeDeviceTimeZone, homeRoomWords } from '@whombat/client/home-box-app';
+import { type HeldReviewView, homeDeviceTimeZone, homeRoomWords } from '@whombat/client/home-box-app';
 import { useHeldReview } from '@whombat/client/home-box-app/react';
+import type { LucideIcon } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useBurrowTimeZone } from '../../data/BurrowProvider';
 import type { HomeBoxHere } from '../../homeBoxApp/here';
 import { useI18n } from '../../i18n';
 import { type AppNavigation, useAppNavigation } from '../../navigation/appNavigation';
-import { Power } from '../../ui/icons';
+import { Blinds, Power, Square } from '../../ui/icons';
 import { Sheet } from '../../ui/sheet';
 import { Ends, Frame, Hint } from './RoomPilotSheets';
 import { PilotActions, PilotButton } from './roomPilotParts';
+
+/**
+ * The review's mark by what its control does: only a blind has a position and a Stop, so the blind's mark Home's rooms
+ * show and the Stop button's square. A switch and anything else keeps the power mark.
+ */
+const HELD_MARKS: Partial<Record<HeldReviewView['action'], LucideIcon>> = { position: Blinds, stop: Square };
 
 export function HomeHeldReviewHere({ here }: { here: HomeBoxHere }) {
   // The scope also draws without a burrow (a demo home): then the phone's own time zone.
@@ -51,7 +58,13 @@ export function HomeHeldReviewHere({ here }: { here: HomeBoxHere }) {
       dismissible={!held.busy}
       maxHeight="90%"
     >
-      <Frame icon={Power} title={view.title} sub={view.sub} close={w.act.close} onClose={held.cancel}>
+      <Frame
+        icon={HELD_MARKS[view.action] ?? Power}
+        title={view.title}
+        sub={view.sub}
+        close={w.act.close}
+        onClose={held.cancel}
+      >
         <Ends
           rows={[
             [w.review.resumes, view.current],

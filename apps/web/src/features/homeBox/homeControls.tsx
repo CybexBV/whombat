@@ -32,9 +32,9 @@ import {
   snapToRange,
 } from '@whombat/client/home-box';
 import { useHomeControl, useHomeControlRefusals } from '@whombat/client/home-box/react';
-import { homeRoomWords } from '@whombat/client/home-box-app';
+import { type HeldReviewView, homeRoomWords } from '@whombat/client/home-box-app';
 import { useHeldReview } from '@whombat/client/home-box-app/react';
-import { ArrowLeftRight, Pause, Square, TriangleAlert } from 'lucide-react';
+import { ArrowLeftRight, Blinds, type LucideIcon, Pause, Square, TriangleAlert } from 'lucide-react';
 import {
   createContext,
   type KeyboardEvent,
@@ -112,6 +112,12 @@ export function HomeControlsProvider({
 const NO_FOCUS = { current: null };
 
 /**
+ * A held review's mark by what its control does: only a blind has a position and a Stop, so the blind's mark Home's
+ * rooms show and the Stop button's square. A switch and anything else keeps the review's own power mark.
+ */
+const HELD_MARKS: Partial<Record<HeldReviewView['action'], LucideIcon>> = { position: Blinds, stop: Square };
+
+/**
  * Home's review of a control it held (2.46): the current and proposed ends in Home's words, and Confirm. Cancel and
  * Escape leave the other choice as it is and give focus back to the control that was tapped.
  */
@@ -125,6 +131,7 @@ function HeldReview({ o: given }: { o: HomeViewOptions | undefined }) {
     <ReviewSheet
       open
       kind="set"
+      icon={HELD_MARKS[held.view.action]}
       view={held.view}
       busy={held.busy}
       words={homeRoomWords(o.locale)}

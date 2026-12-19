@@ -347,6 +347,7 @@ export function OperationReviewBody({
   rows = true,
   burstEffect = null,
   goneText,
+  doubt = false,
 }: {
   state: HomeOperationReviewState;
   names: HomeOperationNames;
@@ -357,6 +358,8 @@ export function OperationReviewBody({
   rows?: boolean;
   burstEffect?: string | null;
   goneText?: string;
+  /** Home Assistant may still run what this takes over: the summary gives no all-clear. */
+  doubt?: boolean;
 }) {
   const theme = useTheme();
   if (state.state === 'idle') return null;
@@ -392,7 +395,13 @@ export function OperationReviewBody({
         </Text>
       </View>
     );
-  const view = homeOperationReviewView(review, { names, purpose, locale, burstEffect });
+  const view = homeOperationReviewView(review, {
+    names,
+    purpose,
+    locale,
+    burstEffect,
+    ownershipInDoubt: doubt,
+  });
   return (
     <View testID={`home-operation-${state.state}`}>
       <View style={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12, gap: 10 }}>
@@ -512,9 +521,7 @@ function SwitchReview({
           </Text>
         ) : null}
         {ask.ownership ? (
-          <Text size={14} lh={1.45} color={theme.colors.ink2} testID="home-operation-ownership">
-            {homeOwnershipReviewNote(ask.ownership, kit.options.o)}
-          </Text>
+          <OwnershipDoubt text={homeOwnershipReviewNote(ask.ownership, kit.options.o)} />
         ) : null}
       </View>
       <View style={{ paddingHorizontal: 12, gap: 10 }}>
@@ -528,6 +535,7 @@ function SwitchReview({
             w={w}
             locale={locale}
             onAgain={review.again}
+            doubt={!!ask.ownership}
           />
         </HomeCard>
         {review.peers.map((p) => {
@@ -586,6 +594,7 @@ function SwitchReview({
                     w={w}
                     locale={locale}
                     onAgain={review.again}
+                    doubt={!!ask.ownership}
                   />
                 </View>
               ) : null}
@@ -618,6 +627,35 @@ function SwitchReview({
         </View>
       </View>
     </SheetScrollView>
+  );
+}
+
+/** The review's warning, drawn as the rule's own note: Home Assistant may still run what this takes over. */
+function OwnershipDoubt({ text }: { text: string }) {
+  const theme = useTheme();
+  return (
+    <View
+      accessible
+      accessibilityLabel={text}
+      testID="home-operation-ownership"
+      style={{
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: 8,
+        marginTop: 4,
+        paddingVertical: 8,
+        paddingHorizontal: 11,
+        borderRadius: 10,
+        backgroundColor: warnWash(theme).bg,
+      }}
+    >
+      <View style={{ marginTop: 1 }}>
+        <TriangleAlert size={15} color={theme.colors.warnText} strokeWidth={1.75} />
+      </View>
+      <Text size={13.5} lh={1.45} color={theme.colors.ink} style={{ flex: 1 }}>
+        {text}
+      </Text>
+    </View>
   );
 }
 

@@ -12,6 +12,7 @@ import {
   type HeldError,
   type HoldEnd,
   heldReviewRequest,
+  type TargetIntent,
   type TargetRequest,
   TargetReview,
 } from '@whombat/home-api/v2';
@@ -22,6 +23,12 @@ import { homeRoomWords, type RoomEndContext, type RoomReviewView, roomEndAt, roo
 export interface HeldControl {
   held: HeldError;
   receivedAt: number;
+}
+
+/** A held control's review in words, with what the control does, so the review's mark is the control's own. */
+export interface HeldReviewView extends RoomReviewView {
+  /** The held change's action: a blind's `position` or `stop`, a switch's `power`. */
+  action: TargetIntent['action'];
 }
 
 /** A review Home answered for a held control. */
@@ -89,7 +96,7 @@ export function heldReviewView(
   review: HeldReviewed,
   o: HomeViewOptions,
   localNow: number,
-): RoomReviewView | null {
+): HeldReviewView | null {
   const { held } = control;
   const choice = review.request.choice;
   if (
@@ -127,5 +134,6 @@ export function heldReviewView(
     hint,
     confirm: action,
     expired: Date.parse(review.expires) <= c.now,
+    action: held.intent.action,
   };
 }

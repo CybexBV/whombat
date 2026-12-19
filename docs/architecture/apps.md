@@ -531,6 +531,13 @@ HOM-254). Its check opens the move. When a switch needs the owner's approval, th
 phone `screens/homeBox/takeOver.tsx`) turn `check_needed` into the owner's
 “Take over anyway” (`rules.switch` with `anyway`); a rule with `editable: false` shows “Can't be changed here” and no
 Edit. Their views are `homeBox/ruleChecks.ts`.
+
+From Home API 2.46, if Home Assistant does not confirm that its copy stopped, the affected routines stay
+off until someone retries or the owner accepts the possibility of both running. `homeBoxApp/takeOverOwnership.ts`
+shows that warning on the affected routine and during review. Only the owner may send `confirmOwnership`
+for the same rules and counterparts. Accepting a rule check with `anyway` cannot settle ownership.
+The apps keep any warnings from the step review and omit its all-clear while ownership is in doubt.
+
 From Home API 2.30 both editors can turn a message into an incident alert and start the same automation from
 an answer it offers. The recipient opens the alert on the receiving phone in that Home session. The client
 (`homeBoxApp/incidentAlerts.ts`) checks the box on return and discards late results after a switch. Opening and
