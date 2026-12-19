@@ -89,7 +89,7 @@ export const SETTINGS_PAGES = {
   'appliance.network': {
     where: 'Settings → Network and access',
     path: 'settings?tab=appliance#network',
-    about: 'the cable and Wi-Fi, Whombat Link, Open from anywhere, Tailscale and the mail server',
+    about: 'the cable and Wi-Fi, Whombat Link, Open from anywhere, Old address, Tailscale and the mail server',
   },
   'appliance.hardware': {
     where: 'Settings → Voice and devices',

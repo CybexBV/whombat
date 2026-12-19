@@ -29,7 +29,7 @@ export const BOX_SETTINGS = {
   // every time: turning Whombat Link off can cut their devices off.
   'reach.get': read(
     'appliance.network',
-    'Read how this Whombat is reached: Whombat Link, Open from anywhere and Tailscale',
+    'Read how this Whombat is reached: Whombat Link, Open from anywhere, the old address and Tailscale',
   ),
   'link.on': ask('appliance.network', 'Turn Whombat Link on'),
   'link.off': ask('appliance.network', 'Turn Whombat Link off'),

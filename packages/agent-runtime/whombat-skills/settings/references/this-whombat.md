@@ -12,7 +12,7 @@ How the box is doing, what needs you there, and what the assistant keeps running
 
 ## Settings → Network and access (`appliance.network`)
 
-The cable and Wi-Fi, Whombat Link, Open from anywhere, Tailscale and the mail server.
+The cable and Wi-Fi, Whombat Link, Open from anywhere, Old address, Tailscale and the mail server.
 
 - Link this Whombat to your account — `account.link` · theirs: send them there
 - Look up whose account a link code is — `account.link.lookup` · theirs: send them there
@@ -32,8 +32,9 @@ The cable and Wi-Fi, Whombat Link, Open from anywhere, Tailscale and the mail se
 - Turn Whombat Link off — `link.off` · change, always asks
 - Turn Whombat Link on — `link.on` · change, always asks
 - Read which other Whombats share this Whombat Link account — `link.whombats` · read
+- Close or reopen the old address — `ownAddress.closed.set` · change, always asks
 - Turn “Open from anywhere” on or off — `ownAddress.reach.set` · change, always asks
-- Read how this Whombat is reached: Whombat Link, Open from anywhere and Tailscale — `reach.get` · read
+- Read how this Whombat is reached: Whombat Link, Open from anywhere, the old address and Tailscale — `reach.get` · read
 
 ## Settings → Voice and devices (`appliance.hardware`)
 
