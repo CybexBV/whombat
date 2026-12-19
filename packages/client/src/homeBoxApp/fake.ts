@@ -1381,6 +1381,12 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (!answer.ok) refuse(answer.error as HomeError);
       // From 2.8 each device says how it is.
       answer.output = decorateHealth(call, answer.output);
+      // The demo lights, heating and valves have known wiring. Keep the covers unverified.
+      if (call === 'device' && reportedApi.minor >= HOME_ASSISTANT_CHOICE_MINOR) {
+        const page = answer.output as HomeCallOutput<'device'>;
+        if (['light', 'climate', 'valve'].includes(page.device.kind))
+          answer.output = { ...page, assistantRule: true };
+      }
       // From 2.8 energy has periods and sources, and history reaches a week, a month or a year.
       const asked = (parsed.data ?? {}) as Record<string, unknown>;
       if (call === 'energy') return energy.energy(answer.output, asked) as HomeCallOutput<N>;

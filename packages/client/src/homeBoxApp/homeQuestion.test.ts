@@ -466,7 +466,7 @@ describe('a routine from a sentence', () => {
       const page = await real('device', { device: 'kitchen-blind' });
       calls.mockImplementation(async (op, input) =>
         op === 'device' && 'device' in input && input.device === page.device.id
-          ? { ...page, assistantBlind: true }
+          ? { ...page, assistantRule: true }
           : real(op, input),
       );
     }
@@ -696,7 +696,7 @@ describe('a routine from a sentence', () => {
     vi.spyOn(session, 'call').mockImplementation(async (op, input) =>
       op === 'device' && 'device' in input && input.device === page.device.id
         ? checked
-          ? { ...page, assistantBlind: true }
+          ? { ...page, assistantRule: true }
           : page
         : read(op, input),
     );
@@ -744,6 +744,13 @@ describe('a routine from a sentence', () => {
         target,
         locale,
       );
+    // A KNX light or a relay can share the garage door's address.
+    for (const kind of ['light', 'power'] as const) {
+      const relay = { ...light, kind, assistantRule: false };
+      expect(preview(relay)).toBeNull();
+      if (kind === 'light') expect(plan(relay, true)).toEqual(blocked);
+      expect(preview({ ...relay, assistantRule: true })).toBeTruthy();
+    }
     for (const kind of ['valve', 'climate'] as const) {
       for (const word of ['closed', 'closed-2']) {
         const unknown = { ...light, kind, word, range: percent };
@@ -769,10 +776,10 @@ describe('a routine from a sentence', () => {
     expect(plan(switched, true)).toEqual(blocked);
     expect(plan(switched, false)?.steps[0]).toMatchObject({ do: 'set', value: false });
     for (const word of ['position', 'closed', 'position-2']) {
-      const cover: HomeTarget = { ...light, kind: 'blind', word, range: percent };
+      const cover: HomeTarget = { ...light, kind: 'blind', word, range: percent, assistantRule: false };
       for (const value of [0, 50, 100]) {
         expect(plan(cover, value)).toEqual(blocked);
-        expect(plan({ ...cover, assistantBlind: true }, value)?.missing).toEqual([]);
+        expect(plan({ ...cover, assistantRule: true }, value)?.missing).toEqual([]);
       }
     }
     for (const word of ['heating-setpoint', 'heating-target', 'set-to']) {

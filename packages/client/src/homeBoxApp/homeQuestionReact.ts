@@ -8,6 +8,7 @@
  * narrows: `askFromHome` and `reviewHomeOffer` read the choice again where it is kept, and that read decides.
  */
 import type { HomeTopic } from '@whombat/core';
+import { HOME_ASSISTANT_CHOICE_MINOR } from '@whombat/home-api/v2';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { clientTree } from '../i18n/catalog';
 import { HOME_ASK_GATE_WORDS } from '../i18n/messages/homeAskGate';
@@ -129,7 +130,10 @@ export function useHomeAsk({
     };
   }, []);
   const state = useHomeConnectionState(connection);
-  const session = state.phase === 'open' && homeMayAsk(state.you.role) ? connection.session() : null;
+  const needsUpdate =
+    wire === 'rule' && state.phase === 'open' && state.api.minor < HOME_ASSISTANT_CHOICE_MINOR;
+  const session =
+    state.phase === 'open' && homeMayAsk(state.you.role) && !needsUpdate ? connection.session() : null;
   // Only the Whombats the choice allows are read: none while it is off or away, else the chosen one, else all of them.
   const only = gate.only;
   const asking =
@@ -290,6 +294,7 @@ export function useHomeAsk({
     : gate.blocked && gate.blocked !== 'waiting'
       ? fillWords(l.resolved[gate.blocked], names)
       : null;
+  const unavailable = needsUpdate ? w.updateForDrafts : w.unavailable;
   const error =
     failed?.kind === 'notSent'
       ? w.notSent
@@ -303,7 +308,7 @@ export function useHomeAsk({
             : !topics.length
               ? fillWords(g.notAllowed, names)
               : !session || problem
-                ? w.unavailable
+                ? unavailable
                 : only && !allowed?.length
                   ? fillWords(l.resolved.unreachable, names)
                   : !allowed?.length

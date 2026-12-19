@@ -354,6 +354,25 @@ it('shows no suggestion for review once the assistant was turned off after the q
   expect(h.writes()).toHaveLength(0);
 });
 
+it('explains why an older Home box cannot check devices for an assistant draft', async () => {
+  const user = userEvent.setup({ delay: null });
+  const { hub, services, calls } = await homeServices();
+  const assistant = whombat('dev_office', OFFICE);
+  hub.assistantSources = () => [assistant.source];
+  const state = hub.app.connection.state();
+  if (state.phase !== 'open') throw new Error('test connection');
+  vi.spyOn(hub.app.connection, 'state').mockReturnValue({ ...state, api: { major: 2, minor: 46 } });
+  renderApp(`${homeBoxPath(hub.app.box)}/automations`, services);
+  await user.click(await screen.findByRole('button', { name: w.newRule }));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(await dialog.findByText(w.updateForDrafts)).toBeTruthy();
+  await user.selectOptions(dialog.getByRole('combobox', { name: w.topic }), 'rule');
+  expect(await dialog.findByText(w.updateForDrafts)).toBeTruthy();
+  expect((dialog.getByRole('button', { name: w.send }) as HTMLButtonElement).disabled).toBe(true);
+  expect(assistant.started).toEqual([]);
+  expect(calls.mock.calls.some(([name]) => name === 'rules.draft')).toBe(false);
+});
+
 it('explains a refused scheduled opening in the Chat that asked, without offering a review', async () => {
   const user = userEvent.setup({ delay: null });
   const h = await homeServices();

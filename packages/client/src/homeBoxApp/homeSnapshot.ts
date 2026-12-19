@@ -175,11 +175,11 @@ export function homeTarget(page: DevicePage, value: Value, locale?: string | nul
           )
           .join(' / ');
   const now = readValue(reading, locale);
-  // Home imports garage doors and gates as blinds too. Include its current channel check in
-  // both review bindings, without disclosing any device or channel identifiers in Chat.
-  const blind = d.kind === 'blind' ? { assistantBlind: page.assistantBlind === true } : {};
+  // Home checks for devices that operate a door, even a relay sharing its address.
+  // Bind the result at review and confirmation without sending it or any addresses to Chat.
+  const assistantRule = page.assistantRule === true;
   const device = {
-    ...blind,
+    assistantRule,
     name: d.name,
     room: d.room,
     roomName: d.roomName,
@@ -200,7 +200,7 @@ export function homeTarget(page: DevicePage, value: Value, locale?: string | nul
   return {
     id: value.id,
     name: value.name,
-    ...blind,
+    assistantRule,
     word: choice.word,
     device: d.id,
     deviceName: d.name,
@@ -219,8 +219,8 @@ export type HomeTarget = NonNullable<ReturnType<typeof homeTarget>>;
 // A valve's position is its opening. A blind's "closed" percentage runs the other way.
 // On a heating device a "closed" channel doesn't establish the direction, so omit it.
 // Never infer a safe value from a reading that can change before an automation runs.
-function ruleLimit({ kind, range, word, assistantBlind }: HomeTarget): 'any' | 'omit' | 0 | false {
-  if (kind === 'blind' && !assistantBlind) return 'omit';
+function ruleLimit({ kind, range, word, assistantRule }: HomeTarget): 'any' | 'omit' | 0 | false {
+  if (!assistantRule) return 'omit';
   if ((kind === 'valve' || kind === 'climate') && /^closed(-|$)/.test(word)) return 'omit';
   if (range.kind === 'open') return false;
   if (

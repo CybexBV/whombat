@@ -42,6 +42,8 @@ export const HOME_QUESTION_WORDS = treeCatalogs(
       'Choose one control and a time, sunrise or sunset. Review the draft on this device within 10 minutes. It saves switched off.',
     safe: 'Leave out passwords, codes, links and addresses.',
     empty: 'No suitable controls here.',
+    updateForDrafts:
+      'Update the Home box so it can check which devices your Whombat may include in an automation.',
     loading: 'Checking…',
     unavailable: 'Can’t check both boxes. Open Home and a Whombat you own, then try again.',
     changed: 'The details or your access changed, or the suggestion expired. Ask again from Home.',
@@ -293,6 +295,8 @@ export const HOME_QUESTION_WORDS = treeCatalogs(
       'Kies één bediening en een tijdstip, zonsopkomst of zonsondergang. Bekijk het voorstel binnen 10 minuten op dit apparaat. Je slaat het uitgeschakeld op.',
     safe: 'Laat wachtwoorden, codes, links en adressen weg.',
     empty: 'Hier is geen geschikte bediening.',
+    updateForDrafts:
+      'Werk de Home-box bij zodat die kan controleren welke apparaten je Whombat in een automatisering mag opnemen.',
     loading: 'Controleren…',
     unavailable:
       'Kan de twee systemen niet controleren. Open Home en een Whombat waarvan je eigenaar bent en probeer het opnieuw.',

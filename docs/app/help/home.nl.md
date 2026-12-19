@@ -158,8 +158,9 @@ alleen wat je deelde, zoals het toen was.
   Home weet pas dat iedereen weg is als iedereen op deze Home-box aanwezigheid deelt en kort geleden heeft
   gemeld weg te zijn.
 
-Je Whombat kan zonwering alleen opnemen in een automatisering als Home heeft gecontroleerd dat het geen deur, poort
-of raam is. Oudere Home-boxen kunnen dit niet bevestigen. Je kunt de zonwering nog steeds zelf bedienen.
+Voordat je Whombat een automatisering voorstelt, controleert Home welke apparaten erin mogen. Zelfs een lichtschakelaar
+kan een aansluiting delen met een garagedeur. Als je Home-box hiervoor een update nodig heeft, kun je nog steeds
+vragen stellen over een apparaat en het zelf bedienen.
 
 Zie je Bekijken in Home bij een voorstel, dan controleert Home opnieuw je toegang en de situatie in huis. Er
 verandert niets tot je bevestigt. Een nieuwe automatisering sla je uitgeschakeld op. Zet hem aan in
