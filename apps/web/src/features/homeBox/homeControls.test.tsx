@@ -199,6 +199,8 @@ describe('Home’s controls', () => {
     await user.click(within(stepper).getByRole('button', { name: /Raise/ }));
     const review = await screen.findByRole('dialog', { name: 'Change · Kitchen thermostat' }, SLOW);
     const words = homeRoomWords('en').review;
+    const mark = review.querySelector('h2')?.previousElementSibling?.firstElementChild;
+    expect(mark?.querySelector('svg')?.classList.contains('lucide-sliders-horizontal')).toBe(true);
     expect(within(review).getByText('Set point')).toBeTruthy();
     const asked = Number(sent[0]?.value);
     expect(within(review).getByText(words.connector.choice).nextElementSibling?.textContent).toBe(

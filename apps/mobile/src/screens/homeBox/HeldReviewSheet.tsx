@@ -15,16 +15,17 @@ import { useBurrowTimeZone } from '../../data/BurrowProvider';
 import type { HomeBoxHere } from '../../homeBoxApp/here';
 import { useI18n } from '../../i18n';
 import { type AppNavigation, useAppNavigation } from '../../navigation/appNavigation';
-import { Blinds, Power, Square } from '../../ui/icons';
+import { Blinds, Power, SlidersHorizontal, Square } from '../../ui/icons';
 import { Sheet } from '../../ui/sheet';
 import { Ends, Frame, Hint } from './RoomPilotSheets';
 import { PilotActions, PilotButton } from './roomPilotParts';
 
-/**
- * The review's mark by what its control does: only a blind has a position and a Stop, so the blind's mark Home's rooms
- * show and the Stop button's square. A switch and anything else keeps the power mark.
- */
-const HELD_MARKS: Partial<Record<HeldReviewView['action'], LucideIcon>> = { position: Blinds, stop: Square };
+/** A blind and its Stop have their own marks. Settings use sliders, switches use power. */
+const HELD_MARKS: Partial<Record<HeldReviewView['action'], LucideIcon>> = {
+  position: Blinds,
+  stop: Square,
+  connector: SlidersHorizontal,
+};
 
 /**
  * What a screen reader hears on Confirm: the review's title (Confirm's own word and the device), and for an Ask me

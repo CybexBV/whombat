@@ -281,8 +281,8 @@ const smallTargets = (scope: Locator, least: number) =>
     least,
   );
 
-/** The review's mark: a switch's power, the blind's own mark for its position, Stop's square. */
-type Mark = 'power' | 'blinds' | 'square';
+/** The review's mark: a switch's power, the blind's own mark for its position, Stop's square, sliders for settings. */
+type Mark = 'power' | 'blinds' | 'square' | 'sliders-horizontal';
 const markOf = (dialog: Locator, mark: Mark) =>
   dialog.locator(`div:has(+ h2) > :first-child svg.lucide-${mark}`);
 
@@ -365,7 +365,7 @@ const ASK_SETTING = 'Set to';
 const askLabel = (choice: string) => `${ASK_TITLE} · ${ASK_SETTING} · ${choice}`;
 
 /**
- * Home's review of an Ask me setting as the person sees it: the same sheet under the power mark, named after the change
+ * Home's review of an Ask me setting as the person sees it: the same sheet under the sliders, named after the change
  * and the device, Home's Ask me words, the setting and the exact choice where a held review has its ends, and the hint.
  * No time anywhere: it allows this setting once and replaces no other choice. Only Close, Cancel and Change, whose name
  * also says the setting and the choice; everything inside the screen, uncut, every button a touch target.
@@ -373,7 +373,7 @@ const askLabel = (choice: string) => `${ASK_TITLE} · ${ASK_SETTING} · ${choice
 async function expectAsk(page: Page, choice: string, width: number) {
   const dialog = page.getByRole('dialog', { name: ASK_TITLE });
   await expect(dialog).toBeVisible();
-  await expect(markOf(dialog, 'power'), 'the power mark').toHaveCount(1);
+  await expect(markOf(dialog, 'sliders-horizontal'), 'the setting mark').toHaveCount(1);
   await page.mouse.move(0, 0);
   await settle(page);
   await expect(dialog.getByRole('heading', { name: ASK_TITLE })).toBeFocused();
@@ -815,7 +815,7 @@ test('an Ask me review at 320px with text at 200 %: nothing wider than the scree
   // Its top as it opens: the mark, the title and Home's Ask me words; the setting, its choice and both buttons below.
   await dialog.evaluate((el) => el.scrollTo(0, 0));
   await settle(page, 100);
-  await expect(markOf(dialog, 'power')).toBeInViewport();
+  await expect(markOf(dialog, 'sliders-horizontal')).toBeInViewport();
   await expect(dialog.getByRole('heading', { name: ASK_TITLE })).toBeInViewport();
   expect(await clipped(page, '[role="dialog"] h2'), 'the whole title shows').toEqual([]);
   await shot(page, testInfo, 'ask-setpoint-review-320-large-text-top');

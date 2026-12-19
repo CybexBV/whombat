@@ -16,7 +16,13 @@ vi.mock('../../ui/icons', async (importOriginal) => {
   const { createElement } = await import('react');
   const named = (name: string) => (props: Record<string, unknown>) =>
     createElement('Icon', { ...props, testID: `mark-${name}` });
-  return { ...icons, Blinds: named('blinds'), Power: named('power'), Square: named('square') };
+  return {
+    ...icons,
+    Blinds: named('blinds'),
+    Power: named('power'),
+    Square: named('square'),
+    SlidersHorizontal: named('settings'),
+  };
 });
 vi.mock('../../navigation/appNavigation', () => ({ useAppNavigation: () => ({}) }));
 const held = vi.hoisted(() => ({
@@ -53,6 +59,7 @@ describe('Home’s review of a held control, on the phone', () => {
     expect(marks()).toEqual(['mark-blinds']);
     for (const [action, mark] of [
       ['stop', 'mark-square'],
+      ['connector', 'mark-settings'],
       ['power', 'mark-power'],
       ['brightness', 'mark-power'],
     ] as const) {
@@ -80,7 +87,7 @@ describe('Home’s review of a held control, on the phone', () => {
       sub: 'This setting is set to Ask me.',
       current: '',
       proposed: '',
-      hint: 'Confirm allows only this setting, once.',
+      hint: 'You allow only this setting, once.',
       action: 'connector',
       rows: [
         ['Setting', 'Colour'],
