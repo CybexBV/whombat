@@ -36,7 +36,7 @@ import type {
 } from '@whombat/home-api/v2';
 
 /** The stories Home's engine can tell: `another` holds a control on someone's choice, `ask` asks before a setting. */
-export const FAKE_HELD_SCENARIOS = ['another', 'ask'] as const;
+export const FAKE_HELD_SCENARIOS = ['another', 'ask', 'unconfirmed'] as const;
 export type FakeHeldScenario = (typeof FAKE_HELD_SCENARIOS)[number];
 
 export function isFakeHeldScenario(value: unknown): value is FakeHeldScenario {
@@ -143,6 +143,30 @@ function wordOf(held: HeldTarget, intent: TargetIntent): string | null {
 
 export function createFakeHeldControl(options: FakeHeldControlOptions): FakeHeldControl {
   if (options.scenario === 'ask') return createFakeAskControl(options);
+  if (options.scenario === 'unconfirmed') {
+    // The light gives no new reading. The last known state stays in every read.
+    return {
+      scenario: options.scenario,
+      answer(call, input) {
+        if (
+          call !== 'control' ||
+          options.paused() ||
+          input.device !== 'kitchen-ceiling' ||
+          input.control !== 'on'
+        )
+          return null;
+        return Promise.resolve({
+          ok: false,
+          error: {
+            code: 'not_confirmed',
+            request: String(input.request),
+            value: 'kitchen-ceiling.on',
+            sentAt: options.now().toISOString(),
+          },
+        });
+      },
+    };
+  }
   const now = () => options.now().getTime();
   const otherEnd: HoldEnd = { kind: 'timer', at: iso(fromTheMinute(now(), OTHER_MINUTES)) };
   const state = new Map<string, { held: HeldTarget; revision: number; hold: TargetHold | null }>(

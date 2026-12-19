@@ -73,6 +73,7 @@ export const HOME_ROOM_FIXTURE_KEY = 'whombat:fixture-home-room';
  * `FAKE_HELD_SCENARIOS`): `another`, another resident chose the kitchen's Ceiling and Garden blind and the living
  * room's Front blind until 22:15, so a switch, slider or Stop on them opens Home's review and only Confirm sends it.
  * With `ask`, the kitchen thermostat asks for confirmation of the exact set point.
+ * With `unconfirmed`, the kitchen ceiling light gives no feedback after a switch press.
  * Without it every control goes through as before.
  */
 export const HOME_HELD_FIXTURE_KEY = 'whombat:fixture-home-held';

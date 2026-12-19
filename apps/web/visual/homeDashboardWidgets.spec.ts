@@ -1,4 +1,6 @@
 /** Create a personal dashboard from the real fixture devices and walk the four pages. */
+import { homeBoxWords } from '@whombat/client/home-box';
+import { FAKE_DASHBOARD_IDS } from '@whombat/client/home-box-app/fake';
 import { expect, settle, THEMES, test } from './support/harness';
 
 const box = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
@@ -65,6 +67,32 @@ for (const theme of THEMES) {
     });
   }
 }
+
+test('a dashboard and its favourite warn when the light gives no feedback', async ({ page }, info) => {
+  const words = homeBoxWords('en').control;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    localStorage.setItem('whombat:fixture-homeboxes', 'owner');
+    localStorage.setItem('whombat:fixture-home-held', 'unconfirmed');
+  });
+  const base = `/homebox/${box}`;
+  await page.goto(`${base}/dashboards/${FAKE_DASHBOARD_IDS.family}?page=kitchen`);
+  const light = page.locator('[data-dash-light="kitchen-ceiling.on"]').getByRole('switch');
+  await expect(light).toHaveAttribute('aria-checked', 'true');
+  await light.click();
+  await expect(page.getByText(words.notConfirmedNote.other, { exact: true })).toBeVisible();
+  await expect(light).toHaveAttribute('aria-checked', 'true');
+  await page.screenshot({ path: info.outputPath('uncertain-dashboard.png') });
+  await page.goto(`${base}/dashboards`);
+  await page.locator('[data-dash-layout]').click();
+  const tile = page.locator('button[data-dash-favourite="value:kitchen-ceiling.on"]');
+  await tile.click();
+  await expect(tile).toContainText(words.notConfirmed);
+  await expect(tile).toHaveAccessibleName(new RegExp(words.notConfirmed));
+  await expect(tile.locator('[aria-live="polite"]')).toBeVisible();
+  await settle(page);
+  await page.screenshot({ path: info.outputPath('uncertain-favourite.png') });
+});
 
 const everyday = {
   overview: ['tile', 'tile', 'tile', 'tile', 'alerts', 'power_filter'],
