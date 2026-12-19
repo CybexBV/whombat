@@ -88,6 +88,17 @@ export const OwnAddressSummary = z.object({
    * and when nothing is leaving.
    */
   leaving: OwnAddressLeaving.optional(),
+  /**
+   * The owner's Old address switch (session minor 144): true once they closed the address. A closed address takes no
+   * app and no sign-in, and sends a browser that opens it to app.whombat.com; the open route, Tailscale and the home
+   * network are unchanged, and so is Open from anywhere. Older boxes leave it out, and so the apps offer no switch.
+   */
+  closed: z.boolean().optional(),
+  /**
+   * How many people can sign in only at this address now: they have a passkey made there and none for
+   * app.whombat.com. Closing the address shuts them out until they make one, or are invited again. With `closed`.
+   */
+  onlyHere: z.number().int().min(0).max(10_000).optional(),
 });
 export type OwnAddressSummary = z.infer<typeof OwnAddressSummary>;
 
@@ -98,6 +109,14 @@ export const OwnAddressStatusOutput = z.object({ ownAddress: OwnAddressSummary.n
 /** `ownAddress.reach.set` (owners; audited): the switch. `own_address_unavailable` on a box without one. */
 export const OwnAddressReachSetInput = z.strictObject({ on: z.boolean() });
 export const OwnAddressReachSetOutput = z.object({ ownAddress: OwnAddressSummary });
+
+/**
+ * `ownAddress.closed.set` (owners; audited; session minor 144): the Old address switch. `own_address_unavailable` on a
+ * box without an address. Closing keeps the certificate, the name and every passkey, so opening it again restores
+ * the address as it was.
+ */
+export const OwnAddressClosedSetInput = z.strictObject({ closed: z.boolean() });
+export const OwnAddressClosedSetOutput = z.object({ ownAddress: OwnAddressSummary });
 
 /**
  * `ownAddress.check` (owners, 4.16; a read, about 60 an hour): whether the box could change its address to `label`.

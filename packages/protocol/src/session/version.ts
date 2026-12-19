@@ -335,8 +335,11 @@ export const FINANCE_ACCOUNTANT_DIVIDEND_MINOR = 142;
 // Minor 143 adds the open route (Whombat open-route.md): `Welcome.openRelay`, the relay worker where the box takes
 // streams a client opens by its PeerId without a ticket (`OPEN_RELAY_MINOR`). An older app strips it and keeps its ways.
 export const OPEN_RELAY_MINOR = 143;
+// Minor 144 adds the Old address switch (Whombat own-address.md): `ownAddress.closed.set` and `OwnAddressSummary`'s
+// `closed` and `onlyHere` (`OLD_ADDRESS_SWITCH_MINOR`). An older box answers `unknown_op` and leaves both out.
+export const OLD_ADDRESS_SWITCH_MINOR = 144;
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 143 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 144 };
 
 /**
  * Session protocol minor (major 5) for the unified `app.whombat.com` single-passkey login and migration:
