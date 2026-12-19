@@ -1,5 +1,5 @@
 import { createMemoryHistory } from '@tanstack/react-router';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { HaWhombatSource } from '@whombat/client/home-box/v2';
 import {
@@ -216,6 +216,56 @@ beforeEach(() => {
 });
 
 describe('a home’s assistant page', () => {
+  it('discovers a Whombat at its own address on a fresh page and observes lost ownership and a closed session', async () => {
+    const { services, hub } = homeServices();
+    const office = whombat('dev_office', OFFICE, 'Office');
+    Object.assign(services, {
+      managed: {
+        page: { kind: 'box', secure: true },
+        applianceId: 'dev_office',
+        appliancePeerId: OFFICE,
+        applianceName: 'Office',
+      },
+    });
+    passkeyList.current = keptList(hub.app.box, OFFICE);
+    const session = office.source.session;
+    if (!session) throw new Error('test session');
+    const normal = services.session.call.bind(services.session);
+    vi.spyOn(services.session, 'call').mockImplementation((ep, input, options) =>
+      ['me.get', 'chats.list'].includes(ep.id)
+        ? session.call(ep, input, options)
+        : normal(ep, input, options),
+    );
+    services.session.connect();
+    await waitFor(() => expect(services.session.state().status).toBe('open'));
+    const key = services.queries.me.get().queryKey;
+    expect(services.queryClient.getQueryData(key)).toBeUndefined();
+    renderApp(page(hub.app.box), services);
+    const row = '[data-home-assistant-whombat="dev_office"]';
+    await shown(`${row}[data-availability="ready"]`);
+    expect(document.querySelectorAll('[data-home-assistant-whombat]')).toHaveLength(1);
+    expect(office.calls).toContain('chats.list');
+    const me = services.queryClient.getQueryData(key);
+    if (!me) throw new Error('missing Whombat account');
+    const count = office.calls.length;
+    act(() => {
+      services.queryClient.setQueryData(key, {
+        ...me,
+        memberships: me.memberships.map((m) => ({ ...m, role: 'member' as const })),
+      });
+    });
+    await shown(`${row}[data-availability="not_owner"]`);
+    expect(office.calls).toHaveLength(count);
+    expect(screen.queryByRole('button', { name: /Use Dusty/ })).toBeNull();
+    act(() => {
+      services.queryClient.setQueryData(key, me);
+      services.session.close();
+    });
+    await shown(`${row}[data-availability="unreachable"]`);
+    expect(document.querySelectorAll('[data-home-assistant-whombat]')).toHaveLength(1);
+    expect(hub.holdWhombats).not.toHaveBeenCalled();
+  });
+
   it('finds the person’s Whombat, picks it with read and suggest, and lets them allow control', async () => {
     const user = userEvent.setup();
     const office = whombat('dev_office', OFFICE, 'Office');

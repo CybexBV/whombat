@@ -30,7 +30,6 @@ import {
   type HomeAgentResolved,
   type HomeAgentRights,
   type HomeAskStart,
-  type HomeChatSource,
   homeAgentAllows,
   homeAssistantPageWords,
   homeBoxName,
@@ -44,7 +43,6 @@ import {
 } from '@whombat/client/home-box-app/react';
 import { CalendarClock, Lock, type LucideIcon, Plug, Zap } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { useAppServicesOrNull } from '../../app/appServicesContext';
 import { Button, ButtonLink } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -65,6 +63,7 @@ import { HomeAssistantHost } from './HomeAssistantHost';
 import a from './HomeAssistantPage.module.css';
 import s from './HomePeoplePage.module.css';
 import { HomeAsk } from './HomeQuestion';
+import { useHomeAssistantSources } from './useHomeAssistantSources';
 
 const RouterButtonLink = createLink(ButtonLink);
 
@@ -165,41 +164,6 @@ function useWho(here: HomeBoxHere): HomeAgentLinkKey | null {
   return last.current?.home === here.box ? last.current : null;
 }
 
-/**
- * The person's Whombats with the app's session to each: the hub's, or on a Whombat's own page (which holds only its
- * own session) that Whombat, when the person owns it.
- */
-function useSources(here: HomeBoxHere) {
-  const services = useAppServicesOrNull();
-  const local =
-    services?.managed?.page?.kind === 'box' && !services.managed.unified ? services.managed : null;
-  return useMemo(() => {
-    const { hub } = here;
-    const sources = (): readonly HomeChatSource[] => {
-      if (!local || !services) return hub.assistantSources?.() ?? [];
-      const me = services.queryClient.getQueryData(services.queries.me.get().queryKey);
-      if (me?.memberships[0]?.role !== 'owner') return [];
-      return [
-        {
-          device: local.applianceId,
-          session: services.session,
-          owner: true,
-          name: local.applianceName ?? local.applianceFingerprint,
-        },
-      ];
-    };
-    const subscribe = (listener: () => void) => {
-      const offHub = hub.subscribe(listener);
-      const offSession = local && services ? services.session.onState(listener) : () => {};
-      return () => {
-        offHub();
-        offSession();
-      };
-    };
-    return { sources, subscribe, known: () => !hub.haLooking() };
-  }, [here, local, services]);
-}
-
 function Assistant({ here }: { here: HomeBoxHere }) {
   const { tag } = useWebI18n();
   const p = useMemo(() => homeAssistantPageWords(tag), [tag]);
@@ -210,7 +174,7 @@ function Assistant({ here }: { here: HomeBoxHere }) {
   const setup = Boolean(search.setup);
   const home = homeBoxName(here.entry);
   const who = useWho(here);
-  const { sources, subscribe, known } = useSources(here);
+  const { sources, subscribe, known, hold } = useHomeAssistantSources(here.hub);
   const [canPrepare, setCanPrepare] = useState(false);
   const connect = useWebHomeAgentConnect(frame, canPrepare);
   // Spread, so the page reads the same with a client that doesn't take the Home box's connection yet.
@@ -224,7 +188,7 @@ function Assistant({ here }: { here: HomeBoxHere }) {
     known,
     passkey: webHomeAgentPasskeyList,
     homes: () => here.hub.entries().map((e) => e.box),
-    hold: () => here.hub.holdWhombats(),
+    hold,
     ...(frame?.directory && { directory: frame.directory }),
     ...(connect && { connect }),
     // Connect only lets this browser in: the person picks the Whombat with a tap of its own, over the choice as it is then.

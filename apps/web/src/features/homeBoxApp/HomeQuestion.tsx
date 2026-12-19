@@ -34,7 +34,7 @@ import {
 } from '@whombat/client/home-box-app/react';
 import { chatThreadHref } from '@whombat/core';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { useAppServices, useAppServicesOrNull } from '../../app/appServicesContext';
+import { useAppServices } from '../../app/appServicesContext';
 import { Button } from '../../components/Button';
 import { Modal, ModalTitle } from '../../components/Modal';
 import { useWebI18n } from '../../i18n/provider';
@@ -46,6 +46,7 @@ import home from './HomePeoplePage.module.css';
 import s from './HomeQuestion.module.css';
 import type { HomeBoxHub } from './hub';
 import { ensureHomeBoxHubReady, getReadyHomeBoxHub } from './lazyHub';
+import { useHomeAssistantSources } from './useHomeAssistantSources';
 
 /** One of a Home question's choices as a labelled select. */
 export function HomeQuestionPicker({ picker, disabled }: { picker: HomePicker; disabled?: boolean }) {
@@ -224,10 +225,10 @@ function useAskAgent(here: HomeBoxHere, chats: ReturnType<typeof useHomeAskChats
     store,
     sources: chats.sources,
     subscribe: chats.subscribe,
-    known: () => !here.hub.haLooking(),
+    known: chats.known,
     passkey: webHomeAgentPasskeyList,
     homes: () => here.hub.entries().map((e) => e.box),
-    hold: () => here.hub.holdWhombats(),
+    hold: chats.hold,
     locale: tag,
   });
   return { resolved, local: store };
@@ -238,27 +239,10 @@ function useAskAgent(here: HomeBoxHere, chats: ReturnType<typeof useHomeAskChats
  * choice's discovery (also one away or a member's, so neither reads as one to connect); `askable` are only those a
  * question may go to.
  */
-export function useHomeAskChats(here: HomeBoxHere) {
+export function useHomeAskChats(here: HomeBoxHere, enabled = true) {
   const navigate = useNavigate();
-  const services = useAppServicesOrNull();
-  const { hub } = here;
-  // A Whombat's own page has the same router for Home and Chat and no pool. Read its own cache
-  // here, never put a Whombat's identity into the Home page's separate query cache.
-  const local =
-    services?.managed?.page?.kind === 'box' && !services.managed.unified ? services.managed : null;
-  const sources = (): readonly HaWhombatSource[] => {
-    if (!local || !services) return hub.assistantSources?.() ?? [];
-    const me = services.queryClient.getQueryData(services.queries.me.get().queryKey);
-    if (me?.memberships[0]?.role !== 'owner' || services.session.state().status !== 'open') return [];
-    return [
-      {
-        device: local.applianceId,
-        session: services.session,
-        owner: true,
-        name: local.applianceName ?? local.applianceFingerprint,
-      },
-    ];
-  };
+  const all = useHomeAssistantSources(here.hub, enabled);
+  const { local, sources, subscribe } = all;
   const askable = () => sources().filter(mayAskWhombat);
   const stamp = () =>
     JSON.stringify(
@@ -272,33 +256,24 @@ export function useHomeAskChats(here: HomeBoxHere) {
         s.session?.state().status,
       ]),
     );
-  useSyncExternalStore(hub.subscribe, stamp, stamp);
+  useSyncExternalStore(subscribe, stamp, stamp);
   const openThread = (device: string, id: string) => {
     if (local) void navigate({ to: '/chat', search: { thread: id } } as never);
-    else hub.openWhombat(device, chatThreadHref('chat', id));
+    else here.hub.openWhombat(device, chatThreadHref('chat', id));
   };
-  // The hub's changes, and on a Whombat's own page its session's too.
-  const subscribe = (listener: () => void) => {
-    const offHub = hub.subscribe(listener);
-    const offSession = local && services ? services.session.onState(listener) : () => {};
-    return () => {
-      offHub();
-      offSession();
-    };
-  };
-  return { sources, askable, subscribe, openThread };
+  return { ...all, askable, openThread };
 }
 
 function HomeButton({ here, start }: { here: HomeBoxHere; start: HomeAskStart }) {
   const [open, show] = useState(false);
   const [busy, working] = useState(false);
   const { tag } = useWebI18n();
-  const { hub, entry } = here;
+  const { entry } = here;
   const w = homeQuestionWords(tag);
-  const chats = useHomeAskChats(here);
   // Off, or not known yet: no Ask, and no way round it.
   const choice = useAskChoice(here);
   const offered = !!choice && choice.kind !== 'off';
+  const chats = useHomeAskChats(here, offered || open);
   // A chosen assistant keeps Ask while it is away or another Whombat is a member's: the form says why nothing goes. With
   // nothing chosen, only a Whombat a question may go to offers Ask (a member's alone doesn't).
   const known = chats.sources();
@@ -312,7 +287,7 @@ function HomeButton({ here, start }: { here: HomeBoxHere; start: HomeAskStart })
         variant="secondary"
         data-home-ask=""
         onClick={() => {
-          hub.holdWhombats();
+          chats.hold();
           show(true);
         }}
       >
