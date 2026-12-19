@@ -186,6 +186,17 @@ describe('Home API 2.47: the assistant on the Home box', () => {
       expect(AssistantHostStatus.safeParse(status).success, JSON.stringify(status)).toBe(false);
   });
 
+  it('offers no approval while the console is busy installing', () => {
+    const installing = { ...BOX, view: { ...BOX.view, state: 'installing' } } as const;
+    expect(ASSISTANT_HOST_OFFERS.installing).toEqual([]);
+    expect(
+      assistantHostAuthorizeCheck(
+        { action: 'authorize', purpose: 'disable', revision: INSTALL.revision },
+        installing,
+      ),
+    ).toMatchObject({ do: 'refuse', why: 'not_offered' });
+  });
+
   it('resumes a disabled guest and never authorizes installing over it', () => {
     const disabled = { ...BOX, view: { ...BOX.view, state: 'disabled' } } as const;
     expect(ASSISTANT_HOST_OFFERS.disabled).toEqual(['start']);

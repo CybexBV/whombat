@@ -82,7 +82,8 @@ export const ASSISTANT_HOST_OFFERS = {
   unknown: [],
   unsupported: [],
   available: ['install'],
-  installing: ['disable'],
+  // The console cannot accept an approval while it is installing the guest.
+  installing: [],
   running: ['stop', 'disable'],
   stopped: ['start', 'disable'],
   failed: ['install', 'disable'],
