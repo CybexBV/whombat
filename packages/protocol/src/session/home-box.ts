@@ -215,6 +215,25 @@ export const HomeErrorShape = z.discriminatedUnion('code', [
     code: z.literal('move_ai'),
     problem: z.enum(['learning_off', 'signed_out', 'low_memory', 'busy', 'no_home_assistant', 'not_running']),
   }),
+  // Home API 2.46. Only a person's own session can receive or confirm a connector review.
+  z.strictObject({
+    code: z.literal('confirm_control'),
+    value: HomeValueId,
+    request: HomeRequestId,
+    name: HomeName,
+    setting: HomeName,
+    range: HomeValueRange,
+    set: z.union([
+      z.boolean(),
+      z.number(),
+      HomeStateWordShape,
+      z.object({ hue: z.number().min(0).max(360), saturation: z.number().min(0).max(100) }),
+    ]),
+    at: HomeTimestamp,
+    expires: HomeTimestamp,
+    review: z.uuid(),
+    nextRequest: HomeRequestId,
+  }),
   // Home API 2.46: a `control` on a target's value that Home's engine didn't send (a screen's, through this Whombat).
   z.object({
     code: z.literal('held'),

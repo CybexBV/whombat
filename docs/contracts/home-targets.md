@@ -94,7 +94,17 @@ lights, blinds, plugs, heating and the rest. `HOME_NATIVE_CONTROL_MINOR` is 46.
   `protection`, `changed`, `other_writer`, `waiting`, `stale` and `needs_plan` have no review.
   Paused and restored boxes still answer `paused`, an offline device `unreachable`, and a value
   nobody may set `not_controllable`. `held` is never resent by itself.
-- A value without a target, groups and scenes work as before. Their steps leave a held target
+- For an Ask me connector setting outside the direct light, blind or plug actions, such as a
+  lamp's colour temperature, the same engine asks the person to approve that one setting.
+  `control` sends nothing and returns `confirm_control`. Match its original `request`, `value`
+  and exact `set` against the press. Show the device, setting and value from that answer.
+  Only after the person confirms in the same session, send `control` once with that value,
+  `nextRequest` as its request and `review` as its `connectorReview`. The review lasts at most
+  30 seconds. A new press, lost reply or changed session never sends it automatically. The
+  engine checks the person, setting, permission and binding again. This approval never lets
+  someone replace another person's hold. Screens get no review. Below 2.46 the error reads
+  as `unsupported_version` and the input cannot carry a connector review.
+- Other values without a target, groups and scenes work as before. Their steps leave a held target
   alone; `lights.results` says `held` with no command ID. A Whombat's screens get `held` too,
   through their Whombat, and have no review. Physical wall switches stay independent.
 - On a current personal page, Home can set `manualWithoutState: true` for a light, blind or plug.

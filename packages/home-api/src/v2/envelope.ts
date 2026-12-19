@@ -92,6 +92,8 @@ export function readCall(
     const paths = parsed.error.issues.slice(0, 8).map((i) => i.path.join('.').slice(0, 120) || '(input)');
     return { ok: false, error: { code: 'invalid_input', paths } };
   }
+  if (call === 'control' && agreedMinor < HOME_NATIVE_CONTROL_MINOR && 'connectorReview' in parsed.data)
+    return { ok: false, error: { code: 'invalid_input', paths: ['connectorReview'] } };
   if (call === 'rules.draft' && agreedMinor < HOME_RULES_PEOPLE_MINOR) {
     const body = (parsed.data as { body?: RuleBody }).body;
     if (body && ruleBodyMinMinor(body) > agreedMinor) {

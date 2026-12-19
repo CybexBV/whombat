@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { CALL_EXAMPLES, TARGET_FIXTURES as fixtures, TARGET_CALL_EXAMPLES } from '../src/v2/examples.js';
+import {
+  CALL_EXAMPLES,
+  ERROR_EXAMPLES,
+  TARGET_FIXTURES as fixtures,
+  TARGET_CALL_EXAMPLES,
+} from '../src/v2/examples.js';
 import {
   answerForMinor,
   askerRefusal,
   CHANGED_WHAT,
+  ConfirmControlError,
+  ControlInput,
+  confirmControlInput,
+  errorForMinor,
   HOME_API,
   HOME_CALLS,
   HOME_MESSAGE_MAX_BYTES,
@@ -525,5 +534,47 @@ describe('Personal choices without a current reading from 2.46', () => {
         expect(targetView(minor, older, now).controls).toEqual([]);
       }
     }
+  });
+});
+
+describe('Home 2.46 personal connector settings outside direct target reviews', () => {
+  const ask = ERROR_EXAMPLES.confirm_control;
+  const sent = { value: ask.value, request: ask.request, set: ask.set };
+
+  it('only confirms the exact setting with the new request and only at the agreed minor', () => {
+    const next = confirmControlInput(ConfirmControlError.parse(ask), sent);
+    expect(next).toEqual({
+      device: 'reading-lamp',
+      control: 'colour-temp',
+      value: 3000,
+      request: ask.nextRequest,
+      connectorReview: ask.review,
+    });
+    expect(readCall('home_box', 'control', next, 46, 46).ok).toBe(true);
+    expect(readCall('home_box', 'control', next, 45, 46).ok).toBe(false);
+    expect(readCall('home_box', 'control', next, 46, 45).ok).toBe(false);
+    expect(ControlInput.safeParse(next).success).toBe(false);
+    expect(readCall('home_box', 'control', { ...next, connectorReview: true }, 46, 46).ok).toBe(false);
+    expect(errorForMinor(ask, 45, HOME_API).code).toBe('unsupported_version');
+    expect(errorForMinor(ask, 46, HOME_API)).toEqual(ask);
+    for (const change of [{ value: 'stairs.colour-temp' }, { request: 'different' }, { set: 3050 }])
+      expect(confirmControlInput(ask, { ...sent, ...change })).toBeNull();
+  });
+
+  it('checks both colour components and refuses a different range, reused id or overlong review', () => {
+    const set = { hue: 53, saturation: 66 };
+    const colour = ConfirmControlError.parse({ ...ask, range: { kind: 'colour' }, set });
+    expect(confirmControlInput(colour, { ...sent, set: { saturation: 66, hue: 53 } })?.value).toEqual(set);
+    expect(confirmControlInput(colour, { ...sent, set: { ...set, hue: 54 } })).toBeNull();
+    expect(confirmControlInput(colour, { ...sent, set: { ...set, saturation: 67 } })).toBeNull();
+    for (const change of [
+      { set: 100 },
+      { set: 3001 },
+      { nextRequest: ask.request },
+      { expires: ask.at },
+      { expires: '2026-12-19T13:42:31Z' },
+      { review: 'anything' },
+    ])
+      expect(ConfirmControlError.safeParse({ ...ask, ...change }).success).toBe(false);
   });
 });

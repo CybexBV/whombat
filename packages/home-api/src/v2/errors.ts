@@ -10,8 +10,8 @@
  * help's (`remote-help.ts`). 2.14's `rule_not_editable` and `check_needed` answer older calls (`rules.draft`,
  * `rules.switch`), so an asker below 2.14 hears them as `unsupported_version` (`errorForMinor`). 2.28 adds no word: a
  * save or switch an operation refuses answers `invalid_input`, `not_controllable` or `expired` as before, with the
- * problem in `operation`, which an asker below 2.28 doesn't hear. 2.46's `held` answers 1.2's `control`, so an asker
- * below 2.46 hears it as `unsupported_version` and its app changes nothing.
+ * problem in `operation`, which an asker below 2.28 doesn't hear. 2.46's `held` and `confirm_control` answer `control`.
+ * An asker below 2.46 hears them as `unsupported_version` and its app changes nothing.
  */
 import { z } from 'zod';
 import { DeviceId, Name, RuleId, Timestamp, ValueId } from '../common.js';
@@ -21,7 +21,7 @@ import { ConnectorCallProblem } from './connectors.js';
 import { MatterCommissionProblem } from './device-setup.js';
 import { MigrationProblem } from './migration.js';
 import { MoveAiCallProblem } from './move-ai.js';
-import { HeldError } from './native-control.js';
+import { ConfirmControlError, HeldError } from './native-control.js';
 import { OperationRefusal } from './operation-reviews.js';
 import { HomeRole, LinkJob } from './people.js';
 import { RuleCheckState } from './rule-checks.js';
@@ -87,6 +87,7 @@ export const HOME_ERROR_CODES = [
   'check_needed',
   'move_ai',
   'held',
+  'confirm_control',
 ] as const;
 
 export const HomeError = z.discriminatedUnion('code', [
@@ -282,6 +283,7 @@ export const HomeError = z.discriminatedUnion('code', [
    * (`confirmation_required`), or can't take it now (`native-control.ts`).
    */
   HeldError,
+  ConfirmControlError,
 ]);
 export type HomeError = z.infer<typeof HomeError>;
 export type HomeErrorCode = HomeError['code'];

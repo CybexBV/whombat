@@ -868,6 +868,19 @@ export const ERROR_EXAMPLES = {
   check_needed: RULE_CHECK_ERRORS.checkNeeded,
   move_ai: MOVE_AI_ERRORS.moveAi,
   held: TARGET_FIXTURES.held,
+  confirm_control: {
+    code: 'confirm_control',
+    value: 'reading-lamp.colour-temp',
+    request: 'lamp_warmth_01',
+    name: 'Reading lamp',
+    setting: 'Colour temperature',
+    range: { kind: 'number', min: 2200, max: 6500, step: 50, unit: 'K' },
+    set: 3000,
+    at: '2026-12-19T13:42:00Z',
+    expires: '2026-12-19T13:42:30Z',
+    review: 'bddee5b1-b0f2-4c57-ba74-3bfabc082de7',
+    nextRequest: 'lamp_warmth_02',
+  },
 } as const satisfies { [C in HomeErrorCode]: { code: C; [field: string]: unknown } };
 
 /** One live message of every kind. */

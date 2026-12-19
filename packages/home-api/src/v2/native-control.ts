@@ -13,8 +13,8 @@
  *   When Home needs confirmation or can't act now (`protection`, `other_writer`, `waiting`, `changed`, `stale`),
  *   it sends nothing and answers `held` (`HeldError`) with the target, its revision and the
  *   control as a target intent, so the app can ask Home's review and let the person confirm. Below 2.46 `held` reads
- *   as `unsupported_version` (`errorForMinor`): an older app changes nothing. A value no target names keeps 1.2's
- *   `control` as it was.
+ *   as `unsupported_version` (`errorForMinor`): an older app changes nothing. Other Ask me connector settings require a person's explicit confirmation
+ *   of the exact control (`ConfirmControlError`). That confirmation grants no right to replace another choice.
  * - Group actions and scenes (`lights.off`, `scenes.apply`, a dashboard's “All off”) keep their calls and answers. The
  *   engine leaves out a target whose hold they would replace; `lights.results` says `held` for it.
  * - Home's calendar clock may be untrusted (no network after a restart). Manual control still works: timers run on
@@ -26,7 +26,7 @@
  */
 import { z } from 'zod';
 import { Name, Timestamp, ValueId } from '../common.js';
-import { RequestId } from '../control.js';
+import { ControlInput, ControlValue, controlValueFits, RequestId, ValueRange } from '../control.js';
 import {
   HOME_NATIVE_CONTROL_MINOR,
   type HoldEnd,
@@ -85,6 +85,58 @@ export function heldReviewRequest(error: HeldError, request: string) {
     revision: error.revision,
     request,
     choice: { kind: 'set' as const, intent: error.intent },
+  };
+}
+
+/**
+ * A personal Ask me connector setting outside the direct target actions. The original control sent nothing.
+ * Only after the person checks the exact setting, send `control` once with `nextRequest` and `connectorReview`.
+ * The engine binds the ticket to this person, channel, command, request and current grant. It cannot replace a hold.
+ */
+export const ConfirmControlError = z
+  .strictObject({
+    code: z.literal('confirm_control'),
+    value: ValueId,
+    request: RequestId,
+    name: Name,
+    setting: Name,
+    range: ValueRange,
+    set: ControlValue,
+    at: Timestamp,
+    expires: Timestamp,
+    review: z.uuid(),
+    nextRequest: RequestId,
+  })
+  .refine((r) => {
+    const duration = Date.parse(r.expires) - Date.parse(r.at);
+    return (
+      r.request !== r.nextRequest && duration > 0 && duration <= 30_000 && controlValueFits(r.range, r.set)
+    );
+  });
+export type ConfirmControlError = z.infer<typeof ConfirmControlError>;
+
+/** Only API 2.46 and up. The original 1.x input stays strict. */
+export const NativeControlInput = ControlInput.extend({ connectorReview: z.uuid().optional() });
+export type NativeControlInput = z.infer<typeof NativeControlInput>;
+
+/** The confirmed control, only for the exact setting the person picked. Confirmation itself is never automatic. */
+export function confirmControlInput(
+  answer: ConfirmControlError,
+  sent: { value: string; request: string; set: ControlValue },
+): NativeControlInput | null {
+  if (answer.value !== sent.value || answer.request !== sent.request) return null;
+  const a = answer.set;
+  const b = sent.set;
+  if (typeof a === 'object' && typeof b === 'object') {
+    if (a.hue !== b.hue || a.saturation !== b.saturation) return null;
+  } else if (a !== b) return null;
+  const dot = answer.value.indexOf('.');
+  return {
+    device: answer.value.slice(0, dot),
+    control: answer.value.slice(dot + 1),
+    value: answer.set,
+    request: answer.nextRequest,
+    connectorReview: answer.review,
   };
 }
 

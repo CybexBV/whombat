@@ -56,7 +56,7 @@ import {
   Timestamp,
   Version,
 } from '../common.js';
-import { ControlInput, ControlOutput, PauseSetInput, PauseState } from '../control.js';
+import { ControlOutput, PauseSetInput, PauseState } from '../control.js';
 import { HomeAssistantAccess } from '../link.js';
 import { DeviceRow } from '../model.js';
 import { BoxHandle, Fingerprint, PeerIdString } from '../pairing.js';
@@ -258,6 +258,7 @@ import {
   MoveInCompatibility,
   migrationStatusNeed,
 } from './move-in.js';
+import { NativeControlInput } from './native-control.js';
 import {
   HOME_NOTIFY_MINOR,
   HomeNotifyNothing,
@@ -813,7 +814,7 @@ export const HOME_CALLS = {
    * Control, as 1.2: everyone may control, a screen what it shows; only the owner pauses it. From 2.46 a value a target
    * names goes through Home's engine as that target's unconfirmed `set`, and answers `held` when it sent nothing.
    */
-  control: { ...read(ControlInput, ControlOutput), screens: true, changes: 'devices' },
+  control: { ...read(NativeControlInput, ControlOutput), screens: true, changes: 'devices' },
   pause: { ...read(Nothing, PauseState), ...owner },
   'pause.set': { ...read(PauseSetInput, PauseState), ...owner, changes: 'home_records' },
   ownLink: { ...read(Nothing, OwnLink), ...owner },
