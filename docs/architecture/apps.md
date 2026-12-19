@@ -351,7 +351,11 @@ and `targets` has no policy: a room with a light Home sets opens room-first, eve
 ordinary control (room rows, a device's Set it here, dashboards, wall) still goes through `useHomeControl`; when Home
 answers `held`, nothing was sent, the value says so, and `heldReviewReact.ts` asks Home's review of the same change
 once and shows it (web `homeControls.tsx`, phone `screens/homeBox/HeldReviewSheet.tsx`, mounted once per Home box).
-Only Confirm sends `targets.choose`. When Home explicitly allows manual control without a current reading
+Only Confirm sends `targets.choose`. For an Ask me connector setting outside the direct target actions,
+`confirm_control` provides the setting, its value, a single-use review and the new request ID. The same sheet
+shows the exact setting. Confirm sends `control` with that review. It grants no override. The app counts elapsed
+time while the review is open and checks the current session and newest press again before sending.
+When Home explicitly allows manual control without a current reading
 (`manualWithoutState`), selecting the light in Lights opens Turn on and Turn off in Right now. The app keeps
 the state unknown and never works out a toggle from the last reading. Check again only reads. While Home's
 clock is unset (`clock: 'untrusted'`), the review shows time left and updates it while open.

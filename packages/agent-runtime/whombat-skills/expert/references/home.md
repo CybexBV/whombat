@@ -126,6 +126,9 @@ the combined installer with `--keep-guests`.
   reports back says it was sent. If Home can still control a light without a current reading, select its
   name in Lights. In Right now, choose Turn on or Turn off and review the change. Check again only asks
   for a reading. The light stays Unknown until it reports back.
+- On a connector set to Ask me, check the device, setting and value before you confirm. This also applies to
+  settings such as colour temperature. Confirm on your own phone or computer. A shared screen cannot approve
+  an Ask me action. If the review expires or your session changes, start again only after checking what happened.
 - From Home 2.13 the Home box opens on Home, with Rooms, Routines, Energy and Activity beside it (the sidebar on a
   computer, tabs on a phone or a narrow window); an older Home box keeps Rooms, Devices, Energy and the rest. Home says
   what needs the person (a goal Home can't reach and why, a device offline, something else in control, an old reading)
