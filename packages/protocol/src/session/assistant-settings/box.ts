@@ -17,6 +17,8 @@ export const BOX_SETTINGS = {
   // off, away from home only Tailscale opens it, the owner's own apps too.
   'ownAddress.status': NONE,
   'ownAddress.reach.set': ask('appliance.network', 'Turn “Open from anywhere” on or off'),
+  // Closing the old address can shut out people who sign in only there: only on the owner's yes.
+  'ownAddress.closed.set': ask('appliance.network', 'Close or reopen the old address'),
   'ownAddress.check': NONE,
   'ownAddress.rename': NONE,
   // Linking the box to an account stays on the page, which shows whose account the code is on first.

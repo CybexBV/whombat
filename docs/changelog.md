@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 19 December 2026
 
+- Settings → Network and access has an Old address switch: turn it off and your Whombat's old web address stops
+  opening it and sends people to app.whombat.com, while your apps keep working.
 - “Continue at app.whombat.com” on a Whombat’s old address opens that Whombat, also in a browser that already has it.
 - Settings → Network and access has an Open from anywhere switch, so you choose whether your apps and the people you
   invited can open your Whombat away from home.

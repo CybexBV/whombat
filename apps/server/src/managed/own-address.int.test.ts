@@ -10,14 +10,35 @@
 import { randomBytes, X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { newId } from '@whombat/core';
 import { isOwnAddressLabel } from '@whombat/core/own-address';
 import { localClaimPakeInitiator } from '@whombat/protocol/claim';
-import { PASSKEY_ANDROID_ORIGINS, passkeyEnrollChallengeBase64url } from '@whombat/protocol/session';
+import {
+  HOSTED_APP_ORIGIN,
+  HOSTED_APP_RP_ID,
+  newPasskeyOwner,
+  OLD_ADDRESS_SWITCH_MINOR,
+  PASSKEY_ANDROID_ORIGINS,
+  PERSONAL_PASSKEY_IOS_ORIGIN,
+  PERSONAL_PASSKEY_RP_ID,
+  passkeyEnrollChallengeBase64url,
+  personalPasskeyRegisterChallengeBase64url,
+  sealPasskeyOwner,
+  signOwnerPasskey,
+} from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { appliancePasskeys, applianceState, ownAddressCerts } from '../db/schema/index';
+import {
+  accounts,
+  appliancePasskeys,
+  applianceState,
+  burrows,
+  ownAddressCerts,
+  principals,
+} from '../db/schema/index';
 import { useManagedRuntime } from '../test/managed';
 import { SoftwareAuthenticator } from '../test/webauthn';
+import { httpsAddresses } from './boot';
 import type { SessionTransport } from './direct/transport';
 import { FakeSupport } from './fake-support';
 import {
@@ -184,7 +205,14 @@ describe('the A3 flag', () => {
   it('serves the certificate only after recording it, and takes web and acme from the door', async () => {
     const rows = await m.t.services.db.select().from(ownAddressCerts);
     expect(rows.map((r) => r.spkiSha256)).toContain(META.spkiSha256);
-    expect(own().summary()).toMatchObject({ host: HOST, url: `${ORIGIN}/`, state: 'ready', reachable: true });
+    expect(await own().summary()).toMatchObject({
+      host: HOST,
+      url: `${ORIGIN}/`,
+      state: 'ready',
+      reachable: true,
+      closed: false,
+      onlyHere: 0,
+    });
     expect(own().accepts()).toEqual(['web', 'acme']);
   });
 });
@@ -700,7 +728,385 @@ describe('drawing the label', () => {
       timers: false,
     });
     await service.start();
-    expect(service.summary()).toBeNull();
+    expect(await service.summary()).toBeNull();
     expect(service.accepts()).toEqual([]);
+  });
+});
+
+describe('the Old address switch', () => {
+  const boxAuth = new SoftwareAuthenticator();
+  const makeOwnedKey = () => {
+    const auth = new SoftwareAuthenticator({ synced: true });
+    const passkeyOwner = newPasskeyOwner();
+    const prf = new Uint8Array(randomBytes(32));
+    const list = (appliances: string[]) =>
+      signOwnerPasskey(
+        {
+          kind: 'whombat.owner-passkey/1',
+          credentialId: auth.id,
+          userHandle: passkeyOwner.userHandle,
+          publicKey: auth.publicKey,
+          revision: 1,
+          appliances,
+          sealedSeed: sealPasskeyOwner(passkeyOwner.seed, prf, auth.id),
+        },
+        passkeyOwner.seed,
+      );
+    return { auth, owner: passkeyOwner, list };
+  };
+  const whombatAppKey = makeOwnedKey();
+  const hostedAppKey = makeOwnedKey();
+  const APP_OPEN: SessionTransport = {
+    via: 'direct',
+    network: 'door',
+    door: 'open',
+    tls: false,
+    page: { origin: HOSTED_APP_ORIGIN, secureContext: true },
+  };
+  let memberAccountId = '';
+  let memberPrincipalId = '';
+  let memberClient: TestSessionClient | null = null;
+
+  beforeAll(async () => {
+    // Give the owner a fresh box passkey so box-passkey joins and `onlyHere` can be exercised cleanly.
+    await m.t.services.db.update(appliancePasskeys).set({ removedAt: new Date() });
+    const begin = out<{ nonce: string; rpId: string; challenge: string; user: { id: string } }>(
+      await owner.request('boxPasskey.register.begin', {}),
+    );
+    const response = boxAuth.create({
+      rpId: HOST,
+      origin: ORIGIN,
+      challenge: begin.challenge,
+      userId: begin.user.id,
+    });
+    expect(
+      await owner.request('boxPasskey.register', { nonce: begin.nonce, response, name: 'Box key' }),
+    ).toMatchObject({ t: 'result' });
+
+    // Register a whombat.app personal passkey for a live member to check multi-person `onlyHere` and member refusal.
+    const burrowId = newId('burrow');
+    await m.t.services.db
+      .insert(burrows)
+      .values({ id: burrowId, name: 'Home', slug: `home-${randomBytes(4).toString('hex')}` });
+    memberAccountId = newId('account');
+    memberPrincipalId = newId('principal');
+    await m.t.services.db.insert(accounts).values({
+      id: memberAccountId,
+      email: `${memberAccountId}@member.whombat.invalid`,
+      name: 'Noor',
+    });
+    await m.t.services.db.insert(principals).values({
+      id: memberPrincipalId,
+      burrowId,
+      kind: 'person',
+      name: 'Noor',
+      handle: `noor_${randomBytes(3).toString('hex')}`,
+      accountId: memberAccountId,
+      publicKey: randomBytes(32).toString('hex'),
+      fingerprint: '0000 0000',
+      secretKeyEnc: 'enc',
+      memberAccess: 'talk',
+      memberRole: 'member',
+    });
+    const memberId = testIdentity();
+    await m.t.services.pipeline.transactAccount(async (tx) => {
+      await m.runtime.trust.insertEndpoint(tx, {
+        identity: memberId,
+        accountId: memberAccountId,
+        endpoint: { label: 'Noor phone', platform: 'ios' },
+        via: 'invite',
+        by: null,
+        at: m.t.services.clock(),
+      });
+    });
+    memberClient = await m.client(memberId, { transport: DOOR });
+    const mb = out<{ nonce: string; rpId: string }>(await memberClient.request('personalPasskey.begin', {}));
+    const mRes = whombatAppKey.auth.create({
+      rpId: PERSONAL_PASSKEY_RP_ID,
+      origin: ORIGIN,
+      challenge: personalPasskeyRegisterChallengeBase64url({
+        nonce: mb.nonce,
+        appliance: m.appliance.peerId,
+        endpoint: memberId.peerId,
+      }),
+      userId: whombatAppKey.owner.userHandle,
+    });
+    expect(
+      await memberClient.request('personalPasskey.register', {
+        nonce: mb.nonce,
+        response: mRes,
+        record: whombatAppKey.list([m.appliance.peerId]),
+        name: 'Noor old key',
+        places: [],
+      }),
+    ).toMatchObject({ t: 'result' });
+  });
+
+  afterAll(() => {
+    memberClient?.close();
+  });
+
+  it('closes and reopens via ownAddress.closed.set, persists across restart, and enforces owner-only and address checks', async () => {
+    // Non-owners (member and unenrolled) are refused.
+    if (!memberClient) throw new Error('expected member client');
+    expect((await memberClient.request('ownAddress.closed.set', { closed: true })) as Answer).toMatchObject({
+      t: 'error',
+    });
+    const unenrolled = await m.client(undefined, { transport: LAN });
+    expect((await unenrolled.request('ownAddress.closed.set', { closed: true })) as Answer).toMatchObject({
+      t: 'error',
+    });
+    unenrolled.close();
+
+    // Without an address: `own_address_unavailable`.
+    const savedState = m.manager.ownAddress;
+    m.manager.ownAddress = null;
+    await own().poll();
+    expect(codeOf(await owner.request('ownAddress.closed.set', { closed: true }))).toBe(
+      'own_address_unavailable',
+    );
+    m.manager.ownAddress = savedState;
+    await own().poll();
+
+    // Both owner (box passkey) and Noor (whombat.app personal passkey) can sign in only at the old address.
+    const openStatus = out<{ ownAddress: { closed: boolean; onlyHere: number } }>(
+      await owner.request('ownAddress.status', {}),
+    );
+    expect(openStatus.ownAddress).toMatchObject({ closed: false, onlyHere: 2 });
+
+    // Older apps (< minor 144) do not receive `closed` or `onlyHere`.
+    const older = await m.client(ownerId, { minor: OLD_ADDRESS_SWITCH_MINOR - 1 });
+    const olderStatus = out<{ ownAddress: Record<string, unknown> }>(
+      await older.request('ownAddress.status', {}),
+    );
+    expect('closed' in olderStatus.ownAddress).toBe(false);
+    expect('onlyHere' in olderStatus.ownAddress).toBe(false);
+    older.close();
+
+    // Owner closes the address: returned in the op, `ownAddress.status`, `reach.get`, `appliance.status`, and DB.
+    const closedRes = await owner.request('ownAddress.closed.set', { closed: true });
+    expect(closedRes as Answer).toMatchObject({
+      t: 'result',
+      output: { ownAddress: { closed: true, onlyHere: 2, reachable: true } },
+    });
+    expect(
+      out<{ ownAddress: { closed: boolean; onlyHere: number } }>(await owner.request('reach.get', {})),
+    ).toMatchObject({ ownAddress: { closed: true, onlyHere: 2 } });
+    expect(
+      out<{ ownAddress: { closed: boolean; onlyHere: number } }>(await owner.request('appliance.status', {})),
+    ).toMatchObject({ ownAddress: { closed: true, onlyHere: 2 } });
+
+    const [row] = await m.t.services.db.select().from(applianceState).where(eq(applianceState.id, 1));
+    expect(row?.ownAddressClosed).toBe(true);
+
+    // A fresh service instance loads `closed = true` from Postgres while the box is claimed.
+    const reloaded = new OwnAddressService({ services: m.t.services, manager: m.manager, timers: false });
+    await reloaded.start();
+    expect(reloaded.closed()).toBe(true);
+    expect(reloaded.serving()).toBe(false);
+    expect(reloaded.takesOpen()).toBe(true);
+    expect(reloaded.accepts()).toEqual(['web', 'acme']);
+    expect(reloaded.joinsAllowed()).toBe(false);
+  });
+
+  it('stops naming the host on screens, links, HTTPS addresses and claimUrl while keeping takesOpen and web door class', async () => {
+    const trust = m.runtime.trust;
+    const ways = trust.ways;
+    const openRoute = trust.openRoute;
+    try {
+      expect(own().closed()).toBe(true);
+      expect(own().ready()).toBe(true);
+      expect(own().serving()).toBe(false);
+      expect(own().takesOpen()).toBe(true);
+      expect(own().accepts()).toEqual(['web', 'acme']);
+      expect(own().joinsAllowed()).toBe(false);
+      expect(own().claimUrl()).toBeNull();
+
+      trust.ways = () => [LAN_WAY, TAILNET_WAY];
+      expect(trust.ceremony.consoleState()?.url).toBe(TAILNET_WAY.web);
+      expect(httpsAddresses(m.runtime)).toEqual([TAILNET_WAY.web]);
+      expect(trust.localLink('device', 'secret-of-a-device-link')).not.toContain(HOST);
+
+      trust.openRoute = () => true;
+      const hostedLink = trust.localLink('device', 'secret-of-a-device-link') ?? '';
+      expect(hostedLink.startsWith('https://app.whombat.com/')).toBe(true);
+      expect(hostedLink).not.toContain('o=');
+      expect(hostedLink).toContain(TAILNET_WAY.web);
+    } finally {
+      trust.ways = ways;
+      trust.openRoute = openRoute;
+    }
+  });
+
+  it('counts onlyHere as people move to app.whombat.com or leave, refuses old-address joins, and allows app.whombat.com sign-in', async () => {
+    // Register an app.whombat.com personal passkey for the owner over the open route while the old address is closed.
+    const ownerApp = await m.client(ownerId, { transport: APP_OPEN });
+    const pb = out<{ nonce: string; rpId: string }>(await ownerApp.request('personalPasskey.begin', {}));
+    expect(pb.rpId).toBe(HOSTED_APP_RP_ID);
+    const pRes = hostedAppKey.auth.create({
+      rpId: HOSTED_APP_RP_ID,
+      origin: HOSTED_APP_ORIGIN,
+      challenge: personalPasskeyRegisterChallengeBase64url({
+        nonce: pb.nonce,
+        appliance: m.appliance.peerId,
+        endpoint: ownerId.peerId,
+      }),
+      userId: hostedAppKey.owner.userHandle,
+    });
+    expect(
+      await ownerApp.request('personalPasskey.register', {
+        nonce: pb.nonce,
+        response: pRes,
+        record: hostedAppKey.list([m.appliance.peerId]),
+        name: 'App passkey',
+        places: [],
+      }),
+    ).toMatchObject({ t: 'result', output: { rpId: HOSTED_APP_RP_ID } });
+    ownerApp.close();
+
+    // Owner now has an app.whombat.com passkey, so only Noor (1 person) is left at the old address.
+    expect((await own().summary())?.onlyHere).toBe(1);
+
+    // While closed: box passkey join (even from Android app on LAN) is refused.
+    const boxJoiner = testIdentity();
+    const boxClient = await m.client(boxJoiner, { transport: LAN });
+    const bb = out<{ nonce: string; rpId: string }>(await boxClient.request('boxPasskey.enroll.begin', {}));
+    const boxAssert = boxAuth.get({
+      rpId: bb.rpId,
+      origin: PASSKEY_ANDROID_ORIGINS[0],
+      challenge: passkeyEnrollChallengeBase64url({ nonce: bb.nonce, endpoint: boxJoiner.peerId }),
+    });
+    expect(
+      codeOf(
+        await boxClient.request('boxPasskey.enroll', {
+          nonce: bb.nonce,
+          response: boxAssert,
+          endpoint: { label: 'Android', platform: 'android' },
+        }),
+      ),
+    ).toBe('passkey_invalid');
+    boxClient.close();
+
+    // While closed: whombat.app personal passkey join via native enroll.passkey is also refused.
+    const oldPersonalJoiner = testIdentity();
+    const oldPersonalClient = await m.client(oldPersonalJoiner);
+    const oldNonce = randomBytes(32).toString('hex');
+    const oldPersonalAssert = whombatAppKey.auth.get({
+      rpId: PERSONAL_PASSKEY_RP_ID,
+      origin: PERSONAL_PASSKEY_IOS_ORIGIN,
+      challenge: passkeyEnrollChallengeBase64url({ nonce: oldNonce, endpoint: oldPersonalJoiner.peerId }),
+      userHandle: whombatAppKey.owner.userHandle,
+    });
+    expect(
+      codeOf(
+        await oldPersonalClient.request('enroll.passkey', {
+          nonce: oldNonce,
+          response: oldPersonalAssert,
+          endpoint: { label: 'Phone', platform: 'ios' },
+        }),
+      ),
+    ).toBe('passkey_invalid');
+    oldPersonalClient.close();
+
+    // While closed: app.whombat.com personal passkey join over the open route STILL SUCCEEDS.
+    const appJoiner = testIdentity();
+    const appClient = await m.client(appJoiner, { transport: APP_OPEN });
+    const appNonce = randomBytes(32).toString('hex');
+    const appAssert = hostedAppKey.auth.get({
+      rpId: HOSTED_APP_RP_ID,
+      origin: HOSTED_APP_ORIGIN,
+      challenge: passkeyEnrollChallengeBase64url({ nonce: appNonce, endpoint: appJoiner.peerId }),
+      userHandle: hostedAppKey.owner.userHandle,
+    });
+    expect(
+      (await appClient.request('enroll.passkey', {
+        nonce: appNonce,
+        response: appAssert,
+        endpoint: { label: 'Browser at app.whombat.com', platform: 'web' },
+      })) as Answer,
+    ).toMatchObject({ t: 'result' });
+    appClient.close();
+
+    // Marking the member removed drops `onlyHere` to 0.
+    await m.t.services.db
+      .update(principals)
+      .set({ memberRemovedAt: new Date() })
+      .where(eq(principals.id, memberPrincipalId));
+    expect((await own().summary())?.onlyHere).toBe(0);
+
+    // Reopening the old address immediately restores box-passkey joins and serving.
+    expect((await owner.request('ownAddress.closed.set', { closed: false })) as Answer).toMatchObject({
+      t: 'result',
+      output: { ownAddress: { closed: false, onlyHere: 0 } },
+    });
+    expect(own().serving()).toBe(true);
+    expect(own().joinsAllowed()).toBe(true);
+    const reopenedJoiner = testIdentity();
+    const reopenedClient = await m.client(reopenedJoiner, { transport: LAN });
+    const rb = out<{ nonce: string; rpId: string }>(
+      await reopenedClient.request('boxPasskey.enroll.begin', {}),
+    );
+    const reopenedAssert = boxAuth.get({
+      rpId: rb.rpId,
+      origin: PASSKEY_ANDROID_ORIGINS[0],
+      challenge: passkeyEnrollChallengeBase64url({ nonce: rb.nonce, endpoint: reopenedJoiner.peerId }),
+    });
+    expect(
+      (await reopenedClient.request('boxPasskey.enroll', {
+        nonce: rb.nonce,
+        response: reopenedAssert,
+        endpoint: { label: 'Android reopened', platform: 'android' },
+      })) as Answer,
+    ).toMatchObject({ t: 'result' });
+    reopenedClient.close();
+  });
+
+  it('reopens the address when the box is unclaimed / set up again', async () => {
+    await owner.request('ownAddress.closed.set', { closed: true });
+    expect(own().closed()).toBe(true);
+    const [before] = await m.t.services.db.select().from(applianceState).where(eq(applianceState.id, 1));
+    try {
+      // Simulate a reset / unclaimed box while `own_address_closed` was left true.
+      await m.t.services.db
+        .update(applianceState)
+        .set({ claimConsumedAt: null, claimedByAccountId: null, ownAddressClosed: true })
+        .where(eq(applianceState.id, 1));
+
+      // A starting runtime clears `own_address_closed` so the unclaimed box serves its claim link.
+      const fresh = new OwnAddressService({ services: m.t.services, manager: m.manager, timers: false });
+      await fresh.start();
+      expect(fresh.closed()).toBe(false);
+      expect(fresh.serving()).toBe(true);
+      expect(fresh.claimUrl()).toBe(`${ORIGIN}/c/${fresh.claimLink.current}`);
+      const [afterStart] = await m.t.services.db
+        .select()
+        .from(applianceState)
+        .where(eq(applianceState.id, 1));
+      expect(afterStart?.ownAddressClosed).toBe(false);
+
+      // A running service whose box is unclaimed also reopens on console refresh.
+      await m.t.services.db
+        .update(applianceState)
+        .set({ ownAddressClosed: true })
+        .where(eq(applianceState.id, 1));
+      await m.runtime.trust.refreshClaimConsole();
+      expect(own().closed()).toBe(false);
+      expect(own().serving()).toBe(true);
+      const [afterRefresh] = await m.t.services.db
+        .select()
+        .from(applianceState)
+        .where(eq(applianceState.id, 1));
+      expect(afterRefresh?.ownAddressClosed).toBe(false);
+    } finally {
+      await m.t.services.db
+        .update(applianceState)
+        .set({
+          claimConsumedAt: before?.claimConsumedAt ?? null,
+          claimedByAccountId: before?.claimedByAccountId ?? null,
+          ownAddressClosed: false,
+        })
+        .where(eq(applianceState.id, 1));
+      await m.runtime.trust.refreshClaimConsole();
+    }
   });
 });

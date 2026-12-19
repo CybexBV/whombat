@@ -361,7 +361,7 @@ export const SESSION_HANDLERS: Readonly<Record<string, SessionHandler>> = {
     update: summarizeUpdate(c.facts.update),
     // Its own address (own-address.md): null while it has none (and to an older app that can't read its host); absent
     // from runtimes before 4.3.
-    ownAddress: ownAddressFor(c.trust.ownAddress?.summary() ?? null, c.principal.protocolMinor),
+    ownAddress: ownAddressFor((await c.trust.ownAddress?.summary()) ?? null, c.principal.protocolMinor),
   }),
   // How the box is doing, for the person (docs/decisions/box-status.md BS-06): the manager's measurements.
   'host.metrics': (c, i) => hostMetricsOp(c, i),

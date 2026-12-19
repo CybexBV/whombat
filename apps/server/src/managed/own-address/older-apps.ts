@@ -5,7 +5,11 @@
  * address out (`ownAddress` null, a box of the person's list dropped), which they already handle as “no address yet”.
  * Pure.
  */
-import { OWN_ADDRESS_NAMES_MINOR, type OwnAddressSummary } from '@whombat/protocol/session';
+import {
+  OLD_ADDRESS_SWITCH_MINOR,
+  OWN_ADDRESS_NAMES_MINOR,
+  type OwnAddressSummary,
+} from '@whombat/protocol/session';
 
 /** The host shape apps before session minor 6 read. */
 const OLDER_HOST_RE = /^[a-z]{3,10}-[a-z]{3,10}-[a-z]{3,10}[.](box|dev)[.]whombat[.]app$/;
@@ -25,11 +29,18 @@ export function ownAddressFor(
   summary: OwnAddressSummary | null,
   minor: number | undefined,
 ): OwnAddressSummary | null {
-  if (!summary || !readsOlderHostsOnly(minor)) return summary;
-  if (!olderAppReads(summary.host)) return null;
-  // An older app doesn't know the leaving address: it reads the current one only.
-  const { leaving: _leaving, ...older } = summary;
-  return older;
+  if (!summary) return null;
+  if (readsOlderHostsOnly(minor)) {
+    if (!olderAppReads(summary.host)) return null;
+    // An older app doesn't know the leaving address or the Old address switch: it reads the current one only.
+    const { leaving: _leaving, closed: _closed, onlyHere: _onlyHere, ...older } = summary;
+    return older;
+  }
+  if (minor !== undefined && minor < OLD_ADDRESS_SWITCH_MINOR) {
+    const { closed: _closed, onlyHere: _onlyHere, ...older } = summary;
+    return older;
+  }
+  return summary;
 }
 
 /** The person's Whombats as a session at `minor` reads them: an older one doesn't get boxes whose host it can't read. */
