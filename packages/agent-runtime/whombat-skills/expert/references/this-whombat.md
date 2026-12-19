@@ -29,13 +29,15 @@ Whombat Team.
   and invitations open on app.whombat.com. Off, away from home only Tailscale opens it, for everyone, the owner’s own
   apps and app.whombat.com included; at home the phone apps still open it on the home network. Turning it off asks
   first, and a device that isn’t on Tailscale may disconnect right then.
-- Old address: the owner’s switch under Open from anywhere, there while Link is on, and on unless the owner turned it
-  off (`ownAddress.closed.set`). On, that address still opens the Whombat; nobody needs it, since everything works at
-  app.whombat.com. Off, the address sends whoever opens it to app.whombat.com, and no app or sign-in starts there;
-  Open from anywhere, Tailscale and the home network are unchanged. Turning it off asks first and says how many people
-  can sign in only at that address: once it’s closed they can’t sign in, so they make a passkey at app.whombat.com
-  from the old address first, or are invited again afterwards. Turning it on again brings the address back as it was,
-  passkeys made there included.
+- Old address: the owner’s switch under Open from anywhere, there while Link is on (`ownAddress.closed.set`). A
+  Whombat closes its old address by itself once nobody can sign in only there; if someone still relies on a passkey
+  at the old address, it stays open, tells the owner in the Inbox, and closes by itself once they make a passkey at
+  app.whombat.com. While closed, links and service sign-ins open at app.whombat.com, visits to the old address send
+  people to app.whombat.com (keeping invite and add-device links working), and no app or sign-in starts at the old
+  address; Open from anywhere, Tailscale and the home network are unchanged. Turning it off manually asks first and
+  says how many people can sign in only there: once it’s closed they can’t sign in, so they make a passkey at
+  app.whombat.com from the old address first, or are invited again afterwards. Turning it on again brings the address
+  back as it was, passkeys made there included, and Whombat won’t close it by itself again.
 - Email: through Whombat Link, or through the person’s own mail server (Email under Network and access).
 - Updates: it looks for a newer version every hour. Production gets tested versions; Beta gets new ones first.
   “Ask before updating” makes each update wait for the owner’s yes. “When to update” sets the hours it may install.
@@ -124,8 +126,9 @@ Whombat Team.
   on the previous version” means it went back by itself; nothing is lost.
 - “Why can’t I reach it away from home?” → `reach.get`. Link off or ended, Tailscale signed out, or Open from anywhere
   off (then only Tailscale gets in away from home).
-- “My old link sends me to app.whombat.com” or “I can’t sign in at the old address” → Old address is off
-  (`reach.get`). Open the Whombat at app.whombat.com; the owner can turn it on again.
+- “My old link sends me to app.whombat.com” or “I can’t sign in at the old address” → Old address is closed
+  (`reach.get`), either automatically once nobody needed it or by the owner. Open the Whombat at app.whombat.com;
+  the owner can turn Old address on again in Settings → Network and access.
 - “It’s slow” → `host.metrics`, then `services.list` for what runs.
 - “Emails stopped” → `host.mail` and whether Link is on.
 - “The battery says 99 % but the limit is 80 %” → normal: most computers stop charging but don’t drain it while
