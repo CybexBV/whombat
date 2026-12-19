@@ -1,7 +1,7 @@
 /** A one-time view for private Chat. Build the text from known quantities. Device names, free-form readings,
  * addresses, configuration, source records and the person's identity belong only in the local picker and review. */
 import { canonicalJson, type HomeTopic, sha256Hex } from '@whombat/core';
-import type { DevicePage, Reading, Value } from '@whombat/home-api';
+import { controlValueFits, type DevicePage, type Reading, type Value } from '@whombat/home-api';
 import type { EnergyPeriodView, HomeRole } from '@whombat/home-api/v2';
 import { formatHomeKind, formatHomeMaker, formatHomeReading } from '../homeBox/format';
 import { homeEditorChoices } from '../homeBox/ruleForm';
@@ -17,6 +17,16 @@ import {
   homeEnergyStep,
   homeEnergyWords,
 } from './energy';
+import {
+  homeDeviceDecisions,
+  homeDeviceDiagnostics,
+  homeDeviceHistory,
+  homeDeviceTargets,
+  homeEnergySetupLines,
+  homeEnergyShares,
+  homeEnergyTariff,
+  readHomeEnergySetup,
+} from './homeEvidence';
 import { fillWords } from './words';
 
 export const homeQuestionWords = (locale?: string | null) => clientTree(locale, HOME_QUESTION_WORDS);
@@ -24,6 +34,8 @@ export type HomeAskStart =
   | { kind: 'energy'; period: EnergyPeriod; day: string }
   | { kind: 'device'; device: string }
   | { kind: 'rule' };
+/** What the form helps with: a topic on the wire, or a routine, which goes as an automation question. */
+export type HomeAskTopic = HomeTopic | 'routine';
 export interface HomeAskOption {
   id: string;
   name: string;
@@ -163,45 +175,121 @@ export function homeTarget(page: DevicePage, value: Value, locale?: string | nul
           )
           .join(' / ');
   const now = readValue(reading, locale);
+  // Home checks for devices that operate a door, even a relay sharing its address.
+  // Bind the result at review and confirmation without sending it or any addresses to Chat.
+  const assistantRule = page.assistantRule === true;
+  const device = {
+    assistantRule,
+    name: d.name,
+    room: d.room,
+    roomName: d.roomName,
+    kind: d.kind,
+    maker: d.maker,
+    source: page.source,
+    where: d.where,
+  };
   // Compare the local binding on every review, including a replacement behind the same display name.
-  const signature = sha256Hex(
+  const signature = sha256Hex(canonicalJson({ ...device, value }));
+  // A routine binds to the control and its limits, not to a reading that changes while the person is at home.
+  const binding = sha256Hex(
     canonicalJson({
-      name: d.name,
-      room: d.room,
-      roomName: d.roomName,
-      kind: d.kind,
-      maker: d.maker,
-      source: page.source,
-      where: d.where,
-      value,
+      ...device,
+      value: { id: value.id, name: value.name, range: r, writable: value.writable },
     }),
   );
   return {
     id: value.id,
     name: value.name,
+    assistantRule,
     word: choice.word,
     device: d.id,
     deviceName: d.name,
+    kind: d.kind,
     room: d.roomName,
     range: r,
     signature,
+    binding,
+    allowed,
+    now,
     details: `${w.current} · ${now}\n${w.limit} · ${allowed}`,
   };
 }
 export type HomeTarget = NonNullable<ReturnType<typeof homeTarget>>;
+
+// A valve's position is its opening. A blind's "closed" percentage runs the other way.
+// On a heating device a "closed" channel doesn't establish the direction, so omit it.
+// Never infer a safe value from a reading that can change before an automation runs.
+function ruleLimit({ kind, range, word, assistantRule }: HomeTarget): 'any' | 'omit' | 0 | false {
+  if (!assistantRule) return 'omit';
+  if ((kind === 'valve' || kind === 'climate') && /^closed(-|$)/.test(word)) return 'omit';
+  if (range.kind === 'open') return false;
+  if (
+    kind === 'climate' &&
+    range.kind === 'number' &&
+    range.unit === '°C' &&
+    (word === 'heating-setpoint' || word === 'heating-target')
+  )
+    return 'any';
+  if (
+    kind === 'valve' ||
+    /^(valve|heating)(-|$)/.test(word) ||
+    (kind === 'climate' && /^position(-|$)/.test(word))
+  ) {
+    if (range.kind === 'on') return false;
+    return controlValueFits(range, 0) ? 0 : 'omit';
+  }
+  return 'any';
+}
+
+export function homeRuleCanSet(target: HomeTarget) {
+  return ruleLimit(target) !== 'omit';
+}
+
+export function homeRuleWouldOpen(target: HomeTarget, value: boolean | number) {
+  const limit = ruleLimit(target);
+  return limit !== 'any' && value !== limit;
+}
+
+/** One limit for the person's preview, the facts shared with Chat and the review. */
+export function homeRuleAllowed(target: HomeTarget, locale?: string | null) {
+  const limit = ruleLimit(target);
+  if (limit === 'omit') return null;
+  if (limit === 'any') return target.allowed;
+  const reading =
+    target.range.kind === 'number'
+      ? `${limit} ${target.range.unit}`
+      : formatHomeReading(
+          target.range.kind === 'on' ? { kind: 'on', on: false } : { kind: 'open', open: false },
+          locale,
+        );
+  return `${reading} (${homeQuestionWords(locale).routine.closedOnly})`;
+}
+
+export function homeRuleDetails(target: HomeTarget, locale?: string | null) {
+  const allowed = homeRuleAllowed(target, locale);
+  if (allowed === null) return null;
+  const w = homeQuestionWords(locale);
+  return `${w.current} · ${target.now}\n${w.limit} · ${allowed}`;
+}
 
 export interface HomeSnapshot {
   title: string;
   info: string;
   extra: string;
   targets: HomeTarget[];
+  /** The targets are a routine's list, `c1` first: the question may name none of them in particular. */
+  routine?: boolean;
 }
 export async function homeSnapshot(
   session: HomeAppSession,
   input: { period: EnergyPeriod; day?: string } | { device: string },
   locale?: string | null,
+  clock: () => number = Date.now,
 ): Promise<HomeSnapshot> {
   const w = homeQuestionWords(locale);
+  const state = session.state();
+  // The energy setup is an owner's and admin's to read.
+  const may = state.state === 'open' && homeRulesMayChange(state.you.role);
   if ('period' in input) {
     const now = (await session.call('energy', input)).period;
     checkHomeQuestion(
@@ -216,8 +304,21 @@ export async function homeSnapshot(
         before.to >= day &&
         before.to < now.from,
     );
+    // Advice rests on how the home uses its own sun, the tariff and how the energy setup is doing.
+    const shares = homeEnergyShares(now.totals, locale);
+    const [tariff, setup] = await Promise.all([
+      homeEnergyTariff(session, locale),
+      may ? readHomeEnergySetup(session) : null,
+    ]);
     const totals = (cost: boolean) =>
-      [w.totals, energyLines(now, cost, locale), energyLines(before, cost, locale)].join('\n');
+      [
+        w.totals,
+        energyLines(now, cost, locale),
+        energyLines(before, cost, locale),
+        ...shares,
+        ...homeEnergySetupLines(setup, cost, locale),
+        ...(cost ? tariff : []),
+      ].join('\n');
     return { title: w.totals, info: totals(false), extra: totals(true), targets: [] };
   }
   const page = await session.call('device', input);
@@ -236,10 +337,22 @@ export async function homeSnapshot(
     .map((v) => readValue(v.reading, locale))
     .filter(Boolean)
     .slice(0, 12);
+  const at = clock();
+  const status = [header, ...homeDeviceDiagnostics(page, at, locale)].join('\n');
+  // The record of the last day and night only when the person shares readings: what changed, what Home decided.
+  const [history, decisions, targets, setup] = await Promise.all([
+    homeDeviceHistory(session, page, at, locale),
+    homeDeviceDecisions(session, page, at, locale),
+    homeDeviceTargets(session, page, at, locale),
+    d.kind === 'charger' && may ? readHomeEnergySetup(session) : null,
+  ]);
+  const evidence = [...history, ...decisions, ...targets, ...homeEnergySetupLines(setup, true, locale)];
   return {
     title: [d.roomName, d.name].filter(Boolean).join(' · '),
-    info: header,
-    extra: values.length ? `${header}\n${w.values} · ${values.join(' · ')}` : header,
+    info: status,
+    extra: [status, ...(values.length ? [`${w.values} · ${values.join(' · ')}`] : []), ...evidence].join(
+      '\n',
+    ),
     targets: page.values.flatMap((v) => homeTarget(page, v, locale) ?? []),
   };
 }
@@ -254,8 +367,16 @@ export function homeQuestionText(
 ) {
   if (!safeHomeQuestion(question)) return null;
   const w = homeQuestionWords(locale);
-  const action = topic === 'rule' || topic === 'control';
-  if (action && (!target || !snapshot.targets.includes(target))) return null;
-  const facts = action ? `${snapshot.info}\n${target?.details}` : extra ? snapshot.extra : snapshot.info;
-  return [question.trim(), action ? w.topics[topic] : w.advice, facts].join('\n\n');
+  if (snapshot.routine) {
+    // A routine goes as an automation question about the whole list; no single control is picked.
+    if (topic !== 'rule' || target || !snapshot.targets.length) return null;
+    return [question.trim(), w.topics.routine, extra ? snapshot.extra : snapshot.info].join('\n\n');
+  }
+  if (topic === 'rule' || topic === 'control') {
+    if (!target || !snapshot.targets.includes(target)) return null;
+    const details = topic === 'rule' ? homeRuleDetails(target, locale) : target.details;
+    if (!details) return null;
+    return [question.trim(), w.topics[topic], `${snapshot.info}\n${details}`].join('\n\n');
+  }
+  return [question.trim(), w.advice, extra ? snapshot.extra : snapshot.info].join('\n\n');
 }

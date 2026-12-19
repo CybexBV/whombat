@@ -7,6 +7,7 @@ import type { HomeInboxRead, ReadHomeInboxSummaryOptions } from '@whombat/client
 import { allWhombatsWords } from '@whombat/client/unified';
 import type { PersonalPasskeyList } from '@whombat/protocol/session';
 import { generateIdentity } from '@whombat/secure-channel';
+import { Linking } from 'react-native';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EN } from '../i18n/catalog';
 import { deferred } from '../test/deferred';
@@ -195,6 +196,31 @@ describe('homes in Whombat’s Inbox on the phone', () => {
       ?.press();
     expect(phone.texts()).not.toContain('Linden Lane');
     expect(phone.texts()).toContain(EN['homeInbox.offer.title']);
+    await phone.unmount();
+  });
+
+  it('offers the home’s pages as plain links: Whombat Home opens them, Ask opens on the web', async () => {
+    const openURL = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const phone = await turnedOn();
+    const doors = phone.buttons().filter((b) => b.label.endsWith(`, ${EN['homeInbox.home']}`));
+    expect(doors.map((b) => b.label.split(',')[0])).toEqual([
+      EN['homeInbox.door.rooms'],
+      EN['homeInbox.door.energy'],
+      EN['homeInbox.door.devices'],
+      EN['homeInbox.door.routine'],
+      EN['homeInbox.door.ask'],
+    ]);
+    await doors.find((b) => b.label.startsWith(EN['homeInbox.door.energy']))?.press();
+    expect(openURL).toHaveBeenLastCalledWith(
+      `https://app.example.com/homebox/${encodeURIComponent(LINDEN)}/energy`,
+    );
+    await doors.find((b) => b.label.startsWith(EN['homeInbox.door.ask']))?.press();
+    expect(env.openWeb).toHaveBeenLastCalledWith(
+      `https://app.example.com/homebox/${encodeURIComponent(LINDEN)}/assistant`,
+    );
+    // Nothing was read to offer them.
+    expect(reads).toHaveLength(0);
+    openURL.mockRestore();
     await phone.unmount();
   });
 

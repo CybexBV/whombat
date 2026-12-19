@@ -6,6 +6,11 @@ them once they have been tried on Beta.
 ## 19 December 2026
 
 - [Whombat and Home] Whombat uses about half as much memory and starts faster.
+- [Whombat and Home] Choose which Whombat helps with your home, review what you share and check its suggestions
+  before making a change.
+- [Home] On a compatible Home machine you can set up a Whombat assistant without reinstalling Home.
+- See your homes in the web sidebar and Inbox. Open rooms, energy, devices, a new automation or a question from the
+  Inbox on the web or phone.
 - `/code` has a new option, “Helpers use the same AI”: the job and every helper it starts run on the AI you chose.
 - Your Whombat now closes its old `.whombat.app` address by itself once nobody needs it to sign in, and links and
   sign-ins open at app.whombat.com instead.

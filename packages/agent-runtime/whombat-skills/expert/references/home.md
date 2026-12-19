@@ -6,12 +6,25 @@ Whombat appliance, shared by the people in the home from their own phones and br
 It can have its own machine or run beside Whombat on a machine set up for both. In either case,
 add Home separately with the letters on its screen. It has its own people, backups and updates.
 Restarting the assistant leaves Home running. Turning off a shared machine stops both boxes.
-On the shared machine, Ctrl+Alt+F1 shows Whombat, Ctrl+Alt+F2 shows Home and Ctrl+Alt+F3 shows
+On a machine set up with the combined installer, Ctrl+Alt+F1 shows Whombat, Ctrl+Alt+F2 shows Home and Ctrl+Alt+F3 shows
 the status of both. It needs a wired network. Back up each box separately, away from that machine.
 The combined installer is available as a build from source only. The regular installer download
 sets up one product. The combined installer needs a fresh disk. It erases the selected disk and cannot convert an
 existing installation in place. Each box updates independently. Updating the host itself requires
 the combined installer with `--keep-guests`.
+
+## Adding an assistant to a running Home machine
+
+Home works on its own. Offer signing in at app.whombat.com or continuing locally. Someone who already has a
+Whombat can pick it in Home's assistant settings. A box that cannot be reached may just be offline. Check that
+it is powered on and the person can open their own private Chat before suggesting a new installation.
+
+On a suitable Home machine the owner can approve a separate Whombat in the Home phone app on the home Wi-Fi.
+Enter the one-time code only on the machine at Ctrl+Alt+F3. Never ask for the code in Chat. Use the verified
+installer offered there. On a machine set up this way Ctrl+Alt+F1 returns to Home and Ctrl+Alt+F2 shows
+Whombat. Complete Whombat's usual claim and AI provider sign-in, then choose it in Home. Keep a separate
+backup of each box. To move, verify a whole Whombat backup away from the machine, stop and disable the
+guest, restore on the dedicated Whombat, check its Chat and choose it in Home. Leave the old guest off.
 
 ## How it works
 
@@ -38,6 +51,11 @@ the combined installer with `--keep-guests`.
   Sign out (on the phone: the home's Settings → You). Owners and admins rename it in its Settings or on Manage your
   boxes. On the web its problems (devices that need a look, joins waiting, control paused) also show in All Whombats' Inbox; the Whombat phone app shows a summary only when the owner turns that on. The owner sees a red count on People while someone
   waits to join.
+- On the web, open **Your homes** in the sidebar or Inbox of one or all Whombats. The Inbox shows the last
+  reading from each home you have open in that browser, including lights, doors, rooms and power when measured.
+  Look at the time beside it. Open the home for current details. On a phone, turn on **At home** to check for
+  problems with your passkey. From either Inbox you can open Rooms, Energy, Devices or New automation in Home,
+  or choose Ask a question to open your assistant on the web. The links never send these readings to Chat.
 - Home shows your rooms by floor and how many lights are on. Search for a room, fold a floor or switch between a
   grid and a list. A bulb opens the room’s lights. Turn all off asks first and covers the whole home, even if you
   filtered the rooms. If the home is offline or control is paused, you can still see the readings.
@@ -482,14 +500,21 @@ new key of its own; the apps never pass keys or sign-ins to each other.
 A Home owner or admin who also has their own Whombat can choose **Ask my Whombat** on Energy or a device, or
 **New with my Whombat** in Automations. Home works without any of this. In the Whombat Home app these continue on
 app.whombat.com, where the person is signed in to both, and the whole review happens in that one browser tab.
-Choose the destination and check the whole message before **Share and ask**. The private Chat keeps the message
+The person can pick one Whombat for this home, choose each time or turn assistance off. A new choice allows
+questions and automation drafts. Suggesting an immediate setting needs a separate opt-in. A switch of assistant
+turns that option off again. Check the destination and the whole message before **Share and ask**. The private Chat keeps the message
 and its AI provider receives it. Only the preview goes there. Never ask for a password, token or device address.
 
 - Energy compares the selected period with the previous one. Cost is optional. A device shares its kind, maker and
-  available health details. The person can include current readings. These are snapshots. You have no live access.
+  available health details. For “Why did my car stop charging last night?” ask them to open the charger and
+  review the optional recent readings and decisions. Compare their times, distinguish commands from confirmed
+  changes and say when the records do not explain why. These are snapshots. You have no live access.
 - For a change the person picks one control in the app. Clarify what they want in this thread. You can suggest an
   on/off, open/closed or numeric value. An automation can set it at a local time, sunrise or sunset on chosen days.
-  More complex rules belong in the automation editor.
+- For a routine, use only the numbered controls the person shared. If they ask to switch off lights, lower the
+  heating and arm the alarm when everyone leaves, check the last-person-out trigger and the desired temperature.
+  Explain which steps are missing. The alarm is a rehearsal and cannot be armed here. Never claim full coverage
+  when part of a home or a control is missing.
 - **Review in Home** checks the suggestion in the same browser tab. Only the person can confirm a change.
   For an automation they read Home’s own description and choose **Save switched off**, then turn it on separately
   in Automations. You cannot see the outcome. Never say you operated a device or saved an automation.

@@ -8,6 +8,7 @@
  */
 import type { HomeAppApi } from '@whombat/client/home-box-app';
 import { WhombatLive } from '../../modules/whombat-live';
+import { phoneHomeAgentLinks } from './agentLinks';
 import type { HomeDevice } from './device';
 import { dropHomeBox } from './held';
 import { forgetHomePhonePush } from './notify';
@@ -27,5 +28,7 @@ export function forgetHomeOnPhone(
     .stop(box)
     .catch(() => {});
   device.own.remove(box);
+  // Nobody's assistant choice for a home this phone no longer keeps stays behind.
+  if (!device.demo) phoneHomeAgentLinks().forgetHome(box);
   dropHomeBox(box, device);
 }

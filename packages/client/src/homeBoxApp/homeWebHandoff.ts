@@ -10,6 +10,7 @@
  */
 import { clientTree } from '../i18n/catalog';
 import { HOME_HANDOFF_WORDS } from '../i18n/messages/homeHandoff';
+import { HOME_DOORS, type HomeDoorKey } from '../unified/homeDoors';
 import { HOME_REVIEW_MS, type HomeThread } from './homeQuestion';
 import { type HomeAskStart, homeQuestionWords } from './homeSnapshot';
 import { homeBoxPath } from './menu';
@@ -17,8 +18,14 @@ import { fillWords } from './words';
 
 export const homeHandoffWords = (locale?: string | null) => clientTree(locale, HOME_HANDOFF_WORDS);
 
-/** A page of a home the website opens: the page a question starts from, or the move from Home Assistant. */
-export type HomeWebPage = HomeAskStart | { kind: 'move' };
+/**
+ * A page of a home the website opens: the page a question starts from, the move from Home Assistant, or the home's
+ * assistant, where the person connects and picks one of their Whombats.
+ */
+export type HomeWebPage = HomeAskStart | { kind: 'move' } | { kind: 'agent' };
+
+/** The website's page of a home's assistant, under the home's own pages. */
+export const HOME_AGENT_PAGE = '/assistant';
 
 /** A Home box's key, as its pages' addresses name it. */
 const BOX = /^12D3KooW[1-9A-HJ-NP-Za-km-z]{44}$/;
@@ -42,6 +49,8 @@ export function homeWebPath(box: string, page: HomeWebPage): string | null {
       return homeBoxPath(box, '/automations');
     case 'move':
       return homeBoxPath(box, '/migrate');
+    case 'agent':
+      return homeBoxPath(box, HOME_AGENT_PAGE);
     default:
       return null;
   }
@@ -64,6 +73,17 @@ export function homeWebOrigin(setting: string | null | undefined): string | null
   if (url.username || url.password || url.search || url.hash || (url.pathname !== '/' && url.pathname !== ''))
     return null;
   return url.origin;
+}
+
+/** Inbox links use the same origin and box checks as the Home app's own links. */
+export function homeDoorUrl(
+  setting: string | null | undefined,
+  box: string,
+  key: HomeDoorKey,
+): string | null {
+  const origin = homeWebOrigin(setting);
+  const door = HOME_DOORS.find((d) => d.key === key);
+  return origin && door && BOX.test(box) ? `${origin}${homeBoxPath(box, door.path)}` : null;
 }
 
 /** What the person reads before Home opens the website, and the address it opens. */
@@ -122,7 +142,7 @@ export function homeSuggestionNote(
   now: number = Date.now(),
 ): string | null {
   const card = thread.replies.at(-1)?.card;
-  if (card?.kind !== 'pill' || !card.homeProposal) return null;
+  if (card?.kind !== 'pill' || (!card.homeProposal && !card.homeRoutine)) return null;
   const age = now - Date.parse(thread.root.createdAt);
   return age >= 0 && age < HOME_REVIEW_MS
     ? homeHandoffWords(locale).elsewhere

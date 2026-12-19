@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { createRegistry, type KnownAppliance } from '@whombat/client/managed';
+import { createRegistry, fingerprintOf, type KnownAppliance } from '@whombat/client/managed';
 import type { SessionPool } from '@whombat/client/session';
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
 import { generateIdentity } from '@whombat/secure-channel';
@@ -7,6 +7,7 @@ import { useSyncExternalStore } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebI18nProvider } from '../../i18n/provider';
 import { browserStorageScope } from '../../managed/browserCache';
+import type { HomeBoxHub } from '../homeBoxApp/hub';
 import type { UnifiedSwitch } from './unifiedSwitch';
 
 /** The name's menu the open Whombat was given, for the tests to choose from. */
@@ -241,6 +242,97 @@ describe('a Whombat Home box in the app that holds the person’s Whombats', () 
     captured.homeFrame = null;
     localStorage.clear();
     window.history.replaceState(null, '', '/');
+  });
+
+  it('tells two assistants with the same box name apart even without their own addresses', async () => {
+    const saved = [...mockSnapshots];
+    const peers = await Promise.all(saved.map(() => generateIdentity()));
+    try {
+      for (const [i, box] of saved.entries()) {
+        const peer = peers[i];
+        if (!peer) throw new Error('Missing fixture peer');
+        mockSnapshots[i] = {
+          ...box,
+          name: 'Office',
+          host: null,
+          appliance: { ...makeAppliance(box.device, 'Office'), peerId: peer.peerId, ownAddress: null },
+        };
+      }
+      window.history.replaceState(null, '', `/homebox/${HOME_BOX}/assistant`);
+      renderUnified('test-home-identical-names');
+      expect(await screen.findByTestId('home-frame')).toBeTruthy();
+      expect(captured.homeFrame?.unified?.snapshots().map((s) => s.name)).toEqual(
+        peers.map((peer) => `Office (${fingerprintOf(peer.peerId)})`),
+      );
+    } finally {
+      mockSnapshots.splice(0, mockSnapshots.length, ...saved);
+    }
+  });
+
+  it('hands Home’s assistant the Whombats this browser is let in at, away or a member’s, with their PeerIds', async () => {
+    const saved = [...mockSnapshots];
+    const [home, helpdesk] = saved;
+    if (!home || !helpdesk) throw new Error('Missing fixture snapshot');
+    try {
+      // At first load the Home Whombat is away before the pool learnt whose it is; Helpdesk is a member's.
+      mockSnapshots[0] = {
+        ...home,
+        status: 'offline',
+        viewerRole: null,
+        appliance: makeAppliance('home', 'Home'),
+      };
+      mockSnapshots[1] = {
+        ...helpdesk,
+        viewerRole: 'member',
+        appliance: makeAppliance('helpdesk', 'Helpdesk'),
+      };
+      // This browser was let go at another: that one is the account's to connect again, not the app's own.
+      mockSnapshots.push({
+        ...home,
+        device: 'gone',
+        name: 'Gone',
+        status: 'unenrolled',
+        viewerRole: null,
+        appliance: { ...makeAppliance('gone', 'Gone'), enrolled: false },
+      });
+      window.history.replaceState(null, '', '/?box=home');
+      renderUnified('test-home-assistant-sources');
+      expect(await screen.findByTestId('mounted-appliance')).toBeTruthy();
+      const hub = captured.homeBoxes as unknown as HomeBoxHub;
+      await waitFor(() =>
+        expect(
+          hub.assistantSources?.().map(({ device, owner, connecting, peer, member, enrolled }) => ({
+            device,
+            owner,
+            connecting,
+            peer,
+            member,
+            enrolled,
+          })),
+        ).toEqual([
+          {
+            device: 'home',
+            owner: false,
+            connecting: false,
+            peer: '12D3KooWhome',
+            member: false,
+            enrolled: true,
+          },
+          {
+            device: 'helpdesk',
+            owner: false,
+            connecting: false,
+            peer: '12D3KooWhelpdesk',
+            member: true,
+            enrolled: true,
+          },
+        ]),
+      );
+      // Neither is asked anything by the move from Home Assistant.
+      expect(hub.haWhombats()).toEqual([]);
+    } finally {
+      mockSnapshots.splice(0, mockSnapshots.length, ...saved);
+    }
   });
 
   it('opens at its address on its own pages, with no Whombat around them', async () => {

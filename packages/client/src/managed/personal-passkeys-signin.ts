@@ -439,6 +439,10 @@ export async function enrollPersonalPasskeyList(input: {
         : saidHome.has(appliance) || knownHome.has(appliance)
           ? 'homebox'
           : 'unknown';
+      // A targeted assistant sign-in must never follow a stale Whombat record to a peer now listed
+      // as a home. Resolve conflicting hints before contacting a box or saving any enrollment.
+      if (scope?.app === 'home' && scope.only && (knownHome.has(appliance) || saidHome.has(appliance)))
+        return { skip: { appliance, host, kind: 'homebox' } };
       const action = personalBoxAction(kind, scope, appliance);
       if (action === 'skip') return { skip: { appliance, host, kind } };
       input.onStep?.('opening', appliance);

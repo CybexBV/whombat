@@ -43,6 +43,7 @@ import {
   HomeAlertScreen,
   HomeBoxAddScreen,
   HomeBoxAssistanceScreen,
+  HomeBoxAssistantScreen,
   HomeBoxChannelsScreen,
   HomeBoxHandoverScreen,
   HomeBoxMigrateScreen,
@@ -157,6 +158,7 @@ export function HomeOnlyRoot({
                     <Stack.Screen name="HomeBoxSettings" component={HomeBoxSettingsScreen} />
                     <Stack.Screen name="HomeAlert" component={HomeAlertScreen} />
                     <Stack.Screen name="HomeBoxPeople" component={HomeBoxPeopleScreen} />
+                    <Stack.Screen name="HomeBoxAssistant" component={HomeBoxAssistantScreen} />
                     <Stack.Screen name="HomeBoxHandover" component={HomeBoxHandoverScreen} />
                     <Stack.Screen name="HomeBoxWorkflows" component={HomeBoxWorkflowsScreen} />
                     <Stack.Screen name="HomeBoxAssistance" component={HomeBoxAssistanceScreen} />

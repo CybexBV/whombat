@@ -61,6 +61,7 @@
 import { HISTORY_POINTS_MAX } from '../calls.js';
 import { MAKERS_BEFORE_2_8, UNITS_BEFORE_2_8 } from '../common.js';
 import type { HomeApiVersion } from '../version.js';
+import { HOME_ASSISTANT_CHOICE_MINOR } from './assistant-choice.js';
 import { HOME_BUILD_CANCEL_MINOR, HOME_CLIENT_CHECK_MINOR } from './builder.js';
 import type { HomeCallName, HomeCallOutput } from './calls.js';
 import { HOME_CAMERA_LIVE_MINOR, withoutCameraLive } from './camera-live.js';
@@ -1082,10 +1083,15 @@ export function answerForMinor<N extends HomeCallName>(
     const list = given as HomeCallOutput<'notify.devices'>;
     return { ...list, devices: list.devices.map(({ app: _app, ...device }) => device) } as HomeCallOutput<N>;
   }
+  let before247 = given;
+  if (call === 'device' && minor < HOME_ASSISTANT_CHOICE_MINOR) {
+    const { assistantRule: _checked, ...page } = given as HomeCallOutput<'device'>;
+    before247 = page as HomeCallOutput<N>;
+  }
   const before242 =
     minor < HOME_ONLINE_SIGN_IN_MINOR && call === 'online'
       ? (onlineWithoutSignIn(given as HomeCallOutput<'online'>) as HomeCallOutput<N>)
-      : given;
+      : before247;
   const before241 = minor < HOME_CAMERA_LIVE_MINOR ? withoutCameraLive(call, before242) : before242;
   const before240 = minor < HOME_MEDIA_SCENE_MINOR ? withoutSceneMedia(call, before241) : before241;
   let before239 = before240;

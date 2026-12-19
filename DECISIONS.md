@@ -41,6 +41,7 @@ decision gets a row in the section it belongs to.
 | PAPP-14…PAPP-15 | Home links keep their page. A person can stop alerts for one app on a device and keep access. (`product-apps.md`) |
 | PAPP-16 | An owner or admin can add a Home Assistant configuration zip directly to the Home box’s preview and confirm what comes in. (`product-apps.md`) |
 | PAPP-17 | Until Home has a Production Android download, the website can offer a labelled Beta download. (`product-apps.md`) |
+| PAPP-18…PAPP-20 | People choose an assistant, Home checks each confirmed suggestion, and the web Inbox can show readings from open Home sessions. (`product-apps.md`) |
 | MBX-01…MBX-09 | Several boxes show together where the person looks and checks, and act one box at a time; a Whombat Home is a home, “box” only where both kinds are meant. (`multi-box.md`) |
 | MBX-20…MBX-31 | The name menu shows each box’s status and counts within its product. (`multi-box.md`, `product-apps.md`) |
 | MBX-40…MBX-69 | The account page manages passkeys across products, and each phone app remembers its own selection. (`multi-box.md`, `product-apps.md`) |
@@ -514,6 +515,7 @@ decision gets a row in the section it belongs to.
 | HOM-309 | From Home API 2.42 only the owner at home can sign in to a configured read-only provider when the box allows the connection. (`home.md`) |
 | HOM-310 | Home API 2.43 distinguishes flow switches from valve position switches and protects water setups from older editors. (`home.md`) |
 | HOM-311 | One local engine protects manual choices across restarts and keeps an automation paused when another controller may still own it. (`home.md`) |
+| HOM-312 | An owner can add a Whombat with its own identity and backups on a capable Home machine without reinstalling Home. (`home.md`) |
 
 ## Conversations and behaviour
 

@@ -600,16 +600,30 @@ Home; Whombat's badge counts only what waits on Whombats.
 
 **Where the two meet.** Each of these is the person's choice, and none gives one box standing access to the other.
 
+- *Your homes in the browser.* When you have already signed in to Home in this browser, the Whombat Inbox
+  can show that home's rooms, temperatures, energy, lights, open doors and windows, and devices needing attention.
+  The page reads them through your Home session and discards them when you leave or that session closes. They
+  stay out of Chat and the links. Anyone looking at the open Inbox can see them.
 - *Home issues in Whombat's Inbox* (Home API 2.44, `docs/contracts/home-inbox.md`). Off for a phone until the owner
   turns it on. While the Inbox is open, the app makes a new key for one read, the owner touches their passkey for that
   box, key and the box's nonce, and the Home box answers only its name, how many people wait to join and how many
   devices need a look, and whether its backup is late and control paused, then closes. It adds no way in and grants no control or other
   read; the app keeps nothing after it. A Home box too old for it is never asked.
-- *Ask my Whombat* (from Home). The person picks one of their own Whombats and sees the exact text before **Share and
-  ask**; it goes to their private Chat, whose AI provider receives it (section 5.1). On the phone this continues on
-  `app.whombat.com`, where the person is signed in to both, and the review stays in that one tab: a suggestion is good
-  once, for ten minutes, for that person, home and value, and Home checks access and state again before anything
-  changes. Only Home applies a change, after the person confirms it. Questions and suggestions are never put in a link.
+- *Choosing an assistant.* Home checks the account's list, the signed passkey list and open sessions. Connecting
+  a candidate from Home restricts the passkey touch to that Whombat. Its own session must confirm ownership and
+  private Chat. Choosing an assistant takes a separate tap. The choice and permissions belong to one person
+  in one home. Home API 2.47 keeps them on Home for owners and admins. Members and people using older Home
+  boxes keep them locally. The choice identifies the Whombat, account and assistant.
+  It contains no sign-in credentials. A change of identity needs a fresh choice.
+- *Ask my Whombat.* A new choice allows questions and automation suggestions. Suggestions that set a device
+  directly need another opt-in. The person reviews the exact text before **Share and ask**, including any recent
+  readings, energy decisions or room names they include. The message stays in private Chat and goes to its AI
+  provider (section 5.1). On a phone this continues on `app.whombat.com`, where both sessions are open. Review
+  works once in that tab for ten minutes. Home checks access and current state again before applying a confirmed
+  setting or saving an automation switched off. Links carry no questions, readings or suggestions.
+- *Hosting an assistant.* On suitable hardware the owner can approve setup from the home network and enter a
+  short-lived code at the Home machine. The guest has its own disk, network access, identity, provider sign-in and
+  backups. The same sharing rules apply. Both boxes depend on that machine's power and physical security.
 - *Moving from Home Assistant.* Typing Home Assistant's address and a token works in Whombat Home itself. Using a
   Home Assistant one of the person's Whombats reaches needs both sessions, so on the phone it continues on
   `app.whombat.com`. The token goes from that Whombat to the Home box over the person's sessions, never in a link.

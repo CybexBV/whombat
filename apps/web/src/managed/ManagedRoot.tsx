@@ -75,6 +75,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { clearOpenTimings } from '../app/openTiming';
 import { ThemeProvider } from '../app/theme';
 import { Button } from '../components/Button';
+import { webHomeAgentDirectory, webHomeAgentWhombats } from '../features/homeBoxApp/agentConnect';
 import {
   HOME_ENTRY_PATH,
   HOME_PHONE_PATH,
@@ -638,7 +639,13 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     if (directGate) return directGate;
     // A Whombat Home box's pages and its invites need no account: the browser's own key opens the Home box.
     if (isHomeOnlyPath(url.pathname))
-      return <HomeOnlyFramed navigate={navigate} pushVapidKey={() => env.control.pushVapidKey()} />;
+      return (
+        <HomeOnlyFramed
+          navigate={navigate}
+          pushVapidKey={() => env.control.pushVapidKey()}
+          whombats={webHomeAgentWhombats({ env, keyPair: key, registry: createRegistry('direct') })}
+        />
+      );
     // The demo world: its own chunks, loaded only now.
     if (lookAround)
       return (
@@ -1263,6 +1270,13 @@ function SignedIn({
         navigate={navigate}
         signOut={leaveAccount}
         pushVapidKey={() => env.control.pushVapidKey()}
+        whombats={webHomeAgentWhombats({
+          env,
+          keyPair,
+          registry,
+          directory: webHomeAgentDirectory(env.control, orgId),
+          add: () => navigate('/add'),
+        })}
       />
     );
   const startHome = path === '/' && !search ? webHomeAtOpen(registry) : null;

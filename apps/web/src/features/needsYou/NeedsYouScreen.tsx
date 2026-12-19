@@ -90,6 +90,7 @@ import { MenuButton } from '../things/manage/MenuButton';
 import { useThingLinkProps } from '../things/prefetch';
 import { useThingCard } from '../things/useKnownThings';
 import { HomeIssues } from '../unified/allHomesIssues';
+import { HomesNow, useHomesNowBoxes } from '../unified/homesNow';
 import { PurposePromptBanner } from '../unified/PurposePicker';
 import styles from './NeedsYouScreen.module.css';
 
@@ -167,6 +168,8 @@ export function NeedsYouScreen({ burrow }: NeedsYouScreenProps) {
     },
   });
   const act = useListActions(burrow, timeZone, words);
+  // Homes Your homes reads over the browser's own sessions: the passkey's At home card leaves them out.
+  const homesNow = useHomesNowBoxes();
   const youEmpty = view ? !view.groups.some((g) => g.key === 'you') : false;
   // Settled is pinned to the bottom of the screen (inbox.md IBX-09); the rest scrolls above it.
   const settled = view?.groups.find((g) => g.key === 'settled') ?? null;
@@ -276,8 +279,10 @@ export function NeedsYouScreen({ burrow }: NeedsYouScreenProps) {
               ))}
             </>
           )}
+          {/* The homes this browser is on, as each says now, with the ways into their pages; nothing without one. */}
+          <HomesNow />
           {/* What needs the person at home, when they turned it on: its own card, never in this Whombat's count. */}
-          <HomeIssues />
+          <HomeIssues exclude={homesNow} />
         </div>
       </div>
       {settled ? (

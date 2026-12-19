@@ -89,6 +89,12 @@ test('a reviewed energy question from a home opened on its own: shared once, rea
   const key = await ownerWithWhombatAndHome(page);
   const day = new Date().toISOString().slice(0, 10);
 
+  await test.step('the optional assistant step after the claim is skipped: Ask stays as it was', async () => {
+    await expect(page).toHaveURL(new RegExp(`/homebox/${key}/assistant\\?setup`), { timeout: 30_000 });
+    await page.locator('[data-home-assistant-skip]').click();
+    await expect(page).toHaveURL(new RegExp(`/homebox/${key}/?$`), { timeout: 30_000 });
+  });
+
   await test.step('Home’s front door opens the home used last, with this browser’s Whombat beside it', async () => {
     await page.goto('/homebox');
     await expect(page).toHaveURL(new RegExp(`/homebox/${key}`), { timeout: 30_000 });

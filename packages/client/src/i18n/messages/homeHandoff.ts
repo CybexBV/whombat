@@ -25,7 +25,7 @@ export const HOME_HANDOFF_WORDS = treeCatalogs(
         'Sign in there if it asks, then pick the Home Assistant your Whombat reaches. Your Whombat makes Home a token of its own.',
     },
     elsewhere:
-      'Review this suggestion where you asked, within 10 minutes. Nothing changes in Home until you do.',
+      'Check where you asked to see if there’s anything to review. Reviews expire after 10 minutes. Nothing changes without your confirmation.',
   },
   {
     open: 'Browser openen',
@@ -47,6 +47,6 @@ export const HOME_HANDOFF_WORDS = treeCatalogs(
         'Log daar in als dat gevraagd wordt en kies de Home Assistant die je Whombat bereikt. Je Whombat maakt een eigen token voor Thuis.',
     },
     elsewhere:
-      'Bekijk dit voorstel waar je het vroeg, binnen 10 minuten. Er verandert pas iets in Home als je dat doet.',
+      'Kijk waar je de vraag stelde of er iets te beoordelen is. Daar heb je 10 minuten voor. Er verandert niets zonder je bevestiging.',
   },
 );

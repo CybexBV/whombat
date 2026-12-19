@@ -190,6 +190,11 @@ export const HomeBoxSettingsScreen = lazyRouteComponent(
   () => import('../../features/homeBoxApp/HomeBoxSettingsPage'),
   'HomeBoxSettingsPage',
 );
+/** A shared Home box's assistant: which of the person's Whombats answers for it, and what it may do there. */
+export const HomeAssistantScreen = lazyRouteComponent(
+  () => import('../../features/homeBoxApp/HomeAssistantPage'),
+  'HomeAssistantPage',
+);
 /** An incident alert opened from its notification on a shared Home box (Home API 2.30). */
 export const HomeAlertScreen = lazyRouteComponent(
   () => import('../../features/homeBoxApp/HomeAlertPage'),

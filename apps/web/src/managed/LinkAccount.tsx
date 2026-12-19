@@ -688,7 +688,7 @@ export function LinkCodeFlow({
   /** Opens a newly claimed Whombat directly inside `app.whombat.com`. */
   onOpenBox?: (device: string) => void;
   /** Opens a claimed Whombat Home (`/homebox/<box>`). */
-  onOpenHome?: (box: string) => void;
+  onOpenHome?: (box: string, rest?: string) => void;
   /** Opens the Whombat Home invite page (`/home/join`). */
   onInvite?: () => void;
   /** Opens the phone app page (`/mobile`) for offline setup. */
@@ -754,9 +754,9 @@ export function LinkCodeFlow({
     };
   }, [control, initialClaimDevice]);
 
-  const openHome = (box: string) => {
-    if (onOpenHome) onOpenHome(box);
-    else openPage(homeBoxPath(box));
+  const openHome = (box: string, rest?: string) => {
+    if (onOpenHome) onOpenHome(box, rest);
+    else openPage(homeBoxPath(box, rest));
   };
   const find = async (typed: string) => {
     const normal = normalizeLinkCode(typed);

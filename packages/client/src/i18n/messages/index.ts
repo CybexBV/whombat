@@ -7,6 +7,7 @@ import { HOME_WORKSHOP_HELPERS_WORDS } from '../../homeBoxApp/workshopHelpersWor
 import { HOME_WORKSHOP_WORDS } from '../../homeBoxApp/workshopWords';
 import { ACCOUNT_PAGE_WORDS } from './accountPage';
 import { ALL_WHOMBATS_WORDS } from './allWhombats';
+import { ASSISTANT_HOST_WORDS } from './assistantHost';
 import { BACKUP_CARDS_WORDS } from './backupCards';
 import { BACKUP_LOOK_WORDS } from './backupLook';
 import { BACKUP_OFFSITE_WORDS } from './backupOffsite';
@@ -30,9 +31,12 @@ import { DESK_SCREENS_WORDS } from './deskScreens';
 import { EXPOSURE_PAGE_WORDS } from './exposure';
 import { FINANCE_STANDING_WORDS } from './financeStanding';
 import { GITHUB_SIGNIN_WORDS } from './github';
+import { HOME_AGENT_LINK_WORDS } from './homeAgentLink';
+import { HOME_AGENT_SETUP_WORDS } from './homeAgentSetup';
 import { HOME_ALARM_WORDS } from './homeAlarm';
 import { HOME_ALERTS_WORDS } from './homeAlerts';
 import { HOME_APP_SENSORS_WORDS } from './homeAppSensors';
+import { HOME_ASK_GATE_WORDS } from './homeAskGate';
 import { HOME_ASSISTANCE_WORDS } from './homeAssistance';
 import { HOME_BOX_WORDS } from './homeBox';
 import { HOME_BOX_APP_WORDS } from './homeBoxApp';
@@ -92,6 +96,7 @@ import { VAULT_ROW_WORDS } from './vaultRow';
 import { WHATS_NEW_APPS_WORDS } from './whatsNewApps';
 
 const AREAS = [
+  ASSISTANT_HOST_WORDS,
   DESK_WORDS,
   DESK_SCREENS_WORDS,
   THIS_WHOMBAT_WORDS,
@@ -172,6 +177,9 @@ const AREAS = [
   HOME_MOVE_FILE_WORDS,
   HOME_QUESTION_WORDS,
   HOME_HANDOFF_WORDS,
+  HOME_AGENT_LINK_WORDS,
+  HOME_AGENT_SETUP_WORDS,
+  HOME_ASK_GATE_WORDS,
   HOME_RECOVERY_WORDS,
   HOME_DEVICE_SETUP_WORDS,
   HOME_DISCOVERY_WORDS,

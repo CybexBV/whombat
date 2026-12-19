@@ -246,6 +246,11 @@ function under(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+/** Settings and the person's assistant for the home, which opens from Settings. */
+function settingsAt(pathname: string, base: string): boolean {
+  return under(pathname, `${base}/settings`) || under(pathname, `${base}/assistant`);
+}
+
 /** An alert opened from its notification: a page of its own that belongs to none of the places. */
 function placeless(pathname: string, base: string): boolean {
   return under(pathname.replace(/\/+$/, ''), `${base}/alerts`);
@@ -253,8 +258,8 @@ function placeless(pathname: string, base: string): boolean {
 
 /**
  * Which place a page of a Home box at Home API 2.13 belongs to: Home is the start, the dashboards and the move from Home
- * Assistant. Automations and their editors open from Routines. Rooms includes devices and Compare. An alert belongs to
- * none (null), so no place says it is the current page.
+ * Assistant. Automations and their editors open from Routines, the person's assistant from Settings. Rooms includes
+ * devices and Compare. An alert belongs to none (null), so no place says it is the current page.
  */
 function householdPlaceOf(pathname: string, base: string): Place['id'] | null {
   const path = pathname.replace(/\/+$/, '');
@@ -262,7 +267,8 @@ function householdPlaceOf(pathname: string, base: string): Place['id'] | null {
   // A dashboard is Home's own place, whichever one is open.
   if (path === base || under(path, `${base}/dashboards`) || under(path, `${base}/migrate`)) return 'home';
   if (under(path, `${base}/automations`)) return 'routines';
-  for (const id of ['routines', 'energy', 'activity', 'people', 'settings'] as const)
+  if (settingsAt(path, base)) return 'settings';
+  for (const id of ['routines', 'energy', 'activity', 'people'] as const)
     if (under(path, `${base}/${id}`)) return id;
   return 'rooms';
 }
@@ -287,7 +293,8 @@ function HomeBoxSidebar({
     { id: 'people', href: `${base}/people`, label: w.nav.people, icon: Users },
     { id: 'settings', href: `${base}/settings`, label: w.nav.settings, icon: Settings },
   ];
-  const elsewhere = places.some((p) => under(pathname, p.href)) || placeless(pathname, base);
+  const elsewhere =
+    places.some((p) => under(pathname, p.href)) || settingsAt(pathname, base) || placeless(pathname, base);
   const current = household ? householdPlaceOf(pathname, base) : null;
   const rows: Place[] = household
     ? [...householdPlaces(base, tag), ...places]
@@ -302,7 +309,9 @@ function HomeBoxSidebar({
               ? row.id === current
               : row.id === 'home'
                 ? !elsewhere
-                : under(pathname, row.href);
+                : row.id === 'settings'
+                  ? settingsAt(pathname, base)
+                  : under(pathname, row.href);
             return (
               <Link
                 key={row.id}
@@ -361,7 +370,7 @@ function HouseholdSettingsLink({ base, pathname }: { base: string; pathname: str
     <Link
       to={href as never}
       className={styles.barSettings}
-      aria-current={under(pathname, href) ? 'page' : undefined}
+      aria-current={settingsAt(pathname, base) ? 'page' : undefined}
       data-household-settings=""
     >
       <Icon icon={Settings} size={18} />

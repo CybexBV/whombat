@@ -1,0 +1,467 @@
+/**
+ * A home's assistant on the phone (docs/decisions/product-apps.md): which of the person's Whombats answers their
+ * questions about this home. Whombat Home holds no session with a Whombat, so the phone lists the Whombats its passkey
+ * list names as not connected here and hands connecting and picking to the website's assistant page of this home
+ * (`useHomeWebHandoff`), after the person read what happens there. An owner's or admin's choice is kept by the Home box
+ * where it can (Home API 2.47): what they pick on the website shows here, with what it may do. Elsewhere the phone keeps
+ * the person's own word only: pick each time, off, or skipped. Nothing picked keeps Ask as it always was.
+ *
+ * Opened with `setup` right after claiming a home, it is the optional last step: Skip goes to the home and isn't offered
+ * again. The owner also sees the assistant the Home box itself can run, for a home with no Whombat.
+ *
+ * Someone Home doesn't let ask about this home (a member) sees why once their role is known, and the way back to the
+ * home: nothing to pick, connect or allow, so their passkey list isn't read and nothing is kept for them here.
+ */
+import {
+  fillWords,
+  HOME_AGENT_RIGHTS,
+  type HomeAgentAvailability,
+  type HomeAgentCandidate,
+  type HomeAgentLink,
+  type HomeAgentLinkKey,
+  homeAssistantPageWords,
+  homeMayAsk,
+  memoryHomeAgentLinkStore,
+} from '@whombat/client/home-box-app';
+import {
+  type HomeAgentLinkView,
+  homeAgentLinkWords,
+  useHomeAgentLink,
+} from '@whombat/client/home-box-app/react';
+import { useMemo, useRef, useState } from 'react';
+import { View } from 'react-native';
+import { useI18n } from '../i18n';
+import { Card, type Dot, ErrorLine, LinkRow, Row } from '../managed/ui';
+import { useAppNavigation } from '../navigation/appNavigation';
+import { SettingSwitch } from '../settings/SettingSwitch';
+import { SettingsPage } from '../settings/SettingsPageFrame';
+import { Text } from '../theme/Text';
+import { useTheme } from '../theme/theme';
+import { MessageCircleQuestion } from '../ui/icons';
+import { Button } from '../ui/primitives';
+import { phoneHomeAgentInputs, phoneHomeAgentLinks } from './agentLinks';
+import { useHomeDevice } from './device';
+import { HomeAssistantHost } from './HomeAssistantHost';
+import { HomeWebHandoffSheet } from './HomeQuestionHandoff';
+import { type HomeBoxHere, useHomeBoxScope } from './here';
+import { type HomeWebHandoffState, useHomeWebHandoff } from './questionHost';
+
+const DOT: Record<HomeAgentAvailability, Dot> = {
+  ready: 'ok',
+  checking: 'mut',
+  connecting: 'mut',
+  closed: 'mut',
+  unreachable: 'warn',
+  not_owner: 'mut',
+  unsupported: 'warn',
+};
+
+const NO_DEVICE = {
+  own: { subscribe: () => () => {}, list: () => [] },
+  passkeys: null,
+} as unknown as Parameters<typeof phoneHomeAgentInputs>[0];
+
+const NO_SOURCES = () => [];
+const NO_SUBSCRIBE = () => () => {};
+
+export function HomeBoxAssistantPage({ back, setup = false }: { back?: string; setup?: boolean }) {
+  const here = useHomeBoxScope();
+  const { rawLocale } = useI18n();
+  if (!here) return null;
+  // The role the session says, or the last one it said while it opens again.
+  const role = here.role ?? here.away?.role ?? null;
+  if (!role)
+    return (
+      <SettingsPage
+        title={homeAgentLinkWords(rawLocale).title}
+        lead={here.view.line}
+        {...(back !== undefined && { back })}
+      >
+        {null}
+      </SettingsPage>
+    );
+  if (!homeMayAsk(role))
+    return <NotAllowed key={here.box} here={here} {...(back !== undefined && { back })} />;
+  return <Assistant key={here.box} here={here} setup={setup} {...(back !== undefined && { back })} />;
+}
+
+/**
+ * The page for someone Home doesn't let ask about this home: why, and the way back to the home. No hook here reads
+ * their passkey list or Whombats, and nothing writes a choice for them.
+ */
+function NotAllowed({ here, back }: { here: HomeBoxHere; back?: string }) {
+  const { rawLocale } = useI18n();
+  const navigation = useAppNavigation();
+  const p = useMemo(() => homeAssistantPageWords(rawLocale), [rawLocale]);
+  const w = useMemo(() => homeAgentLinkWords(rawLocale), [rawLocale]);
+  const goHome = () =>
+    navigation.navigate({ name: 'HomeBox', params: { box: here.box }, merge: true } as never);
+  return (
+    <SettingsPage
+      title={w.title}
+      lead={fillWords(p.member.lead, { home: here.name })}
+      {...(back !== undefined && { back })}
+    >
+      <Card label={p.ask.title}>
+        <Row first title={p.ask.role} body={p.member.help} />
+      </Card>
+      <View testID="home-assistant-role">
+        <Button
+          label={fillWords(p.setup.next, { home: here.name })}
+          size="lg"
+          variant="secondary"
+          onPress={goHome}
+        />
+      </View>
+    </SettingsPage>
+  );
+}
+
+/**
+ * The Assistant row in a home's Settings, for those Home lets ask about it: what the person picked for this home (kept by
+ * the Home box from Home API 2.47, else by this phone: pick each time, or off), and the way to the assistant page. No
+ * Whombat is read for it.
+ */
+export function HomeAssistantSettingsCard({ back }: { back: string }) {
+  const here = useHomeBoxScope();
+  const person = useRef<string | null>(null);
+  if (here?.state.phase === 'open') person.current = here.state.you.person;
+  const who = here && person.current ? { home: here.box, person: person.current } : null;
+  // Someone Home doesn't let ask gets no card, and nothing reads a choice for them.
+  if (!here || !who || !homeMayAsk(here.role ?? here.away?.role ?? null)) return null;
+  return <ChoiceCard here={here} who={who} back={back} />;
+}
+
+function ChoiceCard({ here, who, back }: { here: HomeBoxHere; who: HomeAgentLinkKey; back: string }) {
+  const { rawLocale } = useI18n();
+  const navigation = useAppNavigation();
+  const device = useHomeDevice();
+  const kept = { connection: here.connection };
+  // The choice alone: no Whombat, passkey list or home is read for the row.
+  const { link, w } = useHomeAgentLink({
+    ...kept,
+    who,
+    store: device && !device.demo ? phoneHomeAgentLinks() : demoStore(),
+    sources: NO_SOURCES,
+    subscribe: NO_SUBSCRIBE,
+    locale: rawLocale,
+  });
+  const p = homeAssistantPageWords(rawLocale);
+  const line = link ? choiceLine(link, w, p) : w.availability.checking;
+  return (
+    <Card>
+      <LinkRow
+        first
+        icon={MessageCircleQuestion}
+        title={p.settings.label}
+        body={line}
+        label={`${p.settings.label}: ${line}. ${p.settings.changeLabel}`}
+        onPress={() => navigation.navigate('HomeBoxAssistant', { box: here.box, back })}
+      />
+    </Card>
+  );
+}
+
+/** The choice for this home in a line: the assistant and its Whombat, none picked, or off. */
+function choiceLine(link: HomeAgentLink, w: HomeAgentLinkView['w'], p: PageWords): string {
+  if (link.kind === 'off') return p.now.off;
+  if (link.kind !== 'chosen') return p.now.manual;
+  return fillWords(w.chosen, { assistant: link.pin.assistantName ?? link.pin.name, name: link.pin.name });
+}
+
+/** Whose choice this is: the home and the person its session names, kept while the session drops for a moment. */
+function useWho(here: HomeBoxHere): HomeAgentLinkKey | null {
+  const last = useRef<HomeAgentLinkKey | null>(null);
+  if (here.state.phase === 'open') {
+    const person = here.state.you.person;
+    if (last.current?.home !== here.box || last.current.person !== person)
+      last.current = { home: here.box, person };
+  }
+  return last.current?.home === here.box ? last.current : null;
+}
+
+function Assistant({ here, back, setup }: { here: HomeBoxHere; back?: string; setup: boolean }) {
+  const theme = useTheme();
+  const { rawLocale } = useI18n();
+  const navigation = useAppNavigation();
+  const p = useMemo(() => homeAssistantPageWords(rawLocale), [rawLocale]);
+  const device = useHomeDevice();
+  const who = useWho(here);
+  const inputs = useMemo(() => phoneHomeAgentInputs(device ?? NO_DEVICE), [device]);
+  // Spread, so the page reads the same with a client that doesn't take the Home box's connection yet.
+  const kept = { connection: here.connection };
+  const view = useHomeAgentLink({
+    ...kept,
+    who,
+    ...inputs,
+    // The demo's made-up home keeps nothing on the phone.
+    ...(device?.demo || !device ? { store: demoStore() } : { store: phoneHomeAgentLinks() }),
+    locale: rawLocale,
+  });
+  const { w, discovery, resolved, link } = view;
+  const [told, setTold] = useState<string | null>(null);
+  const web = usePhoneAgentHandoff(here, p, w.connect);
+  const goHome = () =>
+    navigation.navigate({ name: 'HomeBox', params: { box: here.box }, merge: true } as never);
+  const owner = here.role === 'owner';
+  // Nothing changes while the Home box keeps the choice and hasn't said what it is.
+  const waiting = view.sync === 'waiting';
+  const blocked = view.busy || waiting || !who;
+  const chosen = link?.kind === 'chosen' ? link : null;
+  const now = !link
+    ? { title: w.availability.checking, body: null }
+    : chosen
+      ? { title: choiceLine(chosen, w, p), body: p.phone.chosen }
+      : link.kind === 'off'
+        ? { title: p.now.off, body: w.resolved.off }
+        : { title: p.now.manual, body: w.resolved.manual };
+  const note = view.sync === 'waiting' ? p.phone.note : `${p.phone.note} ${p.phone.kept[view.sync]}`;
+
+  return (
+    <SettingsPage
+      title={setup ? fillWords(p.setup.title, { home: here.name }) : w.title}
+      lead={setup ? p.setup.lead : p.lead}
+      {...(back !== undefined && { back })}
+    >
+      {view.problem ? (
+        <ErrorLine text={w.problem[view.problem]} />
+      ) : told ? (
+        <Text
+          size={14}
+          lh={1.45}
+          color={theme.colors.okText}
+          accessibilityLiveRegion="polite"
+          testID="home-assistant-told"
+        >
+          {told}
+        </Text>
+      ) : null}
+
+      <Card label={p.section.now}>
+        <Row
+          first
+          title={now.title}
+          body={now.body}
+          {...(chosen && { dot: 'mut' as const, dotLabel: w.availability.closed })}
+        />
+      </Card>
+
+      {chosen ? (
+        <Card label={fillWords(w.rights.title, { assistant: chosen.pin.assistantName ?? chosen.pin.name })}>
+          {HOME_AGENT_RIGHTS.map((right, i) => (
+            <SettingSwitch
+              key={right}
+              first={i === 0}
+              title={w.rights[right].title}
+              body={w.rights[right].detail}
+              value={chosen.rights[right]}
+              disabled={blocked}
+              onChange={(on) => view.setRight(right, on)}
+            />
+          ))}
+        </Card>
+      ) : null}
+
+      <Card label={p.section.whombats}>
+        <View
+          style={{
+            paddingHorizontal: 16,
+            paddingTop: 12,
+            paddingBottom: discovery.candidates.length ? 0 : 12,
+          }}
+        >
+          <Text
+            size={13.5}
+            lh={1.45}
+            color={theme.colors.ink2}
+            accessibilityLiveRegion="polite"
+            testID="home-assistant-state"
+          >
+            {w.state[discovery.state]}
+          </Text>
+        </View>
+        {discovery.candidates.map((c) => (
+          <Candidate
+            key={c.id}
+            c={c}
+            view={view}
+            inUse={chosen !== null && c.appliance !== null && c.appliance === chosen.pin.appliance}
+            p={p}
+          />
+        ))}
+        <View style={{ padding: 16, gap: 10 }}>
+          <Text size={13} lh={1.45} color={theme.colors.mut} testID="home-assistant-note">
+            {note}
+          </Text>
+          <Button
+            label={p.phone.connect}
+            variant={discovery.candidates.length ? 'primary' : 'secondary'}
+            disabled={!web.handoff}
+            onPress={web.start}
+            accessibilityHint={p.phone.title}
+          />
+        </View>
+      </Card>
+
+      {/* The owner's assistant on the Home box itself (Home API 2.47), for a home with no Whombat of its own; picking
+          one of their own Whombats instead is the website's (the hand-off). */}
+      {owner ? <HomeAssistantHost connection={here.connection} onPickAssistant={web.start} /> : null}
+
+      <Card label={p.section.ways}>
+        <Way
+          first
+          title={w.manual}
+          detail={p.ways.manual}
+          current={resolved?.kind === 'manual'}
+          p={p}
+          disabled={blocked}
+          onChoose={() => {
+            view.manual();
+            setTold(p.told.manual);
+          }}
+        />
+        <Way
+          title={p.now.off}
+          detail={p.ways.off}
+          current={resolved?.kind === 'off'}
+          p={p}
+          disabled={blocked}
+          onChoose={() => {
+            view.off();
+            setTold(p.told.off);
+          }}
+        />
+      </Card>
+
+      <Text size={13.5} lh={1.5} color={theme.colors.mut} style={{ paddingHorizontal: 6 }}>
+        {w.privacy}
+      </Text>
+
+      {setup ? (
+        <View style={{ gap: 10 }} testID="home-assistant-setup">
+          {link?.kind === 'unset' || link === null ? (
+            <>
+              <Text size={13.5} lh={1.45} color={theme.colors.mut} style={{ paddingHorizontal: 6 }}>
+                {p.ways.skip}
+              </Text>
+              <Button
+                label={w.skip}
+                size="lg"
+                variant="secondary"
+                disabled={!who}
+                onPress={() => {
+                  // Not known yet: the home opens and the step simply isn't kept as skipped.
+                  if (!waiting) view.skip();
+                  goHome();
+                }}
+              />
+            </>
+          ) : (
+            <Button label={fillWords(p.setup.next, { home: here.name })} size="lg" onPress={goHome} />
+          )}
+        </View>
+      ) : null}
+
+      <HomeWebHandoffSheet web={web} />
+    </SettingsPage>
+  );
+}
+
+type PageWords = ReturnType<typeof homeAssistantPageWords>;
+
+/**
+ * The hand-off to the website's assistant page of this home, with words of its own: there the person signs in,
+ * connects their Whombat and picks it. The address names only the home and the page.
+ */
+function usePhoneAgentHandoff(here: HomeBoxHere, p: PageWords, connect: string): HomeWebHandoffState {
+  const web = useHomeWebHandoff({ box: here.box, home: here.name, page: { kind: 'agent' }, ask: connect });
+  const h = web.handoff;
+  if (!h) return web;
+  const site = new URL(h.url).host;
+  const fill = (s: string) => fillWords(s, { site, home: here.name });
+  return { ...web, handoff: { ...h, title: p.phone.title, lines: [fill(p.phone.lead), fill(p.phone.pick)] } };
+}
+
+/** One of the person's Whombats as the phone knows it: its name and how it is here (not connected here). */
+function Candidate({
+  c,
+  view,
+  inUse,
+  p,
+}: {
+  c: HomeAgentCandidate;
+  view: HomeAgentLinkView;
+  inUse: boolean;
+  p: PageWords;
+}) {
+  const state = view.w.availability[c.availability];
+  const line = [c.assistantName, state, inUse ? p.inUse : null].filter(Boolean).join(' · ');
+  return <Row dot={DOT[c.availability]} dotLabel={state} title={c.name} body={line} />;
+}
+
+function Way({
+  title,
+  detail,
+  current,
+  p,
+  disabled,
+  onChoose,
+  first,
+}: {
+  title: string;
+  detail: string;
+  current: boolean;
+  p: PageWords;
+  disabled: boolean;
+  onChoose: () => void;
+  first?: boolean;
+}) {
+  const theme = useTheme();
+  return (
+    <Row
+      first={first ?? false}
+      title={title}
+      body={detail}
+      action={
+        current ? (
+          <View
+            style={{
+              paddingHorizontal: 8,
+              paddingVertical: 3,
+              borderRadius: 999,
+              backgroundColor: theme.colors.sf2,
+            }}
+            accessibilityLabel={`${title} · ${p.inUse}`}
+          >
+            <Text
+              size={11}
+              mono
+              weight={500}
+              tracking={0.05}
+              color={theme.colors.okText}
+              style={{ textTransform: 'uppercase' }}
+            >
+              {p.inUse}
+            </Text>
+          </View>
+        ) : (
+          <Button
+            label={p.ways.choose}
+            variant="secondary"
+            disabled={disabled}
+            onPress={onChoose}
+            accessibilityLabel={`${p.ways.choose}: ${title}`}
+            style={{ minWidth: 88 }}
+          />
+        )
+      }
+    />
+  );
+}
+
+let demo: ReturnType<typeof memoryHomeAgentLinkStore> | null = null;
+/** The demo's choices, in memory for the app's life. */
+function demoStore() {
+  demo ??= memoryHomeAgentLinkStore();
+  return demo;
+}

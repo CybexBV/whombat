@@ -19,6 +19,13 @@ export const HOME_LIST_PATH = '/homebox/homes';
 export const HOME_ADD_PATH = '/homebox/add';
 /** Home's first screen for a browser that keeps no home yet: sign in, join or set one up. */
 export const HOME_WELCOME_PATH = '/homebox/welcome';
+/** Only a page hint goes to the account. The home key stays in this browser. */
+export const HOME_ASSISTANT_RETURN = '?assistant=1';
+export function homeWelcomeFrom(pathname: string): string {
+  return /^\/homebox\/[^/?#]+\/assistant\/?$/.test(pathname) && homeBoxKeyOfPath(pathname)
+    ? HOME_WELCOME_PATH + HOME_ASSISTANT_RETURN
+    : HOME_WELCOME_PATH;
+}
 /** The emailed sign-in link asked for from Home's pages (`#token=…&next=…`). */
 export const HOME_VERIFY_PATH = magicLinkPath('home');
 /** The Home app's phone sign-in QR code opened in a browser (`#t=…&k=…`). */

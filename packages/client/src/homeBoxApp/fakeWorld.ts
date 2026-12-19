@@ -11,6 +11,8 @@
  * fake can't show someone more than a real Home box would: nobody sees another person's Whombats.
  */
 import {
+  AssistantChoice,
+  AssistantChoiceRevision,
   Boxes,
   BoxHandle,
   Fingerprint,
@@ -171,6 +173,17 @@ export const FakeWorldHome = z
      */
     newHome: z.literal(true).optional(),
     people: z.array(FakeWorldPerson).max(HOME_PEOPLE_MAX),
+    /** Private to this made-up Home box. Never returned by the people or box summaries. */
+    assistants: z
+      .object({
+        made: z.number().int().nonnegative(),
+        entries: z
+          .array(
+            z.tuple([PersonId, z.object({ revision: AssistantChoiceRevision, choice: AssistantChoice })]),
+          )
+          .max(HOME_PEOPLE_MAX),
+      })
+      .optional(),
     joins: z.array(FakeWorldJoin).max(HOME_JOINS_WAITING_MAX),
     invites: z.array(FakeWorldInvite).max(HOME_INVITES_MAX),
     since: Timestamp,

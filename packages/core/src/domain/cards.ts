@@ -21,7 +21,7 @@ import { ReportCard, StoredReportCard } from './feedback-card.js';
 import { FinanceChatScope, FinanceQuestionCard } from './finance-question-card.js';
 import { FindMyWatchCard, StoredFindMyWatchCard } from './findmy-watch.js';
 import { GuideCard } from './guides.js';
-import { HomeProposal, HomeTopic } from './home-question.js';
+import { HomeProposal, HomeRoutine, HomeTopic } from './home-question.js';
 import { HomeBoxDraftCard } from './homebox-draft.js';
 import { LinkRef } from './links.js';
 import { LookPlanCard, StoredLookPlanCard } from './look-research.js';
@@ -130,6 +130,8 @@ export const PillCard = z.object({
   // Older apps show the plain pill. Only the server marks the root of a private Home thread.
   homeQuestion: HomeTopic.optional(),
   homeProposal: HomeProposal.optional(),
+  /** A suggested automation of several steps, on the assistant's reply to an automation question. */
+  homeRoutine: HomeRoutine.optional(),
   /**
    * Only the server marks the first message of a thread the owner started from To do with a business or period picked
    * (`chats.start`'s `finance`): the assistant's Finance help in that thread keeps to it. Older apps show the pill.
@@ -363,7 +365,7 @@ export const PostableCard = z.discriminatedUnion('kind', [
   ResearchCard,
   ReviewCard,
   CommitsCard,
-  PillCard.omit({ homeQuestion: true, homeProposal: true, financeScope: true }),
+  PillCard.omit({ homeQuestion: true, homeProposal: true, homeRoutine: true, financeScope: true }),
   AnswerCard,
   DigestCard,
 ]);

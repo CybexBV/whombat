@@ -5,14 +5,15 @@
  * Off until the person turns it on here; then each home has its own Check. A Check is one read: the person's passkey
  * confirms it, the home answers its name and a few counts, and the channel closes. Nothing is read when the Inbox opens,
  * in the background or on a timer, and nothing a read found stays once the Inbox stops showing, the app goes to the
- * background, the person turns it off or the home doesn't answer as its owner's. The rows only open the home's page:
+ * background, the person turns it off or the home doesn't answer as its owner's. The rows only open the home's page,
+ * and each home has its doors (Rooms, Energy, Devices, New automation, Ask), plain links to its pages (`homeDoors.ts`):
  * nothing here acts on the house, counts in a badge or sends a push. Whombat Home keeps the household's alerts.
  */
 import { type HomeInboxRead, readHomeInboxSummary } from '@whombat/client/home-box/v2';
 import type { HomeInboxRow } from '@whombat/client/unified';
 import { formatClock } from '@whombat/core';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { AppState, View } from 'react-native';
+import { AppState, Linking, View } from 'react-native';
 import { useI18n, useMobileT } from '../i18n';
 import { deviceTimeZone } from '../lib/time';
 import { openHomeProduct } from '../managed/homeProductLink';
@@ -22,10 +23,23 @@ import { useTheme } from '../theme/theme';
 import { OneCard } from '../ui/assistant';
 import { tint } from '../ui/glanceColors';
 import { useHomeTint } from '../ui/HomeMark';
-import { ChevronRight, HardDrive, type LucideIcon, Pause, TriangleAlert, UserPlus } from '../ui/icons';
+import {
+  Activity,
+  ChevronRight,
+  HardDrive,
+  LayoutGrid,
+  type LucideIcon,
+  MessageCircle,
+  Pause,
+  Plus,
+  TriangleAlert,
+  UserPlus,
+  Zap,
+} from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
 import { WhombatLogo } from '../ui/WhombatLogo';
+import { HOME_DOORS, type HomeDoorKey, homeDoorOnWeb, homeDoorUrl } from './homeDoors';
 import { homeInboxEnv } from './homeInboxEnv';
 import {
   checkAfter,
@@ -50,6 +64,8 @@ export interface HomeInbox {
   /** One read of one home, started by the person: at most one touch, never two at once for a home. */
   check(box: string): void;
   openWeb(box: string): void;
+  /** Opens one of the home's pages: in Whombat Home (or the browser where it isn't), Ask on the web. */
+  openDoor(box: string, door: HomeDoorKey): void;
 }
 
 /**
@@ -148,6 +164,15 @@ export function useHomeInbox(showing: boolean): HomeInbox {
       },
       [env],
     ),
+    openDoor: useCallback(
+      (box: string, door: HomeDoorKey) => {
+        const url = homeDoorUrl(env.uiOrigin, box, door);
+        if (!url) return;
+        if (homeDoorOnWeb(door)) env.openWeb(url);
+        else void Linking.openURL(url).catch(() => {});
+      },
+      [env],
+    ),
   };
 }
 
@@ -171,6 +196,7 @@ export function HomeInboxSection({ showing }: { showing: boolean }) {
                 check={inbox.checks.get(target.box) ?? IDLE}
                 onCheck={() => inbox.check(target.box)}
                 onWeb={() => inbox.openWeb(target.box)}
+                onDoor={(door) => inbox.openDoor(target.box, door)}
               />
             ))}
             <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.line, paddingHorizontal: 4 }}>
@@ -204,6 +230,7 @@ function HomeChecked({
   check,
   onCheck,
   onWeb,
+  onDoor,
 }: {
   target: HomeInboxTarget;
   several: boolean;
@@ -211,6 +238,7 @@ function HomeChecked({
   check: HomeCheck;
   onCheck: () => void;
   onWeb: () => void;
+  onDoor: (door: HomeDoorKey) => void;
 }) {
   const { t } = useMobileT();
   const { rawLocale } = useI18n();
@@ -256,6 +284,7 @@ function HomeChecked({
   return (
     <>
       <HomeLine title={name} body={body} first={first} action={action} />
+      <HomeDoors home={name} onDoor={onDoor} />
       {rows.map((row) => (
         <HomeInboxRowItem key={row.key} row={row} first={false} />
       ))}
@@ -332,6 +361,51 @@ function HomeLine({
           onPress={action.onPress}
         />
       ) : null}
+    </View>
+  );
+}
+
+const DOOR_ICONS: Record<HomeDoorKey, LucideIcon> = {
+  rooms: LayoutGrid,
+  energy: Zap,
+  devices: Activity,
+  routine: Plus,
+  ask: MessageCircle,
+};
+
+/**
+ * A home's doors under its line, two side by side, lined up with its words: each opens that page of the home. A screen
+ * reader hears the page and the home together (“Energy, Linden Lane”).
+ */
+function HomeDoors({ home, onDoor }: { home: string; onDoor: (door: HomeDoorKey) => void }) {
+  const { t } = useMobileT();
+  return (
+    <View
+      testID="home-inbox-doors"
+      style={{
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+        paddingLeft: 53,
+        paddingRight: 10,
+        paddingBottom: 12,
+      }}
+    >
+      {HOME_DOORS.map(({ key }) => {
+        const label = t(`homeInbox.door.${key}`);
+        return (
+          <Button
+            key={key}
+            label={label}
+            variant="secondary"
+            icon={DOOR_ICONS[key]}
+            accessibilityLabel={t('homeInbox.doorLabel', { door: label, home })}
+            accessibilityHint={homeDoorOnWeb(key) ? t('homeInbox.askHint') : t('homeInbox.doorHint')}
+            onPress={() => onDoor(key)}
+            style={{ flexGrow: 1, flexBasis: '45%' }}
+          />
+        );
+      })}
     </View>
   );
 }

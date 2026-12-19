@@ -2,7 +2,7 @@
  * A shared Home box's addresses (docs/decisions/home.md): `/homebox/<key>` (Home from Home API 2.13, Rooms below it),
  * `/homebox/<key>/<tab>` (Rooms at `rooms` from 2.13), Routines and Activity (2.13), a room's and a device's page, an
  * automation's page (`automations/<rule>`), incident alerts, channels, workflows, Set up Compare, People, its settings and the owner's handover rehearsal
- * under them (`settings/handover`), optional help under Routines (`routines/help`, the saved routine at
+ * under them (`settings/handover`), the person's assistant for the home (`assistant`), optional help under Routines (`routines/help`, the saved routine at
  * `routines/help/routine`, a new one at `routines/help/new`), the move from Home Assistant (`migrate`, where the old
  * `bring-in`, `dashboards/bring-in` and `automations/switch-over` lead), the wall screen (`wall`) and the dashboards
  * (`dashboards`, `dashboards/<id>` and its editor at `dashboards/<id>/edit`, from Home API 2.14). They sit beside the
@@ -13,6 +13,7 @@ import { type AnyRoute, createRoute, notFound, redirect, useSearch } from '@tans
 import {
   HomeAlertScreen,
   HomeAssistanceScreen,
+  HomeAssistantScreen,
   HomeBoxSettingsScreen,
   HomeBoxShellScreen,
   HomeChannelSetupScreen,
@@ -153,6 +154,17 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     path: 'settings',
     component: withScreens([HomeBoxSettingsScreen], function HomeBoxSettingsRoute() {
       return <HomeBoxSettingsScreen />;
+    }),
+  });
+
+  // The person's assistant for this home (`?setup`: the optional step right after claiming it). Static, so never a tab.
+  const assistant = createRoute({
+    getParentRoute: () => shell,
+    path: 'assistant',
+    validateSearch: (search: Record<string, unknown>): { setup?: true } =>
+      search.setup ? { setup: true } : {},
+    component: withScreens([HomeAssistantScreen], function HomeBoxAssistantRoute() {
+      return <HomeAssistantScreen />;
     }),
   });
 
@@ -355,6 +367,7 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     activity,
     people,
     settings,
+    assistant,
     alert,
     handover,
     workflows,

@@ -45,8 +45,6 @@ import {
   type JoinState,
   joinStep,
   type LinkJob,
-  PAIR_LETTERS_ALPHABET,
-  PAIR_LETTERS_LENGTH,
   PAIR_TRIES_BEFORE_WAIT,
   type PeerIdString,
   pairWaitSeconds,
@@ -58,9 +56,7 @@ import { cpaceResponderRespond } from '@whombat/protocol/claim';
 import {
   acceptResponder,
   type ByteStream,
-  deserializeIdentity,
   generateIdentity,
-  type Identity,
   type SecureConnection,
 } from '@whombat/secure-channel';
 import { createFakeHomeBox } from '../homeBox/fake';
@@ -73,7 +69,9 @@ import { createFakeHomeModes } from '../homeBox/fakeModes';
 import { createFakeHomeQuickAccess } from '../homeBox/fakeQuickAccess';
 import { createFakeHomeRules } from '../homeBox/fakeRules';
 import { deriveHomeJoinConfirmTags } from '../homeBox/v2/join';
-import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
+import { decodeBase64 } from '../homeBox/v2/tunnel-pipe';
+import { createFakeAssistantChoices, fakeAssistantDevice } from './agentChoiceFake';
+import { createFakeAssistantHost, fakeAssistantHostStatus } from './assistantHostFake';
 import { createDemoAlarm, isAlarmCall } from './fakeAlarm';
 import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
@@ -107,6 +105,14 @@ import { createFakeWorkshop } from './workshopFake';
 
 export { fakeWorldStreamPipe };
 
+import {
+  base64url,
+  fakeWorldHomeIdentity,
+  fakeWorldLetters,
+  fromBase64url,
+  sha256Hex,
+} from './fakeWorldIdentity';
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const LIMITS = { handshakeTimeoutMs: 10_000, maxMessageBytes: HOME_LINK_FRAME_MAX_BYTES };
@@ -115,40 +121,7 @@ type CallResult = { ok: true; output: unknown } | { ok: false; error: HomeError 
 type JoinDone = Extract<JoinFrame, { t: 'join_done' }>;
 type JoinOutcome = { done: JoinDone } | { refused: Extract<JoinFrame, { t: 'join_refused' }> };
 
-/** Random letters from the Home box's alphabet, as its screen shows them. */
-export function fakeWorldLetters(random: (n: number) => Uint8Array = randomBytes): string {
-  return [...random(PAIR_LETTERS_LENGTH)]
-    .map((b) => PAIR_LETTERS_ALPHABET[b % PAIR_LETTERS_ALPHABET.length])
-    .join('');
-}
-
-function base64url(bytes: Uint8Array): string {
-  return encodeBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-function fromBase64url(text: string): Uint8Array {
-  const b64 = text.replace(/-/g, '+').replace(/_/g, '/');
-  return decodeBase64(b64 + '='.repeat((4 - (b64.length % 4)) % 4));
-}
-
-async function sha256Hex(text: string): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(text)));
-  return [...digest].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-function hexBytes(hex: string): Uint8Array {
-  return Uint8Array.from(hex.match(/../g) ?? [], (h) => Number.parseInt(h, 16));
-}
-
-/**
- * The Home box's key from its record's seed, the way libp2p keeps an Ed25519 key: the seed and its public key,
- * checked against each other when it is read. `publicKey` is the seed's, in hex.
- */
-export function fakeWorldHomeIdentity(seed: string, publicKey: string): Identity {
-  return deserializeIdentity(
-    Uint8Array.from([0x08, 0x01, 0x12, 0x40, ...hexBytes(seed), ...hexBytes(publicKey)]),
-  );
-}
+export { fakeWorldHomeIdentity, fakeWorldLetters } from './fakeWorldIdentity';
 
 export interface FakeWorldHomeBoxOptions {
   /** The record as the fake world keeps it. */
@@ -487,6 +460,19 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     (id) => home.people.find((p) => p.person === id),
     (person, people) => changed({ you: [person], people }),
   );
+  // Each owner's and admin's assistant choice (2.47): theirs alone, gone when they leave or stop being one.
+  const assistantChoices = createFakeAssistantChoices({
+    now,
+    initial: home.assistants,
+    save: (assistants) =>
+      change((h) => {
+        h.assistants = assistants;
+      }),
+  });
+  const assistantHost = createFakeAssistantHost({
+    status: fakeAssistantHostStatus('available'),
+    now: () => now().getTime(),
+  });
   const migration = createFakeMigration({
     now,
     home: made,
@@ -904,6 +890,17 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       return { ok: true, output: cameras.answer(call, input, who, person.person, who.route) };
     if (isDemoSetupCall(call)) return setup(call, input, person, who.route, workshop, minor);
     switch (call) {
+      case 'assistant.host':
+        return {
+          ok: true,
+          output: assistantHost.answer(input as import('@whombat/home-api/v2').AssistantHostInput, who.route),
+        };
+      case 'assistant.choice': {
+        const told = assistantChoices.answer({ person: person.person, role: person.role }, input, minor);
+        if (!told.ok) return told;
+        if (told.changed) changed({ you: [person.person] });
+        return { ok: true, output: told.output };
+      }
       case 'app.sensors': {
         const way = person.ways.find((w) => w.way === who.way);
         if (!way) return { ok: false, error: { code: 'removed' } };
@@ -951,6 +948,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
           const p = h.people.find((x) => x.person === target.person);
           if (p) p.role = input.role as GivenRole;
         });
+        if (input.role === 'member') assistantChoices.drop(target.person);
         changed({ people: true });
         links(whombatKeys(target));
         // A new role is a new session for them.
@@ -1168,6 +1166,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         if (!res.ok) return { ok: false, error: res.error as HomeError };
         // From 2.8 each device says how it is.
         res.output = health.decorate(call, res.output);
+        if (call === 'device') res.output = fakeAssistantDevice(res.output, minor);
         // From 2.8 energy has periods and sources, and history reaches a week, a month or a year.
         if (call === 'energy') return { ok: true, output: energy.energy(res.output, input) };
         if (call === 'history' && energy.isRange(input))
@@ -1211,6 +1210,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     const target = home.people.find((p) => p.person === person);
     if (!target) return;
     sensors.forget(person);
+    assistantChoices.drop(person);
     notify.forget({ person });
     modes.forget(person);
     change((h) => {
