@@ -11,10 +11,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { SecureContext } from 'node:tls';
 import { contentSecurityPolicy } from '@whombat/core/text';
+import { DIRECT_PATH } from '@whombat/protocol/direct';
 import { BOX_ASSET_LINKS, BOX_ASSET_LINKS_MAX_AGE_S } from '@whombat/protocol/own-address';
 import type { DirectDoor } from './tls';
 
 export const DOOR_CACHE_NONE = 'no-store, max-age=0';
+/** Where a closed own address redirects browsers. */
+export const CLOSED_DOOR_REDIRECT_URL = 'https://app.whombat.com/';
 
 /** Security headers applied to every own-address door answer. */
 export const DOOR_SECURITY_HEADERS: Readonly<Record<string, string>> = {
@@ -93,17 +96,70 @@ export function ownAddressRoutes(req: IncomingMessage, res: ServerResponse, path
 }
 
 /**
+ * Answers an HTTP request on a closed own-address door:
+ *
+ * - `DIRECT_PATH` (`/v1/direct`), any method: 403 without CORS or identity JSON, so no app starts a session there.
+ * - Any other path with GET or HEAD: 302 temporary redirect (`no-store`) to `redirectTo` (`https://app.whombat.com/`),
+ *   so browsers are not permanently cached if the owner opens the address again.
+ * - Any other method: 405 Method Not Allowed.
+ */
+export function sendClosedDoorResponse(
+  req: Pick<IncomingMessage, 'method'>,
+  res: ServerResponse,
+  path: string,
+  options: { directPath?: string; redirectTo?: string } = {},
+): void {
+  const directPath = options.directPath ?? DIRECT_PATH;
+  if (path === directPath) {
+    const text = 'This address is closed.';
+    res.writeHead(403, {
+      ...DOOR_SECURITY_HEADERS,
+      'content-type': 'text/plain; charset=utf-8',
+      'cache-control': DOOR_CACHE_NONE,
+      'content-length': String(Buffer.byteLength(text)),
+    });
+    res.end(req.method === 'HEAD' ? undefined : text);
+    return;
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    const text = 'Only GET here.';
+    res.writeHead(405, {
+      ...DOOR_SECURITY_HEADERS,
+      allow: 'GET, HEAD',
+      'content-type': 'text/plain; charset=utf-8',
+      'cache-control': DOOR_CACHE_NONE,
+      'content-length': String(Buffer.byteLength(text)),
+    });
+    res.end(text);
+    return;
+  }
+  const location = options.redirectTo ?? CLOSED_DOOR_REDIRECT_URL;
+  res.writeHead(302, {
+    ...DOOR_SECURITY_HEADERS,
+    location,
+    'cache-control': DOOR_CACHE_NONE,
+    'content-length': '0',
+  });
+  res.end();
+}
+
+/**
  * The own address's side of the listener: its hosts and their certificates as the own-address state has them now (the
  * current host, and the one it is leaving while that still works).
  */
 export function ownAddressDoor(state: {
   webHosts(): readonly string[];
   contextFor(host: string): SecureContext | null;
+  closed?(): boolean;
+  redirectTo?: string;
 }): DirectDoor {
+  const closed = state.closed;
   return {
     hosts: () => state.webHosts(),
     context: (host) => state.contextFor(host),
     routes: ownAddressRoutes,
     policy: OWN_ADDRESS_POLICY,
+    ...(closed ? { closed: () => closed.call(state) } : {}),
+    ...(state.redirectTo ? { redirectTo: state.redirectTo } : {}),
   };
 }

@@ -6,7 +6,7 @@
 import { existsSync } from 'node:fs';
 import { linkSendsPush } from '@whombat/box-link/link';
 import type { Edition } from '@whombat/protocol';
-import type { DirectAddresses } from '@whombat/protocol/session';
+import { type DirectAddresses, HOSTED_APP_RP_ID } from '@whombat/protocol/session';
 import type { Identity } from '@whombat/secure-channel';
 import { outsideCommandScope } from '../commit/scope';
 import { HostPower } from '../desk/power';
@@ -36,7 +36,7 @@ import { LinkService, setLinkFor } from './link/service';
 import { BoxNetworkWatch } from './network-watch';
 import { ClaimLinkHandover } from './own-address/claim-handover';
 import { pushForeign, registerOwnAddressSource } from './own-address/notices';
-import { OwnAddressService } from './own-address/state';
+import { OwnAddressService, setOwnAddressFor } from './own-address/state';
 import type { ManagerPort } from './ports';
 import { ControlPush } from './push';
 import { CommandReceipts } from './receipts';
@@ -190,9 +190,11 @@ export class ManagedRuntime {
       services,
       manager: options.manager,
       drawsLabel: () => this.link.view().assumed,
+      nullRpIsHostedApp: () => this.trust.relyingParty()?.rpId === HOSTED_APP_RP_ID,
       ...options.ownAddress,
     });
     this.trust.ownAddress = this.ownAddress;
+    setOwnAddressFor(services, this.ownAddress);
     const own = this.ownAddress;
     if (own) {
       // The console: letters without control inside A3, the claim link once the address serves its page (the local

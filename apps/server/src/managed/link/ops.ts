@@ -81,7 +81,7 @@ export const LINK_SESSION_HANDLERS = {
     const tailscale = c.tailscale?.managed ? await c.tailscale.refresh().catch(() => null) : null;
     return {
       link: c.link?.summary() ?? null,
-      ownAddress: ownAddressFor(c.ownAddress?.summary() ?? null, c.principal.protocolMinor),
+      ownAddress: ownAddressFor((await c.ownAddress?.summary()) ?? null, c.principal.protocolMinor),
       tailscale: tailscale ?? null,
     };
   },

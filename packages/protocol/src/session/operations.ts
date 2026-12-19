@@ -295,6 +295,8 @@ import {
   AccountLinkOutput,
   OwnAddressCheckInput,
   OwnAddressCheckOutput,
+  OwnAddressClosedSetInput,
+  OwnAddressClosedSetOutput,
   OwnAddressReachSetInput,
   OwnAddressReachSetOutput,
   OwnAddressRenameInput,
@@ -755,6 +757,8 @@ const SESSION_SPECS = [
   // The box's own address (4.3): its state, the owner's switch, and linking the box to the person's account by a code.
   session('ownAddress.status', OwnAddressStatusInput, OwnAddressStatusOutput, 'app', false),
   session('ownAddress.reach.set', OwnAddressReachSetInput, OwnAddressReachSetOutput, 'app'),
+  // The Old address switch (session minor 144): close the address itself, the open route stays.
+  session('ownAddress.closed.set', OwnAddressClosedSetInput, OwnAddressClosedSetOutput, 'app'),
   // Choosing and changing its name (4.16, session minor 6): the check is a read at control, the rename acts there first.
   session('ownAddress.check', OwnAddressCheckInput, OwnAddressCheckOutput, 'app', false),
   session('ownAddress.rename', OwnAddressRenameInput, OwnAddressRenameOutput, 'app'),

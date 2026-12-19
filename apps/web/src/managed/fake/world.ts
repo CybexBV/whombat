@@ -330,6 +330,10 @@ interface ApplianceState {
     missed?: boolean;
     /** The address it had before an earlier rename, while it still works (4.16). */
     leaving?: { host: string; until: string } | null;
+    /** The owner's Old address switch: true once they closed the address. */
+    closed?: boolean;
+    /** How many people sign in only at the address (`ownOnlyHere`); none unless a test says so. */
+    onlyHere?: number;
   };
   /** Whombat Link as the box knows it (4.4, whombat-link.md); absent: off. */
   link?: LinkSummary;
@@ -846,6 +850,8 @@ function ownAddressOf(own: NonNullable<ApplianceState['own']>) {
     url: `https://${own.host}/`,
     state: 'ready',
     reachable: own.reachable,
+    closed: own.closed ?? false,
+    onlyHere: own.onlyHere ?? 0,
     ...(leaving && {
       leaving: { host: leaving.host, url: `https://${leaving.host}/`, until: leaving.until },
     }),
@@ -958,6 +964,8 @@ export interface FakeFaults {
    * its free month.
    */
   linkState(state: LinkSummary['state'], extra?: Partial<LinkSummary>, device?: string): void;
+  /** How many people sign in only at the A3 box's address, which its Old address question counts. */
+  ownOnlyHere(count: number): void;
   ownClaimLink(): string | null;
   /** The four letters the A3 box's screen shows while unclaimed. */
   ownLetters(): string | null;
@@ -1997,12 +2005,17 @@ export async function createFakeWorld(): Promise<FakeWorld> {
         }
         /* The box's own address (4.3, own-address.md): its state, the switch, linking, its own passkeys. */
         case 'ownAddress.status':
-        case 'ownAddress.reach.set': {
+        case 'ownAddress.reach.set':
+        case 'ownAddress.closed.set': {
           if (!a.endpoints[me]?.accountId) return err(403, 'forbidden', 'Enrolled devices only.');
           if (op === 'ownAddress.status' && !a.own) return json(200, { ownAddress: null });
           if (!a.own) return err(503, 'unavailable', 'No own address.', { code: 'own_address_unavailable' });
           if (op === 'ownAddress.reach.set') {
             a.own.reachable = input.on === true;
+            save();
+          }
+          if (op === 'ownAddress.closed.set') {
+            a.own.closed = input.closed === true;
             save();
           }
           return json(200, { ownAddress: ownAddressOf(a.own) });
@@ -4981,6 +4994,12 @@ export async function createFakeWorld(): Promise<FakeWorld> {
           }),
           ...extra,
         };
+        save();
+      },
+      ownOnlyHere(count) {
+        const own = state.appliances[DEVICES.own]?.own;
+        if (!own) return;
+        own.onlyHere = count;
         save();
       },
       ownClaimLink: () => state.appliances[DEVICES.own]?.own?.claimLink ?? null,

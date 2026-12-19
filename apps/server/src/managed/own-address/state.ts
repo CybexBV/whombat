@@ -43,10 +43,17 @@ import {
 import { drawOwnAddressLabel } from '@whombat/core/own-address';
 import { ownAddressOrigin } from '@whombat/protocol/own-address';
 import type { RelayDoorClass } from '@whombat/protocol/relay';
-import type { OwnAddressSummary } from '@whombat/protocol/session';
-import { and, eq, gt, isNull } from 'drizzle-orm';
-import { applianceState, ownAddressCerts, ownAddressForeign } from '../../db/schema/index';
+import { HOSTED_APP_RP_ID, type OwnAddressSummary, PERSONAL_PASSKEY_RP_ID } from '@whombat/protocol/session';
+import { and, eq, gt, isNotNull, isNull } from 'drizzle-orm';
+import {
+  appliancePasskeys,
+  applianceState,
+  ownAddressCerts,
+  ownAddressForeign,
+  principals,
+} from '../../db/schema/index';
 import { dbWrite } from '../../db/writes';
+import { personAccountId } from '../../read/principals';
 import type { Services } from '../../services';
 import { ManagerCallError, type ManagerPort } from '../ports';
 import { ClaimLink } from './claim-link';
@@ -70,6 +77,38 @@ export const LABEL_DRAWS_MAX = 5;
 export const LABEL_PAUSE_MS = 3_600_000;
 /** A register that couldn't reach control is tried again this soon. */
 const REGISTER_RETRY_MS = 60_000;
+/** Protocol ceiling on `OwnAddressSummary.onlyHere`. */
+const ONLY_HERE_MAX = 10_000;
+
+/**
+ * Counts active people (owner and live members) who have at least one passkey that works only at this box's own
+ * address (a box passkey of its hosts, or a personal passkey with RP ID `whombat.app`) and none under
+ * `app.whombat.com`. Counts people, never passkeys or names.
+ */
+export function countOnlyHerePeople(input: {
+  hosts: readonly string[];
+  activeAccountIds: ReadonlySet<string>;
+  passkeys: readonly { accountId: string; rpId: string | null }[];
+  /** True when a null-`rpId` passkey verifies under `app.whombat.com` (a box registered at control). */
+  nullRpIsHostedApp?: boolean;
+}): number {
+  const hostSet = new Set(input.hosts);
+  const hasAddressOnly = new Set<string>();
+  const hasHostedApp = new Set<string>();
+  for (const row of input.passkeys) {
+    if (!input.activeAccountIds.has(row.accountId)) continue;
+    if (row.rpId === HOSTED_APP_RP_ID || (row.rpId === null && input.nullRpIsHostedApp === true)) {
+      hasHostedApp.add(row.accountId);
+    } else if (row.rpId !== null && (row.rpId === PERSONAL_PASSKEY_RP_ID || hostSet.has(row.rpId))) {
+      hasAddressOnly.add(row.accountId);
+    }
+  }
+  let count = 0;
+  for (const accountId of hasAddressOnly) {
+    if (!hasHostedApp.has(accountId)) count += 1;
+  }
+  return Math.min(count, ONLY_HERE_MAX);
+}
 
 export interface OwnAddressOptions {
   services: Services;
@@ -80,9 +119,11 @@ export interface OwnAddressOptions {
   timers?: boolean;
   /**
    * Whether the runtime draws the label itself: only with a manager from before Whombat Link. With Link, control gives
-   * the label and the manager registers it (whombat-link.md LNK-13); the runtime then only reads it.
+   * the label and the manager registers it; the runtime then only reads it.
    */
   drawsLabel?: () => boolean;
+  /** Whether legacy null-`rpId` passkeys on this box verify under `app.whombat.com`. */
+  nullRpIsHostedApp?: () => boolean;
 }
 
 export class OwnAddressService {
@@ -94,6 +135,7 @@ export class OwnAddressService {
   /** The hosts last told to `onHosts` (null before the first definite answer). */
   private lastHosts: string[] | null = null;
   private reach = true;
+  private addressClosed = false;
   /** The A3 flag: null until decided. */
   private routeOff: boolean | null = null;
   private foreign: (ForeignCertificate & { firstSeenAt: string })[] = [];
@@ -223,11 +265,28 @@ export class OwnAddressService {
       w.insert(applianceState).values({ id: STATE_ID }).onConflictDoNothing(),
     );
     const [row] = await this.services.db
-      .select({ reach: applianceState.ownAddressReach, routeOff: applianceState.sharedRouteOff })
+      .select({
+        reach: applianceState.ownAddressReach,
+        closed: applianceState.ownAddressClosed,
+        routeOff: applianceState.sharedRouteOff,
+        claimed: applianceState.claimConsumedAt,
+      })
       .from(applianceState)
       .where(eq(applianceState.id, STATE_ID));
     this.reach = row?.reach ?? true;
     this.routeOff = row?.routeOff ?? null;
+    if (!row?.claimed && row?.closed) {
+      // A box nobody owns always answers at its address so its claim link stays usable.
+      await dbWrite(this.services.db, (w) =>
+        w
+          .update(applianceState)
+          .set({ ownAddressClosed: false, updatedAt: this.now() })
+          .where(and(eq(applianceState.id, STATE_ID), isNull(applianceState.claimConsumedAt))),
+      );
+      this.addressClosed = false;
+    } else {
+      this.addressClosed = row?.closed ?? false;
+    }
     const foreign = await this.services.db.select().from(ownAddressForeign);
     this.foreign = foreign.map((f) => ({
       spkiSha256: f.spkiSha256,
@@ -554,18 +613,28 @@ export class OwnAddressService {
     }
   }
 
+  /** Whether this box currently has an own-address host from the manager. */
+  hasAddress(): boolean {
+    return Boolean(this.state && this.host());
+  }
+
+  /** Whether the owner closed the old address (`ownAddress.closed.set`). */
+  closed(): boolean {
+    return this.addressClosed;
+  }
+
   /** Whether the address has what it needs to serve: its host and a valid certificate. */
   ready(): boolean {
     return Boolean(this.host() && this.context());
   }
 
   /**
-   * Whether a browser that opens the address now gets the box's page: ready, and the box takes web traffic there (the
-   * owner's switch is on, `accepts`). Only then is it an address to show or put in a link: with the switch off the
-   * certificate stays valid and nothing answers.
+   * Whether a browser that opens the address now gets the box's page: ready, not closed by the owner, and the box
+   * takes web traffic there (the owner's reach switch is on, `accepts`). Only then is it an address to show or put in
+   * a link: when closed or unreachable, screens, links and HTTPS addresses fall back to other ways in.
    */
   serving(): boolean {
-    return this.ready() && this.accepts().includes('web');
+    return this.ready() && !this.addressClosed && this.accepts().includes('web');
   }
 
   /**
@@ -576,9 +645,9 @@ export class OwnAddressService {
     return true;
   }
 
-  /** A phase 2 seam: whether box-passkey joins are taken now (refused while a foreign certificate is valid). */
+  /** Whether joins with passkeys made for this address are allowed now (refused while the address is closed). */
   joinsAllowed(): boolean {
-    return true;
+    return !this.addressClosed;
   }
 
   /** The door classes this box takes now (declared in the relay's control hello). */
@@ -619,15 +688,97 @@ export class OwnAddressService {
     this.onReady?.();
   }
 
+  /**
+   * The owner's Old address switch (`ownAddress.closed.set`): kept in `appliance_state`, stops screens and links from
+   * naming the host, refuses passkeys made for the address, and turns HTTP visits at the door into a redirect to
+   * app.whombat.com while leaving the open route and certificate renewals untouched.
+   */
+  async setClosed(closed: boolean): Promise<void> {
+    const now = this.now();
+    await dbWrite(this.services.db, (w) =>
+      w
+        .insert(applianceState)
+        .values({ id: STATE_ID, ownAddressClosed: closed, updatedAt: now })
+        .onConflictDoUpdate({
+          target: applianceState.id,
+          set: { ownAddressClosed: closed, updatedAt: now },
+        }),
+    );
+    this.addressClosed = closed;
+    this.services.log.info(
+      { closed },
+      closed ? 'own address: the owner closed the address' : 'own address: the owner opened the address',
+    );
+    this.changed();
+    this.onReady?.();
+  }
+
+  /** Reopens the address while nobody owns this box so a box set up again stays claimable there. */
+  async reopenIfUnclaimed(): Promise<boolean> {
+    const [row] = await this.services.db
+      .select({ claimed: applianceState.claimConsumedAt, closed: applianceState.ownAddressClosed })
+      .from(applianceState)
+      .where(eq(applianceState.id, STATE_ID));
+    if (row?.claimed) return false;
+    if (row?.closed) {
+      await dbWrite(this.services.db, (w) =>
+        w
+          .update(applianceState)
+          .set({ ownAddressClosed: false, updatedAt: this.now() })
+          .where(and(eq(applianceState.id, STATE_ID), isNull(applianceState.claimConsumedAt))),
+      );
+    }
+    if (!this.addressClosed && !row?.closed) return false;
+    this.addressClosed = false;
+    this.changed();
+    this.onReady?.();
+    return true;
+  }
+
+  /** How many active people can sign in only at this address right now (no `app.whombat.com` passkey). */
+  async onlyHereCount(): Promise<number> {
+    const hosts = this.hosts();
+    if (!hosts.length) return 0;
+    const [owner, memberRows, passkeyRows] = await Promise.all([
+      personAccountId(this.services.db),
+      this.services.db
+        .select({ accountId: principals.accountId })
+        .from(principals)
+        .where(
+          and(
+            eq(principals.kind, 'person'),
+            isNotNull(principals.accountId),
+            isNotNull(principals.memberAccess),
+            isNull(principals.memberRemovedAt),
+          ),
+        ),
+      this.services.db
+        .select({ accountId: appliancePasskeys.accountId, rpId: appliancePasskeys.rpId })
+        .from(appliancePasskeys)
+        .where(isNull(appliancePasskeys.removedAt)),
+    ]);
+    const activeAccountIds = new Set<string>();
+    if (owner) activeAccountIds.add(owner);
+    for (const row of memberRows) if (row.accountId) activeAccountIds.add(row.accountId);
+    if (!activeAccountIds.size) return 0;
+    return countOnlyHerePeople({
+      hosts,
+      activeAccountIds,
+      passkeys: passkeyRows,
+      nullRpIsHostedApp: this.options.nullRpIsHostedApp?.() ?? false,
+    });
+  }
+
   /* What the person sees ----------------------------------------------------------------------------------------- */
 
-  /** `ownAddress` of `appliance.status` and `ownAddress.status`: null while the box has none. */
-  summary(): OwnAddressSummary | null {
+  /** `ownAddress` of `appliance.status`, `reach.get` and `ownAddress.status`: null while the box has none. */
+  async summary(): Promise<OwnAddressSummary | null> {
     const host = this.host();
     if (!this.state || !host) return null;
     const served = this.context() ? (this.served.get(host) ?? null) : null;
     const failure = served ? undefined : summaryFailure(this.state.acme);
     const leaving = this.leaving();
+    const onlyHere = await this.onlyHereCount();
     return {
       host,
       url: `https://${host}/`,
@@ -651,6 +802,8 @@ export class OwnAddressService {
             },
           }
         : {}),
+      closed: this.addressClosed,
+      onlyHere,
     };
   }
 
@@ -685,4 +838,15 @@ export class OwnAddressService {
     if (!this.sharedRouteOff || !host || !this.serving()) return null;
     return `https://${host}/c/${this.claimLink.current}`;
   }
+}
+
+const byServices = new WeakMap<object, OwnAddressService>();
+
+/** The runtime's own address, for the root socket. */
+export function setOwnAddressFor(services: object, value: OwnAddressService): void {
+  byServices.set(services, value);
+}
+
+export function ownAddressOf(services: object): OwnAddressService | null {
+  return byServices.get(services) ?? null;
 }

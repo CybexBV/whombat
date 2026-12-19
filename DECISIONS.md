@@ -157,7 +157,7 @@ decision gets a row in the section it belongs to.
 | OS-01…OS-17 | Opening uses bounded admission, v2 direct/TLS resume, encrypted scoped web cache, warm pool and fast resume probes. (`open-speed.md`, `docs/app/decisions/open-speed.md`) |
 | BX-01…BX-10 | **No recovery kit at the claim; the box's screen lets a device in** with six letters and the claim's CPace exchange. (`signin-at-box.md`) |
 | PK-* | **Passkeys** open a Whombat on a new device, verified by the Whombat itself. (`passkeys.md`) |
-| OWA-* | **Own address**: each Whombat's page at its own address, TLS on the box; the name is drawn for it, and nobody sees, chooses or changes it. (`own-address.md`) |
+| OWA-* | **Own address**: each Whombat's page at its own address, TLS on the box; the name is drawn for it, nobody sees, chooses or changes it, and its owner can close it. (`own-address.md`) |
 | ORT-01…ORT-04, ORT-08 | **The open route**: a client reaches a box through the relay by its PeerId, without a ticket, and the box admits it as a visitor at its door. (`open-route.md`) |
 | ORT-05…ORT-07 | Control signs the box's PeerId into its ticket behind a switch; the box takes open streams only while it does; relay first, switch last. (`open-route.md`) |
 | ORT-09, ORT-10 | The box tells its devices where it takes open streams; control's list of an account's boxes carries each box's PeerId. (`open-route.md`) |

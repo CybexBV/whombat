@@ -23,12 +23,13 @@ import { DirectGuard, DOOR_LIMITS } from '../direct/limits';
 import { DirectListener, type DirectMeta } from '../direct/listener';
 import { directWeb } from '../direct/web';
 import { RelayDuplex } from '../session/relay-stream';
-import { OWN_ADDRESS_POLICY, ownAddressDoor, ROBOTS_TXT } from './server';
+import { CLOSED_DOOR_REDIRECT_URL, OWN_ADDRESS_POLICY, ownAddressDoor, ROBOTS_TXT } from './server';
 
 const HOST = 'maple-otter-river.dev.whombat.app';
 /** The host the box is leaving (the fixture certificate names only HOST: clients here don't check the name). */
 const OLD = 'cedar-fox-lake.dev.whombat.app';
 let served = [HOST];
+let doorClosed = false;
 const SRC = '203.0.113.7';
 const pem = readFileSync(join(import.meta.dirname, '__fixtures__', 'own-address-pair.pem'), 'utf8');
 const cert = pem.slice(pem.indexOf('-----BEGIN CERTIFICATE-----'));
@@ -96,6 +97,7 @@ beforeAll(async () => {
     door: ownAddressDoor({
       webHosts: () => served,
       contextFor: (h) => (served.includes(h) ? context : null),
+      closed: () => doorClosed,
     }),
     guard,
   });
@@ -745,5 +747,198 @@ describe('the door’s limits', () => {
     Object.assign(listener, { guard });
     src = SRC;
     expect(blocked).toBe(true);
+  });
+});
+
+describe('when the old address is closed', () => {
+  const atHost = (servername: string) => ({
+    host: '127.0.0.1',
+    port,
+    servername,
+    ca: cert,
+    checkServerIdentity: () => undefined,
+  });
+
+  function h2Req(
+    servername: string,
+    method: string,
+    path: string,
+    authority = servername,
+    extraHeaders: Record<string, string> = {},
+  ): Promise<{ status: number; headers: Record<string, unknown>; body: string }> {
+    return new Promise((resolve, reject) => {
+      const session = h2connect(`https://${servername}`, {
+        createConnection: () => tlsConnect({ ...atHost(servername), ALPNProtocols: ['h2'] }),
+      });
+      session.on('error', reject);
+      const req = session.request({
+        ':method': method,
+        ':path': path,
+        ':authority': authority,
+        ...extraHeaders,
+      });
+      let headers: Record<string, unknown> = {};
+      let body = '';
+      req.on('response', (h) => {
+        headers = h;
+      });
+      req.setEncoding('utf8');
+      req.on('data', (c) => {
+        body += c;
+      });
+      req.on('end', () => {
+        session.close();
+        resolve({ status: Number(headers[':status']), headers, body });
+      });
+      req.on('error', reject);
+      req.end();
+    });
+  }
+
+  function h1Req(
+    servername: string,
+    method: string,
+    path: string,
+    host = servername,
+    extraHeaders: Record<string, string> = {},
+  ): Promise<{ status: number; headers: Record<string, unknown>; body: string }> {
+    return new Promise((resolve, reject) => {
+      const req = httpsRequest(
+        {
+          ...atHost(servername),
+          method,
+          path,
+          headers: { host, ...extraHeaders },
+          ALPNProtocols: ['http/1.1'],
+          agent: false,
+        } as import('node:https').RequestOptions,
+        (res) => {
+          let body = '';
+          res.setEncoding('utf8');
+          res.on('data', (c) => {
+            body += c;
+          });
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }));
+        },
+      );
+      req.on('error', reject);
+      req.end();
+    });
+  }
+
+  function wsUpgradeStatus(
+    servername: string,
+    protocols: string[],
+    origin: string | null,
+    path = '/v1/direct',
+  ): Promise<number | 'open'> {
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(`wss://${servername}${path}`, protocols, {
+        createConnection: () => tlsConnect({ ...atHost(servername), ALPNProtocols: ['http/1.1'] }),
+        ...(origin ? { origin } : {}),
+      } as WebSocket.ClientOptions);
+      ws.once('open', () => {
+        ws.close();
+        resolve('open');
+      });
+      ws.once('unexpected-response', (_req, res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      });
+      ws.once('error', (err) => {
+        if (!String(err).includes('Unexpected server response')) reject(err);
+      });
+    });
+  }
+
+  it('redirects GET and HEAD on both current and leaving hosts to app.whombat.com, refuses other methods and /v1/direct', async () => {
+    served = [HOST, OLD];
+    doorClosed = true;
+    try {
+      for (const host of [HOST, OLD]) {
+        for (const run of [h2Req, h1Req]) {
+          for (const path of ['/', '/c/abcdef', '/robots.txt', '/.well-known/assetlinks.json']) {
+            for (const method of ['GET', 'HEAD']) {
+              const res = await run(host, method, path);
+              expect(res.status).toBe(302);
+              expect(res.headers.location).toBe(CLOSED_DOOR_REDIRECT_URL);
+              expect(res.headers['cache-control']).toBe('no-store, max-age=0');
+              expect(res.body).toBe('');
+            }
+          }
+          const post = await run(host, 'POST', '/');
+          expect(post.status).toBe(405);
+          expect(post.headers.allow).toBe('GET, HEAD');
+
+          for (const method of ['GET', 'HEAD', 'OPTIONS', 'POST']) {
+            const direct = await run(host, method, '/v1/direct', host, { origin: `https://${host}` });
+            expect(direct.status).toBe(403);
+            expect(direct.headers['access-control-allow-origin']).toBeUndefined();
+          }
+          expect((await run(host, 'GET', '/', 'other-host.dev.whombat.app')).status).toBe(421);
+        }
+      }
+    } finally {
+      doorClosed = false;
+      served = [HOST];
+    }
+  });
+
+  it('refuses WebSocket upgrades at both hosts, keeps open streams working, and restores immediately on reopen', async () => {
+    served = [HOST, OLD];
+    doorClosed = true;
+    const seenBefore = metas.length;
+    try {
+      for (const host of [HOST, OLD]) {
+        expect(await wsUpgradeStatus(host, [DIRECT_SUBPROTOCOL], `https://${host}`)).toBe(403);
+        expect(
+          await wsUpgradeStatus(host, [DIRECT_SUBPROTOCOL_V2_INTERACTIVE], 'https://app.whombat.test'),
+        ).toBe(403);
+        expect(await wsUpgradeStatus(host, [DIRECT_SUBPROTOCOL], null)).toBe(403);
+        expect(await wsUpgradeStatus(host, [DIRECT_SUBPROTOCOL], `https://${host}`, '/other')).toBe(403);
+      }
+      expect(metas.length).toBe(seenBefore);
+
+      // Open streams (`acceptOpen`, the open route) are unaffected while the old address is closed.
+      const closers: (() => void)[] = [];
+      const refused: string[] = [];
+      const end = () => {
+        for (const fn of closers.splice(0)) fn();
+      };
+      const stream: ByteStream = {
+        read: () => new Promise(() => {}),
+        write: () => true,
+        drained: async () => {},
+        close: async () => end(),
+        abort: () => end(),
+      };
+      const open: RelayOpenStream = {
+        class: 'interactive',
+        src: '198.51.100.42',
+        origin: 'https://app.whombat.test',
+        refuse: (why) => {
+          refused.push(why);
+          end();
+        },
+        onClose: (fn) => closers.push(fn),
+      };
+      listener.acceptOpen(stream, open);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(refused).toEqual([]);
+      expect(metas.length).toBe(seenBefore + 1);
+      expect(metas.at(-1)).toMatchObject({ door: 'open', origin: 'https://app.whombat.test' });
+      end();
+
+      // Reopening restores the page, /v1/direct, and WebSockets at once.
+      doorClosed = false;
+      expect((await h1Req(HOST, 'GET', '/')).status).toBe(200);
+      expect((await h1Req(HOST, 'GET', '/v1/direct')).status).toBe(200);
+      expect(await wsUpgradeStatus(HOST, [DIRECT_SUBPROTOCOL_V2_INTERACTIVE], `https://${HOST}`)).toBe(
+        'open',
+      );
+    } finally {
+      doorClosed = false;
+      served = [HOST];
+    }
   });
 });

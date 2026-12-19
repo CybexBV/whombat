@@ -84,9 +84,7 @@ certificate beside the current host's, makes new box passkeys only at the curren
 comes the host stops and the box passkeys made for it are removed). The manager makes one address change at a time and
 takes control's current host whenever it differs from its own, and its move carries `move`, so it never undoes an
 earlier rename. The box's own `ownAddress.check` calls every name unavailable and `ownAddress.rename` refuses
-(`label_reserved`), so an older app that still offers Change says the name isn't available and changes nothing. Screens,
-device links (`o=`), the claim link and the HTTPS addresses name the current host only. A session below session minor 6 gets no address whose host isn't the older three-word
-`box.`/`dev.` shape (`own-address/older-apps.ts`).
+(`label_reserved`), so an older app that still offers Change says the name isn't available and changes nothing. Screens, device links (`o=`), the claim link and the HTTPS addresses name the current host only while `serving()` is true (ready, Open from anywhere on, and the address not closed). Owners can close or reopen the address with `ownAddress.closed.set` (`appliance_state.own_address_closed`, session minor 144, logged like `ownAddress.reach.set`; an unclaimed box opens its address again so its claim link stays usable), and `OwnAddressSummary` carries `closed` and `onlyHere` (how many active people, owner and members, have a passkey only for the address — a box passkey of its hosts or a `whombat.app` personal passkey — and none for `app.whombat.com`). While closed, the box keeps `web` (while Open from anywhere is on) and `acme` in its door declaration so certificates still renew and the watch stays on; the door listener answers GET and HEAD requests at its hosts (current and leaving) with a 302 `no-store` redirect to `https://app.whombat.com/`, refuses other HTTP methods (405), and refuses `/v1/direct` and WebSocket upgrades (403); `serving()` is false; and joins with box passkeys or `whombat.app` personal passkeys are refused while `app.whombat.com` passkeys keep working. A session below session minor 6 gets no address whose host isn't the older three-word `box.`/`dev.` shape, and one below minor 144 gets no `closed` or `onlyHere` (`own-address/older-apps.ts`).
 The runtime polls the manager (`own-address/state.ts`; every second right after Link moves, so the address a
 person who just linked the box waits for is served soon), records each certificate before it serves it, keeps what the watch
 calls foreign and raises the notices. The relay's door hands the box raw TLS streams over the relay client
@@ -105,7 +103,7 @@ a full set with the person's own passkeys (below; never a member's). The certifi
 
 **Open route** ([open-route.md](../decisions/open-route.md)): a client reaches the box through the relay by its PeerId,
 without a ticket. The relay client declares `open` in its control hello only while its ticket's `pid` is the box's own
-PeerId and the owner's Open from anywhere is on (`OwnAddressService.takesOpen`); when either stops it says hello
+PeerId and the owner's Open from anywhere is on (`OwnAddressService.takesOpen`, unaffected by closing the old address); when either stops it says hello
 anew without it, refuses new open streams at once and ends those it holds 2.5 s later unless it takes them again by
 then (`OPEN_STREAMS_END_AFTER_MS`), so the answer to an owner who turned it off over one still goes out. An open stream arrives as an `incoming` or a standby `ready` with
 `open`, the visitor's address (`src`) and the page's origin as the relay checked it (none for a native app). It takes a
