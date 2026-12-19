@@ -9,7 +9,9 @@
  * - A held light: the Ceiling's switch sends nothing and Home's review opens with the other choice's end, the proposed
  *   one, Cancel and Turn off, under the power mark. Turn off sends it once and the switch follows the light.
  * - A held blind: the Garden blind's slider and its Stop open the same review, under the blind's mark and Stop's square.
- *   Cancel and Escape leave the other choice, say so under the value and give focus back; Change moves the blind.
+ *   The slider's review names the exact position asked for, as the blind's own slider says it (0 open, 100 closed);
+ *   Stop's names none. Cancel and Escape leave the other choice, say so under the value and give focus back; Change
+ *   moves the blind, and its slider then says what the review named.
  * - Home's clock isn't set: the living room says so above the room, and its ends and a held review's read as the time
  *   left, never a time of day. What happened (the wall switch in Right now, Recent activity, Activity) keeps its source
  *   and result but no time of day or date, and Right now offers Turn off and Resume but not Extend, which Home refuses
@@ -20,14 +22,14 @@
  * (`state=paused`), which it shares: sizes, places, type and surfaces, as homeRoom.spec.ts compares the room. Each state
  * also checks Home's words and ends, exactly the right controls, 44px targets (48 on a phone) and that nothing is cut
  * off or sticks out. At 320 with text at 200 % the review is also saved at its top, as it opens, beside the view
- * scrolled to its buttons. There are no baselines: with `HOME_HELD_SHOTS=<folder>` each state is saved there as a
- * picture.
+ * scrolled to its buttons, and so is the blind's, whose title with its position is the longest. There are no baselines:
+ * with `HOME_HELD_SHOTS=<folder>` each state is saved there as a picture.
  */
 import { existsSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Locator, Page, TestInfo } from '@playwright/test';
-import { homeBoxWords } from '@whombat/client/home-box';
+import { homeBlindText, homeBoxWords } from '@whombat/client/home-box';
 import { homeRoomWords } from '@whombat/client/home-box-app';
 import { REPO_ROOT } from '@whombat/visual-tools';
 import { expect, settle, THEMES, type Theme, test } from './support/harness';
@@ -50,6 +52,8 @@ const w = homeRoomWords('en');
 const W = homeBoxWords('en');
 /** An end as Home's review says it while Home's clock isn't set: “In 14 minutes”. */
 const fromNow = (minutes: number) => w.end.fromNow.replace('{left}', w.end.left(minutes, { count: minutes }));
+/** A blind's position as its own slider says it (0 open, 100 closed): what a held blind's review must name. */
+const position = (value: number) => homeBlindText(value, { locale: 'en' });
 
 // The fixture keys of apps/web/src/app/homeBoxAppFixtures.ts.
 const HELD = { 'whombat:fixture-home-held': 'another' };
@@ -248,10 +252,10 @@ const markOf = (dialog: Locator, mark: Mark) =>
   dialog.locator(`div:has(+ h2) > :first-child svg.lucide-${mark}`);
 
 /**
- * Home's review as the person sees it: under the control's own mark, named after the change, Home's held words, the
- * other choice's end and the proposed one, the hint, and only Close, Cancel and the change's own button, which isn't
- * busy. Everything shows at once inside the screen without being cut off, every button is a touch target, and focus
- * starts on its title.
+ * Home's review as the person sees it: under the control's own mark, named after the change exactly (with the setting a
+ * slider asks for, none after a switch or Stop), Home's held words, the other choice's end and the proposed one, the
+ * hint, and only Close, Cancel and the change's own button, which isn't busy. Everything shows at once inside the
+ * screen without being cut off, every button is a touch target, and focus starts on its title.
  */
 async function expectReview(
   page: Page,
@@ -265,6 +269,7 @@ async function expectReview(
   await page.mouse.move(0, 0);
   await settle(page);
   await expect(dialog.getByRole('heading', { name: review.title })).toBeFocused();
+  await expect(dialog.locator('h2')).toHaveText(review.title);
   await expect(dialog.locator('h2 + p')).toHaveText(w.review.held);
   await expect(dialog.locator('dt')).toHaveText([w.review.resumes, w.review.after]);
   await expect(dialog.locator('dd')).toHaveText([...review.ends]);
@@ -399,7 +404,7 @@ for (const theme of THEMES) {
       const before = await slider.getAttribute('aria-valuenow');
       const asked = String(Math.min(100, Number(before) + 10));
       const review = {
-        title: `${w.act.change} · Garden blind`,
+        title: `${w.act.change} · Garden blind · ${position(Number(asked))}`,
         action: w.act.change,
         ends: [OTHER_END, PROPOSED_END] as const,
         hint: PROPOSED_END,
@@ -439,8 +444,10 @@ for (const theme of THEMES) {
       dialog = await expectReview(page, review, width);
       await dialog.getByRole('button', { name: w.act.change, exact: true }).click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
-      // Sent once: the blind moves there in steps and the slider follows what it reports.
+      // Sent once: the blind moves there in steps and the slider follows what it reports, then says what the review
+      // named: the same position, the same way round.
       await expect(slider).toHaveAttribute('aria-valuenow', asked, { timeout: 15_000 });
+      await expect(slider).toHaveAttribute('aria-valuetext', position(Number(asked)));
       await expect(row.getByText(W.control.held)).toHaveCount(0);
       await settle(page);
       await shot(page, testInfo, `held-blind-confirmed-${at}`, true);
@@ -528,12 +535,13 @@ for (const theme of THEMES) {
       const slider = rest.getByRole('slider');
       await slider.scrollIntoViewIfNeeded();
       const before = await slider.getAttribute('aria-valuenow');
+      const asked = String(Math.min(100, Number(before) + 10));
       await slider.focus();
       await page.keyboard.press('PageUp');
       const dialog = await expectReview(
         page,
         {
-          title: `${w.act.change} · Front blind`,
+          title: `${w.act.change} · Front blind · ${position(Number(asked))}`,
           action: w.act.change,
           ends: [fromNow(14), fromNow(30)],
           hint: w.end.left(30, { count: 30 }),
@@ -546,9 +554,8 @@ for (const theme of THEMES) {
       await shot(page, testInfo, `clock-held-review-${at}`);
       await dialog.getByRole('button', { name: w.act.change, exact: true }).click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
-      await expect(slider).toHaveAttribute('aria-valuenow', String(Math.min(100, Number(before) + 10)), {
-        timeout: 15_000,
-      });
+      await expect(slider).toHaveAttribute('aria-valuenow', asked, { timeout: 15_000 });
+      await expect(slider).toHaveAttribute('aria-valuetext', position(Number(asked)));
 
       // Activity: one list newest first, under no day or date, and no row with a time of day.
       await page.locator('[data-room-page] nav').getByRole('button', { name: w.nav.activity }).click();
@@ -569,6 +576,14 @@ for (const theme of THEMES) {
   }
 }
 
+/** What in the open review reaches past the screen's right side. */
+const widerThanScreen = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('[role="dialog"], [role="dialog"] *')]
+      .filter((el) => !el.closest('svg') && el.getBoundingClientRect().right > window.innerWidth + 0.5)
+      .map((el) => `${el.tagName.toLowerCase()} “${(el.textContent ?? '').trim().slice(0, 40)}”`),
+  );
+
 test('a held review at 320px with text at 200 %: nothing wider than the screen, every control in reach', async ({
   page,
 }, testInfo) => {
@@ -579,12 +594,7 @@ test('a held review at 320px with text at 200 %: nothing wider than the screen, 
   const dialog = page.getByRole('dialog', { name: `${w.act.turnOff} · Ceiling` });
   await expect(dialog).toBeVisible();
   await settle(page);
-  const wide = await page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>('[role="dialog"], [role="dialog"] *')]
-      .filter((el) => !el.closest('svg') && el.getBoundingClientRect().right > window.innerWidth + 0.5)
-      .map((el) => `${el.tagName.toLowerCase()} “${(el.textContent ?? '').trim().slice(0, 40)}”`),
-  );
-  expect(wide, 'nothing wider than the screen').toEqual([]);
+  expect(await widerThanScreen(page), 'nothing wider than the screen').toEqual([]);
   // Taller than the screen, the review scrolls inside itself, so its ends and both buttons stay in reach.
   const scrolls = await dialog.evaluate((el) => {
     const y = getComputedStyle(el).overflowY;
@@ -605,4 +615,31 @@ test('a held review at 320px with text at 200 %: nothing wider than the screen, 
   }
   expect(await smallTargets(dialog, 48), 'touch targets').toEqual([]);
   await shot(page, testInfo, 'held-light-review-320-large-text');
+
+  // The blind's review has the longest title, with the position it asks for: it wraps inside the screen, whole.
+  await dialog.getByRole('button', { name: w.act.cancel, exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const slider = page.locator('[data-home-row="kitchen-blind"]').getByRole('slider');
+  const asked = Math.min(100, Number(await slider.getAttribute('aria-valuenow')) + 10);
+  const title = `${w.act.change} · Garden blind · ${position(asked)}`;
+  await slider.focus();
+  await page.keyboard.press('PageUp');
+  const blind = page.getByRole('dialog', { name: title });
+  await expect(blind).toBeVisible();
+  await settle(page);
+  expect(await widerThanScreen(page), 'nothing wider than the screen').toEqual([]);
+  await blind.evaluate((el) => el.scrollTo(0, 0));
+  await settle(page, 100);
+  await expect(markOf(blind, 'blinds')).toBeInViewport();
+  await expect(blind.locator('h2')).toHaveText(title);
+  await expect(blind.locator('h2')).toBeInViewport();
+  expect(await clipped(page, '[role="dialog"] h2'), 'the whole title shows').toEqual([]);
+  await shot(page, testInfo, 'held-blind-review-320-large-text-top');
+  for (const name of [w.act.cancel, w.act.change]) {
+    const button = blind.getByRole('button', { name, exact: true });
+    await button.scrollIntoViewIfNeeded();
+    await expect(button).toBeInViewport();
+  }
+  expect(await smallTargets(blind, 48), 'touch targets').toEqual([]);
+  await shot(page, testInfo, 'held-blind-review-320-large-text');
 });

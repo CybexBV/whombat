@@ -171,7 +171,7 @@ describe('a held control', () => {
       choice: { kind: 'set', intent: { action: 'position', value: 80 } },
     });
     expect(asked).not.toBe(calls('control')[0]?.input.request);
-    expect(hook.result.current.held.view?.title).toBe('Change · Garden blind');
+    expect(hook.result.current.held.view?.title).toBe('Change · Garden blind · 80 % closed');
 
     let outcomes: string[] = [];
     await act(async () => {

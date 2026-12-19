@@ -1,7 +1,8 @@
 /**
  * Home's review of a held control on the phone (Home API 2.46): its mark is the control's own, a switch's power, the
- * blind's mark for its position and Stop's square, as the web's. The review itself is invented; its words come from
- * the shared tree, and how it is asked and sent is the client's (`heldReviewReact`).
+ * blind's mark for its position and Stop's square, as the web's, and its title names the exact setting, which a screen
+ * reader also hears on Confirm. The review itself is invented; its words come from the shared tree, and how it is asked
+ * and sent is the client's (`heldReviewReact`).
  */
 import type { HeldReviewView } from '@whombat/client/home-box-app';
 import { describe, expect, it, vi } from 'vitest';
@@ -30,7 +31,7 @@ vi.mock('@whombat/client/home-box-app/react', async (importOriginal) => ({
 }));
 
 const VIEW: HeldReviewView = {
-  title: 'Change · Garden blind',
+  title: 'Change · Garden blind · 80 % closed',
   sub: 'Another choice stands.',
   current: '22:15',
   proposed: '22:31',
@@ -59,6 +60,16 @@ describe('Home’s review of a held control, on the phone', () => {
       await screen.rerender(<HomeHeldReviewHere here={{ app: null } as unknown as HomeBoxHere} />);
       expect(marks(), action).toEqual([mark]);
     }
+    await screen.unmount();
+  });
+
+  it('names the exact setting in its title, and Confirm keeps its own word but says the whole change', async () => {
+    held.view = VIEW;
+    const screen = await renderOnPhone(<HomeHeldReviewHere here={{ app: null } as unknown as HomeBoxHere} />);
+    expect(screen.texts()).toContain(VIEW.title);
+    expect(screen.texts()).toContain(VIEW.confirm);
+    const confirm = screen.buttons().filter((b) => b.label === VIEW.title);
+    expect(confirm.map((b) => b.disabled)).toEqual([false]);
     await screen.unmount();
   });
 });

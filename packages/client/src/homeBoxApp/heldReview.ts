@@ -6,7 +6,9 @@
  * Confirm. Only Confirm sends (`targets.choose`), once; Cancel leaves the other choice as it is.
  *
  * Pure, so the web and the phone say the same. Every time is Home's: the `held` answer carries Home's time and whether
- * its clock is set, and the time since it arrived is measured on this device only as time passed.
+ * its clock is set, and the time since it arrived is measured on this device only as time passed. A setting a person
+ * picks (a blind's position, a brightness, a temperature) is named in the review exactly as Home reviewed it, so the
+ * person confirms the very change; never one worked out from a reading on this device.
  */
 import {
   type HeldError,
@@ -16,8 +18,14 @@ import {
   type TargetRequest,
   TargetReview,
 } from '@whombat/home-api/v2';
+import { formatHomeNumber } from '../homeBox/format';
 import type { HomeViewOptions } from '../homeBox/when';
+import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
+import { HOME_GROUP_ACTIONS_WORDS } from '../i18n/messages/homeGroupActions';
+import { clientTree } from '../i18n/tree';
 import { homeRoomWords, type RoomEndContext, type RoomReviewView, roomEndAt, roomEndLine } from './roomPilot';
+import { sameTargetRequest } from './targetReview';
+import { fillWords } from './words';
 
 /** A `held` answer to one of this app's controls, and when it arrived on this device's own clock. */
 export interface HeldControl {
@@ -25,7 +33,11 @@ export interface HeldControl {
   receivedAt: number;
 }
 
-/** A held control's review in words, with what the control does, so the review's mark is the control's own. */
+/**
+ * A held control's review in words, with what the control does, so the review's mark is the control's own. Its title
+ * names the change: `Turn off · Ceiling`, `Stop · Garden blind`, and for a setting the setting itself,
+ * `Change · Garden blind · 80 % closed`.
+ */
 export interface HeldReviewView extends RoomReviewView {
   /** The held change's action: a blind's `position` or `stop`, a switch's `power`. */
   action: TargetIntent['action'];
@@ -47,21 +59,11 @@ export function heldReviewAsk(control: HeldControl, request: string): TargetRequ
 export function heldReviewAnswer(asked: TargetRequest, answer: unknown): HeldReviewed | null {
   const parsed = TargetReview.safeParse(answer);
   if (!parsed.success || parsed.data.status !== 'review') return null;
-  const got = parsed.data.request;
-  const want = asked.choice;
-  const choice = got.choice;
   const same =
-    got.target === asked.target &&
-    got.revision === asked.revision &&
-    got.request === asked.request &&
-    got.proposal === undefined &&
     asked.proposal === undefined &&
-    want.kind === 'set' &&
-    want.seconds === undefined &&
-    choice.kind === 'set' &&
-    choice.seconds === undefined &&
-    choice.intent.action === want.intent.action &&
-    choice.intent.value === want.intent.value;
+    asked.choice.kind === 'set' &&
+    asked.choice.seconds === undefined &&
+    sameTargetRequest(asked, parsed.data.request);
   return same ? parsed.data : null;
 }
 
@@ -85,6 +87,50 @@ function actionWord(control: HeldControl, w: RoomEndContext['w']): string {
   if (intent.action === 'power') return intent.value ? w.act.turnOn : w.act.turnOff;
   if (intent.action === 'stop') return w.act.stop;
   return w.act.change;
+}
+
+/** The decimals of a number as JavaScript writes it shortest: two for `21.25`, eight for `1.5e-7`, none for `80`. */
+function decimalsOf(value: number): number {
+  const [digits = '', exponent = '0'] = String(Math.abs(value)).split('e');
+  return Math.max(0, (digits.split('.')[1] ?? '').length - Number(exponent));
+}
+
+/**
+ * A number exactly as Home reviewed it, in the language's own way (`80`, `80.5`, Dutch `21,25`): every decimal it has
+ * and at least `least`, never rounded, so two settings never read alike. Some engines format at most 20 decimals; a
+ * number with more reads as JavaScript writes it, which is still exact.
+ */
+function exactNumber(value: number, locale: string | null | undefined, least = 0): string {
+  const decimals = Math.max(least, decimalsOf(value));
+  return decimals <= 20 ? formatHomeNumber(value, decimals, locale) : String(value);
+}
+
+/**
+ * The setting a held change asks for, as Home's controls say it: a blind's position as how far it closes (Home counts
+ * 0 open and 100 closed, as the blind's own slider), `Brightness 60 %`, `Speed 40 %`, `Temperature 21.5 °C` and
+ * `Charging current 16 A`. Null for a switch and a Stop, whose own word says it all.
+ */
+function settingWords(intent: TargetIntent, locale: string | null | undefined): string | null {
+  const set = clientTree(locale, HOME_GROUP_ACTIONS_WORDS).set;
+  switch (intent.action) {
+    case 'power':
+    case 'stop':
+      return null;
+    case 'position': {
+      const w = clientTree(locale, HOME_BOX_WORDS);
+      if (intent.value === 0) return w.readings.open;
+      if (intent.value === 100) return w.readings.closed;
+      return fillWords(w.room.positionClosed, { percent: `${exactNumber(intent.value, locale)} %` });
+    }
+    case 'brightness':
+    case 'speed':
+      return fillWords(set[intent.action], { value: `${exactNumber(intent.value, locale)} %` });
+    case 'setpoint':
+      // As the thermostat's own control writes it: at least one decimal, `21.0 °C`.
+      return fillWords(set.setpoint, { value: `${exactNumber(intent.value, locale, 1)} °C` });
+    case 'current':
+      return fillWords(set.current, { value: `${exactNumber(intent.value, locale)} A` });
+  }
 }
 
 /**
@@ -126,8 +172,10 @@ export function heldReviewView(
       : proposed.kind === 'session'
         ? other.session
         : other.later;
+  // The setting Home reviewed, which is the one the person chose: checked above.
+  const setting = settingWords(choice.intent, o.locale);
   return {
-    title: `${action} · ${held.name}`,
+    title: setting === null ? `${action} · ${held.name}` : `${action} · ${held.name} · ${setting}`,
     sub: w.review.held,
     current: endWord(review.current, w.review.noPause),
     proposed: endWord(proposed, w.review.now),
