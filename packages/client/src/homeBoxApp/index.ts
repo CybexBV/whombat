@@ -81,6 +81,7 @@ export * from './api';
 export * from './appSensors';
 export * from './assistance';
 export * from './assistanceJourney';
+export * from './assistantHost';
 export { HOME_KIT_MAX_BYTES } from './backupKit';
 export * from './cameraLive';
 export * from './cameras';

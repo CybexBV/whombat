@@ -7,6 +7,7 @@ import { HOME_WORKSHOP_HELPERS_WORDS } from '../../homeBoxApp/workshopHelpersWor
 import { HOME_WORKSHOP_WORDS } from '../../homeBoxApp/workshopWords';
 import { ACCOUNT_PAGE_WORDS } from './accountPage';
 import { ALL_WHOMBATS_WORDS } from './allWhombats';
+import { ASSISTANT_HOST_WORDS } from './assistantHost';
 import { BACKUP_CARDS_WORDS } from './backupCards';
 import { BACKUP_LOOK_WORDS } from './backupLook';
 import { BACKUP_OFFSITE_WORDS } from './backupOffsite';
@@ -93,6 +94,7 @@ import { VAULT_ROW_WORDS } from './vaultRow';
 import { WHATS_NEW_APPS_WORDS } from './whatsNewApps';
 
 const AREAS = [
+  ASSISTANT_HOST_WORDS,
   DESK_WORDS,
   DESK_SCREENS_WORDS,
   THIS_WHOMBAT_WORDS,
