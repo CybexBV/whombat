@@ -6,7 +6,8 @@
  * Control handover where the app has a rehearsal (`HouseholdSettings.tsx`), for its owner the
  * Control switch that pauses all control at once and the switch for its own Link, its updates (the owner chooses
  * Production or Beta; an admin reads which), for owners and admins where Migrate from Home Assistant stands
- * (`moveOutside.tsx`), People (who may come in, and how), from Home API 2.8 the person's own phone
+ * (`moveOutside.tsx`), People (who may come in, and how), for owners and admins their assistant for the home
+ * (`AssistantPage.tsx`), from Home API 2.8 the person's own phone
  * messages (this phone, their phones and browsers, what they hear about), for the owner of a Home box at Home API 2.7
  * remote help (Whombat support let in for a while, once its own Link is on), from 2.8 voice assistants, this Home box (its version and its key,
  * the whole key a tap away), the person's role here and, in the Home app, the app's own version and What’s new.
@@ -41,6 +42,7 @@ import { useTheme } from '../theme/theme';
 import { Users } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
 import { HomeAppSensorsPart, homeAppSensorsPartShown } from './AppSensorsPart';
+import { HomeAssistantSettingsCard } from './AssistantPage';
 import { BackupsPart } from './BackupsPart';
 import { HomeCameraAccessPart } from './CameraAccessPart';
 import { HomeConnectionLine } from './ConnectionLine';
@@ -139,6 +141,8 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
           onPress={() => navigation.navigate('HomeBoxPeople', { box: here.box, back: w.title })}
         />
       </Card>
+      {/* The person's assistant for this home: which of their Whombats answers, set up in the browser. */}
+      <HomeAssistantSettingsCard back={w.title} />
       {/* Phone messages are everyone's own, from 2.8: this phone, their phones and browsers, what they hear about. */}
       {here.state.phase === 'open' && homeNotifySpoken(here.state.api) ? (
         <HomeNotifyPart here={here} />

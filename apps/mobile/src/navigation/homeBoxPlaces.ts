@@ -2,7 +2,7 @@
  * A home's own pages by their address on the hosted app (`/homebox/<key>/…`, the web's Home routes), read for the
  * Whombat Home app (docs/decisions/product-apps.md). Each saved, shared or bookmarked address opens the same page: the
  * app's own screen where it has one (a dashboard and its page, a room, a device, an automation, an alert, Settings,
- * People, the move from Home Assistant), and otherwise the page on the hosted app (`web`): the wall screen, which keeps
+ * People, the home's assistant, the move from Home Assistant), and otherwise the page on the hosted app (`web`): the wall screen, which keeps
  * its restricted view only there, Discover, and pages newer than this app.
  *
  * An address only names a page. What it carries is read as words the page already knows (a dashboard's page, a family,
@@ -41,6 +41,8 @@ export type HomeBoxPlace =
   | { at: 'tab'; tab: HomeBoxTab }
   | { at: 'handover' }
   | { at: 'alert'; ref: string }
+  /** The person's assistant for the home; `setup` only right after claiming it, never from an address. */
+  | { at: 'assistant'; setup?: true }
   | { at: 'workflows'; kind?: (typeof FAMILIES)[number] }
   | { at: 'help'; start: 'help' | 'routine' | 'manual' }
   | { at: 'migrate'; step?: (typeof MOVE_STEPS)[number]; status?: true; manual?: true }
@@ -106,6 +108,7 @@ function placeOf(parts: readonly string[], query: URLSearchParams): HomeBoxPlace
       if ((HOME_BOX_TABS as readonly string[]).includes(first ?? ''))
         return { at: 'tab', tab: first as HomeBoxTab };
       if (first === 'dashboards') return { at: 'dashboards' };
+      if (first === 'assistant') return { at: 'assistant' };
       if (first === 'migrate') {
         const step = searchWord(query, 'step', MOVE_STEPS);
         return {
@@ -209,6 +212,8 @@ export function homeBoxPlacePath(place: HomeBoxPlace | null): string {
       return '/settings/handover';
     case 'alert':
       return `/alerts/${id(place.ref)}`;
+    case 'assistant':
+      return '/assistant';
     case 'workflows':
       return `/workflows${query([['kind', place.kind]])}`;
     case 'help':

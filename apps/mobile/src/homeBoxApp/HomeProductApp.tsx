@@ -457,7 +457,8 @@ export function HomeProductApp() {
           key={view.target.device}
           target={view.target}
           defaultName={signedIn ? (cloud.account.name ?? '') : ''}
-          onOpen={(box) => open({ screen: 'box', box })}
+          // A newly claimed home opens at its assistant, the optional last step of setting it up.
+          onOpen={(box) => open({ screen: 'box', box, page: { at: 'assistant', setup: true } })}
           onBack={() => setView(toWelcome)}
         />
       );

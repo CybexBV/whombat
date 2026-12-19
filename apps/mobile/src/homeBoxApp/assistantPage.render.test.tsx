@@ -1,0 +1,321 @@
+/**
+ * A home's assistant on the phone: the Whombats its passkey list names show as not connected here, Connect hands over
+ * to the website after the person read what happens there, and an owner's choice is the Home box's (Home API 2.47), so
+ * what they pick on the website shows here with what it may do. On an older Home box the phone keeps its own word only.
+ * Opened right after claiming, Skip goes to the home; Settings has the way in for those Home lets ask.
+ */
+import {
+  homeAppApi,
+  homeAssistantPageWords,
+  homeBoxName,
+  homeBoxStatus,
+  homeConnectionView,
+  homePowers,
+  homeSessionApi,
+  memoryHomeAgentLinkStore,
+  memoryOwnHomeBoxStore,
+} from '@whombat/client/home-box-app';
+import { createFakeHomeApp, type FakeHomePerson } from '@whombat/client/home-box-app/fake';
+import { homeAgentLinkWords } from '@whombat/client/home-box-app/react';
+import type { PersonalPasskeyList } from '@whombat/protocol/session';
+import { createElement, type ReactNode } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderOnPhone } from '../test/render';
+import { HomeAssistantSettingsCard, HomeBoxAssistantPage } from './AssistantPage';
+import { type HomeDevice, HomeDeviceContext } from './device';
+import { type HomeBoxHere, HomeBoxHereProvider } from './here';
+import { HomeWebHostProvider } from './questionHost';
+import type { HomeWebOpener } from './questionHostWeb';
+import { memoryHomeIdentityStore } from './stores';
+
+const links = vi.hoisted(() => ({ current: null as unknown }));
+vi.mock('./agentLinks', async (original) => {
+  const real = await original<typeof import('./agentLinks')>();
+  return { ...real, phoneHomeAgentLinks: () => links.current };
+});
+const nav = vi.hoisted(() => ({ navigate: vi.fn(), goBack: vi.fn(), canGoBack: () => true }));
+vi.mock('../navigation/appNavigation', () => ({ useAppNavigation: () => nav }));
+vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
+vi.mock('../ui/sheet', async () => {
+  const { ScrollView } = await import('react-native');
+  return {
+    Sheet: ({ visible, children }: { visible: boolean; children?: ReactNode }) => (visible ? children : null),
+    SheetScrollView: ScrollView,
+    useAfterSheet: () => ({ later: (fn: () => void) => fn(), onDismissed: () => {} }),
+  };
+});
+// The pages' frame (back bar and scrolling) is every settings page's; drawn here as its title, lead and parts alone.
+vi.mock('../settings/SettingsPageFrame', async () => {
+  const { Text, View } = await import('react-native');
+  return {
+    SettingsPage: ({ title, lead, children }: { title: string; lead?: string; children: ReactNode }) =>
+      createElement(
+        View,
+        null,
+        createElement(Text, null, title),
+        lead ? createElement(Text, null, lead) : null,
+        children,
+      ),
+  };
+});
+// The cards' parts draw icons and dots a test doesn't load; plain stand-ins with the same words and actions.
+vi.mock('../managed/ui', async () => {
+  const { Pressable, Text, View } = await import('react-native');
+  return {
+    ErrorLine: ({ text }: { text?: string | null }) => (text ? createElement(Text, null, text) : null),
+    Card: ({ label, children }: { label?: string; children: ReactNode }) =>
+      createElement(View, null, label ? createElement(Text, null, label) : null, children),
+    Row: ({ title, body, action }: { title: string; body?: string | null; action?: ReactNode }) =>
+      createElement(
+        View,
+        null,
+        createElement(Text, null, title),
+        body ? createElement(Text, null, body) : null,
+        action ?? null,
+      ),
+    LinkRow: ({
+      title,
+      body,
+      label,
+      onPress,
+    }: {
+      title: string;
+      body: string;
+      label: string;
+      onPress: () => void;
+    }) =>
+      createElement(
+        Pressable,
+        { accessibilityRole: 'button', accessibilityLabel: label, onPress },
+        createElement(Text, null, title),
+        createElement(Text, null, body),
+      ),
+  };
+});
+
+const w = homeAgentLinkWords('en');
+const p = homeAssistantPageWords('en');
+const OFFICE = `12D3KooW${'Desk'.repeat(11)}`;
+const PIN = {
+  device: 'dev_office',
+  appliance: OFFICE,
+  account: 'acc_mara',
+  assistant: 'prn_dusty',
+  name: 'Office',
+  assistantName: 'Dusty',
+};
+
+function homeFor(as: FakeHomePerson, minor?: number) {
+  const fake = createFakeHomeApp({ as, ...(minor !== undefined && { minor }) });
+  const entry = fake.entry();
+  const state = fake.connection.state();
+  const name = homeBoxName(entry);
+  const app = homeAppApi(() => fake.session);
+  const here: HomeBoxHere = {
+    box: fake.box,
+    entry,
+    name,
+    connection: fake.connection,
+    state,
+    view: homeConnectionView(state, { home: name, hadOpen: true, ways: 1, app: 'phone' }, 'en'),
+    app,
+    api: homeSessionApi({
+      app,
+      status: () => homeBoxStatus(entry, fake.connection.state(), { openedAt: null }),
+    }),
+    role: as,
+    powers: homePowers(as),
+    forget: () => {},
+  };
+  const call = fake.session.call as (
+    name: string,
+    input: unknown,
+  ) => Promise<{ revision: string | null; choice: Record<string, unknown> }>;
+  return {
+    here,
+    /** What this phone keeps for the person. */
+    onPhone: () =>
+      (links.current as ReturnType<typeof memoryHomeAgentLinkStore>).get({
+        home: fake.box,
+        person: state.phase === 'open' ? state.you.person : '',
+      }),
+    /** What the Home box keeps for the person now. */
+    held: async () => (await call('assistant.choice', { action: 'read' })).choice,
+    /** The person's choice, written on another of their devices over what the Home box holds. */
+    setElsewhere: async (choice: unknown) => {
+      const { revision } = await call('assistant.choice', { action: 'read' });
+      return call('assistant.choice', { action: 'set', revision, choice });
+    },
+  };
+}
+
+function device(box: string): HomeDevice {
+  const list = {
+    record: { appliances: [OFFICE, box], credentialId: 'cred', revision: 1 },
+    places: [],
+    homeBoxes: [box],
+  } as unknown as PersonalPasskeyList;
+  return {
+    own: memoryOwnHomeBoxStore(),
+    identity: memoryHomeIdentityStore(),
+    appVersion: 'test',
+    phoneName: () => 'Phone',
+    demo: null,
+    passkeys: { platform: {} as never, list: { get: () => list } as never },
+  };
+}
+
+const browser = vi.fn(async (_url: string) => ({ type: 'cancel' }));
+/** The browser: nothing opens unless the person said go. */
+const opener: HomeWebOpener = {
+  platform: 'ios',
+  browser,
+  system: browser,
+  watch: () => ({ remove: () => {} }),
+};
+function Around({ home, children }: { home: ReturnType<typeof homeFor>; children: ReactNode }) {
+  return (
+    <HomeDeviceContext.Provider value={device(home.here.box)}>
+      <HomeBoxHereProvider value={home.here}>
+        <HomeWebHostProvider value={{ origin: 'https://app.whombat.com', opener }}>
+          {children}
+        </HomeWebHostProvider>
+      </HomeBoxHereProvider>
+    </HomeDeviceContext.Provider>
+  );
+}
+
+type Drawn = Awaited<ReturnType<typeof renderOnPhone>>;
+const button = (screen: Drawn, label: string | RegExp) => {
+  const found = screen
+    .buttons()
+    .find((b) => (typeof label === 'string' ? b.label === label : label.test(b.label)));
+  if (!found) throw new Error(`no button ${label}: ${screen.buttons().map((b) => b.label)}`);
+  return found;
+};
+const shows = (screen: Drawn, text: string) => screen.texts().some((t) => t.includes(text));
+/** Lets the Home box answer until `ok` holds. */
+async function until(screen: Drawn, ok: () => boolean | Promise<boolean>) {
+  for (let i = 0; i < 20; i++) {
+    if (await ok()) return;
+    await screen.settle();
+  }
+  throw new Error(`never: ${screen.texts().join(' | ')}`);
+}
+
+beforeEach(() => {
+  links.current = memoryHomeAgentLinkStore();
+  nav.navigate.mockReset();
+  browser.mockClear();
+});
+
+describe('a home’s assistant on the phone', () => {
+  it('lists the passkey’s Whombat as not connected here and hands Connect to the website', async () => {
+    const home = homeFor('owner');
+    const screen = await renderOnPhone(
+      <Around home={home}>
+        <HomeBoxAssistantPage />
+      </Around>,
+    );
+    await until(screen, () => shows(screen, p.now.manual));
+    // The Home box itself is never offered: only the one Whombat.
+    expect(screen.texts().filter((t) => t.includes(w.availability.closed))).toHaveLength(1);
+    // The owner's choice is the Home box's: what they pick on the website shows here too.
+    expect(shows(screen, p.phone.kept.home)).toBe(true);
+    await button(screen, p.phone.connect).press();
+    // The sheet says what happens on the website before anything opens.
+    expect(
+      shows(
+        screen,
+        `Your Whombat connects on app.whombat.com. It opens at the assistant page of ${home.here.name}.`,
+      ),
+    ).toBe(true);
+    expect(shows(screen, 'tap Connect and pick your Whombat')).toBe(true);
+    expect(browser).not.toHaveBeenCalled();
+  });
+
+  it('keeps Off on the Home box, and shows a Whombat picked on the website with what it may do', async () => {
+    const home = homeFor('owner');
+    const screen = await renderOnPhone(
+      <Around home={home}>
+        <HomeBoxAssistantPage />
+      </Around>,
+    );
+    await until(screen, () => !button(screen, `${p.ways.choose}: ${p.now.off}`).disabled);
+    await button(screen, `${p.ways.choose}: ${p.now.off}`).press();
+    await until(screen, async () => (await home.held()).kind === 'off');
+    await until(screen, () => shows(screen, w.resolved.off));
+    // This phone keeps nothing of its own for it.
+    expect(home.onPhone()).toEqual({ kind: 'unset' });
+
+    await home.setElsewhere({
+      kind: 'chosen',
+      pin: PIN,
+      rights: { read: true, suggest: true, control: false },
+    });
+    await until(screen, () => shows(screen, 'Dusty on Office'));
+    expect(shows(screen, p.phone.chosen)).toBe(true);
+    expect(shows(screen, `${w.availability.closed} · ${p.inUse}`)).toBe(true);
+    const control = () =>
+      screen.all('Switch').find((s) => s.props.accessibilityLabel === w.rights.control.title);
+    expect(control()?.props.value).toBe(false);
+    await screen.settle();
+    control()?.props.onValueChange(true);
+    await until(screen, async () => ((await home.held()).rights as { control: boolean }).control);
+    await until(screen, () => control()?.props.value === true);
+  });
+
+  it('keeps the person’s word on the phone where the Home box doesn’t keep it', async () => {
+    const home = homeFor('owner', 46);
+    const screen = await renderOnPhone(
+      <Around home={home}>
+        <HomeBoxAssistantPage />
+      </Around>,
+    );
+    await until(screen, () => shows(screen, p.now.manual));
+    expect(shows(screen, p.phone.kept.device)).toBe(true);
+    await button(screen, `${p.ways.choose}: ${p.now.off}`).press();
+    expect(home.onPhone()).toMatchObject({ kind: 'off' });
+    await until(screen, () => shows(screen, w.resolved.off));
+  });
+
+  it('is the optional step after claiming: Skip goes to the home and isn’t offered again', async () => {
+    const home = homeFor('owner');
+    const screen = await renderOnPhone(
+      <Around home={home}>
+        <HomeBoxAssistantPage setup />
+      </Around>,
+    );
+    await until(screen, () => shows(screen, p.now.manual));
+    expect(shows(screen, `Add your assistant to ${home.here.name}?`)).toBe(true);
+    await button(screen, w.skip).press();
+    expect(nav.navigate).toHaveBeenCalledWith(expect.objectContaining({ name: 'HomeBox' }));
+    await until(screen, async () => (await home.held()).kind === 'skipped');
+    await until(screen, () => shows(screen, `Go to ${home.here.name}`));
+    expect(screen.buttons().some((b) => b.label === w.skip)).toBe(false);
+  });
+
+  it('shows the way in Settings to those Home lets ask, and the choice there', async () => {
+    const owner = homeFor('owner');
+    const screen = await renderOnPhone(
+      <Around home={owner}>
+        <HomeAssistantSettingsCard back="Settings" />
+      </Around>,
+    );
+    await until(screen, () => shows(screen, p.now.manual));
+    await owner.setElsewhere({ kind: 'off' });
+    await until(screen, () => shows(screen, p.now.off));
+    await button(screen, /^Assistant: /).press();
+    expect(nav.navigate).toHaveBeenCalledWith('HomeBoxAssistant', { box: owner.here.box, back: 'Settings' });
+    await screen.unmount();
+
+    const member = homeFor('member');
+    const other = await renderOnPhone(
+      <Around home={member}>
+        <HomeAssistantSettingsCard back="Settings" />
+      </Around>,
+    );
+    await other.settle();
+    expect(other.texts()).not.toContain(p.settings.label);
+  });
+});

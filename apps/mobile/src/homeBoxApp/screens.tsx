@@ -1,7 +1,7 @@
 /**
  * A Home box's pages in the phone's navigator (docs/decisions/home.md): its Home page (today's Home screens, inside the
  * Home box's scope), a room, a device, an automation and Set up Compare opened from there (each with `homeBox`, so
- * they stay that Home box's), its settings and People, the owner's Control handover, Optional help
+ * they stay that Home box's), its settings, the person's assistant for it and People, the owner's Control handover, Optional help
  * for one light, Migrate from Home Assistant, and Add a Whombat Home. Each page holds the Home box's one session while it shows (`held.ts`).
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -23,6 +23,7 @@ import { HouseholdAssistancePage } from '../screens/homeBox/HouseholdAssistance'
 import { HouseholdHandoverPage } from '../screens/homeBox/HouseholdHandover';
 import { HomeBoxAddPage } from './AddPage';
 import { HomeAlertPage } from './AlertPage';
+import { HomeBoxAssistantPage } from './AssistantPage';
 import { ChannelSetupPage } from './ChannelSetupPage';
 import { HomeBoxMovePage, type MoveGo } from './MovePage';
 import { HomeBoxPeoplePage } from './PeoplePage';
@@ -51,6 +52,16 @@ export function HomeBoxSettingsScreen({ route }: ScreenProps<'HomeBoxSettings'>)
   return (
     <HomeBoxScope box={route.params.box}>
       <HomeBoxSettingsPage {...(route.params.back !== undefined && { back: route.params.back })} />
+    </HomeBoxScope>
+  );
+}
+
+/** The person's assistant for a Home box; `setup` right after claiming it. */
+export function HomeBoxAssistantScreen({ route }: ScreenProps<'HomeBoxAssistant'>) {
+  const { box, back, setup } = route.params;
+  return (
+    <HomeBoxScope box={box}>
+      <HomeBoxAssistantPage {...(back !== undefined && { back })} setup={setup === true} />
     </HomeBoxScope>
   );
 }
