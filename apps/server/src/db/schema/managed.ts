@@ -22,6 +22,8 @@ import { bytea, ts, withoutLeftovers } from './common';
 import { accounts } from './tenancy';
 
 export type EndpointPlatform = 'web' | 'android' | 'ios' | 'desktop' | 'cli';
+/** Who decided the one-time close of the box's old address ('auto' or 'owner'). */
+export type OwnAddressCloseDecidedBy = 'auto' | 'owner';
 /** How an endpoint was let in (the contracts' list; `screen`: the six letters on the box's screen, signin-at-box BX-07). */
 export type EnrolledVia = EndpointEnrolledVia;
 
@@ -143,6 +145,8 @@ export const applianceState = pgTable('appliance_state', {
   ownAddressReach: boolean('own_address_reach').notNull().default(true),
   /** The owner's Old address switch: true once they closed the address (off until closed). */
   ownAddressClosed: boolean('own_address_closed').notNull().default(false),
+  /** Whether the one-time automatic close of the old address was decided ('auto' or 'owner'), or null while pending. */
+  ownAddressCloseDecided: text('own_address_close_decided').$type<OwnAddressCloseDecidedBy>(),
   /** When the box was linked to the person's Whombat account by its code, and the account's email then. */
   accountLinkedAt: ts('account_linked_at'),
   accountLinkedEmail: text('account_linked_email'),

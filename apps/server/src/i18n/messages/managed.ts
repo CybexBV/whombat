@@ -259,6 +259,22 @@ export const MANAGED = splitPairs({
     '{old} stops working on {until}. Open {host} on each browser or phone that signs in with a passkey, and add one there.',
     '{old} werkt niet meer vanaf {until}. Open {host} in elke browser of op elke telefoon die met een passkey inlogt, en maak daar een nieuwe aan.',
   ],
+  'managed.ownAddress.closeWaitingTitle': [
+    'Old address waiting to close',
+    'Oude adres wacht op sluiten',
+  ],
+  'managed.ownAddress.closeWaitingBody': [
+    {
+      one: '1 person can sign in only at the old address, so it stayed open. It closes by itself once they make a passkey at app.whombat.com.',
+      other:
+        '{count} people can sign in only at the old address, so it stayed open. It closes by itself once they make a passkey at app.whombat.com.',
+    },
+    {
+      one: '1 persoon kan alleen op het oude adres inloggen, dus het bleef open. Het sluit vanzelf zodra die een passkey heeft gemaakt op app.whombat.com.',
+      other:
+        '{count} mensen kunnen alleen op het oude adres inloggen, dus het bleef open. Het sluit vanzelf zodra ze een passkey hebben gemaakt op app.whombat.com.',
+    },
+  ],
 
   // Backups.
   'managed.backup.down': [

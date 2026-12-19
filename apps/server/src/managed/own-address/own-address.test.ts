@@ -11,6 +11,7 @@ import { OwnAddressDoor } from './door';
 import { missedWindowsText, OWN_ADDRESS_WORDS } from './notices';
 import {
   countOnlyHerePeople,
+  decideAutoClose,
   OWN_ADDRESS_SOON_FOR_MS,
   OWN_ADDRESS_SOON_POLL_MS,
   OWN_ADDRESS_WAITING_POLL_MS,
@@ -279,5 +280,37 @@ describe('people who can sign in only at the old address', () => {
     };
     expect(countOnlyHerePeople({ ...base, nullRpIsHostedApp: false })).toBe(1);
     expect(countOnlyHerePeople({ ...base, nullRpIsHostedApp: true })).toBe(0);
+  });
+});
+
+describe('one-time automatic close decision', () => {
+  const base = {
+    claimed: true,
+    hasAddress: true,
+    closed: false,
+    decidedBy: null as 'auto' | 'owner' | null,
+    onlyHere: 0,
+  };
+
+  it('closes automatically when claimed, undecided, open, and nobody is locked out', () => {
+    expect(decideAutoClose(base)).toEqual({ action: 'close', by: 'auto' });
+  });
+
+  it('waits when at least one person can sign in only at the old address', () => {
+    expect(decideAutoClose({ ...base, onlyHere: 2 })).toEqual({ action: 'wait', onlyHere: 2 });
+  });
+
+  it('marks already-closed boxes as decided by the owner', () => {
+    expect(decideAutoClose({ ...base, closed: true, onlyHere: 1 })).toEqual({
+      action: 'mark_decided',
+      by: 'owner',
+    });
+  });
+
+  it('does nothing when unclaimed, without an address, or already decided', () => {
+    expect(decideAutoClose({ ...base, claimed: false })).toEqual({ action: 'none' });
+    expect(decideAutoClose({ ...base, hasAddress: false })).toEqual({ action: 'none' });
+    expect(decideAutoClose({ ...base, decidedBy: 'auto' })).toEqual({ action: 'none' });
+    expect(decideAutoClose({ ...base, decidedBy: 'owner' })).toEqual({ action: 'none' });
   });
 });

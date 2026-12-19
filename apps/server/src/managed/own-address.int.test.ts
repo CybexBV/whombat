@@ -41,6 +41,7 @@ import { SoftwareAuthenticator } from '../test/webauthn';
 import { httpsAddresses } from './boot';
 import type { SessionTransport } from './direct/transport';
 import { FakeSupport } from './fake-support';
+import { ownAddressItems } from './own-address/notices';
 import {
   LABEL_DRAWS_MAX,
   OWN_ADDRESS_SOON_POLL_MS,
@@ -768,6 +769,12 @@ describe('the Old address switch', () => {
   let memberClient: TestSessionClient | null = null;
 
   beforeAll(async () => {
+    // Ensure this suite starts from an open, undecided box (earlier tests exercised a fresh OwnAddressService
+    // with zero passkeys, which triggers the one-time automatic close).
+    await m.t.services.db
+      .update(applianceState)
+      .set({ ownAddressClosed: false, ownAddressCloseDecided: null })
+      .where(eq(applianceState.id, 1));
     // Give the owner a fresh box passkey so box-passkey joins and `onlyHere` can be exercised cleanly.
     await m.t.services.db.update(appliancePasskeys).set({ removedAt: new Date() });
     const begin = out<{ nonce: string; rpId: string; challenge: string; user: { id: string } }>(
@@ -1104,9 +1111,117 @@ describe('the Old address switch', () => {
           claimConsumedAt: before?.claimConsumedAt ?? null,
           claimedByAccountId: before?.claimedByAccountId ?? null,
           ownAddressClosed: false,
+          ownAddressCloseDecided: null,
         })
         .where(eq(applianceState.id, 1));
       await m.runtime.trust.refreshClaimConsole();
+    }
+  });
+});
+
+describe('automatic one-time close', () => {
+  const resetAutoClose = async (closed: boolean, decided: 'auto' | 'owner' | null = null) => {
+    await m.t.services.db
+      .update(applianceState)
+      .set({ ownAddressClosed: closed, ownAddressCloseDecided: decided })
+      .where(eq(applianceState.id, 1));
+  };
+
+  it('closes automatically once when onlyHere is 0 and respects the owner reopening it', async () => {
+    await m.t.services.db.update(appliancePasskeys).set({ removedAt: new Date() });
+    await resetAutoClose(false, null);
+
+    const svc = new OwnAddressService({ services: m.t.services, manager: m.manager, timers: false });
+    await svc.start();
+    expect(svc.closed()).toBe(true);
+    expect(await svc.autoCloseStatus()).toEqual({ state: 'decided', by: 'auto' });
+    const [afterAuto] = await m.t.services.db.select().from(applianceState).where(eq(applianceState.id, 1));
+    expect(afterAuto?.ownAddressClosed).toBe(true);
+    expect(afterAuto?.ownAddressCloseDecided).toBe('auto');
+
+    // Owner reopens the switch -> marked decided by owner; restarting never closes it again.
+    await svc.setClosed(false);
+    expect(await svc.autoCloseStatus()).toEqual({ state: 'decided', by: 'owner' });
+
+    const restarted = new OwnAddressService({ services: m.t.services, manager: m.manager, timers: false });
+    await restarted.start();
+    expect(restarted.closed()).toBe(false);
+    expect(await restarted.autoCloseStatus()).toEqual({ state: 'decided', by: 'owner' });
+  });
+
+  it('marks an already-closed box as decided by the owner without reopening it', async () => {
+    await resetAutoClose(true, null);
+    const svc = new OwnAddressService({ services: m.t.services, manager: m.manager, timers: false });
+    await svc.start();
+    expect(svc.closed()).toBe(true);
+    expect(await svc.autoCloseStatus()).toEqual({ state: 'decided', by: 'owner' });
+    const [row] = await m.t.services.db.select().from(applianceState).where(eq(applianceState.id, 1));
+    expect(row?.ownAddressClosed).toBe(true);
+    expect(row?.ownAddressCloseDecided).toBe('owner');
+  });
+
+  it('waits with an owner Inbox notice while onlyHere > 0, then closes and clears the notice at 0', async () => {
+    await m.t.services.db.update(appliancePasskeys).set({ removedAt: new Date() });
+    await own().setClosed(false);
+    await resetAutoClose(false, null);
+
+    const auth = new SoftwareAuthenticator();
+    const begin = out<{ nonce: string; rpId: string; challenge: string; user: { id: string } }>(
+      await owner.request('boxPasskey.register.begin', {}),
+    );
+    const response = auth.create({
+      rpId: HOST,
+      origin: ORIGIN,
+      challenge: begin.challenge,
+      userId: begin.user.id,
+    });
+    expect(
+      await owner.request('boxPasskey.register', { nonce: begin.nonce, response, name: 'Waiting key' }),
+    ).toMatchObject({ t: 'result' });
+
+    const svc = new OwnAddressService({ services: m.t.services, manager: m.manager, timers: false });
+    await svc.start();
+    expect(svc.closed()).toBe(false);
+    expect(svc.closeWaiting()).toMatchObject({ onlyHere: 1 });
+    expect(await svc.autoCloseStatus()).toEqual({ state: 'waiting', onlyHere: 1 });
+    const notices = await ownAddressItems(svc, m.t.services.clock(), null, 'en-GB', { owner: true });
+    expect(notices.map((n) => n.ref.id)).toContain(`own_address.close_waiting:${HOST}`);
+
+    // Once the owner removes the old passkey (or moves to app.whombat.com), onlyHere drops to 0 and it closes.
+    await m.t.services.db.update(appliancePasskeys).set({ removedAt: new Date() });
+    expect(await svc.checkAutoClose()).toEqual({ action: 'close', by: 'auto' });
+    expect(svc.closed()).toBe(true);
+    expect(svc.closeWaiting()).toBeNull();
+    expect(await svc.autoCloseStatus()).toEqual({ state: 'decided', by: 'auto' });
+    const afterNotices = await ownAddressItems(svc, m.t.services.clock(), null, 'en-GB', { owner: true });
+    expect(afterNotices.map((n) => n.ref.id)).not.toContain(`own_address.close_waiting:${HOST}`);
+  });
+
+  it('clears the close decision when the box becomes unclaimed again', async () => {
+    await resetAutoClose(true, 'owner');
+    const [before] = await m.t.services.db.select().from(applianceState).where(eq(applianceState.id, 1));
+    try {
+      await m.t.services.db
+        .update(applianceState)
+        .set({ claimConsumedAt: null, claimedByAccountId: null })
+        .where(eq(applianceState.id, 1));
+      const fresh = new OwnAddressService({ services: m.t.services, manager: m.manager, timers: false });
+      await fresh.start();
+      expect(fresh.closed()).toBe(false);
+      expect(await fresh.autoCloseStatus()).toEqual({ state: 'unclaimed' });
+      const [row] = await m.t.services.db.select().from(applianceState).where(eq(applianceState.id, 1));
+      expect(row?.ownAddressClosed).toBe(false);
+      expect(row?.ownAddressCloseDecided).toBeNull();
+    } finally {
+      await m.t.services.db
+        .update(applianceState)
+        .set({
+          claimConsumedAt: before?.claimConsumedAt ?? null,
+          claimedByAccountId: before?.claimedByAccountId ?? null,
+          ownAddressClosed: false,
+          ownAddressCloseDecided: 'owner',
+        })
+        .where(eq(applianceState.id, 1));
     }
   });
 });

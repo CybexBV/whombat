@@ -9,9 +9,11 @@ import type { Edition } from '@whombat/protocol';
 import { type DirectAddresses, HOSTED_APP_RP_ID } from '@whombat/protocol/session';
 import type { Identity } from '@whombat/secure-channel';
 import { outsideCommandScope } from '../commit/scope';
+import { burrows } from '../db/schema/index';
 import { HostPower } from '../desk/power';
 import type { DeskService } from '../desk/service';
 import { type DropTimings, FeedbackDropService } from '../feedback/drop/index';
+import { homeAudience, publishHomeChanged } from '../home/notify';
 import { onLocaleChange } from '../i18n/locale';
 import type { Services } from '../services';
 import type { BackupPort } from './backup';
@@ -231,6 +233,20 @@ export class ManagedRuntime {
       own.onReady = () => {
         this.trust.ceremony.refresh();
         void handover.sync();
+        void outsideCommandScope(() => this.trust.refreshLinks()).catch((err) =>
+          services.log.debug({ err: String(err) }, 'own address: link refresh failed'),
+        );
+      };
+      own.onNoticeChange = () => {
+        if (services.schemaAccess === 'read-only') return;
+        void outsideCommandScope(async () => {
+          const rows = await services.db.select({ id: burrows.id }).from(burrows);
+          if (!rows.length) return;
+          await services.pipeline.transactAccount(async (tx, session) => {
+            for (const { id } of rows)
+              publishHomeChanged(session, await homeAudience({ tx }, id), ['needsYou']);
+          });
+        }).catch((err) => services.log.debug({ err: String(err) }, 'own address: inbox refresh failed'));
       };
       // A certificate it didn't ask for: the screen, the Inbox and a push to the person's devices.
       own.onForeign = (found) => {
@@ -426,6 +442,12 @@ export class ManagedRuntime {
       this.diagnostics
         .sweep()
         .catch((err) => this.services.log.warn({ err: String(err) }, 'diagnostics sweep failed'));
+      // Re-check one-time automatic close of the old address while waiting for people to move to app.whombat.com.
+      void this.ownAddress
+        ?.checkAutoClose()
+        .catch((err) =>
+          this.services.log.warn({ err: String(err) }, 'own address: the automatic close check failed'),
+        );
     }, 5 * 60_000);
     this.timer.unref?.();
     this.routeCounts.start();

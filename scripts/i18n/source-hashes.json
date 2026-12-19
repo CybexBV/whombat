@@ -25220,6 +25220,8 @@
   "server:managed.offsite.step.repository": "f0b46a62e1acc610",
   "server:managed.offsite.step.same": "3cde25bfb3d7b45b",
   "server:managed.offsite.step.write": "44fb6fa74f5c447f",
+  "server:managed.ownAddress.closeWaitingBody": "8e931ac6cb4fbb6d",
+  "server:managed.ownAddress.closeWaitingTitle": "dcf8f00604ce6f08",
   "server:managed.ownAddress.expiringBody": "efc2feb47d1ff52a",
   "server:managed.ownAddress.expiringTitle": "506c512853b305e9",
   "server:managed.ownAddress.failingBody": "2d82a3589374890f",
