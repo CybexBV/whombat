@@ -314,8 +314,19 @@ func (n *Nix) StartBackupRestore(ctx context.Context, checkpoint string) error {
 
 // RestartAfterRestore restarts the hosts service (when the box has one) and the runtime.
 func (n *Nix) RestartAfterRestore(ctx context.Context) error {
-	_, _ = n.R.Run(ctx, nil, n.C.Systemctl, "try-restart", "--", "whombat-hosts.service")
-	_, _ = n.R.Run(ctx, nil, n.C.Systemctl, "start", "--no-block", "--", "whombat-hosts.service")
+	const unit = "whombat-hosts.service"
+	load, err := n.R.Run(ctx, nil, n.C.Systemctl, "show", "--property=LoadState", "--value", "--", unit)
+	if strings.TrimSpace(string(load)) != "not-found" {
+		if err != nil {
+			return err
+		}
+		if _, err := n.R.Run(ctx, nil, n.C.Systemctl, "restart", "--", unit); err != nil {
+			return err
+		}
+		if _, err := n.R.Run(ctx, nil, n.C.Systemctl, "is-active", "--quiet", "--", unit); err != nil {
+			return err
+		}
+	}
 	return n.RestartRuntime(ctx)
 }
 

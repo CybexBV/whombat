@@ -44,6 +44,34 @@ describe('manager socket response policy', () => {
     expect(seen).toHaveLength(2);
   });
 
+  it('only treats a missing restart route as an older manager', async () => {
+    const replies = [
+      [200, '{"restarted":false}'],
+      [200, '{"restarted":true}'],
+      [404, 'not found'],
+      [503, 'busy'],
+      [200, '{"restarting":true}'],
+    ] as const;
+    const since = '2026-11-04T10:20:00.123456789Z';
+    let index = 0;
+    const path = await listen(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk);
+      if (req.url !== '/v1/backup/restart' || JSON.parse(Buffer.concat(chunks).toString()).since !== since) {
+        res.writeHead(400).end();
+        return;
+      }
+      const [code, body] = replies[index++] ?? [500, ''];
+      res.writeHead(code).end(body);
+    });
+    const client = new ManagerSocketClient(path);
+    expect(await client.backupRestart(since)).toBe(false);
+    expect(await client.backupRestart(since)).toBe(true);
+    expect(await client.backupRestart(since)).toBeNull();
+    await expect(client.backupRestart(since)).rejects.toMatchObject({ status: 503 });
+    await expect(client.backupRestart(since)).rejects.toThrow();
+  });
+
   it.each([
     [503, '{"error":{"code":"unavailable"}}', 'unavailable'],
     [429, '{"error":{"code":"busy"}}', 'busy'],

@@ -5,6 +5,9 @@
  * there.
  */
 import { BackupServiceStatus } from '@whombat/control-contracts/local';
+import { changeBoxBackupNotes, loadBoxBackupNotes, without } from '../backup-places/notes';
+import { holdsBurrowLock } from '../commit/lock-scope';
+import { outsideCommandScope } from '../commit/scope';
 import type { Services } from '../services';
 import { type BackupPort, READ } from './backup-port';
 
@@ -81,25 +84,60 @@ export async function boxBackupStatus(
       : Date.parse(own.updatedAt) > Date.parse(reported.updatedAt)
         ? own
         : reported;
-  if (status) noteFailing(services, status, now);
+  if (status && !holdsBurrowLock()) await noteFailing(services, status, now);
   return status;
 }
 
-/**
- * When the service was first seen saying `failing` since the last backup that worked (in memory: a restart starts
- * again, from the newest failure). Every status read keeps it, the keep-the-place-right job's every five minutes too.
- */
-const failingSeen = new WeakMap<Services, { episode: string; at: number }>();
+/** Cache one observation per episode. The notes keep its beginning when the runtime restarts. */
+interface FailureObservation {
+  episode: string | null;
+  at: number | null;
+  ready?: Promise<void>;
+}
+const failingSeen = new WeakMap<Services, FailureObservation>();
 
-function noteFailing(services: Services, status: BackupServiceStatus, now: number): void {
-  if (status.state !== 'failing') {
-    failingSeen.delete(services);
-    return;
-  }
-  const episode = status.lastSuccess?.at ?? 'never';
-  if (failingSeen.get(services)?.episode === episode) return;
+async function noteFailing(services: Services, status: BackupServiceStatus, now: number): Promise<void> {
+  const episode = status.state === 'failing' ? (status.lastSuccess?.at ?? 'never') : null;
+  const previous = failingSeen.get(services);
   const failed = Date.parse(status.lastFailure?.at ?? '');
-  failingSeen.set(services, { episode, at: Number.isFinite(failed) ? Math.min(now, failed) : now });
+  const at =
+    episode === null
+      ? null
+      : Math.min(
+          now,
+          Number.isFinite(failed) ? failed : now,
+          previous?.episode === episode ? (previous.at ?? now) : now,
+        );
+  if (previous?.ready && previous.episode === episode && previous.at === at) return previous.ready;
+  const seen: FailureObservation = { episode, at };
+  failingSeen.set(services, seen);
+  // A second Inbox read during startup waits for the same earlier time.
+  seen.ready = saveObservation(services, seen, !previous);
+  return seen.ready;
+}
+
+async function saveObservation(services: Services, seen: FailureObservation, first: boolean) {
+  const { episode, at } = seen;
+  try {
+    // At a cold start, a healthy box normally has nothing to clear.
+    if (first && episode === null && !(await loadBoxBackupNotes(services.db)).failing) return;
+    const notes = await outsideCommandScope(() =>
+      changeBoxBackupNotes(services, (n) => {
+        if (failingSeen.get(services) !== seen) return null;
+        if (episode === null || at === null) return n.failing ? without(n, 'failing') : null;
+        if (n.failing?.episode === episode && Date.parse(n.failing.since) <= at) return null;
+        return { ...n, failing: { episode, since: new Date(at).toISOString() } };
+      }),
+    );
+    if (notes.failing?.episode === episode) seen.at = Date.parse(notes.failing.since);
+  } catch (err) {
+    // Read-only mode still has a status. Use the earlier time and retry saving on the next observation.
+    const kept = await loadBoxBackupNotes(services.db).catch(() => null);
+    if (kept?.failing?.episode === episode && at !== null)
+      seen.at = Math.min(at, Date.parse(kept.failing.since));
+    delete seen.ready;
+    services.log.warn({ err: String(err) }, 'backup: could not save when backups started failing');
+  }
 }
 
 /** Since when backups have been failing in this episode (ms), null when they aren't. */

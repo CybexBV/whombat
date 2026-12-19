@@ -14,6 +14,7 @@
  *   POST /v1/runtime/feedback/pull  {max, maxBytes}        → {drops, pending, expired, nextPullS}
  *   POST /v1/runtime/feedback/ack   {dropIds}              → {ok}
  *   POST /v1/runtime/feedback/reporters {updates, removals} → {ok}          (feedback-reporters FR-10)
+ *   POST /v1/backup/restart       {since}                      → {restarted} (404 on earlier managers)
  *   POST /v1/backup/kit-envelopes  {envelopes, adoptedFrom?} → {stored, skipped} (backup-passkey.md; 503 control_unreachable)
  *   POST /v1/host/metrics          {v, range, since?, timeZone} → {v, metrics} (box-status BS-06; 404 before 0.78)
  *   POST /v1/host/hardware         {v}                      → {v, hardware} (hardware-support HD-03; 404 before 0.102)
@@ -162,6 +163,7 @@ import {
   WifiScanRequest,
   WifiScanResponse,
 } from '@whombat/control-contracts/local';
+import { BackupRestartRequest, BackupRestartResponse } from '@whombat/core/backup';
 import { requestUnixHttp, UnixHttpError } from '@whombat/node-io/http';
 import type { TailscaleStatus } from '@whombat/protocol/session';
 import type { z } from 'zod';
@@ -756,6 +758,17 @@ export class ManagerSocketClient implements ManagerPort {
 
   async backupRestore(checkpointId: string) {
     await this.call('/v1/backup/restore', { checkpointId }, 30_000);
+  }
+
+  async backupRestart(since: string) {
+    const path = '/v1/backup/restart';
+    try {
+      return BackupRestartResponse.parse(await this.call(path, BackupRestartRequest.parse({ since }), 30_000))
+        .restarted;
+    } catch (error) {
+      if (error instanceof ManagerCallError && error.status === 404) return null;
+      throw error;
+    }
   }
 
   async backupRestored() {

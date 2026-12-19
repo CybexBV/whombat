@@ -2233,7 +2233,7 @@ check went out over Wi-Fi about a second later and kept a cable it had never tri
 the default route and cut the box off. Wi-Fi only isn't held the same way: a USB-tethered phone also counts as wired
 without being switched off. Checked: `TestCableAgainWaitsForTheCablesAddress`.
 
-## MG-149 The restore's maintenance lock ends with the restore (2026-11-04; backup BK-39, BK-42)
+## MG-149 The restore's maintenance lock ends with the restore (2026-11-04; backup BK-39, BK-42; release superseded by MG-206)
 
 The broker takes the lock `backup-restore` when it starts a restore (6 hours at most). While a restore holds it, the
 broker asks the backup service where the restore is (`GET /v1/quarantine`) every 30 seconds and gives the lock back
@@ -3238,3 +3238,13 @@ the box can report that it is online. To confirm a change, the manager binds bot
 to the control service to the physical interface being checked. For a Wi-Fi join it also checks the network
 name. A change that cannot prove connectivity before its deadline rolls back. The automatic cable backup
 checks Wi-Fi the same way, so an online phone cannot hide an outage from it.
+
+## MG-206 Confirm a restore’s restart before giving the lock back (2026-12-19, supersedes the release part of MG-149)
+
+The runtime asks `POST /v1/backup/restart` with the released restore’s original `since`. The manager checks it against
+the backup service, saves one record in `restore-restart.json` under its state root, and answers `{restarted}`.
+An earlier runtime’s `POST /v1/backup/restored` requests the same work with its existing reply. The manager’s restore
+watcher follows the record after a restart. A failed attempt waits a minute, doubling up to 16 minutes. The helper
+checks the hosts service when installed and restarts the runtime. Only a new admin socket, healthy runtime and
+active hosts service where installed finish the restart. The lock keeps its six-hour limit. Checking again after a
+lost reply or a manager restart can confirm recovery without restarting a healthy box twice.

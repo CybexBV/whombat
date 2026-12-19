@@ -32,6 +32,9 @@ protected across the person’s servers.
   copies at Whombat Link are listed there too (by the Whombat's name and its last copy), opened with the same passkey
   or paper copy; a Whombat brought back from Link then backs up to its own disk, with the copy at Whombat Link while
   Link Backup is on.
+- After you answer, the app waits for Whombat to restart. Whombat tries again on its own if the restart fails.
+  You can reopen the app without repeating the answers.
+- After 45 minutes of failing backups the Inbox warns you. Restarting keeps that warning until a backup works.
 - A backup file (“Move to another Whombat”) is a file of chosen parts to open on another Whombat. It isn’t a backup.
 - What’s protected lists everything that holds data (this Whombat, servers, Proxmox, Incus and QEMU/KVM machines,
   services such as Home Assistant, Immich, Paperless, Nextcloud, a NAS) as copied to another machine, only on the

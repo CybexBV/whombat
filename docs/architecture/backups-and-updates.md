@@ -106,7 +106,8 @@ available. The normal timers resume work after the mobile route goes away.
   parts add their own step (`addKeepRightStep`: the passkey's gives the place in use the kit user). The Inbox shows one
   backup item at a time (`boxBackupNeedsYou`): a restore waiting for its answer, backups failing for 45 minutes or late
   (the assistant can fix them), a bring back a restart stopped, the proposal of a place, a password only the person can
-  change, then the passkey's ask.
+  change, then the passkey's ask. The first failure time for the current spell is kept in `box_backup.failing`,
+  keyed by the last successful backup. A restart preserves it and an unanswered status check leaves it alone.
   [backup-places.md](../decisions/backup-places.md)
 - **Backup options and bringing a Whombat back** (`managed/backup-options.ts`): the backup service owns the person's
   policy (`/v1/policy`: how often in their time zone, the keep windows, a space limit, the weekly check) and lists the
@@ -121,8 +122,12 @@ available. The normal timers resume work after the mobile route goes away.
   longer answers), `backup.restore` has the manager start the root restore (the runtime stops, comes back in
   quarantine, pushes the person once that it is back, `managed/restore-notice.ts`, and keeps an Inbox item while it
   waits), and `backup.finishRestore` takes the person's one answer (gone, or lost or stolen), resolves the checklist,
-  has the assistant say what came back and the manager restart the runtime and servers; doing it again carries on where
-  it stopped. Lost or stolen gives the place a new password once the box runs normally again; the restore's state says
+  saves the pending restart before release and has the assistant say what came back. The manager records the restore’s
+  original time on disk, restarts the hosts service when installed and the runtime, and retries with backoff until a new
+  runtime answers and the services are healthy. The runtime follows the same request after release and on startup
+  (`managed/restore-restart.ts`). Both apps see `restoring` at `start` until confirmation. With an earlier manager, the
+  calling runtime repeats the request after two minutes if it is still running. Trying again keeps the answers.
+  Lost or stolen gives the place a new password once the box runs normally again. The restore's state says
   who can (`newPassword`: Whombat on a place it set up, else the person), so the question and the done screen promise
   only that. The restore's state is read in one place (`managed/restore-state.ts`): a restore a restart stopped
   (`interrupted`) is a failed one that can be tried again, and people read the service's plain `error`, never its

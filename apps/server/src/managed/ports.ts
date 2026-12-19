@@ -111,6 +111,8 @@ export interface ManagerPort extends TailscalePort {
   backupRestore?(checkpointId: string): Promise<void>;
   /** Once the person's answers ended the quarantine: the manager restarts the runtime and the hosts service. */
   backupRestored?(): Promise<void>;
+  /** Request or check the same restart. Null means the older manager has only backupRestored. */
+  backupRestart?(since: string): Promise<boolean | null>;
   /**
    * The feedback drop (docs/decisions/feedback-drop.md FD-21): the device ops `feedback.cards.sync`,
    * `feedback.drops.pull` and `feedback.drops.ack`, signed and forwarded by the manager. `ManagerCallError` status 501

@@ -196,7 +196,7 @@ export function BringBackFlow({
 
   // While it works, and until it is back after the answer, the restore is asked about every few seconds; a refusal
   // or no answer is the runtime away: the session is told to try again now.
-  const following = step === 'working' || (step === 'almost' && busy);
+  const following = step === 'working';
   useEffect(() => {
     if (!following) return;
     let on = true;
@@ -365,10 +365,13 @@ export function BringBackFlow({
     try {
       const next = await sessionOps.backupFinishRestore(session, { oldWhombat });
       setState(next);
-      // The runtime and servers restart now: the poll follows it until it answers released.
-    } catch {
+      setStep(next.phase === 'released' ? 'done' : 'working');
+    } catch (e) {
+      // The restart can take the session away before its answer. Follow progress on reconnect.
+      if (e instanceof OperationError) setError(backupErrorText(e));
+      else setStep('working');
+    } finally {
       setBusy(false);
-      setError(COPY.claim.errors.failed);
     }
   };
 

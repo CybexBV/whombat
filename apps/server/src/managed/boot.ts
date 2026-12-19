@@ -53,6 +53,7 @@ import { listenSignInSocket } from './providers/signin-socket';
 import { recordRuntimeRelease } from './release-compatibility';
 import { startRemoteHelpInbox } from './remote-help-inbox';
 import { startRestoreNotice } from './restore-notice';
+import { startRestoreRestart } from './restore-restart';
 import { RootSocket } from './root-socket';
 import { ManagedRuntime } from './runtime';
 import { SessionEndpoint } from './session/endpoint';
@@ -345,6 +346,9 @@ export async function startManaged(
     ...(config.WHOMBAT_RELEASE_ID ? { releaseId: config.WHOMBAT_RELEASE_ID } : {}),
   });
   await admin.listen(config.WHOMBAT_ADMIN_SOCKET);
+  const stopRestart = runtime.dispatcher.backup
+    ? startRestoreRestart(services, runtime.dispatcher.backup, manager)
+    : null;
   // What root on the box may ask: remote help on Look and fix tries a change the owner's way (remote-help.md RH-19).
   const root = config.WHOMBAT_ROOT_SOCKET ? new RootSocket(services, () => runtime.desk) : null;
   await root?.listen(config.WHOMBAT_ROOT_SOCKET as string);
@@ -387,6 +391,7 @@ export async function startManaged(
     async close() {
       await looks?.stop();
       stopPlaces?.();
+      stopRestart?.();
       stopRestoreNotice?.();
       stopKeys?.();
       stopRemoteHelpInbox?.();

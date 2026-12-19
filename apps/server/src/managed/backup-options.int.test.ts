@@ -3,7 +3,8 @@
  * and manager: what each op asks of them and what the person gets back. Needs Postgres for the receipts and the
  * session.
  */
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { BackupServiceStatus } from '@whombat/control-contracts/local';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { IDS } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
 import type { BackupPort } from './backup';
@@ -229,7 +230,7 @@ describe('bringing a Whombat back', () => {
       signInsChecked: true,
       devicesReviewed: true,
     });
-    expect(done).toMatchObject({ t: 'result', output: { phase: 'released' } });
+    expect(done).toMatchObject({ t: 'result', output: { phase: 'restoring', stage: 'start' } });
     expect(resolved).toEqual(expect.arrayContaining(['old-appliance', 'identity-repin', 'provider-logins']));
     const old = calls.find(
       (x) => x.path === '/v1/quarantine/resolve' && (x.body as { item: string }).item === 'old-appliance',
@@ -281,9 +282,11 @@ describe('backups v2 (backup-options.md BKO-S06…)', () => {
     const restarts: number[] = [];
     m.runtime.dispatcher.manager = {
       ...m.runtime.manager,
-      backupRestored: async () => {
+      backupRestart: async (key) => {
+        expect(key).toBe(since);
         restarts.push(Date.now());
         if (failRestart) throw new Error('manager busy');
+        return true;
       },
     };
     // The one question: no checks of sign-ins or devices any more.
@@ -310,6 +313,157 @@ describe('backups v2 (backup-options.md BKO-S06…)', () => {
     ).toBe(false);
     expect(await c.request('backup.finishRestore', { oldWhombat: 'gone' })).toMatchObject({ t: 'result' });
     expect(restarts).toHaveLength(2);
+  });
+
+  it('keeps an accepted restart in progress until the manager confirms it, including on a new runtime', async () => {
+    const { startRestoreRestart } = await import('./restore-restart');
+    const { loadBoxBackupNotes } = await import('../backup-places/notes');
+    const c = await m.client(owner);
+    const since = '2026-11-04T10:20:00Z';
+    let phase = 'checking';
+    answer = (_method, path) => {
+      if (path === '/v1/quarantine') return { status: 200, body: restoreState(phase, since, []) };
+      if (path === '/v1/quarantine/release') phase = 'released';
+      return { status: 200, body: {} };
+    };
+    const backupRestart = vi.fn(async (_key: string) => false);
+    const manager = { ...m.runtime.manager, backupRestart };
+    m.runtime.dispatcher.manager = manager;
+    const pending = { t: 'result', output: { phase: 'restoring', stage: 'start' } };
+    expect(await c.request('backup.finishRestore', { oldWhombat: 'gone' })).toMatchObject(pending);
+    expect(await c.request('backup.restoreState', {})).toMatchObject(pending);
+    expect(await c.request('backup.finishRestore', { oldWhombat: 'gone' })).toMatchObject(pending);
+    expect(calls.filter((x) => x.path === '/v1/quarantine/release')).toHaveLength(1);
+    expect(backupRestart.mock.calls).toEqual([[since], [since]]);
+    backupRestart.mockResolvedValue(true);
+    const stop = startRestoreRestart(m.t.services, fake, manager);
+    try {
+      await vi.waitFor(async () =>
+        expect((await loadBoxBackupNotes(m.t.services.db)).restartedFor).toBe(since),
+      );
+      expect(await c.request('backup.restoreState', {})).toMatchObject({
+        t: 'result',
+        output: { phase: 'released' },
+      });
+      expect(await c.request('backup.finishRestore', { oldWhombat: 'gone' })).toMatchObject({
+        t: 'result',
+        output: { phase: 'released' },
+      });
+      expect(backupRestart).toHaveBeenCalledTimes(3);
+    } finally {
+      stop();
+    }
+  });
+
+  it('tries an older manager again only if the caller is still here after the retry delay', async () => {
+    const { checkRestart, expectRestart } = await import('./restore-restart');
+    const { changeBoxBackupNotes } = await import('../backup-places/notes');
+    let now = Date.now();
+    const services = { ...m.t.services, clock: () => new Date(now) };
+    const legacy = {
+      ...m.runtime.manager,
+      backupRestart: async () => null,
+      backupRestored: vi.fn(async () => {}),
+    };
+    const key = '2026-11-04T10:30:00Z';
+    await expectRestart(services, key);
+    expect(await checkRestart(services, legacy, key)).toBe(false);
+    expect(await checkRestart(services, legacy, key)).toBe(false);
+    expect(legacy.backupRestored).toHaveBeenCalledTimes(1);
+    now += 120_000;
+    expect(await checkRestart(services, legacy, key)).toBe(false);
+    expect(legacy.backupRestored).toHaveBeenCalledTimes(2);
+    await changeBoxBackupNotes(services, (n) => ({
+      ...n,
+      restartPending: { key, legacyCaller: 'previous-process' },
+    }));
+    expect(await checkRestart(services, legacy, key)).toBe(true);
+    expect(legacy.backupRestored).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a failing backup warning across a restart, clears it on success and waits on a new failure', async () => {
+    const { boxBackupNeedsYou } = await import('../home/box-backup');
+    const { useBoxBackup } = await import('./box-backup');
+    const { loadBoxBackupNotes } = await import('../backup-places/notes');
+    let now = Date.now();
+    let status: BackupServiceStatus = {
+      kind: 'whombat.backup-status/1',
+      state: 'failing',
+      protected: false,
+      destination: { configured: true, kind: 'rest' },
+      lastSuccess: null,
+      lastFailure: { id: 'ck-1', at: new Date(now).toISOString(), stage: 'upload', reason: 'Offline' },
+      lastAttemptOk: false,
+      failedAttempts: 2,
+      coverage: [],
+      recoverability: { lastDrill: null },
+      kitGeneration: 1,
+      running: null,
+      updatedAt: new Date(now).toISOString(),
+    };
+    answer = () => ({ status: 404, body: null });
+    const boot = () => {
+      const services = { ...m.t.services, clock: () => new Date(now) };
+      useBoxBackup(services, { port: fake, status: () => status });
+      return () =>
+        boxBackupNeedsYou({
+          db: services.db,
+          burrowId: 'b',
+          personId: IDS.mara,
+          now: services.clock(),
+          services,
+        });
+    };
+    const read = boot();
+    expect(await read()).toEqual([]);
+    now += 60 * 60_000;
+    status = {
+      ...status,
+      failedAttempts: 6,
+      lastFailure: {
+        id: 'ck-5',
+        at: new Date(now - 300_000).toISOString(),
+        stage: 'upload',
+        reason: 'Offline',
+      },
+      updatedAt: new Date(now).toISOString(),
+    };
+    const shown = await read();
+    expect(shown).toMatchObject([{ severity: 'bad' }]);
+    const after = boot();
+    expect(await Promise.all([after(), after()])).toEqual([shown, shown]);
+    status = {
+      ...status,
+      state: 'protected',
+      protected: true,
+      failedAttempts: 0,
+      lastAttemptOk: true,
+      lastSuccess: {
+        id: 'ck-6',
+        at: new Date(now).toISOString(),
+        ageSeconds: 0,
+        snapshotId: 'ss',
+        method: 'restic',
+        quiesceHeldMs: 0,
+        durationMs: 1000,
+        bytesAdded: 1,
+        totalBytes: 2,
+        files: 1,
+        schemaVersion: 120,
+      },
+    };
+    expect(await after()).toEqual([]);
+    expect((await loadBoxBackupNotes(m.t.services.db)).failing).toBeUndefined();
+    now += 60_000;
+    status = {
+      ...status,
+      state: 'failing',
+      protected: false,
+      failedAttempts: 1,
+      lastAttemptOk: false,
+      lastFailure: { id: 'ck-7', at: new Date(now).toISOString(), stage: 'upload', reason: 'Offline' },
+    };
+    expect(await boot()()).toEqual([]);
   });
 
   it('lost or stolen notes the new password the place needs (given once the box runs normally again)', async () => {

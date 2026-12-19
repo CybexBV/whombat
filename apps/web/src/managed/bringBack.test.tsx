@@ -198,6 +198,39 @@ describe('Is this a new Whombat?', () => {
     expect(onOpenChat).toHaveBeenCalled();
   }, 20_000);
 
+  it('waits on the starting step after the answer until the runtime confirms the restart', async () => {
+    const user = userEvent.setup();
+    let phase = 'checking';
+    let finishes = 0;
+    setup([envelope], {}, { later: 'resume' }, async (op) => {
+      if (op === 'backup.finishRestore') {
+        finishes++;
+        phase = 'restoring';
+      } else if (op !== 'backup.restoreState') return;
+      return {
+        status: 200,
+        body: {
+          phase,
+          stage: phase === 'restoring' ? 'start' : null,
+          since: '2026-11-04T10:00:00Z',
+          error: null,
+          restored: null,
+          oldApplianceId: null,
+          relogin: [],
+          servers: null,
+          items: [],
+        },
+      };
+    });
+    await user.click(await screen.findByRole('button', { name: B.oldWiped }));
+    await user.click(screen.getByRole('button', { name: B.start('Home') }));
+    await screen.findByRole('heading', { name: B.workingTitle('Home') });
+    expect(screen.queryByRole('button', { name: B.openChat })).toBeNull();
+    phase = 'released';
+    await screen.findByRole('heading', { name: B.doneTitle('Home') });
+    expect(finishes).toBe(1);
+  });
+
   it('looks on the network when the account has no copy, and says when nothing is there', async () => {
     const user = userEvent.setup();
     setup([]);

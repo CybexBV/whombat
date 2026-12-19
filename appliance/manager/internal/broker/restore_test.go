@@ -2,7 +2,9 @@ package broker_test
 
 import (
 	"context"
+	"errors"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -95,5 +97,124 @@ func TestRestoreLockEndsWithTheRestore(t *testing.T) {
 	}
 	if len(h.ops) != 3 {
 		t.Fatalf("helper ops %v", h.ops)
+	}
+}
+
+type retryRestart struct{ calls int }
+
+func (h *retryRestart) Do(_ context.Context, req proto.Request) (*proto.Result, error) {
+	if req.Op != proto.OpBackupRestored {
+		return nil, errors.New("unexpected operation")
+	}
+	h.calls++
+	if h.calls == 1 {
+		return nil, errors.New("helper unavailable after acceptance")
+	}
+	return &proto.Result{}, nil
+}
+
+func TestRestoreRestartSurvivesManagerRestart(t *testing.T) {
+	w := testworld.New(t)
+	ctx := t.Context()
+	if _, err := w.Engine.AcquireLock("backup-restore", "restore", 6*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	since := w.Clock.Now()
+	path := filepath.Join(t.TempDir(), "restart.json")
+	socket := "first"
+	healthy := true
+	h := &retryRestart{}
+	start := func() *broker.Server {
+		return &broker.Server{RuntimeUID: uint32(os.Getuid()), Engine: w.Engine, Helper: h, Now: w.Clock.Now,
+			RestoreState: func(context.Context) (broker.RestoreState, error) {
+				return broker.RestoreState{Phase: "released", Since: &since}, nil
+			},
+			Restarts: broker.NewRestoreRestarts(path, func() string { return socket }, func(context.Context) bool { return healthy }),
+		}
+	}
+	locked := func() bool {
+		st, err := w.Engine.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.Lock != nil
+	}
+	ask := func(s *broker.Server, done bool) {
+		t.Helper()
+		// Stop the broker before its delayed worker runs. Step the next manager with the test clock.
+		sock := filepath.Join(t.TempDir(), "api.sock")
+		srv := serve(t, s, sock)
+		c := client(sock)
+		if resp, _ := post(t, c, broker.PathBackupRestart, `{"since":"2000-01-01T00:00:00Z"}`); resp.StatusCode != 409 {
+			t.Fatalf("unrelated restore: %d", resp.StatusCode)
+		}
+		resp, m := post(t, c, broker.PathBackupRestart, `{"since":"`+since.Format(time.RFC3339Nano)+`"}`)
+		if resp.StatusCode != 200 || m["restarted"] != done {
+			t.Fatalf("restart: %d %v", resp.StatusCode, m)
+		}
+		srv.cancel()
+		if err := srv.wait(t); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask(start(), false)
+	start().CheckRestoreLock(ctx) // the first attempt fails
+	ask(start(), false)
+	s := start()
+	s.CheckRestoreLock(ctx)
+	if h.calls != 1 || !locked() {
+		t.Fatal("missing backoff or released early")
+	}
+	w.Clock.Advance(time.Minute)
+	s.CheckRestoreLock(ctx)
+	if h.calls != 2 || !locked() {
+		t.Fatal("the old runtime answering is not success")
+	}
+	socket = "second"
+	healthy = false
+	s.CheckRestoreLock(ctx)
+	if !locked() {
+		t.Fatal("the services are still coming up")
+	}
+	healthy = true
+	start().CheckRestoreLock(ctx)
+	ask(start(), true)
+	w.Clock.Advance(10 * time.Minute)
+	start().CheckRestoreLock(ctx)
+	if h.calls != 2 || locked() {
+		t.Fatalf("restarted again or kept lock after recovery: %d", h.calls)
+	}
+}
+
+// A runtime that stopped just after releasing quarantine may never have asked the manager.
+func TestRestoreRestartFromLockAfterLostRequest(t *testing.T) {
+	w := testworld.New(t)
+	if _, err := w.Engine.AcquireLock("backup-restore", "restore", 6*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	since := w.Clock.Now()
+	ctx := t.Context()
+	h := &restoreHelper{}
+	path := filepath.Join(t.TempDir(), "restart.json")
+	socket := "first"
+	start := func() *broker.Server {
+		return &broker.Server{Engine: w.Engine, Helper: h, Now: w.Clock.Now,
+			RestoreState: func(context.Context) (broker.RestoreState, error) {
+				return broker.RestoreState{Phase: "released", Since: &since}, nil
+			},
+			Restarts: broker.NewRestoreRestarts(path, func() string { return socket }, func(context.Context) bool { return true }),
+		}
+	}
+	start().CheckRestoreLock(ctx)
+	if len(h.ops) != 0 {
+		t.Fatal("the runtime must be allowed to finish its request")
+	}
+	w.Clock.Advance(30 * time.Second)
+	start().CheckRestoreLock(ctx)
+	socket = "new"
+	start().CheckRestoreLock(ctx)
+	st, err := w.Engine.Load()
+	if err != nil || st.Lock != nil || len(h.ops) != 1 || h.ops[0] != proto.OpBackupRestored {
+		t.Fatalf("restart after a lost request: %v %v", h.ops, err)
 	}
 }
