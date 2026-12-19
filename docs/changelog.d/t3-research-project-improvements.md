@@ -1,5 +1,0 @@
-- Automations you turn on only act on new events, even when another automation is already listening.
-- Scheduled automations respect the wait between runs and keep the current run going when a limit blocks its replacement.
-- If the web app loses the answer after you send a message, you can check delivery in the thread and send it again if it never arrived.
-- When you bring Whombat back from a backup, it checks that the restart worked. If it still needs help, Try again keeps the restored data and your answers.
-- If backups keep failing, the Inbox warning stays visible through a restart.
