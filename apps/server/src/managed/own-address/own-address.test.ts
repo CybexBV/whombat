@@ -2,6 +2,7 @@
  * The own address's pure parts (own-address.md): what the certificate watch calls foreign, the claim link's rotation
  * and its own counter, the notices' words, and which kit envelopes count as stored.
  */
+import { HOSTED_APP_RP_ID, PERSONAL_PASSKEY_RP_ID } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { storedOf } from '../backup-key';
 import { CLAIM_LINK_PEERS, CLAIM_LINK_TRIES_PER_PEER, ClaimLink, newClaimLinkSecret } from './claim-link';
@@ -9,6 +10,7 @@ import { coversHost, foreignCertificates, UNCHECKED_AFTER_MS, uncheckedSince } f
 import { OwnAddressDoor } from './door';
 import { missedWindowsText, OWN_ADDRESS_WORDS } from './notices';
 import {
+  countOnlyHerePeople,
   OWN_ADDRESS_SOON_FOR_MS,
   OWN_ADDRESS_SOON_POLL_MS,
   OWN_ADDRESS_WAITING_POLL_MS,
@@ -234,5 +236,48 @@ describe('when the manager’s state is read', () => {
     expect(due(OWN_ADDRESS_WAITING_POLL_MS, { renewing: true })).toBe(true);
     // Served and not renewing: the quick minutes don't matter.
     expect(due(OWN_ADDRESS_WAITING_POLL_MS, { soonFor: OWN_ADDRESS_SOON_FOR_MS })).toBe(false);
+  });
+});
+
+describe('people who can sign in only at the old address', () => {
+  const OLD_HOST = 'cedar-fox-lake.box.whombat.app';
+  const RETIRED_HOST = 'gone-pine-hawk.box.whombat.app';
+
+  it('counts active owner and members once each when they have only address or whombat.app passkeys', () => {
+    const active = new Set(['owner', 'member-a', 'member-b', 'member-c']);
+    expect(
+      countOnlyHerePeople({
+        hosts: [HOST, OLD_HOST],
+        activeAccountIds: active,
+        passkeys: [
+          // Owner has multiple passkeys at the address (current, leaving and whombat.app) -> counted once.
+          { accountId: 'owner', rpId: HOST },
+          { accountId: 'owner', rpId: OLD_HOST },
+          { accountId: 'owner', rpId: PERSONAL_PASSKEY_RP_ID },
+          // Member A has only a whombat.app personal passkey -> counted.
+          { accountId: 'member-a', rpId: PERSONAL_PASSKEY_RP_ID },
+          // Member B has both a box passkey and an app.whombat.com passkey -> not shut out.
+          { accountId: 'member-b', rpId: HOST },
+          { accountId: 'member-b', rpId: HOSTED_APP_RP_ID },
+          // Member C has only a retired host passkey -> doesn't work at this address anyway.
+          { accountId: 'member-c', rpId: RETIRED_HOST },
+          // Removed member (not active) -> never counted.
+          { accountId: 'removed', rpId: HOST },
+        ],
+      }),
+    ).toBe(2);
+  });
+
+  it('counts a legacy null-rpId passkey as app.whombat.com only when the box uses app.whombat.com as its RP', () => {
+    const base = {
+      hosts: [HOST],
+      activeAccountIds: new Set(['owner']),
+      passkeys: [
+        { accountId: 'owner', rpId: HOST },
+        { accountId: 'owner', rpId: null },
+      ],
+    };
+    expect(countOnlyHerePeople({ ...base, nullRpIsHostedApp: false })).toBe(1);
+    expect(countOnlyHerePeople({ ...base, nullRpIsHostedApp: true })).toBe(0);
   });
 });

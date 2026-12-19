@@ -600,7 +600,12 @@ export class PasskeyService {
           );
         }
       }
-      if (options.isEnroll && this.trust.ownAddress && !this.trust.ownAddress.joinsAllowed()) {
+      if (
+        options.isEnroll &&
+        row.rpId !== HOSTED_APP_RP_ID &&
+        this.trust.ownAddress &&
+        !this.trust.ownAddress.joinsAllowed()
+      ) {
         throw new PasskeyRefused('own-address joins paused', 'joins_paused', row);
       }
       try {

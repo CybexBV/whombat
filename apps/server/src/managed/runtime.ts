@@ -6,7 +6,7 @@
 import { existsSync } from 'node:fs';
 import { linkSendsPush } from '@whombat/box-link/link';
 import type { Edition } from '@whombat/protocol';
-import type { DirectAddresses } from '@whombat/protocol/session';
+import { type DirectAddresses, HOSTED_APP_RP_ID } from '@whombat/protocol/session';
 import type { Identity } from '@whombat/secure-channel';
 import { outsideCommandScope } from '../commit/scope';
 import { HostPower } from '../desk/power';
@@ -190,6 +190,7 @@ export class ManagedRuntime {
       services,
       manager: options.manager,
       drawsLabel: () => this.link.view().assumed,
+      nullRpIsHostedApp: () => this.trust.relyingParty()?.rpId === HOSTED_APP_RP_ID,
       ...options.ownAddress,
     });
     this.trust.ownAddress = this.ownAddress;

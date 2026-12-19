@@ -1016,6 +1016,13 @@
       "when": 1798008128371,
       "tag": "0144_finance_accountant_placed",
       "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1798094528371,
+      "tag": "0145_own_address_closed",
+      "breakpoints": true
     }
   ]
 }

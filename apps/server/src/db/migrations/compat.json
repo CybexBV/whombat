@@ -881,6 +881,12 @@
       "readers": "0141_retire_projects",
       "writers": "0141_retire_projects",
       "note": "Finance (docs/decisions/finance.md): nullable placed_at on finance_accountant_files, recording when the owner placed a file in a business so a later read after a restart keeps their choice. Older releases read and write past it; floors stay those of 0143."
+    },
+    "0145_own_address_closed": {
+      "class": "expand",
+      "readers": "0141_retire_projects",
+      "writers": "0141_retire_projects",
+      "note": "Own address (docs/decisions/own-address.md): non-null own_address_closed boolean (default false) on appliance_state for the Old address switch. Older releases read and write past it using the default; floors stay those of 0144."
     }
   }
 }
