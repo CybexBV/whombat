@@ -84,6 +84,18 @@ describe('the status as words', () => {
     expect(installAfterOff).toEqual([{ purpose: 'install', label: W.act.switchOn, primary: true }]);
   });
 
+  it('directs the owner to support when Home cannot tell whether setup finished', () => {
+    for (const locale of ['en', 'nl']) {
+      const status = fakeAssistantHostStatus('attention');
+      const view = homeAssistantHostView(status, { locale });
+      expect(view.line).toMatch(/Whombat[ -]support/);
+      expect(view.actions).toEqual([]);
+      expect(view.installed).toBe(false);
+      expect(homeAssistantHostAuthorizeInput(status, 'discard')).toBeNull();
+      expect(homeAssistantHostAuthorizeInput(status, 'install')).toBeNull();
+    }
+  });
+
   it('says why the hardware can’t run it, why it failed, what it uses and how it downloads', () => {
     const o = { locale: 'en', now: new Date(NOW) };
     const unsupported = homeAssistantHostView(fakeAssistantHostStatus('unsupported'), o);

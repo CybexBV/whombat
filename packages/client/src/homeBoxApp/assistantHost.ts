@@ -94,6 +94,7 @@ const TONES: Record<AssistantHostState, HomeAssistantHostTone> = {
   stopped: 'mut',
   failed: 'bad',
   disabled: 'mut',
+  attention: 'bad',
 };
 
 /** How the downloads go now: both ways, through the box's own Link, straight from the download site, or neither. */
@@ -209,7 +210,11 @@ export function homeAssistantHostView(
     reasons: status.state === 'unsupported' ? status.reasons.map((r) => w.reasons[r]) : [],
     failure: status.state === 'failed' && status.failure ? w.failure[status.failure] : null,
     internet:
-      known && status.state !== 'unsupported' ? (status.internet ? w.internet.yes : w.internet.no) : null,
+      known && status.state !== 'unsupported' && status.state !== 'attention'
+        ? status.internet
+          ? w.internet.yes
+          : w.internet.no
+        : null,
     downloads,
     downloadsLine:
       status.state === 'available' || status.state === 'failed' || status.state === 'disabled'

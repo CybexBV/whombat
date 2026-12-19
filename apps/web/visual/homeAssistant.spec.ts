@@ -307,6 +307,48 @@ test.describe('a home’s assistant page', () => {
     await expect(page.locator('[data-home-box-row="assistant"], [data-home-assistant-open]')).toHaveCount(0);
   });
 
+  for (const [theme, width, lang] of [
+    ['light', 1440, 'en'],
+    ['dark', 1440, 'nl'],
+    ['light', 390, 'nl'],
+    ['dark', 390, 'en'],
+  ] as const) {
+    test(`uncertain installation · ${theme} · ${width} · ${lang}`, async ({ page }) => {
+      await open(page, STATES.page.path, theme, width, lang);
+      const host = page.locator('[data-home-assistant-host]');
+      await expect(host.locator('[data-assistant-host-state="available"]')).toBeVisible();
+      await page.evaluate(() => {
+        type Call = (name: string, input: unknown) => Promise<Record<string, unknown>>;
+        const hub = window.__WHOMBAT__?.services.homeBoxes as unknown as { app: { session: { call: Call } } };
+        const session = hub.app.session;
+        const real = session.call.bind(session);
+        session.call = async (name, input) => {
+          const result = await real(name, input);
+          return name === 'assistant.host' ? { ...result, state: 'attention', offers: [] } : result;
+        };
+      });
+      const check = host.getByRole('button', { name: lang === 'en' ? 'Check again' : 'Opnieuw controleren' });
+      await check.click();
+      await expect(host.locator('[data-assistant-host-state="attention"]')).toContainText(
+        /Whombat[ -]support/,
+      );
+      await expect(host.getByRole('button')).toHaveCount(1);
+      await expect(check).toBeEnabled();
+      await host.scrollIntoViewIfNeeded();
+      await settle(page);
+      expect(await inspect(page, '[data-home-assistant-host]', width < 720)).toEqual({
+        wide: [],
+        small: [],
+        faint: [],
+      });
+      if (SHOTS)
+        await page.screenshot({
+          path: resolve(SHOTS, `attention-${width}-${theme}-${lang}.png`),
+          animations: 'disabled',
+        });
+    });
+  }
+
   /*
    * The rights' switches, at rest and while a change is on its way to the Home box: the made-up Home box holds its
    * answer until the test lets it go, and every switch shows disabled meanwhile.

@@ -20,6 +20,7 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       stopped: 'Stopped',
       failed: 'Didn’t finish',
       disabled: 'Kept off',
+      attention: 'Contact support',
     },
     state: {
       unknown: {
@@ -49,6 +50,10 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       failed: {
         title: 'The assistant’s setup didn’t finish',
         line: 'Home and your devices are fine. You can try again, or clear the unfinished setup.',
+      },
+      attention: {
+        title: 'Home can’t tell whether setup finished',
+        line: 'Home has kept the Whombat disk safe. Contact Whombat support before trying again. Home keeps working.',
       },
       disabled: {
         title: 'The assistant is kept off',
@@ -220,6 +225,7 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       stopped: 'Gestopt',
       failed: 'Niet afgerond',
       disabled: 'Blijft uit',
+      attention: 'Hulp nodig',
     },
     state: {
       unknown: {
@@ -249,6 +255,10 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       failed: {
         title: 'Het instellen van de assistent is niet afgerond',
         line: 'Home en je apparaten zijn in orde. Je kunt het opnieuw proberen of de onafgemaakte installatie wissen.',
+      },
+      attention: {
+        title: 'Home kan niet vaststellen of de installatie is voltooid',
+        line: 'Home heeft de schijf van Whombat bewaard. Neem contact op met Whombat-support voordat je het opnieuw probeert. Home werkt gewoon door.',
       },
       disabled: {
         title: 'De assistent blijft uit',
