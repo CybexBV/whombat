@@ -1,7 +1,8 @@
 /*
  * A home's assistant page: the People page's column, sections and rows (HomePeoplePage.module.css), with the few
  * things of its own here: the setup step's kicker, the line that says what just happened, the dot before a state, the
- * rights' switches in a card, the offers to sign in or get a Whombat, and the setup step's foot.
+ * rights' switches in a card (shown disabled while a change is on its way), the offers to sign in or get a Whombat, and
+ * the setup step's foot.
  */
 
 .kicker {
@@ -61,12 +62,46 @@
   padding: 0 18px;
 }
 
+/* A right: its name over what it allows, then its switch; the whole row toggles it (as a KEYS row, Toggle.module.css). */
 .right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   padding: 12px 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  cursor: pointer;
 }
 
 .right:first-child {
   border-top: 0;
+}
+
+.rightText {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rightTitle {
+  font-size: 14.5px;
+}
+
+.rightDetail {
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+/* While a change goes to the Home box: the switch at half strength (Toggle's own disabled look), the name muted. */
+.right[data-disabled] {
+  cursor: default;
+}
+
+.right[data-disabled] .rightTitle {
+  color: var(--mut);
 }
 
 .note {

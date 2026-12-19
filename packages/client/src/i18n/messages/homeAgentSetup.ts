@@ -5,7 +5,8 @@ import { treeCatalogs } from '../tree';
  * after claiming a home, the Settings row that opens the page, signing in or getting a Whombat, where a question starts,
  * the other ways Ask can work, and the phone's hand-off to the website. `{home}` is the home's name, `{site}` the
  * website's host, `{ask}` the Ask button's own name, `{manual}` the way to pick a Whombat each time, `{right}` the
- * name of a right's switch, `{ready}` and `{closed}` the states a Whombat shows, and `{look}` the Look again button.
+ * name of a right's switch, `{ready}` and `{closed}` the states a Whombat shows, `{look}` the Look again button and
+ * `{readings}` the name of the device form's switch that shares its readings and the last day's history.
  */
 export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
   'homeAgentSetup',
@@ -48,8 +49,9 @@ export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
       title: 'Ask about this home',
       lead: 'Start on the page your question is about. You see exactly what you share before it goes.',
       energy:
-        'For example, why the car stopped charging last night. Pick the day in Energy, then tap “{ask}”.',
-      device: 'For example, a plug that keeps switching off. Open the device, then tap “{ask}”.',
+        'For example, why your home used more energy one day. Pick that day in Energy, then tap “{ask}”.',
+      device:
+        'For example, why the car stopped charging last night. Open the charger, tap “{ask}” and turn on “{readings}”.',
       routine:
         'For example, when everyone leaves, turn off the lights and lower the heating. You review it first, and it saves switched off.',
       alarm: 'Home’s alarm is a rehearsal only: a routine can’t arm it, and it doesn’t protect your home.',
@@ -75,6 +77,10 @@ export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
       skipped: 'Skipped. You can set this up in Settings.',
       connected:
         'Connected. Once your Whombat shows {ready} below, tap Use to pick it for this home. If it’s missing, tap “{look}”.',
+    },
+    member: {
+      lead: 'In {home}, only admins and the owner can choose an assistant and ask it about this home.',
+      help: 'Would you like a Whombat to help here? Ask an admin or the owner. Everything else in this home works as usual.',
     },
     settings: {
       label: 'Assistant',
@@ -134,8 +140,9 @@ export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
       title: 'Vragen over dit huis',
       lead: 'Begin op de pagina waar je vraag over gaat. Voordat er iets gaat, zie je precies wat je deelt.',
       energy:
-        'Bijvoorbeeld waarom de auto vannacht stopte met laden. Kies de dag bij Energie en tik dan op “{ask}”.',
-      device: 'Bijvoorbeeld een stekker die steeds uitgaat. Open het apparaat en tik dan op “{ask}”.',
+        'Bijvoorbeeld waarom je huis op een dag meer energie verbruikte. Kies die dag bij Energie en tik dan op “{ask}”.',
+      device:
+        'Bijvoorbeeld waarom de auto vannacht stopte met laden. Open de laadpaal, tik op “{ask}” en zet “{readings}” aan.',
       routine:
         'Bijvoorbeeld: als iedereen weg is, doe de lampen uit en zet de verwarming lager. Je bekijkt het eerst en het wordt uitgeschakeld opgeslagen.',
       alarm:
@@ -162,6 +169,10 @@ export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
       skipped: 'Overgeslagen. Je kunt dit instellen bij Instellingen.',
       connected:
         'Verbonden. Zodra je Whombat hieronder {ready} toont, tik je op Gebruiken om hem voor dit huis te kiezen. Zie je hem niet? Tik op ‘{look}’.',
+    },
+    member: {
+      lead: 'In {home} kunnen alleen beheerders en de eigenaar een assistent kiezen en er vragen over dit huis aan stellen.',
+      help: 'Wil je hier hulp van een Whombat? Vraag het een beheerder of de eigenaar. Al het andere in dit huis werkt gewoon.',
     },
     settings: {
       label: 'Assistent',

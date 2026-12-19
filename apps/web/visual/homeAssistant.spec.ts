@@ -1,7 +1,8 @@
 /**
  * A home's assistant page (`/homebox/<key>/assistant`), in fixture mode with the made-up Home box: the page itself, the
- * optional step after claiming (`?setup=true`) and its row in the home's Settings, and where a question starts there
- * (with one of the person's Whombats ready, with Ask off, and for a member). Light and dark, English and Dutch, at 1440
+ * optional step after claiming (`?setup=true`) and its row in the home's Settings, where a question starts there (with
+ * one of the person's Whombats ready, with Ask off, and for a member, who gets only why and the way back), and the
+ * rights' switches at rest and disabled while a change goes to the Home box. Light and dark, English and Dutch, at 1440
  * and 390.
  *
  * There is no mock for this page and no baseline: these check what a picture can't promise by itself. Nothing is wider
@@ -238,6 +239,13 @@ test.describe('a home’s assistant page', () => {
             const ask = page.locator('[data-home-assistant-ask]');
             await expect(ask).toHaveAttribute('data-home-assistant-ask', state);
             if (state === 'rows') {
+              // Each example fits what its page shares: a day's totals in Energy, the charger's readings and history.
+              await expect(page.locator('[data-home-assistant-ask-row="energy"]')).not.toContainText(
+                /charg|laad|laden/i,
+              );
+              await expect(page.locator('[data-home-assistant-ask-row="device"]')).toContainText(
+                lang === 'nl' ? 'laadpaal' : 'charger',
+              );
               // Each row's way on is there: the two pages by their plain address, and the routine's own Ask.
               await expect(
                 page.locator('[data-home-assistant-ask-row="routine"] [data-home-ask]'),
@@ -252,6 +260,28 @@ test.describe('a home’s assistant page', () => {
                 );
             } else
               await expect(page.locator('[data-home-assistant-ask-open], [data-home-ask]')).toHaveCount(0);
+            if (state === 'role') {
+              // A member gets why and the way back to the home: nothing to pick, connect, allow or choose.
+              await expect(page.locator('[data-home-assistant-role]')).toBeVisible();
+              await expect(page.locator('[data-home-assistant-leave]')).toHaveAttribute(
+                'href',
+                `/homebox/${BOX}`,
+              );
+              await expect(
+                page.locator(
+                  [
+                    '[data-home-assistant-section="whombats"]',
+                    '[data-home-assistant-whombat]',
+                    '[data-home-assistant-look]',
+                    '[data-home-assistant-rights]',
+                    '[data-home-assistant-ways]',
+                    '[data-home-assistant-now]',
+                    '[data-home-assistant-host]',
+                    '[data-home-assistant-page] [role="switch"]',
+                  ].join(', '),
+                ),
+              ).toHaveCount(0);
+            }
             await settle(page);
             const found = await inspect(page, STATES.page.scope, width < 720);
             expect(found).toEqual({ wide: [], small: [], faint: [] });
@@ -269,6 +299,77 @@ test.describe('a home’s assistant page', () => {
         }
       }
     }
+  }
+
+  test('a member’s Settings has no Assistant row', async ({ page }) => {
+    await open(page, STATES.settings.path, 'light', 1440, 'en', 'member');
+    await expect(page.locator('[data-home-box-row]').first()).toBeVisible();
+    await expect(page.locator('[data-home-box-row="assistant"], [data-home-assistant-open]')).toHaveCount(0);
+  });
+
+  /*
+   * The rights' switches, at rest and while a change is on its way to the Home box: the made-up Home box holds its
+   * answer until the test lets it go, and every switch shows disabled meanwhile.
+   */
+  for (const [theme, width, lang] of [
+    ['light', 1440, 'en'],
+    ['dark', 1440, 'nl'],
+    ['light', 390, 'nl'],
+    ['dark', 390, 'en'],
+  ] as const) {
+    test(`rights · ${theme} · ${width} · ${lang}`, async ({ page }) => {
+      const at = `${width < 720 ? 'phone' : 'desktop'}-${theme}-${lang}`;
+      await open(page, STATES.page.path, theme, width, lang);
+      await giveWhombat(page);
+      await page.locator('[data-home-assistant-whombat="dev_office"] button').click();
+      const rights = page.locator('[data-home-assistant-rights]');
+      const switches = rights.locator('[role="switch"]');
+      await expect(switches).toHaveCount(3);
+      for (const one of await switches.all()) await expect(one).toBeEnabled();
+      await rights.scrollIntoViewIfNeeded();
+      await settle(page);
+      expect(await inspect(page, STATES.page.scope, width < 720)).toEqual({ wide: [], small: [], faint: [] });
+      if (SHOTS) await page.screenshot({ path: resolve(SHOTS, `rights-${at}.png`), animations: 'disabled' });
+
+      await page.evaluate(() => {
+        type Call = (name: string, input: unknown) => Promise<unknown>;
+        const hub = window.__WHOMBAT__?.services.homeBoxes as unknown as { app: { session: { call: Call } } };
+        const session = hub.app.session;
+        const real = session.call.bind(session);
+        let release = () => {};
+        const gate = new Promise<void>((done) => {
+          release = done;
+        });
+        (window as unknown as { letChoiceGo?: () => void }).letChoiceGo = () => {
+          session.call = real;
+          release();
+        };
+        session.call = async (name, input) => {
+          if (name === 'assistant.choice' && (input as { action?: string }).action === 'set') await gate;
+          return real(name, input);
+        };
+      });
+      const control = page.locator('[data-home-assistant-right="control"] [role="switch"]');
+      await control.click();
+      for (const one of await switches.all()) await expect(one).toBeDisabled();
+      await expect(page.locator('[data-home-assistant-right][data-disabled]')).toHaveCount(3);
+      // Visibly so: each switch at half strength, and its row no longer looks tappable.
+      for (const one of await switches.all())
+        expect(Number(await one.evaluate((el) => getComputedStyle(el).opacity))).toBeLessThan(1);
+      expect(
+        await page
+          .locator('[data-home-assistant-right="control"]')
+          .evaluate((el) => getComputedStyle(el).cursor),
+      ).toBe('default');
+      await settle(page, 100);
+      if (SHOTS)
+        await page.screenshot({ path: resolve(SHOTS, `rights-busy-${at}.png`), animations: 'disabled' });
+
+      await page.evaluate(() => (window as unknown as { letChoiceGo?: () => void }).letChoiceGo?.());
+      await expect(control).toHaveAttribute('aria-checked', 'true');
+      for (const one of await switches.all()) await expect(one).toBeEnabled();
+      await expect(page.locator('[data-home-assistant-right][data-disabled]')).toHaveCount(0);
+    });
   }
 
   test('a routine starts in Home’s own form, which shows what goes before anything does', async ({

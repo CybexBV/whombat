@@ -2,9 +2,11 @@
  * A home's assistant on the phone: the Whombats its passkey list names show as not connected here, Connect hands over
  * to the website after the person read what happens there, and an owner's choice is the Home box's (Home API 2.47), so
  * what they pick on the website shows here with what it may do. On an older Home box the phone keeps its own word only.
- * Opened right after claiming, Skip goes to the home; Settings has the way in for those Home lets ask.
+ * Opened right after claiming, Skip goes to the home; Settings has the way in for those Home lets ask. A member is told
+ * why they can't ask, with only the way back to the home, and nothing is read or kept for them.
  */
 import {
+  fillWords,
   homeAppApi,
   homeAssistantPageWords,
   homeBoxName,
@@ -173,9 +175,17 @@ const opener: HomeWebOpener = {
   system: browser,
   watch: () => ({ remove: () => {} }),
 };
-function Around({ home, children }: { home: ReturnType<typeof homeFor>; children: ReactNode }) {
+function Around({
+  home,
+  dev,
+  children,
+}: {
+  home: ReturnType<typeof homeFor>;
+  dev?: HomeDevice;
+  children: ReactNode;
+}) {
   return (
-    <HomeDeviceContext.Provider value={device(home.here.box)}>
+    <HomeDeviceContext.Provider value={dev ?? device(home.here.box)}>
       <HomeBoxHereProvider value={home.here}>
         <HomeWebHostProvider value={{ origin: 'https://app.whombat.com', opener }}>
           {children}
@@ -293,6 +303,43 @@ describe('a home’s assistant on the phone', () => {
     await until(screen, async () => (await home.held()).kind === 'skipped');
     await until(screen, () => shows(screen, `Go to ${home.here.name}`));
     expect(screen.buttons().some((b) => b.label === w.skip)).toBe(false);
+  });
+
+  it('tells a member why they can’t ask, with nothing to pick, connect or allow, and the way back to the home', async () => {
+    const home = homeFor('member');
+    const dev = device(home.here.box);
+    const list = vi.spyOn(dev.passkeys?.list as { get: () => unknown }, 'get');
+    const own = vi.spyOn(dev.own, 'list');
+    const screen = await renderOnPhone(
+      <Around home={home} dev={dev}>
+        <HomeBoxAssistantPage setup />
+      </Around>,
+    );
+    await screen.settle();
+    expect(shows(screen, w.title)).toBe(true);
+    expect(shows(screen, fillWords(p.member.lead, { home: home.here.name }))).toBe(true);
+    expect(shows(screen, p.ask.role)).toBe(true);
+    expect(shows(screen, p.member.help)).toBe(true);
+    // Not even the step after claiming offers a Whombat, Connect, a right or another way.
+    for (const gone of [
+      p.section.whombats,
+      p.section.ways,
+      p.section.now,
+      p.phone.connect,
+      p.phone.note,
+      w.availability.closed,
+      w.manual,
+      p.ways.skip,
+    ])
+      expect(shows(screen, gone)).toBe(false);
+    expect(screen.all('Switch')).toHaveLength(0);
+    expect(screen.buttons().map((b) => b.label)).toEqual([`Go to ${home.here.name}`]);
+    // Nothing read their passkey list or this phone's homes, and nothing was kept for them.
+    expect(list).not.toHaveBeenCalled();
+    expect(own).not.toHaveBeenCalled();
+    expect(home.onPhone()).toEqual({ kind: 'unset' });
+    await button(screen, `Go to ${home.here.name}`).press();
+    expect(nav.navigate).toHaveBeenCalledWith(expect.objectContaining({ name: 'HomeBox' }));
   });
 
   it('shows the way in Settings to those Home lets ask, and the choice there', async () => {

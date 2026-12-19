@@ -8,6 +8,9 @@
  *
  * Opened with `setup` right after claiming a home, it is the optional last step: Skip goes to the home and isn't offered
  * again. The owner also sees the assistant the Home box itself can run, for a home with no Whombat.
+ *
+ * Someone Home doesn't let ask about this home (a member) sees why once their role is known, and the way back to the
+ * home: nothing to pick, connect or allow, so their passkey list isn't read and nothing is kept for them here.
  */
 import {
   fillWords,
@@ -20,7 +23,11 @@ import {
   homeMayAsk,
   memoryHomeAgentLinkStore,
 } from '@whombat/client/home-box-app';
-import { type HomeAgentLinkView, useHomeAgentLink } from '@whombat/client/home-box-app/react';
+import {
+  type HomeAgentLinkView,
+  homeAgentLinkWords,
+  useHomeAgentLink,
+} from '@whombat/client/home-box-app/react';
 import { useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useI18n } from '../i18n';
@@ -60,7 +67,43 @@ const NO_SUBSCRIBE = () => () => {};
 export function HomeBoxAssistantPage({ back, setup = false }: { back?: string; setup?: boolean }) {
   const here = useHomeBoxScope();
   if (!here) return null;
+  // The role the session says, or the last one it said while it opens again.
+  const role = here.role ?? here.away?.role ?? null;
+  if (role && !homeMayAsk(role))
+    return <NotAllowed key={here.box} here={here} {...(back !== undefined && { back })} />;
   return <Assistant key={here.box} here={here} setup={setup} {...(back !== undefined && { back })} />;
+}
+
+/**
+ * The page for someone Home doesn't let ask about this home: why, and the way back to the home. No hook here reads
+ * their passkey list or Whombats, and nothing writes a choice for them.
+ */
+function NotAllowed({ here, back }: { here: HomeBoxHere; back?: string }) {
+  const { rawLocale } = useI18n();
+  const navigation = useAppNavigation();
+  const p = useMemo(() => homeAssistantPageWords(rawLocale), [rawLocale]);
+  const w = useMemo(() => homeAgentLinkWords(rawLocale), [rawLocale]);
+  const goHome = () =>
+    navigation.navigate({ name: 'HomeBox', params: { box: here.box }, merge: true } as never);
+  return (
+    <SettingsPage
+      title={w.title}
+      lead={fillWords(p.member.lead, { home: here.name })}
+      {...(back !== undefined && { back })}
+    >
+      <Card label={p.ask.title}>
+        <Row first title={p.ask.role} body={p.member.help} />
+      </Card>
+      <View testID="home-assistant-role">
+        <Button
+          label={fillWords(p.setup.next, { home: here.name })}
+          size="lg"
+          variant="secondary"
+          onPress={goHome}
+        />
+      </View>
+    </SettingsPage>
+  );
 }
 
 /**
@@ -70,13 +113,19 @@ export function HomeBoxAssistantPage({ back, setup = false }: { back?: string; s
  */
 export function HomeAssistantSettingsCard({ back }: { back: string }) {
   const here = useHomeBoxScope();
-  const { rawLocale } = useI18n();
-  const navigation = useAppNavigation();
-  const device = useHomeDevice();
   const person = useRef<string | null>(null);
   if (here?.state.phase === 'open') person.current = here.state.you.person;
   const who = here && person.current ? { home: here.box, person: person.current } : null;
-  const kept = { connection: here?.connection ?? null };
+  // Someone Home doesn't let ask gets no card, and nothing reads a choice for them.
+  if (!here || !who || !homeMayAsk(here.role ?? here.away?.role ?? null)) return null;
+  return <ChoiceCard here={here} who={who} back={back} />;
+}
+
+function ChoiceCard({ here, who, back }: { here: HomeBoxHere; who: HomeAgentLinkKey; back: string }) {
+  const { rawLocale } = useI18n();
+  const navigation = useAppNavigation();
+  const device = useHomeDevice();
+  const kept = { connection: here.connection };
   // The choice alone: no Whombat, passkey list or home is read for the row.
   const { link, w } = useHomeAgentLink({
     ...kept,
@@ -86,7 +135,6 @@ export function HomeAssistantSettingsCard({ back }: { back: string }) {
     subscribe: NO_SUBSCRIBE,
     locale: rawLocale,
   });
-  if (!here || !who || !homeMayAsk(here.role ?? here.away?.role ?? null)) return null;
   const p = homeAssistantPageWords(rawLocale);
   const line = link ? choiceLine(link, w, p) : w.availability.checking;
   return (
@@ -196,7 +244,7 @@ function Assistant({ here, back, setup }: { here: HomeBoxHere; back?: string; se
               title={w.rights[right].title}
               body={w.rights[right].detail}
               value={chosen.rights[right]}
-              disabled={view.busy}
+              disabled={blocked}
               onChange={(on) => view.setRight(right, on)}
             />
           ))}

@@ -2,7 +2,12 @@ import { createMemoryHistory } from '@tanstack/react-router';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { HaWhombatSource } from '@whombat/client/home-box/v2';
-import { homeAssistantPageWords, homeBoxPath, homeQuestionWords } from '@whombat/client/home-box-app';
+import {
+  fillWords,
+  homeAssistantPageWords,
+  homeBoxPath,
+  homeQuestionWords,
+} from '@whombat/client/home-box-app';
 import { homeAgentLinkWords } from '@whombat/client/home-box-app/react';
 import type { ApplianceSummary, PersonalSignIn } from '@whombat/client/managed';
 import type { ApplianceSession } from '@whombat/client/session';
@@ -235,9 +240,34 @@ describe('a home’s assistant page', () => {
     expect(hub.holdWhombats).not.toHaveBeenCalled();
     const rights = within(await shown('[data-home-assistant-rights]'));
     const right = (title: string) => rights.getByRole('switch', { name: new RegExp(title) });
+    // While the change is on its way to the Home box, every switch shows disabled, row and all.
+    const session = hub.app.session as unknown as {
+      call: (name: string, input: unknown) => Promise<unknown>;
+    };
+    const real = session.call.bind(session);
+    let release = () => {};
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    session.call = async (name, input) => {
+      if (name === 'assistant.choice' && (input as { action?: string }).action === 'set') await gate;
+      return real(name, input);
+    };
+    const switches = () => rights.getAllByRole('switch') as HTMLButtonElement[];
+    const rows = () => [...document.querySelectorAll('[data-home-assistant-right]')];
+    expect(switches().map((s) => s.disabled)).toEqual([false, false, false]);
     await user.click(right(w.rights.control.title));
+    await waitFor(() => expect(switches().map((s) => s.disabled)).toEqual([true, true, true]));
+    expect(rows().map((r) => r.hasAttribute('data-disabled'))).toEqual([true, true, true]);
+    // A tap on a disabled switch changes nothing, and the Home box still holds what it had.
+    await user.click(right(w.rights.read.title));
+    expect(await held(hub)).toMatchObject({ rights: { read: true, suggest: true, control: false } });
+    release();
+    session.call = real;
     await heldLike(hub, { rights: { read: true, suggest: true, control: true } });
     await waitFor(() => expect(right(w.rights.control.title).getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() => expect(switches().map((s) => s.disabled)).toEqual([false, false, false]));
+    expect(rows().some((r) => r.hasAttribute('data-disabled'))).toBe(false);
     // Read off takes what needs it with it.
     await user.click(right(w.rights.read.title));
     await heldLike(hub, { rights: { read: false, suggest: false, control: false } });
@@ -548,6 +578,12 @@ describe('a home’s assistant page', () => {
       document.querySelector(`[data-home-assistant-ask-open="${to}"]`)?.getAttribute('href');
     expect(open('energy')).toBe(`${base}/energy`);
     expect(open('device')).toBe(`${base}/devices`);
+    // Each example fits what its page shares: Energy a day's totals, a device (the charger) its readings and history.
+    const row = (to: string) => document.querySelector(`[data-home-assistant-ask-row="${to}"]`)?.textContent;
+    expect(row('energy')).toContain(fillWords(p.ask.energy, { ask: q.ask }));
+    expect(row('device')).toContain(fillWords(p.ask.device, { ask: q.ask, readings: q.readings }));
+    expect(row('device')).toContain(q.readings);
+    expect(row('energy')).not.toMatch(/charg/i);
     // A routine starts here, in the same form as Automations: nothing goes before the person shares it.
     const routine = within(await shown('[data-home-assistant-ask-row="routine"]'));
     await user.click(routine.getByRole('button', { name: q.newRule }));
@@ -582,13 +618,87 @@ describe('a home’s assistant page', () => {
     expect(document.querySelector('[data-home-ask]')).toBeNull();
   });
 
-  it('tells someone Home doesn’t let ask, with no way to start a question', async () => {
+  it('tells someone Home doesn’t let ask why, with nothing to pick, connect or allow, and reads none of their Whombats', async () => {
+    const user = userEvent.setup();
+    const office = whombat('dev_office', OFFICE, 'Office');
+    const { services, hub, who } = homeServices([office.source], 'member');
+    passkeyList.current = keptList(hub.app.box, OFFICE);
+    const directory = vi.fn(async () => [listed('dev_office', OFFICE, 'Office')]);
+    const connect = touch(OFFICE, () => keptList(hub.app.box, OFFICE));
+    const history = createMemoryHistory({ initialEntries: [page(hub.app.box, '?setup=true')] });
+    const app = render(
+      <HomeFrameAccountProvider
+        value={{
+          signedIn: true,
+          onAccount: vi.fn(),
+          onSignOut: vi.fn(),
+          whombats: { endpoint: 'peer_browser', connect, directory, add: vi.fn() },
+        }}
+      >
+        <App services={services} history={history} />
+      </HomeFrameAccountProvider>,
+    );
+    expect(await screen.findByRole('heading', { level: 1, name: w.title })).toBeTruthy();
+    await waitFor(() => expect(ask()).toBe('role'));
+    expect(screen.getByText(p.ask.role)).toBeTruthy();
+    expect(screen.getByText(p.member.help)).toBeTruthy();
+    // Nothing to start a question with, and nothing to pick, connect, allow or skip, even on the step after claiming.
+    expect(askRows()).toEqual([]);
+    expect(
+      document.querySelector(
+        [
+          '[data-home-assistant-ask-open]',
+          '[data-home-ask]',
+          '[data-home-assistant-section="whombats"]',
+          '[data-home-assistant-look]',
+          '[data-home-assistant-whombat]',
+          '[data-home-assistant-rights]',
+          '[data-home-assistant-ways]',
+          '[data-home-assistant-now]',
+          '[data-home-assistant-setup]',
+          '[data-home-assistant-sign-in]',
+          '[data-home-assistant-get]',
+          '[data-home-assistant-host]',
+          '[role="switch"]',
+        ].join(', '),
+      ),
+    ).toBeNull();
+    expect(screen.queryByRole('button', { name: /Use Dusty|Connect/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: w.skip })).toBeNull();
+    // None of their Whombats, the account's list or the Whombats the app holds was read or opened for it.
+    expect(office.calls).toEqual([]);
+    expect(directory).not.toHaveBeenCalled();
+    expect(hub.holdWhombats).not.toHaveBeenCalled();
+    expect(connect).not.toHaveBeenCalled();
+    // Nothing is kept for them here.
+    expect(webHomeAgentLinks().get(who)).toEqual({ kind: 'unset' });
+    // The way out is to the home; the sidebar's ways stay too.
+    expect(document.querySelector('[data-nav="settings"]')).toBeTruthy();
+    await user.click(await shown('[data-home-assistant-leave]'));
+    await waitFor(() => expect(history.location.pathname).toBe(homeBoxPath(hub.app.box)));
+    app.unmount();
+  });
+
+  it('shows no Assistant row in a member’s Settings', async () => {
     const office = whombat('dev_office', OFFICE, 'Office');
     const { services, hub } = homeServices([office.source], 'member');
-    renderApp(page(hub.app.box), services);
-    await waitFor(() => expect(ask()).toBe('role'));
-    expect(askRows()).toEqual([]);
-    expect(document.querySelector('[data-home-assistant-ask-open], [data-home-ask]')).toBeNull();
+    renderApp(`${homeBoxPath(hub.app.box)}/settings`, services);
+    await shown('[data-home-box-row]');
+    expect(document.querySelector('[data-home-box-row="assistant"], [data-home-assistant-open]')).toBeNull();
+    expect(office.calls).toEqual([]);
+  });
+
+  it('gives each example in English and Dutch the page that shares what it needs', () => {
+    for (const locale of ['en', 'nl'] as const) {
+      const words = homeAssistantPageWords(locale);
+      // A device's Ask shares its readings and the last day's history, by the name of the form's own switch.
+      expect(words.ask.device).toContain('{readings}');
+      expect(words.ask.device).toContain('{ask}');
+      // Energy shares a day's totals: no charging session in its example.
+      expect(words.ask.energy).toContain('{ask}');
+      expect(words.ask.energy).not.toMatch(/charg|laad|laden/i);
+      expect(words.member.lead).toContain('{home}');
+    }
   });
 
   it('shows the choice in Settings with the way to the page', async () => {

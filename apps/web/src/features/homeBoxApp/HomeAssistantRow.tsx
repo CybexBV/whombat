@@ -35,13 +35,19 @@ const NO_SUBSCRIBE = () => () => {};
 
 /** Shown to those Home lets ask about it (owners and admins), whatever their session does now. */
 export function HomeAssistantSettingsRow({ here }: { here: HomeBoxHere }) {
-  const { tag } = useWebI18n();
-  const p = useMemo(() => homeAssistantPageWords(tag), [tag]);
   // The person the session named last: the row stays while the session drops for a moment.
   const last = useRef<HomeAgentLinkKey | null>(null);
   if (here.state.phase === 'open' && last.current?.person !== here.state.you.person)
     last.current = { home: here.box, person: here.state.you.person };
   const who = last.current?.home === here.box ? last.current : null;
+  // Someone Home doesn't let ask gets no row, and nothing reads a choice for them.
+  if (!who || !homeMayAsk(here.role ?? here.away.role)) return null;
+  return <ChoiceRow here={here} who={who} />;
+}
+
+function ChoiceRow({ here, who }: { here: HomeBoxHere; who: HomeAgentLinkKey }) {
+  const { tag } = useWebI18n();
+  const p = useMemo(() => homeAssistantPageWords(tag), [tag]);
   // Spread, so the row reads the same with a client that doesn't take the Home box's connection yet.
   const kept = { connection: here.connection };
   const view = useHomeAgentLink({
@@ -52,7 +58,6 @@ export function HomeAssistantSettingsRow({ here }: { here: HomeBoxHere }) {
     subscribe: NO_SUBSCRIBE,
     locale: tag,
   });
-  if (!who || !homeMayAsk(here.role ?? here.away.role)) return null;
   const { link } = view;
   return (
     <div className={cx(hb.row, hb.rowWithAction)} data-home-box-row="assistant">

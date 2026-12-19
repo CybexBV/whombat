@@ -15,6 +15,9 @@
  *
  * Opened from a Whombat Inbox's Ask, it also says where a question starts: Energy and a device's page, or a routine
  * right here, each through Home's own form.
+ *
+ * Someone Home doesn't let ask about this home (a member) sees why once their role is known, and the way back to the
+ * home: nothing to pick, connect or allow, so none of their Whombats is read and nothing is kept for them here.
  */
 import { createLink, useNavigate, useSearch } from '@tanstack/react-router';
 import { WhombatLogo } from '@whombat/brand/logo';
@@ -34,15 +37,19 @@ import {
   homeMayAsk,
   homeQuestionWords,
 } from '@whombat/client/home-box-app';
-import { type HomeAgentLinkView, useHomeAgentLink } from '@whombat/client/home-box-app/react';
-import { CalendarClock, type LucideIcon, Plug, Zap } from 'lucide-react';
+import {
+  type HomeAgentLinkView,
+  homeAgentLinkWords,
+  useHomeAgentLink,
+} from '@whombat/client/home-box-app/react';
+import { CalendarClock, Lock, type LucideIcon, Plug, Zap } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useAppServicesOrNull } from '../../app/appServicesContext';
 import { Button, ButtonLink } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { StatusDot } from '../../components/StatusDot';
-import { ToggleRow } from '../../components/Toggle';
+import { Toggle } from '../../components/Toggle';
 import { useWebI18n } from '../../i18n/provider';
 import {
   noteWebHomeAgentReopen,
@@ -64,9 +71,63 @@ const RouterButtonLink = createLink(ButtonLink);
 export function HomeAssistantPage() {
   const here = useHomeBoxHere();
   if (!here) return null;
+  // The role the session says, or the last one it said while it opens again.
+  const role = here.role ?? here.away.role;
   return (
     <div className={s.scroll}>
-      <Assistant key={here.box} here={here} />
+      {role && !homeMayAsk(role) ? (
+        <NotAllowed key={here.box} here={here} />
+      ) : (
+        <Assistant key={here.box} here={here} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * The page for someone Home doesn't let ask about this home: why, and the way back to the home. No hook here reads
+ * their Whombats, the account's list or a passkey list, and nothing writes a choice for them.
+ */
+function NotAllowed({ here }: { here: HomeBoxHere }) {
+  const { tag } = useWebI18n();
+  const p = useMemo(() => homeAssistantPageWords(tag), [tag]);
+  const w = useMemo(() => homeAgentLinkWords(tag), [tag]);
+  const titleId = useId();
+  const home = homeBoxName(here.entry);
+  return (
+    <div className={s.page} data-home-assistant-page="" data-home-assistant-role="">
+      <header>
+        <h1 id={titleId} className={s.title}>
+          {w.title}
+        </h1>
+        <p className={s.lead}>{fillWords(p.member.lead, { home })}</p>
+      </header>
+      <section className={s.section} aria-labelledby={`${titleId}-ask`} data-home-assistant-ask="role">
+        <h2 id={`${titleId}-ask`} className={s.label}>
+          {p.ask.title}
+        </h2>
+        <div className={s.card}>
+          <div className={s.row}>
+            <span className={s.tile} aria-hidden="true">
+              <Icon icon={Lock} size={16} />
+            </span>
+            <div className={s.rowMain}>
+              <span className={s.rowTitle}>{p.ask.role}</span>
+              <span className={s.rowMeta}>{p.member.help}</span>
+            </div>
+            <div className={s.rowButtons}>
+              <RouterButtonLink
+                size="sm"
+                variant="secondary"
+                to={here.base as never}
+                data-home-assistant-leave=""
+              >
+                {fillWords(p.setup.next, { home })}
+              </RouterButtonLink>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
@@ -242,13 +303,14 @@ function Assistant({ here }: { here: HomeBoxHere }) {
           </h2>
           <div className={cx(s.card, a.rights)} data-home-assistant-rights="">
             {HOME_AGENT_RIGHTS.map((right) => (
-              <ToggleRow
+              <RightSwitch
                 key={right}
-                className={a.right}
-                label={w.rights[right].title}
-                hint={w.rights[right].detail}
+                right={right}
+                title={w.rights[right].title}
+                detail={w.rights[right].detail}
                 checked={link.rights[right]}
-                onCheckedChange={(on) => view.setRight(right, on)}
+                disabled={blocked}
+                onChange={(on) => view.setRight(right, on)}
               />
             ))}
           </div>
@@ -471,6 +533,7 @@ function AskHere({
   const routine = allows('routine', 'rule');
   const missing = !energy || !device ? 'read' : routine ? null : 'suggest';
   const ask = { ask: q.ask };
+  const deviceDetail = fillWords(p.ask.device, { ...ask, readings: q.readings });
   return (
     <section className={s.section} aria-labelledby={`${titleId}-ask`} data-home-assistant-ask={state}>
       {heading}
@@ -491,7 +554,7 @@ function AskHere({
               </AskRow>
             ) : null}
             {device ? (
-              <AskRow icon={Plug} title={q.topics.device} detail={fillWords(p.ask.device, ask)} data="device">
+              <AskRow icon={Plug} title={q.topics.device} detail={deviceDetail} data="device">
                 <RouterButtonLink
                   size="sm"
                   variant="secondary"
@@ -698,6 +761,54 @@ function Candidate({
         ) : null}
       </div>
     </div>
+  );
+}
+
+/**
+ * One of the assistant's rights for this home: its name over what it allows, and its switch. While a change is on its
+ * way to the Home box, or the choice isn't known, the switch shows disabled and the row stops looking tappable.
+ */
+function RightSwitch({
+  right,
+  title,
+  detail,
+  checked,
+  disabled,
+  onChange,
+}: {
+  right: string;
+  title: string;
+  detail: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  const id = useId();
+  return (
+    <label
+      htmlFor={id}
+      className={a.right}
+      data-home-assistant-right={right}
+      data-disabled={disabled ? '' : undefined}
+    >
+      <span className={a.rightText}>
+        <span id={`${id}-title`} className={a.rightTitle}>
+          {title}
+        </span>
+        <span id={`${id}-detail`} className={a.rightDetail}>
+          {detail}
+        </span>
+      </span>
+      <Toggle
+        id={id}
+        size="sm"
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={onChange}
+        aria-labelledby={`${id}-title`}
+        aria-describedby={`${id}-detail`}
+      />
+    </label>
   );
 }
 
