@@ -118,6 +118,9 @@ export function useInboxComposer({
   const submit = async (typed: string) => {
     const previous = draft;
     const files = uploads.readyIds;
+    const readyAttachments = uploads.attachments
+      .filter((a) => a.state === 'ready' && a.attachment && files.includes(a.attachment.id))
+      .map((a) => a.attachment as Attachment);
     if (onOptimisticStart && room && conversationId && me) {
       setLocalNotice(null);
       const targets = composerMentionTargets(principals, me.id);
@@ -131,9 +134,6 @@ export function useInboxComposer({
       const body = text.startsWith('//') ? text.slice(1) : text;
       const mentions = resolveMentions(body, targets);
       const clientId = newClientId();
-      const readyAttachments = uploads.attachments
-        .filter((a) => a.state === 'ready' && a.attachment && files.includes(a.attachment.id))
-        .map((a) => a.attachment as Attachment);
       const optimistic: Message = {
         ...optimisticMessage({
           conversationId,
@@ -166,6 +166,7 @@ export function useInboxComposer({
         message: optimistic,
         room,
         where: threadWhere,
+        ...(runtime ? { runtime } : {}),
       });
       onOptimisticStart(localId);
       try {
@@ -185,7 +186,7 @@ export function useInboxComposer({
           rollbackOptimisticChatThread(qc, queries, {
             burrow,
             localId,
-            ...(lost ? { keepDraftIn: key } : {}),
+            keepDraftIn: key,
           });
           onFailed?.(localId, note);
           return;
@@ -233,6 +234,7 @@ export function useInboxComposer({
     const r = room ?? 'chat';
     const outcome = await sender.submit(typed, files, {
       ...(runtime ? { runtime } : {}),
+      attachments: readyAttachments,
       clientId,
       question: { room: r, where: where ?? CHAT_WORDS[r] },
     });

@@ -323,6 +323,7 @@ export function useSend({
             attachments: [...(route?.attachments ?? [])],
           },
           ...(route?.question && !threadRootId ? route.question : {}),
+          ...(route?.runtime ? { runtime: route.runtime } : {}),
         });
       try {
         const result = await send.mutateAsync({

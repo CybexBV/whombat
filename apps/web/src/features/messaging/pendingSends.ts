@@ -11,7 +11,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { sendWasLost, wentThrough } from '@whombat/client';
 import { isOptimisticMessage, queryKeys } from '@whombat/client/query';
 import type { CommandTracker, TrackedCommand } from '@whombat/client/session';
-import type { ChatRoom, ChatThread, Message } from '@whombat/core';
+import type { ChatRoom, ChatRuntime, ChatThread, Message } from '@whombat/core';
 import { useMemo, useSyncExternalStore } from 'react';
 import { localThreadRow } from './optimisticThreads';
 
@@ -27,6 +27,7 @@ export interface PendingSend {
   /** A new question's room and where its thread lives, to show it again. */
   room?: ChatRoom;
   where?: string;
+  runtime?: ChatRuntime;
 }
 
 const stores = new WeakMap<CommandTracker, Map<string, PendingSend>>();
@@ -175,7 +176,10 @@ export function withPendingRows(
     return s.room === room && !ids.has(s.message.id) && !(real && ids.has(real.id));
   });
   if (!rows.length) return kept;
-  return [...rows.map((s) => localThreadRow(s.message, room, s.conversationId)).reverse(), ...kept];
+  return [
+    ...rows.map((s) => localThreadRow(s.message, room, s.conversationId, s.runtime)).reverse(),
+    ...kept,
+  ];
 }
 
 /**

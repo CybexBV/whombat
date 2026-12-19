@@ -3,15 +3,22 @@
  * new question as its thread and a reply in its thread, with “Not confirmed yet” and Check again; the box's copy takes
  * its place once it shows; Send again goes only after a check found the box never got it, as the same request.
  */
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import * as client from '@whombat/client';
 import { OutcomeUnknownError } from '@whombat/client';
+import { queryKeys } from '@whombat/client/query';
 import type { CommandStatus } from '@whombat/client/session';
+import { burrow } from '@whombat/fixtures';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { GENERAL_ID, SLOW_THREAD } from '../../app/channelsFixtures';
 import { PVE_THREAD } from '../../app/chatChannelFixtures';
+import { DEFAULT_CHAT_ID } from '../../app/oneFixtures';
+import { Providers } from '../../app/providers';
 import type { AppServices } from '../../app/services';
 import { pinMockDate } from '../../test/clock';
 import { fixtureServices, renderApp } from '../../test/renderApp';
+import { pendingQuestion, withPendingRows } from '../messaging/pendingSends';
+import { InboxComposer } from './useInboxComposer';
 
 pinMockDate();
 
@@ -79,6 +86,81 @@ const said = (place: HTMLElement, words: string) =>
   [...place.querySelectorAll('[data-message-row]')].filter((row) => row.textContent?.includes(words));
 
 describe('a new question whose answer was lost', () => {
+  it('keeps the file and model of an All Whombats question when its list is read again', async () => {
+    const s = onBox();
+    const lost = loseAnswers(s, { stored: false });
+    const file = {
+      id: 'att_aaaaaaaaaaaa',
+      name: 'notes.txt',
+      contentType: 'text/plain',
+      size: 3,
+      width: null,
+      height: null,
+      kind: 'text' as const,
+      url: '/api/v1/burrows/burrow-hq/attachments/att_aaaaaaaaaaaa',
+    };
+    const upload = vi.spyOn(client, 'uploadFile').mockResolvedValue(file);
+    const started = vi.fn();
+    const runtime = { provider: 'claude' as const, fast: true };
+    const pick = { current: null as ((files: File[]) => void) | null };
+    try {
+      render(
+        <Providers services={s}>
+          <InboxComposer
+            burrow={burrow.slug}
+            conversationId={DEFAULT_CHAT_ID}
+            prompts={true}
+            placeholder="Question"
+            onStarted={started}
+            runtime={runtime}
+            pickFilesRef={pick}
+          />
+        </Providers>,
+      );
+      await waitFor(() =>
+        expect(
+          s.queryClient.getQueryData(queryKeys.conversations.bootstrap({ params: { burrow: burrow.slug } })),
+        ).toBeTruthy(),
+      );
+      await act(async () => pick.current?.([new File(['abc'], file.name, { type: file.contentType })]));
+      const button = screen.getByRole('button', { name: 'Send' });
+      await waitFor(() => expect(button.dataset.ready).toBe('true'));
+      fireEvent.click(button);
+      await waitFor(() => expect(started).toHaveBeenCalledOnce());
+      const pending = pendingQuestion(s.commands, started.mock.calls[0]?.[0]);
+      expect(pending?.message.attachments).toEqual([file]);
+      expect(withPendingRows([], pending ? [pending] : [], 'chat', new Map())).toMatchObject([
+        { text: 'A file', runtime },
+      ]);
+      expect(lost.sent[0]?.input).toMatchObject({ body: { attachmentIds: [file.id], runtime } });
+    } finally {
+      upload.mockRestore();
+    }
+  });
+
+  it('keeps the follow-up draft when the resent question needs approval', async () => {
+    const s = onBox();
+    loseAnswers(s, { stored: false });
+    renderApp('/chat?new=1', s);
+    await send('Ask Neo anything', 'Check tonight.');
+    const thread = await pane();
+    const check = await within(thread).findByRole('button', { name: 'Check again' });
+    const reply = await within(thread).findByRole('textbox', { name: 'Reply to Neo…' });
+    fireEvent.change(reply, { target: { value: 'Include photos.' } });
+    boxSays(s, { state: 'unknown' });
+    fireEvent.click(check);
+    const resend = await within(thread).findByRole('button', { name: 'Send again' });
+    vi.spyOn(s.client.messages, 'send').mockResolvedValueOnce({
+      status: 'pending_approval',
+      approvalId: 'apr_1',
+      approvalNumber: 1,
+      eventId: 'evt_1',
+    });
+    fireEvent.click(resend);
+    const draft = await screen.findByRole('textbox', { name: 'Ask Neo anything' });
+    expect((draft as HTMLTextAreaElement).value).toBe('Include photos.');
+  });
+
   it('stays as its thread, keeps a reply waiting in its box, and after Check again sends the same request again', async () => {
     const s = onBox();
     const lost = loseAnswers(s, { stored: false });

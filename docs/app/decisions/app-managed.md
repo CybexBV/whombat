@@ -116,8 +116,9 @@ it). Status words are quiet: “Sending…”, “Received · working on it”, 
 
 In the web app, a question or reply stays with its delivery controls through a refetch or a reopened pane in the
 same tab. A reply typed before a question is confirmed waits in the composer. A refusal restores the words alongside
-any newer draft. Send again uses the original tracked request, including files and model. The box’s stored copy
-replaces the local message by client id. Signing out, switching accounts or boxes, or reloading clears this tab’s
+any newer draft. If the question needs approval, the composer keeps the follow-up alone. Send again uses the original
+tracked request, including files and model. The box’s stored copy replaces the local message by author and client id.
+Signing out, switching accounts or boxes, or reloading clears this tab’s
 pending sends.
 
 ## AP-15 A fake world that speaks the real protocol

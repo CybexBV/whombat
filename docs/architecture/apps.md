@@ -129,11 +129,12 @@ On the web a message whose answer was lost stays on screen until its delivery is
 (`features/messaging/pendingSends.ts`): a new question keeps its local thread and its row in the room's list, and a
 reply stays in its thread, in Chat and in channels, each with “Not confirmed yet” and Check again (`DeliveryState`).
 These sends are kept in memory beside the session's command tracker: a refetch of a list or a thread, or a pane opened
-again, shows them again, clearing the tracker drops them, and nothing is saved. The box's copy, found by its client id
+again, shows them again, clearing the tracker drops them, and nothing is saved. The box's copy, found by author and client id
 in a later read, a live event or after Check again, takes the local one's place, and a question's address moves to its
 thread. Send again appears only after Check again found that the box never got it (`not_delivered`), and sends the
 tracked request: the same request id and input, with its client id, files, thread and runtime. A reply to a question
-that isn't confirmed waits in its box. Rules both apps use (the
+that isn't confirmed waits in its box. If the question needs approval, the reply moves to the new chat’s composer.
+Rules both apps use (the
 automation asker, notification words, the Vault form's rules, schedules' and tracker reports' words, the managed app's
 session hooks) are `@whombat/client`'s. Shared
 Markdown parsing matches labels, skips list gaps, compiles fences and counts URL punctuation once per relevant

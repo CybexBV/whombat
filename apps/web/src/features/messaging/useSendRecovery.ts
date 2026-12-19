@@ -205,9 +205,9 @@ export function useSendActions() {
         if (!commands.get(requestId)) return;
         commands.settle(requestId, { ok: false, error });
         const end = sendFailure(error);
-        // It went through: the box's copy is read again to take its place.
-        if (end === 'stored') readSendAgain(qc, { conversationId, threadRootId });
-        else if (end === 'lost') {
+        // Even when the reply was lost again, a fresh read can find the stored copy.
+        if (end !== 'lost') readSendAgain(qc, { conversationId, threadRootId });
+        else {
           if (commands.get(requestId)?.phase === 'not_delivered') toast?.show(liveT('actionText.sendFailed'));
           else {
             giveBack(requestId);
@@ -232,6 +232,7 @@ export function useSendActions() {
             rollbackOptimisticChatThread(qc, queries, {
               burrow: params.burrow,
               localId: question.message.id,
+              keepDraftIn: draftKey(params.burrow, conversationId),
             });
             leaveQuestion(updateSearch, question.message.id, true);
           }
