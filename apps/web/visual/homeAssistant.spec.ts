@@ -353,14 +353,9 @@ test.describe('a home’s assistant page', () => {
       await control.click();
       for (const one of await switches.all()) await expect(one).toBeDisabled();
       await expect(page.locator('[data-home-assistant-right][data-disabled]')).toHaveCount(3);
-      // Visibly so: each switch at half strength, and its row no longer looks tappable.
-      for (const one of await switches.all())
-        expect(Number(await one.evaluate((el) => getComputedStyle(el).opacity))).toBeLessThan(1);
-      expect(
-        await page
-          .locator('[data-home-assistant-right="control"]')
-          .evaluate((el) => getComputedStyle(el).cursor),
-      ).toBe('default');
+      // Disabled is immediate. Even reduced motion can take a frame to reach the final opacity.
+      for (const one of await switches.all()) await expect(one).toHaveCSS('opacity', '0.5');
+      await expect(page.locator('[data-home-assistant-right="control"]')).toHaveCSS('cursor', 'default');
       await settle(page, 100);
       if (SHOTS)
         await page.screenshot({ path: resolve(SHOTS, `rights-busy-${at}.png`), animations: 'disabled' });
