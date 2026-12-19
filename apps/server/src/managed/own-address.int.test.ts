@@ -1185,7 +1185,7 @@ describe('automatic one-time close', () => {
     await svc.start();
     expect(svc.closed()).toBe(false);
     expect(svc.closeWaiting()).toMatchObject({ onlyHere: 1 });
-    expect(await svc.autoCloseStatus()).toEqual({ state: 'waiting', onlyHere: 1 });
+    expect(await svc.autoCloseStatus()).toEqual({ state: 'waiting', waitingFor: 1 });
     const notices = await ownAddressItems(svc, m.t.services.clock(), null, 'en-GB', { owner: true });
     expect(notices.map((n) => n.ref.id)).toContain(`own_address.close_waiting:${HOST}`);
 

@@ -88,6 +88,8 @@ export { withBoxParam };
 
 /** An absolute link to `path` on this Whombat's app origin, naming this box when links go through `app.whombat.com`. */
 export function appLinkUrl(services: Services, path: string): string {
+  // A notification may already carry a whole address (an incident's link): it names its box itself.
+  if (/^https?:\/\//i.test(path)) return path;
   const base = webOrigin(services).replace(/\/$/, '');
   const normalized = path.startsWith('/') ? path : `/${path}`;
   return withBoxParam(`${base}${normalized}`, services.links.boxParam);

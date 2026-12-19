@@ -149,8 +149,12 @@ export function applianceLinkRedirect(
  * (updating `?box=` if present) and only writes `/?box=<device>` when already at `/`.
  */
 export function reconcileBoxUrl(pathname: string, search: string, hash: string, nextDevice: string): string {
-  if (!pathname || pathname === '/') return `/?box=${encodeURIComponent(nextDevice)}${hash}`;
   const params = new URLSearchParams(search);
+  // At `/` the box is always named; the rest of the query (a push tap's `push`, `ref`, `from`) stays for the app.
+  if (!pathname || pathname === '/') {
+    params.set('box', nextDevice);
+    return `/?${params.toString()}${hash}`;
+  }
   if (params.has('box')) {
     params.set('box', nextDevice);
     return `${pathname}?${params.toString()}${hash}`;

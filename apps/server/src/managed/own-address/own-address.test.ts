@@ -10,6 +10,7 @@ import { coversHost, foreignCertificates, UNCHECKED_AFTER_MS, uncheckedSince } f
 import { OwnAddressDoor } from './door';
 import { missedWindowsText, OWN_ADDRESS_WORDS } from './notices';
 import {
+  countCloseBlockers,
   countOnlyHerePeople,
   decideAutoClose,
   OWN_ADDRESS_SOON_FOR_MS,
@@ -280,6 +281,52 @@ describe('people who can sign in only at the old address', () => {
     };
     expect(countOnlyHerePeople({ ...base, nullRpIsHostedApp: false })).toBe(1);
     expect(countOnlyHerePeople({ ...base, nullRpIsHostedApp: true })).toBe(0);
+  });
+});
+
+describe('people the automatic close waits for', () => {
+  const hosts = ['oak.whombat.app'];
+  const people = new Set(['owner', 'noor']);
+  const count = (
+    passkeys: { accountId: string; rpId: string | null }[],
+    endpoints: { accountId: string | null; platform: string }[],
+  ) => countCloseBlockers({ hosts, activeAccountIds: people, passkeys, endpoints });
+
+  it('waits for someone with no passkey whose only device is a browser', () => {
+    expect(count([], [{ accountId: 'noor', platform: 'web' }])).toBe(1);
+  });
+
+  it('does not wait for someone with an app.whombat.com passkey or a phone', () => {
+    expect(
+      count([{ accountId: 'noor', rpId: HOSTED_APP_RP_ID }], [{ accountId: 'noor', platform: 'web' }]),
+    ).toBe(0);
+    expect(
+      count(
+        [],
+        [
+          { accountId: 'noor', platform: 'web' },
+          { accountId: 'noor', platform: 'android' },
+        ],
+      ),
+    ).toBe(0);
+  });
+
+  it('still waits for someone whose only passkey is an old-address one', () => {
+    expect(
+      count([{ accountId: 'owner', rpId: 'oak.whombat.app' }], [{ accountId: 'owner', platform: 'ios' }]),
+    ).toBe(1);
+  });
+
+  it('ignores people who left and devices nobody owns', () => {
+    expect(
+      count(
+        [],
+        [
+          { accountId: 'gone', platform: 'web' },
+          { accountId: null, platform: 'web' },
+        ],
+      ),
+    ).toBe(0);
   });
 });
 

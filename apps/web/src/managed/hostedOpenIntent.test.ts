@@ -131,5 +131,6 @@ describe('links the box makes, opened on app.whombat.com (open-route.md ORT-11)'
     );
     expect(reconcileBoxUrl('/settings', '?tab=appliance', '', 'wb-1')).toBe('/settings?tab=appliance');
     expect(reconcileBoxUrl('/', `?box=${PEER}`, '', 'wb-1')).toBe('/?box=wb-1');
+    expect(reconcileBoxUrl('/', '?push=n1&ref=r1', '', 'wb-1')).toBe('/?push=n1&ref=r1&box=wb-1');
   });
 });

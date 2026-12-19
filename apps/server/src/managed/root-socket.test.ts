@@ -124,13 +124,13 @@ describe('the root socket', () => {
       },
       summary: async () => ({ host: 'linden.whombat.app', closed, onlyHere: 1 }),
       autoCloseStatus: async () =>
-        decided ? { state: 'decided', by: decided } : { state: 'waiting', onlyHere: 1 },
+        decided ? { state: 'decided', by: decided } : { state: 'waiting', waitingFor: 1 },
     };
     setOwnAddressFor(services, own as unknown as OwnAddressService);
     expect((await ask(path, 'GET', '/own-address')).body).toMatchObject({
       ownAddress: { closed: false },
       appOrigin: 'https://app.whombat.com',
-      autoClose: { state: 'waiting', onlyHere: 1 },
+      autoClose: { state: 'waiting', waitingFor: 1 },
     });
     const shut = await ask(path, 'POST', '/own-address', '{"closed":true}');
     expect(shut.status).toBe(200);

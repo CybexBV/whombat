@@ -47,6 +47,7 @@ import { HOSTED_APP_RP_ID, type OwnAddressSummary, PERSONAL_PASSKEY_RP_ID } from
 import { and, eq, gt, isNotNull, isNull } from 'drizzle-orm';
 import { outsideCommandScope } from '../../commit/scope';
 import {
+  applianceEndpoints,
   appliancePasskeys,
   applianceState,
   type OwnAddressCloseDecidedBy,
@@ -112,6 +113,46 @@ export function countOnlyHerePeople(input: {
   return Math.min(count, ONLY_HERE_MAX);
 }
 
+/**
+ * Counts the active people the automatic close waits for: everyone `countOnlyHerePeople` counts, and everyone with no
+ * `app.whombat.com` passkey whose only signed-in devices are browsers. The box can't tell which page such a browser
+ * was let in on; when it was the old address (a box claimed on its own page whose owner chose “Later”, a member who
+ * joined there), closing would leave that person nothing to sign in with.
+ */
+export function countCloseBlockers(input: {
+  hosts: readonly string[];
+  activeAccountIds: ReadonlySet<string>;
+  passkeys: readonly { accountId: string; rpId: string | null }[];
+  /** Live (not revoked) devices. */
+  endpoints: readonly { accountId: string | null; platform: string }[];
+  nullRpIsHostedApp?: boolean;
+}): number {
+  const hostSet = new Set(input.hosts);
+  const hasHostedApp = new Set<string>();
+  const hasAddressOnly = new Set<string>();
+  for (const row of input.passkeys) {
+    if (!input.activeAccountIds.has(row.accountId)) continue;
+    if (row.rpId === HOSTED_APP_RP_ID || (row.rpId === null && input.nullRpIsHostedApp === true)) {
+      hasHostedApp.add(row.accountId);
+    } else if (row.rpId !== null && (row.rpId === PERSONAL_PASSKEY_RP_ID || hostSet.has(row.rpId))) {
+      hasAddressOnly.add(row.accountId);
+    }
+  }
+  const hasBrowser = new Set<string>();
+  const hasOtherDevice = new Set<string>();
+  for (const row of input.endpoints) {
+    if (!row.accountId || !input.activeAccountIds.has(row.accountId)) continue;
+    (row.platform === 'web' ? hasBrowser : hasOtherDevice).add(row.accountId);
+  }
+  let count = 0;
+  for (const accountId of input.activeAccountIds) {
+    if (hasHostedApp.has(accountId)) continue;
+    const browserOnly = hasBrowser.has(accountId) && !hasOtherDevice.has(accountId);
+    if (hasAddressOnly.has(accountId) || browserOnly) count += 1;
+  }
+  return Math.min(count, ONLY_HERE_MAX);
+}
+
 export type AutoCloseDecision =
   | { action: 'none' }
   | { action: 'mark_decided'; by: 'owner' }
@@ -120,7 +161,7 @@ export type AutoCloseDecision =
 
 export type AutoCloseStatus =
   | { state: 'decided'; by: OwnAddressCloseDecidedBy }
-  | { state: 'waiting'; onlyHere: number }
+  | { state: 'waiting'; waitingFor: number }
   | { state: 'pending' }
   | { state: 'unclaimed' };
 
@@ -171,6 +212,7 @@ export class OwnAddressService {
   private waitingForClose: { onlyHere: number; since: string } | null = null;
   private autoCloseInFlight: Promise<AutoCloseDecision> | null = null;
   private autoCloseDirty = false;
+  private closeQueue: Promise<unknown> = Promise.resolve();
   /** The A3 flag: null until decided. */
   private routeOff: boolean | null = null;
   private foreign: (ForeignCertificate & { firstSeenAt: string })[] = [];
@@ -738,6 +780,21 @@ export class OwnAddressService {
    * the open route and certificate renewals untouched.
    */
   async setClosed(closed: boolean): Promise<void> {
+    return this.oneAtATime(() => this.setClosedNow(closed));
+  }
+
+  /**
+   * Runs the switch, the automatic close and the reopening of an unclaimed box one after another: each reads the
+   * stored state and then sets the live one, so one finishing in the middle of another would leave the door in a state
+   * the database doesn't have.
+   */
+  private oneAtATime<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.closeQueue.then(work, work);
+    this.closeQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async setClosedNow(closed: boolean): Promise<void> {
     const now = this.now();
     await dbWrite(this.services.db, (w) =>
       w
@@ -779,7 +836,7 @@ export class OwnAddressService {
     const run = async (): Promise<AutoCloseDecision> => {
       do {
         this.autoCloseDirty = false;
-        last = await this.checkAutoCloseOnce();
+        last = await this.oneAtATime(() => this.checkAutoCloseOnce());
       } while (this.autoCloseDirty);
       return last;
     };
@@ -812,7 +869,7 @@ export class OwnAddressService {
       if (hadWaiting) this.onNoticeChange?.();
       return { action: 'none' };
     }
-    const onlyHere = row.closed ? 0 : await this.onlyHereCount();
+    const onlyHere = row.closed ? 0 : await this.closeBlockersCount();
     const decision = decideAutoClose({
       claimed: true,
       hasAddress: this.hasAddress(),
@@ -821,7 +878,7 @@ export class OwnAddressService {
       onlyHere,
     });
     if (decision.action === 'mark_decided') {
-      await dbWrite(this.services.db, (w) =>
+      const [marked] = await dbWrite(this.services.db, (w) =>
         w
           .update(applianceState)
           .set({ ownAddressCloseDecided: decision.by, updatedAt: this.now() })
@@ -831,9 +888,11 @@ export class OwnAddressService {
               isNotNull(applianceState.claimConsumedAt),
               isNull(applianceState.ownAddressCloseDecided),
             ),
-          ),
+          )
+          .returning({ closed: applianceState.ownAddressClosed }),
       );
-      this.addressClosed = true;
+      if (!marked) return { action: 'none' };
+      this.addressClosed = marked.closed;
       this.closeDecided = decision.by;
       const hadWaiting = this.waitingForClose !== null;
       this.waitingForClose = null;
@@ -907,14 +966,18 @@ export class OwnAddressService {
     if (!row?.claimed) return { state: 'unclaimed' };
     if (row.decided !== null) return { state: 'decided', by: row.decided };
     if (this.hasAddress()) {
-      const onlyHere = await this.onlyHereCount();
-      if (onlyHere > 0) return { state: 'waiting', onlyHere };
+      const waitingFor = await this.closeBlockersCount();
+      if (waitingFor > 0) return { state: 'waiting', waitingFor };
     }
     return { state: 'pending' };
   }
 
   /** Reopens the address while nobody owns this box so a box set up again stays claimable there. */
   async reopenIfUnclaimed(): Promise<boolean> {
+    return this.oneAtATime(() => this.reopenIfUnclaimedNow());
+  }
+
+  private async reopenIfUnclaimedNow(): Promise<boolean> {
     const [row] = await this.services.db
       .select({
         claimed: applianceState.claimConsumedAt,
@@ -948,8 +1011,34 @@ export class OwnAddressService {
 
   /** How many active people can sign in only at this address right now (no `app.whombat.com` passkey). */
   async onlyHereCount(): Promise<number> {
+    const people = await this.peopleAndPasskeys();
+    if (!people) return 0;
+    return countOnlyHerePeople({ ...people, nullRpIsHostedApp: this.options.nullRpIsHostedApp?.() ?? false });
+  }
+
+  /** How many active people the automatic close waits for (`countCloseBlockers`). */
+  async closeBlockersCount(): Promise<number> {
+    const people = await this.peopleAndPasskeys();
+    if (!people) return 0;
+    const endpoints = await this.services.db
+      .select({ accountId: applianceEndpoints.accountId, platform: applianceEndpoints.platform })
+      .from(applianceEndpoints)
+      .where(isNull(applianceEndpoints.revokedAt));
+    return countCloseBlockers({
+      ...people,
+      endpoints,
+      nullRpIsHostedApp: this.options.nullRpIsHostedApp?.() ?? false,
+    });
+  }
+
+  /** The owner and live members, and the live passkeys; null without an address or anyone to count. */
+  private async peopleAndPasskeys(): Promise<{
+    hosts: string[];
+    activeAccountIds: Set<string>;
+    passkeys: { accountId: string; rpId: string | null }[];
+  } | null> {
     const hosts = this.hosts();
-    if (!hosts.length) return 0;
+    if (!hosts.length) return null;
     const [owner, memberRows, passkeyRows] = await Promise.all([
       personAccountId(this.services.db),
       this.services.db
@@ -971,13 +1060,8 @@ export class OwnAddressService {
     const activeAccountIds = new Set<string>();
     if (owner) activeAccountIds.add(owner);
     for (const row of memberRows) if (row.accountId) activeAccountIds.add(row.accountId);
-    if (!activeAccountIds.size) return 0;
-    return countOnlyHerePeople({
-      hosts,
-      activeAccountIds,
-      passkeys: passkeyRows,
-      nullRpIsHostedApp: this.options.nullRpIsHostedApp?.() ?? false,
-    });
+    if (!activeAccountIds.size) return null;
+    return { hosts: [...hosts], activeAccountIds, passkeys: passkeyRows };
   }
 
   /* What the person sees ----------------------------------------------------------------------------------------- */

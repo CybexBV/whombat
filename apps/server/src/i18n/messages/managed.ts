@@ -262,14 +262,14 @@ export const MANAGED = splitPairs({
   'managed.ownAddress.closeWaitingTitle': ['Old address waiting to close', 'Oude adres wacht op sluiten'],
   'managed.ownAddress.closeWaitingBody': [
     {
-      one: '1 person can sign in only at the old address, so it stayed open. It closes by itself once they make a passkey at app.whombat.com.',
+      one: '1 person has no passkey at app.whombat.com yet, so the old address stayed open. It closes by itself once they make one.',
       other:
-        '{count} people can sign in only at the old address, so it stayed open. It closes by itself once they make a passkey at app.whombat.com.',
+        '{count} people have no passkey at app.whombat.com yet, so the old address stayed open. It closes by itself once they each make one.',
     },
     {
-      one: '1 persoon kan alleen op het oude adres inloggen, dus het bleef open. Het sluit vanzelf zodra die een passkey heeft gemaakt op app.whombat.com.',
+      one: '1 persoon heeft nog geen passkey op app.whombat.com, dus het oude adres bleef open. Het sluit vanzelf zodra die er een maakt.',
       other:
-        '{count} mensen kunnen alleen op het oude adres inloggen, dus het bleef open. Het sluit vanzelf zodra ze een passkey hebben gemaakt op app.whombat.com.',
+        '{count} mensen hebben nog geen passkey op app.whombat.com, dus het oude adres bleef open. Het sluit vanzelf zodra ze er allemaal een hebben gemaakt.',
     },
   ],
 

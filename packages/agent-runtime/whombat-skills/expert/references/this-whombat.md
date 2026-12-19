@@ -30,9 +30,9 @@ Whombat Team.
   apps and app.whombat.com included; at home the phone apps still open it on the home network. Turning it off asks
   first, and a device that isn’t on Tailscale may disconnect right then.
 - Old address: the owner’s switch under Open from anywhere, there while Link is on (`ownAddress.closed.set`). A
-  Whombat closes its old address by itself once nobody can sign in only there; if someone still relies on a passkey
-  at the old address, it stays open, tells the owner in the Inbox, and closes by itself once they make a passkey at
-  app.whombat.com. While closed, links and service sign-ins open at app.whombat.com, visits to the old address send
+  Whombat closes its old address by itself once everyone has a passkey at app.whombat.com or another way in; while
+  someone has only an old-address passkey, or no passkey and only a browser, it stays open, tells the owner in the
+  Inbox how many people still need one, and closes by itself once they make a passkey at app.whombat.com. While closed, links and service sign-ins open at app.whombat.com, visits to the old address send
   people to app.whombat.com (keeping invite and add-device links working), and no app or sign-in starts at the old
   address; Open from anywhere, Tailscale and the home network are unchanged. Turning it off manually asks first and
   says how many people can sign in only there: once it’s closed they can’t sign in, so they make a passkey at
