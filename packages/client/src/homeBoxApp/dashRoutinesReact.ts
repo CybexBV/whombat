@@ -425,9 +425,34 @@ export function useDashHolds(place: DashRoutinesPlace | null, o: HomeViewOptions
     }
   }, [asking, choose, expired, fits, readTargets, w]);
 
-  const ask: DashHoldConfirm | null = asking
-    ? { key: asking.key, text: asking.text, confirm: w.review.confirm, cancel: w.review.cancel }
-    : null;
+  // A confirmation shows only while it still holds: the same person in the same session, Home's review still open at
+  // Home's clock, and its choice fitting the newest read. Anything else is never shown and is dismissed, never sent.
+  const live = asking?.still() === true && !expired(asking.review) && fits(asking.review.request);
+  // Checked again when Home's review ends, and at least every read, without waiting for another render.
+  const [due, setDue] = useState(0);
+  useEffect(() => {
+    void due;
+    if (!asking) return;
+    if (!live) {
+      setAsking((a) => (a === asking ? null : a));
+      // The same person's review that ended or changed meanwhile says so and reads again; another person's says nothing.
+      if (asking.still()) {
+        setNotice(w.notice.stale);
+        void readTargets().catch(() => {});
+      }
+      return;
+    }
+    const read = latest.current;
+    const left = read ? Date.parse(asking.review.expires) - dashHomeNow(read, Date.now()) : 0;
+    const wait = Number.isFinite(left) ? Math.min(READ_EVERY_MS, Math.max(0, left) + 1) : READ_EVERY_MS;
+    const id = setTimeout(() => setDue((n) => n + 1), wait);
+    return () => clearTimeout(id);
+  }, [asking, live, due, readTargets, w]);
+
+  const ask: DashHoldConfirm | null =
+    asking && live
+      ? { key: asking.key, text: asking.text, confirm: w.review.confirm, cancel: w.review.cancel }
+      : null;
 
   return {
     status,

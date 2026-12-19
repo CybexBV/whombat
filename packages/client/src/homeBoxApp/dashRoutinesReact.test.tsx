@@ -11,6 +11,7 @@ import { createElement, type ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { dashRoutinesWords } from '../i18n/messages/dashRoutines';
 import type { HomeAppApi } from './api';
+import type { DashHoldChoice } from './dashRoutines';
 import { type DashRoutinesPlace, useDashHolds } from './dashRoutinesReact';
 import { makeHomeBoxQueryClient } from './react';
 
@@ -77,11 +78,22 @@ function setup(
   const qc = makeHomeBoxQueryClient();
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(QueryClientProvider, { client: qc }, children);
-  const hook = renderHook(() => useDashHolds(place, O), { wrapper });
+  // Every render's confirmation, with whose session and which revision of the held lamp it showed on.
+  const shown: { session: string | null; ask: string | null; revision: number | null }[] = [];
+  const hook = renderHook(
+    (at: DashRoutinesPlace) => {
+      const out = useDashHolds(at, O);
+      const extend = out.rows[0]?.extend;
+      const revision = extend?.source === 'target' ? extend.request.revision : null;
+      shown.push({ session: at.session, ask: out.ask?.key ?? null, revision });
+      return out;
+    },
+    { wrapper, initialProps: place },
+  );
   const chosen = () => calls.filter((c) => c.call === 'targets.choose');
   const reviewed = () => calls.filter((c) => c.call === 'targets.review');
   const reads = () => calls.filter((c) => c.call === 'targets').length;
-  return { app, hook, calls, chosen, reviewed, reads, qc };
+  return { app, place, hook, calls, chosen, reviewed, reads, qc, shown };
 }
 
 const accept = (confirm: boolean) => (input: { request: string; target: string; revision: number }) => ({
@@ -274,6 +286,92 @@ describe('Temporary changes in React: only what Home reviewed, on Home’s clock
     await waitFor(() => expect(h.hook.result.current.ask).not.toBeNull());
     expect(h.hook.result.current.ask?.text).toContain('16:00');
     expect(h.hook.result.current.ask?.text).not.toMatch(/Dec/);
+    await act(async () => h.hook.result.current.confirm());
+    await waitFor(() => expect(h.hook.result.current.notice).toBe(w.notice.extended));
+    expect(h.chosen()).toHaveLength(1);
+  });
+});
+
+describe('Temporary changes in React: a confirmation only while it still holds', () => {
+  /** The held lamp as `targetsNow`, at the contract's revision or `bump` later. */
+  const lampRevised = (bump: () => number) => () => {
+    const page = targetsNow();
+    return { ...page, targets: page.targets.map((t) => ({ ...t, revision: t.revision + bump() })) };
+  };
+
+  it('stops asking another person, and sends nothing', async () => {
+    const h = setup(accept(true), 46);
+    const row = await held(h);
+    await act(async () => h.hook.result.current.press(row, row.extend as never));
+    await waitFor(() => expect(h.hook.result.current.ask).not.toBeNull());
+    h.hook.rerender({ ...h.place, session: 'q|member|home_network' });
+    expect(h.hook.result.current.ask).toBeNull();
+    expect(h.shown.filter((r) => r.session !== h.place.session && r.ask !== null)).toEqual([]);
+    await act(async () => h.hook.result.current.confirm());
+    expect(h.chosen()).toHaveLength(0);
+    // The change was the other person's: nothing is said to this one about it.
+    expect(h.hook.result.current.notice).toBeNull();
+  });
+
+  it('stops asking once the sealed session is replaced, at the next render', async () => {
+    const h = setup(accept(true), 46);
+    let sameSession = true;
+    h.app.reviewSession = () => () => sameSession;
+    const row = await held(h);
+    await act(async () => h.hook.result.current.press(row, row.resume as never));
+    await waitFor(() => expect(h.hook.result.current.ask).not.toBeNull());
+    sameSession = false;
+    h.hook.rerender(h.place);
+    expect(h.hook.result.current.ask).toBeNull();
+    await act(async () => h.hook.result.current.confirm());
+    expect(h.chosen()).toHaveLength(0);
+  });
+
+  it('stops asking when Home’s review expires on Home’s clock, says so and sends nothing', async () => {
+    // The read is a second behind this device, so Home's review ends a little over a second from now.
+    const h = setup((input) => ({ ...accept(true)(input), expires: iso(Date.now() + 200) }), 46);
+    const row = await held(h);
+    await act(async () => h.hook.result.current.press(row, row.resume as never));
+    await waitFor(() => expect(h.hook.result.current.ask).not.toBeNull());
+    const before = h.reads();
+    await waitFor(() => expect(h.hook.result.current.ask).toBeNull(), { timeout: 3_000 });
+    expect(h.hook.result.current.notice).toBe(w.notice.stale);
+    await waitFor(() => expect(h.reads()).toBeGreaterThan(before));
+    await act(async () => h.hook.result.current.confirm());
+    expect(h.chosen()).toHaveLength(0);
+  });
+
+  it('never asks about a later hold on the same row, says so and sends nothing', async () => {
+    let bump = 0;
+    const h = setup(accept(true), 46, { targets: lampRevised(() => bump) });
+    const row = await held(h);
+    await act(async () => h.hook.result.current.press(row, row.extend as never));
+    await waitFor(() => expect(h.hook.result.current.ask).not.toBeNull());
+    const asked = h.hook.result.current.ask?.key;
+    bump = 1;
+    await act(async () => h.qc.refetchQueries());
+    // The same row, now with Home's newer revision, and still offering Extend.
+    const revision = (choice: DashHoldChoice | null | undefined) =>
+      choice?.source === 'target' ? choice.request.revision : null;
+    const first = revision(row.extend) ?? Number.NaN;
+    await waitFor(() => expect(revision(h.hook.result.current.rows[0]?.extend)).toBe(first + 1));
+    expect(asked).toBe(`${h.hook.result.current.rows[0]?.key}:extend`);
+    expect(h.hook.result.current.ask).toBeNull();
+    expect(h.shown.filter((r) => r.revision === first + 1 && r.ask !== null)).toEqual([]);
+    await waitFor(() => expect(h.hook.result.current.notice).toBe(w.notice.stale));
+    await act(async () => h.hook.result.current.confirm());
+    expect(h.chosen()).toHaveLength(0);
+  });
+
+  it('still asks and sends a review that holds through other renders', async () => {
+    const h = setup(accept(true), 46);
+    const row = await held(h);
+    await act(async () => h.hook.result.current.press(row, row.extend as never));
+    await waitFor(() => expect(h.hook.result.current.ask).not.toBeNull());
+    h.hook.rerender({ ...h.place });
+    await act(async () => h.qc.refetchQueries());
+    expect(h.hook.result.current.ask).not.toBeNull();
+    expect(h.hook.result.current.notice).toBeNull();
     await act(async () => h.hook.result.current.confirm());
     await waitFor(() => expect(h.hook.result.current.notice).toBe(w.notice.extended));
     expect(h.chosen()).toHaveLength(1);
