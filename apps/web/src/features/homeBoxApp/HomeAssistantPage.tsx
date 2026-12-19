@@ -3,8 +3,9 @@
  * answers their questions about this home, and what it may do here. The page finds their Whombats over the sessions
  * the app already holds, the account's list and the signed passkey list, and opens none by itself: Look again asks the
  * app to open its sessions with them, and Connect lets this browser in at the one Whombat the person tapped, with their
- * passkey. A choice that stops answering is shown as it is, never swapped for another Whombat. Nothing picked keeps
- * Ask as it always was (pick a Whombat each time); Off hides it.
+ * passkey. Connecting picks nothing: once the page opens again and the Whombat's own session says the person owns it,
+ * they pick it with Use, a tap of its own. A choice that stops answering is shown as it is, never swapped for another
+ * Whombat. Nothing picked keeps Ask as it always was (pick a Whombat each time); Off hides it.
  *
  * An owner's or admin's choice is kept by the Home box where it can (Home API 2.47), so the phone and their other
  * browsers show it too; until the Home box answers, the page shows it as being checked and changes nothing.
@@ -44,10 +45,9 @@ import { StatusDot } from '../../components/StatusDot';
 import { ToggleRow } from '../../components/Toggle';
 import { useWebI18n } from '../../i18n/provider';
 import {
-  clearWebHomeAgentConnected,
-  noteWebHomeAgentConnected,
+  noteWebHomeAgentReopen,
+  takeWebHomeAgentReopen,
   useWebHomeAgentConnect,
-  webHomeAgentConnected,
   webHomeAgentPasskeyList,
   webHomeAgentReopen,
 } from './agentConnect';
@@ -134,7 +134,8 @@ function Assistant({ here }: { here: HomeBoxHere }) {
   const { tag } = useWebI18n();
   const p = useMemo(() => homeAssistantPageWords(tag), [tag]);
   const account = useHomeFrameAccount();
-  const frame = account?.signedIn ? (account.whombats ?? null) : null;
+  // Signed in to the account or not: a browser with the person's signed passkey list can connect what that list names.
+  const frame = account?.whombats ?? null;
   const search = useSearch({ strict: false }) as { setup?: unknown };
   const setup = Boolean(search.setup);
   const home = homeBoxName(here.entry);
@@ -156,9 +157,11 @@ function Assistant({ here }: { here: HomeBoxHere }) {
     hold: () => here.hub.holdWhombats(),
     ...(frame?.directory && { directory: frame.directory }),
     ...(connect && { connect }),
-    onConnected: (outcome) => {
-      // The page opens again so the app holding the person's Whombats opens the new one; this tab picks it then.
-      noteWebHomeAgentConnected(here.box, outcome.appliance);
+    // Connect only lets this browser in: the person picks the Whombat with a tap of its own, over the choice as it is then.
+    pickAfterConnect: false,
+    onConnected: () => {
+      // The page opens again so the app holding the person's Whombats opens the new one; there it looks once more.
+      if (who) noteWebHomeAgentReopen(who);
       webHomeAgentReopen();
     },
     locale: tag,
@@ -170,31 +173,16 @@ function Assistant({ here }: { here: HomeBoxHere }) {
   // What the person just did, said once for screen readers and under the page's title.
   const [told, setTold] = useState<string | null>(null);
 
-  // A Whombat this tab connected a moment ago, before the page opened again: picked once it reads ready.
-  const [connected, setConnected] = useState(() => webHomeAgentConnected(here.box));
-  const looked = useRef(false);
+  // Back from the same person's Connect in this tab: their tap asked for it, so the app opens its sessions with their
+  // Whombats once more, as Look again does. Nothing is picked: the page says how to pick it.
+  const resumed = useRef(false);
   useEffect(() => {
-    // The person's tap on Connect asked for it: open the app's sessions with their Whombats once more.
-    if (connected && !looked.current) {
-      looked.current = true;
-      view.look();
-    }
-  }, [connected, view]);
-  useEffect(() => {
-    if (!connected || !who) return;
-    const c = discovery.candidates.find((x) => x.appliance === connected);
-    if (!c) return;
-    if (c.availability === 'ready') {
-      clearWebHomeAgentConnected();
-      setConnected(null);
-      void view.choose(c.id).then((kept) => {
-        if (kept) setTold(fillWords(p.told.chosen, { assistant: c.assistantName ?? c.name, name: c.name }));
-      });
-    } else if (c.availability === 'not_owner' || c.availability === 'unsupported') {
-      clearWebHomeAgentConnected();
-      setConnected(null);
-    }
-  }, [connected, who, discovery, view, p]);
+    if (!who || resumed.current) return;
+    resumed.current = true;
+    if (!takeWebHomeAgentReopen(who)) return;
+    setTold(fillWords(p.told.connected, { ready: w.availability.ready }));
+    view.look();
+  }, [who, view, p, w]);
 
   const pick = async (c: HomeAgentCandidate) => {
     setTold(null);
@@ -215,6 +203,12 @@ function Assistant({ here }: { here: HomeBoxHere }) {
   // Nothing changes while the Home box keeps the choice and hasn't said what it is.
   const waiting = view.sync === 'waiting';
   const blocked = view.busy || waiting || !who;
+  // The account's list that couldn't be read says so, with the way to read it again, never an endless Looking.
+  const listFailed = discovery.directory === 'failed';
+  const failedLine = fillWords(p.directoryFailed, { look: w.look });
+  // A Whombat not connected here that this browser can't connect: what would let it (no frame, or no passkeys here).
+  const stuck = discovery.candidates.some((c) => c.availability === 'closed' && !view.canConnect(c));
+  const stuckWhy = frame && !connect ? 'passkey' : 'signIn';
 
   return (
     <div className={s.page} data-home-assistant-page="" data-setup={setup ? '' : undefined}>
@@ -285,8 +279,13 @@ function Assistant({ here }: { here: HomeBoxHere }) {
             {w.look}
           </Button>
         </div>
-        <p className={s.hint} aria-live="polite" data-home-assistant-state={discovery.state}>
-          {w.state[discovery.state]}
+        <p
+          className={s.hint}
+          aria-live="polite"
+          data-home-assistant-state={discovery.state}
+          data-home-assistant-directory={listFailed ? 'failed' : undefined}
+        >
+          {listFailed && discovery.state === 'looking' ? failedLine : w.state[discovery.state]}
         </p>
         {discovery.candidates.length > 0 ? (
           <div className={s.card} data-home-assistant-whombats="">
@@ -303,8 +302,20 @@ function Assistant({ here }: { here: HomeBoxHere }) {
             ))}
           </div>
         ) : null}
+        {listFailed && discovery.state !== 'looking' ? (
+          <p className={a.note} data-home-assistant-directory="failed">
+            {failedLine}
+          </p>
+        ) : null}
         {discovery.candidates.some((c) => view.canConnect(c)) ? (
-          <p className={a.note}>{p.connectNote}</p>
+          <p className={a.note} data-home-assistant-connect-note="">
+            {fillWords(p.connectNote, { ready: w.availability.ready })}
+          </p>
+        ) : null}
+        {stuck ? (
+          <p className={a.note} data-home-assistant-closed-help={stuckWhy}>
+            {fillWords(p.closed[stuckWhy], { closed: w.availability.closed, look: w.look })}
+          </p>
         ) : null}
         {account && !account.signedIn ? (
           <div className={a.offer} data-home-assistant-sign-in="">

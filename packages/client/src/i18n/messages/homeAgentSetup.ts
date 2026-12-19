@@ -4,8 +4,8 @@ import { treeCatalogs } from '../tree';
  * The words of a home's assistant page around the choice itself (`homeAgentLink.ts` holds those): the optional step
  * after claiming a home, the Settings row that opens the page, signing in or getting a Whombat, where a question starts,
  * the other ways Ask can work, and the phone's hand-off to the website. `{home}` is the home's name, `{site}` the
- * website's host, `{ask}` the Ask button's own name, `{manual}` the way to pick a Whombat each time and `{right}` the
- * name of a right's switch.
+ * website's host, `{ask}` the Ask button's own name, `{manual}` the way to pick a Whombat each time, `{right}` the
+ * name of a right's switch, `{ready}` and `{closed}` the states a Whombat shows, and `{look}` the Look again button.
  */
 export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
   'homeAgentSetup',
@@ -27,7 +27,15 @@ export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
       off: 'Off for this home',
     },
     inUse: 'In use',
-    connectNote: 'Connecting asks for your passkey and opens only that Whombat.',
+    connectNote:
+      'Connect asks for your passkey and opens only that Whombat. It doesn’t pick it: once it shows {ready}, tap Use.',
+    directoryFailed: 'Couldn’t read the Whombats on your account. Tap “{look}” to try again.',
+    closed: {
+      signIn:
+        'To connect a Whombat that shows “{closed}”, sign in with your passkey in this browser, then tap “{look}”.',
+      passkey:
+        'This browser can’t use a passkey, so it can’t connect a Whombat that shows “{closed}”. Open this page in a browser that can.',
+    },
     signIn: {
       line: 'Sign in to find the Whombats on your account.',
       button: 'Sign in',
@@ -65,6 +73,7 @@ export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
       manual: 'You pick a Whombat each time you ask.',
       off: 'The assistant is off for this home.',
       skipped: 'Skipped. You can set this up in Settings.',
+      connected: 'Connected. Once your Whombat shows {ready} below, tap Use to pick it for this home.',
     },
     settings: {
       label: 'Assistant',
@@ -102,7 +111,16 @@ export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
       off: 'Uit voor dit huis',
     },
     inUse: 'In gebruik',
-    connectNote: 'Verbinden vraagt om je passkey en opent alleen die Whombat.',
+    connectNote:
+      'Verbinden vraagt om je passkey en opent alleen die Whombat. Hij is dan nog niet gekozen: tik op Gebruiken zodra hij {ready} toont.',
+    directoryFailed:
+      'De Whombats op je account konden niet worden gelezen. Tik op “{look}” om het opnieuw te proberen.',
+    closed: {
+      signIn:
+        'Wil je een Whombat verbinden die “{closed}” toont? Log in met je passkey in deze browser en tik dan op “{look}”.',
+      passkey:
+        'Deze browser kan geen passkey gebruiken en kan dus geen Whombat verbinden die “{closed}” toont. Open deze pagina in een browser die dat wel kan.',
+    },
     signIn: {
       line: 'Log in om de Whombats op je account te vinden.',
       button: 'Inloggen',
@@ -141,6 +159,8 @@ export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
       manual: 'Je kiest elke keer een Whombat als je iets vraagt.',
       off: 'De assistent staat uit voor dit huis.',
       skipped: 'Overgeslagen. Je kunt dit instellen bij Instellingen.',
+      connected:
+        'Verbonden. Zodra je Whombat hieronder {ready} toont, tik je op Gebruiken om hem voor dit huis te kiezen.',
     },
     settings: {
       label: 'Assistent',

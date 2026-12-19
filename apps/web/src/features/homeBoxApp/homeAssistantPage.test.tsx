@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { HaWhombatSource } from '@whombat/client/home-box/v2';
 import { homeAssistantPageWords, homeBoxPath, homeQuestionWords } from '@whombat/client/home-box-app';
 import { homeAgentLinkWords } from '@whombat/client/home-box-app/react';
-import type { PersonalSignIn } from '@whombat/client/managed';
+import type { ApplianceSummary, PersonalSignIn } from '@whombat/client/managed';
 import type { ApplianceSession } from '@whombat/client/session';
 import { DEFAULT_PREFERENCES } from '@whombat/core';
 import type { PersonalPasskeyList } from '@whombat/protocol/session';
@@ -12,12 +12,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
 import type { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
 import { fixtureServices, renderApp } from '../../test/renderApp';
-import { noteWebHomeAgentConnected, webHomeAgentConnected } from './agentConnect';
+import { noteWebHomeAgentReopen } from './agentConnect';
 import { webHomeAgentLinks } from './agentLinks';
 import { type HomeFrameAccount, HomeFrameAccountProvider } from './frameAccount';
 
 const reopen = vi.hoisted(() => vi.fn());
 const passkeyList = vi.hoisted(() => ({ current: null as unknown }));
+const passkeys = vi.hoisted(() => ({ current: true }));
 vi.mock('./agentConnect', async (original) => ({
   ...(await original<typeof import('./agentConnect')>()),
   webHomeAgentReopen: reopen,
@@ -25,7 +26,7 @@ vi.mock('./agentConnect', async (original) => ({
 }));
 vi.mock('../../managed/passkeyEnv', async (original) => ({
   ...(await original<typeof import('../../managed/passkeyEnv')>()),
-  webAuthnExists: () => true,
+  webAuthnExists: () => passkeys.current,
 }));
 
 const w = homeAgentLinkWords('en');
@@ -157,9 +158,56 @@ const heldLike = (hub: Hub, like: Record<string, unknown>) =>
 
 const page = (box: string, rest = '') => `${homeBoxPath(box)}/assistant${rest}`;
 
+/** The person's signed passkey list, as this browser keeps it after a passkey sign-in, naming `peers`. */
+const keptList = (box: string, ...peers: string[]) =>
+  ({
+    record: { appliances: [...peers, box], credentialId: 'cred', revision: 1 },
+    places: [],
+    homeBoxes: [box],
+  }) as unknown as PersonalPasskeyList;
+
+/** A passkey touch that let this browser in at `peer` only, with the touch's own signed list naming `list`. */
+const touch = (peer: string, list: () => unknown) =>
+  vi.fn(
+    async (_scope: unknown, _candidate: unknown, _prepared?: unknown) =>
+      ({
+        list: list(),
+        outcomes: [{ appliance: peer, kind: 'open', host: null, homeBox: false }],
+      }) as unknown as PersonalSignIn,
+  );
+
+/** The page in the account site's frame, which gives the person's account and Whombats. */
+function framed(
+  services: ReturnType<typeof homeServices>['services'],
+  box: string,
+  account: HomeFrameAccount,
+) {
+  const history = createMemoryHistory({ initialEntries: [page(box)] });
+  return render(
+    <HomeFrameAccountProvider value={account}>
+      <App services={services} history={history} />
+    </HomeFrameAccountProvider>,
+  );
+}
+
+/** A Whombat on the account's list (its organization's directory or its Whombat Link list). */
+const listed = (device: string, peer: string, name: string): ApplianceSummary => ({
+  device,
+  orgId: null,
+  name,
+  state: 'claimed',
+  contentPeerId: peer,
+  lastSeenAt: null,
+  revocationsPending: 0,
+});
+
+const OLD_NOTE = 'whombat:home-agent-connected';
+
 beforeEach(() => {
   reopen.mockReset();
   passkeyList.current = null;
+  passkeys.current = true;
+  sessionStorage.clear();
 });
 
 describe('a home’s assistant page', () => {
@@ -275,54 +323,184 @@ describe('a home’s assistant page', () => {
     await waitFor(() => expect(again.location()).toBe(homeBoxPath(hub.app.box)));
   });
 
-  it('connects a Whombat this browser holds no session with, with a passkey touch for that one only', async () => {
+  it('connects a Whombat with a passkey touch for that one only, and leaves picking it to the person’s own tap', async () => {
     const user = userEvent.setup();
-    const { services, hub } = homeServices([]);
-    passkeyList.current = {
-      record: { appliances: [OFFICE, hub.app.box], credentialId: 'cred', revision: 1 },
-      places: [],
-      homeBoxes: [hub.app.box],
-    } as unknown as PersonalPasskeyList;
-    const connect = vi.fn(
-      async (_scope: unknown, _candidate: unknown) =>
-        ({
-          list: passkeyList.current,
-          outcomes: [{ appliance: OFFICE, kind: 'open', host: null, homeBox: false }],
-        }) as unknown as PersonalSignIn,
-    );
+    const office = whombat('dev_office', OFFICE, 'Office');
+    const { services, hub, set, who } = homeServices([]);
+    passkeyList.current = keptList(hub.app.box, OFFICE);
+    const connect = touch(OFFICE, () => passkeyList.current);
     const account: HomeFrameAccount = {
       signedIn: true,
       onAccount: vi.fn(),
       onSignOut: vi.fn(),
       whombats: { endpoint: 'peer_browser', connect, add: vi.fn() },
     };
-    const history = createMemoryHistory({ initialEntries: [page(hub.app.box)] });
-    render(
-      <HomeFrameAccountProvider value={account}>
-        <App services={services} history={history} />
-      </HomeFrameAccountProvider>,
-    );
+    const first = framed(services, hub.app.box, account);
     const whombats = within(await shown('[data-home-assistant-whombats]'));
     // The home itself is never offered as an assistant.
     expect(document.querySelectorAll('[data-home-assistant-whombat]')).toHaveLength(1);
+    // The two steps are said before the tap: Connect opens it here, Use picks it.
+    expect((await shown('[data-home-assistant-connect-note]')).textContent).toBe(
+      'Connect asks for your passkey and opens only that Whombat. It doesn’t pick it: once it shows Online, tap Use.',
+    );
+    await waitFor(() => expect(now()).toBe('manual'));
+    await user.click(whombats.getByRole('button', { name: new RegExp(w.connect) }));
+    await waitFor(() => expect(connect).toHaveBeenCalledTimes(1));
+    expect(connect.mock.calls[0]?.[0]).toEqual({ app: 'home', integration: [OFFICE], only: [OFFICE] });
+    // The same page opens again, and this tab keeps no Whombat to pick there.
+    await waitFor(() => expect(reopen).toHaveBeenCalledTimes(1));
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain(OFFICE);
+    expect(await held(hub)).toMatchObject({ kind: 'unset' });
+    expect(webHomeAgentLinks().get(who)).toEqual({ kind: 'unset' });
+
+    // The page again, as the reload opens it: it looks once more, as Look again does, and says how to pick.
+    first.unmount();
+    framed(services, hub.app.box, account);
+    await waitFor(() => expect(hub.holdWhombats).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(told()).toBe(
+        'Connected. Once your Whombat shows Online below, tap Use to pick it for this home.',
+      ),
+    );
+    set([office.source]);
+    // Its own session says, fresh, that the person owns it and has a private Chat there.
+    const use = await screen.findByRole('button', { name: /Use Dusty/ });
+    expect(office.calls).toEqual(expect.arrayContaining(['me.get', 'chats.list']));
+    // Ready is not picked: only the person's tap picks it.
+    expect(await held(hub)).toMatchObject({ kind: 'unset' });
+    expect(now()).toBe('manual');
+    await user.click(use);
+    await heldLike(hub, { kind: 'chosen', pin: { device: 'dev_office', appliance: OFFICE } });
+    await waitFor(() => expect(told()).toBe('Dusty on Office now helps with this home.'));
+    // Read once: a later visit doesn't look again by itself.
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it('never picks a connected Whombat over Off set before the page opened, even from an older page’s note', async () => {
+    const office = whombat('dev_office', OFFICE, 'Office');
+    const { services, hub, set, who } = homeServices([]);
+    const call = hub.app.session.call as (name: string, input: unknown) => Promise<unknown>;
+    await call('assistant.choice', { action: 'set', revision: null, choice: { kind: 'off' } });
+    // An older page's note named the Whombat to pick; this tab also just came back from Connect.
+    sessionStorage.setItem(OLD_NOTE, JSON.stringify({ box: hub.app.box, appliance: OFFICE, at: Date.now() }));
+    noteWebHomeAgentReopen(who);
+    renderApp(page(hub.app.box), services);
+    await waitFor(() => expect(hub.holdWhombats).toHaveBeenCalledTimes(1));
+    set([office.source]);
+    expect(await screen.findByRole('button', { name: /Use Dusty/ })).toBeTruthy();
+    await waitFor(() => expect(now()).toBe('off'));
+    expect(await held(hub)).toMatchObject({ kind: 'off' });
+    expect(sessionStorage.getItem(OLD_NOTE)).toBeNull();
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it('looks again only for the same person and home after Connect', async () => {
+    const { services, hub, who } = homeServices([]);
+    noteWebHomeAgentReopen({ ...who, person: 'prn_someone_else' });
+    renderApp(page(hub.app.box), services);
+    await waitFor(() => expect(now()).toBe('manual'));
+    expect(hub.holdWhombats).not.toHaveBeenCalled();
+    expect(told()).toBe('');
+  });
+
+  it('connects from the passkey list where the browser isn’t signed in to the account, and still offers sign-in', async () => {
+    const user = userEvent.setup();
+    const { services, hub } = homeServices([]);
+    passkeyList.current = keptList(hub.app.box, OFFICE);
+    const connect = touch(OFFICE, () => passkeyList.current);
+    // Signed in with a passkey only: no account list to read and nothing to add a Whombat to.
+    const onAccount = vi.fn();
+    framed(services, hub.app.box, {
+      signedIn: false,
+      onAccount,
+      onSignOut: null,
+      whombats: { endpoint: 'peer_browser', connect },
+    });
+    const whombats = within(await shown('[data-home-assistant-whombats]'));
     await user.click(whombats.getByRole('button', { name: new RegExp(w.connect) }));
     await waitFor(() => expect(connect).toHaveBeenCalledTimes(1));
     expect(connect.mock.calls[0]?.[0]).toEqual({ app: 'home', integration: [OFFICE], only: [OFFICE] });
     await waitFor(() => expect(reopen).toHaveBeenCalledTimes(1));
-    // After the page opens again, this tab picks that Whombat once it answers.
-    expect(webHomeAgentConnected(hub.app.box)).toBe(OFFICE);
+    // Signing in still finds the account's own list; there is no offer to add a Whombat without it.
+    await user.click(screen.getByRole('button', { name: p.signIn.button }));
+    expect(onAccount).toHaveBeenCalled();
+    expect(document.querySelector('[data-home-assistant-get]')).toBeNull();
   });
 
-  it('picks the Whombat this tab just connected once the page opens again and it answers', async () => {
-    const office = whombat('dev_office', OFFICE, 'Office');
-    const { services, hub, set } = homeServices([]);
-    noteWebHomeAgentConnected(hub.app.box, OFFICE);
+  it('connects a claimed Whombat the account lists where this browser keeps no passkey list, on the person’s tap', async () => {
+    const user = userEvent.setup();
+    const { services, hub } = homeServices([]);
+    const studio = listed('dev_studio', STUDIO, 'Studio');
+    const connect = touch(STUDIO, () => keptList(hub.app.box, STUDIO));
+    framed(services, hub.app.box, {
+      signedIn: true,
+      onAccount: vi.fn(),
+      onSignOut: vi.fn(),
+      whombats: { endpoint: 'peer_browser', connect, directory: async () => [studio] },
+    });
+    const row = within(await shown('[data-home-assistant-whombat="dev_studio"]'));
+    expect(connect).not.toHaveBeenCalled();
+    await user.click(row.getByRole('button', { name: new RegExp(w.connect) }));
+    await waitFor(() => expect(connect).toHaveBeenCalledTimes(1));
+    expect(connect.mock.calls[0]?.[0]).toEqual({ app: 'home', integration: [STUDIO], only: [STUDIO] });
+    await waitFor(() => expect(reopen).toHaveBeenCalledTimes(1));
+    expect(await held(hub)).toMatchObject({ kind: 'unset' });
+  });
+
+  it('says a list that couldn’t be read can be read again, instead of looking forever', async () => {
+    const user = userEvent.setup();
+    const { services, hub } = homeServices([]);
+    let fails = true;
+    const directory = vi.fn(async () => {
+      if (fails) throw new Error('unavailable');
+      return [listed('dev_studio', STUDIO, 'Studio')];
+    });
+    framed(services, hub.app.box, {
+      signedIn: true,
+      onAccount: vi.fn(),
+      onSignOut: vi.fn(),
+      whombats: { endpoint: 'peer_browser', connect: vi.fn(), directory },
+    });
+    const failed = await shown('[data-home-assistant-directory="failed"]');
+    expect(failed.textContent).toBe(
+      'Couldn’t read the Whombats on your account. Tap “Look again” to try again.',
+    );
+    expect(screen.queryByText(w.state.looking)).toBeNull();
+    // Never read as an account without Whombats.
+    expect(document.querySelector('[data-home-assistant-get]')).toBeNull();
+    fails = false;
+    await user.click(screen.getByRole('button', { name: w.look }));
+    await shown('[data-home-assistant-whombat="dev_studio"]');
+    await waitFor(() => expect(document.querySelector('[data-home-assistant-directory]')).toBeNull());
+    expect(directory).toHaveBeenCalledTimes(2);
+  });
+
+  it('says what would connect a Whombat shown as not connected where Connect isn’t offered', async () => {
+    const { services, hub } = homeServices([]);
+    passkeyList.current = keptList(hub.app.box, OFFICE);
+    // No passkeys in this browser: the touch can't happen here.
+    passkeys.current = false;
+    const view = framed(services, hub.app.box, {
+      signedIn: false,
+      onAccount: vi.fn(),
+      onSignOut: null,
+      whombats: { endpoint: 'peer_browser', connect: vi.fn() },
+    });
+    const help = await shown('[data-home-assistant-closed-help]');
+    expect(help.getAttribute('data-home-assistant-closed-help')).toBe('passkey');
+    expect(help.textContent).toBe(
+      'This browser can’t use a passkey, so it can’t connect a Whombat that shows “Not connected here”. Open this page in a browser that can.',
+    );
+    expect(screen.queryByRole('button', { name: new RegExp(`^${w.connect}`) })).toBeNull();
+    view.unmount();
+    // No way to connect from this place at all: sign in with the passkey here, then look again.
+    passkeys.current = true;
     renderApp(page(hub.app.box), services);
-    // The person's Connect asked for it: the app opens its sessions with their Whombats once more.
-    await waitFor(() => expect(hub.holdWhombats).toHaveBeenCalledTimes(1));
-    set([office.source]);
-    await heldLike(hub, { kind: 'chosen', pin: { appliance: OFFICE } });
-    expect(webHomeAgentConnected(hub.app.box)).toBeNull();
+    const signIn = await shown('[data-home-assistant-closed-help]');
+    expect(signIn.getAttribute('data-home-assistant-closed-help')).toBe('signIn');
+    expect(signIn.textContent).toBe(
+      'To connect a Whombat that shows “Not connected here”, sign in with your passkey in this browser, then tap “Look again”.',
+    );
   });
 
   it('offers to sign in where nobody is, and to get a Whombat where the account has none', async () => {

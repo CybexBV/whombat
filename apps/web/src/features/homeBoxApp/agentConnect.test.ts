@@ -1,7 +1,7 @@
 import { fakePeerId } from '@whombat/client/fake';
 import type { ApplianceSummary, LinkAccount, LinkedBox } from '@whombat/client/managed';
-import { describe, expect, it, vi } from 'vitest';
-import { webHomeAgentDirectory } from './agentConnect';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { noteWebHomeAgentReopen, takeWebHomeAgentReopen, webHomeAgentDirectory } from './agentConnect';
 
 const STUDIO = fakePeerId('studio');
 const OFFICE = fakePeerId('office');
@@ -78,5 +78,37 @@ describe('the account’s Whombats for a home’s assistant page', () => {
       linkAccount: vi.fn(async () => account([])),
     };
     await expect(webHomeAgentDirectory(brokenOrg, 'org_1')?.()).rejects.toThrow('unavailable');
+  });
+});
+
+describe('the note a home’s assistant page keeps across opening again after Connect', () => {
+  const who = { home: LINDEN, person: 'prn_mara' };
+  beforeEach(() => sessionStorage.clear());
+
+  it('names no Whombat, and is read once by the same home and person', () => {
+    noteWebHomeAgentReopen(who, 1_000);
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain(STUDIO);
+    expect(takeWebHomeAgentReopen({ ...who, person: 'prn_other' }, 2_000)).toBe(false);
+    expect(takeWebHomeAgentReopen({ ...who, home: OFFICE }, 2_000)).toBe(false);
+    expect(takeWebHomeAgentReopen(who, 2_000)).toBe(true);
+    expect(takeWebHomeAgentReopen(who, 2_000)).toBe(false);
+  });
+
+  it('forgets a stale note, and drops an older page’s note naming a Whombat to pick unread', () => {
+    noteWebHomeAgentReopen(who, 0);
+    expect(takeWebHomeAgentReopen(who, 5 * 60_000)).toBe(false);
+    expect(sessionStorage.length).toBe(0);
+    sessionStorage.setItem(
+      'whombat:home-agent-connected',
+      JSON.stringify({ box: LINDEN, appliance: STUDIO, at: 0 }),
+    );
+    expect(takeWebHomeAgentReopen(who, 1)).toBe(false);
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it('reads a broken note as none', () => {
+    sessionStorage.setItem('whombat:home-agent-reopen', '{');
+    expect(takeWebHomeAgentReopen(who)).toBe(false);
+    expect(sessionStorage.length).toBe(0);
   });
 });

@@ -2,9 +2,14 @@
  * How a Home page lets this browser in at the one Whombat the person picked as a home's assistant, with their passkey
  * (docs/decisions/product-apps.md). The touch is scoped to that one Whombat: no home and no other Whombat opens, and the
  * browser's own Whombat key (never its Home key) is the one let in. Afterwards the page opens again, so the app that
- * holds the person's Whombats opens the home and reads the new Whombat over its own session.
+ * holds the person's Whombats opens the home and reads the new Whombat over its own session. Connecting picks nothing:
+ * the person picks the Whombat with its own tap once it reads ready.
  */
-import { type HomeAgentCandidate, homeAgentLinkDirectory } from '@whombat/client/home-box-app';
+import {
+  type HomeAgentCandidate,
+  type HomeAgentLinkKey,
+  homeAgentLinkDirectory,
+} from '@whombat/client/home-box-app';
 import type { HomeAgentLinkProps } from '@whombat/client/home-box-app/react';
 import {
   type ApplianceRegistry,
@@ -110,7 +115,8 @@ export function webHomeAgentWhombats(input: {
 /**
  * The `connect` a home's assistant page gives `useHomeAgentLink`: the frame's, with the passkey's options fetched while
  * the page shows something to connect, so the prompt opens inside the tap. Undefined where this browser can't (no
- * frame, nobody signed in, no passkeys here): the page then shows no Connect.
+ * frame, or no passkeys here): the page then shows no Connect. Signed in to the account or not: the touch itself is the
+ * passkey's, and the page offers it only for a Whombat the kept signed list (or the account's list, as read) names.
  */
 export function useWebHomeAgentConnect(
   frame: HomeFrameWhombats | null | undefined,
@@ -165,9 +171,11 @@ export function useWebHomeAgentConnect(
   }, [can, prepare]);
 }
 
-const CONNECTED_KEY = 'whombat:home-agent-connected';
-/** A connect older than this isn't picked up after the page opens again: the person picks it themselves. */
-const CONNECTED_MS = 5 * 60_000;
+const REOPEN_KEY = 'whombat:home-agent-reopen';
+/** The note an older page kept, naming a Whombat to pick after it opened again: never read, only dropped. */
+const OLD_CONNECTED_KEY = 'whombat:home-agent-connected';
+/** A note older than this isn't picked up after the page opens again. */
+const REOPEN_MS = 5 * 60_000;
 
 function tabStorage(): Storage | null {
   try {
@@ -178,36 +186,39 @@ function tabStorage(): Storage | null {
 }
 
 /**
- * This tab just let this browser in at `appliance` for the home `box`: the page opens again, and the home's assistant
- * page picks that Whombat once it reads ready. Only the two keys are kept, in this tab, for a few minutes.
+ * This tab let this browser in at a Whombat on the person's tap and opens the page again: there the page for the same
+ * home and person looks for their Whombats once more, as Look again does, and says how to pick it. It names no Whombat
+ * and picks nothing; only the home and the person are kept, in this tab, for a few minutes.
  */
-export function noteWebHomeAgentConnected(box: string, appliance: string, now: number = Date.now()): void {
+export function noteWebHomeAgentReopen(who: HomeAgentLinkKey, now: number = Date.now()): void {
   try {
-    tabStorage()?.setItem(CONNECTED_KEY, JSON.stringify({ box, appliance, at: now }));
+    tabStorage()?.setItem(REOPEN_KEY, JSON.stringify({ home: who.home, person: who.person, at: now }));
   } catch {
-    // Not kept: the person picks the Whombat themselves once it shows.
+    // Not kept: the person taps Look again themselves.
   }
 }
 
-/** The Whombat this tab just connected for `box`, while it is fresh; null otherwise. */
-export function webHomeAgentConnected(box: string, now: number = Date.now()): string | null {
+/**
+ * Whether this tab just connected a Whombat for this home and person, while that is fresh. Read once: a note for them
+ * (or a stale one) is forgotten, and an older page's note naming a Whombat to pick is dropped unread.
+ */
+export function takeWebHomeAgentReopen(who: HomeAgentLinkKey, now: number = Date.now()): boolean {
+  const store = tabStorage();
   try {
-    const raw = tabStorage()?.getItem(CONNECTED_KEY);
-    if (!raw) return null;
-    const v = JSON.parse(raw) as { box?: unknown; appliance?: unknown; at?: unknown };
-    const fresh = typeof v.at === 'number' && now - v.at >= 0 && now - v.at < CONNECTED_MS;
-    if (!fresh) tabStorage()?.removeItem(CONNECTED_KEY);
-    return fresh && v.box === box && typeof v.appliance === 'string' ? v.appliance : null;
+    store?.removeItem(OLD_CONNECTED_KEY);
+    const raw = store?.getItem(REOPEN_KEY);
+    if (!raw) return false;
+    const v = JSON.parse(raw) as { home?: unknown; person?: unknown; at?: unknown };
+    const fresh = typeof v.at === 'number' && now - v.at >= 0 && now - v.at < REOPEN_MS;
+    const mine = v.home === who.home && v.person === who.person;
+    if (!fresh || mine) store?.removeItem(REOPEN_KEY);
+    return fresh && mine;
   } catch {
-    return null;
-  }
-}
-
-/** The connect was picked up (or came to nothing): forget it. */
-export function clearWebHomeAgentConnected(): void {
-  try {
-    tabStorage()?.removeItem(CONNECTED_KEY);
-  } catch {
-    // Nothing kept.
+    try {
+      store?.removeItem(REOPEN_KEY);
+    } catch {
+      // Nothing kept.
+    }
+    return false;
   }
 }
