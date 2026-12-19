@@ -76,6 +76,7 @@ import { actionKey, actionScope } from '../keys/actions.js';
 import type { KeyId } from '../keys/catalog.js';
 import type { RequestScope } from '../keys/engine.js';
 import { branchWriteKey } from '../keys/grants.js';
+import { unwrapZodSchema } from '../lazy-zod.js';
 import { BLOCKED_GUIDANCE, PENDING_APPROVAL_GUIDANCE } from '../text/outcomes.js';
 import { PAGE_GUIDE } from '../text/page.js';
 import { commitOutcome } from './errors.js';
@@ -1229,5 +1230,5 @@ export const WHOMBAT_TOOL_NAMES: readonly McpToolName[] = MCP_TOOL_NAMES.filter(
 
 /** JSON Schema of a tool's input, as advertised by the MCP server. */
 export function inputJsonSchema(name: McpToolName): Record<string, unknown> {
-  return z.toJSONSchema(MCP_TOOLS[name].input, { io: 'input' }) as Record<string, unknown>;
+  return z.toJSONSchema(unwrapZodSchema(MCP_TOOLS[name].input), { io: 'input' }) as Record<string, unknown>;
 }

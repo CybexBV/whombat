@@ -1,6 +1,6 @@
-import { z } from 'zod';
-import type { JsonObject } from '../common.js';
+import type { z } from 'zod';
 import { VictronDeviceArgs, VictronNoArgs, VictronRegistersArgs, VictronSetArgs } from '../victron.js';
+import { lazyToolDef } from './lazy-schema.js';
 import { type CatalogEntryInput, type ConnectionToolDef, urlField } from './shared.js';
 
 const tool = (
@@ -9,14 +9,17 @@ const tool = (
   description: string,
   schema: z.ZodType = VictronNoArgs,
   write = false,
-): ConnectionToolDef => ({
-  name,
-  title,
-  description,
-  access: write ? 'write' : 'read',
-  ...(write ? { sensitive: true } : {}),
-  inputSchema: z.toJSONSchema(schema) as JsonObject,
-});
+): ConnectionToolDef =>
+  lazyToolDef(
+    {
+      name,
+      title,
+      description,
+      access: write ? 'write' : 'read',
+      ...(write ? { sensitive: true } : {}),
+    },
+    schema,
+  );
 
 /** Victron Energy through a GX device's Modbus TCP server (docs/decisions/victron.md). */
 export const entry = {

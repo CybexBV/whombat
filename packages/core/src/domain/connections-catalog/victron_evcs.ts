@@ -1,7 +1,7 @@
-import { z } from 'zod';
-import type { JsonObject } from '../common.js';
 import { EvcsSetArgs, VictronNoArgs } from '../victron.js';
-import { type CatalogEntryInput, urlField } from './shared.js';
+import { lazyToolDef } from './lazy-schema.js';
+import type { CatalogEntryInput } from './shared.js';
+import { urlField } from './shared.js';
 
 /**
  * A Victron EV Charging Station at its own address, over its own Modbus TCP server, and its web page read without a
@@ -27,23 +27,27 @@ export const entry = {
   mcpMissingHint: null,
   check: { kind: 'modbus' },
   tools: [
-    {
-      name: 'evcs_status',
-      title: 'Look at your charging station',
-      description:
-        'Read whether a car is connected and charging, the power, the current set and allowed, this session’s time and energy, the energy ever delivered, the mode and the model; from its own page newer firmware ready to install, its Wi-Fi signal and since when it runs; and the sessions Whombat saw with the kWh per month.',
-      access: 'read',
-      inputSchema: z.toJSONSchema(VictronNoArgs) as JsonObject,
-    },
-    {
-      name: 'evcs_set',
-      title: 'Change charging',
-      description:
-        'Set one setting, read back from the station: charging (start or stop, true or false), mode (manual, auto or scheduled), current (amps, within the station’s minimum and maximum; manual mode only, as auto and scheduled set their own), autostart (true or false).',
-      access: 'write',
-      sensitive: true,
-      inputSchema: z.toJSONSchema(EvcsSetArgs) as JsonObject,
-    },
+    lazyToolDef(
+      {
+        name: 'evcs_status',
+        title: 'Look at your charging station',
+        description:
+          'Read whether a car is connected and charging, the power, the current set and allowed, this session’s time and energy, the energy ever delivered, the mode and the model; from its own page newer firmware ready to install, its Wi-Fi signal and since when it runs; and the sessions Whombat saw with the kWh per month.',
+        access: 'read',
+      },
+      VictronNoArgs,
+    ),
+    lazyToolDef(
+      {
+        name: 'evcs_set',
+        title: 'Change charging',
+        description:
+          'Set one setting, read back from the station: charging (start or stop, true or false), mode (manual, auto or scheduled), current (amps, within the station’s minimum and maximum; manual mode only, as auto and scheduled set their own), autostart (true or false).',
+        access: 'write',
+        sensitive: true,
+      },
+      EvcsSetArgs,
+    ),
   ],
   request: null,
   guide:

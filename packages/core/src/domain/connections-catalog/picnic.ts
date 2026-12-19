@@ -1,5 +1,4 @@
-import { z } from 'zod';
-import type { JsonObject } from '../common.js';
+import type { z } from 'zod';
 import {
   PICNIC_USER_AGENT,
   PicnicCartAddArgs,
@@ -20,6 +19,7 @@ import {
   PicnicSlotSelectArgs,
   PicnicSlotsArgs,
 } from '../picnic.js';
+import { lazyToolDef } from './lazy-schema.js';
 import type { CatalogEntryInput, ConnectionToolDef } from './shared.js';
 
 const tool = (
@@ -29,14 +29,17 @@ const tool = (
   schema: z.ZodType = PicnicNoArgs,
   access: 'read' | 'write' = 'read',
   sensitive = false,
-): ConnectionToolDef => ({
-  name,
-  title,
-  description,
-  access,
-  ...(sensitive ? { sensitive: true } : {}),
-  inputSchema: z.toJSONSchema(schema) as JsonObject,
-});
+): ConnectionToolDef =>
+  lazyToolDef(
+    {
+      name,
+      title,
+      description,
+      access,
+      ...(sensitive ? { sensitive: true } : {}),
+    },
+    schema,
+  );
 
 export const PICNIC_TOOLS: readonly ConnectionToolDef[] = [
   tool(
