@@ -2,13 +2,20 @@
  * The browser mediates private Chat and Home. Neither box opens a connection to the other. One tab holds both sessions
  * and the reviewed question, in memory only: Whombat Home on a phone opens this page for it (docs/decisions/
  * product-apps.md), and no other tab, storage or address ever carries a review.
+ *
+ * The person's assistant choice for the home decides where a question may go (PAPP-18): Off shows no Ask; a chosen
+ * Whombat is picked for them and nothing else is offered while it is away; its rights narrow what Ask helps with.
+ * Nothing chosen, or Skip for now, lets them pick one of their own Whombats each time. Sharing, review and applying
+ * read the choice again (`askFromHome`, `reviewHomeOffer`).
  */
 import { useNavigate } from '@tanstack/react-router';
 import {
   dismissHomeOffer,
+  type HomeAgentLinkKey,
   type HomeAskStart,
   type HomeChatSource,
   type HomeOffer,
+  type HomeReview,
   type HomeThread,
   homeMayAsk,
   homeOffer,
@@ -16,18 +23,23 @@ import {
   homeSuggestionNote,
 } from '@whombat/client/home-box-app';
 import {
+  type HomeAskAgent,
   type HomeAskProps,
   type HomePicker,
+  homeAskGateWords,
+  useHomeAgentLink,
   useHomeAsk,
   useHomeReview,
 } from '@whombat/client/home-box-app/react';
 import { chatThreadHref } from '@whombat/core';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useAppServices, useAppServicesOrNull } from '../../app/appServicesContext';
 import { Button } from '../../components/Button';
 import { Modal, ModalTitle } from '../../components/Modal';
 import { useWebI18n } from '../../i18n/provider';
 import ds from '../homeBox/HomeDiscovery.module.css';
+import { webHomeAgentPasskeyList } from './agentConnect';
+import { webHomeAgentLinks } from './agentLinks';
 import { type HomeBoxHere, useHomeBoxEntries, useHomeBoxHere, useHomeHub } from './context';
 import home from './HomePeoplePage.module.css';
 import s from './HomeQuestion.module.css';
@@ -61,6 +73,23 @@ export function HomeQuestionPicker({ picker, disabled }: { picker: HomePicker; d
 function Consent({ close, ...props }: HomeAskProps & { close: () => void }) {
   const form = useHomeAsk(props);
   const { w } = form;
+  if (form.blocked)
+    // Off, the chosen Whombat away, or nothing here it may help with: say why, and offer no other Whombat instead.
+    return (
+      <div className={ds.stack} data-home-question="" data-home-ask-blocked="">
+        <div className={ds.feedbackWarn} role="alert">
+          {form.error}
+        </div>
+        <div className={home.dialogActions}>
+          <Button size="lg" className={home.dialogButton} variant="secondary" onClick={close}>
+            {w.cancel}
+          </Button>
+          <Button size="lg" className={home.dialogButton} variant="primary" disabled>
+            {w.send}
+          </Button>
+        </div>
+      </div>
+    );
   return (
     <div className={ds.stack} data-home-question="">
       {form.title ? <strong>{form.title}</strong> : null}
@@ -69,6 +98,11 @@ function Consent({ close, ...props }: HomeAskProps & { close: () => void }) {
           <HomeQuestionPicker key={p.label} picker={p} disabled={form.busy} />
         ))}
       </div>
+      {form.assistant ? (
+        <div className={ds.muted} data-home-ask-assistant="">
+          {form.assistant}
+        </div>
+      ) : null}
       {form.scope ? <div className={ds.muted}>{form.scope}</div> : null}
       {form.toggle ? (
         <label className={ds.fieldInline}>
@@ -102,7 +136,7 @@ function Consent({ close, ...props }: HomeAskProps & { close: () => void }) {
         </div>
       ) : null}
       <p className={ds.muted}>{w.privacy}</p>
-      {form.loading ? <div role="status">{w.loading}</div> : null}
+      {form.loading ? <div role="status">{form.waiting}</div> : null}
       {form.error ? (
         <div className={ds.feedbackWarn} role="alert">
           {form.error}
@@ -138,6 +172,64 @@ export function HomeAsk({ start }: { start: HomeAskStart }) {
     <HomeButton here={here} start={start} />
   ) : null;
 }
+
+/**
+ * Whose choice this is: the home and the person the Home box's session names. It stays while the session drops for a
+ * moment; another person in this browser is another choice.
+ */
+function useWho(here: HomeBoxHere): HomeAgentLinkKey | null {
+  const last = useRef<HomeAgentLinkKey | null>(null);
+  if (here.state.phase === 'open') {
+    const person = here.state.you.person;
+    if (last.current?.home !== here.box || last.current.person !== person)
+      last.current = { home: here.box, person };
+  }
+  return last.current?.home === here.box ? last.current : null;
+}
+
+const NO_SOURCES = (): readonly HomeChatSource[] => [];
+const NO_SUBSCRIBE = () => () => {};
+
+/**
+ * The person's choice for this home alone, for whether a page offers Ask: no Whombat is read for it. Off, or not known
+ * yet, offers none; a chosen assistant that may not help with this page still offers it, and the form says why.
+ */
+function useAskOffered(here: HomeBoxHere) {
+  const { tag } = useWebI18n();
+  const who = useWho(here);
+  const { link } = useHomeAgentLink({
+    connection: here.connection,
+    who,
+    store: webHomeAgentLinks(),
+    sources: NO_SOURCES,
+    subscribe: NO_SUBSCRIBE,
+    locale: tag,
+  });
+  return !!link && link.kind !== 'off';
+}
+
+/**
+ * The person's choice against their Whombats, while the form is open: the app's sessions with them are read, the
+ * passkey list says which aren't connected in this tab, and Home's own boxes are never offered.
+ */
+function useAskAgent(here: HomeBoxHere, chats: ReturnType<typeof useHomeAskChats>): HomeAskAgent {
+  const { tag } = useWebI18n();
+  const who = useWho(here);
+  const store = webHomeAgentLinks();
+  const { resolved } = useHomeAgentLink({
+    connection: here.connection,
+    who,
+    store,
+    sources: chats.sources,
+    subscribe: chats.subscribe,
+    known: () => !here.hub.haLooking(),
+    passkey: webHomeAgentPasskeyList,
+    homes: () => here.hub.entries().map((e) => e.box),
+    hold: () => here.hub.holdWhombats(),
+    locale: tag,
+  });
+  return { resolved, local: store };
+}
 /**
  * The private Chats a question from Home may go to, read while the page shows the entry, and how the thread it started
  * opens: in this page's own Chat on a Whombat's own page, else in that Whombat.
@@ -170,17 +262,28 @@ export function useHomeAskChats(here: HomeBoxHere) {
     if (local) void navigate({ to: '/chat', search: { thread: id } } as never);
     else hub.openWhombat(device, chatThreadHref('chat', id));
   };
-  return { sources, openThread };
+  // The hub's changes, and on a Whombat's own page its session's too.
+  const subscribe = (listener: () => void) => {
+    const offHub = hub.subscribe(listener);
+    const offSession = local && services ? services.session.onState(listener) : () => {};
+    return () => {
+      offHub();
+      offSession();
+    };
+  };
+  return { sources, subscribe, openThread };
 }
 
 function HomeButton({ here, start }: { here: HomeBoxHere; start: HomeAskStart }) {
   const [open, show] = useState(false);
   const [busy, working] = useState(false);
   const { tag } = useWebI18n();
-  const { hub, entry, connection } = here;
+  const { hub, entry } = here;
   const w = homeQuestionWords(tag);
-  const { sources, openThread } = useHomeAskChats(here);
-  if (!sources().length && !open) return null;
+  const chats = useHomeAskChats(here);
+  // Off, or not known yet: no Ask, and no way round it.
+  const offered = useAskOffered(here);
+  if ((!chats.sources().length || !offered) && !open) return null;
   const name = entry.name ?? entry.fingerprint;
   return (
     <>
@@ -205,24 +308,40 @@ function HomeButton({ here, start }: { here: HomeBoxHere; start: HomeAskStart })
           {w.ask} · {name}
         </ModalTitle>
         {open ? (
-          <Consent
+          <AskForm
+            key={here.box}
+            here={here}
+            chats={chats}
             busy={busy}
             working={working}
-            key={here.box}
             homeName={name}
-            locale={tag}
-            connection={connection}
-            sources={sources()}
             start={start}
             close={() => show(false)}
             sent={(device, id) => {
               show(false);
-              openThread(device, id);
+              chats.openThread(device, id);
             }}
           />
         ) : null}
       </Modal>
     </>
+  );
+}
+
+/** The form, with the person's choice read against their Whombats only while it is open. */
+function AskForm({
+  here,
+  chats,
+  ...props
+}: Omit<HomeAskProps, 'agent' | 'connection' | 'sources' | 'locale'> & {
+  here: HomeBoxHere;
+  chats: ReturnType<typeof useHomeAskChats>;
+  close: () => void;
+}) {
+  const { tag } = useWebI18n();
+  const agent = useAskAgent(here, chats);
+  return (
+    <Consent {...props} agent={agent} locale={tag} connection={here.connection} sources={chats.sources()} />
   );
 }
 
@@ -347,6 +466,8 @@ function ReviewBody({
     <div className={ds.stack}>
       {result ? (
         <div role="status">{result}</div>
+      ) : review?.routine ? (
+        <RoutineReview review={review} routine={review.routine} />
       ) : review ? (
         <>
           <div>
@@ -383,6 +504,64 @@ function ReviewBody({
           </Button>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/**
+ * A routine before it is saved: when it starts, every step it takes, when it won't, what it leaves out (the alarm, locks,
+ * opening anything) and why it might not start, then the automation Home drafted and that it saves switched off.
+ */
+function RoutineReview({
+  review,
+  routine,
+}: {
+  review: HomeReview;
+  routine: NonNullable<HomeReview['routine']>;
+}) {
+  const { tag } = useWebI18n();
+  const w = homeQuestionWords(tag);
+  const g = homeAskGateWords(tag);
+  return (
+    <div className={s.review} data-home-routine-review="">
+      <div className={ds.muted}>
+        {review.home} · {review.by}
+      </div>
+      <strong>{review.device}</strong>
+      <section className={s.part} aria-label={g.review.steps}>
+        <h3 className={s.partTitle}>{g.review.steps}</h3>
+        <ol className={s.steps}>
+          {routine.steps.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+        {routine.guests ? <div className={ds.muted}>{routine.guests}</div> : null}
+      </section>
+      {routine.missing.length ? (
+        <section className={s.part} aria-label={w.routine.notIncluded}>
+          <h3 className={s.partTitle}>{w.routine.notIncluded}</h3>
+          <ul className={s.gaps}>
+            {routine.missing.map((gap) => (
+              <li key={gap}>{gap}</li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {routine.warnings.length ? (
+        <section className={s.warnings} aria-label={g.review.warnings}>
+          <h3 className={s.partTitle}>{g.review.warnings}</h3>
+          {routine.warnings.map((warning) => (
+            <p key={warning}>{warning}</p>
+          ))}
+        </section>
+      ) : null}
+      {review.rule ? (
+        <div className={s.part}>
+          <strong>{review.rule}</strong>
+          {review.says ? <div className={ds.muted}>{review.says}</div> : null}
+        </div>
+      ) : null}
+      <strong>{review.change}</strong>
     </div>
   );
 }
