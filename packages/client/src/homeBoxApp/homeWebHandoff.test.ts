@@ -30,6 +30,7 @@ describe('the website a hand-off opens', () => {
     );
     expect(homeWebPath(box, { kind: 'rule' })).toBe(`/homebox/${box}/automations`);
     expect(homeWebPath(box, { kind: 'move' })).toBe(`/homebox/${box}/migrate`);
+    expect(homeWebPath(box, { kind: 'agent' })).toBe(`/homebox/${box}/assistant`);
   });
 
   it('opens nothing for a key or a device that isn’t one, and leaves out a day that isn’t one', () => {

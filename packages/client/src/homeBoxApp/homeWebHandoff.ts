@@ -17,8 +17,14 @@ import { fillWords } from './words';
 
 export const homeHandoffWords = (locale?: string | null) => clientTree(locale, HOME_HANDOFF_WORDS);
 
-/** A page of a home the website opens: the page a question starts from, or the move from Home Assistant. */
-export type HomeWebPage = HomeAskStart | { kind: 'move' };
+/**
+ * A page of a home the website opens: the page a question starts from, the move from Home Assistant, or the home's
+ * assistant, where the person connects and picks one of their Whombats.
+ */
+export type HomeWebPage = HomeAskStart | { kind: 'move' } | { kind: 'agent' };
+
+/** The website's page of a home's assistant, under the home's own pages. */
+export const HOME_AGENT_PAGE = '/assistant';
 
 /** A Home box's key, as its pages' addresses name it. */
 const BOX = /^12D3KooW[1-9A-HJ-NP-Za-km-z]{44}$/;
@@ -42,6 +48,8 @@ export function homeWebPath(box: string, page: HomeWebPage): string | null {
       return homeBoxPath(box, '/automations');
     case 'move':
       return homeBoxPath(box, '/migrate');
+    case 'agent':
+      return homeBoxPath(box, HOME_AGENT_PAGE);
     default:
       return null;
   }
