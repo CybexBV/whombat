@@ -4,9 +4,9 @@
  * its own beyond the catalog.
  *
  * It reads the person's Whombats over the sessions the app holds while it is mounted, and opens none: `look` asks the
- * app to open its sessions with the person's own Whombats (only on the person's tap), and `connect` lets this device in
- * at the one Whombat the person tapped, with a passkey touch the app makes (web only: the Home phone app never holds a
- * session with a Whombat, so it shows Connect as a hand-off to the website).
+ * app to open its sessions with the person's own Whombats (only on the person's tap) and reads the account's list
+ * again, and `connect` lets this device in at the one Whombat the person tapped, with a passkey touch the app makes (web
+ * only: the Home phone app never holds a session with a Whombat, so it shows Connect as a hand-off to the website).
  *
  * Given the person's `connection` to the Home box, an owner's or admin's choice on a Home box at Home API 2.47 or newer
  * is the Home box's (`agentChoice.ts`): every action writes it there at the revision the person saw, and a choice
@@ -93,7 +93,10 @@ export interface HomeAgentLinkProps {
   subscribe: (listener: () => void) => () => void;
   /** Whether the app knows the person's Whombats yet. */
   known?: () => boolean;
-  /** The account's directory, read once while mounted, where the app has it. */
+  /**
+   * The account's list of Whombats, where the app has one: read when mounted and again on `look`. A read that fails
+   * shows as `discovery.directory` `failed`, never as an account without Whombats.
+   */
   directory?: () => Promise<readonly ApplianceSummary[]>;
   /** The signed passkey list this device keeps. */
   passkey?: () => PersonalPasskeyList | null;
@@ -122,7 +125,10 @@ export interface HomeAgentLinkView {
   resolved: HomeAgentResolved | null;
   busy: boolean;
   problem: HomeAgentProblem | null;
-  /** Ask the app to open its sessions with the person's own Whombats (the person's tap on Look again or setup). */
+  /**
+   * Ask the app to open its sessions with the person's own Whombats and read the account's list again (the person's tap
+   * on Look again or setup).
+   */
   look(): void;
   /** Pick a `ready` Whombat, read once more first. True when it was kept. */
   choose(id: string): Promise<boolean>;
@@ -230,7 +236,12 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
   const recordRef = useRef(record);
   recordRef.current = record;
 
-  const [directory, setDirectory] = useState<readonly ApplianceSummary[] | null>(null);
+  // The account's list: `reading` until its first answer; a read again on `look` keeps what was there until it answers.
+  const [directory, setDirectory] = useState<readonly ApplianceSummary[] | 'reading' | 'failed' | null>(() =>
+    props.directory ? 'reading' : null,
+  );
+  const [directoryRun, setDirectoryRun] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the person's Look again reads the list again
   useEffect(() => {
     const read = current.current.directory;
     if (!read) return;
@@ -240,13 +251,13 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
         if (live) setDirectory(list);
       },
       () => {
-        if (live) setDirectory(null);
+        if (live) setDirectory('failed');
       },
     );
     return () => {
       live = false;
     };
-  }, []);
+  }, [directoryRun]);
 
   const [checks, setChecks] = useState<ReadonlyMap<string, HomeAgentCheckFor>>(new Map());
   const asking = useRef(new Map<string, ApplianceSession>());
@@ -571,7 +582,10 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
     resolved,
     busy,
     problem,
-    look: () => current.current.hold?.(),
+    look: () => {
+      current.current.hold?.();
+      if (current.current.directory) setDirectoryRun((n) => n + 1);
+    },
     choose,
     canConnect,
     connect,

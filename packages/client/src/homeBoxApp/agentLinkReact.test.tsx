@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { PersonalPasskeyList } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
 import type { HaWhombatSource } from '../homeBox/v2/whombat';
+import type { ApplianceSummary } from '../managed/control';
 import { PasskeyCancelled } from '../managed/passkeys';
 import type { PersonalSignIn } from '../managed/personal-passkeys';
 import { HOME_AGENT_FIRST_RIGHTS, memoryHomeAgentLinkStore } from './agentLink';
@@ -187,5 +188,55 @@ describe('the assistant a person picks for a home', () => {
     const candidate = hook.result.current.discovery.candidates[0];
     if (!candidate) throw new Error('no candidate');
     expect(hook.result.current.canConnect(candidate)).toBe(false);
+  });
+});
+
+describe('the account’s list of Whombats', () => {
+  const summary = (device: string, peer: string): ApplianceSummary => ({
+    device,
+    orgId: null,
+    name: 'Studio',
+    state: 'claimed',
+    contentPeerId: peer,
+    lastSeenAt: 1_766_000_000,
+    revocationsPending: 0,
+  });
+
+  it('is looking while it is read, then lists the account’s Whombats closed without opening any', async () => {
+    let answer: (list: ApplianceSummary[]) => void = () => {};
+    const directory = vi.fn(
+      () =>
+        new Promise<readonly ApplianceSummary[]>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const connect = vi.fn();
+    const { hook, hold } = setup([], { directory, passkey: () => list([STUDIO]), connect });
+    expect(hook.result.current.discovery).toMatchObject({ state: 'looking', directory: 'reading' });
+    await act(async () => answer([summary('dev_studio', STUDIO)]));
+    expect(hook.result.current.discovery).toMatchObject({
+      state: 'connect',
+      directory: 'read',
+      passkey: 'kept',
+      candidates: [{ id: 'dev_studio', availability: 'closed', destination: null }],
+    });
+    expect(hold).not.toHaveBeenCalled();
+    expect(connect).not.toHaveBeenCalled();
+    expect(directory).toHaveBeenCalledTimes(1);
+  });
+
+  it('a list that couldn’t be read isn’t an account without Whombats, and Look again reads it again', async () => {
+    const directory = vi
+      .fn<() => Promise<readonly ApplianceSummary[]>>()
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValueOnce([]);
+    const { hook, hold } = setup([], { directory });
+    await waitFor(() => expect(hook.result.current.discovery.directory).toBe('failed'));
+    expect(hook.result.current.discovery.state).toBe('looking');
+    act(() => hook.result.current.look());
+    expect(hold).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(hook.result.current.discovery.directory).toBe('read'));
+    expect(hook.result.current.discovery).toMatchObject({ state: 'none', passkey: 'none', candidates: [] });
+    expect(directory).toHaveBeenCalledTimes(2);
   });
 });

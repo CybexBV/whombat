@@ -1,6 +1,6 @@
 import type { PersonalPasskeyList } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
-import type { ApplianceSummary } from '../managed/control';
+import type { ApplianceSummary, LinkedBox } from '../managed/control';
 import type { PersonalSignIn, PersonalSignInOutcome } from '../managed/personal-passkeys';
 import { fakePeerId } from '../session/fake';
 import {
@@ -9,6 +9,7 @@ import {
   homeAgentConnectOutcome,
   homeAgentConnectScope,
   homeAgentDiscovery,
+  homeAgentLinkDirectory,
   homeAskDestinations,
   homeAskGate,
   resolveHomeAgent,
@@ -33,6 +34,20 @@ const list = (appliances: string[], homeBoxes?: string[]) =>
     places: [],
     ...(homeBoxes && { homeBoxes }),
   }) as unknown as PersonalPasskeyList;
+
+const linked = (device: string, peerId: string | undefined, extra: Partial<LinkedBox> = {}): LinkedBox => ({
+  device,
+  name: 'Studio',
+  state: 'on',
+  since: 1_765_000_000,
+  graceEndsAt: null,
+  label: null,
+  host: null,
+  lastSeenAt: 1_766_000_000,
+  kind: 'whombat',
+  ...(peerId && { peerId }),
+  ...extra,
+});
 
 async function readyChecks(...boxes: ReturnType<typeof whombat>[]) {
   const checks = new Map<string, HomeAgentCheckFor>();
@@ -123,6 +138,79 @@ describe('finding the person’s Whombats', () => {
   });
 });
 
+describe('a personal account’s Whombat Link list', () => {
+  it('names the account’s Whombats by their PeerId, never a Home box, an unclaimed box or one without a PeerId', () => {
+    const boxes = [
+      linked('dev_studio', STUDIO),
+      linked('dev_linden', LINDEN, { kind: 'homebox', name: 'Linden' }),
+      linked('dev_new', fakePeerId('new'), { claimUrl: 'https://abc.whombat.app/c/ABCDEF' }),
+      linked('dev_old', undefined),
+      linked('dev_bad', 'not-a-peer'),
+      // Began Link before it had a name: still the person’s, shown by its fingerprint.
+      linked('dev_office', OFFICE, { name: null }),
+    ];
+    expect(homeAgentLinkDirectory(boxes)).toEqual([
+      {
+        device: 'dev_studio',
+        orgId: null,
+        name: 'Studio',
+        state: 'claimed',
+        contentPeerId: STUDIO,
+        lastSeenAt: 1_766_000_000,
+        revocationsPending: 0,
+      },
+      expect.objectContaining({ device: 'dev_office', name: null, contentPeerId: OFFICE }),
+    ]);
+  });
+
+  it('lists them without open sessions, closed, whatever their Link state, and connects only what the passkey opens', () => {
+    const directory = homeAgentLinkDirectory([
+      linked('dev_studio', STUDIO, { state: 'on' }),
+      linked('dev_office', OFFICE, { state: 'ended', name: 'Office' }),
+    ]);
+    const found = homeAgentDiscovery({ sources: [], directory, passkey: list([STUDIO]) });
+    expect(found).toMatchObject({ state: 'connect', directory: 'read', passkey: 'kept' });
+    expect(found.candidates.map((c) => [c.id, c.availability, c.destination, c.pin])).toEqual([
+      ['dev_studio', 'closed', null, null],
+      ['dev_office', 'closed', null, null],
+    ]);
+    const [studio, office] = found.candidates;
+    if (!studio || !office) throw new Error('not listed');
+    // A Link that runs is billing, not a way in: only the signed passkey list lets a touch open it.
+    expect(homeAgentConnectScope(studio, list([STUDIO]))).toEqual({
+      app: 'home',
+      integration: [STUDIO],
+      only: [STUDIO],
+    });
+    expect(homeAgentConnectScope(office, list([STUDIO]))).toBeNull();
+    expect(homeAgentConnectScope(studio, null)).toBeNull();
+  });
+
+  it('keeps an account list being read, one that broke, one with nothing and no passkey here apart', () => {
+    expect(homeAgentDiscovery({ sources: [], directory: 'reading' })).toMatchObject({
+      state: 'looking',
+      directory: 'reading',
+    });
+    // A list that broke never reads as an account without Whombats.
+    expect(homeAgentDiscovery({ sources: [], directory: 'failed' })).toMatchObject({
+      state: 'looking',
+      directory: 'failed',
+      candidates: [],
+    });
+    expect(homeAgentDiscovery({ sources: [], directory: [] })).toMatchObject({
+      state: 'none',
+      directory: 'read',
+      passkey: 'none',
+    });
+    expect(homeAgentDiscovery({ sources: [] })).toMatchObject({ state: 'none', directory: 'none' });
+    // Without a passkey list here the account’s Whombat still shows, closed, and nothing can open it.
+    const noPasskey = homeAgentDiscovery({ sources: [], directory: [summary('dev_studio', STUDIO)] });
+    expect(noPasskey).toMatchObject({ state: 'connect', passkey: 'none' });
+    const away = whombat({ device: 'dev_office', peer: OFFICE, status: 'closed' });
+    expect(homeAgentDiscovery({ sources: [away.source], directory: 'failed' }).state).toBe('unreachable');
+  });
+});
+
 describe('the person’s choice against what was found', () => {
   const chosenLink = (pin: NonNullable<ReturnType<typeof homeAgentDiscovery>['candidates'][0]['pin']>) =>
     ({ kind: 'chosen', pin, rights: HOME_AGENT_FIRST_RIGHTS, at }) satisfies HomeAgentLink;
@@ -170,6 +258,18 @@ describe('the person’s choice against what was found', () => {
     expect(resolveHomeAgent(chosenLink(pin), homeAgentDiscovery({ sources: [], known: false })).kind).toBe(
       'waiting',
     );
+    // Only a list that answered can say the chosen Whombat left the account.
+    const unsure = (directory: 'reading' | 'failed') =>
+      resolveHomeAgent(chosenLink(pin), homeAgentDiscovery({ sources: [studio.source], checks, directory }))
+        .kind;
+    expect(unsure('reading')).toBe('waiting');
+    expect(unsure('failed')).toBe('waiting');
+    expect(
+      resolveHomeAgent(
+        chosenLink(pin),
+        homeAgentDiscovery({ sources: [studio.source], checks, directory: [summary('dev_studio', STUDIO)] }),
+      ).kind,
+    ).toBe('missing');
   });
 
   it('lets Ask go only where the choice allows', async () => {

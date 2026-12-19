@@ -3,7 +3,9 @@
  * (docs/decisions/product-apps.md). Three lists say which Whombats there are, each only a hint of its own:
  * - the app's sessions with the person's Whombats (`HaWhombatSource`): the only word on whose a Whombat is and whether it
  *   answers now, read through its own private Chat;
- * - the account's directory (control's `devices.list`): which Whombats the account has and when control last saw them;
+ * - the account's list (its organization's `devices.list`, a personal account's Whombat Link list `link.boxes`, or
+ *   both): which Whombats the account has and when control last saw them. Being on the account (or paying for its Link)
+ *   lets nobody use a Whombat's Chat: it only names a Whombat the person may connect;
  * - the signed passkey list: the boxes the person's passkey opens, with control's word on which are homes.
  *
  * Nothing here opens a session. A Whombat the app holds no session with is `closed`: the person connects it on purpose
@@ -12,9 +14,9 @@
  *
  * Pure apart from `checkHomeAgent`, which reads the Whombat over the session the app already holds.
  */
-import type { PersonalPasskeyList } from '@whombat/protocol/session';
+import { PeerIdString, type PersonalPasskeyList } from '@whombat/protocol/session';
 import type { HaWhombatSource } from '../homeBox/v2/whombat';
-import type { ApplianceSummary } from '../managed/control';
+import type { ApplianceSummary, LinkedBox } from '../managed/control';
 import { fingerprintOf } from '../managed/fingerprint';
 import type { PersonalSignInScope } from '../managed/personal-passkey-scope';
 import type { PersonalSignIn } from '../managed/personal-passkeys';
@@ -66,7 +68,8 @@ export interface HomeAgentCandidate {
 
 /**
  * What discovery found, as one word for the screen:
- * - `looking`: the app doesn't know the person's Whombats yet, or is still opening or reading one.
+ * - `looking`: the app doesn't know the person's Whombats yet (the account's list is being read, or couldn't be read),
+ *   or is still opening or reading one.
  * - `found`: at least one is `ready`.
  * - `connect`: none is ready, and one the person may own can be connected here on purpose.
  * - `unreachable`: the person has a Whombat of their own, but none answers now.
@@ -81,9 +84,24 @@ export type HomeAgentDiscoveryState =
   | 'unsupported'
   | 'none';
 
+/**
+ * The account's list of Whombats as discovery had it:
+ * - `none`: this place has no account list (nobody signed in, or the app has none to give);
+ * - `reading`: it is being read;
+ * - `read`: it answered, with or without a Whombat;
+ * - `failed`: it couldn't be read. Discovery then never says the person has no Whombat, nor that one left the account.
+ */
+export type HomeAgentDirectoryState = 'none' | 'reading' | 'read' | 'failed';
+
 export interface HomeAgentDiscovery {
   state: HomeAgentDiscoveryState;
   candidates: readonly HomeAgentCandidate[];
+  directory: HomeAgentDirectoryState;
+  /**
+   * Whether this device keeps the person's signed passkey list. Without one (`none`) no Whombat can be connected here,
+   * which is not the same as a list that doesn't name it.
+   */
+  passkey: 'kept' | 'none';
 }
 
 /** What reading one Whombat over its open session said. */
@@ -141,8 +159,11 @@ export interface HomeAgentSeen {
   sources: readonly HaWhombatSource[];
   /** Whether the app knows the person's Whombats yet; false while it is still starting. */
   known?: boolean;
-  /** The account's directory, where the app has it. */
-  directory?: readonly ApplianceSummary[] | null;
+  /**
+   * The account's list, where the app has one: the Whombats it named (maybe none), `reading` while it is read, or
+   * `failed` when it couldn't be read. Absent or null: no account list here.
+   */
+  directory?: readonly ApplianceSummary[] | 'reading' | 'failed' | null;
   /** The signed passkey list this device keeps. */
   passkey?: PersonalPasskeyList | null;
   /** Home boxes this device keeps itself: never offered as an assistant. */
@@ -177,9 +198,13 @@ function sourceAvailability(
 /** Puts together what the app knows into one list, the app's own sessions first. Opens nothing, reads nothing. */
 export function homeAgentDiscovery(seen: HomeAgentSeen): HomeAgentDiscovery {
   const homes = new Set([...(seen.homes ?? []), ...(seen.passkey?.homeBoxes ?? [])]);
-  const directory = (seen.directory ?? []).filter(
-    (a) => a.state === 'claimed' && !homes.has(a.contentPeerId),
-  );
+  const listed = Array.isArray(seen.directory) ? seen.directory : [];
+  const directoryState: HomeAgentDirectoryState = Array.isArray(seen.directory)
+    ? 'read'
+    : seen.directory === 'reading' || seen.directory === 'failed'
+      ? seen.directory
+      : 'none';
+  const directory = listed.filter((a) => a.state === 'claimed' && !homes.has(a.contentPeerId));
   const byDevice = new Map(directory.map((a) => [a.device, a]));
   const candidates: HomeAgentCandidate[] = [];
   const peers = new Set<string>();
@@ -238,17 +263,53 @@ export function homeAgentDiscovery(seen: HomeAgentSeen): HomeAgentDiscovery {
       pin: null,
     });
   }
-  return { state: discoveryState(candidates, seen.known !== false), candidates };
+  return {
+    state: discoveryState(candidates, seen.known !== false, directoryState),
+    candidates,
+    directory: directoryState,
+    passkey: seen.passkey ? 'kept' : 'none',
+  };
 }
 
-function discoveryState(candidates: readonly HomeAgentCandidate[], known: boolean): HomeAgentDiscoveryState {
+function discoveryState(
+  candidates: readonly HomeAgentCandidate[],
+  known: boolean,
+  directory: HomeAgentDirectoryState,
+): HomeAgentDiscoveryState {
   const has = (a: HomeAgentAvailability) => candidates.some((c) => c.availability === a);
   if (has('ready')) return 'found';
-  if (!known || has('checking') || has('connecting')) return 'looking';
+  if (!known || has('checking') || has('connecting') || directory === 'reading') return 'looking';
   if (has('closed')) return 'connect';
   if (has('unreachable')) return 'unreachable';
   if (has('unsupported')) return 'unsupported';
-  return 'none';
+  // A list that couldn't be read says nothing about the person's Whombats: never “none” (nor an offer to get one).
+  return directory === 'failed' ? 'looking' : 'none';
+}
+
+/**
+ * A personal account's Whombat Link list (`link.boxes`) as the account's list for discovery: the Whombats set up on it,
+ * by the PeerId control registered. Left out: Home boxes, a box nobody claimed yet (its claim link is still out) and one
+ * control names no valid PeerId for (nothing to pin, nor to tell a home by). A box without a name is kept (one that
+ * began Link before it had a name stays unnamed in the list) and shows by its fingerprint. The Link state is billing and
+ * changes nothing here: a box whose Link ended is still the person's to connect, and one whose Link runs is no more
+ * usable than any other until its own session says the person owns it.
+ */
+export function homeAgentLinkDirectory(boxes: readonly LinkedBox[]): ApplianceSummary[] {
+  const out: ApplianceSummary[] = [];
+  for (const box of boxes) {
+    if (box.kind === 'homebox' || box.claimUrl) continue;
+    if (!box.peerId || !PeerIdString.safeParse(box.peerId).success) continue;
+    out.push({
+      device: box.device,
+      orgId: null,
+      name: box.name,
+      state: 'claimed',
+      contentPeerId: box.peerId,
+      lastSeenAt: box.lastSeenAt,
+      revocationsPending: 0,
+    });
+  }
+  return out;
 }
 
 /** The pinned Whombat, still the same box, account and assistant. */
@@ -272,7 +333,7 @@ function samePin(a: HomeAgentPin, b: HomeAgentPin) {
  * - `unreachable`: it doesn't answer now.
  * - `changed`: something else answers under its name (another box, account or assistant), or the person no longer owns
  *   it or it can't answer for Home: pick again.
- * - `missing`: the account no longer lists it.
+ * - `missing`: the account no longer lists it (never said while the account's list is being read or couldn't be read).
  */
 export type HomeAgentResolved =
   | { kind: 'manual'; skipped: boolean }
@@ -300,7 +361,11 @@ export function resolveHomeAgent(link: HomeAgentLink, discovery: HomeAgentDiscov
   const candidate =
     discovery.candidates.find((c) => c.device === pin.device) ??
     discovery.candidates.find((c) => c.appliance === pin.appliance);
-  if (!candidate) return { kind: discovery.state === 'looking' ? 'waiting' : 'missing', pin, rights };
+  if (!candidate) {
+    const unsure =
+      discovery.state === 'looking' || discovery.directory === 'reading' || discovery.directory === 'failed';
+    return { kind: unsure ? 'waiting' : 'missing', pin, rights };
+  }
   // A phone can recognise the peer in its signed list before it knows the account's device id.
   // It can offer to connect. Only a live session matching the entire pin can receive a question.
   if (
