@@ -3,9 +3,10 @@
  * launcher semi-space flags, and strict dependency isolation across split runtime entries.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { brotliCompressSync } from 'node:zlib';
 import type * as esbuild from 'esbuild';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { assertPureAscii, escapeNonAsciiToAscii } from './ascii-escape';
@@ -69,6 +70,38 @@ describe('WASM custom name section stripper', () => {
     expect(Buffer.from(stripWasmNameSection(stripped)).equals(stripped)).toBe(true);
     // Rejects invalid inputs cleanly.
     expect(() => stripWasmNameSection(new Uint8Array([1, 2, 3]))).toThrow();
+  });
+});
+
+describe('scan-artifacts.sh Brotli decompression', () => {
+  it('scans inside .br-only assets and rejects forbidden strings while passing clean .br assets', () => {
+    const guardFile = join(dir, 'forbid.txt');
+    writeFileSync(guardFile, '# repository-wide\nregex:SECRET_PLANTED_TOKEN_991\n', 'utf8');
+
+    const cleanDir = join(dir, 'clean', 'assets');
+    mkdirSync(cleanDir, { recursive: true });
+    writeFileSync(join(cleanDir, 'app.js.br'), brotliCompressSync(Buffer.from('export const ok = true;\n')));
+
+    const dirtyDir = join(dir, 'dirty', 'assets');
+    mkdirSync(dirtyDir, { recursive: true });
+    writeFileSync(
+      join(dirtyDir, 'chunk.js.br'),
+      brotliCompressSync(Buffer.from('export const leaked = "SECRET_PLANTED_TOKEN_991";\n')),
+    );
+
+    const script = join(REPO_ROOT, 'scripts', 'scan-artifacts.sh');
+    const cleanRes = spawnSync('bash', [script, join(dir, 'clean')], {
+      encoding: 'utf8',
+      env: { ...process.env, SCAN_FORBID_FILE: guardFile, WHOMBAT_GUARDS_REQUIRED: '1' },
+    });
+    expect(cleanRes.status, cleanRes.stderr).toBe(0);
+
+    const dirtyRes = spawnSync('bash', [script, join(dir, 'dirty')], {
+      encoding: 'utf8',
+      env: { ...process.env, SCAN_FORBID_FILE: guardFile, WHOMBAT_GUARDS_REQUIRED: '1' },
+    });
+    expect(dirtyRes.status).toBe(1);
+    expect(dirtyRes.stdout).toContain('assets/chunk.js');
   });
 });
 

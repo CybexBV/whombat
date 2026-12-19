@@ -94,7 +94,6 @@ func Run(args []string) int {
 
 	err = serveWithIdle(sig, l, s.Handler(), w.Active, idleTimeout, func() {
 		notify("STOPPING=1")
-		w.Close(2 * time.Second)
 	})
 	w.Close(2 * time.Second)
 	if err != nil {

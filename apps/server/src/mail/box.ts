@@ -356,37 +356,42 @@ export class BoxMail {
     let opened: (MailTransport & { close?: () => void }) | null = null;
     let loading: Promise<MailTransport & { close?: () => void }> | null = null;
     const load = () => {
-      loading ??= import('nodemailer').then(({ default: nodemailer }) => {
-        const created = nodemailer.createTransport({
-          host: net?.connectTo?.(server.host) ?? server.host,
-          port: server.port,
-          secure: server.security === 'tls',
-          requireTLS: server.security === 'starttls',
-          ignoreTLS: server.security === 'none',
-          ...(servername ? { servername } : {}),
-          // The sender's domain: a loopback greeting counts against the mail, and the box's own name stays on the box.
-          name:
-            smtpHeloName({ SMTP_HELO_NAME: this.services.config.SMTP_HELO_NAME, MAIL_FROM: server.from }) ??
-            '[127.0.0.1]',
-          ...(server.username ? { auth: { user: server.username, pass: server.password ?? '' } } : {}),
-          tls: {
+      loading ??= import('nodemailer')
+        .then(({ default: nodemailer }) => {
+          const created = nodemailer.createTransport({
+            host: net?.connectTo?.(server.host) ?? server.host,
+            port: server.port,
+            secure: server.security === 'tls',
+            requireTLS: server.security === 'starttls',
+            ignoreTLS: server.security === 'none',
             ...(servername ? { servername } : {}),
-            minVersion: 'TLSv1.2',
-            rejectUnauthorized: true,
-            ...(net?.ca ? { ca: net.ca } : {}),
-          },
-          connectionTimeout: t.connectMs,
-          greetingTimeout: t.connectMs,
-          socketTimeout: t.socketMs,
-          dnsTimeout: 5_000,
-          disableFileAccess: true,
-          disableUrlAccess: true,
-          logger: false,
-          debug: false,
-        }) as unknown as MailTransport & { close?: () => void };
-        opened = created;
-        return created;
-      });
+            // The sender's domain: a loopback greeting counts against the mail, and the box's own name stays on the box.
+            name:
+              smtpHeloName({ SMTP_HELO_NAME: this.services.config.SMTP_HELO_NAME, MAIL_FROM: server.from }) ??
+              '[127.0.0.1]',
+            ...(server.username ? { auth: { user: server.username, pass: server.password ?? '' } } : {}),
+            tls: {
+              ...(servername ? { servername } : {}),
+              minVersion: 'TLSv1.2',
+              rejectUnauthorized: true,
+              ...(net?.ca ? { ca: net.ca } : {}),
+            },
+            connectionTimeout: t.connectMs,
+            greetingTimeout: t.connectMs,
+            socketTimeout: t.socketMs,
+            dnsTimeout: 5_000,
+            disableFileAccess: true,
+            disableUrlAccess: true,
+            logger: false,
+            debug: false,
+          }) as unknown as MailTransport & { close?: () => void };
+          opened = created;
+          return created;
+        })
+        .catch((err) => {
+          loading = null;
+          throw err;
+        });
       return loading;
     };
     return {

@@ -367,8 +367,17 @@ export function transformLazyZod(
 
   if (edits.length === 0) return { code, count: 0 };
 
-  let out = `import { lazyZodSchema as __wbLazy } from ${JSON.stringify(importSpec)};\n`;
+  const importLine = `import { lazyZodSchema as __wbLazy } from ${JSON.stringify(importSpec)};\n`;
+  let out = '';
   let cursor = 0;
+  if (code.startsWith('#!')) {
+    const nl = code.indexOf('\n');
+    const split = nl >= 0 ? nl + 1 : code.length;
+    out = code.slice(0, split) + importLine;
+    cursor = split;
+  } else {
+    out = importLine;
+  }
   for (const e of edits) {
     out += code.slice(cursor, e.start) + e.replacement;
     cursor = e.end;

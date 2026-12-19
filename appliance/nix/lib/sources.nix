@@ -150,6 +150,7 @@ rec {
       "apps/agent-net"
       "apps/cli"
       "packages"
+      "scripts/lib"
       "scripts/package"
       "patches"
     ];
@@ -167,6 +168,7 @@ rec {
       "apps/web"
       "tools/visual"
       "packages"
+      "scripts/lib"
       "patches"
     ];
     keep =

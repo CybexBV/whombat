@@ -57,12 +57,20 @@ export function lazyZodSchema<T extends object>(factory: () => T): T {
     }
     return target;
   };
+  let bound: Map<PropertyKey, unknown> | undefined;
   const proxy = new Proxy(Object.create(null) as T, {
     get(_t, prop) {
       if (prop === ZOD_TARGET) return materialize();
       const target = materialize();
       const value = Reflect.get(target, prop, target);
-      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+      if (typeof value !== 'function') return value;
+      bound ??= new Map();
+      let fn = bound.get(prop);
+      if (fn === undefined) {
+        fn = (value as (...args: unknown[]) => unknown).bind(target);
+        bound.set(prop, fn);
+      }
+      return fn;
     },
     set(_t, prop, value) {
       return Reflect.set(materialize(), prop, value);

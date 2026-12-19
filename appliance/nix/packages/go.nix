@@ -107,7 +107,7 @@ let
       "cmd/whombat-daemons"
       "bluetooth"
       "console"
-      "helper"
+      "helper/pkg"
       "kioskudev"
       "network"
       "presence"

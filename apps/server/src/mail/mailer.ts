@@ -94,18 +94,23 @@ function smtpTransport(config: Config): MailTransport | null {
   const name = smtpHeloName(config) ?? '[127.0.0.1]';
   let transportPromise: Promise<MailTransport> | null = null;
   const load = () => {
-    transportPromise ??= import('nodemailer').then(({ default: nodemailer }) =>
-      nodemailer.createTransport(
-        {
-          url: config.SMTP_URL,
-          name,
-          connectionTimeout: config.SMTP_TIMEOUT_MS,
-          greetingTimeout: config.SMTP_TIMEOUT_MS,
-          socketTimeout: config.SMTP_TIMEOUT_MS * 2,
-        },
-        { from: config.MAIL_FROM },
-      ),
-    );
+    transportPromise ??= import('nodemailer')
+      .then(({ default: nodemailer }) =>
+        nodemailer.createTransport(
+          {
+            url: config.SMTP_URL,
+            name,
+            connectionTimeout: config.SMTP_TIMEOUT_MS,
+            greetingTimeout: config.SMTP_TIMEOUT_MS,
+            socketTimeout: config.SMTP_TIMEOUT_MS * 2,
+          },
+          { from: config.MAIL_FROM },
+        ),
+      )
+      .catch((err) => {
+        transportPromise = null;
+        throw err;
+      });
     return transportPromise;
   };
   return {

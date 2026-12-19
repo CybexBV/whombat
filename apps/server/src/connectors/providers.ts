@@ -15,59 +15,67 @@ const microsoftOAuth = new MicrosoftOAuth();
 const microsoftWorkspace = new MicrosoftWorkspace();
 const lazyImapWorkspaces = new WeakMap<Services, GoogleWorkspace & FolderMailReader>();
 
-const IMAP_WORKSPACE_METHODS = new Set<string>([
-  'checkService',
-  'mailSearch',
-  'inboxUnread',
-  'mailBaseline',
-  'mailChanges',
-  'mailRead',
-  'mailAttachment',
-  'mailDraft',
-  'mailGetDraft',
-  'mailSendDraft',
-  'mailDeleteDraft',
-  'mailOrganize',
-  'mailTrash',
-  'mailFolders',
-  'folderFeedStart',
-  'folderPage',
-  'folderChanges',
-  'folderMessage',
-  'calendarEvents',
-  'calendarList',
-  'calendarGetEvent',
-  'calendarCreateEvent',
-  'calendarUpdateEvent',
-  'calendarDeleteEvent',
-  'filesSearch',
-  'filesGet',
-  'filesRead',
-  'filesDownload',
-  'filesCreate',
-  'filesOrganize',
-  'filesShare',
-  'filesTrash',
-  'filesQuota',
-  'filesRecent',
-  'docsEdit',
-  'sheetsRead',
-  'sheetsWrite',
-  'contactsSearch',
-]);
+const IMAP_WORKSPACE_METHOD_MAP: Record<keyof (GoogleWorkspace & FolderMailReader), true> = {
+  checkService: true,
+  mailSearch: true,
+  inboxUnread: true,
+  mailBaseline: true,
+  mailChanges: true,
+  mailRead: true,
+  mailAttachment: true,
+  mailDraft: true,
+  mailGetDraft: true,
+  mailSendDraft: true,
+  mailDeleteDraft: true,
+  mailOrganize: true,
+  mailTrash: true,
+  mailFolders: true,
+  folderFeedStart: true,
+  folderPage: true,
+  folderChanges: true,
+  folderMessage: true,
+  calendarEvents: true,
+  calendarList: true,
+  calendarGetEvent: true,
+  calendarCreateEvent: true,
+  calendarUpdateEvent: true,
+  calendarDeleteEvent: true,
+  filesSearch: true,
+  filesGet: true,
+  filesRead: true,
+  filesDownload: true,
+  filesCreate: true,
+  filesOrganize: true,
+  filesShare: true,
+  filesTrash: true,
+  filesQuota: true,
+  filesRecent: true,
+  docsEdit: true,
+  sheetsRead: true,
+  sheetsWrite: true,
+  contactsSearch: true,
+};
 
 function lazyImapWorkspace(services: Services): GoogleWorkspace & FolderMailReader {
   let cached = lazyImapWorkspaces.get(services);
   if (cached) return cached;
   let loaded: Promise<GoogleWorkspace & FolderMailReader> | null = null;
   const load = () => {
-    loaded ??= import('./imap/service').then(({ imapWorkspaceOf }) => imapWorkspaceOf(services));
+    loaded ??= import('./imap/service')
+      .then(({ imapWorkspaceOf }) => imapWorkspaceOf(services))
+      .catch((err) => {
+        loaded = null;
+        throw err;
+      });
     return loaded;
   };
   const methods = new Map<string, (...args: unknown[]) => Promise<unknown>>();
   cached = new Proxy({} as GoogleWorkspace & FolderMailReader, {
+    has(_target, prop) {
+      return typeof prop === 'string' && Object.hasOwn(IMAP_WORKSPACE_METHOD_MAP, prop);
+    },
     get(_target, prop) {
-      if (typeof prop !== 'string' || !IMAP_WORKSPACE_METHODS.has(prop)) return undefined;
+      if (typeof prop !== 'string' || !Object.hasOwn(IMAP_WORKSPACE_METHOD_MAP, prop)) return undefined;
       let fn = methods.get(prop);
       if (!fn) {
         fn = async (...args: unknown[]) => {

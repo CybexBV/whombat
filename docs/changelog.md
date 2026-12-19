@@ -5,7 +5,7 @@ them once they have been tried on Beta.
 
 ## 19 December 2026
 
-- [Whombat and Home] Whombat uses roughly half as much memory and disk space, opens pages faster, and starts quicker after an update.
+- [Whombat and Home] Whombat uses about half as much memory and starts faster.
 - `/code` has a new option, “Helpers use the same AI”: the job and every helper it starts run on the AI you chose.
 - Your Whombat now closes its old `.whombat.app` address by itself once nobody needs it to sign in, and links and
   sign-ins open at app.whombat.com instead.
