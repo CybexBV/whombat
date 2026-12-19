@@ -1481,15 +1481,8 @@ export const HOME_CALLS = {
   ...CAMERA_LIVE_CALL_SPECS,
   /** From 2.42, the owner's sign-in of an online account, on the home network only (`online-sign-in.ts`). */
   ...ONLINE_SIGN_IN_CALL_SPECS,
-  /**
-   * From 2.47, the assistant on the Home box (`assistant-host.ts`): its status for the owner, and the owner's approval
-   * of one step of its life, given as a code typed at the box's console, on the home network only.
-   */
+  /** 2.47. Owner approval at the machine and each person's private choice of assistant. */
   ...ASSISTANT_HOST_CALL_SPECS,
-  /**
-   * From 2.47, the assistant each owner and admin chose for the home, kept by the Home box for them alone
-   * (`assistant-choice.ts`), read and written at the revision seen.
-   */
   ...ASSISTANT_CHOICE_CALL_SPECS,
 } as const satisfies Record<string, HomeCallSpec>;
 
