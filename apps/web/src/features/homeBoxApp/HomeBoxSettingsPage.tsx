@@ -63,6 +63,7 @@ import { RemoteHelpPanel } from '../settings/RemoteHelpSection';
 import { type HomeBoxHere, useHomeBoxEntries, useHomeBoxHere, useHomeFrameSwitch } from './context';
 import { openAccountPage, useHomeFrameAccount } from './frameAccount';
 import { HomeAppSensorsCard, homeAppSensorsShown } from './HomeAppSensors';
+import { HomeAssistantSettingsRow } from './HomeAssistantRow';
 import { HomeBackupsRow } from './HomeBackupsRow';
 import { HomeMigrateSettingsRows, useHomeMoveSourcesNote } from './HomeMigrateParts';
 import { HomeNotifySection } from './HomeNotifyParts';
@@ -163,6 +164,8 @@ function Settings({ here }: { here: HomeBoxHere }) {
                 </dd>
               </div>
             ) : null}
+            {/* The person's assistant for this home, on this browser: the page to pick or change it. */}
+            <HomeAssistantSettingsRow here={here} />
             <YourPasskeyRow here={here} />
             {/* Its own Link is the owner's: on, the Home box is reached from anywhere at its own address. */}
             {powers.decide && here.state.phase === 'open' ? <OwnLinkRows here={here} /> : null}

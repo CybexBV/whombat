@@ -26,6 +26,7 @@ type StartScreens = Pick<
   | 'HomeBox'
   | 'HomeBoxSettings'
   | 'HomeBoxPeople'
+  | 'HomeBoxAssistant'
   | 'HomeBoxHandover'
   | 'HomeAlert'
   | 'HomeBoxWorkflows'
@@ -77,6 +78,8 @@ export function homeOnlyRoutes(start: HomeOnlyStart): HomeOnlyRoute[] {
       ];
     case 'alert':
       return [home, { name: 'HomeAlert', params: { box, ref: page.ref } }];
+    case 'assistant':
+      return [home, { name: 'HomeBoxAssistant', params: { box, ...(page.setup && { setup: true }) } }];
     case 'workflows':
       return [home, { name: 'HomeBoxWorkflows', params: { box, ...(page.kind && { kind: page.kind }) } }];
     case 'help':

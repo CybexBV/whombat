@@ -77,6 +77,8 @@ import { HomeWidgetRef, HomeWidgetView } from '../widgets.js';
 import { ALARM_CALL_SPECS } from './alarm.js';
 import { AppSensorsInput, AppSensorsOutput, HOME_APP_SENSORS_MINOR } from './app-sensors.js';
 import { HOME_PASSKEY_RP_IDS, PasskeyRegistration } from './app-session.js';
+import { ASSISTANT_CHOICE_CALL_SPECS } from './assistant-choice.js';
+import { ASSISTANT_HOST_CALL_SPECS } from './assistant-host.js';
 import { connectorsBuildStartNeed } from './build-reference.js';
 import {
   BuilderLearningSetInput,
@@ -1479,6 +1481,9 @@ export const HOME_CALLS = {
   ...CAMERA_LIVE_CALL_SPECS,
   /** From 2.42, the owner's sign-in of an online account, on the home network only (`online-sign-in.ts`). */
   ...ONLINE_SIGN_IN_CALL_SPECS,
+  /** 2.47. Owner approval at the machine and each person's private choice of assistant. */
+  ...ASSISTANT_HOST_CALL_SPECS,
+  ...ASSISTANT_CHOICE_CALL_SPECS,
 } as const satisfies Record<string, HomeCallSpec>;
 
 export type HomeCallName = keyof typeof HOME_CALLS;

@@ -668,6 +668,62 @@ describe('a private question from the Home app', () => {
       card: { ...post.card, homeProposal: post.homeProposal },
     });
   });
+  it('takes a routine of listed controls only on an automation question, never with a single change', async () => {
+    const answer = await t.commit(IDS.mara, startChat, {
+      text: 'When everyone leaves, turn off the lights and arm the alarm.',
+      homeQuestion: { topic: 'rule', chat: mine.dmId, assistant: mine.agentId },
+    });
+    if (answer.status !== 'ok') throw new Error(answer.status);
+    const root = answer.result.messageId;
+    const [turn] = await turnsOf(root);
+    if (!turn) throw new Error('no turn');
+    const [dispatch] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, turn.id));
+    if (!dispatch) throw new Error('no dispatch');
+    const ctx = DispatchContext.parse(await buildDispatchContext(t.services, dispatch));
+    expect(turnPrompt(ctx)).toContain('homeRoutine');
+    const auth = { dispatchId: turn.id, agentId: mine.agentId, burrowId: t.burrowId };
+    const tools = await mcpToolList(t.services, mine.agentId, turn.id);
+    expect(tools[0]?.inputSchema.properties).toHaveProperty('homeRoutine');
+    const homeRoutine = {
+      name: 'Leaving home',
+      when: { on: 'presence', who: 'everyone', change: 'leaves' },
+      steps: [
+        { do: 'set', control: 'c1', value: false },
+        { do: 'mode', to: 'away' },
+      ],
+      missing: ['alarm'],
+    };
+    const post = {
+      conversationId: mine.dmId,
+      threadRootId: root,
+      text: 'Lights off and Away when you leave. The alarm isn’t included.',
+      card: { kind: 'pill', tone: 'neutral', text: 'Whombat Home' },
+      homeRoutine,
+    };
+    for (const bad of [
+      { ...post, homeProposal: { kind: 'rule', name: 'X', when: { on: 'time', at: '08:00' }, value: true } },
+      { ...post, homeRoutine: { ...homeRoutine, steps: [{ do: 'disarm' }] } },
+      { ...post, homeRoutine: { ...homeRoutine, device: 'hall-light' } },
+    ]) {
+      expect((await callTool(t.services, auth, 'post_card', bad)).isError).toBe(true);
+    }
+    const result = await callTool(t.services, auth, 'post_card', post);
+    expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
+    const [reply] = await t.services.db.select().from(messages).where(eq(messages.threadRootId, root));
+    expect(reply?.card).toEqual({ ...post.card, homeRoutine });
+    const change = await t.commit(IDS.mara, startChat, {
+      text: 'Turn it off.',
+      homeQuestion: { topic: 'control', chat: mine.dmId, assistant: mine.agentId },
+    });
+    if (change.status !== 'ok') throw new Error(change.status);
+    const [other] = await turnsOf(change.result.messageId);
+    if (!other) throw new Error('no turn');
+    const onChange = { dispatchId: other.id, agentId: mine.agentId, burrowId: t.burrowId };
+    const offered = await mcpToolList(t.services, mine.agentId, other.id);
+    expect(offered[0]?.inputSchema.properties).not.toHaveProperty('homeRoutine');
+    const routineOnChange = { ...post, threadRootId: change.result.messageId };
+    expect((await callTool(t.services, onChange, 'post_card', routineOnChange)).isError).toBe(true);
+  });
   it('keeps a retried Home request limited to the original proposal', async () => {
     const answer = await t.commit(IDS.mara, startChat, {
       text: 'Turn it off.',

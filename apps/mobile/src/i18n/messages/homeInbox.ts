@@ -2,7 +2,8 @@ import type { MessageValue } from '@whombat/core/i18n';
 
 /**
  * What Whombat's Inbox says about the person's homes (docs/contracts/home-inbox.md): the offer to check them here, one
- * line per home with its Check, and what a check found. Whombat Home keeps the household's own alerts.
+ * line per home with its Check, what a check found, and the ways into the home's own pages. Whombat Home keeps the
+ * household's own alerts.
  */
 export const HOME_INBOX_EN = {
   'homeInbox.heading': 'At home',
@@ -27,6 +28,14 @@ export const HOME_INBOX_EN = {
   'homeInbox.webHint': 'Opens {home} in your browser',
   'homeInbox.turnOff': 'Stop checking here',
   'homeInbox.turnOffHint': 'Whombat stops asking your home. Whombat Home keeps sending its alerts.',
+  'homeInbox.door.rooms': 'Rooms',
+  'homeInbox.door.energy': 'Energy',
+  'homeInbox.door.devices': 'Devices',
+  'homeInbox.door.routine': 'New automation',
+  'homeInbox.door.ask': 'Ask a question',
+  'homeInbox.doorLabel': '{door}, {home}',
+  'homeInbox.doorHint': 'Opens it in Whombat Home',
+  'homeInbox.askHint': 'Opens the web, where you choose which Whombat answers',
 };
 
 export const HOME_INBOX_NL: Record<keyof typeof HOME_INBOX_EN, MessageValue> = {
@@ -53,4 +62,12 @@ export const HOME_INBOX_NL: Record<keyof typeof HOME_INBOX_EN, MessageValue> = {
   'homeInbox.webHint': 'Opent {home} in je browser',
   'homeInbox.turnOff': 'Hier niet meer bekijken',
   'homeInbox.turnOffHint': 'Whombat vraagt je huis niets meer. Whombat Home blijft zijn meldingen sturen.',
+  'homeInbox.door.rooms': 'Ruimtes',
+  'homeInbox.door.energy': 'Energie',
+  'homeInbox.door.devices': 'Apparaten',
+  'homeInbox.door.routine': 'Nieuwe automatisering',
+  'homeInbox.door.ask': 'Stel een vraag',
+  'homeInbox.doorLabel': '{door}, {home}',
+  'homeInbox.doorHint': 'Opent het in Whombat Home',
+  'homeInbox.askHint': 'Opent het web, waar je kiest welke Whombat antwoordt',
 };

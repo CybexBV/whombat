@@ -253,6 +253,8 @@ export interface WebPersonalScope {
   app: AppProduct;
   /** Boxes of the other product the person approved for one integration just now, by PeerId. */
   integration?: readonly string[];
+  /** Only these boxes open (connecting the assistant a person picked for a home opens just that Whombat). */
+  only?: readonly string[];
 }
 
 /** This browser's own key for Home, loaded while `active`; null until it is there (or where it can't be made). */

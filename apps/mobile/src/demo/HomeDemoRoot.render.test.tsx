@@ -230,6 +230,7 @@ vi.mock('../homeBoxApp/screens', async () => {
       [
         'HomeAlertScreen',
         'HomeBoxAssistanceScreen',
+        'HomeBoxAssistantScreen',
         'HomeBoxChannelsScreen',
         'HomeBoxHandoverScreen',
         'HomeBoxMigrateScreen',

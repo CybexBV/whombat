@@ -125,6 +125,52 @@ async function homeServices() {
   return { services, hub, home };
 }
 
+it('offers Ask on a Whombat’s own address when its session opens on a Home device page and hides it on close', async () => {
+  const { services, hub } = await homeServices();
+  // The direct-address hub has no pool. It exposes the same empty list as lazySingleWhombatHomeBoxHub.
+  hub.assistantSources = () => [];
+  Object.assign(services, {
+    managed: {
+      page: { kind: 'box', secure: true },
+      applianceId: 'dev_office',
+      appliancePeerId: 'office',
+      applianceName: 'Office',
+    },
+  });
+  // The generic fixture models an older box that says nothing about roles. Use the owner's actual reply.
+  const owner = destination('Office');
+  const normal = services.session.call.bind(services.session);
+  const calls = vi
+    .spyOn(services.session, 'call')
+    .mockImplementation((ep, input, options) =>
+      ep.id === 'me.get' ? owner.source.session.call(ep, input, options) : normal(ep, input, options),
+    );
+  const key = services.queries.me.get().queryKey;
+  renderApp(`${homeBoxPath(hub.app.box)}/devices/kitchen-ceiling`, services);
+  await screen.findByRole('heading', { name: /Ceiling/ });
+  expect(services.queryClient.getQueryData(key)).toBeUndefined();
+  act(() => services.session.connect());
+  const button = () => screen.queryByRole('button', { name: w.ask });
+  await waitFor(() => expect(services.queryClient.getQueryData(key)).toBeDefined());
+  await waitFor(() => expect(button()).toBeTruthy());
+  const me = services.queryClient.getQueryData(key);
+  if (!me) throw new Error('missing Whombat account');
+  act(() => {
+    services.queryClient.setQueryData(key, {
+      ...me,
+      memberships: me.memberships.map((m) => ({ ...m, role: 'member' as const })),
+    });
+  });
+  await waitFor(() => expect(button()).toBeNull());
+  act(() => {
+    services.queryClient.setQueryData(key, me);
+  });
+  await waitFor(() => expect(button()).toBeTruthy());
+  expect(calls.mock.calls.map(([ep]) => ep.id)).not.toContain('chats.list');
+  act(() => services.session.close());
+  await waitFor(() => expect(button()).toBeNull());
+});
+
 it('previews optional readings and waits for a destination and consent before opening the private thread', async () => {
   const user = userEvent.setup();
   const { services, hub } = await homeServices();

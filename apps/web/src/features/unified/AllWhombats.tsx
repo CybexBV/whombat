@@ -57,7 +57,6 @@ import { appPlaceWords, CHAT_WORDS, PLACES_WORDS, SEARCH_WORDS } from '../../i18
 import { useInboxSplit } from '../chats/inboxNav';
 import { SubjectChip } from '../chats/SubjectChip';
 import { AppLink } from '../files/AppLink';
-import { HomeRowMark, useHomeBoxEntries, useHomeHub, useHomeSeen } from '../homeBoxApp/homeHubContext';
 import { ThreadPane } from '../messaging/ThreadPane';
 import { useNow } from '../messaging/useRoom';
 import { AllAutomationsScreen } from './AllAutomations';
@@ -79,6 +78,7 @@ import {
   useAllWhombats,
 } from './allContext';
 import { useAllHomeInboxCount } from './allHomes';
+import { HomeBoxesSection } from './homeSidebar';
 import unifiedStyles from './unified.module.css';
 import type { UnifiedSwitch } from './unifiedSwitch';
 import { labelWithAgent, markAgentOf, WhombatMark, WhombatTag } from './WhombatMark';
@@ -433,78 +433,6 @@ function searchShortcut(): string {
   return isApplePlatform() ? '⌘ K' : 'Ctrl K';
 }
 
-/**
- * The person's shared Home boxes under their own label after Your Whombats, each once however many Whombats reach it,
- * drawn as a Whombat's row with the house on wood (docs/decisions/home.md HOM-81). A join that waits doesn't open.
- */
-function AllHomeBoxes() {
-  const hub = useHomeHub();
-  const { tag } = useWebI18n();
-  const entries = useHomeBoxEntries(hub);
-  const seen = useHomeSeen(hub);
-  const menu = useMemo(
-    () =>
-      boxMenu({
-        whombats: [],
-        homes: entries,
-        place: { kind: 'all' },
-        app: 'web',
-        seen,
-        locale: tag,
-      }),
-    [entries, seen, tag],
-  );
-  const rows = menu.homes;
-  // All Whombats is where the person looks across their boxes: the browser opens its session with each home here, so
-  // its row says how it is now.
-  useEffect(() => {
-    hub?.look?.();
-  }, [hub]);
-  if (!hub || !rows.length) return null;
-  return (
-    <section aria-labelledby="all-whombats-homes" data-all-homeboxes="">
-      <div className={sidebarStyles.label}>
-        <h2 id="all-whombats-homes" className={sidebarStyles.labelText}>
-          {menu.lists.homes}
-        </h2>
-      </div>
-      {rows.map((r) => {
-        const hooks = { 'data-homebox': r.box, 'data-reach': r.reach, 'data-dot': r.dot ?? 'none' };
-        const body = (
-          <>
-            <HomeRowMark row={r} small />
-            <span className={sidebarStyles.navLabel}>{r.name}</span>
-            {r.waiting ? (
-              <span
-                className={cx(sidebarStyles.count, sidebarStyles.badge, sidebarStyles.badgeNews)}
-                aria-hidden="true"
-              >
-                {shortCount(r.waiting)}
-              </span>
-            ) : null}
-          </>
-        );
-        return r.opens ? (
-          <button
-            key={r.box}
-            type="button"
-            className={sidebarStyles.navRow}
-            aria-label={r.label}
-            onClick={() => hub.open(r.box)}
-            {...hooks}
-          >
-            {body}
-          </button>
-        ) : (
-          <div key={r.box} className={sidebarStyles.navRow} role="note" aria-label={r.label} {...hooks}>
-            {body}
-          </div>
-        );
-      })}
-    </section>
-  );
-}
-
 function AllSidebar({ place }: { place: 'chat' | 'inbox' | 'automations' | 'search' | null }) {
   const all = useAllWhombats();
   const { t, tag: uiLocale } = useWebI18n();
@@ -642,7 +570,7 @@ function AllSidebar({ place }: { place: 'chat' | 'inbox' | 'automations' | 'sear
             );
           })}
         </section>
-        <AllHomeBoxes />
+        <HomeBoxesSection />
       </div>
       <AllMe onSignOut={onSignOut} />
     </aside>

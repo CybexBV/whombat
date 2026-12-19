@@ -41,6 +41,7 @@ import { useSettleFinishedThreads } from '../../features/chats/useSettle';
 import { AppLink } from '../../features/files/AppLink';
 import { PersonAvatar } from '../../features/messaging/PersonAvatar';
 import { useWhombatVersions } from '../../features/settings/version';
+import { HomeBoxesSection } from '../../features/unified/homeSidebar';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords, useSettingsHomeText, useThemeWords } from '../../i18n/words';
 import { useNavigateHref } from '../routing/navigation';
@@ -83,8 +84,9 @@ export interface AssistantSidebarProps {
  * Connections, Automations, Files, Vault (Search is ⌘K / Ctrl K; Settings is in the account menu and ⌘, / Ctrl ,;
  * Servers and Connections carry the worst mark of what they hold, servers-connections-places.md) — then the
  * person, whose row opens the account menu. Rows are links; the selected one has the
- * `sel` background, weight 600 and `aria-current="page"`; a badge's number is said once, in the row's name. The lists
- * scroll between the burrow and the person. Below 1024 px the same sidebar is the Places drawer (ShellLayout).
+ * `sel` background, weight 600 and `aria-current="page"`; a badge's number is said once, in the row's name. The
+ * person's homes follow under Your homes, each opening its own pages. The lists scroll between the burrow and the
+ * person. Below 1024 px the same sidebar is the Places drawer (ShellLayout).
  * Memoized: the shell renders on every realtime event, the sidebar only when what it shows changes.
  */
 export const AssistantSidebar = memo(function AssistantSidebar({ model, onSignOut }: AssistantSidebarProps) {
@@ -213,6 +215,9 @@ export const AssistantSidebar = memo(function AssistantSidebar({ model, onSignOu
             );
           })}
         </nav>
+
+        {/* The person's homes, each opening its own pages; nothing for a person without one. */}
+        <HomeBoxesSection />
 
         {/* Without a channel the owner makes the first from Chat's right-click menu: its dialog lives here. */}
         {model.channels && !model.channels.nested && model.channels.create ? (

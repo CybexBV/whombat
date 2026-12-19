@@ -25,6 +25,11 @@ export interface PersonalSignInScope {
    * names count. Leave it out everywhere else.
    */
   integration?: readonly string[];
+  /**
+   * Only these boxes of the list open, by PeerId; every other box is left closed whatever its kind. Connecting the
+   * assistant a person picked for a home sets it to that one Whombat, so the touch opens no unrelated session.
+   */
+  only?: readonly string[];
 }
 
 /** A box's kind as this device can tell it. */
@@ -76,14 +81,17 @@ export function personalBoxKind(appliance: string, knowledge: PersonalBoxKnowled
 
 /**
  * How a sign-in in `scope` treats a box of `kind`. Without a scope (the combined web) every box opens as before. A box
- * the person approved for an integration opens whatever its kind.
+ * targeted by an assistant sign-in can only open as a Whombat. With `only`, a box it doesn't name stays closed.
  */
 export function personalBoxAction(
   kind: PersonalBoxKind,
   scope: PersonalSignInScope | null | undefined,
   appliance?: string,
 ): PersonalBoxAction {
+  if (scope?.only && (appliance === undefined || !scope.only.includes(appliance))) return 'skip';
   const approved = scope && appliance !== undefined && (scope.integration ?? []).includes(appliance);
+  // The chosen assistant may have been reclassified since discovery. Never fall back to a Home session here.
+  if (scope?.only && approved && scope.app === 'home') return kind === 'homebox' ? 'skip' : 'whombat';
   if (!scope || approved)
     return kind === 'homebox' ? 'home' : kind === 'whombat' && scope ? 'whombat' : 'whombat_then_home';
   if (scope.app === 'home') return kind === 'whombat' ? 'skip' : 'home';

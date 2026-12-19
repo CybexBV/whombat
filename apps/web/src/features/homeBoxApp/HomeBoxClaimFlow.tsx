@@ -6,7 +6,8 @@
  *    over `wss://<host>/letters?claim=<secret>` with zero Whombat Appliances in the middle.
  * 2. Set up your passkey — runs with Whombat Link already active, leads with creating a new passkey when this browser
  *    has none yet (or adding to the existing passkey when it does), and always offers both choices explicitly.
- * 3. Opens the claimed Whombat Home (`/homebox/<box>`).
+ * 3. Opens the claimed Whombat Home at its assistant page as an optional last step (`/homebox/<box>/assistant?setup`),
+ *    where Skip goes on to the home.
  */
 
 import { homeLettersInput, homeLettersReady, PAIR_LETTERS_LENGTH } from '@whombat/client/home-box';
@@ -56,6 +57,9 @@ import a from './AddBoxDialog.module.css';
 import { pageHomePasskeyRpId } from './passkey';
 import { webHomeIdentity, webOwnHomeBoxes } from './stores';
 
+/** Where a newly claimed home opens: its assistant, as the optional last step of setting it up. */
+export const HOME_AGENT_SETUP_REST = '/assistant?setup=true';
+
 /** The three setup steps for a new standalone Whombat Home on `/add`. */
 export function homeLinkJourney(
   stage: 'link' | 'claim' | 'passkey',
@@ -93,8 +97,8 @@ export interface HomeBoxClaimFlowProps {
   peerId?: string | null;
   /** Account name to prefill Your name. */
   initialName?: string;
-  /** Opens the claimed Home box (`/homebox/<box>`). */
-  onOpenHome: (box: string) => void;
+  /** Opens the claimed Home box (`/homebox/<box>`), at the page of it `rest` names. */
+  onOpenHome: (box: string, rest?: string) => void;
   /** Back to Your Whombats. */
   onAccount: () => void;
   /** Optional control client to respect and save the account's `yourKey` hint. */
@@ -194,7 +198,7 @@ export function HomeBoxClaimFlow({
         if (canPasskey) {
           setClaimed({ box: out.box, home: out.home, role: out.role });
         } else {
-          onOpenHome(out.box);
+          onOpenHome(out.box, HOME_AGENT_SETUP_REST);
         }
         return;
       }
@@ -228,7 +232,7 @@ export function HomeBoxClaimFlow({
         list={passkeyList === undefined ? PERSONAL_LIST : passkeyList}
         rpId={passkeyRpId ?? pageHomePasskeyRpId()}
         control={control}
-        onDone={() => onOpenHome(claimed.box)}
+        onDone={() => onOpenHome(claimed.box, HOME_AGENT_SETUP_REST)}
       />
     );
   }

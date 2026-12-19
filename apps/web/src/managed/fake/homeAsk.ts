@@ -6,12 +6,14 @@
  * It stands in for what the runtime does: `me.get` names the owner's role, `chats.list` names the assistant of the
  * owner's own Chat, `chats.start` with a `homeQuestion` checks it is that Chat and that assistant and marks the thread's
  * first message, and a made-up assistant answers in the thread at once: in words, or for a value or a rule with the
- * suggestion a journey set (`propose`), which is data and never a command. These threads are kept in `localStorage`
- * like the box's own database, so a reload finds them again; nothing of a review is kept, which is the app's alone.
+ * suggestion a journey set (`propose`), or for an automation question with the routine of several steps a journey set
+ * (`suggestRoutine`). Both are data and never a command, and both are checked against the cards' own contract. These
+ * threads are kept in `localStorage` like the box's own database, so a reload finds them again; nothing of a review is
+ * kept, which is the app's alone.
  */
 
 import type { FakeHandler } from '@whombat/client/fake';
-import type { HomeProposal, HomeTopic, Message } from '@whombat/core';
+import { HomeProposal, HomeRoutine, type HomeTopic, type Message } from '@whombat/core';
 import { dusty, mara } from '@whombat/fixtures';
 
 const STORAGE = 'whombat:fake-world:home-ask';
@@ -27,6 +29,8 @@ interface Kept {
   on: boolean;
   /** What the assistant suggests for the next value or rule question; null: it answers in words only. */
   proposal: HomeProposal | null;
+  /** The routine it suggests for the next automation question, before `proposal`; absent in an older record. */
+  routine?: HomeRoutine | null;
   threads: Thread[];
 }
 
@@ -38,6 +42,7 @@ export interface FakeHomeAskThread {
   text: string;
   answer: string | null;
   proposal: HomeProposal | null;
+  routine: HomeRoutine | null;
 }
 
 export interface FakeHomeAskControls {
@@ -45,6 +50,11 @@ export interface FakeHomeAskControls {
   on(): void;
   /** What the assistant suggests for the next value or rule question (null: words only). */
   propose(proposal: HomeProposal | null): void;
+  /**
+   * The routine of several steps it suggests for the next automation question, naming the listed controls by their
+   * place (`c1`…), before any `propose` (null: none).
+   */
+  suggestRoutine(routine: HomeRoutine | null): void;
   /** The questions the Whombats were asked, oldest first. */
   threads(): FakeHomeAskThread[];
 }
@@ -63,7 +73,7 @@ function load(): Kept {
   } catch {
     // A broken record starts over.
   }
-  return { on: false, proposal: null, threads: [] };
+  return { on: false, proposal: null, routine: null, threads: [] };
 }
 
 const ANSWERS: Record<HomeTopic, string> = {
@@ -72,6 +82,9 @@ const ANSWERS: Record<HomeTopic, string> = {
   control: 'I’d set it as below. Review it in Whombat Home before anything changes.',
   rule: 'A rule like this would do it. Review it in Whombat Home; it starts off.',
 };
+/** The answer with a routine: what it leaves out is said in words too, never dropped. */
+const ROUTINE_ANSWER =
+  'This routine does what it can. Home’s alarm is a rehearsal only, so it isn’t in it. Review it in Whombat Home; it saves switched off.';
 
 const refuse = (status: number, code: string, message: string) => ({
   status,
@@ -131,7 +144,12 @@ export function createFakeHomeAsk(): FakeHomeAsk {
         save();
       },
       propose(proposal) {
-        kept.proposal = proposal;
+        // As a real assistant's card must be: the contract decides, so a journey can't set what Chat never carries.
+        kept.proposal = proposal === null ? null : HomeProposal.parse(proposal);
+        save();
+      },
+      suggestRoutine(routine) {
+        kept.routine = routine === null ? null : HomeRoutine.parse(routine);
         save();
       },
       threads: () =>
@@ -145,11 +163,12 @@ export function createFakeHomeAsk(): FakeHomeAsk {
             text: t.root.text,
             answer: answer?.text ?? null,
             proposal: card?.kind === 'pill' ? (card.homeProposal ?? null) : null,
+            routine: card?.kind === 'pill' ? (card.homeRoutine ?? null) : null,
           };
         }),
     },
     reset() {
-      kept = { on: false, proposal: null, threads: [] };
+      kept = { on: false, proposal: null, routine: null, threads: [] };
       try {
         localStorage.removeItem(STORAGE);
       } catch {
@@ -210,10 +229,18 @@ export function createFakeHomeAsk(): FakeHomeAsk {
             text: body.text,
             card: { kind: 'pill', text: 'Whombat Home', tone: 'neutral', homeQuestion: question.topic },
           });
+          // An automation question gets the routine a journey set, else the one-value suggestion, never both.
+          const routine = question.topic === 'rule' ? (kept.routine ?? null) : null;
           const proposal =
+            !routine &&
             (question.topic === 'control' || question.topic === 'rule') &&
             kept.proposal?.kind === question.topic
               ? kept.proposal
+              : null;
+          const suggestion = routine
+            ? { homeRoutine: routine }
+            : proposal
+              ? { homeProposal: proposal }
               : null;
           const reply = message({
             id: newId() as Message['id'],
@@ -221,13 +248,13 @@ export function createFakeHomeAsk(): FakeHomeAsk {
             authorId: dusty.id as Message['authorId'],
             createdAt: new Date(at + 1000).toISOString(),
             threadRootId: root.id,
-            text: ANSWERS[question.topic],
-            ...(proposal && {
+            text: routine ? ROUTINE_ANSWER : ANSWERS[question.topic],
+            ...(suggestion && {
               card: {
                 kind: 'pill',
                 text: 'Suggestion for Whombat Home',
                 tone: 'neutral',
-                homeProposal: proposal,
+                ...suggestion,
               },
             }),
           });

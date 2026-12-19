@@ -52,7 +52,7 @@ describe('people and roles', () => {
     expect(open.sort()).toEqual(['join.find', 'tunnel.close', 'tunnel.open', 'tunnel.send']);
   });
 
-  it('keeps people, invites, joins, jobs, recovery, the Home box’s own Link, remote help, the builder, sharing, the move’s compatibility, channels, local push setup, groups and their actions, camera grants, workflow changes, equipment review, alarm setup, online accounts and confirming maintenance jobs to the owner', () => {
+  it('keeps people, invites, joins, jobs, recovery, the Home box’s own Link, remote help, the builder, sharing, the move’s compatibility, channels, local push setup, groups and their actions, camera grants, workflow changes, equipment review, alarm setup, online accounts, confirming maintenance jobs and the assistant on the box to the owner', () => {
     const ownerOnly = homeBoxCalls.filter((n) => HOME_CALLS[n].need === 'owner').sort();
     expect(ownerOnly).toEqual(
       [
@@ -60,6 +60,7 @@ describe('people and roles', () => {
         'alarm.setup',
         'alarm.setup.preview',
         'alarm.setup.save',
+        'assistant.host',
         'backup.list',
         'backup.recovery.check',
         'backup.restore',

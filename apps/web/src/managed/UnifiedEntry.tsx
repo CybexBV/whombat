@@ -14,6 +14,7 @@ import {
 } from '@whombat/client/managed';
 import { unifiedWords } from '@whombat/client/unified';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { webHomeAgentDirectory, webHomeAgentWhombats } from '../features/homeBoxApp/agentConnect';
 import { HomeFrameAccountProvider } from '../features/homeBoxApp/frameAccount';
 import {
   HOME_ENTRY_PATH,
@@ -249,7 +250,9 @@ export function DirectUnifiedEntry({
   if (deepRedirect)
     return <ReplaceTo to={deepRedirect.target} first={() => registry.setLastUsed(deepRedirect.device)} />;
   return (
-    <HomeFrameAccountProvider value={siteHomeAccount(navigate)}>
+    <HomeFrameAccountProvider
+      value={siteHomeAccount(navigate, undefined, webHomeAgentWhombats({ env, keyPair, registry }))}
+    >
       <UnifiedApp
         env={directEnv}
         registry={registry}
@@ -391,7 +394,20 @@ export function LinkUnifiedEntry({
   if (deepRedirect)
     return <ReplaceTo to={deepRedirect.target} first={() => registry.setLastUsed(deepRedirect.device)} />;
   return (
-    <HomeFrameAccountProvider value={siteHomeAccount(navigate, signOut)}>
+    <HomeFrameAccountProvider
+      value={siteHomeAccount(
+        navigate,
+        signOut,
+        // A personal account keeps its Whombats in its Whombat Link list.
+        webHomeAgentWhombats({
+          env,
+          keyPair,
+          registry,
+          directory: webHomeAgentDirectory(env.control),
+          add: () => navigate('/add'),
+        }),
+      )}
+    >
       <UnifiedApp
         env={env}
         registry={registry}
@@ -473,7 +489,19 @@ export function OrgUnifiedEntry({
   onSetUpAgain: (device: string, then: 'pair' | 'recover') => Promise<void>;
 }) {
   return (
-    <HomeFrameAccountProvider value={siteHomeAccount(navigate, signOut)}>
+    <HomeFrameAccountProvider
+      value={siteHomeAccount(
+        navigate,
+        signOut,
+        webHomeAgentWhombats({
+          env,
+          keyPair,
+          registry,
+          directory: webHomeAgentDirectory(env.control, orgId),
+          add: () => navigate('/add'),
+        }),
+      )}
+    >
       <UnifiedApp
         env={env}
         registry={registry}
@@ -608,7 +636,7 @@ export function accountRoute({
         {...(env.billingRedirectOrigins && { billingRedirectOrigins: env.billingRedirectOrigins })}
         onAccount={() => navigate(fromHome ? HOME_ENTRY_PATH : '/')}
         {...(onOpenBox && { onOpenBox })}
-        onOpenHome={(box) => navigate(homeBoxUrl(box))}
+        onOpenHome={(box, rest) => navigate(homeBoxUrl(box, rest))}
         onInvite={() => navigate(HOME_JOIN_PATH)}
         onPhone={() => navigate(fromHome ? HOME_MOBILE_PATH : '/mobile')}
       />
@@ -904,6 +932,13 @@ export function AccountOnly({
         signOut={signOut}
         onLeave={() => navigate(HOME_LIST_PATH)}
         pushVapidKey={() => env.control.pushVapidKey()}
+        whombats={webHomeAgentWhombats({
+          env,
+          keyPair,
+          registry,
+          directory: webHomeAgentDirectory(env.control),
+          add: () => navigate('/add'),
+        })}
       />
     );
   // Opened at `/` with fewer than two Whombats, by someone who used a home last (or has only homes): that home.

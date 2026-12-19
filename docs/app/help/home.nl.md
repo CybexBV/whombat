@@ -109,17 +109,112 @@ beheert het op [app.whombat.com/account](https://app.whombat.com/account). De iP
 
 Zonder Link kan de eigenaar in de instellingen van de Home-box ondertekende updates via internet toestaan.
 
+## Je assistent
+
+Home regelt je huis zelf, ook zonder internet. Je kunt je eigen Whombat als assistent kiezen. Die kan uitleggen
+wat er gebeurde en automatiseringen opstellen. Alleen Home verandert iets in je huis, en pas als jij bevestigt.
+
+**Inloggen of lokaal blijven.** Voor Home heb je geen account nodig. Wil je een assistent, log dan in met het account
+van je Whombat, of maak er een. Of houd Home lokaal: het werkt dan helemaal, zonder assistent. Je kunt er later een
+toevoegen.
+
+**Kies je Whombat.** De eigenaar en beheerders kunnen elk een assistent kiezen en vragen stellen over dit huis.
+Leden kunnen dat niet. Open na het inloggen Instellingen → Assistent en kies een eigen Whombat waar je een
+privéchat met de assistent hebt. Een bijgewerkte Home-box onthoudt je keuze op al je telefoons en browsers.
+Met een oudere Home-box blijft je keuze op het apparaat dat je gebruikt.
+
+- **Hier niet verbonden.** Tik op Verbinden. Je passkey opent alleen die Whombat. Controleer de naam zodra hij
+  antwoordt en kies de assistent die je wilt gebruiken.
+- **Niet bereikbaar.** Misschien staat hij uit of is hij offline. Kijk dat na voordat je een nieuwe neerzet. Home
+  vraagt nooit een andere Whombat in zijn plaats.
+- **Nu overslaan** of **Elke keer kiezen.** Je kiest elke keer een Whombat als je iets vraagt.
+- **Uitzetten voor dit huis.** Vraag mijn Whombat staat dan niet meer in dit huis.
+
+**Kies per huis wat je assistent mag doen**
+
+| Toestemming | Wat het toestaat |
+|---|---|
+| Lezen | Als je iets vraagt, delen wat Home meet, zoals waarden en energie. |
+| Voorstellen | Automatiseringen opstellen die jij bekijkt. |
+| Bedienen | Een instelling voorstellen. Home wijzigt die nadat je bevestigt. |
+
+De eerste keer dat je een Whombat kiest, staan Lezen en Voorstellen aan en Bedienen uit. Elke toestemming heeft die
+erboven nodig. Kies je een andere Whombat, dan behoudt Home je instellingen voor Lezen en Voorstellen en zet Home
+Bedienen uit.
+
+### Vragen en bekijken
+
+Eigenaars en beheerders tikken op Vraag mijn Whombat bij Energie of een apparaat, of op Nieuw met mijn Whombat bij
+Automatiseringen. Je ziet precies wat je deelt voordat je op Delen en vragen tikt. Het gaat naar je privéchat en de
+AI-aanbieder daarvan, nergens anders heen. Je assistent kan niet in Home kijken en ziet je huis niet live. Hij weet
+alleen wat je deelde, zoals het toen was.
+
+- *“Waarom stopte mijn auto vannacht met laden?”* Open de laadpaal, tik op Vraag mijn Whombat en kies Een apparaat
+  controleren. Zet Waarden en de afgelopen dag delen aan. Home deelt zijn waarden en zijn eigen beslissingen van die
+  tijd. Het antwoord legt uit wat daarin staat, of zegt dat het daar niet uit blijkt.
+- *“Als iedereen weg is, doe de lampen uit, zet de verwarming lager en zet het alarm aan.”* Tik bij Automatiseringen
+  op Nieuw met mijn Whombat en kies Een routine plannen. Home stelt de stappen voor de lampen en de verwarming op. Het
+  alarm staat onder Niet inbegrepen. Het alarm van Home is een oefening. Een routine kan het niet aanzetten.
+  Home weet pas dat iedereen weg is als iedereen op deze Home-box aanwezigheid deelt en kort geleden heeft
+  gemeld weg te zijn.
+
+Voordat je Whombat een automatisering voorstelt, controleert Home welke apparaten erin mogen. Zelfs een lichtschakelaar
+kan een aansluiting delen met een garagedeur. Als je Home-box hiervoor een update nodig heeft, kun je nog steeds
+vragen stellen over een apparaat en het zelf bedienen.
+
+Zie je Bekijken in Home bij een voorstel, dan controleert Home opnieuw je toegang en de situatie in huis. Er
+verandert niets tot je bevestigt. Een nieuwe automatisering sla je uitgeschakeld op. Zet hem aan in
+Automatiseringen als je zover bent. Bekijken werkt één keer, tien minuten lang, in hetzelfde browsertabblad.
+
+Op je telefoon gaan vragen, bekijken en een Whombat verbinden verder op app.whombat.com in je browser, waar je bij
+allebei bent ingelogd. De browser bereikt de Home-box via zijn eigen Link. Houd je Home lokaal, dan kun je nog
+steeds een Whombat installeren en zijn Chat rechtstreeks gebruiken. Een link bevat nooit een inlog, vraag of voorstel.
+
+## Een assistent op je Home-box
+
+Is je Home-box krachtig genoeg, dan kan de eigenaar er een gewone Whombat bij zetten. Je gegevens en instellingen in
+Home blijven bewaard.
+
+1. Verbind je telefoon met je wifi thuis. Open als eigenaar Instellingen → Assistent in de Whombat Home-app.
+   Kijk of de box een assistent aankan en waarvoor die internet gebruikt. Keur de installatie goed in de app.
+2. Whombat Home toont een code van zes cijfers. Druk op de Home-box zelf op Ctrl+Alt+F3 en typ hem daar. De code
+   werkt één keer, vijf minuten lang. Typ hem nergens anders en stuur hem naar niemand, ook niet naar je assistent.
+3. De box zet Whombat neer met het installatieprogramma op een USB-stick, of met een download die je toestond. Hij
+   controleert het installatieprogramma eerst. Gebruik voor USB precies het bestand dat de app bij het goedkeuren
+   aangeeft. Zet het buiten de mappen op de stick. Steek de stick in de box als het scherm daarom vraagt.
+   Laat Home draaien en start de machine nooit op vanaf de stick.
+4. Druk op Ctrl+Alt+F2 voor het scherm van Whombat. Stel hem in zoals elke Whombat: claim hem en log in bij je
+   AI-aanbieder. Met Ctrl+Alt+F1 zie je Home weer.
+5. Kies hem in Whombat Home bij Je assistent.
+
+Mislukt de eerste installatie, dan kun je het opnieuw proberen of de gebruikte ruimte vrijmaken. Keur je keuze
+goed in Whombat Home en bevestig die bij Ctrl+Alt+F3. Je kunt alleen een onvoltooide eerste installatie wissen.
+Is Whombat eenmaal geïnstalleerd, dan blijven de schijf en je gegevens bewaard als je hem uitzet.
+
+Goed om te weten:
+
+- Whombat krijgt een eigen deel van het geheugen, de opslag en het netwerk. Home blijft werken als Whombat stopt of
+  opnieuw start. Je automatiseringen draaien op Home, ook zonder internet of assistent.
+- Voor Home heb je nog steeds geen account nodig. Whombat claim je zoals altijd.
+- Maak van elk een eigen back-up. De back-ups van Home bevatten Whombat niet.
+- Ze draaien op één machine. Staat die uit, dan staan ze allebei uit.
+- Whombat starten, stoppen of uitzetten keur je goed in Whombat Home, met een nieuwe code bij Ctrl+Alt+F3.
+
+**Later naar een eigen Whombat.** Maak een volledige back-up van Whombat, buiten de Home-box, en controleer hem.
+Bewaar je herstelmethode erbij. Stop de assistent op de Home-box en zet hem uit. Zet de back-up terug op de nieuwe
+Whombat, controleer daar Chat en je inlog bij de AI-aanbieder, en kies hem bij Je assistent. Laat de oude uit staan.
+Home, de apparaten en de routines blijven zoals ze zijn.
+
 ## Als je ook Whombat gebruikt
 
-- **Vraag mijn Whombat.** Een eigenaar of beheerder die ook een Whombat heeft, kan die iets vragen over energie of een
-  apparaat, of om hulp bij een automatisering. Op je telefoon gaat dat verder op app.whombat.com, waar je bij allebei
-  bent ingelogd. Je ziet precies wat je deelt voordat je het verstuurt. Een voorstel komt terug bij Bekijken in Home,
-  en er verandert niets tot je het daar bevestigt. Bekijken werkt één keer, tien minuten lang, in hetzelfde
-  browsertabblad.
-- **Je huis in de Inbox van Whombat.** Ben je eigenaar van een huis, dan kan de Whombat-app laten zien wat daar op je
-  wacht: mensen die willen meedoen, een back-up die te laat is, apparaten om even naar te kijken of bediening die op
-  pauze staat. Dat staat uit tot je het aanzet. Elke keer vraagt het om je passkey, en Whombat krijgt alleen de naam
-  van je huis en de aantallen. Tik op een regel om het in Whombat Home te regelen.
+- **Vraag mijn Whombat.** Je eigen Whombat kan dingen uitleggen en automatiseringen voor je huis opstellen. Zie
+  [Je assistent](#je-assistent).
+- **Je huizen.** Open in je browser een huis via de zijbalk of de Inbox van Whombat. Ben je hier ingelogd op dat
+  huis, dan zie je in de Inbox ook de kamers, het energieverbruik, wat aandacht vraagt en wanneer dat is
+  gecontroleerd. De metingen blijven in je browser.
+- **Je huis controleren.** Voor andere huizen waarvan je eigenaar bent of op je telefoon kun je controles aanzetten
+  in de Inbox van Whombat. Elke controle vraagt om je passkey en toont de naam van je huis en de aantallen,
+  waaronder aanmeldverzoeken en te late back-ups. Open het huis om dit in Whombat Home te regelen.
 - **Overzetten van Home Assistant.** In Whombat Home kun je het adres van Home Assistant en een token invullen. Wil je
   een Home Assistant gebruiken die een van je Whombats al bereikt, dan gaat de app verder op app.whombat.com en komt
   daarna terug bij dezelfde stap.
@@ -131,6 +226,8 @@ Whombat bedient je huis nooit, en de Inbox van Whombat stuurt je nooit een meldi
 - Wat je ziet en doet, gaat end-to-end versleuteld tussen je telefoon en je Home-box.
 - De app heeft geen advertenties, geen analytics en volgt je niet.
 - Je locatie blijft op je telefoon. Het huis hoort alleen Thuis of Weg.
+- Je assistent krijgt alleen wat je deelt, nadat je het hebt gezien. Het gaat naar je privéchat en de AI-aanbieder
+  daarvan.
 - Batterij van je telefoon staat uit tot je het kiest. Dan vertelt de app je Home-box alleen hoe vol de batterij van
   deze telefoon is en of hij oplaadt, zolang de app open is en zo lang als je koos.
 - Hoe we met gegevens omgaan: [privacybeleid](https://app.whombat.com/legal/privacy) (in het Engels) en
@@ -139,6 +236,7 @@ Whombat bedient je huis nooit, en de Inbox van Whombat stuurt je nooit een meldi
 ## Hulp en contact
 
 - Mail naar [info@whombat.com](mailto:info@whombat.com). Noem de app, de versie en waar je op tikte.
-- Stuur nooit een uitnodigingslink, een herstelcode of een passkey. Daar vragen we nooit om.
+- Stuur nooit een uitnodigingslink, een herstelcode, een code van zes cijfers van Home of een passkey. Daar vragen we
+  nooit om.
 - Beveiligingsproblemen: [security@whombat.com](mailto:security@whombat.com). Vragen over privacy:
   [privacy@whombat.com](mailto:privacy@whombat.com).

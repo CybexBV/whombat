@@ -23,6 +23,7 @@ const PAGES: readonly [string, string, HomeBoxPlace | null][] = [
   ['/devices', '', { at: 'tab', tab: 'devices' }],
   ['/automations', '', { at: 'tab', tab: 'automations' }],
   ['/settings/handover', '', { at: 'handover' }],
+  ['/assistant', '', { at: 'assistant' }],
   [`/alerts/${REF}`, '', { at: 'alert', ref: REF }],
   ['/workflows', '?kind=water', { at: 'workflows', kind: 'water' }],
   ['/routines/help', '', { at: 'help', start: 'help' }],

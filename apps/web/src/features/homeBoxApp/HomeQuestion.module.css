@@ -17,3 +17,57 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* A routine before it is saved: its steps, what it leaves out, and what to know first. */
+.review {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.part {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.partTitle {
+  margin: 0;
+  font-size: 0.84375rem;
+  font-weight: 600;
+  color: var(--mut);
+}
+
+.steps,
+.gaps {
+  margin: 0;
+  padding: 10px 12px 10px 32px;
+  border-radius: 10px;
+  background: var(--sf2);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.gaps {
+  list-style: disc;
+}
+
+.warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+  color: var(--warn-text);
+  overflow-wrap: anywhere;
+}
+
+.warnings p {
+  margin: 0;
+}

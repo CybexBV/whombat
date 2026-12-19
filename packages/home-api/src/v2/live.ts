@@ -103,8 +103,8 @@ export const HomeLiveMessage = z.discriminatedUnion('kind', [
   fromV1('box'),
   fromV1('control'),
   /**
-   * From the Home box: something an app shows changed shape; read it again. `you`: this person's role or ways in. From
-   * 2.1 `rules` and `scenes` too: one was saved, switched or deleted. From 2.4 `migration`, to owners and admins: the
+   * From the Home box: something an app shows changed shape; read it again. `you`: this person's role or ways in, and
+   * from 2.47 their own assistant choice (`assistant.choice`). From 2.1 `rules` and `scenes` too: one was saved, switched or deleted. From 2.4 `migration`, to owners and admins: the
    * move from Home Assistant took a step, or a shadow day ended. From 2.7 `remote_help`, to owners: remote help was
    * turned on, changed or stopped, ran out or locked itself out, or someone connected or left (read `remoteHelp`). From
    * 2.8 `health` (device health changed), `voice` (Matter voice bridge changed), `mode` (home mode or guests changed),

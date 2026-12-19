@@ -316,6 +316,11 @@ export type RootStackParamList = DashParams & {
   HomeBoxSettings: { box: string; back?: string };
   HomeAlert: { box: string; ref: string }; // an incident alert, opened by its push's ref
   HomeBoxPeople: { box: string; back?: string };
+  /**
+   * The person's assistant for a Home box: which of their Whombats answers for it, set up on the website. `setup`: the
+   * optional last step right after claiming it.
+   */
+  HomeBoxAssistant: { box: string; back?: string; setup?: boolean };
   /** The owner's Control handover (docs/design-handoff/home-handover/): a rehearsal only the demo world has. */
   HomeBoxHandover: { box: string; back?: string };
   /** Optional help for one light in Routines (docs/design-handoff/home-assistance/): a demo-world simulation. */

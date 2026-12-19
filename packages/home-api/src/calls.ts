@@ -179,6 +179,9 @@ export const DevicesList = z.object({
 export type DevicesList = z.infer<typeof DevicesList>;
 
 export const DevicePage = z.object({
+  /** From 2.47. Home checked the device for assistant automation drafts. Without this, omit it.
+   * Even a light or switch can share a gate's address. Valves still only allow closing. */
+  assistantRule: z.literal(true).optional(),
   device: DeviceRow,
   values: z.array(Value).min(1).max(64),
   /** How its page groups its values (the ventilation's); empty when it shows them as one list. */

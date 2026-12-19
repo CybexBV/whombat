@@ -73,11 +73,16 @@ export {
 } from '@whombat/home-api/v2';
 export type { HomeBoxEntry, OwnHomeBox } from '../homeBox/v2/boxes';
 export { DASH_MEDIA_WORDS, type DashMediaWords, dashMediaWords } from '../i18n/messages/dashMedia';
+export * from './agentChoice';
+export * from './agentDiscovery';
+export * from './agentLink';
 export * from './alarm';
 export * from './api';
 export * from './appSensors';
 export * from './assistance';
 export * from './assistanceJourney';
+export * from './assistantHost';
+export * from './assistantPageWords';
 export { HOME_KIT_MAX_BYTES } from './backupKit';
 export * from './cameraLive';
 export * from './cameras';

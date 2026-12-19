@@ -158,6 +158,36 @@ export interface HaWhombatSource {
   session: ApplianceSession | null;
   /** The app is still opening its session with it, and the person may own it: it may be asked in a moment. */
   connecting?: boolean;
+  /**
+   * Its PeerId as the app pinned it, where known: the same Whombat as the account's or the passkey's list names, also
+   * while its session isn't open.
+   */
+  peer?: string | null;
+  /** The app's last word is that the person is a member there: it is never asked, whatever its session says. */
+  member?: boolean;
+  /**
+   * This app is let in there, whether its session is open or not: while it is away it is unreachable, never a Whombat
+   * to connect again.
+   */
+  enrolled?: boolean;
+}
+
+/**
+ * Whether a question or the move may ask this Whombat now or in a moment: the person's own, or one the app is still
+ * opening that they may own. Never a member's, and never one that is only enrolled here (away, or whose it is unknown).
+ */
+export function mayAskWhombat(w: Pick<HaWhombatSource, 'owner' | 'connecting' | 'member'>): boolean {
+  return !w.member && (w.owner || w.connecting === true);
+}
+
+/**
+ * Whether the assistant's discovery hears of this Whombat from the app: one it may ask (`mayAskWhombat`), and one it
+ * is let in at, also away or as a member, so discovery says so instead of offering to connect it again.
+ */
+export function assistantDiscoverable(
+  w: Pick<HaWhombatSource, 'owner' | 'connecting' | 'member' | 'enrolled'>,
+): boolean {
+  return mayAskWhombat(w) || w.enrolled === true;
 }
 
 /**

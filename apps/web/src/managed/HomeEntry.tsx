@@ -25,12 +25,14 @@ import { Input } from '../components/Input';
 import {
   HOME_ACCOUNT_PATH,
   HOME_ADD_PATH,
+  HOME_ASSISTANT_RETURN,
   HOME_ENTRY_PATH,
   HOME_JOIN_PATH,
   HOME_LIST_PATH,
   HOME_MOBILE_PATH,
   HOME_WELCOME_PATH,
   type HomeEntryPage,
+  isHomeBoxPagePath,
   withFromHome,
 } from '../features/homeBoxApp/homeOnlyPath';
 import { PASSKEY_COPY, WHOMBAT_LINK_TEXT } from '../i18n/clientWords/managed';
@@ -84,8 +86,20 @@ export function HomeEntry(props: HomeEntryProps) {
     case 'add':
       return <HomeAdd {...props} />;
     default:
-      return props.session ? <Replace to={HOME_LIST_PATH} /> : <HomeWelcome {...props} />;
+      return props.session ? (
+        <Replace
+          to={props.search === HOME_ASSISTANT_RETURN ? homeAfterSignIn(true, props.search) : HOME_LIST_PATH}
+        />
+      ) : (
+        <HomeWelcome {...props} />
+      );
   }
+}
+
+/** Only return to Assistant for a home this browser already keeps. Never follow a supplied destination. */
+function homeAfterSignIn(signedIn: boolean, search: string): string {
+  const target = homeEntryTarget(signedIn);
+  return search === HOME_ASSISTANT_RETURN && isHomeBoxPagePath(target) ? `${target}/assistant` : target;
 }
 
 /** Goes to `to` in place of this address: Home's front door is never a page to come back to. */
@@ -122,7 +136,7 @@ function HomeFrontDoor({ signedIn, search }: { signedIn: boolean; search: string
       live = false;
     };
   }, [tapped]);
-  return ready ? <Replace to={homeEntryTarget(signedIn)} /> : null;
+  return ready ? <Replace to={homeAfterSignIn(signedIn, search)} /> : null;
 }
 
 /** The registry of the Whombats this browser is let in to: the account's, or this browser's own without one. */
@@ -277,7 +291,7 @@ function WhombatFoot({ navigate }: { navigate: (to: string) => void }) {
 }
 
 /** The welcome: Home's sign-in (an emailed link back to Home, or a passkey for homes), joining, setting one up. */
-function HomeWelcome({ env, keyPair, navigate }: HomeEntryProps) {
+function HomeWelcome({ env, keyPair, navigate, search }: HomeEntryProps) {
   const { t, tag } = useWebI18n();
   const id = useId();
   const [email, setEmail] = useState('');
@@ -296,7 +310,9 @@ function HomeWelcome({ env, keyPair, navigate }: HomeEntryProps) {
     setError(null);
     try {
       // The link comes back to Home's own page, and signs in to Home.
-      await env.control.requestSignInLink(address, HOME_ENTRY_PATH, undefined, { app: 'home' });
+      const next =
+        search === HOME_ASSISTANT_RETURN ? HOME_ENTRY_PATH + HOME_ASSISTANT_RETURN : HOME_ENTRY_PATH;
+      await env.control.requestSignInLink(address, next, undefined, { app: 'home' });
       setSent(address);
     } catch (err) {
       setError(signInErrorText(err));
@@ -322,7 +338,7 @@ function HomeWelcome({ env, keyPair, navigate }: HomeEntryProps) {
         setError(t('pe.home.passkeyNone'));
         return;
       }
-      navigate(homeEntryTarget(false));
+      navigate(homeAfterSignIn(false, search));
     } catch (err) {
       prepared.refresh();
       const reason = err instanceof PersonalPasskeyUnusable ? err.cause : err;
