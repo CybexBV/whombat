@@ -535,7 +535,7 @@ export function createFakeRoomPilot(options: {
         expires: iso(r.expires),
         current: hold?.end ?? null,
         proposed,
-        confirm: hold !== null,
+        confirm: hold !== null || (l.ask && choice.kind === 'set'),
       },
     };
   };

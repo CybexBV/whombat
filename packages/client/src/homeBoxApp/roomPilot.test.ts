@@ -593,6 +593,22 @@ describe('a light Home can set without knowing what it reads (2.46)', () => {
   // The lamp last reported On 40 minutes ago (21:21 in Amsterdam) and has been quiet since.
   const lastHeard = NOW - 40 * 60_000;
 
+  it('requires confirmation in the Ask me rehearsal even without a previous choice', async () => {
+    const fake = createFakeHomeApp({ as: 'member', room: 'quiet', now: () => new Date(NOW) });
+    const api = homeAppApi(() => fake.connection.session());
+    const page = (await api.call('targets', { room: 'living-room' } as never)) as TargetsPage;
+    const desk = page.targets.find((t) => t.capabilities.some((cap) => cap.permission === 'ask'));
+    if (!desk) throw new Error('Missing Ask me lamp');
+    expect(desk.hold).toBeNull();
+    const answer = await api.call('targets.review', {
+      target: desk.target,
+      revision: desk.revision,
+      request: 'quietDeskAskFirst',
+      choice: { kind: 'set', intent: { action: 'power', value: true } },
+    });
+    expect(answer).toMatchObject({ status: 'review', current: null, confirm: true });
+  });
+
   async function room(
     change: (lamp: LogicalTarget) => LogicalTarget,
     { minor = 46, localNow = NOW, clock = 'trusted' as TargetClock, memory = EMPTY_ROOM_MEMORY } = {},

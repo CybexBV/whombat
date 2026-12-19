@@ -167,3 +167,47 @@ test('reads at 320px with text at 200 %: nothing scrolls sideways, every control
   await settle(page);
   await shot(page, testInfo, 'quiet-room-320-large-text-controls');
 });
+
+for (const theme of THEMES) {
+  test(`a quiet light on the dashboard can be resumed with Home’s clock unset (${theme})`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: theme });
+    await page.addInitScript((t) => {
+      localStorage.setItem('whombat:theme', t);
+      localStorage.setItem('whombat:fixture-homeboxes', 'owner');
+      localStorage.setItem('whombat:fixture-home-room', 'quiet');
+      localStorage.setItem('whombat:fixture-home-clock', 'untrusted');
+      localStorage.setItem('whombat:fixture-home-dashboards', 'family');
+    }, theme);
+    await page.clock.setFixedTime(NOW);
+    await page.goto(`/homebox/${BOX}/dashboards`);
+    await page.locator('[data-dash-layout]').click();
+    await page.locator('[data-dash-tab="living"]').click();
+    const card = page.locator('[data-dash-widget="holds"]');
+    const lamp = card.locator(`[data-dash-hold="target:${LAMP}"]`);
+    await expect(lamp).toContainText('Reading lamp');
+    await expect(lamp).toContainText('Kept by someone else');
+    await expect(lamp).not.toContainText(/\b(On|Off)\b/);
+    await expect(card).toContainText(/For 20 min more/);
+    await expect(card).not.toContainText(/\d{1,2}:\d{2}/);
+    await expect(card.locator('[data-dash-hold-extend]')).toHaveCount(0);
+    const resume = card.getByRole('button', { name: 'Resume Reading lamp now' });
+    await expect(resume).toBeEnabled();
+    await card.scrollIntoViewIfNeeded();
+    await settle(page);
+    expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await shot(page, testInfo, `quiet-dashboard-clock-390-${theme}`);
+    await resume.click();
+    await expect(card).toContainText('Home hands Reading lamp back to its automations now.');
+    await card.scrollIntoViewIfNeeded();
+    await shot(page, testInfo, `quiet-dashboard-resume-390-${theme}`);
+    await card.getByRole('button', { name: 'Cancel' }).click();
+    await expect(lamp).toBeVisible();
+    await resume.click();
+    await card.getByRole('button', { name: 'Confirm' }).click();
+    await expect(lamp).toHaveCount(0);
+    await expect(card).toContainText('Automatic control resumed');
+  });
+}
