@@ -77,7 +77,7 @@ export const ASSISTANT_HOST_EXAMPLES = {
       pending: { purpose: 'stop', expires: ENDS },
     },
   },
-  /** The download failed: Ivo may try installing again or keep it off. */
+  /** The download failed: Ivo may retry or clear the failed setup. */
   failed: {
     input: { action: 'status' },
     output: {
@@ -85,7 +85,7 @@ export const ASSISTANT_HOST_EXAMPLES = {
       revision: ASSISTANT_HOST_REFS.changed,
       state: 'failed',
       failure: 'download',
-      offers: ['install', 'disable'],
+      offers: ['install', 'discard'],
     },
   },
   /** Ivo approved installing it, internet use as shown: the code to type at the box. */
@@ -158,7 +158,11 @@ export const ASSISTANT_HOST_REFUSED = [
     input: { action: 'authorize', purpose: 'stop' },
     why: 'an approval names the revision seen',
   },
-  { call: 'assistant.host', input: { ...stop, purpose: 'uninstall' }, why: 'only the four steps' },
+  {
+    call: 'assistant.host',
+    input: { ...stop, purpose: 'uninstall' },
+    why: 'no step removes an installed Whombat',
+  },
   {
     call: 'assistant.host',
     input: { ...stop, revision: ASSISTANT_HOST_REFS.running.toUpperCase() },

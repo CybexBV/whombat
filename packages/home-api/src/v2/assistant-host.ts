@@ -11,7 +11,8 @@
  *   waits at the box (`pending`, its step and end, never its code). A box that hasn't reported, or whose report can't
  *   be read, is `unknown` and offers nothing. `revision` names what was read, so an approval names what the owner saw.
  * - **Approve one step.** `authorize` names one step (`purpose`): `install` (first setup or retry a failed setup),
- *   `start` (also after `disable`), `stop` or `disable` (stop it and keep it off). Only a step the state
+ *   `start` (also after `disable`), `stop`, `disable` (preserve the installed disk and keep it off) or `discard`
+ *   (clear a failed first setup, including an unfinished disk if present). Only a step the state
  *   offers (`ASSISTANT_HOST_OFFERS`). `install` also names the disclosure the app showed
  *   (`ASSISTANT_HOST_DISCLOSURE`) and repeats the `internet` it said, so the owner never approves an install whose
  *   internet use differs from what they read. The answer, once, is a short numeric code with its end: the owner types
@@ -73,7 +74,7 @@ export const AssistantHostFailure = z.enum(ASSISTANT_HOST_FAILURES);
 export type AssistantHostFailure = z.infer<typeof AssistantHostFailure>;
 
 /** The steps an approval is for. */
-export const ASSISTANT_HOST_PURPOSES = ['install', 'start', 'stop', 'disable'] as const;
+export const ASSISTANT_HOST_PURPOSES = ['install', 'start', 'stop', 'disable', 'discard'] as const;
 export const AssistantHostPurpose = z.enum(ASSISTANT_HOST_PURPOSES);
 export type AssistantHostPurpose = z.infer<typeof AssistantHostPurpose>;
 
@@ -86,7 +87,7 @@ export const ASSISTANT_HOST_OFFERS = {
   installing: [],
   running: ['stop', 'disable'],
   stopped: ['start', 'disable'],
-  failed: ['install', 'disable'],
+  failed: ['install', 'discard'],
   disabled: ['start'],
 } as const satisfies Record<AssistantHostState, readonly AssistantHostPurpose[]>;
 
@@ -135,7 +136,7 @@ export const AssistantHostInput = z.discriminatedUnion('action', [
     /** Approve starting, stopping or switching it off. */
     z.strictObject({
       action: z.literal('authorize'),
-      purpose: z.enum(['start', 'stop', 'disable']),
+      purpose: z.enum(['start', 'stop', 'disable', 'discard']),
       revision: AssistantHostRevision,
     }),
   ]),

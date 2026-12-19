@@ -174,7 +174,7 @@ describe('Home API 2.47: the assistant on the Home box', () => {
       { ...AVAILABLE, reasons: ['memory'] },
       { ...AVAILABLE, state: 'unsupported', offers: [] },
       { ...AVAILABLE, failure: 'download' },
-      { ...AVAILABLE, state: 'failed', offers: ['install', 'disable'] },
+      { ...AVAILABLE, state: 'failed', offers: ['install', 'discard'] },
       { ...AVAILABLE, offers: ['install', 'start'] },
       { ...AVAILABLE, offers: [] },
       { ...AVAILABLE, state: 'unknown', offers: [] },
@@ -195,6 +195,22 @@ describe('Home API 2.47: the assistant on the Home box', () => {
         installing,
       ),
     ).toMatchObject({ do: 'refuse', why: 'not_offered' });
+  });
+
+  it('only offers discard on failed first setup and never accepts disable in its place', () => {
+    const discard = { action: 'authorize', purpose: 'discard', revision: INSTALL.revision } as const;
+    expect(ASSISTANT_HOST_OFFERS.failed).toEqual(['install', 'discard']);
+    for (const state of ASSISTANT_HOST_STATES) {
+      const current = { ...BOX, view: { ...BOX.view, state } };
+      expect(assistantHostAuthorizeCheck(discard, current).do).toBe(
+        state === 'failed' ? 'authorize' : 'refuse',
+      );
+      if (state === 'failed')
+        expect(assistantHostAuthorizeCheck({ ...discard, purpose: 'disable' }, current)).toMatchObject({
+          do: 'refuse',
+          why: 'not_offered',
+        });
+    }
   });
 
   it('resumes a disabled guest and never authorizes installing over it', () => {
@@ -254,7 +270,7 @@ describe('Home API 2.47: the assistant on the Home box', () => {
       why: 'stale',
       revision: ASSISTANT_HOST_REFS.changed,
     });
-    for (const purpose of ['start', 'stop', 'disable'] as const)
+    for (const purpose of ['start', 'stop', 'disable', 'discard'] as const)
       expect(
         assistantHostAuthorizeCheck({ action: 'authorize', purpose, revision: AVAILABLE.revision }, BOX),
       ).toEqual({
