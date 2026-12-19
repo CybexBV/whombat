@@ -21,7 +21,7 @@ import {
   roomReviewView,
 } from './roomPilot';
 import { roomPilotMemory } from './roomPilotMemory';
-import { type RoomPilotHere, useRoomPilot, useRoomPilotChoice } from './roomPilotReact';
+import { type RoomPilotHere, useRoomPilot, useRoomPilotChoice, useRoomReviewOpen } from './roomPilotReact';
 
 const NOW = Date.parse('2026-12-12T21:01:30Z');
 const O = { locale: 'en', timeZone: 'Europe/Amsterdam', now: new Date(NOW) } as const;
@@ -320,6 +320,77 @@ describe('the room-first page', () => {
         : call(name as never, input as never)) as typeof call;
     const out = await act(() => h.hook.result.current.review(light(h, LAMP), 'set', false));
     expect(out).toEqual({ ok: false, notice: w.notice.changed });
+    expect(h.sent()).toEqual([]);
+  });
+
+  it('closes the room sheet on expiry without another render or a tap', async () => {
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'],
+      shouldAdvanceTime: true,
+    });
+    try {
+      const h = setup('another', 'member', 46);
+      const pilot = await ready(h);
+      const out = await act(() => pilot.review(light(h, LAMP), 'resume'));
+      if (!out.ok) throw new Error(out.notice);
+      const dismiss = vi.fn();
+      // Expire before the next ten-second room redraw. A phone clock step must not bring the deadline forward.
+      out.review.expires = new Date(NOW + 3_000).toISOString();
+      const shown = renderHook(() => useRoomReviewOpen(pilot, out.review, false, dismiss));
+      act(() => vi.setSystemTime(Date.now() + 3_600_000));
+      shown.rerender();
+      expect(shown.result.current).toBe(true);
+      expect(dismiss).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(3_100));
+      expect(shown.result.current).toBe(false);
+      expect(dismiss).toHaveBeenCalledExactlyOnceWith(true);
+      expect(h.sent()).toEqual([]);
+      shown.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops a changed light’s review on the next read and refuses a kept Confirm', async () => {
+    const h = setup('another', 'member', 46);
+    const pilot = await ready(h);
+    const out = await act(() => pilot.review(light(h, LAMP), 'resume'));
+    if (!out.ok) throw new Error(out.notice);
+    const dismiss = vi.fn();
+    const shown = renderHook(() => useRoomReviewOpen(pilot, out.review, false, dismiss));
+    expect(shown.result.current).toBe(true);
+    const targets = structuredClone(must(pilot.input).targets);
+    const lamp = must(targets.pages.flatMap(({ page }) => page.targets).find((t) => t.target === LAMP));
+    lamp.revision += 1;
+    act(() => {
+      h.qc.setQueryData(homeAppQueryKey('targets', { room: 'living-room' }), targets);
+    });
+    await waitFor(() => expect(light(h, LAMP).revision).toBe(lamp.revision));
+    shown.rerender();
+    expect(shown.result.current).toBe(false);
+    expect(dismiss).toHaveBeenCalledExactlyOnceWith(true);
+    const result = await act(() => pilot.choose(out.review, 'resume'));
+    expect(result).toEqual({ ok: false, notice: w.notice.changed });
+    expect(h.sent()).toEqual([]);
+  });
+
+  it('keeps waiting for a send at expiry, but hides the sheet silently in a new session', async () => {
+    const h = setup('another', 'member', 46);
+    const pilot = await ready(h);
+    let sameSession = true;
+    must(h.here.app).reviewSession = () => () => sameSession;
+    const out = await act(() => pilot.review(light(h, LAMP), 'resume'));
+    if (!out.ok) throw new Error(out.notice);
+    const dismiss = vi.fn();
+    const shown = renderHook(() => useRoomReviewOpen(pilot, out.review, true, dismiss));
+    out.review.expires = new Date(NOW - 1).toISOString();
+    shown.rerender();
+    expect(shown.result.current).toBe(true);
+    expect(dismiss).not.toHaveBeenCalled();
+    sameSession = false;
+    shown.rerender();
+    expect(shown.result.current).toBe(false);
+    expect(dismiss).toHaveBeenCalledExactlyOnceWith(false);
     expect(h.sent()).toEqual([]);
   });
 

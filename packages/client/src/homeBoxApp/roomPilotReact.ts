@@ -344,6 +344,16 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
     [readAgain, w, o.locale],
   );
 
+  // null means this review belongs to a different session. Do not carry its notice into this one.
+  const reviewTimeLeft = useCallback((reviewed: Extract<TargetReview, { status: 'review' }>) => {
+    if (!reviews.current.get(reviewed)?.still()) return null;
+    const input = inputRef.current;
+    const localNow = elapsedNow();
+    if (!input || !roomChoiceFits({ ...input, localNow }, reviewed.request)) return 0;
+    const left = Date.parse(reviewed.expires) - roomHomeNow(input.targets, localNow);
+    return Number.isFinite(left) ? Math.max(0, left) : 0;
+  }, []);
+
   // Each write reaches Home once: a second tap while one is on its way, or on a review already sent, gets the same
   // answer instead of a second request.
   const nightOnItsWay = useRef<Promise<RoomNightOutcome> | null>(null);
@@ -360,7 +370,7 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
       // Home's time is its read's plus the time passed here since, whatever this phone's own clock did meanwhile.
       const homeNow = roomHomeNow(now.targets, elapsedNow());
       // An expired review is asked again, never sent.
-      if (!still() || kind !== reviewed.request.choice.kind || Date.parse(reviewed.expires) <= homeNow) {
+      if (kind !== reviewed.request.choice.kind || !reviewTimeLeft(reviewed)) {
         await readAgain().catch(() => {});
         return { ok: false, notice: w.notice.changed };
       }
@@ -420,7 +430,7 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
             : w.act.extend;
       return { ok: true, announce: `${what}. ${name}` };
     },
-    [memory, room, readAgain, w, o.locale],
+    [memory, room, readAgain, reviewTimeLeft, w, o.locale],
   );
 
   const choose = useCallback(
@@ -493,11 +503,38 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
     memory: remembered,
     focus,
     review,
+    reviewTimeLeft,
     choose,
     goodNight,
     checkAgain,
     retry: readAgain,
   };
+}
+
+/**
+ * Both room screens hide a stale review on this render, then close it. A send already under way
+ * still gets its own answer. A different session never sees the previous person's question.
+ */
+export function useRoomReviewOpen(
+  pilot: Pick<ReturnType<typeof useRoomPilot>, 'reviewTimeLeft'>,
+  review: Extract<TargetReview, { status: 'review' }> | null,
+  sending: boolean,
+  dismiss: (changed: boolean) => void,
+): boolean {
+  const [, tick] = useState(0);
+  const left = review && pilot.reviewTimeLeft(review);
+  const open = left !== null && (sending || left > 0);
+  useEffect(() => {
+    if (!review) return;
+    if (!open) {
+      dismiss(left !== null);
+      return;
+    }
+    if (sending || left === null) return;
+    const timer = setTimeout(() => tick((n) => n + 1), Math.min(30_000, Math.ceil(left)));
+    return () => clearTimeout(timer);
+  }, [review, left, open, sending, dismiss]);
+  return open;
 }
 
 function refusal(error: HomeError | null, w: ReturnType<typeof homeRoomWords>): string {

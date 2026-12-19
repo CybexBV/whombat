@@ -3,6 +3,7 @@
 - [Whombat and Home] If Home Assistant may still run an automation, Home keeps its copy off and warns the owner before takeover.
 - [Whombat and Home] When Home’s clock needs checking, rooms and the dashboard show how long a choice has left.
   You can still resume routines from the latest app.
+  Changing the phone’s clock leaves an open review’s time limit unchanged. An expired review closes on its own.
 - [Whombat and Home] Ask me shows the exact connector setting before you confirm it, including a lamp’s colour temperature.
   If someone else’s choice blocks that setting, Home explains it before you confirm.
   If the device hasn’t confirmed a change, Whombat tells you so and leaves the decision to you.

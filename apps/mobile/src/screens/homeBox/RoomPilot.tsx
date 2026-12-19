@@ -20,7 +20,7 @@ import {
   type RoomWords,
   roomNightResults,
 } from '@whombat/client/home-box-app';
-import { type RoomPilotHere, useRoomPilot } from '@whombat/client/home-box-app/react';
+import { type RoomPilotHere, useRoomPilot, useRoomReviewOpen } from '@whombat/client/home-box-app/react';
 import { chartShadows } from '@whombat/tokens';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
@@ -162,6 +162,7 @@ export function RoomPilotSection({
   const confirm = (reviewed: RoomReviewed, kind: RoomChoiceKind) =>
     run('choose', async () => {
       const out = await pilot.choose(reviewed, kind);
+      if (pilot.reviewTimeLeft(reviewed) === null) return;
       setSheet(null);
       if (out.ok) {
         setNotice(null);
@@ -219,6 +220,16 @@ export function RoomPilotSection({
     setSheetLine(null);
     setSheet({ kind: 'results' });
   };
+
+  const reviewOpen = useRoomReviewOpen(
+    pilot,
+    sheet?.kind === 'review' ? sheet.review : null,
+    busy === 'choose',
+    (changed) => {
+      setSheet(null);
+      if (changed) tell(w.notice.changed);
+    },
+  );
 
   const closeSheet = () => {
     if (busy === 'choose' || busy === 'night') return;
@@ -301,7 +312,7 @@ export function RoomPilotSection({
       ) : null}
       {tab === 'room' ? children : null}
       <RoomPilotSheets
-        sheet={sheet}
+        sheet={sheet?.kind === 'review' && !reviewOpen ? null : sheet}
         input={pilot.input}
         w={w}
         busy={busy}

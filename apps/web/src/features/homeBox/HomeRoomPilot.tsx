@@ -20,7 +20,12 @@ import {
   roomNightResults,
   roomReviewView,
 } from '@whombat/client/home-box-app';
-import { type RoomPilotHere, type RoomReviewOutcome, useRoomPilot } from '@whombat/client/home-box-app/react';
+import {
+  type RoomPilotHere,
+  type RoomReviewOutcome,
+  useRoomPilot,
+  useRoomReviewOpen,
+} from '@whombat/client/home-box-app/react';
 import {
   Armchair,
   ArrowRight,
@@ -160,6 +165,7 @@ export function RoomPilotPage({
     setBusy(true);
     try {
       const out = await pilot.choose(sheet.review, sheet.choice);
+      if (pilot.reviewTimeLeft(sheet.review) === null) return;
       if (out.ok) done(out.announce);
       else done(out.notice, { notice: true });
     } finally {
@@ -221,8 +227,19 @@ export function RoomPilotPage({
   const roomName = name ?? '';
   const state =
     pilot.targets.isError && !view ? 'error' : !view ? 'loading' : view.lights.length ? null : 'empty';
+  const reviewOpen = useRoomReviewOpen(
+    pilot,
+    sheet?.kind === 'review' ? sheet.review : null,
+    busy,
+    (changed) => {
+      if (changed) done(w.notice.changed, { notice: true });
+      else setSheet(null);
+    },
+  );
   const reviewView =
-    sheet?.kind === 'review' && input ? roomReviewView(input, sheet.review, sheet.choice) : null;
+    reviewOpen && sheet?.kind === 'review' && input
+      ? roomReviewView(input, sheet.review, sheet.choice)
+      : null;
   const preview = sheet?.kind === 'preview' && input ? roomNightPreview(input) : null;
   const results = sheet?.kind === 'results' && input ? roomNightResults(input) : null;
 
