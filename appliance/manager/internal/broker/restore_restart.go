@@ -182,7 +182,7 @@ func (s *Server) advanceRestart(ctx context.Context, since time.Time, held bool)
 	socket := r.socket()
 	if !ready(socket) {
 		now := s.now()
-		if now.Before(v.Next) || s.Helper == nil {
+		if s.Helper == nil {
 			return false
 		}
 		// An absent or replaced socket means the old runtime went away. Give its replacement time.
@@ -197,6 +197,10 @@ func (s *Server) advanceRestart(ctx context.Context, since time.Time, held bool)
 			}
 			s.log().Warn("broker: waiting for the person to retry the restart", "attempts", v.Attempts)
 			return true
+		}
+		// Backoff spaces attempts. After the last attempt only a starting runtime needs time.
+		if now.Before(v.Next) {
+			return false
 		}
 		if !held {
 			// A manual retry runs after the restore lock ended. Let an update already under way

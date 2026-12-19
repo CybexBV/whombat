@@ -131,6 +131,7 @@ available. The normal timers resume work after the mobile route goes away.
   while the worker retries a temporary manager failure. With an earlier manager the calling runtime repeats the request
   every two minutes for up to an hour if it is still running. On a stop the apps show the restart error and the
   Inbox offers Try again for a day. Retrying the same backup keeps the data and answers and repeats only the restart.
+  If the manager is down and there is no worker to follow the retry, the same Try again action stays available.
   Lost or stolen gives the place a new password once the box runs normally again. The restore's state says
   who can (`newPassword`: Whombat on a place it set up, else the person), so the question and the done screen promise
   only that. The restore's state is read in one place (`managed/restore-state.ts`): a restore a restart stopped

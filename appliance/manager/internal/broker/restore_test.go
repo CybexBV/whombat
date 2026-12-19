@@ -261,13 +261,22 @@ func TestRestoreRestartStopsUntilExplicitRetry(t *testing.T) {
 			return broker.RestoreState{Phase: "released", Since: &since}, nil
 		},
 		Restarts: broker.NewRestoreRestarts(filepath.Join(t.TempDir(), "restart.json"), func() string { return "same" }, func(context.Context) bool { return true })}
-	for range 12 {
+	s.CheckRestoreLock(t.Context())
+	for _, wait := range []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute} {
+		w.Clock.Advance(wait)
 		s.CheckRestoreLock(t.Context())
-		w.Clock.Advance(20 * time.Minute)
 	}
+	// All six attempts left the original socket in place. The next check should release
+	// the lock without waiting through another backoff.
+	s.CheckRestoreLock(t.Context())
 	st, err := w.Engine.Load()
 	if err != nil || st.Lock != nil || len(h.ops) != 6 {
 		t.Fatalf("expected six attempts and unlocked: %v %v", h.ops, err)
+	}
+	w.Clock.Advance(time.Hour)
+	s.CheckRestoreLock(t.Context())
+	if len(h.ops) != 6 {
+		t.Fatal("restart resumed without Try again")
 	}
 	sock := filepath.Join(t.TempDir(), "api.sock")
 	srv := serve(t, s, sock)

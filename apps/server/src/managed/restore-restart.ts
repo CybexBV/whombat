@@ -100,6 +100,8 @@ async function check(
         done = retry ? await manager.backupRestart?.(key, true) : await manager.backupRestart?.(key);
     } catch (error) {
       if (expired) return stop();
+      // Without a worker a failed Try again must stay retryable on the same checkpoint.
+      if (retry && !wake.has(services)) await stop();
       throw error;
     }
     if (done === 'stopped') return stop();
@@ -123,9 +125,11 @@ async function check(
       try {
         await manager.backupRestored();
       } catch (error) {
-        await changeBoxBackupNotes(services, (n) =>
-          n.restartPending?.key === key ? { ...n, restartPending: { key, startedAt } } : null,
-        );
+        if (retry && !wake.has(services)) await stop();
+        else
+          await changeBoxBackupNotes(services, (n) =>
+            n.restartPending?.key === key ? { ...n, restartPending: { key, startedAt } } : null,
+          );
         throw error;
       }
       return false;
