@@ -96,15 +96,26 @@ lights, blinds, plugs, heating and the rest. `HOME_NATIVE_CONTROL_MINOR` is 46.
 - A value without a target, groups and scenes work as before. Their steps leave a held target
   alone; `lights.results` says `held` with no command ID. A Whombat's screens get `held` too,
   through their Whombat, and have no review. Physical wall switches stay independent.
+- On a current personal page, Home can set `manualWithoutState: true` for a light, blind or plug.
+  The device might report only changes, never report, or have a sample dated after a clock correction.
+  Keep its state unknown or show the old reading as old. Offer explicit settings such as Turn on and
+  Turn off. Never guess which way to toggle. The person may also review Resume or Extend when offered.
+  Home must be the active writer, with an available channel, no pending delivery, no protection
+  and no required state dependency. An expired sample in the app cannot grant this permission.
+  A shared screen or routine cannot use it. Home checks each choice again before it sends.
 - `clock` is `trusted` or `untrusted` on every page and on `held`. While it is `untrusted` the
   apps show ends as time left on Home's clock, never as a time of day. Relative timers keep
-  running on Home's monotonic clock without internet or Link.
+  running on Home's monotonic clock without internet or Link. Shared screens read a timed end
+  as unknown when Home cannot vouch for the time.
 - Feedback `no_feedback` means Home sent to a device that never reports back. It is neither a
   confirmation nor a failure.
 
 For an asker at 2.13 to 2.45 use `answerForMinor` and `errorForMinor`. `targets` says
 `policy: 'pilot'` and no `clock`. With an `untrusted` clock a timed end reads `unknown` and
-extend is off. `no_feedback` reads `unknown`. `held` becomes `unsupported_version` with
+extend is off. An older app's local check also hides Resume for a timed choice with an unknown
+end. A current app can still offer Resume while the clock is untrusted. Omit `manualWithoutState`
+and turn off controls, Resume and Extend for rows that need it. Keep the actual reading and its
+freshness. `no_feedback` reads `unknown`. `held` becomes `unsupported_version` with
 `whoMustUpdate: 'whombat'`, so an older app's control sends nothing and asks for an update.
 Its pilot room still reviews through `targets.review`. Refuse that older asker's timed choice with
 `untrusted_clock` while Home's clock is untrusted. Below 2.13 there is no review: a control Home

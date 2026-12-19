@@ -21,7 +21,7 @@
  *   shows an end as the time left from Home's own time, never as a time of day. Below 2.46 the box leaves `clock` out
  *   and says a timed end isn't known.
  * - A device that can't report back (no feedback channel) ends its decision `no_feedback`: sent, never confirmed, the
- *   target's state `inferred`. Below 2.46 it reads `unknown`.
+ *   state stays unknown without a reading. Below 2.46 the feedback reads `unknown`.
  */
 import { z } from 'zod';
 import { Name, Timestamp, ValueId } from '../common.js';
@@ -106,6 +106,22 @@ function targetForMinor(t: LogicalTarget, minor: number, untrusted: boolean): Lo
     t.hold && untrusted && 'at' in t.hold.end
       ? { ...t.hold, end: endForMinor(t.hold.end, true), extend: false }
       : t.hold;
+  if (t.manualWithoutState) {
+    // Older apps need a current state to offer an action. Keep the actual reading and every hold visible.
+    const { manualWithoutState: _manual, ...row } = t;
+    return {
+      ...row,
+      unavailable:
+        t.state.basis === 'unknown'
+          ? 'missing'
+          : t.state.freshness.state === 'future'
+            ? 'untrusted_clock'
+            : 'stale',
+      capabilities: t.capabilities.map((c) => ({ ...c, permission: 'off' })),
+      hold: hold && { ...hold, resume: false, extend: false },
+      decision,
+    };
+  }
   return decision === t.decision && hold === t.hold ? t : { ...t, decision, hold };
 }
 

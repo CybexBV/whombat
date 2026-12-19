@@ -217,6 +217,8 @@ export const LogicalTarget = z
     // Home supplies the physical binding independently of permissions and past choices.
     channels: z.partialRecord(Action, ValueId),
     state: TargetState,
+    /** From 2.46, Home offers explicit personal choices even without a current reading. Never infer a toggle. */
+    manualWithoutState: z.literal(true).optional(),
     capabilities: z.array(TargetCapability).max(8),
     unavailable: TargetProblem.nullable(),
     handover: TargetHandover,
@@ -247,6 +249,23 @@ export const LogicalTarget = z
     if (t.hold?.end.kind === 'timer' && (t.kind === 'climate' || t.kind === 'charging')) return false;
     if (t.capabilities.some((c) => t.channels[c.action] !== c.value)) return false;
     if (new Set(t.capabilities.map((c) => c.action)).size !== t.capabilities.length) return false;
+    if (t.manualWithoutState) {
+      // Only Home can offer this. A stale page or a reading that expires in the app cannot gain permission.
+      const quiet =
+        t.state.basis === 'unknown'
+          ? t.state.why === 'missing'
+          : t.state.freshness.state === 'stale' || t.state.freshness.state === 'future';
+      return (
+        quiet &&
+        (t.kind === 'light' || t.kind === 'blind' || t.kind === 'plug') &&
+        t.unavailable === null &&
+        t.handover.writer === 'home' &&
+        t.hold?.origin !== 'protection' &&
+        !(d?.result.kind === 'chosen' && d.result.feedback.status === 'pending') &&
+        !t.dependencies.some((source) => source.required) &&
+        t.capabilities.some((c) => c.permission !== 'off')
+      );
+    }
     if (
       t.unavailable ||
       t.state.basis === 'unknown' ||
@@ -301,14 +320,16 @@ export function targetView(minor: number, data: unknown, now: number) {
     !page.success ||
     !Number.isFinite(now) ||
     Date.parse(page.data.at) > now ||
-    Date.parse(page.data.expires) <= now
+    Date.parse(page.data.expires) <= now ||
+    ((minor < HOME_NATIVE_CONTROL_MINOR || !page.data.clock) &&
+      page.data.targets.some((t) => t.manualWithoutState))
   )
     return { view: 'unavailable', controls: [] } as const;
   return {
     view: 'targets',
     page: page.data,
     controls: page.data.targets.flatMap((t) => {
-      if (!targetIsCurrent(t, now)) return [];
+      if (!targetSourcesReady(t, now)) return [];
       return t.capabilities
         .filter((c) => c.permission !== 'off')
         .map((c) => ({ target: t.target, revision: t.revision, ...c }));
@@ -366,12 +387,12 @@ export const TargetRequest = z.strictObject({
   ]),
 });
 export type TargetRequest = z.infer<typeof TargetRequest>;
-function targetIsCurrent(t: LogicalTarget, now: number) {
+function targetSourcesReady(t: LogicalTarget, now: number) {
   const fresh = (f: SourceFreshness) =>
     f.state === 'fresh' && Date.parse(f.at) <= now && now < Date.parse(f.validUntil);
   return (
-    t.state.basis !== 'unknown' &&
-    fresh(t.state.freshness) &&
+    Number.isFinite(now) &&
+    (t.manualWithoutState || (t.state.basis !== 'unknown' && fresh(t.state.freshness))) &&
     t.dependencies.every((d) => !d.required || fresh(d.freshness))
   );
 }
@@ -384,7 +405,7 @@ export function targetRequestFits(
   clock: TargetClock = 'trusted',
 ): boolean {
   if (!LogicalTarget.safeParse(t).success || !TargetRequest.safeParse(request).success) return false;
-  if (!targetIsCurrent(t, now)) return false;
+  if (!targetSourcesReady(t, now)) return false;
   if (t.target !== request.target || t.revision !== request.revision) return false;
   const choice = request.choice;
   if (choice.kind !== 'set') {

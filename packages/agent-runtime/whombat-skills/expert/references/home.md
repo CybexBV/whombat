@@ -121,7 +121,10 @@ the combined installer with `--keep-guests`.
 - From Home 2.46 every room with a light Home sets opens that way. A switch, slider or Stop anywhere in the app that
   would replace someone else's choice (a resident's, the wall's) sends nothing: Home shows when that choice ends and
   what changes, and only Confirm sends it. The value says “Another choice stands: nothing was sent” until then. While
-  the Home box's clock isn't set, ends show as time left. A light that never reports back says it was sent.
+  the Home box's clock isn't set, ends show as time left. An older app may hide Resume when the
+  end is unknown. Update Whombat to review the choice or wait for Home's clock to recover. A light that never
+  reports back says it was sent. If Home can still control a light without a current reading, you can
+  choose Turn on or Turn off. Home keeps its state unknown until the light reports back.
 - From Home 2.13 the Home box opens on Home, with Rooms, Routines, Energy and Activity beside it (the sidebar on a
   computer, tabs on a phone or a narrow window); an older Home box keeps Rooms, Devices, Energy and the rest. Home says
   what needs the person (a goal Home can't reach and why, a device offline, something else in control, an old reading)

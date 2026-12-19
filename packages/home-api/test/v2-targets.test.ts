@@ -392,3 +392,138 @@ describe('Bounded evidence and planning', () => {
     expect(TargetsPage.safeParse({ ...page, targets: [lamp, lamp] }).success).toBe(false);
   });
 });
+
+describe('Personal choices without a current reading from 2.46', () => {
+  const quiet = {
+    ...lamp,
+    manualWithoutState: true,
+    state: { basis: 'unknown', why: 'missing' },
+    dependencies: [],
+    decision: fixtures.noFeedback,
+    capabilities: lamp.capabilities.map((c) => ({ ...c, permission: 'ask' })),
+  };
+  const stale = {
+    ...lamp.state,
+    freshness: { state: 'stale', at: new Date(now - 31_000).toISOString(), validUntil: page.at },
+  };
+  const read = (row: unknown, minor = 46, at = now) => targetView(minor, { ...page, targets: [row] }, at);
+  const choice = (t: LogicalTarget, choice: TargetRequest['choice']): TargetRequest => ({
+    target: t.target,
+    revision: t.revision,
+    request: 'choose-explicitly',
+    choice,
+  });
+
+  it('lets the person choose an absolute value or manage a hold while keeping the state unknown or old', () => {
+    for (const raw of [quiet, { ...quiet, state: stale }, { ...quiet, kind: 'plug' }]) {
+      const t = LogicalTarget.parse(raw);
+      expect(read(t).controls).toMatchObject([{ action: 'power', permission: 'ask' }]);
+      for (const value of [false, true]) {
+        const request = choice(t, { kind: 'set', intent: { action: 'power', value } });
+        expect(targetRequestFits(t, request, now)).toBe(true);
+        expect(targetRequestFits(t, { ...request, revision: t.revision + 1 }, now)).toBe(false);
+      }
+      const resume = choice(t, { kind: 'resume' });
+      const extend = choice(t, { kind: 'extend', seconds: 60 });
+      expect(targetRequestFits(t, resume, now, 'untrusted')).toBe(true);
+      expect(targetRequestFits(t, extend, now)).toBe(true);
+      expect(targetRequestFits(t, extend, now, 'untrusted')).toBe(false);
+      expect(targetRequestFits(t, resume, Number.NaN)).toBe(false);
+      expect(read(t, 46, Date.parse(page.expires)).controls).toEqual([]);
+      expect(read(t, 46, now - 1).controls).toEqual([]);
+    }
+  });
+
+  it('keeps a blind’s two channels separate after the clock steps back', () => {
+    const blind = fixtures.blind;
+    const t = LogicalTarget.parse({
+      ...blind,
+      manualWithoutState: true,
+      state: {
+        ...blind.state,
+        freshness: { state: 'future', at: page.expires, validUntil: new Date(now + 900_000).toISOString() },
+      },
+    });
+    const data = { ...page, clock: 'untrusted', targets: [t] };
+    expect(targetView(46, data, now).controls.map((c) => c.action)).toEqual(['position', 'stop']);
+    const stop = choice(t, { kind: 'set', intent: { action: 'stop', value: 'stop' } });
+    expect(targetRequestFits(t, stop, now, 'untrusted')).toBe(true);
+    expect(
+      targetRequestFits(
+        t,
+        choice(t, { kind: 'set', intent: { action: 'power', value: true } }),
+        now,
+        'untrusted',
+      ),
+    ).toBe(false);
+    expect(answerForMinor('targets', TargetsPage.parse(data), 45).targets[0]?.unavailable).toBe(
+      'untrusted_clock',
+    );
+  });
+
+  it('never promotes an expired sample, a shared screen or a blocked row to personal control', () => {
+    const expired = {
+      ...lamp,
+      state: { ...lamp.state, freshness: { ...lamp.state.freshness, validUntil: page.at } },
+    };
+    expect(read(expired).controls).toEqual([]);
+    expect(read({ ...quiet, manualWithoutState: undefined }).controls).toEqual([]);
+    expect(
+      SharedTargetsPage.safeParse({
+        ...fixtures.shared,
+        targets: [{ ...fixtures.shared.targets[0], manualWithoutState: true }],
+      }).success,
+    ).toBe(false);
+    for (const patch of [
+      { state: lamp.state },
+      { state: { basis: 'unknown', why: 'private' } },
+      { state: { ...lamp.state, freshness: { state: 'disabled' } } },
+      { handover: { state: 'active', writer: 'external' } },
+      { unavailable: 'offline' },
+      { hold: { ...lamp.hold, origin: 'protection', resume: false, extend: false } },
+      { decision: lamp.decision },
+      { dependencies: lamp.dependencies },
+      { dependencies: [{ source: lamp.state.source, required: true, freshness: stale.freshness }] },
+      { capabilities: quiet.capabilities.map((c) => ({ ...c, permission: 'off' })) },
+      {
+        kind: 'climate',
+        decision: null,
+        hold: null,
+        channels: { setpoint: lamp.state.source },
+        capabilities: [
+          {
+            action: 'setpoint',
+            value: lamp.state.source,
+            permission: 'allowed',
+            range: { kind: 'number', min: 16, max: 22, step: 1, unit: '°C' },
+          },
+        ],
+      },
+    ]) {
+      expect(LogicalTarget.safeParse({ ...quiet, ...patch }).success, JSON.stringify(patch)).toBe(false);
+    }
+  });
+
+  it('removes the marker, permissions and hold actions for every older targets client', () => {
+    for (const [t, problem] of [
+      [quiet, 'missing'],
+      [{ ...quiet, state: stale }, 'stale'],
+    ] as const) {
+      const current = TargetsPage.parse({ ...page, targets: [t] });
+      expect(answerForMinor('targets', current, 46)).toEqual(current);
+      for (let minor = 13; minor < 46; minor++) {
+        expect(read(t, minor).controls).toEqual([]);
+        const older = answerForMinor('targets', current, minor);
+        expect(older.targets[0]).not.toHaveProperty('manualWithoutState');
+        expect(older.targets[0]).toMatchObject({
+          unavailable: problem,
+          capabilities: [{ permission: 'off' }],
+          hold: { resume: false, extend: false },
+          decision: { result: { feedback: { status: 'unknown' } } },
+        });
+        expect(TargetsPage.safeParse(older).success).toBe(true);
+        expect(targetView(minor, older, now).controls).toEqual([]);
+      }
+    }
+  });
+});
