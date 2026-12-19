@@ -118,11 +118,13 @@ wat er gebeurde en automatiseringen opstellen. Alleen Home verandert iets in je 
 van je Whombat, of maak er een. Of houd Home lokaal: het werkt dan helemaal, zonder assistent. Je kunt er later een
 toevoegen.
 
-**Kies je Whombat.** Na het inloggen zoekt Home naar je eigen Whombats. Open Instellingen → Je assistent en
-kies er een waar je een privéchat met de assistent hebt. Iedereen kiest per huis een eigen assistent. Een bijgewerkte
-Home-box onthoudt je keuze op al je telefoons en browsers. Een oudere bewaart hem alleen op dit apparaat.
+**Kies je Whombat.** Na het inloggen zoekt Home naar je eigen Whombats. Open Instellingen → Assistent en
+kies er een waar je een privéchat met de assistent hebt. De eigenaar en beheerders kunnen vragen stellen over dit huis.
+Een bijgewerkte Home-box onthoudt hun keuzes op al hun telefoons en browsers. Voor leden en voor iedereen met een
+oudere Home-box blijft de keuze op dit apparaat.
 
-- **Hier niet verbonden.** Tik op Verbinden. Je passkey opent dan alleen die Whombat.
+- **Hier niet verbonden.** Tik op Verbinden. Je passkey opent alleen die Whombat. Controleer de naam zodra hij
+  antwoordt en kies de assistent die je wilt gebruiken.
 - **Niet bereikbaar.** Misschien staat hij uit of is hij offline. Kijk dat na voordat je een nieuwe neerzet. Home
   vraagt nooit een andere Whombat in zijn plaats.
 - **Nu overslaan** of **Elke keer kiezen.** Je kiest elke keer een Whombat als je iets vraagt.
@@ -168,7 +170,7 @@ steeds een Whombat installeren en zijn Chat rechtstreeks gebruiken. Een link bev
 Is je Home-box krachtig genoeg, dan kan de eigenaar er een gewone Whombat bij zetten. Je gegevens en instellingen in
 Home blijven bewaard.
 
-1. Verbind je telefoon met je wifi thuis. Open als eigenaar Instellingen → Je assistent in de Whombat Home-app.
+1. Verbind je telefoon met je wifi thuis. Open als eigenaar Instellingen → Assistent in de Whombat Home-app.
    Kijk of de box een assistent aankan en waarvoor die internet gebruikt. Keur de installatie goed in de app.
 2. Whombat Home toont een code van zes cijfers. Druk op de Home-box zelf op Ctrl+Alt+F3 en typ hem daar. De code
    werkt één keer, vijf minuten lang. Typ hem nergens anders en stuur hem naar niemand, ook niet naar je assistent.

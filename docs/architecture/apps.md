@@ -44,9 +44,11 @@ only. The phone offers that check and links to Home. Only Home delivers househol
 Home's optional assistant uses two independent app sessions (PAPP-18 and PAPP-19). At
 `/homebox/<key>/assistant`, `homeBoxApp/agentDiscovery.ts` combines known sessions with the account directory
 and signed passkey list. A directory entry cannot establish ownership. Connecting a single candidate restricts
-the passkey touch to that Whombat. Its session must establish the owner and private Chat. The choice pins the
+the passkey touch to that Whombat. Without a cached list, an account entry can prompt for a passkey.
+Only the freshly verified list can authorize opening a Whombat. Its session must establish the owner and
+private Chat. Reloading after sign-in never changes a choice. A separate tap to choose it pins the
 device, appliance, account and assistant for this person and home. Home API 2.47 adds `assistant.choice` for the
-person's preference across devices. Older homes keep it on this device. A missing or changed destination needs
+owner's or admin's preference across devices. Other preferences stay on this device. A missing or changed destination needs
 the person's attention. An offline Whombat never causes automatic selection or installation.
 
 `homeQuestion.ts` carries a reviewed snapshot to private Chat. `homeEvidence.ts` selects recent observations

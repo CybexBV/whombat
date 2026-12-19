@@ -6,7 +6,7 @@ Whombat appliance, shared by the people in the home from their own phones and br
 It can have its own machine or run beside Whombat on a machine set up for both. In either case,
 add Home separately with the letters on its screen. It has its own people, backups and updates.
 Restarting the assistant leaves Home running. Turning off a shared machine stops both boxes.
-On the shared machine, Ctrl+Alt+F1 shows Whombat, Ctrl+Alt+F2 shows Home and Ctrl+Alt+F3 shows
+On a machine set up with the combined installer, Ctrl+Alt+F1 shows Whombat, Ctrl+Alt+F2 shows Home and Ctrl+Alt+F3 shows
 the status of both. It needs a wired network. Back up each box separately, away from that machine.
 The combined installer is available as a build from source only. The regular installer download
 sets up one product. The combined installer needs a fresh disk. It erases the selected disk and cannot convert an
@@ -19,7 +19,7 @@ Home works on its own. Offer signing in at app.whombat.com or continuing locally
 Whombat can pick it in Home's assistant settings. A box that cannot be reached may just be offline. Check that
 it is powered on and the person can open their own private Chat before suggesting a new installation.
 
-On a suitable Home machine the owner can approve a separate Whombat in the Home app on the home network.
+On a suitable Home machine the owner can approve a separate Whombat in the Home phone app on the home Wi-Fi.
 Enter the one-time code only on the machine at Ctrl+Alt+F3. Never ask for the code in Chat. Use the verified
 installer offered there. On a machine set up this way Ctrl+Alt+F1 returns to Home and Ctrl+Alt+F2 shows
 Whombat. Complete Whombat's usual claim and AI provider sign-in, then choose it in Home. Keep a separate

@@ -611,8 +611,9 @@ Home; Whombat's badge counts only what waits on Whombats.
   read; the app keeps nothing after it. A Home box too old for it is never asked.
 - *Choosing an assistant.* Home checks the account's list, the signed passkey list and open sessions. Connecting
   a candidate from Home restricts the passkey touch to that Whombat. Its own session must confirm ownership and
-  private Chat. The choice and permissions belong to one person in one home. Home API 2.47 keeps them on Home
-  across devices. Older boxes use a local preference. The choice identifies the Whombat, account and assistant.
+  private Chat. Choosing an assistant takes a separate tap. The choice and permissions belong to one person
+  in one home. Home API 2.47 keeps them on Home for owners and admins. Members and people using older Home
+  boxes keep them locally. The choice identifies the Whombat, account and assistant.
   It contains no sign-in credentials. A change of identity needs a fresh choice.
 - *Ask my Whombat.* A new choice allows questions and automation suggestions. Suggestions that set a device
   directly need another opt-in. The person reviews the exact text before **Share and ask**, including any recent

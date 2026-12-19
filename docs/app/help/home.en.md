@@ -112,11 +112,13 @@ explain what happened and draft automations. Only Home changes your home, and on
 **Sign in or stay local.** Home needs no account. To add an assistant, sign in with your Whombat’s account, or create
 one. You can also keep Home local and add an assistant later.
 
-**Choose your Whombat.** After sign-in, Home looks for the Whombats you own. Open Settings → Your assistant
-and choose one where you have a private Chat with the assistant. Each person chooses for each home. An up-to-date
-Home box remembers your choice across phones and browsers. Older boxes keep it only on the device you’re using.
+**Choose your Whombat.** After sign-in, Home looks for the Whombats you own. Open Settings → Assistant
+and choose one where you have a private Chat with the assistant. The owner and admins can each ask about this home.
+An up-to-date Home box remembers their choices across phones and browsers. Members and people with older Home boxes
+keep their choice on the device they’re using.
 
-- **Not connected here.** Tap Connect. Your passkey then opens only that Whombat.
+- **Not connected here.** Tap Connect. Your passkey opens only that Whombat. Once it answers, check its name
+  and choose the assistant you want to use.
 - **Can’t be reached.** It may be switched off or offline. Check that before you set up a new one. Home never asks
   another Whombat instead.
 - **Skip for now** or **Pick each time.** You choose a Whombat each time you ask.
@@ -160,7 +162,7 @@ a separate Whombat and use its Chat directly. A link never carries a sign-in, a 
 If your Home box is powerful enough, its owner can add a standard Whombat to it. Your Home data and settings stay
 in place.
 
-1. Connect your phone to your home Wi-Fi. In the Whombat Home app, open Settings → Your assistant as the owner.
+1. Connect your phone to your home Wi-Fi. In the Whombat Home app, open Settings → Assistant as the owner.
    Check whether the box can run an assistant and what it uses the internet for. Approve the setup in the app.
 2. Whombat Home shows a six-digit code. On the Home box itself, press Ctrl+Alt+F3 and type it there. The code works
    once, for five minutes. Never type it anywhere else or send it to anyone, not even your assistant.
