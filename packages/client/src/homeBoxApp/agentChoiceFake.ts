@@ -12,6 +12,7 @@ import {
   assistantChoiceSetCheck,
   assistantChoiceWhere,
   HOME_ASSISTANT_CHOICE_MINOR,
+  type HomeCallOutput,
   type HomeError,
   type HomeLiveMessage,
   type HomeRole,
@@ -21,6 +22,14 @@ import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeAgentChoiceConnection } from './agentChoice';
 import type { HomeConnectionState } from './connection';
 import type { FakeWorldHome } from './fakeWorld';
+
+/** The two demo boxes have known wiring for the lights, heating and valves. Leave covers unverified. */
+export function fakeAssistantDevice(output: unknown, minor: number) {
+  const page = output as HomeCallOutput<'device'>;
+  return minor >= HOME_ASSISTANT_CHOICE_MINOR && ['light', 'climate', 'valve'].includes(page.device.kind)
+    ? { ...page, assistantRule: true as const }
+    : page;
+}
 
 interface Kept {
   revision: string;

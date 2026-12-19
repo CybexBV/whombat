@@ -70,7 +70,7 @@ import { createFakeHomeQuickAccess } from '../homeBox/fakeQuickAccess';
 import { createFakeHomeRules } from '../homeBox/fakeRules';
 import { deriveHomeJoinConfirmTags } from '../homeBox/v2/join';
 import { decodeBase64 } from '../homeBox/v2/tunnel-pipe';
-import { createFakeAssistantChoices } from './agentChoiceFake';
+import { createFakeAssistantChoices, fakeAssistantDevice } from './agentChoiceFake';
 import { createFakeAssistantHost, fakeAssistantHostStatus } from './assistantHostFake';
 import { createDemoAlarm, isAlarmCall } from './fakeAlarm';
 import { createDemoAppSensors } from './fakeAppSensors';
@@ -1166,6 +1166,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         if (!res.ok) return { ok: false, error: res.error as HomeError };
         // From 2.8 each device says how it is.
         res.output = health.decorate(call, res.output);
+        if (call === 'device') res.output = fakeAssistantDevice(res.output, minor);
         // From 2.8 energy has periods and sources, and history reaches a week, a month or a year.
         if (call === 'energy') return { ok: true, output: energy.energy(res.output, input) };
         if (call === 'history' && energy.isRange(input))
