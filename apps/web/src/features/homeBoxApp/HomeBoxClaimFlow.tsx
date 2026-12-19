@@ -198,7 +198,7 @@ export function HomeBoxClaimFlow({
         if (canPasskey) {
           setClaimed({ box: out.box, home: out.home, role: out.role });
         } else {
-          onOpenHome(out.box);
+          onOpenHome(out.box, HOME_AGENT_SETUP_REST);
         }
         return;
       }

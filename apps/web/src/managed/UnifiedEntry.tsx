@@ -629,7 +629,7 @@ export function accountRoute({
         {...(env.billingRedirectOrigins && { billingRedirectOrigins: env.billingRedirectOrigins })}
         onAccount={() => navigate(fromHome ? HOME_ENTRY_PATH : '/')}
         {...(onOpenBox && { onOpenBox })}
-        onOpenHome={(box) => navigate(homeBoxUrl(box))}
+        onOpenHome={(box, rest) => navigate(homeBoxUrl(box, rest))}
         onInvite={() => navigate(HOME_JOIN_PATH)}
         onPhone={() => navigate(fromHome ? HOME_MOBILE_PATH : '/mobile')}
       />
