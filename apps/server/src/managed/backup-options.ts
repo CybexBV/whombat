@@ -257,11 +257,17 @@ async function restartAfterRestore(c: SessionOpContext, state: BackupRestoreStat
     await checkRestart(c.services, c.manager, restoreKey(state), true);
   } catch (err) {
     c.services.log.warn({ err: String(err) }, 'backup restore: the manager didn’t restart the runtime');
-    const words = tServer(await principalLocale(c), 'managed.backup.restartFailed');
+    const locale = await principalLocale(c);
+    // Both apps keep following progress while the worker is retrying a recorded restart.
+    // A caller without a worker still needs to know to ask again.
+    if (followRestart(c.services)) {
+      const progress = await visibleRestore(c.services, state, locale);
+      if (progress.phase === 'restoring') return progress;
+    }
+    const words = tServer(locale, 'managed.backup.restartFailed');
     throw new ApiError('unavailable', words, { details: { code: 'backup_restart_failed' } });
-  } finally {
-    followRestart(c.services);
   }
+  followRestart(c.services);
   return visibleRestore(c.services, state, await principalLocale(c));
 }
 

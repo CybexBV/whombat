@@ -559,11 +559,12 @@ export function BringBackFlow({
   }
 
   // It didn't finish: the service's plain words (never its technical detail), Try again, Start over.
+  const restartFailed = state?.reason === BACKUP_RESTART_FAILED;
   return layout(
     B.failedTitle,
-    state?.reason === BACKUP_RESTART_FAILED ? null : B.failedLead,
+    restartFailed ? state.error : B.failedLead,
     <>
-      {state?.error ? (
+      {!restartFailed && state?.error ? (
         <p className={styles.hint} data-restore-error="">
           {state.error}
         </p>

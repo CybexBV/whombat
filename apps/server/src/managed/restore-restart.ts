@@ -37,15 +37,18 @@ export async function visibleRestore(
 
 /** Record the work before releasing quarantine. A lost release answer cannot lose the restart. */
 export async function expectRestart(services: Services, key: string): Promise<void> {
+  // Release can itself fail and be tried again much later. Start the retry window on
+  // the first check of the released restore, even if another runtime makes that check.
   await changeBoxBackupNotes(services, (n) =>
-    n.restartPending?.key === key
-      ? null
-      : { ...n, restartPending: { key, startedAt: services.clock().toISOString() } },
+    n.restartPending?.key === key ? null : { ...n, restartPending: { key } },
   );
 }
 
-export function followRestart(services: Services): void {
-  wake.get(services)?.();
+/** Whether a running worker will check the restart again. */
+export function followRestart(services: Services): boolean {
+  const schedule = wake.get(services);
+  schedule?.();
+  return !!schedule;
 }
 
 async function check(
@@ -65,12 +68,12 @@ async function check(
   }
   const now = services.clock();
   if (pending?.stoppedAt && !manual) return false;
-  if (!pending || pending.stoppedAt) {
+  if (!pending?.startedAt || pending.stoppedAt) {
     // A user retry survives losing the answer just as the first request does.
     const next = {
+      ...(pending?.stoppedAt ? { retry: true as const } : pending),
       key,
       startedAt: now.toISOString(),
-      ...(pending?.stoppedAt ? { retry: true as const } : {}),
     };
     const saved = await changeBoxBackupNotes(services, (n) =>
       n.restartPending?.key === notes.restartPending?.key ? { ...n, restartPending: next } : null,

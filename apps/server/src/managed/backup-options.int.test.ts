@@ -355,6 +355,32 @@ describe('backups v2 (backup-options.md BKO-S06…)', () => {
     }
   });
 
+  it('keeps the apps following a released restore through a temporary manager failure', async () => {
+    const { startRestoreRestart } = await import('./restore-restart');
+    const c = await m.client(owner);
+    const since = '2026-11-04T10:21:00Z';
+    let phase = 'checking';
+    answer = (_method, path) => {
+      if (path === '/v1/quarantine') return { status: 200, body: restoreState(phase, since, []) };
+      if (path === '/v1/quarantine/release') phase = 'released';
+      return { status: 200, body: {} };
+    };
+    const backupRestart = vi.fn(async () => {
+      throw new Error('manager temporarily unavailable');
+    });
+    const manager = { ...m.runtime.manager, backupRestart };
+    m.runtime.dispatcher.manager = manager;
+    const stop = startRestoreRestart(m.t.services, fake, manager);
+    try {
+      const working = { t: 'result', output: { phase: 'restoring', stage: 'start' } };
+      expect(await c.request('backup.finishRestore', { oldWhombat: 'gone' })).toMatchObject(working);
+      expect(backupRestart).toHaveBeenCalledWith(since);
+      expect(await c.request('backup.restoreState', {})).toMatchObject(working);
+    } finally {
+      stop();
+    }
+  });
+
   it('finishes the current release even when the restored notes name an older pending restart', async () => {
     const { checkRestart, expectRestart } = await import('./restore-restart');
     const { loadBoxBackupNotes } = await import('../backup-places/notes');
@@ -433,6 +459,9 @@ describe('backups v2 (backup-options.md BKO-S06…)', () => {
       backupRestored: vi.fn(async () => {}),
     };
     const key = '2026-11-04T10:30:00Z';
+    await expectRestart(services, key);
+    // A failed release can be tried again the next day. The restart still gets its full hour.
+    now += 24 * 60 * 60_000;
     await expectRestart(services, key);
     expect(await checkRestart(services, legacy, key)).toBe(false);
     expect(await checkRestart(services, legacy, key)).toBe(false);
