@@ -12,14 +12,14 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ConfirmControlError } from '@whombat/home-api/v2';
 import { createElement, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { type HomeBoxApi, HomeBoxError } from '../homeBox/api';
 import type { HomeControlTarget } from '../homeBox/control';
 import { useHomeControl, useHomeControlRefusals } from '../homeBox/react';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
-import type { HomeAppApi } from './api';
+import { type HomeAppApi, homeSessionApi } from './api';
 import { useHomeDashboardAct } from './dashboardsReact';
 import { type ConfirmControl, confirmControlView } from './heldReview';
 import { useHeldReview } from './heldReviewReact';
+import { useHomeFavouriteAct } from './quickAccessReact';
 import { makeHomeBoxQueryClient } from './reactBase';
 
 const O = { locale: 'en', timeZone: 'Europe/Amsterdam' };
@@ -66,9 +66,12 @@ function stand({
   drawn?: boolean;
 } = {}) {
   const sent: { call: string; input: Input }[] = [];
-  let still = true;
+  let session = 1;
   const app: HomeAppApi = {
-    reviewSession: () => () => still,
+    reviewSession() {
+      const current = session;
+      return () => current === session;
+    },
     call: (async (call: string, input: Input) => {
       sent.push({ call, input });
       if (call !== 'control') throw new Error(`unexpected ${call}`);
@@ -86,16 +89,12 @@ function stand({
       throw new HomeBoxV2Error(confirmFor(input, confirm?.(input)) as never);
     }) as HomeAppApi['call'],
   };
-  const box: HomeBoxApi = {
-    call: (async (call: string, input: Input) => {
-      try {
-        return await app.call(call as never, input as never);
-      } catch (e) {
-        if (e instanceof HomeBoxV2Error) throw new HomeBoxError(e.error as never);
-        throw e;
-      }
-    }) as HomeBoxApi['call'],
-  };
+  const box = homeSessionApi({
+    app,
+    status: () => {
+      throw new Error('unexpected status');
+    },
+  });
   const qc = makeHomeBoxQueryClient();
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(QueryClientProvider, { client: qc }, children);
@@ -104,6 +103,7 @@ function stand({
       control: useHomeControl(box, 'Sam'),
       refusals: useHomeControlRefusals(),
       dash: useHomeDashboardAct(app),
+      fav: useHomeFavouriteAct(app),
       held: useHeldReview(app, O, drawn),
     }),
     { wrapper, initialProps: { drawn } },
@@ -115,7 +115,7 @@ function stand({
     calls,
     confirmedCalls,
     leave: () => {
-      still = false;
+      session += 1;
     },
   };
 }
@@ -217,6 +217,44 @@ describe('an Ask me connector setting', () => {
     expect(outcome).toBe('accepted');
     const newer = calls()[1]?.input.request as string;
     expect(confirmedCalls().map((c) => [c.input.value, c.input.request])).toEqual([[3500, `${newer}_ok`]]);
+  });
+
+  it.each(['control', 'dashboard', 'favourite'])(
+    'drops a late first answer after a session change on %s',
+    async (where) => {
+      const { hook, calls, leave } = stand();
+      await act(async () => {
+        const action = { kind: 'control' as const, device: LAMP.device, control: LAMP.control, value: 3000 };
+        const pending =
+          where === 'control'
+            ? hook.result.current.control.tap(LAMP, 3000)
+            : where === 'dashboard'
+              ? hook.result.current.dash.act('lamp', { kind: 'control', target: LAMP, value: 3000 })
+              : hook.result.current.fav.act({ key: 'lamp', action });
+        expect(calls()).toHaveLength(1);
+        leave();
+        await pending;
+      });
+      expect(hook.result.current.held.view).toBeNull();
+      expect(hook.result.current.refusals.get(LAMP.value)).toBeUndefined();
+      expect(hook.result.current.dash.press).toBeNull();
+      expect(hook.result.current.fav.press).toBeNull();
+      expect(calls()).toHaveLength(1);
+    },
+  );
+
+  it('hides an open setting on the first render after its sealed session changes', async () => {
+    const { hook, confirmedCalls, leave } = stand();
+    act(() => hook.result.current.control.tap(LAMP, 3000));
+    await waitFor(() => expect(hook.result.current.held.view).not.toBeNull());
+    const previous = hook.result.current.held.confirm;
+    leave();
+    hook.rerender({ drawn: true });
+    expect(hook.result.current.held.view).toBeNull();
+    await act(async () => {
+      await previous();
+    });
+    expect(confirmedCalls()).toHaveLength(0);
   });
 
   it('sends nothing once the session changed under the review', async () => {

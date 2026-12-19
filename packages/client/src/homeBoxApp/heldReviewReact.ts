@@ -107,7 +107,7 @@ export function useHeldReview(app: HomeAppApi | null, o: HomeViewOptions, active
     mounted.current = true;
     return () => {
       mounted.current = false;
-      if (pending.current) doneRef.current(pending.current, 'held');
+      if (pending.current) doneRef.current(pending.current, pending.current.confirm ? 'ask' : 'held');
       pending.current = null;
     };
   }, []);
@@ -132,9 +132,9 @@ export function useHeldReview(app: HomeAppApi | null, o: HomeViewOptions, active
       done(held, refusal);
     };
     const current = appRef.current;
-    const still = current?.reviewSession ? current.reviewSession() : null;
+    const still = held.session === undefined ? (current?.reviewSession?.() ?? null) : held.session;
     // No session open to ask in: nothing was sent, and nothing is.
-    if (!current || (current.reviewSession && !still)) {
+    if (!current || (current.reviewSession && !still) || (still && !still())) {
       finish(held.confirm ? 'ask' : 'no_answer');
       return;
     }
@@ -326,5 +326,10 @@ export function useHeldReview(app: HomeAppApi | null, o: HomeViewOptions, active
     else if (!open.review && view.expired && sending !== openId(open)) close(open.control, 'ask');
   }, [open, view, close, sending]);
 
-  return { view, busy, confirm, cancel };
+  // A sealed session can be replaced while the sheet stays mounted. Hide it on the very first such render.
+  const sameSession = !open?.still || open.still();
+  useEffect(() => {
+    if (open && !sameSession) close(open.control, null);
+  }, [open, sameSession, close]);
+  return { view: sameSession && drawn && held === open?.control ? view : null, busy, confirm, cancel };
 }

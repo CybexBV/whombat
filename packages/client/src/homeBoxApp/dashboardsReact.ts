@@ -336,7 +336,7 @@ const DONE_MS = 2000;
  * How one control of a tap went: done, held by Home's engine and shown in Home's review (`review`, only ever for one
  * value), or not sent because the light is only shown (its name).
  */
-type ControlWent = 'done' | 'review' | { readOnly: string };
+type ControlWent = 'done' | 'silent' | { readOnly: string };
 
 /**
  * Taps on a dashboard: a control, several at once, a scene or All lights off. The answer's readings go into every
@@ -391,8 +391,7 @@ export function useHomeDashboardAct(
         if (!current) throw unreachable();
         if (isMoveDashboardValue(target.value)) return { readOnly: namesRef.current?.(target.value) || '' };
         const request = newControlRequest();
-        const write = { value: target.value, request, set: value };
-        homeWriteBegins(qc, write);
+        const write = homeWriteBegins(qc, current, { value: target.value, request, set: value });
         let out: { value: string; reading: Reading | null };
         try {
           out = (await current.call('control', {
@@ -402,9 +401,11 @@ export function useHomeDashboardAct(
             request,
           })) as typeof out;
         } catch (e) {
-          if (homeHeldAnswer(qc, homeAppError(e), write, review) === 'review') return 'review';
+          if (write.session && !write.session()) return 'silent';
+          if (homeHeldAnswer(qc, homeAppError(e), write, review) === 'review') return 'silent';
           throw e;
         }
+        if (write.session && !write.session()) return 'silent';
         if (out.reading) patchDashboardReadings(qc, [{ value: out.value, reading: out.reading }]);
         return 'done';
       };
@@ -450,8 +451,8 @@ export function useHomeDashboardAct(
           readAgain(qc, 'overview');
         }
         if (!newest()) return;
-        // Home's review of it shows instead: the tap says nothing more.
-        if (went === 'review') {
+        // A review is open, or this tap belonged to a previous session.
+        if (went === 'silent') {
           setPress(null);
           return;
         }

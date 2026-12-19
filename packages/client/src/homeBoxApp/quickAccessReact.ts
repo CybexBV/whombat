@@ -138,10 +138,13 @@ export function useHomeFavouriteAct(api: HomeAppApi | null, options?: HomeSceneP
       const request = newControlRequest();
       // A value's id is its device and its own word.
       const write =
-        action.kind === 'control'
-          ? { value: `${action.device}.${action.control}`, request, set: action.value }
+        action.kind === 'control' && current
+          ? homeWriteBegins(qc, current, {
+              value: `${action.device}.${action.control}`,
+              request,
+              set: action.value,
+            })
           : null;
-      if (write) homeWriteBegins(qc, write);
       try {
         if (!current) throw unreachable();
         let out: unknown;
@@ -160,7 +163,11 @@ export function useHomeFavouriteAct(api: HomeAppApi | null, options?: HomeSceneP
                 });
         } catch (e) {
           // Held by Home's engine: nothing was sent. Home's review of it shows instead, and the tile says nothing more.
-          if (write && homeHeldAnswer(qc, homeAppError(e), write, true) === 'review') {
+          if (
+            write &&
+            ((write.session && !write.session()) ||
+              homeHeldAnswer(qc, homeAppError(e), write, true) === 'review')
+          ) {
             if (newest()) setPress(null);
             return;
           }
@@ -168,7 +175,8 @@ export function useHomeFavouriteAct(api: HomeAppApi | null, options?: HomeSceneP
         }
         if (action.kind === 'control') {
           const answer = out as { value: string; reading: Reading | null };
-          if (answer.reading) patchFavouriteReadings(qc, [{ value: answer.value, reading: answer.reading }]);
+          if ((!write?.session || write.session()) && answer.reading)
+            patchFavouriteReadings(qc, [{ value: answer.value, reading: answer.reading }]);
           if (newest()) setPress(null);
           return;
         }

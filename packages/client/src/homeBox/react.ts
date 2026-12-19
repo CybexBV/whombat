@@ -421,12 +421,17 @@ export function useHomeControlRefusals(): ReadonlyMap<string, HomeControlRefusal
   return useSyncExternalStore(store.subscribe, store.get, store.get);
 }
 
+interface ControlSession {
+  /** Captured before the initial call, never when the answer arrives in a possibly different session. */
+  session?: (() => boolean) | null | undefined;
+}
+
 /**
  * A control Home's engine held (Home API 2.46, `held` with `confirmation_required`): sending it would replace someone's
  * choice, so nothing was sent. `receivedAt` is this device's steady clock (`elapsedNow`), only to measure time passed
  * since: a step of the phone's own clock never moves it.
  */
-export interface HomeHeldTarget {
+export interface HomeHeldTarget extends ControlSession {
   held: HeldError;
   receivedAt: number;
   confirm?: undefined;
@@ -437,7 +442,7 @@ export interface HomeHeldTarget {
  * An Ask me connector setting Home asks the person to confirm (2.46, `confirm_control`): nothing was sent. `input` is the
  * one control Confirm may send, made by `confirmControlInput` from Home's answer and the write it answered.
  */
-export interface HomeConfirmControl {
+export interface HomeConfirmControl extends ControlSession {
   confirm: ConfirmControlError;
   input: NativeControlInput;
   receivedAt: number;
@@ -577,7 +582,7 @@ export function useHomeHeldControl() {
 }
 
 /** One write this app sends to a value: the value, the write's own request id and what it sets. */
-export interface HomeWrite {
+export interface HomeWrite extends ControlSession {
   value: string;
   request: string;
   set: ControlValue;
@@ -588,8 +593,13 @@ export interface HomeWrite {
  * newest, so an older write's late answer opens no review and says nothing under it, and a review of an older write to
  * it closes unsent.
  */
-export function homeWriteBegins(qc: QueryClient, write: Pick<HomeWrite, 'value' | 'request'>): void {
+export function homeWriteBegins(
+  qc: QueryClient,
+  api: Pick<HomeBoxApi, 'reviewSession'>,
+  write: HomeWrite,
+): HomeWrite {
   heldStore(qc).begin(write.value, write.request);
+  return { ...write, session: api.reviewSession?.() };
 }
 
 /** What came of Home's `held` answer to a write: its review offered, or only said under the value. */
@@ -619,7 +629,9 @@ function homeConfirmAnswer(
   say('ask');
   const input = confirmControlInput(parsed.data, write);
   if (!review || !newest || !input) return 'said';
-  return held.offer({ confirm: parsed.data, input, receivedAt: elapsedNow() }) ? 'review' : 'said';
+  return held.offer({ confirm: parsed.data, input, session: write.session, receivedAt: elapsedNow() })
+    ? 'review'
+    : 'said';
 }
 
 /**
@@ -651,7 +663,7 @@ export function homeHeldAnswer(
   if (!heldNeedsReview(h)) return say(h.problem === 'protection' ? 'protected' : 'not_now');
   if (newest) refusalStore(qc).set(write.value as ValueId, 'held', h);
   if (!review || !newest || !homeHeldFits(h, write)) return 'said';
-  return held.offer({ held: h, receivedAt: elapsedNow() }) ? 'review' : 'said';
+  return held.offer({ held: h, session: write.session, receivedAt: elapsedNow() }) ? 'review' : 'said';
 }
 
 /** Reads again what Home's pages show, after a write whose answer was lost: what Home has decides what shows. */
@@ -715,7 +727,7 @@ export function useHomeControl(api: HomeBoxApi | null, me: string | null | undef
     async ({ target, value, request }: HomeControlSend) => {
       const current = apiRef.current;
       if (!current) return;
-      held.begin(target.value, request);
+      const write = homeWriteBegins(qc, current, { value: target.value, request, set: value });
       // Only the value's newest control says why under it: an older control's late answer never covers a newer one's.
       const say = (refusal: HomeControlRefusal) => {
         if (held.isNewest(target.value, request)) store.set(target.value, refusal);
@@ -726,9 +738,16 @@ export function useHomeControl(api: HomeBoxApi | null, me: string | null | undef
         patchHomeValue(qc, target.value, (v) =>
           v.lastSet?.request === request ? { ...v, lastSet: fn(v.lastSet) } : v,
         );
+      const sessionEnded = () => {
+        if (!write.session || write.session()) return false;
+        ownSet(() => null);
+        readHomeAgain(qc);
+        return true;
+      };
       const input = { device: target.device, control: target.control, value, request };
       try {
         const out = await current.call('control', input);
+        if (sessionEnded()) return;
         const answer = out as {
           request: string;
           outcome: 'confirmed' | 'on_its_way';
@@ -749,6 +768,7 @@ export function useHomeControl(api: HomeBoxApi | null, me: string | null | undef
         });
         if (target.range.kind === 'state' && value === 'stop') settleDevice(qc, target.device);
       } catch (error) {
+        if (sessionEnded()) return;
         const e = error instanceof HomeBoxError ? error.error : null;
         if (e?.code === 'not_confirmed') {
           ownSet((set) => ({ ...set, state: 'not_confirmed', at: e.sentAt }));
@@ -756,7 +776,7 @@ export function useHomeControl(api: HomeBoxApi | null, me: string | null | undef
         }
         ownSet(() => before ?? null);
         // From 2.46 Home's engine may hold a control: nothing was sent, and it is never sent again by itself.
-        if (homeHeldAnswer(qc, e, { value: target.value, request, set: value }, true)) return;
+        if (homeHeldAnswer(qc, e, write, true)) return;
         if (e?.code === 'paused') {
           say('paused');
           patchHomePause(qc, { paused: true, since: e.since, by: e.by });
