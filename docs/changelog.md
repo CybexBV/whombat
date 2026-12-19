@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 19 December 2026
 
+- `/code` has a new option, “Helpers use the same AI”: the job and every helper it starts run on the AI you chose.
 - Your Whombat now closes its old `.whombat.app` address by itself once nobody needs it to sign in, and links and
   sign-ins open at app.whombat.com instead.
 - [Whombat and Home] Changing a light, blind or switch that someone else chose shows the exact change and when their choice ends.

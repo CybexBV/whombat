@@ -6,6 +6,7 @@ import {
   PROMPT_GO_ON_MARK,
   PROMPT_MERGE_MARK,
   PROMPT_OWN_IT_LINE,
+  PROMPT_SAME_AI_MARK,
   PROMPT_SUBAGENT_LINES,
   PROMPT_SWARM_LINES,
   PROMPT_TEXT_MAX,
@@ -110,6 +111,11 @@ describe('what a thread is given', () => {
     expect(task).toContain(PROMPT_GO_ON_MARK);
     expect(task.indexOf(PROMPT_MERGE_MARK)).toBeLessThan(task.indexOf(PROMPT_GO_ON_MARK));
     expect(promptTask({ text: 'Do it.', ownIt: false })).not.toContain(PROMPT_GO_ON_MARK);
+  });
+
+  it('keeps the thread’s helpers on its own AI only when the person chose it', () => {
+    expect(promptTask({ text: 'Do it.', ownIt: false, sameAi: true })).toContain(PROMPT_SAME_AI_MARK);
+    expect(promptTask({ text: 'Do it.', ownIt: false })).not.toContain(PROMPT_SAME_AI_MARK);
   });
 
   it('puts the person’s answer under the prompt’s question, right after the words', () => {

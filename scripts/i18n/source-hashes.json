@@ -1279,6 +1279,8 @@
   "client:cwAsks.prompts.code.promptSearch": "bc9962ef1590ba4d",
   "client:cwAsks.prompts.code.providerLabel": "0acdfaa8768964ba",
   "client:cwAsks.prompts.code.ran": "5f930e5d1b1c34dc",
+  "client:cwAsks.prompts.code.sameAi": "b413c6fd870a3eb8",
+  "client:cwAsks.prompts.code.sameAiHint": "d7824108100b9339",
   "client:cwAsks.prompts.code.savedTab": "a60eefeaa19b4252",
   "client:cwAsks.prompts.code.showWords": "1d48ff0b1b230458",
   "client:cwAsks.prompts.code.showWordsCount": "718a0a2220113e40",

@@ -72,6 +72,7 @@ export function useComposerPrompts({ burrow, conversationId, rootId, onPosted }:
       merge: boolean;
       focus: PromptPart[];
       goOn: boolean;
+      sameAi: boolean;
     }) => {
       if (!conversationId) return false;
       setNotice(null);
@@ -109,12 +110,13 @@ export function useComposerPrompts({ burrow, conversationId, rootId, onPosted }:
             models,
             parts,
             goOnOffered: list.goOn,
+            sameAiOffered: list.sameAi,
             onCodeOpen: setCodeOpen,
             use,
             runCustom,
           }
         : null,
-    [offered, commands, list.prompts, projects, models, parts, list.goOn, use, runCustom],
+    [offered, commands, list.prompts, projects, models, parts, list.goOn, list.sameAi, use, runCustom],
   );
 
   const clearNotice = useCallback(() => setNotice(null), []);

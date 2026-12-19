@@ -33,7 +33,8 @@ pull requests, and feedback from the person’s websites.
   adds a note to the job to work there; none ticked is the whole project. The job's line in Chat names the parts.
   “Go on with its recommendations” on the last step (off each time) lets the job carry on without stopping for a
   go-ahead or a choice: it takes what it recommends, and when it still stops you answer it with its recommendation
-  and tell the person what you chose. With Merge off, leave any changes on a branch. With Merge on, T3 Code opens
+  and tell the person what you chose. “Helpers use the same AI” (off each time) starts every helper the job uses on
+  the AI chosen there instead of other models; a council the person asked for still uses its own. With Merge off, leave any changes on a branch. With Merge on, T3 Code opens
   the pull request and Whombat checks it against the default branch before merging. A draft or a failed check needs
   attention. Only say a change landed when Whombat has confirmed it.
 - `/prompt` fills the draft with one of the person’s everyday prompts. They keep and change their prompts in

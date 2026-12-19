@@ -128,6 +128,8 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
   const [merge, setMerge] = useState(false);
   /** “Go on with its recommendations”: off on each opening, chosen for one run at a time. */
   const [goesOn, setGoesOn] = useState(false);
+  /** “Helpers use the same AI”: off on each opening, like going on. */
+  const [sameAi, setSameAi] = useState(false);
   /** The parts ticked per project, by name; none: the whole project. */
   const [ticked, setTicked] = useState<Record<string, string[]>>({});
   const answerField = useRef<TextInput>(null);
@@ -137,7 +139,9 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
   const projectsQuery = usePromptProjects(visible && view !== 'list');
   const modelsQuery = usePromptModels(visible && view !== 'list');
   // Only a Whombat whose list says so takes the switch: one from before refuses the field.
-  const goOnOffered = usePrompts(visible).goOn;
+  const promptList = usePrompts(visible);
+  const goOnOffered = promptList.goOn;
+  const sameAiOffered = promptList.sameAi;
   const useSaved = useUsePrompt();
   const runCustom = useRunCodePrompt();
   const busy = useSaved.isPending || runCustom.isPending;
@@ -258,6 +262,7 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
       merge: mayMerge && merge,
       ...(focus.length ? { focus } : {}),
       ...(goOnOffered && goesOn ? { goOn: true } : {}),
+      ...(sameAiOffered && sameAi ? { sameAi: true } : {}),
     };
     const after = {
       onSuccess: (r: { status: string; data?: UsePromptResponse }) => {
@@ -949,6 +954,15 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
               hint={w.code.goOnHint}
               on={goesOn}
               onChange={setGoesOn}
+            />
+          ) : null}
+          {sameAiOffered ? (
+            <OptionSwitch
+              testID="code-same-ai"
+              title={w.code.sameAi}
+              hint={w.code.sameAiHint}
+              on={sameAi}
+              onChange={setSameAi}
             />
           ) : null}
           {mayMerge ? (

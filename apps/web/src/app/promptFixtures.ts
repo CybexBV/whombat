@@ -115,7 +115,7 @@ export function createPromptFixtures(options: PromptWorldOptions = {}) {
     return (text ? JSON.parse(text) : {}) as T;
   }
 
-  const list = () => json({ prompts, t3Connected: t3 !== 'not_connected', goOn: true });
+  const list = () => json({ prompts, t3Connected: t3 !== 'not_connected', goOn: true, sameAi: true });
 
   async function handle(req: Request, inner: (req: Request) => Promise<Response>): Promise<Response | null> {
     const path = new URL(req.url, 'http://fixtures.local').pathname;
