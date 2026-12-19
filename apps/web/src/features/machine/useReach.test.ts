@@ -104,3 +104,37 @@ describe('useReach: Open from anywhere', () => {
     unmount();
   });
 });
+
+describe('useReach: Old address', () => {
+  it('shows what the box answered once it saved, and keeps what was shown when it didn’t', async () => {
+    managedMock.linkPollMs.mockReturnValue(null);
+    const own = { host: 'maple.whombat.app', reachable: true, closed: false, onlyHere: 0 };
+    managedMock.readReach.mockResolvedValue({ link: { state: 'on' }, ownAddress: own, tailscale: null });
+    const set = vi.spyOn(sessionOps, 'ownAddressClosedSet');
+    set.mockResolvedValueOnce({ ownAddress: { ...own, closed: true } } as never);
+    set.mockRejectedValueOnce(new OperationError('ownAddress.closed.set', 403, 'forbidden', 'refused'));
+    const session = {} as ApplianceSession;
+    const { result, unmount } = renderHook(() => useReach(session));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current.reach?.ownAddress?.closed).toBe(false);
+
+    let saved: boolean | undefined;
+    await act(async () => {
+      saved = await result.current.setClosed(true);
+    });
+    expect(saved).toBe(true);
+    expect(set).toHaveBeenLastCalledWith(session, true);
+    expect(result.current.reach?.ownAddress?.closed).toBe(true);
+
+    await act(async () => {
+      saved = await result.current.setClosed(false);
+    });
+    expect(saved).toBe(false);
+    expect(result.current.reach?.ownAddress?.closed).toBe(true);
+    expect(result.current.closedBusy).toBe(false);
+    set.mockRestore();
+    unmount();
+  });
+});

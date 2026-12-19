@@ -22,13 +22,20 @@ Whombat Team.
   pages show control's price.
   An account that subscribed earlier keeps its earlier price while it has one Whombat, and the account page says so.
 - Its address: Whombat gives every Whombat a web address of its own that the apps use underneath. Nobody chooses or
-  changes it and Settings doesn’t show it: people open their Whombat at app.whombat.com.
+  changes it, and Settings shows it only on the Old address row: people open their Whombat at app.whombat.com.
 - Open from anywhere: the owner’s switch under Whombat Link in Network and access, there while Link is on, and on
   unless the owner turned it off (`ownAddress.reach.set`). On, every device let in opens the Whombat away from home
   through Whombat’s relay, which finds the box by its id (end-to-end encrypted like every way in), and new device links
   and invitations open on app.whombat.com. Off, away from home only Tailscale opens it, for everyone, the owner’s own
   apps and app.whombat.com included; at home the phone apps still open it on the home network. Turning it off asks
   first, and a device that isn’t on Tailscale may disconnect right then.
+- Old address: the owner’s switch under Open from anywhere, there while Link is on, and on unless the owner turned it
+  off (`ownAddress.closed.set`). On, that address still opens the Whombat; nobody needs it, since everything works at
+  app.whombat.com. Off, the address sends whoever opens it to app.whombat.com, and no app or sign-in starts there;
+  Open from anywhere, Tailscale and the home network are unchanged. Turning it off asks first and says how many people
+  can sign in only at that address: once it’s closed they can’t sign in, so they make a passkey at app.whombat.com
+  from the old address first, or are invited again afterwards. Turning it on again brings the address back as it was,
+  passkeys made there included.
 - Email: through Whombat Link, or through the person’s own mail server (Email under Network and access).
 - Updates: it looks for a newer version every hour. Production gets tested versions; Beta gets new ones first.
   “Ask before updating” makes each update wait for the owner’s yes. “When to update” sets the hours it may install.
@@ -60,7 +67,9 @@ Whombat Team.
 - Tailscale: `host.tailscale` reads whether it is on; on, off and sign-in (`host.tailscale.on`,
   `host.tailscale.off`, `host.tailscale.signIn`) all ask. You never see the sign-in link: they open it on the page
   (`settings_open` `appliance.network`).
-- Whombat Link and Open from anywhere → `reach.get`; `link.on`, `link.off`, `ownAddress.reach.set` ask on a card.
+- Whombat Link, Open from anywhere and Old address → `reach.get`; `link.on`, `link.off`, `ownAddress.reach.set` and
+  `ownAddress.closed.set` ask on a card. Close the old address only on the owner’s yes, and tell them first how many
+  can sign in only there (`reach.get` says).
   Linking to an account is on the page, which shows whose account the code belongs to first: `settings_open`
   `appliance.network`.
 - “Change my address”, “give it a nicer web address” → that can’t be done: Whombat names the address itself, and
@@ -100,8 +109,8 @@ Whombat Team.
 ## Where it is
 
 - Settings → How it’s doing (`appliance.overview`): status, what needs the person; Running (`advanced.running`).
-- Settings → Network and access (`appliance.network`): cable, Wi-Fi, Whombat Link, Open from anywhere, Tailscale,
-  Email.
+- Settings → Network and access (`appliance.network`): cable, Wi-Fi, Whombat Link, Open from anywhere, Old address,
+  Tailscale, Email.
 - Settings → Updates (`appliance.about`): version, Updates from, Ask before updating, When to update, When it may
   restart.
 - Settings → Voice and devices (`appliance.hardware`): voice typing, Bluetooth, the battery, the machine’s parts.
@@ -115,6 +124,8 @@ Whombat Team.
   on the previous version” means it went back by itself; nothing is lost.
 - “Why can’t I reach it away from home?” → `reach.get`. Link off or ended, Tailscale signed out, or Open from anywhere
   off (then only Tailscale gets in away from home).
+- “My old link sends me to app.whombat.com” or “I can’t sign in at the old address” → Old address is off
+  (`reach.get`). Open the Whombat at app.whombat.com; the owner can turn it on again.
 - “It’s slow” → `host.metrics`, then `services.list` for what runs.
 - “Emails stopped” → `host.mail` and whether Link is on.
 - “The battery says 99 % but the limit is 80 %” → normal: most computers stop charging but don’t drain it while

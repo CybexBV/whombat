@@ -1,10 +1,16 @@
 /**
  * How this Whombat is reached (`reach.get`, 4.4; Whombat docs/decisions/whombat-link.md): Link, its own address and
  * Tailscale, asked again every few seconds while Link starts (the person confirms the code elsewhere), with turning
- * Link on and off and the owner's Open from anywhere (`ownAddress.reach.set`). `undefined` while asked the first time;
- * `null` on a box before Link (`unknown_op`) or one that couldn't say.
+ * Link on and off, the owner's Open from anywhere (`ownAddress.reach.set`) and Old address (`ownAddress.closed.set`).
+ * `undefined` while asked the first time; `null` on a box before Link (`unknown_op`) or one that couldn't say.
  */
-import { linkPollMs, readReach, setOpenFromAnywhere, whombatLinkErrorText } from '@whombat/client/managed';
+import {
+  linkPollMs,
+  readReach,
+  setOldAddressClosed,
+  setOpenFromAnywhere,
+  whombatLinkErrorText,
+} from '@whombat/client/managed';
 import { type ApplianceSession, sessionOps } from '@whombat/client/session';
 import type { ReachGetOutput } from '@whombat/protocol/session';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -21,6 +27,10 @@ export interface Reach {
   setOpen: (on: boolean) => Promise<boolean>;
   /** Open from anywhere is being changed. */
   openBusy: boolean;
+  /** Closes the old address or opens it again: whether the box has it so (read again when the answer was lost). */
+  setClosed: (closed: boolean) => Promise<boolean>;
+  /** Old address is being changed. */
+  closedBusy: boolean;
   reload: () => void;
 }
 
@@ -30,6 +40,7 @@ export function useReach(session: ApplianceSession | null | undefined): Reach {
   const [settled, setSettled] = useState(0);
   const [busy, setBusy] = useState<'on' | 'off' | null>(null);
   const [openBusy, setOpenBusy] = useState(false);
+  const [closedBusy, setClosedBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reqSeqRef = useRef(0);
 
@@ -111,6 +122,22 @@ export function useReach(session: ApplianceSession | null | undefined): Reach {
     [session],
   );
 
+  const setClosed = useCallback(
+    async (closed: boolean): Promise<boolean> => {
+      if (!session) return false;
+      const seq = ++reqSeqRef.current;
+      setClosedBusy(true);
+      try {
+        const own = await setOldAddressClosed(session, closed);
+        if (own && reqSeqRef.current === seq) setReach((r) => (r ? { ...r, ownAddress: own } : r));
+        return own !== null;
+      } finally {
+        setClosedBusy(false);
+      }
+    },
+    [session],
+  );
+
   return {
     reach,
     busy,
@@ -118,6 +145,8 @@ export function useReach(session: ApplianceSession | null | undefined): Reach {
     setMail,
     setOpen,
     openBusy,
+    setClosed,
+    closedBusy,
     turnOn: async () => {
       await turn(true);
     },

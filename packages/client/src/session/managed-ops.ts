@@ -17,6 +17,8 @@ import {
   LinkWhombatsOutput,
   OwnAddressCheckInput,
   OwnAddressCheckOutput,
+  OwnAddressClosedSetInput,
+  OwnAddressClosedSetOutput,
   OwnAddressReachSetInput,
   OwnAddressReachSetOutput,
   OwnAddressRenameInput,
@@ -1223,6 +1225,9 @@ export const sessionOps = {
   /** The owner's switch Open from anywhere (Network and access). */
   ownAddressReachSet: (s: ApplianceSession, on: boolean, o?: CallOptions) =>
     run(s, 'ownAddress.reach.set', OwnAddressReachSetInput.parse({ on }), OwnAddressReachSetOutput, o),
+  /** The owner's switch Old address (Network and access): close the address, or open it again. */
+  ownAddressClosedSet: (s: ApplianceSession, closed: boolean, o?: CallOptions) =>
+    run(s, 'ownAddress.closed.set', OwnAddressClosedSetInput.parse({ closed }), OwnAddressClosedSetOutput, o),
   /**
    * Whether a name is free for this box's address (owners, 4.16): `free`, `yours` (it had it before), `taken`,
    * `reserved` or `invalid`; `host` when it could be the box's. A box before 4.16 answers `unknown_op`.
