@@ -59,6 +59,8 @@ export interface ComposerPrompts {
   parts?: PromptParts;
   /** The box takes “Go on with its recommendations” on a run: `/code` offers the switch. */
   goOnOffered?: boolean;
+  /** The box takes “Helpers use the same AI” on a run: `/code` offers the switch. */
+  sameAiOffered?: boolean;
   onCodeOpen: (open: boolean) => void;
   use: (prompt: Prompt, project: PromptProject, overrides?: UsePromptOverrides) => Promise<boolean>;
   runCustom: (input: {
@@ -69,6 +71,7 @@ export interface ComposerPrompts {
     merge: boolean;
     focus: PromptPart[];
     goOn: boolean;
+    sameAi: boolean;
   }) => Promise<boolean>;
 }
 
@@ -860,6 +863,7 @@ function ComposerView({
           models={prompts.models}
           {...(prompts.parts ? { parts: prompts.parts } : {})}
           goOnOffered={prompts.goOnOffered === true}
+          sameAiOffered={prompts.sameAiOffered === true}
           onRunSaved={prompts.use}
           onRunCustom={prompts.runCustom}
         />

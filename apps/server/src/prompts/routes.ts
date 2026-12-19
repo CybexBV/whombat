@@ -76,7 +76,7 @@ export const promptRoutes: RouteDef[] = [
       listPrompts(services.db, access.burrow.id),
       managedT3Connection(services.db, access.burrow.id),
     ]);
-    return { prompts, t3Connected: connection !== null, goOn: true };
+    return { prompts, t3Connected: connection !== null, goOn: true, sameAi: true };
   }),
   route(api.prompts.create, async (ctx) => {
     personOnly(ctx.access.principal.kind);
@@ -157,6 +157,7 @@ export const promptRoutes: RouteDef[] = [
       ...(ctx.body.answer ? { answer: ctx.body.answer } : {}),
       ...(ctx.body.focus ? { focus: ctx.body.focus } : {}),
       ...(ctx.body.goOn ? { goOn: true } : {}),
+      ...(ctx.body.sameAi ? { sameAi: true } : {}),
     });
     return used as UsePromptResponse;
   }),
@@ -174,6 +175,7 @@ export const promptRoutes: RouteDef[] = [
       ai,
       ...(ctx.body.focus ? { focus: ctx.body.focus } : {}),
       ...(ctx.body.goOn ? { goOn: true } : {}),
+      ...(ctx.body.sameAi ? { sameAi: true } : {}),
     });
     return used as UsePromptResponse;
   }),

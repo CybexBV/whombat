@@ -29,6 +29,8 @@ export interface PromptsState {
   t3Connected: boolean | null;
   /** The box takes “Go on with its recommendations” on a run; false on an older one, which refuses it. */
   goOn: boolean;
+  /** The box takes “Helpers use the same AI” on a run; false on an older one, which refuses it. */
+  sameAi: boolean;
   /** The list has answered (empty on a box without prompts). */
   known: boolean;
   /** The box has prompts; false while unknown or on a box from before. */
@@ -47,6 +49,7 @@ export function usePrompts(burrow: string, enabled = true): PromptsState {
     prompts: q.data?.prompts ?? NONE,
     t3Connected: q.data?.t3Connected ?? null,
     goOn: q.data?.goOn === true,
+    sameAi: q.data?.sameAi === true,
     known: q.data !== undefined || missing,
     available: q.data !== undefined,
     loading: enabled && q.isPending && !q.error,
@@ -155,6 +158,8 @@ export interface UsePromptOverrides {
   focus?: PromptPart[];
   /** “Go on with its recommendations”: sent only when on (a box from before it refuses the field). */
   goOn?: boolean;
+  /** “Helpers use the same AI”: sent only when on (a box from before it refuses the field). */
+  sameAi?: boolean;
 }
 
 /**
@@ -185,6 +190,7 @@ export function useUsePrompt(burrow: string) {
             ...(overrides?.answer?.trim() ? { answer: overrides.answer.trim() } : {}),
             ...(overrides?.focus?.length ? { focus: overrides.focus } : {}),
             ...(overrides?.goOn ? { goOn: true } : {}),
+            ...(overrides?.sameAi ? { sameAi: true } : {}),
           },
         }),
       );
@@ -213,6 +219,7 @@ export function useRunCodePrompt(burrow: string) {
         merge?: boolean;
         focus?: PromptPart[];
         goOn?: boolean;
+        sameAi?: boolean;
       },
     ) => {
       const result = okData(
@@ -229,6 +236,7 @@ export function useRunCodePrompt(burrow: string) {
             ...(input.ai !== undefined ? { ai: input.ai } : {}),
             ...(input.focus?.length ? { focus: input.focus } : {}),
             ...(input.goOn ? { goOn: true } : {}),
+            ...(input.sameAi ? { sameAi: true } : {}),
           },
         }),
       );

@@ -140,6 +140,9 @@ export const ASKS_AREA_WORDS = treeCatalogs(
         goOn: 'Go on with its recommendations',
         goOnHint:
           'When it would stop for your go-ahead or a choice, it takes what it recommends and goes on. You’re told what it chose.',
+        sameAi: 'Helpers use the same AI',
+        sameAiHint:
+          'Helpers it starts run on the AI you chose above, not on other models. A council you asked for still uses its own reviewers.',
         groups: {
           recent: 'Recent',
           clean: 'Clean up',
@@ -384,6 +387,9 @@ export const ASKS_AREA_WORDS = treeCatalogs(
         goOn: 'Doorgaan met de aanbevelingen',
         goOnHint:
           'Waar het zou stoppen voor je akkoord of een keuze, kiest het wat het aanraadt en gaat het door. Je hoort wat het koos.',
+        sameAi: 'Helpers gebruiken dezelfde AI',
+        sameAiHint:
+          'Helpers die het start, draaien op de AI die je hierboven koos, niet op andere modellen. Een raad waar je om vroeg, houdt zijn eigen beoordelaars.',
         groups: {
           recent: 'Laatst gebruikt',
           clean: 'Opruimen',

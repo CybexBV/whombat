@@ -73,6 +73,8 @@ export interface CodeJobModalProps {
   parts?: PromptParts;
   /** The Whombat takes “Go on with its recommendations” on a run: the last step offers the switch. */
   goOnOffered?: boolean;
+  /** The Whombat takes “Helpers use the same AI” on a run: the last step offers the switch. */
+  sameAiOffered?: boolean;
   /** Runs a saved repository prompt on a T3 Code project with optional per-run overrides and the person's answer. */
   onRunSaved: (prompt: Prompt, project: PromptProject, overrides: UsePromptOverrides) => Promise<boolean>;
   /** Runs a one-off custom prompt on a T3 Code project. */
@@ -86,6 +88,8 @@ export interface CodeJobModalProps {
     focus: PromptPart[];
     /** Go on with its recommendations instead of stopping to ask. */
     goOn: boolean;
+    /** Start every helper on the AI chosen here. */
+    sameAi: boolean;
   }) => Promise<boolean>;
   now?: Date;
 }
@@ -131,6 +135,7 @@ function CodeJobForm({
   models,
   parts,
   goOnOffered = false,
+  sameAiOffered = false,
   onRunSaved,
   onRunCustom,
   now,
@@ -154,6 +159,8 @@ function CodeJobForm({
   const [merge, setMerge] = useState(false);
   /** Off on each opening: going on without the person is chosen for one run at a time. */
   const [goOn, setGoOn] = useState(false);
+  /** Off on each opening, like going on: helpers on other models stay the usual way. */
+  const [sameAi, setSameAi] = useState(false);
   /** The parts ticked per project, by name; none: the whole project. */
   const [ticked, setTicked] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState(false);
@@ -356,6 +363,7 @@ function CodeJobForm({
               ...(answer ? { answer } : {}),
               ...(focus.length ? { focus } : {}),
               ...(goOnOffered && goOn ? { goOn: true } : {}),
+              ...(sameAiOffered && sameAi ? { sameAi: true } : {}),
             })
           : await onRunCustom({
               project: selectedProject,
@@ -365,6 +373,7 @@ function CodeJobForm({
               merge,
               focus,
               goOn: goOnOffered && goOn,
+              sameAi: sameAiOffered && sameAi,
             });
       if (ok) onOpenChange(false);
       else setError(PROMPT_WORDS.useFailed);
@@ -995,6 +1004,24 @@ function CodeJobForm({
                 checked={goOn}
                 aria-describedby={`${ids}-go-on-hint`}
                 onCheckedChange={setGoOn}
+              />
+            </div>
+          ) : null}
+          {sameAiOffered ? (
+            <div className={styles.switchRow}>
+              <span className={styles.switchText}>
+                <label htmlFor={`${ids}-same-ai`} className={styles.switchTitle}>
+                  {w.sameAi}
+                </label>
+                <span id={`${ids}-same-ai-hint`} className={styles.hint}>
+                  {w.sameAiHint}
+                </span>
+              </span>
+              <Toggle
+                id={`${ids}-same-ai`}
+                checked={sameAi}
+                aria-describedby={`${ids}-same-ai-hint`}
+                onCheckedChange={setSameAi}
               />
             </div>
           ) : null}

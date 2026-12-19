@@ -178,11 +178,13 @@ describe('/code on the phone', () => {
     expect(modelRow()?.props.accessibilityState.checked).toBe(true);
 
     // No merge switch for a big swing, the note in its place; going on with its recommendations is for this run.
-    expect(switches()).toEqual(['code-own-it', 'code-go-on']);
+    expect(switches()).toEqual(['code-own-it', 'code-go-on', 'code-same-ai']);
     expect(has('code-merge-note')).toBe(true);
     const goOn = screen.all('Switch').find((n) => n.props.testID === 'code-go-on');
+    const sameAi = screen.all('Switch').find((n) => n.props.testID === 'code-same-ai');
     await act(async () => {
       goOn?.props.onValueChange(true);
+      sameAi?.props.onValueChange(true);
     });
     await button(w.code.start)?.press();
     await screen.settle();
@@ -193,6 +195,7 @@ describe('/code on the phone', () => {
         project: { id: 'proj-shop', title: 'Shop' },
         focus: [expect.objectContaining({ name: 'Billing' })],
         goOn: true,
+        sameAi: true,
         ai: expect.objectContaining({ provider: provider.id, model: model.id }),
       }),
     ]);
@@ -212,7 +215,7 @@ describe('/code on the phone', () => {
     await screen.settle();
     await button(w.code.next)?.press();
     await screen.settle();
-    expect(switches()).toEqual(['code-own-it', 'code-go-on', 'code-merge']);
+    expect(switches()).toEqual(['code-own-it', 'code-go-on', 'code-same-ai', 'code-merge']);
     expect(has('code-merge-note')).toBe(false);
 
     // Back goes to the parts, the project (still chosen), the prompt with its words folded, then to the list.
@@ -249,6 +252,7 @@ describe('/code on the phone', () => {
     // The whole project: no focus; and the switch left off isn't sent.
     expect(uses[0]).not.toHaveProperty('focus');
     expect(uses[0]).not.toHaveProperty('goOn');
+    expect(uses[0]).not.toHaveProperty('sameAi');
     await screen.unmount();
   });
 });

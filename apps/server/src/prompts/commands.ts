@@ -356,6 +356,7 @@ export const usePrompt = defineCommand({
     answer: z.string().trim().min(1).max(PROMPT_ANSWER_MAX).optional(),
     focus: Focus,
     goOn: z.boolean().default(false),
+    sameAi: z.boolean().default(false),
   }),
   async apply(tx, ctx, input): Promise<{ messageId: string; rootId: string }> {
     personOnly(ctx.actor.kind);
@@ -381,7 +382,7 @@ export const usePrompt = defineCommand({
       rootId: input.rootId,
       project: input.project,
       title: prompt.title,
-      task: promptTask({ ...parts, merge, goOn: input.goOn }, lastRun),
+      task: promptTask({ ...parts, merge, goOn: input.goOn, sameAi: input.sameAi }, lastRun),
       words: promptTask(parts, lastRun),
       ai: input.ai,
       merge,
@@ -414,6 +415,7 @@ export const runCodePrompt = defineCommand({
     ai: LaunchAi.default({ kind: 'default' }),
     focus: Focus,
     goOn: z.boolean().default(false),
+    sameAi: z.boolean().default(false),
   }),
   async apply(tx, ctx, input): Promise<{ messageId: string; rootId: string }> {
     personOnly(ctx.actor.kind);
@@ -426,7 +428,7 @@ export const runCodePrompt = defineCommand({
       rootId: input.rootId,
       project: input.project,
       title,
-      task: promptTask({ ...parts, merge, goOn: input.goOn }, null),
+      task: promptTask({ ...parts, merge, goOn: input.goOn, sameAi: input.sameAi }, null),
       words: promptTask(parts, null),
       ai: input.ai,
       merge,
