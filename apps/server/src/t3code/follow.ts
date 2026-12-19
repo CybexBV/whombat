@@ -26,6 +26,7 @@ import {
   JobResult,
   PROMPT_GO_ON_MARK,
   PROMPT_MERGE_MARK,
+  PROMPT_SAME_AI_MARK,
   T3_THREADS_MAX,
   T3FinishLine,
   T3ThreadUpdate,
@@ -759,8 +760,9 @@ export function withLaunchRules(
   goOn = false,
 ): string {
   let out = message;
+  // A /code run with “Helpers use the same AI” says so in its words: the rules then name no other models.
   if (!out.includes(SUBAGENT_MARK))
-    out = `${out.trimEnd()}\n\n${subagentRules(HANDOVER_SUBAGENTS).join('\n')}`;
+    out = `${out.trimEnd()}\n\n${subagentRules(HANDOVER_SUBAGENTS, out.includes(PROMPT_SAME_AI_MARK)).join('\n')}`;
   if (reportsToPerson(dispatch) && !out.includes(JOB_REPORT_MARK))
     out = `${out.trimEnd()}\n\n${JOB_REPORT_LINES.join('\n')}`;
   if (finishLine) out = withFinishBrief(out, finishLine, dispatch, goOn);

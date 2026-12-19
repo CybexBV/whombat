@@ -27,11 +27,11 @@ reads its JSON answer (`partsOf`), settles the thread and records the list or th
 the apps poll `prompts.parts` while it looks and keep the old list meanwhile. The fourth
 chooses one of T3 Code's own providers (`delegations.models`), then its model, effort and Fast (`promptAiProviders`),
 and the improve-nearby and merge options pre-filled from the prompt (no merge for the `big` group, `promptMayMerge`), with
-“Go on with its recommendations” between them, off on each opening and offered only when the list says `goOn`. `prompts.use` (with optional per-run `ai`, `ownIt` and `merge`
-overrides, the ticked parts as `focus`, `goOn` and the `answer`, required when the prompt asks) and `prompts.run` (for custom words), in one commit, post
+“Go on with its recommendations” and “Helpers use the same AI” between them, off on each opening and offered only when the list says `goOn` and `sameAi`. `prompts.use` (with optional per-run `ai`, `ownIt` and `merge`
+overrides, the ticked parts as `focus`, `goOn`, `sameAi` and the `answer`, required when the prompt asks) and `prompts.run` (for custom words), in one commit, post
 the person's line (“<title> · <project>”, then up to three ticked parts) in their Chat through `send_message`, so the thread and the agent's turn start
 as for a typed message, record a hidden brief for the agent (`domain/agent-brief.ts`) with the prompt's words between
-marker lines (`promptTask`: the words, the answer under its question, the focus note on the ticked parts, the ownership line, the merge lines and `PROMPT_GO_ON_LINES` when on,
+marker lines (`promptTask`: the words, the answer under its question, the focus note on the ticked parts, the ownership line, the merge lines, `PROMPT_GO_ON_LINES` and `PROMPT_SAME_AI_LINES` when on,
 when it last ran on that project), the project, the connection's handle and the AI as T3 Code takes it, and record the run on saved prompts. The
 agent's turn reads the line with the brief and starts the T3 Code thread with `t3_thread_launch`; the T3 Code watch and
 wakes take it from there. The shipped prompts that leave open points end with `PROMPT_COUNCIL_LINES`: a council in the
@@ -48,7 +48,9 @@ needs its own permission. A run
 with “Go on with its recommendations” tells the thread to take what it recommends instead of stopping to ask; when the
 launch carries `PROMPT_GO_ON_MARK` and so does the brief on the person's message, its finish brief has no plan stop and
 its watch is marked (`t3_watches.go_on`), so the plan stop below lets the agent send it on and its wake tells the agent
-to answer a plan or a question itself and say what it chose. Reasons: [prompts.md](../decisions/prompts.md).
+to answer a plan or a question itself and say what it chose. A run with “Helpers use the same AI” tells the thread to
+start every subagent and delegate on its own provider and model (a council the words ask for excepted); when the launch
+carries `PROMPT_SAME_AI_MARK`, `withLaunchRules` gives it helper rules that name no other models. Reasons: [prompts.md](../decisions/prompts.md).
 
 ## The build factory (`apps/server/src/t3code/`)
 

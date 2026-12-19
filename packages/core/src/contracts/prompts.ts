@@ -29,6 +29,8 @@ export const PromptsResponse = z.object({
   t3Connected: z.boolean().optional(),
   /** This Whombat takes `goOn` on a run (absent on an older box, which refuses the field). */
   goOn: z.boolean().optional(),
+  /** This Whombat takes `sameAi` on a run (absent on an older box, which refuses the field). */
+  sameAi: z.boolean().optional(),
 });
 export type PromptsResponse = z.infer<typeof PromptsResponse>;
 
@@ -101,7 +103,7 @@ const Focus = z.array(PromptPart).max(PROMPT_PARTS_MAX);
 /**
  * Use a prompt on a project: in `conversationId` (the person's Chat), as a new thread or, with `rootId`, as a reply in
  * that thread. Optional `ai`, `ownIt` and `merge` override the saved prompt's own settings for this run only (`ai: null`
- * uses T3 Code's default), and `goOn` lets the thread carry on with its own recommendations instead of asking. A prompt with a question (`Prompt.ask`) needs `answer`, which goes to the thread under it.
+ * uses T3 Code's default), `goOn` lets the thread carry on with its own recommendations instead of asking, and `sameAi` keeps its helpers on its own AI. A prompt with a question (`Prompt.ask`) needs `answer`, which goes to the thread under it.
  */
 export const UsePromptBody = z.strictObject({
   conversationId: ConversationId,
@@ -115,6 +117,8 @@ export const UsePromptBody = z.strictObject({
   focus: Focus.optional(),
   /** “Go on with its recommendations” for this run. Sent only when on, to a Whombat whose list says `goOn`. */
   goOn: z.boolean().optional(),
+  /** “Helpers use the same AI” for this run. Sent only when on, to a Whombat whose list says `sameAi`. */
+  sameAi: z.boolean().optional(),
 });
 export type UsePromptBody = z.infer<typeof UsePromptBody>;
 
@@ -135,6 +139,8 @@ export const RunCodePromptBody = z.strictObject({
   focus: Focus.optional(),
   /** As `UsePromptBody.goOn`. */
   goOn: z.boolean().optional(),
+  /** As `UsePromptBody.sameAi`. */
+  sameAi: z.boolean().optional(),
 });
 export type RunCodePromptBody = z.infer<typeof RunCodePromptBody>;
 

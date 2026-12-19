@@ -23,6 +23,8 @@ export interface PromptsHere {
   t3Connected: boolean | null;
   /** The box takes “Go on with its recommendations” on a run; false on an older one, which refuses it. */
   goOn: boolean;
+  /** The box takes “Helpers use the same AI” on a run; false on an older one, which refuses it. */
+  sameAi: boolean;
   /** Prompts show here: the box answered, or it failed for another reason than not knowing them. */
   shown: boolean;
   /** The box doesn't know prompts (`unknown_op`). */
@@ -41,6 +43,7 @@ export function usePrompts(enabled = true): PromptsHere {
     prompts: query.data?.prompts ?? null,
     t3Connected: query.data?.t3Connected ?? null,
     goOn: query.data?.goOn === true,
+    sameAi: query.data?.sameAi === true,
     shown: enabled && (!!query.data || (!!query.error && !older)),
     older,
     error: query.error,

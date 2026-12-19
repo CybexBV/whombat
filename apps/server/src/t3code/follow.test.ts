@@ -1,4 +1,4 @@
-import { JOB_REPORT_MARK } from '@whombat/core';
+import { JOB_REPORT_MARK, PROMPT_SAME_AI_LINES } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { FINISH_BRIEF_MARK, PLAN_WAIT_MARKER } from './brief';
 import { REVIEWED_COMMITS_MARK, withLaunchRules, withReviewedCommitRules } from './follow';
@@ -15,6 +15,15 @@ describe('a new thread’s message (withLaunchRules)', () => {
     expect(out.indexOf(SUBAGENT_MARK)).toBeLessThan(out.indexOf(JOB_REPORT_MARK));
     // A message that has it already isn't told twice.
     expect(withLaunchRules(out, person)).toBe(out);
+  });
+
+  it('names no other models for helpers when the words keep them on the same AI', () => {
+    const matched = withLaunchRules('Fix the login bug.', person);
+    expect(matched).toContain('Match the model to the part');
+    const same = withLaunchRules(`Fix the login bug.\n\n${PROMPT_SAME_AI_LINES}`, person);
+    expect(same).toContain(SUBAGENT_MARK);
+    expect(same).not.toContain('Match the model to the part');
+    expect(same).toContain('your own provider and model');
   });
 
   it('leaves it out where Whombat posts no result: a step, a report’s turn, an answer', () => {

@@ -169,6 +169,16 @@ export const PROMPT_GO_ON_MARK = 'The person lets you go on without them';
  */
 export const PROMPT_GO_ON_LINES = `${PROMPT_GO_ON_MARK}: don’t stop to ask whether to go ahead or which option to take, and don’t wait with a plan for their go-ahead. Each time, take the option you recommend and carry on to the end. In your report, list the choices you made and why. Stop only for what nobody but the person can give: a login or a secret, a payment, or a step outside the repository that can’t be undone.`;
 
+/** What marks a thread's words as keeping its helpers on its own AI: the server looks for it in the launch. */
+export const PROMPT_SAME_AI_MARK = 'Every helper you start runs on your own AI';
+
+/**
+ * What “Helpers use the same AI” adds: every subagent and delegate the thread starts runs on the provider and model the
+ * person chose for it, even where a skill or another line names other models. A council or a review by other models
+ * still runs when the words ask for one, because the person asked for that outright.
+ */
+export const PROMPT_SAME_AI_LINES = `${PROMPT_SAME_AI_MARK}: start each subagent and delegate on the same provider and model as this thread, whatever a skill or another instruction says about other models; a lower effort is fine for narrow, plain reading. The one exception is a council or a review by other models that these words ask for: run that as asked.`;
+
 /**
  * How a shipped prompt ends when the AI has open points: a council decides them instead of the person, who is left
  * only what is theirs to choose. A thread whose T3 Code has a council skill uses it; any other asks three reviewers
@@ -351,8 +361,8 @@ export interface PromptAnswer {
 
 /**
  * What the T3 Code thread is given: the prompt's words as they are, the person's answer under the prompt's question,
- * the parts of the repository the person pointed it at, then the ownership line, the merge lines and the go-on lines
- * when they are on, then when it last ran on this project, so a thread can start from what changed since.
+ * the parts of the repository the person pointed it at, then the ownership line, the merge lines, the go-on lines and
+ * the same-AI lines when they are on, then when it last ran on this project, so a thread can start from what changed since.
  */
 export function promptTask(
   prompt: Pick<Prompt, 'text' | 'ownIt'> & {
@@ -360,6 +370,7 @@ export function promptTask(
     answer?: PromptAnswer | null;
     focus?: readonly PromptPart[] | null;
     goOn?: boolean;
+    sameAi?: boolean;
   },
   lastRunAt: string | null | undefined = null,
 ): string {
@@ -369,6 +380,7 @@ export function promptTask(
   if (prompt.ownIt) parts.push(PROMPT_OWN_IT_LINE);
   if (prompt.merge) parts.push(PROMPT_MERGE_LINES);
   if (prompt.goOn) parts.push(PROMPT_GO_ON_LINES);
+  if (prompt.sameAi) parts.push(PROMPT_SAME_AI_LINES);
   if (lastRunAt) parts.push(`(This prompt last ran on this repository on ${day(lastRunAt)}.)`);
   return parts.join('\n\n');
 }
