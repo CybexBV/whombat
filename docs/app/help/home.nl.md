@@ -158,8 +158,11 @@ alleen wat je deelde, zoals het toen was.
   Home weet pas dat iedereen weg is als iedereen op deze Home-box aanwezigheid deelt en kort geleden heeft
   gemeld weg te zijn.
 
-Een voorstel komt terug bij Bekijken in Home. Home controleert het opnieuw met jouw toegang en je huis zoals het nu
-is. Er verandert niets tot je bevestigt. Een nieuwe automatisering sla je uitgeschakeld op. Zet hem aan in
+Je Whombat kan zonwering alleen opnemen in een automatisering als Home heeft gecontroleerd dat het geen deur, poort
+of raam is. Oudere Home-boxen kunnen dit niet bevestigen. Je kunt de zonwering nog steeds zelf bedienen.
+
+Zie je Bekijken in Home bij een voorstel, dan controleert Home opnieuw je toegang en de situatie in huis. Er
+verandert niets tot je bevestigt. Een nieuwe automatisering sla je uitgeschakeld op. Zet hem aan in
 Automatiseringen als je zover bent. Bekijken werkt één keer, tien minuten lang, in hetzelfde browsertabblad.
 
 Op je telefoon gaan vragen, bekijken en een Whombat verbinden verder op app.whombat.com in je browser, waar je bij

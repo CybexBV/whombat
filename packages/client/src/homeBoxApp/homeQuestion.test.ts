@@ -446,7 +446,10 @@ describe('a routine from a sentence', () => {
       missing: ['alarm'],
     },
   });
-  async function routine(answer: (s: HomeSnapshot) => Record<string, unknown> = leaving, withValve = false) {
+  async function routine(
+    answer: (s: HomeSnapshot) => Record<string, unknown> = leaving,
+    channel?: 'valve' | 'blind',
+  ) {
     const app = createFakeHomeApp({ health: 'fine' });
     const api = app.session;
     const before = api.state();
@@ -459,7 +462,15 @@ describe('a routine from a sentence', () => {
     const peer = box();
     const [destination] = await homeDestinations([peer.source]);
     if (!destination) throw new Error('no destination');
-    if (withValve) {
+    if (channel === 'blind') {
+      const page = await real('device', { device: 'kitchen-blind' });
+      calls.mockImplementation(async (op, input) =>
+        op === 'device' && 'device' in input && input.device === page.device.id
+          ? { ...page, assistantBlind: true }
+          : real(op, input),
+      );
+    }
+    if (channel === 'valve') {
       const page = await real('device', { device: 'living-thermostat' });
       const temperature = page.values.find((v) => v.writable);
       if (!temperature) throw new Error('test thermostat');
@@ -646,7 +657,7 @@ describe('a routine from a sentence', () => {
           ],
         },
       }),
-      true,
+      'valve',
     );
     expect(a.snapshot.targets.some((t) => t.kind === 'climate' && t.word === 'closed')).toBe(false);
     expect(a.snapshot.info).toContain('0 % (closed only)');
@@ -654,6 +665,56 @@ describe('a routine from a sentence', () => {
     expect(a.offer()).toBeNull();
     expect(homeSuggestion(a.session, a.thread)).toBe('opening');
     expect(a.writes()).toHaveLength(0);
+  });
+
+  it('refuses a previously checked blind if Home withdraws its check at review or confirmation', async () => {
+    for (const before of ['review', 'confirm']) {
+      const a = await routine(
+        (s) => ({
+          homeRoutine: {
+            name: 'Morning light',
+            when: { on: 'time', at: '08:00' },
+            steps: [{ do: 'set', control: refs(s, (t) => t.id === 'kitchen-blind.position')[0], value: 0 }],
+          },
+        }),
+        'blind',
+      );
+      expect(a.offer()).not.toBeNull();
+      const review = before === 'confirm' ? await a.review() : null;
+      a.calls.mockImplementation(a.real);
+      if (review) expect(await review.confirm()).toBe('changed');
+      else await expect(a.review()).rejects.toThrow();
+      expect(a.writes()).toHaveLength(0);
+    }
+  });
+
+  it('never treats an unverified cover as a blind in a single scheduled action or a routine', async () => {
+    const { session } = createFakeHomeApp({ health: 'fine' });
+    const read = session.call.bind(session);
+    const page = await read('device', { device: 'kitchen-blind' });
+    let checked = false;
+    vi.spyOn(session, 'call').mockImplementation(async (op, input) =>
+      op === 'device' && 'device' in input && input.device === page.device.id
+        ? checked
+          ? { ...page, assistantBlind: true }
+          : page
+        : read(op, input),
+    );
+    const one = () => homeSnapshot(session, { device: page.device.id });
+    const list = () => homeRoutineSnapshot(session, HOME_ROUTINE_WHOLE_HOME);
+    const unverified = await one();
+    const target = unverified.targets.find((t) => t.word === 'position');
+    if (!target) throw new Error('test cover');
+    expect(homeQuestionText('rule', 'Open it.', unverified, false, target)).toBeNull();
+    expect(homeQuestionText('control', 'Open it.', unverified, false, target)).toBeTruthy();
+    expect((await list()).targets.some((t) => t.id === target.id)).toBe(false);
+    checked = true;
+    const verified = await one();
+    const safe = verified.targets.find((t) => t.id === target.id);
+    expect(homeQuestionText('rule', 'Open it.', verified, false, safe)).toBeTruthy();
+    expect((await list()).targets.some((t) => t.id === target.id)).toBe(true);
+    expect(safe?.binding).not.toEqual(target.binding);
+    expect(safe?.signature).not.toEqual(target.signature);
   });
 
   it('only closes valves, including percentage controls on heating devices', async () => {
@@ -707,8 +768,13 @@ describe('a routine from a sentence', () => {
     const switched = { ...light, kind: 'valve' as const, range: { kind: 'on' as const } };
     expect(plan(switched, true)).toEqual(blocked);
     expect(plan(switched, false)?.steps[0]).toMatchObject({ do: 'set', value: false });
-    for (const value of [0, 100])
-      expect(plan({ ...light, kind: 'blind', word: 'closed', range: percent }, value)?.missing).toEqual([]);
+    for (const word of ['position', 'closed', 'position-2']) {
+      const cover: HomeTarget = { ...light, kind: 'blind', word, range: percent };
+      for (const value of [0, 50, 100]) {
+        expect(plan(cover, value)).toEqual(blocked);
+        expect(plan({ ...cover, assistantBlind: true }, value)?.missing).toEqual([]);
+      }
+    }
     for (const word of ['heating-setpoint', 'heating-target', 'set-to']) {
       const thermostat: HomeTarget = { ...light, kind: 'climate', word, range: { ...percent, unit: '°C' } };
       expect(plan(thermostat, 17)?.missing).toEqual([]);

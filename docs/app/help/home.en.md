@@ -149,7 +149,10 @@ can’t look into Home or watch it live. It knows only what you shared, as it wa
   listed under Not included. Home’s alarm is a rehearsal. A routine cannot arm it. For Home to know everyone
   has left, everyone on the box must share presence and have recently reported being away.
 
-A suggestion comes back to Review in Home. Home checks it again with your access and your home as it is now. Nothing
+Your Whombat can include a blind in an automation only if Home has checked that it isn’t a door, gate or window.
+Older Home boxes can’t confirm this. You can still use the controls yourself.
+
+When a suggestion offers Review in Home, Home checks your access and the current state of your home again. Nothing
 changes until you confirm. A new automation starts off. Turn it on in Automations when you’re ready. A review
 works once, for ten minutes, in the same browser tab.
 
