@@ -361,6 +361,9 @@ When a hold blocks that setting, Home answers `not_controllable` with `why: held
 without offering a review. A matching `not_confirmed` answer means the command went out. The app shows that
 the result is uncertain without suggesting a retry. Control notices belong to the session that sent the press.
 A session change hides them immediately, including late replies to the previous session.
+Room notices, review sheets and Good night previews also belong to one sealed session. A reconnect
+on the same connection starts fresh room memory for every room. Late results can only update the
+previous store. A lost session suppresses the outcome of an outstanding action and never resends it.
 The dashboard announces an uncertain result once. A favourite marks the affected tile and includes the warning
 in its spoken label. Both follow the original tap through a review, check which request and value Home answered,
 and read again without resending the command. A new tap on the value clears the warning. Transient notices

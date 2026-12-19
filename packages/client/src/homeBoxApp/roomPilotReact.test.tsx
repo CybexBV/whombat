@@ -9,6 +9,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { TargetChoiceResult, TargetClock, TargetRequest } from '@whombat/home-api/v2';
 import { createElement, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import type { HomeAppSession } from '../homeBox/v2/session';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { homeAppApi } from './api';
 import { createFakeHomeApp, type FakeHomePerson, type FakeRoomScenario } from './fake';
@@ -21,7 +22,13 @@ import {
   roomReviewView,
 } from './roomPilot';
 import { roomPilotMemory } from './roomPilotMemory';
-import { type RoomPilotHere, useRoomPilot, useRoomPilotChoice, useRoomReviewOpen } from './roomPilotReact';
+import {
+  type RoomPilotHere,
+  useRoomPilot,
+  useRoomPilotChoice,
+  useRoomReviewOpen,
+  useRoomSessionState,
+} from './roomPilotReact';
 
 const NOW = Date.parse('2026-12-12T21:01:30Z');
 const O = { locale: 'en', timeZone: 'Europe/Amsterdam', now: new Date(NOW) } as const;
@@ -70,6 +77,56 @@ const cached = (h: ReturnType<typeof setup>, call: 'targets' | 'lights.results')
     .findAll({ queryKey: homeAppQueryKey(call) })
     .map((q) => q.state.data)
     .filter((data) => data !== undefined && data !== null);
+
+/**
+ * Puts `setup`'s room in a sealed session that can be replaced, as a reconnect does: the same person and way in, in
+ * another session. `hold(call)` lets Home take that call at once and keeps its answer back until the release it returns.
+ */
+function sessions(h: ReturnType<typeof setup>) {
+  let current: HomeAppSession | null = h.fake.session;
+  const sealed = homeAppApi(() => current);
+  const app = must(h.here.app);
+  app.reviewSession = () => sealed.reviewSession?.() ?? null;
+  const gates = new Map<string, { gate: Promise<void>; reached: () => void }>();
+  const call = app.call;
+  app.call = (async (name: string, input: unknown) => {
+    const answer = call(name as never, input as never).then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+    const held = gates.get(name);
+    gates.delete(name);
+    if (held) {
+      held.reached();
+      await held.gate;
+    }
+    const out = await answer;
+    if ('error' in out) throw out.error;
+    return out.value;
+  }) as typeof call;
+  return {
+    hold(name: string) {
+      let release = () => {};
+      let reached = () => {};
+      const asked = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      gates.set(name, { gate, reached });
+      return { asked, release: () => release() };
+    },
+    /** The same person again, in a new session. */
+    replace() {
+      current = { ...h.fake.session };
+    },
+    /** No session open, as while the app reconnects. */
+    away() {
+      current = null;
+    },
+  };
+}
 
 async function ready(h: ReturnType<typeof setup>) {
   await waitFor(() => expect(h.hook.result.current.view).not.toBeNull());
@@ -592,6 +649,96 @@ describe('the room-first page', () => {
       ),
     );
     expect(noTargets.result.current).toBe('existing');
+  });
+});
+
+describe('the room across a change of session', () => {
+  it('says nothing in the next session of a review the last one asked, and offers no sheet', async () => {
+    for (const refused of [false, true]) {
+      const h = setup('another', 'member', 46);
+      const s = sessions(h);
+      await ready(h);
+      if (refused) h.denied.add('targets.review');
+      const answer = s.hold('targets.review');
+      const asked = h.hook.result.current.review(light(h, LAMP), 'resume');
+      await act(() => answer.asked);
+      s.replace();
+      answer.release();
+      expect(await act(() => asked)).toEqual({ ok: false });
+      expect(h.sent()).toEqual([]);
+    }
+  });
+
+  it('keeps no Good night the last session pressed, says nothing of it and never presses again', async () => {
+    for (const late of ['lights.off', 'lights.results', 'unreachable'] as const) {
+      const h = setup('ready');
+      const s = sessions(h);
+      await ready(h);
+      h.net.offline = late === 'unreachable';
+      const answer = s.hold(late === 'lights.results' ? 'lights.results' : 'lights.off');
+      const pressed = h.hook.result.current.goodNight();
+      await act(() => answer.asked);
+      s.replace();
+      answer.release();
+      expect(await act(() => pressed)).toEqual({ ok: false });
+      h.net.offline = false;
+      // A reconnect can also happen between Home taking the press and returning the results.
+      h.hook.rerender();
+      expect(h.hook.result.current.memory.press).toBeNull();
+      await waitFor(() => expect(h.hook.result.current.view?.night).toMatchObject({ results: false }));
+      expect(h.sent().map((c) => c.call)).toEqual(['lights.off']);
+    }
+  });
+
+  it('keeps a completed Good night only in the session that pressed it', async () => {
+    const h = setup('ready');
+    const s = sessions(h);
+    await ready(h);
+    expect(await act(() => h.hook.result.current.goodNight())).toEqual({ ok: true });
+    h.hook.rerender();
+    expect(h.hook.result.current.memory.press).not.toBeNull();
+    s.replace();
+    h.hook.rerender();
+    expect(h.hook.result.current.memory.press).toBeNull();
+    expect(h.hook.result.current.view?.night?.results).toBe(false);
+    expect(h.sent().map((c) => c.call)).toEqual(['lights.off']);
+  });
+
+  it('says nothing in the next session of a Check again the last one asked', async () => {
+    const h = setup('wall');
+    const s = sessions(h);
+    await ready(h);
+    const answer = s.hold('targets');
+    const checked = h.hook.result.current.checkAgain();
+    await act(() => answer.asked);
+    s.replace();
+    answer.release();
+    expect(await act(() => checked)).toEqual({ changed: false });
+    expect(h.sent()).toEqual([]);
+  });
+
+  it('shows the room’s notice only in the session that said it', async () => {
+    const h = setup('wall');
+    const s = sessions(h);
+    const pilot = await ready(h);
+    const notice = renderHook(() => useRoomSessionState(pilot));
+    act(() => notice.result.current[1](w.notice.nothingSent));
+    notice.rerender();
+    expect(notice.result.current[0]).toBe(w.notice.nothingSent);
+    // The same person reconnects: the last session's notice is gone; the new one's shows.
+    s.replace();
+    notice.rerender();
+    expect(notice.result.current[0]).toBeNull();
+    act(() => notice.result.current[1]((shown) => (shown === null ? w.notice.stale : shown)));
+    expect(notice.result.current[0]).toBe(w.notice.stale);
+    // Said while no session was open, it lasts until one opens.
+    s.away();
+    act(() => notice.result.current[1](w.notice.lost));
+    notice.rerender();
+    expect(notice.result.current[0]).toBe(w.notice.lost);
+    s.replace();
+    notice.rerender();
+    expect(notice.result.current[0]).toBeNull();
   });
 });
 

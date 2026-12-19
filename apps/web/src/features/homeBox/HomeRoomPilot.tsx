@@ -25,6 +25,7 @@ import {
   type RoomReviewOutcome,
   useRoomPilot,
   useRoomReviewOpen,
+  useRoomSessionState,
 } from '@whombat/client/home-box-app/react';
 import {
   Armchair,
@@ -118,11 +119,12 @@ export function RoomPilotPage({
   const search = useSearch({ strict: false }) as { show?: unknown };
   const updateSearch = useSearchUpdate();
   const page = search.show === 'activity' ? 'activity' : 'room';
-  const [sheet, setSheet] = useState<Sheet | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [said, setSaid] = useState('');
+  const [sheet, setSheet] = useRoomSessionState<Sheet>(pilot);
+  // What the page says belongs to the session it was said in: the next session never sees it.
+  const [notice, setNotice] = useRoomSessionState(pilot);
+  const [said, setSaid] = useRoomSessionState(pilot);
   const [busy, setBusy] = useState(false);
-  const [checked, setChecked] = useState<string | null>(null);
+  const [checked, setChecked] = useRoomSessionState(pilot);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const heroRef = useRef<HTMLHeadingElement>(null);
   const navRef = useRef<HTMLElement>(null);
@@ -131,13 +133,22 @@ export function RoomPilotPage({
   const input = pilot.input;
 
   // Each message replaces the last, so a screen reader hears it even when the words repeat.
-  const say = useCallback((text: string) => setSaid((prev) => (prev === text ? `${text} ` : text)), []);
+  const say = useCallback(
+    (text: string) => setSaid((prev) => (prev === text ? `${text} ` : text)),
+    [setSaid],
+  );
   const done = (message: string, opts: { notice?: boolean } = {}) => {
     setNotice(opts.notice ? message : null);
     after.current = titleRef.current;
     setSheet(null);
     if (!sheet) titleRef.current?.focus();
     say(message);
+  };
+
+  // Pressed or confirmed in a session that has changed since: the sheet closes, and this session hears nothing of it.
+  const quiet = () => {
+    after.current = titleRef.current;
+    setSheet(null);
   };
 
   const show = (next: 'room' | 'activity') => {
@@ -154,7 +165,7 @@ export function RoomPilotPage({
       if (out.ok) {
         setNotice(null);
         setSheet({ kind: 'review', choice, review: out.review });
-      } else done(out.notice, { notice: true });
+      } else if (out.notice !== undefined) done(out.notice, { notice: true });
     } finally {
       setBusy(false);
     }
@@ -167,7 +178,8 @@ export function RoomPilotPage({
       const out = await pilot.choose(sheet.review, sheet.choice);
       if (pilot.reviewTimeLeft(sheet.review) === null) return;
       if (out.ok) done(out.announce);
-      else done(out.notice, { notice: true });
+      else if (out.notice !== undefined) done(out.notice, { notice: true });
+      else quiet();
     } finally {
       setBusy(false);
     }
@@ -181,7 +193,8 @@ export function RoomPilotPage({
       if (out.ok) {
         setChecked(null);
         setSheet({ kind: 'results' });
-      } else done(out.notice, { notice: true });
+      } else if (out.notice !== undefined) done(out.notice, { notice: true });
+      else quiet();
     } finally {
       setBusy(false);
     }
@@ -192,6 +205,7 @@ export function RoomPilotPage({
     setBusy(true);
     try {
       const out = await pilot.checkAgain();
+      if (out.announce === undefined) return;
       if (inSheet) {
         setChecked(out.announce);
         say(out.announce);

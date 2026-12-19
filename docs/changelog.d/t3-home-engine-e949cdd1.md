@@ -8,5 +8,6 @@
   If someone else’s choice blocks that setting, Home explains it before you confirm.
   If the device hasn’t confirmed a change, Whombat warns you on the control, dashboard or favourite.
   Check the device before acting again. The change may already have taken effect.
+- [Whombat and Home] When you reconnect, a room closes its open questions and clears the previous session’s notices and Good night results.
 - [Whombat and Home] The Temporary changes card keeps each button beside its device and marks which actions are rehearsals.
 - [Whombat and Home] When a light can still be controlled but hasn’t reported its state, you can choose Turn on or Turn off.

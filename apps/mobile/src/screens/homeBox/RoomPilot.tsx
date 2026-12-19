@@ -20,7 +20,12 @@ import {
   type RoomWords,
   roomNightResults,
 } from '@whombat/client/home-box-app';
-import { type RoomPilotHere, useRoomPilot, useRoomReviewOpen } from '@whombat/client/home-box-app/react';
+import {
+  type RoomPilotHere,
+  useRoomPilot,
+  useRoomReviewOpen,
+  useRoomSessionState,
+} from '@whombat/client/home-box-app/react';
 import { chartShadows } from '@whombat/tokens';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
@@ -109,10 +114,11 @@ export function RoomPilotSection({
 }) {
   const w = homeRoomWords(locale);
   const [tab, setTab] = useState<Tab>('room');
-  const [sheet, setSheet] = useState<RoomPilotSheet | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [sheet, setSheet] = useRoomSessionState<RoomPilotSheet>(pilot);
+  // What the page says belongs to the session it was said in: the next session never sees it.
+  const [notice, setNotice] = useRoomSessionState(pilot);
   const [busy, setBusy] = useState<string | null>(null);
-  const [sheetLine, setSheetLine] = useState<string | null>(null);
+  const [sheetLine, setSheetLine] = useRoomSessionState(pilot);
   const [said, setSaid] = useState<Said>({ n: 0, what: 'focus' });
   const view = pilot.view;
   const focused = view?.focus ?? null;
@@ -156,7 +162,7 @@ export function RoomPilotSection({
       setNotice(null);
       const out = await pilot.review(light, kind, on);
       if (out.ok) setSheet({ kind: 'review', review: out.review, choice: out.kind });
-      else tell(out.notice);
+      else if (out.notice !== undefined) tell(out.notice);
     });
 
   const confirm = (reviewed: RoomReviewed, kind: RoomChoiceKind) =>
@@ -167,7 +173,7 @@ export function RoomPilotSection({
       if (out.ok) {
         setNotice(null);
         announce(out.announce);
-      } else tell(out.notice);
+      } else if (out.notice !== undefined) tell(out.notice);
     });
 
   const goodNight = () =>
@@ -178,14 +184,16 @@ export function RoomPilotSection({
         setSheet({ kind: 'results' });
         say('results');
       } else {
+        // Without words it was pressed in a session that has changed since: the sheet closes, and that is all.
         setSheet(null);
-        tell(out.notice);
+        if (out.notice !== undefined) tell(out.notice);
       }
     });
 
   const checkInSheet = () =>
     run('check', async () => {
       const out = await pilot.checkAgain();
+      if (out.announce === undefined) return;
       if (out.changed) {
         setSheetLine(null);
         say('results');
@@ -198,6 +206,7 @@ export function RoomPilotSection({
   const checkRoom = () =>
     run('check', async () => {
       const out = await pilot.checkAgain();
+      if (out.announce === undefined) return;
       if (out.changed) {
         setNotice(null);
         say('focus');

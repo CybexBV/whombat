@@ -118,6 +118,8 @@ the combined installer with `--keep-guests`.
   shows what Home will do and until when, and asks once. Good night in the room's head shows which lights will go off
   and which already are, then reports per light: confirmed off, still waiting, already off, offline or not confirmed.
   Check again only reads; it never sends twice. Other rooms keep the usual page.
+- A reconnect clears open room questions, Good night results and notices from the previous session.
+  If a connection dropped after a press, check what the lights actually did before pressing again.
 - From Home 2.46 every room with a light Home sets opens that way. A switch, slider or Stop anywhere in the app that
   would replace someone else's choice (a resident's, the wall's) sends nothing: Home shows when that choice ends and
   what changes, and only Confirm sends it. The value says “Another choice stands: nothing was sent” until then. While

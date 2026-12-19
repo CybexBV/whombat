@@ -67,7 +67,7 @@ export function useRoomMemory(
   here: RoomPilotHere,
   room: string,
 ): { memory: RoomPilotMemory; room: RoomMemory } {
-  const memory = roomPilotMemory(here.connection ?? NO_MEMORY_OWNER);
+  const memory = roomPilotMemory(here.connection ?? NO_MEMORY_OWNER, here.app?.reviewSession?.());
   const subscribe = useCallback((listener: () => void) => memory.subscribe(listener), [memory]);
   const snapshot = useCallback(() => memory.room(room), [memory, room]);
   const current = useSyncExternalStore(subscribe, snapshot, snapshot);
@@ -180,15 +180,35 @@ function useTick(ms: number): number {
   return tick;
 }
 
+// An outcome without its words (no `notice`, no `announce`) was asked in a session that has changed since: the room
+// says nothing of it in this one.
 export type RoomReviewOutcome =
   | { ok: true; kind: RoomChoiceKind; review: Extract<TargetReview, { status: 'review' }> }
-  | { ok: false; notice: string };
+  | { ok: false; notice?: string };
 
-export type RoomChoiceOutcome = { ok: true; announce: string } | { ok: false; notice: string };
+export type RoomChoiceOutcome = { ok: true; announce: string } | { ok: false; notice?: string };
 
-export type RoomNightOutcome = { ok: true } | { ok: false; notice: string };
+export type RoomNightOutcome = { ok: true } | { ok: false; notice?: string };
 
-export type RoomCheckOutcome = { changed: boolean; announce: string };
+export type RoomCheckOutcome = { changed: boolean; announce?: string };
+
+/**
+ * The session the room is in now. `still` stays true while it lasts: what an action began in one session (its words,
+ * its review, Good night's press) is neither kept nor shown in the next, not even the same person's after a reconnect.
+ * Begun while no session was open, it lasts until one opens. `open` is false when the app has sessions and none is.
+ */
+function sessionNow(here: { readonly current: RoomPilotHere }): { open: boolean; still: () => boolean } {
+  const { app, connection } = here.current;
+  const session = app?.reviewSession?.() ?? null;
+  const open = session !== null || !app?.reviewSession;
+  const still = () => {
+    const now = here.current;
+    if (now.connection !== connection) return false;
+    if (session) return session();
+    return now.app === app && (open || !now.app?.reviewSession?.());
+  };
+  return { open, still };
+}
 
 function appendRead(memory: RoomMemory, request: string, read: RoomPressRead): RoomMemory {
   const press = memory.press;
@@ -313,32 +333,30 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
     async (light: RoomLightView, kind: RoomChoiceKind, on?: boolean): Promise<RoomReviewOutcome> => {
       const app = hereRef.current.app;
       const now = inputRef.current;
+      const { open, still } = sessionNow(hereRef);
+      const said = (notice: string): RoomReviewOutcome => (still() ? { ok: false, notice } : { ok: false });
       const request = roomChoiceRequest(light, kind, newControlRequest(), on);
       // Checked on time passed until now, not at the last render: the page is drawn again only every few seconds.
       if (!app || !now || !request || !roomChoiceFits({ ...now, localNow: elapsedNow() }, request)) {
         await readAgain().catch(() => {});
-        return { ok: false, notice: w.notice.stale };
+        return said(w.notice.stale);
       }
-      const session = app.reviewSession?.();
-      if (app.reviewSession && !session) return { ok: false, notice: w.notice.nothingSent };
-      const connection = hereRef.current.connection;
-      const still = () =>
-        hereRef.current.connection === connection && (session ? session() : hereRef.current.app === app);
+      if (!open) return said(w.notice.nothingSent);
       try {
         const answer = (await app.call('targets.review', request)) as TargetReview;
         if (answer.status === 'refused') {
           await readAgain().catch(() => {});
-          return { ok: false, notice: roomRefusalText(answer.problem, o.locale) };
+          return said(roomRefusalText(answer.problem, o.locale));
         }
         if (!still() || !sameTargetRequest(request, answer.request)) {
           await readAgain().catch(() => {});
-          return { ok: false, notice: w.notice.changed };
+          return said(w.notice.changed);
         }
         reviews.current.set(answer, { still });
         return { ok: true, kind, review: answer };
       } catch (e) {
         await readAgain().catch(() => {});
-        return { ok: false, notice: refusal(homeAppError(e), w) };
+        return said(refusal(homeAppError(e), w));
       }
     },
     [readAgain, w, o.locale],
@@ -366,13 +384,14 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
     ): Promise<RoomChoiceOutcome> => {
       const app = hereRef.current.app;
       const now = inputRef.current;
-      if (!app || !now) return { ok: false, notice: w.notice.nothingSent };
+      const said = (notice: string): RoomChoiceOutcome => (still() ? { ok: false, notice } : { ok: false });
+      if (!app || !now) return said(w.notice.nothingSent);
       // Home's time is its read's plus the time passed here since, whatever this phone's own clock did meanwhile.
       const homeNow = roomHomeNow(now.targets, elapsedNow());
       // An expired review is asked again, never sent.
       if (kind !== reviewed.request.choice.kind || !reviewTimeLeft(reviewed)) {
         await readAgain().catch(() => {});
-        return { ok: false, notice: w.notice.changed };
+        return said(w.notice.changed);
       }
       let answer: TargetChoiceResult;
       try {
@@ -385,12 +404,12 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
         await readAgain().catch(() => {});
         const error = homeAppError(e);
         // The answer was lost: Home may or may not have it. Read, say so, and never send it again by itself.
-        if (!error || error.code === 'unreachable') return { ok: false, notice: w.notice.lost };
-        return { ok: false, notice: refusal(error, w) };
+        if (!error || error.code === 'unreachable') return said(w.notice.lost);
+        return said(refusal(error, w));
       }
       if (answer.status === 'refused') {
         await readAgain().catch(() => {});
-        return { ok: false, notice: roomRefusalText(answer.problem, o.locale) };
+        return said(roomRefusalText(answer.problem, o.locale));
       }
       if (
         !still() ||
@@ -398,7 +417,7 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
         answer.request !== reviewed.request.request
       ) {
         await readAgain().catch(() => {});
-        return { ok: false, notice: w.notice.lost };
+        return said(w.notice.lost);
       }
       const choice = reviewed.request.choice;
       memory.update(room, (m) => ({
@@ -418,6 +437,7 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
         ],
       }));
       await readAgain().catch(() => {});
+      if (!still()) return { ok: false };
       const light = now.targets.pages.flatMap((p) => p.page.targets).find((t) => t.target === answer.target);
       const name = light?.name ?? '';
       const what =
@@ -448,7 +468,9 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
 
   const sendNight = useCallback(async (): Promise<RoomNightOutcome> => {
     const app = hereRef.current.app;
-    if (!app) return { ok: false, notice: w.notice.lostNight };
+    const { still } = sessionNow(hereRef);
+    const said = (notice: string): RoomNightOutcome => (still() ? { ok: false, notice } : { ok: false });
+    if (!app) return said(w.notice.lostNight);
     const request = newControlRequest();
     let output: LightsOffOutput;
     try {
@@ -456,9 +478,15 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
     } catch (e) {
       await readAgain().catch(() => {});
       const error = homeAppError(e);
-      if (error?.code === 'paused') return { ok: false, notice: w.notice.pausedNothing };
-      if (error?.code === 'not_allowed') return { ok: false, notice: w.notice.notAllowed };
-      return { ok: false, notice: w.notice.lostNight };
+      if (error?.code === 'paused') return said(w.notice.pausedNothing);
+      if (error?.code === 'not_allowed') return said(w.notice.notAllowed);
+      return said(w.notice.lostNight);
+    }
+    // Home took the press for the session that sent it. Answered after that one ended, it isn't this visit's press:
+    // the room reads what Home reports now instead, and nothing is sent again.
+    if (!still()) {
+      await readAgain().catch(() => {});
+      return { ok: false };
     }
     memory.update(room, (m) => ({ ...m, press: { request, at: output.at, output, reads: [] } }));
     try {
@@ -467,7 +495,7 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
       // The results are read again on Check again or when Home says they changed.
     }
     await readAgain().catch(() => {});
-    return { ok: true };
+    return still() ? { ok: true } : { ok: false };
   }, [memory, room, qc, readAgain, w]);
 
   const goodNight = useCallback((): Promise<RoomNightOutcome> => {
@@ -482,6 +510,7 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
   /** Reads the room (and this visit's results) again. Never sends anything. */
   const checkAgain = useCallback(async (): Promise<RoomCheckOutcome> => {
     const app = hereRef.current.app;
+    const { still } = sessionNow(hereRef);
     const before = JSON.stringify([
       qc.getQueryData<RoomTargets>(targetsKey(room))?.pages.map((p) => p.page.targets),
       memory.room(room).press?.reads.at(-1)?.results,
@@ -493,8 +522,12 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
       qc.getQueryData<RoomTargets>(targetsKey(room))?.pages.map((p) => p.page.targets),
       memory.room(room).press?.reads.at(-1)?.results,
     ]);
+    if (!still()) return { changed: false };
     return { changed: before !== after, announce: before !== after ? '' : w.notice.noNewReading };
   }, [qc, memory, room, readAgain, w]);
+
+  /** The session the room is in now: true while it lasts. */
+  const session = useCallback(() => sessionNow(hereRef).still, []);
 
   return {
     targets,
@@ -508,7 +541,29 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
     goodNight,
     checkAgain,
     retry: readAgain,
+    session,
   };
+}
+
+type RoomState<T> = { value: T; still: () => boolean } | null;
+
+/** Notices and sheets disappear on the first render after a reconnect, even for the same person. */
+export function useRoomSessionState<T extends string | object = string>(
+  pilot: Pick<ReturnType<typeof useRoomPilot>, 'session'>,
+): readonly [T | null, (next: T | null | ((shown: T | null) => T | null)) => void] {
+  const { session } = pilot;
+  const [item, setItem] = useState<RoomState<T>>(null);
+  const update = useCallback(
+    (next: T | null | ((shown: T | null) => T | null)) => {
+      const still = session();
+      setItem((prev) => {
+        const value = typeof next === 'function' ? next(prev?.still() ? prev.value : null) : next;
+        return value === null ? null : { value, still };
+      });
+    },
+    [session],
+  );
+  return [item?.still() ? item.value : null, update];
 }
 
 /**

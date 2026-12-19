@@ -31,20 +31,57 @@ function open(story: FakeRoomScenario | null, path = ROOM, as: 'owner' | 'member
   const refused: string[] = [];
   // Calls Home refuses to this person from now on, as when an owner takes their access away.
   const denied = new Set<string>();
+  // Calls Home answers at once, but whose answer reaches the page only when the test lets it.
+  const gates = new Map<string, { gate: Promise<void>; asked: () => void }>();
   const session = hub.app.session;
   const call = session.call.bind(session);
   session.call = ((name: string, input: unknown) => {
     calls.push(name);
-    if (denied.has(name)) return Promise.reject(new HomeBoxV2Error({ code: 'not_allowed', need: 'member' }));
-    return call(name as never, input as never).catch((e: unknown) => {
-      const code = (e as { error?: { code?: string } }).error?.code;
-      if (code === 'not_allowed' || code === 'only_owner') refused.push(name);
-      throw e;
-    });
+    const answer: Promise<unknown> = denied.has(name)
+      ? Promise.reject(new HomeBoxV2Error({ code: 'not_allowed', need: 'member' }))
+      : call(name as never, input as never).catch((e: unknown) => {
+          const code = (e as { error?: { code?: string } }).error?.code;
+          if (code === 'not_allowed' || code === 'only_owner') refused.push(name);
+          throw e;
+        });
+    const held = gates.get(name);
+    if (!held) return answer;
+    gates.delete(name);
+    held.asked();
+    const settled = answer.then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+    return held.gate
+      .then(() => settled)
+      .then((out) => ('error' in out ? Promise.reject(out.error) : out.value));
   }) as typeof session.call;
+  const hold = (name: string) => {
+    let release = () => {};
+    let reached = () => {};
+    const asked = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    gates.set(name, { gate, asked: reached });
+    return { asked, release: () => act(async () => release()) };
+  };
+  // The same person reconnects in a new sealed session, as after the network drops for a moment.
+  const connection = hub.app.connection;
+  const first = connection.session.bind(connection);
+  let replaced: typeof session | null = null;
+  connection.session = () => (first() ? (replaced ?? first()) : null);
+  const reconnect = () =>
+    act(async () => {
+      replaced = { ...session };
+      hub.app.setReachable(false);
+      hub.app.setReachable(true);
+    });
   const app = renderApp(path, services);
   const sent = () => calls.filter((c) => c === 'targets.choose' || c === 'lights.off');
-  return { ...app, hub, calls, refused, sent, denied };
+  return { ...app, hub, calls, refused, sent, denied, hold, reconnect };
 }
 
 const title = () => screen.findByRole('heading', { level: 1, name: 'Living room' });
@@ -290,6 +327,72 @@ describe('the room-first page', () => {
     await act(async () => {});
     expect(screen.queryByRole('navigation', { name: 'Living room' })).toBeNull();
     expect(document.querySelector('[data-hero]')).toBeNull();
+  });
+
+  it('drops the last session’s notice once the same person reconnects, and keeps the room', async () => {
+    const user = userEvent.setup();
+    const { denied, reconnect, sent } = open('wall');
+    await title();
+    denied.add('targets.review');
+    const right = await waitFor(() => {
+      const found = document.querySelector('[data-hero]') as HTMLElement | null;
+      if (!found?.textContent?.includes('Reading lamp')) throw new Error('no Right now yet');
+      return found;
+    });
+    await user.click(within(right).getByRole('button', { name: `${w.act.turnOff} · Reading lamp` }));
+    await waitFor(() => expect(screen.getAllByText(w.notice.notAllowed).length).toBeGreaterThan(0));
+    await reconnect();
+    await waitFor(() => expect(screen.queryAllByText(w.notice.notAllowed)).toEqual([]));
+    expect(screen.getByRole('switch', { name: 'Reading lamp' })).toBeTruthy();
+    expect(sent()).toEqual([]);
+  });
+
+  it('shows nothing in the next session of a review the last one asked', async () => {
+    const user = userEvent.setup();
+    const { hold, reconnect, sent } = open('wall');
+    await title();
+    const turnOff = () =>
+      within(document.querySelector('[data-hero]') as HTMLElement).getByRole('button', {
+        name: `${w.act.turnOff} · Reading lamp`,
+      });
+    await waitFor(turnOff);
+    const answer = hold('targets.review');
+    await user.click(turnOff());
+    await answer.asked;
+    await reconnect();
+    await answer.release();
+    await waitFor(() => expect(turnOff().hasAttribute('disabled')).toBe(false));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryAllByText(w.notice.changed)).toEqual([]);
+    expect(sent()).toEqual([]);
+  });
+
+  it('closes a Good night preview as soon as the session changes, with no press', async () => {
+    const { reconnect, sent } = open('ready');
+    await title();
+    await userEvent.setup().click(await screen.findByRole('button', { name: w.night.title }));
+    await screen.findByRole('dialog');
+    await reconnect();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent()).toEqual([]);
+  });
+
+  it('shows no Good night in the next session for a press the last one sent, and never presses again', async () => {
+    const user = userEvent.setup();
+    const { hold, reconnect, sent } = open('ready');
+    await title();
+    await user.click(await screen.findByRole('button', { name: w.night.title }));
+    const preview = await screen.findByRole('dialog');
+    const answer = hold('lights.off');
+    await user.click(within(preview).getByRole('button', { name: w.night.start }));
+    await answer.asked;
+    await reconnect();
+    await answer.release();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryAllByText(w.notice.lostNight)).toEqual([]);
+    // Not this session's press: Good night offers its preview again.
+    expect(screen.getByRole('button', { name: w.night.title })).toBeTruthy();
+    expect(sent()).toEqual(['lights.off']);
   });
 
   it('keeps a long light name readable', async () => {
