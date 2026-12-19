@@ -6,7 +6,7 @@ import { DustyCard } from './DustyCard';
 const picture = (c: HTMLElement) => c.querySelector('img') as HTMLImageElement;
 
 describe('DustyCard', () => {
-  it('draws a server’s card, decorative, with its 2× and 3× files', () => {
+  it('draws a server’s card, decorative, with its 2× file', () => {
     const { container } = render(<DustyCard card={serverCard({ platform: 'unraid' })} />);
     const card = container.querySelector('[data-dusty-card]') as HTMLElement;
     expect(card.dataset.dustyCard).toBe('nas');
@@ -14,7 +14,7 @@ describe('DustyCard', () => {
     const img = picture(container);
     expect(img.getAttribute('alt')).toBe('');
     expect(img.getAttribute('src')).toMatch(/nas@2x\.webp$/);
-    expect(img.getAttribute('srcset')).toMatch(/nas@2x\.webp 2x, .*nas@3x\.webp 3x$/);
+    expect(img.getAttribute('srcset')).toMatch(/nas@2x\.webp 2x$/);
     expect(container.querySelector('[data-mark]')).toBeNull();
   });
 

@@ -193,8 +193,7 @@ const ADOPT_LIST_READ_MAX = 1_000;
 const DESK_VOICE_SAMPLE_JSON_MAX_BYTES = Math.ceil(DESK_VOICE_SAMPLE_WAV_MAX_BYTES / 3) * 4 + 1024;
 const SCREEN_IMAGE_JSON_MAX_BYTES = 4_500_000 + 1024;
 
-export const sessionOps = {
-  ...bootSessionOps,
+export const sessionOps = Object.assign(bootSessionOps, {
   /** “Ask before updating” on or off (Whombat ask-before-updating.md): the setting the box's manager now keeps. */
   applianceUpdateAsk: (s: ApplianceSession, askFirst: boolean, o?: CallOptions) =>
     run(s, 'appliance.update.ask', ApplianceUpdateAskInput.parse({ askFirst }), ApplianceUpdateAskOutput, o),
@@ -768,7 +767,7 @@ export const sessionOps = {
       REMOTE_HELP_LIMITS.transcriptBytesPerVisit,
       o,
     ),
-};
+});
 
 export type DiagnosticBundleSummary = z.output<typeof DiagnosticsCreateOutput>;
 export type LicenceView = NonNullable<z.output<typeof LicenceStatusOutput>['licence']>;
