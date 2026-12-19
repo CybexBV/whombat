@@ -20,6 +20,8 @@
  *   plus on the device's page sends nothing and the same sheet opens with the setting and the exact choice, no ends and
  *   no time. Confirm shows Change, and a screen reader hears the device, the setting and the choice with it. Cancel
  *   sends nothing and says so under the value; Change sends it once and the thermostat reports the new set point.
+ * - Away from Home's start (the Kitchen wall dashboard at `dashboards/<id>`): the Ceiling's switch opens the same review
+ *   once. Cancel and Escape send nothing and give focus back to the switch; Turn off sends it once.
  *
  * The review sheet is compared with the room design's review (docs/design-handoff/home-room/index.html,
  * `screen=review`), whose Turn off is the same button, and the clock notice with the design's owner-pause notice
@@ -34,7 +36,8 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { homeBlindText, homeBoxWords } from '@whombat/client/home-box';
-import { homeRoomWords } from '@whombat/client/home-box-app';
+import { homeDashboardWords, homeRoomWords } from '@whombat/client/home-box-app';
+import { FAKE_DASHBOARD_IDS } from '@whombat/client/home-box-app/fake';
 import { REPO_ROOT } from '@whombat/visual-tools';
 import { expect, settle, THEMES, type Theme, test } from './support/harness';
 
@@ -47,6 +50,8 @@ const BOX = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
 const KITCHEN = `/homebox/${BOX}/rooms/kitchen`;
 const THERMOSTAT = `/homebox/${BOX}/devices/kitchen-thermostat`;
 const LIVING_ROOM = `/homebox/${BOX}/rooms/living-room`;
+/** The made-up Home box's shared Kitchen wall dashboard (`FAKE_DASHBOARD_IDS.kitchenWall`), nobody's start. */
+const KITCHEN_WALL = `/homebox/${BOX}/dashboards/${FAKE_DASHBOARD_IDS.kitchenWall}`;
 // The room design's evening, Europe/Amsterdam: the other choice ends at 22:15, Home proposes 22:31.
 const NOW = new Date('2026-12-12T21:01:30Z');
 const OTHER_END = '22:15';
@@ -725,6 +730,116 @@ for (const theme of THEMES) {
     expect(await clipped(page, '[data-home-set-it-here]'), 'Set it here after Change').toEqual([]);
     await shot(page, testInfo, `ask-setpoint-confirmed-${at}`, true);
   });
+}
+
+type Sent = 'control' | 'targets.review' | 'targets.choose';
+const SENT_KEY = '__homeHeldSent';
+
+/** From now on, notes each control the app sends and each review it asks for or confirms, in order. */
+async function noteSends(page: Page) {
+  await page.evaluate((key) => {
+    type Call = (name: string, input: unknown) => Promise<unknown>;
+    const hub = window.__WHOMBAT__?.services.homeBoxes as unknown as { app: { session: { call: Call } } };
+    const session = hub.app.session;
+    const real: Call = session.call.bind(session);
+    const sent: string[] = [];
+    (window as unknown as Record<string, string[]>)[key] = sent;
+    session.call = (name, input) => {
+      if (name === 'control' || name === 'targets.review' || name === 'targets.choose') sent.push(name);
+      return real(name, input);
+    };
+  }, SENT_KEY);
+}
+
+const sends = (page: Page): Promise<Sent[]> =>
+  page.evaluate((key) => (window as unknown as Record<string, Sent[]>)[key] ?? [], SENT_KEY);
+
+test('a dashboard away from Home’s start asks for the exact thermostat setting', async ({ page }, info) => {
+  await openHome(
+    page,
+    `/homebox/${BOX}/dashboards/${FAKE_DASHBOARD_IDS.family}?page=kitchen`,
+    'light',
+    390,
+    ASK,
+  );
+  const raise = page.getByRole('button', { name: homeDashboardWords('en').room.setHigher, exact: true });
+  const reading = page.getByRole('group').filter({ has: raise }).locator('[aria-live]');
+  await expect(reading).toHaveText(/21\.5\s*°C/);
+  await noteSends(page);
+  await raise.click();
+  const choice = '22.0 °C';
+  const review = await expectAsk(page, choice, 390);
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  expect(await sends(page)).toEqual(['control']);
+  await shot(page, info, 'dashboard-ask-review-390-light');
+  await review.getByRole('button', { name: askLabel(choice), exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(reading).toHaveText(/22\.0\s*°C/);
+  expect(await sends(page)).toEqual(['control', 'control']);
+});
+
+for (const theme of THEMES) {
+  for (const width of [1440, 390]) {
+    const at = `${width}-${theme}`;
+
+    test(`a dashboard away from Home’s start opens Home’s review once; Cancel and Escape keep the light, Turn off sends it once (${at})`, async ({
+      page,
+    }, testInfo) => {
+      await openHome(page, KITCHEN_WALL, theme, width, HELD);
+      // The Ceiling's row; the modal hides it from the accessibility tree while the review shows.
+      const row = page.locator('[data-dash-light]').filter({ has: page.locator('[aria-label^="Ceiling"]') });
+      const sw = row.locator('[role="switch"]');
+      await sw.waitFor();
+      await settle(page);
+      await noteSends(page);
+      await expect(sw).toHaveAttribute('aria-checked', 'true');
+      const review = {
+        title: `${w.act.turnOff} · Ceiling`,
+        action: w.act.turnOff,
+        ends: [OTHER_END, PROPOSED_END] as const,
+        hint: PROPOSED_END,
+        mark: 'power' as const,
+      };
+      const asked: Sent[] = ['control', 'targets.review'];
+
+      await sw.click();
+      let dialog = await expectReview(page, review, width);
+      await expect(page.getByRole('dialog'), 'one review').toHaveCount(1);
+      await expect(sw).toHaveAttribute('aria-checked', 'true');
+      expect(await sends(page)).toEqual(asked);
+      await shot(page, testInfo, `dashboard-held-light-review-${at}`);
+
+      // Cancel sends nothing: the light stays on and focus is back on its switch.
+      await dialog.getByRole('button', { name: w.act.cancel, exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(sw).toHaveAttribute('aria-checked', 'true');
+      await expect(sw).toBeFocused();
+      expect(await sends(page)).toEqual(asked);
+      await settle(page);
+      await shot(page, testInfo, `dashboard-held-light-cancelled-${at}`, true);
+
+      // Asked again, Escape leaves it as Cancel does.
+      await sw.click();
+      await expectReview(page, review, width);
+      await expect(page.getByRole('dialog'), 'one review').toHaveCount(1);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(sw).toBeFocused();
+      await expect(sw).toHaveAttribute('aria-checked', 'true');
+      expect(await sends(page)).toEqual([...asked, ...asked]);
+
+      // Asked a third time, Turn off sends it once and the switch follows the light.
+      await sw.click();
+      dialog = await expectReview(page, review, width);
+      await expect(page.getByRole('dialog'), 'one review').toHaveCount(1);
+      await dialog.getByRole('button', { name: w.act.turnOff, exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(sw).toHaveAttribute('aria-checked', 'false', { timeout: 10_000 });
+      expect(await sends(page)).toEqual([...asked, ...asked, ...asked, 'targets.choose']);
+      await settle(page);
+      await shot(page, testInfo, `dashboard-held-light-confirmed-${at}`, true);
+    });
+  }
 }
 
 /** What in the open review reaches past the screen's right side. */

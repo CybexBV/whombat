@@ -350,7 +350,9 @@ From Home API 2.46 ([contract](../contracts/home-targets.md#native-control-246))
 and `targets` has no policy: a room with a light Home sets opens room-first, every other room keeps its page. Room rows and Set it here use
 `useHomeControl`. Dashboard and favourite taps use the same review and notice stores. When Home answers
 `held`, nothing was sent. The value says so and `heldReviewReact.ts` asks Home to review the same change
-once and shows it (web `homeControls.tsx`, phone `screens/homeBox/HeldReviewSheet.tsx`, mounted once per Home box).
+once and shows it. On the web, `HomeHeldReviewHost` in `homeControls.tsx` shows one review for the current
+page. A separately opened dashboard provides its own host and nested controls use the one above them.
+On the phone, `screens/homeBox/HeldReviewSheet.tsx` is mounted once per Home box.
 Only Confirm sends `targets.choose`. For an Ask me connector setting outside the direct target actions,
 `confirm_control` provides the setting, its value, a single-use review and the new request ID. The same sheet
 shows the exact setting. Confirm sends `control` with that review. It grants no override. The app counts elapsed

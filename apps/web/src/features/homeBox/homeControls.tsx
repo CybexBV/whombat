@@ -99,7 +99,6 @@ export function HomeControlsProvider({
   const homeBox = useHomeApi();
   const refusals = useHomeControlRefusals();
   const act = useHomeControl(homeBox, me);
-  const reviewAbove = useContext(ReviewAbove);
   const switching = box.mode === 'switching';
   const paused = pause?.paused === true;
   const reachable = box.link.state === 'connected';
@@ -109,11 +108,29 @@ export function HomeControlsProvider({
   );
   return (
     <ControlsContext.Provider value={value}>
-      <ReviewAbove.Provider value={true}>
-        {children}
-        {reviewAbove ? null : <HeldReview o={o} />}
-      </ReviewAbove.Provider>
+      <HomeHeldReviewHost o={o}>{children}</HomeHeldReviewHost>
     </ControlsContext.Provider>
+  );
+}
+
+/**
+ * Where Home's review of a held control shows for the page inside it, unless a host above already shows it: a page
+ * whose own controls aren't Home's (a dashboard away from Home's start) still opens Home's review where it was tapped.
+ */
+export function HomeHeldReviewHost({
+  o,
+  children,
+}: {
+  /** The home's language and time zone, for the review; the page's language without. */
+  o?: HomeViewOptions | undefined;
+  children: ReactNode;
+}) {
+  const reviewAbove = useContext(ReviewAbove);
+  return (
+    <ReviewAbove.Provider value={true}>
+      {children}
+      {reviewAbove ? null : <HeldReview o={o} />}
+    </ReviewAbove.Provider>
   );
 }
 
