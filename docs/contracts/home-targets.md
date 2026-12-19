@@ -102,7 +102,8 @@ lights, blinds, plugs, heating and the rest. `HOME_NATIVE_CONTROL_MINOR` is 46.
   `nextRequest` as its request and `review` as its `connectorReview`. The review lasts at most
   30 seconds. A new press, lost reply or changed session never sends it automatically. The
   engine checks the person, setting, permission and binding again. This approval never lets
-  someone replace another person's hold. Screens get no review. Below 2.46 the error reads
+  someone replace another person's hold. If a hold already blocks that setting, Home answers
+  `not_controllable` with `why: held` and offers no review. Screens get no review. Below 2.46 either refusal reads
   as `unsupported_version` and the input cannot carry a connector review.
 - Other values without a target, groups and scenes work as before. Their steps leave a held target
   alone; `lights.results` says `held` with no command ID. A Whombat's screens get `held` too,

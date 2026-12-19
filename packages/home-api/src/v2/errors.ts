@@ -242,7 +242,8 @@ export const HomeError = z.discriminatedUnion('code', [
   z.object({
     code: z.literal('not_controllable'),
     value: ValueId,
-    why: z.enum(['read_only', 'not_on_this_screen', 'unlock_first']),
+    // From Home API 2.46 a setting that cannot displace an existing choice has no review.
+    why: z.enum(['read_only', 'not_on_this_screen', 'unlock_first', 'held']),
     operation: OperationRefusal.optional(),
   }),
   /** It was sent at `sentAt` and the device didn't report it back in time; a live message may still confirm it. */

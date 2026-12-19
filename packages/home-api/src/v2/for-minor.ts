@@ -1198,10 +1198,15 @@ export function dashboardSaveRefusalForMinor(
  * older ones (`rule_not_editable` from `rules.draft`, `check_needed` from `rules.switch`): an older asker hears those as
  * `unsupported_version`, the Home box's own version, so its app says to update and changes nothing. Below 2.28 an error
  * has no `operation`: the same error without why. Below 2.32 its `operation` names 2.32's option problems as
- * `unknown_option`. Below 2.46 `held` and `confirm_control` both read as `unsupported_version`.
+ * `unknown_option`. Below 2.46 held controls, blocked settings and connector reviews read as `unsupported_version`.
  */
 export function errorForMinor(error: HomeError, minor: number, homeBox: HomeApiVersion): HomeError {
-  if ((error.code === 'held' || error.code === 'confirm_control') && minor < HOME_NATIVE_CONTROL_MINOR)
+  if (
+    minor < HOME_NATIVE_CONTROL_MINOR &&
+    (error.code === 'held' ||
+      error.code === 'confirm_control' ||
+      (error.code === 'not_controllable' && error.why === 'held'))
+  )
     return { code: 'unsupported_version', homeBox, whoMustUpdate: 'whombat' };
   const before232 = minor < HOME_LIGHTING_MINOR ? lightingErrorBefore232(error) : error;
   const fitted = minor < HOME_OPERATION_REVIEWS_MINOR ? withoutOperation(before232) : before232;

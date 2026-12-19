@@ -82,6 +82,18 @@ describe('Home API 2.46: native control', () => {
     );
   });
 
+  it('carries a blocked setting without offering an override, and asks earlier apps to update', () => {
+    const error = HomeError.parse({ code: 'not_controllable', why: 'held', value: 'lamp.colour-temp' });
+    expect(HomeBoxCallOutput.parse({ ok: false, api: HOME_API, error })).toMatchObject({ error });
+    expect(errorForMinor(error, 46, HOME_API)).toEqual(error);
+    for (const minor of [13, 45])
+      expect(errorForMinor(error, minor, HOME_API)).toEqual({
+        code: 'unsupported_version',
+        homeBox: HOME_API,
+        whoMustUpdate: 'whombat',
+      });
+  });
+
   it('tells an older asker unsupported_version for held, so its app changes nothing', () => {
     const held = HomeError.parse(fixtures.held);
     expect(errorForMinor(held, HOME_NATIVE_CONTROL_MINOR, HOME_API)).toEqual(held);

@@ -131,7 +131,8 @@ export const HomeErrorShape = z.discriminatedUnion('code', [
   z.object({
     code: z.literal('not_controllable'),
     value: HomeValueId,
-    why: z.enum(['read_only', 'not_on_this_screen', 'unlock_first']),
+    // From Home API 2.46 a setting that cannot displace an existing choice has no review.
+    why: z.enum(['read_only', 'not_on_this_screen', 'unlock_first', 'held']),
   }),
   z.object({
     code: z.literal('not_confirmed'),
