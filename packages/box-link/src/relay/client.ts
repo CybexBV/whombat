@@ -24,7 +24,6 @@
  * the address and page origin the relay saw. When the box stops taking them, none joins from then on, and those joined
  * end a moment later (`OPEN_STREAMS_END_AFTER_MS`), so the answer to the change that withdrew them still goes out.
  */
-import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from 'node:dns';
 import { Agent as HttpsAgent } from 'node:https';
 import { isIP } from 'node:net';
 import type { RuntimeTicketResponse } from '@whombat/control-contracts/local';
@@ -52,8 +51,11 @@ import { nodeWebSocketByteStream } from '@whombat/secure-channel/node';
 import WebSocket from 'ws';
 import { Outage } from '../outage';
 import { type BoxLinkLogger, isManagerUnreachableError } from '../types';
+import { createRelayDnsCache } from './dns';
 import { endAfterGrace, type GraceEnd } from './follow';
-import { RelayDuplex } from './stream';
+import { bindStreamRelease, RelayDuplex } from './stream';
+
+export { createRelayDnsCache } from './dns';
 
 export type RelayStatus = 'stopped' | 'connecting' | 'connected' | 'backoff';
 
@@ -279,54 +281,6 @@ export function relayUnreachable(err: unknown): boolean {
 export function backoffDelay(attempt: number, base: number, max: number, random: () => number): number {
   const ceiling = Math.min(max, base * 2 ** Math.min(attempt, 30));
   return Math.floor(random() * ceiling);
-}
-
-/** Short-lived DNS cache for outbound relay dials so repeated data opens don't block on DNS lookup each time. */
-export function createRelayDnsCache(ttlMs = 60_000, resolve: typeof dnsLookup = dnsLookup) {
-  type Entry =
-    | { all: true; at: number; addresses: LookupAddress[] }
-    | { all: false; at: number; address: string; family: number };
-  const cache = new Map<string, Entry>();
-  const lookup = (
-    hostname: string,
-    options: LookupOptions,
-    callback: (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void,
-  ): void => {
-    if (isIP(hostname) !== 0) {
-      resolve(hostname, options, callback as never);
-      return;
-    }
-    const all = options.all === true;
-    const key = `${hostname}|${options.family ?? 0}|${options.hints ?? 0}|${all ? 1 : 0}`;
-    const hit = cache.get(key);
-    const now = Date.now();
-    if (hit && now - hit.at < ttlMs) {
-      queueMicrotask(() => {
-        if (hit.all) callback(null, hit.addresses);
-        else callback(null, hit.address, hit.family);
-      });
-      return;
-    }
-    resolve(hostname, options, ((err: NodeJS.ErrnoException | null, addr: unknown, family?: number) => {
-      if (!err) {
-        if (cache.size >= 32) cache.clear();
-        if (all && Array.isArray(addr)) cache.set(key, { all: true, at: Date.now(), addresses: addr });
-        else if (!all && typeof addr === 'string' && typeof family === 'number')
-          cache.set(key, { all: false, at: Date.now(), address: addr, family });
-      }
-      callback(err, addr as string | LookupAddress[], family);
-    }) as never);
-  };
-  return {
-    lookup,
-    invalidate(hostname: string): void {
-      const prefix = `${hostname}|`;
-      for (const k of cache.keys()) if (k.startsWith(prefix)) cache.delete(k);
-    },
-    clear(): void {
-      cache.clear();
-    },
-  };
 }
 
 export class RelayClient {
@@ -757,6 +711,20 @@ export class RelayClient {
     return { ok: true, door, src, pid, release, generation: this.openGeneration };
   }
 
+  /** Hands a joined door stream (`web` or `acme`) to the door, releasing its slot on socket/stream close or throw. */
+  private handDoor(ws: WebSocket, door: DoorJoin, cls: RelayDoorClass): void {
+    this.stats.doorStreams += 1;
+    const stream = new RelayDuplex(ws, { remote: door.src, local: 'door' });
+    const releaseOnce = bindStreamRelease(ws, door.release, stream);
+    try {
+      door.door.onStream(stream, cls, door.src);
+    } catch (err) {
+      stream.destroy();
+      releaseOnce();
+      throw err;
+    }
+  }
+
   /**
    * Hands a joined open stream to the door: the data connection's bytes as an app session's, its slot back when it
    * closes.
@@ -764,22 +732,27 @@ export class RelayClient {
   private handOpen(ws: WebSocket, join: OpenJoin, cls: RelayClass): void {
     this.stats.openStreams += 1;
     this.openSockets.add(ws);
-    ws.once('close', () => {
+    const releaseOnce = bindStreamRelease(ws, () => {
       this.openSockets.delete(ws);
       join.release();
     });
-    const stream = nodeWebSocketByteStream(ws as never);
-    join.door.onOpenStream?.(stream, {
-      class: cls,
-      src: join.src,
-      origin: join.origin,
-      refuse: (why) =>
-        ws.close(why === 'origin' ? RELAY_CLOSE.forbidden : RELAY_CLOSE.rateLimited, `refused: ${why}`),
-      onClose: (fn) => {
-        if (ws.readyState === WebSocket.CLOSED) fn();
-        else ws.once('close', fn);
-      },
-    });
+    try {
+      const stream = nodeWebSocketByteStream(ws as never);
+      join.door.onOpenStream?.(stream, {
+        class: cls,
+        src: join.src,
+        origin: join.origin,
+        refuse: (why) =>
+          ws.close(why === 'origin' ? RELAY_CLOSE.forbidden : RELAY_CLOSE.rateLimited, `refused: ${why}`),
+        onClose: (fn) => {
+          if (ws.readyState === WebSocket.CLOSED) fn();
+          else ws.once('close', fn);
+        },
+      });
+    } catch (err) {
+      releaseOnce();
+      throw err;
+    }
   }
 
   /**
@@ -1018,7 +991,9 @@ export class RelayClient {
           const door = this.options.door;
           const src = msg.src;
           const release =
-            door && this.declared.includes(msg.class) && src && isIP(src) ? door.admit(msg.class, src) : null;
+            door && (this.declaredOn.get(ws) ?? []).includes(msg.class) && src && isIP(src)
+              ? door.admit(msg.class, src)
+              : null;
           if (!door || !src || !release) {
             this.stats.doorRefused += 1;
             this.refuse(ws, msg.session);
@@ -1236,12 +1211,8 @@ export class RelayClient {
           }
           try {
             if (open && (cls === 'interactive' || cls === 'bulk')) this.handOpen(ws, open, cls);
-            else if (door && (cls === 'web' || cls === 'acme')) {
-              this.stats.doorStreams += 1;
-              const stream = new RelayDuplex(ws, { remote: door.src, local: 'door' });
-              stream.once('close', door.release);
-              door.door.onStream(stream, cls, door.src);
-            } else this.options.onStream(nodeWebSocketByteStream(ws as never));
+            else if (door && (cls === 'web' || cls === 'acme')) this.handDoor(ws, door, cls);
+            else this.options.onStream(nodeWebSocketByteStream(ws as never));
           } catch (err) {
             this.stats.dataFailures += 1;
             this.options.log.warn({ err: String(err) }, 'relay data connection failed');
@@ -1434,16 +1405,15 @@ export class RelayClient {
           const door = this.options.door;
           const src = msg.src;
           const release =
-            door && this.declared.includes(cls) && src && isIP(src) ? door.admit(cls, src) : null;
+            door && (this.declaredOn.get(ownerControl) ?? []).includes(cls) && src && isIP(src)
+              ? door.admit(cls, src)
+              : null;
           if (!door || !src || !release) {
             this.stats.doorRefused += 1;
             ws.close(RELAY_CLOSE.rateLimited, 'refused');
             return;
           }
-          this.stats.doorStreams += 1;
-          const stream = new RelayDuplex(ws, { remote: src, local: 'door' });
-          stream.once('close', release);
-          door.onStream(stream, cls, src);
+          this.handDoor(ws, { src, release, door }, cls);
         } else {
           if (!this.options.accept()) {
             this.stats.refused += 1;

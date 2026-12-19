@@ -114,6 +114,10 @@ class MiniRelay {
     this.sockets.get(this.controls.at(-1) as WebSocket)?.pause();
   }
 
+  stallSocket(ws: WebSocket): void {
+    this.sockets.get(ws)?.pause();
+  }
+
   async close(): Promise<void> {
     for (const ws of this.wss.clients) ws.terminate();
     await new Promise<void>((resolve) => this.wss.close(() => resolve()));
@@ -511,5 +515,156 @@ describe('RelayClient', () => {
     // Stopping closes all remaining parked standby sockets.
     client.stop();
     await waitFor(() => relay.standbySockets.every((s) => s.readyState === WebSocket.CLOSED));
+  });
+
+  it('checks per-connection declared classes for web/acme incoming and standby assignments', async () => {
+    const relay = new MiniRelay();
+    relay.standbyMax = 1;
+    const url = await relay.listen();
+    cleanups.push(() => relay.close());
+
+    let accepted: ('web' | 'acme')[] = [];
+    const doorSrcs: string[] = [];
+    const manager = {
+      ticket: async (): Promise<AdmissionTicket> => ({
+        ticket: fakeJwt({ seq: 1 }),
+        relayUrl: url,
+        worker: 'w1',
+        expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      }),
+    };
+    const client = new RelayClient({
+      manager,
+      log: silentBoxLinkLogger,
+      accept: () => true,
+      onStream: () => {},
+      door: {
+        accepts: () => accepted,
+        admit: () => () => {},
+        onStream: (stream, _cls, src) => {
+          doorSrcs.push(src);
+          stream.destroy();
+        },
+      },
+      random: () => 0,
+      backoff: { baseMs: 10, maxMs: 20 },
+      ticketWarmAheadMs: 0,
+    });
+    cleanups.push(() => client.stop());
+    client.start();
+
+    await waitFor(() => relay.controls.length === 1 && relay.standbySockets.length === 1);
+    const oldControl = relay.controls[0] as WebSocket;
+    const oldStandby = relay.standbySockets[0] as WebSocket;
+    expect(relay.helloOf(oldControl)?.accepts).toBeUndefined();
+
+    // Pause reads on the old sockets so their close handshakes stay open while a new control connection declares 'web'.
+    relay.stallSocket(oldControl);
+    relay.stallSocket(oldStandby);
+    accepted = ['web'];
+    oldControl.send(JSON.stringify({ t: 'drain', retryAfterMs: 0 }));
+
+    await waitFor(
+      () =>
+        relay.controls.length === 2 && relay.helloOf(relay.controls[1] as WebSocket)?.accepts !== undefined,
+    );
+    expect(relay.helloOf(relay.controls[1] as WebSocket)?.accepts).toEqual(['web']);
+
+    // Stale incoming on the old control connection that never declared 'web' MUST be refused.
+    oldControl.send(
+      JSON.stringify({ t: 'incoming', session: 'sess-oldctl01', class: 'web', src: '203.0.113.10' }),
+    );
+    await waitFor(() => client.stats.doorRefused >= 1);
+
+    // Stale standby parked under the old control connection MUST also be refused for 'web'.
+    oldStandby.send(
+      JSON.stringify({ t: 'ready', session: 'sess-oldstb01', class: 'web', src: '203.0.113.11' }),
+    );
+    await waitFor(() => client.stats.doorRefused >= 2);
+
+    await new Promise((r) => setTimeout(r, 50));
+    expect(doorSrcs).toEqual([]);
+    expect(relay.dataHellos).not.toContain('sess-oldctl01');
+  });
+
+  it('releases door slots on early socket close without stream drain and synchronous door.onStream throws', async () => {
+    const relay = new MiniRelay();
+    relay.standbyMax = 2;
+    const url = await relay.listen();
+    cleanups.push(() => relay.close());
+
+    let inFlight = 0;
+    let mode: 'ignore' | 'throw' = 'ignore';
+    let seen = 0;
+    const manager = {
+      ticket: async (): Promise<AdmissionTicket> => ({
+        ticket: fakeJwt({ seq: 1 }),
+        relayUrl: url,
+        worker: 'w1',
+        expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      }),
+    };
+    const client = new RelayClient({
+      manager,
+      log: silentBoxLinkLogger,
+      accept: () => true,
+      onStream: () => {},
+      door: {
+        accepts: () => ['web'],
+        admit: () => {
+          inFlight += 1;
+          let released = false;
+          return () => {
+            if (!released) {
+              released = true;
+              inFlight -= 1;
+            }
+          };
+        },
+        onStream: (_stream) => {
+          seen += 1;
+          if (mode === 'throw') throw new Error('door handler failed');
+          // Deliberately leave _stream unread and undestroyed to simulate an early close before consumption.
+        },
+      },
+      ticketWarmAheadMs: 0,
+    });
+    cleanups.push(() => client.stop());
+    client.start();
+    await waitFor(() => client.status === 'connected' && relay.standbySockets.length === 2);
+
+    // 1. openData: ws closes before stream is read or destroyed.
+    mode = 'ignore';
+    relay.controls
+      .at(-1)
+      ?.send(JSON.stringify({ t: 'incoming', session: 'sess-leak-001', class: 'web', src: '203.0.113.21' }));
+    await waitFor(() => seen === 1);
+    expect(inFlight).toBe(1);
+    relay.dataOf('sess-leak-001')?.close();
+    await waitFor(() => inFlight === 0);
+
+    // 2. openData: door.onStream throws synchronously.
+    mode = 'throw';
+    relay.controls
+      .at(-1)
+      ?.send(JSON.stringify({ t: 'incoming', session: 'sess-leak-002', class: 'web', src: '203.0.113.22' }));
+    await waitFor(() => seen === 2 && client.stats.dataFailures >= 1);
+    await waitFor(() => inFlight === 0);
+
+    // 3. openStandby: ws closes before stream is read or destroyed.
+    mode = 'ignore';
+    const stby1 = relay.standbySockets[0] as WebSocket;
+    stby1.send(JSON.stringify({ t: 'ready', session: 'sess-leak-003', class: 'web', src: '203.0.113.23' }));
+    await waitFor(() => seen === 3);
+    expect(inFlight).toBe(1);
+    stby1.close();
+    await waitFor(() => inFlight === 0);
+
+    // 4. openStandby: door.onStream throws synchronously.
+    mode = 'throw';
+    const stby2 = relay.standbySockets[1] as WebSocket;
+    stby2.send(JSON.stringify({ t: 'ready', session: 'sess-leak-004', class: 'web', src: '203.0.113.24' }));
+    await waitFor(() => seen === 4 && client.stats.dataFailures >= 2);
+    await waitFor(() => inFlight === 0);
   });
 });
