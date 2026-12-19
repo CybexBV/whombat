@@ -151,4 +151,19 @@ test('reads at 320px with text at 200 %: nothing scrolls sideways, every control
   expect(await smallTargets(page.locator('[data-hero]'), 44)).toEqual([]);
   expect(await smallTargets(page.locator('[data-room-lights]'), 44)).toEqual([]);
   await shot(page, testInfo, 'quiet-room-320-large-text', true);
+  // The room scrolls inside the page. Check each action is reachable even when the heading fills the first screen.
+  const hero = page.locator('[data-hero]');
+  for (const name of [
+    named(w.act.turnOn),
+    named(w.act.turnOff),
+    named(w.act.resume),
+    named(w.act.extend),
+    w.act.check,
+  ]) {
+    const button = hero.getByRole('button', { name, exact: true });
+    await button.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await expect(button).toBeInViewport({ ratio: 1 });
+  }
+  await settle(page);
+  await shot(page, testInfo, 'quiet-room-320-large-text-controls');
 });
