@@ -7,6 +7,7 @@
 ^apps/server/src/test/self-signed\.ts$
 ^apps/web/src/features/vault/ssh\.test\.tsx$
 ^packages/agent-runtime/src/hermes/hermes\.test\.ts$
+^packages/avatars/art/looks/SHA256SUMS$
 ^packages/client/src/managed/billing\.test\.ts$
 ^packages/control-contracts/src/remote-help\.test\.ts$
 ^packages/core/src/contracts/vault-ssh\.test\.ts$
