@@ -150,10 +150,11 @@ export interface Services {
    */
   housekeeping: Housekeeping;
   /**
-   * Managed (parity G-10, MR-45): where links the server writes point — the hosted UI (`WHOMBAT_APP_URL`) at this
-   * appliance (`/appliances/<device id>`), set by the managed runtime; null elsewhere.
+   * Managed: where links the server writes point — the hosted UI (`WHOMBAT_APP_URL`) at this appliance
+   * (`/appliances/<device id>` for a box registered at control, or `WHOMBAT_APP_URL` with `boxParam` set to the box's
+   * PeerId when a local box's own address is closed); null elsewhere.
    */
-  links: { managedBase: string | null };
+  links: { managedBase: string | null; boxParam: string | null };
   /** The agent's services: containers it keeps up (docs/decisions/one-person.md OP-19). */
   agentServices: AgentServices;
   /** One source of the manager's rollback target and the schema that release recorded. */
@@ -205,7 +206,7 @@ export function createServices(deps: ServiceDeps): Services {
     maintenance: new MaintenanceGate(),
     background: new BackgroundWork(() => services.log),
     housekeeping: new Housekeeping(() => services.log),
-    links: { managedBase: null },
+    links: { managedBase: null, boxParam: null },
     releaseCompatibility,
     financeGate: new FinanceReleaseGate(releaseCompatibility),
     newerAutomations: new NewerAutomationsGate(releaseCompatibility),

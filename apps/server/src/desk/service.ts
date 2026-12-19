@@ -483,6 +483,7 @@ export class DeskService {
         this.#now(),
         (what) => opaqueRef('ref', what, key),
         origin,
+        services.links.boxParam,
       );
     });
   }

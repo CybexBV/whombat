@@ -333,6 +333,7 @@ export async function startManaged(
   runtime.trust.ceremony.ipv6Only = () =>
     direct !== null && lanIpv6Only(overrides.ways?.interfaces ?? direct.interfaces, overrides.ways?.table());
   // The runtime started before these were set: the screen shows them now, not at its next change.
+  pages?.refresh();
   runtime.trust.ceremony.refresh();
   tailscale.onChange = () => {
     pages?.refresh();
@@ -434,9 +435,24 @@ export function boxPage(runtime: ManagedRuntime): string | null {
 }
 
 /**
- * The page of a box claimed on its own pages (hermes-engine.md HE-S202, HE-S211, HE-S230; whombat-link.md LNK-01): with
- * no hosted app of its own, `boxPage` is where links, the console and the app's origin point, read again every 30 s and
- * after each Tailscale or Link change; passkeys run on its Tailscale name while that has HTTPS, and nowhere else.
+ * The app origin a local box uses for links and OAuth sign-ins: once its own address is closed and the image names the
+ * hosted app (`WHOMBAT_APP_URL`), the hosted app itself; otherwise the box's own page (`boxPage`).
+ */
+export function appPageForBox(input: {
+  hasOwnAddress: boolean;
+  ownAddressClosed: boolean;
+  hostedAppUrl: string | null | undefined;
+  boxPage: string | null;
+}): string | null {
+  if (input.hasOwnAddress && input.ownAddressClosed && input.hostedAppUrl) return input.hostedAppUrl;
+  return input.boxPage;
+}
+
+/**
+ * The page of a box claimed on its own pages: while its own address is open (or it has none), `boxPage` is where
+ * links, the console and the app's origin point; once the own address is closed, links and OAuth use `WHOMBAT_APP_URL`
+ * instead of Tailscale or the LAN. Read again every 30 s and after each Tailscale, Link or own-address change;
+ * passkeys run on its Tailscale name while that has HTTPS, and nowhere else.
  */
 function boxPages(
   services: Services,
@@ -446,11 +462,18 @@ function boxPages(
   tailscale: TailscaleService,
 ): { refresh(): void; stop(): void } {
   const page = () => boxPage(runtime);
+  const appOrigin = () =>
+    appPageForBox({
+      hasOwnAddress: runtime.ownAddress?.hasAddress() ?? false,
+      ownAddressClosed: runtime.ownAddress?.closed() ?? false,
+      hostedAppUrl: config.WHOMBAT_APP_URL,
+      boxPage: page(),
+    });
   // Without an address the screen says to check the network, not where to go.
   runtime.trust.ceremony.hasWay = () => page() !== null;
-  // Even where the image names the hosted app (`WHOMBAT_APP_URL`, every environment has one): this box's pages are its own.
-  useBoxPageAsApp(config, page);
-  if (services.config !== config) useBoxPageAsApp(services.config, page);
+  // Local boxes name their own page while open, and switch to `WHOMBAT_APP_URL` once their own address is closed.
+  useBoxPageAsApp(config, appOrigin);
+  if (services.config !== config) useBoxPageAsApp(services.config, appOrigin);
   runtime.trust.relyingParty = () => {
     const ts = tailscale.last;
     const port = endpoint.direct?.status().listening ? endpoint.direct.boundPort() : null;
@@ -458,18 +481,21 @@ function boxPages(
     return { rpId: ts.name, origins: [new URL(`https://${ts.name}:${port}`).origin] };
   };
   let last: string | null = null;
+  let lastApp: string | null = null;
   let lastIpv6Only: boolean | null = null;
   let lastFallback: string | null = null;
   const refresh = () => {
     const now = page();
+    const nowApp = appOrigin();
     // The screen also says when the network gave only IPv6, which can change while the box still names no address.
     const ipv6Only = runtime.trust.ceremony.ipv6Only?.() ?? false;
     // And the other way in it names under the claim link: the network can give the box a new address while its own
     // address stays.
     const fallback = runtime.trust.ceremony.ownAddress?.fallback() ?? null;
-    if (now === last && ipv6Only === lastIpv6Only && fallback === lastFallback) return;
-    const moved = now !== last;
+    if (now === last && nowApp === lastApp && ipv6Only === lastIpv6Only && fallback === lastFallback) return;
+    const moved = now !== last || nowApp !== lastApp;
     last = now;
+    lastApp = nowApp;
     lastIpv6Only = ipv6Only;
     lastFallback = fallback;
     runtime.trust.ceremony.refresh();

@@ -5,6 +5,7 @@
  * kept as long as a push lives (`PUSH_TTL_S`).
  */
 import { deskWords } from '@whombat/core';
+import { withBoxParam } from '../config';
 import { tServer } from '../i18n/catalog';
 import type { PushTarget } from '../managed/push';
 
@@ -49,13 +50,17 @@ export class UnlockPushes {
     now: number,
     refOf: (what: string) => string,
     appOrigin: string,
+    boxParam?: string | null,
   ): PushTarget | null {
     this.#prune(now);
     for (const [id, sent] of this.#sent) {
       if (sent.accountId !== accountId || refOf(unlockPushWhat(id)) !== ref) continue;
       return {
         burrow: sent.burrowSlug,
-        link: { type: 'external', url: `${appOrigin.replace(/\/$/, '')}${DESK_SETTINGS_PATH}` },
+        link: {
+          type: 'external',
+          url: withBoxParam(`${appOrigin.replace(/\/$/, '')}${DESK_SETTINGS_PATH}`, boxParam),
+        },
       };
     }
     return null;

@@ -31,7 +31,7 @@ import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, or } from 'driz
 import { z } from 'zod';
 import type { ApplyContext } from '../commit/types';
 import { defineCommand } from '../commit/types';
-import { managedAppOrigin } from '../config';
+import { managedAppOrigin, withBoxParam } from '../config';
 import type { Db, Tx } from '../db/client';
 import {
   catalogConnections,
@@ -411,7 +411,12 @@ async function pushLink(ctx: ApplyContext, group: readonly IncidentRow[]) {
   }
   const path = one && group.length === 1 ? `/things/${encodeURIComponent(one.thingId)}` : '/inbox';
   try {
-    return { link: { type: 'external' as const, url: `${managedAppOrigin(ctx.services.config)}${path}` } };
+    return {
+      link: {
+        type: 'external' as const,
+        url: withBoxParam(`${managedAppOrigin(ctx.services.config)}${path}`, ctx.services.links.boxParam),
+      },
+    };
   } catch {
     // No app address configured (a development box): the person's Chat.
     return { link: { type: 'dm' as const } };

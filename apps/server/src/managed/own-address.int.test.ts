@@ -28,6 +28,8 @@ import {
 } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { automationRunUrl } from '../automations/notice';
+import { useBoxPageAsApp } from '../config';
 import {
   accounts,
   appliancePasskeys,
@@ -38,7 +40,7 @@ import {
 } from '../db/schema/index';
 import { useManagedRuntime } from '../test/managed';
 import { SoftwareAuthenticator } from '../test/webauthn';
-import { httpsAddresses } from './boot';
+import { appPageForBox, boxPage, httpsAddresses } from './boot';
 import type { SessionTransport } from './direct/transport';
 import { FakeSupport } from './fake-support';
 import { ownAddressItems } from './own-address/notices';
@@ -1222,6 +1224,45 @@ describe('automatic one-time close', () => {
           ownAddressCloseDecided: 'owner',
         })
         .where(eq(applianceState.id, 1));
+    }
+  });
+
+  it('switches links to app.whombat.com with ?box=<peerId> when a local box closes its old address', async () => {
+    const savedAppUrl = m.t.services.config.WHOMBAT_APP_URL;
+    const savedWays = m.runtime.trust.ways;
+    const ctx = { services: m.t.services, burrow: { slug: 'hq' } } as never;
+    try {
+      (m.t.services.config as { WHOMBAT_APP_URL?: string }).WHOMBAT_APP_URL = 'https://app.whombat.com';
+      m.runtime.trust.ways = () => [LAN_WAY, TAILNET_WAY];
+      useBoxPageAsApp(m.t.services.config, () =>
+        appPageForBox({
+          hasOwnAddress: own().hasAddress(),
+          ownAddressClosed: own().closed(),
+          hostedAppUrl: m.t.services.config.WHOMBAT_APP_URL,
+          boxPage: boxPage(m.runtime),
+        }),
+      );
+
+      await own().setClosed(false);
+      await m.runtime.trust.refreshLinks();
+      expect({ ...m.t.services.links }).toEqual({ managedBase: ORIGIN, boxParam: null });
+      expect(automationRunUrl(ctx, 7)).toBe(`${ORIGIN}/hq/automation-runs/7`);
+
+      await own().setClosed(true);
+      await m.runtime.trust.refreshLinks();
+      expect({ ...m.t.services.links }).toEqual({
+        managedBase: 'https://app.whombat.com',
+        boxParam: m.appliance.peerId,
+      });
+      expect(automationRunUrl(ctx, 7)).toBe(
+        `https://app.whombat.com/hq/automation-runs/7?box=${encodeURIComponent(m.appliance.peerId)}`,
+      );
+    } finally {
+      await own().setClosed(false);
+      m.runtime.trust.ways = savedWays;
+      (m.t.services.config as { WHOMBAT_APP_URL?: string }).WHOMBAT_APP_URL = savedAppUrl;
+      useBoxPageAsApp(m.t.services.config, () => null);
+      await m.runtime.trust.refreshLinks().catch(() => {});
     }
   });
 });
