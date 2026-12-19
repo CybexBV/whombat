@@ -356,6 +356,7 @@ them. How the split was made: `docs.md`.
 - `reliability-audit.md` — stream ownership and cancellation, session failure isolation, event delivery recovery.
 - `stack-optimization.md` — bounded/grouped reads and replay, automation hydration, transfer cancellation, shared activity redaction, desk identities, client pages and terminal styles, frame/console buffering, CIDR parsing, event queues, cron and Markdown; the web page's boot preloads and calmer renders, once-per-request Home/desk/MCP/poller reads, command launch and production lookups, shared web/phone and contract logic, local test caching and ordering.
 - `critical-path-speedups.md` — isolated critical-path speedup exploration harness (`scripts/perf/`, Go `perf_bench_test.go`), 5-round ABBA statistical rigor, equivalence gates, and honest ceiling/platform separation.
+- `resource-footprint.md` — lazy Zod v4 and shared workspace debarrelling, ASCII split runtime bundles, zero-dep `agent-net`, lazy mail/SSH/OpenSSL crypto, V8 semi-space limits, lazy Go schemas, T1+T2A multi-call Go daemons, lean `whombat-hosts`, `.br`-only box web assets, Avatar Variant I-1, and Home WebP artwork.
 - `refactor-dispatch-context.md`, `refactor-home-reads.md`, `refactor-node-http.md`, `refactor-archive-parsing.md`,
   `refactor-runner-api.md`, `refactor-runner-turn.md` — runtime-only refactors and their boundaries.
 - `installer-signature.md` — what the installer's checksum proves, and the signature planned for it.

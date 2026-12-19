@@ -809,3 +809,4 @@ decision gets a row in the section it belongs to.
 | FKC-01…FKC-02 | Fakes keep to the contract: a test fails when the app left part of a fake's answer out. (`fake-contracts.md`) |
 | UNI-01…UNI-16 | `app.whombat.com` signs in by email, uses one passkey (`/migrate` and in-app banners), proxies desktop Web Push, and unifies Chat, Inbox, Search, and Automations. (`unified-app.md`) |
 | CPS-01…CPS-05 | Experimental perf harnesses stay isolated under `scripts/perf/` and Go `perf_bench_test.go`, verified by equivalence tests and 5-round ABBA runs. (`critical-path-speedups.md`) |
+| RFP-01…RFP-08 | Runtime, Go daemons and web bundles cut memory and size over 50% via lazy schemas, debarrelling, ASCII code-splitting, multi-call Go and WebP/Brotli assets. (`resource-footprint.md`) |

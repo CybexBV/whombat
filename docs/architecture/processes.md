@@ -52,7 +52,7 @@ release's commit carries the release's id as a tag.
 |---|---|---|
 | `apps/server` | `@whombat/server` | Session endpoint, Fastify 5 on loopback, Drizzle + postgres.js, migrations, seed, commit pipeline, handlers, MCP, GitHub, approvals, automations, search, notifications. `@whombat/server/host` is what the CLI and the bundle builder take from it. |
 | `apps/runner` | `@whombat/runner` | Claims dispatches, prepares a turn's workspace, runs Digger turns in the sandbox and the pod, streams progress; the sign-in executor, the profile and skills service, the agent's gh and git relay. |
-| `apps/agent-net` | `@whombat/agent-net` | The commands' network proxy and its control socket. |
+| `apps/agent-net` | `@whombat/agent-net` | Zero-dependency Node network proxy for agent commands and its control socket. |
 | `apps/cli` | `@whombat/cli` | The bundle's `whombat` binary (`schema-check`, `migrate`, `version`) and the release library (`@whombat/cli/release`). |
 | `apps/web` | `@whombat/web` | The web app: the box's own page, the hosted UI (app.whombat.com), the visual harness's journeys. Its `package.json` carries the app's version (the APK's too). |
 | `apps/mobile` | `@whombat/mobile` | The Android (and iOS) app: Expo/React Native with a native module for live activities and the home-screen status widget. |
