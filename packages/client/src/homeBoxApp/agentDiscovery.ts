@@ -301,6 +301,14 @@ export function resolveHomeAgent(link: HomeAgentLink, discovery: HomeAgentDiscov
     discovery.candidates.find((c) => c.device === pin.device) ??
     discovery.candidates.find((c) => c.appliance === pin.appliance);
   if (!candidate) return { kind: discovery.state === 'looking' ? 'waiting' : 'missing', pin, rights };
+  // A phone can recognise the peer in its signed list before it knows the account's device id.
+  // It can offer to connect. Only a live session matching the entire pin can receive a question.
+  if (
+    candidate.device === null &&
+    candidate.appliance === pin.appliance &&
+    candidate.availability === 'closed'
+  )
+    return { kind: 'closed', pin, rights, candidate };
   if (candidate.device !== pin.device || (candidate.appliance && candidate.appliance !== pin.appliance))
     return { kind: 'changed', pin, rights };
   switch (candidate.availability) {

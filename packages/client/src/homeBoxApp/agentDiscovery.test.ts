@@ -134,6 +134,19 @@ describe('the person’s choice against what was found', () => {
     expect(resolveHomeAgent({ kind: 'off', at }, empty)).toEqual({ kind: 'off' });
   });
 
+  it('recognises the chosen peer on a phone with only its signed list, without granting access', async () => {
+    const office = whombat({ device: 'dev_office', peer: OFFICE });
+    const check = await checkHomeAgent(office.source);
+    if (check.kind !== 'ready') throw new Error('no pin');
+    const chosen = chosenLink(check.pin);
+    const phone = homeAgentDiscovery({ sources: [], passkey: list([OFFICE]) });
+    const resolved = resolveHomeAgent(chosen, phone);
+    expect(resolved).toMatchObject({ kind: 'closed', candidate: { appliance: OFFICE, device: null } });
+    expect(homeAskGate(resolved).topics(['device', 'control'])).toEqual([]);
+    const changed = homeAgentDiscovery({ sources: [], directory: [summary('dev_other', OFFICE)] });
+    expect(resolveHomeAgent(chosen, changed).kind).toBe('changed');
+  });
+
   it('is ready only for the same Whombat, account and assistant, and never falls back to another', async () => {
     const office = whombat({ device: 'dev_office', peer: OFFICE });
     const studio = whombat({ device: 'dev_studio', peer: STUDIO, name: 'Studio' });
