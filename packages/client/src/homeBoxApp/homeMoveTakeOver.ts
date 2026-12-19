@@ -226,11 +226,16 @@ export function homeMoveRunsHome(
 ): boolean {
   const t = m.takeOver;
   if (t?.control.state !== 'taken') return false;
-  const settled = (key: string, s: { state: TakeOverState; since: string | null }) =>
+  const settled = (
+    key: string,
+    s: { state: TakeOverState; since: string | null; problem?: TakeOverGroup['problem'] },
+  ) =>
     s.state === 'taken' ||
     s.state === 'handing_back' ||
     ((s.state === 'ready' || s.state === 'waiting') && s.since !== null) ||
-    (s.state === 'needs_look' && (marks[key] === 'not_back' || m.state === 'done'));
+    (s.state === 'needs_look' &&
+      !s.problem?.ownerDecides &&
+      (marks[key] === 'not_back' || m.state === 'done'));
   return (
     t.rooms.groups.every((g) => settled(`group:${g.group}`, g)) &&
     (t.energy.rule === null || settled('energy', t.energy))
@@ -289,7 +294,7 @@ export function homeMoveTakeRows(
     const mark = marks[s.key];
     const entity = s.problem ? homeMoveEntityName(s.problem.entity, m, rules) : '';
     const base = { key: s.key, stage: s.stage, n: i + 1, name: s.name, pairs: s.pairs, retry: false };
-    if (mode === 'runs') {
+    if (mode === 'runs' && !s.problem?.ownerDecides) {
       const at = s.since ? homeSince(s.since, o) : '';
       // A line that ends a sentence (the energy manager's) goes on with “· since …” without its full stop.
       const what = (s.stage.stage === 'energy' ? energyLine(m, rules, o, true) : s.line).replace(/\.$/, '');

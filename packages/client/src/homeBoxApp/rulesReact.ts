@@ -44,9 +44,11 @@ import {
 import type { HomeRuleReviewed } from './operationReview';
 import { homeAppQueryKey } from './reactBase';
 import { dropHomeRule, type HomeRulesAll, patchHomeRule } from './rulesCache';
+import { type HomeRuleOwnershipDoubt, homeRuleGroupDoubt, homeRuleSwitchesWith } from './takeOverOwnership';
 
 export * from './mediaScenesReact';
 export type { HomeRulesAll } from './rulesCache';
+export * from './takeOverOwnership';
 
 /** The most pages the tab reads: a Home box keeps at most 400 rules, 100 a page. */
 const MOST_PAGES = 8;
@@ -164,6 +166,29 @@ export interface HomeRuleSwitchReview {
   rule: string;
   anyway: boolean;
   approve: boolean;
+  /**
+   * From 2.46: the owner takes it over though Home Assistant may still run this counterpart; the review says so beside
+   * what it sends.
+   */
+  ownership?: HomeRuleOwnershipDoubt;
+}
+
+/**
+ * What a Take over anyway says yes to. `check`: taking over before the check is done, or past a hold (`check_needed`).
+ * `ownership` (from 2.46): taking over though Home Assistant may still run a counterpart, once Home showed it. Each is
+ * its own yes; `true` is `check` alone, as before 2.46.
+ */
+export interface HomeRuleAnyway {
+  check?: boolean;
+  ownership?: boolean;
+}
+
+/** From 2.46, a Take over anyway waiting for the owner's yes that Home Assistant may still run the counterpart. */
+export interface HomeRuleOwnershipNeeded extends HomeRuleOwnershipDoubt {
+  /** The rule switched. */
+  asked: string;
+  /** The person already said yes to taking it over before its check. */
+  check: boolean;
 }
 
 export interface HomeRuleSwitching {
@@ -177,11 +202,22 @@ export interface HomeRuleSwitching {
   checkNeeded: HomeRuleCheckNeeded | null;
   /**
    * Switches a rule (from 2.14 with its whole group). `anyway`: the owner takes it over before its check is done; only
-   * said to a Home box at 2.14 or later. From 2.28 switching on first shows what it sends (`review`).
+   * said to a Home box at 2.14 or later. From 2.28 switching on first shows what it sends (`review`). From 2.46 a Home
+   * box checks `confirmOwnership` separately. The app asks about each outstanding decision
+   * (`ownershipNeeded`, or `checkNeeded` for a check the rows show isn't matched) and sends nothing.
    */
-  set(rule: string, on: boolean, anyway?: boolean): Promise<void>;
+  set(rule: string, on: boolean, anyway?: boolean | HomeRuleAnyway): Promise<void>;
   /** Forgets the refusal until the check matches (the person kept checking, or took it over anyway). */
   clearCheckNeeded(): void;
+  /**
+   * From 2.46: the Take over anyway asking the owner first whether to take it over though Home Assistant may still run
+   * the counterpart Home showed; null otherwise.
+   */
+  ownershipNeeded: HomeRuleOwnershipNeeded | null;
+  /** From 2.46: the owner's Take over anyway on a rule whose Take over Home paused: asks first (`ownershipNeeded`). */
+  askOwnership(rule: string): void;
+  /** Forgets that ask without switching anything. */
+  clearOwnershipNeeded(): void;
   /** From 2.28: the switch on the person is looking at; null when none waits. */
   review: HomeRuleSwitchReview | null;
   /** From 2.28: looks at what an automation that is on sends, to approve it again. */
@@ -198,7 +234,37 @@ export interface HomeRuleSwitching {
 export interface HomeRuleSwitchOptions {
   /** The Home box takes reviews (2.28 or later, `homeOperationReviewsSpoken`): switching on shows them first. */
   reviews?: boolean;
+  /** The Home box's minor: from 2.46 a Take over anyway also asks about what Home Assistant may still run. */
+  minor?: number | null;
 }
+
+const RULES_KEY = [QUERY_ROOT, 'homeBox', { call: 'rules' }] as const;
+
+/**
+ * The rule and every rule that switches with it as the screens last read them: the newest read of each rule, from the
+ * lists and the rule's own page.
+ */
+function cachedSwitchRows(qc: ReturnType<typeof useQueryClient>, rule: string): RuleRow[] {
+  const newest = new Map<string, { row: RuleRow; at: number }>();
+  const keep = (row: RuleRow, at: number) => {
+    const had = newest.get(row.rule);
+    if (!had || had.at < at) newest.set(row.rule, { row, at });
+  };
+  for (const q of qc.getQueryCache().findAll({ queryKey: RULES_KEY })) {
+    const data = q.state.data as HomeRulesAll | undefined;
+    for (const row of data?.rules ?? []) keep(row, q.state.dataUpdatedAt);
+  }
+  const page = qc.getQueryCache().find({ queryKey: homeAppQueryKey('rule', { rule }), exact: true });
+  const detail = page?.state.data as RuleDetail | undefined;
+  if (detail?.rule === rule) keep(detail, page?.state.dataUpdatedAt ?? 0);
+  return homeRuleSwitchesWith(
+    [...newest.values()].map((v) => v.row),
+    rule,
+  );
+}
+
+const sameDoubt = (a: HomeRuleOwnershipDoubt, b: HomeRuleOwnershipDoubt) =>
+  a.rule === b.rule && a.entity === b.entity && a.why === b.why;
 
 /**
  * The automation's switch: off acts at once; on acts at once below 2.28 and, from 2.28, once the person saw what it
@@ -215,11 +281,17 @@ export function useHomeRuleSwitch(
   const [error, setError] = useState<HomeError | null>(null);
   const [checkNeeded, setCheckNeeded] = useState<HomeRuleCheckNeeded | null>(null);
   const [review, setReview] = useState<HomeRuleSwitchReview | null>(null);
+  const [ownershipNeeded, setOwnershipNeeded] = useState<HomeRuleOwnershipNeeded | null>(null);
   const apiRef = useRef(api);
   apiRef.current = api;
   const reviews = options.reviews ?? false;
   const reviewsRef = useRef(reviews);
   reviewsRef.current = reviews;
+  const minorRef = useRef(options.minor);
+  minorRef.current = options.minor;
+  // The owner's yes about what Home Assistant may still run, kept while they are asked about the check it would also
+  // pass: the next switch alone may use it.
+  const ownershipYes = useRef<{ rules: ReadonlySet<string>; doubt: HomeRuleOwnershipDoubt } | null>(null);
   const reviewRef = useRef(review);
   reviewRef.current = review;
   // A reviewed switch on the Home box held back only for its check: Switch on anyway names what the person just saw.
@@ -230,6 +302,7 @@ export function useHomeRuleSwitch(
       on: boolean,
       anyway: boolean,
       reviewed: HomeRuleReviewed | null,
+      confirmOwnership = false,
     ): Promise<HomeError | null> => {
       const current = apiRef.current;
       if (!current) {
@@ -251,6 +324,7 @@ export function useHomeRuleSwitch(
           rule,
           on,
           ...(anyway ? { anyway: true } : {}),
+          ...(confirmOwnership ? { confirmOwnership: true as const } : {}),
           ...(reviewed ? { reviewed: reviewed.reviewed } : {}),
           ...(reviewed?.together?.length ? { together: [...reviewed.together] } : {}),
         })) as RuleRow;
@@ -280,10 +354,43 @@ export function useHomeRuleSwitch(
     [qc],
   );
   const set = useCallback(
-    async (rule: string, on: boolean, anyway = false) => {
+    async (rule: string, on: boolean, said: boolean | HomeRuleAnyway = false) => {
+      const yes: HomeRuleAnyway = said === true ? { check: true } : said || {};
+      const kept = ownershipYes.current;
+      ownershipYes.current = null;
+      const anyway = on && yes.check === true;
+      let ownership: HomeRuleOwnershipDoubt | undefined;
+      if (on && (yes.check || yes.ownership)) {
+        // Keep both decisions distinct even when the owner reviews both on this screen.
+        const rows = cachedSwitchRows(qc, rule);
+        const doubt = homeRuleGroupDoubt(rows, rule, minorRef.current);
+        if (doubt) {
+          const owned =
+            yes.ownership === true || (!!kept && kept.rules.has(rule) && sameDoubt(kept.doubt, doubt));
+          if (!owned) {
+            heldForCheck.current = null;
+            setError(null);
+            setOwnershipNeeded({ asked: rule, check: yes.check === true, ...doubt });
+            return;
+          }
+          const unmatched = yes.check ? undefined : rows.find((r) => r.check && r.check.state !== 'matched');
+          const state = unmatched?.check?.state;
+          if (unmatched && state && state !== 'matched') {
+            heldForCheck.current = null;
+            ownershipYes.current = { rules: new Set(rows.map((r) => r.rule)), doubt };
+            setError(null);
+            setOwnershipNeeded(null);
+            setCheckNeeded({ asked: rule, rule: unmatched.rule, state });
+            return;
+          }
+          ownership = doubt;
+        }
+      }
+      setOwnershipNeeded(null);
       const held = heldForCheck.current;
       heldForCheck.current = null;
-      if (on && reviewsRef.current && anyway && held?.rule === rule) {
+      // What the person reviewed before didn't say Home Assistant may still run it: that review opens again.
+      if (on && reviewsRef.current && anyway && !ownership && held?.rule === rule) {
         // The Home box checks the digest again: what changed since opens the review once more.
         const err = await send(rule, true, true, held.reviewed);
         if (err && homeOperationRefused(err)) setReview({ rule, anyway: true, approve: false });
@@ -292,13 +399,23 @@ export function useHomeRuleSwitch(
       if (on && reviewsRef.current) {
         setError(null);
         setCheckNeeded(null);
-        setReview({ rule, anyway, approve: false });
+        setReview({ rule, anyway, approve: false, ...(ownership ? { ownership } : {}) });
         return;
       }
-      await send(rule, on, anyway, null);
+      await send(rule, on, anyway, null, !!ownership);
     },
-    [send],
+    [qc, send],
   );
+  const askOwnership = useCallback(
+    (rule: string) => {
+      const doubt = homeRuleGroupDoubt(cachedSwitchRows(qc, rule), rule, minorRef.current);
+      if (!doubt) return;
+      setError(null);
+      setOwnershipNeeded({ asked: rule, check: false, ...doubt });
+    },
+    [qc],
+  );
+  const clearOwnershipNeeded = useCallback(() => setOwnershipNeeded(null), []);
   const approve = useCallback((rule: string) => {
     if (!reviewsRef.current) return;
     setError(null);
@@ -308,7 +425,7 @@ export function useHomeRuleSwitch(
     async (reviewed: HomeRuleReviewed) => {
       const asked = reviewRef.current;
       if (!asked) return null;
-      const err = await send(asked.rule, true, asked.anyway, reviewed);
+      const err = await send(asked.rule, true, asked.anyway, reviewed, !!asked.ownership);
       // Closed when it switched, and when the refusal belongs elsewhere (a check, Home Assistant, the session).
       if (!err || !homeOperationRefused(err)) setReview((r) => (r === asked ? null : r));
       return err;
@@ -318,6 +435,7 @@ export function useHomeRuleSwitch(
   const cancelReview = useCallback(() => setReview(null), []);
   const clearCheckNeeded = useCallback(() => {
     heldForCheck.current = null;
+    ownershipYes.current = null;
     setCheckNeeded(null);
   }, []);
   return {
@@ -327,6 +445,9 @@ export function useHomeRuleSwitch(
     checkNeeded,
     set,
     clearCheckNeeded,
+    ownershipNeeded,
+    askOwnership,
+    clearOwnershipNeeded,
     review,
     approve,
     confirm,
@@ -370,8 +491,10 @@ export type HomeScenePress =
   | { scene: string; state: 'failed'; error: HomeError | null };
 
 /**
- * Pressing a scene: `scenes.apply` with a new request id, sent once more with the same id (and the same yes) after a
- * lost answer (the Home box then sends nothing again and answers as before). The last press is kept until the next.
+ * Pressing a scene: `scenes.apply` with a new request id, sent once and never again by itself, also when its answer was
+ * lost: Home may have set the scene or not, and a repeat could undo what someone changed since. A lost answer reads the
+ * rooms and the players again and says the press didn't go; the person decides. Only the newest press says how it went,
+ * and it is kept until the next.
  *
  * From 2.40 (`options.minor`), a press of a scene whose player steps ask the person opens `ask` first; `answer` sends
  * it with their yes, without those steps, or not at all. Pass the scene's row (`apply({ scene, name, row })`) so the
@@ -387,6 +510,7 @@ export function useHomeSceneApply(api: HomeAppApi | null, options?: HomeScenePre
   minorRef.current = options?.minor;
   const asking = useHomeSceneAsk(api, options ?? { minor: null });
   const mounted = useRef(true);
+  const presses = useRef(0);
   // Set again on every mount: React's development mode mounts twice, and a press must still say how it went.
   useEffect(() => {
     mounted.current = true;
@@ -397,27 +521,27 @@ export function useHomeSceneApply(api: HomeAppApi | null, options?: HomeScenePre
   const send = useCallback(
     async (scene: string, confirm: string | null, steps: readonly SceneMediaStep[] | undefined) => {
       const current = apiRef.current;
+      const mine = ++presses.current;
+      // Only the newest press says how it went: an older press's late answer never covers it.
+      const newest = () => mounted.current && presses.current === mine;
       setPress({ scene, state: 'sending' });
       const request = newControlRequest();
       const input = homeSceneApplyInput(scene, request, confirm, minorRef.current);
-      const once = async () => {
-        if (!current) throw unreachable();
-        return current.call('scenes.apply', input);
-      };
       try {
-        let output: HomeCallOutput<'scenes.apply'>;
-        try {
-          output = (await once()) as HomeCallOutput<'scenes.apply'>;
-        } catch (e) {
-          if (homeAppError(e) && homeAppError(e)?.code !== 'unreachable') throw e;
-          output = (await once()) as HomeCallOutput<'scenes.apply'>;
-        }
+        if (!current) throw unreachable();
+        const output = (await current.call('scenes.apply', input)) as HomeCallOutput<'scenes.apply'>;
         homeScenePressRead(qc, output);
-        if (mounted.current)
-          setPress({ scene, state: 'done', output, ...(output.media && steps ? { steps } : {}) });
+        if (newest()) setPress({ scene, state: 'done', output, ...(output.media && steps ? { steps } : {}) });
       } catch (e) {
         const err = homeAppError(e);
-        if (!mounted.current) return;
+        // The answer was lost, or the Home box didn't answer: Home may have set the scene or not, so it is never sent
+        // again by itself. The rooms and the players read what Home has, and the press says it didn't go.
+        if (current && (!err || err.code === 'unreachable')) {
+          for (const call of ['room', 'overview'] as const)
+            void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call }] });
+          homeScenePressRead(qc, { media: steps });
+        }
+        if (!newest()) return;
         if (err?.code === 'paused') setPress({ scene, state: 'paused' });
         else setPress({ scene, state: 'failed', error: err });
       }

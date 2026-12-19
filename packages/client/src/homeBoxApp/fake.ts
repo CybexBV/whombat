@@ -21,6 +21,7 @@ import {
   HOME_GROUPS_MINOR,
   HOME_MIGRATION_LEDGER_MINOR,
   HOME_MOVE_IN_MINOR,
+  HOME_NATIVE_CONTROL_MINOR,
   HOME_RULES_HELPERS_MINOR,
   type HomeCallInput,
   type HomeCallName,
@@ -36,6 +37,7 @@ import {
   type OwnWayIn,
   type PersonRow,
   readCall,
+  type TargetClock,
   TargetsPage,
   waterFlowSpoken,
   type You,
@@ -74,6 +76,7 @@ import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBacku
 import { createDemoCameras, isCameraCall, isCameraLiveCall } from './fakeCameras';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createDemoEquipment, isEquipmentCall } from './fakeEquipmentReview';
+import { createFakeHeldControl, type FakeHeldAnswer, type FakeHeldScenario } from './fakeHeldControl';
 import { createFakeHousehold, type FakeHousehold, type FakeHouseholdScenario } from './fakeHousehold';
 import { createDemoMedia, isMediaCall } from './fakeMedia';
 import { createFakeMoveAi } from './fakeMoveAi';
@@ -170,6 +173,18 @@ export interface FakeHomeAppOptions {
    * `wall`).
    */
   household?: FakeHouseholdScenario;
+  /**
+   * A story of Home's one engine holding a control (Home API 2.46, `./fakeHeldControl`): `another`, another resident
+   * chose the kitchen's ceiling light and garden blind and the living room's front blind, so a control on them sends
+   * nothing and opens Home's review; `ask`, the kitchen thermostat's set point is set to Ask me, so a press sends nothing
+   * and Home asks the person to confirm that exact value. Without it every control goes through as before.
+   */
+  held?: FakeHeldScenario;
+  /**
+   * `untrusted`: Home's calendar clock isn't set (Home API 2.46). The living room's pages and a held control say so,
+   * and the apps show ends as the time left. Without it the made-up home leaves its clock out.
+   */
+  clock?: TargetClock;
   /**
    * `family`: everyone starts on a dashboard as the design has it (Home API 2.14). Without it the dashboards are there
    * but nobody has a start one, so Home opens as before.
@@ -637,7 +652,27 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   });
   // Favourites and lights off (2.8), on the made-up home's own calls.
   const roomStory = options.room ?? (options.household ? 'wall' : undefined);
-  const roomPilot = roomStory ? createFakeRoomPilot({ scenario: roomStory, now }) : null;
+  const roomPilot = roomStory
+    ? createFakeRoomPilot({ scenario: roomStory, now, ...(options.clock && { clock: options.clock }) })
+    : null;
+  // Home's one engine holds a control on someone else's choice from 2.46; an older box has nothing that holds it.
+  const held =
+    options.held && reportedApi.minor >= HOME_NATIVE_CONTROL_MINOR
+      ? createFakeHeldControl({
+          scenario: options.held,
+          now,
+          clock: options.clock ?? 'trusted',
+          name: (device) => home.homeState?.devices.find((d) => d.id === device)?.name ?? null,
+          setting: (value) => {
+            const v = home.homeState?.devices.flatMap((d) => d.values).find((found) => found.id === value);
+            return v?.writable && v.range ? { name: v.name, range: v.range } : null;
+          },
+          // While control is paused, or the move shadows Home Assistant, the made-up home refuses it itself.
+          paused: () => controlPaused || moving?.migration().state === 'shadow',
+          send: async (input) =>
+            (await home.call({ api: HOME_API_1, lang: 'en', call: 'control', input })).body as FakeHeldAnswer,
+        })
+      : null;
   const household =
     options.household && roomPilot ? createFakeHousehold({ scenario: options.household, roomPilot }) : null;
   const quick = createFakeHomeQuickAccess({
@@ -1156,6 +1191,13 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (!discovered.ok) return refuse(discovered.error);
         return discovered.output as HomeCallOutput<N>;
       }
+      // A control Home's engine holds, and Home's review and choice of that same change (2.46), ahead of the move's
+      // own `control`, which only counts what a pause refused.
+      const holding = held?.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
+      if (holding) {
+        const out = await holding;
+        return out.ok ? (out.output as HomeCallOutput<N>) : refuse(out.error);
+      }
       if (reportedApi.minor >= HOME_MOVE_IN_MINOR) {
         const status = await moveIn.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
           role: role(),
@@ -1548,6 +1590,13 @@ export {
   fakeHandoverReport,
   isFakeHandoverScenario,
 } from './fakeHandover';
+export {
+  FAKE_ASK_SETTINGS,
+  FAKE_HELD_SCENARIOS,
+  FAKE_HELD_TARGETS,
+  type FakeHeldScenario,
+  isFakeHeldScenario,
+} from './fakeHeldControl';
 export {
   FAKE_HOUSEHOLD_SCENARIOS,
   FAKE_IMPACT_DEVICE,

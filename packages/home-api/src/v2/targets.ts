@@ -1,4 +1,7 @@
-/** Home API 2.13. Home resolves a stable target to its physical channels, never by list position. */
+/**
+ * Home API 2.13. Home resolves a stable target to its physical channels, never by list position. From 2.46 every
+ * target Home controls is changed through it (`native-control.ts`): no policy to pick, the page's clock, `no_feedback`.
+ */
 import { z } from 'zod';
 import { Cursor } from '../calls.js';
 import {
@@ -16,6 +19,11 @@ import { HOME_MESSAGE_MAX_BYTES, homeJsonBytes } from '../sizes.js';
 import { HomeWidgetRef, parseHomeWidgetRef } from '../widgets.js';
 
 export const HOME_TARGETS_MINOR = 13;
+/** The minor of major 2 that controls every target through Home's one engine (`native-control.ts`). */
+export const HOME_NATIVE_CONTROL_MINOR = 46;
+/** From 2.46, whether Home's calendar time is trusted now. Timers count on Home's own clock either way. */
+export const TargetClock = z.enum(['trusted', 'untrusted']);
+export type TargetClock = z.infer<typeof TargetClock>;
 export const TargetId = z.string().regex(/^ht_[a-z2-7]{16}$/);
 export type TargetId = z.infer<typeof TargetId>;
 const Revision = z.int().nonnegative();
@@ -161,8 +169,11 @@ export const TargetIntent = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('current'), value: z.number().nonnegative() }),
 ]);
 export type TargetIntent = z.infer<typeof TargetIntent>;
+/** From 2.46 `no_feedback`: sent to a device that never reports back; below 2.46 it reads `unknown`. */
 const Feedback = z.discriminatedUnion('status', [
-  z.strictObject({ status: z.enum(['pending', 'not_confirmed', 'failed', 'superseded', 'unknown']) }),
+  z.strictObject({
+    status: z.enum(['pending', 'not_confirmed', 'failed', 'superseded', 'unknown', 'no_feedback']),
+  }),
   z.strictObject({ status: z.literal('confirmed'), at: Timestamp, reading: Reading }),
 ]);
 
@@ -206,6 +217,8 @@ export const LogicalTarget = z
     // Home supplies the physical binding independently of permissions and past choices.
     channels: z.partialRecord(Action, ValueId),
     state: TargetState,
+    /** From 2.46, Home offers explicit personal choices even without a current reading. Never infer a toggle. */
+    manualWithoutState: z.literal(true).optional(),
     capabilities: z.array(TargetCapability).max(8),
     unavailable: TargetProblem.nullable(),
     handover: TargetHandover,
@@ -236,6 +249,23 @@ export const LogicalTarget = z
     if (t.hold?.end.kind === 'timer' && (t.kind === 'climate' || t.kind === 'charging')) return false;
     if (t.capabilities.some((c) => t.channels[c.action] !== c.value)) return false;
     if (new Set(t.capabilities.map((c) => c.action)).size !== t.capabilities.length) return false;
+    if (t.manualWithoutState) {
+      // Only Home can offer this. A stale page or a reading that expires in the app cannot gain permission.
+      const quiet =
+        t.state.basis === 'unknown'
+          ? t.state.why === 'missing'
+          : t.state.freshness.state === 'stale' || t.state.freshness.state === 'future';
+      return (
+        quiet &&
+        (t.kind === 'light' || t.kind === 'blind' || t.kind === 'plug') &&
+        t.unavailable === null &&
+        t.handover.writer === 'home' &&
+        t.hold?.origin !== 'protection' &&
+        !(d?.result.kind === 'chosen' && d.result.feedback.status === 'pending') &&
+        !t.dependencies.some((source) => source.required) &&
+        t.capabilities.some((c) => c.permission !== 'off')
+      );
+    }
     if (
       t.unavailable ||
       t.state.basis === 'unknown' ||
@@ -257,7 +287,8 @@ export const TargetPermissions = z.strictObject({
   manageAccess: z.boolean(),
   pauseHome: z.boolean(),
   shareSelf: z.boolean(),
-  policy: z.enum(['existing', 'pilot']),
+  /** Only for an asker from 2.13 to 2.45, to whom a box at 2.46 or later always says `pilot`. Gone from 2.46. */
+  policy: z.enum(['existing', 'pilot']).optional(),
 });
 export type TargetPermissions = z.infer<typeof TargetPermissions>;
 export const TargetsPage = z
@@ -266,6 +297,8 @@ export const TargetsPage = z
     permissions: TargetPermissions,
     at: Timestamp,
     expires: Timestamp,
+    /** From 2.46, always: whether Home's calendar time is trusted. Left out below 2.46. */
+    clock: TargetClock.optional(),
     targets: z.array(LogicalTarget).max(50),
     next: Cursor.nullable(),
   })
@@ -287,14 +320,16 @@ export function targetView(minor: number, data: unknown, now: number) {
     !page.success ||
     !Number.isFinite(now) ||
     Date.parse(page.data.at) > now ||
-    Date.parse(page.data.expires) <= now
+    Date.parse(page.data.expires) <= now ||
+    ((minor < HOME_NATIVE_CONTROL_MINOR || !page.data.clock) &&
+      page.data.targets.some((t) => t.manualWithoutState))
   )
     return { view: 'unavailable', controls: [] } as const;
   return {
     view: 'targets',
     page: page.data,
     controls: page.data.targets.flatMap((t) => {
-      if (!targetIsCurrent(t, now)) return [];
+      if (!targetSourcesReady(t, now)) return [];
       return t.capabilities
         .filter((c) => c.permission !== 'off')
         .map((c) => ({ target: t.target, revision: t.revision, ...c }));
@@ -352,26 +387,33 @@ export const TargetRequest = z.strictObject({
   ]),
 });
 export type TargetRequest = z.infer<typeof TargetRequest>;
-function targetIsCurrent(t: LogicalTarget, now: number) {
+function targetSourcesReady(t: LogicalTarget, now: number) {
   const fresh = (f: SourceFreshness) =>
     f.state === 'fresh' && Date.parse(f.at) <= now && now < Date.parse(f.validUntil);
   return (
-    t.state.basis !== 'unknown' &&
-    fresh(t.state.freshness) &&
+    Number.isFinite(now) &&
+    (t.manualWithoutState || (t.state.basis !== 'unknown' && fresh(t.state.freshness))) &&
     t.dependencies.every((d) => !d.required || fresh(d.freshness))
   );
 }
 
 /** A local preflight only. The controller checks again at review, acceptance and dispatch. */
-export function targetRequestFits(t: LogicalTarget, request: TargetRequest, now: number): boolean {
+export function targetRequestFits(
+  t: LogicalTarget,
+  request: TargetRequest,
+  now: number,
+  clock: TargetClock = 'trusted',
+): boolean {
   if (!LogicalTarget.safeParse(t).success || !TargetRequest.safeParse(request).success) return false;
-  if (!targetIsCurrent(t, now)) return false;
+  if (!targetSourcesReady(t, now)) return false;
   if (t.target !== request.target || t.revision !== request.revision) return false;
   const choice = request.choice;
   if (choice.kind !== 'set') {
     const hold = t.hold;
-    if (!hold || hold.end.kind === 'unknown' || ('at' in hold.end && Date.parse(hold.end.at) <= now))
-      return false;
+    // While Home cannot judge the deadline, only an explicit Resume can end the pause.
+    if (!hold) return false;
+    if (clock === 'untrusted') return choice.kind === 'resume' && hold.resume;
+    if (hold.end.kind === 'unknown' || ('at' in hold.end && Date.parse(hold.end.at) <= now)) return false;
     if (choice.kind === 'resume') return hold.resume;
     return (
       hold.extend &&

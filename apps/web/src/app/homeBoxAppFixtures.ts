@@ -16,6 +16,7 @@ import {
   type FakeAssistanceScenario,
   type FakeHandover,
   type FakeHandoverScenario,
+  type FakeHeldScenario,
   type FakeHomeApp,
   type FakeHomeHealthOption,
   type FakeHomeHealthPreset,
@@ -27,6 +28,7 @@ import {
   fakeWhombatHomeCall,
   isFakeAssistanceScenario,
   isFakeHandoverScenario,
+  isFakeHeldScenario,
   isFakeHomeHealthPreset,
   isFakeHouseholdScenario,
   isFakeMigrationScenario,
@@ -67,6 +69,22 @@ export const HOME_HEALTH_FIXTURE_KEY = 'whombat:fixture-home-health';
 export const HOME_ROOM_FIXTURE_KEY = 'whombat:fixture-home-room';
 
 /**
+ * Where the visual checks and a reviewer pick a story of Home's engine holding a control (Home API 2.46,
+ * `FAKE_HELD_SCENARIOS`): `another`, another resident chose the kitchen's Ceiling and Garden blind and the living
+ * room's Front blind until 22:15, so a switch, slider or Stop on them opens Home's review and only Confirm sends it.
+ * With `ask`, the kitchen thermostat asks for confirmation of the exact set point.
+ * With `unconfirmed`, the kitchen ceiling light gives no feedback after a switch press.
+ * Without it every control goes through as before.
+ */
+export const HOME_HELD_FIXTURE_KEY = 'whombat:fixture-home-held';
+
+/**
+ * `untrusted`: the made-up Home box's calendar clock isn't set (Home API 2.46), so the living room's story and a held
+ * control say so and ends read as the time left. Without it the clock is left out, as before.
+ */
+export const HOME_CLOCK_FIXTURE_KEY = 'whombat:fixture-home-clock';
+
+/**
  * Where the visual checks and a reviewer pick a story for the household views (`FAKE_HOUSEHOLD_SCENARIOS`: `ready`,
  * `calm`, `stale`, `private`, …): Home, Routines, Energy, Activity, the owner's setup and the wall's shared view. It
  * brings the living room's pilot with it (`HOME_ROOM_FIXTURE_KEY`'s story, or `wall`).
@@ -99,6 +117,13 @@ export const HOME_DASHBOARDS_FIXTURE_KEY = 'whombat:fixture-home-dashboards';
  * (it needs the owner) and the owner (accept it on its own).
  */
 export const HOME_SAFETY_NOW_FIXTURE_KEY = 'whombat:fixture-home-safety-now';
+
+/**
+ * `paused`: Home paused Good night's Take over (Home API 2.46): Home Assistant refused to switch its “Good night” off,
+ * so the automation stays off and its note says why, until someone switches it on to try again or the owner takes it
+ * over anyway. Without it no Take over waits for the owner, as before.
+ */
+export const HOME_TAKEOVER_FIXTURE_KEY = 'whombat:fixture-home-takeover';
 
 /** The fixture Whombat's device, as the name's menu knows it. */
 export const FIXTURE_WHOMBAT_DEVICE = 'fixture-whombat';
@@ -137,6 +162,17 @@ function homeSafetyNowFixture(): boolean {
     return typeof localStorage !== 'undefined' && localStorage.getItem(HOME_SAFETY_NOW_FIXTURE_KEY) === 'on';
   } catch {
     return false;
+  }
+}
+
+/** Whether the fixture home starts with Good night's Take over paused for the owner (`paused`). */
+export function homeTakeOverFixture(): 'paused' | undefined {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(HOME_TAKEOVER_FIXTURE_KEY) === 'paused'
+      ? 'paused'
+      : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -184,6 +220,28 @@ export function homeRoomFixtureScenario(): FakeRoomScenario | undefined {
     stored = null;
   }
   return isFakeRoomScenario(stored) ? stored : undefined;
+}
+
+/** Home's engine's held control story in fixture mode, or undefined for controls that always go through. */
+export function homeHeldFixtureScenario(): FakeHeldScenario | undefined {
+  let stored: string | null = null;
+  try {
+    stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(HOME_HELD_FIXTURE_KEY);
+  } catch {
+    stored = null;
+  }
+  return isFakeHeldScenario(stored) ? stored : undefined;
+}
+
+/** Whether the fixture Home box's calendar clock is unset (`untrusted`), or undefined to leave it out. */
+export function homeClockFixture(): 'untrusted' | undefined {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(HOME_CLOCK_FIXTURE_KEY) === 'untrusted'
+      ? 'untrusted'
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The household views' story in fixture mode, or undefined for a home without household goals and plans. */
@@ -258,8 +316,17 @@ export interface FixtureHomeBoxHubOptions {
   room?: FakeRoomScenario;
   /** The household views' story; `HOME_HOUSEHOLD_FIXTURE_KEY` by default. */
   household?: FakeHouseholdScenario;
+  /** Home's engine's held control story; `HOME_HELD_FIXTURE_KEY` by default, none when neither names one. */
+  held?: FakeHeldScenario | false;
+  /** `untrusted`: Home's calendar clock isn't set; `HOME_CLOCK_FIXTURE_KEY` by default. */
+  clock?: 'trusted' | 'untrusted';
   /** Whether people start on a dashboard; `HOME_DASHBOARDS_FIXTURE_KEY` by default. */
   dashboards?: 'none' | 'family' | 'many';
+  /**
+   * `paused`: Good night's Take over waits for the owner; `HOME_TAKEOVER_FIXTURE_KEY` by default, none when neither
+   * names it.
+   */
+  takeOver?: 'paused' | false;
   /** The handover rehearsal's story; `HOME_HANDOVER_FIXTURE_KEY` by default, none when neither names one. */
   handover?: FakeHandoverScenario | false;
   /** How long the made-up rehearsal takes to answer (tests make it 0). */
@@ -278,6 +345,8 @@ export function fixtureHomeBoxHub(
   const health = options.health ?? homeHealthFixture();
   const room = options.room ?? homeRoomFixtureScenario();
   const household = options.household ?? homeHouseholdFixtureScenario();
+  const held = options.held === false ? undefined : (options.held ?? homeHeldFixtureScenario());
+  const clock = options.clock ?? homeClockFixture();
   const minor = fixtureHomeApiMinor();
   const app = createFakeHomeApp({
     ...(minor !== null && { minor }),
@@ -290,7 +359,14 @@ export function fixtureHomeBoxHub(
     ...(health !== undefined && { health }),
     ...(room !== undefined && { room }),
     ...(household !== undefined && { household }),
+    ...(held !== undefined && { held }),
+    ...(clock !== undefined && { clock }),
   });
+  const takeOver = options.takeOver === false ? undefined : (options.takeOver ?? homeTakeOverFixture());
+  if (takeOver === 'paused') {
+    const night = app.rules.rows().find((row) => row.name === 'Good night');
+    if (night) app.rules.pauseTakeOver(night.rule, 'refused');
+  }
   // One rehearsal for the page's life: a reload starts its story again.
   const handoverStory =
     options.handover === false ? undefined : (options.handover ?? homeHandoverFixtureScenario());

@@ -10,7 +10,8 @@
  * help's (`remote-help.ts`). 2.14's `rule_not_editable` and `check_needed` answer older calls (`rules.draft`,
  * `rules.switch`), so an asker below 2.14 hears them as `unsupported_version` (`errorForMinor`). 2.28 adds no word: a
  * save or switch an operation refuses answers `invalid_input`, `not_controllable` or `expired` as before, with the
- * problem in `operation`, which an asker below 2.28 doesn't hear.
+ * problem in `operation`, which an asker below 2.28 doesn't hear. 2.46's `held` and `confirm_control` answer `control`.
+ * An asker below 2.46 hears them as `unsupported_version` and its app changes nothing.
  */
 import { z } from 'zod';
 import { DeviceId, Name, RuleId, Timestamp, ValueId } from '../common.js';
@@ -20,6 +21,7 @@ import { ConnectorCallProblem } from './connectors.js';
 import { MatterCommissionProblem } from './device-setup.js';
 import { MigrationProblem } from './migration.js';
 import { MoveAiCallProblem } from './move-ai.js';
+import { ConfirmControlError, HeldError } from './native-control.js';
 import { OperationRefusal } from './operation-reviews.js';
 import { HomeRole, LinkJob } from './people.js';
 import { RuleCheckState } from './rule-checks.js';
@@ -84,6 +86,8 @@ export const HOME_ERROR_CODES = [
   'rule_not_editable',
   'check_needed',
   'move_ai',
+  'held',
+  'confirm_control',
 ] as const;
 
 export const HomeError = z.discriminatedUnion('code', [
@@ -238,7 +242,8 @@ export const HomeError = z.discriminatedUnion('code', [
   z.object({
     code: z.literal('not_controllable'),
     value: ValueId,
-    why: z.enum(['read_only', 'not_on_this_screen', 'unlock_first']),
+    // From Home API 2.46 a setting that cannot displace an existing choice has no review.
+    why: z.enum(['read_only', 'not_on_this_screen', 'unlock_first', 'held']),
     operation: OperationRefusal.optional(),
   }),
   /** It was sent at `sentAt` and the device didn't report it back in time; a live message may still confirm it. */
@@ -274,6 +279,12 @@ export const HomeError = z.discriminatedUnion('code', [
   }),
   /** From 2.14, a call of the AI move changed nothing (`MOVE_AI_CALL_PROBLEMS`). */
   z.object({ code: z.literal('move_ai'), problem: MoveAiCallProblem }),
+  /**
+   * From 2.46, a `control` on a target's value sent nothing: Home would ask the person to confirm replacing a choice
+   * (`confirmation_required`), or can't take it now (`native-control.ts`).
+   */
+  HeldError,
+  ConfirmControlError,
 ]);
 export type HomeError = z.infer<typeof HomeError>;
 export type HomeErrorCode = HomeError['code'];

@@ -4,10 +4,16 @@
  * the switch waits for the Home box and then says how it went, deleting asks first, and a scene press says how it went.
  * Words come from the shared tree, so rewording doesn't mean editing these.
  */
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { homeBoxWords, homeRuleEditorWords, homeRulesWords } from '@whombat/client/home-box';
-import { homeBoxPath, homeFlowsWords, homeMoveWords, homeWorkshopWords } from '@whombat/client/home-box-app';
+import {
+  homeBoxPath,
+  homeFlowsWords,
+  homeMoveWords,
+  homeOperationWords,
+  homeWorkshopWords,
+} from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
 import { burrow } from '@whombat/fixtures';
 import { describe, expect, it, vi } from 'vitest';
@@ -35,12 +41,13 @@ const waitForEl = (selector: string) =>
 function open(
   as: 'owner' | 'member',
   path: string,
-  options: { fromWhombat?: boolean; reviews?: OperationReviewsOptions } = {},
+  options: { fromWhombat?: boolean; reviews?: OperationReviewsOptions; before?: (hub: Hub) => void } = {},
 ) {
   const services = fixtureServices({ homeBoxes: as });
   // As after the person opened their Whombat: it remembers which one is open, whose assistant they ask.
   services.burrowMemory.set(options.fromWhombat ? burrow.slug : null);
   const hub = services.homeBoxes as Hub;
+  options.before?.(hub);
   // At 2.28 a switch on and a save show what the automation sends first.
   const { asked } = answerOperationReviews(hub, options.reviews);
   const app = renderApp(path, services);
@@ -51,6 +58,20 @@ function open(
   };
   const sent = (call: string) => asked.filter((a) => a.call === call).map((a) => a.input);
   return { ...app, hub, rule, sent };
+}
+
+type RowFields = Parameters<Hub['app']['rules']['setCheck']>[1];
+
+/**
+ * Good night as Home leaves it from 2.46 when Home Assistant didn't confirm it switched the counterpart off: off, with
+ * that counterpart as its problem. The made-up Home box doesn't pause a Take over itself, so the row is set so.
+ */
+function pauseTakeOver(hub: Hub, why: 'refused' | 'unreachable') {
+  const night = hub.app.rules.rows().find((r) => r.name === 'Good night');
+  const entity = night?.takesOver[0]?.entity;
+  if (!night || !entity) throw new Error('no Good night counterpart');
+  const paused = { problem: { problem: 'counterpart', entity, why } };
+  hub.app.rules.setCheck(night.rule, paused as unknown as RowFields);
 }
 
 /** Switch on in the review a switch on opens, once every step was read. */
@@ -228,6 +249,74 @@ describe('Automations on a shared Home box', () => {
       anyway: true,
       reviewed: reviewDigest({ of: 'rule', rule: night }),
     });
+  });
+
+  it('says why a Take over Home Assistant didn’t confirm stays off, and the owner takes it over anyway only after asking and the review', async () => {
+    const user = userEvent.setup();
+    const pause = (hub: Hub) => pauseTakeOver(hub, 'refused');
+    const { hub, rule, sent } = open('owner', `${BASE}/automations`, { before: pause });
+    const night = rule('Good night');
+    const sw = await waitForEl(`[data-home-rule-switch="${night}"]`);
+    const row = sw.closest('[data-home-rule]') as HTMLElement;
+    const note = await waitFor(() => {
+      const found = row.querySelector('[data-home-rule-ownership="refused"]');
+      if (!found) throw new Error('no ownership note yet');
+      return found as HTMLElement;
+    });
+    expect(note.textContent).toContain(R.ownership.title);
+    // Not Home trying again by itself: the owner checks Home Assistant, then tries again or takes it over anyway.
+    expect(note.textContent).toContain(R.ownership.next);
+    expect(row.querySelectorAll('[data-home-rule-note]')).toHaveLength(1);
+
+    // Not now: nothing is sent.
+    await user.click(within(note).getByRole('button', { name: R.ownership.anyway }));
+    const ask = await waitForEl('[data-home-ownership-ask]');
+    await user.click(within(ask).getByRole('button', { name: R.ownership.dlgKeep }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent('rules.switch')).toHaveLength(0);
+
+    // Yes: the review still shows what it sends, and warns that Home Assistant may still run it, with no all-clear.
+    await user.click(within(note).getByRole('button', { name: R.ownership.anyway }));
+    const again = await waitForEl('[data-home-ownership-ask]');
+    await user.click(within(again).getByRole('button', { name: R.ownership.anyway }));
+    const warning = await waitForEl('[data-home-operation-ownership]');
+    expect(warning.querySelector('svg.lucide-triangle-alert')).not.toBeNull();
+    await waitForEl('[data-home-operation-switch]:enabled');
+    const sheet = document.querySelector('[data-home-operation-sheet]') as HTMLElement;
+    const summary = sheet.querySelector('[data-home-operation-summary]');
+    expect(summary).not.toBeNull();
+    expect(summary?.getAttribute('data-home-operation-summary')).not.toBe('ok');
+    expect(sheet.textContent).not.toContain(homeOperationWords('en').summary.ok);
+    expect(sent('rules.switch')).toHaveLength(0);
+    await switchOnReviewed(user);
+    await waitFor(() => expect(hub.app.rules.rows().find((r) => r.rule === night)?.on).toBe(true));
+    expect(sent('rules.switch').at(-1)).toMatchObject({
+      rule: night,
+      on: true,
+      confirmOwnership: true,
+      reviewed: reviewDigest({ of: 'rule', rule: night }),
+    });
+  });
+
+  it('switching on again after a paused Take over tries again without anyway, and a member hears no way out', async () => {
+    const user = userEvent.setup();
+    const pause = (hub: Hub) => pauseTakeOver(hub, 'unreachable');
+    const { rule, sent } = open('owner', `${BASE}/automations`, { before: pause });
+    const night = rule('Good night');
+    await waitForEl('[data-home-rule-ownership="unreachable"]');
+    await user.click(await waitForEl(`[data-home-rule-switch="${night}"]`));
+    await switchOnReviewed(user);
+    await waitFor(() => expect(sent('rules.switch')).toHaveLength(1));
+    expect(sent('rules.switch')[0]).not.toHaveProperty('anyway');
+    expect(document.querySelector('[data-home-ownership-ask]')).toBeNull();
+    cleanup();
+
+    const member = open('member', `${BASE}/automations`, { before: pause });
+    const memberNote = await waitForEl('[data-home-rule-ownership="unreachable"]');
+    expect(memberNote.textContent).not.toContain(R.ownership.next);
+    expect(memberNote.textContent).not.toContain(R.ownership.nextAdmin);
+    expect(within(memberNote).queryByRole('button')).toBeNull();
+    expect(member.sent('rules.switch')).toHaveLength(0);
   });
 
   it('says a rule the app can’t show in full can’t be changed here, and offers no Edit', async () => {

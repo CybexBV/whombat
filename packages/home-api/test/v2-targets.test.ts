@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { CALL_EXAMPLES, TARGET_FIXTURES as fixtures, TARGET_CALL_EXAMPLES } from '../src/v2/examples.js';
+import {
+  CALL_EXAMPLES,
+  ERROR_EXAMPLES,
+  TARGET_FIXTURES as fixtures,
+  TARGET_CALL_EXAMPLES,
+} from '../src/v2/examples.js';
 import {
   answerForMinor,
   askerRefusal,
   CHANGED_WHAT,
+  ConfirmControlError,
+  ControlInput,
+  confirmControlInput,
+  errorForMinor,
   HOME_API,
   HOME_CALLS,
   HOME_MESSAGE_MAX_BYTES,
@@ -202,6 +211,26 @@ describe('Only the permitted view', () => {
 });
 
 describe('Review and feedback', () => {
+  it('lets a resident resume a current hold that Home cannot expire without trusted time', () => {
+    const t = LogicalTarget.parse(lamp);
+    const request = TargetRequest.parse({
+      ...CALL_EXAMPLES['targets.review'].input,
+      revision: t.revision,
+      choice: { kind: 'resume' },
+    });
+    const overdue = LogicalTarget.parse({
+      ...t,
+      hold: { ...t.hold, end: { kind: 'timer', at: new Date(now - 1000).toISOString() } },
+    });
+    expect(targetRequestFits(overdue, request, now)).toBe(false);
+    expect(targetRequestFits(overdue, request, now, 'untrusted')).toBe(true);
+    expect(targetRequestFits({ ...overdue, hold: null }, request, now, 'untrusted')).toBe(false);
+    expect(targetRequestFits(overdue, request, Date.parse(page.expires), 'untrusted')).toBe(false);
+    expect(
+      targetRequestFits(t, { ...request, choice: { kind: 'extend', seconds: 60 } }, now, 'untrusted'),
+    ).toBe(false);
+  });
+
   it('ties a change to the exact target and revision and distinguishes zero from an extension', () => {
     const t = LogicalTarget.parse(lamp);
     const choice = { ...CALL_EXAMPLES['targets.review'].input, revision: t.revision };
@@ -370,5 +399,182 @@ describe('Bounded evidence and planning', () => {
     ).toBe(false);
     expect(readCall('home_box', 'targets.choose', plans.proposals?.[0], 13, 13).ok).toBe(false);
     expect(TargetsPage.safeParse({ ...page, targets: [lamp, lamp] }).success).toBe(false);
+  });
+});
+
+describe('Personal choices without a current reading from 2.46', () => {
+  const quiet = {
+    ...lamp,
+    manualWithoutState: true,
+    state: { basis: 'unknown', why: 'missing' },
+    dependencies: [],
+    decision: fixtures.noFeedback,
+    capabilities: lamp.capabilities.map((c) => ({ ...c, permission: 'ask' })),
+  };
+  const stale = {
+    ...lamp.state,
+    freshness: { state: 'stale', at: new Date(now - 31_000).toISOString(), validUntil: page.at },
+  };
+  const read = (row: unknown, minor = 46, at = now) => targetView(minor, { ...page, targets: [row] }, at);
+  const choice = (t: LogicalTarget, choice: TargetRequest['choice']): TargetRequest => ({
+    target: t.target,
+    revision: t.revision,
+    request: 'choose-explicitly',
+    choice,
+  });
+
+  it('lets the person choose an absolute value or manage a hold while keeping the state unknown or old', () => {
+    for (const raw of [quiet, { ...quiet, state: stale }, { ...quiet, kind: 'plug' }]) {
+      const t = LogicalTarget.parse(raw);
+      expect(read(t).controls).toMatchObject([{ action: 'power', permission: 'ask' }]);
+      for (const value of [false, true]) {
+        const request = choice(t, { kind: 'set', intent: { action: 'power', value } });
+        expect(targetRequestFits(t, request, now)).toBe(true);
+        expect(targetRequestFits(t, { ...request, revision: t.revision + 1 }, now)).toBe(false);
+      }
+      const resume = choice(t, { kind: 'resume' });
+      const extend = choice(t, { kind: 'extend', seconds: 60 });
+      expect(targetRequestFits(t, resume, now, 'untrusted')).toBe(true);
+      expect(targetRequestFits(t, extend, now)).toBe(true);
+      expect(targetRequestFits(t, extend, now, 'untrusted')).toBe(false);
+      expect(targetRequestFits(t, resume, Number.NaN)).toBe(false);
+      expect(read(t, 46, Date.parse(page.expires)).controls).toEqual([]);
+      expect(read(t, 46, now - 1).controls).toEqual([]);
+    }
+  });
+
+  it('keeps a blind’s two channels separate after the clock steps back', () => {
+    const blind = fixtures.blind;
+    const t = LogicalTarget.parse({
+      ...blind,
+      manualWithoutState: true,
+      state: {
+        ...blind.state,
+        freshness: { state: 'future', at: page.expires, validUntil: new Date(now + 900_000).toISOString() },
+      },
+    });
+    const data = { ...page, clock: 'untrusted', targets: [t] };
+    expect(targetView(46, data, now).controls.map((c) => c.action)).toEqual(['position', 'stop']);
+    const stop = choice(t, { kind: 'set', intent: { action: 'stop', value: 'stop' } });
+    expect(targetRequestFits(t, stop, now, 'untrusted')).toBe(true);
+    expect(
+      targetRequestFits(
+        t,
+        choice(t, { kind: 'set', intent: { action: 'power', value: true } }),
+        now,
+        'untrusted',
+      ),
+    ).toBe(false);
+    expect(answerForMinor('targets', TargetsPage.parse(data), 45).targets[0]?.unavailable).toBe(
+      'untrusted_clock',
+    );
+  });
+
+  it('never promotes an expired sample, a shared screen or a blocked row to personal control', () => {
+    const expired = {
+      ...lamp,
+      state: { ...lamp.state, freshness: { ...lamp.state.freshness, validUntil: page.at } },
+    };
+    expect(read(expired).controls).toEqual([]);
+    expect(read({ ...quiet, manualWithoutState: undefined }).controls).toEqual([]);
+    expect(
+      SharedTargetsPage.safeParse({
+        ...fixtures.shared,
+        targets: [{ ...fixtures.shared.targets[0], manualWithoutState: true }],
+      }).success,
+    ).toBe(false);
+    for (const patch of [
+      { state: lamp.state },
+      { state: { basis: 'unknown', why: 'private' } },
+      { state: { ...lamp.state, freshness: { state: 'disabled' } } },
+      { handover: { state: 'active', writer: 'external' } },
+      { unavailable: 'offline' },
+      { hold: { ...lamp.hold, origin: 'protection', resume: false, extend: false } },
+      { decision: lamp.decision },
+      { dependencies: lamp.dependencies },
+      { dependencies: [{ source: lamp.state.source, required: true, freshness: stale.freshness }] },
+      { capabilities: quiet.capabilities.map((c) => ({ ...c, permission: 'off' })) },
+      {
+        kind: 'climate',
+        decision: null,
+        hold: null,
+        channels: { setpoint: lamp.state.source },
+        capabilities: [
+          {
+            action: 'setpoint',
+            value: lamp.state.source,
+            permission: 'allowed',
+            range: { kind: 'number', min: 16, max: 22, step: 1, unit: '°C' },
+          },
+        ],
+      },
+    ]) {
+      expect(LogicalTarget.safeParse({ ...quiet, ...patch }).success, JSON.stringify(patch)).toBe(false);
+    }
+  });
+
+  it('removes the marker, permissions and hold actions for every older targets client', () => {
+    for (const [t, problem] of [
+      [quiet, 'missing'],
+      [{ ...quiet, state: stale }, 'stale'],
+    ] as const) {
+      const current = TargetsPage.parse({ ...page, targets: [t] });
+      expect(answerForMinor('targets', current, 46)).toEqual(current);
+      for (let minor = 13; minor < 46; minor++) {
+        expect(read(t, minor).controls).toEqual([]);
+        const older = answerForMinor('targets', current, minor);
+        expect(older.targets[0]).not.toHaveProperty('manualWithoutState');
+        expect(older.targets[0]).toMatchObject({
+          unavailable: problem,
+          capabilities: [{ permission: 'off' }],
+          hold: { resume: false, extend: false },
+          decision: { result: { feedback: { status: 'unknown' } } },
+        });
+        expect(TargetsPage.safeParse(older).success).toBe(true);
+        expect(targetView(minor, older, now).controls).toEqual([]);
+      }
+    }
+  });
+});
+
+describe('Home 2.46 personal connector settings outside direct target reviews', () => {
+  const ask = ERROR_EXAMPLES.confirm_control;
+  const sent = { value: ask.value, request: ask.request, set: ask.set };
+
+  it('only confirms the exact setting with the new request and only at the agreed minor', () => {
+    const next = confirmControlInput(ConfirmControlError.parse(ask), sent);
+    expect(next).toEqual({
+      device: 'reading-lamp',
+      control: 'colour-temp',
+      value: 3000,
+      request: ask.nextRequest,
+      connectorReview: ask.review,
+    });
+    expect(readCall('home_box', 'control', next, 46, 46).ok).toBe(true);
+    expect(readCall('home_box', 'control', next, 45, 46).ok).toBe(false);
+    expect(readCall('home_box', 'control', next, 46, 45).ok).toBe(false);
+    expect(ControlInput.safeParse(next).success).toBe(false);
+    expect(readCall('home_box', 'control', { ...next, connectorReview: true }, 46, 46).ok).toBe(false);
+    expect(errorForMinor(ask, 45, HOME_API).code).toBe('unsupported_version');
+    expect(errorForMinor(ask, 46, HOME_API)).toEqual(ask);
+    for (const change of [{ value: 'stairs.colour-temp' }, { request: 'different' }, { set: 3050 }])
+      expect(confirmControlInput(ask, { ...sent, ...change })).toBeNull();
+  });
+
+  it('checks both colour components and refuses a different range, reused id or overlong review', () => {
+    const set = { hue: 53, saturation: 66 };
+    const colour = ConfirmControlError.parse({ ...ask, range: { kind: 'colour' }, set });
+    expect(confirmControlInput(colour, { ...sent, set: { saturation: 66, hue: 53 } })?.value).toEqual(set);
+    expect(confirmControlInput(colour, { ...sent, set: { ...set, hue: 54 } })).toBeNull();
+    expect(confirmControlInput(colour, { ...sent, set: { ...set, saturation: 67 } })).toBeNull();
+    for (const change of [
+      { set: 100 },
+      { set: 3001 },
+      { nextRequest: ask.request },
+      { expires: ask.at },
+      { expires: '2026-12-19T13:42:31Z' },
+      { review: 'anything' },
+    ])
+      expect(ConfirmControlError.safeParse({ ...ask, ...change }).success).toBe(false);
   });
 });

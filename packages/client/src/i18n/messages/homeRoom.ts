@@ -4,7 +4,9 @@ import { treeCatalogs } from '../tree';
  * A room's Room and Activity views on a Home box that runs the room pilot (Home API 2.13;
  * docs/design-handoff/home-room/): what each light reads now, why, until when routines wait, Resume, Extend,
  * switching a light, and Good night's preview and result for each light. Plain words a resident understands, in English
- * and informal-“je” Dutch, for the web and the phone. `{n}` and `{N}` are number words (“two”, “Two”).
+ * and informal-“je” Dutch, for the web and the phone. `{n}` and `{N}` are number words (“two”, “Two”). From Home API
+ * 2.46 also Home's review when a control elsewhere would replace a choice, and times while Home's clock isn't set:
+ * `untimed` says what happened without a time of day, which Home can't vouch for then.
  */
 export const HOME_ROOM_WORDS = treeCatalogs(
   'homeRoom',
@@ -31,6 +33,8 @@ export const HOME_ROOM_WORDS = treeCatalogs(
       cancel: 'Cancel',
       done: 'Done',
       close: 'Close',
+      change: 'Change',
+      stop: 'Stop',
     },
     end: {
       resume: 'Routines resume at {time}',
@@ -44,6 +48,11 @@ export const HOME_ROOM_WORDS = treeCatalogs(
       day: '{day} {time}',
       session: 'When the session ends',
       notKnown: 'Not known',
+      left: { one: '{count} minute', other: '{count} minutes' },
+      resumeIn: 'Routines resume in {left}',
+      choiceIn: 'Choice for {left} more',
+      untilIn: 'For {left} more',
+      fromNow: 'In {left}',
     },
     detail: {
       waiting: 'Waiting for a reading',
@@ -99,6 +108,16 @@ export const HOME_ROOM_WORDS = treeCatalogs(
       otherWriter: 'Another system controls this light now. Home won’t change it.',
       changed: 'This light changed. Home is checking it before anything changes.',
     },
+    untimed: {
+      wallBackOn: 'The wall switch turned it back on.',
+      yours: 'You chose {value}. The lamp confirmed it.',
+      someone: 'Someone chose {value}.',
+      routine: 'A routine chose {value}.',
+      plan: 'Home’s plan for this room chose {value}.',
+      safety: 'A safety check chose {value}.',
+      reported: 'Home has a current reading from this light.',
+      lastSeen: 'Last seen {value}',
+    },
     notice: {
       paused: 'The owner paused control. You can still use the wall switch.',
       restore: 'Home is restoring a backup, so control is paused. You can still use the wall switch.',
@@ -110,6 +129,8 @@ export const HOME_ROOM_WORDS = treeCatalogs(
       noNewReading: 'No new reading yet.',
       lost: 'Home didn’t answer. Check the light before you try again.',
       lostNight: 'Home didn’t answer. Check the lights before you try again.',
+      clock: 'Home’s clock isn’t set, so times show how long is left.',
+      clockNothing: 'Home’s clock isn’t set, so nothing was sent.',
     },
     state: {
       loading: 'Reading the room…',
@@ -129,6 +150,23 @@ export const HOME_ROOM_WORDS = treeCatalogs(
       setLater: 'Your choice pauses routines for this light. Home hasn’t said until when.',
       resume: 'Routines can run again. The light stays as it is. Home won’t repeat skipped actions.',
       extend: 'Add 30 minutes to this pause. The light stays as it is.',
+      setFor: 'Your choice pauses routines for this light for {left}.',
+      held: 'Another choice stands. Check when it ends before you replace it.',
+      other: {
+        until: 'Your choice pauses routines for it until {time}.',
+        for: 'Your choice pauses routines for it for {left}.',
+        session: 'Your choice pauses routines for it until the session ends.',
+        none: 'Your choice doesn’t pause routines for it.',
+        later: 'Your choice pauses routines for it. Home hasn’t said until when.',
+      },
+      connector: {
+        sub: 'This setting is set to Ask me. Check it before Home sends it.',
+        setting: 'Setting',
+        choice: 'Your choice',
+        hint: 'You allow only this setting, once. It doesn’t replace another choice.',
+        colour: 'Hue {hue}° · saturation {saturation} %',
+        move: { open: 'Open', close: 'Close', stop: 'Stop' },
+      },
     },
     night: {
       title: 'Good night',
@@ -191,6 +229,7 @@ export const HOME_ROOM_WORDS = treeCatalogs(
       resumed: 'Routines resumed. The light didn’t change.',
       didntChange: 'Didn’t change',
       held: 'Nothing changed. {why}',
+      noFeedback: 'Sent. This light doesn’t report back.',
     },
     numbers: {
       n1: 'one',
@@ -230,6 +269,8 @@ export const HOME_ROOM_WORDS = treeCatalogs(
       cancel: 'Annuleren',
       done: 'Klaar',
       close: 'Sluiten',
+      change: 'Wijzigen',
+      stop: 'Stoppen',
     },
     end: {
       resume: 'Routines gaan om {time} weer verder',
@@ -243,6 +284,11 @@ export const HOME_ROOM_WORDS = treeCatalogs(
       day: '{day} {time}',
       session: 'Als de sessie stopt',
       notKnown: 'Onbekend',
+      left: { one: '{count} minuut', other: '{count} minuten' },
+      resumeIn: 'Routines gaan over {left} weer verder',
+      choiceIn: 'Keuze nog {left}',
+      untilIn: 'Nog {left}',
+      fromNow: 'Over {left}',
     },
     detail: {
       waiting: 'Wachten op een meting',
@@ -298,6 +344,16 @@ export const HOME_ROOM_WORDS = treeCatalogs(
       otherWriter: 'Een ander systeem bedient deze lamp nu. Home verandert er niets aan.',
       changed: 'Deze lamp is gewijzigd. Home controleert hem voordat er iets verandert.',
     },
+    untimed: {
+      wallBackOn: 'De wandschakelaar zette de lamp weer aan.',
+      yours: 'Je koos voor {value}. De lamp heeft dat bevestigd.',
+      someone: 'Iemand koos voor {value}.',
+      routine: 'Een routine koos voor {value}.',
+      plan: 'Het plan van Home voor deze ruimte koos voor {value}.',
+      safety: 'Een veiligheidscontrole koos voor {value}.',
+      reported: 'Home heeft een actuele meting van deze lamp.',
+      lastSeen: 'Voor het laatst {value} gezien',
+    },
     notice: {
       paused: 'De eigenaar heeft de bediening gepauzeerd. De wandschakelaar werkt nog.',
       restore: 'Home zet een back-up terug, dus de bediening is gepauzeerd. De wandschakelaar werkt nog.',
@@ -309,6 +365,8 @@ export const HOME_ROOM_WORDS = treeCatalogs(
       noNewReading: 'Er is nog geen nieuwe meting.',
       lost: 'Home gaf geen antwoord. Kijk eerst naar de lamp voordat je het opnieuw probeert.',
       lostNight: 'Home gaf geen antwoord. Kijk eerst naar de lampen voordat je het opnieuw probeert.',
+      clock: 'De klok van Home is niet gelijkgezet, dus tijden laten zien hoelang het nog duurt.',
+      clockNothing: 'De klok van Home is niet gelijkgezet, dus er is niets verstuurd.',
     },
     state: {
       loading: 'Ruimte ophalen…',
@@ -329,6 +387,23 @@ export const HOME_ROOM_WORDS = treeCatalogs(
       resume:
         'Home mag de routines voor deze lamp weer uitvoeren. De lamp blijft zoals hij is. Overgeslagen acties worden niet herhaald.',
       extend: 'Verleng deze pauze met 30 minuten. De lamp blijft zoals hij is.',
+      setFor: 'Je keuze pauzeert de routines voor deze lamp {left} lang.',
+      held: 'Er geldt een andere keuze. Kijk wanneer die afloopt voordat je hem vervangt.',
+      other: {
+        until: 'Je keuze pauzeert de routines hiervoor tot {time}.',
+        for: 'Je keuze pauzeert de routines hiervoor {left} lang.',
+        session: 'Je keuze pauzeert de routines hiervoor tot de sessie stopt.',
+        none: 'Je keuze pauzeert de routines hiervoor niet.',
+        later: 'Je keuze pauzeert de routines hiervoor. Home heeft niet gezegd tot wanneer.',
+      },
+      connector: {
+        sub: 'Deze instelling staat op Vraag het me. Controleer hem voordat Home hem verstuurt.',
+        setting: 'Instelling',
+        choice: 'Je keuze',
+        hint: 'Je geeft één keer toestemming voor deze instelling. Een andere keuze blijft gelden.',
+        colour: 'Tint {hue}° · verzadiging {saturation} %',
+        move: { open: 'Openen', close: 'Sluiten', stop: 'Stoppen' },
+      },
     },
     night: {
       title: 'Welterusten',
@@ -398,6 +473,7 @@ export const HOME_ROOM_WORDS = treeCatalogs(
       resumed: 'Routines hervat. De lamp is niet veranderd.',
       didntChange: 'Niet veranderd',
       held: 'Er is niets veranderd. {why}',
+      noFeedback: 'Verstuurd. Deze lamp meldt niets terug.',
     },
     numbers: {
       n1: 'één',

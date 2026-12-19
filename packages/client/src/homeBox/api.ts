@@ -17,6 +17,8 @@ import { sendHomeImportZip } from './importUpload';
 
 /** The Home API's calls through this Whombat's session: the output checked against the call's own schema. */
 export interface HomeBoxApi {
+  /** A Home API 2 review belongs to the sealed session that sent the first control. */
+  reviewSession?(): (() => boolean) | null;
   call<N extends HomeCallName>(call: N, input: HomeCallInput<N>): Promise<HomeCallOutput<N>>;
   /**
    * Bring in from a zip: sends the zip of Home Assistant's configuration to this Whombat and answers with the upload's

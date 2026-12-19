@@ -78,16 +78,73 @@ an older call.
   the next request's `after`. Bind cursors to caller and scope. If a single answer cannot fit,
   return `too_big`.
 
+## Native control (2.46)
+
+From 2.46 Home's one engine runs every target. There is no policy and no mode to choose:
+`targets` leaves `permissions.policy` out and answers for every room and target kind,
+lights, blinds, plugs, heating and the rest. `HOME_NATIVE_CONTROL_MINOR` is 46.
+
+- `control` on a value bound to a target is an unconfirmed `set` of that target, with the
+  control's request ID. Home answers as before when it sends. When it sends nothing it answers
+  the error `held`: `value`, `request`, `target`, `revision`, `name`, `intent`, Home's `at`,
+  `clock` and one `problem`. `confirmation_required` means the change would replace someone's
+  choice or the light, blind or plug is set to Ask me. The app asks `targets.review` with
+  that target, revision and intent and a new request ID. It shows the exact change, the
+  current end if there is a hold and the proposed end. Only Confirm sends `targets.choose`.
+  `protection`, `changed`, `other_writer`, `waiting`, `stale` and `needs_plan` have no review.
+  Paused and restored boxes still answer `paused`, an offline device `unreachable`, and a value
+  nobody may set `not_controllable`. `held` is never resent by itself.
+- For an Ask me connector setting outside the direct light, blind or plug actions, such as a
+  lamp's colour temperature, the same engine asks the person to approve that one setting.
+  `control` sends nothing and returns `confirm_control`. Match its original `request`, `value`
+  and exact `set` against the press. Show the device, setting and value from that answer.
+  Only after the person confirms in the same session, send `control` once with that value,
+  `nextRequest` as its request and `review` as its `connectorReview`. The review lasts at most
+  30 seconds. A new press, lost reply or changed session never sends it automatically. The
+  engine checks the person, setting, permission and binding again. This approval never lets
+  someone replace another person's hold. If a hold already blocks that setting, Home answers
+  `not_controllable` with `why: held` and offers no review. Screens get no review. Below 2.46 either refusal reads
+  as `unsupported_version` and the input cannot carry a connector review.
+- Other values without a target, groups and scenes work as before. Their steps leave a held target
+  alone; `lights.results` says `held` with no command ID. A Whombat's screens get `held` too,
+  through their Whombat, and have no review. Physical wall switches stay independent.
+- On a current personal page, Home can set `manualWithoutState: true` for a light, blind or plug.
+  The device might report only changes, never report, or have a sample dated after a clock correction.
+  Keep its state unknown or show the old reading as old. Offer explicit settings such as Turn on and
+  Turn off. Never guess which way to toggle. The person may also review Resume or Extend when offered.
+  Home must be the active writer, with an available channel, no pending delivery, no protection
+  and no required state dependency. An expired sample in the app cannot grant this permission.
+  A shared screen or routine cannot use it. Home checks each choice again before it sends.
+- `clock` is `trusted` or `untrusted` on every page and on `held`. While it is `untrusted` the
+  apps show ends as time left on Home's clock, never as a time of day. Relative timers keep
+  running on Home's monotonic clock without internet or Link. Shared screens read a timed end
+  as unknown when Home cannot vouch for the time.
+- Feedback `no_feedback` means Home sent to a device that never reports back. It is neither a
+  confirmation nor a failure.
+
+For an asker at 2.13 to 2.45 use `answerForMinor` and `errorForMinor`. `targets` says
+`policy: 'pilot'` and no `clock`. With an `untrusted` clock a timed end reads `unknown` and
+extend is off. An older app's local check also hides Resume for a timed choice with an unknown
+end. A current app can still offer Resume while the clock is untrusted. Omit `manualWithoutState`
+and turn off controls, Resume and Extend for rows that need it. Keep the actual reading and its
+freshness. `no_feedback` reads `unknown`. `held` becomes `unsupported_version` with
+`whoMustUpdate: 'whombat'`, so an older app's control sends nothing and asks for an update.
+Its pilot room still reviews through `targets.review`. Refuse that older asker's timed choice with
+`untrusted_clock` while Home's clock is untrusted. Below 2.13 there is no review: a control Home
+holds answers `unsupported_version` the same way, so no older app replaces a resident's hold.
+
 ## Offline verification
 
 From the Whombat checkout with Node 24, run in order
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm exec vitest run packages/home-api/test/v2-targets.test.ts packages/home-api/test/v2-roundtrip.test.ts
+pnpm exec vitest run packages/home-api/test/v2-targets.test.ts packages/home-api/test/v2-roundtrip.test.ts \
+  packages/home-api/test/v2-native-control.test.ts
 ```
 
 Import `TARGET_CALL_EXAMPLES` and `TARGET_FIXTURES` from `@whombat/home-api/v2/examples`.
 Check that the 2.12 answer has no report, a second bulb confirms 25 seconds later on the same
 batch, an interrupted handover keeps the hold, and a private field fails the shared schema.
+`TARGET_FIXTURES.blind`, `held` and `noFeedback` are the 2.46 examples.
 No box, migration or physical trial is needed.

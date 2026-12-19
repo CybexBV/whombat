@@ -2,14 +2,16 @@
 /**
  * A dashboard read one page at a time against the made-up home: each page its own cache entry, the page before
  * standing in while the next is read, pages read ahead, live readings into every page read, and a Home box at 2.14
- * answering every page at once.
+ * answering every page at once. A tap is sent once: a lost answer is never sent again by itself, and an older tap's late
+ * answer never covers a newer one.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import type { DashboardView } from '@whombat/home-api/v2';
+import type { DashboardView, LightsOffOutput } from '@whombat/home-api/v2';
 import { createElement, type ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { FAKE_DASHBOARD_IDS } from '../homeBox/fakeDashboards';
+import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { homeAppApi } from './api';
 import {
   DASH_SCENE_NOTE_NAMES,
@@ -228,6 +230,77 @@ describe('a scene’s button', () => {
     const note = dashSceneNote(missed, { locale: 'en' }) ?? '';
     expect(note).toContain('isn’t set');
     expect(note).toMatch(/\d+ more/);
+  });
+});
+
+describe('a tap whose answer was lost', () => {
+  /** The made-up home, with every write's answer lost on the way, or the Home box not answering it. */
+  function losing(lose: () => Error) {
+    const h = setup();
+    const writes: { call: string; input: unknown }[] = [];
+    const app = {
+      call: (async (call: string, input: unknown) => {
+        if (call === 'control' || call === 'scenes.apply' || call === 'lights.off') {
+          writes.push({ call, input });
+          throw lose();
+        }
+        return h.app.call(call as never, input as never);
+      }) as typeof h.app.call,
+    };
+    return { ...h, app, writes };
+  }
+
+  it('is never sent again by itself, and the dashboards read what Home has', async () => {
+    for (const lose of [
+      () => new Error('the answer was lost on the way'),
+      () => new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() }),
+    ]) {
+      const h = losing(lose);
+      const page = homeAppQueryKey('dashboard', { id: ID });
+      h.qc.setQueryData(page, { page: 'home' });
+      const hook = renderHook(() => useHomeDashboardAct(h.app), { wrapper: h.wrapper });
+      const target = { device: 'kitchen-ceiling', control: 'on', value: 'kitchen-ceiling.on' };
+      await act(() => hook.result.current.act('ceiling', { kind: 'control', target, value: true }));
+      expect(hook.result.current.press).toMatchObject({ key: 'ceiling', state: 'failed' });
+      expect(h.qc.getQueryState(page)?.isInvalidated).toBe(true);
+      await act(() =>
+        hook.result.current.act('scene', { kind: 'scene', scene: 'sc_dinner', name: 'Dinner' }),
+      );
+      await act(() => hook.result.current.act('home', { kind: 'lightsOff', where: { home: true } }));
+      expect(hook.result.current.press).toMatchObject({ key: 'home', state: 'failed' });
+      expect(h.writes.map((w) => w.call)).toEqual(['control', 'scenes.apply', 'lights.off']);
+    }
+  });
+
+  it('never covers a newer tap with an older tap’s late answer', async () => {
+    const h = setup();
+    const answers: ((out: LightsOffOutput) => void)[] = [];
+    const app = {
+      call: (async (call: string, input: unknown) => {
+        if (call !== 'lights.off') return h.app.call(call as never, input as never);
+        return new Promise<LightsOffOutput>((resolve) => answers.push(resolve));
+      }) as typeof h.app.call,
+    };
+    const hook = renderHook(() => useHomeDashboardAct(app), { wrapper: h.wrapper });
+    const output = { switched: 0, failed: [] } as unknown as LightsOffOutput;
+    let first: Promise<void> | undefined;
+    let second: Promise<void> | undefined;
+    act(() => {
+      first = hook.result.current.act('kitchen', { kind: 'lightsOff', where: { room: 'kitchen' } });
+    });
+    act(() => {
+      second = hook.result.current.act('home', { kind: 'lightsOff', where: { home: true } });
+    });
+    await act(async () => {
+      answers[1]?.(output);
+      await second;
+    });
+    expect(hook.result.current.press).toMatchObject({ key: 'home', state: 'done' });
+    await act(async () => {
+      answers[0]?.(output);
+      await first;
+    });
+    expect(hook.result.current.press).toMatchObject({ key: 'home', state: 'done' });
   });
 });
 

@@ -10,6 +10,16 @@
  * after it, a pending light on the next results read, an old reading on the next room read. Times run on a Home clock of
  * its own, so a late reply reads 25 seconds later even under a frozen test clock. The two Good night reads follow the
  * Home controller's room replay (`room-replay.json`, `pending` then `late`).
+ *
+ * `clock` is what Home API 2.46's pages say of Home's calendar clock: `untrusted` while it isn't set (the room's ends
+ * then read as the time left). Then, as Home's engine does, a pause can't be extended (its later end would be judged
+ * against that clock) while a switch and Resume, which need only Home's own order, still go through. Without it the pages
+ * leave it out, as a box below 2.46 does.
+ *
+ * `quiet` is Home API 2.46's light Home can set without knowing what it reads (`manualWithoutState`): the reading lamp
+ * reports only when it changes and last said On 40 minutes ago, when another resident chose it until 20 minutes from
+ * now; the desk lamp never reports back, and Home asks the person to confirm each change of it. Each is still reviewed
+ * and sent once; a lamp that reports is current again for 30 seconds after it confirms.
  */
 import {
   HOME_TARGETS_MINOR,
@@ -18,6 +28,7 @@ import {
   type LightResult,
   type LightsOffOutput,
   type LogicalTarget,
+  type TargetClock,
   type TargetDecision,
   type TargetHold,
   type TargetIntent,
@@ -42,6 +53,7 @@ export const FAKE_ROOM_SCENARIOS = [
   'stale',
   'conflict',
   'failed',
+  'quiet',
   'loading',
   'empty',
   'error',
@@ -86,7 +98,19 @@ interface Light {
   decision: TargetDecision | null;
   /** A choice waiting for its reading: confirmed on this many more room reads. */
   confirmIn: number;
+  /**
+   * Reports only when it changes, so its reading is current for 30 seconds and then only its last one; Home can still
+   * set it without knowing what it reads (2.46).
+   */
+  quiet: boolean;
+  /** Sends nothing back: Home never has a reading of it, and a choice is sent without a confirmation to wait for. */
+  silent: boolean;
+  /** Home asks the person to confirm each change of it, whoever chose before. */
+  ask: boolean;
 }
+
+/** How long a quiet light's reading stays current after it reported. */
+const QUIET_FRESH_MS = 30_000;
 
 interface Batch {
   request: string;
@@ -128,8 +152,16 @@ export interface FakeRoomPilot {
 const command = (value: string) => `command-${value.replace('.', '-')}`;
 const iso = (ms: number) => new Date(ms).toISOString();
 
-export function createFakeRoomPilot(options: { scenario: FakeRoomScenario; now: () => Date }): FakeRoomPilot {
+export function createFakeRoomPilot(options: {
+  scenario: FakeRoomScenario;
+  now: () => Date;
+  clock?: TargetClock;
+}): FakeRoomPilot {
   const { scenario } = options;
+  // Home's calendar clock isn't set: it orders choices but can't judge a later end.
+  const clockUnset = options.clock === 'untrusted';
+  // A box at 2.46 says what its clock is on every page; one that marks a quiet light must.
+  const clock = options.clock ?? (scenario === 'quiet' ? 'trusted' : undefined);
   // Home's own clock: the test's clock plus what the script let pass.
   let skew = 0;
   const home = () => options.now().getTime() + skew;
@@ -151,6 +183,9 @@ export function createFakeRoomPilot(options: { scenario: FakeRoomScenario; now: 
     hold: null,
     decision: null,
     confirmIn: 0,
+    quiet: false,
+    silent: false,
+    ask: false,
   });
   const lights: Light[] = scenario === 'empty' ? [] : [light(0, true), light(1, true), light(2, false)];
   const [lamp, ceiling, desk] = lights as [Light, Light, Light];
@@ -186,7 +221,7 @@ export function createFakeRoomPilot(options: { scenario: FakeRoomScenario; now: 
   const chosen = (
     l: Light,
     on: boolean,
-    feedback: 'pending' | 'not_confirmed' | number,
+    feedback: 'pending' | 'not_confirmed' | 'no_feedback' | number,
   ): TargetDecision['result'] => ({
     kind: 'chosen',
     chosen: { action: 'power', value: on },
@@ -204,7 +239,7 @@ export function createFakeRoomPilot(options: { scenario: FakeRoomScenario; now: 
 
   // The press a minute ago, as the Home controller's replay has it: the desk lamp already off, the reading lamp
   // confirmed at once and the ceiling light 25 seconds later.
-  const seeded = !['ready', 'ordinary', 'empty'].includes(scenario);
+  const seeded = !['ready', 'ordinary', 'empty', 'quiet'].includes(scenario);
   if (seeded) {
     const pendingRead = {
       at: t0 + 1_000,
@@ -292,11 +327,36 @@ export function createFakeRoomPilot(options: { scenario: FakeRoomScenario; now: 
     batches.set(batch.batch, batch);
     press = batch;
   }
+  if (scenario === 'quiet') {
+    // Another resident turned the reading lamp on 40 minutes ago, until 20 minutes from now; it hasn't reported since.
+    const chose = home() - 40 * 60_000;
+    Object.assign(lamp, { quiet: true, readAt: chose });
+    lamp.decision = {
+      request: 'another-lamp-03',
+      at: iso(chose),
+      requested: { action: 'power', value: true },
+      reason: 'manual',
+      result: chosen(lamp, true, chose),
+    };
+    lamp.hold = {
+      origin: 'another',
+      scope: 'target',
+      end: { kind: 'timer', at: iso(home() + 20 * 60_000) },
+      resume: true,
+      extend: true,
+    };
+    // The desk lamp takes a command and never answers.
+    Object.assign(desk, { quiet: true, silent: true, ask: true, power: null });
+  }
   const paused = scenario === 'paused';
 
+  /** A quiet light whose reading isn't current: Home can set it all the same, so long as nothing else stands in the way. */
+  const unheard = (l: Light, now: number) =>
+    l.quiet && (l.power === null || now - l.readAt >= QUIET_FRESH_MS);
+
   const holdOf = (l: Light, now: number): TargetHold | null => {
-    // A pause past its end has ended: Home plans again.
-    if (l.hold && 'at' in l.hold.end && Date.parse(l.hold.end.at) <= now) l.hold = null;
+    // Only a trusted clock can end the pause.
+    if (!clockUnset && l.hold && 'at' in l.hold.end && Date.parse(l.hold.end.at) <= now) l.hold = null;
     return l.hold;
   };
 
@@ -308,17 +368,26 @@ export function createFakeRoomPilot(options: { scenario: FakeRoomScenario; now: 
       ? 'paused'
       : (l.unavailable ?? (stale ? 'stale' : l.waitReads > 0 || settling ? 'waiting' : null));
     const hold = holdOf(l, now);
-    const blocked = unavailable !== null || l.power === null;
+    const quietOld = unheard(l, now);
+    // Home's mark: nothing but the missing reading stands in the way of a reviewed On or Off.
+    const manual = quietOld && unavailable === null;
+    const blocked = !manual && (unavailable !== null || l.power === null);
     const state: LogicalTarget['state'] =
       l.power === null
-        ? { basis: 'unknown', why: 'unavailable' }
+        ? { basis: 'unknown', why: l.silent ? 'missing' : 'unavailable' }
         : {
             basis: 'measured',
             reading: { kind: 'on', on: l.power },
             source: l.value,
-            freshness: stale
-              ? { state: 'stale', at: iso(l.readAt), validUntil: iso(Math.min(now, l.readAt + 1_000)) }
-              : { state: 'fresh', at: iso(Math.min(l.readAt, now)), validUntil: iso(now + 30 * 60_000) },
+            freshness: quietOld
+              ? { state: 'stale', at: iso(l.readAt), validUntil: iso(l.readAt + QUIET_FRESH_MS) }
+              : stale
+                ? { state: 'stale', at: iso(l.readAt), validUntil: iso(Math.min(now, l.readAt + 1_000)) }
+                : {
+                    state: 'fresh',
+                    at: iso(Math.min(l.readAt, now)),
+                    validUntil: iso(l.quiet ? l.readAt + QUIET_FRESH_MS : now + 30 * 60_000),
+                  },
           };
     return {
       target: l.target as LogicalTarget['target'],
@@ -330,13 +399,24 @@ export function createFakeRoomPilot(options: { scenario: FakeRoomScenario; now: 
       channels: { power: l.value },
       state,
       capabilities: [
-        { action: 'power', value: l.value, range: { kind: 'on' }, permission: blocked ? 'off' : 'allowed' },
+        {
+          action: 'power',
+          value: l.value,
+          range: { kind: 'on' },
+          permission: blocked ? 'off' : l.ask ? 'ask' : 'allowed',
+        },
       ],
       unavailable,
       handover: paused ? { state: 'paused', writer: null } : { state: 'active', writer: 'home' },
-      hold: hold && blocked ? { ...hold, resume: false, extend: false } : hold,
+      hold:
+        hold && blocked
+          ? { ...hold, resume: false, extend: false }
+          : hold && clockUnset
+            ? { ...hold, extend: false }
+            : hold,
       decision: l.decision,
       dependencies: [],
+      ...(manual ? { manualWithoutState: true as const } : {}),
     };
   };
 
@@ -382,6 +462,7 @@ export function createFakeRoomPilot(options: { scenario: FakeRoomScenario; now: 
       permissions: permissions(role, room === FAKE_PILOT_ROOM || room === undefined ? 'pilot' : 'existing'),
       at: iso(now),
       expires: iso(now + 15_000),
+      ...(clock && { clock }),
       targets,
       next: null,
     };
@@ -424,7 +505,8 @@ export function createFakeRoomPilot(options: { scenario: FakeRoomScenario; now: 
     const now = home();
     if (paused) return refuse('paused');
     if (l.revision !== input.revision) return refuse('changed');
-    if (l.power === null || l.staleReads > 0 || l.waitReads > 0 || l.unavailable)
+    const manual = unheard(l, now) && !l.unavailable && l.confirmIn === 0;
+    if (!manual && (l.power === null || l.staleReads > 0 || l.waitReads > 0 || l.unavailable))
       return refuse(l.unavailable ?? (l.waitReads > 0 ? 'waiting' : 'stale'));
     if (l.confirmIn > 0) return refuse('waiting');
     const hold = holdOf(l, now);
@@ -438,10 +520,11 @@ export function createFakeRoomPilot(options: { scenario: FakeRoomScenario; now: 
       if (!hold?.resume) return refuse('unsupported');
       proposed = null;
     } else {
+      if (clockUnset) return refuse('untrusted_clock');
       if (!hold?.extend || !('at' in hold.end)) return refuse('unsupported');
       proposed = { kind: 'timer', at: iso(Date.parse(hold.end.at) + choice.seconds * 1000) };
     }
-    const r: Review = { review: id('review'), request: input, expires: now + 120_000, proposed };
+    const r: Review = { review: id('review'), request: input, expires: now + 30_000, proposed };
     reviews.set(r.review, r);
     return {
       ok: true,
@@ -452,7 +535,7 @@ export function createFakeRoomPilot(options: { scenario: FakeRoomScenario; now: 
         expires: iso(r.expires),
         current: hold?.end ?? null,
         proposed,
-        confirm: true,
+        confirm: hold !== null || (l.ask && choice.kind === 'set'),
       },
     };
   };
@@ -502,14 +585,15 @@ export function createFakeRoomPilot(options: { scenario: FakeRoomScenario; now: 
         at: iso(now),
         requested: intent,
         reason: 'manual',
-        result: chosen(l, intent.value, 'pending'),
+        // Sent to a light that never reports back: nothing to wait for, and nothing went wrong.
+        result: chosen(l, intent.value, l.silent ? 'no_feedback' : 'pending'),
       };
       l.decision = decision;
       l.hold = r.proposed
         ? { origin: 'yours', scope: 'target', end: r.proposed, resume: true, extend: true }
         : null;
       // A receipt is not a reading: the light confirms on the second read after this.
-      l.confirmIn = 2;
+      l.confirmIn = l.silent ? 0 : 2;
     } else if (choice.kind === 'resume') {
       l.hold = null;
     } else if (l.hold && r.proposed) {

@@ -180,7 +180,7 @@ function RoomLights({ room, o, close }: { room: DashRoomCardView; o: HomeViewOpt
       overview.data?.mode === 'switching' &&
       !overview.isError &&
       overview.dataUpdatedAt > 1 ? (
-        <HomeControlsProvider box={box} me={state.you?.name ?? null} pause={overview.data.pause}>
+        <HomeControlsProvider box={box} me={state.you?.name ?? null} pause={overview.data.pause} o={o}>
           <LightRows id={room.room} o={o} />
         </HomeControlsProvider>
       ) : (

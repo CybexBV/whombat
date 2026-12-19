@@ -1182,6 +1182,56 @@ describe('what an automation sends, on the phone (Home API 2.28)', () => {
     await screen.unmount();
   });
 
+  it('warns in a Take over anyway’s review that Home Assistant may still run it, with no all-clear', async () => {
+    const { here, fake, rule, sent } = hereFor('owner');
+    const night = rule('Good night');
+    const counterpart = fake.rules.rows().find((r) => r.rule === night)?.takesOver[0];
+    if (!counterpart) throw new Error('no Good night counterpart');
+    // Home Assistant refused to switch its counterpart off, so Home left the automation off for the owner (2.46).
+    const paused = { problem: { problem: 'counterpart', entity: counterpart.entity, why: 'refused' } };
+    fake.rules.setCheck(night, paused as unknown as Parameters<typeof fake.rules.setCheck>[1]);
+    const ask = vi.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const { screen } = await drawHome(here, 'automations');
+    const views = (id: string) => screen.all('View').filter((n) => n.props.testID === id);
+    await until(() => buttonOf(screen, R.ownership.anyway) !== undefined);
+
+    // Switching it on only tries again: an ordinary review, with Home's all-clear and nothing of Home Assistant.
+    await act(async () => {
+      switches(screen)
+        .find((n) => String(n.props.accessibilityLabel).includes('Good night'))
+        ?.props.onPress?.({});
+    });
+    await until(() => buttonOf(screen, OW.sheet.switchOn)?.disabled === false);
+    expect(views('home-operation-summary-ok')).toHaveLength(1);
+    expect(views('home-operation-ownership')).toHaveLength(0);
+    await buttonOf(screen, OW.sheet.cancel)?.press();
+    await screen.settle();
+
+    // Take over anyway asks first; yes opens a review that warns, as the rule's own note does, and says nothing is clear.
+    await buttonOf(screen, R.ownership.anyway)?.press();
+    await until(() => ask.mock.calls.length > 0);
+    const [, , choices] = (ask.mock.calls[0] ?? []) as [
+      string?,
+      string?,
+      { text: string; onPress?: () => void }[]?,
+    ];
+    await act(async () => {
+      choices?.find((c) => c.text === R.ownership.anyway)?.onPress?.();
+    });
+    await until(() => buttonOf(screen, OW.sheet.switchOn)?.disabled === false);
+    const [warning] = views('home-operation-ownership');
+    expect(warning?.props.accessibilityLabel).toBe(R.ownership.review.replace('{name}', counterpart.name));
+    const [ruleNote] = views('home-rule-ownership');
+    expect(warning?.props.style.backgroundColor).toBeTruthy();
+    expect(warning?.props.style.backgroundColor).toBe(ruleNote?.props.style.backgroundColor);
+    expect(views('home-operation-summary-ok')).toHaveLength(0);
+    expect(views('home-operation-summary-warn')).toHaveLength(1);
+    expect(screen.texts().some((t) => t.includes(OW.summary.ok))).toBe(false);
+    expect(sent('rules.switch')).toHaveLength(0);
+    ask.mockRestore();
+    await screen.unmount();
+  });
+
   it('switches at once and asks nothing on a Home box below 2.28', async () => {
     const { here, fake, rule, sent } = hereFor('owner', { minor: 27 });
     const night = rule('Good night');

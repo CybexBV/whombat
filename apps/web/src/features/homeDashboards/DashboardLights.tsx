@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import type { Overview } from '@whombat/client/home-box';
+import { homeBoxWords, type Overview } from '@whombat/client/home-box';
 import {
   type DashAllOffView,
   type DashLightSummary,
@@ -188,7 +188,11 @@ export function HomeOverviewRooms({
         {summary ? (
           <DashboardLights ctx={{ act, press, o, w }} summary={summary} page={null} canSwitch={canSwitch} />
         ) : null}
-        {press?.state === 'paused' || press?.state === 'failed' ? (
+        {press?.state === 'not_confirmed' ? (
+          <p className={s.offline} role="status">
+            {homeBoxWords(o.locale).control.notConfirmedNote.other}
+          </p>
+        ) : press?.state === 'paused' || press?.state === 'failed' ? (
           <p className={s.offline} role="status">
             {press.state === 'paused' ? w.page.paused : w.page.failedAct}
           </p>

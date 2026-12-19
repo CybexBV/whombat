@@ -227,7 +227,7 @@ export const SOURCES_2_8_EXAMPLES = {
     nodeId: '000000000000002A',
     model: 'Eve Energy',
     sends: {
-      clusters: [{ value: 'matter-desk-plug.on', endpoint: 1, cluster: 'OnOff' }],
+      clusters: [{ value: 'matter-desk-plug.on', endpoint: 1, cluster: 'onOff' }],
     },
   },
   homewizard: {

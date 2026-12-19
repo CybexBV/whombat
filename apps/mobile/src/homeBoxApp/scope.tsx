@@ -30,6 +30,7 @@ import { useI18n } from '../i18n';
 import { HomeWidgetBridge } from '../live/HomeWidgetBridge';
 import { notePhoneLastBox } from '../managed/lastBox';
 import { useAppNavigation } from '../navigation/appNavigation';
+import { HomeHeldReviewHere } from '../screens/homeBox/HeldReviewSheet';
 import { HomeAppSensorsHere } from './appSensorsHere';
 import type { HomeDevice } from './device';
 import { useHomeDevice } from './device';
@@ -266,6 +267,8 @@ function Here({
         {device.demo ? null : <HomeAppChannel here={value} />}
         {children}
         <HomeMoveAiDoneHere here={value} />
+        {/* Home's review of a control it held (Home API 2.46), on whichever Home page it was tapped. */}
+        <HomeHeldReviewHere here={value} />
         {/* This phone's battery reports, only while its own sharing holds and the app is in front. */}
         {device.demo ? null : <HomeAppSensorsHere here={value} />}
       </QueryClientProvider>

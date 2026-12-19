@@ -192,6 +192,9 @@ export function ReviewSheet({
   after,
   onClose,
   onConfirm,
+  icon,
+  rows,
+  confirmLabel,
 }: {
   open: boolean;
   kind: keyof typeof REVIEW_ICONS;
@@ -201,12 +204,18 @@ export function ReviewSheet({
   after: RefObject<HTMLElement | null>;
   onClose: () => void;
   onConfirm: () => void;
+  /** The mark in place of the kind's own: a held blind's, or its Stop's. */
+  icon?: LucideIcon | undefined;
+  /** What the review names in place of the ends: an Ask me connector setting and its exact choice. */
+  rows?: readonly (readonly [string, string])[] | undefined;
+  /** Confirm's name for a screen reader, when its own word isn't enough: it starts with that word. */
+  confirmLabel?: string | undefined;
 }) {
   return (
     <RoomSheet
       open={open}
       onClose={onClose}
-      icon={REVIEW_ICONS[kind]}
+      icon={icon ?? REVIEW_ICONS[kind]}
       title={view.title}
       sub={view.sub}
       words={words}
@@ -214,21 +223,24 @@ export function ReviewSheet({
       actions={
         <>
           <Button onClick={onClose}>{words.act.cancel}</Button>
-          <Button primary onClick={onConfirm} disabled={busy}>
+          <Button primary label={confirmLabel} onClick={onConfirm} disabled={busy}>
             {view.confirm}
           </Button>
         </>
       }
     >
       <dl className={s.dl}>
-        <div>
-          <dt>{words.review.resumes}</dt>
-          <dd className={s.dd}>{view.current}</dd>
-        </div>
-        <div>
-          <dt>{words.review.after}</dt>
-          <dd className={s.dd}>{view.proposed}</dd>
-        </div>
+        {(
+          rows ?? [
+            [words.review.resumes, view.current],
+            [words.review.after, view.proposed],
+          ]
+        ).map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd className={s.dd}>{value}</dd>
+          </div>
+        ))}
       </dl>
       <p className={s.hint}>{view.hint}</p>
     </RoomSheet>

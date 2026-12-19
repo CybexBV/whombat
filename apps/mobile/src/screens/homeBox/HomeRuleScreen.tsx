@@ -27,6 +27,7 @@ import {
   homeMoveAiSpoken,
 } from '@whombat/client/home-box-app';
 import {
+  homeRuleOwnershipDoubt,
   useHomeMoveAiHolding,
   useHomeRule,
   useHomeRuleDelete,
@@ -56,7 +57,7 @@ import { HOME_SIDE, HomeCard, HomeCardHead, HomeDot, HomeReading, useHomeOptions
 import { HomeAssistantButton, HomeEditorButton, HomeRuleNote, HomeRuleSwitch, HomeRunLine } from './rules';
 import { homeOperationReviewsHere, useHomeRulesHere, useHomeRulesKit } from './rulesHere';
 import type { RuleDetail, RuleRow, RuleRun } from './rulesTypes';
-import { HomeRuleLocked, HomeRuleLockFoot, useHomeCheckNeeded } from './takeOver';
+import { HomeOwnershipNote, HomeRuleLocked, HomeRuleLockFoot, useHomeCheckNeeded } from './takeOver';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'HomeRule'>;
 
@@ -365,6 +366,8 @@ function RulePage({
   const pending = switching.pending.get(detail.rule) ?? null;
   const failed = switching.failed.has(detail.rule);
   const rowView = homeRuleRowView(row, { ...o, names, agent: assistant?.name ?? null, failed });
+  // A Take over Home paused (2.46): its own note says why and what next, in place of the problem's or the refusal's.
+  const doubt = homeRuleOwnershipDoubt(row, options.minor);
   const waiting = pending ? homeRuleHaLine(row, { ...o, switching: pending }) : null;
   const onWord = detail.on ? w.page.on : w.page.off;
   const program = detail.body.kind === 'program';
@@ -447,7 +450,17 @@ function RulePage({
             </Text>
           </View>
         ) : null}
-        {rowView.note ? <HomeRuleNote text={rowView.note} /> : null}
+        {doubt ? (
+          <HomeOwnershipNote
+            doubt={doubt}
+            role={role}
+            may={may}
+            o={o}
+            onAnyway={() => switching.askOwnership(doubt.rule)}
+          />
+        ) : rowView.note ? (
+          <HomeRuleNote text={rowView.note} />
+        ) : null}
       </View>
       {burst ? (
         <HomeRuleBurstCard

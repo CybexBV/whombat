@@ -518,6 +518,16 @@ describe('Take over', () => {
         },
       },
     });
+    const paused = failed('done');
+    const problem = paused.takeOver?.rooms.groups.find((g) => g.group === first.group)?.problem;
+    if (!problem) throw new Error('missing problem');
+    problem.ownerDecides = true;
+    expect(homeMoveRunsHome(paused, { [key]: 'not_back' })).toBe(false);
+    expect(homeMoveTakeRows(paused, rules, {}, 'runs', o).find((r) => r.key === key)).toMatchObject({
+      show: 'look',
+      retry: true,
+      line: expect.not.stringMatching(/Home keeps trying/),
+    });
     // Everything else was Home's: the move is still done.
     expect(homeMoveRunsHome(failed('done'))).toBe(true);
     expect(homeMoveShowsRuns(failed('done'), {}, false)).toBe(true);

@@ -6,26 +6,30 @@
  * Every read is the person's own, in their sealed session. When Home refuses one (`not_allowed`), everything private
  * the household views hold goes at once: the house, plans, decisions, impact, diagnostics and the room pilot's memory.
  * A shared screen keeps only its projection, which goes when it expires, when Home refuses it or when the screen is
- * left. A choice from a shared screen is reviewed by Home first and sent once; a lost answer only reads again.
+ * left. A choice from a shared screen is reviewed by Home first and sent once; a lost answer only reads again. A shared
+ * screen never confirms replacing someone's choice: a review that asks for that, or that isn't of the tap, sends nothing.
  */
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   DeviceImpact,
   EnergyDiagnostics,
+  HOME_NATIVE_CONTROL_MINOR,
   HOME_TARGETS_MINOR,
   PlansPage,
   RuleDecisions,
   type SharedTargetsPage,
   type TargetChoiceResult,
   type TargetIntent,
+  type TargetRequest,
   type TargetReview,
 } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { newControlRequest } from '../homeBox/control';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { type HomeAppApi, homeAppError } from './api';
+import { heldReviewAnswer } from './heldReview';
 import { type HouseTargets, homeHouseholdWords, houseHomeNow, readHouseTargets } from './household';
-import { readSharedTargets } from './householdSetup';
+import { readSharedTargets, sharedScreenView } from './householdSetup';
 import { homeAppQueryKey } from './reactBase';
 import { ROOM_TARGET_PAGES_MAX, RoomReadError } from './roomPilot';
 import { roomPilotMemory } from './roomPilotMemory';
@@ -250,6 +254,27 @@ interface SharedReviewed {
   request: string;
 }
 
+/**
+ * Whether the screen still offers this tap: the projection it last read shows the target at the tap's revision, with
+ * this very change as its action. Expiry is Home's to judge, and Home checks it again, so the tiles are judged as the
+ * projection drew them.
+ */
+function sharedTapCurrent(
+  read: SharedRead | undefined,
+  tile: { target: string; revision: number; intent: TargetIntent },
+): boolean {
+  if (!read) return false;
+  const drawn = Math.min(read.receivedAt, Date.parse(read.page.expires) - 1);
+  const view = sharedScreenView({ kind: 'wall', page: read.page, receivedAt: drawn, localNow: drawn, o: {} });
+  const shown = view.tiles.find((t) => t.target === tile.target);
+  const intent = shown?.action?.intent;
+  return (
+    shown?.revision === tile.revision &&
+    intent?.action === tile.intent.action &&
+    intent.value === tile.intent.value
+  );
+}
+
 /** How a tap ended: Home took it, its answer was lost (Home may have it), or nothing came of it. */
 type SharedTried =
   | { kind: 'taken'; outcome: SharedChoiceOutcome }
@@ -259,6 +284,13 @@ type SharedTried =
 /**
  * A choice on a shared screen: Home reviews it, then it is sent once. A refusal or a lost answer reads the projection
  * again and says so; nothing is repeated by itself. Pending targets show “Waiting for a reading” until Check again.
+ *
+ * Nobody at a shared screen may replace a resident's choice: a review that would replace a choice in effect (`current`),
+ * or from 2.46 one that asks for a resident's yes (`confirm`, which Home asks only to replace a choice), sends nothing,
+ * and the screen says to change it from one's own phone. Below 2.46 every review asks for the yes the screen's own
+ * confirm line gave, as before. A tap the projection no longer offers (another revision or change), or a review of
+ * anything but the tap (another target, revision, request or change, or with a duration or a proposal added), sends
+ * nothing either, and the projection is read again.
  *
  * Taps on a target at one revision share one outcome while it is on its way, and a choice Home took is never sent
  * again at that revision. A tap that sent nothing, or that Home refused, leaves the next tap free to start afresh.
@@ -314,6 +346,7 @@ export function useSharedChoice(here: HouseholdHere, ref: string, locale?: strin
         });
         let answer: TargetChoiceResult;
         try {
+          // Only a review that asks nobody to confirm a replacement gets here: `confirmed` is this screen's own tap.
           answer = (await app.call('targets.choose', {
             review: reviewed.review,
             request: reviewed.request,
@@ -340,23 +373,40 @@ export function useSharedChoice(here: HouseholdHere, ref: string, locale?: strin
       };
 
       const fresh = async (app: HomeAppApi): Promise<SharedTried> => {
-        let review: TargetReview;
+        // A tile drawn from an older projection, or a change it no longer offers: asked of nobody, read again.
+        if (
+          !sharedTapCurrent(qc.getQueryData<SharedRead>(homeAppQueryKey('targets.shared', { ref })), tile)
+        ) {
+          await readAgain().catch(() => false);
+          return none(w.shared.notSent);
+        }
+        const asked: TargetRequest = {
+          target: tile.target,
+          revision: tile.revision,
+          request: newControlRequest(),
+          choice: { kind: 'set' as const, intent: tile.intent },
+        };
+        let answer: TargetReview;
         try {
-          review = (await app.call('targets.review', {
-            target: tile.target,
-            revision: tile.revision,
-            request: newControlRequest(),
-            choice: { kind: 'set' as const, intent: tile.intent },
-          })) as TargetReview;
+          answer = (await app.call('targets.review', asked)) as TargetReview;
         } catch (e) {
           if (refused(e)) dropShared(qc);
           await readAgain().catch(() => false);
           return none(w.shared.notSent);
         }
-        if (review.status === 'refused') {
+        if (answer?.status === 'refused') {
           await readAgain().catch(() => false);
           return none(w.shared.refused);
         }
+        // Only a review of exactly this tap is sent: another target, revision, request or change never is.
+        const review = heldReviewAnswer(asked, answer);
+        if (!review) {
+          await readAgain().catch(() => false);
+          return none(w.shared.notSent);
+        }
+        // Replacing a resident's choice needs that resident's yes, which a shared screen can't give: nothing is sent.
+        const asksResident = here.minor !== null && here.minor >= HOME_NATIVE_CONTROL_MINOR && review.confirm;
+        if (review.current !== null || asksResident) return none(w.shared.someoneChose);
         const sent = await send(app, { review: review.review, request: review.request.request });
         // Home took too long to be asked: it never took this request, so nothing was sent.
         if (sent === 'review_ran_out') {
@@ -388,7 +438,7 @@ export function useSharedChoice(here: HouseholdHere, ref: string, locale?: strin
       taps.current.set(key, outcome);
       return outcome;
     },
-    [here.app, qc, readAgain, w],
+    [here.app, here.minor, qc, readAgain, ref, w],
   );
 
   /** Check again: only reads. Pending marks clear only once a fresh projection actually came back. */

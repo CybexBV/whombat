@@ -2,7 +2,8 @@
  * A room on a Home box that runs the room pilot, on the phone (Home API 2.13; docs/design-handoff/home-room/, its
  * phone width): the room's name with its floor and Live, Good night, then Room and Activity. Room answers “What’s on
  * now?”: the light that most needs a look in Right now with why and until when, and what can be done about it, the
- * room's lights with a switch where Home allows a change, and the last few things that happened. Activity answers
+ * room's lights with a switch where Home allows a change (Turn on and Turn off in Right now for a light Home can set
+ * without knowing what it reads), and the last few things that happened. Activity answers
  * “What happened?”, day by day. Every change is reviewed by Home in a sheet first and sent once; Check again only
  * reads. Words, values and what is offered all come from the shared view (`@whombat/client/home-box-app`), so the
  * phone and the web say the same. The room's other things (blinds, heating, sensors, power), its scenes and its
@@ -19,17 +20,30 @@ import {
   type RoomWords,
   roomNightResults,
 } from '@whombat/client/home-box-app';
-import { type RoomPilotHere, useRoomPilot } from '@whombat/client/home-box-app/react';
+import {
+  type RoomPilotHere,
+  useRoomPilot,
+  useRoomReviewOpen,
+  useRoomSessionState,
+} from '@whombat/client/home-box-app/react';
 import { chartShadows } from '@whombat/tokens';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
-import { Armchair, CircleAlert, CirclePause, History, type LucideIcon, MoonStar } from '../../ui/icons';
+import {
+  Armchair,
+  CircleAlert,
+  CirclePause,
+  Clock3,
+  History,
+  type LucideIcon,
+  MoonStar,
+} from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
 import { HomeDot, HomeTitle } from './parts';
-import { LightsCard, RightNow, StateCard, Timeline } from './RoomPilotCards';
+import { LightsCard, RightNow, reviewStep, StateCard, Timeline } from './RoomPilotCards';
 import { type RoomPilotSheet, RoomPilotSheets, type RoomReviewed } from './RoomPilotSheets';
 import { announce, PILOT_TARGET, PilotNotice } from './roomPilotParts';
 
@@ -100,10 +114,11 @@ export function RoomPilotSection({
 }) {
   const w = homeRoomWords(locale);
   const [tab, setTab] = useState<Tab>('room');
-  const [sheet, setSheet] = useState<RoomPilotSheet | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [sheet, setSheet] = useRoomSessionState<RoomPilotSheet>(pilot);
+  // What the page says belongs to the session it was said in: the next session never sees it.
+  const [notice, setNotice] = useRoomSessionState(pilot);
   const [busy, setBusy] = useState<string | null>(null);
-  const [sheetLine, setSheetLine] = useState<string | null>(null);
+  const [sheetLine, setSheetLine] = useRoomSessionState(pilot);
   const [said, setSaid] = useState<Said>({ n: 0, what: 'focus' });
   const view = pilot.view;
   const focused = view?.focus ?? null;
@@ -142,22 +157,23 @@ export function RoomPilotSection({
     announce(text);
   };
 
-  const review = (light: RoomLightView, kind: RoomChoiceKind) =>
-    run(`review:${light.target}:${kind}`, async () => {
+  const review = (light: RoomLightView, kind: RoomChoiceKind, on?: boolean) =>
+    run(reviewStep(light.target, kind, on), async () => {
       setNotice(null);
-      const out = await pilot.review(light, kind);
+      const out = await pilot.review(light, kind, on);
       if (out.ok) setSheet({ kind: 'review', review: out.review, choice: out.kind });
-      else tell(out.notice);
+      else if (out.notice !== undefined) tell(out.notice);
     });
 
   const confirm = (reviewed: RoomReviewed, kind: RoomChoiceKind) =>
     run('choose', async () => {
       const out = await pilot.choose(reviewed, kind);
+      if (pilot.reviewTimeLeft(reviewed) === null) return;
       setSheet(null);
       if (out.ok) {
         setNotice(null);
         announce(out.announce);
-      } else tell(out.notice);
+      } else if (out.notice !== undefined) tell(out.notice);
     });
 
   const goodNight = () =>
@@ -168,14 +184,16 @@ export function RoomPilotSection({
         setSheet({ kind: 'results' });
         say('results');
       } else {
+        // Without words it was pressed in a session that has changed since: the sheet closes, and that is all.
         setSheet(null);
-        tell(out.notice);
+        if (out.notice !== undefined) tell(out.notice);
       }
     });
 
   const checkInSheet = () =>
     run('check', async () => {
       const out = await pilot.checkAgain();
+      if (out.announce === undefined) return;
       if (out.changed) {
         setSheetLine(null);
         say('results');
@@ -188,6 +206,7 @@ export function RoomPilotSection({
   const checkRoom = () =>
     run('check', async () => {
       const out = await pilot.checkAgain();
+      if (out.announce === undefined) return;
       if (out.changed) {
         setNotice(null);
         say('focus');
@@ -211,6 +230,16 @@ export function RoomPilotSection({
     setSheet({ kind: 'results' });
   };
 
+  const reviewOpen = useRoomReviewOpen(
+    pilot,
+    sheet?.kind === 'review' ? sheet.review : null,
+    busy === 'choose',
+    (changed) => {
+      setSheet(null);
+      if (changed) tell(w.notice.changed);
+    },
+  );
+
   const closeSheet = () => {
     if (busy === 'choose' || busy === 'night') return;
     setSheet(null);
@@ -229,6 +258,7 @@ export function RoomPilotSection({
       <Tabs tab={tab} onTab={setTab} label={roomName} w={w} />
       {view?.notice ? <PilotNotice icon={CirclePause} text={view.notice} /> : null}
       {notice ? <PilotNotice icon={CircleAlert} text={notice} /> : null}
+      {view?.clock ? <PilotNotice icon={Clock3} text={view.clock} /> : null}
       {top}
       {problem ? (
         <StateCard problem={problem} w={w} busy={busy !== null} onRetry={() => void pilot.retry()} />
@@ -240,7 +270,7 @@ export function RoomPilotSection({
                 light={focused}
                 w={w}
                 busy={busy}
-                onChoose={(kind) => void review(focused, kind)}
+                onChoose={(kind, on) => void review(focused, kind, on)}
                 onCheck={() => void checkRoom()}
               />
             ) : null}
@@ -267,7 +297,7 @@ export function RoomPilotSection({
                 compact
                 w={w}
                 busy={busy}
-                onChoose={(kind) => void review(focused, kind)}
+                onChoose={(kind, on) => void review(focused, kind, on)}
                 onCheck={() => void checkRoom()}
               />
             ) : null}
@@ -291,7 +321,7 @@ export function RoomPilotSection({
       ) : null}
       {tab === 'room' ? children : null}
       <RoomPilotSheets
-        sheet={sheet}
+        sheet={sheet?.kind === 'review' && !reviewOpen ? null : sheet}
         input={pilot.input}
         w={w}
         busy={busy}
