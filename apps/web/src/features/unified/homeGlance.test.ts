@@ -205,11 +205,14 @@ describe('reading a home while the Inbox shows', () => {
   it('clears the last reading on sign-out and discards a late reply even after reopening', async () => {
     const home = fakeConnection();
     const seen: HomeGlanceRead[] = [];
-    const stale = Promise.withResolvers<HomeOverview>();
+    let reply!: (result: HomeOverview) => void;
+    const stale = new Promise<HomeOverview>((resolve) => {
+      reply = resolve;
+    });
     const read = vi
       .fn(async () => overview())
       .mockResolvedValueOnce(overview())
-      .mockReturnValueOnce(stale.promise);
+      .mockReturnValueOnce(stale);
     const watch = watchHomeGlance(home.connection, (r) => seen.push(r), { read });
     home.open();
     await vi.waitFor(() => expect(seen).toHaveLength(1));
@@ -217,7 +220,7 @@ describe('reading a home while the Inbox shows', () => {
     home.close();
     expect(seen.at(-1)).toEqual({ kind: 'waiting' });
     home.open();
-    stale.resolve(overview({ devices: 99 }));
+    reply(overview({ devices: 99 }));
     await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
     await vi.waitFor(() => expect(seen.at(-1)?.kind).toBe('read'));
     expect(seen).toHaveLength(3);
