@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Services } from '../services';
+import { type OwnAddressService, setOwnAddressFor } from './own-address/state';
 import { RootSocket } from './root-socket';
 import { SessionRouteCounts, setSessionRouteCountsFor } from './session/route-counts';
 
@@ -107,5 +108,27 @@ describe('the root socket', () => {
     expect(got.status).toBe(200);
     expect(got.body).toMatchObject({ today: { routes: { open: 1, door: 0 } }, lastDay: null });
     expect((await ask(path, 'POST', '/sessions/routes')).status).toBe(405);
+  });
+
+  it('closes and opens the old address as the owner would, and says how it is', async () => {
+    const path = await open();
+    expect((await ask(path, 'GET', '/own-address')).status).toBe(404);
+    let closed = false;
+    const own = {
+      hasAddress: () => true,
+      setClosed: async (next: boolean) => {
+        closed = next;
+      },
+      summary: async () => ({ host: 'linden.whombat.app', closed, onlyHere: 1 }),
+    };
+    setOwnAddressFor(services, own as unknown as OwnAddressService);
+    expect((await ask(path, 'GET', '/own-address')).body).toMatchObject({ ownAddress: { closed: false } });
+    const shut = await ask(path, 'POST', '/own-address', '{"closed":true}');
+    expect(shut.status).toBe(200);
+    expect(shut.body).toMatchObject({
+      ownAddress: { host: 'linden.whombat.app', closed: true, onlyHere: 1 },
+    });
+    expect((await ask(path, 'POST', '/own-address', '{"closed":"yes"}')).status).toBe(400);
+    expect((await ask(path, 'DELETE', '/own-address')).status).toBe(405);
   });
 });
