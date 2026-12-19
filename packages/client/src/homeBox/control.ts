@@ -53,9 +53,10 @@ const upperFirst = (s: string) => (s ? s[0]?.toLocaleUpperCase() + s.slice(1) : 
 /**
  * Why a control this app sent didn't go, said in a word under the value until the next control. From Home API 2.46
  * Home's engine may hold one: another choice stands (`held`, which Home's review may replace), protection holds it
- * (`protected`), or Home is checking it first (`not_now`).
+ * (`protected`), Home is checking it first (`not_now`), or the setting is set to Ask me and waits for the person's
+ * own confirmation (`ask`).
  */
-export type HomeControlRefusal = 'paused' | 'no_answer' | 'failed' | 'held' | 'protected' | 'not_now';
+export type HomeControlRefusal = 'paused' | 'no_answer' | 'failed' | 'held' | 'protected' | 'not_now' | 'ask';
 
 export interface HomeControlContext {
   /** The Home box switches: Home API 1.2 on both sides and its mode `switching`. Otherwise no control shows. */
@@ -318,6 +319,8 @@ function refusalLine(refusal: HomeControlRefusal, o: HomeViewOptions): HomeContr
       return { text: w.protected, warn: false, busy: false };
     case 'not_now':
       return { text: w.notNow, warn: false, busy: false };
+    case 'ask':
+      return { text: w.askFirst, warn: false, busy: false };
   }
 }
 

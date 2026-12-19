@@ -158,4 +158,63 @@ describe('Home’s controls', () => {
     expect(sent.map((s) => s.call)).toEqual(['control', 'targets.review', 'targets.choose']);
     expect(sent[2]?.input).toMatchObject({ review: 'rv-ceiling-1', confirmed: true });
   });
+
+  it('an Ask me connector setting shows its exact choice, and only Confirm sends Home’s control once', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ homeBoxes: 'owner' });
+    const hub = services.homeBoxes as ReturnType<typeof fixtureHomeBoxHub>;
+    const session = hub.app.session;
+    const real = session.call.bind(session);
+    const sent: Record<string, unknown>[] = [];
+    const at = new Date().toISOString();
+    session.call = (async (call: string, input: Record<string, unknown>) => {
+      if (call !== 'control') return real(call as never, input as never);
+      sent.push(input);
+      if ('connectorReview' in input)
+        return {
+          request: input.request,
+          value: `${input.device}.${input.control}`,
+          outcome: 'confirmed',
+          reading: null,
+          at,
+          again: false,
+        };
+      throw new HomeBoxV2Error({
+        code: 'confirm_control',
+        value: `${input.device}.${input.control}`,
+        request: input.request,
+        name: 'Kitchen thermostat',
+        setting: 'Set point',
+        range: { kind: 'number', min: 0, max: 40, step: 0.01, unit: '°C' },
+        set: input.value,
+        at,
+        expires: new Date(Date.parse(at) + 30_000).toISOString(),
+        review: 'bddee5b1-b0f2-4c57-ba74-3bfabc082de7',
+        nextRequest: 'thermostat_ok_01',
+      } as never);
+    }) as typeof session.call;
+    renderApp(`${BASE}/devices/kitchen-thermostat`, services);
+    const card = await screen.findByText(W.control.setItHere);
+    const stepper = within(card.closest('section') as HTMLElement).getByRole('group');
+    await user.click(within(stepper).getByRole('button', { name: /Raise/ }));
+    const review = await screen.findByRole('dialog', { name: 'Change · Kitchen thermostat' }, SLOW);
+    const words = homeRoomWords('en').review;
+    expect(within(review).getByText('Set point')).toBeTruthy();
+    const asked = Number(sent[0]?.value);
+    expect(within(review).getByText(words.connector.choice).nextElementSibling?.textContent).toBe(
+      `${asked.toFixed(1)} °C`,
+    );
+    expect(within(review).queryByText(words.resumes)).toBeNull();
+    expect(sent).toHaveLength(1);
+    await user.click(within(review).getByRole('button', { name: 'Change' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual({
+      device: sent[0]?.device,
+      control: sent[0]?.control,
+      value: sent[0]?.value,
+      request: 'thermostat_ok_01',
+      connectorReview: 'bddee5b1-b0f2-4c57-ba74-3bfabc082de7',
+    });
+  });
 });

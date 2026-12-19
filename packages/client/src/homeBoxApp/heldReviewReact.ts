@@ -7,17 +7,28 @@
  * the page reads again. Cancel leaves the other choice as it is. A review shows only when Home answered exactly the
  * review asked for, in the session it was asked in, while its control is still the value's newest: a newer tap there,
  * another held control, another person, role or route, or the review's screen going away closes it unsent.
+ *
+ * An Ask me connector setting Home answered `confirm_control` for takes the same review, with the same checks: Home's
+ * answer already names the setting, so nothing is asked first, and only Confirm sends `control` once, as
+ * `confirmControlInput` made it. It closes unsent when it expires on Home's clock.
  */
 import { useQueryClient } from '@tanstack/react-query';
-import { TargetChoiceResult, type TargetRequest } from '@whombat/home-api/v2';
+import { ControlOutput } from '@whombat/home-api';
+import { type HomeError, TargetChoiceResult, type TargetRequest } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type HomeControlRefusal, newControlRequest } from '../homeBox/control';
 import { elapsedNow } from '../homeBox/elapsed';
-import { type HomeHeldControl, useHomeHeldControl } from '../homeBox/react';
+import {
+  type HomeConfirmControl,
+  type HomeHeldControl,
+  type HomeHeldTarget,
+  useHomeHeldControl,
+} from '../homeBox/react';
 import type { HomeViewOptions } from '../homeBox/when';
 import { QUERY_ROOT } from '../query/keys';
 import { type HomeAppApi, homeAppError } from './api';
 import {
+  confirmControlView,
   type HeldReviewed,
   type HeldReviewView,
   heldReviewAnswer,
@@ -29,14 +40,41 @@ export type HeldReviewOutcome = 'accepted' | 'refused' | 'lost' | 'cancelled';
 
 /** How often an open review is worded again, so its time left and its expiry move on while it shows. */
 const HELD_REVIEW_TICK_MS = 10_000;
+/** A connector review lasts at most 30 seconds: it is checked every second, so it closes when it expires. */
+const CONFIRM_REVIEW_TICK_MS = 1_000;
 
-interface Open {
-  control: HomeHeldControl;
-  review: HeldReviewed;
-  /** The review asked for: Home's choice goes with its request id. */
-  asked: TargetRequest;
-  /** Whether the session the review was asked in is still the one open; null where the app can't tell. */
-  still: (() => boolean) | null;
+type Open =
+  | {
+      control: HomeHeldTarget;
+      review: HeldReviewed;
+      /** The review asked for: Home's choice goes with its request id. */
+      asked: TargetRequest;
+      /** Whether the session the review was asked in is still the one open; null where the app can't tell. */
+      still: (() => boolean) | null;
+    }
+  | { control: HomeConfirmControl; review?: undefined; asked?: undefined; still: (() => boolean) | null };
+
+/** The review's own id: Home's review of a held target, or the connector review's. */
+const openId = (open: Open): string => (open.review ? open.review.review : open.control.confirm.review);
+
+function openView(open: Open, o: HomeViewOptions, localNow: number): HeldReviewView | null {
+  return open.review
+    ? heldReviewView(open.control, open.review, o, localNow)
+    : confirmControlView(open.control, o, localNow);
+}
+
+/** What a refused connector confirmation says under the value: never a review again by itself. */
+function confirmRefusal(error: HomeError): HomeControlRefusal {
+  switch (error.code) {
+    case 'paused':
+      return 'paused';
+    case 'held':
+      return 'held';
+    case 'confirm_control':
+      return 'ask';
+    default:
+      return 'failed';
+  }
 }
 
 /**
@@ -52,7 +90,11 @@ export function useHeldReview(app: HomeAppApi | null, o: HomeViewOptions, active
   // The review whose choice is on its way. Only the newest choice and its outcome are kept: a second tap gets the
   // first tap's outcome, and nothing grows while the page stays open.
   const [sending, setSending] = useState<string | null>(null);
-  const inFlight = useRef<{ review: string; outcome: Promise<HeldReviewOutcome> } | null>(null);
+  const inFlight = useRef<{
+    review: string;
+    control: HomeHeldControl;
+    outcome: Promise<HeldReviewOutcome>;
+  } | null>(null);
   const appRef = useRef(app);
   appRef.current = app;
   const asked = useRef<HomeHeldControl | null>(null);
@@ -93,7 +135,13 @@ export function useHeldReview(app: HomeAppApi | null, o: HomeViewOptions, active
     const still = current?.reviewSession ? current.reviewSession() : null;
     // No session open to ask in: nothing was sent, and nothing is.
     if (!current || (current.reviewSession && !still)) {
-      finish('no_answer');
+      finish(held.confirm ? 'ask' : 'no_answer');
+      return;
+    }
+    // An Ask me connector setting: Home's answer is the review. It shows only while its control is the newest.
+    if (held.confirm) {
+      if (!isCurrent(held)) finish('ask');
+      else setOpen({ control: held, still });
       return;
     }
     const ask = heldReviewAsk(held, newControlRequest());
@@ -132,18 +180,65 @@ export function useHeldReview(app: HomeAppApi | null, o: HomeViewOptions, active
   // Withdrawn (a newer tap on its value, another held control, or no review drawn any more): it closes unsent. A choice
   // already on its way finishes first and says how it went.
   useEffect(() => {
-    if (!open || held === open.control || sending === open.review.review) return;
+    if (!open || held === open.control || sending === openId(open)) return;
     setOpen(null);
     if (pending.current === open.control) pending.current = null;
   }, [open, held, sending]);
 
-  const send = useCallback(
-    async ({ control, review, asked: request, still }: Open): Promise<HeldReviewOutcome> => {
-      const current = appRef.current;
-      if (!current) {
+  /**
+   * Sends the confirmed connector setting once, exactly as `confirmControlInput` made it, and takes only Home's answer
+   * to that very control as done. A lost or other answer is never taken as success, and nothing is sent again.
+   */
+  const sendConfirm = useCallback(
+    async (
+      current: HomeAppApi,
+      control: HomeConfirmControl,
+      still: (() => boolean) | null,
+    ): Promise<HeldReviewOutcome> => {
+      if (
+        !isCurrent(control) ||
+        (still && !still()) ||
+        confirmControlView(control, o, elapsedNow())?.expired !== false
+      ) {
+        close(control, 'ask');
+        void readAgain();
+        return 'refused';
+      }
+      let answer: unknown;
+      try {
+        answer = await current.call('control', control.input);
+      } catch (e) {
+        const error = homeAppError(e);
+        close(control, !error || error.code === 'unreachable' ? 'no_answer' : confirmRefusal(error));
+        void readAgain();
+        return error && error.code !== 'unreachable' ? 'refused' : 'lost';
+      }
+      const parsed = ControlOutput.safeParse(answer);
+      if (
+        !parsed.success ||
+        parsed.data.request !== control.input.request ||
+        parsed.data.value !== control.confirm.value
+      ) {
         close(control, 'no_answer');
+        void readAgain();
         return 'lost';
       }
+      close(control, null);
+      void readAgain();
+      return 'accepted';
+    },
+    [close, isCurrent, readAgain, o],
+  );
+
+  const send = useCallback(
+    async (opened: Open): Promise<HeldReviewOutcome> => {
+      const current = appRef.current;
+      if (!current) {
+        close(opened.control, opened.review ? 'no_answer' : 'ask');
+        return 'lost';
+      }
+      if (!opened.review) return sendConfirm(current, opened.control, opened.still);
+      const { control, review, asked: request, still } = opened;
       // Sent only for the review still shown for its value's newest control, in the session it was asked in, before
       // it expires on Home's clock (Home's time when it held the control, plus the time passed here since, whatever
       // this phone's own clock did meanwhile). Anything else is asked again by the person's next tap, never sent.
@@ -187,45 +282,49 @@ export function useHeldReview(app: HomeAppApi | null, o: HomeViewOptions, active
       void readAgain();
       return 'accepted';
     },
-    [close, isCurrent, readAgain, o],
+    [close, isCurrent, readAgain, o, sendConfirm],
   );
 
   /** Sends the reviewed choice once: a second tap gets the first tap's outcome. */
   const confirm = useCallback((): Promise<HeldReviewOutcome> => {
     if (!open) return Promise.resolve('cancelled');
-    const id = open.review.review;
+    const id = openId(open);
     const already = inFlight.current;
-    if (already?.review === id) return already.outcome;
+    // Only the very same review's tap: another press's review is never answered with this one's outcome.
+    if (already?.review === id && already.control === open.control) return already.outcome;
     setSending(id);
     const outcome = send(open).finally(() => setSending((now) => (now === id ? null : now)));
-    inFlight.current = { review: id, outcome };
+    inFlight.current = { review: id, control: open.control, outcome };
     return outcome;
   }, [open, send]);
 
-  const busy = open !== null && sending === open.review.review;
+  const busy = open !== null && sending === openId(open);
 
   /** Leaves the other choice as it is; the word under the value says nothing was sent. */
   const cancel = useCallback(() => {
-    if (open && !busy) close(open.control, 'held');
+    if (open && !busy) close(open.control, open.review ? 'held' : 'ask');
   }, [open, busy, close]);
 
   // While a review shows, its words are made again now and then: “In 14 minutes” counts down on Home's clock on every
   // screen, whether or not the screen's own options change.
   const [tick, setTick] = useState(0);
-  const showing = open !== null;
+  const showing = open === null ? null : open.review ? HELD_REVIEW_TICK_MS : CONFIRM_REVIEW_TICK_MS;
   useEffect(() => {
-    if (!showing) return;
-    const id = setInterval(() => setTick((n) => n + 1), HELD_REVIEW_TICK_MS);
+    if (showing === null) return;
+    const id = setInterval(() => setTick((n) => n + 1), showing);
     return () => clearInterval(id);
   }, [showing]);
   const view: HeldReviewView | null = useMemo(() => {
     void tick;
-    return open ? heldReviewView(open.control, open.review, o, elapsedNow()) : null;
+    return open ? openView(open, o, elapsedNow()) : null;
   }, [open, o, tick]);
-  // A review of something else than what the person changed is never shown or sent.
+  // A review of something else than what the person changed is never shown or sent. A connector review that expired
+  // on Home's clock closes unsent; one already on its way finishes first.
   useEffect(() => {
-    if (open && !view) close(open.control, 'held');
-  }, [open, view, close]);
+    if (!open) return;
+    if (!view) close(open.control, open.review ? 'held' : 'ask');
+    else if (!open.review && view.expired && sending !== openId(open)) close(open.control, 'ask');
+  }, [open, view, close, sending]);
 
   return { view, busy, confirm, cancel };
 }

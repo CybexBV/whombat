@@ -32,7 +32,13 @@ import {
   type ValueId,
   wantedReading,
 } from '@whombat/home-api';
-import { HeldError, heldNeedsReview } from '@whombat/home-api/v2';
+import {
+  ConfirmControlError,
+  confirmControlInput,
+  HeldError,
+  heldNeedsReview,
+  type NativeControlInput,
+} from '@whombat/home-api/v2';
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { patchLiveEndpoint } from '../query/cache';
 import { patchHomePause, patchHomeValue } from '../query/homeBox';
@@ -420,9 +426,30 @@ export function useHomeControlRefusals(): ReadonlyMap<string, HomeControlRefusal
  * choice, so nothing was sent. `receivedAt` is this device's steady clock (`elapsedNow`), only to measure time passed
  * since: a step of the phone's own clock never moves it.
  */
-export interface HomeHeldControl {
+export interface HomeHeldTarget {
   held: HeldError;
   receivedAt: number;
+  confirm?: undefined;
+  input?: undefined;
+}
+
+/**
+ * An Ask me connector setting Home asks the person to confirm (2.46, `confirm_control`): nothing was sent. `input` is the
+ * one control Confirm may send, made by `confirmControlInput` from Home's answer and the write it answered.
+ */
+export interface HomeConfirmControl {
+  confirm: ConfirmControlError;
+  input: NativeControlInput;
+  receivedAt: number;
+  held?: undefined;
+}
+
+/** The control Home sent nothing for and waits on the person: a held target's or an Ask me connector setting's. */
+export type HomeHeldControl = HomeHeldTarget | HomeConfirmControl;
+
+/** The write Home's answer is for: its value and request. */
+export function homeHeldWrite(control: HomeHeldControl): { value: string; request: string } {
+  return control.held ?? control.confirm;
 }
 
 /** How many values keep their newest write in memory; an answer for a value past them opens no review. */
@@ -459,7 +486,7 @@ class HeldStore {
       const oldest = this.newest.keys().next().value;
       if (oldest !== undefined) this.newest.delete(oldest);
     }
-    if (this.current?.held.value === value) this.set(null);
+    if (this.current && homeHeldWrite(this.current).value === value) this.set(null);
   }
 
   isNewest(value: string, request: string): boolean {
@@ -480,7 +507,8 @@ class HeldStore {
 
   /** False when no review is drawn or a newer write owns the value: then nothing opens. */
   offer(held: HomeHeldControl): boolean {
-    if (this.hosts === 0 || !this.isNewest(held.held.value, held.held.request)) return false;
+    const write = homeHeldWrite(held);
+    if (this.hosts === 0 || !this.isNewest(write.value, write.request)) return false;
     this.set(held);
     return true;
   }
@@ -534,10 +562,11 @@ export function useHomeHeldControl() {
        * written again since keeps what its newer write says.
        */
       done(control: HomeHeldControl, refusal: HomeControlRefusal | null) {
-        const { value, request } = control.held;
+        const { value, request } = homeHeldWrite(control);
         if (held.isNewest(value, request)) {
           if (refusal) refusals.set(value as ValueId, refusal, control.held);
-          else refusals.accepted(control.held);
+          else if (control.held) refusals.accepted(control.held);
+          else refusals.clear(value as ValueId);
         }
         held.clear(control);
       },
@@ -567,7 +596,34 @@ export function homeWriteBegins(qc: QueryClient, write: Pick<HomeWrite, 'value' 
 export type HomeHeldAnswer = 'review' | 'said';
 
 /**
- * Takes Home's `held` answer (2.46) to one write; null when `error` isn't one. Nothing was sent, and nothing is ever sent
+ * Home's `confirm_control` answer (2.46) to one write: an Ask me connector setting nothing was sent for. It opens the
+ * same review only for a `review` write that is still its value's newest, when the answer names exactly this write's
+ * value, request and setting (`confirmControlInput`) and a review is drawn. Nothing is ever sent by itself.
+ */
+function homeConfirmAnswer(
+  qc: QueryClient,
+  error: unknown,
+  write: HomeWrite,
+  review: boolean,
+): HomeHeldAnswer {
+  const held = heldStore(qc);
+  const newest = held.isNewest(write.value, write.request);
+  const say = (refusal: HomeControlRefusal): HomeHeldAnswer => {
+    if (newest) refusalStore(qc).set(write.value as ValueId, refusal);
+    return 'said';
+  };
+  const parsed = ConfirmControlError.safeParse(error);
+  // Not an answer to this write: what became of it isn't known, and nothing of it may be confirmed.
+  if (!parsed.success || parsed.data.value !== write.value || parsed.data.request !== write.request)
+    return say('failed');
+  say('ask');
+  const input = confirmControlInput(parsed.data, write);
+  if (!review || !newest || !input) return 'said';
+  return held.offer({ confirm: parsed.data, input, receivedAt: elapsedNow() }) ? 'review' : 'said';
+}
+
+/**
+ * Takes Home's `held` or `confirm_control` answer (2.46) to one write; null when `error` is neither. Nothing was sent, and nothing is ever sent
  * again by itself. The value says why. Only a `review` write (one target, never a group or several values at once) whose
  * answer would replace someone's choice is offered to Home's review, and only when the answer is for exactly this write
  * (value, request and change), it is still the value's newest, and a review is drawn.
@@ -578,7 +634,9 @@ export function homeHeldAnswer(
   write: HomeWrite,
   review: boolean,
 ): HomeHeldAnswer | null {
-  if ((error as { code?: unknown } | null)?.code !== 'held') return null;
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === 'confirm_control') return homeConfirmAnswer(qc, error, write, review);
+  if (code !== 'held') return null;
   const held = heldStore(qc);
   const newest = held.isNewest(write.value, write.request);
   const say = (refusal: HomeControlRefusal): HomeHeldAnswer => {

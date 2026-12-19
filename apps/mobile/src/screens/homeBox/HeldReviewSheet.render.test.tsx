@@ -72,4 +72,26 @@ describe('Home’s review of a held control, on the phone', () => {
     expect(confirm.map((b) => b.disabled)).toEqual([false]);
     await screen.unmount();
   });
+
+  it('names an Ask me connector setting and its exact choice in place of the ends', async () => {
+    held.view = {
+      ...VIEW,
+      title: 'Change · Reading lamp',
+      sub: 'This setting is set to Ask me.',
+      current: '',
+      proposed: '',
+      hint: 'Confirm allows only this setting, once.',
+      action: 'connector',
+      rows: [
+        ['Setting', 'Colour'],
+        ['Your choice', 'Hue 30° · saturation 80 %'],
+      ],
+    };
+    const screen = await renderOnPhone(<HomeHeldReviewHere here={{ app: null } as unknown as HomeBoxHere} />);
+    const texts = screen.texts();
+    expect(texts).toContain('Hue 30° · saturation 80 %');
+    expect(texts).toContain('Colour');
+    expect(texts).not.toContain('Routines resume');
+    await screen.unmount();
+  });
 });

@@ -159,6 +159,14 @@ export const HOME_ROOM_WORDS = treeCatalogs(
         none: 'Your choice doesn’t pause routines for it.',
         later: 'Your choice pauses routines for it. Home hasn’t said until when.',
       },
+      connector: {
+        sub: 'This setting is set to Ask me. Check it before Home sends it.',
+        setting: 'Setting',
+        choice: 'Your choice',
+        hint: 'Confirm allows only this setting, once. It doesn’t replace another choice.',
+        colour: 'Hue {hue}° · saturation {saturation} %',
+        move: { open: 'Open', close: 'Close', stop: 'Stop' },
+      },
     },
     night: {
       title: 'Good night',
@@ -387,6 +395,14 @@ export const HOME_ROOM_WORDS = treeCatalogs(
         session: 'Je keuze pauzeert de routines hiervoor tot de sessie stopt.',
         none: 'Je keuze pauzeert de routines hiervoor niet.',
         later: 'Je keuze pauzeert de routines hiervoor. Home heeft niet gezegd tot wanneer.',
+      },
+      connector: {
+        sub: 'Deze instelling staat op Vraag het me. Controleer hem voordat Home hem verstuurt.',
+        setting: 'Instelling',
+        choice: 'Je keuze',
+        hint: 'Bevestigen staat alleen deze instelling één keer toe. Een andere keuze wordt niet vervangen.',
+        colour: 'Tint {hue}° · verzadiging {saturation} %',
+        move: { open: 'Openen', close: 'Sluiten', stop: 'Stoppen' },
       },
     },
     night: {

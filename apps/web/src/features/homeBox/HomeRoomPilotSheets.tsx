@@ -193,6 +193,7 @@ export function ReviewSheet({
   onClose,
   onConfirm,
   icon,
+  rows,
 }: {
   open: boolean;
   kind: keyof typeof REVIEW_ICONS;
@@ -204,6 +205,8 @@ export function ReviewSheet({
   onConfirm: () => void;
   /** The mark in place of the kind's own: a held blind's, or its Stop's. */
   icon?: LucideIcon | undefined;
+  /** What the review names in place of the ends: an Ask me connector setting and its exact choice. */
+  rows?: readonly (readonly [string, string])[] | undefined;
 }) {
   return (
     <RoomSheet
@@ -224,14 +227,17 @@ export function ReviewSheet({
       }
     >
       <dl className={s.dl}>
-        <div>
-          <dt>{words.review.resumes}</dt>
-          <dd className={s.dd}>{view.current}</dd>
-        </div>
-        <div>
-          <dt>{words.review.after}</dt>
-          <dd className={s.dd}>{view.proposed}</dd>
-        </div>
+        {(
+          rows ?? [
+            [words.review.resumes, view.current],
+            [words.review.after, view.proposed],
+          ]
+        ).map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd className={s.dd}>{value}</dd>
+          </div>
+        ))}
       </dl>
       <p className={s.hint}>{view.hint}</p>
     </RoomSheet>

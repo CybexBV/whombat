@@ -10,8 +10,14 @@
  * (`elapsedNow`), so a step of the phone's own clock moves nothing. A setting a person
  * picks (a blind's position, a brightness, a temperature) is named in the review exactly as Home reviewed it, so the
  * person confirms the very change; never one worked out from a reading on this device.
+ *
+ * An Ask me connector setting outside a target's own actions (a lamp's colour or colour temperature, a thermostat, a
+ * blind's move) answers `confirm_control` instead: the same sheet names the device, the setting and the exact choice
+ * Home will send, with no ends, because the confirmation only allows that one setting and replaces no other choice.
  */
+import type { ControlValue, ValueRange } from '@whombat/home-api';
 import {
+  type ConfirmControlError,
   type HeldError,
   type HoldEnd,
   heldReviewRequest,
@@ -19,7 +25,7 @@ import {
   type TargetRequest,
   TargetReview,
 } from '@whombat/home-api/v2';
-import { formatHomeNumber } from '../homeBox/format';
+import { formatHomeNumber, formatHomeStateWord } from '../homeBox/format';
 import type { HomeViewOptions } from '../homeBox/when';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { HOME_GROUP_ACTIONS_WORDS } from '../i18n/messages/homeGroupActions';
@@ -41,8 +47,19 @@ export interface HeldControl {
  * `Change · Garden blind · 80 % closed`.
  */
 export interface HeldReviewView extends RoomReviewView {
-  /** The held change's action: a blind's `position` or `stop`, a switch's `power`. */
-  action: TargetIntent['action'];
+  /** The held change's action: a blind's `position` or `stop`, a switch's `power`; `connector` for an Ask me setting. */
+  action: TargetIntent['action'] | 'connector';
+  /**
+   * An Ask me connector setting's review: the setting and the exact choice, shown in place of the ends (`current` and
+   * `proposed` are empty then). Absent for a held target's review.
+   */
+  rows?: readonly (readonly [string, string])[];
+}
+
+/** Home's `confirm_control` answer to one of this app's controls, and when it arrived on this device's steady clock. */
+export interface ConfirmControl {
+  confirm: ConfirmControlError;
+  receivedAt: number;
 }
 
 /** A review Home answered for a held control. */
@@ -187,5 +204,81 @@ export function heldReviewView(
     confirm: action,
     expired: Date.parse(review.expires) <= c.now,
     action: held.intent.action,
+  };
+}
+
+/** Home's time now for a connector review: its answer's own time plus what passed on this device since it arrived. */
+export function confirmHomeNow(control: ConfirmControl, localNow: number): number {
+  return Date.parse(control.confirm.at) + Math.max(0, localNow - control.receivedAt);
+}
+
+/**
+ * The choice exactly as Home will send it, in the person's language: `3000 K`, `21.5 °C`, both parts of a colour, a
+ * state's own word. Null for a value that doesn't fit its range's kind: then nothing shows and nothing can be confirmed.
+ */
+function confirmChoiceWords(
+  range: ValueRange,
+  set: ControlValue,
+  locale: string | null | undefined,
+): string | null {
+  const w = homeRoomWords(locale).review.connector;
+  if (typeof set === 'object') {
+    if (range.kind !== 'colour') return null;
+    return fillWords(w.colour, {
+      hue: exactNumber(set.hue, locale),
+      saturation: exactNumber(set.saturation, locale),
+    });
+  }
+  if (typeof set === 'boolean') {
+    const readings = clientTree(locale, HOME_BOX_WORDS).readings;
+    if (range.kind === 'on') return set ? readings.on : readings.off;
+    if (range.kind === 'open') return set ? readings.open : readings.closed;
+    return null;
+  }
+  if (typeof set === 'number') {
+    if (range.kind !== 'number') return null;
+    // As a thermostat's own control writes it: at least one decimal, `21.0 °C`.
+    return `${exactNumber(set, locale, range.unit === '°C' ? 1 : 0)} ${range.unit}`;
+  }
+  if (range.kind !== 'state' || !range.states.includes(set)) return null;
+  return Object.hasOwn(w.move, set) ? w.move[set as keyof typeof w.move] : formatHomeStateWord(set, locale);
+}
+
+/**
+ * An Ask me connector setting's review in words, from Home's `confirm_control` answer only: the device, the setting and
+ * the exact choice. It says nothing about ends or another choice, and counts no time down: it only expires, on Home's
+ * clock as time passed here. Null when the choice doesn't fit the setting's range.
+ */
+export function confirmControlView(
+  control: ConfirmControl,
+  o: HomeViewOptions,
+  localNow: number,
+): HeldReviewView | null {
+  const { confirm } = control;
+  const choice = confirmChoiceWords(confirm.range, confirm.set, o.locale);
+  if (choice === null) return null;
+  const w = homeRoomWords(o.locale);
+  const action =
+    confirm.range.kind === 'on' && typeof confirm.set === 'boolean'
+      ? confirm.set
+        ? w.act.turnOn
+        : w.act.turnOff
+      : confirm.set === 'stop'
+        ? w.act.stop
+        : w.act.change;
+  const words = w.review.connector;
+  return {
+    title: `${action} · ${confirm.name}`,
+    sub: words.sub,
+    current: '',
+    proposed: '',
+    hint: words.hint,
+    confirm: action,
+    expired: Date.parse(confirm.expires) <= confirmHomeNow(control, localNow),
+    action: 'connector',
+    rows: [
+      [words.setting, confirm.setting],
+      [words.choice, choice],
+    ],
   };
 }

@@ -3,7 +3,8 @@
  * switch, slider or Stop anywhere in the Home section that would replace someone's choice sends nothing, and this sheet
  * shows Home's current and proposed ends with Confirm, the way a pilot room reviews a light. Only Confirm sends it;
  * Cancel leaves the other choice as it is. Every Home screen's scope (`HomeBoxScope`) has one; the screen in front takes
- * the review, so it shows once.
+ * the review, so it shows once. An Ask me connector setting's review names the setting and its exact choice instead of
+ * the ends.
  */
 
 import { type HeldReviewView, homeDeviceTimeZone, homeRoomWords } from '@whombat/client/home-box-app';
@@ -55,10 +56,12 @@ export function HomeHeldReviewHere({ here }: { here: HomeBoxHere }) {
         onClose={held.cancel}
       >
         <Ends
-          rows={[
-            [w.review.resumes, view.current],
-            [w.review.after, view.proposed],
-          ]}
+          rows={
+            view.rows ?? [
+              [w.review.resumes, view.current],
+              [w.review.after, view.proposed],
+            ]
+          }
         />
         <Hint text={view.hint} />
         <PilotActions top={24}>

@@ -118,8 +118,9 @@ const NO_FOCUS = { current: null };
 const HELD_MARKS: Partial<Record<HeldReviewView['action'], LucideIcon>> = { position: Blinds, stop: Square };
 
 /**
- * Home's review of a control it held (2.46): the current and proposed ends in Home's words, and Confirm. Cancel and
- * Escape leave the other choice as it is and give focus back to the control that was tapped.
+ * Home's review of a control it held (2.46): the current and proposed ends in Home's words, and Confirm; for an Ask me
+ * connector setting, the setting and its exact choice instead. Cancel and Escape leave the other choice as it is and
+ * give focus back to the control that was tapped.
  */
 function HeldReview({ o: given }: { o: HomeViewOptions | undefined }) {
   const here = useHomeBoxHere();
@@ -133,6 +134,7 @@ function HeldReview({ o: given }: { o: HomeViewOptions | undefined }) {
       kind="set"
       icon={HELD_MARKS[held.view.action]}
       view={held.view}
+      rows={held.view.rows}
       busy={held.busy}
       words={homeRoomWords(o.locale)}
       after={NO_FOCUS}
