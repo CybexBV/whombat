@@ -13,8 +13,9 @@ import { iso } from '../../lib/time';
 import { loadPrincipalRow, toActor } from '../../read/principals';
 import type { Services } from '../../services';
 import { cancelRunFor } from '../commands';
-import { createRun, runsToday } from '../runs';
+import { burrowRunsLastHour, createRun, runsToday } from '../runs';
 import { ACTIVE_RUN_STATUSES, scheduleNext } from '../store';
+import { coolingDown } from './home-waits';
 import type { EngineOptions } from './options';
 
 /**
@@ -51,7 +52,7 @@ export class Schedules {
   constructor(
     private readonly services: Services,
     /** The engine's own options, read as they are at each scan. */
-    private readonly options: Pick<EngineOptions, 'recoverEveryMs' | 'missedGraceMs'>,
+    private readonly options: Pick<EngineOptions, 'recoverEveryMs' | 'missedGraceMs' | 'burrowRunsPerHour'>,
   ) {}
 
   /** When the engine should pass next for a schedule (clock ms), or null. */
@@ -206,6 +207,8 @@ export class Schedules {
           )
           .limit(1);
         if (done) continue;
+        // As with event triggers, a fire during the cooldown passes quietly.
+        if (await coolingDown(tx, a.id, v.definition, now)) continue;
         const active = await tx
           .select()
           .from(automationRuns)
@@ -217,19 +220,21 @@ export class Schedules {
           )
           .for('update');
         let skippedBecause: string | undefined;
-        if (active.length) {
-          if (trigger.overlap === 'skip') skippedBecause = 'The previous run was still going.';
-          else if (trigger.overlap === 'cancel_previous') {
-            // Stopped as Cancel stops a run, signed by the automation: its turns stop, its thread hears why, and the
-            // engine's lease on it goes.
-            const ctx = await automationContext(session, a.principalId, now);
-            for (const r of active) await cancelRunFor(ctx, r, 'A newer scheduled run replaced it.');
-          } else if (active.filter((r) => r.status === 'queued').length >= 1) {
-            skippedBecause = 'A run was already waiting for its turn.';
-          }
-        }
+        if (active.length && trigger.overlap === 'skip') skippedBecause = 'The previous run was still going.';
+        else if (active.length && trigger.overlap === 'queue' && active.some((r) => r.status === 'queued'))
+          skippedBecause = 'A run was already waiting for its turn.';
         if (!skippedBecause && (await runsToday(session, a.id, now)) >= v.definition.limits.maxRunsPerDay)
           skippedBecause = 'It reached its runs for today.';
+        if (
+          !skippedBecause &&
+          (await burrowRunsLastHour(tx, burrowId, now)) >= this.options.burrowRunsPerHour
+        )
+          continue;
+        // Cancel only once the replacement can start. Stop its turns, tell the thread and release the lease.
+        if (!skippedBecause && active.length && trigger.overlap === 'cancel_previous') {
+          const ctx = await automationContext(session, a.principalId, now);
+          for (const r of active) await cancelRunFor(ctx, r, 'A newer scheduled run replaced it.');
+        }
         const runId = await createRun(session, {
           automation: a,
           definition: v.definition,

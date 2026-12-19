@@ -14,6 +14,7 @@ import { OutboundError, type OutboundInit, type OutboundResponse } from '../lib/
 import { IDS, useAutomationWorld } from '../test/automations';
 import {
   controlAutomationRun,
+  deleteAutomation,
   publishAutomationDraft,
   reviewAutomationStep,
   runAutomationNow,
@@ -427,6 +428,98 @@ describe('schedules', () => {
     expect(caught[1]?.status).toBe('skipped');
     const [a] = await w.services.db.select().from(automations).where(eq(automations.id, skip));
     expect(a?.nextFireAt?.toISOString()).toBe('2026-10-02T11:05:00.000Z');
+  });
+
+  it('keeps the active run when the daily limit blocks a replacement', async () => {
+    w.setNow('2026-10-03T10:00:00.000Z');
+    const id = await w.publish(
+      { ...scheduled('cancel_previous'), limits: { maxRunsPerDay: 2 } },
+      { name: 'Two a day' },
+    );
+    const statuses = async () => (await w.runs(id)).map((r) => r.status);
+    w.setNow('2026-10-03T10:05:00.000Z');
+    await w.settle();
+    expect(await statuses()).toEqual(['waiting']);
+    // The second run of the day still replaces the first ...
+    w.setNow('2026-10-03T10:10:00.000Z');
+    await w.settle();
+    expect(await statuses()).toEqual(['cancelled', 'waiting']);
+    // ... the third, past the limit, is skipped and cancels nothing.
+    w.setNow('2026-10-03T10:15:00.000Z');
+    await w.settle();
+    const runs = await w.runs(id);
+    expect(runs.map((r) => r.status)).toEqual(['cancelled', 'waiting', 'skipped']);
+    expect(runs[2]?.error).toContain('today');
+    const cancelled = await w.services.db
+      .select()
+      .from(events)
+      .where(
+        and(eq(events.type, 'automation.run.cancelled'), sql`${events.payload}->>'runId' = ${runs[1]?.id}`),
+      );
+    expect(cancelled).toHaveLength(0);
+    await w.ok(IDS.mara, deleteAutomation, { automationId: id });
+  });
+
+  it('keeps the active run when the burrow hits its hourly limit', async () => {
+    w.setNow('2026-10-03T12:00:00.000Z');
+    const id = await w.publish(scheduled('cancel_previous'), { name: 'Hourly limit' });
+    w.setNow('2026-10-03T12:05:00.000Z');
+    await w.settle();
+    const [active] = await w.runs(id);
+    expect(active?.status).toBe('waiting');
+    const options = w.services.automations.options;
+    const limit = options.burrowRunsPerHour;
+    try {
+      options.burrowRunsPerHour = 1;
+      w.setNow('2026-10-03T12:10:00.000Z');
+      await w.settle();
+      expect(await w.runs(id)).toMatchObject([{ id: active?.id, status: 'waiting' }]);
+    } finally {
+      options.burrowRunsPerHour = limit;
+      await w.ok(IDS.mara, deleteAutomation, { automationId: id });
+    }
+  });
+
+  it('keeps a schedule’s cooldown, to the minute, before it skips or replaces a run', async () => {
+    w.setNow('2026-10-04T10:00:00.000Z');
+    const cooled = (overlap: 'skip' | 'cancel_previous', steps: AutomationDefinitionInput['steps']) => ({
+      ...def(steps, { triggers: scheduled(overlap).triggers }),
+      limits: { cooldownMinutes: 30 },
+    });
+    const tick = await w.publish(cooled('skip', [{ id: 'note', kind: 'post_message', text: 'Tick.' }]), {
+      name: 'Cooled tick',
+    });
+    const look = await w.publish(
+      cooled('cancel_previous', [{ id: 'ask', kind: 'dispatch_agent', prompt: 'Look.' }]),
+      {
+        name: 'Cooled look',
+      },
+    );
+    const fired = async (id: string) =>
+      (await w.runs(id)).map((r) => [r.trigger.scheduledFor?.slice(11, 16), r.status]);
+    w.setNow('2026-10-04T10:05:00.000Z');
+    await w.settle();
+    // Every fire within 30 minutes of the run starting passes quietly: no skipped run, and the run going stays.
+    for (const at of ['10:10', '10:15', '10:20', '10:25', '10:30']) {
+      w.setNow(`2026-10-04T${at}:00.000Z`);
+      await w.settle();
+    }
+    expect(await fired(tick)).toEqual([['10:05', 'succeeded']]);
+    expect(await fired(look)).toEqual([['10:05', 'waiting']]);
+    const [a] = await w.services.db.select().from(automations).where(eq(automations.id, tick));
+    expect(a?.nextFireAt?.toISOString()).toBe('2026-10-04T10:35:00.000Z');
+    // Thirty minutes after it started, the next fire runs, and replaces the run still going.
+    w.setNow('2026-10-04T10:35:00.000Z');
+    await w.settle();
+    expect(await fired(tick)).toEqual([
+      ['10:05', 'succeeded'],
+      ['10:35', 'succeeded'],
+    ]);
+    expect(await fired(look)).toEqual([
+      ['10:05', 'cancelled'],
+      ['10:35', 'waiting'],
+    ]);
+    for (const automationId of [tick, look]) await w.ok(IDS.mara, deleteAutomation, { automationId });
   });
 });
 
