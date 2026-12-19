@@ -51,6 +51,7 @@ import {
   DoorTlsTerminator,
   doorHostAllowed,
   parseClientHelloSni,
+  sendClosedDoorResponse,
 } from '@whombat/box-link/door';
 import type { RelayOpenStream } from '@whombat/box-link/relay';
 import {
@@ -608,6 +609,12 @@ export class DirectListener {
       sendText(res, 400, 'Malformed path.');
       return;
     }
+    if (where.network === 'door' && this.options.door?.closed?.()) {
+      sendClosedDoorResponse(req, res, path, {
+        ...(this.options.door.redirectTo ? { redirectTo: this.options.door.redirectTo } : {}),
+      });
+      return;
+    }
     if (this.options.door?.routes?.(req, res, path)) return;
     const reqOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : null;
     if (path === DIRECT_PATH && req.method === 'OPTIONS') {
@@ -674,6 +681,10 @@ export class DirectListener {
     const url = new URL(req.url ?? '/', 'http://direct.invalid');
     if (!this.hostAllowed(req, where)) {
       refuse(421, 'Misdirected Request');
+      return;
+    }
+    if (where.network === 'door' && this.options.door?.closed?.()) {
+      refuse(403, 'Forbidden');
       return;
     }
     if (url.pathname !== DIRECT_PATH) {

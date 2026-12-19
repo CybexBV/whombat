@@ -3,7 +3,7 @@
  * host with Cloudflare's known certificates, what an older app reads, and the notices of a changed address.
  */
 import { OWN_ADDRESS_ZONE_CERTIFICATES } from '@whombat/protocol/own-address';
-import type { OwnAddressSummary } from '@whombat/protocol/session';
+import { OLD_ADDRESS_SWITCH_MINOR, type OwnAddressSummary } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { coversAny, coversHost, foreignCertificates } from './ct';
 import { dayMonthText, LEAVING_WARN_MS, OWN_ADDRESS_WORDS, ownAddressItems } from './notices';
@@ -73,6 +73,8 @@ const summary = (host: string, leaving?: string): OwnAddressSummary => ({
   ...(leaving
     ? { leaving: { host: leaving, url: `https://${leaving}/`, until: '2026-12-23T00:00:00.000Z' } }
     : {}),
+  closed: true,
+  onlyHere: 2,
 });
 
 describe('what an older app reads', () => {
@@ -92,6 +94,16 @@ describe('what an older app reads', () => {
     const older = ownAddressFor(summary(OLD, 'cedar-fox-lake.box.whombat.app'), 5);
     expect(older?.host).toBe(OLD);
     expect(older && 'leaving' in older).toBe(false);
+    expect(older && 'closed' in older).toBe(false);
+    expect(older && 'onlyHere' in older).toBe(false);
+    const beforeSwitch = ownAddressFor(summary(HOST, OLD), OLD_ADDRESS_SWITCH_MINOR - 1);
+    expect(beforeSwitch && 'closed' in beforeSwitch).toBe(false);
+    expect(beforeSwitch && 'onlyHere' in beforeSwitch).toBe(false);
+    expect(ownAddressFor(summary(HOST, OLD), OLD_ADDRESS_SWITCH_MINOR)).toMatchObject({
+      closed: true,
+      onlyHere: 2,
+    });
+    expect(ownAddressFor(summary(HOST, OLD), undefined)).toMatchObject({ closed: true, onlyHere: 2 });
     expect(ownAddressFor(null, 5)).toBeNull();
   });
 

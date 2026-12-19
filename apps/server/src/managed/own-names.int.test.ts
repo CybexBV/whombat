@@ -209,7 +209,7 @@ describe('the move to whombat.app', () => {
     expect(own().webHosts()).toEqual([OLD]);
     // Browsers still get the page at the old host, so the box keeps taking `web`.
     expect(own().accepts()).toEqual(['web', 'acme']);
-    expect(own().summary()).toMatchObject({ host: MOVED, state: 'starting', leaving: { host: OLD } });
+    expect(await own().summary()).toMatchObject({ host: MOVED, state: 'starting', leaving: { host: OLD } });
     // The screen names only the current host, and only once it answers there.
     expect(m.runtime.trust.ceremony.consoleState()?.url).not.toContain(OLD);
 
@@ -302,10 +302,7 @@ describe('certificates for whombat.app', () => {
       ordered: [],
     };
     await own().readCt();
-    const foreign =
-      own()
-        .summary()
-        ?.watch.foreign.map((f) => f.spkiSha256) ?? [];
+    const foreign = (await own().summary())?.watch.foreign.map((f) => f.spkiSha256) ?? [];
     expect(foreign.sort()).toEqual([other, atOldHost].sort());
   });
 });
@@ -336,11 +333,7 @@ describe('when the old host stops', () => {
     expect(await live(atMoved)).toBe(true);
     expect(await m.runtime.trust.boxPasskeys.declaredSet()).not.toContain(atOld);
     // A certificate found for the host it left is no opening any more.
-    expect(
-      own()
-        .summary()
-        ?.watch.foreign.map((f) => f.spkiSha256),
-    ).toEqual(['ab'.repeat(32)]);
-    expect(own().summary()?.leaving).toBeUndefined();
+    expect((await own().summary())?.watch.foreign.map((f) => f.spkiSha256)).toEqual(['ab'.repeat(32)]);
+    expect((await own().summary())?.leaving).toBeUndefined();
   });
 });
