@@ -173,6 +173,10 @@ in place.
    Ctrl+Alt+F1 brings Home back.
 5. In Whombat Home, choose it in Your assistant.
 
+If the first setup fails, you can retry it or free the space it used. Approve your choice in Whombat Home
+and confirm it at Ctrl+Alt+F3. This only clears an unfinished first installation. Once Whombat is installed,
+turning it off keeps its disk and your data.
+
 ### Running both on one machine
 
 - Whombat gets its own share of memory, storage and network. Home keeps running when Whombat stops or restarts. Your
@@ -191,9 +195,12 @@ devices and its routines stay as they are.
 
 - **Ask my Whombat.** Your own Whombat can explain things and draft automations for your home. See
   [Your assistant](#your-assistant).
-- **Home in Whombat’s Inbox.** If you own a home, the Whombat app can show what needs you there: people waiting to
-  join, a late backup, devices that need a look, or paused control. It’s off until you turn it on. Each check asks for
-  your passkey and gives Whombat only your home’s name and counts. Tap a line to act on it in Whombat Home.
+- **Your homes.** In your browser, open a home from Whombat’s sidebar or Inbox. If you’re signed in to that home
+  here, the Inbox also shows its rooms, energy use and anything that needs a look, with the time it was checked.
+  The readings stay in your browser.
+- **Home checks.** For other homes you own, or on your phone, you can turn on checks in Whombat’s Inbox.
+  Each check asks for your passkey and shows your home’s name and counts, including requests to join and late
+  backups. Open the home to take care of them in Whombat Home.
 - **Moving from Home Assistant.** In Whombat Home you can type Home Assistant’s address and a token. To use a Home
   Assistant one of your Whombats already reaches, the app continues at app.whombat.com and comes back to the same step.
 

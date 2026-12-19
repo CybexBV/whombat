@@ -183,6 +183,10 @@ Home blijven bewaard.
    AI-aanbieder. Met Ctrl+Alt+F1 zie je Home weer.
 5. Kies hem in Whombat Home bij Je assistent.
 
+Mislukt de eerste installatie, dan kun je het opnieuw proberen of de gebruikte ruimte vrijmaken. Keur je keuze
+goed in Whombat Home en bevestig die bij Ctrl+Alt+F3. Je kunt alleen een onvoltooide eerste installatie wissen.
+Is Whombat eenmaal geïnstalleerd, dan blijven de schijf en je gegevens bewaard als je hem uitzet.
+
 Goed om te weten:
 
 - Whombat krijgt een eigen deel van het geheugen, de opslag en het netwerk. Home blijft werken als Whombat stopt of
@@ -201,10 +205,12 @@ Home, de apparaten en de routines blijven zoals ze zijn.
 
 - **Vraag mijn Whombat.** Je eigen Whombat kan dingen uitleggen en automatiseringen voor je huis opstellen. Zie
   [Je assistent](#je-assistent).
-- **Je huis in de Inbox van Whombat.** Ben je eigenaar van een huis, dan kan de Whombat-app laten zien wat daar op je
-  wacht: mensen die willen meedoen, een back-up die te laat is, apparaten om even naar te kijken of bediening die op
-  pauze staat. Dat staat uit tot je het aanzet. Elke keer vraagt het om je passkey, en Whombat krijgt alleen de naam
-  van je huis en de aantallen. Tik op een regel om het in Whombat Home te regelen.
+- **Je huizen.** Open in je browser een huis via de zijbalk of de Inbox van Whombat. Ben je hier ingelogd op dat
+  huis, dan zie je in de Inbox ook de kamers, het energieverbruik, wat aandacht vraagt en wanneer dat is
+  gecontroleerd. De metingen blijven in je browser.
+- **Je huis controleren.** Voor andere huizen waarvan je eigenaar bent of op je telefoon kun je controles aanzetten
+  in de Inbox van Whombat. Elke controle vraagt om je passkey en toont de naam van je huis en de aantallen,
+  waaronder aanmeldverzoeken en te late back-ups. Open het huis om dit in Whombat Home te regelen.
 - **Overzetten van Home Assistant.** In Whombat Home kun je het adres van Home Assistant en een token invullen. Wil je
   een Home Assistant gebruiken die een van je Whombats al bereikt, dan gaat de app verder op app.whombat.com en komt
   daarna terug bij dezelfde stap.
