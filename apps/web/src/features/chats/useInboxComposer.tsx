@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { composerMentionTargets, composerText, sendWasLost } from '@whombat/client';
-import { newClientId, optimisticMessage } from '@whombat/client/query';
-import { useSendMessage, useTheAgent, useWhombat } from '@whombat/client/react';
+import { newClientId, OPTIMISTIC_PREFIX, optimisticMessage } from '@whombat/client/query';
+import { sendRequestId, useSendMessage, useTheAgent, useWhombat } from '@whombat/client/react';
 import {
   type Attachment,
   type ChatRoom,
@@ -26,9 +26,11 @@ import { draftKey, readDraft, useDraft, writeDraft } from '../messaging/drafts';
 import { skillAddressNotice } from '../messaging/model';
 import {
   confirmOptimisticChatThread,
+  releaseOptimisticThread,
   rollbackOptimisticChatThread,
   seedOptimisticChatThread,
 } from '../messaging/optimisticThreads';
+import { forgetSend, pendingQuestion, rememberSend, sendFailure } from '../messaging/pendingSends';
 import { simulateAgentReplies, useBurrowContext, useSend } from '../messaging/useRoom';
 import { useSkillCommands } from '../messaging/useSkillCommands';
 import { useStableCallback } from '../messaging/useStableCallback';
@@ -83,7 +85,7 @@ export function useInboxComposer({
   focusKey,
 }: InboxComposerOptions): { element: ReactNode; pickFiles: ((files: File[]) => void) | null } {
   const qc = useQueryClient();
-  const { queries, realtime } = useWhombat();
+  const { queries, realtime, commands } = useWhombat();
   const { principals, me } = useBurrowContext(burrow);
   const { agent } = useTheAgent(burrow);
   const mentionables = useMemo(() => principals.filter((p) => p.kind !== 'system'), [principals]);
@@ -116,6 +118,9 @@ export function useInboxComposer({
   const submit = async (typed: string) => {
     const previous = draft;
     const files = uploads.readyIds;
+    const readyAttachments = uploads.attachments
+      .filter((a) => a.state === 'ready' && a.attachment && files.includes(a.attachment.id))
+      .map((a) => a.attachment as Attachment);
     if (onOptimisticStart && room && conversationId && me) {
       setLocalNotice(null);
       const targets = composerMentionTargets(principals, me.id);
@@ -129,9 +134,6 @@ export function useInboxComposer({
       const body = text.startsWith('//') ? text.slice(1) : text;
       const mentions = resolveMentions(body, targets);
       const clientId = newClientId();
-      const readyAttachments = uploads.attachments
-        .filter((a) => a.state === 'ready' && a.attachment && files.includes(a.attachment.id))
-        .map((a) => a.attachment as Attachment);
       const optimistic: Message = {
         ...optimisticMessage({
           conversationId,
@@ -143,6 +145,7 @@ export function useInboxComposer({
         attachments: readyAttachments,
       };
       const localId = optimistic.id;
+      const requestId = sendRequestId(clientId);
       const threadWhere = where ?? CHAT_WORDS[room];
       setDraft('');
       seedOptimisticChatThread(qc, queries, {
@@ -151,6 +154,18 @@ export function useInboxComposer({
         conversationId,
         where: threadWhere,
         message: optimistic,
+        ...(runtime ? { runtime } : {}),
+      });
+      // The question shows as its thread until its delivery is settled, also when no answer comes.
+      rememberSend(commands, {
+        requestId,
+        clientId,
+        burrow,
+        conversationId,
+        threadRootId: null,
+        message: optimistic,
+        room,
+        where: threadWhere,
         ...(runtime ? { runtime } : {}),
       });
       onOptimisticStart(localId);
@@ -162,12 +177,17 @@ export function useInboxComposer({
           clientId,
           ...(runtime ? { runtime } : {}),
         });
+        forgetSend(commands, requestId);
         if (result.status !== 'ok') {
           const note = outcomeText(result);
           const lost = sendWasLost({ result });
-          rollbackOptimisticChatThread(qc, queries, { burrow, localId });
           if (!lost) uploads.clearSent(files);
           else if (!readDraft(key)) writeDraft(key, previous);
+          rollbackOptimisticChatThread(qc, queries, {
+            burrow,
+            localId,
+            keepDraftIn: key,
+          });
           onFailed?.(localId, note);
           return;
         }
@@ -190,29 +210,54 @@ export function useInboxComposer({
           );
         }
       } catch (err) {
-        const lost = sendWasLost({ error: err });
-        rollbackOptimisticChatThread(qc, queries, { burrow, localId });
-        if (!lost) {
+        if (sendFailure(err) !== 'lost') {
+          // It may have arrived, or went through without its answer: its thread stays open with the question, “Not
+          // confirmed yet” and Check again, until the box's copy takes its place. Never a second copy.
           uploads.clearSent(files);
-          onFailed?.(localId, liveT('messages.notConfirmed'));
-        } else {
-          const note = refusalText(err, liveT('actionText.sendFailed'), {
-            notFound: liveT('messages.notAvailable'),
-            forbidden: liveT('actionText.notInConversation'),
-          });
-          if (!readDraft(key)) writeDraft(key, previous);
-          onFailed?.(localId, note);
+          releaseOptimisticThread(localId);
+          return;
         }
+        forgetSend(commands, requestId);
+        const note = refusalText(err, liveT('actionText.sendFailed'), {
+          notFound: liveT('messages.notAvailable'),
+          forbidden: liveT('actionText.notInConversation'),
+        });
+        if (!readDraft(key)) writeDraft(key, previous);
+        rollbackOptimisticChatThread(qc, queries, { burrow, localId, keepDraftIn: key });
+        onFailed?.(localId, note);
       }
       return;
     }
 
     setDraft('');
-    const outcome = await sender.submit(typed, files, runtime ? { runtime } : {});
+    const clientId = newClientId();
+    const r = room ?? 'chat';
+    const outcome = await sender.submit(typed, files, {
+      ...(runtime ? { runtime } : {}),
+      attachments: readyAttachments,
+      clientId,
+      question: { room: r, where: where ?? CHAT_WORDS[r] },
+    });
     // Sent files leave the box (also with a message that waits for approval or may have arrived: no second copy);
     // after a refusal or a failure the draft and the files stay for another try.
     if (outcome !== 'lost') uploads.clearSent(files);
     else if (!readDraft(key)) setDraft(previous);
+    // No answer came, or it went through without one: the question opens as its own thread, “Not confirmed yet”
+    // with Check again, until the box's copy takes its place.
+    const unsettled =
+      outcome === 'pending' ? pendingQuestion(commands, `${OPTIMISTIC_PREFIX}${clientId}`) : undefined;
+    if (unsettled && conversationId) {
+      seedOptimisticChatThread(qc, queries, {
+        burrow,
+        room: r,
+        conversationId,
+        where: unsettled.where ?? CHAT_WORDS[r],
+        message: unsettled.message,
+        ...(runtime ? { runtime } : {}),
+      });
+      releaseOptimisticThread(unsettled.message.id);
+      onStarted(unsettled.message.id);
+    }
   };
 
   const element = (

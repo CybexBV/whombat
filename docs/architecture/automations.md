@@ -35,8 +35,14 @@ published automation details read their definition and publisher from one versio
   merge); the agent proposes one when it fits.
 - **Triggers** read the signed `events` table after a durable cursor (messages, reactions, mirrored pull requests
   and issues of watched repositories, report trackers' reports, matched incoming emails of watched mailboxes), plus
-  schedules (cron in a time zone) and Run now. A `thing` trigger listens to signed starts, escalations or ends of
-  incidents for one thing or selected kinds; one that names a check starts on any event carrying it (the incident's
+  schedules (cron in a time zone) and Run now. All rules in a burrow share a cursor.
+  When a rule starts listening or changes its event triggers, `listenFrom` in `automations/listening.ts` stores the
+  latest event number in `events_from_seq`. The scanner ignores earlier events up to and including that number for
+  this rule. Other rules can still process them, even if their timestamps match. Edits to steps or wording, repository
+  renames and turning on an active rule leave its starting point intact. Switching a rule off clears its starting
+  point. Switching it off or changing its event triggers also clears pending Home Assistant waits and delayed
+  incident starts. Mail and help desks track their own start times (below).
+  A `thing` trigger listens to signed starts, escalations or ends of incidents for one thing or selected kinds; one that names a check starts on any event carrying it (the incident's
   own, or a bad check that began counting on it later). The engine claims each incident once per automation. A delayed
   claim survives a restart and runs only while the incident is still open, independent and not kept quiet at its
   deadline (a window that came and went meanwhile doesn't count), and, as the
@@ -156,8 +162,9 @@ published automation details read their definition and publisher from one versio
   `home_state` trigger with `forMinutes` keeps a row in `automation_waits` (one per automation and entity) that any
   later change of the entity ends; at its time the scan asks the socket for the state now and starts a run only when
   it is still the trigger's and its `last_changed` is still the change's (`heldAtItsTime`; each minute for an hour
-  while it can't tell; an entity gone, or a version published over, ends the wait). A cooldown (`cooldownOf`: the definition's
-  `limits.cooldownMinutes`, else 10 minutes for these triggers) makes a start within it start nothing. Until the
+  while it can't tell; an entity gone, a version published over, the automation switched off, or a change from before
+  it last began listening ends the wait). A cooldown (`cooldownOf`: the definition's `limits.cooldownMinutes`, else 10
+  minutes for these triggers) makes a start within it start nothing, a schedule's fire too. Until the
   release a box would go back to knows `0047_direct_automations`, such automations aren't made or run and nothing is
   followed (`directReady`); a session below minor 22 gets them as `older-apps.ts` says.
 - **The live Home Assistant socket** (`things/kinds/ha-live.ts`, `HaLivePool`, on `ha-socket.ts`): one 4 MiB live
@@ -185,7 +192,8 @@ published automation details read their definition and publisher from one versio
   time it waited in line for a place doesn't count, and a run paused before it started goes back in line when resumed.
   A run held by a gate uses its own `deadline_at` when that is later. A run that runs out of time first settles a step
   still under way (done, reconciled or `uncertain`), and a run that stops cancels the steps it waited on, as Cancel
-  does; a schedule's `cancel_previous` cancels the older run the same way.
+  does. A schedule’s `cancel_previous` cancels the older run only when its replacement can start. A fire during
+  the cooldown passes quietly. The burrow’s hourly limit, the daily limit and overlap policies record skipped runs.
 - **Identity**: each automation signs as its own system principal, with authority = its grants ∩ the publisher's
   current authority, checked before every step and inside approval execution; the rooms a step uses must still be the
   burrow's. The agent can only draft until the

@@ -5,6 +5,10 @@
 import { splitPairs } from './pairs';
 
 export const AUTOMATIONS = splitPairs({
+  'automations.limit.hour': [
+    'Whombat used up its runs for the last hour.',
+    'Whombat heeft het maximum aantal uitvoeringen voor het afgelopen uur bereikt.',
+  ],
   'automations.direct.cantDirect': ['This can’t be done directly.', 'Dit kan niet direct worden gedaan.'],
   'automations.direct.noServers': [
     'Whombat can’t reach {name}: no servers are connected.',

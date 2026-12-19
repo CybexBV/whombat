@@ -4,11 +4,14 @@
  * where the channel says so) — so its `@` list offers the people and the assistant; it has no skills or prompts after
  * `/`. Each message starts a thread. The draft is kept per channel.
  */
+import { newClientId, OPTIMISTIC_PREFIX } from '@whombat/client/query';
+import { useWhombat } from '@whombat/client/react';
 import type { Message } from '@whombat/core';
 import { type ReactNode, useMemo } from 'react';
 import { Composer } from '../messaging/Composer';
 import { draftKey, readDraft, useDraft } from '../messaging/drafts';
 import { channelMentionables } from '../messaging/mentionList';
+import { pendingQuestion } from '../messaging/pendingSends';
 import { useSend } from '../messaging/useRoom';
 import { useStableCallback } from '../messaging/useStableCallback';
 import { useUploads } from '../messaging/useUploads';
@@ -27,6 +30,7 @@ export function useChannelComposer({
   onStarted: (rootId: string) => void;
 }): { element: ReactNode; pickFiles: ((files: File[]) => void) | null } {
   const { principals, me, people } = useChannelPeopleHere(burrow);
+  const { commands } = useWhombat();
   const mentionables = useMemo(() => principals.filter((p) => p.kind !== 'system'), [principals]);
   const mentionList = useMemo(() => channelMentionables(principals, people), [principals, people]);
   const onSent = useStableCallback((m: Message) => {
@@ -49,9 +53,20 @@ export function useChannelComposer({
     const previous = draft;
     const files = uploads.readyIds;
     setDraft('');
-    const outcome = await sender.submit(text, files);
+    const clientId = newClientId();
+    const outcome = await sender.submit(text, files, {
+      clientId,
+      question: { room: 'chat', where: placeholder },
+      attachments: uploads.attachments.flatMap((a) =>
+        a.state === 'ready' && a.attachment && files.includes(a.attachment.id) ? [a.attachment] : [],
+      ),
+    });
     if (outcome !== 'lost') uploads.clearSent(files);
     else if (!readDraft(key)) setDraft(previous);
+    if (outcome === 'pending') {
+      const local = pendingQuestion(commands, `${OPTIMISTIC_PREFIX}${clientId}`);
+      if (local) onStarted(local.message.id);
+    }
   };
 
   const element = (

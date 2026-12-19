@@ -53,6 +53,12 @@ export const automations = pgTable(
     /** When its help desk trigger started listening: a ticket or answer from before it (minus skew) never fires. */
     helpdeskActiveAt: ts('helpdesk_active_at'),
     /**
+     * The burrow's latest signed event when its triggers began listening (published, switched on, or other triggers):
+     * that event and earlier ones never start it, whatever the shared cursor still reads for others. Null while off,
+     * for mail and help desks (their own times above), and for automations a release before this one switched on.
+     */
+    eventsFromSeq: integer('events_from_seq'),
+    /**
      * Deleted (`automations.delete`, docs/decisions/automation-recipes.md): switched off, its webhook and keys gone; it
      * leaves every list and never runs again. Its runs still show it.
      */

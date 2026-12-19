@@ -70,7 +70,20 @@ export const BoxBackupNotes = z.object({
   restorePushed: Iso.optional(),
   /** The restore whose assistant message was posted. */
   restoreSaid: Iso.optional(),
-  /** The restore whose restart the manager took. */
+  /** A restore whose release needs a confirmed restart. An earlier manager can only restart the calling process. */
+  restartPending: z
+    .object({
+      key: Iso,
+      startedAt: Iso.optional(),
+      stoppedAt: Iso.optional(),
+      retry: z.literal(true).optional(),
+      legacyCaller: Id.optional(),
+      askedAt: Iso.optional(),
+    })
+    .optional(),
+  /** When the current spell of failing backups began, identified by the last success. */
+  failing: z.object({ episode: Iso, since: z.iso.datetime() }).optional(),
+  /** The restore whose restart finished. */
   restartedFor: Iso.optional(),
 });
 export type BoxBackupNotes = z.infer<typeof BoxBackupNotes>;

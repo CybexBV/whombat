@@ -31,6 +31,7 @@
 import type { BackupServiceStatus } from '@whombat/control-contracts/local';
 import { type BackupPlace, bestBackupPlace, type NeedsYouItem } from '@whombat/core';
 import {
+  BACKUP_RESTART_FAILED,
   BACKUP_RESTORE_INTERRUPTED,
   type BackupOffsite,
   type BackupRestoreState,
@@ -44,6 +45,7 @@ import { isEnglish, type ServerMessageKey, tServer } from '../i18n/catalog';
 import { localizePhrase } from '../i18n/phrases';
 import { offsiteNow, offsiteStepText } from '../managed/backup-offsite';
 import { backupFailingSince, boxBackupOf, boxBackupStatus } from '../managed/box-backup';
+import { restoreKey } from '../managed/restore-restart';
 import { readRestoreState } from '../managed/restore-state';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
@@ -470,16 +472,16 @@ export const RESTORE_AGAIN_HREF = '/settings?tab=appliance&section=backups&resto
 export const RESTORE_STOPPED_FOR_MS = 24 * 60 * 60_000;
 
 /**
- * A bring back that stopped (pure): the box restarted before it finished (a power cut) and was put back as it was, so
- * it can be tried again. Only for a day, and only for that reason: a refusal up front was shown where the person asked.
- * The service's own sentence is the body when it gave one.
+ * Offer a retry for one day after an interrupted restore or a failed final restart. Only the latter
+ * has already put the backup in place. A refusal up front was shown where the person asked.
  */
 export function restoreStoppedItem(
   state: Pick<BackupRestoreState, 'phase' | 'since' | 'reason' | 'error'>,
   now: Date,
   locale?: string | null,
 ): NeedsYouItem | null {
-  if (state.phase !== 'failed' || state.reason !== BACKUP_RESTORE_INTERRUPTED) return null;
+  const restart = state.reason === BACKUP_RESTART_FAILED;
+  if (state.phase !== 'failed' || (!restart && state.reason !== BACKUP_RESTORE_INTERRUPTED)) return null;
   const words = restoreStoppedText(locale);
   const at = state.since ? Date.parse(state.since) : Number.NaN;
   if (!Number.isFinite(at) || now.getTime() - at > RESTORE_STOPPED_FOR_MS) return null;
@@ -490,7 +492,9 @@ export function restoreStoppedItem(
     severity: 'warn',
     nature: 'you',
     title: words.title,
-    body: ((isEnglish(locale) ? state.error?.trim() : null) || words.body).slice(0, 600),
+    body: restart
+      ? tServer(locale, 'managed.backup.restartFailed')
+      : ((isEnglish(locale) ? state.error?.trim() : null) || words.body).slice(0, 600),
     at: new Date(at).toISOString(),
     actions: [
       {
@@ -520,7 +524,14 @@ export async function restoreStoppedNeedsYou(ctx: SourceCtx): Promise<NeedsYouIt
     seen = { at: now, state: await readRestoreState(box.port) };
     restoreSeen.set(services, seen);
   }
-  const item = seen.state ? restoreStoppedItem(seen.state, ctx.now, await sourceLocale(ctx)) : null;
+  let state = seen.state;
+  if (state?.phase === 'released') {
+    // The restart can stop or be retried while the backup service still reports the same release.
+    const { restartPending } = await loadBoxBackupNotes(ctx.db);
+    if (restartPending?.stoppedAt && restartPending.key === restoreKey(state))
+      state = { ...state, phase: 'failed', reason: BACKUP_RESTART_FAILED, since: restartPending.stoppedAt };
+  }
+  const item = state ? restoreStoppedItem(state, ctx.now, await sourceLocale(ctx)) : null;
   return item ? [item] : [];
 }
 

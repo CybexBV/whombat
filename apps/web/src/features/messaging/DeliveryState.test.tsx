@@ -36,7 +36,7 @@ describe('a message’s delivery state (AP-14, AP-579)', () => {
     const client = createClient({ session });
     render(
       <WhombatClientProvider client={client} queryClient={new QueryClient()} commands={commands}>
-        <DeliveryState message={message} onResend={() => {}} />
+        <DeliveryState message={message} onResend={() => {}} onRejected={() => {}} />
       </WhombatClientProvider>,
     );
     expect(screen.getByText('Not confirmed yet')).toBeTruthy();

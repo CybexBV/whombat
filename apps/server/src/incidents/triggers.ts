@@ -34,6 +34,16 @@ export async function deleteIncidentTrigger(
     );
 }
 
+/**
+ * Ends an automation's delayed incident starts still waiting for their time (switched off, or listening again): they
+ * belong to how it listened before. A claim that already started keeps the incident from starting it twice.
+ */
+export async function deleteWaitingIncidentTriggers(tx: Tx, automationId: string): Promise<void> {
+  await tx
+    .delete(incidentTriggers)
+    .where(and(eq(incidentTriggers.automationId, automationId), isNotNull(incidentTriggers.dueAt)));
+}
+
 /** Reads whether an incident is still open and whether it is suppressed by another cause. */
 export async function incidentTriggerState(
   db: Db | Tx,

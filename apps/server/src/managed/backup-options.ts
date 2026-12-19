@@ -13,7 +13,7 @@
  *   backup.linkCopies     GET    /v1/adopt/link                                the account's copies at Whombat Link to do it from
  *   backup.restore        manager POST /v1/backup/restore                      the root restore (stops this runtime)
  *   backup.restoreState   GET    /v1/quarantine                                where it is
- *   backup.finishRestore  POST   /v1/quarantine/resolve…release, manager /v1/backup/restored
+ *   backup.finishRestore  POST   /v1/quarantine/resolve…release, manager /v1/backup/restart
  *   backup.letAssistantSetUp                                                   the claim's yes, kept for the assistant
  *
  * The person only. The assistant reads the list and the options and changes the options on the person's word
@@ -22,6 +22,7 @@
 import { summarizeBackup } from '@whombat/control-contracts/local';
 import {
   BACKUP_PAGE_DEFAULT,
+  BACKUP_RESTART_FAILED,
   type BackupCheckpoint,
   BackupCheckpointList,
   type BackupCheckpointsOutput,
@@ -36,7 +37,7 @@ import {
 } from '@whombat/protocol/session';
 import type { z } from 'zod';
 import { keepPlaceRightSoon, newPasswordOf } from '../backup-places/keep-right';
-import { changeBoxBackupNotes, loadBoxBackupNotes, without } from '../backup-places/notes';
+import { changeBoxBackupNotes, loadBoxBackupNotes } from '../backup-places/notes';
 import { earlierPlaces, type PlacesNow, placesNow } from '../backup-places/places';
 import { discussNeedsYou } from '../chats/commands';
 import { externalEffect } from '../commit/scope';
@@ -54,6 +55,7 @@ import { backupDownText } from './backup-port';
 import { boxBackupStatus } from './box-backup';
 import type { SessionOpContext } from './dispatcher';
 import { hostTimeZone } from './host-metrics';
+import { checkRestart, expectRestart, followRestart, restoreKey, visibleRestore } from './restore-restart';
 import { restoreStateIn, restoreStateOf } from './restore-state';
 import { requirePerson } from './trust';
 
@@ -224,9 +226,6 @@ export function restoredMessage(createdAt: string | null, timeZone: string, loca
   return tServer(locale, 'managed.backup.restoredAt', { when });
 }
 
-/** What a restore is known by in the runtime's notes: when it began (the marker's, else the result's). */
-const restoreKey = (state: { since: string | null }) => state.since ?? 'unknown';
-
 /** The assistant says what came back, once per restore (a retry doesn't say it again). */
 async function sayRestored(
   c: SessionOpContext,
@@ -252,26 +251,24 @@ async function sayRestored(
   }
 }
 
-/**
- * The manager restarts the runtime and the hosts service, once per restore: noted before it is asked (it stops this
- * runtime, so nothing is written after), taken back when it refused, so a retry asks again.
- */
-async function restartAfterRestore(c: SessionOpContext, key: string): Promise<void> {
-  const restart = c.manager?.backupRestored?.bind(c.manager);
-  if (!restart) return;
-  if ((await loadBoxBackupNotes(c.services.db)).restartedFor === key) return;
-  await changeBoxBackupNotes(c.services, (n) => ({ ...n, restartedFor: key }));
+async function restartAfterRestore(c: SessionOpContext, state: BackupRestoreState) {
   try {
-    await restart();
+    if (!c.manager) throw new Error('No manager');
+    await checkRestart(c.services, c.manager, restoreKey(state), true);
   } catch (err) {
     c.services.log.warn({ err: String(err) }, 'backup restore: the manager didn’t restart the runtime');
-    await changeBoxBackupNotes(c.services, (n) =>
-      n.restartedFor === key ? without(n, 'restartedFor') : null,
-    );
-    // The words of a restart that didn't happen: the person tries again.
-    const words = tServer(await principalLocale(c), 'managed.backup.restartFailed');
+    const locale = await principalLocale(c);
+    // Both apps keep following progress while the worker is retrying a recorded restart.
+    // A caller without a worker still needs to know to ask again.
+    if (followRestart(c.services)) {
+      const progress = await visibleRestore(c.services, state, locale);
+      if (progress.phase === 'restoring') return progress;
+    }
+    const words = tServer(locale, 'managed.backup.restartFailed');
     throw new ApiError('unavailable', words, { details: { code: 'backup_restart_failed' } });
   }
+  followRestart(c.services);
+  return visibleRestore(c.services, state, await principalLocale(c));
 }
 
 async function stateOf(c: SessionOpContext) {
@@ -494,7 +491,17 @@ export const BACKUP_OPTIONS_HANDLERS: Readonly<Record<string, Handler>> = {
       throw new ApiError('not_implemented', 'This Whombat can’t bring a backup back from the app.', {
         details: { code: 'backup_unavailable' },
       });
-    const state = await stateOf(c);
+    const raw = await stateOf(c);
+    const state = await visibleRestore(c.services, raw);
+    // Both apps retry a failed bring-back by checkpoint. Its data is already in place after release.
+    if (
+      raw.phase === 'released' &&
+      state.reason === BACKUP_RESTART_FAILED &&
+      (!state.restored || state.restored.checkpointId === input.checkpointId)
+    ) {
+      await restartAfterRestore(c, raw);
+      return { started: true as const };
+    }
     if (state.phase === 'restoring' || state.phase === 'checking')
       throw new ApiError('conflict', 'A restore is going already.', { details: { code: 'backup_busy' } });
     // Accepted before the manager is asked: the restore stops this runtime, so nothing answers after it.
@@ -505,7 +512,7 @@ export const BACKUP_OPTIONS_HANDLERS: Readonly<Record<string, Handler>> = {
 
   'backup.restoreState': async (c) => {
     requirePerson(c.principal);
-    return stateOf(c);
+    return visibleRestore(c.services, await stateOf(c), await principalLocale(c));
   },
 
   /**
@@ -517,10 +524,7 @@ export const BACKUP_OPTIONS_HANDLERS: Readonly<Record<string, Handler>> = {
   'backup.finishRestore': async (c, input: { oldWhombat: 'gone' | 'lost' }) => {
     const { account } = requirePerson(c.principal);
     const before = await stateOf(c);
-    if (before.phase === 'released') {
-      await restartAfterRestore(c, restoreKey(before));
-      return stateOf(c);
-    }
+    if (before.phase === 'released') return restartAfterRestore(c, before);
     if (before.phase !== 'checking')
       throw new ApiError('conflict', 'There is no restore waiting for your answers.', {
         details: { code: 'backup_no_restore' },
@@ -545,15 +549,16 @@ export const BACKUP_OPTIONS_HANDLERS: Readonly<Record<string, Handler>> = {
     // fails, the restore isn't finished: the box stays quarantined and the answer can be sent again (this is safe twice).
     await forgetOnePasswordBases(c.services);
     // What the backup service may use to trust the earlier Whombat's key only up to the restored backup.
-    const released = await port(c).call('POST', '/v1/quarantine/release', {
-      oldWhombat: input.oldWhombat,
-      ...(before.restored ? { checkpointId: before.restored.checkpointId } : {}),
-    });
+    await expectRestart(c.services, restoreKey(before));
+    const released = await port(c)
+      .call('POST', '/v1/quarantine/release', {
+        oldWhombat: input.oldWhombat,
+        ...(before.restored ? { checkpointId: before.restored.checkpointId } : {}),
+      })
+      .finally(() => followRestart(c.services));
     if (released.status !== 200) throw unavailable(released.body);
     await sayRestored(c, account.id, before);
-    const after = await stateOf(c);
-    await restartAfterRestore(c, restoreKey(after));
-    return after;
+    return restartAfterRestore(c, await stateOf(c));
   },
 
   /** The claim's “Let {assistant} set it up” (CT-1694): kept as the person's yes; the job carries it out. */

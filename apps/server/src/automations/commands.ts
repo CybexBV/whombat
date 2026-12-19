@@ -39,14 +39,13 @@ import {
   topics,
   validateDefinition,
 } from '@whombat/core';
-import { and, eq, inArray, max, ne, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { applyContext } from '../commit/pipeline';
 import type { ApplyContext, TxSession } from '../commit/types';
 import { defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import {
-  automationCursors,
   automationDestinations,
   automationRunSteps,
   automationRuns,
@@ -54,7 +53,6 @@ import {
   automationVersions,
   catalogConnections,
   dispatches,
-  events,
   grants,
   principals,
   repos,
@@ -79,6 +77,7 @@ import { hasLandedFixForRun } from '../trackers/reads';
 import { nextContinueStepId, unlandedReason } from '../trackers/unlanded';
 import { automationAgent, publisherCheck } from './authority';
 import { GitHubItem } from './github-items';
+import { listenFrom } from './listening';
 import { postRunNotice } from './notice';
 import { republishPlanCards } from './plan-cards';
 import { createAutomationPrincipal } from './principal';
@@ -89,7 +88,6 @@ import {
   ACTIVE_RUN_STATUSES,
   type AutomationRunRow,
   automationGrants,
-  listensToEvents,
   loadAutomationRow,
   loadStepRows,
   publishAutomation,
@@ -104,44 +102,6 @@ import { hasWebhookTrigger, NO_WEBHOOK_TRIGGER_TEXT, refuseWebhookTrigger } from
 export const webhookSecretAad = (automationId: string) => `automation:${automationId}:webhook`;
 
 export const cap = (s: string) => s.slice(0, 80);
-
-/**
- * Starts the burrow's trigger cursor at its latest event, so publishing (or switching on) never replays history
- * (BP-C07). The engine moves a cursor only while some live automation of the burrow reads events (SV-03): when no
- * other one does, the cursor waited where it was and moves to the latest event now.
- */
-export async function ensureCursor(tx: Tx, burrowId: string, now: Date, automationId: string): Promise<void> {
-  const [row] = await tx
-    .select({ seq: max(events.seq) })
-    .from(events)
-    .where(eq(events.burrowId, burrowId));
-  const [other] = await tx
-    .select({ id: automations.id })
-    .from(automations)
-    .innerJoin(
-      automationVersions,
-      and(
-        eq(automationVersions.automationId, automations.id),
-        eq(automationVersions.n, automations.currentVersion),
-      ),
-    )
-    .where(
-      and(
-        eq(automations.burrowId, burrowId),
-        eq(automations.status, 'published'),
-        ne(automations.id, automationId),
-        listensToEvents(automationVersions.definition),
-      ),
-    )
-    .limit(1);
-  const insert = tx.insert(automationCursors).values({ burrowId, seq: row?.seq ?? 0, updatedAt: now });
-  if (other) await insert.onConflictDoNothing();
-  else
-    await insert.onConflictDoUpdate({
-      target: automationCursors.burrowId,
-      set: { seq: sql`greatest(${automationCursors.seq}, excluded.seq)`, updatedAt: now },
-    });
-}
 
 /**
  * What only the server can check about a definition: the rooms, agents and approvers it names exist in this burrow
@@ -571,7 +531,7 @@ export async function publishVersion(
       updatedAt: ctx.now,
     })
     .where(eq(automations.id, row.id));
-  await ensureCursor(tx, ctx.burrow.id, ctx.now, row.id);
+  await listenFrom(ctx, row.id, prev, def.triggers, enable, currentAuto);
   await ctx.emit({
     type: 'automation.published',
     kind: 'System',
@@ -960,7 +920,7 @@ export const setAutomationEnabled = defineCommand({
           updatedAt: ctx.now,
         })
         .where(eq(automations.id, row.id));
-      await ensureCursor(tx, ctx.burrow.id, ctx.now, row.id);
+      await listenFrom(ctx, row.id, def.triggers, def.triggers, true, row);
       await ctx.emit({
         type: 'automation.published',
         kind: 'System',
@@ -995,7 +955,7 @@ export const setAutomationEnabled = defineCommand({
         updatedAt: ctx.now,
       })
       .where(eq(automations.id, row.id));
-    if (input.enabled) await ensureCursor(tx, ctx.burrow.id, ctx.now, row.id);
+    await listenFrom(ctx, row.id, def.triggers, def.triggers, input.enabled, row);
     await ctx.emit({
       type: input.enabled ? 'automation.enabled' : 'automation.disabled',
       kind: 'System',
@@ -1302,6 +1262,7 @@ export async function removeAutomation(
       updatedAt: ctx.now,
     })
     .where(eq(automations.id, row.id));
+  await listenFrom(ctx, row.id, [], [], false, row);
   await tx.delete(grants).where(eq(grants.agentId, row.principalId));
   await ctx.emit({
     type: 'automation.deleted',

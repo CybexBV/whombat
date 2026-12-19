@@ -14,6 +14,7 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { expect, it } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
+import { setAutomationEnabled } from '../automations/commands';
 import { NewerAutomationsGate, THING_AUTOMATIONS_LATER } from '../automations/release-gate';
 import { sendMessage } from '../commands/messages';
 import { changeConnection } from '../connections/commands';
@@ -616,6 +617,36 @@ it('expires an unread delayed start an hour after its deadline', async () => {
   await lines(thing, [NOT_ANSWERING]);
   await w.settle();
   expect(await w.runs(automation)).toHaveLength(0);
+  await close(incidentId);
+});
+
+it('ends a delayed start when switched off, and starts nothing from it when switched on again', async () => {
+  const thing = await connection('relisten');
+  const automation = await w.publish(definition([{ kind: 'thing', event: 'down', thing, forMinutes: 5 }]), {
+    name: 'Media is down',
+  });
+  await lines(thing, [NOT_ANSWERING]);
+  const incidentId = await open(thing, 'down');
+  await w.settle();
+  const pending = () =>
+    w.services.db
+      .select()
+      .from(incidentTriggers)
+      .where(and(eq(incidentTriggers.automationId, automation), eq(incidentTriggers.incidentId, incidentId)));
+  const [waiting] = await pending();
+  expect(waiting?.dueAt).toBeTruthy();
+  // Switched off before its time: the delayed start ends then, not whenever a scan might come to it.
+  await w.ok(IDS.mara, setAutomationEnabled, { automationId: automation, enabled: false });
+  expect(await pending()).toHaveLength(0);
+  // On again in the same instant, with the delayed start as a release before this one leaves it, and still down at its
+  // time: the outage came before it listened again, so nothing starts.
+  await w.ok(IDS.mara, setAutomationEnabled, { automationId: automation, enabled: true });
+  if (waiting) await w.services.db.insert(incidentTriggers).values(waiting);
+  w.advance(5 * MINUTE);
+  await lines(thing, [NOT_ANSWERING]);
+  await w.settle();
+  expect(await w.runs(automation)).toHaveLength(0);
+  expect(await pending()).toHaveLength(0);
   await close(incidentId);
 });
 
