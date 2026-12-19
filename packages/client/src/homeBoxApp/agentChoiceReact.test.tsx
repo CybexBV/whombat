@@ -6,6 +6,7 @@ import type { PersonalPasskeyList } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
 import type { HaWhombatSource } from '../homeBox/v2/whombat';
 import type { PersonalSignIn } from '../managed/personal-passkeys';
+import type { ApplianceSession } from '../session/types';
 import type { HomeAgentChoiceConnection } from './agentChoice';
 import { createFakeAssistantChoiceBox } from './agentChoiceFake';
 import { homeAskGate } from './agentDiscovery';
@@ -16,7 +17,7 @@ import {
   memoryHomeAgentLinkStore,
 } from './agentLink';
 import { type HomeAgentLinkProps, useHomeAgentLink } from './agentLinkReact';
-import { LINDEN, OFFICE, STUDIO, whombat } from './fakeAgentWhombats';
+import { type FakeAgentWhombat, LINDEN, OFFICE, STUDIO, whombat } from './fakeAgentWhombats';
 
 const MARA = 'hp_maraokaforaaaaaa';
 const SAM = 'hp_samwillowsaaaaaa';
@@ -51,6 +52,21 @@ function hub(initial: HaWhombatSource[]) {
       for (const l of [...listeners]) l();
     },
   };
+}
+
+/** Holds the Whombat's reads until released: what happens while a pick reads it once more. */
+function holdReads(w: FakeAgentWhombat) {
+  const session = w.session as unknown as { call: ApplianceSession['call'] };
+  const call = session.call;
+  let open = () => {};
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  session.call = (async (...args: Parameters<ApplianceSession['call']>) => {
+    await gate;
+    return call(...args);
+  }) as ApplianceSession['call'];
+  return { release: () => open() };
 }
 
 function mount(input: {
@@ -330,5 +346,59 @@ describe('picking and connecting stay with the person and the assistant they wer
     act(() => h.set([studio.source]));
     await waitFor(() => expect(hook.result.current.problem).toBe('changed'));
     expect(box.choices.held(MARA).choice.kind).toBe('off');
+  });
+
+  it('a pick never writes over a choice changed on another device while it read the Whombat again', async () => {
+    const box = createFakeAssistantChoiceBox({ box: LINDEN });
+    const office = whombat({ device: 'dev_office', peer: OFFICE });
+    const { hook } = mount({ connection: box.device({ person: MARA }).connection, sources: [office.source] });
+    await waitFor(() => expect(hook.result.current.discovery.state).toBe('found'));
+    const reads = holdReads(office);
+    let going: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      going = hook.result.current.choose('dev_office');
+    });
+    // The phone switches the assistant off, and this page hears it, before the read again ends.
+    const phone = mount({ connection: box.device({ person: MARA }).connection });
+    await waitFor(() => expect(phone.hook.result.current.sync).toBe('home'));
+    act(() => phone.hook.result.current.off());
+    await waitFor(() => expect(hook.result.current.link?.kind).toBe('off'));
+    let kept = true;
+    await act(async () => {
+      reads.release();
+      kept = await going;
+    });
+    expect(kept).toBe(false);
+    expect(hook.result.current.problem).toBe('changed');
+    expect(box.choices.held(MARA).choice.kind).toBe('off');
+  });
+
+  it('connects only on the Home box too, with pickAfterConnect off', async () => {
+    const box = createFakeAssistantChoiceBox({ box: LINDEN });
+    const connect = vi.fn(
+      async () =>
+        ({
+          credentialId: 'cred',
+          list: list([STUDIO]),
+          outcomes: [{ appliance: STUDIO, host: null, kind: 'open', enrolled: null, backupKey: null }],
+        }) as unknown as PersonalSignIn,
+    );
+    const onConnected = vi.fn();
+    const { hook, h } = mount({
+      connection: box.device({ person: MARA }).connection,
+      extra: { passkey: () => list([STUDIO]), connect, onConnected, pickAfterConnect: false },
+    });
+    await waitFor(() => expect(hook.result.current.sync).toBe('home'));
+    const id = hook.result.current.discovery.candidates[0]?.id ?? '';
+    await act(async () => {
+      await hook.result.current.connect(id);
+    });
+    expect(onConnected).toHaveBeenCalledTimes(1);
+    const studio = whombat({ device: 'dev_studio', peer: STUDIO, name: 'Studio' });
+    act(() => h.set([studio.source]));
+    await waitFor(() => expect(hook.result.current.discovery.state).toBe('found'));
+    await act(async () => {});
+    expect(box.choices.held(MARA).revision).toBeNull();
+    expect(hook.result.current.link).toEqual({ kind: 'unset' });
   });
 });

@@ -8,6 +8,7 @@ import {
   type HomeAgentCheckFor,
   homeAgentConnectOutcome,
   homeAgentConnectScope,
+  homeAgentConnectScopeFor,
   homeAgentDiscovery,
   homeAgentLinkDirectory,
   homeAskDestinations,
@@ -353,5 +354,80 @@ describe('connecting the picked Whombat from Home', () => {
     ).toBe('offline');
     expect(homeAgentConnectOutcome(result([], [OFFICE]), STUDIO).kind).toBe('not_listed');
     expect(homeAgentConnectOutcome(result([]), STUDIO).kind).toBe('failed');
+  });
+});
+
+describe('connecting a Whombat the account names, on a browser that keeps no passkey list', () => {
+  const only = (peer: string) => ({ app: 'home', integration: [peer], only: [peer] });
+  const studio = { device: 'dev_studio', appliance: STUDIO, availability: 'closed' as const };
+  const directory = [summary('dev_studio', STUDIO), summary('dev_office', OFFICE)];
+
+  it('opens only that Whombat, when the account’s list as read names it claimed under its device id and PeerId', () => {
+    expect(homeAgentConnectScopeFor(studio, { directory })).toEqual(only(STUDIO));
+    expect(homeAgentConnectScopeFor(studio, { directory, passkey: null, homes: [OFFICE] })).toEqual(
+      only(STUDIO),
+    );
+    // From discovery as a fresh browser has it: the account's list, no passkey list, no session.
+    const found = homeAgentDiscovery({ sources: [], directory });
+    expect(found).toMatchObject({ state: 'connect', passkey: 'none' });
+    const candidate = found.candidates.find((c) => c.appliance === STUDIO);
+    if (!candidate) throw new Error('not listed');
+    expect(homeAgentConnectScopeFor(candidate, { directory })).toEqual(only(STUDIO));
+  });
+
+  it('never falls back to the account’s list when a kept passkey list doesn’t name it, or names it as a home', () => {
+    expect(homeAgentConnectScopeFor(studio, { directory, passkey: list([OFFICE]) })).toBeNull();
+    expect(homeAgentConnectScopeFor(studio, { directory, passkey: list([STUDIO], [STUDIO]) })).toBeNull();
+    // A kept list that names it decides as it always did.
+    expect(homeAgentConnectScopeFor(studio, { directory, passkey: list([STUDIO]) })).toEqual(only(STUDIO));
+    expect(homeAgentConnectScopeFor(studio, { passkey: list([STUDIO]) })).toEqual(only(STUDIO));
+  });
+
+  it('never a known home, nor a list being read, that broke or isn’t there', () => {
+    expect(homeAgentConnectScopeFor(studio, { directory, homes: [STUDIO] })).toBeNull();
+    expect(homeAgentConnectScopeFor(studio, { directory: 'reading' })).toBeNull();
+    expect(homeAgentConnectScopeFor(studio, { directory: 'failed' })).toBeNull();
+    expect(homeAgentConnectScopeFor(studio, { directory: null })).toBeNull();
+    expect(homeAgentConnectScopeFor(studio, {})).toBeNull();
+    expect(homeAgentConnectScopeFor(studio, { directory: [] })).toBeNull();
+  });
+
+  it('never one the list doesn’t name exactly, claimed, or that isn’t closed', () => {
+    const at = (extra: Partial<ApplianceSummary>) => [{ ...summary('dev_studio', STUDIO), ...extra }];
+    for (const state of ['unclaimed', 'claim_pending', 'retired'] as const)
+      expect(homeAgentConnectScopeFor(studio, { directory: at({ state }) })).toBeNull();
+    // The device id names another PeerId, or the PeerId another device id: nothing opens.
+    expect(homeAgentConnectScopeFor(studio, { directory: at({ contentPeerId: OFFICE }) })).toBeNull();
+    expect(homeAgentConnectScopeFor(studio, { directory: at({ device: 'dev_other' }) })).toBeNull();
+    expect(
+      homeAgentConnectScopeFor(studio, {
+        directory: [summary('dev_studio', STUDIO), summary('dev_twin', STUDIO)],
+      }),
+    ).toBeNull();
+    expect(homeAgentConnectScopeFor({ ...studio, device: null }, { directory })).toBeNull();
+    expect(homeAgentConnectScopeFor({ ...studio, appliance: null }, { directory })).toBeNull();
+    expect(
+      homeAgentConnectScopeFor(
+        { ...studio, appliance: 'not-a-peer' },
+        { directory: [summary('dev_studio', 'not-a-peer')] },
+      ),
+    ).toBeNull();
+    for (const availability of ['ready', 'checking', 'connecting', 'unreachable', 'not_owner'] as const)
+      expect(homeAgentConnectScopeFor({ ...studio, availability }, { directory })).toBeNull();
+  });
+
+  it('uses the touch only when its own signed list names it, and never as a home', () => {
+    const opened = { appliance: STUDIO, host: null, kind: 'open', enrolled: null, backupKey: null };
+    const result = (appliances: string[], homeBoxes?: string[]) =>
+      ({
+        credentialId: 'cred',
+        list: list(appliances, homeBoxes),
+        outcomes: [opened],
+      }) as unknown as PersonalSignIn;
+    expect(homeAgentConnectOutcome(result([STUDIO]), STUDIO).kind).toBe('connected');
+    expect(homeAgentConnectOutcome(result([OFFICE]), STUDIO).kind).toBe('not_listed');
+    expect(homeAgentConnectOutcome(result([STUDIO], [STUDIO]), STUDIO).kind).toBe('unexpected');
+    expect(homeAgentConnectOutcome(result([STUDIO]), STUDIO, [STUDIO]).kind).toBe('unexpected');
+    expect(homeAgentConnectOutcome(result([STUDIO]), STUDIO, [OFFICE]).kind).toBe('connected');
   });
 });

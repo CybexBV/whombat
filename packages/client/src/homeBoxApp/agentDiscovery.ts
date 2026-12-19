@@ -98,8 +98,8 @@ export interface HomeAgentDiscovery {
   candidates: readonly HomeAgentCandidate[];
   directory: HomeAgentDirectoryState;
   /**
-   * Whether this device keeps the person's signed passkey list. Without one (`none`) no Whombat can be connected here,
-   * which is not the same as a list that doesn't name it.
+   * Whether this device keeps the person's signed passkey list. Without one (`none`) only a Whombat the account's list
+   * names can be connected here (`homeAgentConnectScopeFor`), which is not the same as a list that doesn't name it.
    */
   passkey: 'kept' | 'none';
 }
@@ -410,18 +410,56 @@ export function homeAgentConnectScope(
 }
 
 /**
+ * The scope of the touch that connects the Whombat the person tapped, from what this device knows now. Opens nothing.
+ * - With a signed passkey list kept here, that list alone decides (`homeAgentConnectScope`): the account's list never
+ *   overrules a kept list that doesn't name it.
+ * - Without one (a browser that signed in to the account by email), a Whombat the account's list, as read, names as
+ *   claimed under this very device id and PeerId. The touch's own signed list, checked against the passkey, must still
+ *   name it: the sign-in opens nothing else, and `homeAgentConnectOutcome` uses nothing it doesn't name.
+ * Never a home this device or control knows, nor while the account's list is being read or couldn't be read. Either
+ * way the Whombat is picked only once its own session says the person owns it and has a private Chat there.
+ */
+export function homeAgentConnectScopeFor(
+  candidate: Pick<HomeAgentCandidate, 'device' | 'appliance' | 'availability'>,
+  known: {
+    passkey?: PersonalPasskeyList | null;
+    directory?: HomeAgentSeen['directory'];
+    homes?: readonly string[];
+  },
+): PersonalSignInScope | null {
+  const homes = known.homes ?? [];
+  if (known.passkey) return homeAgentConnectScope(candidate, known.passkey, homes);
+  const { device, appliance: peer } = candidate;
+  if (!device || !peer || candidate.availability !== 'closed' || homes.includes(peer)) return null;
+  if (!PeerIdString.safeParse(peer).success || !Array.isArray(known.directory)) return null;
+  // Every entry naming the device or the PeerId agrees on both, claimed: a list at odds with itself opens nothing.
+  const named = known.directory.filter((a) => a.device === device || a.contentPeerId === peer);
+  const agrees = (a: ApplianceSummary) =>
+    a.device === device && a.contentPeerId === peer && a.state === 'claimed';
+  if (named.length === 0 || !named.every(agrees)) return null;
+  return { app: 'home', integration: [peer], only: [peer] };
+}
+
+/**
  * What connecting the picked Whombat did:
  * - `connected`: this device is let in there now: discovery reads it next, and the person picks it once it is ready.
  * - `offline`, `refused`, `failed`: it didn't open (the reason is the sign-in's).
  * - `not_listed`: the touch's list doesn't name it.
- * - `unexpected`: something else opened too, or it answered as a home: nothing of this touch is used.
+ * - `unexpected`: something else opened too, or it answered as a home, or the touch's list or this device (`homes`)
+ *   names it as one: nothing of this touch is used.
  */
 export type HomeAgentConnectOutcome =
   | { kind: 'connected'; appliance: string; host: string | null }
   | { kind: 'offline' | 'refused' | 'failed' | 'not_listed' | 'unexpected' };
 
-export function homeAgentConnectOutcome(result: PersonalSignIn, appliance: string): HomeAgentConnectOutcome {
+export function homeAgentConnectOutcome(
+  result: PersonalSignIn,
+  appliance: string,
+  homes: readonly string[] = [],
+): HomeAgentConnectOutcome {
   if (!result.list.record.appliances.includes(appliance)) return { kind: 'not_listed' };
+  if ((result.list.homeBoxes ?? []).includes(appliance) || homes.includes(appliance))
+    return { kind: 'unexpected' };
   const others = result.outcomes.filter((o) => o.appliance !== appliance && o.kind === 'open');
   if (others.length > 0) return { kind: 'unexpected' };
   const mine = result.outcomes.filter((o) => o.appliance === appliance);

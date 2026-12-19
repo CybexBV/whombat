@@ -6,10 +6,16 @@ import { describe, expect, it, vi } from 'vitest';
 import type { HaWhombatSource } from '../homeBox/v2/whombat';
 import type { ApplianceSummary } from '../managed/control';
 import { PasskeyCancelled } from '../managed/passkeys';
-import type { PersonalSignIn } from '../managed/personal-passkeys';
-import { HOME_AGENT_FIRST_RIGHTS, memoryHomeAgentLinkStore } from './agentLink';
+import type { PersonalSignIn, PersonalSignInOutcome } from '../managed/personal-passkeys';
+import type { ApplianceSession } from '../session/types';
+import {
+  createHomeAgentLinkStore,
+  HOME_AGENT_FIRST_RIGHTS,
+  type HomeAgentLinkStore,
+  memoryHomeAgentLinkStore,
+} from './agentLink';
 import { type HomeAgentLinkProps, useHomeAgentLink } from './agentLinkReact';
-import { LINDEN, OFFICE, STUDIO, whombat } from './fakeAgentWhombats';
+import { type FakeAgentWhombat, LINDEN, OFFICE, STUDIO, whombat } from './fakeAgentWhombats';
 
 const who = { home: LINDEN, person: 'per_mara' };
 const list = (appliances: string[], homeBoxes?: string[]) =>
@@ -36,9 +42,12 @@ function hub(initial: HaWhombatSource[]) {
   };
 }
 
-function setup(sources: HaWhombatSource[], extra: Partial<HomeAgentLinkProps> = {}) {
+function setup(
+  sources: HaWhombatSource[],
+  extra: Partial<HomeAgentLinkProps> = {},
+  store: HomeAgentLinkStore = memoryHomeAgentLinkStore(),
+) {
   const h = hub(sources);
-  const store = memoryHomeAgentLinkStore();
   const hold = vi.fn();
   const hook = renderHook(() =>
     useHomeAgentLink({ who, store, sources: h.sources, subscribe: h.subscribe, hold, ...extra }),
@@ -238,5 +247,269 @@ describe('the account’s list of Whombats', () => {
     await waitFor(() => expect(hook.result.current.discovery.directory).toBe('read'));
     expect(hook.result.current.discovery).toMatchObject({ state: 'none', passkey: 'none', candidates: [] });
     expect(directory).toHaveBeenCalledTimes(2);
+  });
+});
+
+const at = '2026-12-19T10:00:00.000Z';
+const opened = (appliance: string, extra: Partial<PersonalSignInOutcome> = {}) =>
+  ({
+    appliance,
+    host: null,
+    kind: 'open',
+    enrolled: null,
+    backupKey: null,
+    ...extra,
+  }) as PersonalSignInOutcome;
+const signedIn = (appliances: string[], outcomes: PersonalSignInOutcome[], homeBoxes?: string[]) =>
+  ({ credentialId: 'cred', list: list(appliances, homeBoxes), outcomes }) as unknown as PersonalSignIn;
+const studioSummary: ApplianceSummary = {
+  device: 'dev_studio',
+  orgId: null,
+  name: 'Studio',
+  state: 'claimed',
+  contentPeerId: STUDIO,
+  lastSeenAt: 1_766_000_000,
+  revocationsPending: 0,
+};
+
+/** Two tabs' stores over one storage: a write in the other tab doesn't tell this one. */
+function tabs() {
+  const map = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      map.set(k, v);
+    },
+    removeItem: (k: string) => {
+      map.delete(k);
+    },
+  };
+  return { here: createHomeAgentLinkStore(storage), other: createHomeAgentLinkStore(storage) };
+}
+
+/** Holds the Whombat's reads while `held`: what happens while a pick reads it once more. */
+function holdReads(w: FakeAgentWhombat) {
+  const session = w.session as unknown as { call: ApplianceSession['call'] };
+  const call = session.call;
+  let gate: Promise<void> | null = null;
+  let open = () => {};
+  session.call = (async (...args: Parameters<ApplianceSession['call']>) => {
+    if (gate) await gate;
+    return call(...args);
+  }) as ApplianceSession['call'];
+  return {
+    hold() {
+      gate = new Promise((resolve) => {
+        open = resolve;
+      });
+    },
+    release() {
+      gate = null;
+      open();
+    },
+  };
+}
+
+describe('connecting a Whombat the account names, on a browser that keeps no passkey list', () => {
+  async function fresh(connect: HomeAgentLinkProps['connect'], extra: Partial<HomeAgentLinkProps> = {}) {
+    const onConnected = vi.fn();
+    const directory = vi.fn(async () => [studioSummary]);
+    const s = setup([], { directory, ...(connect && { connect }), onConnected, ...extra });
+    await waitFor(() => expect(s.hook.result.current.discovery.directory).toBe('read'));
+    const candidate = s.hook.result.current.discovery.candidates[0];
+    if (!candidate) throw new Error('not listed');
+    return { ...s, onConnected, directory, candidate };
+  }
+
+  it('offers Connect, touches nothing before the tap, and opens only that Whombat on it', async () => {
+    const connect = vi.fn(async () => signedIn([STUDIO], [opened(STUDIO)]));
+    const { hook, h, store, hold, onConnected, candidate } = await fresh(connect);
+    expect(hook.result.current.discovery).toMatchObject({ state: 'connect', passkey: 'none' });
+    expect(candidate).toMatchObject({ id: 'dev_studio', appliance: STUDIO, availability: 'closed' });
+    expect(hook.result.current.canConnect(candidate)).toBe(true);
+    expect(connect).not.toHaveBeenCalled();
+    expect(hold).not.toHaveBeenCalled();
+    await act(async () => {
+      await hook.result.current.connect(candidate.id);
+    });
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(connect).toHaveBeenCalledWith(
+      { app: 'home', integration: [STUDIO], only: [STUDIO] },
+      expect.objectContaining({ appliance: STUDIO }),
+    );
+    expect(onConnected).toHaveBeenCalledWith({ kind: 'connected', appliance: STUDIO, host: null });
+    expect(store.get(who)).toEqual({ kind: 'unset' });
+    // Picked only once its own session says the person owns it and has a private Chat there.
+    const studio = whombat({ device: 'dev_studio', peer: STUDIO, name: 'Studio' });
+    act(() => h.set([studio.source]));
+    await waitFor(() => expect(store.get(who)).toMatchObject({ kind: 'chosen', pin: { appliance: STUDIO } }));
+  });
+
+  it('picks nothing where its own session says the person is a member, or it has no assistant for Home', async () => {
+    for (const w of [
+      { box: whombat({ device: 'dev_studio', peer: STUDIO, role: 'member' }), problem: 'not_owner' },
+      { box: whombat({ device: 'dev_studio', peer: STUDIO, assistant: null }), problem: 'unsupported' },
+    ]) {
+      const connect = vi.fn(async () => signedIn([STUDIO], [opened(STUDIO)]));
+      const { hook, h, store, candidate } = await fresh(connect);
+      await act(async () => {
+        await hook.result.current.connect(candidate.id);
+      });
+      act(() => h.set([w.box.source]));
+      await waitFor(() => expect(hook.result.current.problem).toBe(w.problem));
+      expect(store.get(who)).toEqual({ kind: 'unset' });
+    }
+  });
+
+  it('uses nothing of a touch whose own signed list doesn’t name it, names it a home, or opened something else', async () => {
+    const cases: [PersonalSignIn, string][] = [
+      [signedIn([OFFICE], []), 'not_listed'],
+      [signedIn([STUDIO], [], [STUDIO]), 'unexpected'],
+      [signedIn([STUDIO], [opened(STUDIO, { homeBox: true })]), 'unexpected'],
+      [signedIn([STUDIO, OFFICE], [opened(STUDIO), opened(OFFICE)]), 'unexpected'],
+      [signedIn([STUDIO], []), 'failed'],
+    ];
+    for (const [result, problem] of cases) {
+      const connect = vi.fn(async () => result);
+      const { hook, h, store, onConnected, candidate } = await fresh(connect);
+      await act(async () => {
+        await hook.result.current.connect(candidate.id);
+      });
+      expect(hook.result.current.problem).toBe(problem);
+      expect(onConnected).not.toHaveBeenCalled();
+      const studio = whombat({ device: 'dev_studio', peer: STUDIO, name: 'Studio' });
+      act(() => h.set([studio.source]));
+      await waitFor(() => expect(hook.result.current.discovery.state).toBe('found'));
+      await act(async () => {});
+      expect(store.get(who)).toEqual({ kind: 'unset' });
+    }
+  });
+
+  it('a home this device keeps that the touch opened is never used', async () => {
+    let homes: string[] = [];
+    const connect = vi.fn(async () => {
+      homes = [STUDIO];
+      return signedIn([STUDIO], [opened(STUDIO)]);
+    });
+    const { hook, onConnected, candidate } = await fresh(connect, { homes: () => homes });
+    await act(async () => {
+      await hook.result.current.connect(candidate.id);
+    });
+    expect(hook.result.current.problem).toBe('unexpected');
+    expect(onConnected).not.toHaveBeenCalled();
+  });
+
+  it('no Connect from the account’s list where a kept passkey list doesn’t name it, nor for a home or a list that broke', async () => {
+    const connect = vi.fn(async () => signedIn([STUDIO], [opened(STUDIO)]));
+    const kept = await fresh(connect, { passkey: () => list([OFFICE]) });
+    const studio = kept.hook.result.current.discovery.candidates.find((c) => c.appliance === STUDIO);
+    if (!studio) throw new Error('not listed');
+    expect(kept.hook.result.current.canConnect(studio)).toBe(false);
+    await act(async () => {
+      await kept.hook.result.current.connect(studio.id);
+    });
+    expect(kept.hook.result.current.problem).toBe('not_listed');
+
+    const asHome = setup([], { connect, directory: async () => [studioSummary], homes: () => [STUDIO] });
+    await waitFor(() => expect(asHome.hook.result.current.discovery.directory).toBe('read'));
+    expect(asHome.hook.result.current.discovery.candidates).toEqual([]);
+    expect(asHome.hook.result.current.canConnect(studio)).toBe(false);
+
+    const broke = setup([], {
+      connect,
+      directory: vi.fn(async (): Promise<readonly ApplianceSummary[]> => {
+        throw new Error('unavailable');
+      }),
+    });
+    await waitFor(() => expect(broke.hook.result.current.discovery.directory).toBe('failed'));
+    expect(broke.hook.result.current.canConnect(studio)).toBe(false);
+    const none = setup([], { connect });
+    expect(none.hook.result.current.canConnect(studio)).toBe(false);
+    expect(connect).not.toHaveBeenCalled();
+  });
+});
+
+describe('a Whombat connected on the person’s tap is never picked over a newer choice', () => {
+  const connectStudio = () => vi.fn(async () => signedIn([STUDIO], [opened(STUDIO)]));
+
+  it('connects only, with pickAfterConnect off: told, and nothing picked', async () => {
+    const connect = connectStudio();
+    const onConnected = vi.fn();
+    const { hook, h, store } = setup([], {
+      passkey: () => list([STUDIO]),
+      connect,
+      onConnected,
+      pickAfterConnect: false,
+    });
+    const id = hook.result.current.discovery.candidates[0]?.id ?? '';
+    await act(async () => {
+      await hook.result.current.connect(id);
+    });
+    expect(onConnected).toHaveBeenCalledWith({ kind: 'connected', appliance: STUDIO, host: null });
+    const studio = whombat({ device: 'dev_studio', peer: STUDIO, name: 'Studio' });
+    act(() => h.set([studio.source]));
+    await waitFor(() => expect(hook.result.current.discovery.state).toBe('found'));
+    await act(async () => {});
+    expect(store.get(who)).toEqual({ kind: 'unset' });
+    expect(hook.result.current.problem).toBeNull();
+  });
+
+  it('on the device: a choice changed in another tab since the tap stays', async () => {
+    const { here, other } = tabs();
+    const connect = connectStudio();
+    const { hook, h } = setup([], { passkey: () => list([STUDIO]), connect }, here);
+    const id = hook.result.current.discovery.candidates[0]?.id ?? '';
+    await act(async () => {
+      await hook.result.current.connect(id);
+    });
+    other.put(who, { kind: 'off', at });
+    const studio = whombat({ device: 'dev_studio', peer: STUDIO, name: 'Studio' });
+    act(() => h.set([studio.source]));
+    await waitFor(() => expect(hook.result.current.problem).toBe('changed'));
+    expect(here.get(who)).toEqual({ kind: 'off', at });
+  });
+
+  it('on the device: the person’s own pick since the tap stays', async () => {
+    const office = whombat({ device: 'dev_office', peer: OFFICE });
+    const connect = connectStudio();
+    const { hook, h, store } = setup([office.source], { passkey: () => list([STUDIO]), connect });
+    await waitFor(() => expect(hook.result.current.discovery.state).toBe('found'));
+    const id = hook.result.current.discovery.candidates.find((c) => c.appliance === STUDIO)?.id ?? '';
+    await act(async () => {
+      await hook.result.current.connect(id);
+    });
+    await act(async () => {
+      expect(await hook.result.current.choose('dev_office')).toBe(true);
+    });
+    const studio = whombat({ device: 'dev_studio', peer: STUDIO, name: 'Studio' });
+    act(() => h.set([office.source, studio.source]));
+    await waitFor(() =>
+      expect(hook.result.current.discovery.candidates.every((c) => c.availability === 'ready')).toBe(true),
+    );
+    await act(async () => {});
+    expect(store.get(who)).toMatchObject({ kind: 'chosen', pin: { appliance: OFFICE } });
+    expect(hook.result.current.problem).toBeNull();
+  });
+
+  it('on the device: a choice changed in another tab while a pick reads the Whombat again stays', async () => {
+    const { here, other } = tabs();
+    const office = whombat({ device: 'dev_office', peer: OFFICE });
+    const { hook } = setup([office.source], {}, here);
+    await waitFor(() => expect(hook.result.current.discovery.state).toBe('found'));
+    const reads = holdReads(office);
+    reads.hold();
+    let going: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      going = hook.result.current.choose('dev_office');
+    });
+    other.put(who, { kind: 'off', at });
+    let kept = true;
+    await act(async () => {
+      reads.release();
+      kept = await going;
+    });
+    expect(kept).toBe(false);
+    expect(hook.result.current.problem).toBe('changed');
+    expect(here.get(who)).toEqual({ kind: 'off', at });
   });
 });
