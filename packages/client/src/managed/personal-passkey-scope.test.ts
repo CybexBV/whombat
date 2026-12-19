@@ -410,6 +410,23 @@ describe('which boxes each app opens with your passkey', () => {
     }
   });
 
+  it('does not open a cached Whombat if either Home list now names it as a home', async () => {
+    for (const knownHome of [[], [OFFICE]]) {
+      const world = boxes({ whombats: [OFFICE], homes: [] });
+      const { done } = await signIn({
+        appliances: [OFFICE],
+        homeBoxes: knownHome.length ? [] : [OFFICE],
+        knownHome,
+        whombats: [OFFICE],
+        scope: { app: 'home', integration: [OFFICE], only: [OFFICE] },
+        world,
+      });
+      expect(world.asked).toEqual({ whombat: [], home: [] });
+      expect(done.outcomes).toEqual([]);
+      expect(done.skipped).toMatchObject([{ appliance: OFFICE }]);
+    }
+  });
+
   it('a box that took the passkey away refuses, and the others still open', async () => {
     const world = boxes({ whombats: [OFFICE, STUDIO], homes: [], refuses: [STUDIO] });
     const { done } = await signIn({ appliances: [OFFICE, STUDIO], scope: { app: 'whombat' }, world });
