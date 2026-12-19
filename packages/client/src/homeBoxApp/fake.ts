@@ -76,7 +76,7 @@ import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBacku
 import { createDemoCameras, isCameraCall, isCameraLiveCall } from './fakeCameras';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createDemoEquipment, isEquipmentCall } from './fakeEquipmentReview';
-import { createFakeHeldControl, type FakeHeldScenario } from './fakeHeldControl';
+import { createFakeHeldControl, type FakeHeldAnswer, type FakeHeldScenario } from './fakeHeldControl';
 import { createFakeHousehold, type FakeHousehold, type FakeHouseholdScenario } from './fakeHousehold';
 import { createDemoMedia, isMediaCall } from './fakeMedia';
 import { createFakeMoveAi } from './fakeMoveAi';
@@ -176,7 +176,8 @@ export interface FakeHomeAppOptions {
   /**
    * A story of Home's one engine holding a control (Home API 2.46, `./fakeHeldControl`): `another`, another resident
    * chose the kitchen's ceiling light and garden blind and the living room's front blind, so a control on them sends
-   * nothing and opens Home's review. Without it every control goes through as before.
+   * nothing and opens Home's review; `ask`, the kitchen thermostat's set point is set to Ask me, so a press sends nothing
+   * and Home asks the person to confirm that exact value. Without it every control goes through as before.
    */
   held?: FakeHeldScenario;
   /**
@@ -662,9 +663,14 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
           now,
           clock: options.clock ?? 'trusted',
           name: (device) => home.homeState?.devices.find((d) => d.id === device)?.name ?? null,
+          setting: (value) => {
+            const v = home.homeState?.devices.flatMap((d) => d.values).find((found) => found.id === value);
+            return v?.writable && v.range ? { name: v.name, range: v.range } : null;
+          },
           // While control is paused, or the move shadows Home Assistant, the made-up home refuses it itself.
           paused: () => controlPaused || moving?.migration().state === 'shadow',
-          send: (input) => home.call({ api: HOME_API_1, lang: 'en', call: 'control', input }),
+          send: async (input) =>
+            (await home.call({ api: HOME_API_1, lang: 'en', call: 'control', input })).body as FakeHeldAnswer,
         })
       : null;
   const household =
@@ -1585,6 +1591,7 @@ export {
   isFakeHandoverScenario,
 } from './fakeHandover';
 export {
+  FAKE_ASK_SETTINGS,
   FAKE_HELD_SCENARIOS,
   FAKE_HELD_TARGETS,
   type FakeHeldScenario,

@@ -3,7 +3,10 @@
  * the review and the choice parse as Home's own answers, only a confirmed choice sends the control, once, and the clock
  * story says `untrusted` everywhere Home says it. The apps' review itself is tested in `./heldReview.test.ts`.
  */
+import { ControlOutput } from '@whombat/home-api';
 import {
+  ConfirmControlError,
+  confirmControlInput,
   HeldError,
   heldNeedsReview,
   heldReviewRequest,
@@ -44,6 +47,46 @@ async function ceilingOn(app: App): Promise<boolean | undefined> {
 }
 
 describe('the made-up Home box’s held controls (Home API 2.46)', () => {
+  it('requires the latest exact thermostat review and gives the same answer on a repeated confirmation', async () => {
+    let now = NOW.getTime();
+    const app = createFakeHomeApp({ as: 'member', now: () => new Date(now), held: 'ask' });
+    const press = { device: 'kitchen-thermostat', control: 'set-to', value: 22 };
+    const value = 'kitchen-thermostat.set-to';
+    async function ask(request: string) {
+      const error = await call(app, 'control', { ...press, request }).catch((e: HomeBoxV2Error) => e.error);
+      const review = ConfirmControlError.parse(error);
+      expect(review).toMatchObject({
+        name: 'Thermostat',
+        setting: 'Set to',
+        set: press.value,
+        request,
+        value,
+      });
+      const next = confirmControlInput(review, { value, request, set: press.value });
+      if (!next) throw new Error('Review did not match the press');
+      return next;
+    }
+    const expired = { error: { code: 'expired' } };
+    const first = await ask('first-thermostat');
+    const second = await ask('second-thermostat');
+    await expect(call(app, 'control', first)).rejects.toMatchObject(expired);
+    await expect(call(app, 'control', { ...second, value: 23 })).rejects.toMatchObject(expired);
+    const late = await ask('late-thermostat');
+    now += 30_000;
+    await expect(call(app, 'control', late)).rejects.toMatchObject(expired);
+    const current = await ask('current-thermostat');
+    expect(ControlOutput.parse(await call(app, 'control', current))).toMatchObject({
+      value,
+      request: current.request,
+      again: false,
+    });
+    expect(ControlOutput.parse(await call(app, 'control', current))).toMatchObject({
+      value,
+      request: current.request,
+      again: true,
+    });
+  });
+
   it('holds a control on another’s choice, and sends it only when the person confirms, once', async () => {
     const app = createFakeHomeApp({ as: 'member', now: () => NOW, held: 'another' });
     expect(await ceilingOn(app)).toBe(true);

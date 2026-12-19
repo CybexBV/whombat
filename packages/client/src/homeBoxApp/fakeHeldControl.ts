@@ -11,9 +11,18 @@
  * leaves the other choice, and the next tap is held again.
  *
  * `clock` is whether Home's calendar clock is set: while it is `untrusted` every `held` answer says so and the apps show
- * the ends as the time left. Nothing here reaches a network or equipment.
+ * the ends as the time left.
+ *
+ * In the `ask` story nothing is held: the kitchen thermostat's set point is set to Ask me instead. A press sends nothing,
+ * and Home answers `confirm_control` with the device, the setting, the exact value pressed, a single-use review that
+ * lasts 30 seconds and a new request id. Only `control` again with that review, that request and the very same value,
+ * before it expires, sends the value once to the made-up home, which then reports back as it always does. Anything
+ * else sends nothing. A newer press replaces the earlier review for that setting. Invalid confirmations expire.
+ * Nothing here reaches a network or equipment.
  */
+import { type ControlValue, controlValueFits, type ValueRange } from '@whombat/home-api';
 import type {
+  ConfirmControlError,
   HeldError,
   HoldEnd,
   HomeError,
@@ -26,8 +35,8 @@ import type {
   TargetReview,
 } from '@whombat/home-api/v2';
 
-/** The stories Home's engine can tell about a held control. */
-export const FAKE_HELD_SCENARIOS = ['another'] as const;
+/** The stories Home's engine can tell: `another` holds a control on someone's choice, `ask` asks before a setting. */
+export const FAKE_HELD_SCENARIOS = ['another', 'ask'] as const;
 export type FakeHeldScenario = (typeof FAKE_HELD_SCENARIOS)[number];
 
 export function isFakeHeldScenario(value: unknown): value is FakeHeldScenario {
@@ -57,20 +66,27 @@ export const FAKE_HELD_TARGETS = [
 
 type HeldTarget = (typeof FAKE_HELD_TARGETS)[number];
 
+/** The made-up home's settings set to Ask me in the `ask` story: Home asks the person before it sends one. */
+export const FAKE_ASK_SETTINGS = ['kitchen-thermostat.set-to'] as const;
+
 /** The other choice ends this many minutes after the minute the story starts. */
 const OTHER_MINUTES = 14;
 /** The made-up home's saved duration for a choice made by hand, from the minute, as the room pilot's. */
 const CHOICE_MINUTES = 30;
 const REVIEW_MS = 120_000;
+/** An Ask me review lasts the contract's longest. */
+const ASK_MS = 30_000;
 const MINUTE = 60_000;
 
-type Answer = { ok: true; output: unknown } | { ok: false; error: HomeError };
+/** Home's answer to one call, as the made-up home gives it. */
+export type FakeHeldAnswer = { ok: true; output: unknown } | { ok: false; error: HomeError };
+type Answer = FakeHeldAnswer;
 
 /** What one control asked for, as `control` takes it. */
 export interface FakeHeldSend {
   device: string;
   control: string;
-  value: boolean | number | string;
+  value: ControlValue;
   request: string;
 }
 
@@ -83,8 +99,16 @@ export interface FakeHeldControlOptions {
   name: (device: string) => string | null;
   /** Whether control is paused: then the made-up home answers `paused` itself, and nothing is held. */
   paused: () => boolean;
-  /** Sends a confirmed choice's control to the made-up home, as Home's engine does once the person confirmed. */
-  send: (input: FakeHeldSend) => Promise<unknown>;
+  /**
+   * A value's name and what may be set on it, as the made-up home has them; null when it can't be set. The `ask`
+   * story's review names the setting with it.
+   */
+  setting?: (value: string) => { name: string; range: ValueRange } | null;
+  /**
+   * Sends a confirmed choice's control to the made-up home, as Home's engine does once the person confirmed, and gives
+   * the made-up home's answer.
+   */
+  send: (input: FakeHeldSend) => Promise<FakeHeldAnswer>;
 }
 
 export interface FakeHeldControl {
@@ -118,6 +142,7 @@ function wordOf(held: HeldTarget, intent: TargetIntent): string | null {
 }
 
 export function createFakeHeldControl(options: FakeHeldControlOptions): FakeHeldControl {
+  if (options.scenario === 'ask') return createFakeAskControl(options);
   const now = () => options.now().getTime();
   const otherEnd: HoldEnd = { kind: 'timer', at: iso(fromTheMinute(now(), OTHER_MINUTES)) };
   const state = new Map<string, { held: HeldTarget; revision: number; hold: TargetHold | null }>(
@@ -259,5 +284,77 @@ export function createFakeHeldControl(options: FakeHeldControlOptions): FakeHeld
           return null;
       }
     },
+  };
+}
+
+/** Whether two control values are the very same: a colour by its hue and saturation. */
+function sameValue(a: ControlValue, b: unknown): boolean {
+  if (typeof a === 'object')
+    return typeof b === 'object' && b !== null && 'hue' in b && 'saturation' in b
+      ? a.hue === b.hue && a.saturation === b.saturation
+      : false;
+  return a === b;
+}
+
+/**
+ * The `ask` story: a press on an Ask me setting answers `confirm_control` and sends nothing; only its review, confirmed
+ * with its own request and the same value before it expires, sends that value once. A request already sent is handed
+ * to the made-up home, which answers it again as before without sending anything.
+ */
+function createFakeAskControl(options: FakeHeldControlOptions): FakeHeldControl {
+  const now = () => options.now().getTime();
+  const reviews = new Map<string, ConfirmControlError>();
+  const sent = new Set<string>();
+  let seq = 0;
+
+  const control = (input: Record<string, unknown>): Promise<Answer> | null => {
+    const device = typeof input.device === 'string' ? input.device : '';
+    const word = typeof input.control === 'string' ? input.control : '';
+    const value = `${device}.${word}`;
+    if (!(FAKE_ASK_SETTINGS as readonly string[]).includes(value) || options.paused()) return null;
+    const setting = options.setting?.(value);
+    const set = input.value as ControlValue;
+    // A value the setting can't take: the made-up home refuses it as it always does.
+    if (!setting || !controlValueFits(setting.range, set)) return null;
+    const request = String(input.request);
+    const forward = () => options.send({ device, control: word, value: set, request });
+    if (sent.has(request)) return forward();
+    const at = now();
+    if (typeof input.connectorReview === 'string') {
+      const r = reviews.get(value);
+      if (
+        r?.review === input.connectorReview &&
+        r.nextRequest === request &&
+        sameValue(r.set, set) &&
+        Date.parse(r.expires) > at
+      ) {
+        reviews.delete(value);
+        sent.add(request);
+        return forward();
+      }
+      return Promise.resolve({ ok: false, error: { code: 'expired' } });
+    }
+    // Asked again: nothing is sent until the person confirms this very value.
+    seq++;
+    const confirm: ConfirmControlError = {
+      code: 'confirm_control',
+      value,
+      request,
+      name: options.name(device) ?? device,
+      setting: setting.name,
+      range: setting.range,
+      set,
+      at: iso(at),
+      expires: iso(at + ASK_MS),
+      review: `5e771e00-0000-4000-8000-${String(seq).padStart(12, '0')}`,
+      nextRequest: `ask-confirm-${String(seq).padStart(6, '0')}`,
+    };
+    reviews.set(value, confirm);
+    return Promise.resolve({ ok: false, error: confirm });
+  };
+
+  return {
+    scenario: options.scenario,
+    answer: (call, input) => (call === 'control' ? control(input) : null),
   };
 }

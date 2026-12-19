@@ -16,6 +16,10 @@
  *   left, never a time of day. What happened (the wall switch in Right now, Recent activity, Activity) keeps its source
  *   and result but no time of day or date, and Right now offers Turn off and Resume but not Extend, which Home refuses
  *   without a set clock.
+ * - An Ask me setting (`whombat:fixture-home-held` = `ask`): the kitchen Thermostat's set point is set to Ask me, so its
+ *   plus on the device's page sends nothing and the same sheet opens with the setting and the exact choice, no ends and
+ *   no time. Confirm shows Change, and a screen reader hears the device, the setting and the choice with it. Cancel
+ *   sends nothing and says so under the value; Change sends it once and the thermostat reports the new set point.
  *
  * The review sheet is compared with the room design's review (docs/design-handoff/home-room/index.html,
  * `screen=review`), whose Turn off is the same button, and the clock notice with the design's owner-pause notice
@@ -41,6 +45,7 @@ const MOCK_FILE = resolve(REPO_ROOT, 'docs/design-handoff/home-room/index.html')
 const HAS_MOCK = existsSync(MOCK_FILE);
 const BOX = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
 const KITCHEN = `/homebox/${BOX}/rooms/kitchen`;
+const THERMOSTAT = `/homebox/${BOX}/devices/kitchen-thermostat`;
 const LIVING_ROOM = `/homebox/${BOX}/rooms/living-room`;
 // The room design's evening, Europe/Amsterdam: the other choice ends at 22:15, Home proposes 22:31.
 const NOW = new Date('2026-12-12T21:01:30Z');
@@ -57,6 +62,7 @@ const position = (value: number) => homeBlindText(value, { locale: 'en' });
 
 // The fixture keys of apps/web/src/app/homeBoxAppFixtures.ts.
 const HELD = { 'whombat:fixture-home-held': 'another' };
+const ASK = { 'whombat:fixture-home-held': 'ask' };
 const CLOCK_UNSET = { 'whombat:fixture-home-clock': 'untrusted', 'whombat:fixture-home-room': 'wall' };
 
 type Prop =
@@ -156,6 +162,44 @@ async function openKitchen(page: Page, theme: Theme, width: number) {
   await page.locator('[data-home-row="kitchen-ceiling"] [role="switch"]').waitFor();
   await page.locator('[data-home-row="kitchen-blind"] [role="slider"]').waitFor();
   await settle(page);
+}
+
+/** The kitchen Thermostat's own page, its set point set to Ask me. */
+async function openThermostat(page: Page, theme: Theme, width: number) {
+  await openHome(page, THERMOSTAT, theme, width, ASK);
+  await setPoint(page).raise.waitFor();
+  await settle(page);
+}
+
+/** The Thermostat's set point in Set it here: its row, its plus, and the figure between minus and plus. */
+function setPoint(page: Page) {
+  const row = page.locator('[data-home-set-it-here] [data-home-control-row="kitchen-thermostat.set-to"]');
+  const stepper = row.locator('[data-home-control="stepper"]');
+  return {
+    row,
+    value: row.locator('[data-home-value="kitchen-thermostat.set-to"]'),
+    raise: stepper.getByRole('button', { name: /^Raise/ }),
+    figure: stepper.locator('[aria-live]'),
+  };
+}
+
+/** A value's reading as its row shows it, without the line under it (waiting, nothing was sent). */
+const readingOf = (value: Locator) =>
+  value.evaluate((el) =>
+    [...el.childNodes]
+      .filter((n) => n.nodeType === Node.TEXT_NODE)
+      .map((n) => n.textContent ?? '')
+      .join('')
+      .trim(),
+  );
+
+/** Plus once: the figure shows the set point asked for, which is what Home's review must name. */
+async function raiseOnce(page: Page): Promise<string> {
+  const { raise, figure } = setPoint(page);
+  const before = (await figure.textContent()) ?? '';
+  await raise.click();
+  await expect(figure).not.toHaveText(before);
+  return (await figure.textContent()) ?? '';
 }
 
 async function shot(page: Page, testInfo: TestInfo, name: string, fullPage = false) {
@@ -319,6 +363,70 @@ const REVIEW_PROBES: readonly Probe[] = [
     'dialog .actions .primary',
     '[role="dialog"] [data-sheet-actions] button:last-child',
     [...BOX_SIZE, ...SURFACE, ...TYPE],
+  ],
+];
+
+const ASK_WORDS = w.review.connector;
+// The made-up home's names for the thermostat and its set point.
+const ASK_TITLE = `${w.act.change} · Thermostat`;
+const ASK_SETTING = 'Set to';
+/** Confirm's name on an Ask me review: its own word and the device, then the setting and the exact choice. */
+const askLabel = (choice: string) => `${ASK_TITLE} · ${ASK_SETTING} · ${choice}`;
+
+/**
+ * Home's review of an Ask me setting as the person sees it: the same sheet under the power mark, named after the change
+ * and the device, Home's Ask me words, the setting and the exact choice where a held review has its ends, and the hint.
+ * No time anywhere: it allows this setting once and replaces no other choice. Only Close, Cancel and Change, whose name
+ * also says the setting and the choice; everything inside the screen, uncut, every button a touch target.
+ */
+async function expectAsk(page: Page, choice: string, width: number) {
+  const dialog = page.getByRole('dialog', { name: ASK_TITLE });
+  await expect(dialog).toBeVisible();
+  await expect(markOf(dialog, 'power'), 'the power mark').toHaveCount(1);
+  await page.mouse.move(0, 0);
+  await settle(page);
+  await expect(dialog.getByRole('heading', { name: ASK_TITLE })).toBeFocused();
+  await expect(dialog.locator('h2')).toHaveText(ASK_TITLE);
+  await expect(dialog.locator('h2 + p')).toHaveText(ASK_WORDS.sub);
+  await expect(dialog.locator('dt')).toHaveText([ASK_WORDS.setting, ASK_WORDS.choice]);
+  await expect(dialog.locator('dd')).toHaveText([ASK_SETTING, choice]);
+  await expect(dialog.locator('dl + p')).toHaveText(ASK_WORDS.hint);
+  expect(await dialog.textContent(), 'no time of day in an Ask me review').not.toMatch(TIME_OF_DAY);
+  expect(await controlNames(dialog), 'the review’s controls').toEqual([
+    w.act.close,
+    w.act.cancel,
+    askLabel(choice),
+  ]);
+  const confirm = dialog.getByRole('button', { name: askLabel(choice), exact: true });
+  await expect(confirm).toHaveText(w.act.change);
+  await expect(confirm).toBeEnabled();
+  expect(await clipped(page, '[role="dialog"]'), 'nothing in the review is cut off').toEqual([]);
+  const fits = await dialog.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return {
+      whole: el.scrollHeight <= el.clientHeight + 1,
+      inside: r.top >= -0.5 && r.bottom <= window.innerHeight + 0.5,
+    };
+  });
+  expect(fits, 'the whole review shows at once, inside the screen').toEqual({ whole: true, inside: true });
+  expect(await smallTargets(dialog, width < 600 ? 48 : 44), 'touch targets').toEqual([]);
+  return dialog;
+}
+
+/** What the design draws the same for an Ask me review: all but the buttons' widths, which hold other words. */
+const ASK_PROBES: readonly Probe[] = [
+  ...REVIEW_PROBES.slice(0, -2),
+  [
+    'Cancel',
+    'dialog .actions button:first-child',
+    '[role="dialog"] [data-sheet-actions] button:first-child',
+    ['height', ...SURFACE],
+  ],
+  [
+    'Change',
+    'dialog .actions .primary',
+    '[role="dialog"] [data-sheet-actions] button:last-child',
+    ['height', ...SURFACE, ...TYPE],
   ],
 ];
 
@@ -576,6 +684,53 @@ for (const theme of THEMES) {
   }
 }
 
+for (const theme of THEMES) {
+  const at = `390-${theme}`;
+
+  test(`an Ask me setting: Home names it and its exact choice, Cancel sends nothing, Change sends it once (${at})`, async ({
+    page,
+    context,
+  }, testInfo) => {
+    await openThermostat(page, theme, 390);
+    const { row, value, figure } = setPoint(page);
+    const reported = await readingOf(value);
+    const choice = await raiseOnce(page);
+    let dialog = await expectAsk(page, choice, 390);
+    await shot(page, testInfo, `ask-setpoint-review-${at}`);
+    if (!HAS_MOCK)
+      testInfo.annotations.push({ type: 'note', description: 'no design reference here to compare' });
+    else {
+      const mock = await context.newPage();
+      await openMock(mock, 'screen=review&state=wall', theme, 390);
+      await compare(mock, page, ASK_PROBES);
+      await mock.close();
+    }
+
+    // Cancel sends nothing: the thermostat keeps its set point, the value says so, and focus is back on plus.
+    await dialog.getByRole('button', { name: w.act.cancel, exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(row.getByText(W.control.askFirst)).toBeVisible();
+    expect(await readingOf(value), 'the set point as it was').toBe(reported);
+    await expect(setPoint(page).raise).toBeFocused();
+    await settle(page);
+    expect(await clipped(page, '[data-home-set-it-here]'), 'Set it here after Cancel').toEqual([]);
+    await shot(page, testInfo, `ask-setpoint-cancelled-${at}`, true);
+
+    // Plus again asks again; Change sends that very set point once, and the thermostat reports it.
+    expect(await raiseOnce(page), 'the same set point asked again').toBe(choice);
+    dialog = await expectAsk(page, choice, 390);
+    await dialog.getByRole('button', { name: askLabel(choice), exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect.poll(() => readingOf(value), { timeout: 10_000 }).not.toBe(reported);
+    await expect(row).not.toContainText(W.control.waiting);
+    await expect(row.getByText(W.control.askFirst)).toHaveCount(0);
+    await expect(figure).toHaveText(choice);
+    await settle(page);
+    expect(await clipped(page, '[data-home-set-it-here]'), 'Set it here after Change').toEqual([]);
+    await shot(page, testInfo, `ask-setpoint-confirmed-${at}`, true);
+  });
+}
+
 /** What in the open review reaches past the screen's right side. */
 const widerThanScreen = (page: Page) =>
   page.evaluate(() =>
@@ -642,4 +797,39 @@ test('a held review at 320px with text at 200 %: nothing wider than the screen, 
   }
   expect(await smallTargets(blind, 48), 'touch targets').toEqual([]);
   await shot(page, testInfo, 'held-blind-review-320-large-text');
+});
+
+test('an Ask me review at 320px with text at 200 %: nothing wider than the screen, every control in reach', async ({
+  page,
+}, testInfo) => {
+  await openThermostat(page, 'light', 320);
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  await settle(page);
+  await setPoint(page).raise.scrollIntoViewIfNeeded();
+  const choice = await raiseOnce(page);
+  const dialog = page.getByRole('dialog', { name: ASK_TITLE });
+  await expect(dialog).toBeVisible();
+  await settle(page);
+  expect(await widerThanScreen(page), 'nothing wider than the screen').toEqual([]);
+  const scrolls = await dialog.evaluate((el) => {
+    const y = getComputedStyle(el).overflowY;
+    return el.scrollHeight <= el.clientHeight + 1 || y === 'auto' || y === 'scroll';
+  });
+  expect(scrolls, 'a review taller than the screen scrolls').toBe(true);
+  // Its top as it opens: the mark, the title and Home's Ask me words; the setting, its choice and both buttons below.
+  await dialog.evaluate((el) => el.scrollTo(0, 0));
+  await settle(page, 100);
+  await expect(markOf(dialog, 'power')).toBeInViewport();
+  await expect(dialog.getByRole('heading', { name: ASK_TITLE })).toBeInViewport();
+  expect(await clipped(page, '[role="dialog"] h2'), 'the whole title shows').toEqual([]);
+  await shot(page, testInfo, 'ask-setpoint-review-320-large-text-top');
+  await expect(dialog.locator('dd')).toHaveText([ASK_SETTING, choice]);
+  expect(await dialog.textContent(), 'no time of day in an Ask me review').not.toMatch(TIME_OF_DAY);
+  for (const name of [w.act.cancel, askLabel(choice)]) {
+    const button = dialog.getByRole('button', { name, exact: true });
+    await button.scrollIntoViewIfNeeded();
+    await expect(button).toBeInViewport();
+  }
+  expect(await smallTargets(dialog, 48), 'touch targets').toEqual([]);
+  await shot(page, testInfo, 'ask-setpoint-review-320-large-text');
 });
