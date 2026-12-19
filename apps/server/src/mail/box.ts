@@ -24,7 +24,6 @@ import {
   mailSettingsProblem,
 } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
-import nodemailer from 'nodemailer';
 import { externalEffect } from '../commit/scope';
 import { MailError, mailErrorOf, mailFailureText } from '../connectors/imap/errors';
 import { applianceState, type BoxMailSettings } from '../db/schema/index';
@@ -350,37 +349,54 @@ export class BoxMail {
     }
   }
 
-  /** A nodemailer transport for a server: TLS required as its `security` says, verified for its host name. */
+  /** A lazy nodemailer transport for a server: TLS required as its `security` says, verified for its host name. */
   private transport(server: Server, t: { connectMs: number; socketMs: number }): MailTransport {
     const net = nets.get(this.services);
     const servername = isIP(server.host) ? undefined : server.host;
-    return nodemailer.createTransport({
-      host: net?.connectTo?.(server.host) ?? server.host,
-      port: server.port,
-      secure: server.security === 'tls',
-      requireTLS: server.security === 'starttls',
-      ignoreTLS: server.security === 'none',
-      ...(servername ? { servername } : {}),
-      // The sender's domain: a loopback greeting counts against the mail, and the box's own name stays on the box.
-      name:
-        smtpHeloName({ SMTP_HELO_NAME: this.services.config.SMTP_HELO_NAME, MAIL_FROM: server.from }) ??
-        '[127.0.0.1]',
-      ...(server.username ? { auth: { user: server.username, pass: server.password ?? '' } } : {}),
-      tls: {
-        ...(servername ? { servername } : {}),
-        minVersion: 'TLSv1.2',
-        rejectUnauthorized: true,
-        ...(net?.ca ? { ca: net.ca } : {}),
+    let opened: (MailTransport & { close?: () => void }) | null = null;
+    let loading: Promise<MailTransport & { close?: () => void }> | null = null;
+    const load = () => {
+      loading ??= import('nodemailer').then(({ default: nodemailer }) => {
+        const created = nodemailer.createTransport({
+          host: net?.connectTo?.(server.host) ?? server.host,
+          port: server.port,
+          secure: server.security === 'tls',
+          requireTLS: server.security === 'starttls',
+          ignoreTLS: server.security === 'none',
+          ...(servername ? { servername } : {}),
+          // The sender's domain: a loopback greeting counts against the mail, and the box's own name stays on the box.
+          name:
+            smtpHeloName({ SMTP_HELO_NAME: this.services.config.SMTP_HELO_NAME, MAIL_FROM: server.from }) ??
+            '[127.0.0.1]',
+          ...(server.username ? { auth: { user: server.username, pass: server.password ?? '' } } : {}),
+          tls: {
+            ...(servername ? { servername } : {}),
+            minVersion: 'TLSv1.2',
+            rejectUnauthorized: true,
+            ...(net?.ca ? { ca: net.ca } : {}),
+          },
+          connectionTimeout: t.connectMs,
+          greetingTimeout: t.connectMs,
+          socketTimeout: t.socketMs,
+          dnsTimeout: 5_000,
+          disableFileAccess: true,
+          disableUrlAccess: true,
+          logger: false,
+          debug: false,
+        }) as unknown as MailTransport & { close?: () => void };
+        opened = created;
+        return created;
+      });
+      return loading;
+    };
+    return {
+      async sendMail(message) {
+        return (await load()).sendMail(message);
       },
-      connectionTimeout: t.connectMs,
-      greetingTimeout: t.connectMs,
-      socketTimeout: t.socketMs,
-      dnsTimeout: 5_000,
-      disableFileAccess: true,
-      disableUrlAccess: true,
-      logger: false,
-      debug: false,
-    }) as unknown as MailTransport;
+      close() {
+        opened?.close?.();
+      },
+    } as MailTransport;
   }
 
   /**

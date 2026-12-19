@@ -119,7 +119,16 @@ describe('runtime bundle dependency isolation and ASCII enforcement', () => {
     }
 
     // Zero static startup reachability from server.mjs (only lazy dynamic chunks when invoked).
-    for (const lazyOnly of ['packages/fixtures/', '/ssh2/', 'packages/home-api/']) {
+    for (const lazyOnly of [
+      'packages/fixtures/',
+      '/ssh2/',
+      'packages/home-api/',
+      '/imapflow/',
+      '/mailparser/',
+      '/nodemailer/',
+      '/iconv-lite/',
+      '/encoding-japanese/',
+    ]) {
       expect(has(serverStatic, lazyOnly), `server.mjs must not statically load ${lazyOnly}`).toBe(false);
     }
 
@@ -133,16 +142,17 @@ describe('runtime bundle dependency isolation and ASCII enforcement', () => {
     expect(has(agentNetAll, '/zod/'), 'agent-net.mjs must not bundle zod').toBe(false);
     expect(has(skillScanAll, '/zod/'), 'skill-scan-worker.mjs must not bundle zod').toBe(false);
 
-    // Digger stays standalone (zero chunk imports) and loop/answers.ts does not pull the full core i18n catalog.
+    // Digger stays standalone (zero chunk imports) and excludes core i18n, MCP/runner contracts, and connection catalogs.
     const diggerOut = digger.metafile.outputs[keyOf(digger.metafile, 'digger.mjs')];
     expect(diggerOut?.imports.filter((i) => !i.external)).toEqual([]);
-    const answersInput = digger.metafile.inputs['packages/digger/src/loop/answers.ts'];
-    expect(answersInput).toBeDefined();
-    expect(
-      answersInput?.imports.some((i) => i.path.includes('i18n/catalog') || i.path.includes('i18n/index')),
-      'packages/digger/src/loop/answers.ts must not import the full core i18n catalog',
-    ).toBe(false);
-    expect(diggerAll.length).toBeGreaterThan(0);
+    for (const forbidden of [
+      'packages/core/src/i18n/catalog.ts',
+      'packages/core/src/contracts/mcp.ts',
+      'packages/core/src/contracts/runner.ts',
+      'packages/core/src/domain/connections-catalog.ts',
+    ]) {
+      expect(has(diggerAll, forbidden), `digger.mjs must not bundle ${forbidden}`).toBe(false);
+    }
 
     // Every emitted .mjs bundle and chunk is 100% pure ASCII and passes `node --check`.
     const allMjs = [...Object.keys(split.metafile.outputs), ...Object.keys(digger.metafile.outputs)].filter(

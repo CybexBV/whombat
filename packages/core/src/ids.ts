@@ -7,6 +7,7 @@
  */
 import { randomBytes } from '@noble/hashes/utils.js';
 import { z } from 'zod';
+import { lazyZodSchema } from './lazy-zod.js';
 
 export const ID_PREFIXES = {
   account: 'acc',
@@ -228,10 +229,12 @@ const ALPHABET = 'useandom-26T198340PX75pxJACKVERYMINDBUSHWOLF_GQZbfghjklqvwyzri
 
 /** Zod schema for an id with the given prefix, e.g. `idSchema('prn')` accepts `prn_banjo`. */
 export function idSchema<P extends IdPrefix>(prefix: P) {
-  return z
-    .string()
-    .regex(new RegExp(`^${prefix}_${BODY}$`), { message: `Expected a ${prefix}_ id` })
-    .describe(`${prefix}_ id`);
+  return lazyZodSchema(() =>
+    z
+      .string()
+      .regex(new RegExp(`^${prefix}_${BODY}$`), { message: `Expected a ${prefix}_ id` })
+      .describe(`${prefix}_ id`),
+  );
 }
 
 export const AccountId = idSchema('acc');

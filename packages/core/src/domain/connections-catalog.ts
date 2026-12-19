@@ -16,6 +16,15 @@ import type { Tier } from '../keys/catalog.js';
 import { parseVaultUrl } from '../vault/network.js';
 import { vaultBase64, vaultBasicAuthorization } from '../vault/request.js';
 import { JsonObject, type JsonValue, Timestamp } from './common.js';
+import { CatalogConnectionState, CatalogIdText } from './connections-dispatch.js';
+
+export {
+  CATALOG_CONNECTION_STATES,
+  CatalogConnectionState,
+  CatalogIdText,
+  DispatchConnection,
+} from './connections-dispatch.js';
+
 import {
   type CatalogCheck,
   CatalogEntry,
@@ -194,8 +203,6 @@ export { CATALOG_IDS };
 /** A catalog entry's id. Open on the wire elsewhere (`CatalogIdText`): a client may meet ids its catalog lacks. */
 export const CatalogId = z.enum(CATALOG_IDS);
 export type CatalogId = z.infer<typeof CatalogId>;
-/** A catalog id as a payload carries it: any slug, so entries a client's catalog lacks parse (it skips them). */
-export const CatalogIdText = z.string().regex(/^[a-z][a-z0-9_]{1,30}$/);
 
 /* Setting up (CT-314) ---------------------------------------------------------------------------- */
 
@@ -1611,11 +1618,6 @@ export function connectionPromptLine(c: {
 /* Views                                                                                          */
 /* ---------------------------------------------------------------------------------------------- */
 
-/** A catalog connection's state (CX-15, CX-72). */
-export const CATALOG_CONNECTION_STATES = ['active', 'needs_reauth', 'error'] as const;
-export const CatalogConnectionState = z.enum(CATALOG_CONNECTION_STATES);
-export type CatalogConnectionState = z.infer<typeof CatalogConnectionState>;
-
 /** Why it needs connecting again (CX-15): the token was refused or revoked, the admin's app was removed, it expired. */
 export const CatalogReauthReason = z.enum(['token_invalid', 'revoked', 'app_removed', 'expired']);
 export type CatalogReauthReason = z.infer<typeof CatalogReauthReason>;
@@ -1741,23 +1743,6 @@ export const ConnectionsCatalogStatus = z.object({
   limit: z.number().int().min(0),
 });
 export type ConnectionsCatalogStatus = z.infer<typeof ConnectionsCatalogStatus>;
-
-/**
- * A connection an agent can see, for its instructions (CX-35, `DispatchContext.connections`): handle, entry, name and
- * label, and its state. Never a field value or a secret, and never a connection no agent uses (`isAgentConnection`:
- * only automations, 0.69; an AI gateway, 0.76).
- */
-export const DispatchConnection = z.object({
-  handle: ConnectionHandle,
-  catalogId: CatalogIdText,
-  /** The entry's name (“Home Assistant”). */
-  name: z.string().max(40),
-  label: z.string().max(CONNECTION_LABEL_MAX),
-  status: CatalogConnectionState,
-  /** Look only or manage (CT-314); absent: `manage`. */
-  access: ConnectionAccessLevel.optional(),
-});
-export type DispatchConnection = z.infer<typeof DispatchConnection>;
 
 /** Whether a check's answer holds one of its `okAnswer` values (0.110, CT-709): true without one. */
 export function checkAnswerOk(check: CatalogCheck, body: string): boolean {

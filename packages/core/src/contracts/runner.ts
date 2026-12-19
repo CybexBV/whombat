@@ -15,10 +15,10 @@ import {
   ConnectionAccessLevel,
   ConnectionHandle,
   DispatchConnection,
-} from '../domain/connections-catalog.js';
+} from '../domain/connections-dispatch.js';
 import { ConnectorProvider, ConnectorService } from '../domain/connectors.js';
 import { ConversationKind } from '../domain/conversation.js';
-import { DeskServerId } from '../domain/desk.js';
+import { DeskServerId } from '../domain/desk-id.js';
 import {
   Dispatch,
   NOTIFY_TEXT_MAX,

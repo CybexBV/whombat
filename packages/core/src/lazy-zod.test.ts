@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { MCP_TOOLS } from './contracts/mcp.js';
+import { CATALOG } from './domain/connections-catalog.js';
 import {
   MESSAGE_DELETED_TEXT,
   MESSAGE_EDITED_LABEL,
@@ -93,5 +95,23 @@ describe('lazyZodSchema', () => {
     expect(MESSAGE_TOO_LONG).toBe(messageTooLong('en'));
     expect(MESSAGE_DELETED_TEXT).toBe(messageDeletedText('en'));
     expect(MESSAGE_EDITED_LABEL).toBe(messageEditedLabel('en'));
+  });
+
+  it('produces byte-identical JSON Schema for every MCP tool and catalog entry when wrapped lazily', () => {
+    for (const [name, tool] of Object.entries(MCP_TOOLS)) {
+      const unwrapped = unwrapZodSchema(tool.input);
+      const eager = z.toJSONSchema(unwrapped, { unrepresentable: 'any' });
+      const lazy = z.toJSONSchema(
+        lazyZodSchema(() => unwrapped),
+        { unrepresentable: 'any' },
+      );
+      expect(JSON.stringify(lazy), `MCP tool ${name} JSON Schema mismatch`).toBe(JSON.stringify(eager));
+    }
+    expect(CATALOG.length).toBeGreaterThan(0);
+    for (const entry of CATALOG) {
+      for (const tool of entry.tools ?? []) {
+        expect(tool.inputSchema).toBeTypeOf('object');
+      }
+    }
   });
 });

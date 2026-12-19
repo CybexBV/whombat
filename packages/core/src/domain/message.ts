@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import { MORE_HINT_MAX, SUGGESTION_MAX, SUGGESTIONS_MAX } from './end-lines.js';
+
+export { MORE_HINT_MAX, SUGGESTION_MAX, SUGGESTIONS_MAX } from './end-lines.js';
+
 import { AttachmentId, ConversationId, MessageId, PrincipalId, VaultEntryId } from '../ids.js';
 import { VAULT_SSH_SERVER_NAME_MAX, VaultEntryKind, VaultEntryName } from '../vault/schemas.js';
 import { MessageCard } from './cards.js';
@@ -119,12 +123,6 @@ export const Attachment = z.object({
 });
 export type Attachment = z.infer<typeof Attachment>;
 
-/** Most quick replies an agent can offer under a message (docs/decisions/rich-messages.md RM-05). */
-export const SUGGESTIONS_MAX = 3;
-
-/** Longest quick reply, in characters. */
-export const SUGGESTION_MAX = 80;
-
 /** One quick reply: the words the reader sends when they tap it (“Archive the two promos”). */
 export const Suggestion = z.string().trim().min(1).max(SUGGESTION_MAX);
 
@@ -152,9 +150,6 @@ export function agentPostAsks(post: {
   if (post.asks !== undefined) return post.asks;
   return post.suggestions.length > 0 && endsWithQuestion(post.text);
 }
-
-/** Longest note an agent leaves about what its short reply left out (`MessageMore.hint`). */
-export const MORE_HINT_MAX = 200;
 
 /**
  * What an agent's short reply left out, offered as “More detail” under it (docs/decisions/concise-replies.md).

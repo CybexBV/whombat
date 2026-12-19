@@ -107,8 +107,7 @@ import { VAULT_MCP_TOOLS } from './mcp-vault.js';
 import { WEATHER_MCP_TOOLS } from './mcp-weather.js';
 import { PlanStepLinkInput } from './work.js';
 
-export const MCP_PATH = '/mcp';
-export const MCP_SERVER_NAME = 'whombat';
+export { MCP_PATH, MCP_SERVER_NAME } from './mcp-constants.js';
 
 const RunNumber = z.number().int().positive().describe('Run number, e.g. 1907');
 const TEXT_DESCRIPTION = `Markdown. An HTML page (a \`\`\`html block or a <!DOCTYPE html> document) or a \`\`\`mermaid diagram shows as a live preview; up to about 45 KB, a larger page as an .html file with upload_file. ${PAGE_GUIDE}`;

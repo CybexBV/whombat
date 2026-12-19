@@ -1609,8 +1609,7 @@ export const DESK_BOX_POINTS = 60;
  * `..`) and has no slash. The card carries it, the screen asks for it, a talk names it and the runner hears it
  * (`DeskDispatchContext.server`).
  */
-export const DESK_SERVER_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-export const DeskServerId = z.string().regex(DESK_SERVER_ID_RE);
+export { DESK_SERVER_ID_RE, DeskServerId } from './desk-id.js';
 
 /* Needs you's looks (0.118, CT-970; DK-93) ---------------------------------------------------------------------- */
 

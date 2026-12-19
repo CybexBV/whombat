@@ -19,7 +19,6 @@ import {
   triggerMatches,
 } from '@whombat/core';
 import { eq, isNotNull, lt, or } from 'drizzle-orm';
-import { imapWorkspaceOf } from '../connectors/imap/service';
 import { providerWorkspace } from '../connectors/providers';
 import {
   ConnectionUnavailableError,
@@ -698,6 +697,7 @@ export class MailTriggerService {
   private async runIdleLoop(connectionId: string, signal: AbortSignal): Promise<void> {
     let backoffMs = IDLE_BACKOFF_MIN_MS;
     let reconnecting = false;
+    const { imapWorkspaceOf } = await import('../connectors/imap/service');
     const imap = imapWorkspaceOf(this.services);
     while (this.started && !signal.aborted) {
       const startedAt = Date.now();

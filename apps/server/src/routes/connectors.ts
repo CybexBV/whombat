@@ -9,7 +9,6 @@ import type { RequestAuth } from '../auth/request';
 import { memberships } from '../auth/service';
 import { googleAppStatus, removeGoogleApp, saveGoogleApp } from '../connectors/app';
 import { finishGoogle, startGoogle } from '../connectors/connect';
-import { connectImap, discoverImap } from '../connectors/imap/service';
 import { providerRedirectUri } from '../connectors/providers';
 import { googleSetupFacts } from '../connectors/setup';
 import {
@@ -71,11 +70,13 @@ export const connectorRoutes = [
   // Email (IMAP) (CM-20, CM-22): find an address's servers, then connect it with its password (a secret op).
   route(api.connectors.imapDiscover, async ({ auth, body, services }) => {
     accountOf(auth);
+    const { discoverImap } = await import('../connectors/imap/service');
     return discoverImap(services, body.email);
   }),
-  route(api.connectors.imapConnect, async ({ auth, body, services }) =>
-    toConnection(await connectImap(services, accountOf(auth).id, body)),
-  ),
+  route(api.connectors.imapConnect, async ({ auth, body, services }) => {
+    const { connectImap } = await import('../connectors/imap/service');
+    return toConnection(await connectImap(services, accountOf(auth).id, body));
+  }),
   route(api.connectors.setMicrosoftApp, async ({ auth, body, services }) => {
     const account = accountOf(auth);
     await saveGoogleApp(services, account.id, body, 'microsoft');

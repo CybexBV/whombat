@@ -1,29 +1,60 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import type * as esbuild from 'esbuild';
-import { isLazyZodTarget, transformLazyZod } from '../../lib/lazy-zod-plugin';
+import { buildWorkspaceBarrelIndexes, mayImportBarrel, rewriteBarrelImports } from '../../lib/debarrel';
+import { isInlineSchemaPropTarget, isLazyZodTarget, transformLazyZod } from '../../lib/lazy-zod-plugin';
 
 /**
- * Wraps eligible top-level exported Zod schema declarations in pure lazy thunks during esbuild bundling so unused
- * schemas tree-shake and retained schemas defer V8 object allocation until first access.
+ * Combined workspace source transform during esbuild bundling:
+ * 1. Rewrites named value imports from workspace barrels directly to their defining leaf modules so entry points
+ *    (`digger.mjs`, `runner.mjs`, workers) tree-shake unused domain, contract, i18n, and provider modules.
+ * 2. Wraps eligible Zod schema declarations in pure lazy thunks so unused schemas tree-shake and retained schemas
+ *    defer V8 object allocation until first access.
  */
 export function lazyZodEsbuildPlugin(repoRoot: string): esbuild.Plugin {
   const lazyZodPath = join(repoRoot, 'packages', 'core', 'src', 'lazy-zod.ts');
   const coreSrcPrefix = `${join(repoRoot, 'packages', 'core', 'src')}/`;
+  const repoPrefix = `${repoRoot.replaceAll('\\', '/')}/`;
   return {
-    name: 'whombat-lazy-zod',
+    name: 'whombat-workspace-optimize',
     setup(build) {
+      const barrelIndexes = buildWorkspaceBarrelIndexes(repoRoot);
       build.onLoad({ filter: /\.(?:ts|tsx|mts|js|mjs)$/ }, async (args) => {
-        if (!isLazyZodTarget(args.path)) return null;
-        const source = await readFile(args.path, 'utf8');
         const normalized = args.path.replaceAll('\\', '/');
-        const importSpec = normalized.startsWith(coreSrcPrefix.replaceAll('\\', '/'))
-          ? toRelativeSpec(args.path, lazyZodPath)
-          : '@whombat/core/lazy-zod';
-        const transformed = transformLazyZod(source, importSpec);
-        if (transformed.count === 0) return null;
+        const isWorkspaceSrc = normalized.startsWith(repoPrefix) && !normalized.includes('/node_modules/');
+        const lazyTarget = isLazyZodTarget(args.path);
+        if (!isWorkspaceSrc && !lazyTarget) return null;
+
+        const original = await readFile(args.path, 'utf8');
+        let code = original;
+        let changed = false;
+
+        if (isWorkspaceSrc && mayImportBarrel(code)) {
+          const debarreled = rewriteBarrelImports(code, barrelIndexes, args.path);
+          if (debarreled !== null) {
+            code = debarreled;
+            changed = true;
+          }
+        }
+
+        if (lazyTarget) {
+          const importSpec = normalized.startsWith(coreSrcPrefix.replaceAll('\\', '/'))
+            ? toRelativeSpec(args.path, lazyZodPath)
+            : normalized.includes('/node_modules/')
+              ? lazyZodPath
+              : '@whombat/core/lazy-zod';
+          const transformed = transformLazyZod(code, importSpec, {
+            wrapInlineProps: isInlineSchemaPropTarget(args.path),
+          });
+          if (transformed.count > 0) {
+            code = transformed.code;
+            changed = true;
+          }
+        }
+
+        if (!changed) return null;
         return {
-          contents: transformed.code,
+          contents: code,
           loader: loaderFor(args.path),
           resolveDir: dirname(args.path),
         };

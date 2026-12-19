@@ -8,13 +8,13 @@
  * (`session.forget`), and Digger's stream of turn events, keyed asks, steer acknowledgements and completion.
  */
 import { z } from 'zod';
-import { AgentProvider } from '../domain/agent.js';
+import { AgentProvider } from '../domain/agent-provider.js';
 import { DIGGER_SESSION_PREFIX, DiggerRouteStage } from '../domain/engine.js';
 import { GatewayKind, GatewayProvider, GatewayRefusalCode } from '../domain/gateway.js';
 import { AgentEffort, FastSkippedReason, ModelContextWindow, ModelId } from '../domain/models.js';
-import { KeyId } from '../keys/catalog.js';
+import { KeyId } from '../keys/ids.js';
 import { utf8ByteLength } from '../text/utf8.js';
-import { ProbeUsage } from './runner.js';
+import { ProbeUsage } from './runner-signin.js';
 
 export { DiggerRouteStage };
 

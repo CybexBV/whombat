@@ -1,5 +1,5 @@
 /**
- * Build-time pure-TS transform that wraps top-level exported Zod v4 schema declarations in
+ * Build-time pure-TS transform that wraps eligible Zod v4 schema declarations in
  * `/* @__PURE__ *\/ __wbLazy(() => (...))`.
  *
  * Used by both `scripts/package` (esbuild runtime bundle) and `apps/web` (Vite/Rolldown web build) so unused schemas
@@ -7,21 +7,27 @@
  * contract modules.
  */
 
-const TARGET_FILE_RE =
-  /[\\/](?:packages[\\/](?:core|protocol|home-api|control-contracts|release)|apps[\\/]server)[\\/]src[\\/].+\.(?:ts|tsx|mts|js|mjs)$/;
+const WORKSPACE_TARGET_RE =
+  /[\\/](?:packages[\\/](?:core|protocol|home-api|control-contracts|release|agent-runtime|digger|canvas-schema|box-link)|apps[\\/](?:server|runner))[\\/]src[\\/].+\.(?:ts|tsx|mts|js|mjs)$/;
+const SDK_SCHEMA_TARGET_RE =
+  /[\\/](?:@agentclientprotocol[\\/]sdk[\\/]dist[\\/]schema[\\/]zod\.gen\.js|@modelcontextprotocol[\\/]sdk[\\/]dist[\\/]esm[\\/](?:types|shared[\\/]auth)\.js)$/;
+const INLINE_PROP_TARGET_RE =
+  /[\\/](?:packages[\\/](?:core[\\/]src[\\/]contracts|protocol[\\/]src[\\/]session))[\\/].+\.(?:ts|tsx|mts|js|mjs)$/;
 const EXCLUDED_FILE_RE =
   /(?:[\\/]lazy-zod\.ts$|\.(?:test|spec|int\.test|d)\.[a-z]+$|[\\/](?:test|tests|__tests__|testing)[\\/])/;
 
 const ZOD_IMPORT_RE =
-  /(?:^|\n)\s*import\s+(?!type\b)(?:\{[^}]*\bz\b[^}]*\}|\*\s+as\s+z\b)\s+from\s+['"]zod['"]/;
+  /(?:^|\n)\s*import\s+(?!type\b)(?:\{[^}]*\bz\b[^}]*\}|\*\s+as\s+z\b)\s+from\s+['"]zod(?:\/v[34])?['"]/;
 
 const ZOD_BUILDER_RE =
-  /^z\.(?:object|strictObject|looseObject|union|discriminatedUnion|enum|array|record|string|number|boolean|literal|tuple|intersection|nullable|optional|unknown|any|custom|instanceof|bigint|date|int|iso|url|email|uuid|regex|coerce)\b/;
+  /^z\.(?:(?:object|strictObject|looseObject|union|discriminatedUnion|enum|array|record|string|number|boolean|literal|tuple|intersection|nullable|optional|unknown|any|custom|instanceof|bigint|date|int|iso|url|email|uuid|regex)\s*\(|coerce\.[a-zA-Z]+\s*\()/;
 
 const ZOD_DERIVED_RE =
   /^[A-Z][A-Za-z0-9_]*\.(?:extend|omit|pick|partial|required|merge|refine|superRefine|transform|pipe|optional|nullable|nullish|default|catch|describe|brand|readonly|array|exclude|extract)\s*\(/;
 
 const UNSAFE_EXPR_RE = /\bz\.lazy\s*\(|\.meta\s*\(|\bglobalRegistry\b|\btoJSONSchema\s*\(|\bawait\b/;
+
+const INLINE_SCHEMA_PROPS = new Set(['input', 'output', 'params', 'query', 'body', 'response']);
 
 const REGEX_PREV_KEYWORDS = new Set([
   'return',
@@ -42,7 +48,14 @@ const REGEX_PREV_KEYWORDS = new Set([
 /** Whether `filePath` is eligible for the build-time lazy-Zod schema transform. */
 export function isLazyZodTarget(filePath: string): boolean {
   const clean = filePath.split('?')[0] ?? filePath;
-  return TARGET_FILE_RE.test(clean) && !EXCLUDED_FILE_RE.test(clean);
+  if (EXCLUDED_FILE_RE.test(clean)) return false;
+  return WORKSPACE_TARGET_RE.test(clean) || SDK_SCHEMA_TARGET_RE.test(clean);
+}
+
+/** Whether inline endpoint/tool schema properties (`input:`, `body:`, `response:`, …) should also be wrapped. */
+export function isInlineSchemaPropTarget(filePath: string): boolean {
+  const clean = filePath.split('?')[0] ?? filePath;
+  return INLINE_PROP_TARGET_RE.test(clean) && !EXCLUDED_FILE_RE.test(clean);
 }
 
 function isIdentStart(ch: string): boolean {
@@ -107,7 +120,6 @@ function stepToken(st: ScanState): string {
 
   const ch = src[i] as string;
 
-  // String literal
   if (ch === "'" || ch === '"') {
     const quote = ch;
     let j = i + 1;
@@ -127,12 +139,10 @@ function stepToken(st: ScanState): string {
     return quote;
   }
 
-  // Template literal start
   if (ch === '`') {
     return scanTemplateSegment(st, i + 1);
   }
 
-  // Closing brace of a template `${...}` interpolation resumes template scanning
   if (
     ch === '}' &&
     st.templateBraces.length > 0 &&
@@ -143,7 +153,6 @@ function stepToken(st: ScanState): string {
     return scanTemplateSegment(st, i + 1);
   }
 
-  // RegExp literal vs division
   if (ch === '/' && canPrecedeRegex(st.prevToken)) {
     let j = i + 1;
     let inClass = false;
@@ -215,18 +224,27 @@ function scanTemplateSegment(st: ScanState, start: number): string {
   return '`';
 }
 
+function isEligibleSchemaExpr(expr: string, allowDerived: boolean): boolean {
+  if (UNSAFE_EXPR_RE.test(expr)) return false;
+  if (ZOD_BUILDER_RE.test(expr)) return true;
+  return allowDerived && ZOD_DERIVED_RE.test(expr);
+}
+
 /**
- * Rewrites eligible top-level `export const X = z.<builder>(...);` statements in `code` to
- * `export const X = /* @__PURE__ *\/ __wbLazy(() => (...));`.
+ * Rewrites eligible top-level `export const X = ...;` and `const X = ...;` Zod schema declarations (and inline
+ * `input`/`output`/`params`/`query`/`body`/`response` Zod properties inside contract modules when `wrapInlineProps`
+ * is enabled) to `/* @__PURE__ *\/ __wbLazy(() => (...))`.
  */
 export function transformLazyZod(
   code: string,
   importSpec = '@whombat/core/lazy-zod',
+  options: { wrapInlineProps?: boolean } = {},
 ): { code: string; count: number } {
-  if (!ZOD_IMPORT_RE.test(code) || !code.includes('export const')) {
+  if (!ZOD_IMPORT_RE.test(code)) {
     return { code, count: 0 };
   }
 
+  const wrapInlineProps = options.wrapInlineProps ?? false;
   const edits: { start: number; end: number; replacement: string }[] = [];
   const st: ScanState = { src: code, i: 0, depth: 0, templateBraces: [], prevToken: '' };
 
@@ -236,91 +254,102 @@ export function transformLazyZod(
     const tokStart = skipTrivia(code, st.i);
     if (tokStart >= code.length) break;
 
-    if (st.depth === 0 && prevWasBoundary && code.startsWith('export', tokStart)) {
-      const afterExport = tokStart + 6;
-      if (!isIdentPart(code[afterExport] ?? ' ')) {
-        const constStart = skipTrivia(code, afterExport);
-        if (code.startsWith('const', constStart) && !isIdentPart(code[constStart + 5] ?? ' ')) {
-          const identStart = skipTrivia(code, constStart + 5);
-          if (identStart < code.length && isIdentStart(code[identStart] as string)) {
-            let identEnd = identStart + 1;
-            while (identEnd < code.length && isIdentPart(code[identEnd] as string)) identEnd++;
+    if (st.depth === 0 && prevWasBoundary) {
+      let constStart = -1;
+      if (code.startsWith('export', tokStart) && !isIdentPart(code[tokStart + 6] ?? ' ')) {
+        const after = skipTrivia(code, tokStart + 6);
+        if (code.startsWith('const', after) && !isIdentPart(code[after + 5] ?? ' ')) {
+          constStart = after;
+        }
+      } else if (code.startsWith('const', tokStart) && !isIdentPart(code[tokStart + 5] ?? ' ')) {
+        constStart = tokStart;
+      }
 
-            // Advance across optional TypeScript type annotation `: ...` until top-level `=`.
-            const probe: ScanState = {
+      if (constStart >= 0) {
+        const identStart = skipTrivia(code, constStart + 5);
+        if (identStart < code.length && isIdentStart(code[identStart] as string)) {
+          let identEnd = identStart + 1;
+          while (identEnd < code.length && isIdentPart(code[identEnd] as string)) identEnd++;
+
+          // Advance across optional TypeScript type annotation `: ...` until top-level `=`.
+          const probe: ScanState = {
+            src: code,
+            i: identEnd,
+            depth: 0,
+            templateBraces: [],
+            prevToken: code.slice(identStart, identEnd),
+          };
+          let angleDepth = 0;
+          let eqPos = -1;
+          const nextTok = stepToken(probe);
+          if (nextTok === ':') {
+            while (probe.i < code.length) {
+              const tStart = skipTrivia(code, probe.i);
+              const t = stepToken(probe);
+              if (!t) break;
+              if (probe.depth === 0) {
+                if (t === '<') angleDepth++;
+                else if (t === '>' && angleDepth > 0) angleDepth--;
+                else if (
+                  t === '=' &&
+                  angleDepth === 0 &&
+                  code[tStart + 1] !== '>' &&
+                  code[tStart + 1] !== '='
+                ) {
+                  eqPos = tStart;
+                  break;
+                } else if (t === ';') {
+                  break;
+                }
+              }
+            }
+          } else if (nextTok === '=' && code[probe.i] !== '=' && code[probe.i] !== '>') {
+            eqPos = probe.i - 1;
+          }
+
+          if (eqPos >= 0) {
+            const exprStart = skipTrivia(code, eqPos + 1);
+            const exprScan: ScanState = {
               src: code,
-              i: identEnd,
+              i: exprStart,
               depth: 0,
               templateBraces: [],
-              prevToken: code.slice(identStart, identEnd),
+              prevToken: '=',
             };
-            let angleDepth = 0;
-            let eqPos = -1;
-            const nextTok = stepToken(probe);
-            if (nextTok === ':') {
-              while (probe.i < code.length) {
-                const tStart = skipTrivia(code, probe.i);
-                const t = stepToken(probe);
-                if (!t) break;
-                if (probe.depth === 0) {
-                  if (t === '<') angleDepth++;
-                  else if (t === '>' && angleDepth > 0) angleDepth--;
-                  else if (
-                    t === '=' &&
-                    angleDepth === 0 &&
-                    code[tStart + 1] !== '>' &&
-                    code[tStart + 1] !== '='
-                  ) {
-                    eqPos = tStart;
-                    break;
-                  } else if (t === ';') {
-                    break;
-                  }
+            let exprEnd = -1;
+            let multiDecl = false;
+            while (exprScan.i < code.length) {
+              const posBefore = skipTrivia(code, exprScan.i);
+              const t = stepToken(exprScan);
+              if (!t) break;
+              if (exprScan.depth === 0) {
+                if (t === ';') {
+                  exprEnd = posBefore;
+                  break;
+                }
+                if (t === ',') {
+                  multiDecl = true;
+                  break;
                 }
               }
-            } else if (nextTok === '=' && code[probe.i] !== '=' && code[probe.i] !== '>') {
-              eqPos = probe.i - 1;
             }
 
-            if (eqPos >= 0) {
-              const exprStart = skipTrivia(code, eqPos + 1);
-              // Scan expression until top-level `;` (skip multi-declarator commas at depth 0).
-              const exprScan: ScanState = {
-                src: code,
-                i: exprStart,
-                depth: 0,
-                templateBraces: [],
-                prevToken: '=',
-              };
-              let exprEnd = -1;
-              let multiDecl = false;
-              while (exprScan.i < code.length) {
-                const posBefore = skipTrivia(code, exprScan.i);
-                const t = stepToken(exprScan);
-                if (!t) break;
-                if (exprScan.depth === 0) {
-                  if (t === ';') {
-                    exprEnd = posBefore;
-                    break;
-                  }
-                  if (t === ',') {
-                    multiDecl = true;
-                    break;
-                  }
-                }
+            if (exprEnd > exprStart && !multiDecl) {
+              const expr = code.slice(exprStart, exprEnd).trimEnd();
+              if (isEligibleSchemaExpr(expr, true)) {
+                edits.push({
+                  start: exprStart,
+                  end: exprEnd,
+                  replacement: `/* @__PURE__ */ __wbLazy(() => (${expr}))`,
+                });
+                st.i = exprScan.i;
+                st.depth = 0;
+                st.templateBraces = [];
+                st.prevToken = ';';
+                continue;
               }
-
-              if (exprEnd > exprStart && !multiDecl) {
-                const expr = code.slice(exprStart, exprEnd).trimEnd();
-                const isEligible =
-                  (ZOD_BUILDER_RE.test(expr) || ZOD_DERIVED_RE.test(expr)) && !UNSAFE_EXPR_RE.test(expr);
-                if (isEligible) {
-                  edits.push({
-                    start: exprStart,
-                    end: exprEnd,
-                    replacement: `/* @__PURE__ */ __wbLazy(() => (${expr}))`,
-                  });
-                }
+              if (wrapInlineProps) {
+                collectInlinePropEdits(code, exprStart, exprEnd, edits);
                 st.i = exprScan.i;
                 st.depth = 0;
                 st.templateBraces = [];
@@ -346,4 +375,60 @@ export function transformLazyZod(
   }
   out += code.slice(cursor);
   return { code: out, count: edits.length };
+}
+
+/**
+ * Inside contract/session object literals (`MCP_TOOLS`, `api`, etc.), wraps direct `input: z.<builder>(...)`,
+ * `body: z.<builder>(...)`, `params:`, `query:`, `response:`, `output:` property values without touching function
+ * bodies or nested `z.object(...)` property definitions.
+ */
+function collectInlinePropEdits(
+  code: string,
+  rangeStart: number,
+  rangeEnd: number,
+  edits: { start: number; end: number; replacement: string }[],
+): void {
+  const st: ScanState = { src: code, i: rangeStart, depth: 0, templateBraces: [], prevToken: '{' };
+  while (st.i < rangeEnd) {
+    const prev = st.prevToken;
+    const tokStart = skipTrivia(code, st.i);
+    if (tokStart >= rangeEnd) break;
+    const tok = stepToken(st);
+    if (!tok || st.i > rangeEnd) break;
+
+    if (st.depth >= 1 && st.depth <= 3 && (prev === '{' || prev === ',') && INLINE_SCHEMA_PROPS.has(tok)) {
+      const colonPos = skipTrivia(code, st.i);
+      if (code[colonPos] === ':') {
+        const valStart = skipTrivia(code, colonPos + 1);
+        const valScan: ScanState = { src: code, i: valStart, depth: 0, templateBraces: [], prevToken: ':' };
+        let valEnd = -1;
+        while (valScan.i < rangeEnd) {
+          const posBefore = skipTrivia(code, valScan.i);
+          if (posBefore >= rangeEnd) {
+            valEnd = rangeEnd;
+            break;
+          }
+          const ch = code[posBefore];
+          if (valScan.depth === 0 && (ch === ',' || ch === '}')) {
+            valEnd = posBefore;
+            break;
+          }
+          const t = stepToken(valScan);
+          if (!t) break;
+        }
+        if (valEnd > valStart) {
+          const expr = code.slice(valStart, valEnd).trimEnd();
+          if (isEligibleSchemaExpr(expr, false)) {
+            edits.push({
+              start: valStart,
+              end: valEnd,
+              replacement: `/* @__PURE__ */ __wbLazy(() => (${expr}))`,
+            });
+            st.i = valEnd;
+            st.prevToken = ')';
+          }
+        }
+      }
+    }
+  }
 }
