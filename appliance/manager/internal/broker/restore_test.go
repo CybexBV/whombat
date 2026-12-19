@@ -302,3 +302,67 @@ func TestRestoreRestartStopsUntilExplicitRetry(t *testing.T) {
 		t.Fatalf("retry didn't restart and release its lock: %v %v", h.ops, err)
 	}
 }
+
+type slowRestart struct {
+	calls   int
+	started chan struct{}
+	release chan struct{}
+}
+
+func (h *slowRestart) Do(ctx context.Context, req proto.Request) (*proto.Result, error) {
+	h.calls++
+	if h.calls == 1 {
+		close(h.started)
+		select {
+		case <-h.release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return nil, errors.New("helper unavailable")
+}
+
+func TestRestoreRestartBacksOffAfterSlowAttemptWhileRuntimeChecks(t *testing.T) {
+	w := testworld.New(t)
+	since := w.Clock.Now()
+	if _, err := w.Engine.AcquireLock("backup-restore", "restore", 6*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	h := &slowRestart{started: make(chan struct{}), release: make(chan struct{})}
+	r := broker.NewRestoreRestarts(filepath.Join(t.TempDir(), "restart.json"), func() string { return "same" }, func(context.Context) bool { return true })
+	state := func(context.Context) (broker.RestoreState, error) {
+		return broker.RestoreState{Phase: "released", Since: &since}, nil
+	}
+	// The request handler uses the same restart file as the watcher, which the test steps by hand.
+	s := &broker.Server{Helper: h, Restarts: r, RestoreState: state, Engine: w.Engine, Now: w.Clock.Now}
+	c := serveSupport(t, &broker.Server{RuntimeUID: uint32(os.Getuid()), Helper: h, Restarts: r, RestoreState: state})
+	s.CheckRestoreLock(t.Context())
+	w.Clock.Advance(30 * time.Second)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.CheckRestoreLock(t.Context())
+	}()
+	select {
+	case <-h.started:
+	case <-done:
+		t.Fatal("restart did not start")
+	}
+	w.Clock.Advance(90 * time.Second)
+	resp, body := post(t, c, broker.PathBackupRestart, `{"since":"`+since.Format(time.RFC3339Nano)+`"}`)
+	close(h.release)
+	<-done
+	if resp.StatusCode != 200 || body["restarted"] != false {
+		t.Fatalf("concurrent restart request: %d %v", resp.StatusCode, body)
+	}
+	w.Clock.Advance(59 * time.Second)
+	s.CheckRestoreLock(t.Context())
+	if h.calls != 1 {
+		t.Fatal("restart delay included time spent waiting on the helper")
+	}
+	w.Clock.Advance(time.Second)
+	s.CheckRestoreLock(t.Context())
+	if h.calls != 2 {
+		t.Fatal("restart did not retry after the full delay")
+	}
+}

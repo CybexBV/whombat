@@ -3244,7 +3244,8 @@ checks Wi-Fi the same way, so an online phone cannot hide an outage from it.
 The runtime asks `POST /v1/backup/restart` with the released restore’s original `since`. The manager checks it against
 the backup service, saves one record in `restore-restart.json` under its state root, and answers `{restarted, stopped}`.
 An earlier runtime’s `POST /v1/backup/restored` requests the same work with its existing reply. The manager’s restore
-watcher follows the record after a restart. A failed attempt waits a minute, doubling up to 16 minutes. The helper
+watcher follows the record after a restart. The watcher and progress requests share one lock on record changes.
+The helper runs outside that lock. The delay after it finishes starts at a minute and doubles up to 16 minutes. The helper
 tries to restart the hosts service when installed. Even if that fails, it restarts the runtime and reports the error
 for the manager to log. A new admin socket and a healthy runtime confirm recovery. A starting runtime gets five
 minutes before another attempt. The lock keeps its six-hour limit and ends as soon as the restart succeeds or six

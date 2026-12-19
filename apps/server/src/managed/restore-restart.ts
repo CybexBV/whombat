@@ -55,9 +55,14 @@ async function check(
   manual: boolean,
 ): Promise<boolean> {
   const notes = await loadBoxBackupNotes(services.db);
-  if (notes.restartedFor === key && !notes.restartPending) return true;
+  if (notes.restartedFor === key && notes.restartPending?.key !== key) return true;
   let pending = notes.restartPending;
-  if (pending && pending.key !== key) return false;
+  if (pending && pending.key !== key) {
+    // A restored snapshot can contain the notes of another restore. Only the person finishing
+    // the live release can replace those notes. A late background check must leave them alone.
+    if (!manual) return false;
+    pending = undefined;
+  }
   const now = services.clock();
   if (pending?.stoppedAt && !manual) return false;
   if (!pending || pending.stoppedAt) {
@@ -67,7 +72,10 @@ async function check(
       startedAt: now.toISOString(),
       ...(pending?.stoppedAt ? { retry: true as const } : {}),
     };
-    await changeBoxBackupNotes(services, (n) => ({ ...n, restartPending: next }));
+    const saved = await changeBoxBackupNotes(services, (n) =>
+      n.restartPending?.key === notes.restartPending?.key ? { ...n, restartPending: next } : null,
+    );
+    if (saved.restartPending?.key !== key) return false;
     pending = next;
   }
   const { legacyCaller, askedAt, startedAt, retry } = pending;
@@ -103,10 +111,12 @@ async function check(
       if (expired) return stop();
       // An older manager can't report progress. Keep asking while this very process is still serving.
       if (!manager.backupRestored) throw new Error('The manager cannot restart this Whombat');
-      await changeBoxBackupNotes(services, (n) => ({
-        ...n,
-        restartPending: { key, startedAt, legacyCaller: processId, askedAt: now.toISOString() },
-      }));
+      const saved = await changeBoxBackupNotes(services, (n) =>
+        n.restartPending?.key === key
+          ? { ...n, restartPending: { key, startedAt, legacyCaller: processId, askedAt: now.toISOString() } }
+          : null,
+      );
+      if (saved.restartPending?.key !== key) return false;
       try {
         await manager.backupRestored();
       } catch (error) {
@@ -132,7 +142,12 @@ export function checkRestart(
   manual = false,
 ): Promise<boolean> {
   const current = checking.get(services);
-  if (current) return current.key === key ? current.done : Promise.resolve(false);
+  if (current) {
+    if (current.key === key) return current.done;
+    if (!manual) return Promise.resolve(false);
+    const resume = () => checkRestart(services, manager, key, true);
+    return current.done.then(resume, resume);
+  }
   const done = check(services, manager, key, manual).finally(() => checking.delete(services));
   checking.set(services, { key, done });
   return done;

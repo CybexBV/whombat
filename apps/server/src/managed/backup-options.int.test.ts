@@ -355,6 +355,27 @@ describe('backups v2 (backup-options.md BKO-S06…)', () => {
     }
   });
 
+  it('finishes the current release even when the restored notes name an older pending restart', async () => {
+    const { checkRestart, expectRestart } = await import('./restore-restart');
+    const { loadBoxBackupNotes } = await import('../backup-places/notes');
+    const c = await m.client(owner);
+    const old = '2026-11-02T10:00:00Z';
+    const since = '2026-11-04T10:00:00Z';
+    const services = m.t.services;
+    await expectRestart(services, old);
+    answer = () => ({ status: 200, body: restoreState('released', since, []) });
+    const backupRestart = vi.fn(async (_key: string) => false);
+    const mgr = { ...m.runtime.manager, backupRestart };
+    m.runtime.dispatcher.manager = mgr;
+    expect(await c.request('backup.finishRestore', { oldWhombat: 'gone' })).toMatchObject({
+      t: 'result',
+      output: { phase: 'restoring', stage: 'start' },
+    });
+    expect(await checkRestart(services, mgr, old)).toBe(false);
+    expect((await loadBoxBackupNotes(services.db)).restartPending?.key).toBe(since);
+    expect(backupRestart.mock.calls).toEqual([[since]]);
+  });
+
   it('offers Try again after the manager stops and retries only the restart for this checkpoint', async () => {
     const { restoreStoppedNeedsYou } = await import('../home/box-backup');
     const { useBoxBackup } = await import('./box-backup');

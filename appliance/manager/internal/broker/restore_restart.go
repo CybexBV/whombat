@@ -63,6 +63,23 @@ func (r *RestoreRestarts) save(v restartRecord) error {
 	return atomicfile.WriteFile(r.path, data, 0o600)
 }
 
+// Neither the helper nor a health probe should block a progress request. Commit the watcher's
+// observation only if it still describes the record on disk. A newer request wins.
+func (r *RestoreRestarts) replace(before, after restartRecord) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	current, err := r.load()
+	if err != nil {
+		return err
+	}
+	if !current.Since.Equal(before.Since) || current.Original != before.Original ||
+		current.Attempts != before.Attempts || current.Done != before.Done || current.Stopped != before.Stopped ||
+		!current.Next.Equal(before.Next) || !current.StartingUntil.Equal(before.StartingUntil) {
+		return errors.New("restart request changed during check")
+	}
+	return r.save(after)
+}
+
 func (r *RestoreRestarts) pending() bool {
 	if r == nil {
 		return false
@@ -156,6 +173,7 @@ func (s *Server) advanceRestart(ctx context.Context, since time.Time, held bool)
 	if !v.Since.Equal(since) || v.Done || v.Stopped {
 		return v.Done || v.Stopped
 	}
+	before := v
 	// The admin socket is new on every runtime start. A healthy reply from the original process
 	// proves nothing. A lost helper reply, on the other hand, needn't cause another restart.
 	ready := func(socket string) bool {
@@ -173,7 +191,7 @@ func (s *Server) advanceRestart(ctx context.Context, since time.Time, held bool)
 		}
 		if v.Attempts >= maxRestoreRestarts {
 			v.Stopped = true
-			if err := r.save(v); err != nil {
+			if err := r.replace(before, v); err != nil {
 				s.log().Warn("broker: record stopped restart", "err", err)
 				return false
 			}
@@ -193,13 +211,16 @@ func (s *Server) advanceRestart(ctx context.Context, since time.Time, held bool)
 				}
 			}()
 		}
-		v.Next = now.Add(time.Minute << min(v.Attempts, 4))
+		// Record a fallback delay before the call in case the manager stops during it.
+		delay := time.Minute << min(v.Attempts, 4)
+		v.Next = now.Add(delay)
 		v.StartingUntil = now.Add(restoreStartupGrace)
 		v.Attempts++
-		if err := r.save(v); err != nil {
+		if err := r.replace(before, v); err != nil {
 			s.log().Warn("broker: record restart attempt", "err", err)
 			return false
 		}
+		before = v
 		cctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()
 		if _, err := s.Helper.Do(cctx, proto.Request{V: proto.Version, Op: proto.OpBackupRestored}); err != nil {
@@ -207,11 +228,18 @@ func (s *Server) advanceRestart(ctx context.Context, since time.Time, held bool)
 			s.log().Warn("broker: restart after the restore", "err", err)
 		}
 		if !ready(r.socket()) {
+			// A slow helper can use up the entire delay. Count from when it actually finished.
+			finished := s.now()
+			v.Next = finished.Add(delay)
+			v.StartingUntil = finished.Add(restoreStartupGrace)
+			if err := r.replace(before, v); err != nil {
+				s.log().Warn("broker: record delay after restart attempt", "err", err)
+			}
 			return false
 		}
 	}
 	v.Done = true
-	if err := r.save(v); err != nil {
+	if err := r.replace(before, v); err != nil {
 		s.log().Warn("broker: record restart completion", "err", err)
 		return false
 	}
