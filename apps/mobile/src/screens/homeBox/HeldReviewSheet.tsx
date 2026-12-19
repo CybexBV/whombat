@@ -29,20 +29,9 @@ export function HomeHeldReviewHere({ here }: { here: HomeBoxHere }) {
   // The scope also draws without a burrow (a demo home): then the phone's own time zone.
   const { rawLocale } = useI18n();
   const zone = useBurrowTimeZone();
-  const [now, setNow] = useState(() => new Date());
-  const o = useMemo(
-    () => ({ locale: rawLocale, now, timeZone: zone ?? homeDeviceTimeZone() }),
-    [rawLocale, now, zone],
-  );
+  const o = useMemo(() => ({ locale: rawLocale, timeZone: zone ?? homeDeviceTimeZone() }), [rawLocale, zone]);
   const w = homeRoomWords(o.locale);
   const held = useHeldReview(here.app, o, useInFront());
-  const showing = held.view !== null;
-  // Time left and the review's expiry move on while it shows.
-  useEffect(() => {
-    if (!showing) return;
-    const timer = setInterval(() => setNow(new Date()), 15_000);
-    return () => clearInterval(timer);
-  }, [showing]);
   // The last review stays drawn while the sheet slides away.
   const last = useRef(held.view);
   if (held.view) last.current = held.view;
