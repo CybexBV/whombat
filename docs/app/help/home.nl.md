@@ -138,8 +138,9 @@ oudere Home-box blijft de keuze op dit apparaat.
 | Voorstellen | Automatiseringen opstellen die jij bekijkt. |
 | Bedienen | Een instelling voorstellen. Home wijzigt die nadat je bevestigt. |
 
-Lezen en Voorstellen staan aan als je een Whombat kiest. Bedienen staat eerst uit. Elke toestemming heeft die erboven
-nodig. Kies je een andere Whombat, dan staat Bedienen weer uit.
+De eerste keer dat je een Whombat kiest, staan Lezen en Voorstellen aan en Bedienen uit. Elke toestemming heeft die
+erboven nodig. Kies je een andere Whombat, dan behoudt Home je instellingen voor Lezen en Voorstellen en zet Home
+Bedienen uit.
 
 ### Vragen en bekijken
 

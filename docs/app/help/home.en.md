@@ -132,8 +132,8 @@ keep their choice on the device they’re using.
 | Suggest | Draft automations for you to review. |
 | Control | Suggest a setting. Home changes it after you confirm. |
 
-Read and Suggest are on when you choose a Whombat. Control starts off. Each one needs the one above it. When you
-choose another Whombat, Control is off again.
+The first time you choose a Whombat, Read and Suggest are on and Control is off. Each permission needs the one above
+it. When you switch Whombats, Home keeps your settings for Read and Suggest and switches Control off.
 
 ### Ask and review
 

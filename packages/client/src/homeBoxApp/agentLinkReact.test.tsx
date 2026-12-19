@@ -112,6 +112,16 @@ describe('the assistant a person picks for a home', () => {
       pin: { device: 'dev_studio' },
       rights: { read: true, suggest: true, control: false },
     });
+    // Switching back must not restore a permission the person turned off.
+    act(() => hook.result.current.setRight('suggest', false));
+    await act(async () => {
+      await hook.result.current.choose('dev_office');
+    });
+    expect(store.get(who)).toMatchObject({
+      kind: 'chosen',
+      pin: { device: 'dev_office' },
+      rights: { read: true, suggest: false, control: false },
+    });
   });
 
   it('skips, switches off and goes back to picking each time', async () => {
