@@ -1,16 +1,33 @@
-/** Shared state for the two apps. Consent and pending reviews never enter the query cache, URL or outbox. */
+/**
+ * Shared state for the two apps. Consent and pending reviews never enter the query cache, URL or outbox.
+ *
+ * The person's assistant choice for the home shapes the form (`homeAskGate`, docs/decisions/product-apps.md PAPP-18):
+ * off means no Ask at all; a chosen Whombat is the only place a question goes, picked for the person and never swapped
+ * for another while it is away; its rights narrow what the form helps with and whether readings may go along; nothing
+ * chosen (or Skip for now) lets the person pick one of their own Whombats each time, as Ask always did. The form only
+ * narrows: `askFromHome` and `reviewHomeOffer` read the choice again where it is kept, and that read decides.
+ */
 import type { HomeTopic } from '@whombat/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { clientTree } from '../i18n/catalog';
+import { HOME_ASK_GATE_WORDS } from '../i18n/messages/homeAskGate';
 import type { ApplianceSession } from '../session/types';
+import type { HomeAgentRefusal } from './agentChoice';
+import { type HomeAgentResolved, homeAskDestinations, homeAskGate } from './agentDiscovery';
+import type { HomeAgentLinkStore } from './agentLink';
+import { homeAgentLinkWords } from './agentLinkReact';
 import type { HomeConnection } from './connection';
 import type { EnergyPeriod } from './energy';
 import {
   askFromHome,
   type HomeChatSource,
+  HomeConsentRefused,
   HomeDeliveryUnknown,
+  type HomeDestination,
   type HomeOffer,
   type HomeOutcome,
   type HomeReview,
+  homeAskTopics,
   reviewHomeOffer,
 } from './homeQuestion';
 import { type HomePicker, useDestinations, usePick } from './homeQuestionPickers';
@@ -28,8 +45,33 @@ import {
   safeHomeQuestion,
 } from './homeSnapshot';
 import { useHomeConnectionState } from './reactBase';
+import { fillWords } from './words';
 
 export type { HomePicker } from './homeQuestionPickers';
+
+/** What Ask says about the person's assistant choice: where a question goes, and why nothing went or changed. */
+export const homeAskGateWords = (locale?: string | null) => clientTree(locale, HOME_ASK_GATE_WORDS);
+
+/** The person's assistant choice as the form needs it. */
+export interface HomeAskAgent {
+  /** `useHomeAgentLink`'s `resolved`: null while the choice isn't known, which allows nothing. */
+  resolved: HomeAgentResolved | null;
+  /** This device's own store, for where the Home box doesn't keep the choice (`HomeAskConsent`). */
+  local: Pick<HomeAgentLinkStore, 'get'>;
+}
+
+/** Whether the choice as the screen has it now still lets `destination` hear about `topic`. */
+function stillAllowed(agent: HomeAskAgent, destination: HomeDestination, topic: HomeAskTopic) {
+  const gate = homeAskGate(agent.resolved);
+  return (
+    !gate.hidden &&
+    !gate.blocked &&
+    gate.topics([topic]).length === 1 &&
+    homeAskDestinations(gate, [destination]).length === 1
+  );
+}
+
+type Failed = { kind: 'changed' | 'notSent' } | { kind: 'refused'; why: HomeAgentRefusal };
 
 export interface HomeAskProps {
   start: HomeAskStart;
@@ -41,6 +83,8 @@ export interface HomeAskProps {
   /** Keep the enclosing dialog open until delivery has a result. */
   busy: boolean;
   working: (sending: boolean) => void;
+  /** Required: the person's assistant choice for this home. */
+  agent: HomeAskAgent;
 }
 export function useHomeAsk({
   start,
@@ -51,15 +95,28 @@ export function useHomeAsk({
   sent,
   busy,
   working,
+  agent,
 }: HomeAskProps) {
   const w = homeQuestionWords(locale);
+  const g = homeAskGateWords(locale);
+  const l = homeAgentLinkWords(locale);
+  const gate = homeAskGate(agent.resolved);
+  const pin = agent.resolved && 'pin' in agent.resolved ? agent.resolved.pin : null;
+  const names = { name: pin?.name ?? '', assistant: pin?.assistantName ?? pin?.name ?? '' };
+  const currentAgent = useRef(agent);
+  currentAgent.current = agent;
+  // What the choice lets the form help with; a topic its rights don't allow is never offered.
+  const topics = gate.topics(homeAskTopics(start));
   // An automation starts as a routine in the person's own words; one control on a schedule is the other choice.
-  const [topic, choose] = useState<HomeAskTopic>(start.kind === 'rule' ? 'routine' : start.kind);
+  const [picked, choose] = useState<HomeAskTopic>(start.kind === 'rule' ? 'routine' : start.kind);
+  const topic: HomeAskTopic = topics.includes(picked) ? picked : (topics[0] ?? picked);
   const wire: HomeTopic = topic === 'routine' ? 'rule' : topic;
   const prompt = (kind: HomeAskTopic) => (kind === 'energy' || kind === 'device' ? w.prompt[kind] : '');
   const [question, write] = useState(prompt(topic));
-  const [extra, include] = useState(false);
-  const [failed, fail] = useState<'changed' | 'notSent' | null>(null);
+  const [chosenExtra, include] = useState(false);
+  // Readings, cost and room names go along only where the choice lets the assistant read.
+  const extra = chosenExtra && gate.extra;
+  const [failed, fail] = useState<Failed | null>(null);
   const currentSources = useRef(sources);
   currentSources.current = sources;
   const lock = useRef(false);
@@ -72,11 +129,21 @@ export function useHomeAsk({
   }, []);
   const state = useHomeConnectionState(connection);
   const session = state.phase === 'open' && homeMayAsk(state.you.role) ? connection.session() : null;
-  const destinations = useDestinations(sources);
-  // Never pick a different Whombat for the person when a box drops out while they are writing.
+  // Only the Whombats the choice allows are read: none while it is off or away, else the chosen one, else all of them.
+  const only = gate.only;
+  const asking =
+    gate.hidden || gate.blocked ? [] : only ? sources.filter((s) => s.device === only.device) : sources;
+  const destinations = useDestinations(asking);
+  const allowed = destinations ? homeAskDestinations(gate, destinations) : null;
+  // Never pick a different Whombat for the person when a box drops out while they are writing. The chosen one is picked
+  // for them, and only while it is the very Whombat and assistant they chose.
   const [sole] = useState(() => (sources.length === 1 ? sources[0]?.device : undefined));
-  const destination = usePick(w.destination, destinations ?? [], !!sole && destinations?.[0]?.id === sole);
-  const dest = destinations?.find((d) => d.id === destination.selected);
+  const destination = usePick(
+    w.destination,
+    allowed ?? [],
+    only ? true : !!sole && allowed?.[0]?.id === sole,
+  );
+  const dest = allowed?.find((d) => d.id === destination.selected);
   const routine = topic === 'routine';
   const needsDevice = start.kind !== 'device' && topic !== 'energy' && !routine;
   const [rooms, setRooms] = useState<HomeAskOption[] | null>(null);
@@ -172,12 +239,6 @@ export function useHomeAsk({
   const action = wire === 'rule' || wire === 'control';
   const target = usePick(w.target, routine ? [] : (view?.targets ?? []), true);
   const selected = action && !routine ? view?.targets.find((t) => t.id === target.selected) : undefined;
-  const topics: HomeAskTopic[] =
-    start.kind === 'device'
-      ? ['device', 'control']
-      : start.kind === 'rule'
-        ? ['routine', 'rule']
-        : [start.kind];
   const pickTopic: HomePicker = {
     label: w.topic,
     choices: topics.map((id) => ({ id, name: w.topics[id] })),
@@ -211,23 +272,46 @@ export function useHomeAsk({
     ...(view && action && !routine ? [target] : []),
   ];
   const invalid = !!question.trim() && !safeHomeQuestion(question);
-  const preview = view ? homeQuestionText(wire, question, view, extra, selected, locale) : null;
+  const allowedTopic = topics.includes(topic);
+  const preview =
+    view && allowedTopic ? homeQuestionText(wire, question, view, extra, selected, locale) : null;
+  // The choice isn't known yet, or the chosen Whombat is still being read.
+  const checking = !gate.hidden && (agent.resolved === null || gate.blocked === 'waiting');
   const loading =
+    checking ||
     state.phase === 'connecting' ||
-    !destinations ||
+    (!gate.hidden && !gate.blocked && !destinations) ||
     (!!session && ((needsDevice && !rows) || (routine && !rooms) || (!!input && !ready && !problem)));
-  const error = failed
-    ? w[failed]
-    : loading
-      ? null
-      : !session || !destinations?.length || problem
-        ? w.unavailable
-        : (needsDevice && !rows?.length) || (action && view && !view.targets.length)
-          ? w.empty
-          : invalid
-            ? w.safe
-            : null;
-  const canSend = !!(preview && dest && !busy && !loading && !error);
+  // Why the choice lets nothing go now: off, or the chosen Whombat away, changed or gone. Never another one instead.
+  const away = gate.hidden
+    ? l.resolved.off
+    : gate.blocked && gate.blocked !== 'waiting'
+      ? fillWords(l.resolved[gate.blocked], names)
+      : null;
+  const error =
+    failed?.kind === 'notSent'
+      ? w.notSent
+      : (away ??
+        (failed
+          ? failed.kind === 'refused'
+            ? g.refused[failed.why]
+            : w[failed.kind]
+          : loading
+            ? null
+            : !topics.length
+              ? fillWords(g.notAllowed, names)
+              : !session || problem
+                ? w.unavailable
+                : only && !allowed?.length
+                  ? fillWords(l.resolved.unreachable, names)
+                  : !allowed?.length
+                    ? w.unavailable
+                    : (needsDevice && !rows?.length) || (action && view && !view.targets.length)
+                      ? w.empty
+                      : invalid
+                        ? w.safe
+                        : null));
+  const canSend = !!(preview && dest && allowedTopic && !busy && !loading && !error);
   async function send() {
     if (!canSend || !ready || !dest || lock.current) return;
     lock.current = true;
@@ -246,15 +330,21 @@ export function useHomeAsk({
           question,
           locale,
           made: ready.made,
+          consent: { local: agent.local },
         },
         () =>
           active.current &&
+          stillAllowed(currentAgent.current, dest, topic) &&
           currentSources.current.some((s) => s.owner && s.device === dest.id && s.session === dest.session),
       );
       if (active.current) sent(dest.id, root);
     } catch (error) {
       if (active.current) {
-        fail(error instanceof HomeDeliveryUnknown ? 'notSent' : 'changed');
+        fail(
+          error instanceof HomeConsentRefused
+            ? { kind: 'refused', why: error.why }
+            : { kind: error instanceof HomeDeliveryUnknown ? 'notSent' : 'changed' },
+        );
       }
     } finally {
       working(false);
@@ -270,7 +360,7 @@ export function useHomeAsk({
     scope: routine ? w.routineScope : topic === 'rule' ? w.draftScope : action ? w.scope : null,
     hint: topic === 'rule' || topic === 'control' || topic === 'routine' ? w.hint[topic] : undefined,
     toggle:
-      view && view.info !== view.extra && (routine || !action)
+      gate.extra && view && view.info !== view.extra && (routine || !action)
         ? routine
           ? w.roomNames
           : topic === 'energy'
@@ -279,6 +369,15 @@ export function useHomeAsk({
         : null,
     preview,
     previewTitle: dest ? `${w.preview} · ${dest.name}` : w.preview,
+    /**
+     * The choice lets nothing go now (off, the chosen Whombat away, or nothing here it may help with): `error` says
+     * why, and there is nothing to fill in.
+     */
+    blocked: away !== null || (!loading && !topics.length),
+    /** Where a question goes when the person chose an assistant for this home. */
+    assistant: only && pin ? fillWords(g.pinned, names) : null,
+    /** What the form waits for: the chosen Whombat being read, or anything else. */
+    waiting: checking && pin ? fillWords(l.resolved.waiting, names) : w.loading,
     loading,
     error,
     canSend,
@@ -295,6 +394,7 @@ export function useHomeReview(
   locale: string | undefined,
 ) {
   const w = homeQuestionWords(locale);
+  const g = homeAskGateWords(locale);
   const [review, set] = useState<HomeReview | null>(null);
   const [outcome, done] = useState<HomeOutcome | null>(null);
   const [busy, working] = useState(false);
@@ -315,8 +415,8 @@ export function useHomeReview(
       try {
         const result = await reviewHomeOffer(offer, session, connection, () => live, locale);
         if (live) set(result);
-      } catch {
-        if (live) done('changed');
+      } catch (error) {
+        if (live) done(error instanceof HomeConsentRefused ? 'refused' : 'changed');
       }
     });
     return () => {
@@ -339,5 +439,12 @@ export function useHomeReview(
     done(await review.confirm());
     working(false);
   }
-  return { w, review, busy, confirm, result: outcome ? w[outcome] : null };
+  return {
+    w,
+    review,
+    busy,
+    confirm,
+    outcome,
+    result: outcome ? (outcome === 'refused' ? g.review.refused : w[outcome]) : null,
+  };
 }

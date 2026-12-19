@@ -9,6 +9,7 @@ import {
 import type { HomeCallInput } from '@whombat/home-api/v2';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApplianceSession } from '../session/types';
+import { memoryHomeAgentLinkStore } from './agentLink';
 import { createFakeHomeApp } from './fake';
 import {
   askFromHome,
@@ -175,6 +176,7 @@ async function setup(proposal: HomeProposal = control, word = 'on') {
     target,
     extra: false,
     made: Date.now(),
+    consent: { local: memoryHomeAgentLinkStore() },
   };
   const root = await askFromHome(share, active);
   const reply = {
@@ -460,6 +462,7 @@ describe('a routine from a sentence', () => {
       snapshot,
       extra: false,
       made: Date.now(),
+      consent: { local: memoryHomeAgentLinkStore() },
     };
     const root = await askFromHome(share, active);
     const reply = {
