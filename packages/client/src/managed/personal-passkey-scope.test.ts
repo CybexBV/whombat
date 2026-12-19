@@ -395,6 +395,21 @@ describe('which boxes each app opens with your passkey', () => {
     expect(personalBoxAction('homebox', { app: 'home', only: [OFFICE] })).toBe('skip');
   });
 
+  it('never sends an assistant sign-in to a Home box even if the list changed during the touch', async () => {
+    for (const knownHome of [[], [ATTIC]]) {
+      const world = boxes({ whombats: [], homes: [ATTIC] });
+      const { done } = await signIn({
+        appliances: [ATTIC],
+        knownHome,
+        scope: { app: 'home', integration: [ATTIC], only: [ATTIC] },
+        world,
+      });
+      expect(world.asked.home).toEqual([]);
+      expect(world.asked.whombat).toEqual(knownHome.length ? [] : [ATTIC]);
+      expect(done.outcomes.some((o) => o.kind === 'open')).toBe(false);
+    }
+  });
+
   it('a box that took the passkey away refuses, and the others still open', async () => {
     const world = boxes({ whombats: [OFFICE, STUDIO], homes: [], refuses: [STUDIO] });
     const { done } = await signIn({ appliances: [OFFICE, STUDIO], scope: { app: 'whombat' }, world });

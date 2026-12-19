@@ -81,7 +81,7 @@ export function personalBoxKind(appliance: string, knowledge: PersonalBoxKnowled
 
 /**
  * How a sign-in in `scope` treats a box of `kind`. Without a scope (the combined web) every box opens as before. A box
- * the person approved for an integration opens whatever its kind. With `only`, a box it doesn't name stays closed.
+ * targeted by an assistant sign-in can only open as a Whombat. With `only`, a box it doesn't name stays closed.
  */
 export function personalBoxAction(
   kind: PersonalBoxKind,
@@ -90,6 +90,8 @@ export function personalBoxAction(
 ): PersonalBoxAction {
   if (scope?.only && (appliance === undefined || !scope.only.includes(appliance))) return 'skip';
   const approved = scope && appliance !== undefined && (scope.integration ?? []).includes(appliance);
+  // The chosen assistant may have been reclassified since discovery. Never fall back to a Home session here.
+  if (scope?.only && approved && scope.app === 'home') return kind === 'homebox' ? 'skip' : 'whombat';
   if (!scope || approved)
     return kind === 'homebox' ? 'home' : kind === 'whombat' && scope ? 'whombat' : 'whombat_then_home';
   if (scope.app === 'home') return kind === 'whombat' ? 'skip' : 'home';
