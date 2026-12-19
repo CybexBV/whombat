@@ -1,0 +1,252 @@
+/*
+ * A Whombat assistant on the Home machine (Home API 2.47), in the household's cards and sheet (Household.module.css):
+ * the status with its dot, the facts one a line, numbered steps, and the console code big and spaced on one line so it
+ * reads across a room. Tokens only, so both themes follow; nothing is fetched or drawn from an address.
+ */
+
+/* The status beside the card's title: a dot in the state's tone and its words. */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+  color: var(--ink2);
+  font: 500 0.75rem / 1.2 var(--font-mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mut);
+}
+
+.dot[data-tone="ok"] {
+  background: var(--ok);
+}
+
+.dot[data-tone="warn"] {
+  background: var(--warn);
+}
+
+.dot[data-tone="bad"] {
+  background: var(--bad);
+}
+
+.state {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 2px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--bg);
+}
+
+.state > [data-household-notice] {
+  margin: 6px 0 0;
+}
+
+.stateTitle {
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+/* What the assistant uses, why it can't run here, what a step does: one fact a line, each with its bullet. */
+.facts {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  padding-inline-start: 1.15em;
+  list-style: disc;
+  color: var(--ink2);
+  font-size: 0.903rem;
+}
+
+.muted {
+  color: var(--mut);
+  font-size: 0.903rem;
+}
+
+.meta {
+  margin: 10px 0 12px;
+  color: var(--mut);
+  font: 400 0.75rem / 1.4 var(--font-mono);
+}
+
+.actions {
+  margin-top: 14px;
+}
+
+/* Out to the website: the household's secondary button, with its arrow. */
+.out {
+  max-width: 100%;
+  text-decoration: none;
+}
+
+/* The approval's sheet, measured as a container: the code sizes itself to its width. */
+.flow {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  container: assistant-code / inline-size;
+}
+
+/* A problem the sheet reports reads as one. */
+.flow > [role="alert"] {
+  margin: 0;
+}
+
+.flow > [data-household-notice] {
+  margin: 0;
+}
+
+.steps {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+/* In a card the steps sit under its lead, with room before the card's foot. */
+.cardSteps {
+  margin: 4px 0 16px;
+}
+
+.step {
+  position: relative;
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+  /* Room for the number, which grows with the text. */
+  padding-inline-start: calc(1.85em + 12px);
+  color: var(--ink2);
+  counter-increment: step;
+}
+
+/* The step's number, drawn in the words' colours: decorative, as the list already says its order. */
+.step::before {
+  content: counter(step);
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 1.85em;
+  height: 1.85em;
+  border: 1px solid var(--line2);
+  border-radius: 50%;
+  color: var(--ink2);
+  font: 600 0.8125rem / 1 var(--font-sans);
+}
+
+.stepTitle {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.hint {
+  color: var(--mut);
+  font-size: 0.903rem;
+}
+
+/*
+ * The code on one line: as big as the text setting asks (--code-size), or smaller only when its seven characters
+ * wouldn't fit the step's width. DM Mono is bundled at 400 and 500 only, so the code is 500. It isn't selectable: it
+ * is typed at the machine, never copied.
+ */
+.code {
+  --code-size: 2rem;
+  max-width: 100%;
+  padding: 10px 18px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-card);
+  background: var(--sf2);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: min(var(--code-size), (100cqi - 1.85em - 12px - 40px) / 5.4);
+  line-height: 1.2;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+  user-select: none;
+}
+
+/* The way without internet: the installer on a USB stick. */
+.usb {
+  display: flex;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-card);
+  background: var(--sf2);
+  color: var(--ink2);
+}
+
+.usb > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--brand);
+}
+
+.usbText {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* The move's steps fold under the page's own +/− disclosure (Household), with room under the last notice. */
+.details[open] {
+  padding-bottom: 14px;
+}
+
+/* A tick the owner sets: the whole line is its target, at least 44px high. */
+.tick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--ink2);
+  cursor: pointer;
+}
+
+.tick > input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--ok);
+}
+
+.tick > input:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+
+/* The sheet sits outside the household's container, so a narrow screen is the window's width. */
+@media (max-width: 520px) {
+  .code {
+    --code-size: 1.6rem;
+  }
+}
+
+/* Large text on a narrow screen: each step's number stays beside its first line, what follows takes the whole width. */
+@container assistant-code (max-width: 16em) {
+  .step {
+    padding-inline-start: 0;
+  }
+
+  .stepTitle {
+    padding-inline-start: calc(1.85em + 12px);
+  }
+}
