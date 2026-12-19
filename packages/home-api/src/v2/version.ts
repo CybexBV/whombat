@@ -247,10 +247,11 @@ export {
  *
  * 2.47 is the Whombat assistant on the Home box itself (`assistant-host.ts`: `assistant.host`). The owner reads how it
  * stands on this host (`unknown`, `unsupported` with the hardware's reasons, `available`, `installing`, `running`,
- * `stopped`, `failed`, `disabled`), whether it uses the internet from the box and whether the box may download updates
- * through its own Link and directly. On the home network, in their own app session, the owner approves one step
- * (install, start, stop, disable or discard an unfinished first installation) at the revision seen. An install
- * requires the current disclosure. The answer is a short, single-use numeric code for the box's own console.
+ * `stopped`, `failed`, `disabled`, or `attention` when recovery needs inspection), whether it uses the internet from the
+ * box and whether the box may download updates through its own Link and directly. On the home network, in their own
+ * app session, the owner approves one step (install, start, stop, disable or discard an unfinished first installation)
+ * at the revision seen. An install requires the current disclosure. The answer is a short, single-use numeric code for
+ * the box's own console.
  * The call itself changes no guest state. Below 2.47 the call is unknown.
  * 2.47 also keeps the assistant each owner and admin chose for the home on the Home box (`assistant-choice.ts`:
  * `assistant.choice`), so it follows them between their apps: their own choice only, read and written at the revision
