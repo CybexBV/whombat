@@ -369,8 +369,8 @@ in
       };
     };
 
-    # MemoryMin (MP-02, NX-142): the server's usual resident memory (about 310 MB idle on the dev stack, 0.48.1).
-    whombat.slices.critical.units.whombat-server = lib.mkDefault 384;
+    # Guaranteed resident memory for the server (safe margin above idle RSS).
+    whombat.slices.critical.units.whombat-server = lib.mkDefault 224;
     systemd.services.whombat-server = {
       description = "Whombat server (managed mode)";
       partOf = [ "whombat-runtime.target" ];

@@ -1,6 +1,4 @@
-package main
-
-// The SSH server and the relay worker (support/internal/sshd, relay and managerclient), made from sshConfig.
+package cli
 
 import (
 	"context"
@@ -42,7 +40,6 @@ func (r realSSH) Run(ctx context.Context) error {
 	return relay.RunWith(ctx, r.tickets, r.srv.ServeConn, relay.Options{Logf: r.logf})
 }
 
-// recorder is the record as sshd's Recorder: a visit per certificate serial.
 type recorder struct{ s *records.Store }
 
 func (r recorder) Visit(serial uint64, keyID, who, level string) sshd.Visit {

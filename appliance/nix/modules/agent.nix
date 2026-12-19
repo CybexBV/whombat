@@ -203,8 +203,8 @@ in
       LANG = "C.UTF-8";
     };
 
-    # MemoryMin (MP-02, NX-142): a small Node service, as computerd was.
-    whombat.slices.critical.units.whombat-agent-net = lib.mkDefault 64;
+    # Guaranteed resident memory for the commands' network daemon (safe margin above idle PSS).
+    whombat.slices.critical.units.whombat-agent-net = lib.mkDefault 32;
     systemd.services.whombat-agent-net = {
       description = "The network of the agent's commands (Whombat OP-07)";
       wantedBy = [ "whombat-runtime.target" ];

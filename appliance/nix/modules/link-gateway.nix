@@ -37,6 +37,11 @@ in
   };
   systemd.services."whombat-adb-worker@" = {
     description = "Connect one authorized computer to the Pixel's USB debugging interface";
+    environment = {
+      GOMEMLIMIT = "48MiB";
+      GOGC = "50";
+      GOMAXPROCS = "4";
+    };
     serviceConfig = {
       ExecStart = "${gateway} -adb-worker";
       StandardInput = "socket";
@@ -81,6 +86,11 @@ in
     ];
     before = [ "whombat-server.service" ];
     path = [ pkgs.iproute2 ];
+    environment = {
+      GOMEMLIMIT = "48MiB";
+      GOGC = "50";
+      GOMAXPROCS = "4";
+    };
     serviceConfig = {
       User = "root";
       Group = "whombat";

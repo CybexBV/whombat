@@ -101,6 +101,11 @@ in
       ];
       partOf = [ "nftables.service" ];
       unitConfig.ReloadPropagatedFrom = [ "nftables.service" ];
+      environment = {
+        GOMEMLIMIT = "48MiB";
+        GOGC = "50";
+        GOMAXPROCS = "4";
+      };
       serviceConfig = {
         Type = "notify";
         ExecStart = lib.escapeShellArgs (

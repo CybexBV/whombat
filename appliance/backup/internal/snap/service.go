@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -99,14 +100,39 @@ func (l *Local) Release(ctx context.Context, id string) error {
 // Server exposes a Local over a unix socket to exactly one peer uid (whombat-backup-snapd). Operations are
 // typed: take/release by checkpoint id; sources and destinations come from the server's own config.
 type Server struct {
-	Local      *Local
-	AllowedUID int
-	srv        *http.Server
+	Local       *Local
+	AllowedUID  int
+	IdleTimeout time.Duration // 0 disables idle exit; socket-activated snapd sets 60s
+
+	mu           sync.Mutex
+	srv          *http.Server
+	activeSnap   string
+	inFlight     atomic.Int64
+	lastActivity atomic.Int64
+	idleExited   atomic.Bool
 }
 
 type ctxKey struct{}
 
+func (s *Server) touch() {
+	s.lastActivity.Store(time.Now().UnixNano())
+}
+
+func (s *Server) setActiveSnap(id string) {
+	s.mu.Lock()
+	s.activeSnap = id
+	s.mu.Unlock()
+}
+
+func (s *Server) hasActiveSnap() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.activeSnap != ""
+}
+
 // Serve listens on socket (mode 0660; the unit's SocketGroup gives the backup user access).
+// When IdleTimeout > 0, Serve returns nil once IdleTimeout elapses with no in-flight request
+// and no active snapshot.
 func (s *Server) Serve(l net.Listener) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/take", s.take)
@@ -114,20 +140,80 @@ func (s *Server) Serve(l net.Listener) error {
 	mux.HandleFunc("GET /v1/info", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"driver": s.Local.Driver.Name(), "method": s.Local.Method()})
 	})
-	s.srv = &http.Server{
+	srv := &http.Server{
 		Handler:     s.guard(mux),
 		ReadTimeout: 10 * time.Second,
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context { return context.WithValue(ctx, ctxKey{}, c) },
 	}
-	return s.srv.Serve(l)
-}
+	s.mu.Lock()
+	s.srv = srv
+	s.mu.Unlock()
+	s.idleExited.Store(false)
+	s.touch()
 
-// Close stops the server.
-func (s *Server) Close() error {
-	if s.srv == nil {
+	stopIdle := make(chan struct{})
+	defer close(stopIdle)
+	if s.IdleTimeout > 0 {
+		go s.watchIdle(srv, stopIdle)
+	}
+
+	err := srv.Serve(l)
+	if errors.Is(err, http.ErrServerClosed) && s.idleExited.Load() {
 		return nil
 	}
-	return s.srv.Close()
+	return err
+}
+
+func (s *Server) watchIdle(srv *http.Server, stop <-chan struct{}) {
+	interval := s.IdleTimeout / 4
+	if interval < 10*time.Millisecond {
+		interval = 10 * time.Millisecond
+	}
+	if interval > time.Second {
+		interval = time.Second
+	}
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+			if s.inFlight.Load() > 0 || s.hasActiveSnap() {
+				s.touch()
+				continue
+			}
+			if time.Since(time.Unix(0, s.lastActivity.Load())) >= s.IdleTimeout {
+				s.idleExited.Store(true)
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				_ = srv.Shutdown(ctx)
+				cancel()
+				return
+			}
+		}
+	}
+}
+
+// Shutdown gracefully stops the server.
+func (s *Server) Shutdown(ctx context.Context) error {
+	s.mu.Lock()
+	srv := s.srv
+	s.mu.Unlock()
+	if srv == nil {
+		return nil
+	}
+	return srv.Shutdown(ctx)
+}
+
+// Close stops the server immediately.
+func (s *Server) Close() error {
+	s.mu.Lock()
+	srv := s.srv
+	s.mu.Unlock()
+	if srv == nil {
+		return nil
+	}
+	return srv.Close()
 }
 
 func peerUID(c net.Conn) (int, error) {
@@ -152,6 +238,12 @@ func peerUID(c net.Conn) (int, error) {
 
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.inFlight.Add(1)
+		s.touch()
+		defer func() {
+			s.touch()
+			s.inFlight.Add(-1)
+		}()
 		c, _ := r.Context().Value(ctxKey{}).(net.Conn)
 		uid, err := peerUID(c)
 		if err != nil || uid != s.AllowedUID {
@@ -177,6 +269,7 @@ func (s *Server) take(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	s.setActiveSnap(req.ID)
 	_ = json.NewEncoder(w).Encode(map[string]any{"method": s.Local.Method(), "taken": taken})
 }
 
@@ -190,6 +283,7 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	s.setActiveSnap("")
 	_, _ = w.Write([]byte(`{"released":true}`))
 }
 

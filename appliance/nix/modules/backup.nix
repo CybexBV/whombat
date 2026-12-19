@@ -503,8 +503,15 @@ in
         "whombat-persist-layout.service"
       ];
       path = [ pkgs.btrfs-progs ];
+      environment = {
+        GOMEMLIMIT = "48MiB";
+        GOGC = "50";
+        GOMAXPROCS = "4";
+      };
       serviceConfig = common // leastPrivilege // {
         ExecStart = "${cfg.package}/bin/whombat-backup-snapd -config ${configFile}";
+        Restart = "on-failure";
+        RestartSec = "2s";
         ReadWritePaths = [ "${p}/backup/staging" ];
         ReadOnlyPaths = [
           "${p}/whombat"
@@ -552,6 +559,11 @@ in
       # The timer asks every 15 minutes and `-if-due` answers; retries are the policy's, not systemd's.
       startLimitIntervalSec = 0;
       path = [ pkgs.btrfs-progs ];
+      environment = {
+        GOMEMLIMIT = "128MiB";
+        GOGC = "50";
+        GOMAXPROCS = "4";
+      };
       serviceConfig = common // leastPrivilege // {
         Type = "oneshot";
         User = "whombat-backup";
@@ -590,6 +602,11 @@ in
         "network-online.target"
       ];
       wants = [ "network-online.target" ];
+      environment = {
+        GOMEMLIMIT = "128MiB";
+        GOGC = "50";
+        GOMAXPROCS = "4";
+      };
       serviceConfig = common // leastPrivilege // {
         Type = "oneshot";
         User = "whombat-backup";
@@ -629,6 +646,11 @@ in
       ];
       wants = [ "network-online.target" ];
       startLimitIntervalSec = 0;
+      environment = {
+        GOMEMLIMIT = "128MiB";
+        GOGC = "50";
+        GOMAXPROCS = "4";
+      };
       serviceConfig = common // leastPrivilege // {
         Type = "oneshot";
         User = "whombat-backup";
@@ -828,6 +850,11 @@ in
       requires = [ "whombat-persist.target" ];
       after = [ "whombat-persist.target" ] ++ hostsSocket;
       wants = hostsSocket;
+      environment = {
+        GOMEMLIMIT = "128MiB";
+        GOGC = "50";
+        GOMAXPROCS = "4";
+      };
       serviceConfig = common // leastPrivilege // {
         User = "whombat-backup";
         Group = "whombat-backup";

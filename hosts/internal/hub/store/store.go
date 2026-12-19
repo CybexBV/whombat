@@ -46,32 +46,39 @@ func Open(path string) (*Store, error) {
 }
 
 func open(path string, strict []string, additive []additiveMigration) (*Store, error) {
-	dsn := func(txlock string) string {
+	dsn := func(txlock string, cacheKB int, readOnly bool) string {
 		q := url.Values{}
 		q.Add("_pragma", "busy_timeout(10000)")
-		q.Add("_pragma", "journal_mode(WAL)")
-		q.Add("_pragma", "synchronous(NORMAL)")
+		if !readOnly {
+			q.Add("_pragma", "journal_mode(WAL)")
+			q.Add("_pragma", "synchronous(NORMAL)")
+		}
 		q.Add("_pragma", "foreign_keys(1)")
 		q.Add("_pragma", "temp_store(MEMORY)")
+		q.Add("_pragma", fmt.Sprintf("cache_size(%d)", cacheKB))
+		if readOnly {
+			q.Add("_pragma", "query_only(1)")
+		}
 		if txlock != "" {
 			q.Add("_txlock", txlock)
 		}
 		return "file:" + path + "?" + q.Encode()
 	}
-	w, err := sql.Open("sqlite", dsn("immediate"))
+	w, err := sql.Open("sqlite", dsn("immediate", -1024, false))
 	if err != nil {
 		return nil, err
 	}
 	w.SetMaxOpenConns(1)
 	w.SetMaxIdleConns(1)
 	w.SetConnMaxLifetime(0)
-	r, err := sql.Open("sqlite", dsn(""))
+	r, err := sql.Open("sqlite", dsn("", -512, true))
 	if err != nil {
 		w.Close()
 		return nil, err
 	}
-	r.SetMaxOpenConns(8)
-	r.SetMaxIdleConns(8)
+	r.SetMaxOpenConns(2)
+	r.SetMaxIdleConns(2)
+	r.SetConnMaxLifetime(0)
 	s := &Store{w: w, r: r, seriesID: map[seriesKey]int64{}, path: path}
 	if err := s.migrate(context.Background(), strict, additive); err != nil {
 		s.Close()
@@ -110,14 +117,21 @@ func (s *Store) tune(ctx context.Context) error {
 	return nil
 }
 
-// Upkeep runs the periodic maintenance: query planner statistics and
-// returning up to 4000 free pages (16 MB) to the file system.
+// Upkeep runs the periodic maintenance: query planner statistics, returning up
+// to 4000 free pages (16 MB) to the file system, and releasing cached pages.
 func (s *Store) Upkeep(ctx context.Context) error {
 	if _, err := s.w.ExecContext(ctx, `PRAGMA optimize`); err != nil {
 		return err
 	}
-	_, err := s.w.ExecContext(ctx, `PRAGMA incremental_vacuum(4000)`)
-	return err
+	if _, err := s.w.ExecContext(ctx, `PRAGMA incremental_vacuum(4000)`); err != nil {
+		return err
+	}
+	if _, err := s.w.ExecContext(ctx, `PRAGMA shrink_memory`); err != nil {
+		return err
+	}
+	// Release cached pages on the reader pool as well.
+	_, _ = s.r.ExecContext(ctx, `PRAGMA shrink_memory`)
+	return nil
 }
 
 // Snapshot writes a consistent copy of the database to path (VACUUM INTO;

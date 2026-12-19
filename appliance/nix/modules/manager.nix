@@ -179,6 +179,11 @@ let
   layoutEnv = lib.optionalAttrs (cfg.tuf.targetsLayout != null) {
     WHOMBAT_TUF_TARGETS_LAYOUT = cfg.tuf.targetsLayout;
   };
+  managerEnv = layoutEnv // {
+    GOMEMLIMIT = "96MiB";
+    GOGC = "50";
+    GOMAXPROCS = "4";
+  };
 
   managerHardening = {
     User = "whombat-manager";
@@ -455,7 +460,7 @@ in
           StartLimitBurst = 5;
           OnFailure = [ "whombat-manager-recovery.service" ];
         };
-        environment = layoutEnv;
+        environment = managerEnv;
         serviceConfig = managerHardening // {
           Type = "notify";
           NotifyAccess = "main";
@@ -472,7 +477,7 @@ in
         conflicts = [ "whombat-manager.service" ];
         after = [ "whombat-persist.target" ];
         requires = [ "whombat-persist.target" ];
-        environment = layoutEnv;
+        environment = managerEnv;
         serviceConfig = managerHardening // {
           Type = "simple";
           ExecStart = "${cfg.package}/bin/whombat-manager-recovery --config /etc/whombat/manager.json";
@@ -506,6 +511,11 @@ in
         requires = [ "whombat-update-helper.socket" ];
         after = [ "whombat-update-helper.socket" ];
         # No Restart=: socket activation starts it; it exits after idleTimeoutSec.
+        environment = {
+          GOMEMLIMIT = "96MiB";
+          GOGC = "50";
+          GOMAXPROCS = "4";
+        };
         serviceConfig = {
           Type = "simple";
           ExecStart = "${hcfg.package}/bin/whombat-update-helper --config /etc/whombat/update-helper.json";

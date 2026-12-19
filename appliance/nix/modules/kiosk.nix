@@ -1238,6 +1238,11 @@ in
         "whombat-kiosk-udev-host.socket"
         "whombat-kiosk-udev-kiosk.socket"
       ];
+      environment = {
+        GOMEMLIMIT = "24MiB";
+        GOGC = "50";
+        GOMAXPROCS = "4";
+      };
       serviceConfig = {
         ExecStart = "${cfg.udevRelayPackage}/bin/whombat-kiosk-udev --subsystems input";
         Sockets = [

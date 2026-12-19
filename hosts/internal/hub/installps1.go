@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
-	"text/template"
 )
 
 // A Windows PC installs the agent with one line in PowerShell opened as
@@ -116,7 +115,9 @@ func psString(s string) string {
 	return b.String()
 }
 
-var installPS1Tmpl = template.Must(template.New("install.ps1").Parse(`# Whombat agent installer for Windows, from Whombat's hosts service.
+var installPS1Tmpl = scriptTemplate{
+	keys: []string{"Pin", "SumAMD64", "SumARM64"},
+	body: `# Whombat agent installer for Windows, from Whombat's hosts service.
 # Whombat's Add a server gives the line that runs it in PowerShell opened as
 # administrator: the line checks this script's SHA-256 and passes -Origin
 # (where the agent downloads from), -Hub (where it reports), -Token (the
@@ -275,4 +276,5 @@ try {
 	$result = "Something went wrong: $($_.Exception.Message)"
 }
 Write-Host $result
-`))
+`,
+}

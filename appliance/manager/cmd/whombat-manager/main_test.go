@@ -37,3 +37,11 @@ func TestLinkOnlyCLIGuards(t *testing.T) {
 		}
 	}
 }
+
+func TestMultiCallDispatchHelp(t *testing.T) {
+	for _, argv0 := range []string{"whombat-manager", "/nix/store/x/bin/whombat-manager-recovery"} {
+		if code := dispatch([]string{argv0, "--help"}); code != 0 {
+			t.Errorf("dispatch(%q, --help) = %d, want 0", argv0, code)
+		}
+	}
+}

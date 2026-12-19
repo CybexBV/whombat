@@ -31,7 +31,12 @@
   # The backup resolvers still go on a link whose only domains are the box's own (NX-488).
   config.systemd.services.whombat-dns-fallback = {
     description = "Keep backup DNS behind the network's resolvers";
-    environment.WHOMBAT_OWN_DNS_DOMAINS = lib.concatStringsSep " " config.whombat.network.ownDomains;
+    environment = {
+      WHOMBAT_OWN_DNS_DOMAINS = lib.concatStringsSep " " config.whombat.network.ownDomains;
+      GOMEMLIMIT = "48MiB";
+      GOGC = "50";
+      GOMAXPROCS = "4";
+    };
     after = [
       "systemd-resolved.service"
       "systemd-networkd.service"

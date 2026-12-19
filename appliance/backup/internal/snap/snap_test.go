@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/CybexBV/whombat/appliance/backup/pkg/coverage"
 )
@@ -93,5 +94,79 @@ func TestCopyReleaseRemovesReadOnlyDirectories(t *testing.T) {
 	}
 	if _, err := os.Lstat(dst); !os.IsNotExist(err) {
 		t.Fatalf("staged copy still there: %v", err)
+	}
+}
+
+func TestIdleExit(t *testing.T) {
+	dir, err := os.MkdirTemp("", "wb-s-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	src := filepath.Join(dir, "persist", "home")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "f"), []byte("ok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate a systemd-owned socket: the outer listener keeps the socket alive,
+	// while the server receives a duplicated fd with SetUnlinkOnClose(false).
+	sock := filepath.Join(dir, "s.sock")
+	ownerLn, err := net.ListenUnix("unix", &net.UnixAddr{Name: sock, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ownerLn.Close()
+	fdFile, err := ownerLn.File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inherited, err := net.FileListener(fdFile)
+	fdFile.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ul := inherited.(*net.UnixListener)
+	ul.SetUnlinkOnClose(false)
+
+	local := &Local{
+		Driver:   Copy{},
+		Sources:  []coverage.Source{{Name: "home", Path: src}},
+		FilesDir: filepath.Join(dir, "staging", "files"),
+	}
+	srv := &Server{Local: local, AllowedUID: os.Getuid(), IdleTimeout: 80 * time.Millisecond}
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(inherited) }()
+
+	// Take a snapshot: the active snapshot must prevent idle exit past IdleTimeout.
+	client := &Remote{Socket: sock}
+	if _, err := client.Take(context.Background(), "ck-idle-1"); err != nil {
+		t.Fatalf("Take: %v", err)
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("server exited while snapshot was active: %v", err)
+	case <-time.After(180 * time.Millisecond):
+	}
+
+	// Release the snapshot: now the server must exit cleanly after IdleTimeout.
+	if err := client.Release(context.Background(), "ck-idle-1"); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("idle exit returned error: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		_ = srv.Close()
+		t.Fatal("server did not exit after IdleTimeout once snapshot was released")
+	}
+
+	// The systemd-inherited socket path must still exist on disk.
+	if _, err := os.Stat(sock); err != nil {
+		t.Fatalf("inherited socket was unlinked on exit: %v", err)
 	}
 }

@@ -295,6 +295,11 @@ in
         RequiresMountsFor = [ p ];
         StartLimitIntervalSec = 0;
       };
+      environment = {
+        GOMEMLIMIT = "256MiB";
+        GOGC = "50";
+        GOMAXPROCS = "4";
+      };
       serviceConfig = sandbox // {
         Type = "exec";
         ExecStart = lib.escapeShellArgs [

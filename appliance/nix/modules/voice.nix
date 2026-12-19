@@ -268,6 +268,11 @@ in
             "network-online.target"
           ];
           unitConfig.RequiresMountsFor = [ modelsDir ];
+          environment = {
+            GOMEMLIMIT = "48MiB";
+            GOGC = "50";
+            GOMAXPROCS = "4";
+          };
           serviceConfig = {
             Type = "notify";
             ExecStart = lib.escapeShellArgs [
@@ -336,7 +341,12 @@ in
             "whombat-voice.socket"
             "whombat-persist.target"
           ];
-          environment.TMPDIR = "/tmp";
+          environment = {
+            TMPDIR = "/tmp";
+            GOMEMLIMIT = "48MiB";
+            GOGC = "50";
+            GOMAXPROCS = "4";
+          };
           serviceConfig = {
             Type = "notify";
             ExecStart = lib.escapeShellArgs (

@@ -139,7 +139,12 @@ in
         "whombat-persist.target"
       ];
       # Look and fix see the commands a root login would (NX-412).
-      environment.PATH = lib.mkForce "/run/wrappers/bin:/run/current-system/sw/bin";
+      environment = {
+        PATH = lib.mkForce "/run/wrappers/bin:/run/current-system/sw/bin";
+        GOMEMLIMIT = "48MiB";
+        GOGC = "50";
+        GOMAXPROCS = "4";
+      };
       serviceConfig = {
         Type = "notify";
         ExecStart = lib.escapeShellArgs [
