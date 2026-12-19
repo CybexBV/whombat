@@ -998,6 +998,11 @@ export function UnifiedApp({
             owner: s.viewerRole === 'owner',
             session,
             connecting: haWhombatConnecting(s, session),
+            // Its pinned PeerId and whether this browser is let in there (away, or whose it is unknown, too), so the
+            // assistant's discovery shows it as unreachable or a member's, never as one to connect again.
+            peer: s.appliance?.peerId ?? null,
+            member: s.viewerRole === 'member',
+            enrolled: s.appliance?.enrolled === true && s.status !== 'unenrolled' && s.status !== 'revoked',
           };
         }),
       subscribeWhombats(listener) {

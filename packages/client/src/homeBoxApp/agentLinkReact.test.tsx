@@ -523,3 +523,25 @@ describe('a Whombat connected on the person’s tap is never picked over a newer
     expect(here.get(who)).toEqual({ kind: 'off', at });
   });
 });
+
+describe('a Whombat this app is let in at, away or a member’s', () => {
+  it('shows it as away, then as a member’s once the app learns it, and never offers to connect it', async () => {
+    const office = whombat({ device: 'dev_office', peer: OFFICE, status: 'closed' });
+    // Away at first load: the app doesn't know whose it is yet.
+    const away: HaWhombatSource = { ...office.source, owner: false, peer: OFFICE, enrolled: true };
+    const connect = vi.fn();
+    const { h, hook } = setup([away], { passkey: () => list([OFFICE]), connect });
+    await waitFor(() => expect(hook.result.current.discovery.state).toBe('unreachable'));
+    const [candidate] = hook.result.current.discovery.candidates;
+    expect(candidate).toMatchObject({ id: 'dev_office', appliance: OFFICE, availability: 'unreachable' });
+    if (candidate) expect(hook.result.current.canConnect(candidate)).toBe(false);
+    // Only the role changes, nothing about its session: discovery hears it all the same.
+    act(() => h.set([{ ...away, member: true }]));
+    await waitFor(() =>
+      expect(hook.result.current.discovery.candidates.map((c) => c.availability)).toEqual(['not_owner']),
+    );
+    await act(async () => hook.result.current.connect('dev_office'));
+    expect(connect).not.toHaveBeenCalled();
+    expect(office.calls).toEqual([]);
+  });
+});

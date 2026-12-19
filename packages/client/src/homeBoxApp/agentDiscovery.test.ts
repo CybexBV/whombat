@@ -431,3 +431,110 @@ describe('connecting a Whombat the account names, on a browser that keeps no pas
     expect(homeAgentConnectOutcome(result([STUDIO]), STUDIO, [OFFICE]).kind).toBe('connected');
   });
 });
+
+describe('a Whombat this app is let in at, away or a member’s', () => {
+  /** As the app holds them at first load: the Office away before the app learnt whose it is, the club a member’s. */
+  function enrolled() {
+    const office = whombat({ device: 'dev_office', peer: OFFICE, status: 'closed' });
+    const club = whombat({
+      device: 'dev_club',
+      peer: STUDIO,
+      role: 'member',
+      name: 'Club',
+      status: 'closed',
+    });
+    const sources = [
+      { ...office.source, owner: false, peer: OFFICE, enrolled: true },
+      { ...club.source, peer: STUDIO, member: true, enrolled: true },
+    ];
+    return { office, club, sources };
+  }
+  // The account names the club under another device id; the passkey names both by PeerId.
+  const directory = [summary('dev_office', OFFICE, 'Office'), summary('dev_studio', STUDIO)];
+  const passkey = list([OFFICE, STUDIO]);
+
+  it('stays the app’s own, unreachable or not the person’s, never also one to connect', () => {
+    const { office, club, sources } = enrolled();
+    for (const seen of [{ directory, passkey }, { passkey }, { directory }]) {
+      const found = homeAgentDiscovery({ sources, ...seen });
+      expect(found.candidates.map((c) => [c.id, c.appliance, c.availability])).toEqual([
+        ['dev_office', OFFICE, 'unreachable'],
+        ['dev_club', STUDIO, 'not_owner'],
+      ]);
+      expect(found.state).toBe('unreachable');
+      for (const c of found.candidates)
+        expect(
+          homeAgentConnectScopeFor(c, { passkey: seen.passkey ?? null, directory: seen.directory }),
+        ).toBeNull();
+    }
+    // A member’s alone is no Whombat of the person’s own.
+    const memberOnly = homeAgentDiscovery({
+      sources: sources.slice(1),
+      directory: [summary('dev_studio', STUDIO)],
+      passkey: list([STUDIO]),
+    });
+    expect(memberOnly.candidates.map((c) => c.availability)).toEqual(['not_owner']);
+    expect(memberOnly.state).toBe('none');
+    // Even with an open session a member’s Whombat is never read, nor a Whombat the app only says the person owns.
+    expect([office.calls, club.calls]).toEqual([[], []]);
+  });
+
+  it('is never read when the app says the person is a member there, whatever else it says', async () => {
+    const club = whombat({ device: 'dev_club', peer: STUDIO });
+    const source = { ...club.source, member: true, enrolled: true };
+    expect(await checkHomeAgent(source)).toEqual({ kind: 'not_owner' });
+    const found = homeAgentDiscovery({ sources: [source] });
+    expect(found.candidates.map((c) => c.availability)).toEqual(['not_owner']);
+    expect(club.calls).toEqual([]);
+  });
+
+  it('shows one Whombat once when the app or the lists name it twice by its PeerId', async () => {
+    const old = whombat({ device: 'dev_office_old', peer: OFFICE, status: 'closed' });
+    const now = whombat({ device: 'dev_office', peer: OFFICE });
+    const checks = await readyChecks(now);
+    const away = { ...old.source, owner: false, peer: OFFICE, enrolled: true };
+    const open = { ...now.source, peer: OFFICE, enrolled: true };
+    for (const sources of [
+      [away, open],
+      [open, away],
+    ]) {
+      const found = homeAgentDiscovery({
+        sources,
+        checks,
+        directory: [summary('dev_office_2', OFFICE, 'Office')],
+        passkey: list([OFFICE]),
+      });
+      expect(found.candidates.map((c) => [c.id, c.availability])).toEqual([['dev_office', 'ready']]);
+      expect(found.state).toBe('found');
+    }
+    // Both away: one entry, never also closed under the passkey’s PeerId.
+    const twice = homeAgentDiscovery({
+      sources: [away, { ...away, device: 'dev_office_3' }],
+      passkey: list([OFFICE]),
+    });
+    expect(twice.candidates.map((c) => [c.id, c.availability])).toEqual([['dev_office_old', 'unreachable']]);
+  });
+
+  it('keeps a chosen Whombat that is away as away, and a member’s as changed, never as one to connect', () => {
+    const { sources } = enrolled();
+    const chosen = (device: string, appliance: string): HomeAgentLink => ({
+      kind: 'chosen',
+      pin: {
+        device,
+        appliance,
+        account: 'acc_mara',
+        assistant: 'prn_dusty',
+        name: 'Office',
+        assistantName: 'Dusty',
+      },
+      rights: HOME_AGENT_FIRST_RIGHTS,
+      at,
+    });
+    const found = homeAgentDiscovery({ sources, directory, passkey });
+    const away = resolveHomeAgent(chosen('dev_office', OFFICE), found);
+    expect(away.kind).toBe('unreachable');
+    expect(homeAskGate(away).blocked).toBe('unreachable');
+    expect(homeAskDestinations(homeAskGate(away), [])).toEqual([]);
+    expect(resolveHomeAgent(chosen('dev_club', STUDIO), found).kind).toBe('changed');
+  });
+});

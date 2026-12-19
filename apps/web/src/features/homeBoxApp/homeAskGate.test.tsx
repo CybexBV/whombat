@@ -17,9 +17,22 @@ import { homeAgentLinkWords, homeAskGateWords } from '@whombat/client/home-box-a
 import type { ApplianceSession } from '@whombat/client/session';
 import { chatThreadHref, DEFAULT_PREFERENCES } from '@whombat/core';
 import { burrow, cnv_dm_dusty, DM_DUSTY_MESSAGES, dusty, mara } from '@whombat/fixtures';
+import type { PersonalPasskeyList } from '@whombat/protocol/session';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
 import { fixtureServices, renderApp } from '../../test/renderApp';
+import { createHomeBoxHub } from './hub';
+
+// The signed passkey list this browser keeps, where a test gives one; else the browser's own.
+const passkeyList = vi.hoisted(() => ({ current: undefined as unknown }));
+vi.mock('./agentConnect', async (original) => {
+  const real = await original<typeof import('./agentConnect')>();
+  return {
+    ...real,
+    webHomeAgentPasskeyList: () =>
+      passkeyList.current === undefined ? real.webHomeAgentPasskeyList() : passkeyList.current,
+  };
+});
 
 const w = homeQuestionWords('en');
 const g = homeAskGateWords('en');
@@ -165,6 +178,7 @@ const devicePage = (box: string) => `${homeBoxPath(box)}/devices/kitchen-ceiling
 
 afterEach(() => {
   vi.restoreAllMocks();
+  passkeyList.current = undefined;
 });
 
 it('offers no Ask, manual or otherwise, once the person turned the assistant off for this home', async () => {
@@ -380,4 +394,63 @@ it('shows a routine’s every step, what it leaves out and what to know, then sa
   expect(h.writes()).toEqual([['rules.save', { draft: expect.any(String) }]]);
   const saved = (await h.home.call('rules', {})).rules.find((r) => r.name === 'Leaving home');
   expect(saved?.on).toBe(false);
+});
+
+/**
+ * The browser's own hub over the person's Whombats as the app has them at first load: the Office enrolled here but away
+ * before the app learnt whose it is, and the Studio a member's (its session would answer as an owner's: it is never
+ * asked). The passkey list names both, as a rediscovery would.
+ */
+function enrolledAtFirstLoad(box: string) {
+  const office = whombat('dev_office', OFFICE, 'closed');
+  const studio = whombat('dev_studio', STUDIO);
+  const studioCalls = vi.spyOn(studio.source.session, 'call');
+  const hub = createHomeBoxHub({
+    identity: { get: async () => ({}) as never },
+    open: () => {},
+    openWhombat: () => {},
+    appVersion: '3.300.0',
+    deviceName: () => 'Firefox on a Mac',
+    whombatsKnown: () => true,
+    whombats: () => [
+      { ...office.source, owner: false, connecting: false, peer: OFFICE, enrolled: true },
+      { ...studio.source, owner: false, connecting: false, peer: STUDIO, member: true, enrolled: true },
+    ],
+  });
+  passkeyList.current = {
+    record: { appliances: [OFFICE, STUDIO, box], credentialId: 'cred', revision: 1 },
+    places: [],
+    homeBoxes: [box],
+  } as unknown as PersonalPasskeyList;
+  return { office, studio, studioCalls, sources: hub.assistantSources };
+}
+
+it('keeps Ask for a chosen assistant that was away at first load, says so, and asks nobody else', async () => {
+  const user = userEvent.setup({ delay: null });
+  const { services, hub, choose } = await homeServices();
+  const { office, studio, studioCalls, sources } = enrolledAtFirstLoad(hub.app.box);
+  hub.assistantSources = sources;
+  await choose({ kind: 'chosen', pin: pin('dev_office', OFFICE), rights: ALL });
+  renderApp(devicePage(hub.app.box), services);
+  await user.click(await screen.findByRole('button', { name: w.ask }));
+  const dialog = within(await screen.findByRole('dialog'));
+  // Away, not one to connect again: the passkey list naming it changes nothing.
+  expect(await dialog.findByText(l.resolved.unreachable.replace('{name}', 'Office'))).toBeTruthy();
+  expect(dialog.queryByRole('combobox')).toBeNull();
+  expect((dialog.getByRole('button', { name: w.send }) as HTMLButtonElement).disabled).toBe(true);
+  expect([office.started, studio.started]).toEqual([[], []]);
+  expect(studioCalls).not.toHaveBeenCalled();
+});
+
+it('offers no Ask with nothing chosen when the only Whombats here are away or a member’s', async () => {
+  const { services, hub, reads } = await homeServices();
+  const { studio, studioCalls, sources } = enrolledAtFirstLoad(hub.app.box);
+  hub.assistantSources = sources;
+  renderApp(devicePage(hub.app.box), services);
+  await waitFor(() => expect(reads()).toBeGreaterThan(0));
+  await screen.findAllByText(/Ceiling/);
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(screen.queryByRole('button', { name: w.ask })).toBeNull();
+  expect(studio.started).toEqual([]);
+  expect(studioCalls).not.toHaveBeenCalled();
 });

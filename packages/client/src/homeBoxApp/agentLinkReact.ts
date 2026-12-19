@@ -88,7 +88,10 @@ export interface HomeAgentLinkProps {
    * out, `store` keeps every choice, as before.
    */
   connection?: HomeAgentChoiceConnection | null;
-  /** The person's Whombats with the app's session to each, read again on every `subscribe` change. */
+  /**
+   * The person's Whombats with the app's session to each, read again on every `subscribe` change: also those the app is
+   * let in at that are away or a member's (`HaWhombatSource.enrolled`), so they never read as ones to connect.
+   */
   sources: () => readonly HaWhombatSource[];
   subscribe: (listener: () => void) => () => void;
   /** Whether the app knows the person's Whombats yet. */
@@ -208,6 +211,8 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
           s.name,
           s.owner,
           !!s.connecting,
+          !!s.member,
+          s.peer ?? null,
           sessionId(s.session),
           s.session?.state().status ?? null,
         ]),
@@ -310,7 +315,14 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
     }
     for (const source of sources) {
       const session = source.session;
-      if (!session || !source.owner || source.connecting || session.state().status !== 'open') continue;
+      if (
+        !session ||
+        !source.owner ||
+        source.member ||
+        source.connecting ||
+        session.state().status !== 'open'
+      )
+        continue;
       if (checks.get(source.device)?.session === session || asking.current.get(source.device) === session)
         continue;
       asking.current.set(source.device, session);

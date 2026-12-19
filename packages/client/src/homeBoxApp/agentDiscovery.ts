@@ -8,8 +8,9 @@
  *   lets nobody use a Whombat's Chat: it only names a Whombat the person may connect;
  * - the signed passkey list: the boxes the person's passkey opens, with control's word on which are homes.
  *
- * Nothing here opens a session. A Whombat the app holds no session with is `closed`: the person connects it on purpose
- * (`homeAgentConnectScope`), and only that one. A member's Whombat is never read. A Whombat only counts as `ready`
+ * Nothing here opens a session. A Whombat the app isn't let in at is `closed`: the person connects it on purpose
+ * (`homeAgentConnectScope`), and only that one. One it is let in at is never `closed`, also while away (`unreachable`)
+ * or a member's (`not_owner`). A member's Whombat is never read. A Whombat only counts as `ready`
  * once its own session said the person owns it and has a private Chat with an assistant there.
  *
  * Pure apart from `checkHomeAgent`, which reads the Whombat over the session the app already holds.
@@ -35,9 +36,9 @@ import { type HomeDestination, homePrivateChat } from './homeQuestion';
  * - `ready`: the person owns it and it has a private Chat with an assistant; it can be picked.
  * - `checking`: the app holds an open session and is reading it.
  * - `connecting`: the app is opening its session with it.
- * - `closed`: the account or the passkey list names it, but this app holds no session with it: connect it on purpose.
- * - `unreachable`: the app's session with it isn't open (offline, closed, reconnecting).
- * - `not_owner`: the person is a member there: it is never asked.
+ * - `closed`: the account or the passkey list names it, but this app isn't let in there: connect it on purpose.
+ * - `unreachable`: the app is let in there, but its session with it isn't open (offline, closed, reconnecting).
+ * - `not_owner`: the person is a member there (its session or the app's last word says so): it is never asked.
  * - `unsupported`: the person owns it, but it has no private Chat with an assistant for Home (an older Whombat).
  */
 export type HomeAgentAvailability =
@@ -124,7 +125,7 @@ export async function checkHomeAgent(source: HaWhombatSource): Promise<HomeAgent
   const session = source.session;
   const before = sessionIds(session);
   if (!session || !before) return { kind: 'unreachable' };
-  if (!source.owner) return { kind: 'not_owner' };
+  if (!source.owner || source.member) return { kind: 'not_owner' };
   let chat: Awaited<ReturnType<typeof homePrivateChat>>['chat'];
   try {
     chat = (await homePrivateChat(session)).chat;
@@ -155,7 +156,10 @@ export interface HomeAgentCheckFor {
 }
 
 export interface HomeAgentSeen {
-  /** The app's Whombats with its session to each (the hub's `assistantSources`). */
+  /**
+   * The app's Whombats with its session to each (the hub's `assistantSources`): those it may ask, and those it is let in
+   * at, away or a member's, each with its PeerId where known.
+   */
   sources: readonly HaWhombatSource[];
   /** Whether the app knows the person's Whombats yet; false while it is still starting. */
   known?: boolean;
@@ -187,6 +191,8 @@ function sourceAvailability(
   source: HaWhombatSource,
   check: HomeAgentCheckFor | undefined,
 ): HomeAgentAvailability {
+  // The app's word that the person is a member there stands whatever its session does now.
+  if (source.member) return 'not_owner';
   if (source.connecting) return 'connecting';
   const open = source.session?.state().status === 'open';
   if (!open) return 'unreachable';
@@ -195,7 +201,22 @@ function sourceAvailability(
   return check.check.kind;
 }
 
-/** Puts together what the app knows into one list, the app's own sessions first. Opens nothing, reads nothing. */
+/** Which of two of the app's entries for the same Whombat (one PeerId) tells most: the first wins a tie. */
+const SOURCE_RANK: Record<HomeAgentAvailability, number> = {
+  ready: 0,
+  checking: 1,
+  connecting: 2,
+  unsupported: 3,
+  not_owner: 4,
+  unreachable: 5,
+  closed: 6,
+};
+
+/**
+ * Puts together what the app knows into one list, the app's own sessions first. Opens nothing, reads nothing. A
+ * Whombat the app is let in at stays the app's own (`unreachable` while away, `not_owner` for a member's), never also
+ * `closed` because the account's or the passkey's list names it by another device id or by its PeerId.
+ */
 export function homeAgentDiscovery(seen: HomeAgentSeen): HomeAgentDiscovery {
   const homes = new Set([...(seen.homes ?? []), ...(seen.passkey?.homeBoxes ?? [])]);
   const listed = Array.isArray(seen.directory) ? seen.directory : [];
@@ -209,18 +230,23 @@ export function homeAgentDiscovery(seen: HomeAgentSeen): HomeAgentDiscovery {
   const candidates: HomeAgentCandidate[] = [];
   const peers = new Set<string>();
   const devices = new Set<string>();
+  // The app's own entry for each PeerId, where it has one: a second entry for the same Whombat replaces it only when it
+  // tells more.
+  const byPeer = new Map<string, number>();
   for (const source of seen.sources) {
     if (devices.has(source.device)) continue;
     devices.add(source.device);
     const listed = byDevice.get(source.device);
     const open = sessionIds(source.session);
-    const appliance = open?.appliance ?? listed?.contentPeerId ?? null;
-    if (appliance && homes.has(appliance)) continue;
-    if (appliance) peers.add(appliance);
+    // The open session's own word first, then the PeerId the app pinned, then the account's list.
+    const appliance = open?.appliance ?? source.peer ?? listed?.contentPeerId ?? null;
+    const named = [appliance, source.peer, listed?.contentPeerId].filter((p): p is string => !!p);
+    if (named.some((p) => homes.has(p))) continue;
+    for (const p of named) peers.add(p);
     const check = seen.checks?.get(source.device);
     const availability = sourceAvailability(source, check);
     const ready = availability === 'ready' && check?.check.kind === 'ready' ? check.check : null;
-    candidates.push({
+    const candidate: HomeAgentCandidate = {
       id: source.device,
       device: source.device,
       appliance,
@@ -230,7 +256,13 @@ export function homeAgentDiscovery(seen: HomeAgentSeen): HomeAgentDiscovery {
       lastSeenAt: listed?.lastSeenAt ?? null,
       destination: ready?.destination ?? null,
       pin: ready?.pin ?? null,
-    });
+    };
+    const twin = appliance ? byPeer.get(appliance) : undefined;
+    const had = twin === undefined ? undefined : candidates[twin];
+    if (twin === undefined || !had) {
+      if (appliance) byPeer.set(appliance, candidates.length);
+      candidates.push(candidate);
+    } else if (SOURCE_RANK[availability] < SOURCE_RANK[had.availability]) candidates[twin] = candidate;
   }
   for (const a of directory) {
     if (devices.has(a.device) || peers.has(a.contentPeerId)) continue;

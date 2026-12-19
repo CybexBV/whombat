@@ -3,14 +3,25 @@
  * Link address, independent of any Whombat appliance. The move from Home Assistant waits while a Whombat of the
  * person's may answer in a moment.
  */
-import { memoryOwnHomeBoxStore, type OwnHomeBox } from '@whombat/client/home-box-app';
+import { renderHook } from '@testing-library/react';
+import { type HaWhombatSource, mayAskWhombat } from '@whombat/client/home-box/v2';
+import {
+  homeAgentConnectScopeFor,
+  homeAgentDiscovery,
+  memoryOwnHomeBoxStore,
+  type OwnHomeBox,
+} from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX, FAKE_HOME_OWN_HOST } from '@whombat/client/home-box-app/fake';
-import type { ConnectionState, RelaySocket } from '@whombat/client/session';
+import type { ApplianceSession, ConnectionState, RelaySocket } from '@whombat/client/session';
 import { openRelayMemory } from '@whombat/client/session';
 import { DEFAULT_OPEN_RELAY_URL } from '@whombat/protocol/relay';
+import type { PersonalPasskeyList } from '@whombat/protocol/session';
 import type { WebSocketLike } from '@whombat/secure-channel';
 import { describe, expect, it, vi } from 'vitest';
-import { createHomeBoxHub, haWhombatConnecting } from './hub';
+import type { HomeBoxHere } from './context';
+import { useMoveWhombatsHeld } from './homeMigrateLook';
+import { createHomeBoxHub, type HomeBoxHub, haWhombatConnecting } from './hub';
+import { createLazyHomeBoxHub } from './lazyHub';
 
 /** A WebSocket that never opens: it records where it was asked to go and fails at once. */
 function refusingSockets() {
@@ -179,5 +190,121 @@ describe('the person’s Whombats for the move', () => {
     expect(hub.haLooking()).toBe(true);
     // A page without the person's Whombats has nothing to wait for.
     expect(browserHub([]).hub.haLooking()).toBe(false);
+  });
+});
+
+describe('the person’s Whombats for their assistant', () => {
+  const peer = (word: string) => `12D3KooW${word.repeat(11)}`;
+  const OFFICE = peer('Desk');
+  const CLUB = peer('Club');
+  const GONE = peer('Gone');
+  const NEW = peer('Newb');
+  const closed = { state: () => ({ status: 'closed' }) as ConnectionState } as unknown as ApplianceSession;
+  /** As the app hands them over at first load, before any session opened. */
+  const firstLoad = (): HaWhombatSource[] => [
+    // Enrolled here and away: whose it is isn't known yet.
+    {
+      device: 'dev_office',
+      name: 'Office',
+      owner: false,
+      session: closed,
+      connecting: false,
+      peer: OFFICE,
+      enrolled: true,
+    },
+    // Enrolled here as a member, its session not open now.
+    {
+      device: 'dev_club',
+      name: 'Club',
+      owner: false,
+      session: null,
+      peer: CLUB,
+      member: true,
+      enrolled: true,
+    },
+    // This browser was let go there: one to connect again.
+    { device: 'dev_gone', name: 'Gone', owner: false, session: null, peer: GONE, enrolled: false },
+    // Still opening, maybe the person's own.
+    {
+      device: 'dev_new',
+      name: 'New',
+      owner: false,
+      session: null,
+      connecting: true,
+      peer: NEW,
+      enrolled: true,
+    },
+  ];
+  const hubs = (whombats: () => readonly HaWhombatSource[]): [string, HomeBoxHub][] => [
+    [
+      'real',
+      createHomeBoxHub({
+        identity: { get: async () => ({}) as never },
+        open: () => {},
+        openWhombat: () => {},
+        appVersion: '3.300.0',
+        deviceName: () => 'Firefox on a Mac',
+        whombats,
+        whombatsKnown: () => true,
+      }),
+    ],
+    [
+      'lazy',
+      createLazyHomeBoxHub({ open: () => {}, openWhombat: () => {}, whombats, whombatsKnown: () => true }),
+    ],
+  ];
+  const directory = [
+    { device: 'dev_office', contentPeerId: OFFICE },
+    { device: 'dev_club_2', contentPeerId: CLUB },
+    { device: 'dev_gone', contentPeerId: GONE },
+  ].map((a) => ({
+    ...a,
+    orgId: 'org_1',
+    name: null,
+    state: 'claimed' as const,
+    lastSeenAt: null,
+    revocationsPending: 0,
+  }));
+  const passkey = {
+    record: { appliances: [OFFICE, CLUB, GONE], credentialId: 'cred', revision: 1 },
+    places: [],
+  } as unknown as PersonalPasskeyList;
+
+  it('hands discovery those this browser is let in at, away or a member’s, so neither reads as one to connect', () => {
+    for (const [kind, hub] of hubs(firstLoad)) {
+      const sources = hub.assistantSources?.() ?? [];
+      expect([kind, sources.map((w) => w.device)]).toEqual([kind, ['dev_office', 'dev_club', 'dev_new']]);
+      const found = homeAgentDiscovery({ sources, directory, passkey });
+      expect([kind, found.candidates.map((c) => [c.id, c.availability])]).toEqual([
+        kind,
+        [
+          ['dev_office', 'unreachable'],
+          ['dev_club', 'not_owner'],
+          ['dev_new', 'connecting'],
+          ['dev_gone', 'closed'],
+        ],
+      ]);
+      // Only the one this browser was let go at may be connected again.
+      const connectable = found.candidates.filter((c) => homeAgentConnectScopeFor(c, { passkey, directory }));
+      expect(connectable.map((c) => c.id)).toEqual(['dev_gone']);
+      // None is asked: a question goes only to one the person owns or may own, and the move asks only an open owner’s.
+      expect(sources.filter(mayAskWhombat).map((w) => w.device)).toEqual(['dev_new']);
+      expect(hub.haWhombats()).toEqual([]);
+    }
+  });
+
+  it('offers the move no look through Whombats that are only away or a member’s', () => {
+    const awayOnly = () => firstLoad().filter((w) => w.device !== 'dev_new');
+    for (const [kind, hub] of hubs(awayOnly)) {
+      expect([kind, hub.assistantSources?.().length]).toEqual([kind, 2]);
+      const held = renderHook(() => useMoveWhombatsHeld({ hub } as HomeBoxHere));
+      expect([kind, held.result.current]).toEqual([kind, false]);
+      held.unmount();
+    }
+    for (const [kind, hub] of hubs(firstLoad)) {
+      const held = renderHook(() => useMoveWhombatsHeld({ hub } as HomeBoxHere));
+      expect([kind, held.result.current]).toEqual([kind, true]);
+      held.unmount();
+    }
   });
 });

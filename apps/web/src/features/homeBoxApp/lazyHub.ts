@@ -7,7 +7,7 @@
  * is present, added in storage, looked up in the switcher, or opened, the real hub loads on
  * demand and transparently replaces the proxy backing.
  */
-import type { HomeBoxEntry, HomeBoxReach } from '@whombat/client/home-box/v2';
+import type { HaWhombatSource, HomeBoxEntry, HomeBoxReach } from '@whombat/client/home-box/v2';
 import type { HomeSeen } from '@whombat/client/home-box-app';
 import type { ApplianceSession } from '@whombat/client/session';
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
@@ -47,6 +47,16 @@ export function haWhombatConnecting(
   const here = session?.state().status ?? null;
   if (here === 'idle' || here === 'connecting' || summary.status === 'connecting') return true;
   return summary.status === 'open' && (here !== 'open' || summary.viewerRole === null);
+}
+
+/**
+ * Pure mirror of `assistantDiscoverable` (from `@whombat/client/home-box/v2`) without importing Home modules: one a
+ * question may ask, or one this app is let in at (away, or a member's).
+ */
+function assistantDiscoverable(
+  w: Pick<HaWhombatSource, 'owner' | 'connecting' | 'member' | 'enrolled'>,
+): boolean {
+  return (!w.member && (w.owner || w.connecting === true)) || w.enrolled === true;
 }
 
 /** Display name of a Home box entry (mirrors `homeBoxName` without importing Home modules). */
@@ -235,7 +245,7 @@ export function createLazyHomeBoxHub(options: LazyHomeBoxHubOptions): LazyHomeBo
     },
     assistantSources() {
       if (real) return real.assistantSources?.() ?? EMPTY_HA;
-      return (options.whombats?.() ?? EMPTY_HA).filter((w) => w.owner || w.connecting);
+      return (options.whombats?.() ?? EMPTY_HA).filter(assistantDiscoverable);
     },
     haLooking() {
       return real ? real.haLooking() : false;

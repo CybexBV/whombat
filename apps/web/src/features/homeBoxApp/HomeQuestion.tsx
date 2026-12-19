@@ -9,11 +9,12 @@
  * read the choice again (`askFromHome`, `reviewHomeOffer`).
  */
 import { useNavigate } from '@tanstack/react-router';
+import { type HaWhombatSource, mayAskWhombat } from '@whombat/client/home-box/v2';
 import {
   dismissHomeOffer,
+  type HomeAgentLink,
   type HomeAgentLinkKey,
   type HomeAskStart,
-  type HomeChatSource,
   type HomeOffer,
   type HomeReview,
   type HomeThread,
@@ -187,14 +188,15 @@ function useWho(here: HomeBoxHere): HomeAgentLinkKey | null {
   return last.current?.home === here.box ? last.current : null;
 }
 
-const NO_SOURCES = (): readonly HomeChatSource[] => [];
+const NO_SOURCES = (): readonly HaWhombatSource[] => [];
 const NO_SUBSCRIBE = () => () => {};
 
 /**
  * The person's choice for this home alone, for whether a page offers Ask: no Whombat is read for it. Off, or not known
- * yet, offers none; a chosen assistant that may not help with this page still offers it, and the form says why.
+ * yet, offers none; a chosen assistant that may not help with this page, or is away, still offers it, and the form
+ * says why.
  */
-function useAskOffered(here: HomeBoxHere) {
+function useAskChoice(here: HomeBoxHere): HomeAgentLink | null {
   const { tag } = useWebI18n();
   const who = useWho(here);
   const { link } = useHomeAgentLink({
@@ -205,7 +207,7 @@ function useAskOffered(here: HomeBoxHere) {
     subscribe: NO_SUBSCRIBE,
     locale: tag,
   });
-  return !!link && link.kind !== 'off';
+  return link;
 }
 
 /**
@@ -231,8 +233,10 @@ function useAskAgent(here: HomeBoxHere, chats: ReturnType<typeof useHomeAskChats
   return { resolved, local: store };
 }
 /**
- * The private Chats a question from Home may go to, read while the page shows the entry, and how the thread it started
- * opens: in this page's own Chat on a Whombat's own page, else in that Whombat.
+ * The person's Whombats for a question from Home, read while the page shows the entry, and how the thread it started
+ * opens: in this page's own Chat on a Whombat's own page, else in that Whombat. `sources` are all the app knows for the
+ * choice's discovery (also one away or a member's, so neither reads as one to connect); `askable` are only those a
+ * question may go to.
  */
 export function useHomeAskChats(here: HomeBoxHere) {
   const navigate = useNavigate();
@@ -242,7 +246,7 @@ export function useHomeAskChats(here: HomeBoxHere) {
   // here, never put a Whombat's identity into the Home page's separate query cache.
   const local =
     services?.managed?.page?.kind === 'box' && !services.managed.unified ? services.managed : null;
-  const sources = (): readonly HomeChatSource[] => {
+  const sources = (): readonly HaWhombatSource[] => {
     if (!local || !services) return hub.assistantSources?.() ?? [];
     const me = services.queryClient.getQueryData(services.queries.me.get().queryKey);
     if (me?.memberships[0]?.role !== 'owner' || services.session.state().status !== 'open') return [];
@@ -255,8 +259,19 @@ export function useHomeAskChats(here: HomeBoxHere) {
       },
     ];
   };
+  const askable = () => sources().filter(mayAskWhombat);
   const stamp = () =>
-    JSON.stringify(sources().map((s) => [s.device, s.name, s.owner, s.session?.state().status]));
+    JSON.stringify(
+      sources().map((s) => [
+        s.device,
+        s.name,
+        s.owner,
+        !!s.connecting,
+        !!s.member,
+        s.peer ?? null,
+        s.session?.state().status,
+      ]),
+    );
   useSyncExternalStore(hub.subscribe, stamp, stamp);
   const openThread = (device: string, id: string) => {
     if (local) void navigate({ to: '/chat', search: { thread: id } } as never);
@@ -271,7 +286,7 @@ export function useHomeAskChats(here: HomeBoxHere) {
       offSession();
     };
   };
-  return { sources, subscribe, openThread };
+  return { sources, askable, subscribe, openThread };
 }
 
 function HomeButton({ here, start }: { here: HomeBoxHere; start: HomeAskStart }) {
@@ -282,8 +297,13 @@ function HomeButton({ here, start }: { here: HomeBoxHere; start: HomeAskStart })
   const w = homeQuestionWords(tag);
   const chats = useHomeAskChats(here);
   // Off, or not known yet: no Ask, and no way round it.
-  const offered = useAskOffered(here);
-  if ((!chats.sources().length || !offered) && !open) return null;
+  const choice = useAskChoice(here);
+  const offered = !!choice && choice.kind !== 'off';
+  // A chosen assistant keeps Ask while it is away or another Whombat is a member's: the form says why nothing goes. With
+  // nothing chosen, only a Whombat a question may go to offers Ask (a member's alone doesn't).
+  const known = chats.sources();
+  const usable = choice?.kind === 'chosen' ? known.length > 0 : known.some(mayAskWhombat);
+  if ((!usable || !offered) && !open) return null;
   const name = entry.name ?? entry.fingerprint;
   return (
     <>
@@ -341,7 +361,7 @@ function AskForm({
   const { tag } = useWebI18n();
   const agent = useAskAgent(here, chats);
   return (
-    <Consent {...props} agent={agent} locale={tag} connection={here.connection} sources={chats.sources()} />
+    <Consent {...props} agent={agent} locale={tag} connection={here.connection} sources={chats.askable()} />
   );
 }
 

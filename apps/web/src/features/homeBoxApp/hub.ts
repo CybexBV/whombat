@@ -7,6 +7,7 @@
 
 import {
   answersHaHandOver,
+  assistantDiscoverable,
   type HaWhombatSource,
   type HomeBoxEntry,
   haHandOverWhombats,
@@ -83,7 +84,11 @@ export interface HomeBoxHub {
    * answer it (stable between changes; `subscribe` tells when it changes).
    */
   haWhombats(): readonly HomeMigrateWhombat[];
-  /** Destinations for a question the person chooses to share with their private Chat. */
+  /**
+   * The person's Whombats for their assistant's discovery (`assistantDiscoverable`): those a question may go to
+   * (`mayAskWhombat`), and those this app is let in at that are away or a member's, each with its PeerId, so discovery
+   * shows them as they are instead of offering to connect them again. Only `mayAskWhombat` ones are ever asked.
+   */
   assistantSources?(): readonly HaWhombatSource[];
   /**
    * Whether `haWhombats` may still grow: the app doesn't know the person's Whombats yet, or is still opening its
@@ -351,7 +356,7 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
     open: (box, path) => options.open(box, path),
     openWhombat: (device, path) => options.openWhombat(device, path),
     haWhombats,
-    assistantSources: () => (options.whombats?.() ?? []).filter((w) => w.owner || w.connecting),
+    assistantSources: () => (options.whombats?.() ?? []).filter(assistantDiscoverable),
     haLooking: () =>
       options.whombatsKnown?.() === false || (options.whombats?.() ?? []).some((w) => w.connecting === true),
     holdWhombats: () => options.holdWhombats?.(),
