@@ -3,4 +3,5 @@
 - [Whombat and Home] If Home Assistant may still run an automation, Home keeps its copy off and warns the owner before takeover.
 - [Whombat and Home] When Home’s clock needs checking, rooms and the dashboard show how long a choice has left.
   You can still resume routines from the latest app.
+- [Whombat and Home] The Temporary changes card keeps each button beside its device and marks which actions are rehearsals.
 - [Whombat and Home] When a light can still be controlled but hasn’t reported its state, you can choose Turn on or Turn off.

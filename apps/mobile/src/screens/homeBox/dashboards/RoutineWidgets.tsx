@@ -5,7 +5,8 @@
  * - **Automation activity**: the automations' latest runs, newest first, each with the line the Automations tab says
  *   for it. A run opens a sheet with what it did, read from the automation's own runs.
  * - **Temporary changes**: what Home holds away from its automations now, with Resume and Extend only where Home allows
- *   them for this person. Workflows only rehearse, and the card says so.
+ *   them for this person, each beside the hold it concerns with Home's question about it. Workflows only rehearse: the
+ *   card says so, or each workflow's own row does when live holds are listed with it.
  *
  * Every word and decision comes from `@whombat/client/home-box-app` (`dashRoutines.ts`, `dashRoutinesReact.ts`). Every
  * control a finger touches is at least 44 tall; controls are greyed while control is paused or the box is away.
@@ -27,7 +28,7 @@ import Sprout from 'lucide-react-native/icons/sprout';
 import Sunrise from 'lucide-react-native/icons/sunrise';
 import Sunset from 'lucide-react-native/icons/sunset';
 import Timer from 'lucide-react-native/icons/timer';
-import { type ReactNode, useMemo, useState } from 'react';
+import { Fragment, type ReactNode, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useHomeBoxScope } from '../../../homeBoxApp/here';
 import { useHomeWorkflowsPlace } from '../../../homeBoxApp/workflowsHere';
@@ -153,6 +154,7 @@ function Quiet({
 function Button({
   label,
   accessibilityLabel,
+  hint,
   solid = false,
   busy = false,
   disabled = false,
@@ -161,6 +163,8 @@ function Button({
 }: {
   label: string;
   accessibilityLabel?: string;
+  /** What a screen reader says after the label: that a rehearsed hold's button switches nothing. */
+  hint?: string;
   solid?: boolean;
   busy?: boolean;
   disabled?: boolean;
@@ -172,6 +176,7 @@ function Button({
     <Touchable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityHint={hint}
       accessibilityState={{ busy, disabled }}
       disabled={disabled}
       onPress={onPress}
@@ -401,12 +406,28 @@ function HoldsCard({ title, ctx }: { title: string | null; ctx: DashCtx }) {
   const holds = useDashHolds(place, ctx.o);
   const off = ctx.still;
   const [first, ...rest] = holds.rows;
+  // Live and rehearsed holds listed together: each rehearsed row says so itself, as one note for the card would also
+  // cover the live ones.
+  const mixed = holds.rehearsal && holds.rows.some((row) => !row.rehearsal);
+  // Home's question shows with the hold it asks about, in place of that hold's buttons; its key is `<row>:<choice>`.
+  const asks = (row: DashHoldRow) =>
+    holds.ask !== null && (holds.ask.key === `${row.key}:resume` || holds.ask.key === `${row.key}:extend`);
+  const note = (row: DashHoldRow) =>
+    mixed && row.rehearsal ? (
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
+        <Info size={14} color={theme.colors.ok} strokeWidth={1.8} style={{ marginTop: 2 }} />
+        <Text size={13} lh={1.38} color={theme.colors.mut} style={{ flex: 1 }}>
+          {w.rehearsal}
+        </Text>
+      </View>
+    ) : null;
   const actions = (row: DashHoldRow) => (
     <>
       {row.resume ? (
         <Button
           label={w.resume}
           accessibilityLabel={fillWords(w.resumeOf, { name: row.name })}
+          hint={row.rehearsal ? w.rehearsal : undefined}
           busy={holds.busy === `${row.key}:resume`}
           disabled={off || holds.busy !== null}
           onPress={() => row.resume && holds.press(row, row.resume)}
@@ -417,6 +438,7 @@ function HoldsCard({ title, ctx }: { title: string | null; ctx: DashCtx }) {
         <Button
           label={w.extend}
           accessibilityLabel={fillWords(w.extendOf, { name: row.name })}
+          hint={row.rehearsal ? w.rehearsal : undefined}
           busy={holds.busy === `${row.key}:extend`}
           disabled={off || holds.busy !== null}
           onPress={() => row.extend && holds.press(row, row.extend)}
@@ -425,6 +447,27 @@ function HoldsCard({ title, ctx }: { title: string | null; ctx: DashCtx }) {
       ) : null}
     </>
   );
+  const question = (style?: { marginTop: number; marginBottom: number }) =>
+    holds.ask ? (
+      <View
+        accessibilityLabel={holds.ask.text}
+        testID={`dash-hold-ask-${holds.ask.key}`}
+        style={{
+          marginTop: 12,
+          padding: 12,
+          gap: 10,
+          borderRadius: 10,
+          backgroundColor: theme.colors.sf2,
+          ...style,
+        }}
+      >
+        <Text size={14}>{holds.ask.text}</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <Button label={holds.ask.confirm} solid disabled={off} onPress={() => void holds.confirm()} />
+          <Button label={holds.ask.cancel} onPress={holds.cancel} />
+        </View>
+      </View>
+    ) : null;
   const iconColor = (row: DashHoldRow) => (row.lit ? theme.chart.chart2 : theme.colors.brand);
   let body: ReactNode;
   if (holds.status === 'older') body = <Quiet icon={Info} text={w.unsupported} />;
@@ -444,6 +487,7 @@ function HoldsCard({ title, ctx }: { title: string | null; ctx: DashCtx }) {
             <Text size={13} lh={1.38} color={theme.colors.mut}>
               {first.line}
             </Text>
+            {note(first)}
           </View>
         </View>
         <Text size={29} weight={600} tracking={-0.055} style={{ marginTop: 15 }}>
@@ -454,59 +498,51 @@ function HoldsCard({ title, ctx }: { title: string | null; ctx: DashCtx }) {
             {first.resumes}
           </Text>
         ) : null}
+        {asks(first) ? (
+          question()
+        ) : first.resume || first.extend ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingTop: 14 }}>
+            {actions(first)}
+          </View>
+        ) : null}
         {rest.length ? (
           <View style={{ marginTop: 10, borderTopWidth: 1, borderTopColor: theme.colors.line }}>
             {rest.map((row, i) => {
               const RowIcon = HOLD_ICON[row.glyph];
               return (
-                <View
-                  key={row.key}
-                  testID={`dash-hold-${row.key}`}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 12,
-                    minHeight: 60,
-                    paddingVertical: 12,
-                    borderTopWidth: i === 0 ? 0 : 1,
-                    borderTopColor: theme.colors.line,
-                  }}
-                >
-                  <RowIcon size={21} color={iconColor(row)} strokeWidth={1.8} />
-                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                    <Text size={15} weight={600} numberOfLines={1}>
-                      {row.name}
-                    </Text>
-                    <Text size={13} lh={1.38} color={theme.colors.mut}>
-                      {`${row.line} · ${row.until}`}
-                    </Text>
+                <Fragment key={row.key}>
+                  <View
+                    testID={`dash-hold-${row.key}`}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 12,
+                      minHeight: 60,
+                      paddingVertical: 12,
+                      borderTopWidth: i === 0 ? 0 : 1,
+                      borderTopColor: theme.colors.line,
+                    }}
+                  >
+                    <RowIcon size={21} color={iconColor(row)} strokeWidth={1.8} />
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                      <Text size={15} weight={600} numberOfLines={1}>
+                        {row.name}
+                      </Text>
+                      <Text size={13} lh={1.38} color={theme.colors.mut}>
+                        {`${row.line} · ${row.until}`}
+                      </Text>
+                      {note(row)}
+                    </View>
+                    {!asks(row) && (row.resume || row.extend) ? (
+                      <View style={{ gap: 8 }}>{actions(row)}</View>
+                    ) : null}
                   </View>
-                  {row.resume || row.extend ? <View style={{ gap: 8 }}>{actions(row)}</View> : null}
-                </View>
+                  {asks(row)
+                    ? question({ marginTop: 0, marginBottom: i === rest.length - 1 ? 0 : 12 })
+                    : null}
+                </Fragment>
               );
             })}
-          </View>
-        ) : null}
-        {holds.ask ? (
-          <View
-            accessibilityLabel={holds.ask.text}
-            style={{
-              marginTop: 12,
-              padding: 12,
-              gap: 10,
-              borderRadius: 10,
-              backgroundColor: theme.colors.sf2,
-            }}
-          >
-            <Text size={14}>{holds.ask.text}</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              <Button label={holds.ask.confirm} solid disabled={off} onPress={() => void holds.confirm()} />
-              <Button label={holds.ask.cancel} onPress={holds.cancel} />
-            </View>
-          </View>
-        ) : first.resume || first.extend ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingTop: 14 }}>
-            {actions(first)}
           </View>
         ) : null}
       </>
@@ -535,7 +571,7 @@ function HoldsCard({ title, ctx }: { title: string | null; ctx: DashCtx }) {
           {holds.notice}
         </Text>
       ) : null}
-      {holds.rehearsal ? (
+      {holds.rehearsal && !mixed ? (
         <View
           style={{
             flexDirection: 'row',

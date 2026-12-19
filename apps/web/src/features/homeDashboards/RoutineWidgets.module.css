@@ -162,9 +162,29 @@ button.item:hover .name {
   padding-top: 14px;
 }
 
+.bottom.near {
+  margin-top: 0;
+}
+
 .more {
   margin-top: 10px;
   border-top: 1px solid var(--line);
+}
+
+/* A rehearsed hold listed with live ones says so on its own row. */
+.rehearsed {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.38;
+  color: var(--mut);
+}
+
+.rehearsed > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--ok);
 }
 
 .btn {
@@ -217,6 +237,19 @@ button.item:hover .name {
 
 .ask p {
   margin: 0;
+}
+
+/* Home's question about a hold after the first, under its row. */
+.more > .ask {
+  margin: 0 0 12px;
+}
+
+.more > .ask:last-child {
+  margin-bottom: 4px;
+}
+
+.more > .ask + .item {
+  border-top: 1px solid var(--line);
 }
 
 .steps {

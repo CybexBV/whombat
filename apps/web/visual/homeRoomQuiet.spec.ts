@@ -17,7 +17,7 @@
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Locator, Page, TestInfo } from '@playwright/test';
-import { homeRoomWords } from '@whombat/client/home-box-app';
+import { dashRoutinesWords, homeRoomWords } from '@whombat/client/home-box-app';
 import { expect, settle, THEMES, type Theme, test } from './support/harness';
 
 const SHOTS = process.env.HOME_QUIET_SHOTS ? resolve(process.env.HOME_QUIET_SHOTS) : null;
@@ -35,6 +35,7 @@ const OTHER_END = '22:21';
 const PROPOSED_END = '22:31';
 
 const w = homeRoomWords('en');
+const REHEARSAL = dashRoutinesWords('en').holds.rehearsal;
 const named = (action: string) => `${action} · Reading lamp`;
 
 async function openRoom(page: Page, theme: Theme, width: number) {
@@ -77,6 +78,13 @@ const smallTargets = (scope: Locator, least: number) =>
         .map((el) => el.getAttribute('aria-label') || (el.textContent ?? '').trim()),
     least,
   );
+
+/** Whether `upper` ends above where `lower` starts. */
+async function above(upper: Locator, lower: Locator) {
+  const a = await upper.boundingBox();
+  const b = await lower.boundingBox();
+  return !!a && !!b && a.y + a.height <= b.y + 0.5;
+}
 
 /** What on the room-first page (not the room's other rows) reaches past the screen's right side. */
 const wide = (page: Page) =>
@@ -195,13 +203,30 @@ for (const theme of THEMES) {
     await expect(card.locator('[data-dash-hold-extend]')).toHaveCount(0);
     const resume = card.getByRole('button', { name: 'Resume Reading lamp now' });
     await expect(resume).toBeEnabled();
+    // The lamp is live and the Garage's charging hold only rehearses: only the Garage's row says so, the card as a
+    // whole doesn't, and the lamp's Resume stays with the lamp, above the Garage.
+    const garage = card.locator('[data-dash-hold^="charging:"]');
+    await expect(garage).toContainText('Garage');
+    await expect(garage).toContainText(REHEARSAL);
+    await expect(lamp).not.toContainText(REHEARSAL);
+    expect((await card.textContent())?.split(REHEARSAL).length).toBe(2);
     await card.scrollIntoViewIfNeeded();
     await settle(page);
+    expect(await above(lamp, resume)).toBe(true);
+    expect(await above(resume, garage)).toBe(true);
     expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await shot(page, testInfo, `quiet-dashboard-clock-390-${theme}`);
     await resume.click();
     await expect(card).toContainText('Home hands Reading lamp back to its automations now.');
+    // Home's question is asked once, about the lamp, under the lamp and above the Garage.
+    const question = card.locator('[data-dash-hold-ask]');
+    await expect(question).toHaveCount(1);
+    await expect(question).toHaveAttribute('data-dash-hold-ask', `target:${LAMP}:resume`);
+    await expect(card.getByRole('button', { name: 'Confirm' })).toHaveCount(1);
     await card.scrollIntoViewIfNeeded();
+    await settle(page);
+    expect(await above(lamp, question)).toBe(true);
+    expect(await above(question, garage)).toBe(true);
     await shot(page, testInfo, `quiet-dashboard-resume-390-${theme}`);
     await card.getByRole('button', { name: 'Cancel' }).click();
     await expect(lamp).toBeVisible();
@@ -209,5 +234,9 @@ for (const theme of THEMES) {
     await card.getByRole('button', { name: 'Confirm' }).click();
     await expect(lamp).toHaveCount(0);
     await expect(card).toContainText('Automatic control resumed');
+    // Only the rehearsed hold is left: the card's own note says so again, once.
+    await expect(garage).not.toContainText(REHEARSAL);
+    await expect(card).toContainText(REHEARSAL);
+    expect((await card.textContent())?.split(REHEARSAL).length).toBe(2);
   });
 }
