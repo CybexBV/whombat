@@ -24,7 +24,7 @@
   "apps/server/src/things/kinds/storage/truenas.ts": 1596,
   "apps/server/src/trackers/fixes.ts": 2604,
   "apps/web/src/features/settings/ManagedTabs.tsx": 1690,
-  "apps/web/src/managed/ManagedRoot.tsx": 1820,
+  "apps/web/src/managed/ManagedRoot.tsx": 1834,
   "apps/widget/src/frame/app.ts": 1788,
   "contracts/conformance/src/gen-vectors.ts": 2935,
   "contracts/conformance/src/schema-cases.ts": 5011,
