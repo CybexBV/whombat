@@ -2,7 +2,9 @@
  * The dashboard's Automation activity and Temporary changes in React, for the web and the phone (`dashRoutines.ts`):
  * one automation run's details, every hold Home and the workflows report, and Resume and Extend. Every change is
  * reviewed by Home first where Home reviews it, sent once, and read again after; a refusal or a lost answer says so and
- * is never repeated by itself.
+ * is never repeated by itself. Resume and Extend are checked against the newest read at Home's clock before they are
+ * asked and again before a confirmed review is sent, and only Home's review of exactly what was pressed is shown or
+ * sent: anything else reads again and says it changed meanwhile.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -10,8 +12,9 @@ import {
   type HomeApiVersion,
   type HomeRole,
   type HomeRoute,
-  type TargetChoiceResult,
-  type TargetReview,
+  TargetChoiceResult,
+  type TargetRequest,
+  TargetReview,
   TargetsPage,
   type WorkflowKind,
   type WorkflowsSummary,
@@ -26,19 +29,21 @@ import { type HomeAppApi, homeAppError } from './api';
 import {
   type DashHoldChoice,
   type DashHoldRow,
+  type DashReviewed,
   type DashTargetChoice,
   type DashTargetPages,
   dashHoldsOrder,
   dashHomeNow,
+  dashReviewAnswer,
+  dashReviewText,
   dashRunDetailView,
+  dashTargetChoiceFits,
   dashTargetHolds,
   dashWorkflowHolds,
 } from './dashRoutines';
 import { homeAppQueryKey } from './reactBase';
 import { roomRefusalText } from './roomPilot';
 import { useHomeRule, useHomeRuleRuns } from './rulesReact';
-import { fillWords } from './words';
-import { homeWorkflowWhen } from './workflows';
 import {
   homeWorkflowControlInput,
   homeWorkflowControlRefusalText,
@@ -164,6 +169,11 @@ export function useDashHolds(place: DashRoutinesPlace | null, o: HomeViewOptions
   const tick = useTick(30_000);
 
   const targets = useDashTargets(app, minor, enabled && !!place?.connected);
+  // The newest read, for checks made after an answer arrives rather than at the render that started them.
+  const latest = useRef<DashTargetPages | undefined>(targets.data);
+  latest.current = enabled && place?.connected ? targets.data : undefined;
+  const here = useRef(place);
+  here.current = place;
   const opts = {
     version: place?.version ?? null,
     role: place?.role ?? null,
@@ -244,27 +254,47 @@ export function useDashHolds(place: DashRoutinesPlace | null, o: HomeViewOptions
   const [asking, setAsking] = useState<{
     key: string;
     kind: 'resume' | 'extend';
-    review: Extract<TargetReview, { status: 'review' }>;
+    review: DashReviewed;
+    still: () => boolean;
     text: string;
   } | null>(null);
   // A review already chosen answers again with the same outcome instead of being sent twice.
-  const chosen = useRef(new Map<string, Promise<string>>());
+  const chosen = useRef(new WeakMap<DashReviewed, Promise<string>>());
 
   const readTargets = useCallback(() => qc.invalidateQueries({ queryKey: TARGETS_KEY }), [qc]);
 
+  /** Whether a Resume or Extend still fits the newest read at Home's clock; checked before asking and before sending. */
+  const fits = useCallback(
+    (request: Omit<TargetRequest, 'request'>) =>
+      minor !== null && !!latest.current && dashTargetChoiceFits(minor, latest.current, Date.now(), request),
+    [minor],
+  );
+
+  /** Whether a review has expired at Home's clock; without a read there is no Home time to judge it by. */
+  const expired = useCallback((review: DashReviewed) => {
+    const read = latest.current;
+    return !read || Date.parse(review.expires) <= dashHomeNow(read, Date.now());
+  }, []);
+
   const choose = useCallback(
-    (review: Extract<TargetReview, { status: 'review' }>, kind: 'resume' | 'extend'): Promise<string> => {
-      const sent = chosen.current.get(review.review);
+    (review: DashReviewed, kind: 'resume' | 'extend'): Promise<string> => {
+      const sent = chosen.current.get(review);
       if (sent) return sent;
       const outcome = (async () => {
         if (!app) return w.notice.failed;
         try {
-          const answer = (await app.call('targets.choose', {
-            review: review.review,
-            request: review.request.request,
-            confirmed: true,
-          })) as TargetChoiceResult;
-          if (answer.status === 'refused') return roomRefusalText(answer.problem, o.locale);
+          const parsed = TargetChoiceResult.safeParse(
+            await app.call('targets.choose', {
+              review: review.review,
+              request: review.request.request,
+              confirmed: true,
+            }),
+          );
+          const answer = parsed.success ? parsed.data : null;
+          if (answer?.status === 'refused') return roomRefusalText(answer.problem, o.locale);
+          // Not Home's acceptance of this very choice: what Home did isn't known, so the card reads again and says so.
+          if (!answer || answer.request !== review.request.request || answer.target !== review.request.target)
+            return w.notice.lost;
           return kind === 'resume' ? w.notice.resumed : w.notice.extended;
         } catch (e) {
           const error = homeAppError(e);
@@ -275,7 +305,7 @@ export function useDashHolds(place: DashRoutinesPlace | null, o: HomeViewOptions
           await readTargets().catch(() => {});
         }
       })();
-      chosen.current.set(review.review, outcome);
+      chosen.current.set(review, outcome);
       return outcome;
     },
     [app, o.locale, readTargets, w],
@@ -289,42 +319,59 @@ export function useDashHolds(place: DashRoutinesPlace | null, o: HomeViewOptions
       setNotice(null);
       setAsking(null);
       try {
-        let answer: TargetReview;
+        // A choice offered on an older read (another revision, an expired read, Home's clock no longer set) asks nothing.
+        if (!fits(choice.request)) {
+          await readTargets().catch(() => {});
+          setNotice(w.notice.stale);
+          return;
+        }
+        const session = app.reviewSession?.();
+        if (app.reviewSession && !session) {
+          setNotice(w.notice.stale);
+          return;
+        }
+        const { box, session: person } = here.current ?? {};
+        const still = () =>
+          here.current?.connected === true &&
+          here.current.box === box &&
+          here.current.session === person &&
+          (session ? session() : here.current.app === app);
+        const asked: TargetRequest = { ...choice.request, request: newControlRequest() };
+        let answer: unknown;
         try {
-          answer = (await app.call('targets.review', {
-            ...choice.request,
-            request: newControlRequest(),
-          })) as TargetReview;
+          answer = await app.call('targets.review', asked);
         } catch (e) {
           await readTargets().catch(() => {});
           const error = homeAppError(e);
           setNotice(!error || error.code === 'unreachable' ? w.notice.lost : w.notice.failed);
           return;
         }
-        if (answer.status === 'refused') {
+        const refused = TargetReview.safeParse(answer);
+        if (refused.success && refused.data.status === 'refused') {
           await readTargets().catch(() => {});
-          setNotice(roomRefusalText(answer.problem, o.locale));
+          setNotice(roomRefusalText(refused.data.problem, o.locale));
           return;
         }
-        if (answer.confirm) {
-          // Home wants the person to see its end first: its own end, never the app's guess.
-          const end = answer.proposed && 'at' in answer.proposed ? answer.proposed.at : null;
-          const text =
-            choice.kind === 'resume'
-              ? fillWords(w.review.resume, { name: row.name })
-              : fillWords(w.review.extend, {
-                  name: row.name,
-                  time: end ? homeWorkflowWhen(end, Date.now(), o) : w.untilUnknown,
-                });
-          setAsking({ key, kind: choice.kind, review: answer, text });
+        // Only Home's review of exactly this Resume or Extend, still open at Home's clock, is shown or sent.
+        const review = dashReviewAnswer(asked, answer);
+        const read = latest.current;
+        if (!review || !read || !still() || expired(review) || !fits(review.request)) {
+          await readTargets().catch(() => {});
+          setNotice(w.notice.stale);
           return;
         }
-        setNotice(await choose(answer, choice.kind));
+        if (review.confirm) {
+          // Home wants the person to see its end first: its own end on its own clock, never the app's guess.
+          const text = dashReviewText(choice.kind, row.name, review, read, Date.now(), o);
+          setAsking({ key, kind: choice.kind, review, still, text });
+          return;
+        }
+        setNotice(await choose(review, choice.kind));
       } finally {
         setBusy(null);
       }
     },
-    [app, choose, o, readTargets, w],
+    [app, choose, expired, fits, o, readTargets, w],
   );
 
   const pressWorkflow = useCallback(
@@ -363,10 +410,9 @@ export function useDashHolds(place: DashRoutinesPlace | null, o: HomeViewOptions
   const confirm = useCallback(async () => {
     const a = asking;
     if (!a) return;
-    // An expired review is asked again, never sent.
-    const now = targets.data ? dashHomeNow(targets.data, Date.now()) : Date.now();
     setAsking(null);
-    if (Date.parse(a.review.expires) <= now) {
+    // An expired review, or one whose choice no longer fits the newest read at Home's clock, is asked again, never sent.
+    if (!a.still() || expired(a.review) || !fits(a.review.request)) {
       await readTargets().catch(() => {});
       setNotice(w.notice.stale);
       return;
@@ -377,7 +423,7 @@ export function useDashHolds(place: DashRoutinesPlace | null, o: HomeViewOptions
     } finally {
       setBusy(null);
     }
-  }, [asking, choose, readTargets, targets.data, w]);
+  }, [asking, choose, expired, fits, readTargets, w]);
 
   const ask: DashHoldConfirm | null = asking
     ? { key: asking.key, text: asking.text, confirm: w.review.confirm, cancel: w.review.cancel }

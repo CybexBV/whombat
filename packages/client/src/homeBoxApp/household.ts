@@ -21,6 +21,7 @@ import {
   type RuleDecisions,
   type SourceFreshness,
   type SpecialistPlan,
+  type TargetClock,
   type TargetDecision,
   type TargetIntent,
   type TargetPermissions,
@@ -33,7 +34,13 @@ import type { HomeViewOptions } from '../homeBox/when';
 import { homeClock, homeDayKey } from '../homeBox/when';
 import { HOME_HOUSEHOLD_WORDS } from '../i18n/messages/homeHousehold';
 import { clientTree, type ReadTree } from '../i18n/tree';
-import { ROOM_TARGET_PAGES_MAX, RoomReadError, type RoomTargetsPage } from './roomPilot';
+import {
+  homeRoomWords,
+  ROOM_TARGET_PAGES_MAX,
+  RoomReadError,
+  type RoomTargetsPage,
+  roomEndLine,
+} from './roomPilot';
 
 export type HouseholdWords = ReadTree<typeof HOME_HOUSEHOLD_WORDS.tree>;
 
@@ -104,6 +111,11 @@ export function houseTargetList(house: HouseTargets | null): LogicalTarget[] {
   return house ? house.pages.flatMap((p) => p.page.targets) : [];
 }
 
+/** Whether Home's calendar clock is set (from 2.46; an older box doesn't say, and its times are shown as they are). */
+function houseClock(house: HouseTargets | null): TargetClock {
+  return house?.pages.some(({ page }) => page.clock === 'untrusted') ? 'untrusted' : 'trusted';
+}
+
 /** Home's clock now: each page's own time plus what passed since it arrived, never the phone's clock itself. */
 export function houseHomeNow(house: HouseTargets | null, localNow: number): number {
   if (!house?.pages.length) return localNow;
@@ -118,9 +130,9 @@ export function housePermissions(house: HouseTargets | null): TargetPermissions 
   return house?.pages[0]?.page.permissions ?? null;
 }
 
-/** Earliest valid snapshot time (`at`) across the house read's pages; null before the first read. */
+/** Earliest valid snapshot time (`at`) across the house read's pages; null when the time is unknown. */
 export function houseSnapshotAt(house: HouseTargets | null): number | null {
-  if (!house?.pages.length) return null;
+  if (!house?.pages.length || houseClock(house) === 'untrusted') return null;
   let earliest = Number.POSITIVE_INFINITY;
   for (const { page } of house.pages) {
     const at = Date.parse(page.at);
@@ -250,6 +262,8 @@ interface Ctx {
   w: HouseholdWords;
   o: HomeViewOptions;
   now: number;
+  /** While `untrusted`, an end reads as the time left on Home's clock and nothing that happened has a time of day. */
+  clock: TargetClock;
   targets: readonly LogicalTarget[];
   byId: ReadonlyMap<string, LogicalTarget>;
   rooms: ReadonlyMap<string, string>;
@@ -262,6 +276,7 @@ function ctxOf(input: HouseholdInput): Ctx {
     w: homeHouseholdWords(input.o.locale),
     o: input.o,
     now: houseHomeNow(input.house, input.localNow),
+    clock: houseClock(input.house),
     targets,
     byId: new Map(targets.map((t) => [t.target, t])),
     rooms: input.rooms,
@@ -584,6 +599,9 @@ function roomRows(c: Ctx): HouseholdRow[] {
   return rows;
 }
 
+/**
+ * While Home's clock isn't set, show time left or an unknown end. Only a trusted end can expire a pause here.
+ */
 function holdRows(c: Ctx): HouseholdRow[] {
   const rows: { at: number; row: HouseholdRow }[] = [];
   for (const t of c.targets) {
@@ -592,15 +610,25 @@ function holdRows(c: Ctx): HouseholdRow[] {
     const end = hold.end;
     if ('at' in end) {
       const at = Date.parse(end.at);
-      if (!Number.isFinite(at) || at <= c.now) continue;
+      if (!Number.isFinite(at)) continue;
+      const untrusted = c.clock === 'untrusted';
+      if (!untrusted && at <= c.now) continue;
+      const room = homeRoomWords(c.o.locale);
       rows.push({
-        at,
+        at: untrusted && at <= c.now ? Number.POSITIVE_INFINITY : at,
         row: {
           id: `hold:${t.target}`,
           glyph: 'clock',
           tone: null,
           title: t.name,
-          detail: fill(c.w.home.resumes, { time: whenText(c, end.at) }),
+          detail: untrusted
+            ? roomEndLine(
+                { w: room, o: c.o, now: c.now, clock: c.clock },
+                end.at,
+                c.w.home.resumes,
+                room.end.resumeIn,
+              )
+            : fill(c.w.home.resumes, { time: whenText(c, end.at) }),
           to: t.room ? { kind: 'room', room: t.room } : null,
         },
       });
@@ -710,11 +738,12 @@ function lastReplyRow(c: Ctx): HouseholdRow | null {
   if (f.status === 'confirmed') {
     const value = readingText(f.reading, c);
     const seconds = Math.round((Date.parse(f.at) - Date.parse(d.at)) / 1000);
+    // Without a set clock Home can't say at what time of day the reply came, only that it did.
     detail =
-      seconds === 0
-        ? fill(c.w.home.replyNow, { value })
-        : seconds > 0 && seconds < 120
-          ? fill(c.w.home.replyAfter, { value, seconds })
+      seconds > 0 && seconds < 120
+        ? fill(c.w.home.replyAfter, { value, seconds })
+        : seconds === 0 || c.clock === 'untrusted'
+          ? fill(c.w.home.replyNow, { value })
           : fill(c.w.home.replyAt, { value, time: whenText(c, f.at) });
     tone = 'sage';
   } else if (f.status === 'pending') detail = c.w.home.replyWaiting;
@@ -742,9 +771,11 @@ export function householdHomeView(input: HouseholdInput): HouseholdHomeView {
   const climate = c.targets.filter((t) => t.kind === 'climate').map((t) => climateRow(c, t));
   return {
     stamp:
-      current || snapAt === null
-        ? fill(c.w.stamp.live, { time: clock(c, c.now) })
-        : householdAsOf(snapAt, input.o),
+      c.clock === 'untrusted'
+        ? c.w.problem.untrusted_clock
+        : current || snapAt === null
+          ? fill(c.w.stamp.live, { time: clock(c, c.now) })
+          : householdAsOf(snapAt, input.o),
     current,
     pause: householdPause(input.house),
     attention,

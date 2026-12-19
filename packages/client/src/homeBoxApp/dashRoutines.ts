@@ -8,7 +8,12 @@
  *   from 2.33, which only rehearse). Resume and Extend show only where Home says they are allowed for this person and
  *   the read is current; Home checks again before anything is sent.
  *
- * Nothing here is invented: an older Home box, an empty list and a failed read each say so.
+ * Every time is Home's. Only trusted time can tell us that a timed hold ended. While Home's calendar
+ * clock isn't set (2.46) an end reads as the time left on Home's own clock, or not known once it is past, and Extend,
+ * which Home judges against the calendar, is never offered; Resume still is where Home allows it.
+ *
+ * Nothing here is invented: an older Home box, an empty list, a failed read and a light without a current reading each
+ * say so.
  */
 import {
   HOME_TARGETS_MINOR,
@@ -17,7 +22,9 @@ import {
   type RuleDetail,
   type RuleRow,
   type RuleRun,
+  type TargetClock,
   type TargetRequest,
+  TargetReview,
   type TargetsPage,
   targetRequestFits,
   targetView,
@@ -37,6 +44,7 @@ import {
 } from '../homeBox/rules';
 import { type HomeViewOptions, homeDayKey } from '../homeBox/when';
 import { dashRoutinesWords } from '../i18n/messages/dashRoutines';
+import { sameTargetRequest } from './targetReview';
 import { fillWords } from './words';
 import {
   type HomeWorkflowsAccess,
@@ -242,6 +250,11 @@ export function dashHomeNow(targets: DashTargetPages, localNow: number): number 
   return Number.isFinite(now) ? now : localNow;
 }
 
+/** Whether Home's calendar clock is set (from 2.46; an older box doesn't say, and its times are shown as they are). */
+export function dashClock(targets: DashTargetPages): TargetClock {
+  return targets.pages.some(({ page }) => page.clock === 'untrusted') ? 'untrusted' : 'trusted';
+}
+
 const TARGET_GLYPH: Record<LogicalTarget['kind'], DashHoldGlyph> = {
   light: 'light',
   blind: 'blind',
@@ -253,22 +266,29 @@ const TARGET_GLYPH: Record<LogicalTarget['kind'], DashHoldGlyph> = {
   unknown: 'other',
 };
 
+/** On an untrusted clock only time left is meaningful. An overdue hold has no known end. */
 function endWords(
   end: HoldEnd,
   now: number,
+  clock: TargetClock,
   o: HomeViewOptions,
 ): Pick<DashHoldRow, 'until' | 'resumes' | 'ends'> {
   const w = dashRoutinesWords(o.locale).holds;
+  const unknown = { until: w.untilUnknown, resumes: null, ends: null };
   if ('at' in end) {
     const at = Date.parse(end.at);
-    const left = Math.max(60, Math.round((at - now) / 60_000) * 60);
+    if (!Number.isFinite(at) || at <= now) return unknown;
+    const left = homeWorkflowDuration(Math.max(60, Math.round((at - now) / 60_000) * 60), o);
     return {
-      until: fillWords(w.until, { time: homeWorkflowWhen(end.at, now, o) }),
-      resumes: fillWords(w.resumesIn, { time: homeWorkflowDuration(left, o) }),
+      until:
+        clock === 'untrusted'
+          ? fillWords(w.untilLeft, { time: left })
+          : fillWords(w.until, { time: homeWorkflowWhen(end.at, now, o) }),
+      resumes: fillWords(w.resumesIn, { time: left }),
       ends: at,
     };
   }
-  return { until: end.kind === 'session' ? w.untilSession : w.untilUnknown, resumes: null, ends: null };
+  return { ...unknown, until: end.kind === 'session' ? w.untilSession : w.untilUnknown };
 }
 
 /** Whether every page of the read is still current at Home's clock. */
@@ -279,9 +299,51 @@ function targetsCurrent(minor: number, targets: DashTargetPages, now: number): b
   );
 }
 
+/** Whether a reading is fresh at Home's time `now`; an old or missing one says nothing about the target now. */
+function freshNow(t: LogicalTarget, now: number): boolean {
+  if (t.state.basis === 'unknown' || t.state.freshness.state !== 'fresh') return false;
+  return Date.parse(t.state.freshness.at) <= now && now < Date.parse(t.state.freshness.validUntil);
+}
+
+/**
+ * Whether Resume or Extend may be asked of this target now: the hold allows it, Extend only while Home's clock is set,
+ * and the request fits the current read at Home's clock. A preflight only, with a stand-in id: Home checks the real
+ * one at review and again when it is chosen.
+ */
+function holdChoiceFits(
+  t: LogicalTarget,
+  request: Omit<TargetRequest, 'request'>,
+  now: number,
+  clock: TargetClock,
+): boolean {
+  const hold = t.hold;
+  const kind = request.choice.kind;
+  if (!hold || kind === 'set') return false;
+  if (kind === 'resume' ? !hold.resume : !hold.extend || clock === 'untrusted') return false;
+  return targetRequestFits(t, { ...request, request: newControlRequest() }, now, clock);
+}
+
+/**
+ * Whether Resume or Extend still fits the person's current read, at Home's clock: checked again just before it is
+ * asked and before a confirmed review is sent, so a read that changed meanwhile (a new revision, an expired read, a
+ * clock no longer set) sends nothing.
+ */
+export function dashTargetChoiceFits(
+  minor: number,
+  targets: DashTargetPages,
+  localNow: number,
+  request: Omit<TargetRequest, 'request'>,
+): boolean {
+  if (minor < HOME_TARGETS_MINOR) return false;
+  const now = dashHomeNow(targets, localNow);
+  if (!targetsCurrent(minor, targets, now)) return false;
+  const t = targets.pages.flatMap(({ page }) => page.targets).find((x) => x.target === request.target);
+  return t !== undefined && holdChoiceFits(t, request, now, dashClock(targets));
+}
+
 /**
  * What Home holds of the person's lights and blinds now: each held target with its end, and Resume and Extend only
- * where Home allows them and the request fits the current read. An ended hold isn't listed.
+ * where Home allows them and the request fits the current read. Only a trusted end can expire a hold here.
  */
 export function dashTargetHolds(
   minor: number,
@@ -292,26 +354,27 @@ export function dashTargetHolds(
   if (minor < HOME_TARGETS_MINOR) return [];
   const w = dashRoutinesWords(o.locale).holds;
   const now = dashHomeNow(targets, localNow);
+  const clock = dashClock(targets);
   const current = targetsCurrent(minor, targets, now);
   const rows: DashHoldRow[] = [];
   for (const { page } of targets.pages)
     for (const t of page.targets) {
       const hold = t.hold;
-      if (!hold) continue;
-      if ('at' in hold.end && Date.parse(hold.end.at) <= now) continue;
-      const on = t.state.basis !== 'unknown' && t.state.reading.kind === 'on' ? t.state.reading.on : null;
+      if (!hold || (clock === 'trusted' && 'at' in hold.end && Date.parse(hold.end.at) <= now)) continue;
+      // Only a fresh reading says on or off: a quiet light's last reading is no state now.
+      const on =
+        freshNow(t, now) && t.state.basis !== 'unknown' && t.state.reading.kind === 'on'
+          ? t.state.reading.on
+          : null;
       const state = on === null ? null : on ? w.state.on : w.state.off;
       const choice = (kind: 'resume' | 'extend'): DashTargetChoice | null => {
-        if (!current) return null;
         const request: Omit<TargetRequest, 'request'> = {
           target: t.target,
           revision: t.revision,
           choice:
             kind === 'resume' ? { kind: 'resume' } : { kind: 'extend', seconds: DASH_HOLD_EXTEND_SECONDS },
         };
-        // A preflight only, with a stand-in id: Home checks the real one at review and again when it is chosen.
-        if (!targetRequestFits(t, { ...request, request: newControlRequest() }, now)) return null;
-        return { source: 'target', kind, request };
+        return current && holdChoiceFits(t, request, now, clock) ? { source: 'target', kind, request } : null;
       };
       rows.push({
         key: `target:${t.target}`,
@@ -319,13 +382,54 @@ export function dashTargetHolds(
         glyph: TARGET_GLYPH[t.kind],
         lit: t.kind === 'light' && on === true,
         line: [state, w.origin[hold.origin]].filter(Boolean).join(' · '),
-        ...endWords(hold.end, now, o),
-        resume: hold.resume ? choice('resume') : null,
-        extend: hold.extend ? choice('extend') : null,
+        ...endWords(hold.end, now, clock, o),
+        resume: choice('resume'),
+        extend: choice('extend'),
         rehearsal: false,
       });
     }
   return rows;
+}
+
+/** A review Home answered for Resume or Extend. */
+export type DashReviewed = Extract<TargetReview, { status: 'review' }>;
+
+/**
+ * Home's answer as the review that was asked for, or null: a refusal, an answer that isn't a review, or a review of
+ * anything else (another target, revision, request id or choice, another length, or with a proposal added on the way)
+ * is never shown or sent, so the person only ever confirms the Resume or Extend they pressed. The same rule as a held
+ * control's review (`heldReviewAnswer`), for the two choices a hold offers.
+ */
+export function dashReviewAnswer(asked: TargetRequest, answer: unknown): DashReviewed | null {
+  const parsed = TargetReview.safeParse(answer);
+  if (!parsed.success || parsed.data.status !== 'review') return null;
+  const same =
+    asked.proposal === undefined &&
+    asked.choice.kind !== 'set' &&
+    sameTargetRequest(asked, parsed.data.request);
+  return same ? parsed.data : null;
+}
+
+/**
+ * What the person confirms: Resume, or Extend with Home's own proposed end read on Home's clock (never this device's).
+ * While Home's clock isn't set no end is worded as a time of day.
+ */
+export function dashReviewText(
+  kind: 'resume' | 'extend',
+  name: string,
+  review: DashReviewed,
+  targets: DashTargetPages,
+  localNow: number,
+  o: HomeViewOptions,
+): string {
+  const w = dashRoutinesWords(o.locale).holds;
+  if (kind === 'resume') return fillWords(w.review.resume, { name });
+  const end = review.proposed && 'at' in review.proposed ? review.proposed.at : null;
+  const time =
+    end && dashClock(targets) === 'trusted'
+      ? homeWorkflowWhen(end, dashHomeNow(targets, localNow), o)
+      : w.untilUnknown;
+  return fillWords(w.review.extend, { name, time });
 }
 
 const FAMILY_GLYPH: Record<WorkflowKind, DashHoldGlyph> = {
@@ -387,7 +491,7 @@ export function dashWorkflowHolds(input: {
         glyph: FAMILY_GLYPH[kind],
         lit: false,
         line: `${w.family[kind]} · ${ww.hold.kinds[r.hold]}`,
-        ...endWords(end, now, o),
+        ...endWords(end, now, 'trusted', o),
         resume:
           offer && control
             ? { source: 'workflow', family: kind, revision: page.revision, offer, control }

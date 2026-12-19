@@ -2772,6 +2772,7 @@
   "client:dashRoutines.holds.title": "d8ae4465e1c07075",
   "client:dashRoutines.holds.unsupported": "76547f622356ff5d",
   "client:dashRoutines.holds.until": "75e55e6e4025b898",
+  "client:dashRoutines.holds.untilLeft": "eb67e418ba2bce2e",
   "client:dashRoutines.holds.untilSession": "8ddd0df5a9d69dfa",
   "client:dashRoutines.holds.untilUnknown": "8fbdb3c5c2df96c6",
   "client:deskScreens.add": "673781b6c8675828",
