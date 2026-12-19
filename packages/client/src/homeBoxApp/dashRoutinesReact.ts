@@ -250,7 +250,18 @@ export function useDashHolds(place: DashRoutinesPlace | null, o: HomeViewOptions
 
   const control = useHomeWorkflowControl(app, { box: place?.box ?? '', session: place?.session ?? null });
   const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // A result belongs to the visit that asked for it. Changing person or Home, even away and back,
+  // retires both the notice already shown and any answer that is still on its way.
+  const visit = useMemo(
+    () => ({ box: place?.box, session: place?.session, connected: place?.connected }),
+    [place?.box, place?.session, place?.connected],
+  );
+  const [message, setMessage] = useState<{ visit: typeof visit; text: string } | null>(null);
+  const setNotice = useCallback(
+    (text: string | null) => setMessage(text === null ? null : { visit, text }),
+    [visit],
+  );
+  const notice = message?.visit === visit ? message.text : null;
   const [asking, setAsking] = useState<{
     key: string;
     kind: 'resume' | 'extend';
@@ -371,7 +382,7 @@ export function useDashHolds(place: DashRoutinesPlace | null, o: HomeViewOptions
         setBusy(null);
       }
     },
-    [app, choose, expired, fits, o, readTargets, w],
+    [app, choose, expired, fits, o, readTargets, w, setNotice],
   );
 
   const pressWorkflow = useCallback(
@@ -395,7 +406,7 @@ export function useDashHolds(place: DashRoutinesPlace | null, o: HomeViewOptions
         setBusy(null);
       }
     },
-    [control, o, w],
+    [control, o, w, setNotice],
   );
 
   const press = useCallback(
@@ -423,7 +434,7 @@ export function useDashHolds(place: DashRoutinesPlace | null, o: HomeViewOptions
     } finally {
       setBusy(null);
     }
-  }, [asking, choose, expired, fits, readTargets, w]);
+  }, [asking, choose, expired, fits, readTargets, w, setNotice]);
 
   // A confirmation shows only while it still holds: the same person in the same session, Home's review still open at
   // Home's clock, and its choice fitting the newest read. Anything else is never shown and is dismissed, never sent.
@@ -447,7 +458,7 @@ export function useDashHolds(place: DashRoutinesPlace | null, o: HomeViewOptions
     const wait = Number.isFinite(left) ? Math.min(READ_EVERY_MS, Math.max(0, left) + 1) : READ_EVERY_MS;
     const id = setTimeout(() => setDue((n) => n + 1), wait);
     return () => clearTimeout(id);
-  }, [asking, live, due, readTargets, w]);
+  }, [asking, live, due, readTargets, w, setNotice]);
 
   const ask: DashHoldConfirm | null =
     asking && live
@@ -466,6 +477,6 @@ export function useDashHolds(place: DashRoutinesPlace | null, o: HomeViewOptions
     press,
     confirm,
     cancel: useCallback(() => setAsking(null), []),
-    dismiss: useCallback(() => setNotice(null), []),
+    dismiss: useCallback(() => setNotice(null), [setNotice]),
   };
 }

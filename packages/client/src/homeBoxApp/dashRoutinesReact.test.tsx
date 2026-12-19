@@ -313,6 +313,45 @@ describe('Temporary changes in React: a confirmation only while it still holds',
     expect(h.hook.result.current.notice).toBeNull();
   });
 
+  it('keeps a completed change’s notice with the person who made it', async () => {
+    const h = setup(accept(false), 46);
+    const row = await held(h);
+    await act(async () => h.hook.result.current.press(row, row.resume as never));
+    await waitFor(() => expect(h.hook.result.current.notice).toBe(w.notice.resumed));
+    h.hook.rerender({ ...h.place });
+    expect(h.hook.result.current.notice).toBe(w.notice.resumed);
+    h.hook.rerender({ ...h.place, session: 'q|member|home_network' });
+    expect(h.hook.result.current.notice).toBeNull();
+    h.hook.rerender(h.place);
+    expect(h.hook.result.current.notice).toBeNull();
+  });
+
+  it('never reports a late answer from the previous Home on this one', async () => {
+    let finish!: () => void;
+    const h = setup(accept(false), 46, {
+      choose: (input) =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve({
+              status: 'accepted',
+              request: input.request,
+              target: 'ht_readinglampaaaaa',
+              revision: 8,
+              decision: null,
+              hold: null,
+            });
+        }),
+    });
+    const row = await held(h);
+    await act(async () => h.hook.result.current.press(row, row.resume as never));
+    await waitFor(() => expect(h.chosen()).toHaveLength(1));
+    h.hook.rerender({ ...h.place, box: 'other-box' });
+    await act(async () => finish());
+    await waitFor(() => expect(h.hook.result.current.busy).toBeNull());
+    expect(h.hook.result.current.notice).toBeNull();
+    expect(h.chosen()).toHaveLength(1);
+  });
+
   it('stops asking once the sealed session is replaced, at the next render', async () => {
     const h = setup(accept(true), 46);
     let sameSession = true;
