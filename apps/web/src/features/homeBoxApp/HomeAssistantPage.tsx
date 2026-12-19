@@ -11,8 +11,11 @@
  *
  * Opened with `?setup` right after claiming a home, it is the optional last step: Skip goes to the home and isn't
  * offered again. The owner also sees the assistant the Home box itself can run, for a home with no Whombat.
+ *
+ * Opened from a Whombat Inbox's Ask, it also says where a question starts: Energy and a device's page, or a routine
+ * right here, each through Home's own form.
  */
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { createLink, useNavigate, useSearch } from '@tanstack/react-router';
 import { WhombatLogo } from '@whombat/brand/logo';
 import {
   fillWords,
@@ -21,15 +24,22 @@ import {
   type HomeAgentCandidate,
   type HomeAgentLinkKey,
   type HomeAgentResolved,
+  type HomeAgentRights,
+  type HomeAskStart,
   type HomeChatSource,
+  homeAgentAllows,
   homeAssistantPageWords,
   homeBoxName,
+  homeMayAsk,
+  homeQuestionWords,
 } from '@whombat/client/home-box-app';
 import { type HomeAgentLinkView, useHomeAgentLink } from '@whombat/client/home-box-app/react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { CalendarClock, type LucideIcon, Plug, Zap } from 'lucide-react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useAppServicesOrNull } from '../../app/appServicesContext';
-import { Button } from '../../components/Button';
+import { Button, ButtonLink } from '../../components/Button';
 import { cx } from '../../components/cx';
+import { Icon } from '../../components/Icon';
 import { StatusDot } from '../../components/StatusDot';
 import { ToggleRow } from '../../components/Toggle';
 import { useWebI18n } from '../../i18n/provider';
@@ -47,6 +57,9 @@ import { useHomeFrameAccount } from './frameAccount';
 import { HomeAssistantHost } from './HomeAssistantHost';
 import a from './HomeAssistantPage.module.css';
 import s from './HomePeoplePage.module.css';
+import { HomeAsk } from './HomeQuestion';
+
+const RouterButtonLink = createLink(ButtonLink);
 
 export function HomeAssistantPage() {
   const here = useHomeBoxHere();
@@ -249,6 +262,8 @@ function Assistant({ here }: { here: HomeBoxHere }) {
         </section>
       ) : null}
 
+      {setup ? null : <AskHere here={here} view={view} resolved={resolved} p={p} titleId={titleId} />}
+
       <section
         ref={whombatsRef}
         tabIndex={-1}
@@ -376,6 +391,160 @@ function Assistant({ here }: { here: HomeBoxHere }) {
 }
 
 type PageWords = ReturnType<typeof homeAssistantPageWords>;
+
+/** A routine starts on this page, in Home's own form: the person picks the rooms there and reviews what goes. */
+const ROUTINE: HomeAskStart = { kind: 'rule' };
+
+/**
+ * Where a question about this home starts, for someone who came here to ask. Energy and a device carry their own Ask,
+ * where the person picks the day or the device; a routine starts right here. Each opens Home's own form, which shows
+ * exactly what goes before anything does. The rows show only where that form opens: not while Ask is off or the chosen
+ * Whombat is away, not past what it may do here, and not for someone Home doesn't let ask. The links name the page and
+ * nothing else.
+ */
+function AskHere({
+  here,
+  view,
+  resolved,
+  p,
+  titleId,
+}: {
+  here: HomeBoxHere;
+  view: HomeAgentLinkView;
+  resolved: HomeAgentResolved | null;
+  p: PageWords;
+  titleId: string;
+}) {
+  const { tag } = useWebI18n();
+  const q = useMemo(() => homeQuestionWords(tag), [tag]);
+  const { w, discovery } = view;
+  // Nothing until the session and the choice are known, and nothing where this app has no Ask at all.
+  if (here.state.phase !== 'open' || !resolved || resolved.kind === 'waiting' || !here.hub.assistantSources)
+    return null;
+  let state: 'rows' | 'off' | 'away' | 'none' | 'role';
+  let rights: HomeAgentRights | null = null;
+  if (!homeMayAsk(here.role)) state = 'role';
+  else if (resolved.kind === 'off') state = 'off';
+  else if (resolved.kind === 'manual') {
+    if (discovery.candidates.some((c) => c.availability === 'ready')) state = 'rows';
+    else if (discovery.state === 'looking') return null;
+    else state = 'none';
+  } else if (resolved.kind === 'ready') {
+    state = 'rows';
+    rights = resolved.rights;
+  } else state = 'away';
+  const pin = 'pin' in resolved ? resolved.pin : null;
+  const names = { name: pin?.name ?? '', assistant: pin?.assistantName ?? pin?.name ?? '' };
+  const heading = (
+    <h2 id={`${titleId}-ask`} className={s.label}>
+      {p.ask.title}
+    </h2>
+  );
+  if (state !== 'rows') {
+    const note =
+      state === 'off'
+        ? fillWords(p.ask.off, { manual: w.manual })
+        : state === 'away'
+          ? fillWords(p.ask.away, names)
+          : p.ask[state];
+    return (
+      <section className={s.section} aria-labelledby={`${titleId}-ask`} data-home-assistant-ask={state}>
+        {heading}
+        <p className={s.hint}>{note}</p>
+      </section>
+    );
+  }
+  // What the chosen assistant may help with here; picking a Whombat each time narrows nothing until the form.
+  const allows = (...topics: string[]) => !rights || topics.some((t) => homeAgentAllows(rights, t));
+  const energy = allows('energy');
+  const device = allows('device', 'control');
+  const routine = allows('routine', 'rule');
+  const missing = !energy || !device ? 'read' : routine ? null : 'suggest';
+  const ask = { ask: q.ask };
+  return (
+    <section className={s.section} aria-labelledby={`${titleId}-ask`} data-home-assistant-ask={state}>
+      {heading}
+      {energy || device || routine ? (
+        <>
+          <p className={s.hint}>{p.ask.lead}</p>
+          <div className={s.card} data-home-assistant-ask-rows="">
+            {energy ? (
+              <AskRow icon={Zap} title={q.topics.energy} detail={fillWords(p.ask.energy, ask)} data="energy">
+                <RouterButtonLink
+                  size="sm"
+                  variant="secondary"
+                  to={`${here.base}/energy` as never}
+                  data-home-assistant-ask-open="energy"
+                >
+                  {p.ask.openEnergy}
+                </RouterButtonLink>
+              </AskRow>
+            ) : null}
+            {device ? (
+              <AskRow icon={Plug} title={q.topics.device} detail={fillWords(p.ask.device, ask)} data="device">
+                <RouterButtonLink
+                  size="sm"
+                  variant="secondary"
+                  to={`${here.base}/devices` as never}
+                  data-home-assistant-ask-open="device"
+                >
+                  {p.ask.openDevices}
+                </RouterButtonLink>
+              </AskRow>
+            ) : null}
+            {routine ? (
+              <AskRow
+                icon={CalendarClock}
+                title={q.topics.routine}
+                detail={p.ask.routine}
+                also={p.ask.alarm}
+                data="routine"
+              >
+                <HomeAsk start={ROUTINE} />
+              </AskRow>
+            ) : null}
+          </div>
+        </>
+      ) : null}
+      {missing ? (
+        <p className={a.note} data-home-assistant-ask-limit={missing}>
+          {fillWords(p.ask[missing], { ...names, right: w.rights[missing].title })}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+/** One place a question starts: what it helps with, an example and how, and the way there. */
+function AskRow({
+  icon,
+  title,
+  detail,
+  also,
+  data,
+  children,
+}: {
+  icon: LucideIcon;
+  title: string;
+  detail: string;
+  also?: string;
+  data: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={s.row} data-home-assistant-ask-row={data}>
+      <span className={s.tile} aria-hidden="true">
+        <Icon icon={icon} size={16} />
+      </span>
+      <div className={s.rowMain}>
+        <span className={s.rowTitle}>{title}</span>
+        <span className={s.rowMeta}>{detail}</span>
+        {also ? <span className={s.rowMeta}>{also}</span> : null}
+      </div>
+      <div className={s.rowButtons}>{children}</div>
+    </div>
+  );
+}
 
 /** The choice for this home as it stands now: never another Whombat in its place. */
 function Current({

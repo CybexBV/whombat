@@ -2,8 +2,10 @@ import { treeCatalogs } from '../tree';
 
 /**
  * The words of a home's assistant page around the choice itself (`homeAgentLink.ts` holds those): the optional step
- * after claiming a home, the Settings row that opens the page, signing in or getting a Whombat, the other ways Ask can
- * work, and the phone's hand-off to the website. `{home}` is the home's name, `{site}` the website's host.
+ * after claiming a home, the Settings row that opens the page, signing in or getting a Whombat, where a question starts,
+ * the other ways Ask can work, and the phone's hand-off to the website. `{home}` is the home's name, `{site}` the
+ * website's host, `{ask}` the Ask button's own name, `{manual}` the way to pick a Whombat each time and `{right}` the
+ * name of a right's switch.
  */
 export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
   'homeAgentSetup',
@@ -33,6 +35,24 @@ export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
     get: {
       line: 'No Whombat yet? Add one to your Whombat Link account.',
       button: 'Get a Whombat',
+    },
+    ask: {
+      title: 'Ask about this home',
+      lead: 'Start on the page your question is about. You see exactly what you share before it goes.',
+      energy:
+        'For example, why the car stopped charging last night. Pick the day in Energy, then tap “{ask}”.',
+      device: 'For example, a plug that keeps switching off. Open the device, then tap “{ask}”.',
+      routine:
+        'For example, when everyone leaves, turn off the lights and lower the heating. You review it first, and it saves switched off.',
+      alarm: 'Home’s alarm is a rehearsal only: a routine can’t arm it, and it doesn’t protect your home.',
+      openEnergy: 'Open Energy',
+      openDevices: 'Open Devices',
+      off: 'Ask is off for this home. To ask again, use one of your Whombats or choose “{manual}” below.',
+      away: 'You can ask once {name} is ready again, or pick a Whombat below.',
+      none: 'To ask, connect one of your Whombats below.',
+      role: 'Only admins and the owner can ask about this home.',
+      read: 'Turn on “{right}” above to ask {assistant} about this home.',
+      suggest: 'Turn on “{right}” above to plan routines with {assistant}.',
     },
     ways: {
       manual: 'Choose a Whombat every time you ask.',
@@ -90,6 +110,25 @@ export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
     get: {
       line: 'Nog geen Whombat? Voeg er een toe aan je Whombat Link-account.',
       button: 'Whombat toevoegen',
+    },
+    ask: {
+      title: 'Vragen over dit huis',
+      lead: 'Begin op de pagina waar je vraag over gaat. Voordat er iets gaat, zie je precies wat je deelt.',
+      energy:
+        'Bijvoorbeeld waarom de auto vannacht stopte met laden. Kies de dag bij Energie en tik dan op “{ask}”.',
+      device: 'Bijvoorbeeld een stekker die steeds uitgaat. Open het apparaat en tik dan op “{ask}”.',
+      routine:
+        'Bijvoorbeeld: als iedereen weg is, doe de lampen uit en zet de verwarming lager. Je bekijkt het eerst en het wordt uitgeschakeld opgeslagen.',
+      alarm:
+        'Het alarm van Home is alleen een oefening: een routine kan het niet inschakelen en het beveiligt je huis niet.',
+      openEnergy: 'Naar Energie',
+      openDevices: 'Naar Apparaten',
+      off: 'Vragen staat uit voor dit huis. Wil je weer iets vragen, gebruik dan een van je Whombats of kies hieronder “{manual}”.',
+      away: 'Je kunt iets vragen zodra {name} weer klaar is, of kies hieronder een Whombat.',
+      none: 'Verbind hieronder een van je Whombats om iets te vragen.',
+      role: 'Alleen beheerders en de eigenaar kunnen vragen stellen over dit huis.',
+      read: 'Zet “{right}” hierboven aan om {assistant} iets over dit huis te vragen.',
+      suggest: 'Zet “{right}” hierboven aan om routines te plannen met {assistant}.',
     },
     ways: {
       manual: 'Kies een Whombat elke keer als je iets vraagt.',

@@ -2,7 +2,7 @@ import { createMemoryHistory } from '@tanstack/react-router';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { HaWhombatSource } from '@whombat/client/home-box/v2';
-import { homeAssistantPageWords, homeBoxPath } from '@whombat/client/home-box-app';
+import { homeAssistantPageWords, homeBoxPath, homeQuestionWords } from '@whombat/client/home-box-app';
 import { homeAgentLinkWords } from '@whombat/client/home-box-app/react';
 import type { PersonalSignIn } from '@whombat/client/managed';
 import type { ApplianceSession } from '@whombat/client/session';
@@ -30,6 +30,7 @@ vi.mock('../../managed/passkeyEnv', async (original) => ({
 
 const w = homeAgentLinkWords('en');
 const p = homeAssistantPageWords('en');
+const q = homeQuestionWords('en');
 const OFFICE = `12D3KooW${'Desk'.repeat(11)}`;
 const STUDIO = `12D3KooW${'Stud'.repeat(11)}`;
 
@@ -99,8 +100,8 @@ function whombat(device: string, peer: string, name: string, assistant = 'Dusty'
 }
 
 /** The fixture's Home box, with the person's Whombats as the app's hub would hand them, told when they change. */
-function homeServices(sources: HaWhombatSource[] = []) {
-  const services = fixtureServices({ homeBoxes: 'owner' });
+function homeServices(sources: HaWhombatSource[] = [], person: 'owner' | 'member' = 'owner') {
+  const services = fixtureServices({ homeBoxes: person });
   const hub = services.homeBoxes as ReturnType<typeof fixtureHomeBoxHub>;
   let list = sources;
   const listeners = new Set<() => void>();
@@ -128,6 +129,16 @@ const shown = (selector: string) =>
     return el;
   });
 const told = () => document.querySelector('[data-home-assistant-told]')?.textContent;
+/** Where a question starts: the section's state, its rows, and the right a missing row needs. */
+const ask = () =>
+  document.querySelector('[data-home-assistant-ask]')?.getAttribute('data-home-assistant-ask') ?? null;
+const askRows = () =>
+  [...document.querySelectorAll('[data-home-assistant-ask-row]')].map((r) =>
+    r.getAttribute('data-home-assistant-ask-row'),
+  );
+const askLimit = () =>
+  document.querySelector('[data-home-assistant-ask-limit]')?.getAttribute('data-home-assistant-ask-limit') ??
+  null;
 const now = () =>
   document.querySelector('[data-home-assistant-now]')?.getAttribute('data-home-assistant-now');
 
@@ -189,10 +200,13 @@ describe('a home’s assistant page', () => {
     const { services, hub } = homeServices([]);
     renderApp(page(hub.app.box), services);
     await waitFor(() => expect(now()).toBe('manual'));
+    // No Whombat to ask yet: the way is to connect one, not a page without Ask.
+    await waitFor(() => expect(ask()).toBe('none'));
     const call = hub.app.session.call as (name: string, input: unknown) => Promise<unknown>;
     await call('assistant.choice', { action: 'set', revision: null, choice: { kind: 'off' } });
     await waitFor(() => expect(now()).toBe('off'));
     expect(screen.getByText(w.resolved.off)).toBeTruthy();
+    await waitFor(() => expect(ask()).toBe('off'));
   });
 
   it('shows a chosen Whombat that stopped answering as it is, never another one in its place', async () => {
@@ -207,6 +221,10 @@ describe('a home’s assistant page', () => {
     set([{ ...office.source }, studio.source]);
     await waitFor(() => expect(now()).toBe('unreachable'));
     expect(screen.getByText('Office can’t be reached right now. Try again later.')).toBeTruthy();
+    // Nowhere to start a question while it is away, and no other Whombat's Ask in its place.
+    await waitFor(() => expect(ask()).toBe('away'));
+    expect(askRows()).toEqual([]);
+    expect(document.querySelector('[data-home-ask]')).toBeNull();
     // The other Whombat is offered, but only the person's tap would pick it.
     expect(await screen.findByRole('button', { name: /Use Ollie/ })).toBeTruthy();
     expect(await held(hub)).toMatchObject({ kind: 'chosen', pin: { device: 'dev_office' } });
@@ -226,9 +244,14 @@ describe('a home’s assistant page', () => {
     await heldLike(hub, { kind: 'off' });
     expect(told()).toBe(p.told.off);
     await waitFor(() => expect(now()).toBe('off'));
+    // Off: no way to start a question here, only the way back.
+    await waitFor(() => expect(ask()).toBe('off'));
+    expect(askRows()).toEqual([]);
+    expect(document.querySelector('[data-home-assistant-ask-open], [data-home-ask]')).toBeNull();
     await user.click(ways.getByRole('button', { name: w.manual }));
     await heldLike(hub, { kind: 'unset' });
     await waitFor(() => expect(now()).toBe('manual'));
+    await waitFor(() => expect(askRows()).toEqual(['energy', 'device', 'routine']));
   });
 
   it('is the optional step after claiming: Skip goes to the home and isn’t offered again', async () => {
@@ -238,6 +261,8 @@ describe('a home’s assistant page', () => {
     expect(await screen.findByRole('heading', { level: 1, name: /Add your assistant to/ })).toBeTruthy();
     expect(await screen.findByText(w.state.none)).toBeTruthy();
     await waitFor(() => expect(now()).toBe('manual'));
+    // The step is only about the choice: where questions start waits for the home.
+    expect(ask()).toBeNull();
     await user.click(screen.getByRole('button', { name: w.skip }));
     await heldLike(hub, { kind: 'skipped' });
     await waitFor(() => expect(app.location()).toBe(homeBoxPath(hub.app.box)));
@@ -328,6 +353,62 @@ describe('a home’s assistant page', () => {
     );
     await user.click(await screen.findByRole('button', { name: p.get.button }));
     expect(add).toHaveBeenCalled();
+  });
+
+  it('starts a question where it belongs: Energy and Devices by their plain address, a routine in Home’s form', async () => {
+    const user = userEvent.setup();
+    const office = whombat('dev_office', OFFICE, 'Office');
+    const { services, hub } = homeServices([office.source]);
+    const app = renderApp(page(hub.app.box), services);
+    await waitFor(() => expect(askRows()).toEqual(['energy', 'device', 'routine']));
+    expect(ask()).toBe('rows');
+    // The links name the page and nothing else: no reading, question or choice goes along.
+    const base = homeBoxPath(hub.app.box);
+    const open = (to: string) =>
+      document.querySelector(`[data-home-assistant-ask-open="${to}"]`)?.getAttribute('href');
+    expect(open('energy')).toBe(`${base}/energy`);
+    expect(open('device')).toBe(`${base}/devices`);
+    // A routine starts here, in the same form as Automations: nothing goes before the person shares it.
+    const routine = within(await shown('[data-home-assistant-ask-row="routine"]'));
+    await user.click(routine.getByRole('button', { name: q.newRule }));
+    expect(await shown('[data-home-question]')).toBeTruthy();
+    expect(office.calls).not.toContain('chats.start');
+    await user.click(screen.getByRole('button', { name: q.cancel }));
+    // Energy opens with its own Ask, where the person picks the day.
+    await user.click(await shown('[data-home-assistant-ask-open="energy"]'));
+    await waitFor(() => expect(app.location()).toBe(`${base}/energy`));
+    expect(await shown('[data-home-ask]')).toBeTruthy();
+  });
+
+  it('offers only what the chosen assistant may do here, and says which switch allows more', async () => {
+    const user = userEvent.setup();
+    const office = whombat('dev_office', OFFICE, 'Office');
+    const { services, hub } = homeServices([office.source]);
+    renderApp(page(hub.app.box), services);
+    await user.click(await screen.findByRole('button', { name: /Use Dusty/ }));
+    await waitFor(() => expect(now()).toBe('ready'));
+    await waitFor(() => expect(askRows()).toEqual(['energy', 'device', 'routine']));
+    expect(askLimit()).toBeNull();
+    const rights = within(await shown('[data-home-assistant-rights]'));
+    const right = (title: string) => rights.getByRole('switch', { name: new RegExp(`^${title}`) });
+    await user.click(right(w.rights.suggest.title));
+    await heldLike(hub, { rights: { read: true, suggest: false, control: false } });
+    await waitFor(() => expect(askRows()).toEqual(['energy', 'device']));
+    expect(askLimit()).toBe('suggest');
+    await user.click(right(w.rights.read.title));
+    await heldLike(hub, { rights: { read: false, suggest: false, control: false } });
+    await waitFor(() => expect(askRows()).toEqual([]));
+    expect(askLimit()).toBe('read');
+    expect(document.querySelector('[data-home-ask]')).toBeNull();
+  });
+
+  it('tells someone Home doesn’t let ask, with no way to start a question', async () => {
+    const office = whombat('dev_office', OFFICE, 'Office');
+    const { services, hub } = homeServices([office.source], 'member');
+    renderApp(page(hub.app.box), services);
+    await waitFor(() => expect(ask()).toBe('role'));
+    expect(askRows()).toEqual([]);
+    expect(document.querySelector('[data-home-assistant-ask-open], [data-home-ask]')).toBeNull();
   });
 
   it('shows the choice in Settings with the way to the page', async () => {
