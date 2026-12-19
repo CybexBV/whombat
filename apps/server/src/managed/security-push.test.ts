@@ -38,5 +38,19 @@ describe('security pushes', () => {
       burrow: 'hq',
       link: { type: 'external', url: 'https://app.test/settings?tab=appliance' },
     });
+    expect(
+      appPageTarget(
+        'hq',
+        'https://app.test/',
+        '/settings?tab=appliance&section=about#remote-help',
+        '12D3KooWBox',
+      ),
+    ).toEqual({
+      burrow: 'hq',
+      link: {
+        type: 'external',
+        url: 'https://app.test/settings?tab=appliance&section=about&box=12D3KooWBox#remote-help',
+      },
+    });
   });
 });

@@ -80,7 +80,8 @@
  *                                               whole day; counts only, never an address, a PeerId or an account
  *   GET  /own-address                           the box's own address as Network and access shows it: host, state,
  *                                               Open from anywhere, whether the old address is closed, how many
- *                                               people can sign in only there
+ *                                               people can sign in only there, the app origin used for links and
+ *                                               OAuth now (`appOrigin`), and the automatic close state (`autoClose`)
  *   POST /own-address                           `{closed: true|false}`: close or open the old address, as the owner
  *                                               does with Old address in Network and access
  *
@@ -105,6 +106,7 @@ import {
 import { z } from 'zod';
 import { proposeAutomationPlanFromRoot } from '../automations/plans';
 import { archivedRoomText } from '../automations/visibility';
+import { managedAppOrigin } from '../config';
 import type { DeskService } from '../desk/service';
 import { softwareRootAnswer } from '../desk/software-root';
 import { thePerson } from '../domain/the-person';
@@ -197,7 +199,19 @@ async function ownAddressAnswer(services: Services, method: string, body: unknow
       'root socket: the old address switched as the owner would',
     );
   } else if (method !== 'GET') return problem(405, 'method_not_allowed', 'GET or POST.');
-  return ok({ ownAddress: await own.summary() });
+  let appOrigin: string | null = null;
+  if (services.config) {
+    try {
+      appOrigin = managedAppOrigin(services.config);
+    } catch {
+      appOrigin = null;
+    }
+  }
+  return ok({
+    ownAddress: await own.summary(),
+    appOrigin,
+    autoClose: own.autoCloseStatus ? await own.autoCloseStatus() : null,
+  });
 }
 
 /** Answers one request; exported for tests, which call it without a socket. */

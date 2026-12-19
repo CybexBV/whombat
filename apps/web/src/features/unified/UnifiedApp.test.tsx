@@ -694,4 +694,25 @@ describe('UnifiedApp cross-Whombat navigation', () => {
       rx.close();
     }
   });
+
+  it('opens the box named by ?box=<peerId> on any deep path and switches on whombat:navigate', async () => {
+    window.history.replaceState(null, '', '/hq/automation-runs/12?box=12D3KooWhelpdesk');
+    const registry = createRegistry('test-deep-box-param');
+    registry.setLastUsed('home');
+    renderUnified('test-deep-box-param', registry);
+
+    await waitFor(() =>
+      expect(screen.getByTestId('mounted-appliance').getAttribute('data-device')).toBe('helpdesk'),
+    );
+    expect(window.location.pathname).toBe('/hq/automation-runs/12');
+
+    // Navigating to a deep link naming another box by PeerId switches to that box cleanly.
+    act(() => {
+      window.history.pushState(null, '', '/things/th_1?box=12D3KooWhome');
+      window.dispatchEvent(new Event('whombat:navigate'));
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId('mounted-appliance').getAttribute('data-device')).toBe('home'),
+    );
+  });
 });

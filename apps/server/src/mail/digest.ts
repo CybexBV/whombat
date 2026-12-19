@@ -22,7 +22,7 @@ import {
 } from '@whombat/core';
 import type { MessageVars } from '@whombat/core/i18n';
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
-import { webOrigin } from '../commands/burrows';
+import { appLinkUrl } from '../commands/burrows';
 import { accounts, burrows, notifications, principals } from '../db/schema/index';
 import { zoneOf } from '../domain/notify';
 import { type ServerMessageKey, tpServer, tServer } from '../i18n/catalog';
@@ -359,7 +359,6 @@ export class EmailDigest {
       const row = actors.find((a) => a.id === id);
       return row ? shortName(row) : tServer(locale, 'mail.digest.someone');
     };
-    const origin = webOrigin(services);
     const items: DigestItem[] = chosen.map((c) => {
       const inType = c.link.type === 'message' ? c.link.in.type : c.link.type;
       return {
@@ -367,7 +366,7 @@ export class EmailDigest {
         actorName: actorName(c.actorId),
         where: c.where,
         text: c.text,
-        url: `${origin}${linkPath(c.burrowSlug, c.link)}`,
+        url: appLinkUrl(services, linkPath(c.burrowSlug, c.link)),
         toYou: inType === 'dm',
       };
     });
@@ -377,8 +376,8 @@ export class EmailDigest {
       name,
       items,
       cadence: prefs.email === 'daily' ? 'daily' : 'hourly',
-      openUrl: `${origin}/${first.burrowSlug}`,
-      settingsUrl: `${origin}/${first.burrowSlug}/settings?tab=notifications`,
+      openUrl: appLinkUrl(services, `/${first.burrowSlug}`),
+      settingsUrl: appLinkUrl(services, `/${first.burrowSlug}/settings?tab=notifications`),
     });
     await services.mailer.send({ to: account.email, subject, text, html });
     return claimed.length;

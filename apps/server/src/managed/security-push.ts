@@ -5,6 +5,7 @@
  * Someone who turned “Show message text in notifications” off gets the phone's generic line for `security` instead.
  */
 import { fillRemoteHelpWords, remoteHelpWords } from '@whombat/core';
+import { withBoxParam } from '../config';
 import { isEnglish, type ServerMessageKey, tServer } from '../i18n/catalog';
 import { localizePhrase } from '../i18n/phrases';
 import type { PushTarget } from './push';
@@ -152,6 +153,14 @@ export class SecurityPushes {
 }
 
 /** A page of the hosted app as a tap's target in a burrow. */
-export function appPageTarget(burrow: string, appOrigin: string, path: string): PushTarget {
-  return { burrow, link: { type: 'external', url: `${appOrigin.replace(/\/$/, '')}${path}` } };
+export function appPageTarget(
+  burrow: string,
+  appOrigin: string,
+  path: string,
+  boxParam?: string | null,
+): PushTarget {
+  return {
+    burrow,
+    link: { type: 'external', url: withBoxParam(`${appOrigin.replace(/\/$/, '')}${path}`, boxParam) },
+  };
 }

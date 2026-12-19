@@ -1023,6 +1023,13 @@
       "when": 1798094528371,
       "tag": "0145_own_address_closed",
       "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "7",
+      "when": 1798180928371,
+      "tag": "0146_own_address_close_decided",
+      "breakpoints": true
     }
   ]
 }

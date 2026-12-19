@@ -10,7 +10,9 @@ import { coversHost, foreignCertificates, UNCHECKED_AFTER_MS, uncheckedSince } f
 import { OwnAddressDoor } from './door';
 import { missedWindowsText, OWN_ADDRESS_WORDS } from './notices';
 import {
+  countCloseBlockers,
   countOnlyHerePeople,
+  decideAutoClose,
   OWN_ADDRESS_SOON_FOR_MS,
   OWN_ADDRESS_SOON_POLL_MS,
   OWN_ADDRESS_WAITING_POLL_MS,
@@ -279,5 +281,83 @@ describe('people who can sign in only at the old address', () => {
     };
     expect(countOnlyHerePeople({ ...base, nullRpIsHostedApp: false })).toBe(1);
     expect(countOnlyHerePeople({ ...base, nullRpIsHostedApp: true })).toBe(0);
+  });
+});
+
+describe('people the automatic close waits for', () => {
+  const hosts = ['oak.whombat.app'];
+  const people = new Set(['owner', 'noor']);
+  const count = (
+    passkeys: { accountId: string; rpId: string | null }[],
+    endpoints: { accountId: string | null; platform: string }[],
+  ) => countCloseBlockers({ hosts, activeAccountIds: people, passkeys, endpoints });
+
+  it('waits for someone with no passkey whose only device is a browser', () => {
+    expect(count([], [{ accountId: 'noor', platform: 'web' }])).toBe(1);
+  });
+
+  it('does not wait for someone with an app.whombat.com passkey or a phone', () => {
+    expect(
+      count([{ accountId: 'noor', rpId: HOSTED_APP_RP_ID }], [{ accountId: 'noor', platform: 'web' }]),
+    ).toBe(0);
+    expect(
+      count(
+        [],
+        [
+          { accountId: 'noor', platform: 'web' },
+          { accountId: 'noor', platform: 'android' },
+        ],
+      ),
+    ).toBe(0);
+  });
+
+  it('still waits for someone whose only passkey is an old-address one', () => {
+    expect(
+      count([{ accountId: 'owner', rpId: 'oak.whombat.app' }], [{ accountId: 'owner', platform: 'ios' }]),
+    ).toBe(1);
+  });
+
+  it('ignores people who left and devices nobody owns', () => {
+    expect(
+      count(
+        [],
+        [
+          { accountId: 'gone', platform: 'web' },
+          { accountId: null, platform: 'web' },
+        ],
+      ),
+    ).toBe(0);
+  });
+});
+
+describe('one-time automatic close decision', () => {
+  const base = {
+    claimed: true,
+    hasAddress: true,
+    closed: false,
+    decidedBy: null as 'auto' | 'owner' | null,
+    onlyHere: 0,
+  };
+
+  it('closes automatically when claimed, undecided, open, and nobody is locked out', () => {
+    expect(decideAutoClose(base)).toEqual({ action: 'close', by: 'auto' });
+  });
+
+  it('waits when at least one person can sign in only at the old address', () => {
+    expect(decideAutoClose({ ...base, onlyHere: 2 })).toEqual({ action: 'wait', onlyHere: 2 });
+  });
+
+  it('marks already-closed boxes as decided by the owner', () => {
+    expect(decideAutoClose({ ...base, closed: true, onlyHere: 1 })).toEqual({
+      action: 'mark_decided',
+      by: 'owner',
+    });
+  });
+
+  it('does nothing when unclaimed, without an address, or already decided', () => {
+    expect(decideAutoClose({ ...base, claimed: false })).toEqual({ action: 'none' });
+    expect(decideAutoClose({ ...base, hasAddress: false })).toEqual({ action: 'none' });
+    expect(decideAutoClose({ ...base, decidedBy: 'auto' })).toEqual({ action: 'none' });
+    expect(decideAutoClose({ ...base, decidedBy: 'owner' })).toEqual({ action: 'none' });
   });
 });

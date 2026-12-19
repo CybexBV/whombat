@@ -15,6 +15,10 @@ describe('a tap on the unlock push (DK-S21)', () => {
       burrow: 'burrow-hq',
       link: { type: 'external', url: 'https://app.whombat.test/settings?tab=appliance' },
     });
+    expect(sent.resolve(ref, 'acc_mara', 1_000, refOf, ORIGIN, '12D3KooWBox')).toEqual({
+      burrow: 'burrow-hq',
+      link: { type: 'external', url: 'https://app.whombat.test/settings?tab=appliance&box=12D3KooWBox' },
+    });
     expect(sent.resolve(ref, 'acc_tom', 1_000, refOf, ORIGIN)).toBeNull();
     expect(sent.resolve(refOf(unlockPushWhat('dur_0002')), 'acc_mara', 1_000, refOf, ORIGIN)).toBeNull();
     expect(sent.resolve(ref, 'acc_mara', 3_600_001, refOf, ORIGIN)).toBeNull();

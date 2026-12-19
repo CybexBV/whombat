@@ -120,10 +120,15 @@ describe('what an older app reads', () => {
 
 describe('the notices of a changed address', () => {
   const until = new Date(Date.parse('2026-12-23T00:00:00Z'));
-  const service = (leaving: { host: string; until: Date } | null) =>
+  const service = (
+    leaving: { host: string; until: Date } | null,
+    opts?: { closed?: boolean; closeWaiting?: { onlyHere: number; since: string } | null },
+  ) =>
     ({
       host: () => HOST,
       leaving: () => (leaving ? { label: 'maple-otter-river', ...leaving } : null),
+      closed: () => opts?.closed ?? false,
+      closeWaiting: () => opts?.closeWaiting ?? null,
       validForeign: async () => [],
       watch: () => null,
       servedUntil: () => null,
@@ -149,5 +154,64 @@ describe('the notices of a changed address', () => {
     expect(await ids(within, false)).not.toContain(`own_address.leaving:${OLD}`);
     expect(await ids(within, true)).toContain(`own_address.leaving:${OLD}`);
     expect(OWN_ADDRESS_WORDS.leavingBody(OLD, dayMonthText(until.toISOString()), HOST)).toContain(HOST);
+  });
+
+  it('stay quiet about moved and leaving while the old address is closed', async () => {
+    const within = new Date(until.getTime() - LEAVING_WARN_MS + 60_000);
+    const items = await ownAddressItems(service({ host: OLD, until }, { closed: true }), within, only(true));
+    expect(items.map((i) => i.ref.id)).toEqual([]);
+  });
+
+  it('tell only the owner when automatic close is waiting on people at the old address, in EN and NL', async () => {
+    const since = new Date(NOW).toISOString();
+    const one = await ownAddressItems(
+      service(null, { closeWaiting: { onlyHere: 1, since } }),
+      new Date(NOW),
+      null,
+      'en-GB',
+      { owner: true },
+    );
+    expect(one).toHaveLength(1);
+    expect(one[0]).toMatchObject({
+      ref: { kind: 'own_address', id: `own_address.close_waiting:${HOST}` },
+      severity: 'info',
+      nature: 'you',
+      href: '/settings?tab=network',
+      at: since,
+    });
+    expect(one[0]?.body).toContain('1');
+    expect(one[0]?.body).toContain('app.whombat.com');
+
+    const manyNl = await ownAddressItems(
+      service(null, { closeWaiting: { onlyHere: 3, since } }),
+      new Date(NOW),
+      null,
+      'nl-NL',
+      { owner: true },
+    );
+    expect(manyNl[0]?.body).toContain('3');
+    expect(manyNl[0]?.body).toContain('app.whombat.com');
+
+    // Members never see it, and closing clears it.
+    expect(
+      await ownAddressItems(
+        service(null, { closeWaiting: { onlyHere: 1, since } }),
+        new Date(NOW),
+        null,
+        'en',
+        {
+          owner: false,
+        },
+      ),
+    ).toEqual([]);
+    expect(
+      await ownAddressItems(
+        service(null, { closed: true, closeWaiting: { onlyHere: 1, since } }),
+        new Date(NOW),
+        null,
+        'en',
+        { owner: true },
+      ),
+    ).toEqual([]);
   });
 });

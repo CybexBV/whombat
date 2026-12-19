@@ -6,8 +6,10 @@
 import { CATALOG, catalogEntry } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { useBoxPageAsApp } from '../config';
+import { googleRedirectUriFor } from '../connectors/setup';
 import { KeyCustody } from '../keys/custody';
 import { ApiError } from '../lib/errors';
+import { appPageForBox } from '../managed/boot';
 import { type CheckOutcome, externalNameFrom, mcpAnswer, serviceChoices } from './checks';
 import {
   CHALLENGE_TTL_MS,
@@ -20,7 +22,13 @@ import { repairText } from './notify';
 import { authServerCandidates, parseWwwAuthenticate, protectedResourceCandidates } from './oauth';
 import { withParams } from './oauth-connect';
 import { provisionUrl } from './provision/run';
-import { appRedirectUri, haClientId, hostedReturnOrigin, mcpRedirectUris } from './redirect';
+import {
+  appRedirectUri,
+  haClientId,
+  hostedReturnOrigin,
+  mcpRedirectUris,
+  returnAddressProblem,
+} from './redirect';
 
 const outcome = (json: unknown): CheckOutcome => ({
   ok: true,
@@ -192,6 +200,59 @@ describe('where sign-ins come back (CX-D04, CX-D05)', () => {
     expect(hostedReturnOrigin(box, 'not a url')).toBeNull();
     expect(hostedReturnOrigin(box, undefined)).toBeNull();
     expect(hostedReturnOrigin({ WHOMBAT_APP_URL: undefined }, 'https://app.whombat.com')).toBeNull();
+  });
+
+  it('uses app.whombat.com for OAuth, built-in clients, HA client id and MCP redirects on a closed box', () => {
+    const hosted = 'https://app.whombat.com';
+    const boxOwn = 'https://maple-otter-river.whombat.app/';
+    const tailnet = 'https://box.tail0000.ts.net:4480/';
+    const lan = 'http://192.168.1.20:4480/';
+
+    // Open box or box without an own address keeps its own boxPage.
+    expect(
+      appPageForBox({ hasOwnAddress: true, ownAddressClosed: false, hostedAppUrl: hosted, boxPage: boxOwn }),
+    ).toBe(boxOwn);
+    expect(
+      appPageForBox({ hasOwnAddress: false, ownAddressClosed: true, hostedAppUrl: hosted, boxPage: tailnet }),
+    ).toBe(tailnet);
+    expect(
+      appPageForBox({ hasOwnAddress: true, ownAddressClosed: true, hostedAppUrl: undefined, boxPage: lan }),
+    ).toBe(lan);
+    // Closed box with WHOMBAT_APP_URL uses app.whombat.com instead of Tailscale or LAN.
+    expect(
+      appPageForBox({ hasOwnAddress: true, ownAddressClosed: true, hostedAppUrl: hosted, boxPage: tailnet }),
+    ).toBe(hosted);
+    expect(
+      appPageForBox({ hasOwnAddress: true, ownAddressClosed: true, hostedAppUrl: hosted, boxPage: lan }),
+    ).toBe(hosted);
+
+    let closed = false;
+    const boxConfig = { WHOMBAT_APP_URL: hosted, NODE_ENV: 'production' as const };
+    useBoxPageAsApp(boxConfig, () =>
+      appPageForBox({
+        hasOwnAddress: true,
+        ownAddressClosed: closed,
+        hostedAppUrl: boxConfig.WHOMBAT_APP_URL,
+        boxPage: closed ? lan : boxOwn,
+      }),
+    );
+
+    // While open: returns go to the own address; built-in ("fixed") clients are refused.
+    expect(appRedirectUri(boxConfig, 'notion')).toBe('https://maple-otter-river.whombat.app/connect/notion');
+    expect(haClientId(boxConfig)).toBe('https://maple-otter-river.whombat.app/');
+    expect(googleRedirectUriFor(boxConfig)).toBe('https://maple-otter-river.whombat.app/connect/google');
+    expect(returnAddressProblem(boxConfig, false)).toBeNull();
+    expect(returnAddressProblem(boxConfig, true)).not.toBeNull();
+
+    // Once closed: even if the only fallback way is LAN HTTP, OAuth uses app.whombat.com and built-in clients work.
+    closed = true;
+    expect(appRedirectUri(boxConfig, 'homeassistant')).toBe('https://app.whombat.com/connect/homeassistant');
+    expect(haClientId(boxConfig)).toBe('https://app.whombat.com/');
+    expect(googleRedirectUriFor(boxConfig)).toBe('https://app.whombat.com/connect/google');
+    expect(mcpRedirectUris(boxConfig)).toContain('https://app.whombat.com/connect/notion');
+    expect(returnAddressProblem(boxConfig, false)).toBeNull();
+    expect(returnAddressProblem(boxConfig, true)).toBeNull();
+    expect(hostedReturnOrigin(boxConfig, 'https://app.whombat.com')).toBeNull();
   });
 });
 

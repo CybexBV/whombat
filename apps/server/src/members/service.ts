@@ -720,6 +720,7 @@ export class MembersService {
     });
     for (const r of result) announceRevocation(this.services, r);
     this.trust.boxPasskeys.declareSoon();
+    this.trust.ownAddress?.checkAutoCloseSoon();
     return { removed: true as const, devices: result.length };
   }
 
@@ -909,6 +910,7 @@ export class MembersService {
       await publishPeopleChanged(session, row.burrowId);
       return id;
     });
+    this.trust.ownAddress?.checkAutoCloseSoon();
     return this.trust.enrolledOutput(endpointId);
   }
 

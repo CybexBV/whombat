@@ -735,6 +735,19 @@ export function useBoxPageAsApp(cfg: Pick<Config, 'WHOMBAT_APP_URL'>, page: () =
 }
 
 /**
+ * Appends `box=<boxParam>` to an absolute URL (before any `#fragment`), so a link on `app.whombat.com` opens the
+ * right Whombat when the reader has several. Returns `url` unchanged when `boxParam` is absent.
+ */
+export function withBoxParam(url: string, boxParam: string | null | undefined): string {
+  if (!boxParam) return url;
+  const hashIdx = url.indexOf('#');
+  const before = hashIdx === -1 ? url : url.slice(0, hashIdx);
+  const hash = hashIdx === -1 ? '' : url.slice(hashIdx);
+  const sep = before.includes('?') ? '&' : '?';
+  return `${before}${sep}box=${encodeURIComponent(boxParam)}${hash}`;
+}
+
+/**
  * The WebAuthn relying party a Whombat verifies passkeys for (docs/decisions/passkeys.md PK-02): the RP ID is
  * the hosted UI's host, the origins are its origin, the Android app's (`PASSKEY_ANDROID_ORIGINS`) and
  * `WHOMBAT_PASSKEY_EXTRA_ORIGINS`.

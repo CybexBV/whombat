@@ -866,9 +866,22 @@ describe('when the old address is closed', () => {
               expect(res.body).toBe('');
             }
           }
+          for (const [path, location] of [
+            ['/join', 'https://app.whombat.com/join'],
+            ['/add-device', 'https://app.whombat.com/add-device'],
+          ] as const) {
+            for (const method of ['GET', 'HEAD']) {
+              const res = await run(host, method, path);
+              expect(res.status).toBe(302);
+              expect(res.headers.location).toBe(location);
+              expect(res.headers['cache-control']).toBe('no-store, max-age=0');
+              expect(res.body).toBe('');
+            }
+          }
           const post = await run(host, 'POST', '/');
           expect(post.status).toBe(405);
           expect(post.headers.allow).toBe('GET, HEAD');
+          expect((await run(host, 'POST', '/join')).status).toBe(405);
 
           for (const method of ['GET', 'HEAD', 'OPTIONS', 'POST']) {
             const direct = await run(host, method, '/v1/direct', host, { origin: `https://${host}` });

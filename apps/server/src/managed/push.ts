@@ -169,7 +169,7 @@ export class ControlPush {
       .innerJoin(burrows, eq(burrows.id, principals.burrowId))
       .where(and(eq(principals.accountId, accountId), eq(principals.kind, 'person')))
       .limit(1);
-    return place ? appPageTarget(place.slug, origin, hit.path) : null;
+    return place ? appPageTarget(place.slug, origin, hit.path, this.services.links.boxParam) : null;
   }
 
   /** A manager on contracts 0.50 refused a preview or a clear (NT-18): said once per process. */

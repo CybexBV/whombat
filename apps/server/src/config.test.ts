@@ -13,6 +13,7 @@ import {
   managedPasskeyRelyingParty,
   serverIssues,
   useBoxPageAsApp,
+  withBoxParam,
 } from './config';
 
 describe('loadConfig', () => {
@@ -273,5 +274,22 @@ describe('secrets from files and production validation', () => {
   it('refuses a production env file readable by others', () => {
     const file = secret('production.env', 'NODE_ENV=production\n', 0o644);
     expect(() => loadDotEnv({ WHOMBAT_ENV_FILE: file })).toThrow(/chmod 600/);
+  });
+
+  it('appends box query parameter before fragments when targeting a closed box on app.whombat.com', () => {
+    const peer = '12D3KooWBoxPeerId';
+    expect(withBoxParam('https://app.whombat.com/hq/inbox', null)).toBe('https://app.whombat.com/hq/inbox');
+    expect(withBoxParam('https://app.whombat.com/hq/inbox', peer)).toBe(
+      `https://app.whombat.com/hq/inbox?box=${peer}`,
+    );
+    expect(withBoxParam('https://app.whombat.com/settings?tab=appliance', peer)).toBe(
+      `https://app.whombat.com/settings?tab=appliance&box=${peer}`,
+    );
+    expect(withBoxParam('https://app.whombat.com/hq/chat#msg_123', peer)).toBe(
+      `https://app.whombat.com/hq/chat?box=${peer}#msg_123`,
+    );
+    expect(withBoxParam('https://app.whombat.com/settings?tab=appliance#remote-help', peer)).toBe(
+      `https://app.whombat.com/settings?tab=appliance&box=${peer}#remote-help`,
+    );
   });
 });

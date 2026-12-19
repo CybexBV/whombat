@@ -22,6 +22,7 @@ afterEach(async () => {
 const services = {
   clock: () => new Date(),
   log: { info() {}, warn() {}, error() {} },
+  config: { WHOMBAT_APP_URL: 'https://app.whombat.com' },
 } as unknown as Services;
 
 async function open(): Promise<string> {
@@ -114,19 +115,29 @@ describe('the root socket', () => {
     const path = await open();
     expect((await ask(path, 'GET', '/own-address')).status).toBe(404);
     let closed = false;
+    let decided: 'owner' | null = null;
     const own = {
       hasAddress: () => true,
       setClosed: async (next: boolean) => {
         closed = next;
+        decided = 'owner';
       },
       summary: async () => ({ host: 'linden.whombat.app', closed, onlyHere: 1 }),
+      autoCloseStatus: async () =>
+        decided ? { state: 'decided', by: decided } : { state: 'waiting', waitingFor: 1 },
     };
     setOwnAddressFor(services, own as unknown as OwnAddressService);
-    expect((await ask(path, 'GET', '/own-address')).body).toMatchObject({ ownAddress: { closed: false } });
+    expect((await ask(path, 'GET', '/own-address')).body).toMatchObject({
+      ownAddress: { closed: false },
+      appOrigin: 'https://app.whombat.com',
+      autoClose: { state: 'waiting', waitingFor: 1 },
+    });
     const shut = await ask(path, 'POST', '/own-address', '{"closed":true}');
     expect(shut.status).toBe(200);
     expect(shut.body).toMatchObject({
       ownAddress: { host: 'linden.whombat.app', closed: true, onlyHere: 1 },
+      appOrigin: 'https://app.whombat.com',
+      autoClose: { state: 'decided', by: 'owner' },
     });
     expect((await ask(path, 'POST', '/own-address', '{"closed":"yes"}')).status).toBe(400);
     expect((await ask(path, 'DELETE', '/own-address')).status).toBe(405);

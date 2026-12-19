@@ -887,6 +887,12 @@
       "readers": "0141_retire_projects",
       "writers": "0141_retire_projects",
       "note": "Own address (docs/decisions/own-address.md): non-null own_address_closed boolean (default false) on appliance_state for the Old address switch. Older releases read and write past it using the default; floors stay those of 0144."
+    },
+    "0146_own_address_close_decided": {
+      "class": "expand",
+      "readers": "0141_retire_projects",
+      "writers": "0141_retire_projects",
+      "note": "Own address (docs/decisions/own-address.md): nullable own_address_close_decided text ('auto' or 'owner') on appliance_state recording whether the one-time close was decided. Older releases read and write past it and leave it null; floors stay those of 0145."
     }
   }
 }

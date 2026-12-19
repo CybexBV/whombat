@@ -34,6 +34,7 @@ import { forgetOnThisBrowser } from './forgetHere';
 import { HomeOnlyFramed, siteHomeAccount } from './HomeOnlyFramed';
 import { forgetHeld } from './held';
 import {
+  applianceLinkRedirect,
   findEnrolledForIntent,
   type HostedOpenIntent,
   knownLinkTarget,
@@ -244,6 +245,9 @@ export function DirectUnifiedEntry({
   const matchedOpen = intent ? findEnrolledForIntent(enrolled, intent) : null;
   const knownTarget = knownLinkTarget(path, matchedOpen);
   if (knownTarget) return <ReplaceTo to={knownTarget} />;
+  const deepRedirect = applianceLinkRedirect(path, search, hash, enrolled);
+  if (deepRedirect)
+    return <ReplaceTo to={deepRedirect.target} first={() => registry.setLastUsed(deepRedirect.device)} />;
   return (
     <HomeFrameAccountProvider value={siteHomeAccount(navigate)}>
       <UnifiedApp
@@ -383,6 +387,9 @@ export function LinkUnifiedEntry({
   const matchedOpen = intent ? findEnrolledForIntent(enrolled, intent) : null;
   const knownTarget = knownLinkTarget(path, matchedOpen);
   if (knownTarget) return <ReplaceTo to={knownTarget} />;
+  const deepRedirect = applianceLinkRedirect(path, search, hash, enrolled);
+  if (deepRedirect)
+    return <ReplaceTo to={deepRedirect.target} first={() => registry.setLastUsed(deepRedirect.device)} />;
   return (
     <HomeFrameAccountProvider value={siteHomeAccount(navigate, signOut)}>
       <UnifiedApp

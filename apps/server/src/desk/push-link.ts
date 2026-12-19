@@ -5,8 +5,10 @@
  * kept as long as a push lives (`PUSH_TTL_S`).
  */
 import { deskWords } from '@whombat/core';
+import { managedAppOrigin, withBoxParam } from '../config';
 import { tServer } from '../i18n/catalog';
-import type { PushTarget } from '../managed/push';
+import { opaqueRef, type PushTarget } from '../managed/push';
+import type { Services } from '../services';
 
 /** The page a tap opens, under the hosted app's origin. */
 export const DESK_SETTINGS_PATH = '/settings?tab=appliance';
@@ -49,16 +51,39 @@ export class UnlockPushes {
     now: number,
     refOf: (what: string) => string,
     appOrigin: string,
+    boxParam?: string | null,
   ): PushTarget | null {
     this.#prune(now);
     for (const [id, sent] of this.#sent) {
       if (sent.accountId !== accountId || refOf(unlockPushWhat(id)) !== ref) continue;
       return {
         burrow: sent.burrowSlug,
-        link: { type: 'external', url: `${appOrigin.replace(/\/$/, '')}${DESK_SETTINGS_PATH}` },
+        link: {
+          type: 'external',
+          url: withBoxParam(`${appOrigin.replace(/\/$/, '')}${DESK_SETTINGS_PATH}`, boxParam),
+        },
       };
     }
     return null;
+  }
+
+  /** Resolves a tap ref against `services` using the current app origin and box parameter. */
+  resolveFor(services: Services, ref: string, accountId: string, now: number): PushTarget | null {
+    let origin: string;
+    try {
+      origin = managedAppOrigin(services.config);
+    } catch {
+      return null;
+    }
+    const key = services.config.WHOMBAT_MASTER_KEY;
+    return this.resolve(
+      ref,
+      accountId,
+      now,
+      (what) => opaqueRef('ref', what, key),
+      origin,
+      services.links.boxParam,
+    );
   }
 
   #prune(now: number): void {
