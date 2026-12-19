@@ -466,6 +466,7 @@ export class BoxPasskeyService {
       return inserted;
     });
     this.declareSoon();
+    this.trust.ownAddress?.checkAutoCloseSoon();
     return this.trust.passkeys.summary(row, account.name || account.email, viewer);
   }
 
@@ -864,6 +865,7 @@ export class BoxPasskeyService {
     if (removed) {
       this.services.log.info({ removed }, 'box passkeys: removed those of an address the box left');
       this.declareSoon();
+      this.trust.ownAddress?.checkAutoCloseSoon();
     }
     return removed;
   }

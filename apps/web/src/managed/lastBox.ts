@@ -107,7 +107,7 @@ export function noteWebLastBox(pathname: string, search = ''): void {
   if (home) {
     keep({ kind: 'home', box: home });
     keepLastHome(home);
-  } else if (pathname === '/' && new URLSearchParams(search).has('box')) keep(null);
+  } else if (new URLSearchParams(search).has('box')) keep(null);
   else if (
     !NOT_A_BOX.has(pathname) &&
     !pathname.startsWith('/appliances/') &&

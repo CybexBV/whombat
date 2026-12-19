@@ -480,13 +480,25 @@ export abstract class TrustBase {
     try {
       app = managedAppOrigin(this.services.config);
     } catch (err) {
-      // A community box before it knows its own page (HE-S202): no links yet; the boot reads them again.
+      // A community box before it knows its own page: no links yet; the boot reads them again.
       if (!this.community) throw err;
       this.services.links.managedBase = null;
+      this.services.links.boxParam = null;
       return null;
     }
-    this.services.links.managedBase =
-      deviceId && !this.community ? `${app}/appliances/${encodeURIComponent(deviceId)}` : app;
+    const hosted = this.services.config.WHOMBAT_APP_URL?.replace(/\/$/, '') ?? null;
+    const hasDevicePrefix = Boolean(deviceId && !this.community);
+    const closedHosted = Boolean(
+      !hasDevicePrefix &&
+        this.ownAddress?.hasAddress() &&
+        this.ownAddress.closed() &&
+        hosted &&
+        app === hosted,
+    );
+    this.services.links.managedBase = hasDevicePrefix
+      ? `${app}/appliances/${encodeURIComponent(deviceId as string)}`
+      : app;
+    this.services.links.boxParam = closedHosted ? this.appliancePeerId : null;
     return this.services.links.managedBase;
   }
 

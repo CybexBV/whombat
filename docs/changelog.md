@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 19 December 2026
 
+- Your Whombat now closes its old `.whombat.app` address by itself once nobody needs it to sign in, and links and
+  sign-ins open at app.whombat.com instead.
 - [Whombat and Home] Changing a light, blind or switch that someone else chose shows the exact change and when their choice ends.
   You confirm before replacing it, including on dashboards you open separately.
 - [Whombat and Home] If Home Assistant may still run an automation, Home keeps its copy off and warns the owner before takeover.

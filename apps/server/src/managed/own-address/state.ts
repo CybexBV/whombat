@@ -45,9 +45,12 @@ import { ownAddressOrigin } from '@whombat/protocol/own-address';
 import type { RelayDoorClass } from '@whombat/protocol/relay';
 import { HOSTED_APP_RP_ID, type OwnAddressSummary, PERSONAL_PASSKEY_RP_ID } from '@whombat/protocol/session';
 import { and, eq, gt, isNotNull, isNull } from 'drizzle-orm';
+import { outsideCommandScope } from '../../commit/scope';
 import {
+  applianceEndpoints,
   appliancePasskeys,
   applianceState,
+  type OwnAddressCloseDecidedBy,
   ownAddressCerts,
   ownAddressForeign,
   principals,
@@ -110,6 +113,75 @@ export function countOnlyHerePeople(input: {
   return Math.min(count, ONLY_HERE_MAX);
 }
 
+/**
+ * Counts the active people the automatic close waits for: everyone `countOnlyHerePeople` counts, and everyone with no
+ * `app.whombat.com` passkey whose only signed-in devices are browsers. The box can't tell which page such a browser
+ * was let in on; when it was the old address (a box claimed on its own page whose owner chose “Later”, a member who
+ * joined there), closing would leave that person nothing to sign in with.
+ */
+export function countCloseBlockers(input: {
+  hosts: readonly string[];
+  activeAccountIds: ReadonlySet<string>;
+  passkeys: readonly { accountId: string; rpId: string | null }[];
+  /** Live (not revoked) devices. */
+  endpoints: readonly { accountId: string | null; platform: string }[];
+  nullRpIsHostedApp?: boolean;
+}): number {
+  const hostSet = new Set(input.hosts);
+  const hasHostedApp = new Set<string>();
+  const hasAddressOnly = new Set<string>();
+  for (const row of input.passkeys) {
+    if (!input.activeAccountIds.has(row.accountId)) continue;
+    if (row.rpId === HOSTED_APP_RP_ID || (row.rpId === null && input.nullRpIsHostedApp === true)) {
+      hasHostedApp.add(row.accountId);
+    } else if (row.rpId !== null && (row.rpId === PERSONAL_PASSKEY_RP_ID || hostSet.has(row.rpId))) {
+      hasAddressOnly.add(row.accountId);
+    }
+  }
+  const hasBrowser = new Set<string>();
+  const hasOtherDevice = new Set<string>();
+  for (const row of input.endpoints) {
+    if (!row.accountId || !input.activeAccountIds.has(row.accountId)) continue;
+    (row.platform === 'web' ? hasBrowser : hasOtherDevice).add(row.accountId);
+  }
+  let count = 0;
+  for (const accountId of input.activeAccountIds) {
+    if (hasHostedApp.has(accountId)) continue;
+    const browserOnly = hasBrowser.has(accountId) && !hasOtherDevice.has(accountId);
+    if (hasAddressOnly.has(accountId) || browserOnly) count += 1;
+  }
+  return Math.min(count, ONLY_HERE_MAX);
+}
+
+export type AutoCloseDecision =
+  | { action: 'none' }
+  | { action: 'mark_decided'; by: 'owner' }
+  | { action: 'close'; by: 'auto' }
+  | { action: 'wait'; onlyHere: number };
+
+export type AutoCloseStatus =
+  | { state: 'decided'; by: OwnAddressCloseDecidedBy }
+  | { state: 'waiting'; waitingFor: number }
+  | { state: 'pending' }
+  | { state: 'unclaimed' };
+
+/**
+ * Decides what the one-time automatic close of the old address should do right now.
+ * Runs only on a claimed box that has an own address and no prior decision.
+ */
+export function decideAutoClose(input: {
+  claimed: boolean;
+  hasAddress: boolean;
+  closed: boolean;
+  decidedBy: OwnAddressCloseDecidedBy | null;
+  onlyHere: number;
+}): AutoCloseDecision {
+  if (!input.claimed || !input.hasAddress || input.decidedBy !== null) return { action: 'none' };
+  if (input.closed) return { action: 'mark_decided', by: 'owner' };
+  if (input.onlyHere === 0) return { action: 'close', by: 'auto' };
+  return { action: 'wait', onlyHere: input.onlyHere };
+}
+
 export interface OwnAddressOptions {
   services: Services;
   manager: ManagerPort;
@@ -136,6 +208,11 @@ export class OwnAddressService {
   private lastHosts: string[] | null = null;
   private reach = true;
   private addressClosed = false;
+  private closeDecided: OwnAddressCloseDecidedBy | null = null;
+  private waitingForClose: { onlyHere: number; since: string } | null = null;
+  private autoCloseInFlight: Promise<AutoCloseDecision> | null = null;
+  private autoCloseDirty = false;
+  private closeQueue: Promise<unknown> = Promise.resolve();
   /** The A3 flag: null until decided. */
   private routeOff: boolean | null = null;
   private foreign: (ForeignCertificate & { firstSeenAt: string })[] = [];
@@ -153,6 +230,8 @@ export class OwnAddressService {
   onChange: ((fresh: boolean) => void) | null = null;
   /** The address became ready, changed, or was switched on or off (the console's address and claim link). */
   onReady: (() => void) | null = null;
+  /** The address's Inbox notices changed (e.g. closed, reopened, or waiting-to-close count changed). */
+  onNoticeChange: (() => void) | null = null;
   /** A foreign certificate was found (`notices.ts` tells the person). */
   onForeign: ((found: ForeignCertificate[]) => void) | null = null;
   /**
@@ -268,6 +347,7 @@ export class OwnAddressService {
       .select({
         reach: applianceState.ownAddressReach,
         closed: applianceState.ownAddressClosed,
+        decided: applianceState.ownAddressCloseDecided,
         routeOff: applianceState.sharedRouteOff,
         claimed: applianceState.claimConsumedAt,
       })
@@ -275,17 +355,21 @@ export class OwnAddressService {
       .where(eq(applianceState.id, STATE_ID));
     this.reach = row?.reach ?? true;
     this.routeOff = row?.routeOff ?? null;
-    if (!row?.claimed && row?.closed) {
-      // A box nobody owns always answers at its address so its claim link stays usable.
+    if (!row?.claimed && (row?.closed || row?.decided !== null)) {
+      // A box nobody owns always answers at its address and resets any prior close decision so setup works cleanly.
       await dbWrite(this.services.db, (w) =>
         w
           .update(applianceState)
-          .set({ ownAddressClosed: false, updatedAt: this.now() })
+          .set({ ownAddressClosed: false, ownAddressCloseDecided: null, updatedAt: this.now() })
           .where(and(eq(applianceState.id, STATE_ID), isNull(applianceState.claimConsumedAt))),
       );
       this.addressClosed = false;
+      this.closeDecided = null;
+      this.waitingForClose = null;
     } else {
       this.addressClosed = row?.closed ?? false;
+      this.closeDecided = row?.decided ?? null;
+      if (this.closeDecided !== null) this.waitingForClose = null;
     }
     const foreign = await this.services.db.select().from(ownAddressForeign);
     this.foreign = foreign.map((f) => ({
@@ -350,6 +434,7 @@ export class OwnAddressService {
       for (const h of [...this.served.keys()]) if (!hosts.includes(h)) this.served.delete(h);
     }
     this.checkHosts();
+    await this.checkAutoClose();
   }
 
   /**
@@ -689,56 +774,271 @@ export class OwnAddressService {
   }
 
   /**
-   * The owner's Old address switch (`ownAddress.closed.set`): kept in `appliance_state`, stops screens and links from
-   * naming the host, refuses passkeys made for the address, and turns HTTP visits at the door into a redirect to
-   * app.whombat.com while leaving the open route and certificate renewals untouched.
+   * The owner's Old address switch (`ownAddress.closed.set`): kept in `appliance_state`, marks the close decision as
+   * the owner's so automatic close never overrides them, stops screens and links from naming the host, refuses
+   * passkeys made for the address, and turns HTTP visits at the door into a redirect to app.whombat.com while leaving
+   * the open route and certificate renewals untouched.
    */
   async setClosed(closed: boolean): Promise<void> {
+    return this.oneAtATime(() => this.setClosedNow(closed));
+  }
+
+  /**
+   * Runs the switch, the automatic close and the reopening of an unclaimed box one after another: each reads the
+   * stored state and then sets the live one, so one finishing in the middle of another would leave the door in a state
+   * the database doesn't have.
+   */
+  private oneAtATime<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.closeQueue.then(work, work);
+    this.closeQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async setClosedNow(closed: boolean): Promise<void> {
     const now = this.now();
     await dbWrite(this.services.db, (w) =>
       w
         .insert(applianceState)
-        .values({ id: STATE_ID, ownAddressClosed: closed, updatedAt: now })
+        .values({
+          id: STATE_ID,
+          ownAddressClosed: closed,
+          ownAddressCloseDecided: 'owner',
+          updatedAt: now,
+        })
         .onConflictDoUpdate({
           target: applianceState.id,
-          set: { ownAddressClosed: closed, updatedAt: now },
+          set: { ownAddressClosed: closed, ownAddressCloseDecided: 'owner', updatedAt: now },
         }),
     );
     this.addressClosed = closed;
+    this.closeDecided = 'owner';
+    this.waitingForClose = null;
     this.services.log.info(
       { closed },
       closed ? 'own address: the owner closed the address' : 'own address: the owner opened the address',
     );
     this.changed();
     this.onReady?.();
+    this.onNoticeChange?.();
+  }
+
+  /**
+   * Checks whether this claimed box should close its old address automatically once. Serializes concurrent calls and
+   * re-runs once if another passkey or member change arrived while a check was in flight.
+   */
+  async checkAutoClose(): Promise<AutoCloseDecision> {
+    if (this.autoCloseInFlight) {
+      this.autoCloseDirty = true;
+      await this.autoCloseInFlight;
+      if (!this.autoCloseDirty) return { action: 'none' };
+    }
+    let last: AutoCloseDecision = { action: 'none' };
+    const run = async (): Promise<AutoCloseDecision> => {
+      do {
+        this.autoCloseDirty = false;
+        last = await this.oneAtATime(() => this.checkAutoCloseOnce());
+      } while (this.autoCloseDirty);
+      return last;
+    };
+    this.autoCloseInFlight = run().finally(() => {
+      this.autoCloseInFlight = null;
+    });
+    return this.autoCloseInFlight;
+  }
+
+  private async checkAutoCloseOnce(): Promise<AutoCloseDecision> {
+    if (this.services.schemaAccess === 'read-only' || !this.hasAddress()) return { action: 'none' };
+    const [row] = await this.services.db
+      .select({
+        claimed: applianceState.claimConsumedAt,
+        closed: applianceState.ownAddressClosed,
+        decided: applianceState.ownAddressCloseDecided,
+      })
+      .from(applianceState)
+      .where(eq(applianceState.id, STATE_ID));
+    if (!row?.claimed) {
+      const hadWaiting = this.waitingForClose !== null;
+      this.waitingForClose = null;
+      if (hadWaiting) this.onNoticeChange?.();
+      return { action: 'none' };
+    }
+    if (row.decided !== null) {
+      this.closeDecided = row.decided;
+      const hadWaiting = this.waitingForClose !== null;
+      this.waitingForClose = null;
+      if (hadWaiting) this.onNoticeChange?.();
+      return { action: 'none' };
+    }
+    const onlyHere = row.closed ? 0 : await this.closeBlockersCount();
+    const decision = decideAutoClose({
+      claimed: true,
+      hasAddress: this.hasAddress(),
+      closed: row.closed,
+      decidedBy: row.decided,
+      onlyHere,
+    });
+    if (decision.action === 'mark_decided') {
+      const [marked] = await dbWrite(this.services.db, (w) =>
+        w
+          .update(applianceState)
+          .set({ ownAddressCloseDecided: decision.by, updatedAt: this.now() })
+          .where(
+            and(
+              eq(applianceState.id, STATE_ID),
+              isNotNull(applianceState.claimConsumedAt),
+              isNull(applianceState.ownAddressCloseDecided),
+            ),
+          )
+          .returning({ closed: applianceState.ownAddressClosed }),
+      );
+      if (!marked) return { action: 'none' };
+      this.addressClosed = marked.closed;
+      this.closeDecided = decision.by;
+      const hadWaiting = this.waitingForClose !== null;
+      this.waitingForClose = null;
+      if (hadWaiting) this.onNoticeChange?.();
+      return decision;
+    }
+    if (decision.action === 'close') {
+      const [updated] = await dbWrite(this.services.db, (w) =>
+        w
+          .update(applianceState)
+          .set({ ownAddressClosed: true, ownAddressCloseDecided: 'auto', updatedAt: this.now() })
+          .where(
+            and(
+              eq(applianceState.id, STATE_ID),
+              isNotNull(applianceState.claimConsumedAt),
+              isNull(applianceState.ownAddressCloseDecided),
+            ),
+          )
+          .returning({
+            closed: applianceState.ownAddressClosed,
+            decided: applianceState.ownAddressCloseDecided,
+          }),
+      );
+      if (!updated) return { action: 'none' };
+      this.addressClosed = true;
+      this.closeDecided = 'auto';
+      this.waitingForClose = null;
+      this.services.log.info(
+        { closed: true, by: 'auto' },
+        'own address: closed the old address automatically',
+      );
+      this.changed();
+      this.onReady?.();
+      this.onNoticeChange?.();
+      return decision;
+    }
+    if (decision.action === 'wait') {
+      const prev = this.waitingForClose;
+      this.waitingForClose = {
+        onlyHere: decision.onlyHere,
+        since: prev?.since ?? this.now().toISOString(),
+      };
+      if (!prev || prev.onlyHere !== decision.onlyHere) this.onNoticeChange?.();
+    }
+    return decision;
+  }
+
+  /** Re-checks one-time auto-close in the background after passkeys or members change. */
+  checkAutoCloseSoon(): void {
+    if (this.closeDecided !== null || !this.hasAddress()) return;
+    void outsideCommandScope(() => this.checkAutoClose()).catch((err) =>
+      this.services.log.warn({ err: String(err) }, 'own address: the automatic close check failed'),
+    );
+  }
+
+  /** While waiting for people to move off the old address before closing it automatically; null otherwise. */
+  closeWaiting(): { onlyHere: number; since: string } | null {
+    if (this.addressClosed || this.closeDecided !== null) return null;
+    return this.waitingForClose;
+  }
+
+  /** State of the one-time automatic close step, for the root socket. */
+  async autoCloseStatus(): Promise<AutoCloseStatus> {
+    const [row] = await this.services.db
+      .select({
+        claimed: applianceState.claimConsumedAt,
+        decided: applianceState.ownAddressCloseDecided,
+      })
+      .from(applianceState)
+      .where(eq(applianceState.id, STATE_ID));
+    if (!row?.claimed) return { state: 'unclaimed' };
+    if (row.decided !== null) return { state: 'decided', by: row.decided };
+    if (this.hasAddress()) {
+      const waitingFor = await this.closeBlockersCount();
+      if (waitingFor > 0) return { state: 'waiting', waitingFor };
+    }
+    return { state: 'pending' };
   }
 
   /** Reopens the address while nobody owns this box so a box set up again stays claimable there. */
   async reopenIfUnclaimed(): Promise<boolean> {
+    return this.oneAtATime(() => this.reopenIfUnclaimedNow());
+  }
+
+  private async reopenIfUnclaimedNow(): Promise<boolean> {
     const [row] = await this.services.db
-      .select({ claimed: applianceState.claimConsumedAt, closed: applianceState.ownAddressClosed })
+      .select({
+        claimed: applianceState.claimConsumedAt,
+        closed: applianceState.ownAddressClosed,
+        decided: applianceState.ownAddressCloseDecided,
+      })
       .from(applianceState)
       .where(eq(applianceState.id, STATE_ID));
     if (row?.claimed) return false;
-    if (row?.closed) {
+    if (row?.closed || row?.decided !== null) {
       await dbWrite(this.services.db, (w) =>
         w
           .update(applianceState)
-          .set({ ownAddressClosed: false, updatedAt: this.now() })
+          .set({ ownAddressClosed: false, ownAddressCloseDecided: null, updatedAt: this.now() })
           .where(and(eq(applianceState.id, STATE_ID), isNull(applianceState.claimConsumedAt))),
       );
     }
-    if (!this.addressClosed && !row?.closed) return false;
+    const hadWaiting = this.waitingForClose !== null;
+    this.closeDecided = null;
+    this.waitingForClose = null;
+    if (!this.addressClosed && !row?.closed) {
+      if (hadWaiting) this.onNoticeChange?.();
+      return false;
+    }
     this.addressClosed = false;
     this.changed();
     this.onReady?.();
+    if (hadWaiting) this.onNoticeChange?.();
     return true;
   }
 
   /** How many active people can sign in only at this address right now (no `app.whombat.com` passkey). */
   async onlyHereCount(): Promise<number> {
+    const people = await this.peopleAndPasskeys();
+    if (!people) return 0;
+    return countOnlyHerePeople({ ...people, nullRpIsHostedApp: this.options.nullRpIsHostedApp?.() ?? false });
+  }
+
+  /** How many active people the automatic close waits for (`countCloseBlockers`). */
+  async closeBlockersCount(): Promise<number> {
+    const people = await this.peopleAndPasskeys();
+    if (!people) return 0;
+    const endpoints = await this.services.db
+      .select({ accountId: applianceEndpoints.accountId, platform: applianceEndpoints.platform })
+      .from(applianceEndpoints)
+      .where(isNull(applianceEndpoints.revokedAt));
+    return countCloseBlockers({
+      ...people,
+      endpoints,
+      nullRpIsHostedApp: this.options.nullRpIsHostedApp?.() ?? false,
+    });
+  }
+
+  /** The owner and live members, and the live passkeys; null without an address or anyone to count. */
+  private async peopleAndPasskeys(): Promise<{
+    hosts: string[];
+    activeAccountIds: Set<string>;
+    passkeys: { accountId: string; rpId: string | null }[];
+  } | null> {
     const hosts = this.hosts();
-    if (!hosts.length) return 0;
+    if (!hosts.length) return null;
     const [owner, memberRows, passkeyRows] = await Promise.all([
       personAccountId(this.services.db),
       this.services.db
@@ -760,13 +1060,8 @@ export class OwnAddressService {
     const activeAccountIds = new Set<string>();
     if (owner) activeAccountIds.add(owner);
     for (const row of memberRows) if (row.accountId) activeAccountIds.add(row.accountId);
-    if (!activeAccountIds.size) return 0;
-    return countOnlyHerePeople({
-      hosts,
-      activeAccountIds,
-      passkeys: passkeyRows,
-      nullRpIsHostedApp: this.options.nullRpIsHostedApp?.() ?? false,
-    });
+    if (!activeAccountIds.size) return null;
+    return { hosts: [...hosts], activeAccountIds, passkeys: passkeyRows };
   }
 
   /* What the person sees ----------------------------------------------------------------------------------------- */

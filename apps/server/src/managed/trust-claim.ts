@@ -64,6 +64,7 @@ export abstract class TrustClaim extends TrustBase {
       state.claimSecretHash === record.secretHash &&
       state.claimDeviceId === record.deviceId &&
       !state.ownAddressClosed &&
+      state.ownAddressCloseDecided === null &&
       !this.ownAddress?.closed()
     ) {
       await this.refreshClaimConsole();
@@ -76,6 +77,7 @@ export abstract class TrustClaim extends TrustBase {
           claimDeviceId: record.deviceId,
           claimSecretHash: record.secretHash,
           ownAddressClosed: false,
+          ownAddressCloseDecided: null,
           updatedAt: this.now(),
         })
         .where(and(eq(applianceState.id, STATE_ID), isNull(applianceState.claimConsumedAt))),
@@ -94,7 +96,10 @@ export abstract class TrustClaim extends TrustBase {
    */
   async refreshClaimConsole(): Promise<ClaimStatus> {
     const state = await this.state();
-    if (!state.claimConsumedAt && (state.ownAddressClosed || this.ownAddress?.closed())) {
+    if (
+      !state.claimConsumedAt &&
+      (state.ownAddressClosed || state.ownAddressCloseDecided !== null || this.ownAddress?.closed())
+    ) {
       await this.ownAddress?.reopenIfUnclaimed();
     }
     const status: ClaimStatus = {

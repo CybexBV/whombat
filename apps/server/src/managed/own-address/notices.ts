@@ -15,7 +15,7 @@
 import type { NeedsYouItem } from '@whombat/core';
 import { OWN_ADDRESS_LEAVING_DAYS } from '@whombat/protocol/own-address';
 import { registerNeedsYouSource, type SourceCtx, sourceLocale } from '../../home/registry';
-import { isEnglish, type ServerMessageKey, tServer } from '../../i18n/catalog';
+import { isEnglish, type ServerMessageKey, tpServer, tServer } from '../../i18n/catalog';
 import { loadPrincipalRow } from '../../read/principals';
 import type { Services } from '../../services';
 import { checkStartsOn, registerChecks } from '../../things/quiet/defaults';
@@ -40,10 +40,13 @@ export const OWN_ADDRESS_CHECKS = [
   // The old address stops in 3 days and some device has passkeys only for it: without one at the new address it loses
   // that way in.
   { check: 'own_address.leaving', startsOn: true },
+  // The box tried to close its old address by itself, but some people can sign in only there: tell the owner once.
+  { check: 'own_address.close_waiting', startsOn: true },
 ] as const;
 registerChecks(OWN_ADDRESS_CHECKS);
 
 const ABOUT_HREF = '/settings?tab=appliance&section=about';
+const NETWORK_HREF = '/settings?tab=network';
 const DAY_MS = 86_400_000;
 export const EXPIRING_WITHIN_MS = 7 * DAY_MS;
 export const FAILING_AFTER_MS = DAY_MS;
@@ -67,6 +70,8 @@ export function ownAddressWords(locale?: string | null) {
     leavingTitle: t('managed.ownAddress.leavingTitle'),
     leavingBody: (old: string, until: string, host: string) =>
       t('managed.ownAddress.leavingBody', { old, until, host }),
+    closeWaitingTitle: t('managed.ownAddress.closeWaitingTitle'),
+    closeWaitingBody: (count: number) => tpServer(locale, 'managed.ownAddress.closeWaitingBody', count),
   };
 }
 
@@ -122,11 +127,14 @@ export async function ownAddressItems(
   now: Date,
   passkeys?: OwnAddressPasskeys | null,
   locale?: string | null,
+  options?: { owner?: boolean },
 ): Promise<NeedsYouItem[]> {
   const items: NeedsYouItem[] = [];
   const words = ownAddressWords(locale);
   const host = own.host();
   if (!host) return items;
+  const closed = own.closed?.() ?? false;
+  const isOwner = options?.owner !== false;
   const item = (
     check: string,
     id: string,
@@ -135,6 +143,7 @@ export async function ownAddressItems(
     body: string,
     at: string,
     nature: 'you' | 'fyi' = 'you',
+    href = ABOUT_HREF,
   ): NeedsYouItem => ({
     id: `${check}:${id}`.slice(0, 200),
     ref: { kind: 'own_address', id: `${check}:${id}`.slice(0, 200) },
@@ -144,8 +153,8 @@ export async function ownAddressItems(
     title,
     body,
     at,
-    actions: [{ id: 'open', label: words.open, style: 'primary', kind: 'open', href: ABOUT_HREF }],
-    href: ABOUT_HREF,
+    actions: [{ id: 'open', label: words.open, style: 'primary', kind: 'open', href }],
+    href,
   });
   const foreign = await own.validForeign();
   if (foreign.length && checkStartsOn('own_address.foreign')) {
@@ -181,7 +190,7 @@ export async function ownAddressItems(
       );
   }
   const leaving = own.leaving();
-  if (leaving) {
+  if (leaving && !closed) {
     const until = leaving.until.toISOString();
     if (checkStartsOn('own_address.moved'))
       items.push(
@@ -215,6 +224,21 @@ export async function ownAddressItems(
         ),
       );
   }
+  const waiting = own.closeWaiting?.() ?? null;
+  if (waiting && waiting.onlyHere > 0 && !closed && isOwner && checkStartsOn('own_address.close_waiting')) {
+    items.push(
+      item(
+        'own_address.close_waiting',
+        host,
+        'info',
+        words.closeWaitingTitle,
+        words.closeWaitingBody(waiting.onlyHere),
+        waiting.since,
+        'you',
+        NETWORK_HREF,
+      ),
+    );
+  }
   if (own.ready()) waitingSince.delete(own);
   else {
     const since = waitingSince.get(own) ?? now.getTime();
@@ -244,7 +268,9 @@ export function registerOwnAddressSource(
     if (!service) return [];
     const person = ctx.reads?.person ?? (await loadPrincipalRow(ctx.db, ctx.personId));
     if (person?.kind !== 'person') return [];
-    return ownAddressItems(service, ctx.now, passkeys?.() ?? null, await sourceLocale(ctx));
+    return ownAddressItems(service, ctx.now, passkeys?.() ?? null, await sourceLocale(ctx), {
+      owner: !person.memberAccess,
+    });
   });
 }
 

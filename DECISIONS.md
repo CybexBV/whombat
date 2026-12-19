@@ -158,7 +158,7 @@ decision gets a row in the section it belongs to.
 | OS-01…OS-17 | Opening uses bounded admission, v2 direct/TLS resume, encrypted scoped web cache, warm pool and fast resume probes. (`open-speed.md`, `docs/app/decisions/open-speed.md`) |
 | BX-01…BX-10 | **No recovery kit at the claim; the box's screen lets a device in** with six letters and the claim's CPace exchange. (`signin-at-box.md`) |
 | PK-* | **Passkeys** open a Whombat on a new device, verified by the Whombat itself. (`passkeys.md`) |
-| OWA-* | **Own address**: each Whombat's page at its own address, TLS on the box; the name is drawn for it, nobody sees, chooses or changes it, and its owner can close it. (`own-address.md`) |
+| OWA-* | **Own address**: each Whombat gets a hidden TLS address that closes itself once when safe, moving links and OAuth to app.whombat.com while owners keep the switch. (`own-address.md`) |
 | ORT-01…ORT-04, ORT-08 | **The open route**: a client reaches a box through the relay by its PeerId, without a ticket, and the box admits it as a visitor at its door. (`open-route.md`) |
 | ORT-05…ORT-07 | Control signs the box's PeerId into its ticket behind a switch; the box takes open streams only while it does; relay first, switch last. (`open-route.md`) |
 | ORT-09, ORT-10 | The box tells its devices where it takes open streams; control's list of an account's boxes carries each box's PeerId. (`open-route.md`) |
@@ -167,12 +167,12 @@ decision gets a row in the section it belongs to.
 | ORT-16, ORT-17 | The box takes open streams while its ticket names it and its owner lets visitors in; they share the door's budgets and places. (`open-route.md`) |
 | ORT-18…ORT-20 | An open stream gets no more than a door session: no host, the hosted app or a native app only, the door's claim and trust rules. (`open-route.md`) |
 | ORT-21, ORT-22 | The welcome names the open route's relay to every device; the box counts sessions per way in and app build, in memory. (`open-route.md`) |
-| ORT-23 | Links to a box's own page stay until app.whombat.com has a page for them. (`open-route.md`) |
+| ORT-23 | Links point at the box's own page while open, and at `app.whombat.com/<path>?box=<PeerId>` once the old address is closed. (`open-route.md`, `own-address.md`) |
 | ORT-24, ORT-25 | The apps try the open route after the home network and Tailscale, before the door; a way counts after its handshake, a refusal means the next way, another box the identity stop. (`open-route.md`) |
 | ORT-26…ORT-29 | The apps remember each box's open relay, reach it by PeerId from every hosted way in, try it first for a Home box, and the hosted page's CSP allows it. (`open-route.md`) |
 | ORT-30…ORT-32 | Home API 2.45 adds `app_welcome.openRelay` and sealed `join_start.claim`; apps remember Home open relays and use the open route for invites and claims. (`open-route.md`) |
 | ORT-33, ORT-34 | Apps keep only open relays on Whombat's own relay hosts; a box ends open streams 2.5 s after it stops taking them, so the answer goes out. (`open-route.md`) |
-| ORT-35 | Before the door closes: claim links, Home invites' host and the Open from anywhere row stop needing the box's address. (`open-route.md`) |
+| ORT-35 | Before full door retirement: claim links, Home invites' host and the Open from anywhere row stop needing the box's address. (`open-route.md`) |
 | SPK-01…SPK-08 | One shared passkey signs in, opens every Whombat of the person and unlocks the backups. (`shared-passkey.md`) |
 | OPK-01…OPK-17 | Your own passkey under app.whombat.com (keeping whombat.app for older passkeys) opens every Whombat you own or joined; each checks it itself, and holds the backup key. (`one-passkey.md`) |
 | OPK-18 | Every refused passkey ceremony logs one structured line with closed-set site, passkey kind, route, op and reason, with no names, IDs, hosts or raw origins. (`one-passkey.md`) |

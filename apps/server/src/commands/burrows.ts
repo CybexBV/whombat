@@ -38,7 +38,7 @@ import { reconcileGatewayClient } from '../clients/service';
 import { applyContext } from '../commit/pipeline';
 import type { ApplyContext, BurrowRow } from '../commit/types';
 import { defineCommand } from '../commit/types';
-import { managedAppOrigin } from '../config';
+import { managedAppOrigin, withBoxParam } from '../config';
 import type { Tx } from '../db/client';
 import {
   accounts,
@@ -77,11 +77,22 @@ import { updateAgent } from './agents';
 export const ONE_BURROW_TEXT = 'This Whombat already has its burrow.';
 
 /**
- * The base of links the server writes (parity G-10, MR-45): the hosted UI at this appliance
- * (`WHOMBAT_APP_URL/appliances/<device id>`) — never a relative path.
+ * The base of links the server writes: the hosted UI at this appliance (`WHOMBAT_APP_URL/appliances/<device id>`, or
+ * `WHOMBAT_APP_URL` on a closed local box), or the box's own page — never a relative path.
  */
 export function webOrigin(services: Services): string {
   return services.links.managedBase ?? managedAppOrigin(services.config);
+}
+
+export { withBoxParam };
+
+/** An absolute link to `path` on this Whombat's app origin, naming this box when links go through `app.whombat.com`. */
+export function appLinkUrl(services: Services, path: string): string {
+  // A notification may already carry a whole address (an incident's link): it names its box itself.
+  if (/^https?:\/\//i.test(path)) return path;
+  const base = webOrigin(services).replace(/\/$/, '');
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  return withBoxParam(`${base}${normalized}`, services.links.boxParam);
 }
 
 /** `app.whombat.com/{slug}`: where the burrow lives (“is taken”, the log's “where” for burrow events). */

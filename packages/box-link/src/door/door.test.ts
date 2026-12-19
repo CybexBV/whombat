@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { silentBoxLinkLogger } from '../types';
 import {
   CLOSED_DOOR_REDIRECT_URL,
+  closedDoorRedirectUrl,
   DirectGuard,
   DOOR_CACHE_NONE,
   DOOR_LIMITS,
@@ -225,7 +226,7 @@ describe('ownAddressRoutes and doorHostAllowed', () => {
       return { status, headers, body };
     };
 
-    for (const path of ['/', '/c/abcdef', '/robots.txt', '/.well-known/assetlinks.json']) {
+    for (const path of ['/', '/c/abcdef', '/robots.txt', '/.well-known/assetlinks.json', '/join/extra']) {
       for (const method of ['GET', 'HEAD']) {
         const out = call(method, path);
         expect(out.status).toBe(302);
@@ -235,13 +236,36 @@ describe('ownAddressRoutes and doorHostAllowed', () => {
         expect(out.body).toBeUndefined();
       }
     }
+    for (const [path, expected] of [
+      ['/join', 'https://app.whombat.com/join'],
+      ['/join/', 'https://app.whombat.com/join'],
+      ['/add-device', 'https://app.whombat.com/add-device'],
+      ['/add-device/', 'https://app.whombat.com/add-device'],
+    ] as const) {
+      for (const method of ['GET', 'HEAD']) {
+        const out = call(method, path);
+        expect(out.status).toBe(302);
+        expect(out.headers.location).toBe(expected);
+        expect(out.headers['cache-control']).toBe(DOOR_CACHE_NONE);
+        expect(out.headers['content-length']).toBe('0');
+        expect(out.body).toBeUndefined();
+      }
+    }
     expect(call('GET', '/', 'https://app.example.com/').headers.location).toBe('https://app.example.com/');
+    expect(closedDoorRedirectUrl('/join', 'https://app.example.com')).toBe('https://app.example.com/join');
+    expect(closedDoorRedirectUrl('/add-device', 'https://app.example.com/')).toBe(
+      'https://app.example.com/add-device',
+    );
+    expect(closedDoorRedirectUrl('/join?x=1')).toBe('https://app.whombat.com/join');
+    expect(closedDoorRedirectUrl('/add-device/extra')).toBe(CLOSED_DOOR_REDIRECT_URL);
 
     for (const method of ['POST', 'PUT', 'DELETE', 'OPTIONS']) {
-      const out = call(method, '/');
-      expect(out.status).toBe(405);
-      expect(out.headers.allow).toBe('GET, HEAD');
-      expect(out.headers['cache-control']).toBe(DOOR_CACHE_NONE);
+      for (const path of ['/', '/join', '/add-device']) {
+        const out = call(method, path);
+        expect(out.status).toBe(405);
+        expect(out.headers.allow).toBe('GET, HEAD');
+        expect(out.headers['cache-control']).toBe(DOOR_CACHE_NONE);
+      }
     }
 
     for (const method of ['GET', 'HEAD', 'OPTIONS', 'POST']) {

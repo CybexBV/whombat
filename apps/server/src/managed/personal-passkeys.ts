@@ -1130,7 +1130,10 @@ export class PersonalPasskeyService {
       }
       return others.map((r) => ({ id: r.id, rpId: r.rpId, name: r.name }));
     });
-    if (removed.length > 0) this.trust.boxPasskeys.declareSoon();
+    if (removed.length > 0) {
+      this.trust.boxPasskeys.declareSoon();
+      this.trust.ownAddress?.checkAutoCloseSoon();
+    }
     return { removed };
   }
 
@@ -1138,6 +1141,7 @@ export class PersonalPasskeyService {
   private afterKept(): void {
     this.sendSoon();
     this.trust.boxPasskeys.declareSoon();
+    this.trust.ownAddress?.checkAutoCloseSoon();
   }
 
   /* The lists, to control ----------------------------------------------------------------------------------------- */

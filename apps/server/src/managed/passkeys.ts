@@ -422,6 +422,7 @@ export class PasskeyService {
       });
       return inserted;
     });
+    this.trust.ownAddress?.checkAutoCloseSoon();
     return this.summary(row, account.name || account.email, viewer);
   }
 
@@ -973,6 +974,7 @@ export class PasskeyService {
       });
       return saved;
     });
+    this.trust.ownAddress?.checkAutoCloseSoon();
     return this.summary(row, account.name || account.email, viewer);
   }
 
@@ -1026,6 +1028,7 @@ export class PasskeyService {
     });
     // Control drops the envelopes of a box passkey that left the declared set (own-address.md).
     this.trust.boxPasskeys.declareSoon();
+    this.trust.ownAddress?.checkAutoCloseSoon();
     return { ok: true as const };
   }
 

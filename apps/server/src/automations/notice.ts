@@ -5,7 +5,7 @@
  */
 
 import { and, eq, inArray, isNotNull } from 'drizzle-orm';
-import { webOrigin } from '../commands/burrows';
+import { appLinkUrl } from '../commands/burrows';
 import type { ApplyContext } from '../commit/types';
 import { automationRunSteps, automationRuns } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
@@ -24,7 +24,7 @@ function clipWords(text: string, max: number): string {
 
 /** Where people read about a run: its page in the web app. */
 export function automationRunUrl(ctx: Pick<ApplyContext, 'services' | 'burrow'>, number: number): string {
-  return `${webOrigin(ctx.services)}/${ctx.burrow.slug}/automation-runs/${number}`;
+  return appLinkUrl(ctx.services, `/${ctx.burrow.slug}/automation-runs/${number}`);
 }
 
 /**
