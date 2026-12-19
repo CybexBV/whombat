@@ -351,6 +351,41 @@ test('the person’s own Whombats are the choices after claiming a home: the one
   });
 });
 
+test('the only chosen Whombat is offline before the browser opens and never needs another passkey connection', async ({
+  page,
+}, info) => {
+  test.setTimeout(180_000);
+  const { key, hq } = await ownerClaimsAHome(page);
+  await choose(page, hq);
+
+  // The fake keeps outages in memory. Apply this one as soon as the next page creates its world,
+  // before the app can open a session and learn Mara’s role from the Whombat.
+  await page.addInitScript((device) => {
+    Object.defineProperty(window, '__WHOMBAT_FAKE__', {
+      configurable: true,
+      set(faults: { applianceOffline: (id: string, offline: boolean) => void }) {
+        Object.defineProperty(window, '__WHOMBAT_FAKE__', {
+          configurable: true,
+          writable: true,
+          value: faults,
+        });
+        faults.applianceOffline(device, true);
+      },
+    });
+  }, hq);
+  await page.goto(`/homebox/${key}/assistant`);
+  await expect(now(page)).toHaveAttribute('data-home-assistant-now', 'unreachable', { timeout: 30_000 });
+  await expect(whombat(page, hq)).toHaveAttribute('data-availability', 'unreachable');
+  await expect(page.locator('[data-home-assistant-whombat]')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /^Connect / })).toHaveCount(0);
+  await expect(now(page).getByRole('button', { name: 'Look again' })).toBeVisible();
+  await shots(page, info, 'offline-at-load');
+
+  const dialog = await openQuestion(page, await homePage(page, key, '/devices/kitchen-island'));
+  await blocked(dialog, 'can’t be reached right now');
+  expect(await asked(page)).toHaveLength(0);
+});
+
 /** A routine across the kitchen's four lights, thermostat and the home's mode, leaving out the alarm the person asked for. */
 const ROUTINE = {
   name: 'Kitchen off when we leave',
