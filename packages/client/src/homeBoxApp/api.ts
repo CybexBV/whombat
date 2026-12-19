@@ -104,6 +104,7 @@ export function homeSessionApi(options: HomeSessionApiOptions): HomeBoxApi {
     throw new HomeBoxError({ code: 'unknown_call', call } as never);
   };
   return {
+    ...(options.app.reviewSession ? { reviewSession: () => options.app.reviewSession?.() ?? null } : {}),
     async call<N extends HomeCallName1>(call: N, input: HomeCallInput1<N>): Promise<HomeCallOutput1<N>> {
       try {
         if (call === 'box.status') return options.status() as HomeCallOutput1<N>;

@@ -97,16 +97,20 @@ function createRoomPilotMemory(): RoomPilotMemory {
   };
 }
 
-const memories = new WeakMap<object, RoomPilotMemory>();
+const memories = new WeakMap<object, { memory: RoomPilotMemory; still?: () => boolean }>();
 
-/** The memory of one session: `owner` is its connection, so another person or Home box never shares it. */
-export function roomPilotMemory(owner: object): RoomPilotMemory {
-  let memory = memories.get(owner);
-  if (!memory) {
-    memory = createRoomPilotMemory();
-    memories.set(owner, memory);
+/**
+ * A connection can open a new sealed session. Give it a fresh store then, so even a results read still
+ * finishing in the old session can only update the old store. Fixture seeds attach on the first open.
+ */
+export function roomPilotMemory(owner: object, session?: (() => boolean) | null): RoomPilotMemory {
+  let entry = memories.get(owner);
+  if (!entry || (entry.still && !entry.still())) {
+    entry = { memory: createRoomPilotMemory() };
+    memories.set(owner, entry);
   }
-  return memory;
+  if (!entry.still && session?.()) entry.still = session;
+  return entry.memory;
 }
 
 /**

@@ -24,6 +24,7 @@ import {
   type ValueId,
   type ValueRange,
 } from '@whombat/home-api';
+import type { HomeError, TargetIntent } from '@whombat/home-api/v2';
 import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { HOME_RULES_WORDS } from '../i18n/messages/homeBoxRules';
@@ -49,8 +50,15 @@ const upperFirst = (s: string) => (s ? s[0]?.toLocaleUpperCase() + s.slice(1) : 
 
 /* What the person looking may do now ------------------------------------------------------------------------------ */
 
-/** Why a control this app sent didn't go, said in a word under the value until the next control. */
-export type HomeControlRefusal = 'paused' | 'no_answer' | 'failed';
+/**
+ * A refusal or a send that the device has yet to confirm. A later reading resolves the latter.
+ * From Home API 2.46
+ * Home's engine may hold one: another choice stands (`held`, which Home's review may replace), protection holds it
+ * (`protected`), Home is checking it first (`not_now`), or the setting is set to Ask me and waits for the person's
+ * own confirmation (`ask`).
+ */
+type RefusalWord = 'paused' | 'no_answer' | 'failed' | 'held' | 'protected' | 'not_now' | 'ask';
+export type HomeControlRefusal = RefusalWord | Extract<HomeError, { code: 'not_confirmed' }>;
 
 export interface HomeControlContext {
   /** The Home box switches: Home API 1.2 on both sides and its mode `switching`. Otherwise no control shows. */
@@ -298,7 +306,7 @@ function notConfirmedText(sort: ValueSort, o: HomeViewOptions): string {
   return words(o).control.notConfirmedNote[sort];
 }
 
-function refusalLine(refusal: HomeControlRefusal, o: HomeViewOptions): HomeControlLine {
+function refusalLine(refusal: RefusalWord, o: HomeViewOptions): HomeControlLine {
   const w = words(o).control;
   switch (refusal) {
     case 'paused':
@@ -307,6 +315,14 @@ function refusalLine(refusal: HomeControlRefusal, o: HomeViewOptions): HomeContr
       return { text: w.noAnswer, warn: true, busy: false };
     case 'failed':
       return { text: w.failed, warn: true, busy: false };
+    case 'held':
+      return { text: w.held, warn: false, busy: false };
+    case 'protected':
+      return { text: w.protected, warn: false, busy: false };
+    case 'not_now':
+      return { text: w.notNow, warn: false, busy: false };
+    case 'ask':
+      return { text: w.askFirst, warn: false, busy: false };
   }
 }
 
@@ -329,15 +345,22 @@ function momentOf(
   if (set && onRow && set.state === 'overridden')
     note = { kind: 'overridden', text: homeOverriddenText(set, device, range, ctx, o) };
   // Not confirmed, until the device reports anything after it.
-  const unconfirmed =
-    !!set &&
-    onRow &&
-    set.state === 'not_confirmed' &&
-    !(v.since && new Date(v.since).getTime() > new Date(set.at).getTime());
+  const refusal = ctx.refusals?.get(v.id);
+  // A reviewed connector send has no optimistic lastSet. Keep its uncertainty only until a
+  // newer reading or command, or Home's final result for this very request.
+  let sentAt = set && onRow && set.state === 'not_confirmed' ? set.at : null;
+  if (typeof refusal === 'object') {
+    const resolved =
+      set &&
+      (set.request === refusal.request
+        ? set.state === 'confirmed' || set.state === 'overridden'
+        : Date.parse(set.at) >= Date.parse(refusal.sentAt));
+    if (!resolved) sentAt = refusal.sentAt;
+  }
+  const unconfirmed = sentAt && !(v.since && Date.parse(v.since) > Date.parse(sentAt));
   if (unconfirmed) note = { kind: 'not_confirmed', text: notConfirmedText(sort, o) };
 
-  const refusal = ctx.refusals?.get(v.id);
-  if (refusal) return { ...calm, line: refusalLine(refusal, o), note };
+  if (typeof refusal === 'string') return { ...calm, line: refusalLine(refusal, o), note };
   // Paused or out of reach: nothing waits, so nothing shows as waiting.
   if (ctx.paused || !ctx.reachable) return { ...calm, note };
   if (unconfirmed) return { ...calm, line: { text: w.notConfirmed, warn: true, busy: false }, note };
@@ -914,7 +937,10 @@ export const CONTROL_PACE_MS = 600;
 export const CONTROL_PER_DEVICE = 8;
 export const CONTROL_WINDOW_MS = 5000;
 
-/** A new request id, made once per control sent; sent again only after a lost answer. */
+/**
+ * A new request id, made once per control sent. A control whose answer was lost is never sent again by itself: Home may
+ * have it, so the page reads what Home has and the person decides.
+ */
 export function newControlRequest(): RequestId {
   const bytes = new Uint8Array(16);
   const c = (globalThis as { crypto?: { getRandomValues?: (a: Uint8Array) => Uint8Array } }).crypto;
@@ -922,6 +948,25 @@ export function newControlRequest(): RequestId {
   else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
   return `w${[...bytes].map((b) => alphabet[b % alphabet.length]).join('')}`;
+}
+
+/**
+ * Whether Home's `held` answer (Home API 2.46) is for exactly the control this app sent: the same value and request, and
+ * the change the person made as Home's target intent (a switch's on or off, a figure, Stop). Only such an answer may open
+ * Home's review; any other is said under the value and nothing more is sent.
+ */
+export function homeHeldFits(
+  held: { value: string; request: string; intent: TargetIntent },
+  sent: { value: string; request: string; set: ControlValue },
+): boolean {
+  if (held.value !== sent.value || held.request !== sent.request) return false;
+  const { intent } = held;
+  const set = sent.set;
+  if (typeof set === 'boolean') return intent.action === 'power' && intent.value === set;
+  if (set === 'stop') return intent.action === 'stop';
+  if (typeof set === 'number')
+    return intent.action !== 'power' && intent.action !== 'stop' && intent.value === set;
+  return false;
 }
 
 export interface HomeControlSend {

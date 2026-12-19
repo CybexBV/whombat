@@ -8,13 +8,22 @@
  * contract's `targetView` at trusted Home time), the person's own `lights.results` reads and their accepted choices
  * (`./roomPilotMemory`). Nothing is inferred from a rule, a name or the phone's clock, a receipt is never a reading,
  * and the legacy `switched` total never counts as confirmation.
+ *
+ * From Home API 2.46 (native control) there is no policy to pick: every room with a light Home controls gets this page.
+ * While Home's calendar clock isn't set an end reads as the time left on Home's own clock, never a time of day; what
+ * happened keeps its source and its result but no time of day or date, and nothing that judges the time (Extend) is
+ * offered. Local control (a switch, Resume) stays. A light Home marks as safe to set without knowing what it reads (a
+ * quiet or write-only light, `manualWithoutState`) gets Turn on and Turn off as two choices, each reviewed like any
+ * other; it still reads Unknown or its last reading, and never gets a switch, which would have to guess.
  */
 import {
+  HOME_NATIVE_CONTROL_MINOR,
   HOME_TARGETS_MINOR,
   type HoldEnd,
   type LightResult,
   LightResults,
   type LogicalTarget,
+  type TargetClock,
   type TargetDecision,
   type TargetProblem,
   type TargetRequest,
@@ -23,6 +32,7 @@ import {
   targetRequestFits,
   targetView,
 } from '@whombat/home-api/v2';
+import { elapsedNow } from '../homeBox/elapsed';
 import type { HomeViewOptions } from '../homeBox/when';
 import { homeClock, homeDayKey } from '../homeBox/when';
 import { HOME_ROOM_WORDS } from '../i18n/messages/homeRoom';
@@ -44,7 +54,10 @@ export const ROOM_EXTEND_SECONDS = 1800;
 
 /* Reading a room ---------------------------------------------------------------------------------------------- */
 
-/** One `targets` page and when this app received it (its own clock, only to measure time passed since). */
+/**
+ * One `targets` page and when this app received it, on the device's steady clock (`elapsedNow`): only to measure time
+ * passed since, in this run of the app, so a step of the phone's wall clock moves no end or expiry. Never stored.
+ */
 export interface RoomTargetsPage {
   page: TargetsPage;
   receivedAt: number;
@@ -72,7 +85,7 @@ export class RoomReadError extends Error {
 export async function readRoomTargets(
   room: string,
   read: (after: string | undefined) => Promise<unknown>,
-  clock: () => number = () => Date.now(),
+  clock: () => number = elapsedNow,
 ): Promise<RoomTargets> {
   const pages: RoomTargetsPage[] = [];
   const seen = new Set<string>();
@@ -128,7 +141,10 @@ export async function readPressResults(
   throw new RoomReadError('too many pages');
 }
 
-/** Home's clock now: each page's own time plus what passed since it arrived, never the phone's clock itself. */
+/**
+ * Home's clock now: each page's own time plus what passed since it arrived, never the phone's clock itself. `localNow`
+ * is read on the same clock as the pages' `receivedAt`.
+ */
 export function roomHomeNow(targets: RoomTargets, localNow: number): number {
   let now = Number.NEGATIVE_INFINITY;
   for (const { page, receivedAt } of targets.pages)
@@ -136,22 +152,34 @@ export function roomHomeNow(targets: RoomTargets, localNow: number): number {
   return now;
 }
 
-/** The policy Home reports for this person on a Home box at 2.13 or later. */
+/**
+ * The policy Home reports for this person on a Home box from 2.13 to 2.45. From 2.46 Home controls every target the
+ * same way, so there is no policy: `pilot`, its one way.
+ */
 export function roomPolicy(minor: number | null, targets: RoomTargets | null): RoomPolicy | null {
   if (minor === null || minor < HOME_TARGETS_MINOR || !targets?.pages[0]) return null;
-  return targets.pages[0].page.permissions.policy;
+  if (minor >= HOME_NATIVE_CONTROL_MINOR) return 'pilot';
+  return targets.pages[0].page.permissions.policy ?? 'existing';
 }
 
 /**
- * Which page a room gets: the pilot's when Home reports the pilot policy and the room has lights (or nothing at all,
- * which the pilot says plainly). The existing policy, and a pilot room with only other things in it, keep the existing
- * room page and its controls.
+ * Which page a room gets. From 2.13 to 2.45: the pilot's when Home reports the pilot policy and the room has lights (or
+ * nothing at all, which the pilot says plainly); the existing policy, and a pilot room with only other things in it,
+ * keep the existing room page. From 2.46: this page when the room has a light Home controls itself; any other room
+ * keeps its existing page, whose controls Home's engine checks (a `held` answer opens Home's review there).
  */
 export function roomPage(minor: number | null, targets: RoomTargets | null): RoomPolicy | null {
   const policy = roomPolicy(minor, targets);
-  if (policy !== 'pilot' || !targets) return policy;
+  if (policy !== 'pilot' || !targets || minor === null) return policy;
   const all = targets.pages.flatMap((p) => p.page.targets);
+  if (minor >= HOME_NATIVE_CONTROL_MINOR)
+    return all.some((t) => t.kind === 'light' && t.unavailable !== 'unsupported') ? 'pilot' : 'existing';
   return all.length === 0 || all.some((t) => t.kind === 'light') ? 'pilot' : 'existing';
+}
+
+/** Whether Home's calendar clock is set, from 2.46; an older box doesn't say, and its times are shown as they are. */
+export function roomClock(targets: RoomTargets): TargetClock {
+  return targets.pages.some(({ page }) => page.clock === 'untrusted') ? 'untrusted' : 'trusted';
 }
 
 /** Whether the room read is current: no page expired or ahead of Home's clock. */
@@ -165,6 +193,12 @@ export function roomTargetsCurrent(minor: number, targets: RoomTargets, localNow
 export type RoomGlyph = 'floor' | 'ceiling' | 'desk' | 'bulb';
 export type RoomTone = 'lit' | 'ok' | 'warn' | null;
 export type RoomPower = 'on' | 'off' | 'unknown';
+
+/** Turn on or Turn off: the light's power after the change, and its button's words. */
+export interface RoomTurn {
+  on: boolean;
+  label: string;
+}
 
 export interface RoomLightView {
   target: string;
@@ -181,8 +215,13 @@ export interface RoomLightView {
   why: string;
   /** When routines resume, or until when a choice lasts. */
   end: string | null;
-  /** Turn off or Turn on, when Home offers it now. */
-  set: { on: boolean; label: string } | null;
+  /** Turn off or Turn on, the light's switch, when Home offers it now and the light's reading is current. */
+  set: RoomTurn | null;
+  /**
+   * Turn on and Turn off, each a choice of its own, when Home lets the person set the light without knowing what it
+   * reads now (from 2.46); empty otherwise. Never a switch: one would have to guess which way it goes.
+   */
+  turn: readonly RoomTurn[];
   resume: boolean;
   extend: boolean;
   /** Check again reads Home again (never sends anything). */
@@ -196,7 +235,7 @@ export interface RoomPilotInput {
   minor: number;
   targets: RoomTargets;
   memory: RoomMemory;
-  /** This app's clock, only to know how much time passed since each page arrived. */
+  /** This app's steady clock (`elapsedNow`), as the pages' `receivedAt`: only to know how much time passed since. */
   localNow: number;
   o: HomeViewOptions;
 }
@@ -217,6 +256,8 @@ interface Ctx {
   pressAtMs: number | null;
   commands: ReadonlySet<string>;
   own: ReadonlySet<string>;
+  /** While `untrusted`, an end reads as the time left on Home's clock and nothing past has a time of day. */
+  clock: TargetClock;
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -269,8 +310,56 @@ function clock(c: Ctx, at: string | number): string {
   return homeClock(typeof at === 'number' ? iso(at) : at, c.o);
 }
 
-/** An end in Home's time: the time today, “tomorrow 07:00”, or the day and time further away. */
-function endAt(c: Ctx, at: string): string {
+/**
+ * Something that happened, in one of the room's lines: `timed` with its time of day (`{time}`), or, while Home's clock
+ * isn't set, `untimed`, the same fact without one. Home can't vouch for a time of day then, and no “minutes ago” is made
+ * up in its place.
+ */
+function pastLine(c: Ctx, at: string | number, timed: string, untimed: string): string {
+  return c.clock === 'untrusted' ? untimed : timed.replace('{time}', clock(c, at));
+}
+
+/** What an end's words need: the room's words, how to show a time, Home's time now and whether its clock is set. */
+export interface RoomEndContext {
+  w: RoomWords;
+  o: HomeViewOptions;
+  now: number;
+  clock: TargetClock;
+}
+
+/** The time left until `at` on Home's clock, in whole minutes. An overdue hold stays in place until the clock can be trusted. */
+function roomTimeLeft(c: Pick<RoomEndContext, 'w' | 'now'>, at: string): string | null {
+  const minutes = Math.ceil((Date.parse(at) - c.now) / 60_000);
+  if (!Number.isFinite(minutes) || minutes <= 0) return null;
+  return c.w.end.left(minutes, { count: minutes });
+}
+
+/**
+ * An end in one of the room's lines: `timed` with the time (`{time}`), or, while Home's clock isn't set, `left` with
+ * the time left (`{left}`).
+ */
+export function roomEndLine(c: RoomEndContext, at: string, timed: string, left: string): string {
+  if (c.clock === 'untrusted') {
+    const remaining = roomTimeLeft(c, at);
+    return remaining === null ? c.w.end.unknown : left.replace('{left}', remaining);
+  }
+  return timed.replace('{time}', roomEndAt(c, at));
+}
+
+/** A hold's end in one of the room's lines; null for an end without a time. */
+function holdEndLine(c: Ctx, end: HoldEnd, timed: string, left: string): string | null {
+  return 'at' in end ? roomEndLine(c, end.at, timed, left) : null;
+}
+
+/**
+ * An end in Home's time: the time today, “tomorrow 07:00”, or the day and time further away; while Home's clock isn't
+ * set, “In 25 minutes”.
+ */
+export function roomEndAt(c: RoomEndContext, at: string): string {
+  if (c.clock === 'untrusted') {
+    const remaining = roomTimeLeft(c, at);
+    return remaining === null ? c.w.end.notKnown : c.w.end.fromNow.replace('{left}', remaining);
+  }
   const when = new Date(at);
   const time = homeClock(when, c.o);
   const today = homeDayKey(new Date(c.now), c.o);
@@ -284,10 +373,6 @@ function endAt(c: Ctx, at: string): string {
     ...(c.o.timeZone ? { timeZone: c.o.timeZone } : {}),
   }).format(when);
   return c.w.end.day.replace('{day}', date).replace('{time}', time);
-}
-
-function holdEndText(c: Ctx, end: HoldEnd): string | null {
-  return 'at' in end ? endAt(c, end.at) : null;
 }
 
 function valueWord(c: Ctx, on: boolean): string {
@@ -408,6 +493,8 @@ function whyOf(c: Ctx, t: LogicalTarget): string {
   if (t.state.basis === 'inferred') return w.estimated;
   const problem = problemWhy(c, t);
   if (problem) return problem;
+  // Without a set clock Home can't say when the reading came, nor how long ago: only that it is current.
+  if (c.clock === 'untrusted') return c.w.untimed.reported;
   const f = t.state.basis === 'unknown' ? null : t.state.freshness;
   const at = f && 'at' in f ? Date.parse(f.at) : null;
   if (at !== null && c.now - at <= 120_000) return w.justReported;
@@ -425,9 +512,10 @@ function lastSeen(c: Ctx, t: LogicalTarget): string | null {
   if (t.state.basis === 'unknown' || !('at' in t.state.freshness)) return null;
   const power = readingPower(t);
   if (power === 'unknown') return null;
-  return c.w.detail.lastSeen
-    .replace('{value}', power === 'on' ? c.w.lower.on : c.w.lower.off)
-    .replace('{time}', clock(c, t.state.freshness.at));
+  return pastLine(c, t.state.freshness.at, c.w.detail.lastSeen, c.w.untimed.lastSeen).replace(
+    '{value}',
+    power === 'on' ? c.w.lower.on : c.w.lower.off,
+  );
 }
 
 /** A pause's own reason: the wall switch, another resident, the person, protection. */
@@ -435,6 +523,7 @@ function holdWhy(c: Ctx, t: LogicalTarget): string | null {
   const h = t.hold;
   if (!h) return null;
   const w = c.w.why;
+  const u = c.w.untimed;
   const d = t.decision;
   const power = readingPower(t);
   const on = power === 'on';
@@ -447,19 +536,21 @@ function holdWhy(c: Ctx, t: LogicalTarget): string | null {
       const r = c.results.get(t.target);
       const afterPress = c.pressAtMs !== null && Date.parse(d.at) >= c.pressAtMs;
       const back = on && r?.status === 'confirmed' && afterPress;
-      return (back ? w.wallBackOn : on ? w.wallOn : w.wallOff).replace('{time}', clock(c, at));
+      return back
+        ? pastLine(c, at, w.wallBackOn, u.wallBackOn)
+        : pastLine(c, at, on ? w.wallOn : w.wallOff, on ? w.wallOnNow : w.wallOffNow);
     }
     case 'another': {
       const value = valueWord(c, on);
       const chosen = d ? chosenPower(d) : null;
       const conflicts = chosen !== null && chosen !== on;
       if (d && d.reason === 'manual' && !isMine(c, t, d) && !conflicts)
-        return w.other.replace('{value}', value).replace('{time}', clock(c, d.at));
+        return pastLine(c, d.at, w.other, w.otherNow).replace('{value}', value);
       return w.otherNow.replace('{value}', value);
     }
     case 'yours': {
       if (d && isMine(c, t, d) && feedbackConfirmedAt(d, c.now) !== null && chosenPower(d) === on)
-        return w.yours.replace('{value}', valueWord(c, on)).replace('{time}', clock(c, d.at));
+        return pastLine(c, d.at, w.yours, u.yours).replace('{value}', valueWord(c, on));
       return null;
     }
     case 'protection':
@@ -484,21 +575,27 @@ function decisionWhy(c: Ctx, t: LogicalTarget): string | null {
   const power = readingPower(t);
   if (chosen === null || power === 'unknown' || chosen !== (power === 'on')) return null;
   const w = c.w.why;
+  const u = c.w.untimed;
   const value = valueWord(c, chosen);
-  const time = clock(c, d.at);
-  const fill = (s: string) => s.replace('{value}', value).replace('{time}', time);
+  const fill = (timed: string, untimed: string) =>
+    pastLine(c, d.at, timed, untimed).replace('{value}', value);
   switch (d.reason) {
     case 'wall':
-      return (chosen ? w.wallOn : w.wallOff).replace('{time}', clock(c, confirmedAt(d, c.now) ?? d.at));
+      return pastLine(
+        c,
+        confirmedAt(d, c.now) ?? d.at,
+        chosen ? w.wallOn : w.wallOff,
+        chosen ? w.wallOnNow : w.wallOffNow,
+      );
     case 'manual':
-      return isMine(c, t, d) ? fill(w.yours) : fill(w.someone);
+      return isMine(c, t, d) ? fill(w.yours, u.yours) : fill(w.someone, u.someone);
     case 'rule':
     case 'schedule':
-      return fill(w.routine);
+      return fill(w.routine, u.routine);
     case 'goal':
-      return fill(w.plan);
+      return fill(w.plan, u.plan);
     case 'safety':
-      return fill(w.safety);
+      return fill(w.safety, u.safety);
     default:
       return null;
   }
@@ -516,8 +613,8 @@ function detailOf(c: Ctx, t: LogicalTarget): string | null {
   if (originUnknown(c, t)) return d.originUnknown;
   if (!fresh(t, c.now)) return lastSeen(c, t) ?? problemDetail(c, t.unavailable) ?? d.noReading;
   if (t.hold) {
-    const at = holdEndText(c, t.hold.end);
-    if (at) return c.w.end.until.replace('{time}', at);
+    const until = holdEndLine(c, t.hold.end, c.w.end.until, c.w.end.untilIn);
+    if (until) return until;
     if (t.hold.end.kind === 'session') return c.w.end.sessionUntil;
   }
   const problem =
@@ -527,6 +624,23 @@ function detailOf(c: Ctx, t: LogicalTarget): string | null {
   if (problem) return problem;
   if (t.state.basis === 'inferred') return d.estimated;
   return null;
+}
+
+/**
+ * Whether Home offers Extend for this light's pause. A later end is judged against Home's calendar time, so while that
+ * clock isn't set Home doesn't extend; a switch and Resume need only its own order and stay.
+ */
+function extendable(c: Pick<Ctx, 'clock'>, t: LogicalTarget): boolean {
+  return Boolean(t.hold?.extend) && c.clock !== 'untrusted';
+}
+
+/**
+ * Whether Home lets the person set this light although it doesn't know what the light reads now: Home's own mark
+ * (`manualWithoutState`, from 2.46) on a light whose reading isn't current. A reading that went old on this device
+ * never says so by itself, and an older app never acts on the mark.
+ */
+function setsWithoutState(c: Pick<Ctx, 'minor' | 'now'>, t: LogicalTarget): boolean {
+  return t.manualWithoutState === true && c.minor >= HOME_NATIVE_CONTROL_MINOR && !fresh(t, c.now);
 }
 
 function preflight(t: LogicalTarget, choice: TargetRequest['choice']): TargetRequest {
@@ -543,20 +657,30 @@ function lightView(c: Ctx, t: LogicalTarget): RoomLightView {
   // While Good night's request for it waits or went unconfirmed, the light is only checked, never asked again.
   const nightOpen = (r?.status === 'pending' || r?.status === 'not_confirmed') && !offNow(c, t);
   const fits = (choice: TargetRequest['choice']) =>
-    c.current && !waiting && !nightOpen && targetRequestFits(t, preflight(t, choice), c.now);
+    c.current && !waiting && !nightOpen && targetRequestFits(t, preflight(t, choice), c.now, c.clock);
   const on = readingPower(t) === 'on';
+  const switchable = c.controls.has(`${t.target}:power`);
+  const turnTo = (value: boolean): RoomTurn => ({
+    on: value,
+    label: value ? c.w.act.turnOn : c.w.act.turnOff,
+  });
   const canSet =
-    power !== 'unknown' &&
-    c.controls.has(`${t.target}:power`) &&
-    fits({ kind: 'set', intent: { action: 'power', value: !on } });
-  const set = canSet ? { on: !on, label: on ? c.w.act.turnOff : c.w.act.turnOn } : null;
+    power !== 'unknown' && switchable && fits({ kind: 'set', intent: { action: 'power', value: !on } });
+  const set = canSet ? turnTo(!on) : null;
+  // Without a current reading, Turn on and Turn off are two separate choices: the last reading never picks one.
+  const turn =
+    power === 'unknown' && switchable && setsWithoutState(c, t)
+      ? [true, false].filter((value) => fits({ kind: 'set', intent: { action: 'power', value } })).map(turnTo)
+      : [];
   const resume = Boolean(t.hold?.resume) && fits({ kind: 'resume' });
-  const extend = Boolean(t.hold?.extend) && fits({ kind: 'extend', seconds: ROOM_EXTEND_SECONDS });
-  const active = Boolean(set || resume || extend);
+  const extend = extendable(c, t) && fits({ kind: 'extend', seconds: ROOM_EXTEND_SECONDS });
+  const active = Boolean(set || turn.length || resume || extend);
   let end: string | null = null;
   if (t.hold) {
-    const at = holdEndText(c, t.hold.end);
-    if (at) end = (active ? c.w.end.resume : c.w.end.choice).replace('{time}', at);
+    const line = active
+      ? holdEndLine(c, t.hold.end, c.w.end.resume, c.w.end.resumeIn)
+      : holdEndLine(c, t.hold.end, c.w.end.choice, c.w.end.choiceIn);
+    if (line) end = line;
     else if (t.hold.end.kind === 'session') end = active ? c.w.end.sessionResume : c.w.end.sessionChoice;
     else end = c.w.end.unknown;
   }
@@ -577,6 +701,7 @@ function lightView(c: Ctx, t: LogicalTarget): RoomLightView {
     why: whyOf(c, t),
     end,
     set,
+    turn,
     resume,
     extend,
     check,
@@ -614,7 +739,7 @@ export type RoomActivityGlyph =
 export interface RoomActivityRow {
   key: string;
   at: string;
-  /** `22:01`, or `22:00:25` when another row shares its minute. */
+  /** `22:01`, or `22:00:25` when another row shares its minute; empty while Home's clock isn't set. */
   time: string;
   glyph: RoomActivityGlyph;
   title: string;
@@ -626,9 +751,9 @@ export interface RoomActivityRow {
 
 export interface RoomActivityDay {
   key: string;
-  /** Today, or the day. */
+  /** Today, or the day; Recent activity while Home's clock isn't set, when there is one list without days. */
   title: string;
-  /** The date, beside it. */
+  /** The date, beside it; empty without days. */
   date: string;
   rows: readonly RoomActivityRow[];
 }
@@ -642,6 +767,8 @@ export interface RoomPilotView {
   count: string;
   /** The owner's pause or a paused restore: shown above the room, nothing is sent while it lasts. */
   notice: string | null;
+  /** From 2.46, while Home's clock isn't set: why ends read as the time left (and nothing past has a time). */
+  clock: string | null;
   paused: boolean;
   /** Whether the room's read is current: actions are offered only then. */
   current: boolean;
@@ -682,6 +809,7 @@ function context(input: RoomPilotInput): Ctx {
   const pressAtMs = press ? Date.parse(press.at) : Number.NaN;
   const pressReportExpires = press?.output.report ? Date.parse(press.output.report.expires) : Number.NaN;
   return {
+    clock: roomClock(input.targets),
     w,
     o: input.o,
     now,
@@ -734,6 +862,7 @@ export function roomPilotView(input: RoomPilotInput): RoomPilotView {
     focus,
     count: countText,
     notice: restore ? c.w.notice.restore : paused ? c.w.notice.paused : null,
+    clock: c.clock === 'untrusted' ? c.w.notice.clock : null,
     paused,
     current: c.current,
     // Live only while no light's last reading has gone old; an offline light has none to go old.
@@ -885,6 +1014,19 @@ function activityRows(c: Ctx): RoomActivityRow[] {
         });
       continue;
     }
+    if (feedback.status === 'no_feedback') {
+      // Sent to a light that never reports back: nothing to confirm, and nothing went wrong.
+      add({
+        key: `decision:${d.request}`,
+        at: d.at,
+        glyph: 'bulb',
+        title: t.name,
+        detail: w.activity.noFeedback,
+        tone: null,
+        results: false,
+      });
+      continue;
+    }
     if (feedback.status !== 'confirmed') {
       add({
         key: `decision:${d.request}`,
@@ -913,17 +1055,19 @@ function activityRows(c: Ctx): RoomActivityRow[] {
         at: feedback.at,
         glyph: 'check',
         title: t.name,
-        detail: w.why.yours
-          .replace('{value}', valueWord(c, chosen ?? false))
-          .replace('{time}', clock(c, d.at)),
+        detail: pastLine(c, d.at, w.why.yours, w.untimed.yours).replace(
+          '{value}',
+          valueWord(c, chosen ?? false),
+        ),
         tone: 'ok',
         results: false,
       });
       continue;
     }
     const value = valueWord(c, chosen ?? false);
-    const time = clock(c, d.at);
-    const fill = (s: string) => s.replace('{value}', value).replace('{time}', time);
+    const u = w.untimed;
+    const fill = (timed: string, untimed: string) =>
+      pastLine(c, d.at, timed, untimed).replace('{value}', value);
     let detail: string;
     let glyph: RoomActivityGlyph = 'bulb';
     switch (d.reason) {
@@ -931,24 +1075,29 @@ function activityRows(c: Ctx): RoomActivityRow[] {
         glyph = 'toggle';
         const r = c.results.get(t.target);
         const back = chosen === true && r?.status === 'confirmed';
-        detail = (back ? w.why.wallBackOn : chosen ? w.why.wallOn : w.why.wallOff).replace(
-          '{time}',
-          clock(c, feedback.at),
-        );
+        detail = back
+          ? pastLine(c, feedback.at, w.why.wallBackOn, u.wallBackOn)
+          : pastLine(
+              c,
+              feedback.at,
+              chosen ? w.why.wallOn : w.why.wallOff,
+              chosen ? w.why.wallOnNow : w.why.wallOffNow,
+            );
         break;
       }
       case 'manual':
-        detail = t.hold?.origin === 'another' ? fill(w.why.other) : fill(w.why.someone);
+        detail =
+          t.hold?.origin === 'another' ? fill(w.why.other, w.why.otherNow) : fill(w.why.someone, u.someone);
         break;
       case 'rule':
       case 'schedule':
-        detail = fill(w.why.routine);
+        detail = fill(w.why.routine, u.routine);
         break;
       case 'goal':
-        detail = fill(w.why.plan);
+        detail = fill(w.why.plan, u.plan);
         break;
       case 'safety':
-        detail = fill(w.why.safety);
+        detail = fill(w.why.safety, u.safety);
         break;
       default:
         glyph = 'help';
@@ -985,23 +1134,21 @@ function activityRows(c: Ctx): RoomActivityRow[] {
       });
       continue;
     }
-    const end = own.hold && own.kind === 'extend' ? holdEndText(c, own.hold.end) : null;
+    const end =
+      own.hold && own.kind === 'extend' ? holdEndLine(c, own.hold.end, w.end.resume, w.end.resumeIn) : null;
     add({
       key: `own:${own.request}`,
       at: own.at,
       glyph: own.kind === 'resume' ? 'play' : 'clockPlus',
       title: t.name,
-      detail:
-        own.kind === 'resume'
-          ? w.activity.resumed
-          : end
-            ? w.end.resume.replace('{time}', end)
-            : w.end.unknown,
+      detail: own.kind === 'resume' ? w.activity.resumed : (end ?? w.end.unknown),
       tone: null,
       results: false,
     });
   }
+  // Home's clock still orders what happened when it isn't set; it just can't say at what time of day.
   rows.sort((a, b) => b.ms - a.ms || b.seq - a.seq);
+  if (c.clock === 'untrusted') return rows.map(({ ms: _ms, seq: _seq, ...row }) => ({ ...row, time: '' }));
   const minute = (ms: number) => Math.floor(ms / 60_000);
   const minutes = new Map<number, number>();
   for (const r of rows) minutes.set(minute(r.ms), (minutes.get(minute(r.ms)) ?? 0) + 1);
@@ -1015,6 +1162,9 @@ function activityRows(c: Ctx): RoomActivityRow[] {
 }
 
 function activityDays(c: Ctx, rows: readonly RoomActivityRow[]): RoomActivityDay[] {
+  // Without a set clock no row's day is known: one list, newest first, under no date.
+  if (c.clock === 'untrusted')
+    return rows.length ? [{ key: 'recent', title: c.w.recent, date: '', rows: [...rows] }] : [];
   const days: RoomActivityDay[] = [];
   const today = homeDayKey(new Date(c.now), c.o);
   const date = (at: string) =>
@@ -1072,8 +1222,7 @@ export function roomNightPreview(input: RoomPilotInput): RoomNightPreview {
     let detail: string;
     if (v.check && v.detail) detail = v.detail;
     else if (t.hold) {
-      const at = holdEndText(c, t.hold.end);
-      detail = at ? c.w.end.choice.replace('{time}', at) : (v.detail ?? w.plan.noChange);
+      detail = holdEndLine(c, t.hold.end, c.w.end.choice, c.w.end.choiceIn) ?? v.detail ?? w.plan.noChange;
     } else if (v.power === 'off') detail = w.plan.already;
     else if (blocked) detail = w.plan.noChange;
     else detail = w.plan.turnOff;
@@ -1100,7 +1249,7 @@ export function roomNightPreview(input: RoomPilotInput): RoomNightPreview {
 
 export interface RoomNightResults {
   summary: string;
-  /** `Living room · 22:00`. */
+  /** `Living room · 22:00`; only the room while Home's clock isn't set. */
   when: string;
   lines: readonly RoomReportLine[];
   /** A light that reported off for this press and is on again now, with why. */
@@ -1117,7 +1266,10 @@ export function roomNightResults(input: RoomPilotInput): RoomNightResults | null
   const w = c.w.night;
   const view = roomPilotView(input);
   const targets = lightsOf(c);
-  const when = w.when.replace('{room}', input.roomName).replace('{time}', clock(c, press.at));
+  const when =
+    c.clock === 'untrusted'
+      ? input.roomName
+      : w.when.replace('{room}', input.roomName).replace('{time}', clock(c, press.at));
   if (!press.output.report || !press.reads.length)
     return { summary: w.summary.noReport, when, lines: [], changed: [], complete: true };
   const lines: RoomReportLine[] = [];
@@ -1203,19 +1355,25 @@ export function roomNightResults(input: RoomPilotInput): RoomNightResults | null
 
 export type RoomChoiceKind = 'set' | 'resume' | 'extend';
 
-/** The request a choice sends for review: Home resolves the duration and approves the end. */
+/**
+ * The request a choice sends for review: Home resolves the duration and approves the end. `on` picks Turn on or Turn
+ * off where the light offers them apart (`turn`); without it a set is the light's switch, and none without one.
+ */
 export function roomChoiceRequest(
-  light: Pick<RoomLightView, 'target' | 'revision' | 'set'>,
+  light: Pick<RoomLightView, 'target' | 'revision' | 'set'> & Partial<Pick<RoomLightView, 'turn'>>,
   kind: RoomChoiceKind,
   request: string,
+  on?: boolean,
 ): TargetRequest | null {
   if (kind === 'set') {
-    if (!light.set) return null;
+    const set =
+      on === undefined ? light.set : ([light.set, ...(light.turn ?? [])].find((t) => t?.on === on) ?? null);
+    if (!set) return null;
     return {
       target: light.target as TargetRequest['target'],
       revision: light.revision,
       request,
-      choice: { kind: 'set', intent: { action: 'power', value: light.set.on } },
+      choice: { kind: 'set', intent: { action: 'power', value: set.on } },
     };
   }
   return {
@@ -1231,12 +1389,15 @@ export function roomChoiceFits(input: RoomPilotInput, request: TargetRequest): b
   const c = context(input);
   if (!c.current) return false;
   const t = c.targets.find((x) => x.target === request.target);
-  return Boolean(t && targetRequestFits(t, request, c.now));
+  if (!t || (request.choice.kind === 'extend' && !extendable(c, t))) return false;
+  // Home's mark for a light it can set without its state is for apps from 2.46 only.
+  if (t.manualWithoutState && c.minor < HOME_NATIVE_CONTROL_MINOR) return false;
+  return targetRequestFits(t, request, c.now, c.clock);
 }
 
 export interface RoomReviewView {
   title: string;
-  /** `Now · On. The wall switch turned it back on at 22:01.` */
+  /** `Now · On. The wall switch turned it back on at 22:01.`, without the time while Home's clock isn't set. */
   sub: string;
   current: string;
   proposed: string;
@@ -1269,14 +1430,15 @@ export function roomReviewView(
           : w.act.turnOff;
   const endWord = (end: HoldEnd | null, none: string) => {
     if (!end) return none;
-    if ('at' in end) return endAt(c, end.at);
+    if ('at' in end) return roomEndAt(c, end.at);
     return end.kind === 'session' ? w.end.session : w.end.notKnown;
   };
   let hint: string;
   if (kind === 'resume') hint = w.review.resume;
   else if (kind === 'extend') hint = w.review.extend;
   else if (!review.proposed) hint = w.review.setNone;
-  else if ('at' in review.proposed) hint = w.review.setUntil.replace('{time}', endAt(c, review.proposed.at));
+  else if ('at' in review.proposed)
+    hint = roomEndLine(c, review.proposed.at, w.review.setUntil, w.review.setFor);
   else hint = review.proposed.kind === 'session' ? w.review.setSession : w.review.setLater;
   return {
     title: `${action} · ${light.name}`,
@@ -1303,8 +1465,9 @@ export function roomRefusalText(problem: TargetProblem, locale?: string | null):
       return w.notAllowed;
     case 'stale':
     case 'missing':
-    case 'untrusted_clock':
       return w.stale;
+    case 'untrusted_clock':
+      return w.clockNothing;
     default:
       return w.nothingSent;
   }

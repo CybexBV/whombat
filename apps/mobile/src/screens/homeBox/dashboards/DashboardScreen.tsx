@@ -9,7 +9,7 @@
  * ask the person asks first (`HomeSceneMedia.tsx`), and one with player steps says so.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import type { HomeViewOptions } from '@whombat/client/home-box';
+import { type HomeViewOptions, homeBoxWords } from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
 import {
   type DashBarItem,
@@ -309,7 +309,9 @@ function Dashboard({
     told.current = press;
     if (press.state === 'paused') showToast(w.page.paused);
     else if (press.state === 'failed') showToast(w.page.failedAct);
-  }, [press, w]);
+    else if (press.state === 'not_confirmed')
+      showToast(homeBoxWords(o.locale).control.notConfirmedNote.other);
+  }, [press, w, o.locale]);
   const rows = useMemo(
     () => dashRows(lifted ? sections.filter((s) => s !== lifted) : sections),
     [sections, lifted],

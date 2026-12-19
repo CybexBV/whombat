@@ -118,6 +118,7 @@ export * from './geofence';
 export * from './groupActions';
 export * from './groups';
 export * from './handover';
+export * from './heldReview';
 export * from './homeMove';
 export * from './homeMoveCard';
 export * from './homeMoveFile';

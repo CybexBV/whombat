@@ -56,7 +56,7 @@ import {
   Timestamp,
   Version,
 } from '../common.js';
-import { ControlInput, ControlOutput, PauseSetInput, PauseState } from '../control.js';
+import { ControlOutput, PauseSetInput, PauseState } from '../control.js';
 import { HomeAssistantAccess } from '../link.js';
 import { DeviceRow } from '../model.js';
 import { BoxHandle, Fingerprint, PeerIdString } from '../pairing.js';
@@ -258,6 +258,7 @@ import {
   MoveInCompatibility,
   migrationStatusNeed,
 } from './move-in.js';
+import { NativeControlInput } from './native-control.js';
 import {
   HOME_NOTIFY_MINOR,
   HomeNotifyNothing,
@@ -617,6 +618,7 @@ export type UpdatesChannelSetInput = z.infer<typeof UpdatesChannelSetInput>;
 export { HomeOverview };
 
 export const HOME_CALLS = {
+  /** From 2.46 every target Home controls is changed through `targets.review` and `targets.choose` (`native-control.ts`). */
   targets: { ...read(TargetsInput, TargetsPage), since: HOME_TARGETS_MINOR },
   'targets.shared': {
     ...read(SharedTargetsInput, SharedTargetsPage),
@@ -808,8 +810,11 @@ export const HOME_CALLS = {
     ...owner,
     changes: 'home_records',
   },
-  /** Control, as 1.2: everyone may control, a screen what it shows; only the owner pauses it. */
-  control: { ...read(ControlInput, ControlOutput), screens: true, changes: 'devices' },
+  /**
+   * Control, as 1.2: everyone may control, a screen what it shows; only the owner pauses it. From 2.46 a value a target
+   * names goes through Home's engine as that target's unconfirmed `set`, and answers `held` when it sent nothing.
+   */
+  control: { ...read(NativeControlInput, ControlOutput), screens: true, changes: 'devices' },
   pause: { ...read(Nothing, PauseState), ...owner },
   'pause.set': { ...read(PauseSetInput, PauseState), ...owner, changes: 'home_records' },
   ownLink: { ...read(Nothing, OwnLink), ...owner },
@@ -839,7 +844,8 @@ export const HOME_CALLS = {
   'rules.save': { ...read(RuleSaveReviewedInput, RuleSaveOutput), ...admin, changes: 'rules', since: RULES },
   /**
    * From 2.14 the owner's with `anyway` (taking over without a matched check, `rule-checks.ts`). From 2.28 switching on
-   * names the review the person saw and answers the grant it stored.
+   * names the review the person saw and answers the grant it stored. From 2.46 an owner may also confirm
+   * the unresolved ownership problem Home showed for this exact switch with `confirmOwnership`.
    */
   'rules.switch': {
     ...read(RuleSwitchReviewedInput, RuleSwitchOutput),

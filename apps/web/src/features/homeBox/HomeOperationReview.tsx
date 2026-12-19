@@ -32,6 +32,7 @@ import {
 import {
   type HomeImportGapsState,
   type HomeOperationReviewState,
+  homeOwnershipReviewNote,
   useHomeImportGaps,
   useHomeOperationReview,
   useHomeScenes,
@@ -188,6 +189,7 @@ export function OperationReviewBody({
   rows = true,
   burstEffect = null,
   goneText,
+  doubt = false,
 }: {
   state: HomeOperationReviewState;
   names: HomeOperationNames;
@@ -200,6 +202,8 @@ export function OperationReviewBody({
   burstEffect?: string | null;
   /** What a review that is gone says (a draft's check that ran out). */
   goneText?: string;
+  /** Home Assistant may still run what this takes over: the summary gives no all-clear. */
+  doubt?: boolean;
 }) {
   if (state.state === 'idle') return null;
   if (state.state === 'gone' || state.state === 'changing' || state.state === 'failed') {
@@ -234,7 +238,13 @@ export function OperationReviewBody({
         {w.sheet.reading}
       </p>
     );
-  const view = homeOperationReviewView(review, { names, purpose, locale, burstEffect });
+  const view = homeOperationReviewView(review, {
+    names,
+    purpose,
+    locale,
+    burstEffect,
+    ownershipInDoubt: doubt,
+  });
   return (
     <div className={op.body} data-home-operation-state={state.state}>
       {state.restarted ? (
@@ -318,6 +328,12 @@ function SwitchReview({ r }: { r: HomeRulesHere }) {
         </ModalTitle>
         <p className={op.lead}>{w.sheet.lead}</p>
         {peers.length ? <p className={op.lead}>{w.sheet.group(peers.length)}</p> : null}
+        {ask.ownership ? (
+          <p className={op.doubt} data-home-operation-ownership="">
+            <Icon icon={TriangleAlert} size={15} />
+            <span>{homeOwnershipReviewNote(ask.ownership, r.o)}</span>
+          </p>
+        ) : null}
       </div>
       <div className={op.scroll}>
         <section className={op.part} aria-label={name}>
@@ -331,6 +347,7 @@ function SwitchReview({ r }: { r: HomeRulesHere }) {
             locale={locale}
             onAgain={review.again}
             label={name}
+            doubt={!!ask.ownership}
           />
         </section>
         {review.peers.map((p) => {
@@ -362,6 +379,7 @@ function SwitchReview({ r }: { r: HomeRulesHere }) {
                 locale={locale}
                 onAgain={review.again}
                 label={peerName}
+                doubt={!!ask.ownership}
               />
             </details>
           );

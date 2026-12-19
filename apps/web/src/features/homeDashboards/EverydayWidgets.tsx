@@ -38,6 +38,7 @@ import {
 } from '@whombat/client/home-box-app';
 import {
   type HomeFavouritePress,
+  homeFavouriteStatus,
   useHomeFavouriteAct,
   useHomeFavourites,
   useHomeFavouritesSave,
@@ -282,24 +283,16 @@ function FavouriteTile({
   scene?: Pick<HomeSceneRow, 'media'> | null | undefined;
 }) {
   const base = useHomeBase();
-  const q = homeQuickWords(ctx.o.locale).favourites;
   const markId = useId();
   const mine = press?.key === tile.key ? press : null;
   const busy = mine?.state === 'sending';
-  const warn = mine?.state === 'paused' || mine?.state === 'failed' || mine?.state === 'partly';
+  const { text: sub, warn } = homeFavouriteStatus(
+    mine,
+    ctx.o.locale,
+    tile.sub,
+    mine?.state === 'partly' ? scenePartlyShort(mine, ctx.o) : null,
+  );
   const marked = !warn && !!scene?.media;
-  const sub =
-    mine?.state === 'sending'
-      ? q.sending
-      : mine?.state === 'applied'
-        ? q.applied
-        : mine?.state === 'partly'
-          ? scenePartlyShort(mine, ctx.o)
-          : mine?.state === 'paused'
-            ? q.paused
-            : mine?.state === 'failed'
-              ? q.failed
-              : tile.sub;
   const inner = (
     <>
       <span className={e.pair}>
@@ -314,7 +307,7 @@ function FavouriteTile({
       </span>
       <span className={e.tileText}>
         <b>{tile.title}</b>
-        <small className={cx(warn && e.warn)}>
+        <small aria-live="polite" className={cx(warn && e.warn)}>
           {warn ? <Icon icon={TriangleAlert} size={13} /> : null}
           {marked ? <SceneMediaMark id={markId} row={scene} o={ctx.o} /> : null}
           {sub}
@@ -338,7 +331,7 @@ function FavouriteTile({
     <button
       type="button"
       className={className}
-      aria-label={tile.label}
+      aria-label={warn ? `${tile.label}, ${sub}` : tile.label}
       aria-describedby={marked ? markId : undefined}
       aria-pressed={tile.switch ? tile.on : undefined}
       aria-busy={busy || undefined}

@@ -267,7 +267,7 @@ export function Frame({
 }
 
 /** Home's current and proposed ends, side by side with their labels. */
-function Ends({ rows }: { rows: readonly (readonly [string, string])[] }) {
+export function Ends({ rows }: { rows: readonly (readonly [string, string])[] }) {
   const theme = useTheme();
   return (
     <View
@@ -325,7 +325,7 @@ function Report({ lines, top }: { lines: readonly RoomReportLine[]; top: number 
   );
 }
 
-function Hint({ text, live = false }: { text: string; live?: boolean }) {
+export function Hint({ text, live = false }: { text: string; live?: boolean }) {
   const theme = useTheme();
   return (
     <Text

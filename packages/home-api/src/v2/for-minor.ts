@@ -103,6 +103,7 @@ import { HOME_MIGRATION_MINOR } from './migration.js';
 import { HOME_MOVE_AI_MINOR, type MoveAiDecided } from './move-ai.js';
 import { HOME_MOVE_AI_OUTCOMES_MINOR } from './move-ai-outcomes.js';
 import { HOME_MOVE_IN_MINOR } from './move-in.js';
+import { HOME_NATIVE_CONTROL_MINOR, targetChoiceForMinor, targetsPageForMinor } from './native-control.js';
 import { HOME_NOTIFY_APP_MINOR } from './notify.js';
 import { HOME_ONLINE_SIGN_IN_MINOR, onlineWithoutSignIn } from './online-sign-in.js';
 import { HOME_OPERATION_REVIEWS_MINOR } from './operation-reviews.js';
@@ -1073,6 +1074,10 @@ export function answerForMinor<N extends HomeCallName>(
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
+  if (call === 'targets')
+    return targetsPageForMinor(given as HomeCallOutput<'targets'>, minor) as HomeCallOutput<N>;
+  if (call === 'targets.choose')
+    return targetChoiceForMinor(given as HomeCallOutput<'targets.choose'>, minor) as HomeCallOutput<N>;
   if (call === 'notify.devices' && minor < HOME_NOTIFY_APP_MINOR) {
     const list = given as HomeCallOutput<'notify.devices'>;
     return { ...list, devices: list.devices.map(({ app: _app, ...device }) => device) } as HomeCallOutput<N>;
@@ -1193,9 +1198,16 @@ export function dashboardSaveRefusalForMinor(
  * older ones (`rule_not_editable` from `rules.draft`, `check_needed` from `rules.switch`): an older asker hears those as
  * `unsupported_version`, the Home box's own version, so its app says to update and changes nothing. Below 2.28 an error
  * has no `operation`: the same error without why. Below 2.32 its `operation` names 2.32's option problems as
- * `unknown_option`.
+ * `unknown_option`. Below 2.46 held controls, blocked settings and connector reviews read as `unsupported_version`.
  */
 export function errorForMinor(error: HomeError, minor: number, homeBox: HomeApiVersion): HomeError {
+  if (
+    minor < HOME_NATIVE_CONTROL_MINOR &&
+    (error.code === 'held' ||
+      error.code === 'confirm_control' ||
+      (error.code === 'not_controllable' && error.why === 'held'))
+  )
+    return { code: 'unsupported_version', homeBox, whoMustUpdate: 'whombat' };
   const before232 = minor < HOME_LIGHTING_MINOR ? lightingErrorBefore232(error) : error;
   const fitted = minor < HOME_OPERATION_REVIEWS_MINOR ? withoutOperation(before232) : before232;
   if (minor >= HOME_2_14_MINOR) return fitted;

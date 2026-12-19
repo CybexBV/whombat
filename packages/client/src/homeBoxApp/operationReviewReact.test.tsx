@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import type { ImportOperationGaps, OperationReview } from '@whombat/home-api/v2';
+import {
+  HOME_NATIVE_CONTROL_MINOR,
+  type ImportOperationGaps,
+  type OperationReview,
+  type RuleRow,
+} from '@whombat/home-api/v2';
 import {
   OPERATION_GAPS,
   OPERATION_REFS,
@@ -14,7 +19,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeAppApi } from './api';
 import { useHomeImportGaps, useHomeOperationReview, useHomeSwitchReview } from './operationReviewReact';
-import { makeHomeBoxQueryClient } from './react';
+import { homeAppQueryKey, makeHomeBoxQueryClient } from './react';
 import { useHomeRuleSwitch } from './rulesReact';
 
 afterEach(cleanup);
@@ -66,7 +71,7 @@ function box(options: { group?: boolean; switchAnswers?: unknown[]; alive?: () =
   const qc = makeHomeBoxQueryClient();
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(QueryClientProvider, { client: qc }, children);
-  return { app, asked, wrapper };
+  return { app, asked, wrapper, qc };
 }
 
 describe('a review on the screen', () => {
@@ -174,6 +179,152 @@ describe('the switch from 2.28', () => {
     expect(asked[0]).toEqual({ name: 'rules.switch', input: { rule: RULE, on: true } });
     act(() => hook.result.current.approve(RULE));
     expect(hook.result.current.review).toBeNull();
+  });
+});
+
+describe('Take over anyway from 2.46', () => {
+  const ENTITY = 'automation.evening_lights';
+  const DOUBT = { rule: RULE, entity: ENTITY, name: 'Evening lights', why: 'refused' as const };
+  const since = '2026-12-07T00:00:00+01:00';
+
+  /** The evening rule as the tab last read it: off, Take over paused on Home Assistant's refusal unless `problem`. */
+  function row(over: Partial<RuleRow> = {}): RuleRow {
+    return {
+      rule: RULE,
+      on: false,
+      problem: { problem: 'counterpart', entity: ENTITY, why: 'refused' },
+      takesOver: [{ entity: ENTITY, name: 'Evening lights', state: 'on', switched: null }],
+      ...over,
+    } as RuleRow;
+  }
+
+  function seeded(rows: RuleRow[], minor = HOME_NATIVE_CONTROL_MINOR, switchAnswers: unknown[] = []) {
+    const b = box({ switchAnswers });
+    b.qc.setQueryData(homeAppQueryKey('rules', { all: true }), { rules: rows, total: rows.length });
+    const hook = renderHook(() => useHomeRuleSwitch(b.app, { reviews: true, minor }), { wrapper: b.wrapper });
+    const switched = () => b.asked.filter((a) => a.name === 'rules.switch').map((a) => a.input);
+    return { ...b, hook, switched };
+  }
+
+  const checking = { state: 'waiting' as const, matched: 0, differed: 0, since };
+
+  it('asks the owner about Home Assistant before a check’s anyway, and sends each decision after review', async () => {
+    const { hook, switched } = seeded([row({ check: checking })]);
+    await act(() => hook.result.current.set(RULE, true, true));
+    expect(hook.result.current.ownershipNeeded).toEqual({ asked: RULE, check: true, ...DOUBT });
+    expect(hook.result.current.review).toBeNull();
+    await act(() => hook.result.current.set(RULE, true, { check: true, ownership: true }));
+    expect(hook.result.current.ownershipNeeded).toBeNull();
+    expect(hook.result.current.review).toEqual({
+      rule: RULE,
+      anyway: true,
+      approve: false,
+      ownership: DOUBT,
+    });
+    expect(switched()).toHaveLength(0);
+    await act(async () => {
+      await hook.result.current.confirm({ reviewed: first.digest });
+    });
+    expect(switched()).toEqual([
+      { rule: RULE, on: true, anyway: true, confirmOwnership: true, reviewed: first.digest },
+    ]);
+  });
+
+  it('an ownership confirmation alone cannot override an unrelated check', async () => {
+    const { hook, switched } = seeded([row()]);
+    await act(() => hook.result.current.set(RULE, true, { ownership: true }));
+    await act(async () => {
+      await hook.result.current.confirm({ reviewed: first.digest });
+    });
+    expect(switched()).toEqual([{ rule: RULE, on: true, confirmOwnership: true, reviewed: first.digest }]);
+  });
+
+  it('asks about a check the rows show isn’t matched after the ownership yes, and keeps that yes for it alone', async () => {
+    const { hook, switched } = seeded([row({ check: checking })]);
+    act(() => hook.result.current.askOwnership(RULE));
+    expect(hook.result.current.ownershipNeeded).toEqual({ asked: RULE, check: false, ...DOUBT });
+    await act(() => hook.result.current.set(RULE, true, { ownership: true }));
+    expect(hook.result.current.ownershipNeeded).toBeNull();
+    expect(hook.result.current.checkNeeded).toEqual({ asked: RULE, rule: RULE, state: 'waiting' });
+    expect(hook.result.current.review).toBeNull();
+    await act(() => hook.result.current.set(RULE, true, true));
+    expect(hook.result.current.review).toEqual({
+      rule: RULE,
+      anyway: true,
+      approve: false,
+      ownership: DOUBT,
+    });
+    // Kept, the check's ask forgets the ownership yes: the next check yes asks it again.
+    act(() => hook.result.current.cancelReview());
+    await act(() => hook.result.current.set(RULE, true, { ownership: true }));
+    act(() => hook.result.current.clearCheckNeeded());
+    await act(() => hook.result.current.set(RULE, true, true));
+    expect(hook.result.current.ownershipNeeded).toEqual({ asked: RULE, check: true, ...DOUBT });
+    expect(switched()).toHaveLength(0);
+  });
+
+  it('a switch on alone tries again and asks nothing more', async () => {
+    const { hook } = seeded([row({ check: checking })]);
+    await act(() => hook.result.current.set(RULE, true));
+    expect(hook.result.current.ownershipNeeded).toBeNull();
+    expect(hook.result.current.review).toEqual({ rule: RULE, anyway: false, approve: false });
+  });
+
+  it('asks about a doubt on a rule that switches with it', async () => {
+    const { hook } = seeded([row({ problem: null, group: 'g1' }), row({ rule: PEER, group: 'g1' })]);
+    await act(() => hook.result.current.set(RULE, true, true));
+    expect(hook.result.current.ownershipNeeded).toMatchObject({ asked: RULE, rule: PEER, check: true });
+  });
+
+  it('without a doubt Home showed, anyway is the check’s alone and an ownership yes switches on as usual', async () => {
+    const { hook } = seeded([row({ problem: null, check: checking })]);
+    act(() => hook.result.current.askOwnership(RULE));
+    expect(hook.result.current.ownershipNeeded).toBeNull();
+    await act(() => hook.result.current.set(RULE, true, true));
+    expect(hook.result.current.review).toEqual({ rule: RULE, anyway: true, approve: false });
+    await act(() => hook.result.current.set(RULE, true, { ownership: true }));
+    expect(hook.result.current.review).toEqual({ rule: RULE, anyway: false, approve: false });
+  });
+
+  it('below 2.46 a counterpart problem asks nothing more', async () => {
+    const { hook } = seeded([row({ check: checking })], HOME_NATIVE_CONTROL_MINOR - 1);
+    act(() => hook.result.current.askOwnership(RULE));
+    expect(hook.result.current.ownershipNeeded).toBeNull();
+    await act(() => hook.result.current.set(RULE, true, true));
+    expect(hook.result.current.ownershipNeeded).toBeNull();
+    expect(hook.result.current.review).toEqual({ rule: RULE, anyway: true, approve: false });
+  });
+
+  it('a reviewed switch held back for its check opens the review again once ownership is said yes to', async () => {
+    const checkNeeded = new HomeBoxV2Error({ code: 'check_needed', rule: RULE, state: 'waiting' } as never);
+    const { hook, switched } = seeded([row({ check: checking })], HOME_NATIVE_CONTROL_MINOR, [checkNeeded]);
+    await act(() => hook.result.current.set(RULE, true));
+    await act(async () => {
+      await hook.result.current.confirm({ reviewed: first.digest });
+    });
+    expect(hook.result.current.checkNeeded).toMatchObject({ asked: RULE });
+    await act(() => hook.result.current.set(RULE, true, true));
+    expect(hook.result.current.ownershipNeeded).toMatchObject({ check: true });
+    await act(() => hook.result.current.set(RULE, true, { check: true, ownership: true }));
+    expect(hook.result.current.review).toEqual({
+      rule: RULE,
+      anyway: true,
+      approve: false,
+      ownership: DOUBT,
+    });
+    // Only the switch that was held back went: the yes waits for the review.
+    expect(switched()).toEqual([{ rule: RULE, on: true, reviewed: first.digest }]);
+  });
+
+  it('reads the rule’s own page when the tab wasn’t read', async () => {
+    const b = box();
+    b.qc.setQueryData(homeAppQueryKey('rule', { rule: RULE }), row());
+    const hook = renderHook(
+      () => useHomeRuleSwitch(b.app, { reviews: true, minor: HOME_NATIVE_CONTROL_MINOR }),
+      { wrapper: b.wrapper },
+    );
+    await act(() => hook.result.current.set(RULE, true, true));
+    expect(hook.result.current.ownershipNeeded).toMatchObject({ rule: RULE, check: true });
   });
 });
 

@@ -11,6 +11,7 @@ import {
   type HomeControlSend,
   type HomeControlTarget,
   homeControlSettingView,
+  homeHeldFits,
   homePauseCardView,
   homeRangeText,
   homeRowControls,
@@ -261,6 +262,29 @@ describe('never ahead of the device', () => {
     expect(later?.line).toBeNull();
   });
 
+  it('shows an unconfirmed setting until a reading or a later result resolves it', () => {
+    const sent = set('confirmed', { kind: 'on', on: true }, { at: ago(2) });
+    const report = {
+      code: 'not_confirmed' as const,
+      request: sent.request,
+      sentAt: sent.at,
+      value: 'kitchen-ceiling.on',
+    };
+    const ctx = { ...ON, refusals: new Map([[report.value, report]]) };
+    const before = light(false, 0, { since: ago(3) });
+    expect(homeRowControls(before, ctx, EN)?.line).toEqual({
+      text: 'Not confirmed',
+      warn: true,
+      busy: false,
+    });
+    expect(homeRowControls(before, ctx, NL)?.line?.text).toBe('Niet bevestigd');
+    expect(homeRowControls(before, ctx, EN)?.note?.kind).toBe('not_confirmed');
+    expect(homeRowControls(light(true, 0, { since: ago(1) }), ctx, EN)?.line).toBeNull();
+    expect(homeRowControls(light(true, 0, { lastSet: sent }), ctx, EN)?.line).toBeNull();
+    const newer = { ...sent, request: 'tap-7Qm2xK9b', at: ago(1) };
+    expect(homeRowControls(light(true, 0, { lastSet: newer }), ctx, EN)?.line).toBeNull();
+  });
+
   it('something else changed it: who set what when, and what else may have, by maker', () => {
     const by = (who: LastSet['by']) =>
       homeRowControls(
@@ -446,6 +470,35 @@ describe('sending, within the limit per device', () => {
     // Another device has its own limit.
     p.tap(SETPOINT, 21);
     expect(sent.at(-1)?.value).toBe(21);
+  });
+});
+
+describe('Home’s held answer to a control (Home API 2.46)', () => {
+  const held = {
+    value: 'living-blind.position',
+    request: 'wTapBlind0001',
+    intent: { action: 'position', value: 80 },
+  } as const;
+  const sent = { value: held.value, request: held.request, set: 80 };
+
+  it('fits only the control this app sent: its value, its request and the change the person made', () => {
+    expect(homeHeldFits(held, sent)).toBe(true);
+    expect(homeHeldFits(held, { ...sent, request: 'wTapBlind0002' })).toBe(false);
+    expect(homeHeldFits(held, { ...sent, value: 'living-blind.move' })).toBe(false);
+    expect(homeHeldFits(held, { ...sent, set: 20 })).toBe(false);
+  });
+
+  it('reads a switch as power, Stop as stop and a figure as itself, and nothing else', () => {
+    const on = { ...held, intent: { action: 'power', value: true } } as const;
+    expect(homeHeldFits(on, { ...sent, set: true })).toBe(true);
+    expect(homeHeldFits(on, { ...sent, set: false })).toBe(false);
+    expect(homeHeldFits(on, { ...sent, set: 1 })).toBe(false);
+    const stop = { ...held, intent: { action: 'stop', value: 'stop' } } as const;
+    expect(homeHeldFits(stop, { ...sent, set: 'stop' })).toBe(true);
+    expect(homeHeldFits(stop, { ...sent, set: 80 })).toBe(false);
+    // A state's word or a colour has no target intent of its own: never offered for review.
+    expect(homeHeldFits(held, { ...sent, set: 'open' })).toBe(false);
+    expect(homeHeldFits(held, { ...sent, set: { hue: 20, saturation: 50 } })).toBe(false);
   });
 });
 

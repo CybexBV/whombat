@@ -29,6 +29,7 @@
   padding: 24px 24px 20px;
   border-radius: var(--radius-card-large);
   background: var(--sf);
+  overflow-wrap: break-word;
 }
 
 .dlgTitle {
@@ -52,9 +53,10 @@
   margin-top: 18px;
 }
 
+/* Leave room above and below wrapped button text. */
 .lg {
   min-height: 44px;
-  padding: 0 20px;
+  padding: 6px 20px;
   border-radius: var(--radius-button-large);
   font-size: 0.9375rem;
 }

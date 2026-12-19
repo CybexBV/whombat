@@ -49,7 +49,7 @@ import {
   type SceneSet,
   sceneSetsUse28,
 } from './rules.js';
-import { SharedTargetsInput } from './targets.js';
+import { HOME_NATIVE_CONTROL_MINOR, SharedTargetsInput } from './targets.js';
 import { HOME_WATER_FLOW_MINOR, waterFlowInputAt } from './workflows-water-flow.js';
 
 export { HOME_CALL_NAME_RE, HomeCallNameText } from '../envelope.js';
@@ -92,6 +92,8 @@ export function readCall(
     const paths = parsed.error.issues.slice(0, 8).map((i) => i.path.join('.').slice(0, 120) || '(input)');
     return { ok: false, error: { code: 'invalid_input', paths } };
   }
+  if (call === 'control' && agreedMinor < HOME_NATIVE_CONTROL_MINOR && 'connectorReview' in parsed.data)
+    return { ok: false, error: { code: 'invalid_input', paths: ['connectorReview'] } };
   if (call === 'rules.draft' && agreedMinor < HOME_RULES_PEOPLE_MINOR) {
     const body = (parsed.data as { body?: RuleBody }).body;
     if (body && ruleBodyMinMinor(body) > agreedMinor) {
@@ -103,6 +105,13 @@ export function readCall(
     if (sets && sceneSetsUse28(sets)) {
       return { ok: false, error: { code: 'invalid_input', paths: ['sets'] } };
     }
+  }
+  if (
+    call === 'rules.switch' &&
+    'confirmOwnership' in parsed.data &&
+    (agreedMinor < HOME_NATIVE_CONTROL_MINOR || !parsed.data.on)
+  ) {
+    return { ok: false, error: { code: 'invalid_input', paths: ['confirmOwnership'] } };
   }
   if (call === 'rules.switch' && agreedMinor < HOME_RULE_CHECKS_MINOR) {
     if ((parsed.data as { anyway?: boolean }).anyway !== undefined) {

@@ -6,15 +6,29 @@
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
+import type { TargetChoiceResult, TargetClock, TargetRequest } from '@whombat/home-api/v2';
 import { createElement, type ReactNode } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { HomeAppSession } from '../homeBox/v2/session';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { homeAppApi } from './api';
 import { createFakeHomeApp, type FakeHomePerson, type FakeRoomScenario } from './fake';
 import { homeAppQueryKey, makeHomeBoxQueryClient } from './react';
-import { homeRoomWords, roomNightPreview, roomNightResults, roomReviewView } from './roomPilot';
+import {
+  homeRoomWords,
+  ROOM_EXTEND_SECONDS,
+  roomNightPreview,
+  roomNightResults,
+  roomReviewView,
+} from './roomPilot';
 import { roomPilotMemory } from './roomPilotMemory';
-import { type RoomPilotHere, useRoomPilot, useRoomPilotChoice } from './roomPilotReact';
+import {
+  type RoomPilotHere,
+  useRoomPilot,
+  useRoomPilotChoice,
+  useRoomReviewOpen,
+  useRoomSessionState,
+} from './roomPilotReact';
 
 const NOW = Date.parse('2026-12-12T21:01:30Z');
 const O = { locale: 'en', timeZone: 'Europe/Amsterdam', now: new Date(NOW) } as const;
@@ -29,15 +43,19 @@ function must<T>(value: T | null | undefined, what = 'value'): T {
   return value;
 }
 
-function setup(scenario: FakeRoomScenario, as: FakeHomePerson = 'member', minor = 13) {
-  const fake = createFakeHomeApp({ as, room: scenario, now: () => new Date(NOW) });
+function setup(scenario: FakeRoomScenario, as: FakeHomePerson = 'member', minor = 13, clock?: TargetClock) {
+  const fake = createFakeHomeApp({ as, room: scenario, now: () => new Date(NOW), ...(clock && { clock }) });
   const api = homeAppApi(() => fake.connection.session());
   const calls: { call: string; input: unknown }[] = [];
   // Calls Home refuses to this person from now on, as when an owner takes their access away.
   const denied = new Set<string>();
+  // While the phone is offline every call is tried and none reaches Home.
+  const net = { offline: false };
   const app = {
     call: ((call: string, input: unknown) => {
       calls.push({ call, input });
+      if (net.offline)
+        return Promise.reject(new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() }));
       if (denied.has(call))
         return Promise.reject(new HomeBoxV2Error({ code: 'not_allowed', need: 'member' }));
       return api.call(call as never, input as never);
@@ -49,7 +67,7 @@ function setup(scenario: FakeRoomScenario, as: FakeHomePerson = 'member', minor 
     createElement(QueryClientProvider, { client: qc }, children);
   const hook = renderHook(() => useRoomPilot(here, 'living-room', 'Living room', O), { wrapper });
   const sent = () => calls.filter((c) => c.call === 'targets.choose' || c.call === 'lights.off');
-  return { fake, hook, here, wrapper, calls, sent, denied, qc };
+  return { fake, hook, here, wrapper, calls, sent, denied, net, qc };
 }
 
 /** What the cache still holds for a call: every query's data, none when they are gone or empty. */
@@ -59,6 +77,56 @@ const cached = (h: ReturnType<typeof setup>, call: 'targets' | 'lights.results')
     .findAll({ queryKey: homeAppQueryKey(call) })
     .map((q) => q.state.data)
     .filter((data) => data !== undefined && data !== null);
+
+/**
+ * Puts `setup`'s room in a sealed session that can be replaced, as a reconnect does: the same person and way in, in
+ * another session. `hold(call)` lets Home take that call at once and keeps its answer back until the release it returns.
+ */
+function sessions(h: ReturnType<typeof setup>) {
+  let current: HomeAppSession | null = h.fake.session;
+  const sealed = homeAppApi(() => current);
+  const app = must(h.here.app);
+  app.reviewSession = () => sealed.reviewSession?.() ?? null;
+  const gates = new Map<string, { gate: Promise<void>; reached: () => void }>();
+  const call = app.call;
+  app.call = (async (name: string, input: unknown) => {
+    const answer = call(name as never, input as never).then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+    const held = gates.get(name);
+    gates.delete(name);
+    if (held) {
+      held.reached();
+      await held.gate;
+    }
+    const out = await answer;
+    if ('error' in out) throw out.error;
+    return out.value;
+  }) as typeof call;
+  return {
+    hold(name: string) {
+      let release = () => {};
+      let reached = () => {};
+      const asked = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      gates.set(name, { gate, reached });
+      return { asked, release: () => release() };
+    },
+    /** The same person again, in a new session. */
+    replace() {
+      current = { ...h.fake.session };
+    },
+    /** No session open, as while the app reconnects. */
+    away() {
+      current = null;
+    },
+  };
+}
 
 async function ready(h: ReturnType<typeof setup>) {
   await waitFor(() => expect(h.hook.result.current.view).not.toBeNull());
@@ -153,6 +221,45 @@ describe('the room-first page', () => {
     await act(() => h.hook.result.current.choose(resume.review, 'resume'));
     await waitFor(() => expect(light(h, LAMP).end).toBeNull());
     expect(light(h, LAMP).resume).toBe(false);
+  });
+
+  it('keeps the switch and Resume while Home’s clock isn’t set, but not Extend, which Home refuses then', async () => {
+    const h = setup('wall', 'member', 46, 'untrusted');
+    await ready(h);
+    expect(light(h, LAMP)).toMatchObject({
+      resume: true,
+      extend: false,
+      set: { on: false, label: w.act.turnOff },
+    });
+    // Home itself won't extend without a set clock, so asking anyway changes nothing.
+    const asked = await h.here.app?.call('targets.review', {
+      target: LAMP,
+      revision: light(h, LAMP).revision,
+      request: 'extend-anyway',
+      choice: { kind: 'extend', seconds: ROOM_EXTEND_SECONDS },
+    } as never);
+    expect(asked).toEqual({ status: 'refused', problem: 'untrusted_clock' });
+    const resume = await act(() => h.hook.result.current.review(light(h, LAMP), 'resume'));
+    expect(resume.ok).toBe(true);
+
+    // The switch: Home's review counts its ends from Home's own clock, it is sent once and the lamp confirms off.
+    const reviewed = await act(() => h.hook.result.current.review(light(h, LAMP), 'set'));
+    if (!reviewed.ok) throw new Error(reviewed.notice);
+    const fromNow = (n: number) => w.end.fromNow.replace('{left}', w.end.left(n, { count: n }));
+    expect(roomReviewView(must(h.hook.result.current.input), reviewed.review, 'set')).toMatchObject({
+      current: fromNow(1),
+      proposed: fromNow(30),
+    });
+    await act(() => h.hook.result.current.choose(reviewed.review, 'set'));
+    expect(h.sent().map((c) => c.call)).toEqual(['targets.choose']);
+    await act(() => h.hook.result.current.checkAgain());
+    await waitFor(() => expect(light(h, LAMP).power).toBe('off'));
+    // What happened says who chose and that the lamp confirmed it, never at what time.
+    expect(light(h, LAMP).why).toBe(w.untimed.yours.replace('{value}', w.value.off));
+    const view = must(h.hook.result.current.view);
+    expect(view.activity.length).toBeGreaterThan(4);
+    expect(view.activity.every((r) => r.time === '')).toBe(true);
+    expect(h.sent().map((c) => c.call)).toEqual(['targets.choose']);
   });
 
   it('keeps a pending light apart from confirmed ones, and a late reply arrives on Check again', async () => {
@@ -250,10 +357,131 @@ describe('the room-first page', () => {
     await ready(h);
     const reviewed = await act(() => h.hook.result.current.review(light(h, LAMP), 'set'));
     if (!reviewed.ok) throw new Error(reviewed.notice);
-    const old = { ...reviewed.review, expires: '2026-12-12T21:00:00.000Z' };
-    const chosen = await act(() => h.hook.result.current.choose(old, 'set'));
+    reviewed.review.expires = '2026-12-12T21:00:00.000Z';
+    const chosen = await act(() => h.hook.result.current.choose(reviewed.review, 'set'));
     expect(chosen.ok).toBe(false);
     expect(h.sent()).toEqual([]);
+  });
+
+  it('rejects a reply for a different action on the same quiet lamp', async () => {
+    const h = setup('quiet', 'member', 46);
+    await ready(h);
+    const app = must(h.here.app);
+    const call = app.call;
+    app.call = ((name: string, input: unknown) =>
+      name === 'targets.review'
+        ? call(name, {
+            ...(input as TargetRequest),
+            choice: { kind: 'set', intent: { action: 'power', value: true } },
+          })
+        : call(name as never, input as never)) as typeof call;
+    const out = await act(() => h.hook.result.current.review(light(h, LAMP), 'set', false));
+    expect(out).toEqual({ ok: false, notice: w.notice.changed });
+    expect(h.sent()).toEqual([]);
+  });
+
+  it('closes the room sheet on expiry without another render or a tap', async () => {
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'],
+      shouldAdvanceTime: true,
+    });
+    try {
+      const h = setup('another', 'member', 46);
+      const pilot = await ready(h);
+      const out = await act(() => pilot.review(light(h, LAMP), 'resume'));
+      if (!out.ok) throw new Error(out.notice);
+      const dismiss = vi.fn();
+      // Expire before the next ten-second room redraw. A phone clock step must not bring the deadline forward.
+      out.review.expires = new Date(NOW + 3_000).toISOString();
+      const shown = renderHook(() => useRoomReviewOpen(pilot, out.review, false, dismiss));
+      act(() => vi.setSystemTime(Date.now() + 3_600_000));
+      shown.rerender();
+      expect(shown.result.current).toBe(true);
+      expect(dismiss).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(3_100));
+      expect(shown.result.current).toBe(false);
+      expect(dismiss).toHaveBeenCalledExactlyOnceWith(true);
+      expect(h.sent()).toEqual([]);
+      shown.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops a changed light’s review on the next read and refuses a kept Confirm', async () => {
+    const h = setup('another', 'member', 46);
+    const pilot = await ready(h);
+    const out = await act(() => pilot.review(light(h, LAMP), 'resume'));
+    if (!out.ok) throw new Error(out.notice);
+    const dismiss = vi.fn();
+    const shown = renderHook(() => useRoomReviewOpen(pilot, out.review, false, dismiss));
+    expect(shown.result.current).toBe(true);
+    const targets = structuredClone(must(pilot.input).targets);
+    const lamp = must(targets.pages.flatMap(({ page }) => page.targets).find((t) => t.target === LAMP));
+    lamp.revision += 1;
+    act(() => {
+      h.qc.setQueryData(homeAppQueryKey('targets', { room: 'living-room' }), targets);
+    });
+    await waitFor(() => expect(light(h, LAMP).revision).toBe(lamp.revision));
+    shown.rerender();
+    expect(shown.result.current).toBe(false);
+    expect(dismiss).toHaveBeenCalledExactlyOnceWith(true);
+    const result = await act(() => pilot.choose(out.review, 'resume'));
+    expect(result).toEqual({ ok: false, notice: w.notice.changed });
+    expect(h.sent()).toEqual([]);
+  });
+
+  it('keeps waiting for a send at expiry, but hides the sheet silently in a new session', async () => {
+    const h = setup('another', 'member', 46);
+    const pilot = await ready(h);
+    let sameSession = true;
+    must(h.here.app).reviewSession = () => () => sameSession;
+    const out = await act(() => pilot.review(light(h, LAMP), 'resume'));
+    if (!out.ok) throw new Error(out.notice);
+    const dismiss = vi.fn();
+    const shown = renderHook(() => useRoomReviewOpen(pilot, out.review, true, dismiss));
+    out.review.expires = new Date(NOW - 1).toISOString();
+    shown.rerender();
+    expect(shown.result.current).toBe(true);
+    expect(dismiss).not.toHaveBeenCalled();
+    sameSession = false;
+    shown.rerender();
+    expect(shown.result.current).toBe(false);
+    expect(dismiss).toHaveBeenCalledExactlyOnceWith(false);
+    expect(h.sent()).toEqual([]);
+  });
+
+  it('never sends a room review after a change of session', async () => {
+    const h = setup('another', 'member', 46);
+    await ready(h);
+    let sameSession = true;
+    must(h.here.app).reviewSession = () => () => sameSession;
+    const out = await act(() => h.hook.result.current.review(light(h, LAMP), 'resume'));
+    if (!out.ok) throw new Error(out.notice);
+    sameSession = false;
+    const result = await act(() => h.hook.result.current.choose(out.review, 'resume'));
+    expect(result.ok).toBe(false);
+    expect(h.sent()).toEqual([]);
+  });
+
+  it('treats a receipt for a different request as a lost reply and never sends it again', async () => {
+    const h = setup('another', 'member', 46);
+    await ready(h);
+    const out = await act(() => h.hook.result.current.review(light(h, LAMP), 'extend'));
+    if (!out.ok) throw new Error(out.notice);
+    const app = must(h.here.app);
+    const call = app.call;
+    app.call = (async (name: string, input: unknown) => {
+      const result = await call(name as never, input as never);
+      return name === 'targets.choose'
+        ? { ...(result as TargetChoiceResult), request: 'different-request' }
+        : result;
+    }) as typeof call;
+    for (let tap = 0; tap < 2; tap++) {
+      const result = await act(() => h.hook.result.current.choose(out.review, 'extend'));
+      expect(result).toEqual({ ok: false, notice: w.notice.lost });
+    }
+    expect(h.sent()).toHaveLength(1);
   });
 
   it('does not resend a choice whose answer was lost', async () => {
@@ -421,5 +649,149 @@ describe('the room-first page', () => {
       ),
     );
     expect(noTargets.result.current).toBe('existing');
+  });
+});
+
+describe('the room across a change of session', () => {
+  it('says nothing in the next session of a review the last one asked, and offers no sheet', async () => {
+    for (const refused of [false, true]) {
+      const h = setup('another', 'member', 46);
+      const s = sessions(h);
+      await ready(h);
+      if (refused) h.denied.add('targets.review');
+      const answer = s.hold('targets.review');
+      const asked = h.hook.result.current.review(light(h, LAMP), 'resume');
+      await act(() => answer.asked);
+      s.replace();
+      answer.release();
+      expect(await act(() => asked)).toEqual({ ok: false });
+      expect(h.sent()).toEqual([]);
+    }
+  });
+
+  it('keeps no Good night the last session pressed, says nothing of it and never presses again', async () => {
+    for (const late of ['lights.off', 'lights.results', 'unreachable'] as const) {
+      const h = setup('ready');
+      const s = sessions(h);
+      await ready(h);
+      h.net.offline = late === 'unreachable';
+      const answer = s.hold(late === 'lights.results' ? 'lights.results' : 'lights.off');
+      const pressed = h.hook.result.current.goodNight();
+      await act(() => answer.asked);
+      s.replace();
+      answer.release();
+      expect(await act(() => pressed)).toEqual({ ok: false });
+      h.net.offline = false;
+      // A reconnect can also happen between Home taking the press and returning the results.
+      h.hook.rerender();
+      expect(h.hook.result.current.memory.press).toBeNull();
+      await waitFor(() => expect(h.hook.result.current.view?.night).toMatchObject({ results: false }));
+      expect(h.sent().map((c) => c.call)).toEqual(['lights.off']);
+    }
+  });
+
+  it('keeps a completed Good night only in the session that pressed it', async () => {
+    const h = setup('ready');
+    const s = sessions(h);
+    await ready(h);
+    expect(await act(() => h.hook.result.current.goodNight())).toEqual({ ok: true });
+    h.hook.rerender();
+    expect(h.hook.result.current.memory.press).not.toBeNull();
+    s.replace();
+    h.hook.rerender();
+    expect(h.hook.result.current.memory.press).toBeNull();
+    expect(h.hook.result.current.view?.night?.results).toBe(false);
+    expect(h.sent().map((c) => c.call)).toEqual(['lights.off']);
+  });
+
+  it('says nothing in the next session of a Check again the last one asked', async () => {
+    const h = setup('wall');
+    const s = sessions(h);
+    await ready(h);
+    const answer = s.hold('targets');
+    const checked = h.hook.result.current.checkAgain();
+    await act(() => answer.asked);
+    s.replace();
+    answer.release();
+    expect(await act(() => checked)).toEqual({ changed: false });
+    expect(h.sent()).toEqual([]);
+  });
+
+  it('shows the room’s notice only in the session that said it', async () => {
+    const h = setup('wall');
+    const s = sessions(h);
+    const pilot = await ready(h);
+    const notice = renderHook(() => useRoomSessionState(pilot));
+    act(() => notice.result.current[1](w.notice.nothingSent));
+    notice.rerender();
+    expect(notice.result.current[0]).toBe(w.notice.nothingSent);
+    // The same person reconnects: the last session's notice is gone; the new one's shows.
+    s.replace();
+    notice.rerender();
+    expect(notice.result.current[0]).toBeNull();
+    act(() => notice.result.current[1]((shown) => (shown === null ? w.notice.stale : shown)));
+    expect(notice.result.current[0]).toBe(w.notice.stale);
+    // Said while no session was open, it lasts until one opens.
+    s.away();
+    act(() => notice.result.current[1](w.notice.lost));
+    notice.rerender();
+    expect(notice.result.current[0]).toBe(w.notice.lost);
+    s.replace();
+    notice.rerender();
+    expect(notice.result.current[0]).toBeNull();
+  });
+});
+
+describe('the room while this phone’s clock steps', () => {
+  // This phone's clocks as the tests drive them: `Date` is its wall clock, which a person or a correction can step, and
+  // `performance` its steady clock of time passed. Home's own clock stays where the made-up Home box keeps it.
+  const phoneClocks = () =>
+    vi.useFakeTimers({
+      toFake: ['Date', 'performance', 'setInterval', 'clearInterval'],
+      shouldAdvanceTime: true,
+    });
+  const HOUR = 3_600_000;
+
+  it('keeps the room current and its choices on offer when the clock steps forward, and sends the confirmed one', async () => {
+    phoneClocks();
+    try {
+      const h = setup('wall');
+      await ready(h);
+      act(() => vi.setSystemTime(Date.now() + HOUR));
+      // Ten seconds of the read's fifteen passed: the room is still current on Home's clock.
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(h.hook.result.current.view?.live).toBe(true);
+      expect(light(h, LAMP)).toMatchObject({ resume: true, set: { on: false, label: w.act.turnOff } });
+      const reviewed = await act(() => h.hook.result.current.review(light(h, LAMP), 'set'));
+      if (!reviewed.ok) throw new Error(reviewed.notice);
+      expect(roomReviewView(must(h.hook.result.current.input), reviewed.review, 'set')?.expired).toBe(false);
+      const chosen = await act(() => h.hook.result.current.choose(reviewed.review, 'set'));
+      expect(chosen.ok).toBe(true);
+      expect(h.sent().map((c) => c.call)).toEqual(['targets.choose']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lets an offline read and its review expire on time passed when the clock steps back, and Confirm sends nothing', async () => {
+    phoneClocks();
+    try {
+      const h = setup('wall');
+      await ready(h);
+      const reviewed = await act(() => h.hook.result.current.review(light(h, LAMP), 'set'));
+      if (!reviewed.ok) throw new Error(reviewed.notice);
+      h.net.offline = true;
+      act(() => vi.setSystemTime(Date.now() - HOUR));
+      // Past the read's expiry and the review's on Home's clock, whatever this phone's own clock reads.
+      act(() => vi.advanceTimersByTime(31_000));
+      expect(h.hook.result.current.view?.live).toBe(false);
+      expect(light(h, LAMP)).toMatchObject({ set: null, resume: false, extend: false });
+      expect(roomReviewView(must(h.hook.result.current.input), reviewed.review, 'set')?.expired).toBe(true);
+      const chosen = await act(() => h.hook.result.current.choose(reviewed.review, 'set'));
+      expect(chosen).toEqual({ ok: false, notice: w.notice.changed });
+      expect(h.sent()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

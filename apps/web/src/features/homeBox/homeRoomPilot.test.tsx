@@ -17,6 +17,7 @@ const w = homeRoomWords('en');
 const BASE = homeBoxPath(FAKE_HOME_BOX.key);
 const ROOM = `${BASE}/rooms/living-room`;
 const LAMP = 'ht_g4nxa73wsyfkcazv';
+const DESK = 'ht_byvgpzzvybdeapzf';
 
 type Hub = ReturnType<typeof fixtureHomeBoxHub>;
 
@@ -30,20 +31,57 @@ function open(story: FakeRoomScenario | null, path = ROOM, as: 'owner' | 'member
   const refused: string[] = [];
   // Calls Home refuses to this person from now on, as when an owner takes their access away.
   const denied = new Set<string>();
+  // Calls Home answers at once, but whose answer reaches the page only when the test lets it.
+  const gates = new Map<string, { gate: Promise<void>; asked: () => void }>();
   const session = hub.app.session;
   const call = session.call.bind(session);
   session.call = ((name: string, input: unknown) => {
     calls.push(name);
-    if (denied.has(name)) return Promise.reject(new HomeBoxV2Error({ code: 'not_allowed', need: 'member' }));
-    return call(name as never, input as never).catch((e: unknown) => {
-      const code = (e as { error?: { code?: string } }).error?.code;
-      if (code === 'not_allowed' || code === 'only_owner') refused.push(name);
-      throw e;
-    });
+    const answer: Promise<unknown> = denied.has(name)
+      ? Promise.reject(new HomeBoxV2Error({ code: 'not_allowed', need: 'member' }))
+      : call(name as never, input as never).catch((e: unknown) => {
+          const code = (e as { error?: { code?: string } }).error?.code;
+          if (code === 'not_allowed' || code === 'only_owner') refused.push(name);
+          throw e;
+        });
+    const held = gates.get(name);
+    if (!held) return answer;
+    gates.delete(name);
+    held.asked();
+    const settled = answer.then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+    return held.gate
+      .then(() => settled)
+      .then((out) => ('error' in out ? Promise.reject(out.error) : out.value));
   }) as typeof session.call;
+  const hold = (name: string) => {
+    let release = () => {};
+    let reached = () => {};
+    const asked = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    gates.set(name, { gate, asked: reached });
+    return { asked, release: () => act(async () => release()) };
+  };
+  // The same person reconnects in a new sealed session, as after the network drops for a moment.
+  const connection = hub.app.connection;
+  const first = connection.session.bind(connection);
+  let replaced: typeof session | null = null;
+  connection.session = () => (first() ? (replaced ?? first()) : null);
+  const reconnect = () =>
+    act(async () => {
+      replaced = { ...session };
+      hub.app.setReachable(false);
+      hub.app.setReachable(true);
+    });
   const app = renderApp(path, services);
   const sent = () => calls.filter((c) => c === 'targets.choose' || c === 'lights.off');
-  return { ...app, hub, calls, refused, sent, denied };
+  return { ...app, hub, calls, refused, sent, denied, hold, reconnect };
 }
 
 const title = () => screen.findByRole('heading', { level: 1, name: 'Living room' });
@@ -173,6 +211,81 @@ describe('the room-first page', () => {
     ).toEqual([w.act.check]);
   });
 
+  it('turns a quiet lamp on or off as its own reviewed choice, with no switch that guesses what it reads', async () => {
+    const user = userEvent.setup();
+    const { sent, calls } = open('quiet');
+    await title();
+    const right = await waitFor(() => {
+      const found = document.querySelector('[data-hero]') as HTMLElement | null;
+      if (!found?.textContent?.includes('Reading lamp')) throw new Error('no Right now yet');
+      return found;
+    });
+    // It reads Unknown, with its last reading said apart; the list has no switch for it.
+    expect(within(right).getByRole('heading', { level: 2 }).textContent).toContain(w.value.unknown);
+    expect(row(LAMP).textContent).toContain(w.value.unknown);
+    expect(row(LAMP).textContent).toContain(w.lower.on);
+    expect(within(row(LAMP)).queryByRole('switch')).toBeNull();
+    expect(within(row(DESK)).queryByRole('switch')).toBeNull();
+    for (const name of [w.act.turnOn, w.act.turnOff, w.act.resume, w.act.extend])
+      expect(within(right).getByRole('button', { name: `${name} · Reading lamp` })).toBeTruthy();
+    // Check again only reads.
+    await user.click(within(right).getByRole('button', { name: w.act.check }));
+    await waitFor(() => expect(within(right).getByRole('button', { name: w.act.check })).toBeTruthy());
+    expect(sent()).toEqual([]);
+
+    // Turn off: Home's review of replacing the other resident's choice first; only Confirm sends it.
+    await user.click(within(right).getByRole('button', { name: `${w.act.turnOff} · Reading lamp` }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { level: 2 }).textContent).toContain(w.act.turnOff);
+    expect(within(dialog).getByRole('heading', { level: 2 }).textContent).toContain('Reading lamp');
+    expect(calls.filter((c) => c === 'targets.review')).toHaveLength(1);
+    expect(sent()).toEqual([]);
+    await user.click(within(dialog).getAllByRole('button').at(-1) as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent()).toEqual(['targets.choose']);
+    // While Home waits for the lamp, neither choice is offered again.
+    await waitFor(() => expect(row(LAMP).textContent).toContain(w.detail.waiting));
+    const after = await hero();
+    expect(within(after).queryByRole('button', { name: `${w.act.turnOn} · Reading lamp` })).toBeNull();
+    expect(within(after).queryByRole('button', { name: `${w.act.turnOff} · Reading lamp` })).toBeNull();
+    expect(sent()).toEqual(['targets.choose']);
+  });
+
+  it('shows the review of a lamp whose every change needs a yes, even with nobody else’s choice, and Cancel sends nothing', async () => {
+    const user = userEvent.setup();
+    const { sent } = open('quiet');
+    await title();
+    await waitFor(() => expect(row(DESK)).toBeTruthy());
+    await user.click(within(row(DESK)).getByRole('button', { name: 'Desk lamp' }));
+    const right = await waitFor(() => {
+      const found = document.querySelector('[data-hero]') as HTMLElement | null;
+      if (!found?.textContent?.includes('Desk lamp')) throw new Error('not in Right now yet');
+      return found;
+    });
+    expect(right.textContent).toContain(w.why.noReading);
+    expect(within(right).queryByRole('button', { name: `${w.act.resume} · Desk lamp` })).toBeNull();
+    await user.click(within(right).getByRole('button', { name: `${w.act.turnOn} · Desk lamp` }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { level: 2 }).textContent).toContain(w.act.turnOn);
+    await user.click(within(dialog).getByRole('button', { name: w.act.cancel }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent()).toEqual([]);
+    // Confirmed, it is sent once; the lamp never reports back, so it stays Unknown and can be chosen again.
+    await user.click(within(await hero()).getByRole('button', { name: `${w.act.turnOn} · Desk lamp` }));
+    const again = await screen.findByRole('dialog');
+    await user.click(within(again).getAllByRole('button').at(-1) as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent()).toEqual(['targets.choose']);
+    await waitFor(() =>
+      expect(
+        within(document.querySelector('[data-hero]') as HTMLElement).getByRole('button', {
+          name: `${w.act.turnOff} · Desk lamp`,
+        }),
+      ).toBeTruthy(),
+    );
+    expect(row(DESK).textContent).toContain(w.value.unknown);
+  });
+
   it('says it can’t reach Home, and Try again reads the room', async () => {
     const user = userEvent.setup();
     open('error');
@@ -214,6 +327,72 @@ describe('the room-first page', () => {
     await act(async () => {});
     expect(screen.queryByRole('navigation', { name: 'Living room' })).toBeNull();
     expect(document.querySelector('[data-hero]')).toBeNull();
+  });
+
+  it('drops the last session’s notice once the same person reconnects, and keeps the room', async () => {
+    const user = userEvent.setup();
+    const { denied, reconnect, sent } = open('wall');
+    await title();
+    denied.add('targets.review');
+    const right = await waitFor(() => {
+      const found = document.querySelector('[data-hero]') as HTMLElement | null;
+      if (!found?.textContent?.includes('Reading lamp')) throw new Error('no Right now yet');
+      return found;
+    });
+    await user.click(within(right).getByRole('button', { name: `${w.act.turnOff} · Reading lamp` }));
+    await waitFor(() => expect(screen.getAllByText(w.notice.notAllowed).length).toBeGreaterThan(0));
+    await reconnect();
+    await waitFor(() => expect(screen.queryAllByText(w.notice.notAllowed)).toEqual([]));
+    expect(screen.getByRole('switch', { name: 'Reading lamp' })).toBeTruthy();
+    expect(sent()).toEqual([]);
+  });
+
+  it('shows nothing in the next session of a review the last one asked', async () => {
+    const user = userEvent.setup();
+    const { hold, reconnect, sent } = open('wall');
+    await title();
+    const turnOff = () =>
+      within(document.querySelector('[data-hero]') as HTMLElement).getByRole('button', {
+        name: `${w.act.turnOff} · Reading lamp`,
+      });
+    await waitFor(turnOff);
+    const answer = hold('targets.review');
+    await user.click(turnOff());
+    await answer.asked;
+    await reconnect();
+    await answer.release();
+    await waitFor(() => expect(turnOff().hasAttribute('disabled')).toBe(false));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryAllByText(w.notice.changed)).toEqual([]);
+    expect(sent()).toEqual([]);
+  });
+
+  it('closes a Good night preview as soon as the session changes, with no press', async () => {
+    const { reconnect, sent } = open('ready');
+    await title();
+    await userEvent.setup().click(await screen.findByRole('button', { name: w.night.title }));
+    await screen.findByRole('dialog');
+    await reconnect();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent()).toEqual([]);
+  });
+
+  it('shows no Good night in the next session for a press the last one sent, and never presses again', async () => {
+    const user = userEvent.setup();
+    const { hold, reconnect, sent } = open('ready');
+    await title();
+    await user.click(await screen.findByRole('button', { name: w.night.title }));
+    const preview = await screen.findByRole('dialog');
+    const answer = hold('lights.off');
+    await user.click(within(preview).getByRole('button', { name: w.night.start }));
+    await answer.asked;
+    await reconnect();
+    await answer.release();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryAllByText(w.notice.lostNight)).toEqual([]);
+    // Not this session's press: Good night offers its preview again.
+    expect(screen.getByRole('button', { name: w.night.title })).toBeTruthy();
+    expect(sent()).toEqual(['lights.off']);
   });
 
   it('keeps a long light name readable', async () => {

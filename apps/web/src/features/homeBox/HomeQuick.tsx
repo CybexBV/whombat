@@ -31,6 +31,7 @@ import {
 } from '@whombat/client/home-box-app';
 import {
   type HomeFavouritePress,
+  homeFavouriteStatus,
   lightsWhereKey,
   useHomeFavouriteAct,
   useHomeFavourites,
@@ -126,19 +127,12 @@ export function FavouriteTile({
   const marked = !edit && !!scene?.media;
   const mine = press?.key === tile.key ? press : null;
   const busy = mine?.state === 'sending';
-  const state =
-    mine?.state === 'sending'
-      ? w.sending
-      : mine?.state === 'applied'
-        ? w.applied
-        : mine?.state === 'partly'
-          ? scenePartlyShort(mine, { locale: tag })
-          : mine?.state === 'paused'
-            ? w.paused
-            : mine?.state === 'failed'
-              ? w.failed
-              : tile.state;
-  const warn = mine?.state === 'paused' || mine?.state === 'failed' || mine?.state === 'partly';
+  const { text: state, warn } = homeFavouriteStatus(
+    mine,
+    tag,
+    tile.state,
+    mine?.state === 'partly' ? scenePartlyShort(mine, { locale: tag }) : null,
+  );
   const inner = (
     <>
       <span className={cx(styles.ic, tile.on && styles.lit, q.tileIcon)} aria-hidden="true">
@@ -148,7 +142,7 @@ export function FavouriteTile({
         <b className={q.tileTitle}>{tile.title}</b>
         <small className={q.tilePlace}>{tile.place}</small>
       </span>
-      <span className={cx(q.tileState, tile.on && q.tileStateOn, warn && q.tileStateWarn)}>
+      <span aria-live="polite" className={cx(q.tileState, tile.on && q.tileStateOn, warn && q.tileStateWarn)}>
         {busy ? <i className={c.spin} aria-hidden="true" /> : null}
         {mine?.state === 'applied' ? <Icon icon={Check} size={14} /> : null}
         {warn ? <Icon icon={TriangleAlert} size={14} /> : null}
@@ -215,7 +209,7 @@ export function FavouriteTile({
     <button
       type="button"
       className={className}
-      aria-label={`${tile.label}, ${tile.state}`}
+      aria-label={`${tile.label}, ${state}`}
       aria-describedby={marked && !warn ? markId : undefined}
       aria-busy={busy || undefined}
       disabled={off}

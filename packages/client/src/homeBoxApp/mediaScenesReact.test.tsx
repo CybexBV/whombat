@@ -2,8 +2,8 @@
 /**
  * Pressing a scene whose player steps ask the person first (Home API 2.40), from a room's scenes, a favourite and a
  * dashboard: only a yes sends the digest shown, once, for that press; without sends no yes; cancel sends nothing;
- * steps that changed while asking are shown again; another session drops the question; a lost answer is sent again
- * with the same request and yes; below 2.40 nothing asks. Film night and Juniper Court are the contract's examples.
+ * steps that changed while asking are shown again; another session drops the question; a lost answer is never sent
+ * again by itself; below 2.40 nothing asks. Film night and Juniper Court are the contract's examples.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook } from '@testing-library/react';
@@ -149,14 +149,32 @@ describe('a scene button whose steps ask first', () => {
     expect(hook.result.current.ask).toBeNull();
   });
 
-  it('sends a lost answer once more with the same request and yes', async () => {
+  // This used to send a lost answer once more with the same request. One engine owns control now (HOM-311): a send
+  // alone never proves delivery, and Home may have set the scene before the answer was lost, so a repeat could undo
+  // what someone changed at the wall since. The press is sent once, says it didn't go, and the page reads what Home has.
+  it('sends a press whose answer was lost only once, and reads the rooms and players again', async () => {
     const h = box({ lose: 1 });
+    const room = homeAppQueryKey('room', { room: 'living' });
+    const media = homeAppQueryKey('media');
+    h.qc.setQueryData(room, {});
+    h.qc.setQueryData(media, { pages: [MEDIA_PAGE] });
     const hook = renderHook(() => useHomeSceneApply(h.app, AT_40), { wrapper: h.wrapper });
     await act(() => hook.result.current.apply({ scene: FILM, row }));
     await act(() => hook.result.current.answer('yes'));
-    expect(h.sent).toHaveLength(2);
-    expect(h.sent[1]).toEqual(h.sent[0]);
+    expect(h.sent).toHaveLength(1);
     expect(h.sent[0]?.confirm).toBe(DIGEST);
+    expect(hook.result.current.press).toMatchObject({
+      scene: FILM,
+      state: 'failed',
+      error: { code: 'unreachable' },
+    });
+    expect(h.qc.getQueryState(room)?.isInvalidated).toBe(true);
+    expect(h.qc.getQueryState(media)?.isInvalidated).toBe(true);
+    // Only the person's next press sends it again, with a request of its own.
+    await act(() => hook.result.current.apply({ scene: FILM, row }));
+    await act(() => hook.result.current.answer('yes'));
+    expect(h.sent).toHaveLength(2);
+    expect(h.sent[1]?.request).not.toBe(h.sent[0]?.request);
     expect(hook.result.current.press).toMatchObject({ state: 'done' });
   });
 

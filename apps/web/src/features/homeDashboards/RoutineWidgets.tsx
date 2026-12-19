@@ -6,7 +6,8 @@
  *   for it. A run opens what it did, read from the automation's own runs.
  * - **Temporary changes**: what Home holds away from its automations now (a light or blind it reports as held, and the
  *   climate, water and charging workflows' overrides, holds and pauses), with Resume and Extend only where Home allows
- *   them for this person. Workflows only rehearse, and the card says so.
+ *   them for this person, each beside the hold it concerns with Home's question about it. Workflows only rehearse: the
+ *   card says so, or each workflow's own row does when live holds are listed with it.
  *
  * Every word and decision comes from `@whombat/client/home-box-app` (`dashRoutines.ts`, `dashRoutinesReact.ts`).
  */
@@ -54,7 +55,7 @@ import {
   Users,
   Zap,
 } from 'lucide-react';
-import { type ReactNode, useMemo, useState } from 'react';
+import { Fragment, type ReactNode, useId, useMemo, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalDescription, ModalTitle } from '../../components/Modal';
@@ -280,37 +281,77 @@ function HoldsCard({ title, ctx }: { title: string | null; ctx: DashCtx }) {
   const place = useRoutinesPlace();
   const holds = useDashHolds(place, ctx.o);
   const off = ctx.canSwitch === false;
+  const ids = useId();
   const [first, ...rest] = holds.rows;
-  const actions = (row: DashHoldRow) => (
-    <>
-      {row.resume ? (
+  // Live and rehearsed holds listed together: each rehearsed row says so itself, as one note for the card would also
+  // cover the live ones.
+  const mixed = holds.rehearsal && holds.rows.some((row) => !row.rehearsal);
+  // Home's question shows with the hold it asks about, in place of that hold's buttons; its key is `<row>:<choice>`.
+  const asks = (row: DashHoldRow) =>
+    holds.ask !== null && (holds.ask.key === `${row.key}:resume` || holds.ask.key === `${row.key}:extend`);
+  const noteId = (i: number) => `${ids}-rehearsal-${i}`;
+  const footId = `${ids}-rehearsal`;
+  const note = (i: number) =>
+    mixed && holds.rows[i]?.rehearsal ? (
+      <small className={r.rehearsed} id={noteId(i)}>
+        <Icon icon={Info} size={14} />
+        {w.rehearsal}
+      </small>
+    ) : null;
+  const actions = (row: DashHoldRow, i: number) => {
+    // A rehearsed hold's buttons also say, to a screen reader, that nothing is switched.
+    const described = row.rehearsal ? (mixed ? noteId(i) : footId) : undefined;
+    return (
+      <>
+        {row.resume ? (
+          <button
+            type="button"
+            className={r.btn}
+            disabled={off || holds.busy !== null}
+            aria-busy={holds.busy === `${row.key}:resume`}
+            aria-label={fillWords(w.resumeOf, { name: row.name })}
+            aria-describedby={described}
+            onClick={() => row.resume && holds.press(row, row.resume)}
+            data-dash-hold-resume={row.key}
+          >
+            {w.resume}
+          </button>
+        ) : null}
+        {row.extend ? (
+          <button
+            type="button"
+            className={r.btn}
+            disabled={off || holds.busy !== null}
+            aria-busy={holds.busy === `${row.key}:extend`}
+            aria-label={fillWords(w.extendOf, { name: row.name })}
+            aria-describedby={described}
+            onClick={() => row.extend && holds.press(row, row.extend)}
+            data-dash-hold-extend={row.key}
+          >
+            {w.extend}
+          </button>
+        ) : null}
+      </>
+    );
+  };
+  const question = holds.ask ? (
+    <div className={r.ask} data-dash-hold-ask={holds.ask.key}>
+      <p>{holds.ask.text}</p>
+      <div className={r.steps}>
         <button
           type="button"
-          className={r.btn}
-          disabled={off || holds.busy !== null}
-          aria-busy={holds.busy === `${row.key}:resume`}
-          aria-label={fillWords(w.resumeOf, { name: row.name })}
-          onClick={() => row.resume && holds.press(row, row.resume)}
-          data-dash-hold-resume={row.key}
+          className={cx(r.btn, r.solid)}
+          disabled={off}
+          onClick={() => void holds.confirm()}
         >
-          {w.resume}
+          {holds.ask.confirm}
         </button>
-      ) : null}
-      {row.extend ? (
-        <button
-          type="button"
-          className={r.btn}
-          disabled={off || holds.busy !== null}
-          aria-busy={holds.busy === `${row.key}:extend`}
-          aria-label={fillWords(w.extendOf, { name: row.name })}
-          onClick={() => row.extend && holds.press(row, row.extend)}
-          data-dash-hold-extend={row.key}
-        >
-          {w.extend}
+        <button type="button" className={r.btn} onClick={holds.cancel}>
+          {holds.ask.cancel}
         </button>
-      ) : null}
-    </>
-  );
+      </div>
+    </div>
+  ) : null;
   let body: ReactNode;
   if (holds.status === 'older') body = <Quiet icon={Info} text={w.unsupported} />;
   else if (first)
@@ -321,45 +362,38 @@ function HoldsCard({ title, ctx }: { title: string | null; ctx: DashCtx }) {
           <span className={r.grow}>
             <b className={r.name}>{first.name}</b>
             <small className={r.small}>{first.line}</small>
+            {note(0)}
           </span>
         </div>
         <div className={r.big}>{first.until}</div>
         {first.resumes ? <small className={r.small}>{first.resumes}</small> : null}
+        {asks(first) ? (
+          question
+        ) : first.resume || first.extend ? (
+          // Alone, its buttons sit at the card's foot; above other holds, they stay with it.
+          <div className={cx(r.bottom, rest.length > 0 && r.near)}>{actions(first, 0)}</div>
+        ) : null}
         {rest.length ? (
           <div className={r.more}>
-            {rest.map((row) => (
-              <div key={row.key} className={r.item} data-dash-hold={row.key}>
-                <Icon icon={HOLD_ICON[row.glyph]} size={21} className={cx(r.icon, row.lit && r.lit)} />
-                <span className={r.grow}>
-                  <b className={r.name}>{row.name}</b>
-                  <small className={r.small}>
-                    {row.line} · {row.until}
-                  </small>
-                </span>
-                {row.resume || row.extend ? <div className={r.steps}>{actions(row)}</div> : null}
-              </div>
+            {rest.map((row, i) => (
+              <Fragment key={row.key}>
+                <div className={r.item} data-dash-hold={row.key}>
+                  <Icon icon={HOLD_ICON[row.glyph]} size={21} className={cx(r.icon, row.lit && r.lit)} />
+                  <span className={r.grow}>
+                    <b className={r.name}>{row.name}</b>
+                    <small className={r.small}>
+                      {row.line} · {row.until}
+                    </small>
+                    {note(i + 1)}
+                  </span>
+                  {!asks(row) && (row.resume || row.extend) ? (
+                    <div className={r.steps}>{actions(row, i + 1)}</div>
+                  ) : null}
+                </div>
+                {asks(row) ? question : null}
+              </Fragment>
             ))}
           </div>
-        ) : null}
-        {holds.ask ? (
-          <div className={r.ask}>
-            <p>{holds.ask.text}</p>
-            <div className={r.steps}>
-              <button
-                type="button"
-                className={cx(r.btn, r.solid)}
-                disabled={off}
-                onClick={() => void holds.confirm()}
-              >
-                {holds.ask.confirm}
-              </button>
-              <button type="button" className={r.btn} onClick={holds.cancel}>
-                {holds.ask.cancel}
-              </button>
-            </div>
-          </div>
-        ) : first.resume || first.extend ? (
-          <div className={r.bottom}>{actions(first)}</div>
         ) : null}
       </>
     );
@@ -381,9 +415,9 @@ function HoldsCard({ title, ctx }: { title: string | null; ctx: DashCtx }) {
       <p className={r.status} role="status">
         {holds.notice ?? ''}
       </p>
-      {holds.rehearsal ? (
+      {holds.rehearsal && !mixed ? (
         <div className={r.footWrap}>
-          <div className={r.foot}>
+          <div className={r.foot} id={footId}>
             <Icon icon={Info} size={16} />
             {w.rehearsal}
           </div>

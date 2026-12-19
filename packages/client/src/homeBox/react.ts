@@ -32,6 +32,14 @@ import {
   type ValueId,
   wantedReading,
 } from '@whombat/home-api';
+import {
+  ConfirmControlError,
+  confirmControlInput,
+  HeldError,
+  type HomeError,
+  heldNeedsReview,
+  type NativeControlInput,
+} from '@whombat/home-api/v2';
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { patchLiveEndpoint } from '../query/cache';
 import { patchHomePause, patchHomeValue } from '../query/homeBox';
@@ -43,8 +51,10 @@ import {
   type HomeControlRefusal,
   type HomeControlSend,
   type HomeControlTarget,
+  homeHeldFits,
   homeStep,
 } from './control';
+import { elapsedNow } from './elapsed';
 
 /** Endpoint-shaped cache key for any Home call (`['whombat', 'homeBox', { call }, input]`). */
 export function homeBoxQueryKey<N extends HomeCallName>(
@@ -57,7 +67,10 @@ export function homeBoxQueryKey<N extends HomeCallName>(
 /** Where `box.status` is kept: an endpoint-shaped key named `homeBox`, which pairing and link messages update. */
 export const HOME_BOX_STATUS_KEY = homeBoxQueryKey('box.status');
 
-/** Read-only calls retry once on transport errors, never on a Home box refusal (`not_paired`, `unreachable`, …). */
+/**
+ * Read-only calls retry once on transport errors, never on a Home box refusal (`not_paired`, `unreachable`, …). A write
+ * is never asked again by itself (`useHomeControl`).
+ */
 function retryReadOnce(failureCount: number, error: unknown): boolean {
   return !(error instanceof HomeBoxError) && failureCount < 1;
 }
@@ -334,8 +347,9 @@ export function useHomeCompareMap(api: HomeBoxApi | null) {
 
 /* From Home API 1.2: control ------------------------------------------------------------------------------------- */
 
-interface RefusalEntry {
+interface RefusalEntry extends ControlSession {
   refusal: HomeControlRefusal;
+  hold?: Pick<HeldError, 'target' | 'revision'>;
   until: number;
 }
 
@@ -358,8 +372,26 @@ class RefusalStore {
 
   get = () => this.snapshot;
 
-  set(value: ValueId, refusal: HomeControlRefusal): void {
-    this.entries.set(value, { refusal, until: Date.now() + REFUSAL_SHOWN_MS });
+  // The same query client can outlive a sealed session. A result from it must disappear
+  // even when a session switch is the only reason the page rendered again.
+  visible(snapshot: ReadonlyMap<string, HomeControlRefusal>): ReadonlyMap<string, HomeControlRefusal> {
+    let visible: Map<string, HomeControlRefusal> | undefined;
+    for (const [id, entry] of this.entries) {
+      if (!entry.session || entry.session()) continue;
+      visible ??= new Map(snapshot);
+      visible.delete(id);
+    }
+    return visible ?? snapshot;
+  }
+
+  set(
+    value: ValueId,
+    refusal: HomeControlRefusal,
+    held?: HeldError,
+    session?: ControlSession['session'],
+  ): void {
+    const hold = held && refusal === 'held' ? { target: held.target, revision: held.revision } : undefined;
+    this.entries.set(value, { refusal, hold, session, until: elapsedNow() + REFUSAL_SHOWN_MS });
     this.changed();
   }
 
@@ -367,8 +399,20 @@ class RefusalStore {
     if (this.entries.delete(value)) this.changed();
   }
 
+  /** Stop and Position can share one hold. Once replaced, neither should say it still stands. */
+  accepted(held: HeldError): void {
+    let changed = false;
+    for (const [value, entry] of this.entries) {
+      if (entry.hold?.target === held.target && entry.hold.revision <= held.revision) {
+        this.entries.delete(value);
+        changed = true;
+      }
+    }
+    if (changed) this.changed();
+  }
+
   private changed(): void {
-    const now = Date.now();
+    const now = elapsedNow();
     for (const [k, e] of this.entries) if (e.until <= now) this.entries.delete(k);
     this.snapshot = new Map([...this.entries].map(([k, e]) => [k, e.refusal]));
     if (this.timer) clearTimeout(this.timer);
@@ -392,12 +436,296 @@ function refusalStore(qc: QueryClient): RefusalStore {
 /** The refusals this app got for its controls, by value id: shown in a word under the value. */
 export function useHomeControlRefusals(): ReadonlyMap<string, HomeControlRefusal> {
   const store = refusalStore(useQueryClient());
-  return useSyncExternalStore(store.subscribe, store.get, store.get);
+  return store.visible(useSyncExternalStore(store.subscribe, store.get, store.get));
 }
 
-/** Whether a call failed on the way (a dropped session) rather than being answered: then it goes once more. */
-function lostOnTheWay(error: unknown): boolean {
-  return !(error instanceof HomeBoxError);
+interface ControlSession {
+  /** Captured before the initial call, never when the answer arrives in a possibly different session. */
+  session?: (() => boolean) | null | undefined;
+}
+
+/**
+ * A control Home's engine held (Home API 2.46, `held` with `confirmation_required`): sending it would replace someone's
+ * choice, so nothing was sent. `receivedAt` is this device's steady clock (`elapsedNow`), only to measure time passed
+ * since: a step of the phone's own clock never moves it.
+ */
+export interface HomeHeldTarget extends ControlSession {
+  held: HeldError;
+  receivedAt: number;
+  confirm?: undefined;
+  input?: undefined;
+}
+
+/**
+ * An Ask me connector setting Home asks the person to confirm (2.46, `confirm_control`): nothing was sent. `input` is the
+ * one control Confirm may send, made by `confirmControlInput` from Home's answer and the write it answered.
+ */
+export interface HomeConfirmControl extends ControlSession {
+  confirm: ConfirmControlError;
+  input: NativeControlInput;
+  receivedAt: number;
+  held?: undefined;
+}
+
+/** The control Home sent nothing for and waits on the person: a held target's or an Ask me connector setting's. */
+export type HomeHeldControl = HomeHeldTarget | HomeConfirmControl;
+
+/** The write Home's answer is for: its value and request. */
+export function homeHeldWrite(control: HomeHeldControl): { value: string; request: string } {
+  return control.held ?? control.confirm;
+}
+
+/** How many values keep their newest write in memory; an answer for a value past them opens no review. */
+const NEWEST_WRITES_KEPT = 256;
+
+/**
+ * The one held control waiting for the person's review, per query client (so per Home box), only in memory. It is
+ * offered only while a review is drawn (`host`) and only for its value's newest write, and one review takes it (`claim`),
+ * so a page drawn twice, or two stacked screens, ask Home once and show one review. A newer write to its value withdraws
+ * it, and so does the last review going away: nothing held earlier opens later.
+ */
+class HeldStore {
+  private current: HomeHeldControl | null = null;
+  private readonly claimed = new WeakMap<HomeHeldControl, ControlSession['session']>();
+  private readonly listeners = new Set<() => void>();
+  /** The newest write this app sent to each value, by its request id. */
+  private readonly newest = new Map<string, string>();
+  private hosts = 0;
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  get = () => this.current;
+
+  /** A write to `value` begins: it is the value's newest, and a review of an older write there goes. */
+  begin(value: string, request: string): void {
+    this.newest.delete(value);
+    this.newest.set(value, request);
+    if (this.newest.size > NEWEST_WRITES_KEPT) {
+      const oldest = this.newest.keys().next().value;
+      if (oldest !== undefined) this.newest.delete(oldest);
+    }
+    if (this.current && homeHeldWrite(this.current).value === value) this.set(null);
+  }
+
+  isNewest(value: string, request: string): boolean {
+    return this.newest.get(value) === request;
+  }
+
+  /** A review is drawn that can show a held control; the function it returns says it went. */
+  host(): () => void {
+    this.hosts += 1;
+    let gone = false;
+    return () => {
+      if (gone) return;
+      gone = true;
+      this.hosts -= 1;
+      if (this.hosts === 0 && this.current) this.set(null);
+    };
+  }
+
+  /** False when no review is drawn or a newer write owns the value: then nothing opens. */
+  offer(held: HomeHeldControl): boolean {
+    const write = homeHeldWrite(held);
+    if (this.hosts === 0 || !this.isNewest(write.value, write.request)) return false;
+    this.set(held);
+    return true;
+  }
+
+  session(held: HomeHeldControl) {
+    return held.session ?? this.claimed.get(held);
+  }
+
+  claim(held: HomeHeldControl, still: ControlSession['session']): boolean {
+    if (this.current !== held || this.claimed.has(held)) return false;
+    this.claimed.set(held, still);
+    return true;
+  }
+
+  clear(held: HomeHeldControl): void {
+    if (this.current === held) this.set(null);
+  }
+
+  private set(held: HomeHeldControl | null): void {
+    this.current = held;
+    for (const l of this.listeners) l();
+  }
+}
+
+const heldStores = new WeakMap<QueryClient, HeldStore>();
+function heldStore(qc: QueryClient): HeldStore {
+  let store = heldStores.get(qc);
+  if (!store) {
+    store = new HeldStore();
+    heldStores.set(qc, store);
+  }
+  return store;
+}
+
+/**
+ * The control Home held for the person's review (2.46), and what its review may say under the value afterwards: the
+ * page that shows Home's review draws it (`host`), takes it (`claim`), sends the choice only on Confirm and then
+ * `done`s it.
+ */
+export function useHomeHeldControl() {
+  const qc = useQueryClient();
+  const held = heldStore(qc);
+  const refusals = refusalStore(qc);
+  const current = useSyncExternalStore(held.subscribe, held.get, held.get);
+  const actions = useMemo(
+    () => ({
+      /** A review that can show a held control is drawn here; call what it returns when it no longer is. */
+      host: () => held.host(),
+      /** Takes the held control for one review: true once, false for every other review asking. */
+      claim: (control: HomeHeldControl, still: ControlSession['session']) => held.claim(control, still),
+      /** Whether the held control is still the one waiting: not withdrawn by a newer write or another held control. */
+      isCurrent: (control: HomeHeldControl) => held.get() === control,
+      /**
+       * Closes this review. `refusal` says under the value why nothing changed; null clears the value's word. A value
+       * written again since keeps what its newer write says.
+       */
+      done(control: HomeHeldControl, refusal: HomeControlRefusal | null) {
+        const { value, request } = homeHeldWrite(control);
+        if (held.isNewest(value, request)) {
+          const session = held.session(control);
+          if (session && !session()) refusals.clear(value as ValueId);
+          else if (refusal) refusals.set(value as ValueId, refusal, control.held, session);
+          else if (control.held) refusals.accepted(control.held);
+          else refusals.clear(value as ValueId);
+        }
+        held.clear(control);
+      },
+    }),
+    [held, refusals],
+  );
+  return useMemo(() => ({ held: current, ...actions }), [current, actions]);
+}
+
+/** One write this app sends to a value: the value, the write's own request id and what it sets. */
+export interface HomeWrite extends ControlSession {
+  value: string;
+  request: string;
+  set: ControlValue;
+}
+
+/**
+ * A write to a value begins, from any page (a row's control, a dashboard's or a favourite's tap): it is that value's
+ * newest, so an older write's late answer opens no review and says nothing under it, and a review of an older write to
+ * it closes unsent.
+ */
+export function homeWriteBegins(
+  qc: QueryClient,
+  api: Pick<HomeBoxApi, 'reviewSession'>,
+  write: HomeWrite,
+): HomeWrite {
+  heldStore(qc).begin(write.value, write.request);
+  refusalStore(qc).clear(write.value as ValueId);
+  return { ...write, session: api.reviewSession?.() };
+}
+
+/** What came of Home's `held` answer to a write: its review offered, or only said under the value. */
+export type HomeHeldAnswer = 'review' | 'said';
+
+/**
+ * Home's `confirm_control` answer (2.46) to one write: an Ask me connector setting nothing was sent for. It opens the
+ * same review only for a `review` write that is still its value's newest, when the answer names exactly this write's
+ * value, request and setting (`confirmControlInput`) and a review is drawn. Nothing is ever sent by itself.
+ */
+function homeConfirmAnswer(
+  qc: QueryClient,
+  error: unknown,
+  write: HomeWrite,
+  review: boolean,
+): HomeHeldAnswer {
+  const held = heldStore(qc);
+  const newest = held.isNewest(write.value, write.request);
+  const say = (refusal: HomeControlRefusal): HomeHeldAnswer => {
+    if (newest) refusalStore(qc).set(write.value as ValueId, refusal, undefined, write.session);
+    return 'said';
+  };
+  const parsed = ConfirmControlError.safeParse(error);
+  // Not an answer to this write: what became of it isn't known, and nothing of it may be confirmed.
+  if (!parsed.success || parsed.data.value !== write.value || parsed.data.request !== write.request)
+    return say('failed');
+  say('ask');
+  const input = confirmControlInput(parsed.data, write);
+  if (!review || !newest || !input) return 'said';
+  return held.offer({ confirm: parsed.data, input, session: write.session, receivedAt: elapsedNow() })
+    ? 'review'
+    : 'said';
+}
+
+/**
+ * Takes Home's `held` or `confirm_control` answer (2.46) to one write; null when `error` is neither. Nothing was sent, and nothing is ever sent
+ * again by itself. The value says why. Only a `review` write (one target, never a group or several values at once) whose
+ * answer would replace someone's choice is offered to Home's review, and only when the answer is for exactly this write
+ * (value, request and change), it is still the value's newest, and a review is drawn.
+ */
+export function homeHeldAnswer(
+  qc: QueryClient,
+  error: unknown,
+  write: HomeWrite,
+  review: boolean,
+): HomeHeldAnswer | null {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === 'confirm_control') return homeConfirmAnswer(qc, error, write, review);
+  const blocked = code === 'not_controllable' && (error as { why?: unknown }).why === 'held';
+  if (!blocked && code !== 'held') return null;
+  const held = heldStore(qc);
+  const newest = held.isNewest(write.value, write.request);
+  const say = (refusal: HomeControlRefusal): HomeHeldAnswer => {
+    if (newest) refusalStore(qc).set(write.value as ValueId, refusal, undefined, write.session);
+    return 'said';
+  };
+  if (blocked) return say((error as { value?: unknown }).value === write.value ? 'held' : 'failed');
+  const parsed = HeldError.safeParse(error);
+  // Not an answer to this write: what became of it isn't known, and nothing of it may be confirmed.
+  if (!parsed.success || parsed.data.value !== write.value || parsed.data.request !== write.request)
+    return say('failed');
+  const h = parsed.data;
+  if (!heldNeedsReview(h)) return say(h.problem === 'protection' ? 'protected' : 'not_now');
+  if (newest) refusalStore(qc).set(write.value as ValueId, 'held', h, write.session);
+  if (!review || !newest || !homeHeldFits(h, write)) return 'said';
+  return held.offer({ held: h, session: write.session, receivedAt: elapsedNow() }) ? 'review' : 'said';
+}
+
+/** Reads again what Home's pages show, after a write whose answer was lost: what Home has decides what shows. */
+function readHomeAgain(qc: QueryClient): void {
+  void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox'] }).catch(() => {});
+}
+
+/** A tile follows only its own latest tap, including the answer to an Ask me confirmation. */
+export type HomeTileWatch = { state: 'watching'; key: string; writes: HomeWrite[] };
+export type HomeTileNotice = { state: 'not_confirmed'; key: string };
+
+/** A review or an uncertain send needs no generic failure message. Read back, never repeat the write. */
+export function homeTileAnswer(qc: QueryClient, error: HomeError | null, write: HomeWrite, review: boolean) {
+  if (error?.code !== 'not_confirmed') return homeHeldAnswer(qc, error, write, review) === 'review';
+  if (heldStore(qc).isNewest(write.value, write.request)) {
+    const same = error.request === write.request && error.value === write.value;
+    refusalStore(qc).set(write.value as ValueId, same ? error : 'no_answer', undefined, write.session);
+    readHomeAgain(qc);
+  }
+  return true;
+}
+
+/** The review can finish after the tap returned. The value's notice expires or disappears on a session change. */
+export function useHomeTileNotice(watch: HomeTileWatch | null): HomeTileNotice | null {
+  const held = heldStore(useQueryClient());
+  const refusals = useHomeControlRefusals();
+  const uncertain = watch?.writes.some(({ value, request }) => {
+    const refusal = refusals.get(value);
+    return (typeof refusal === 'object' || refusal === 'no_answer') && held.isNewest(value, request);
+  });
+  // A dashboard announces it once. Keep the same object on unrelated renders.
+  return useMemo(
+    () => (watch && uncertain ? { state: 'not_confirmed', key: watch.key } : null),
+    [watch, uncertain],
+  );
 }
 
 /** The set a tap on minus or plus shows before it goes: the request is made when it is sent. */
@@ -408,13 +736,16 @@ const isMoving = (set: LastSet | null | undefined) => set?.state === 'waiting' |
 /**
  * Controls from the Home section (Home API 1.2): `tap` a switch, a choice or Stop, `drag` and `release` a slider,
  * `step` minus or plus. Every control is paced (`HomeControlPacer`), shows waiting on every page that shows its value
- * until the device reports it, and is sent again with the same request id after a lost answer. A refusal is said under
- * the value (`useHomeControlRefusals`); `paused` also tells every page that control is paused. `me` is the person's name
- * on this Whombat, as the Home box writes who set a value.
+ * until the device reports it, and is sent once: after a lost answer it says so under the value and the pages read
+ * what Home has, and the person decides. Only a read is ever asked again by itself. A refusal is said under the value
+ * (`useHomeControlRefusals`), only for the value's newest control; `paused` also tells every page that control is
+ * paused. From 2.46 a control Home's engine held is offered to Home's review (`homeHeldAnswer`). `me` is the person's
+ * name on this Whombat, as the Home box writes who set a value.
  */
 export function useHomeControl(api: HomeBoxApi | null, me: string | null | undefined) {
   const qc = useQueryClient();
   const store = refusalStore(qc);
+  const held = heldStore(qc);
   const meRef = useRef(me);
   meRef.current = me;
   const apiRef = useRef(api);
@@ -453,21 +784,27 @@ export function useHomeControl(api: HomeBoxApi | null, me: string | null | undef
     async ({ target, value, request }: HomeControlSend) => {
       const current = apiRef.current;
       if (!current) return;
+      const write = homeWriteBegins(qc, current, { value: target.value, request, set: value });
+      // Only the value's newest control says why under it: an older control's late answer never covers a newer one's.
+      const say = (refusal: HomeControlRefusal) => {
+        if (held.isNewest(target.value, request)) store.set(target.value, refusal, undefined, write.session);
+      };
       const before = waitFor(target, value, request);
       // Only this request's own set is taken back or moved on: a newer tap owns the value by then.
       const ownSet = (fn: (set: LastSet) => LastSet | null | undefined) =>
         patchHomeValue(qc, target.value, (v) =>
           v.lastSet?.request === request ? { ...v, lastSet: fn(v.lastSet) } : v,
         );
+      const sessionEnded = () => {
+        if (!write.session || write.session()) return false;
+        ownSet(() => null);
+        readHomeAgain(qc);
+        return true;
+      };
       const input = { device: target.device, control: target.control, value, request };
       try {
-        let out: Awaited<ReturnType<HomeBoxApi['call']>>;
-        try {
-          out = await current.call('control', input);
-        } catch (error) {
-          if (!lostOnTheWay(error)) throw error;
-          out = await current.call('control', input);
-        }
+        const out = await current.call('control', input);
+        if (sessionEnded()) return;
         const answer = out as {
           request: string;
           outcome: 'confirmed' | 'on_its_way';
@@ -488,23 +825,35 @@ export function useHomeControl(api: HomeBoxApi | null, me: string | null | undef
         });
         if (target.range.kind === 'state' && value === 'stop') settleDevice(qc, target.device);
       } catch (error) {
+        if (sessionEnded()) return;
         const e = error instanceof HomeBoxError ? error.error : null;
         if (e?.code === 'not_confirmed') {
+          if (e.request !== request || e.value !== target.value) {
+            ownSet(() => before ?? null);
+            say('no_answer');
+            readHomeAgain(qc);
+            return;
+          }
           ownSet((set) => ({ ...set, state: 'not_confirmed', at: e.sentAt }));
           return;
         }
         ownSet(() => before ?? null);
+        // From 2.46 Home's engine may hold a control: nothing was sent, and it is never sent again by itself.
+        if (homeHeldAnswer(qc, e, write, true)) return;
         if (e?.code === 'paused') {
-          store.set(target.value, 'paused');
+          say('paused');
           patchHomePause(qc, { paused: true, since: e.since, by: e.by });
-        } else if (e?.code === 'unreachable') {
-          store.set(target.value, 'no_answer');
+        } else if (!e || e.code === 'unreachable') {
+          // The answer was lost on the way, or the Home box didn't answer: Home may have it or not. A repeat could undo
+          // what someone did at the wall since, so it is never sent again by itself: the pages read what Home has.
+          say('no_answer');
+          readHomeAgain(qc);
         } else {
-          store.set(target.value, 'failed');
+          say('failed');
         }
       }
     },
-    [qc, store, waitFor],
+    [qc, store, held, waitFor],
   );
 
   const pacer = useMemo(() => new HomeControlPacer((s) => void send(s)), [send]);

@@ -118,6 +118,22 @@ the combined installer with `--keep-guests`.
   shows what Home will do and until when, and asks once. Good night in the room's head shows which lights will go off
   and which already are, then reports per light: confirmed off, still waiting, already off, offline or not confirmed.
   Check again only reads; it never sends twice. Other rooms keep the usual page.
+- A reconnect clears open room questions, Good night results and notices from the previous session.
+  If a connection dropped after a press, check what the lights actually did before pressing again.
+- From Home 2.46 every room with a light Home sets opens that way. A switch, slider or Stop anywhere in the app that
+  would replace someone else's choice (a resident's, the wall's) sends nothing: Home shows when that choice ends and
+  what changes, and only Confirm sends it. The value says “Another choice stands: nothing was sent” until then. While
+  the Home box's clock isn't set, ends show as time left. An older app may hide Resume when the
+  end is unknown. Update Whombat to review the choice or wait for Home's clock to recover. A light that never
+  reports back says it was sent. If Home can still control a light without a current reading, select its
+  name in Lights. In Right now, choose Turn on or Turn off and review the change. Check again only asks
+  for a reading. The light stays Unknown until it reports back.
+- On a connector set to Ask me, check the device, setting and value before you confirm. This also applies to
+  settings such as colour temperature. Confirm on your own phone or computer. A shared screen cannot approve
+  an Ask me action. If the review expires or your session changes, start again only after checking what happened.
+  If another choice blocks that setting, Home says so without asking you to confirm. If the device hasn't confirmed
+  a change, check the device before doing anything else. The change may already have taken effect.
+  A favourite shows “Not confirmed” on its tile. A dashboard shows a brief message about the missing reply.
 - From Home 2.13 the Home box opens on Home, with Rooms, Routines, Energy and Activity beside it (the sidebar on a
   computer, tabs on a phone or a narrow window); an older Home box keeps Rooms, Devices, Energy and the rest. Home says
   what needs the person (a goal Home can't reach and why, a device offline, something else in control, an old reading)
@@ -316,14 +332,19 @@ the combined installer with `--keep-guests`.
   over, the owner's, removes everything brought in for everyone and starts again at Connect; while Home runs the home
   it hands everything back first. Nothing is ever deleted in Home Assistant. Later keeps the person's place. A Home box
   below 2.23 says it updates itself first.
-- Take over asks Home Assistant once to switch its own automations off (Hand back: back on) and goes ahead whether it
-  answers or not, so check Home Assistant if two copies of a routine might both be running. A routine waits instead of
-  taking over only while Home's AI has a suggestion for it that nobody accepted, or while an automation made from the
-  same Home Assistant automation was deleted; the room and the automation's page say which, and the owner can still
-  take it over from the automation's page.
+- From Home 2.46, Take over asks Home Assistant once to stop the matching automations or switches.
+  If Home Assistant refuses, cannot find one or does not reply, Home leaves the affected routine or group
+  off. Other routines keep running. Check which copy is on and whether Home Assistant is reachable.
+  Try again once that is resolved. Home does not retry in the background.
+- Only the owner can choose **Take over anyway** after seeing the warning that Home Assistant may
+  still run the same routine. Both copies could then act. An older app can only retry. Accepting an
+  unmatched check is a separate choice. An unreviewed suggestion or a deleted part can also hold up
+  a routine. Read that routine's note before advising the owner.
+- Hand back stops Home's routines and waits for outstanding commands before asking Home Assistant
+  to restart what it ran before. If Home says it is busy, leave the other copy off and retry Hand back later.
 - When asked whether it's safe to turn Home Assistant off, check What still needs Home Assistant. An old reading
-  doesn't prove that a device works without it. Take over can finish without a reply from Home Assistant.
-  Check which controller actually writes to each device before saying the home works independently.
+  doesn't prove that a device works without it. Check which controller actually writes to each device before
+  saying the home works independently.
 - From Home 2.24 owners and admins can switch **What still needs Home Assistant** to **Automations**: each Home
   Assistant automation once, how far it got (Found, Draft ready, Accepted, Proven, On Home alone), why it isn't
   further, what it does and the next step. The score counts only automations on Home alone; one that still goes
@@ -511,9 +532,9 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
 - “An automation didn't run” → its row's line says why: what didn't hold (“the window was open”), that control was
   paused, or that a device didn't answer. A note under it says what keeps it from working (a device gone, Home doesn't
   know where the home is for the sun, Home Assistant didn't take its version back).
-- “It won't switch on: Home Assistant's version couldn't be switched off” → only older Home boxes refuse for this;
-  check whether Home Assistant is reachable and which copy is currently on before trying again. A current Home box
-  takes over anyway and only asks Home Assistant once.
+- “Home Assistant may still run this routine” → check the matching automation in Home Assistant and the
+  connection, then try again. Home leaves its own copy off until the switch succeeds or the owner explicitly
+  accepts the risk of both running.
 - “It says it waits to take over” → Home's AI has a suggestion for that automation nobody accepted (accept or decline it
   on What still needs Home Assistant), or an automation made from the same Home Assistant automation was deleted. The owner can take it
   over anyway from the automation's page.

@@ -3,7 +3,8 @@
  * why, until when, and Resume, Extend or a reviewed choice ahead of any diagnostics; then the room's lights and what
  * happened, and Good night with a preview and each light's own result. Only a Home box at Home API 2.13 that puts this
  * person in the pilot gets it; every other room keeps its existing page. The room's blinds, heating and the rest,
- * its scenes and automations stay below, as they are.
+ * its scenes and automations stay below, as they are. A light Home can set without knowing what it reads offers Turn on
+ * and Turn off in Right now, each reviewed like its switch would be; it has no switch in Lights.
  */
 import { useSearch } from '@tanstack/react-router';
 import type { HomeViewOptions } from '@whombat/client/home-box';
@@ -19,7 +20,13 @@ import {
   roomNightResults,
   roomReviewView,
 } from '@whombat/client/home-box-app';
-import { type RoomPilotHere, type RoomReviewOutcome, useRoomPilot } from '@whombat/client/home-box-app/react';
+import {
+  type RoomPilotHere,
+  type RoomReviewOutcome,
+  useRoomPilot,
+  useRoomReviewOpen,
+  useRoomSessionState,
+} from '@whombat/client/home-box-app/react';
 import {
   Armchair,
   ArrowRight,
@@ -112,11 +119,12 @@ export function RoomPilotPage({
   const search = useSearch({ strict: false }) as { show?: unknown };
   const updateSearch = useSearchUpdate();
   const page = search.show === 'activity' ? 'activity' : 'room';
-  const [sheet, setSheet] = useState<Sheet | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [said, setSaid] = useState('');
+  const [sheet, setSheet] = useRoomSessionState<Sheet>(pilot);
+  // What the page says belongs to the session it was said in: the next session never sees it.
+  const [notice, setNotice] = useRoomSessionState(pilot);
+  const [said, setSaid] = useRoomSessionState(pilot);
   const [busy, setBusy] = useState(false);
-  const [checked, setChecked] = useState<string | null>(null);
+  const [checked, setChecked] = useRoomSessionState(pilot);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const heroRef = useRef<HTMLHeadingElement>(null);
   const navRef = useRef<HTMLElement>(null);
@@ -125,7 +133,10 @@ export function RoomPilotPage({
   const input = pilot.input;
 
   // Each message replaces the last, so a screen reader hears it even when the words repeat.
-  const say = useCallback((text: string) => setSaid((prev) => (prev === text ? `${text} ` : text)), []);
+  const say = useCallback(
+    (text: string) => setSaid((prev) => (prev === text ? `${text} ` : text)),
+    [setSaid],
+  );
   const done = (message: string, opts: { notice?: boolean } = {}) => {
     setNotice(opts.notice ? message : null);
     after.current = titleRef.current;
@@ -134,21 +145,27 @@ export function RoomPilotPage({
     say(message);
   };
 
+  // Pressed or confirmed in a session that has changed since: the sheet closes, and this session hears nothing of it.
+  const quiet = () => {
+    after.current = titleRef.current;
+    setSheet(null);
+  };
+
   const show = (next: 'room' | 'activity') => {
     setNotice(null);
     updateSearch((prev) => ({ ...prev, show: next === 'activity' ? 'activity' : undefined }));
     requestAnimationFrame(() => navRef.current?.querySelector<HTMLElement>('[aria-current]')?.focus());
   };
 
-  const review = async (light: RoomLightView, choice: RoomChoiceKind) => {
+  const review = async (light: RoomLightView, choice: RoomChoiceKind, on?: boolean) => {
     if (busy) return;
     setBusy(true);
     try {
-      const out = await pilot.review(light, choice);
+      const out = await pilot.review(light, choice, on);
       if (out.ok) {
         setNotice(null);
         setSheet({ kind: 'review', choice, review: out.review });
-      } else done(out.notice, { notice: true });
+      } else if (out.notice !== undefined) done(out.notice, { notice: true });
     } finally {
       setBusy(false);
     }
@@ -159,8 +176,10 @@ export function RoomPilotPage({
     setBusy(true);
     try {
       const out = await pilot.choose(sheet.review, sheet.choice);
+      if (pilot.reviewTimeLeft(sheet.review) === null) return;
       if (out.ok) done(out.announce);
-      else done(out.notice, { notice: true });
+      else if (out.notice !== undefined) done(out.notice, { notice: true });
+      else quiet();
     } finally {
       setBusy(false);
     }
@@ -174,7 +193,8 @@ export function RoomPilotPage({
       if (out.ok) {
         setChecked(null);
         setSheet({ kind: 'results' });
-      } else done(out.notice, { notice: true });
+      } else if (out.notice !== undefined) done(out.notice, { notice: true });
+      else quiet();
     } finally {
       setBusy(false);
     }
@@ -185,6 +205,7 @@ export function RoomPilotPage({
     setBusy(true);
     try {
       const out = await pilot.checkAgain();
+      if (out.announce === undefined) return;
       if (inSheet) {
         setChecked(out.announce);
         say(out.announce);
@@ -220,8 +241,19 @@ export function RoomPilotPage({
   const roomName = name ?? '';
   const state =
     pilot.targets.isError && !view ? 'error' : !view ? 'loading' : view.lights.length ? null : 'empty';
+  const reviewOpen = useRoomReviewOpen(
+    pilot,
+    sheet?.kind === 'review' ? sheet.review : null,
+    busy,
+    (changed) => {
+      if (changed) done(w.notice.changed, { notice: true });
+      else setSheet(null);
+    },
+  );
   const reviewView =
-    sheet?.kind === 'review' && input ? roomReviewView(input, sheet.review, sheet.choice) : null;
+    reviewOpen && sheet?.kind === 'review' && input
+      ? roomReviewView(input, sheet.review, sheet.choice)
+      : null;
   const preview = sheet?.kind === 'preview' && input ? roomNightPreview(input) : null;
   const results = sheet?.kind === 'results' && input ? roomNightResults(input) : null;
 
@@ -279,6 +311,12 @@ export function RoomPilotPage({
             <p className={s.notice}>
               <Icon icon={view.notice ? CirclePause : CircleAlert} size={18} />
               {view.notice ?? notice}
+            </p>
+          ) : null}
+          {view.clock ? (
+            <p className={s.notice} data-home-clock="">
+              <Icon icon={Clock3} size={18} />
+              {view.clock}
             </p>
           ) : null}
           {page === 'activity' ? (
@@ -393,7 +431,7 @@ function Hero({
   compact?: boolean;
   heroRef: RefObject<HTMLHeadingElement | null>;
   busy: boolean;
-  onAct: (light: RoomLightView, kind: RoomChoiceKind) => void;
+  onAct: (light: RoomLightView, kind: RoomChoiceKind, on?: boolean) => void;
   onCheck: (inSheet: boolean) => void;
 }) {
   const light = view.focus;
@@ -401,7 +439,7 @@ function Hero({
   // The drawing's glow follows the floor lamp it draws; it carries nothing the words don't say.
   const floorLamp = view.lights.find((l) => l.glyph === 'floor') ?? light;
   const warm = floorLamp.power === 'on';
-  const actions = light.set || light.resume || light.extend || light.check;
+  const actions = light.set || light.turn.length || light.resume || light.extend || light.check;
   return (
     <section className={cx(s.card, s.hero, compact && s.compact, warm && s.warm)} data-hero="">
       <div className={s.copy}>
@@ -432,6 +470,18 @@ function Hero({
                 {light.set.label}
               </Button>
             ) : null}
+            {light.turn.map((turn) => (
+              <Button
+                key={turn.on ? 'on' : 'off'}
+                primary
+                icon={Power}
+                label={`${turn.label} · ${light.name}`}
+                disabled={busy}
+                onClick={() => onAct(light, 'set', turn.on)}
+              >
+                {turn.label}
+              </Button>
+            ))}
             {light.resume ? (
               <Button
                 icon={Play}

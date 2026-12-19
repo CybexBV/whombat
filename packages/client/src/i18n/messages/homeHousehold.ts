@@ -87,6 +87,7 @@ export const HOME_HOUSEHOLD_WORDS = treeCatalogs(
       replyAt: '{value} confirmed at {time}',
       replyWaiting: 'Waiting for a reading',
       replyMissed: 'No confirmation came back',
+      replyNone: 'Sent. It doesn’t report back',
       notReplying: '{name} isn’t replying',
       notReplyingDetail: 'Home can’t reach it right now. Check it before trying again.',
       oldReading: '{name} has no recent reading',
@@ -280,6 +281,7 @@ export const HOME_HOUSEHOLD_WORDS = treeCatalogs(
         failed: 'It didn’t work.',
         superseded: 'A newer choice replaced it.',
         unknown: 'Home doesn’t know if it worked.',
+        no_feedback: 'Sent. It doesn’t report back.',
         held: 'Home didn’t send it. {why}',
       },
     },
@@ -396,6 +398,7 @@ export const HOME_HOUSEHOLD_WORDS = treeCatalogs(
       noReply: 'No reply. Check the reading before trying again.',
       refused: 'Home didn’t allow it. Nothing changed.',
       notSent: 'Nothing was sent.',
+      someoneChose: 'Someone else chose this. Change it in Home on your own phone. Nothing was sent.',
     },
     widget: {
       title: 'Home screen widgets',
@@ -498,6 +501,7 @@ export const HOME_HOUSEHOLD_WORDS = treeCatalogs(
       replyAt: 'Om {time} bevestigd: {value}',
       replyWaiting: 'Wachten op een meting',
       replyMissed: 'Er kwam geen bevestiging',
+      replyNone: 'Verstuurd. Het meldt niets terug',
       notReplying: '{name} reageert niet',
       notReplyingDetail: 'Home kan het nu niet bereiken. Controleer het voordat je het opnieuw probeert.',
       oldReading: '{name} heeft geen recente meting',
@@ -692,6 +696,7 @@ export const HOME_HOUSEHOLD_WORDS = treeCatalogs(
         failed: 'Het werkte niet.',
         superseded: 'Een nieuwere keuze verving het.',
         unknown: 'Home weet niet of het werkte.',
+        no_feedback: 'Verstuurd. Het meldt niets terug.',
         held: 'Home heeft het niet verstuurd. {why}',
       },
     },
@@ -808,6 +813,8 @@ export const HOME_HOUSEHOLD_WORDS = treeCatalogs(
       noReply: 'Geen antwoord. Controleer de meting voordat je het opnieuw probeert.',
       refused: 'Home stond het niet toe. Er is niets gewijzigd.',
       notSent: 'Er is niets verstuurd.',
+      someoneChose:
+        'Iemand anders heeft dit gekozen. Wijzig het in Home op je eigen telefoon. Er is niets verstuurd.',
     },
     widget: {
       title: 'Widgets op je beginscherm',

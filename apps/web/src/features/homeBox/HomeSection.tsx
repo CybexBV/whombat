@@ -330,7 +330,7 @@ function Paired({
   }
   const eagerRules = view.kind !== 'home' || !household;
   return (
-    <HomeControlsProvider box={box} pause={pause} me={me}>
+    <HomeControlsProvider box={box} pause={pause} me={me} o={o}>
       <HomeRulesProvider burrow={burrow} overview={overview.data} o={o} eager={eagerRules}>
         {page}
       </HomeRulesProvider>

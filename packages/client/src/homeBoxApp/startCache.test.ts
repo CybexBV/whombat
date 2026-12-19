@@ -1,5 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
-import { describe, expect, it } from 'vitest';
+import { TARGET_CALL_EXAMPLES } from '@whombat/home-api/v2/examples';
+import { describe, expect, it, vi } from 'vitest';
 import { homeAppQueryKey } from './react';
 import {
   clearRememberedHomeRoutes,
@@ -183,5 +184,58 @@ describe('Home start snapshot cache & route ordering', () => {
     expect(parsedTrimmed?.targets).toBeUndefined();
     expect(parsedTrimmed?.plans).toEqual(plansPage);
     expect(parsedTrimmed?.start.dashboards).toEqual({ dashboards: [], start: null });
+  });
+});
+
+describe('Home start snapshot clocks', () => {
+  it('keeps and restores wall times only: a room’s or dashboard’s read, timed on the steady clock, is never kept or seeded', () => {
+    // `Date` is the phone's wall clock and `performance` its steady clock, which counts only within one run of the app.
+    vi.useFakeTimers({ toFake: ['Date', 'performance'] });
+    try {
+      vi.setSystemTime(Date.parse('2026-12-11T12:00:00Z'));
+      const wall = Date.now();
+      const box = '12D3KooWHomeStartTest11111111111111111111111111111111';
+      const page = TARGET_CALL_EXAMPLES.targets.output;
+      const live = new QueryClient();
+      live.setQueryData(homeAppQueryKey('dashboards'), { dashboards: [], start: null }, { updatedAt: wall });
+      live.setQueryData(
+        homeAppQueryKey('targets', { house: true }),
+        { pages: [{ page, receivedAt: wall }] },
+        { updatedAt: wall },
+      );
+      // The room's and the dashboard's own reads measure time passed on the steady clock.
+      live.setQueryData(
+        homeAppQueryKey('targets', { room: 'living-room' }),
+        { room: 'living-room', pages: [{ page, receivedAt: performance.now() }] },
+        { updatedAt: wall },
+      );
+      live.setQueryData(
+        homeAppQueryKey('targets', { all: true }),
+        { pages: [{ page, receivedAt: performance.now() }] },
+        { updatedAt: wall },
+      );
+
+      const snap = extractHomeStartSnapshot(live, box);
+      if (!snap) throw new Error('expected extracted snapshot');
+      expect(snap.savedAt).toBe(wall);
+      expect(snap.targets).toEqual([page]);
+      const json = serializeHomeStartSnapshot(snap);
+      if (!json) throw new Error('expected serialized snapshot');
+      expect(json).not.toContain('receivedAt');
+
+      // In a later run of the app, an hour on by the wall clock.
+      vi.setSystemTime(wall + 3_600_000);
+      const restored = readHomeStartSnapshot(JSON.parse(json), box);
+      if (!restored) throw new Error('expected restored snapshot');
+      const qc = new QueryClient();
+      expect(seedHomeStartSnapshot(qc, restored, { stale: true })).toBe(true);
+      expect(qc.getQueryData(homeAppQueryKey('targets', { house: true }))).toEqual({
+        pages: [{ page, receivedAt: wall }],
+      });
+      expect(qc.getQueryData(homeAppQueryKey('targets', { room: 'living-room' }))).toBeUndefined();
+      expect(qc.getQueryData(homeAppQueryKey('targets', { all: true }))).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

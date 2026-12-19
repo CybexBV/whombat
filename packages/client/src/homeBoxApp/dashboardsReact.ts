@@ -2,10 +2,10 @@
  * Home's dashboards in React (Home API 2.14; docs/decisions/home.md HOM-252): the list and the person's start, one
  * dashboard with everything it names (from 2.15 one page of it at a time, each page kept in the cache, HOM-267), saving
  * with the revision it was edited from, deleting, choosing a start, and what a tap on a dashboard does. A tap is sent
- * once with its own request id (once more with the same id when the answer was lost), and the answer's reading goes
- * straight into every dashboard read; the Home box's live values keep them current after. Works in React DOM and React
- * Native. From 2.40 a scene's button whose player steps ask the person asks first, as every scene button does
- * (`mediaScenesReact.ts`).
+ * once with its own request id and never again by itself, also when its answer was lost; the answer's reading goes
+ * straight into every dashboard read, and the Home box's live values keep them current after. Works in React DOM and
+ * React Native. From 2.40 a scene's button whose player steps ask the person asks first, as every scene button does
+ * (`mediaScenesReact.ts`). From 2.46 one value Home's engine held may open Home's review (`heldReviewReact.ts`).
  */
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { DeviceRow, Reading } from '@whombat/home-api';
@@ -25,7 +25,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HomeBoxApi } from '../homeBox/api';
 import { newControlRequest } from '../homeBox/control';
 import { homeSceneApplyInput, homeSceneMediaMissed, type SceneMediaStep } from '../homeBox/mediaScene';
-import { homeBoxQueryKey } from '../homeBox/react';
+import {
+  type HomeTileNotice,
+  type HomeTileWatch,
+  type HomeWrite,
+  homeBoxQueryKey,
+  homeTileAnswer,
+  homeWriteBegins,
+  useHomeTileNotice,
+} from '../homeBox/react';
 import type { HomeRoomCardView } from '../homeBox/roomCards';
 import type { HomeSceneOutcome } from '../homeBox/rules';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
@@ -302,6 +310,7 @@ export function useHomeDashboardStart(api: HomeAppApi | null) {
 
 /** How a tap on the dashboard is going, by the key of what was tapped. */
 export type DashPress =
+  | HomeTileNotice
   | { key: string; state: 'sending' }
   /**
    * Done; All lights off and “All off” say what came of it, also which lights didn't switch off, and a scene that
@@ -332,17 +341,22 @@ export type DashAct =
 /** How long “done” stays on a scene's button. */
 const DONE_MS = 2000;
 
-/** How one control of a tap went: done, or not sent because the light is only shown (its name). */
-type ControlWent = 'done' | { readOnly: string };
+/**
+ * How one control of a tap went: done, held by Home's engine and shown in Home's review (`review`, only ever for one
+ * value), or not sent because the light is only shown (its name).
+ */
+type ControlWent = 'done' | 'silent' | { readOnly: string };
 
 /**
  * Taps on a dashboard: a control, several at once, a scene or All lights off. The answer's readings go into every
- * dashboard read in the cache; a lost answer of Home's own `control` is asked once more with the same request id, so
- * nothing is sent twice. `names` names the values the page shows (`dashValueNames`), for the note of a scene that didn't
- * all go; a value it doesn't name is named by its device's page. A light brought in from Home Assistant's dashboards
- * (`move-…`) is never sent: it is only shown (`read_only`). From 2.40 (`options.minor`) a scene whose player steps ask
- * the person opens `ask` first; `answer` sends it with their yes, without those steps, or not at all. Without `options`
- * a tap never asks and never says yes, as below 2.40.
+ * dashboard read in the cache. Each is sent once and never again by itself: a lost answer reads the dashboards again and
+ * says it didn't go, and the person decides. Only the newest tap says how it went. `names` names the values the page
+ * shows (`dashValueNames`), for the note of a scene that didn't all go; a value it doesn't name is named by its device's
+ * page. A light brought in from Home Assistant's dashboards (`move-…`) is never sent: it is only shown (`read_only`).
+ * From 2.40 (`options.minor`) a scene whose player steps ask the person opens `ask` first; `answer` sends it with their
+ * yes, without those steps, or not at all. Without `options` a tap never asks and never says yes, as below 2.40. From
+ * 2.46 a single value Home's engine held is offered to Home's review, and the tap says nothing more; several values, a
+ * scene and All lights off never ask for a review and never confirm anything.
  */
 export function useHomeDashboardAct(
   api: HomeAppApi | null,
@@ -353,13 +367,15 @@ export function useHomeDashboardAct(
   const minorRef = useRef(options?.minor);
   minorRef.current = options?.minor;
   const asking = useHomeSceneAsk(api, options ?? { minor: null });
-  const [press, setPress] = useState<DashPress | null>(null);
+  const [press, setPress] = useState<DashPress | HomeTileWatch | null>(null);
+  const notice = useHomeTileNotice(press?.state === 'watching' ? press : null);
   const apiRef = useRef(api);
   apiRef.current = api;
   const namesRef = useRef(names);
   namesRef.current = names;
   const mounted = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const runs = useRef(0);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -371,23 +387,39 @@ export function useHomeDashboardAct(
   const run = useCallback(
     async (key: string, what: DashAct, confirm: string | null, steps?: readonly SceneMediaStep[]) => {
       const current = apiRef.current;
+      const mine = ++runs.current;
+      // Only the newest tap says how it went: an older tap's late answer never covers it.
+      const newest = () => mounted.current && runs.current === mine;
       if (timer.current) clearTimeout(timer.current);
       setPress({ key, state: 'sending' });
-      const once = async <T>(send: () => Promise<T>): Promise<T> => {
-        try {
-          return await send();
-        } catch (e) {
-          if (homeAppError(e) && homeAppError(e)?.code !== 'unreachable') throw e;
-          return send();
-        }
-      };
-      const control = async (target: DashTarget, value: ControlValue): Promise<ControlWent> => {
+      // One value may open Home's review when Home's engine held it; several at once never do.
+      const watches: HomeWrite[] = [];
+      const control = async (
+        target: DashTarget,
+        value: ControlValue,
+        review: boolean,
+      ): Promise<ControlWent> => {
         if (!current) throw unreachable();
         if (isMoveDashboardValue(target.value)) return { readOnly: namesRef.current?.(target.value) || '' };
         const request = newControlRequest();
-        const out = (await once(() =>
-          current.call('control', { device: target.device, control: target.control, value, request }),
-        )) as { value: string; reading: Reading | null };
+        const write = homeWriteBegins(qc, current, { value: target.value, request, set: value });
+        let out: { value: string; reading: Reading | null };
+        try {
+          out = (await current.call('control', {
+            device: target.device,
+            control: target.control,
+            value,
+            request,
+          })) as typeof out;
+        } catch (e) {
+          if (write.session && !write.session()) return 'silent';
+          if (homeTileAnswer(qc, homeAppError(e), write, review)) {
+            watches.push(write);
+            return 'silent';
+          }
+          throw e;
+        }
+        if (write.session && !write.session()) return 'silent';
         if (out.reading) patchDashboardReadings(qc, [{ value: out.value, reading: out.reading }]);
         return 'done';
       };
@@ -395,19 +427,25 @@ export function useHomeDashboardAct(
       let scene: DashSceneMissed | undefined;
       let went: ControlWent = 'done';
       try {
-        if (what.kind === 'control') went = await control(what.target, what.value);
+        if (what.kind === 'control') went = await control(what.target, what.value, true);
         else if (what.kind === 'controls') {
-          const results = await Promise.allSettled(what.targets.map((t) => control(t.target, t.value)));
+          const results = await Promise.allSettled(
+            what.targets.map((t) => control(t.target, t.value, false)),
+          );
           const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
-          if (failed) throw failed.reason;
-          went =
-            results.map((r) => (r as PromiseFulfilledResult<ControlWent>).value).find((x) => x !== 'done') ??
-            'done';
+          // A refusal of one value doesn't mean the others did nothing. Warn about any uncertain send first.
+          if (watches.length) went = 'silent';
+          else {
+            if (failed) throw failed.reason;
+            went =
+              results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : [])).find((x) => x !== 'done') ??
+              'done';
+          }
         } else if (what.kind === 'scene') {
           if (!current) throw unreachable();
           const request = newControlRequest();
           const input = homeSceneApplyInput(what.scene, request, confirm, minorRef.current);
-          const out = await once(() => current.call('scenes.apply', input));
+          const out = await current.call('scenes.apply', input);
           homeScenePressRead(qc, out);
           // Some of it was refused or didn't report back: the note names those, not a plain “done”.
           if (out.outcome === 'partly') {
@@ -422,9 +460,7 @@ export function useHomeDashboardAct(
         } else {
           if (!current) throw unreachable();
           const request = newControlRequest();
-          lightsOff = (await once(() =>
-            current.call('lights.off', { where: what.where, request }),
-          )) as LightsOffOutput;
+          lightsOff = (await current.call('lights.off', { where: what.where, request })) as LightsOffOutput;
         }
         // A scene or All lights off sets many values at once: read the dashboards again for all of them.
         if (what.kind === 'scene' || what.kind === 'lightsOff') {
@@ -432,7 +468,12 @@ export function useHomeDashboardAct(
           // The total and room names come from the whole home, even when the page shows only a few lights.
           readAgain(qc, 'overview');
         }
-        if (!mounted.current) return;
+        if (!newest()) return;
+        // A review is open, the send is uncertain, or the session has ended.
+        if (went === 'silent') {
+          setPress(watches.length ? { key, state: 'watching', writes: watches } : null);
+          return;
+        }
         if (went !== 'done') {
           setPress({ key, state: 'read_only', name: went.readOnly });
           return;
@@ -449,9 +490,14 @@ export function useHomeDashboardAct(
         }, DONE_MS);
       } catch (e) {
         const error = homeAppError(e);
-        if (!mounted.current) return;
+        // The answer was lost, or the Home box didn't answer: Home may have it or not, so it is never sent again by
+        // itself. The dashboards read what Home has, and the tap says it didn't go.
+        if (!error || error.code === 'unreachable') {
+          readAgain(qc, 'dashboard');
+          readAgain(qc, 'overview');
+        }
+        if (!newest()) return;
         if (error?.code === 'paused') setPress({ key, state: 'paused' });
-        else if (error?.code === 'not_confirmed') setPress(null);
         else setPress({ key, state: 'failed', error });
       }
     },
@@ -469,7 +515,7 @@ export function useHomeDashboardAct(
   );
   const clear = useCallback(() => setPress(null), []);
   return {
-    press,
+    press: press?.state === 'watching' ? notice : press,
     act,
     clear,
     /** From 2.40: the question open before a scene's press; null while none is. */

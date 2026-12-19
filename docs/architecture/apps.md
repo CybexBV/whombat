@@ -346,6 +346,32 @@ read instead, and a second tap gets the first tap's answer. What this visit pres
 leave the cache at once, so the page falls back to what Home still lets them read. Other rooms, older boxes
 and boxes that answer `existing` keep the room page as it was. In fixture mode `whombat:fixture-home-room` picks the
 made-up living room's story (`fakeRoomPilot.ts`).
+From Home API 2.46 ([contract](../contracts/home-targets.md#native-control-246)) Home's one engine runs every target
+and `targets` has no policy: a room with a light Home sets opens room-first, every other room keeps its page. Room rows and Set it here use
+`useHomeControl`. Dashboard and favourite taps use the same review and notice stores. When Home answers
+`held`, nothing was sent. The value says so and `heldReviewReact.ts` asks Home to review the same change
+once and shows it. On the web, `HomeHeldReviewHost` in `homeControls.tsx` shows one review for the current
+page. A separately opened dashboard provides its own host and nested controls use the one above them.
+On the phone, `screens/homeBox/HeldReviewSheet.tsx` is mounted once per Home box.
+Only Confirm sends `targets.choose`. For an Ask me connector setting outside the direct target actions,
+`confirm_control` provides the setting, its value, a single-use review and the new request ID. The same sheet
+shows the exact setting. Confirm sends `control` with that review. It grants no override. The app counts elapsed
+time while the review is open and checks the current session and newest press again before sending.
+When a hold blocks that setting, Home answers `not_controllable` with `why: held` and the app shows the hold
+without offering a review. A matching `not_confirmed` answer means the command went out. The app shows that
+the result is uncertain without suggesting a retry. Control notices belong to the session that sent the press.
+A session change hides them immediately, including late replies to the previous session.
+Room notices, review sheets and Good night previews also belong to one sealed session. A reconnect
+on the same connection starts fresh room memory for every room. Late results can only update the
+previous store. A lost session suppresses the outcome of an outstanding action and never resends it.
+The dashboard announces an uncertain result once. A favourite marks the affected tile and includes the warning
+in its spoken label. Both follow the original tap through a review, check which request and value Home answered,
+and read again without resending the command. A new tap on the value clears the warning. Transient notices
+expire after 20 seconds of elapsed time.
+When Home explicitly allows manual control without a current reading
+(`manualWithoutState`), selecting the light in Lights opens Turn on and Turn off in Right now. The app keeps
+the state unknown and never works out a toggle from the last reading. Check again only reads. While Home's
+clock is unset (`clock: 'untrusted'`), the review shows time left and updates it while open.
 From Home API 2.13, Home's built-in dashboard reads the cached or live overview once. The shared views in
 `homeBoxApp/dashboardHome.ts` group rooms by floor and use the whole home's light count. The dashboard adds no
 per-room reads on open. The app asks before switching all lights off and keeps cached and paused views read-only.
@@ -523,6 +549,13 @@ HOM-254). Its check opens the move. When a switch needs the owner's approval, th
 phone `screens/homeBox/takeOver.tsx`) turn `check_needed` into the owner's
 “Take over anyway” (`rules.switch` with `anyway`); a rule with `editable: false` shows “Can't be changed here” and no
 Edit. Their views are `homeBox/ruleChecks.ts`.
+
+From Home API 2.46, if Home Assistant does not confirm that its copy stopped, the affected routines stay
+off until someone retries or the owner accepts the possibility of both running. `homeBoxApp/takeOverOwnership.ts`
+shows that warning on the affected routine and during review. Only the owner may send `confirmOwnership`
+for the same rules and counterparts. Accepting a rule check with `anyway` cannot settle ownership.
+The apps keep any warnings from the step review and omit its all-clear while ownership is in doubt.
+
 From Home API 2.30 both editors can turn a message into an incident alert and start the same automation from
 an answer it offers. The recipient opens the alert on the receiving phone in that Home session. The client
 (`homeBoxApp/incidentAlerts.ts`) checks the box on return and discards late results after a switch. Opening and

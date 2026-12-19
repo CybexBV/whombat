@@ -65,9 +65,15 @@ function Card({ children, lit = false }: { children: ReactNode; lit?: boolean })
   );
 }
 
+/** What a review's busy step is called: the light, the choice and, for Turn on or Turn off apart, which one. */
+export function reviewStep(target: string, kind: RoomChoiceKind, on?: boolean): string {
+  return `review:${target}:${kind}${on === undefined ? '' : on ? ':on' : ':off'}`;
+}
+
 /**
  * Right now: the light's name and what it reads, why, until when, then the actions Home offers for it now, each
- * named with the light. A light waiting for a reading, offline or unexplained offers only Check again.
+ * named with the light. A light waiting for a reading, offline or unexplained offers only Check again; one Home can set
+ * without knowing what it reads offers Turn on and Turn off, each its own choice.
  */
 export function RightNow({
   light,
@@ -81,12 +87,12 @@ export function RightNow({
   compact?: boolean;
   w: RoomWords;
   busy: string | null;
-  onChoose: (kind: RoomChoiceKind) => void;
+  onChoose: (kind: RoomChoiceKind, on?: boolean) => void;
   onCheck: () => void;
 }) {
   const theme = useTheme();
   const lit = light.power === 'on';
-  const stepOf = (kind: RoomChoiceKind) => busy === `review:${light.target}:${kind}`;
+  const stepOf = (kind: RoomChoiceKind, on?: boolean) => busy === reviewStep(light.target, kind, on);
   const named = (label: string) => `${label} · ${light.name}`;
   const actions = [
     light.set ? (
@@ -102,6 +108,19 @@ export function RightNow({
         onPress={() => onChoose('set')}
       />
     ) : null,
+    ...light.turn.map((turn) => (
+      <PilotButton
+        key={turn.on ? 'on' : 'off'}
+        label={turn.label}
+        spoken={named(turn.label)}
+        icon={Power}
+        kind="primary"
+        grow
+        busy={stepOf('set', turn.on)}
+        disabled={busy !== null}
+        onPress={() => onChoose('set', turn.on)}
+      />
+    )),
     light.resume ? (
       <PilotButton
         key="resume"
@@ -415,7 +434,7 @@ function ActivityLine({
       )}
       <PilotMark icon={ACTIVITY_ICONS[row.glyph]} tone={row.tone} round />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <View accessible accessibilityLabel={`${row.title}, ${row.time}, ${row.detail}`}>
+        <View accessible accessibilityLabel={[row.title, row.time, row.detail].filter(Boolean).join(', ')}>
           <View
             style={{
               flexDirection: 'row',

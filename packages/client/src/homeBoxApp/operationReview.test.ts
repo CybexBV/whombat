@@ -232,6 +232,17 @@ describe('what a review shows', () => {
     expect(homeOperationReviewView(whole, { names: NAMES, purpose: 'look' }).grant.will).toBeNull();
   });
 
+  it('keeps the other notes when Home Assistant may still run the same routine', () => {
+    const options = { names: NAMES, purpose: 'switch' } as const;
+    const usual = homeOperationReviewView(whole, options);
+    const warning = homeOperationReviewView(whole, { ...options, ownershipInDoubt: true });
+    expect(usual.verdict).toHaveLength(2);
+    expect(warning.verdict).toEqual(usual.verdict.slice(1));
+    expect(warning.rows).toEqual(usual.rows);
+    expect(warning.accepts).toBe(true);
+    expect(warning.tone).toBe('warn');
+  });
+
   it('a draft that runs a partial scene and sets a level out of range: its problems, its range, no grant', () => {
     const draft = homeOperationReviewWhole(
       OPERATION_DRAFT_REVIEW as unknown as OperationReview,
