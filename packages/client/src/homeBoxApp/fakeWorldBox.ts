@@ -461,7 +461,14 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     (person, people) => changed({ you: [person], people }),
   );
   // Each owner's and admin's assistant choice (2.47): theirs alone, gone when they leave or stop being one.
-  const assistantChoices = createFakeAssistantChoices({ now });
+  const assistantChoices = createFakeAssistantChoices({
+    now,
+    initial: home.assistants,
+    save: (assistants) =>
+      change((h) => {
+        h.assistants = assistants;
+      }),
+  });
   const assistantHost = createFakeAssistantHost({
     status: fakeAssistantHostStatus('available'),
     now: () => now().getTime(),

@@ -20,6 +20,7 @@ import type { HomeAppSession, HomeLiveEvent, HomeSessionState } from '../homeBox
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeAgentChoiceConnection } from './agentChoice';
 import type { HomeConnectionState } from './connection';
+import type { FakeWorldHome } from './fakeWorld';
 
 interface Kept {
   revision: string;
@@ -39,9 +40,15 @@ export interface FakeAssistantChoices {
   held(person: string): { revision: string | null; choice: AssistantChoice };
 }
 
-export function createFakeAssistantChoices(options: { now: () => Date }): FakeAssistantChoices {
-  const kept = new Map<string, Kept>();
-  let made = 0;
+type SavedChoices = NonNullable<FakeWorldHome['assistants']>;
+export function createFakeAssistantChoices(options: {
+  now: () => Date;
+  initial?: SavedChoices | undefined;
+  save?: (value: SavedChoices) => void;
+}): FakeAssistantChoices {
+  const kept = new Map<string, Kept>(options.initial?.entries);
+  let made = options.initial?.made ?? 0;
+  const save = () => options.save?.({ made, entries: [...kept] });
   const revision = () => {
     made += 1;
     return made.toString(16).padStart(32, '0');
@@ -70,10 +77,11 @@ export function createFakeAssistantChoices(options: { now: () => Date }): FakeAs
         choice: assistantChoiceKept(input.choice, options.now().toISOString()),
       };
       kept.set(asker.person, next);
+      save();
       return { ok: true, output: { status: 'choice', ...next }, changed: true };
     },
     drop(person) {
-      kept.delete(person);
+      if (kept.delete(person)) save();
     },
     held,
   };
