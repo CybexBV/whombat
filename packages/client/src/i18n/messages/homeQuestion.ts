@@ -90,7 +90,8 @@ export const HOME_QUESTION_WORDS = treeCatalogs(
         sun: { sunrise: 'At sunrise', sunset: 'At sunset' },
         offset: '{minutes} min',
         days: 'on {days}',
-        everyoneLeaves: 'When everyone has left',
+        everyoneLeaves:
+          'When everyone has left. Each resident must share presence and have a recent Away report. Home needs a reliable clock and guest mode must be off.',
         everyoneArrives: 'When everyone is home',
         anyoneLeaves: 'When someone leaves',
         anyoneArrives: 'When someone arrives',
@@ -101,7 +102,7 @@ export const HOME_QUESTION_WORDS = treeCatalogs(
       guests: 'Not while guests are there.',
       notIncluded: 'Not included:',
       missing: {
-        alarm: 'Arming the alarm. A routine can’t do this; arm it yourself in Alarm.',
+        alarm: 'Home’s alarm is a rehearsal only. This routine cannot arm an alarm.',
         lock: 'Locks. A routine can’t lock or unlock them.',
         open: 'Opening doors, gates, windows or valves. Home never does this by itself.',
         notify: 'A phone message. Add it in Automations if you want one.',
@@ -112,7 +113,7 @@ export const HOME_QUESTION_WORDS = treeCatalogs(
         condition: 'A condition this routine can’t check.',
         other: 'Part of what you asked. Check the steps before you save.',
       },
-      sharing: 'Nobody shares their location with Home yet, so this won’t start until someone does.',
+      sharing: 'Nobody shares presence with Home yet. This routine cannot start.',
       savesOff: 'It saves switched off. Switch it on in Automations when you’re ready.',
     },
     evidence: {
@@ -343,7 +344,8 @@ export const HOME_QUESTION_WORDS = treeCatalogs(
         sun: { sunrise: 'Bij zonsopkomst', sunset: 'Bij zonsondergang' },
         offset: '{minutes} min',
         days: 'op {days}',
-        everyoneLeaves: 'Als iedereen weg is',
+        everyoneLeaves:
+          'Als iedereen weg is. Iedere bewoner moet aanwezigheid delen en kort geleden hebben gemeld dat die weg is. De klok van Home moet kloppen en de gastmodus moet uitstaan.',
         everyoneArrives: 'Als iedereen thuis is',
         anyoneLeaves: 'Als iemand vertrekt',
         anyoneArrives: 'Als iemand thuiskomt',
@@ -354,7 +356,7 @@ export const HOME_QUESTION_WORDS = treeCatalogs(
       guests: 'Niet als er gasten zijn.',
       notIncluded: 'Niet inbegrepen:',
       missing: {
-        alarm: 'Het alarm aanzetten. Een routine kan dat niet; zet het zelf aan bij Alarm.',
+        alarm: 'Het alarm van Home is alleen een oefening. Deze routine kan geen alarm inschakelen.',
         lock: 'Sloten. Een routine kan ze niet op slot of van het slot doen.',
         open: 'Deuren, poorten, ramen of kranen openen. Home doet dat nooit vanzelf.',
         notify: 'Een bericht op je telefoon. Voeg het toe in Automatiseringen als je dat wilt.',
@@ -365,7 +367,7 @@ export const HOME_QUESTION_WORDS = treeCatalogs(
         condition: 'Een voorwaarde die deze routine niet kan controleren.',
         other: 'Een deel van je vraag. Controleer de stappen voordat je opslaat.',
       },
-      sharing: 'Nog niemand deelt zijn locatie met Home, dus dit start pas als iemand dat doet.',
+      sharing: 'Nog niemand deelt aanwezigheid met Home. Deze routine kan niet starten.',
       savesOff: 'Je slaat het uitgeschakeld op. Zet het aan in Automatiseringen als je zover bent.',
     },
     evidence: {
