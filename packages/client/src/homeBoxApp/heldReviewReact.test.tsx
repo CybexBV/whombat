@@ -439,24 +439,36 @@ describe('a dashboard’s and a favourite’s tap', () => {
 });
 
 describe('an open review', () => {
+  const w = homeRoomWords('en');
+  const inMinutes = (n: number) => w.end.fromNow.replace('{left}', w.end.left(n, { count: n }));
+  const later = (minutes: number) => new Date(Date.parse(HELD.at) + minutes * 60_000).toISOString();
+  /** A review while Home's clock isn't set: it proposes 15 minutes and expires 20 minutes after Home held the tap. */
+  const counting = () =>
+    stand({
+      held: { clock: 'untrusted' },
+      review: (asked) => ({
+        status: 'review',
+        review: `rv-${asked.request}`,
+        request: asked,
+        expires: later(20),
+        current: null,
+        proposed: { kind: 'timer', at: later(15) },
+        confirm: true,
+      }),
+    });
+  // This phone's clocks as the tests drive them: `Date` is its wall clock, which a person or a correction can step, and
+  // `performance` its steady clock of time passed.
+  const phoneClocks = () =>
+    vi.useFakeTimers({
+      toFake: ['Date', 'performance', 'setInterval', 'clearInterval'],
+      shouldAdvanceTime: true,
+    });
+  const HOUR = 3_600_000;
+
   it('counts its time left down while it shows, on any screen, while Home’s clock isn’t set', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], shouldAdvanceTime: true });
+    phoneClocks();
     try {
-      const w = homeRoomWords('en');
-      const inMinutes = (n: number) => w.end.fromNow.replace('{left}', w.end.left(n, { count: n }));
-      const later = (minutes: number) => new Date(Date.parse(HELD.at) + minutes * 60_000).toISOString();
-      const { hook, calls } = stand({
-        held: { clock: 'untrusted' },
-        review: (asked) => ({
-          status: 'review',
-          review: `rv-${asked.request}`,
-          request: asked,
-          expires: later(20),
-          current: null,
-          proposed: { kind: 'timer', at: later(15) },
-          confirm: true,
-        }),
-      });
+      const { hook, calls } = counting();
       act(() => hook.result.current.control.tap(BLIND, 80));
       await waitFor(() => expect(hook.result.current.held.view).not.toBeNull());
       expect(hook.result.current.held.view?.proposed).toBe(inMinutes(15));
@@ -467,6 +479,64 @@ describe('an open review', () => {
       act(() => vi.advanceTimersByTime(19 * 60_000));
       expect(hook.result.current.held.view?.expired).toBe(true);
       // Past its expiry Confirm sends nothing: the next tap asks again.
+      let outcome = '';
+      await act(async () => {
+        outcome = await hook.result.current.held.confirm();
+      });
+      expect(outcome).toBe('refused');
+      expect(calls('targets.choose')).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['forward', HOUR],
+    ['back', -HOUR],
+  ])('counts only time passed when this phone’s clock steps %s while it shows', async (_, step) => {
+    phoneClocks();
+    try {
+      const { hook } = counting();
+      act(() => hook.result.current.control.tap(BLIND, 80));
+      await waitFor(() => expect(hook.result.current.held.view).not.toBeNull());
+      act(() => vi.setSystemTime(Date.now() + step));
+      act(() => vi.advanceTimersByTime(61_000));
+      expect(hook.result.current.held.view?.proposed).toBe(inMinutes(14));
+      expect(hook.result.current.held.view?.hint).toBe('Your choice pauses routines for it for 14 minutes.');
+      expect(hook.result.current.held.view?.expired).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('still sends the choice the person confirms before it expires, after this phone’s clock stepped forward', async () => {
+    phoneClocks();
+    try {
+      const { hook, calls } = counting();
+      act(() => hook.result.current.control.tap(BLIND, 80));
+      await waitFor(() => expect(hook.result.current.held.view).not.toBeNull());
+      act(() => vi.setSystemTime(Date.now() + HOUR));
+      act(() => vi.advanceTimersByTime(10 * 60_000));
+      let outcome = '';
+      await act(async () => {
+        outcome = await hook.result.current.held.confirm();
+      });
+      expect(outcome).toBe('accepted');
+      expect(calls('targets.choose')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('expires on time passed after this phone’s clock stepped back, and Confirm then sends nothing', async () => {
+    phoneClocks();
+    try {
+      const { hook, calls } = counting();
+      act(() => hook.result.current.control.tap(BLIND, 80));
+      await waitFor(() => expect(hook.result.current.held.view).not.toBeNull());
+      act(() => vi.setSystemTime(Date.now() - HOUR));
+      act(() => vi.advanceTimersByTime(20 * 60_000));
+      expect(hook.result.current.held.view?.expired).toBe(true);
       let outcome = '';
       await act(async () => {
         outcome = await hook.result.current.held.confirm();

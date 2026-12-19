@@ -6,7 +6,8 @@
  * Confirm. Only Confirm sends (`targets.choose`), once; Cancel leaves the other choice as it is.
  *
  * Pure, so the web and the phone say the same. Every time is Home's: the `held` answer carries Home's time and whether
- * its clock is set, and the time since it arrived is measured on this device only as time passed. A setting a person
+ * its clock is set, and the time since it arrived is measured on this device only as time passed, on its steady clock
+ * (`elapsedNow`), so a step of the phone's own clock moves nothing. A setting a person
  * picks (a blind's position, a brightness, a temperature) is named in the review exactly as Home reviewed it, so the
  * person confirms the very change; never one worked out from a reading on this device.
  */
@@ -28,7 +29,7 @@ import { homeRoomWords, type RoomEndContext, type RoomReviewView, roomEndAt, roo
 import { sameTargetRequest } from './targetReview';
 import { fillWords } from './words';
 
-/** A `held` answer to one of this app's controls, and when it arrived on this device's own clock. */
+/** A `held` answer to one of this app's controls, and when it arrived on this device's steady clock (`elapsedNow`). */
 export interface HeldControl {
   held: HeldError;
   receivedAt: number;

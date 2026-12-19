@@ -47,6 +47,7 @@ import {
   homeHeldFits,
   homeStep,
 } from './control';
+import { elapsedNow } from './elapsed';
 
 /** Endpoint-shaped cache key for any Home call (`['whombat', 'homeBox', { call }, input]`). */
 export function homeBoxQueryKey<N extends HomeCallName>(
@@ -416,7 +417,8 @@ export function useHomeControlRefusals(): ReadonlyMap<string, HomeControlRefusal
 
 /**
  * A control Home's engine held (Home API 2.46, `held` with `confirmation_required`): sending it would replace someone's
- * choice, so nothing was sent. `receivedAt` is this device's clock, only to measure time passed since.
+ * choice, so nothing was sent. `receivedAt` is this device's steady clock (`elapsedNow`), only to measure time passed
+ * since: a step of the phone's own clock never moves it.
  */
 export interface HomeHeldControl {
   held: HeldError;
@@ -591,7 +593,7 @@ export function homeHeldAnswer(
   if (!heldNeedsReview(h)) return say(h.problem === 'protection' ? 'protected' : 'not_now');
   if (newest) refusalStore(qc).set(write.value as ValueId, 'held', h);
   if (!review || !newest || !homeHeldFits(h, write)) return 'said';
-  return held.offer({ held: h, receivedAt: Date.now() }) ? 'review' : 'said';
+  return held.offer({ held: h, receivedAt: elapsedNow() }) ? 'review' : 'said';
 }
 
 /** Reads again what Home's pages show, after a write whose answer was lost: what Home has decides what shows. */

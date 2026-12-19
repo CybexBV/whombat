@@ -12,6 +12,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { TargetChoiceResult, type TargetRequest } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type HomeControlRefusal, newControlRequest } from '../homeBox/control';
+import { elapsedNow } from '../homeBox/elapsed';
 import { type HomeHeldControl, useHomeHeldControl } from '../homeBox/react';
 import type { HomeViewOptions } from '../homeBox/when';
 import { QUERY_ROOT } from '../query/keys';
@@ -144,11 +145,12 @@ export function useHeldReview(app: HomeAppApi | null, o: HomeViewOptions, active
         return 'lost';
       }
       // Sent only for the review still shown for its value's newest control, in the session it was asked in, before
-      // it expires on Home's clock. Anything else is asked again by the person's next tap, never sent.
+      // it expires on Home's clock (Home's time when it held the control, plus the time passed here since, whatever
+      // this phone's own clock did meanwhile). Anything else is asked again by the person's next tap, never sent.
       if (
         !isCurrent(control) ||
         (still && !still()) ||
-        heldReviewView(control, review, o, Date.now())?.expired !== false
+        heldReviewView(control, review, o, elapsedNow())?.expired !== false
       ) {
         close(control, 'held');
         void readAgain();
@@ -218,7 +220,7 @@ export function useHeldReview(app: HomeAppApi | null, o: HomeViewOptions, active
   }, [showing]);
   const view: HeldReviewView | null = useMemo(() => {
     void tick;
-    return open ? heldReviewView(open.control, open.review, o, Date.now()) : null;
+    return open ? heldReviewView(open.control, open.review, o, elapsedNow()) : null;
   }, [open, o, tick]);
   // A review of something else than what the person changed is never shown or sent.
   useEffect(() => {
