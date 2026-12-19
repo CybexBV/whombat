@@ -236,8 +236,14 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
       : choiceView?.where === 'home' && choiceView.record
         ? 'home'
         : 'waiting';
-  const record: HomeAgentChoiceRecord | null =
-    choiceView?.where === 'home' && choiceView.record ? choiceView.record : null;
+  // Until Home saves the first choice, keep showing the device's limits, even if the write fails.
+  // A deliberate switch to manual on Home has a revision, so it always supersedes the old limits.
+  const record = useMemo<HomeAgentChoiceRecord | null>(() => {
+    const held = choiceView?.where === 'home' ? choiceView.record : null;
+    if (held?.revision !== null || !localLink) return held;
+    const pending = homeAgentChoiceToCarry(localLink);
+    return pending ? { link: pending, revision: null } : held;
+  }, [choiceView, localLink]);
   const fresh = choiceView?.where === 'home' && choiceView.fresh;
   const link: HomeAgentLink | null = !who
     ? null

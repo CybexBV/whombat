@@ -495,6 +495,12 @@ export async function homeAgentCheck(input: {
   if (!choices) return onDevice();
   if (choices.box !== key.home) return { ok: false, why: 'unknown' };
   const read = await choices.read(key.person);
+  // Before the first write, a device may still be carrying Off or a specific Whombat across an upgrade.
+  // Never treat that gap (including a failed write) as consent to pick a different assistant manually.
+  if (read.ok && read.record.revision === null) {
+    const pending = homeAgentChoiceToCarry(local.get(key));
+    if (pending) return { ok: false, why: pending.kind === 'off' ? 'off' : 'stale' };
+  }
   if (read.ok)
     return homeAgentVerdict(read.record.link, 'home', read.record.revision ?? 'none', target, need, since);
   if (read.why === 'device') return onDevice();

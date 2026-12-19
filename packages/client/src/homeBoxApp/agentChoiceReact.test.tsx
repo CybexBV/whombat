@@ -184,6 +184,24 @@ describe('the choice follows its owner between the website and the phone', () =>
     expect(box.choices.held(MARA).choice.kind).toBe('off');
   });
 
+  it('continues to hide Ask if the Home box refuses to save the device’s Off on upgrade', async () => {
+    const box = createFakeAssistantChoiceBox({ box: LINDEN });
+    const answer = box.choices.answer;
+    vi.spyOn(box.choices, 'answer').mockImplementation((asker, input, minor) =>
+      (input as { action: string }).action === 'set'
+        ? { ok: false, error: { code: 'not_allowed', need: 'admin' } }
+        : answer(asker, input, minor),
+    );
+    const store = memoryHomeAgentLinkStore();
+    store.put(mara, { kind: 'off', at: null });
+    const device = box.device({ person: MARA });
+    const { hook } = mount({ connection: device.connection, store });
+    await waitFor(() => expect(device.calls).toContain('assistant.choice:set'));
+    expect(box.choices.held(MARA).revision).toBeNull();
+    expect(hook.result.current.resolved).toEqual({ kind: 'off' });
+    expect(homeAskGate(hook.result.current.resolved).hidden).toBe(true);
+  });
+
   it('carries the device’s choice to the Home box the first time it keeps it, but not a skip', async () => {
     const box = createFakeAssistantChoiceBox({ box: LINDEN });
     const store = memoryHomeAgentLinkStore();

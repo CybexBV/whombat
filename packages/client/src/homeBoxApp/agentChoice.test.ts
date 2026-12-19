@@ -208,6 +208,20 @@ describe('the choice the Home box keeps, on each of the person’s devices', () 
 });
 
 describe('the check at the moment Home goes on', () => {
+  it('never treats an unsaved upgrade from Off or a specific Whombat as manual Ask', async () => {
+    const box = createFakeAssistantChoiceBox({ box: LINDEN });
+    const choices = createHomeAgentChoices(box.device({ person: MARA }).connection);
+    const local = memoryHomeAgentLinkStore();
+    const check = () => homeAgentCheck({ key, local, choices, target: office, need: { topic: 'device' } });
+    local.put(key, { kind: 'off', at: AT });
+    expect(await check()).toEqual({ ok: false, why: 'off' });
+    local.put(key, chosen());
+    expect(await check()).toEqual({ ok: false, why: 'stale' });
+    // Once a person explicitly chooses manual on Home, that decision supersedes the old device.
+    await choices.write(MARA, { kind: 'unset' }, null);
+    expect(await check()).toMatchObject({ ok: true, manual: true, where: 'home' });
+  });
+
   it('reads the Home box again every time, and counts a revocation from another device at once', async () => {
     const box = createFakeAssistantChoiceBox({ box: LINDEN });
     const webDevice = box.device({ person: MARA });
