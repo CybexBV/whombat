@@ -72,6 +72,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { clearOpenTimings } from '../app/openTiming';
 import { ThemeProvider } from '../app/theme';
 import { Button } from '../components/Button';
+import { webHomeAgentWhombats } from '../features/homeBoxApp/agentConnect';
 import {
   HOME_ENTRY_PATH,
   HOME_PHONE_PATH,
@@ -1254,6 +1255,13 @@ function SignedIn({
         navigate={navigate}
         signOut={leaveAccount}
         pushVapidKey={() => env.control.pushVapidKey()}
+        whombats={webHomeAgentWhombats({
+          env,
+          keyPair,
+          registry,
+          directory: () => env.control.appliances(orgId),
+          add: () => navigate('/add'),
+        })}
       />
     );
   const startHome = path === '/' && !search ? webHomeAtOpen(registry) : null;

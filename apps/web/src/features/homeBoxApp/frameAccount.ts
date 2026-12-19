@@ -3,7 +3,39 @@
  * page and signing out, given by the place that holds the home's pages (the account site, or the app around them).
  * Kept apart from the pages' own code so the hosted app's start can give it without loading them.
  */
+import type { HomeAgentCandidate } from '@whombat/client/home-box-app';
+import type {
+  ApplianceSummary,
+  PersonalSignIn,
+  PersonalSignInScope,
+  PreparedPersonalSignIn,
+} from '@whombat/client/managed';
 import { createContext, useContext } from 'react';
+
+/**
+ * The person's Whombats as a home's assistant page reaches them where the account site holds the home's pages
+ * (docs/decisions/product-apps.md): connecting the one Whombat they picked with their passkey, the account's list of
+ * Whombats, and adding one to the account. Nothing here opens a Whombat until the person taps Connect.
+ */
+export interface HomeFrameWhombats {
+  /**
+   * Lets this browser in at the one Whombat of `scope.only` with the person's passkey (`webHomeAgentConnect`), with the
+   * options fetched before the tap where there are some.
+   */
+  connect(
+    scope: PersonalSignInScope,
+    candidate: HomeAgentCandidate,
+    prepared: PreparedPersonalSignIn | null,
+  ): Promise<PersonalSignIn>;
+  /** Fetches the passkey's options before the tap, so the prompt opens inside it. */
+  prepare?(): Promise<PreparedPersonalSignIn>;
+  /** This browser's Whombat key, which the touch lets in. */
+  endpoint: string;
+  /** The account's Whombats, where the account lists them. */
+  directory?: () => Promise<readonly ApplianceSummary[]>;
+  /** Adds a Whombat to the person's Whombat Link account (`/add`). */
+  add?: () => void;
+}
 
 export interface HomeFrameAccount {
   /** Opens the account page; signs in first when the person isn't signed in (`signedIn` false). */
@@ -11,6 +43,8 @@ export interface HomeFrameAccount {
   /** Signs out on this browser; null where there is nothing to sign out of. */
   onSignOut: (() => void) | null;
   signedIn: boolean;
+  /** The person's Whombats for a home's assistant; absent where nobody is signed in or the place has none to give. */
+  whombats?: HomeFrameWhombats | null;
 }
 
 const HomeFrameAccountContext = createContext<HomeFrameAccount | null>(null);

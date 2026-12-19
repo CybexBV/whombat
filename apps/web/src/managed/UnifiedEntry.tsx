@@ -14,6 +14,7 @@ import {
 } from '@whombat/client/managed';
 import { unifiedWords } from '@whombat/client/unified';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { webHomeAgentWhombats } from '../features/homeBoxApp/agentConnect';
 import { HomeFrameAccountProvider } from '../features/homeBoxApp/frameAccount';
 import {
   HOME_ENTRY_PATH,
@@ -384,7 +385,13 @@ export function LinkUnifiedEntry({
   const knownTarget = knownLinkTarget(path, matchedOpen);
   if (knownTarget) return <ReplaceTo to={knownTarget} />;
   return (
-    <HomeFrameAccountProvider value={siteHomeAccount(navigate, signOut)}>
+    <HomeFrameAccountProvider
+      value={siteHomeAccount(
+        navigate,
+        signOut,
+        webHomeAgentWhombats({ env, keyPair, registry, add: () => navigate('/add') }),
+      )}
+    >
       <UnifiedApp
         env={env}
         registry={registry}
@@ -466,7 +473,19 @@ export function OrgUnifiedEntry({
   onSetUpAgain: (device: string, then: 'pair' | 'recover') => Promise<void>;
 }) {
   return (
-    <HomeFrameAccountProvider value={siteHomeAccount(navigate, signOut)}>
+    <HomeFrameAccountProvider
+      value={siteHomeAccount(
+        navigate,
+        signOut,
+        webHomeAgentWhombats({
+          env,
+          keyPair,
+          registry,
+          directory: () => env.control.appliances(orgId),
+          add: () => navigate('/add'),
+        }),
+      )}
+    >
       <UnifiedApp
         env={env}
         registry={registry}
@@ -897,6 +916,7 @@ export function AccountOnly({
         signOut={signOut}
         onLeave={() => navigate(HOME_LIST_PATH)}
         pushVapidKey={() => env.control.pushVapidKey()}
+        whombats={webHomeAgentWhombats({ env, keyPair, registry, add: () => navigate('/add') })}
       />
     );
   // Opened at `/` with fewer than two Whombats, by someone who used a home last (or has only homes): that home.
