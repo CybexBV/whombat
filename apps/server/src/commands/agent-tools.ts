@@ -95,8 +95,12 @@ export const postCard = defineCommand({
       conversation,
       text: input.text,
       card:
-        input.card.kind === 'pill' && input.homeProposal
-          ? { ...input.card, homeProposal: input.homeProposal }
+        input.card.kind === 'pill' && (input.homeProposal || input.homeRoutine)
+          ? {
+              ...input.card,
+              ...(input.homeProposal && { homeProposal: input.homeProposal }),
+              ...(input.homeRoutine && { homeRoutine: input.homeRoutine }),
+            }
           : input.card,
       threadRootId: input.threadRootId ?? null,
       suggestions: input.suggestions ?? [],

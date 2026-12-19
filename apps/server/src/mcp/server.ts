@@ -733,10 +733,12 @@ async function runToolCall(
     const topic = await facts.home();
     const post = MCP_TOOLS.post_card.input.parse(parsed.data);
     const proposal = post.homeProposal;
-    if (topic || proposal) {
+    const routine = post.homeRoutine;
+    if (topic || proposal || routine) {
       if (
         !topic ||
-        topic !== proposal?.kind ||
+        (proposal && routine) ||
+        (routine ? topic !== 'rule' : topic !== proposal?.kind) ||
         post.conversationId !== dispatch.conversationId ||
         post.threadRootId !== dispatch.threadRootId ||
         post.suggestions !== undefined ||

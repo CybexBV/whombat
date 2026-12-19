@@ -3,6 +3,7 @@ import type { HomeTopic } from '@whombat/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ApplianceSession } from '../session/types';
 import type { HomeConnection } from './connection';
+import type { EnergyPeriod } from './energy';
 import {
   askFromHome,
   type HomeChatSource,
@@ -13,9 +14,11 @@ import {
   reviewHomeOffer,
 } from './homeQuestion';
 import { type HomePicker, useDestinations, usePick } from './homeQuestionPickers';
+import { HOME_ROUTINE_WHOLE_HOME, homeRoutineRooms, homeRoutineSnapshot } from './homeRoutine';
 import {
   type HomeAskOption,
   type HomeAskStart,
+  type HomeAskTopic,
   homeAskDevices,
   homeIdentity,
   homeMayAsk,
@@ -50,8 +53,10 @@ export function useHomeAsk({
   working,
 }: HomeAskProps) {
   const w = homeQuestionWords(locale);
-  const [topic, choose] = useState<HomeTopic>(start.kind);
-  const prompt = (kind: HomeTopic) => (kind === 'energy' || kind === 'device' ? w.prompt[kind] : '');
+  // An automation starts as a routine in the person's own words; one control on a schedule is the other choice.
+  const [topic, choose] = useState<HomeAskTopic>(start.kind === 'rule' ? 'routine' : start.kind);
+  const wire: HomeTopic = topic === 'routine' ? 'rule' : topic;
+  const prompt = (kind: HomeAskTopic) => (kind === 'energy' || kind === 'device' ? w.prompt[kind] : '');
   const [question, write] = useState(prompt(topic));
   const [extra, include] = useState(false);
   const [failed, fail] = useState<'changed' | 'notSent' | null>(null);
@@ -72,7 +77,26 @@ export function useHomeAsk({
   const [sole] = useState(() => (sources.length === 1 ? sources[0]?.device : undefined));
   const destination = usePick(w.destination, destinations ?? [], !!sole && destinations?.[0]?.id === sole);
   const dest = destinations?.find((d) => d.id === destination.selected);
-  const needsDevice = start.kind !== 'device' && topic !== 'energy';
+  const routine = topic === 'routine';
+  const needsDevice = start.kind !== 'device' && topic !== 'energy' && !routine;
+  const [rooms, setRooms] = useState<HomeAskOption[] | null>(null);
+  useEffect(() => {
+    setRooms(null);
+    if (!session || !routine) return;
+    let live = true;
+    void homeRoutineRooms(session, locale).then(
+      (data) => {
+        if (live) setRooms(data);
+      },
+      () => {
+        if (live) setRooms([]);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [session, routine, locale]);
+  const where = usePick(w.rooms, rooms ?? [], false, HOME_ROUTINE_WHOLE_HOME);
   const [rows, setRows] = useState<HomeAskOption[] | null>(null);
   useEffect(() => {
     setRows(null);
@@ -94,9 +118,19 @@ export function useHomeAsk({
   const id = start.kind === 'device' ? start.device : device.selected;
   const period = start.kind === 'energy' ? start.period : 'day';
   const day = start.kind === 'energy' ? start.day : undefined;
+  const room = where.selected;
   const input = useMemo(
-    () => (topic === 'energy' ? { period, ...(day ? { day } : {}) } : id ? { device: id } : null),
-    [topic, id, period, day],
+    (): { period: EnergyPeriod; day?: string } | { device: string } | { routine: string } | null =>
+      topic === 'energy'
+        ? { period, ...(day ? { day } : {}) }
+        : topic === 'routine'
+          ? room
+            ? { routine: room }
+            : null
+          : id
+            ? { device: id }
+            : null,
+    [topic, id, period, day, room],
   );
   const [read, setRead] = useState<{
     input: typeof input;
@@ -115,7 +149,10 @@ export function useHomeAsk({
     void Promise.resolve()
       .then(async () => {
         const who = homeIdentity(session);
-        const snapshot = await homeSnapshot(session, input, locale);
+        const snapshot =
+          'routine' in input
+            ? await homeRoutineSnapshot(session, input.routine, locale)
+            : await homeSnapshot(session, input, locale);
         return { snapshot, who };
       })
       .then(
@@ -132,10 +169,15 @@ export function useHomeAsk({
   }, [input, session, locale]);
   const ready = read && read.session === session && read.input === input ? read : null;
   const view = ready?.snapshot;
-  const action = topic === 'rule' || topic === 'control';
-  const target = usePick(w.target, view?.targets ?? [], true);
-  const selected = action ? view?.targets.find((t) => t.id === target.selected) : undefined;
-  const topics: HomeTopic[] = start.kind === 'device' ? ['device', 'control'] : [start.kind];
+  const action = wire === 'rule' || wire === 'control';
+  const target = usePick(w.target, routine ? [] : (view?.targets ?? []), true);
+  const selected = action && !routine ? view?.targets.find((t) => t.id === target.selected) : undefined;
+  const topics: HomeAskTopic[] =
+    start.kind === 'device'
+      ? ['device', 'control']
+      : start.kind === 'rule'
+        ? ['routine', 'rule']
+        : [start.kind];
   const pickTopic: HomePicker = {
     label: w.topic,
     choices: topics.map((id) => ({ id, name: w.topics[id] })),
@@ -153,6 +195,7 @@ export function useHomeAsk({
   const pickers = [
     destination,
     ...(topics.length > 1 ? [pickTopic] : []),
+    ...(routine ? [where] : []),
     ...(needsDevice
       ? [
           {
@@ -165,14 +208,14 @@ export function useHomeAsk({
           },
         ]
       : []),
-    ...(view && action ? [target] : []),
+    ...(view && action && !routine ? [target] : []),
   ];
   const invalid = !!question.trim() && !safeHomeQuestion(question);
-  const preview = view ? homeQuestionText(topic, question, view, extra, selected, locale) : null;
+  const preview = view ? homeQuestionText(wire, question, view, extra, selected, locale) : null;
   const loading =
     state.phase === 'connecting' ||
     !destinations ||
-    (!!session && ((needsDevice && !rows) || (!!input && !ready && !problem)));
+    (!!session && ((needsDevice && !rows) || (routine && !rooms) || (!!input && !ready && !problem)));
   const error = failed
     ? w[failed]
     : loading
@@ -196,7 +239,7 @@ export function useHomeAsk({
           homeName,
           connection,
           who: ready.who,
-          topic,
+          topic: wire,
           target: selected,
           snapshot: ready.snapshot,
           extra,
@@ -224,9 +267,16 @@ export function useHomeAsk({
     write,
     extra,
     include,
-    scope: topic === 'rule' ? w.draftScope : action ? w.scope : null,
-    hint: topic === 'rule' || topic === 'control' ? w.hint[topic] : undefined,
-    toggle: !action && view && view.info !== view.extra ? (topic === 'energy' ? w.cost : w.readings) : null,
+    scope: routine ? w.routineScope : topic === 'rule' ? w.draftScope : action ? w.scope : null,
+    hint: topic === 'rule' || topic === 'control' || topic === 'routine' ? w.hint[topic] : undefined,
+    toggle:
+      view && view.info !== view.extra && (routine || !action)
+        ? routine
+          ? w.roomNames
+          : topic === 'energy'
+            ? w.cost
+            : w.readings
+        : null,
     preview,
     previewTitle: dest ? `${w.preview} · ${dest.name}` : w.preview,
     loading,
@@ -234,7 +284,7 @@ export function useHomeAsk({
     canSend,
     busy,
     send,
-    title: !needsDevice && topic !== 'energy' ? view?.title : null,
+    title: !needsDevice && topic !== 'energy' && !routine ? view?.title : null,
   };
 }
 

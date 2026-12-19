@@ -17,6 +17,16 @@ import {
   homeEnergyStep,
   homeEnergyWords,
 } from './energy';
+import {
+  homeDeviceDecisions,
+  homeDeviceDiagnostics,
+  homeDeviceHistory,
+  homeDeviceTargets,
+  homeEnergySetupLines,
+  homeEnergyShares,
+  homeEnergyTariff,
+  readHomeEnergySetup,
+} from './homeEvidence';
 import { fillWords } from './words';
 
 export const homeQuestionWords = (locale?: string | null) => clientTree(locale, HOME_QUESTION_WORDS);
@@ -24,6 +34,8 @@ export type HomeAskStart =
   | { kind: 'energy'; period: EnergyPeriod; day: string }
   | { kind: 'device'; device: string }
   | { kind: 'rule' };
+/** What the form helps with: a topic on the wire, or a routine, which goes as an automation question. */
+export type HomeAskTopic = HomeTopic | 'routine';
 export interface HomeAskOption {
   id: string;
   name: string;
@@ -163,17 +175,22 @@ export function homeTarget(page: DevicePage, value: Value, locale?: string | nul
           )
           .join(' / ');
   const now = readValue(reading, locale);
+  const device = {
+    name: d.name,
+    room: d.room,
+    roomName: d.roomName,
+    kind: d.kind,
+    maker: d.maker,
+    source: page.source,
+    where: d.where,
+  };
   // Compare the local binding on every review, including a replacement behind the same display name.
-  const signature = sha256Hex(
+  const signature = sha256Hex(canonicalJson({ ...device, value }));
+  // A routine binds to the control and its limits, not to a reading that changes while the person is at home.
+  const binding = sha256Hex(
     canonicalJson({
-      name: d.name,
-      room: d.room,
-      roomName: d.roomName,
-      kind: d.kind,
-      maker: d.maker,
-      source: page.source,
-      where: d.where,
-      value,
+      ...device,
+      value: { id: value.id, name: value.name, range: r, writable: value.writable },
     }),
   );
   return {
@@ -182,9 +199,13 @@ export function homeTarget(page: DevicePage, value: Value, locale?: string | nul
     word: choice.word,
     device: d.id,
     deviceName: d.name,
+    kind: d.kind,
     room: d.roomName,
     range: r,
     signature,
+    binding,
+    allowed,
+    now,
     details: `${w.current} · ${now}\n${w.limit} · ${allowed}`,
   };
 }
@@ -195,13 +216,19 @@ export interface HomeSnapshot {
   info: string;
   extra: string;
   targets: HomeTarget[];
+  /** The targets are a routine's list, `c1` first: the question may name none of them in particular. */
+  routine?: boolean;
 }
 export async function homeSnapshot(
   session: HomeAppSession,
   input: { period: EnergyPeriod; day?: string } | { device: string },
   locale?: string | null,
+  clock: () => number = Date.now,
 ): Promise<HomeSnapshot> {
   const w = homeQuestionWords(locale);
+  const state = session.state();
+  // The energy setup is an owner's and admin's to read.
+  const may = state.state === 'open' && homeRulesMayChange(state.you.role);
   if ('period' in input) {
     const now = (await session.call('energy', input)).period;
     checkHomeQuestion(
@@ -216,8 +243,21 @@ export async function homeSnapshot(
         before.to >= day &&
         before.to < now.from,
     );
+    // Advice rests on how the home uses its own sun, the tariff and how the energy setup is doing.
+    const shares = homeEnergyShares(now.totals, locale);
+    const [tariff, setup] = await Promise.all([
+      homeEnergyTariff(session, locale),
+      may ? readHomeEnergySetup(session) : null,
+    ]);
     const totals = (cost: boolean) =>
-      [w.totals, energyLines(now, cost, locale), energyLines(before, cost, locale)].join('\n');
+      [
+        w.totals,
+        energyLines(now, cost, locale),
+        energyLines(before, cost, locale),
+        ...shares,
+        ...homeEnergySetupLines(setup, cost, locale),
+        ...(cost ? tariff : []),
+      ].join('\n');
     return { title: w.totals, info: totals(false), extra: totals(true), targets: [] };
   }
   const page = await session.call('device', input);
@@ -236,10 +276,22 @@ export async function homeSnapshot(
     .map((v) => readValue(v.reading, locale))
     .filter(Boolean)
     .slice(0, 12);
+  const at = clock();
+  const status = [header, ...homeDeviceDiagnostics(page, at, locale)].join('\n');
+  // The record of the last day and night only when the person shares readings: what changed, what Home decided.
+  const [history, decisions, targets, setup] = await Promise.all([
+    homeDeviceHistory(session, page, at, locale),
+    homeDeviceDecisions(session, page, at, locale),
+    homeDeviceTargets(session, page, at, locale),
+    d.kind === 'charger' && may ? readHomeEnergySetup(session) : null,
+  ]);
+  const evidence = [...history, ...decisions, ...targets, ...homeEnergySetupLines(setup, true, locale)];
   return {
     title: [d.roomName, d.name].filter(Boolean).join(' · '),
-    info: header,
-    extra: values.length ? `${header}\n${w.values} · ${values.join(' · ')}` : header,
+    info: status,
+    extra: [status, ...(values.length ? [`${w.values} · ${values.join(' · ')}`] : []), ...evidence].join(
+      '\n',
+    ),
     targets: page.values.flatMap((v) => homeTarget(page, v, locale) ?? []),
   };
 }
@@ -254,6 +306,11 @@ export function homeQuestionText(
 ) {
   if (!safeHomeQuestion(question)) return null;
   const w = homeQuestionWords(locale);
+  if (snapshot.routine) {
+    // A routine goes as an automation question about the whole list; no single control is picked.
+    if (topic !== 'rule' || target || !snapshot.targets.length) return null;
+    return [question.trim(), w.topics.routine, extra ? snapshot.extra : snapshot.info].join('\n\n');
+  }
   const action = topic === 'rule' || topic === 'control';
   if (action && (!target || !snapshot.targets.includes(target))) return null;
   const facts = action ? `${snapshot.info}\n${target?.details}` : extra ? snapshot.extra : snapshot.info;

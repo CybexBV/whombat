@@ -1,4 +1,12 @@
-import { DEFAULT_PREFERENCES, HomeProposal, type HomeTopic, Message, type ThreadView } from '@whombat/core';
+import {
+  DEFAULT_PREFERENCES,
+  HomeProposal,
+  HomeRoutine,
+  type HomeTopic,
+  Message,
+  type ThreadView,
+} from '@whombat/core';
+import type { HomeCallInput } from '@whombat/home-api/v2';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApplianceSession } from '../session/types';
 import { createFakeHomeApp } from './fake';
@@ -10,7 +18,21 @@ import {
   homeOffer,
   reviewHomeOffer,
 } from './homeQuestion';
-import { homeIdentity, homeQuestionText, homeSnapshot, safeHomeQuestion } from './homeSnapshot';
+import {
+  HOME_ROUTINE_KINDS,
+  HOME_ROUTINE_WHOLE_HOME,
+  homeRoutinePlan,
+  homeRoutineSnapshot,
+} from './homeRoutine';
+import {
+  type HomeSnapshot,
+  type HomeTarget,
+  homeIdentity,
+  homeQuestionText,
+  homeQuestionWords,
+  homeSnapshot,
+  safeHomeQuestion,
+} from './homeSnapshot';
 
 const at = '2026-12-10T12:00:00.000Z';
 const owner = 'prn_mara';
@@ -389,5 +411,222 @@ describe('one Home question', () => {
     expect(await r.confirm()).toBe('uncertain');
     expect(await r.confirm()).toBe('changed');
     expect(a.writes()).toHaveLength(1);
+  });
+});
+
+describe('a routine from a sentence', () => {
+  const sentence =
+    'When everyone leaves the house, turn off the lights, lower the heating and activate the alarm.';
+  const words = homeQuestionWords('en');
+  const refs = (s: HomeSnapshot, pick: (t: HomeTarget) => boolean) =>
+    s.targets.flatMap((t, i) => (pick(t) ? [`c${i + 1}`] : []));
+  const leaving = (s: HomeSnapshot) => ({
+    homeRoutine: {
+      name: 'Leaving home',
+      when: { on: 'presence', who: 'everyone', change: 'leaves' },
+      steps: [
+        ...refs(s, (t) => t.kind === 'light' && t.range.kind === 'on').map((control) => ({
+          do: 'set',
+          control,
+          value: false,
+        })),
+        ...refs(s, (t) => t.kind === 'climate').map((control) => ({ do: 'set', control, value: 17 })),
+        { do: 'mode', to: 'away' },
+      ],
+      missing: ['alarm'],
+    },
+  });
+  async function routine(answer: (s: HomeSnapshot) => Record<string, unknown> = leaving) {
+    const app = createFakeHomeApp({ health: 'fine' });
+    const api = app.session;
+    const before = api.state();
+    const way = (await api.call('me', {})).ways.find((w) => w.thisOne);
+    if (before.state !== 'open' || !way) throw new Error('test app');
+    const state: typeof before = { ...before, route: 'own_link', way: way.way };
+    vi.spyOn(api, 'state').mockImplementation(() => state);
+    const real = api.call.bind(api);
+    const calls = vi.spyOn(api, 'call');
+    const peer = box();
+    const [destination] = await homeDestinations([peer.source]);
+    if (!destination) throw new Error('no destination');
+    const snapshot = await homeRoutineSnapshot(api, HOME_ROUTINE_WHOLE_HOME);
+    const share = {
+      connection: app.connection,
+      who: homeIdentity(api),
+      homeName: 'My house',
+      destination,
+      topic: 'rule' as const,
+      question: sentence,
+      snapshot,
+      extra: false,
+      made: Date.now(),
+    };
+    const root = await askFromHome(share, active);
+    const reply = {
+      ...peer.thread.root,
+      id: 'msg_suggest',
+      authorId: agent,
+      threadRootId: root,
+      card: { kind: 'pill', text: 'Whombat Home', tone: 'neutral', ...answer(snapshot) },
+    } as Message;
+    peer.thread.replies = [reply];
+    const offer = () => homeOffer(peer.session, peer.thread);
+    const review = async () => {
+      const take = offer();
+      if (!take) throw new Error('no offer');
+      return reviewHomeOffer(take, peer.session, app.connection, active);
+    };
+    const writes = () =>
+      calls.mock.calls.filter(([name]) =>
+        ['control', 'rules.save', 'mode.set', 'targets.choose'].includes(name),
+      );
+    return { ...peer, app, api, state, calls, real, snapshot, reply, offer, review, writes };
+  }
+
+  it('lists controls by kind and limits only, then saves the reviewed routine off and names what it leaves out', async () => {
+    const a = await routine();
+    expect(a.snapshot.targets.every((t) => HOME_ROUTINE_KINDS.includes(t.kind))).toBe(true);
+    expect(a.snapshot.info).toContain('c1 · ');
+    expect(a.snapshot.extra).toContain('Kitchen');
+    const sent = a.call.mock.calls.find(([ep]) => ep.id === 'chats.start')?.[1].body;
+    expect(sent?.text).toBe(homeQuestionText('rule', sentence, a.snapshot, false));
+    expect(sent?.homeQuestion.topic).toBe('rule');
+    expect(sent?.text).not.toMatch(
+      /kitchen|ceiling|island|living|bedroom|study|garage|car-charger|fridge|1\/1\/1/i,
+    );
+    const r = await a.review();
+    expect(a.writes()).toHaveLength(0);
+    expect(r.device).toBe(words.routine.when.everyoneLeaves);
+    expect(r.routine?.steps).toHaveLength(10);
+    expect(r.now).toContain('Ceiling');
+    expect(r.now).toContain(words.routine.missing.alarm);
+    expect(r.routine?.missing).toEqual([words.routine.missing.alarm]);
+    expect(r.says).toBeTruthy();
+    expect(r.rule).toBe('Leaving home');
+    const draft = a.calls.mock.calls.find(
+      ([name]) => name === 'rules.draft',
+    )?.[1] as HomeCallInput<'rules.draft'>;
+    expect(draft.body).toMatchObject({
+      when: [{ on: 'presence', who: 'everyone', change: 'leaves' }],
+      do: expect.arrayContaining([
+        { do: 'set', device: 'kitchen-ceiling', control: 'on', value: false },
+        { do: 'set', device: 'living-thermostat', control: 'set-to', value: 17 },
+        { do: 'mode', to: 'away' },
+      ]),
+    });
+    expect(await Promise.all([r.confirm(), r.confirm()])).toEqual(['saved', 'changed']);
+    expect(a.writes()).toEqual([['rules.save', { draft: expect.any(String) }]]);
+    const saved = (await a.real('rules', {})).rules.find((rule) => rule.name === 'Leaving home');
+    expect(saved?.on).toBe(false);
+    expect(a.offer()).toBeNull();
+  });
+
+  it('keeps a routine to listed controls within their limits and never opens anything', async () => {
+    const base = { name: 'Away', when: { on: 'time', at: '08:00' } };
+    for (const bad of [
+      { ...base, steps: [] },
+      { ...base, steps: [{ do: 'set', control: 'c33', value: false }] },
+      {
+        ...base,
+        steps: [
+          { do: 'set', control: 'c1', value: false },
+          { do: 'set', control: 'c1', value: true },
+        ],
+      },
+      {
+        ...base,
+        steps: [
+          { do: 'mode', to: 'away' },
+          { do: 'mode', to: 'night' },
+        ],
+      },
+      { ...base, steps: [{ do: 'set', control: 'c1', value: false }], program: 'eval()' },
+      { ...base, steps: [{ do: 'disarm' }] },
+      { ...base, steps: [{ do: 'mode', to: 'away' }], missing: ['alarm', 'alarm'] },
+      {
+        ...base,
+        when: { on: 'presence', who: 'prn_mara', change: 'leaves' },
+        steps: [{ do: 'mode', to: 'away' }],
+      },
+    ])
+      expect(HomeRoutine.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    const a = await routine();
+    const light = a.snapshot.targets.find((t) => t.range.kind === 'on');
+    const heat = a.snapshot.targets.find((t) => t.kind === 'climate');
+    if (!light || !heat) throw new Error('no targets');
+    const listed = [light, heat, { ...light, range: { kind: 'open' as const } }];
+    const plan = (steps: HomeRoutine['steps']) =>
+      homeRoutinePlan(HomeRoutine.parse({ ...base, steps }), listed);
+    expect(plan([{ do: 'set', control: 'c4', value: false }])).toBeNull();
+    expect(plan([{ do: 'set', control: 'c2', value: 99 }])).toBeNull();
+    expect(plan([{ do: 'set', control: 'c1', value: 3 }])).toBeNull();
+    expect(plan([{ do: 'set', control: 'c3', value: true }])).toBeNull();
+    expect(
+      plan([
+        { do: 'set', control: 'c3', value: true },
+        { do: 'set', control: 'c1', value: false },
+      ]),
+    ).toMatchObject({ steps: [{ do: 'set', target: light, value: false }], missing: ['open'] });
+    expect(plan([{ do: 'set', control: 'c3', value: false }])?.missing).toEqual([]);
+    // Only the routine's own form answers a routine question, and only that question's.
+    a.reply.card = { ...a.reply.card, homeProposal: rule } as Message['card'];
+    expect(a.offer()).toBeNull();
+    const b = await routine((s) => ({
+      homeRoutine: { ...leaving(s).homeRoutine, steps: [{ do: 'set', control: 'c32', value: false }] },
+    }));
+    expect(b.offer()).toBeNull();
+    const c = await setup();
+    c.reply.card = {
+      ...c.reply.card,
+      homeProposal: undefined,
+      ...leaving(c.share.snapshot),
+    } as Message['card'];
+    expect(c.offer()).toBeNull();
+    expect([...a.writes(), ...b.writes(), ...c.writes()]).toHaveLength(0);
+  });
+
+  it('follows the same controls, not their readings, and refuses a replaced control, an edit or a replay', async () => {
+    const a = await routine();
+    // Someone switches a light while the person reads the suggestion: still the same routine.
+    await a.real('control', {
+      device: 'kitchen-ceiling',
+      control: 'on',
+      value: false,
+      request: 'req-manual-1234',
+    });
+    const r = await a.review();
+    expect(r.routine?.steps.length).toBe(10);
+    expect(a.offer()).toBeNull();
+    for (const change of ['limits', 'edited', 'paused']) {
+      const b = await routine();
+      if (change === 'edited') b.reply.editedAt = at;
+      if (change === 'paused') await b.real('pause.set', { paused: true });
+      if (change === 'limits')
+        b.calls.mockImplementation(async (op, input) => {
+          const out = await b.real(op, input);
+          if (op === 'device' && 'values' in out && 'device' in out && out.device.id === 'living-thermostat')
+            return {
+              ...out,
+              values: out.values.map((v) =>
+                v.range?.kind === 'number' ? { ...v, range: { ...v.range, max: 25 } } : v,
+              ),
+            };
+          return out;
+        });
+      if (change === 'edited') expect(b.offer(), change).toBeNull();
+      else await expect(b.review(), change).rejects.toThrow();
+      expect(b.writes()).toHaveLength(0);
+    }
+  });
+
+  it('says when nobody shares their location, and still saves only off', async () => {
+    const a = await routine();
+    a.calls.mockImplementation(async (op, input) =>
+      op === 'presence' ? { sharing: false, people: [] } : a.real(op, input),
+    );
+    const r = await a.review();
+    expect(r.routine?.warnings).toEqual([words.routine.sharing]);
+    expect(r.now).toContain(words.routine.sharing);
+    expect(await r.confirm()).toBe('saved');
   });
 });

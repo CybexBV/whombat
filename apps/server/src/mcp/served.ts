@@ -19,6 +19,7 @@ import {
   FINANCE_TOOL_NAMES,
   HOMEBOX_TOOL_NAMES,
   HomeProposal,
+  HomeRoutine,
   inputJsonSchema,
   MCP_TOOL_NAMES,
   MCP_TOOLS,
@@ -230,7 +231,7 @@ const servedCache = new Map<string, JsonObject>();
  * its name alone since contracts 0.113 (skill-store.md SST-02): no tool takes a pack.
  */
 export const SERVED_HIDDEN_PROPERTIES: Partial<Record<McpToolName, readonly string[]>> = {
-  post_card: ['homeProposal'],
+  post_card: ['homeProposal', 'homeRoutine'],
 };
 
 /** A schema without the top-level properties named. */
@@ -609,10 +610,13 @@ export function toolEntry(name: McpToolName, hidden: readonly string[] = [], noC
   };
 }
 
-/** Advertise only the inert form this turn may send back to the app. */
+/**
+ * Advertise only the inert forms this turn may send back to the app. An automation question takes the one-control form
+ * or, when the app listed several controls, a routine of steps; never both.
+ */
 export function homeProposalTool(topic: 'rule' | 'control'): Tool {
   const shape = MCP_TOOLS.post_card.input.shape;
-  const input = z.object({
+  const base = {
     conversationId: shape.conversationId,
     threadRootId: shape.threadRootId.unwrap(),
     text: shape.text,
@@ -621,11 +625,21 @@ export function homeProposalTool(topic: 'rule' | 'control'): Tool {
       text: z.literal('Whombat Home'),
       tone: z.literal('neutral'),
     }),
-    homeProposal: topic === 'rule' ? HomeProposal.options[1] : HomeProposal.options[0],
-  });
+  };
+  const input =
+    topic === 'rule'
+      ? z.object({
+          ...base,
+          homeProposal: HomeProposal.options[1].optional(),
+          homeRoutine: HomeRoutine.optional(),
+        })
+      : z.object({ ...base, homeProposal: HomeProposal.options[0] });
   return {
     ...toolEntry('post_card'),
-    description: 'Suggest one change for review in this private Chat. This cannot operate Home.',
+    description:
+      topic === 'rule'
+        ? 'Suggest one automation for review in this private Chat: homeProposal for the one selected control, or homeRoutine when the question lists several controls (c1, c2, …). This cannot operate Home.'
+        : 'Suggest one change for review in this private Chat. This cannot operate Home.',
     inputSchema: leanJsonSchema(z.toJSONSchema(input)) as Tool['inputSchema'],
   };
 }

@@ -1,15 +1,24 @@
 /** The app holds both sessions. Only a preview approved by the person goes into Chat. Its reply is data,
  * never authority to call Home. A review is local to this app, short lived and consumed even on a lost answer. */
-import { canonicalJson, HomeProposal, type HomeTopic, sha256Hex, type ThreadView } from '@whombat/core';
-import { controlValueFits } from '@whombat/home-api';
+import {
+  canonicalJson,
+  HomeProposal,
+  HomeRoutine,
+  type HomeTopic,
+  sha256Hex,
+  type ThreadView,
+} from '@whombat/core';
+import { controlValueFits, type DevicePage } from '@whombat/home-api';
 import type { RuleDraft } from '@whombat/home-api/v2';
 import { newControlRequest } from '../homeBox/control';
 import { formatHomeReading } from '../homeBox/format';
 import { homeEditorChoices, homeNewRuleForm, homeRuleInput } from '../homeBox/ruleForm';
+import type { HomeAppSession } from '../homeBox/v2/session';
 import type { HaWhombatSource } from '../homeBox/v2/whombat';
 import { createClient } from '../http/client';
 import type { ApplianceSession } from '../session/types';
 import type { HomeConnection } from './connection';
+import { homeRoutineFits, homeRoutineForm, homeRoutineLines, homeRoutinePlan } from './homeRoutine';
 import {
   checkHomeQuestion as check,
   currentHome,
@@ -23,6 +32,14 @@ import {
   sameHome,
 } from './homeSnapshot';
 import { fillWords } from './words';
+
+export {
+  HOME_ROUTINE_CONTROLS_MAX,
+  HOME_ROUTINE_KINDS,
+  HOME_ROUTINE_WHOLE_HOME,
+  homeRoutineRooms,
+  homeRoutineSnapshot,
+} from './homeRoutine';
 
 export type HomeChatSource = Pick<HaWhombatSource, 'owner' | 'device' | 'name' | 'session'>;
 
@@ -91,7 +108,9 @@ interface Grant {
   root: string;
   textHash: string;
   topic: 'control' | 'rule';
-  target: HomeTarget;
+  /** The one control picked, or a routine's whole list in the order it was shared (`c1` first). */
+  targets: HomeTarget[];
+  routine: boolean;
   made: number;
   homeName: string;
 }
@@ -105,21 +124,56 @@ function forgetExpired() {
   for (const [key, g] of grants) if (!fresh(g.made)) grants.delete(key);
 }
 
-async function liveTarget(connection: HomeConnection, who: HomeIdentity, target: HomeTarget) {
+/**
+ * Read each control again. A single change must find the same reading it showed; a routine the same control with the
+ * same limits, whatever it reads now. Home must be switching and not paused.
+ */
+async function liveTargets(
+  connection: HomeConnection,
+  who: HomeIdentity,
+  targets: readonly HomeTarget[],
+  exact: boolean,
+) {
   const session = sameHome(connection, who);
-  const page = await session.call('device', { device: target.device });
-  const values = page.values.filter((v) => v.id === target.id);
-  const value = values[0];
-  check(values.length === 1 && value && page.device.id === target.device);
-  const current = homeTarget(page, value);
-  check(current && current.signature === target.signature && current.word === target.word);
+  const pages = new Map<string, DevicePage>();
+  const devices = [...new Set(targets.map((t) => t.device))];
+  for (let i = 0; i < devices.length; i += 8) {
+    const batch = devices.slice(i, i + 8);
+    const read = await Promise.all(batch.map((device) => session.call('device', { device })));
+    read.forEach((page, n) => {
+      check(page.device.id === batch[n]);
+      pages.set(page.device.id, page);
+    });
+  }
+  const current: HomeTarget[] = [];
+  for (const target of targets) {
+    const page = pages.get(target.device);
+    check(page);
+    const values = page.values.filter((v) => v.id === target.id);
+    const value = values[0];
+    check(values.length === 1 && value);
+    const now = homeTarget(page, value);
+    check(
+      now &&
+        now.word === target.word &&
+        (exact ? now.signature === target.signature : now.binding === target.binding),
+    );
+    current.push(now);
+  }
   const overview = await session.call('overview', {});
   check(
     overview.pause?.paused === false &&
       overview.mode === 'switching' &&
       sameHome(connection, who) === session,
   );
-  return { session, page, current };
+  return { session, pages, current };
+}
+async function liveTarget(connection: HomeConnection, who: HomeIdentity, target: HomeTarget) {
+  const { session, pages, current } = await liveTargets(connection, who, [target], true);
+  const page = pages.get(target.device);
+  const now = current[0];
+  check(page && now);
+  return { session, page, current: now };
 }
 
 export interface HomeShare {
@@ -147,7 +201,10 @@ export async function askFromHome(share: HomeShare, active: () => boolean) {
     currentHome(connection, who),
   ]);
   check(canonicalJson(chat) === canonicalJson(destination.chat));
-  if (topic === 'rule' || topic === 'control') {
+  const routine = topic === 'rule' && !!snapshot.routine;
+  if (routine) {
+    check((await liveTargets(connection, who, snapshot.targets, false)).session === session);
+  } else if (topic === 'rule' || topic === 'control') {
     check(target && (await liveTarget(connection, who, target)).session === session);
   }
   check(
@@ -178,7 +235,8 @@ export async function askFromHome(share: HomeShare, active: () => boolean) {
       message.card.homeQuestion === topic &&
       sessionKey(destination.session) === chat.key,
   );
-  if ((topic === 'rule' || topic === 'control') && target && active() && fresh(made)) {
+  const targets = routine ? snapshot.targets : target ? [target] : [];
+  if ((topic === 'rule' || topic === 'control') && targets.length && active() && fresh(made)) {
     forgetExpired();
     const key = keyOf(chat.key, message.id);
     check(!grants.has(key));
@@ -189,7 +247,8 @@ export async function askFromHome(share: HomeShare, active: () => boolean) {
       who,
       chat,
       topic,
-      target,
+      targets,
+      routine,
       made,
       homeName: who.home ?? share.homeName,
     });
@@ -220,22 +279,33 @@ function proposalIn(g: Grant, thread: HomeThread) {
       reply.threadRootId === g.root &&
       reply.authorId === g.chat.assistant &&
       reply.card?.kind === 'pill' &&
-      reply.card.homeProposal?.kind === g.topic,
+      (g.routine
+        ? !!reply.card.homeRoutine && !reply.card.homeProposal
+        : reply.card.homeProposal?.kind === g.topic && !reply.card.homeRoutine),
   );
+  if (g.routine) {
+    const routine = HomeRoutine.parse(reply.card.homeRoutine);
+    check(homeRoutinePlan(routine, g.targets) && safeHomeQuestion(routine.name));
+    return { id: reply.id, proposal: null, routine };
+  }
   const proposal = HomeProposal.parse(reply.card.homeProposal);
+  const target = g.targets[0];
   check(
-    controlValueFits(g.target.range, proposal.value) &&
+    target &&
+      controlValueFits(target.range, proposal.value) &&
       (proposal.kind !== 'rule' || safeHomeQuestion(proposal.name)),
   );
-  return { id: reply.id, proposal };
+  return { id: reply.id, proposal, routine: null };
 }
 
+/** A suggestion this app may review: one change or rule (`proposal`), or a routine of several steps (`routine`). */
 export interface HomeOffer {
   box: string;
   key: string;
   reply: string;
   until: number;
-  proposal: HomeProposal;
+  proposal: HomeProposal | null;
+  routine: HomeRoutine | null;
 }
 export function homeOffer(session: ApplianceSession, thread: HomeThread): HomeOffer | null {
   forgetExpired();
@@ -243,8 +313,8 @@ export function homeOffer(session: ApplianceSession, thread: HomeThread): HomeOf
     const key = keyOf(sessionKey(session), thread.root.id);
     const g = grants.get(key);
     if (!g) return null;
-    const { id, proposal } = proposalIn(g, thread);
-    return { box: g.who.box, key, reply: id, until: g.made + HOME_REVIEW_MS, proposal };
+    const { id, proposal, routine } = proposalIn(g, thread);
+    return { box: g.who.box, key, reply: id, until: g.made + HOME_REVIEW_MS, proposal, routine };
   } catch {
     return null;
   }
@@ -257,12 +327,16 @@ export type HomeOutcome = 'confirmed' | 'on_its_way' | 'saved' | 'uncertain' | '
 export interface HomeReview {
   home: string;
   by: string;
+  /** The control, or for a routine when it starts. */
   device: string;
+  /** Multi-line: the control's reading and limits, or a routine's steps, conditions, gaps and warnings in full. */
   now: string;
   change: string;
   rule: string | null;
   says: string | null;
   confirmLabel: string;
+  /** A routine's parts one per line, for a screen that lists them: what it sets, when it won't, what it leaves out. */
+  routine?: { steps: string[]; guests: string | null; missing: string[]; warnings: string[] };
   confirm(): Promise<HomeOutcome>;
 }
 
@@ -280,9 +354,9 @@ export async function reviewHomeOffer(
   check(
     grant && grant.who.box === connection.box && grant.chat.key === sessionKey(session) && fresh(grant.made),
   );
-  const { who, chat, root, target, made } = grant;
+  const { who, chat, root, made } = grant;
   const { proposal } = offer;
-  const verify = async () => {
+  const sameThread = async () => {
     check(active() && fresh(made) && chat.key === sessionKey(session));
     const { client, chat: current } = await homePrivateChat(session);
     check(canonicalJson(current) === canonicalJson(chat));
@@ -291,7 +365,18 @@ export async function reviewHomeOffer(
       currentHome(connection, who),
     ]);
     const latest = proposalIn(grant, thread);
-    check(latest.id === offer.reply && canonicalJson(latest.proposal) === canonicalJson(proposal));
+    check(
+      latest.id === offer.reply &&
+        canonicalJson(latest.proposal) === canonicalJson(proposal) &&
+        canonicalJson(latest.routine) === canonicalJson(offer.routine),
+    );
+    return home;
+  };
+  if (grant.routine) return reviewRoutine(grant, offer, sameThread, connection, active, locale);
+  const target = grant.targets[0];
+  check(proposal && target && !grant.routine);
+  const verify = async () => {
+    const home = await sameThread();
     const live = await liveTarget(connection, who, target);
     check(
       live.session === home &&
@@ -381,6 +466,97 @@ export async function reviewHomeOffer(
         const out = await home.call('control', { ...set, request });
         check(out.request === request && !out.again && out.value === target.id);
         return out.outcome;
+      } catch {
+        return sent ? 'uncertain' : 'changed';
+      }
+    },
+  };
+}
+
+/**
+ * A routine: read every control it sets again, ask Home for the draft in the person's own session, and show its steps
+ * with the names only this app knows, what it leaves out and why it might not start. Only a second tap saves exactly
+ * that draft, switched off.
+ */
+async function reviewRoutine(
+  grant: Grant,
+  offer: HomeOffer,
+  sameThread: () => Promise<HomeAppSession>,
+  connection: HomeConnection,
+  active: () => boolean,
+  locale?: string | null,
+): Promise<HomeReview> {
+  const { who, made, targets } = grant;
+  const routine = offer.routine;
+  const plan = routine && homeRoutinePlan(routine, targets);
+  check(routine && plan && !offer.proposal);
+  const used = plan.steps.flatMap((step) => (step.do === 'set' ? [step.target] : []));
+  const verify = async () => {
+    const home = await sameThread();
+    const live = await liveTargets(connection, who, used, false);
+    check(live.session === home && active() && fresh(made));
+    return live;
+  };
+  const live = await verify();
+  const state = live.session.state();
+  check(state.state === 'open' && homeRoutineFits(routine, state.api.minor));
+  const w = homeQuestionWords(locale);
+  const warnings: string[] = [];
+  // Saved anyway: the person may still turn presence sharing on. Only people who share count.
+  if (routine.when.on === 'presence' && !(await live.session.call('presence', {})).people.length)
+    warnings.push(w.routine.sharing);
+  const choices = homeEditorChoices([...live.pages.values()].map((p) => ({ ...p.device, values: p.values })));
+  const input = homeRuleInput(homeRoutineForm(routine, plan), { choices, minor: state.api.minor });
+  check(input.ok);
+  const draft = await live.session.call('rules.draft', input.input);
+  const sets = [...new Set(used.map((t) => t.id))].sort();
+  check(
+    draft.by.who === 'person' &&
+      draft.by.name === who.personName &&
+      draft.name === input.input.name &&
+      draft.rule === null &&
+      draft.willBe === 'off' &&
+      !draft.takesOver.length &&
+      canonicalJson([...draft.sets].sort()) === canonicalJson(sets) &&
+      canonicalJson(draft.body) === canonicalJson(input.input.body) &&
+      Date.parse(draft.until) > Date.now() &&
+      fresh(made) &&
+      active(),
+  );
+  const lines = homeRoutineLines(routine, plan, locale);
+  let spent = false;
+  return {
+    home: grant.homeName,
+    by: fillWords(w.by, { person: who.personName }),
+    device: lines.when,
+    now: [
+      ...lines.steps,
+      ...(lines.guests ? [lines.guests] : []),
+      ...(lines.missing.length ? [w.routine.notIncluded, ...lines.missing] : []),
+      ...warnings,
+    ].join('\n'),
+    change: w.routine.savesOff,
+    rule: draft.name,
+    says: draft.says,
+    confirmLabel: w.save,
+    routine: { steps: lines.steps, guests: lines.guests, missing: lines.missing, warnings },
+    async confirm() {
+      if (spent) return 'changed';
+      spent = true;
+      let sent = false;
+      try {
+        const { session: home } = await verify();
+        check(active() && fresh(made) && sameHome(connection, who) === home);
+        check(Date.parse(draft.until) > Date.now());
+        sent = true;
+        const rule = await home.call('rules.save', { draft: draft.draft });
+        check(
+          rule.on === false &&
+            rule.name === draft.name &&
+            canonicalJson(rule.body) === canonicalJson(draft.body) &&
+            !rule.takesOver.length,
+        );
+        return 'saved';
       } catch {
         return sent ? 'uncertain' : 'changed';
       }
