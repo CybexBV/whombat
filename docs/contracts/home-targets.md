@@ -88,8 +88,9 @@ lights, blinds, plugs, heating and the rest. `HOME_NATIVE_CONTROL_MINOR` is 46.
   control's request ID. Home answers as before when it sends. When it sends nothing it answers
   the error `held`: `value`, `request`, `target`, `revision`, `name`, `intent`, Home's `at`,
   `clock` and one `problem`. `confirmation_required` means the change would replace someone's
-  choice. The app asks `targets.review` with that target, revision and intent and a new request ID,
-  shows the current and proposed ends, and sends `targets.choose` only on Confirm.
+  choice or the light, blind or plug is set to Ask me. The app asks `targets.review` with
+  that target, revision and intent and a new request ID. It shows the exact change, the
+  current end if there is a hold and the proposed end. Only Confirm sends `targets.choose`.
   `protection`, `changed`, `other_writer`, `waiting`, `stale` and `needs_plan` have no review.
   Paused and restored boxes still answer `paused`, an offline device `unreachable`, and a value
   nobody may set `not_controllable`. `held` is never resent by itself.

@@ -99,6 +99,18 @@ describe('heldReviewView', () => {
     });
   });
 
+  it('asks for confirmation without inventing a previous choice on an Ask me control', () => {
+    const review = reviewed({ current: null });
+    expect(heldReviewView(control, review, o, LOCAL)).toMatchObject({
+      sub: 'It needs a confirmation first.',
+      current: 'No pause',
+      proposed: '15:32',
+    });
+    expect(heldReviewView(control, review, { ...o, locale: 'nl' }, LOCAL)?.sub).toBe(
+      'Er is eerst een bevestiging nodig.',
+    );
+  });
+
   it('says how long is left while Home’s clock isn’t set', () => {
     const untrusted: HeldControl = { ...control, held: { ...held, clock: 'untrusted' } };
     const view = heldReviewView(untrusted, reviewed(), o, LOCAL);

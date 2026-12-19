@@ -22,6 +22,7 @@ import { formatHomeNumber } from '../homeBox/format';
 import type { HomeViewOptions } from '../homeBox/when';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { HOME_GROUP_ACTIONS_WORDS } from '../i18n/messages/homeGroupActions';
+import { HOME_HOUSEHOLD_WORDS } from '../i18n/messages/homeHousehold';
 import { clientTree } from '../i18n/tree';
 import { homeRoomWords, type RoomEndContext, type RoomReviewView, roomEndAt, roomEndLine } from './roomPilot';
 import { sameTargetRequest } from './targetReview';
@@ -176,7 +177,9 @@ export function heldReviewView(
   const setting = settingWords(choice.intent, o.locale);
   return {
     title: setting === null ? `${action} · ${held.name}` : `${action} · ${held.name} · ${setting}`,
-    sub: w.review.held,
+    sub: review.current
+      ? w.review.held
+      : clientTree(o.locale, HOME_HOUSEHOLD_WORDS).problem.confirmation_required,
     current: endWord(review.current, w.review.noPause),
     proposed: endWord(proposed, w.review.now),
     hint,
