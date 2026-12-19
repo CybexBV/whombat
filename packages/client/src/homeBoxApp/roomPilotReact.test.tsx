@@ -6,7 +6,7 @@
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import type { TargetClock } from '@whombat/home-api/v2';
+import type { TargetChoiceResult, TargetClock, TargetRequest } from '@whombat/home-api/v2';
 import { createElement, type ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
@@ -296,10 +296,60 @@ describe('the room-first page', () => {
     await ready(h);
     const reviewed = await act(() => h.hook.result.current.review(light(h, LAMP), 'set'));
     if (!reviewed.ok) throw new Error(reviewed.notice);
-    const old = { ...reviewed.review, expires: '2026-12-12T21:00:00.000Z' };
-    const chosen = await act(() => h.hook.result.current.choose(old, 'set'));
+    reviewed.review.expires = '2026-12-12T21:00:00.000Z';
+    const chosen = await act(() => h.hook.result.current.choose(reviewed.review, 'set'));
     expect(chosen.ok).toBe(false);
     expect(h.sent()).toEqual([]);
+  });
+
+  it('rejects a reply for a different action on the same quiet lamp', async () => {
+    const h = setup('quiet', 'member', 46);
+    await ready(h);
+    const app = must(h.here.app);
+    const call = app.call;
+    app.call = ((name: string, input: unknown) =>
+      name === 'targets.review'
+        ? call(name, {
+            ...(input as TargetRequest),
+            choice: { kind: 'set', intent: { action: 'power', value: true } },
+          })
+        : call(name as never, input as never)) as typeof call;
+    const out = await act(() => h.hook.result.current.review(light(h, LAMP), 'set', false));
+    expect(out).toEqual({ ok: false, notice: w.notice.changed });
+    expect(h.sent()).toEqual([]);
+  });
+
+  it('never sends a room review after a change of session', async () => {
+    const h = setup('another', 'member', 46);
+    await ready(h);
+    let sameSession = true;
+    must(h.here.app).reviewSession = () => () => sameSession;
+    const out = await act(() => h.hook.result.current.review(light(h, LAMP), 'resume'));
+    if (!out.ok) throw new Error(out.notice);
+    sameSession = false;
+    const result = await act(() => h.hook.result.current.choose(out.review, 'resume'));
+    expect(result.ok).toBe(false);
+    expect(h.sent()).toEqual([]);
+  });
+
+  it('treats a receipt for a different request as a lost reply and never sends it again', async () => {
+    const h = setup('another', 'member', 46);
+    await ready(h);
+    const out = await act(() => h.hook.result.current.review(light(h, LAMP), 'extend'));
+    if (!out.ok) throw new Error(out.notice);
+    const app = must(h.here.app);
+    const call = app.call;
+    app.call = (async (name: string, input: unknown) => {
+      const result = await call(name as never, input as never);
+      return name === 'targets.choose'
+        ? { ...(result as TargetChoiceResult), request: 'different-request' }
+        : result;
+    }) as typeof call;
+    for (let tap = 0; tap < 2; tap++) {
+      const result = await act(() => h.hook.result.current.choose(out.review, 'extend'));
+      expect(result).toEqual({ ok: false, notice: w.notice.lost });
+    }
+    expect(h.sent()).toHaveLength(1);
   });
 
   it('does not resend a choice whose answer was lost', async () => {

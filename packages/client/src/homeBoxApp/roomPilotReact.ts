@@ -42,6 +42,7 @@ import {
   type RoomPressRead,
   roomPilotMemory,
 } from './roomPilotMemory';
+import { sameTargetRequest } from './targetReview';
 
 /** The open Home box as a room needs it: the person's calls, their session (whose memory this is) and the minor. */
 export interface RoomPilotHere {
@@ -301,6 +302,11 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
     [memory, room],
   );
 
+  // Keep the session check with the sheet. Closing a sheet frees it, including when the person cancels.
+  const reviews = useRef(
+    new WeakMap<TargetReview, { still: () => boolean; outcome?: Promise<RoomChoiceOutcome> }>(),
+  );
+
   /** Asks Home's review of a choice. `on` is Turn on or Turn off for a light that offers them apart (`turn`). */
   const review = useCallback(
     async (light: RoomLightView, kind: RoomChoiceKind, on?: boolean): Promise<RoomReviewOutcome> => {
@@ -311,12 +317,22 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
         await readAgain().catch(() => {});
         return { ok: false, notice: w.notice.stale };
       }
+      const session = app.reviewSession?.();
+      if (app.reviewSession && !session) return { ok: false, notice: w.notice.nothingSent };
+      const connection = hereRef.current.connection;
+      const still = () =>
+        hereRef.current.connection === connection && (session ? session() : hereRef.current.app === app);
       try {
         const answer = (await app.call('targets.review', request)) as TargetReview;
         if (answer.status === 'refused') {
           await readAgain().catch(() => {});
           return { ok: false, notice: roomRefusalText(answer.problem, o.locale) };
         }
+        if (!still() || !sameTargetRequest(request, answer.request)) {
+          await readAgain().catch(() => {});
+          return { ok: false, notice: w.notice.changed };
+        }
+        reviews.current.set(answer, { still });
         return { ok: true, kind, review: answer };
       } catch (e) {
         await readAgain().catch(() => {});
@@ -328,20 +344,20 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
 
   // Each write reaches Home once: a second tap while one is on its way, or on a review already sent, gets the same
   // answer instead of a second request.
-  const sentChoices = useRef(new Map<string, Promise<RoomChoiceOutcome>>());
   const nightOnItsWay = useRef<Promise<RoomNightOutcome> | null>(null);
 
   const sendChoice = useCallback(
     async (
       reviewed: Extract<TargetReview, { status: 'review' }>,
       kind: RoomChoiceKind,
+      still: () => boolean,
     ): Promise<RoomChoiceOutcome> => {
       const app = hereRef.current.app;
       const now = inputRef.current;
       if (!app || !now) return { ok: false, notice: w.notice.nothingSent };
       const homeNow = roomHomeNow(now.targets, Date.now());
       // An expired review is asked again, never sent.
-      if (Date.parse(reviewed.expires) <= homeNow) {
+      if (!still() || kind !== reviewed.request.choice.kind || Date.parse(reviewed.expires) <= homeNow) {
         await readAgain().catch(() => {});
         return { ok: false, notice: w.notice.changed };
       }
@@ -362,6 +378,14 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
       if (answer.status === 'refused') {
         await readAgain().catch(() => {});
         return { ok: false, notice: roomRefusalText(answer.problem, o.locale) };
+      }
+      if (
+        !still() ||
+        answer.target !== reviewed.request.target ||
+        answer.request !== reviewed.request.request
+      ) {
+        await readAgain().catch(() => {});
+        return { ok: false, notice: w.notice.lost };
       }
       const choice = reviewed.request.choice;
       memory.update(room, (m) => ({
@@ -401,13 +425,12 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
       reviewed: Extract<TargetReview, { status: 'review' }>,
       kind: RoomChoiceKind,
     ): Promise<RoomChoiceOutcome> => {
-      const sent = sentChoices.current.get(reviewed.review);
-      if (sent) return sent;
-      const outcome = sendChoice(reviewed, kind);
-      sentChoices.current.set(reviewed.review, outcome);
-      return outcome;
+      const entry = reviews.current.get(reviewed);
+      if (!entry) return Promise.resolve({ ok: false, notice: w.notice.nothingSent });
+      entry.outcome ??= sendChoice(reviewed, kind, entry.still);
+      return entry.outcome;
     },
-    [sendChoice],
+    [sendChoice, w],
   );
 
   const sendNight = useCallback(async (): Promise<RoomNightOutcome> => {
