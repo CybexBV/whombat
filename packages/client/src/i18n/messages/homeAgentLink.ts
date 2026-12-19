@@ -12,7 +12,7 @@ export const HOME_AGENT_LINK_WORDS = treeCatalogs(
     privacy: 'Your assistant only sees what you choose to share. Home changes nothing until you confirm.',
     state: {
       looking: 'Looking for your Whombats…',
-      found: 'We found your Whombat',
+      found: 'An assistant is available',
       connect: 'Connect your Whombat to use it here',
       unreachable: 'Your Whombat can’t be reached right now',
       unsupported: 'Your Whombat needs an update to help with Home',
@@ -67,7 +67,7 @@ export const HOME_AGENT_LINK_WORDS = treeCatalogs(
     privacy: 'Je assistent ziet alleen wat je zelf deelt. Home verandert niets tot je bevestigt.',
     state: {
       looking: 'Je Whombats zoeken…',
-      found: 'We hebben je Whombat gevonden',
+      found: 'Er is een assistent beschikbaar',
       connect: 'Verbind je Whombat om hem hier te gebruiken',
       unreachable: 'Je Whombat is nu niet bereikbaar',
       unsupported: 'Je Whombat heeft een update nodig om met Home te helpen',
