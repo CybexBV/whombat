@@ -386,6 +386,45 @@ test('the only chosen Whombat is offline before the browser opens and never need
   expect(await asked(page)).toHaveLength(0);
 });
 
+test('a scheduled valve may only close, and Chat explains a refused opening in the same tab', async ({
+  page,
+}, info) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { key, hq } = await ownerClaimsAHome(page);
+  await choose(page, hq);
+  await homeAsk(page, 'propose', {
+    kind: 'rule',
+    name: 'Morning heat',
+    when: { on: 'time', at: '06:00' },
+    value: 60,
+  });
+  const dialog = await openQuestion(page, await homePage(page, key, '/automations'));
+  await dialog.getByLabel('Help with').selectOption('rule');
+  const device = dialog.getByRole('combobox', { name: 'Device', exact: true });
+  await expect(device.getByRole('option', { name: /Floor heating/ })).toHaveCount(1);
+  await device.selectOption('kitchen-floor-valve');
+  await expect(dialog.getByRole('combobox', { name: 'Control', exact: true })).toHaveValue(
+    'kitchen-floor-valve.position',
+  );
+  await dialog.getByLabel('Your question').fill('Open this valve to 60 % at 06:00.');
+  await expect(dialog.getByText('Allowed · 0 % (closed only)', { exact: false })).toBeVisible();
+  await shots(page, info, 'valve-preview');
+  const sent = await share(page, dialog, 0);
+  expect(sent.text).toContain('Allowed · 0 % (closed only)');
+  expect(sent.text).not.toContain('0 – 100 %');
+  expect(sent.proposal).toMatchObject({ kind: 'rule', value: 60 });
+  await expect(
+    page.getByText('Not included: Opening doors, gates, windows or valves. Home never does this by itself.'),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Review in Home' })).toHaveCount(0);
+  await expect(page.getByText(/Review this suggestion where you asked/)).toHaveCount(0);
+  await shots(page, info, 'valve-refused');
+  await inTab(page, `/homebox/${key}/automations`);
+  await expect(page.locator('[data-home-ask]')).toBeVisible();
+  await expect(page.locator('[data-home-rule]').filter({ hasText: 'Morning heat' })).toHaveCount(0);
+});
+
 /** A routine across the kitchen's four lights, thermostat and the home's mode, leaving out the alarm the person asked for. */
 const ROUTINE = {
   name: 'Kitchen off when we leave',
