@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { createRegistry, type KnownAppliance } from '@whombat/client/managed';
+import { createRegistry, fingerprintOf, type KnownAppliance } from '@whombat/client/managed';
 import type { SessionPool } from '@whombat/client/session';
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
 import { generateIdentity } from '@whombat/secure-channel';
@@ -241,6 +241,31 @@ describe('a Whombat Home box in the app that holds the person’s Whombats', () 
     captured.homeFrame = null;
     localStorage.clear();
     window.history.replaceState(null, '', '/');
+  });
+
+  it('tells two assistants with the same box name apart even without their own addresses', async () => {
+    const saved = [...mockSnapshots];
+    const peers = await Promise.all(saved.map(() => generateIdentity()));
+    try {
+      for (const [i, box] of saved.entries()) {
+        const peer = peers[i];
+        if (!peer) throw new Error('Missing fixture peer');
+        mockSnapshots[i] = {
+          ...box,
+          name: 'Office',
+          host: null,
+          appliance: { ...makeAppliance(box.device, 'Office'), peerId: peer.peerId, ownAddress: null },
+        };
+      }
+      window.history.replaceState(null, '', `/homebox/${HOME_BOX}/assistant`);
+      renderUnified('test-home-identical-names');
+      expect(await screen.findByTestId('home-frame')).toBeTruthy();
+      expect(captured.homeFrame?.unified?.snapshots().map((s) => s.name)).toEqual(
+        peers.map((peer) => `Office (${fingerprintOf(peer.peerId)})`),
+      );
+    } finally {
+      mockSnapshots.splice(0, mockSnapshots.length, ...saved);
+    }
   });
 
   it('opens at its address on its own pages, with no Whombat around them', async () => {
