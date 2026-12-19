@@ -41,6 +41,7 @@ import {
   homeMayAsk,
   homeQuestionText,
   homeQuestionWords,
+  homeRuleCanSet,
   homeSnapshot,
   safeHomeQuestion,
 } from './homeSnapshot';
@@ -237,8 +238,9 @@ export function useHomeAsk({
   const ready = read && read.session === session && read.input === input ? read : null;
   const view = ready?.snapshot;
   const action = wire === 'rule' || wire === 'control';
-  const target = usePick(w.target, routine ? [] : (view?.targets ?? []), true);
-  const selected = action && !routine ? view?.targets.find((t) => t.id === target.selected) : undefined;
+  const targets = topic === 'rule' ? (view?.targets ?? []).filter(homeRuleCanSet) : (view?.targets ?? []);
+  const target = usePick(w.target, routine ? [] : targets, true);
+  const selected = action && !routine ? targets.find((t) => t.id === target.selected) : undefined;
   const pickTopic: HomePicker = {
     label: w.topic,
     choices: topics.map((id) => ({ id, name: w.topics[id] })),
@@ -306,7 +308,7 @@ export function useHomeAsk({
                   ? fillWords(l.resolved.unreachable, names)
                   : !allowed?.length
                     ? w.unavailable
-                    : (needsDevice && !rows?.length) || (action && view && !view.targets.length)
+                    : (needsDevice && !rows?.length) || (action && view && !targets.length)
                       ? w.empty
                       : invalid
                         ? w.safe

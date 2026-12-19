@@ -1,7 +1,7 @@
 /** A one-time view for private Chat. Build the text from known quantities. Device names, free-form readings,
  * addresses, configuration, source records and the person's identity belong only in the local picker and review. */
 import { canonicalJson, type HomeTopic, sha256Hex } from '@whombat/core';
-import type { DevicePage, Reading, Value } from '@whombat/home-api';
+import { controlValueFits, type DevicePage, type Reading, type Value } from '@whombat/home-api';
 import type { EnergyPeriodView, HomeRole } from '@whombat/home-api/v2';
 import { formatHomeKind, formatHomeMaker, formatHomeReading } from '../homeBox/format';
 import { homeEditorChoices } from '../homeBox/ruleForm';
@@ -211,6 +211,61 @@ export function homeTarget(page: DevicePage, value: Value, locale?: string | nul
 }
 export type HomeTarget = NonNullable<ReturnType<typeof homeTarget>>;
 
+// A valve's position is its opening. A blind's "closed" percentage runs the other way.
+// On a heating device a "closed" channel doesn't establish the direction, so omit it.
+// Never infer a safe value from a reading that can change before an automation runs.
+function ruleLimit({ kind, range, word }: HomeTarget): 'any' | 'omit' | 0 | false {
+  if ((kind === 'valve' || kind === 'climate') && /^closed(-|$)/.test(word)) return 'omit';
+  if (range.kind === 'open') return false;
+  if (
+    kind === 'climate' &&
+    range.kind === 'number' &&
+    range.unit === '°C' &&
+    (word === 'heating-setpoint' || word === 'heating-target')
+  )
+    return 'any';
+  if (
+    kind === 'valve' ||
+    /^(valve|heating)(-|$)/.test(word) ||
+    (kind === 'climate' && /^position(-|$)/.test(word))
+  ) {
+    if (range.kind === 'on') return false;
+    return controlValueFits(range, 0) ? 0 : 'omit';
+  }
+  return 'any';
+}
+
+export function homeRuleCanSet(target: HomeTarget) {
+  return ruleLimit(target) !== 'omit';
+}
+
+export function homeRuleWouldOpen(target: HomeTarget, value: boolean | number) {
+  const limit = ruleLimit(target);
+  return limit !== 'any' && value !== limit;
+}
+
+/** One limit for the person's preview, the facts shared with Chat and the review. */
+export function homeRuleAllowed(target: HomeTarget, locale?: string | null) {
+  const limit = ruleLimit(target);
+  if (limit === 'omit') return null;
+  if (limit === 'any') return target.allowed;
+  const reading =
+    target.range.kind === 'number'
+      ? `${limit} ${target.range.unit}`
+      : formatHomeReading(
+          target.range.kind === 'on' ? { kind: 'on', on: false } : { kind: 'open', open: false },
+          locale,
+        );
+  return `${reading} (${homeQuestionWords(locale).routine.closedOnly})`;
+}
+
+export function homeRuleDetails(target: HomeTarget, locale?: string | null) {
+  const allowed = homeRuleAllowed(target, locale);
+  if (allowed === null) return null;
+  const w = homeQuestionWords(locale);
+  return `${w.current} · ${target.now}\n${w.limit} · ${allowed}`;
+}
+
 export interface HomeSnapshot {
   title: string;
   info: string;
@@ -311,8 +366,11 @@ export function homeQuestionText(
     if (topic !== 'rule' || target || !snapshot.targets.length) return null;
     return [question.trim(), w.topics.routine, extra ? snapshot.extra : snapshot.info].join('\n\n');
   }
-  const action = topic === 'rule' || topic === 'control';
-  if (action && (!target || !snapshot.targets.includes(target))) return null;
-  const facts = action ? `${snapshot.info}\n${target?.details}` : extra ? snapshot.extra : snapshot.info;
-  return [question.trim(), action ? w.topics[topic] : w.advice, facts].join('\n\n');
+  if (topic === 'rule' || topic === 'control') {
+    if (!target || !snapshot.targets.includes(target)) return null;
+    const details = topic === 'rule' ? homeRuleDetails(target, locale) : target.details;
+    if (!details) return null;
+    return [question.trim(), w.topics[topic], `${snapshot.info}\n${details}`].join('\n\n');
+  }
+  return [question.trim(), w.advice, extra ? snapshot.extra : snapshot.info].join('\n\n');
 }

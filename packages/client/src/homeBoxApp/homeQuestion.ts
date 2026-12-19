@@ -42,7 +42,7 @@ import {
   homeRoutineForm,
   homeRoutineLines,
   homeRoutinePlan,
-  homeRuleWouldOpen,
+  homeRoutineResult,
 } from './homeRoutine';
 import {
   checkHomeQuestion as check,
@@ -54,6 +54,8 @@ import {
   type HomeTarget,
   homeQuestionText,
   homeQuestionWords,
+  homeRuleDetails,
+  homeRuleWouldOpen,
   homeTarget,
   safeHomeQuestion,
   sameHome,
@@ -391,7 +393,9 @@ function proposalIn(g: Grant, thread: HomeThread) {
   );
   if (g.routine) {
     const routine = HomeRoutine.parse(reply.card.homeRoutine);
-    check(homeRoutinePlan(routine, g.targets) && safeHomeQuestion(routine.name));
+    const result = homeRoutineResult(routine, g.targets);
+    check(result && safeHomeQuestion(routine.name));
+    if (result === 'opening') return result;
     return { id: reply.id, proposal: null, routine };
   }
   const proposal = HomeProposal.parse(reply.card.homeProposal);
@@ -399,9 +403,9 @@ function proposalIn(g: Grant, thread: HomeThread) {
   check(
     target &&
       controlValueFits(target.range, proposal.value) &&
-      (proposal.kind !== 'rule' ||
-        (!homeRuleWouldOpen(target, proposal.value) && safeHomeQuestion(proposal.name))),
+      (proposal.kind !== 'rule' || safeHomeQuestion(proposal.name)),
   );
+  if (proposal.kind === 'rule' && homeRuleWouldOpen(target, proposal.value)) return 'opening' as const;
   return { id: reply.id, proposal, routine: null };
 }
 
@@ -414,17 +418,24 @@ export interface HomeOffer {
   proposal: HomeProposal | null;
   routine: HomeRoutine | null;
 }
-export function homeOffer(session: ApplianceSession, thread: HomeThread): HomeOffer | null {
+/** Only a verified reply in the tab that asked can explain why a proposed opening was left out. */
+export function homeSuggestion(session: ApplianceSession, thread: HomeThread): HomeOffer | 'opening' | null {
   forgetExpired();
   try {
     const key = keyOf(sessionKey(session), thread.root.id);
     const g = grants.get(key);
     if (!g) return null;
-    const { id, proposal, routine } = proposalIn(g, thread);
+    const result = proposalIn(g, thread);
+    if (result === 'opening') return result;
+    const { id, proposal, routine } = result;
     return { box: g.who.box, key, reply: id, until: g.made + HOME_REVIEW_MS, proposal, routine };
   } catch {
     return null;
   }
+}
+export function homeOffer(session: ApplianceSession, thread: HomeThread): HomeOffer | null {
+  const result = homeSuggestion(session, thread);
+  return result === 'opening' ? null : result;
 }
 export function dismissHomeOffer(offer: HomeOffer) {
   grants.delete(offer.key);
@@ -482,7 +493,8 @@ export async function reviewHomeOffer(
     ]);
     const latest = proposalIn(grant, thread);
     check(
-      latest.id === offer.reply &&
+      latest !== 'opening' &&
+        latest.id === offer.reply &&
         canonicalJson(latest.proposal) === canonicalJson(proposal) &&
         canonicalJson(latest.routine) === canonicalJson(offer.routine),
     );
@@ -507,6 +519,8 @@ export async function reviewHomeOffer(
   };
   const live = await verify();
   const w = homeQuestionWords(locale);
+  const details = proposal.kind === 'rule' ? homeRuleDetails(target, locale) : target.details;
+  check(details);
   const range = target.range;
   const value =
     range.kind === 'number'
@@ -553,7 +567,7 @@ export async function reviewHomeOffer(
     home: grant.homeName,
     by: fillWords(w.by, { person: who.personName }),
     device: [target.room, target.deviceName].filter(Boolean).join(' · '),
-    now: target.details,
+    now: details,
     change: fillWords(w.change, { control: target.name, value }),
     rule: draft?.name ?? null,
     says: draft?.says ?? null,

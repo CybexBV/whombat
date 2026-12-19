@@ -17,6 +17,7 @@ import {
   HOME_REVIEW_MS,
   homeDestinations,
   homeOffer,
+  homeSuggestion,
   reviewHomeOffer,
 } from './homeQuestion';
 import {
@@ -445,7 +446,7 @@ describe('a routine from a sentence', () => {
       missing: ['alarm'],
     },
   });
-  async function routine(answer: (s: HomeSnapshot) => Record<string, unknown> = leaving) {
+  async function routine(answer: (s: HomeSnapshot) => Record<string, unknown> = leaving, withValve = false) {
     const app = createFakeHomeApp({ health: 'fine' });
     const api = app.session;
     const before = api.state();
@@ -458,6 +459,22 @@ describe('a routine from a sentence', () => {
     const peer = box();
     const [destination] = await homeDestinations([peer.source]);
     if (!destination) throw new Error('no destination');
+    if (withValve) {
+      const page = await real('device', { device: 'living-thermostat' });
+      const temperature = page.values.find((v) => v.writable);
+      if (!temperature) throw new Error('test thermostat');
+      const channels = ['closed', 'position'].map((word) => ({
+        ...temperature,
+        id: `${page.device.id}.${word}`,
+        range: { kind: 'number' as const, min: 0, max: 100, step: 1, unit: '%' },
+        reading: { kind: 'number' as const, value: 30, unit: '%' },
+      }));
+      calls.mockImplementation(async (op, input) =>
+        op === 'device' && 'device' in input && input.device === page.device.id
+          ? { ...page, values: [...page.values, ...channels] }
+          : real(op, input),
+      );
+    }
     const snapshot = await homeRoutineSnapshot(api, HOME_ROUTINE_WHOLE_HOME);
     const share = {
       connection: app.connection,
@@ -598,7 +615,44 @@ describe('a routine from a sentence', () => {
   it('refuses opening a valve through the single scheduled action as well', async () => {
     const a = await setup(rule, 'on', true);
     expect(a.share.target.kind).toBe('valve');
+    expect(a.thread.root.text).toContain('Allowed · Off (closed only)');
+    expect(a.thread.root.text).not.toContain('On / Off');
     expect(a.offer()).toBeNull();
+    expect(homeSuggestion(a.session, a.thread)).toBe('opening');
+    a.reply.editedAt = at;
+    expect(homeSuggestion(a.session, a.thread)).toBeNull();
+    expect(a.writes()).toHaveLength(0);
+    expect(a.calls.mock.calls.some(([name]) => name === 'rules.draft')).toBe(false);
+
+    const close = await setup({ ...rule, value: false }, 'on', true);
+    expect((await close.review()).now).toContain('Allowed · Off (closed only)');
+    const manual = await setup({ kind: 'control', value: true }, 'on', true);
+    expect(manual.thread.root.text).toContain('Allowed · On / Off');
+    expect(manual.offer()?.proposal).toEqual({ kind: 'control', value: true });
+  });
+
+  it('leaves ambiguous channels out of a routine and explains a reply with only a valve opening', async () => {
+    const a = await routine(
+      (s) => ({
+        homeRoutine: {
+          name: 'Morning heat',
+          when: { on: 'time', at: '06:00' },
+          steps: [
+            {
+              do: 'set',
+              control: refs(s, (t) => t.kind === 'climate' && t.word === 'position')[0],
+              value: 60,
+            },
+          ],
+        },
+      }),
+      true,
+    );
+    expect(a.snapshot.targets.some((t) => t.kind === 'climate' && t.word === 'closed')).toBe(false);
+    expect(a.snapshot.info).toContain('0 % (closed only)');
+    expect(a.snapshot.extra).toContain('0 % (closed only)');
+    expect(a.offer()).toBeNull();
+    expect(homeSuggestion(a.session, a.thread)).toBe('opening');
     expect(a.writes()).toHaveLength(0);
   });
 
@@ -620,6 +674,26 @@ describe('a routine from a sentence', () => {
         [target],
       );
     const blocked = { steps: [{ do: 'mode', to: 'away' }], missing: ['open'] };
+    const preview = (target: HomeTarget, locale = 'en') =>
+      homeQuestionText(
+        'rule',
+        'Close it.',
+        { ...snapshot, routine: false, targets: [target] },
+        false,
+        target,
+        locale,
+      );
+    for (const kind of ['valve', 'climate'] as const) {
+      for (const word of ['closed', 'closed-2']) {
+        const unknown = { ...light, kind, word, range: percent };
+        for (const value of [0, 1, 50, 100]) expect(plan(unknown, value)).toEqual(blocked);
+        expect(preview(unknown)).toBeNull();
+      }
+    }
+    const position = { ...light, kind: 'valve' as const, word: 'position', range: percent };
+    expect(preview(position)).toContain('0 % (closed only)');
+    expect(preview(position, 'nl')).toContain('0 % (alleen dicht)');
+    expect(preview({ ...position, range: { ...percent, min: 1 } })).toBeNull();
     for (const [kind, word] of [
       ['valve', 'position'],
       ['climate', 'position'],
@@ -633,7 +707,12 @@ describe('a routine from a sentence', () => {
     const switched = { ...light, kind: 'valve' as const, range: { kind: 'on' as const } };
     expect(plan(switched, true)).toEqual(blocked);
     expect(plan(switched, false)?.steps[0]).toMatchObject({ do: 'set', value: false });
-    expect(plan({ ...light, kind: 'blind', word: 'closed', range: percent }, 100)?.missing).toEqual([]);
+    for (const value of [0, 100])
+      expect(plan({ ...light, kind: 'blind', word: 'closed', range: percent }, value)?.missing).toEqual([]);
+    for (const word of ['heating-setpoint', 'heating-target', 'set-to']) {
+      const thermostat: HomeTarget = { ...light, kind: 'climate', word, range: { ...percent, unit: '°C' } };
+      expect(plan(thermostat, 17)?.missing).toEqual([]);
+    }
   });
 
   it('follows the same controls, not their readings, and refuses a replaced control, an edit or a replay', async () => {
