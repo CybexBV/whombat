@@ -152,19 +152,21 @@ changes until you confirm. A new automation starts off. Turn it on in Automation
 works once, for ten minutes, in the same browser tab.
 
 On your phone, asking, reviewing and connecting a Whombat continue at app.whombat.com in your browser, where you are
-signed in to both. A link never carries a sign-in, a question or a suggestion.
+signed in to both. The browser reaches Home through its own Link. If you keep Home local, you can still set up
+a separate Whombat and use its Chat directly. A link never carries a sign-in, a question or a suggestion.
 
 ## An assistant on your Home box
 
 If your Home box is powerful enough, its owner can add a standard Whombat to it. Your Home data and settings stay
 in place.
 
-1. On the home’s Wi-Fi, open the home in Whombat Home as its owner. It shows whether this box can run an assistant,
-   and whether that uses the internet from the box. Approve the setup.
+1. Connect your phone to your home Wi-Fi. In the Whombat Home app, open Settings → Your assistant as the owner.
+   Check whether the box can run an assistant and what it uses the internet for. Approve the setup in the app.
 2. Whombat Home shows a six-digit code. On the Home box itself, press Ctrl+Alt+F3 and type it there. The code works
    once, for five minutes. Never type it anywhere else or send it to anyone, not even your assistant.
 3. The box sets up Whombat from its installer on a USB stick, or from a download you allowed. It checks the installer
-   first. Leave the box on while it installs.
+   first. For USB, use the exact file shown when you approve. Put it at the top level of the stick and insert it
+   when the screen asks. Keep Home running. Never start the machine from the stick.
 4. Press Ctrl+Alt+F2 for Whombat’s screen. Claim it and sign in to your AI provider.
    Ctrl+Alt+F1 brings Home back.
 5. In Whombat Home, choose it in Your assistant.

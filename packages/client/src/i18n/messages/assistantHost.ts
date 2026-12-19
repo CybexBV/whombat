@@ -82,7 +82,7 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
     reported: 'Checked {time}',
     pending: 'An approval to {step} waits at the machine until {time}.',
     pendingReplaced: 'A new approval replaces it.',
-    away: 'To approve a step, open Home on your home network.',
+    away: 'To approve a step, connect your phone to your home Wi-Fi and open Your assistant in the Whombat Home app.',
     notOpen: 'Not connected to Home right now.',
     steps: {
       install: 'set up the assistant',
@@ -125,7 +125,7 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
         'The assistant stops and stays off, also after a restart. Its storage and backups stay as they are.',
       usb: {
         title: 'No internet here?',
-        line: 'Download the Whombat installer on another computer, copy the file as it is to a USB stick and plug it into this machine before you type the code. Home checks it’s the genuine installer before it uses it.',
+        line: 'Download the Whombat installer on another computer, copy the file to the top level of a USB stick and insert it when the screen asks. Never boot from the stick. Home checks it’s the genuine installer before it uses it.',
         link: 'Download the installer',
       },
     },
@@ -265,7 +265,7 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
     reported: 'Gecontroleerd {time}',
     pending: 'Een goedkeuring om {step} wacht bij de machine tot {time}.',
     pendingReplaced: 'Een nieuwe goedkeuring vervangt hem.',
-    away: 'Open Home op je thuisnetwerk om een stap goed te keuren.',
+    away: 'Verbind je telefoon met je wifi thuis en open Je assistent in de Whombat Home-app om een stap goed te keuren.',
     notOpen: 'Nu niet verbonden met Home.',
     steps: {
       install: 'de assistent in te stellen',
@@ -309,7 +309,7 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
         'De assistent stopt en blijft uit, ook na een herstart. Zijn opslag en back-ups blijven zoals ze zijn.',
       usb: {
         title: 'Hier geen internet?',
-        line: 'Download het Whombat-installatieprogramma op een andere computer, zet het bestand ongewijzigd op een USB-stick en steek die in deze machine voordat je de code typt. Home controleert of het het echte installatieprogramma is voordat het hem gebruikt.',
+        line: 'Download het Whombat-installatieprogramma op een andere computer, zet het bestand op een USB-stick buiten de mappen en steek die in de machine als het scherm daarom vraagt. Start nooit op vanaf de stick. Home controleert of het het echte installatieprogramma is voordat het hem gebruikt.',
         link: 'Installatieprogramma downloaden',
       },
     },

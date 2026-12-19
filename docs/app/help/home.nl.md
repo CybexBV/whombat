@@ -160,19 +160,22 @@ is. Er verandert niets tot je bevestigt. Een nieuwe automatisering sla je uitges
 Automatiseringen als je zover bent. Bekijken werkt één keer, tien minuten lang, in hetzelfde browsertabblad.
 
 Op je telefoon gaan vragen, bekijken en een Whombat verbinden verder op app.whombat.com in je browser, waar je bij
-allebei bent ingelogd. Een link bevat nooit een inlog, een vraag of een voorstel.
+allebei bent ingelogd. De browser bereikt de Home-box via zijn eigen Link. Houd je Home lokaal, dan kun je nog
+steeds een Whombat installeren en zijn Chat rechtstreeks gebruiken. Een link bevat nooit een inlog, vraag of voorstel.
 
 ## Een assistent op je Home-box
 
 Is je Home-box krachtig genoeg, dan kan de eigenaar er een gewone Whombat bij zetten. Je gegevens en instellingen in
 Home blijven bewaard.
 
-1. Open het huis als eigenaar in Whombat Home, op de Wi-Fi van het huis. Je ziet of deze box een assistent aankan, en
-   of die vanaf de box internet gebruikt. Keur de installatie goed.
+1. Verbind je telefoon met je wifi thuis. Open als eigenaar Instellingen → Je assistent in de Whombat Home-app.
+   Kijk of de box een assistent aankan en waarvoor die internet gebruikt. Keur de installatie goed in de app.
 2. Whombat Home toont een code van zes cijfers. Druk op de Home-box zelf op Ctrl+Alt+F3 en typ hem daar. De code
    werkt één keer, vijf minuten lang. Typ hem nergens anders en stuur hem naar niemand, ook niet naar je assistent.
 3. De box zet Whombat neer met het installatieprogramma op een USB-stick, of met een download die je toestond. Hij
-   controleert het installatieprogramma eerst. Laat de box aan tijdens de installatie.
+   controleert het installatieprogramma eerst. Gebruik voor USB precies het bestand dat de app bij het goedkeuren
+   aangeeft. Zet het buiten de mappen op de stick. Steek de stick in de box als het scherm daarom vraagt.
+   Laat Home draaien en start de machine nooit op vanaf de stick.
 4. Druk op Ctrl+Alt+F2 voor het scherm van Whombat. Stel hem in zoals elke Whombat: claim hem en log in bij je
    AI-aanbieder. Met Ctrl+Alt+F1 zie je Home weer.
 5. Kies hem in Whombat Home bij Je assistent.
