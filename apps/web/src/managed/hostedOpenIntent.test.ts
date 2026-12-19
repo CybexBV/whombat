@@ -1,6 +1,11 @@
 import { localLinkFor } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
-import { findEnrolledForIntent, linkIntentOf, parseHostedOpenIntent } from './hostedOpenIntent';
+import {
+  findEnrolledForIntent,
+  knownLinkTarget,
+  linkIntentOf,
+  parseHostedOpenIntent,
+} from './hostedOpenIntent';
 
 const PEER = '12D3KooWBoxAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 const SECRET = 'AbCdEfGhIjKlMnOpQrStUv';
@@ -65,5 +70,26 @@ describe('links the box makes, opened on app.whombat.com (open-route.md ORT-11)'
     expect(link.startsWith('https://linden.whombat.app/add-device#')).toBe(true);
     expect(linkIntentOf(link)).toMatchObject({ kind: 'device', host: 'linden.whombat.app', peerId: PEER });
     expect(linkIntentOf('https://linden.whombat.app/add-device#s=nope')).toBeNull();
+  });
+
+  it('opens a Whombat this browser has already in place of its link, which is no page of its own', () => {
+    const link = localLinkFor({
+      kind: 'device',
+      appliance: PEER,
+      secret: SECRET,
+      routes: [LAN],
+      own: 'https://linden.whombat.app/',
+      hosted: true,
+    });
+    const u = new URL(link);
+    const intent = parseHostedOpenIntent(u.pathname, u.search, u.hash);
+    const known = { device: 'wb-1', peerId: PEER, enrolled: true } as Parameters<
+      typeof findEnrolledForIntent
+    >[0][0];
+    const matched = intent && findEnrolledForIntent([known], intent);
+    expect(knownLinkTarget(u.pathname, matched)).toBe('/?box=wb-1');
+    // A Whombat it doesn't have yet joins through the link; a handoff at the start page opens where it is.
+    expect(knownLinkTarget(u.pathname, null)).toBeNull();
+    expect(knownLinkTarget('/', known)).toBeNull();
   });
 });

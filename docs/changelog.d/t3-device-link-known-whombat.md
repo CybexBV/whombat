@@ -1,0 +1,1 @@
+- “Continue at app.whombat.com” on a Whombat’s old address opens that Whombat, also in a browser that already has it.
