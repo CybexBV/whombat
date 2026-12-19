@@ -124,7 +124,16 @@ if another edit is waiting. The browser tells other tabs for that box which endp
 before saving its answers again. The notice carries neither query arguments nor answers.
 A storage wipe clears stored and in-memory outbox and draft data. Pending outbox reads and
 sends stop updating the outbox at a wipe or when the person leaves it. When the composer that queued a new chat is
-still visible and the box returns the sent message, the app opens the resulting thread. Rules both apps use (the
+still visible and the box returns the sent message, the app opens the resulting thread.
+On the web a message whose answer was lost stays on screen until its delivery is settled
+(`features/messaging/pendingSends.ts`): a new question keeps its local thread and its row in the room's list, and a
+reply stays in its thread, in Chat and in channels, each with “Not confirmed yet” and Check again (`DeliveryState`).
+These sends are kept in memory beside the session's command tracker: a refetch of a list or a thread, or a pane opened
+again, shows them again, clearing the tracker drops them, and nothing is saved. The box's copy, found by its client id
+in a later read, a live event or after Check again, takes the local one's place, and a question's address moves to its
+thread. Send again appears only after Check again found that the box never got it (`not_delivered`), and sends the
+tracked request: the same request id and input, with its client id, files, thread and runtime. A reply to a question
+that isn't confirmed waits in its box. Rules both apps use (the
 automation asker, notification words, the Vault form's rules, schedules' and tracker reports' words, the managed app's
 session hooks) are `@whombat/client`'s. Shared
 Markdown parsing matches labels, skips list gaps, compiles fences and counts URL punctuation once per relevant

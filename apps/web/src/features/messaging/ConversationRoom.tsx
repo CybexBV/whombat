@@ -45,6 +45,7 @@ import { unreadStart } from './unreadDivider';
 import { useFileDrop } from './useFileDrop';
 import { useMessageActions } from './useMessageActions';
 import { useBurrowContext, useNow, useRoomMessages, useSend, useTypingLines } from './useRoom';
+import { useMessagesWithPending, useSendActions } from './useSendRecovery';
 import { useSkillCommands } from './useSkillCommands';
 import { useStableCallback } from './useStableCallback';
 import { useThreadWork } from './useThreadWork';
@@ -204,10 +205,11 @@ export function ConversationRoom({
   }, [screen, room.loading, room.error, openTiming]);
   // A message deleted with Undo waiting is out of the list already (WX-09); leaving the room sends the delete.
   const hidden = usePendingDeletes();
-  const messages = useMemo(
+  const read = useMemo(
     () => (hidden.size ? room.messages.filter((m) => !hidden.has(m.id)) : room.messages),
     [room.messages, hidden],
   );
+  const messages = useMessagesWithPending(read, conversationId, null);
   useEffect(() => () => leaveConversation(conversationId), [conversationId]);
   const { lines: typing } = useTypingLines(conversationId, null, lookup);
   // Stop after “Neo is thinking”, for whoever may (WX-10).
@@ -254,6 +256,8 @@ export function ConversationRoom({
     agentId: ownRoom ? (agent?.id ?? null) : null,
     onSent: threaded?.onSent,
   });
+  // Send again under a message the box never got: the tracked request, as it was sent.
+  const delivery = useSendActions();
   const uploads = useUploads(burrow, conversationId);
   const updateSearch = useSearchUpdate();
   // “Make a plan” from a message's menu (work-supervision WS-09).
@@ -458,7 +462,12 @@ export function ConversationRoom({
     const previous = draft;
     const files = uploads.readyIds;
     // What answers a new thread in Chat goes with it (CT-469, AP-2684).
-    const route = threaded?.runtime ? { runtime: threaded.runtime } : {};
+    const route = {
+      ...(threaded?.runtime ? { runtime: threaded.runtime } : {}),
+      attachments: uploads.attachments.flatMap((a) =>
+        a.state === 'ready' && a.attachment && files.includes(a.attachment.id) ? [a.attachment] : [],
+      ),
+    };
     setDraft('');
     atBottom.current = true;
     setUnseen(null);
@@ -509,7 +518,7 @@ export function ConversationRoom({
       if (!optimistic && !more && !replies) return null;
       return (
         <>
-          {optimistic && <DeliveryState message={m} onResend={sender.resend} />}
+          {optimistic && <DeliveryState message={m} {...delivery} />}
           {more && <MoreDetail burrow={burrow} messageId={m.id} />}
           {replies && (
             <QuickReplies
@@ -522,18 +531,7 @@ export function ConversationRoom({
         </>
       );
     },
-    [
-      burrow,
-      lookup,
-      me,
-      mayAskMore,
-      quickId,
-      quickSuggestions,
-      quickAsks,
-      pick,
-      sender.resend,
-      sender.sending,
-    ],
+    [burrow, lookup, me, mayAskMore, quickId, quickSuggestions, quickAsks, pick, delivery, sender.sending],
   );
 
   // In Chat a guide card at the top answers into its own thread: the thread opens so the next step is in view.
