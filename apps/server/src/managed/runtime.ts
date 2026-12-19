@@ -36,7 +36,7 @@ import { LinkService, setLinkFor } from './link/service';
 import { BoxNetworkWatch } from './network-watch';
 import { ClaimLinkHandover } from './own-address/claim-handover';
 import { pushForeign, registerOwnAddressSource } from './own-address/notices';
-import { OwnAddressService } from './own-address/state';
+import { OwnAddressService, setOwnAddressFor } from './own-address/state';
 import type { ManagerPort } from './ports';
 import { ControlPush } from './push';
 import { CommandReceipts } from './receipts';
@@ -194,6 +194,7 @@ export class ManagedRuntime {
       ...options.ownAddress,
     });
     this.trust.ownAddress = this.ownAddress;
+    setOwnAddressFor(services, this.ownAddress);
     const own = this.ownAddress;
     if (own) {
       // The console: letters without control inside A3, the claim link once the address serves its page (the local

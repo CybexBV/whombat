@@ -839,3 +839,14 @@ export class OwnAddressService {
     return `https://${host}/c/${this.claimLink.current}`;
   }
 }
+
+const byServices = new WeakMap<object, OwnAddressService>();
+
+/** The runtime's own address, for the root socket. */
+export function setOwnAddressFor(services: object, value: OwnAddressService): void {
+  byServices.set(services, value);
+}
+
+export function ownAddressOf(services: object): OwnAddressService | null {
+  return byServices.get(services) ?? null;
+}

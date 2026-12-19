@@ -78,6 +78,11 @@
  *   GET  /sessions/routes                       sessions opened per way in (local network, Tailscale, own address,
  *                                               open route, relay) and per app build: the day so far and the last
  *                                               whole day; counts only, never an address, a PeerId or an account
+ *   GET  /own-address                           the box's own address as Network and access shows it: host, state,
+ *                                               Open from anywhere, whether the old address is closed, how many
+ *                                               people can sign in only there
+ *   POST /own-address                           `{closed: true|false}`: close or open the old address, as the owner
+ *                                               does with Old address in Network and access
  *
  * Each request is logged by what it asked, never by what it answered.
  */
@@ -126,6 +131,7 @@ import type { Services } from '../services';
 import { trackerFindingsForRoot } from '../trackers/root-reads';
 import { approvalRootAnswer } from './approval-root';
 import { chatRootAnswer } from './chat-root';
+import { ownAddressOf } from './own-address/state';
 import { sessionRouteCountsOf } from './session/route-counts';
 
 const MAX_BODY = 64 * 1024;
@@ -176,6 +182,24 @@ const problem = (status: number, code: string, message: string): Answer => ({
   body: { error: { code, message } },
 });
 
+const OwnAddressClosedBody = z.strictObject({ closed: z.boolean() });
+
+/** The Old address switch as the owner turns it in Network and access, and the address as it is then. */
+async function ownAddressAnswer(services: Services, method: string, body: unknown): Promise<Answer> {
+  const own = ownAddressOf(services);
+  if (!own?.hasAddress()) return problem(404, 'not_found', 'This Whombat has no address of its own.');
+  if (method === 'POST') {
+    const parsed = OwnAddressClosedBody.safeParse(body);
+    if (!parsed.success) return problem(400, 'bad_request', 'Send {"closed": true} or {"closed": false}.');
+    await own.setClosed(parsed.data.closed);
+    services.log.info(
+      { closed: parsed.data.closed },
+      'root socket: the old address switched as the owner would',
+    );
+  } else if (method !== 'GET') return problem(405, 'method_not_allowed', 'GET or POST.');
+  return ok({ ownAddress: await own.summary() });
+}
+
 /** Answers one request; exported for tests, which call it without a socket. */
 export async function rootAnswer(
   services: Services,
@@ -203,6 +227,7 @@ export async function rootAnswer(
     if (!counts) return problem(404, 'not_found', 'This runtime counts no sessions.');
     return ok({ today: counts.today(), lastDay: counts.lastDay() });
   }
+  if (parts[0] === 'own-address' && parts.length === 1) return ownAddressAnswer(services, method, body);
   if (parts[0] === 'finance' && parts[1] === 'businesses')
     return businessAnswer(services, method, parts, body);
   if (parts[0] === 'finance' && parts[1] === 'mail-sources')
