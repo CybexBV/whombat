@@ -46,10 +46,13 @@ const BOX = {
 } as const;
 
 describe('Home API 2.47: the assistant on the Home box', () => {
-  it('is 2.47 and brings exactly one call, the owner’s alone, never a screen’s or an assistant’s', () => {
+  it('is 2.47 and brings one call for it, the owner’s alone, never a screen’s or an assistant’s', () => {
     expect(HOME_ASSISTANT_HOST_MINOR).toBe(47);
     expect(HOME_API.minor).toBeGreaterThanOrEqual(AT);
-    expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === AT)).toEqual([...ASSISTANT_HOST_CALL_NAMES]);
+    // 2.47 also brings each owner's and admin's own assistant choice (`v2-assistant-choice.test.ts`).
+    expect(
+      HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === AT && n.startsWith('assistant.host')),
+    ).toEqual([...ASSISTANT_HOST_CALL_NAMES]);
     expect(CALL_EXAMPLES[CALL]).toBe(ASSISTANT_HOST_EXAMPLES.available);
     expect(HOME_CALLS[CALL]).toMatchObject({
       answeredBy: 'home_box',

@@ -77,6 +77,7 @@ import { HomeWidgetRef, HomeWidgetView } from '../widgets.js';
 import { ALARM_CALL_SPECS } from './alarm.js';
 import { AppSensorsInput, AppSensorsOutput, HOME_APP_SENSORS_MINOR } from './app-sensors.js';
 import { HOME_PASSKEY_RP_IDS, PasskeyRegistration } from './app-session.js';
+import { ASSISTANT_CHOICE_CALL_SPECS } from './assistant-choice.js';
 import { ASSISTANT_HOST_CALL_SPECS } from './assistant-host.js';
 import { connectorsBuildStartNeed } from './build-reference.js';
 import {
@@ -1485,6 +1486,11 @@ export const HOME_CALLS = {
    * of one step of its life, given as a code typed at the box's console, on the home network only.
    */
   ...ASSISTANT_HOST_CALL_SPECS,
+  /**
+   * From 2.47, the assistant each owner and admin chose for the home, kept by the Home box for them alone
+   * (`assistant-choice.ts`), read and written at the revision seen.
+   */
+  ...ASSISTANT_CHOICE_CALL_SPECS,
 } as const satisfies Record<string, HomeCallSpec>;
 
 export type HomeCallName = keyof typeof HOME_CALLS;

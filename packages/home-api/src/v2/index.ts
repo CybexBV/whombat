@@ -74,6 +74,7 @@ export * from './alarm-setup.js';
 export * from './app-inbox.js';
 export * from './app-sensors.js';
 export * from './app-session.js';
+export * from './assistant-choice.js';
 export * from './assistant-host.js';
 export * from './build-reference.js';
 export * from './builder.js';

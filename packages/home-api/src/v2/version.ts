@@ -252,5 +252,9 @@ export {
  * (install, start, stop or disable) at the revision seen, an install with the disclosure shown; the answer is a short
  * numeric code, once, which they type at the box's own console before it ends. Nothing installs or runs by the call
  * itself, and nothing in it carries a code, a claim secret or a person's data. Below 2.47 the call is unknown.
+ * 2.47 also keeps the assistant each owner and admin chose for the home on the Home box (`assistant-choice.ts`:
+ * `assistant.choice`), so it follows them between their apps: their own choice only, read and written at the revision
+ * seen, ids and names only, never through a screen, an assistant or the root socket. Below 2.47, and for members, each
+ * app keeps the choice on its own device.
  */
 export const HOME_API: HomeApiVersion = { major: 2, minor: 47 };
