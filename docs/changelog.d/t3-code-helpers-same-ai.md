@@ -1,1 +1,0 @@
-- `/code` has a new option, “Helpers use the same AI”: the job and every helper it starts run on the AI you chose.
