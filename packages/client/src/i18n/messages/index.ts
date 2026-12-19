@@ -36,6 +36,7 @@ import { HOME_AGENT_SETUP_WORDS } from './homeAgentSetup';
 import { HOME_ALARM_WORDS } from './homeAlarm';
 import { HOME_ALERTS_WORDS } from './homeAlerts';
 import { HOME_APP_SENSORS_WORDS } from './homeAppSensors';
+import { HOME_ASK_GATE_WORDS } from './homeAskGate';
 import { HOME_ASSISTANCE_WORDS } from './homeAssistance';
 import { HOME_BOX_WORDS } from './homeBox';
 import { HOME_BOX_APP_WORDS } from './homeBoxApp';
@@ -178,6 +179,7 @@ const AREAS = [
   HOME_HANDOFF_WORDS,
   HOME_AGENT_LINK_WORDS,
   HOME_AGENT_SETUP_WORDS,
+  HOME_ASK_GATE_WORDS,
   HOME_RECOVERY_WORDS,
   HOME_DEVICE_SETUP_WORDS,
   HOME_DISCOVERY_WORDS,

@@ -614,7 +614,7 @@ async function reviewRoutine(
   check(state.state === 'open' && homeRoutineFits(routine, state.api.minor));
   const w = homeQuestionWords(locale);
   const warnings: string[] = [];
-  // Saved anyway: the person may still turn presence sharing on. Only people who share count.
+  // The disabled draft can wait until the household has set up presence sharing.
   if (routine.when.on === 'presence' && !(await live.session.call('presence', {})).people.length)
     warnings.push(w.routine.sharing);
   const choices = homeEditorChoices([...live.pages.values()].map((p) => ({ ...p.device, values: p.values })));
