@@ -29,6 +29,10 @@ Whombat Team.
   and invitations open on app.whombat.com. Off, away from home only Tailscale opens it, for everyone, the owner’s own
   apps and app.whombat.com included; at home the phone apps still open it on the home network. Turning it off asks
   first, and a device that isn’t on Tailscale may disconnect right then.
+- Old address: under Open from anywhere in Network and access, on until the owner turns it off (`ownAddress.closed.set`,
+  asks first). Off, browsers that open `<name>.whombat.app` land on app.whombat.com, and no session or passkey made for
+  that address works there; app.whombat.com, the open route, Tailscale, the home network and certificate renewals keep
+  working, and turning it back on restores the address at once.
 - Email: through Whombat Link, or through the person’s own mail server (Email under Network and access).
 - Updates: it looks for a newer version every hour. Production gets tested versions; Beta gets new ones first.
   “Ask before updating” makes each update wait for the owner’s yes. “When to update” sets the hours it may install.
@@ -60,7 +64,8 @@ Whombat Team.
 - Tailscale: `host.tailscale` reads whether it is on; on, off and sign-in (`host.tailscale.on`,
   `host.tailscale.off`, `host.tailscale.signIn`) all ask. You never see the sign-in link: they open it on the page
   (`settings_open` `appliance.network`).
-- Whombat Link and Open from anywhere → `reach.get`; `link.on`, `link.off`, `ownAddress.reach.set` ask on a card.
+- Whombat Link, Open from anywhere and Old address → `reach.get`; `link.on`, `link.off`, `ownAddress.reach.set`,
+  `ownAddress.closed.set` ask on a card.
   Linking to an account is on the page, which shows whose account the code belongs to first: `settings_open`
   `appliance.network`.
 - “Change my address”, “give it a nicer web address” → that can’t be done: Whombat names the address itself, and
@@ -100,8 +105,8 @@ Whombat Team.
 ## Where it is
 
 - Settings → How it’s doing (`appliance.overview`): status, what needs the person; Running (`advanced.running`).
-- Settings → Network and access (`appliance.network`): cable, Wi-Fi, Whombat Link, Open from anywhere, Tailscale,
-  Email.
+- Settings → Network and access (`appliance.network`): cable, Wi-Fi, Whombat Link, Open from anywhere, Old address,
+  Tailscale, Email.
 - Settings → Updates (`appliance.about`): version, Updates from, Ask before updating, When to update, When it may
   restart.
 - Settings → Voice and devices (`appliance.hardware`): voice typing, Bluetooth, the battery, the machine’s parts.
