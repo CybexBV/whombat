@@ -205,8 +205,13 @@ describe('Home’s controls', () => {
       `${asked.toFixed(1)} °C`,
     );
     expect(within(review).queryByText(words.resumes)).toBeNull();
+    // Confirm shows its own word; its name also says the device, the setting and the exact choice it allows.
+    const confirm = within(review).getByRole('button', {
+      name: `Change · Kitchen thermostat · Set point · ${asked.toFixed(1)} °C`,
+    });
+    expect(confirm.textContent).toBe('Change');
     expect(sent).toHaveLength(1);
-    await user.click(within(review).getByRole('button', { name: 'Change' }));
+    await user.click(confirm);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(sent).toHaveLength(2);
     expect(sent[1]).toEqual({

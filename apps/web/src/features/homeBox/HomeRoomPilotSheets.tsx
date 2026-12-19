@@ -194,6 +194,7 @@ export function ReviewSheet({
   onConfirm,
   icon,
   rows,
+  confirmLabel,
 }: {
   open: boolean;
   kind: keyof typeof REVIEW_ICONS;
@@ -207,6 +208,8 @@ export function ReviewSheet({
   icon?: LucideIcon | undefined;
   /** What the review names in place of the ends: an Ask me connector setting and its exact choice. */
   rows?: readonly (readonly [string, string])[] | undefined;
+  /** Confirm's name for a screen reader, when its own word isn't enough: it starts with that word. */
+  confirmLabel?: string | undefined;
 }) {
   return (
     <RoomSheet
@@ -220,7 +223,7 @@ export function ReviewSheet({
       actions={
         <>
           <Button onClick={onClose}>{words.act.cancel}</Button>
-          <Button primary onClick={onConfirm} disabled={busy}>
+          <Button primary label={confirmLabel} onClick={onConfirm} disabled={busy}>
             {view.confirm}
           </Button>
         </>

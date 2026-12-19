@@ -118,9 +118,17 @@ const NO_FOCUS = { current: null };
 const HELD_MARKS: Partial<Record<HeldReviewView['action'], LucideIcon>> = { position: Blinds, stop: Square };
 
 /**
+ * What a screen reader hears on an Ask me setting's Confirm: its title (the button's own word and the device), then the
+ * setting and the exact choice the review shows, so the very value is what is confirmed. A held target's Confirm keeps
+ * its own word.
+ */
+const connectorConfirmLabel = (view: HeldReviewView): string | undefined =>
+  view.rows ? [view.title, ...view.rows.map(([, value]) => value)].join(' · ') : undefined;
+
+/**
  * Home's review of a control it held (2.46): the current and proposed ends in Home's words, and Confirm; for an Ask me
- * connector setting, the setting and its exact choice instead. Cancel and Escape leave the other choice as it is and
- * give focus back to the control that was tapped.
+ * connector setting, the setting and its exact choice instead, which Confirm's name also says. Cancel and Escape leave
+ * the other choice as it is and give focus back to the control that was tapped.
  */
 function HeldReview({ o: given }: { o: HomeViewOptions | undefined }) {
   const here = useHomeBoxHere();
@@ -135,6 +143,7 @@ function HeldReview({ o: given }: { o: HomeViewOptions | undefined }) {
       icon={HELD_MARKS[held.view.action]}
       view={held.view}
       rows={held.view.rows}
+      confirmLabel={connectorConfirmLabel(held.view)}
       busy={held.busy}
       words={homeRoomWords(o.locale)}
       after={NO_FOCUS}

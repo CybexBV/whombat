@@ -26,6 +26,13 @@ import { PilotActions, PilotButton } from './roomPilotParts';
  */
 const HELD_MARKS: Partial<Record<HeldReviewView['action'], LucideIcon>> = { position: Blinds, stop: Square };
 
+/**
+ * What a screen reader hears on Confirm: the review's title (Confirm's own word and the device), and for an Ask me
+ * setting also the setting and the exact choice the review shows, so the very value is what is confirmed.
+ */
+const confirmSpoken = (view: HeldReviewView): string =>
+  view.rows ? [view.title, ...view.rows.map(([, value]) => value)].join(' · ') : view.title;
+
 export function HomeHeldReviewHere({ here }: { here: HomeBoxHere }) {
   // The scope also draws without a burrow (a demo home): then the phone's own time zone.
   const { rawLocale } = useI18n();
@@ -68,7 +75,7 @@ export function HomeHeldReviewHere({ here }: { here: HomeBoxHere }) {
           <PilotButton label={w.act.cancel} onPress={held.cancel} grow disabled={held.busy} />
           <PilotButton
             label={view.confirm}
-            spoken={view.title}
+            spoken={confirmSpoken(view)}
             kind="primary"
             grow
             busy={held.busy}

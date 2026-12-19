@@ -73,7 +73,7 @@ describe('Home’s review of a held control, on the phone', () => {
     await screen.unmount();
   });
 
-  it('names an Ask me connector setting and its exact choice in place of the ends', async () => {
+  it('names an Ask me connector setting and its exact choice in place of the ends, and Confirm says both', async () => {
     held.view = {
       ...VIEW,
       title: 'Change · Reading lamp',
@@ -92,6 +92,12 @@ describe('Home’s review of a held control, on the phone', () => {
     expect(texts).toContain('Hue 30° · saturation 80 %');
     expect(texts).toContain('Colour');
     expect(texts).not.toContain('Routines resume');
+    // Confirm still shows its own word; a screen reader hears it with the device, the setting and the exact choice.
+    expect(texts).toContain('Change');
+    const confirm = screen.buttons().filter((b) => b.label.startsWith('Change · '));
+    expect(confirm.map((b) => b.label)).toEqual([
+      'Change · Reading lamp · Colour · Hue 30° · saturation 80 %',
+    ]);
     await screen.unmount();
   });
 });
