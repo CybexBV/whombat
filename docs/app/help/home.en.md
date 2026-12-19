@@ -112,10 +112,10 @@ explain what happened and draft automations. Only Home changes your home, and on
 **Sign in or stay local.** Home needs no account. To add an assistant, sign in with your Whombat’s account, or create
 one. You can also keep Home local and add an assistant later.
 
-**Choose your Whombat.** After sign-in, Home looks for the Whombats you own. Open Settings → Assistant
-and choose one where you have a private Chat with the assistant. The owner and admins can each ask about this home.
-An up-to-date Home box remembers their choices across phones and browsers. Members and people with older Home boxes
-keep their choice on the device they’re using.
+**Choose your Whombat.** The owner and admins can each choose an assistant and ask about this home. Members
+can’t do either. After sign-in, open Settings → Assistant and choose a Whombat you own where you have a private
+Chat with the assistant. An up-to-date Home box remembers your choice across phones and browsers. With an older
+Home box, your choice stays on the device you’re using.
 
 - **Not connected here.** Tap Connect. Your passkey opens only that Whombat. Once it answers, check its name
   and choose the assistant you want to use.

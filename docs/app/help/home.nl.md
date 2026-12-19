@@ -118,10 +118,10 @@ wat er gebeurde en automatiseringen opstellen. Alleen Home verandert iets in je 
 van je Whombat, of maak er een. Of houd Home lokaal: het werkt dan helemaal, zonder assistent. Je kunt er later een
 toevoegen.
 
-**Kies je Whombat.** Na het inloggen zoekt Home naar je eigen Whombats. Open Instellingen → Assistent en
-kies er een waar je een privéchat met de assistent hebt. De eigenaar en beheerders kunnen vragen stellen over dit huis.
-Een bijgewerkte Home-box onthoudt hun keuzes op al hun telefoons en browsers. Voor leden en voor iedereen met een
-oudere Home-box blijft de keuze op dit apparaat.
+**Kies je Whombat.** De eigenaar en beheerders kunnen elk een assistent kiezen en vragen stellen over dit huis.
+Leden kunnen dat niet. Open na het inloggen Instellingen → Assistent en kies een eigen Whombat waar je een
+privéchat met de assistent hebt. Een bijgewerkte Home-box onthoudt je keuze op al je telefoons en browsers.
+Met een oudere Home-box blijft je keuze op het apparaat dat je gebruikt.
 
 - **Hier niet verbonden.** Tik op Verbinden. Je passkey opent alleen die Whombat. Controleer de naam zodra hij
   antwoordt en kies de assistent die je wilt gebruiken.
