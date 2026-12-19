@@ -177,21 +177,12 @@ function setPoint(page: Page) {
   const stepper = row.locator('[data-home-control="stepper"]');
   return {
     row,
-    value: row.locator('[data-home-value="kitchen-thermostat.set-to"]'),
+    // Stepper rows leave the value field empty. This tile shows Home's reading even during an optimistic edit.
+    reading: page.locator('[data-home-tile-value="kitchen-thermostat.set-to"]'),
     raise: stepper.getByRole('button', { name: /^Raise/ }),
     figure: stepper.locator('[aria-live]'),
   };
 }
-
-/** A value's reading as its row shows it, without the line under it (waiting, nothing was sent). */
-const readingOf = (value: Locator) =>
-  value.evaluate((el) =>
-    [...el.childNodes]
-      .filter((n) => n.nodeType === Node.TEXT_NODE)
-      .map((n) => n.textContent ?? '')
-      .join('')
-      .trim(),
-  );
 
 /** Plus once: the figure shows the set point asked for, which is what Home's review must name. */
 async function raiseOnce(page: Page): Promise<string> {
@@ -692,9 +683,14 @@ for (const theme of THEMES) {
     context,
   }, testInfo) => {
     await openThermostat(page, theme, 390);
-    const { row, value, figure } = setPoint(page);
-    const reported = await readingOf(value);
+    const { row, reading, figure } = setPoint(page);
+    // The tile draws the unit in a separate element with no space before it.
+    const reported = (await figure.innerText()).replace(/\s/g, '');
+    await expect(reading).toHaveText(reported);
     const choice = await raiseOnce(page);
+    const requested = choice.replace(/\s/g, '');
+    expect(requested).not.toBe(reported);
+    await expect(reading).toHaveText(reported);
     let dialog = await expectAsk(page, choice, 390);
     await shot(page, testInfo, `ask-setpoint-review-${at}`);
     if (!HAS_MOCK)
@@ -710,7 +706,7 @@ for (const theme of THEMES) {
     await dialog.getByRole('button', { name: w.act.cancel, exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(row.getByText(W.control.askFirst)).toBeVisible();
-    expect(await readingOf(value), 'the set point as it was').toBe(reported);
+    await expect(reading, 'the set point as it was').toHaveText(reported);
     await expect(setPoint(page).raise).toBeFocused();
     await settle(page);
     expect(await clipped(page, '[data-home-set-it-here]'), 'Set it here after Cancel').toEqual([]);
@@ -721,7 +717,7 @@ for (const theme of THEMES) {
     dialog = await expectAsk(page, choice, 390);
     await dialog.getByRole('button', { name: askLabel(choice), exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect.poll(() => readingOf(value), { timeout: 10_000 }).not.toBe(reported);
+    await expect(reading).toHaveText(requested, { timeout: 10_000 });
     await expect(row).not.toContainText(W.control.waiting);
     await expect(row.getByText(W.control.askFirst)).toHaveCount(0);
     await expect(figure).toHaveText(choice);
