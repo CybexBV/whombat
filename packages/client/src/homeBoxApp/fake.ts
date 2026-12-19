@@ -14,6 +14,7 @@ import {
   HOME_API,
   HOME_APP_SENSORS_MINOR,
   HOME_ASSISTANT_CHOICE_MINOR,
+  HOME_ASSISTANT_HOST_MINOR,
   HOME_CALLS,
   HOME_CHANNEL_SETUP_MINOR,
   HOME_DASHBOARD_PLANNER_MINOR,
@@ -71,6 +72,7 @@ import type { HomeBoxEntry } from '../homeBox/v2/boxes';
 import type { HomeAppSession, HomeLiveEvent, HomeSessionState } from '../homeBox/v2/session';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { createFakeAssistantChoices } from './agentChoiceFake';
+import { createFakeAssistantHost, fakeAssistantHostStatus } from './assistantHostFake';
 import type { HomeConnection, HomeConnectionState } from './connection';
 import { createDemoAlarm, isAlarmCall } from './fakeAlarm';
 import { createDemoAppSensors } from './fakeAppSensors';
@@ -101,6 +103,12 @@ export { FAKE_DASHBOARD_IDS, FAKE_MANY_LIGHTS } from '../homeBox/fakeDashboards'
 export { fakeHaFolderZip } from '../homeBox/fakeMigration';
 /** The Home box's side of each person's assistant choice (2.47), and their devices' sessions with it, for tests. */
 export { createFakeAssistantChoiceBox, createFakeAssistantChoices } from './agentChoiceFake';
+export type { FakeAssistantHost, FakeAssistantHostOptions } from './assistantHostFake';
+export {
+  createFakeAssistantHost,
+  FAKE_ASSISTANT_HOST_CODE,
+  fakeAssistantHostStatus,
+} from './assistantHostFake';
 export { FAKE_TWO_CHANNEL_DASHBOARD, FAKE_TWO_CHANNEL_DASHBOARD_2_15 } from './fakeDashboardChannels';
 export { FAKE_MOVE_AI_SAFETY_NOW } from './fakeMoveAi';
 
@@ -145,6 +153,7 @@ export const FAKE_HOME_LETTERS = 'KXQMTR';
 export const FAKE_HOME_OWN_HOST = 'linden.whombat.app';
 
 export interface FakeHomeAppOptions {
+  readonly assistantHost?: import('@whombat/home-api/v2').AssistantHostStatus;
   /** Language of the invented garden names when the demo starts. */
   lang?: 'en' | 'nl';
   /** More discoveries than will fit in each family's budget. */
@@ -484,6 +493,11 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   ) => emit({ kind: 'changed', what });
   // Each owner's and admin's assistant choice (2.47), as the Home box keeps it.
   const assistantChoices = createFakeAssistantChoices({ now });
+  const assistantHost = createFakeAssistantHost({
+    status: options.assistantHost ?? fakeAssistantHostStatus('available'),
+    now: () => now().getTime(),
+    route,
+  });
   const sensors = createDemoAppSensors(
     () => now().getTime(),
     (id) => {
@@ -1107,6 +1121,13 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         spec as { needFor?: (i: unknown) => HomeRole }
       ).needFor;
       if (needFor) need(needFor(parsed.data));
+      if (call === 'assistant.host') {
+        if (reportedApi.minor < HOME_ASSISTANT_HOST_MINOR) return refuse({ code: 'unknown_call', call });
+        return homeAnswerOutput(
+          call,
+          assistantHost.answer(parsed.data as HomeCallInput<'assistant.host'>, route),
+        ) as HomeCallOutput<N>;
+      }
       if (call === 'assistant.choice') {
         if (!people.some((p) => p.person === youPerson)) return refuse({ code: 'removed' });
         const told = assistantChoices.answer(

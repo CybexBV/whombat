@@ -75,6 +75,7 @@ import { createFakeHomeRules } from '../homeBox/fakeRules';
 import { deriveHomeJoinConfirmTags } from '../homeBox/v2/join';
 import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
 import { createFakeAssistantChoices } from './agentChoiceFake';
+import { createFakeAssistantHost, fakeAssistantHostStatus } from './assistantHostFake';
 import { createDemoAlarm, isAlarmCall } from './fakeAlarm';
 import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
@@ -490,6 +491,10 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   );
   // Each owner's and admin's assistant choice (2.47): theirs alone, gone when they leave or stop being one.
   const assistantChoices = createFakeAssistantChoices({ now });
+  const assistantHost = createFakeAssistantHost({
+    status: fakeAssistantHostStatus('available'),
+    now: () => now().getTime(),
+  });
   const migration = createFakeMigration({
     now,
     home: made,
@@ -907,6 +912,11 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       return { ok: true, output: cameras.answer(call, input, who, person.person, who.route) };
     if (isDemoSetupCall(call)) return setup(call, input, person, who.route, workshop, minor);
     switch (call) {
+      case 'assistant.host':
+        return {
+          ok: true,
+          output: assistantHost.answer(input as import('@whombat/home-api/v2').AssistantHostInput, who.route),
+        };
       case 'assistant.choice': {
         const told = assistantChoices.answer({ person: person.person, role: person.role }, input, minor);
         if (!told.ok) return told;

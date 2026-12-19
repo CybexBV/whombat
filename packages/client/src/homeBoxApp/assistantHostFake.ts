@@ -67,6 +67,7 @@ export interface FakeAssistantHostOptions {
 }
 
 export interface FakeAssistantHost {
+  answer(input: AssistantHostInput, route: HomeRoute): AssistantHostOutput;
   connection: HomeConnection;
   /** Every `assistant.host` input the session got, in order. */
   calls: AssistantHostInput[];
@@ -95,6 +96,32 @@ export function createFakeAssistantHost(options: FakeAssistantHostOptions): Fake
   const calls: AssistantHostInput[] = [];
   const listeners = new Set<() => void>();
 
+  const respond = (asked: AssistantHostInput, route: HomeRoute): AssistantHostOutput => {
+    calls.push(asked);
+    if (asked.action === 'status') return status;
+    if (answer) {
+      const out = answer(asked);
+      if (out instanceof Error) throw out;
+      return out;
+    }
+    const check = assistantHostAuthorizeCheck(asked, {
+      route,
+      view: status,
+      authorizedLastHour: given,
+    });
+    if (check.do === 'refuse') return { status: 'refused', why: check.why, revision: check.revision };
+    given += 1;
+    const expires = new Date(now() + ASSISTANT_HOST_CODE_SECONDS * 1000).toISOString();
+    status = { ...status, pending: { purpose: asked.purpose, expires } };
+    return {
+      status: 'authorized',
+      purpose: asked.purpose,
+      code: String(Number(FAKE_ASSISTANT_HOST_CODE) + given - 1).padStart(6, '0'),
+      expires,
+      attempts: ASSISTANT_HOST_CODE_ATTEMPTS,
+      revision: asked.revision,
+    } satisfies AssistantHostOutput;
+  };
   const you = () => ({ person: 'ps_ivo', name: 'Ivo', role });
   const makeSession = () => {
     const opened = { state: 'open' as const, you: you(), way: 'wy_phone', route, api };
@@ -107,30 +134,7 @@ export function createFakeAssistantHost(options: FakeAssistantHostOptions): Fake
       async call(call: string, input: unknown) {
         if (call !== 'assistant.host') throw new HomeBoxV2Error({ code: 'unknown_call', call } as never);
         const asked = input as AssistantHostInput;
-        calls.push(asked);
-        if (asked.action === 'status') return status;
-        if (answer) {
-          const out = answer(asked);
-          if (out instanceof Error) throw out;
-          return out;
-        }
-        const check = assistantHostAuthorizeCheck(asked, {
-          route,
-          view: status,
-          authorizedLastHour: given,
-        });
-        if (check.do === 'refuse') return { status: 'refused', why: check.why, revision: check.revision };
-        given += 1;
-        const expires = new Date(now() + ASSISTANT_HOST_CODE_SECONDS * 1000).toISOString();
-        status = { ...status, pending: { purpose: asked.purpose, expires } };
-        return {
-          status: 'authorized',
-          purpose: asked.purpose,
-          code: String(Number(FAKE_ASSISTANT_HOST_CODE) + given - 1).padStart(6, '0'),
-          expires,
-          attempts: ASSISTANT_HOST_CODE_ATTEMPTS,
-          revision: asked.revision,
-        } satisfies AssistantHostOutput;
+        return respond(asked, route);
       },
     };
     return session;
@@ -160,6 +164,7 @@ export function createFakeAssistantHost(options: FakeAssistantHostOptions): Fake
     connection,
     calls,
     status: () => status,
+    answer: respond,
     report(next) {
       reports += 1;
       const s = next.state ?? status.state;

@@ -74,8 +74,8 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       no: 'It doesn’t use this machine’s internet connection.',
     },
     downloads: {
-      both: 'Home downloads it through its own Link, or straight from Whombat’s download site.',
-      link: 'Home downloads it through its own Link.',
+      both: 'Home downloads it directly from Whombat’s download site. Link and Updates without Link are both on.',
+      link: 'With Link on, Home can download it directly from Whombat’s download site.',
       direct: 'Home downloads it straight from Whombat’s download site (Updates without Link).',
       none: 'Home can’t download it now: its own Link and Updates without Link are both off. Turn one on in Settings, or use a USB stick.',
     },
@@ -172,8 +172,9 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       title: 'Moving it to a Whombat of its own',
       lead: 'Bought a dedicated Whombat? Bring this assistant over with everything it knows, without starting again.',
       show: 'How to move it',
-      backup: 'Make a whole backup of this Whombat on a place away from this machine.',
-      backupLink: 'Open its backups',
+      backup:
+        'In Backups, check that you have selected the Whombat running on this Home machine. Save a whole backup on another device.',
+      backupLink: 'Open Backups',
       check:
         'Check that the backup finished and keep a way back in: your passkey or the printed recovery kit.',
       haveBackup: 'I have a whole backup away from this machine',
@@ -181,7 +182,7 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       off: 'Keep this assistant off before you bring it back on the new Whombat. Only one of them may run at a time.',
       offNow: 'Keep it off for the move',
       offAlready: 'It’s off already.',
-      offFirst: 'Tick both first: the backup is your only copy once this one is off.',
+      offFirst: 'Check both before you switch it off for the move.',
       restore: 'Set up the new Whombat and choose “Bring back a Whombat” when it asks.',
       restoreLink: 'Add the new Whombat',
       verify: 'Check Chat and your AI sign-in on the new Whombat, then pick it as your home’s assistant.',
@@ -256,8 +257,8 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       no: 'Hij gebruikt de internetverbinding van deze machine niet.',
     },
     downloads: {
-      both: 'Home downloadt hem via zijn eigen Link, of rechtstreeks van de downloadsite van Whombat.',
-      link: 'Home downloadt hem via zijn eigen Link.',
+      both: 'Home downloadt hem rechtstreeks van de downloadsite van Whombat. Link en Updates zonder Link staan allebei aan.',
+      link: 'Met Link aan kan Home hem rechtstreeks van de downloadsite van Whombat downloaden.',
       direct: 'Home downloadt hem rechtstreeks van de downloadsite van Whombat (Updates zonder Link).',
       none: 'Home kan hem nu niet downloaden: zijn eigen Link en Updates zonder Link staan allebei uit. Zet er een aan in Instellingen, of gebruik een USB-stick.',
     },
@@ -360,8 +361,9 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       title: 'Naar een eigen Whombat verhuizen',
       lead: 'Een eigen Whombat gekocht? Neem deze assistent mee met alles wat hij weet, zonder opnieuw te beginnen.',
       show: 'Zo verhuis je hem',
-      backup: 'Maak een volledige back-up van deze Whombat op een plek buiten deze machine.',
-      backupLink: 'Zijn back-ups openen',
+      backup:
+        'Controleer bij Back-ups of je de Whombat op deze Home-machine hebt gekozen. Bewaar een volledige back-up op een ander apparaat.',
+      backupLink: 'Back-ups openen',
       check:
         'Controleer of de back-up klaar is en houd een weg terug: je passkey of het geprinte herstelpakket.',
       haveBackup: 'Ik heb een volledige back-up buiten deze machine',
@@ -369,7 +371,7 @@ export const ASSISTANT_HOST_WORDS = treeCatalogs(
       off: 'Laat deze assistent uit voordat je hem op de nieuwe Whombat terughaalt. Er mag er maar één tegelijk draaien.',
       offNow: 'Uit laten voor de verhuizing',
       offAlready: 'Hij staat al uit.',
-      offFirst: 'Vink eerst allebei aan: als deze uit staat, is de back-up je enige kopie.',
+      offFirst: 'Vink allebei aan voor je hem uitzet om te verhuizen.',
       restore: 'Stel de nieuwe Whombat in en kies “Een Whombat terughalen” als hij erom vraagt.',
       restoreLink: 'De nieuwe Whombat toevoegen',
       verify:
