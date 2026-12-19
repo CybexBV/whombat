@@ -1,8 +1,9 @@
 /**
  * How this Whombat is reached on the phone (`reach.get`, 4.4; Whombat docs/decisions/whombat-link.md LNK-42, LNK-44):
  * Link, its own address and Tailscale, asked again while Link starts, with turning Link on and off, the owner's
- * Open from anywhere (`ownAddress.reach.set`) and Old address (`ownAddress.closed.set`); and turning Tailscale on from where Link's end is said, following it to
- * Tailscale's sign-in link. `undefined` while asked the first time; `null` on a box before Link.
+ * Open from anywhere (`ownAddress.reach.set`) and Old address (`ownAddress.closed.set`); and turning Tailscale on from
+ * where Link's end is said, following it to Tailscale's sign-in link. `undefined` while asked the first time; `null` on
+ * a box before Link.
  */
 import {
   type HostTailscaleOutput,

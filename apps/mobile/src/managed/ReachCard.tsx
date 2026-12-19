@@ -2,8 +2,7 @@
  * Settings → Network and access → REACH, and Updates' “Updates from”, on the phone (Whombat docs/decisions/whombat-link.md LNK-42, LNK-44,
  * LNK-06a; one-environment.md), as on the web, in the installer's words: Easy · Whombat Link in plain words with what it
  * gives, Open from anywhere and Old address (the owner's switches while Link runs, each asked once before it goes off;
- * own-address.md),
- * Expert · Tailscale or Headscale with what to know and **Turn on Tailscale** while it isn't on; the
+ * own-address.md), Expert · Tailscale or Headscale with what to know and **Turn on Tailscale** while it isn't on; the
  * update channel, Production or Beta. On Android, Link is turned on here (the box shows a code to type at the account
  * site) and off, with the offer sentence; on the iPhone only its state and what it gives are said: no price, no sign-up,
  * no way to buy (LNK-44).
