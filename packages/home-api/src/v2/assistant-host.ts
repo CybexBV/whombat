@@ -45,7 +45,7 @@ export const HOME_ASSISTANT_HOST_MINOR = 47;
 /**
  * How the assistant stands on this host: not known (`unknown`: no report, or one that can't be read); the hardware
  * can't run it (`unsupported`); it can be installed (`available`); being installed (`installing`); `running`; installed
- * and stopped (`stopped`); the last install or run failed (`failed`); installed and kept off by the owner (`disabled`).
+ * and stopped (`stopped`); the first setup failed (`failed`); installed and kept off by the owner (`disabled`).
  */
 export const ASSISTANT_HOST_STATES = [
   'unknown',
@@ -68,7 +68,7 @@ export const ASSISTANT_HOST_REASONS = ['memory', 'storage', 'cpu', 'architecture
 export const AssistantHostReason = z.enum(ASSISTANT_HOST_REASONS);
 export type AssistantHostReason = z.infer<typeof AssistantHostReason>;
 
-/** Why the last install or run failed: the download, checking what came, room to keep it, starting it, or another. */
+/** Why the first setup failed: the download, checking what came, room to keep it, starting it, or another. */
 export const ASSISTANT_HOST_FAILURES = ['download', 'verification', 'storage', 'start', 'other'] as const;
 export const AssistantHostFailure = z.enum(ASSISTANT_HOST_FAILURES);
 export type AssistantHostFailure = z.infer<typeof AssistantHostFailure>;
