@@ -66,10 +66,21 @@ const NO_SUBSCRIBE = () => () => {};
 
 export function HomeBoxAssistantPage({ back, setup = false }: { back?: string; setup?: boolean }) {
   const here = useHomeBoxScope();
+  const { rawLocale } = useI18n();
   if (!here) return null;
   // The role the session says, or the last one it said while it opens again.
   const role = here.role ?? here.away?.role ?? null;
-  if (role && !homeMayAsk(role))
+  if (!role)
+    return (
+      <SettingsPage
+        title={homeAgentLinkWords(rawLocale).title}
+        lead={here.view.line}
+        {...(back !== undefined && { back })}
+      >
+        {null}
+      </SettingsPage>
+    );
+  if (!homeMayAsk(role))
     return <NotAllowed key={here.box} here={here} {...(back !== undefined && { back })} />;
   return <Assistant key={here.box} here={here} setup={setup} {...(back !== undefined && { back })} />;
 }

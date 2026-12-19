@@ -305,6 +305,23 @@ describe('a home’s assistant on the phone', () => {
     expect(screen.buttons().some((b) => b.label === w.skip)).toBe(false);
   });
 
+  it('waits for the first role before reading the passkey list or offering a choice', async () => {
+    const home = homeFor('member');
+    home.here.role = null;
+    home.here.state = { phase: 'connecting' };
+    const dev = device(home.here.box);
+    const list = vi.spyOn(dev.passkeys?.list as { get: () => unknown }, 'get');
+    const screen = await renderOnPhone(
+      <Around home={home} dev={dev}>
+        <HomeBoxAssistantPage />
+      </Around>,
+    );
+    await screen.settle();
+    expect(list).not.toHaveBeenCalled();
+    expect(shows(screen, p.section.whombats)).toBe(false);
+    expect(screen.buttons()).toHaveLength(0);
+  });
+
   it('tells a member why they can’t ask, with nothing to pick, connect or allow, and the way back to the home', async () => {
     const home = homeFor('member');
     const dev = device(home.here.box);

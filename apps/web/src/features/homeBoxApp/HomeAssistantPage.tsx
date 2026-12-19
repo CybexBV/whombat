@@ -70,12 +70,21 @@ const RouterButtonLink = createLink(ButtonLink);
 
 export function HomeAssistantPage() {
   const here = useHomeBoxHere();
+  const { tag } = useWebI18n();
   if (!here) return null;
   // The role the session says, or the last one it said while it opens again.
   const role = here.role ?? here.away.role;
+  // A saved Home screen can be readable before the session tells us who is here.
+  // Leave the connection status to the shell and defer all assistant discovery.
+  if (!role)
+    return (
+      <div className={s.page} aria-busy="true">
+        <h1 className={s.title}>{homeAgentLinkWords(tag).title}</h1>
+      </div>
+    );
   return (
     <div className={s.scroll}>
-      {role && !homeMayAsk(role) ? (
+      {!homeMayAsk(role) ? (
         <NotAllowed key={here.box} here={here} />
       ) : (
         <Assistant key={here.box} here={here} />
