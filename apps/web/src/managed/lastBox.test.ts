@@ -69,6 +69,9 @@ describe('the box used last on the web', () => {
     noteWebLastBox('/', '?box=dev_one');
     expect(readWebLastBox()).toBeNull();
     noteWebLastBox(homeBoxPath(HOME));
+    noteWebLastBox('/settings', '?tab=appliance&box=12D3KooWdev_one');
+    expect(readWebLastBox()).toBeNull();
+    noteWebLastBox(homeBoxPath(HOME));
     noteWebLastBox('/chat');
     expect(readWebLastBox()).toBeNull();
   });

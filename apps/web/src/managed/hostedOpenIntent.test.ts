@@ -1,10 +1,13 @@
 import { localLinkFor } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import {
+  applianceLinkRedirect,
+  findEnrolledByBoxParam,
   findEnrolledForIntent,
   knownLinkTarget,
   linkIntentOf,
   parseHostedOpenIntent,
+  reconcileBoxUrl,
 } from './hostedOpenIntent';
 
 const PEER = '12D3KooWBoxAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
@@ -91,5 +94,42 @@ describe('links the box makes, opened on app.whombat.com (open-route.md ORT-11)'
     // A Whombat it doesn't have yet joins through the link; a handoff at the start page opens where it is.
     expect(knownLinkTarget(u.pathname, null)).toBeNull();
     expect(knownLinkTarget('/', known)).toBeNull();
+  });
+
+  it('selects an enrolled Whombat from ?box= by device id or PeerId on any path', () => {
+    const a = { device: 'wb-1', peerId: PEER, enrolled: true } as Parameters<
+      typeof findEnrolledByBoxParam
+    >[0][0];
+    const b = { device: 'wb-2', peerId: '12D3KooWOther', enrolled: false } as Parameters<
+      typeof findEnrolledByBoxParam
+    >[0][0];
+    expect(findEnrolledByBoxParam([a, b], '?box=wb-1')?.device).toBe('wb-1');
+    expect(findEnrolledByBoxParam([a, b], `?tab=appliance&box=${PEER}`)?.device).toBe('wb-1');
+    expect(findEnrolledByBoxParam([a, b], '?box=wb-2')).toBeNull();
+    expect(findEnrolledByBoxParam([a, b], '?tab=appliance')).toBeNull();
+  });
+
+  it('rewrites /appliances/<device|peerId>/<rest> to <rest>?box=<device> while skipping journeys', () => {
+    const a = { device: 'wb-1', peerId: PEER, enrolled: true } as Parameters<
+      typeof applianceLinkRedirect
+    >[3][0];
+    expect(applianceLinkRedirect(`/appliances/${PEER}/hq/chat`, '?thread=msg_1', '#msg_1', [a])).toEqual({
+      target: '/hq/chat?thread=msg_1&box=wb-1#msg_1',
+      device: 'wb-1',
+    });
+    expect(applianceLinkRedirect('/appliances/wb-1/settings', '?tab=network', '', [a])).toEqual({
+      target: '/settings?tab=network&box=wb-1',
+      device: 'wb-1',
+    });
+    expect(applianceLinkRedirect('/appliances/wb-1/pair', '', '', [a])).toBeNull();
+    expect(applianceLinkRedirect('/appliances/unknown/hq/chat', '', '', [a])).toBeNull();
+  });
+
+  it('keeps deep paths when reconciling a local box key to Control’s device id', () => {
+    expect(reconcileBoxUrl('/hq/automation-runs/12', `?box=${PEER}`, '#step-2', 'wb-1')).toBe(
+      '/hq/automation-runs/12?box=wb-1#step-2',
+    );
+    expect(reconcileBoxUrl('/settings', '?tab=appliance', '', 'wb-1')).toBe('/settings?tab=appliance');
+    expect(reconcileBoxUrl('/', `?box=${PEER}`, '', 'wb-1')).toBe('/?box=wb-1');
   });
 });

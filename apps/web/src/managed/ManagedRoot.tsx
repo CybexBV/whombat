@@ -96,6 +96,7 @@ import { forgetOnThisBrowser } from './forgetHere';
 import { HomeOnlyFramed } from './HomeOnlyFramed';
 import { forgetHeld, held } from './held';
 import {
+  findEnrolledByBoxParam,
   findEnrolledForIntent,
   type HostedOpenIntent,
   knownLinkTarget,
@@ -808,6 +809,12 @@ function SignedIn({
   useEffect(() => {
     if (path !== WHOMBATS) setGone(null);
   }, [path]);
+  const enrolledAll = registry.list().filter((a) => a.enrolled);
+  const matchedBox = findEnrolledByBoxParam(enrolledAll, search);
+  const matchedBoxDevice = matchedBox?.device ?? null;
+  useEffect(() => {
+    if (matchedBoxDevice) registry.setLastUsed(matchedBoxDevice);
+  }, [matchedBoxDevice, registry]);
   // Once the list is there, by the directory's name (a Whombat claimed here has none in this browser's record).
   const notice =
     gone && (appliances || listError)
@@ -1242,9 +1249,8 @@ function SignedIn({
       />
     );
 
-  const last = matchedDirect?.device ?? registry.lastUsed();
+  const last = matchedDirect?.device ?? matchedBox?.device ?? registry.lastUsed();
   const active = last ? registry.get(last) : undefined;
-  const enrolledAll = registry.list().filter((a) => a.enrolled);
   // A Whombat Home box's own pages (and its invites) never sit inside a Whombat's: with no Whombat in this browser they
   // open on their own; with one, the app holding the person's Whombats opens them, its Whombats the last way in.
   const homePage = isHomeBoxPagePath(path);
@@ -1376,8 +1382,8 @@ function SignedIn({
 const tabStorage = () => window.sessionStorage;
 
 /** Goes to `to` in place of this entry (the return route is never a place to come back to). */
-function replaceWith(to: string) {
-  window.history.replaceState(null, '', to);
+function replaceWith(to: string, state: unknown = null) {
+  window.history.replaceState(state, '', to);
   window.dispatchEvent(new Event('whombat:navigate'));
 }
 
@@ -1406,13 +1412,14 @@ function GoogleReturnFlow({
   const device = started?.device ?? registry.lastUsed();
   const known = device ? registry.get(device) : undefined;
   const returnTo = started?.returnTo ?? '/';
+  const selectionState = known ? { whombatSelection: { kind: 'box', device: known.device } } : null;
   const done = useCallback(
     (to: string) => {
       holdGoogleConnect(tabStorage, null);
       if (known) registry.setLastUsed(known.device);
-      replaceWith(to);
+      replaceWith(to, selectionState);
     },
-    [known, registry],
+    [known, registry, selectionState],
   );
   const lost = !back?.state || !known?.enrolled;
   useEffect(() => {
@@ -1420,8 +1427,8 @@ function GoogleReturnFlow({
     if (!lost) return;
     holdGoogleConnect(tabStorage, null);
     if (!known?.enrolled) replaceWith(WHOMBATS);
-    else replaceWith(back ? withConnectError(returnTo, 'invalid_state') : returnTo);
-  }, [lost, known, back, returnTo]);
+    else replaceWith(back ? withConnectError(returnTo, 'invalid_state') : returnTo, selectionState);
+  }, [lost, known, back, returnTo, selectionState]);
   if (lost || !back || !known) return null;
   return (
     <GoogleFinish env={env} keyPair={keyPair} known={known} back={back} returnTo={returnTo} onDone={done} />

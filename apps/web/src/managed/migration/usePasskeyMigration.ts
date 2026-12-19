@@ -97,6 +97,35 @@ type HomeWaitResult =
   | { kind: 'offline' };
 
 const SESSION_WAIT_MS = 10_000;
+const DOOR_PROBE_TIMEOUT_MS = 4_000;
+
+/**
+ * Checks whether a Whombat's old `<host>` door is still open by probing `GET https://<host>/v1/direct`.
+ * An open door answers 200 with CORS; a closed door answers 403 without CORS (or fails to load), so the guided move
+ * skips the `/migrate-handoff` popup and uses inline enrollment over the open route instead.
+ */
+export async function probeOwnAddressOpen(
+  host: string,
+  fetchImpl: typeof fetch | undefined = typeof fetch === 'function' ? fetch : undefined,
+  timeoutMs = DOOR_PROBE_TIMEOUT_MS,
+): Promise<boolean> {
+  if (typeof fetchImpl !== 'function') return false;
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetchImpl(`https://${host.toLowerCase()}/v1/direct`, {
+      method: 'GET',
+      mode: 'cors',
+      credentials: 'omit',
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 function resolveHomeHost(
   rec: Pick<OwnHomeBox, 'host'> | null | undefined,
@@ -396,6 +425,7 @@ export function usePasskeyMigration({
   const [hintMissingOffer, setHintMissingOffer] = useState(false);
   const [regRev, setRegRev] = useState(0);
   const [inlineEnroll, setInlineEnroll] = useState<HostedOpenIntent | null>(null);
+  const [doorOpen, setDoorOpen] = useState<Record<string, boolean>>({});
   const mountedRef = useRef(true);
   const refreshSeqRef = useRef(0);
   const bridgeCleanupRef = useRef<(() => void) | null>(null);
@@ -454,6 +484,7 @@ export function usePasskeyMigration({
       const boxes = acct?.boxes ?? [];
       const toInspect: { device: string; known: KnownAppliance }[] = [];
       const homesToInspect: { device: string; rec: OwnHomeBox; host: string }[] = [];
+      const doorsToProbe: { device: string; host: string }[] = [];
       for (const b of boxes) {
         if (b.kind === 'homebox') {
           const own = ownHomeBoxOfLinked(ownHomes, b);
@@ -465,6 +496,25 @@ export function usePasskeyMigration({
         }
         const k = knownFor(currentKnown, b.device, b.host);
         if (k?.enrolled) toInspect.push({ device: b.device, known: k });
+        else if (b.host && b.state !== 'off' && b.state !== 'ended') {
+          doorsToProbe.push({ device: b.device, host: b.host });
+        }
+      }
+      // Probe locked Whombats' old-address doors in the background so Connect skips the handoff popup when closed.
+      if (doorsToProbe.length > 0) {
+        void Promise.all(
+          doorsToProbe.map(async ({ device, host }) => ({
+            device,
+            open: await probeOwnAddressOpen(host),
+          })),
+        ).then((probeResults) => {
+          if (!mountedRef.current || refreshSeqRef.current !== seq) return;
+          setDoorOpen((prev) => {
+            const next = { ...prev };
+            for (const { device, open } of probeResults) next[device] = open;
+            return next;
+          });
+        });
       }
       // Include any enrolled non-Link Whombat too.
       for (const k of currentKnown) {
@@ -676,6 +726,11 @@ export function usePasskeyMigration({
         return;
       }
       const host = box.host.toLowerCase();
+      if (doorOpen[device] === false) {
+        // The old address is closed, so `<host>/migrate-handoff` would only redirect back here and wait 120 s.
+        setInlineEnroll({ kind: 'open-need-pin', host, way: 'screen' });
+        return;
+      }
       const expectedOrigin = `https://${host}`;
       setBusyAction(`connect:${device}`);
       setError(null);
@@ -714,7 +769,26 @@ export function usePasskeyMigration({
               reject(new Error('timeout'));
             }, 120_000);
             const pollClosed = setInterval(() => {
-              if (popup.closed) cancel();
+              if (popup.closed) {
+                cancel();
+                return;
+              }
+              try {
+                const href = popup.location?.href;
+                if (href && href !== 'about:blank' && popup.location.origin === window.location.origin) {
+                  // A closed own address 302-redirected the popup straight back to this origin: switch to inline.
+                  settled = true;
+                  cleanup();
+                  try {
+                    popup.close();
+                  } catch {
+                    // Ignore cross-window close errors.
+                  }
+                  reject(new Error('redirected'));
+                }
+              } catch {
+                // Still on `<host>` (cross-origin) — keep waiting.
+              }
             }, 400);
             const onMessage = (event: MessageEvent) => {
               if (settled || event.origin !== expectedOrigin || event.source !== popup) return;
@@ -773,14 +847,17 @@ export function usePasskeyMigration({
         }
         if (mountedRef.current) await refresh();
       } catch (err) {
-        if (mountedRef.current && (err as Error)?.message !== 'closed') {
+        if (mountedRef.current && (err as Error)?.message === 'redirected') {
+          setDoorOpen((prev) => ({ ...prev, [device]: false }));
+          setInlineEnroll({ kind: 'open-need-pin', host, way: 'screen' });
+        } else if (mountedRef.current && (err as Error)?.message !== 'closed') {
           setError(unifiedWords(locale).signIn.handoffFailed);
         }
       } finally {
         if (mountedRef.current) setBusyAction(null);
       }
     },
-    [boxInputs, env, keyPair, locale, onEnrolledChanged, refresh, registry],
+    [boxInputs, doorOpen, env, keyPair, locale, onEnrolledChanged, refresh, registry],
   );
 
   const connectBoxViaScreen = useCallback(

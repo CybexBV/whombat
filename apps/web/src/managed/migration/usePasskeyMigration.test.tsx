@@ -113,7 +113,7 @@ vi.mock('../../features/homeBoxApp/stores', async (original) => ({
   readWebOwnHomeBoxes: mocks.readWebOwnHomeBoxes,
 }));
 
-const { usePasskeyMigration } = await import('./usePasskeyMigration');
+const { probeOwnAddressOpen, usePasskeyMigration } = await import('./usePasskeyMigration');
 
 const PEER_WORK = '12D3KooWQ3BpNQUAmF3wTbNsGDk2RJhC9k1H7rpu97Vb2Q6hRfmQ';
 const PEER_RETIRED = '12D3KooWRetiredBox1111111111111111111111111111111111';
@@ -1544,5 +1544,135 @@ describe('usePasskeyMigration', () => {
     });
     expect(mocks.backupPasskeyVerifyBegin).toHaveBeenCalledTimes(1);
     expect(result.current.error).toBe(unifiedWords('en').migration.boxStatusUpdate);
+  });
+
+  it('probes the old address door and skips the handoff popup when it is closed', async () => {
+    expect(await probeOwnAddressOpen('open.whombat.app', vi.fn(async () => ({ ok: true }) as Response))).toBe(
+      true,
+    );
+    expect(
+      await probeOwnAddressOpen('closed.whombat.app', vi.fn(async () => ({ ok: false, status: 403 }) as Response)),
+    ).toBe(false);
+    expect(
+      await probeOwnAddressOpen(
+        'closed.whombat.app',
+        vi.fn(async () => {
+          throw new TypeError('CORS blocked');
+        }),
+      ),
+    ).toBe(false);
+
+    const fetchMock = vi.fn(async () => ({ ok: false, status: 403 }) as Response);
+    vi.stubGlobal('fetch', fetchMock);
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    try {
+      const env = {
+        connector: vi.fn(),
+        control: {
+          linkAccount: vi.fn(async () => ({
+            account: { accountId: ACCOUNT_ID, email: 'mara@example.com' },
+            plan: { state: 'active', boxes: 1 },
+            boxes: [
+              {
+                device: 'dev_closed',
+                name: 'Home',
+                host: 'home.whombat.app',
+                peerId: PEER_WORK,
+                state: 'on',
+              },
+            ],
+          })),
+          yourKey: vi.fn(async () => null),
+          passkeys: vi.fn(async () => []),
+          kitEnvelopes: vi.fn(async () => []),
+        },
+      } as unknown as ManagedEnvironment;
+      const registry = makeRegistry([]);
+
+      const { result } = renderHook(() =>
+        usePasskeyMigration({ env, cloud: cloudSession, keyPair, registry, onNavigate: vi.fn() }),
+      );
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('https://home.whombat.app/v1/direct', expect.any(Object)));
+
+      await act(async () => {
+        await result.current.connectBoxViaBridge('dev_closed');
+      });
+      expect(openSpy).not.toHaveBeenCalled();
+      expect(result.current.inlineEnroll).toEqual({
+        kind: 'open-need-pin',
+        host: 'home.whombat.app',
+        way: 'screen',
+      });
+      expect(result.current.error).toBeNull();
+    } finally {
+      openSpy.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('switches to inline enrollment immediately when a handoff popup redirects back to app.whombat.com', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(() => new Promise<Response>(() => {}));
+    vi.stubGlobal('fetch', fetchMock);
+    const fakePopup = {
+      closed: false,
+      location: { href: `${window.location.origin}/`, origin: window.location.origin },
+      close: vi.fn(),
+    };
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue(fakePopup as unknown as Window);
+    try {
+      const env = {
+        connector: vi.fn(),
+        control: {
+          linkAccount: vi.fn(async () => ({
+            account: { accountId: ACCOUNT_ID, email: 'mara@example.com' },
+            plan: { state: 'active', boxes: 1 },
+            boxes: [
+              {
+                device: 'dev_redir',
+                name: 'Home',
+                host: 'home.whombat.app',
+                peerId: PEER_WORK,
+                state: 'on',
+              },
+            ],
+          })),
+          yourKey: vi.fn(async () => null),
+          passkeys: vi.fn(async () => []),
+          kitEnvelopes: vi.fn(async () => []),
+        },
+      } as unknown as ManagedEnvironment;
+      const registry = makeRegistry([]);
+
+      const { result } = renderHook(() =>
+        usePasskeyMigration({ env, cloud: cloudSession, keyPair, registry, onNavigate: vi.fn() }),
+      );
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(result.current.loading).toBe(false);
+
+      let connectPromise: Promise<void> | null = null;
+      act(() => {
+        connectPromise = result.current.connectBoxViaBridge('dev_redir');
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+        await connectPromise;
+      });
+      expect(fakePopup.close).toHaveBeenCalled();
+      expect(result.current.inlineEnroll).toEqual({
+        kind: 'open-need-pin',
+        host: 'home.whombat.app',
+        way: 'screen',
+      });
+      expect(result.current.error).toBeNull();
+    } finally {
+      openSpy.mockRestore();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -68,7 +68,12 @@ import {
   withHydrationTimeout,
 } from '../../managed/browserCache';
 import { type DirectEnvironment, WEB_CLIENT } from '../../managed/connect';
-import { findEnrolledForIntent, parseHostedOpenIntent } from '../../managed/hostedOpenIntent';
+import {
+  findEnrolledByBoxParam,
+  findEnrolledForIntent,
+  parseHostedOpenIntent,
+  reconcileBoxUrl,
+} from '../../managed/hostedOpenIntent';
 import type { EndpointKey } from '../../managed/keys';
 import { registryAgents } from '../../managed/knownAgents';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
@@ -220,10 +225,10 @@ function initialSelectionFromUrl(
       );
       if (matched) return { kind: 'box', device: matched };
     }
-    // 2. Explicit `?box=<device>` selection.
-    const boxParam = params.get('box')?.trim();
-    if (boxParam && appliances.some((a) => a.device === boxParam)) {
-      return { kind: 'box', device: boxParam };
+    // 2. Explicit `?box=<device|peerId>` selection on any path (including deep links to threads, runs, settings).
+    const boxMatch = findEnrolledByBoxParam(appliances, window.location.search);
+    if (boxMatch) {
+      return { kind: 'box', device: boxMatch.device };
     }
     // 3. Box-page handoff (`/?open=<host>#peer=<peerId>`): pin-checked via findEnrolledForIntent.
     const openIntent = parseHostedOpenIntent(
@@ -636,7 +641,17 @@ export function UnifiedApp({
     selectionRef.current = next;
     setSelection(next);
     if (typeof window !== 'undefined') {
-      const url = next.kind === 'box' ? `/?box=${encodeURIComponent(next.device)}` : '/all';
+      const url =
+        next.kind === 'box'
+          ? byPeer
+            ? reconcileBoxUrl(
+                window.location.pathname,
+                window.location.search,
+                window.location.hash,
+                next.device,
+              )
+            : `/?box=${encodeURIComponent(next.device)}`
+          : '/all';
       window.history.replaceState({ whombatSelection: next }, '', url);
     }
   }, [stableAppliances, selection]);
@@ -705,9 +720,9 @@ export function UnifiedApp({
         applyPopSelection({ kind: 'home' });
         return;
       }
-      const boxParam = new URLSearchParams(window.location.search).get('box')?.trim();
-      if (boxParam && appliancesRef.current.some((a) => a.device === boxParam)) {
-        applyPopSelection({ kind: 'box', device: boxParam });
+      const boxMatch = findEnrolledByBoxParam(appliancesRef.current, window.location.search);
+      if (boxMatch) {
+        applyPopSelection({ kind: 'box', device: boxMatch.device });
         return;
       }
       const last = registryRef.current.lastUsed();
@@ -715,8 +730,18 @@ export function UnifiedApp({
         applyPopSelection({ kind: 'box', device: last });
       }
     };
+    const onNavigate = () => {
+      const boxMatch = findEnrolledByBoxParam(appliancesRef.current, window.location.search);
+      if (boxMatch && (selectionRef.current.kind !== 'box' || selectionRef.current.device !== boxMatch.device)) {
+        applyPopSelection({ kind: 'box', device: boxMatch.device });
+      }
+    };
     window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
+    window.addEventListener('whombat:navigate', onNavigate);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      window.removeEventListener('whombat:navigate', onNavigate);
+    };
   }, []);
 
   const snapshots = useSyncExternalStore(
