@@ -861,9 +861,11 @@ function SignedIn({
       preparing.clear();
       return navigate(at(a.device, decision.kind === 'unpinned' ? 'setup' : 'identity-changed'));
     }
-    preparing.select(decision.known);
-    // The name this browser has (its own, from the Whombat) stays where the directory has none.
-    registry.put({ ...decision.known, name: a.name ?? decision.known.name });
+    const { known } = decision;
+    preparing.select(known);
+    // The directory can lag behind a name synced from an enrolled Whombat.
+    const synced = known.enrolled && known.orgId && known.orgId === a.orgId && known.name?.trim();
+    if (!synced && a.name) registry.put({ ...known, name: a.name });
     registry.setLastUsed(a.device);
     navigate('/');
   };
@@ -1345,7 +1347,10 @@ function SignedIn({
     );
   }
   if (!active) return <GoTo navigate={navigate} to="/" />;
-  // A freshly claimed box may have no cached name yet. Only use the name on the same pin.
+  const remember = <K extends 'accountId' | 'name' | 'direct'>(key: K, value: KnownAppliance[K]) => {
+    const k = registry.get(active.device);
+    if (k?.enrolled && k.peerId === active.peerId && k[key] !== value) registry.put({ ...k, [key]: value });
+  };
   const listed = appliances?.find((a) => a.device === active.device && a.contentPeerId === active.peerId);
   return (
     <ApplianceApp
@@ -1366,17 +1371,15 @@ function SignedIn({
       onKit={() => navigate(`/appliances/${encodeURIComponent(active.device)}/recovery-kit`)}
       onBringBack={(later) => navigate(at(active.device, later ? 'bring-back/later' : 'bring-back'))}
       onMigrate={() => navigate('/migrate')}
-      onDirect={(direct) => registry.put({ ...active, direct })}
+      onDirect={(direct) => remember('direct', direct)}
       {...(env.fakePage?.() && { page: env.fakePage() })}
       onForget={() => forget(active.device)}
       onGone={(reason) => leave(active.device, reason, active.name)}
       hasOthers={registry.list().some((a) => a.device !== active.device)}
       whombats={whombatsApi}
       agents={registryAgents(registry)}
-      onAccount={(accountId) => {
-        const k = registry.get(active.device);
-        if (k && k.accountId !== accountId) registry.put({ ...k, accountId });
-      }}
+      onAccount={(id) => remember('accountId', id)}
+      {...(active.orgId && { onNameChanged: (name: string) => remember('name', name) })}
       onSetUpAgain={async (then) => {
         // The revoked key can't be let in again: a new one, then pairing or the recovery kit.
         await freshKey();
