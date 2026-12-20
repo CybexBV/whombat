@@ -19,7 +19,6 @@ import {
 import {
   type ApplianceSummary,
   type ControlApi,
-  clearPush,
   fingerprintOf,
   forgetAppliance,
   type GoneReason,
@@ -122,14 +121,13 @@ import { managedCopy } from './copy';
 import { type EndpointKey, type ManagedEnvironment, phoneClient, phoneLabel } from './env';
 import { expoFileApi } from './expoFiles';
 import { clearResourceFiles } from './files';
-import { phoneCache, storageScopeOf } from './leaving';
+import { phoneCache, storageScopeOf, watchSignOut } from './leaving';
 import { type RoleGate, withMemberGate } from './memberGate';
 import { checkedNativeSha256 } from './nativeCrypto';
 import { MobilePasskeyMigrationBanner, useMobilePasskeyMigrationBanner } from './PasskeyMigrationBanner';
 import { MobilePurposePicker } from './PurposePicker';
 import { PASSKEY_NUDGE, PASSKEYS, PERSONAL_LIST } from './passkeyEnv';
 import { phoneParts } from './phoneParts';
-import { clearBoxPush } from './push';
 import { readBackCopy } from './readBackCopy';
 import { ErrorLine, Field, Frame } from './ui';
 import { useAppUpdate } from './useAppUpdate';
@@ -476,14 +474,12 @@ export function ApplianceRoot(props: ApplianceRootProps) {
       }
     });
     const offNet = NetInfo.addEventListener((n) => reach.net(n));
-    // Sign-out runs its tasks before this tree goes: what it leaves behind is then everything, not just this Whombat.
-    let signingOut = false;
-    const offSignOut = callbacks.current.addSignOutTask(async () => {
-      signingOut = true;
-      // A phone that joined without a cloud account handed its token to the box: the box forgets it (LNK-36).
-      if (callbacks.current.community) return clearBoxPush(s.raw.state().status === 'open' ? s.raw : null);
-      await clearPush(env.control, pushStore, s.raw.state().status === 'open' ? s.raw : null);
-    });
+    const leave = watchSignOut(
+      callbacks.current.addSignOutTask,
+      s.raw,
+      callbacks.current.community ? 'box' : 'control',
+      s.guard,
+    );
     return () => {
       live = false;
       stopReadBack();
@@ -500,12 +496,10 @@ export function ApplianceRoot(props: ApplianceRootProps) {
       s.freshness.dispose();
       offNet();
       reach.dispose();
-      offSignOut();
-      s.raw.close();
       // A regular switch can keep this person's place and drafts. Forgetting the pin cannot.
       const here = callbacks.current;
       s.holds.keepPlace = sameEnrolment(here.appliance, here.whombats.known(device));
-      void s.guard.clearAll(signingOut ? 'signed_out' : 'scope_changed');
+      leave();
       setSetup((c) => (c === s ? null : c));
     };
   }, [env, orgId, device, peerId, keyPair]);

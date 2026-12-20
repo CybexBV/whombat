@@ -57,7 +57,7 @@ import {
   switchActiveAppliance,
 } from '../live/statusWidget';
 import { forwardHomeLink } from '../navigation/homeForward';
-import { launchUrl } from '../navigation/launch';
+import { launchUrl, navigationStarted } from '../navigation/launch';
 import { prefetchNavigation } from '../navigation/useNavigationPersistence';
 import { loadLegacyHomeSenders } from '../push/elsewhereStore';
 import { secretHomePhonePushStore } from '../push/homePushStore';
@@ -381,6 +381,7 @@ export function ManagedApp() {
   /** Bumped after a passkey sign-in: the signed-in tree starts again on the route it chose. */
   const [passkeyEpoch, setPasskeyEpoch] = useState(0);
   const signOutTasks = useRef(new Set<(s: ApplianceSession | null) => Promise<void>>());
+  const signingOut = useRef(false);
 
   /** Bumped when a sign-in (a scanned code, a passkey, a link) sets the session: an older answer mustn't undo that. */
   const cloudEpoch = useRef(0);
@@ -391,6 +392,7 @@ export function ManagedApp() {
   // even when a sign-in link or Control's answer came first. A newer sign-in supersedes any answer still waiting.
   const acceptCloud = useCallback(
     (session: ControlSession | null) => {
+      if (signingOut.current) return;
       const epoch = ++cloudEpoch.current;
       noAnswer.current = false;
       void start.cached.then((saved) => {
@@ -468,7 +470,7 @@ export function ManagedApp() {
   // Home links and legacy household alerts go on to Home. Whombat taps wait for an open appliance.
   const onUrl = useCallback(
     (url: string | null) => {
-      if (!url || forwardHomeLink(url)) return;
+      if (!url || signingOut.current || forwardHomeLink(url)) return;
       const got = appUrl(url, UI_ORIGINS);
       if (!got) return;
       if (got.kind !== 'tap') cancel();
@@ -538,16 +540,25 @@ export function ManagedApp() {
   }, [redeeming, env, acceptCloud]);
 
   const signOut = useCallback(async () => {
+    if (signingOut.current) return;
+    signingOut.current = true;
     previews.close();
     const capped = (work: Promise<void>) =>
       Promise.race([work.catch(() => {}), new Promise<void>((ok) => setTimeout(ok, 3000))]);
     // Drop the local sign-in without waiting for a network reply. Detach the token for remote cleanup.
     cloudEpoch.current++;
+    noAnswer.current = false;
     accountHere.signingOut();
     if (communityRegistry.lastUsed()) communityRegistry.setLastUsed(null);
     const clearing = capped(start.kept.clear());
-    // Cancelling a notification visit can unmount the box. Start its cleanup while the session is still open.
+    // Mark the open box for a full wipe first. Leave both roots before cancelling the visit so Back
+    // can't mount the previous box while sign-out is still clearing the phone.
     const tasks = [...signOutTasks.current].map((t) => capped(t(null)));
+    setCloud('loading');
+    setCommunity(null);
+    setManageJoined(false);
+    setVerifying(null);
+    navigationStarted();
     cancel();
     await clearing;
     const detached = env.detachControl
@@ -559,12 +570,11 @@ export function ManagedApp() {
     await Promise.all(tasks);
     // An open box's scope guard wipes the phone and ends notifications on unmount. The list has no guard.
     if (!tasks.length) await capped(wipeForAnotherAccount());
-    // Also from the appliance list (no session at hand): control forgets this install's push handle.
-    if (detached) await capped(clearPush(detached, pushStore));
+    // Only the detached account can still unregister this phone's handle.
+    await capped(detached ? clearPush(detached, pushStore) : pushStore.remove());
     await capped(clearCloudStatusWidget(WhombatLive));
     if (detached) await capped(detached.signOut());
-    setCommunity(null);
-    setManageJoined(false);
+    signingOut.current = false;
     setCloud(null);
   }, [env, start, accountHere, cancel, previews, communityRegistry]);
 
