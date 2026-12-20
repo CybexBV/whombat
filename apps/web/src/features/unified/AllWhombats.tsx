@@ -12,8 +12,8 @@ import {
   RouterProvider,
   useRouterState,
 } from '@tanstack/react-router';
-import { membersWords } from '@whombat/client';
-import { useBootstrap, useTheAgent } from '@whombat/client/react';
+import { memberBootstrap, membersWords, myRoleIn } from '@whombat/client';
+import { useBootstrap, useChannelPeople, useMe, useTheAgent } from '@whombat/client/react';
 import {
   boxMenu,
   type GroupedChannel,
@@ -21,6 +21,7 @@ import {
   replyOnPlaceholder,
   shortCount,
   unifiedWords,
+  type WhombatPoolSnapshot,
   waitingTotal,
 } from '@whombat/client/unified';
 import { agentLookOf } from '@whombat/core';
@@ -80,6 +81,7 @@ import {
   boxOfEvent,
   chatSource,
   isReady,
+  OwnerBoxesContext,
   type ReadyBox,
   useAllWhombats,
 } from './allContext';
@@ -265,10 +267,23 @@ function AllShell() {
     if (place !== 'search' && pathname.startsWith(ALL_CHAT_PATH)) lastOutsideSearch.current = href;
   }, [place, pathname, href]);
 
-  // The merged Private list includes only live sessions with owner access.
+  // All private pages use the same membership check. The pool's last role can name an offline
+  // Whombat in a notice, but it never grants access to the next session on that device.
   const owners = useMemo(
     () => ready.filter((b) => rooms.sources.get(b.device)?.owner),
     [ready, rooms.sources],
+  );
+  const snapshots = useSyncExternalStore(all.unified.subscribe, all.unified.snapshots, all.unified.snapshots);
+  const ownerBoxes = useMemo(
+    () => ({
+      ready: owners,
+      offline: all.boxes.filter(
+        (b) =>
+          (b.status === 'offline' || b.status === 'error' || b.status === 'updating') &&
+          snapshots.some((s) => s.device === b.device && s.viewerRole === 'owner'),
+      ),
+    }),
+    [all.boxes, owners, snapshots],
   );
   const { reads: parts, onRead: onPart } = useBoxReads<BoxChat>(owners);
   const threadId = place === 'chat' && typeof search.thread === 'string' ? search.thread : null;
@@ -426,7 +441,7 @@ function AllShell() {
           // The lead's events go into its cache through the page's own providers already.
           pipe={b.device !== all.lead.device}
         >
-          <BoxLive burrow={b.burrow} />
+          <BoxLive box={b} owner={!!rooms.sources.get(b.device)?.owner} />
           {b.status === 'open' && <BoxRooms box={b} onRead={rooms.onRead} />}
           {privatePage && rooms.sources.get(b.device)?.owner ? (
             <BoxChatRows
@@ -439,7 +454,15 @@ function AllShell() {
         </BoxProviders>
       ))}
       <ShellLayout
-        sidebar={<AllSidebar place={place} rooms={rooms} active={channel} privatePage={privatePage} />}
+        sidebar={
+          <AllSidebar
+            place={place}
+            rooms={rooms}
+            active={channel}
+            privatePage={privatePage}
+            snapshots={snapshots}
+          />
+        }
         pane={
           open && openBox ? (
             // A Chat thread is always full width: beside the list on a wide screen, in its place below that.
@@ -517,17 +540,36 @@ function AllShell() {
           ) : null
         }
       >
-        {screen}
+        <OwnerBoxesContext.Provider value={ownerBoxes}>{screen}</OwnerBoxesContext.Provider>
       </ShellLayout>
     </AllChatContext.Provider>
   );
 }
 
+/** The shell needs the viewer and their realtime topics. A member can supply both without probing the owner's bootstrap. */
+function useShellBootstrap({ burrow, status }: ReadyBox, owner: boolean) {
+  const { data } = useBootstrap(owner ? { params: { burrow } } : null);
+  const { data: me, error } = useMe(!owner && status === 'open' ? {} : null);
+  const member = !error && myRoleIn(me, burrow).role === 'member' ? me : undefined;
+  const { data: people } = useChannelPeople(member ? burrow : null);
+  return useMemo(
+    () =>
+      member && people
+        ? memberBootstrap({
+            me: member,
+            people: people.people,
+            burrow,
+            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          })
+        : data,
+    [burrow, data, member, people],
+  );
+}
+
 /** One Whombat's live connection while All Whombats is open: its events keep its rows current. Draws nothing. */
-function BoxLive({ burrow }: { burrow: string }) {
-  const { data } = useBootstrap({ params: { burrow } });
-  const topics = data?.realtime.topics;
-  useBurrowRealtime(burrow, topics);
+function BoxLive({ box, owner }: { box: ReadyBox; owner: boolean }) {
+  const data = useShellBootstrap(box, owner);
+  useBurrowRealtime(box.burrow, data?.realtime.topics);
   return null;
 }
 
@@ -588,23 +630,25 @@ function AllSidebar({
   rooms,
   active,
   privatePage,
+  snapshots,
 }: {
   place: 'chat' | 'inbox' | 'automations' | 'search' | null;
   rooms: ReturnType<typeof useAllChannels>;
   active: GroupedChannel | null;
   privatePage: boolean;
+  snapshots: readonly WhombatPoolSnapshot[];
 }) {
   const all = useAllWhombats();
   const { t, tag: uiLocale } = useWebI18n();
   const w = unifiedWords(uiLocale).switcher;
-  const snapshots = useSyncExternalStore(all.unified.subscribe, all.unified.snapshots, all.unified.snapshots);
   const menu = useMemo(
     () => boxMenu({ whombats: snapshots, homes: [], place: { kind: 'all' }, app: 'web', locale: uiLocale }),
     [snapshots, uiLocale],
   );
   const unread = snapshots.reduce((sum, b) => sum + b.unreadChatCount, 0);
   // The homes' rows count while the Inbox shows them, so the badge says what Needs you lists.
-  const waiting = waitingTotal(snapshots) + useAllHomeInboxCount();
+  const waiting =
+    waitingTotal(snapshots.filter((b) => rooms.sources.get(b.device)?.owner)) + useAllHomeInboxCount();
   const hasPrivate = Array.from(rooms.sources.values()).some((s) => s.owner);
   const places = appPlaceWords('');
   const signOut = useSignOut();
@@ -732,17 +776,21 @@ function AllSidebar({
         </section>
         <HomeBoxesSection />
       </div>
-      <AllMe onSignOut={onSignOut} />
+      <AllMe
+        key={servicesKey(all.lead.services)}
+        owner={!!rooms.sources.get(all.lead.device)?.owner}
+        onSignOut={onSignOut}
+      />
     </aside>
   );
 }
 
 /** The person at the bottom, naming the lead Whombat on Profile and offering explicit Settings per Whombat. */
-function AllMe({ onSignOut }: { onSignOut: () => void }) {
+function AllMe({ owner, onSignOut }: { owner: boolean; onSignOut: () => void }) {
   const all = useAllWhombats();
   const { tag: uiLocale } = useWebI18n();
   const w = unifiedWords(uiLocale).switcher;
-  const { data } = useBootstrap({ params: { burrow: all.lead.burrow } });
+  const data = useShellBootstrap(all.lead, owner);
   const me = data?.me;
   if (!me) return null;
   const multi = all.boxes.length > 1;
@@ -750,6 +798,7 @@ function AllMe({ onSignOut }: { onSignOut: () => void }) {
     <div {...{ [BOX_ATTR]: all.lead.device }} className={unifiedStyles.allMe}>
       <Me
         model={{
+          member: !owner,
           burrowSlug: all.lead.burrow,
           me: {
             id: me.id,

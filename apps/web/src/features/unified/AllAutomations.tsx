@@ -21,7 +21,7 @@ import styles from '../automations/Automations.module.css';
 import { listedSchedules } from '../automations/automationModel';
 import { useAutomationNames, useAutomations } from '../automations/hooks';
 import { useBurrowViewer } from '../runs/useBurrowViewer';
-import { isReady, type ReadyBox, useAllWhombats } from './allContext';
+import { type ReadyBox, useAllWhombats, useOwnerBoxes } from './allContext';
 import { rowWhombat } from './rowWhombat';
 import unifiedStyles from './unified.module.css';
 import { type BoxReadListener, useBoxReads } from './useBoxReads';
@@ -157,7 +157,7 @@ export function AllAutomationsScreen() {
   const { tag: uiLocale } = useWebI18n();
   const w = unifiedWords(uiLocale).switcher;
   const [now] = useState(() => new Date());
-  const ready = useMemo(() => all.boxes.filter(isReady), [all.boxes]);
+  const { ready, offline } = useOwnerBoxes();
   const { reads, onRead } = useBoxReads<BoxAutomationsRead>(ready);
   const mergedRows = useMemo(() => {
     const list: { box: ReadyBox; row: AutomationListRow }[] = [];
@@ -189,7 +189,7 @@ export function AllAutomationsScreen() {
   const unreachable = ready
     .filter((b) => reads.get(b.device)?.failed)
     .map((b) => b.name)
-    .concat(all.boxes.filter((b) => !isReady(b) && b.status !== 'connecting').map((b) => b.name));
+    .concat(offline.map((b) => b.name));
   const note = w.unreachable(unreachable);
   const loading =
     ready.length > 0 &&
