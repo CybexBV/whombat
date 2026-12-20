@@ -153,7 +153,8 @@ export function openEtsProject(bytes: Uint8Array) {
   const projects = new Set<string>();
   for (const { path } of entries) {
     if (!/^P-/i.test(path)) continue;
-    const match = /^(P-[0-9A-Fa-f]{4})\//.exec(path);
+    // ETS puts these files beside the folder. Check their project ID but never read them or infer trust.
+    const match = /^(P-[0-9A-Fa-f]{4})(?:\/|\.(?:signature|certificate)$)/.exec(path);
     if (!match?.[1]) rejectEts('unsupported');
     projects.add(match[1]);
     if (/^P-[^/]+\/\d+\.xml$/i.test(path) && !path.endsWith('/0.xml')) rejectEts('unsupported');
@@ -161,7 +162,8 @@ export function openEtsProject(bytes: Uint8Array) {
   if (!projects.size) rejectEts('not_project');
   if (projects.size !== 1) rejectEts('unsupported');
   const id = [...projects][0] as string;
-  const info = entries.find((e) => e.path === `${id}/project.xml`);
+  // ETS4 capitalizes Project.xml. The directory check rejects archives containing both spellings.
+  const info = entries.find((e) => e.path === `${id}/project.xml` || e.path === `${id}/Project.xml`);
   const data = entries.find((e) => e.path === `${id}/0.xml`);
   if (!info || !data) rejectEts('unsupported');
   return {

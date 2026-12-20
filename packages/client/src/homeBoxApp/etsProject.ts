@@ -30,7 +30,7 @@ const MAX_GROUPS = 4096;
 const INSTALLATION = 'KNX/Project/Installations/Installation';
 const GROUP =
   /^KNX\/Project\/Installations\/Installation\/GroupAddresses\/GroupRanges(?:\/GroupRange)+\/GroupAddress$/;
-const NAMESPACE = /^http:\/\/knx\.org\/xml\/project\/(?:14|20|21|22|23)$/;
+const NAMESPACE = /^http:\/\/knx\.org\/xml\/project\/(?:11|14|20|21|22|23)$/;
 
 function displayName(raw: string | undefined): string | null {
   if (!raw || raw.length > 256) return null;

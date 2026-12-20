@@ -86,6 +86,41 @@ function compressed(xml: string, descriptor = false) {
 }
 
 describe('local ETS review', () => {
+  it.each([
+    ['20', []],
+    ['22', [file('P-00AB.certificate', 'private-certificate')]],
+  ] as const)('reads schema %s with signature files beside the project folder', (version, extras) => {
+    const schema = (xml: string) => xml.replace('project/21', `project/${version}`);
+    const bytes = archive(
+      schema(installation()),
+      schema(PROJECT),
+      file('P-00AB.signature', 'private-signature'),
+      ...extras,
+    );
+    expect(parseEtsProject(bytes)).toMatchObject({
+      ok: true,
+      reviewRequired: true,
+      candidates: [{ address: '1/1/4', dpt: '1.001' }],
+    });
+  });
+
+  it('recognizes the ETS4 Project.xml layout without inferring a type from a linked object', () => {
+    const ets4 = (xml: string) => xml.replace('project/21', 'project/11').replace('ETS6', 'ETS4');
+    const xml = installation(GROUP.replace(' DatapointType="DPST-1-1"', '')).replace(
+      '<Topology/>',
+      '<Topology><ComObjectInstanceRef DatapointType="DPST-1-1">' +
+        '<Connectors><Send GroupAddressRefId="P-00AB-0_GA-1"/></Connectors></ComObjectInstanceRef></Topology>',
+    );
+    const bytes = join(
+      zipStored([
+        file('P-00AB.signature', 'private-signature'),
+        file('P-00AB/Project.xml', ets4(PROJECT)),
+        file(DATA, ets4(xml)),
+      ]),
+    );
+    expect(parseEtsProject(bytes)).toEqual({ ok: false, problem: 'no_candidates' });
+  });
+
   it('accepts a legacy namespace with the standard schema declarations and a single group range', () => {
     const legacy = (xml: string) =>
       xml
@@ -217,6 +252,14 @@ describe('reject the whole project on ambiguity or damage', () => {
     expect(parseEtsProject(bytes)).toEqual({ ok: false, problem: 'protected' });
   });
 
+  it('checks for encryption even on a signature that it will never read', () => {
+    const bytes = join(
+      zipStored([file('P-00AB.signature', 'private'), file(INFO, PROJECT), file(DATA, installation())]),
+    );
+    view(bytes).setUint16(6, 1, true);
+    expect(parseEtsProject(bytes)).toEqual({ ok: false, problem: 'protected' });
+  });
+
   it.each([
     ['central', 8, 1],
     ['local', 6, 1],
@@ -235,6 +278,9 @@ describe('reject the whole project on ambiguity or damage', () => {
     ['a missing project description', join(zipStored([file(DATA, installation())]))],
     ['multiple installations', archive(installation(), PROJECT, file('P-00AB/1.xml', installation()))],
     ['another project', archive(installation(), PROJECT, file('P-00AC/0.xml', installation()))],
+    ['another project’s signature', archive(installation(), PROJECT, file('P-00AC.signature', 'private'))],
+    ['an unknown project file', archive(installation(), PROJECT, file('P-00AB.signature.bak', 'private'))],
+    ['two project descriptions', archive(installation(), PROJECT, file('P-00AB/Project.xml', PROJECT))],
     ['an ambiguous path', archive(installation(), PROJECT, file('P-00AB/./0.xml', installation()))],
     ['a repeated path', archive(installation(), PROJECT, file(DATA, installation()))],
     ['a case alias', archive(installation(), PROJECT, file('p-00ab/0.xml', installation()))],
