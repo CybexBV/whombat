@@ -138,6 +138,18 @@ function guides(lang: 'en' | 'nl', theme: Theme, width: number) {
         window.dispatchEvent(new Event('focus'));
       });
       await expect(button(guide, w.finish)).toBeEnabled();
+      // A phone browser hides the tab while the person checks which lamp is which in the Hue app.
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+        Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await page.evaluate(() => {
+        Reflect.deleteProperty(document, 'hidden');
+        Reflect.deleteProperty(document, 'visibilityState');
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await expect(button(guide, w.finish)).toBeEnabled();
       await shot(info, 'hue-placements', button(guide, w.finish));
       await button(guide, w.finish).click();
       await expect(heading(guide, w.done)).toBeVisible();

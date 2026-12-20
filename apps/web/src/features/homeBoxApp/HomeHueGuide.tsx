@@ -10,7 +10,7 @@ import {
 } from '@whombat/client/home-box-app';
 import { type HueGuide, useHueButtonSeconds, useHueGuide } from '@whombat/client/home-box-app/react';
 import { ArrowLeft, CircleAlert, CircleCheck, Info, RefreshCw } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Input } from '../../components/Input';
 import { useWebI18n } from '../../i18n/provider';
@@ -34,12 +34,30 @@ interface GuideProps {
   w: HueGuideWords;
 }
 
+/** Hiding the tab stops pairing until an explicit Resume. Only the connected review can stay
+ * open while someone checks lamp names in another app. Leaving the page always clears it. */
+export function useHuePageExit(close: (() => void) | null, reviewing = false) {
+  useLayoutEffect(() => {
+    if (!close) return;
+    const visibility = () => {
+      if (document.hidden && !reviewing) close();
+    };
+    window.addEventListener('pagehide', close);
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      window.removeEventListener('pagehide', close);
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, [close, reviewing]);
+}
+
 /** The directory keeps the selected family until we leave. Starting setup can remove a discovery. */
 export function HomeHueGuide({ here, action, family, draft, close }: Props) {
   const { tag } = useWebI18n();
   const w = useMemo(() => hueGuideWords(tag), [tag]);
   const place = action.kind === 'resume' && draft?.intent === 'place' ? draft : null;
   const g = useHueGuide(here, place);
+  useHuePageExit(close, g.phase === 'connected');
   const titleId = useId();
   const heading = useRef<HTMLSpanElement>(null);
   const previous = useRef(g.phase);
@@ -295,13 +313,17 @@ function StepActions({ g, w, close }: GuideProps & Pick<Props, 'close'>) {
 
 function Review({ g, w }: GuideProps) {
   const { review } = g;
+  // The review stays mounted while hidden. Ignore clicks delivered after the tab switch.
+  const whenVisible = (action: () => void) => () => {
+    if (!document.hidden) action();
+  };
   return (
     <Card title={w.review} extra={g.question && <HomeAsk start={g.question} />}>
       {review?.suggested && (
         <Notice
           icon={Info}
           action={
-            <Button disabled={!!g.busy} onClick={() => g.discard()}>
+            <Button disabled={!!g.busy} onClick={whenVisible(g.discard)}>
               {w.discard}
             </Button>
           }
@@ -316,15 +338,15 @@ function Review({ g, w }: GuideProps) {
       ))}
       <div className={cx(s.actions, s.footer)}>
         {g.showReviewRefresh && (
-          <Button icon={RefreshCw} disabled={!!g.busy} onClick={() => void g.recover()}>
+          <Button icon={RefreshCw} disabled={!!g.busy} onClick={whenVisible(g.recover)}>
             {w.refresh}
           </Button>
         )}
-        <Button disabled={!g.canSkip} onClick={() => void g.skip()}>
+        <Button disabled={!g.canSkip} onClick={whenVisible(g.skip)}>
           {w.skip}
         </Button>
         {!!review?.devices.length && (
-          <Button primary disabled={!g.canFinish} onClick={() => void g.finish()}>
+          <Button primary disabled={!g.canFinish} onClick={whenVisible(g.finish)}>
             {w.finish}
           </Button>
         )}

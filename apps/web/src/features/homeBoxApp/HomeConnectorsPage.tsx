@@ -36,7 +36,7 @@ import { useHomeConnectorChatDraft } from './HomeConnectorChatDraft';
 import { ConnectorDetail, ConnectorIndex } from './HomeConnectorDirectory';
 import { HomeConnectorManage } from './HomeConnectorManage';
 import s from './HomeConnectors.module.css';
-import { HomeHueGuide } from './HomeHueGuide';
+import { HomeHueGuide, useHuePageExit } from './HomeHueGuide';
 import { HomeKnxSetup } from './HomeKnxSetup';
 import { useHomeMoveSourcesNote } from './HomeMigrateParts';
 import frame from './HomePeoplePage.module.css';
@@ -223,29 +223,8 @@ function Ready({
 
   const action = choice?.action;
   const inDialog = action?.kind === 'device';
-  // Looking up a bridge address in another window can leave this page visible. Stop checking for
-  // the button when the page hides and leave the pending step available for an explicit Resume.
-  useEffect(() => {
-    if (
-      action?.kind !== 'hue' &&
-      action?.kind !== 'resume' &&
-      !(action?.kind === 'device' && action.maker === 'hue')
-    )
-      return;
-    const leave = () => {
-      setChoice(null);
-      d.refresh();
-    };
-    const visibility = () => {
-      if (document.hidden) leave();
-    };
-    window.addEventListener('pagehide', leave);
-    document.addEventListener('visibilitychange', visibility);
-    return () => {
-      window.removeEventListener('pagehide', leave);
-      document.removeEventListener('visibilitychange', visibility);
-    };
-  }, [action, d]);
+  // Older boxes pair in the device dialog. The guided flow knows when pairing has finished.
+  useHuePageExit(inDialog && action.maker === 'hue' ? close : null);
   const page = choice && !inDialog ? choice.key : advancedOpen ? 'discovery' : (family?.id ?? 'index');
   const checking = !panel && !choice && !advancedOpen && selected === undefined && d.checkingDraft;
   useLayoutEffect(() => {
