@@ -730,26 +730,32 @@ The web can show health over the person’s own sessions, including joins, backu
 The icon and colour editor in Manage and Settings saves a personal choice on this device. The client
 keys it by the pinned peer so a new name or directory entry keeps the same mark. With no override,
 the mark uses the first letter and the Whombat’s own colour. Home keeps its house symbol.
+When names match, the browser adds an address or fingerprint. The phone puts a short, distinct
+part of the fingerprint first so it stays visible even when the name is cut short.
 When there are several boxes, the browser and Android can show the sender’s mark on a notification
-preview. The browser draws a local PNG for the service worker. Android draws the tile from the saved
-icon and colours. A hidden preview or Android’s public lock screen omits the personal mark.
-An iPhone uses the app icon. No icon choice goes to Link.
+preview. Both Manage and the open app can supply the browser’s service worker with a local PNG.
+Android draws the tile from the saved icon and colours. A hidden preview or Android’s public lock
+screen omits the personal mark.
+An iPhone uses the app icon. No icon choice goes to Link. Forget removes that Whombat’s choice.
+Sign-out clears all personal marks. Android also clears the saved sender names and Home codes.
+After a cache wipe, the phone waits for that cleanup before supplying the current registrations again.
 
 All Whombats groups the channels a person can read under their Whombat’s mark and name. The shared
 client builds Favourites from those same channels. The browser keys channel choices by a hash of the
-pinned Whombat, browser key, signed-in viewer and permission generation. Forgetting a Whombat removes
-its choices. Signing out clears them all. A folded group counts unread messages in hidden channels.
+pinned Whombat, browser key, signed-in viewer and permission generation. The phone keeps viewers’
+choices separately in an encrypted file for each pinned Whombat. Forgetting a Whombat removes
+its choices. Signing out clears them all. A folded group counts unread threads in hidden channels.
 The browser keeps the selected channel visible in the group or in Favourites.
-A channel’s Whombat supplies its session and permissions even
-when two boxes have identical channel names. On the web, `/all` keeps the Whombat in `source` alongside
+A channel’s Whombat supplies its session and permissions even when two boxes have identical
+channel names. On the web, `/all` keeps the Whombat in `source` alongside
 the channel and thread IDs. The page checks the current channel list and the thread’s conversation before
 offering a reply. On the phone, Chat puts the groups and Favourites above the combined thread list.
 Opening another Whombat’s channel keeps All Whombats selected. The phone checks the account and
 permissions again before opening it. Back from the channel returns to the list.
 Replies and approvals name their destination. Only verified owner sessions supply private Chat,
 Inbox, Automations and Search. Members and channel admins keep access to their channels.
-Search limits both
-the query and the assistant to the chosen Whombat. If that source disappears, the person picks another.
+Search limits both the query and the assistant to the chosen Whombat. If that source disappears,
+the person picks another.
 A Home filter searches local page links and, in a browser with an open session, room and floor names.
 The Whombat phone app offers links for homes enabled in the Inbox. The apps keep words typed in a
 Home search separate from queries sent to a Whombat. Home entries open Home for any action.
