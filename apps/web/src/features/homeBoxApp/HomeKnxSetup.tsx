@@ -237,7 +237,7 @@ function LightDetails({ k, w, light }: KnxFields & { light: KnxLightDraft | KnxM
           <dd className={s.mono}>{light.feedback ?? '—'}</dd>
         </div>
         <div>
-          <dt>{w.command}</dt>
+          <dt>{w.commandAddress}</dt>
           <dd className={light.command ? s.mono : undefined}>
             {light.command ?? ('control' in light ? '—' : w.noCommand)}
           </dd>

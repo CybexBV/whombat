@@ -301,6 +301,8 @@ it('leaves imported points alone and requires fresh feedback and a second approv
   expect(screen.getByText(knxFeedbackText(reading))).toBeTruthy();
   expect(screen.getByText('2/0/1')).toBeTruthy();
   expect(screen.getByText('2/0/2')).toBeTruthy();
+  expect(screen.getByText(w.commandAddress)).toBeTruthy();
+  expect(screen.queryByText(w.command)).toBeNull();
   expect(screen.queryByText(imported.name)).toBeNull();
   expect(h.mapping('apply')).toHaveLength(0);
   await h.user.click(button(w.confirmEnable));

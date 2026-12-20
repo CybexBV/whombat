@@ -233,7 +233,7 @@ function LightDetails({ k, w, light }: Form & { light: KnxLightDraft | KnxMapped
       <Hint>{knxRoomName(k.rooms, light.room, w)}</Hint>
       <Hint>{[w.dpt, knxDataType(light.dpt, w)].join(' · ')}</Hint>
       <Hint>{[w.feedback, light.feedback ?? '—'].join(' · ')}</Hint>
-      <Hint>{[w.command, light.command ?? w.noCommand].join(' · ')}</Hint>
+      <Hint>{[w.commandAddress, light.command ?? w.noCommand].join(' · ')}</Hint>
     </View>
   );
 }

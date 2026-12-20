@@ -8164,6 +8164,7 @@
   "client:homeKnxSetup.choose": "f3e1455268222ed0",
   "client:homeKnxSetup.chosen": "2c8658d5ef39cf67",
   "client:homeKnxSetup.command": "e642a6d0c4b6282d",
+  "client:homeKnxSetup.commandAddress": "0ee8b71ca61b6094",
   "client:homeKnxSetup.confirmAdd": "4cdff309feb9af1e",
   "client:homeKnxSetup.confirmEnable": "0b39aaf88c68d293",
   "client:homeKnxSetup.control.blocked": "a87d6b4f048b82e3",

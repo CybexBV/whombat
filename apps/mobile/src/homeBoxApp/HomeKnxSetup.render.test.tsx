@@ -308,7 +308,7 @@ it('shows conflicts on the affected rows, then reviews a listen-only light in Du
   await type(row + w.feedback, '2/1/1');
   await press(w.reviewAdd);
   expect(screen.texts()).toContain('Study · Upstairs');
-  expect(screen.texts()).toContain(`${w.command} · ${w.noCommand}`);
+  expect(screen.texts()).toContain(`${w.commandAddress} · ${w.noCommand}`);
   expect(screen.texts()).toContain(w.expiry);
   expect(mapping('apply')).toHaveLength(0);
   const old = find(w.confirmAdd(1))?.props.onPress;
@@ -336,7 +336,7 @@ it('requires a separate control review after wall feedback and closes that revie
   await press(w.reviewEnable);
   expect(screen.texts()).toContain(w.enableHint);
   expect(screen.texts()).toContain(`${w.reading} · ${knxFeedbackText({ kind: 'on', on: true })}`);
-  expect(screen.texts()).toContain(`${w.command} · ${pending.command}`);
+  expect(screen.texts()).toContain(`${w.commandAddress} · ${pending.command}`);
   expect(screen.texts()).toContain(`${w.feedback} · ${pending.feedback}`);
   expect(mapping('apply')).toHaveLength(0);
   await press(w.cancel);
