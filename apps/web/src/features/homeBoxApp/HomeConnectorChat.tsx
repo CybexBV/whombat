@@ -230,7 +230,8 @@ function Check({
   const choice = equipment.length === 1 ? (equipment[0]?.id ?? null) : picked;
   const canContinue = !equipment.length || equipment.some((item) => item.id === choice);
   const confirm = async () => {
-    if (!active() || submitted.current || !canContinue) return;
+    if (submitted.current || !canContinue) return;
+    if (!active()) return fail('unavailable');
     submitted.current = true;
     setBusy(true);
     try {

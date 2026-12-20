@@ -67,7 +67,7 @@ describe('the shared connector form and card', () => {
     hook.unmount();
   });
 
-  it('shows only manual navigation without the live session or after the review expires', () => {
+  it.each([0, 10])('expires the review even when the timer fires %i ms early', (early) => {
     vi.useFakeTimers();
     const office = whombat({ device: 'dev_office', peer: OFFICE });
     const root = Message.parse({
@@ -109,7 +109,12 @@ describe('the shared connector form and card', () => {
     expect(hook.result.current?.offer).toBeNull();
     hook.rerender({ connected: true });
     expect(hook.result.current?.offer?.intent).toBe('start');
+    vi.setSystemTime(Date.now() - early);
     act(() => vi.advanceTimersByTime(HOME_REVIEW_MS));
+    if (early) {
+      expect(hook.result.current?.offer?.intent).toBe('start');
+      act(() => vi.advanceTimersByTime(early));
+    }
     expect(hook.result.current?.offer).toBeNull();
     expect(office.calls).toEqual([]);
     hook.unmount();

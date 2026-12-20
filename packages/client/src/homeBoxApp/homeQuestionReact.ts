@@ -65,7 +65,14 @@ export function useHomeConnectorCard(thread: HomeThread, session?: ApplianceSess
   const [, refresh] = useState(0);
   useEffect(() => {
     if (!until) return;
-    const timer = setTimeout(() => refresh((n) => n + 1), Math.max(0, until - Date.now()));
+    let timer: ReturnType<typeof setTimeout>;
+    function expire(deadline: number) {
+      // The timer can wake before the wall clock reaches the card's deadline.
+      const left = deadline - Date.now();
+      if (left > 0) timer = setTimeout(() => expire(deadline), left);
+      else refresh((n) => n + 1);
+    }
+    expire(until);
     return () => clearTimeout(timer);
   }, [until]);
   if (!proposal) return null;

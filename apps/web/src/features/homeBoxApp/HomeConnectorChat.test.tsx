@@ -246,6 +246,18 @@ it.each(['off', 'another Whombat'])(
   },
 );
 
+it('falls back to manual navigation if confirm beats a delayed expiry timer', async () => {
+  const h = await setup();
+  const dialog = await h.open(await h.ordinary());
+  const confirm = await dialog.findByRole('button', { name: c.confirm });
+  const before = h.history.location.href;
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + HOME_REVIEW_MS);
+  await h.user.click(confirm);
+  expect(h.history.location.href).toBe(before);
+  expect(dialog.queryByRole('button', { name: c.confirm })).toBeNull();
+  expect(dialog.getByRole('button', { name: c.open })).toBeTruthy();
+});
+
 it('opens an expired card manually without checking a Home session or passing any fields', async () => {
   const h = await setup();
   const thread = await h.ordinary();
