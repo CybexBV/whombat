@@ -8,7 +8,7 @@
  *
  * The rights narrow what Home lets the person share and accept, they never widen it:
  * - `read`: questions may carry what Home reads (a device's readings, energy).
- * - `suggest`: the assistant may draft an automation, which Home saves switched off after the person confirms.
+ * - `suggest`: the assistant may draft an automation or prefill connector setup for review in Home.
  * - `control`: the assistant may suggest a setting, which Home sets after the person confirms.
  * Each needs the one before it. Nothing set up keeps today's manual Ask; a damaged record reads as switched off.
  *
@@ -57,8 +57,8 @@ export function withHomeAgentRight(
   return homeAgentRights(next);
 }
 
-/** A suggestion Home may apply after the person confirms it: a setting, or an automation saved switched off. */
-export type HomeAgentApply = 'control' | 'rule' | 'routine';
+/** A confirmed setting, automation saved switched off, or prefill for Home's own connector review. */
+export type HomeAgentApply = 'control' | 'rule' | 'routine' | 'connectorSetup';
 
 /**
  * The right a question about `topic` needs. A topic this build doesn't know needs the most, so a newer topic is never
@@ -68,9 +68,11 @@ export function homeTopicRight(topic: HomeTopic | (string & {})): HomeAgentRight
   switch (topic) {
     case 'device':
     case 'energy':
+    case 'connector':
       return 'read';
     case 'rule':
     case 'routine':
+    case 'connectorSetup':
       return 'suggest';
     default:
       return 'control';
@@ -84,7 +86,7 @@ export function homeAgentAllows(rights: HomeAgentRights, topic: HomeTopic | (str
 /** Whether Home may apply a suggestion of `kind` once the person confirms it; one this build doesn't know, never. */
 export function homeAgentMayApply(rights: HomeAgentRights, kind: HomeAgentApply | (string & {})): boolean {
   const r = homeAgentRights(rights);
-  if (kind === 'rule' || kind === 'routine') return r.suggest;
+  if (kind === 'rule' || kind === 'routine' || kind === 'connectorSetup') return r.suggest;
   return kind === 'control' && r.control;
 }
 

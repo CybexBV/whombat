@@ -57,6 +57,7 @@ import {
   AHEAD_TOOL_NAMES,
   FINANCE_ACCOUNTANT_READ_TOOL_NAMES,
   FINANCE_READ_TOOL_NAMES,
+  homeConnectorCanOffer,
   THREAD_TITLE_TOOL_NAMES,
   UPDATE_NOTE_TOOL_NAMES,
 } from '@whombat/core/domain';
@@ -447,7 +448,13 @@ function financePrivateTools(options: HermesPolicyOptions): NonNullable<HermesPo
 export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions = {}): HermesPolicy {
   const card = ctx.thread?.root.card;
   if (ctx.conversation.kind === 'dm' && card?.kind === 'pill' && card.homeQuestion) {
-    const propose = !options.replyOnly && (card.homeQuestion === 'control' || card.homeQuestion === 'rule');
+    const propose =
+      !options.replyOnly &&
+      (card.homeQuestion === 'control' ||
+        card.homeQuestion === 'rule' ||
+        (card.homeQuestion === 'device' &&
+          card.homeConnectorRequest &&
+          homeConnectorCanOffer(card.homeConnectorRequest)));
     return {
       default: 'block',
       review: false,

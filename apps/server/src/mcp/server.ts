@@ -24,6 +24,8 @@ import {
   type ErrorCode,
   FEEDBACK_ONLY_TOOL_NAMES,
   FINANCE_TURN_META,
+  homeConnectorCanOffer,
+  homeConnectorFits,
   MCP_PATH,
   MCP_POSTING_TOOLS,
   MCP_SERVER_NAME,
@@ -52,6 +54,7 @@ import { seesActiveConnection } from '../connections/context';
 import { personalAccess, usableServices } from '../connectors/access';
 import { connectionsForAgent } from '../connectors/lookup';
 import { dispatches, messages, repos, runs } from '../db/schema/index';
+import { personalDmId } from '../domain/personal-dm';
 import { ACCOUNTANT_READ_TOOL_REFUSED, NOT_AN_ACCOUNTANT_READ } from '../finance/accountant/ai/commands';
 import { isAccountantReadTurn } from '../finance/accountant/ai/turn';
 import { FINANCE_READ_TOOL_REFUSED, NOT_A_FINANCE_READ } from '../finance/ai-reading/commands';
@@ -101,6 +104,7 @@ import {
   servesToolLazily,
   type TurnShape,
   toolEntry,
+  withHomeConnectorIntent,
 } from './served';
 import { isToolName, onBehalfOf, outsideToolText, TOOL_HANDLERS, type ToolContext } from './tools';
 
@@ -243,6 +247,10 @@ function turnFacts(
       }),
   );
   const agent = once(() => loadPrincipalRow(db, agentId));
+  const person = once(async () => {
+    const row = await dispatch();
+    return row && row.agentId === agentId ? dispatchPerson(db, row) : null;
+  });
   // The person's account; none in an outsiders' turn (one-person.md OP-S51).
   const account = once(async () => (await dispatch())?.onBehalfOfAccountId ?? null);
   const turn = once(async () => {
@@ -332,18 +340,67 @@ function turnFacts(
       return (await unlandedFixOf(db, row)) !== null;
     }),
   };
-  // The thread carries the restriction even when Try again or More detail changes the trigger.
-  const home = once(async () => {
+  const threadRoot = once(async () => {
     const row = await dispatch();
     if (!row?.threadRootId || row.agentId !== agentId) return null;
     const [root] = await db
-      .select({ card: messages.card })
+      .select({
+        card: messages.card,
+        author: messages.authorId,
+        deleted: messages.deletedAt,
+        edited: messages.editedAt,
+        settled: messages.settledAt,
+        parent: messages.threadRootId,
+        provenance: messages.provenance,
+        outside: messages.outsidersRun,
+        finance: messages.finance,
+      })
       .from(messages)
       .where(and(eq(messages.id, row.threadRootId), eq(messages.conversationId, row.conversationId)));
+    return root;
+  });
+  // An ordinary Chat can offer navigation only, and only in the owner's own private thread.
+  const connectorChat = once(async () => {
+    const row = await dispatch();
+    const root = await threadRoot();
+    if (
+      !row ||
+      !root ||
+      row.capped ||
+      row.finance ||
+      !['dm', 'retry', 'expand'].includes(row.trigger) ||
+      root.parent ||
+      root.deleted ||
+      root.edited ||
+      root.settled ||
+      root.provenance ||
+      root.outside ||
+      root.finance ||
+      (root.card && !(root.card.kind === 'pill' && root.card.homeConnectorRequest))
+    )
+      return false;
+    const owner = await person();
+    return (
+      !!owner &&
+      owner.id === root.author &&
+      (!row.askedById || row.askedById === owner.id) &&
+      (await personalDmId(db, agentId, owner.id)) === row.conversationId
+    );
+  });
+  // The thread carries the restriction even when Try again or More detail changes the trigger.
+  const home = once(async () => {
+    const row = await dispatch();
+    const root = await threadRoot();
     const topic = root?.card?.kind === 'pill' ? root.card.homeQuestion : null;
-    if (!topic) return null;
+    if (!row || !topic) return null;
     // An unexpected turn in this thread gets neither a proposal nor ordinary tools.
     if (outsidersTurn(row) || !['dm', 'retry', 'expand'].includes(row.trigger)) return 'restricted' as const;
+    if (root?.card?.kind === 'pill' && root.card.homeConnectorRequest)
+      return topic === 'device' &&
+        homeConnectorCanOffer(root.card.homeConnectorRequest) &&
+        (await connectorChat())
+        ? root.card.homeConnectorRequest
+        : ('restricted' as const);
     return topic;
   });
   const assessment = once(async () => {
@@ -355,7 +412,7 @@ function turnFacts(
   const vault = once(async () => {
     const row = await dispatch();
     if (!row || row.agentId !== agentId || row.capped || vaultless(row) || outsidersTurn(row)) return [];
-    return (await agent())?.kind === 'agent' && (await dispatchPerson(db, row))
+    return (await agent())?.kind === 'agent' && (await person())
       ? servedVaultTools(VAULT_SELF_SERVE_TOOL_NAMES)
       : [];
   });
@@ -372,6 +429,7 @@ function turnFacts(
     turn,
     tracker,
     home,
+    connectorChat,
     financeTurn,
     /** Whether the turn is a Finance turn now, after the call: a read that showed the books marked its row too. */
     async financeTurnAfter(): Promise<boolean> {
@@ -383,17 +441,22 @@ function turnFacts(
     /** The served list (`tools/list`). */
     async list(): Promise<Tool[]> {
       const topic = await home();
-      if (topic) return topic === 'rule' || topic === 'control' ? [homeProposalTool(topic)] : [];
+      if (topic)
+        return topic === 'rule' || topic === 'control' || typeof topic === 'object'
+          ? [homeProposalTool(topic)]
+          : [];
       const assessing = await assessment();
       if (assessing) return assessing.map((name) => toolEntry(name));
       // The pure selection (`servedTools`, mcp/served.ts; turn-efficiency.md TE-05), then the Vault's.
       const [selection, vaultTools] = await Promise.all([loadSelection(load), vault()]);
-      return [...servedTools(selection), ...vaultTools];
+      const tools = servedTools(selection);
+      return [...((await connectorChat()) ? tools.map(withHomeConnectorIntent) : tools), ...vaultTools];
     },
     /** Whether the served list has `name`, reading only what the rules need for it. */
     async serves(name: McpToolName): Promise<boolean> {
       const topic = await home();
-      if (topic) return (topic === 'rule' || topic === 'control') && name === 'post_card';
+      if (topic)
+        return (topic === 'rule' || topic === 'control' || typeof topic === 'object') && name === 'post_card';
       const assessing = await assessment();
       if (assessing) return assessing.includes(name);
       if ((VAULT_SELF_SERVE_TOOL_NAMES as readonly string[]).includes(name))
@@ -734,11 +797,16 @@ async function runToolCall(
     const post = MCP_TOOLS.post_card.input.parse(parsed.data);
     const proposal = post.homeProposal;
     const routine = post.homeRoutine;
-    if (topic || proposal || routine) {
+    const connector = post.homeConnector;
+    if (topic || proposal || routine || connector) {
+      const matches = connector
+        ? (topic === null || typeof topic === 'object') &&
+          (await facts.connectorChat()) &&
+          homeConnectorFits(topic, connector)
+        : !!topic && (routine ? topic === 'rule' : topic === proposal?.kind);
       if (
-        !topic ||
-        (proposal && routine) ||
-        (routine ? topic !== 'rule' : topic !== proposal?.kind) ||
+        !matches ||
+        [proposal, routine, connector].filter(Boolean).length !== 1 ||
         post.conversationId !== dispatch.conversationId ||
         post.threadRootId !== dispatch.threadRootId ||
         post.suggestions !== undefined ||
