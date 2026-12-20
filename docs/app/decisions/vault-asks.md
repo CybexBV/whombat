@@ -40,7 +40,7 @@ contracts CT-1660…CT-1669 (3.14.0); the card it extends is `connect-in-chat.md
 | ID | Decision | Why |
 |---|---|---|
 | AP-6670 | **Add to Vault offers core's `VAULT_NEW_TEMPLATES` only, in the app's order**: the web's Advanced kinds are `login`, `token`, `basic`, `ssh` filtered by core's list (and anything core adds after them); the phone's are core's without `ssh`, and its form starts with core's first (`FIRST_PHONE_TEMPLATE`, Sign-in key), no longer an `mcp` form. Neither app has a Connection form any more. | One place decides what a new entry can be. |
-| AP-6671 | **An `mcp` entry that couldn't move shows “Move it to Connections”** at the top of its page (`VaultEntry.moveToConnections`), the warn note on the web, a section on the phone, with Open Custom MCP server: Connections' Custom MCP server connect page with the entry's address filled in (`?tab=connections&connection=custom_mcp&url=…`; the phone through `connectionsScreenUrl`). The entry keeps working until the person removes it. | VLT-30; the person moves it by connecting it there, then removes it here. |
+| AP-6671 | **Superseded in part by connect-by-talking.md CBT-11.** **An `mcp` entry that couldn't move shows “Move it to Connections”** at the top of its page (`VaultEntry.moveToConnections`), the warn note on the web, a section on the phone, with Open Custom MCP server: Connections' Custom MCP server connect page with the entry's address filled in (`?tab=connections&connection=custom_mcp&url=…`; the phone through `connectionsScreenUrl`). The entry keeps working until the person removes it. | VLT-30; the person moves it by connecting it there, then removes it here. |
 
 ## The desk (VLT-41)
 

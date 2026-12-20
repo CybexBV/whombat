@@ -2,6 +2,7 @@ import { createLink, useRouterState } from '@tanstack/react-router';
 import {
   addressReasonOf,
   addressReasonText,
+  askToConnect,
   asServerNote,
   foundServerSearch,
 } from '@whombat/client/connections';
@@ -22,6 +23,7 @@ import { GitHubNotice } from '../github/GitHubNotice';
 import styles from '../settings/SettingsScreen.module.css';
 import { SplitNudgeBanner } from '../unified/PurposePicker';
 import { AppOAuthSetup } from './AppOAuthSetup';
+import { AskConnection } from './AskConnection';
 import { CatalogHeader } from './CatalogHeader';
 import c from './Connectors.module.css';
 import { CONNECTION_CONNECT_ERROR_TEXT } from './catalog';
@@ -148,6 +150,10 @@ export function ConnectPage({
                 </div>
               ) : null}
             </>
+          ) : askToConnect(entry, url, returnTo, list.data?.connections) ? (
+            <div className={c.block}>
+              <AskConnection burrow={burrow} />
+            </div>
           ) : appMissing ? (
             <p className={styles.empty}>{`Set up the ${entry.name} app above first, then connect.`}</p>
           ) : (

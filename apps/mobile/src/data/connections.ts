@@ -21,6 +21,7 @@ import { withBurrow } from '@whombat/client';
 import {
   addressReasonNote,
   addressReasonOf,
+  connectionPickerWords,
   sameNameKeys,
   settingsConnectionGroups,
   settingsConnectionsText,
@@ -475,27 +476,12 @@ export function addConnectionText(locale?: string) {
   const { t } = mobileTranslator(locale);
   return {
     title: connectionsText(locale).add,
-    all: t('connections.addConnectionText.all'),
+    all: connectionPickerWords(locale).all,
     connected: t('connections.addConnectionText.connected'),
     setUp: t('connections.addConnectionText.setUp'),
     beta: t('connections.addConnectionText.beta'),
-    footer: t('connections.addConnectionText.footer'),
-    connect: t('connections.addConnectionText.connect'),
-    mcp: t('connections.addConnectionText.mcp'),
-    or: t('connections.addConnectionText.or'),
-    api: t('connections.addConnectionText.api'),
     loading: t('connections.addConnectionText.loading'),
   } as const;
-}
-
-/** “Search 31 services”: the field's placeholder and label, with how many entries are offered here. */
-export function addSearchPlaceholder(count: number, locale?: string): string {
-  return mobileTranslator(locale).tp('data.connections.search', count);
-}
-
-/** “No connection matches “mail”.” */
-export function addNoMatch(query: string, locale?: string): string {
-  return mobileTranslator(locale).t('data.connections.noMatch', { query: query.trim() });
 }
 
 export interface AvailableRow {
@@ -552,8 +538,7 @@ export interface AddConnectionOptions {
  * says how to set it up). An entry you already have a connection of — a CONNECTED row with its id, their Google,
  * Microsoft 365 or Email (IMAP) account included — stays too, tagged Connected (a second account, or a second server,
  * is connected the same way). Fusebox and the AI gateway only where the runtime has `ai.gateway` (`gateway`, AP-1123);
- * Email (IMAP) only where `connectors.status` says it is available (`imap`). The Custom entries are in the list too,
- * for the count and search; `addConnectionGroups` lists them only when searching, the footer offers them otherwise.
+ * Email (IMAP) only where `connectors.status` says it is available (`imap`). Custom entries enable Ask but never appear as rows in the picker.
  */
 export function addConnectionRows(
   statuses: readonly CatalogEntryStatus[] | null | undefined,
@@ -632,7 +617,7 @@ export interface AddChip {
   label: string;
 }
 
-/** The chips (AP-1174): All, then each category with an entry here in the catalog's order, Custom left out (the footer). */
+/** The chips (AP-1174): All, then each category with an entry here in the catalog's order, Custom left out. */
 export function addConnectionChips(rows: readonly AvailableRow[], locale?: string): AddChip[] {
   const labels = catalogCategoryLabels(locale);
   return [
@@ -646,7 +631,7 @@ export function addConnectionChips(rows: readonly AvailableRow[], locale?: strin
 
 /**
  * The list (AP-1174): the rows grouped by category in the catalog's order, only the chosen chip's, those matching the
- * search, empty groups left out. The Custom group only while searching under All: otherwise the footer offers it.
+ * search, empty groups left out. Custom setup always starts in Chat.
  */
 export function addConnectionGroups(
   rows: readonly AvailableRow[],
@@ -655,27 +640,16 @@ export function addConnectionGroups(
   locale?: string,
 ): AvailableGroup[] {
   const labels = catalogCategoryLabels(locale);
-  const searching = query.trim() !== '';
   const shown = rows.filter(
     (r) =>
-      (category === 'all' ? r.category !== 'custom' || searching : r.category === category) &&
+      r.category !== 'custom' &&
+      (category === 'all' || r.category === category) &&
       matchesConnectionSearch(r, query, locale),
   );
   return CATALOG_CATEGORIES.flatMap((c) => {
     const list = shown.filter((r) => r.category === c);
     return list.length ? [{ category: c, title: labels[c].toUpperCase(), rows: list }] : [];
   });
-}
-
-/** The footer's links (AP-1175): Custom MCP and Custom API, each only when offered here. */
-export function addConnectionFooter(rows: readonly AvailableRow[]): {
-  mcp: AvailableRow | null;
-  api: AvailableRow | null;
-} {
-  return {
-    mcp: rows.find((r) => r.id === 'custom_mcp') ?? null,
-    api: rows.find((r) => r.id === 'custom_api') ?? null,
-  };
 }
 
 /* One connection --------------------------------------------------------------------------------- */

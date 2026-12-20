@@ -21,6 +21,7 @@ import {
   accessChoices,
   addressReasonOf,
   asksAccess,
+  askToConnect,
   asServerNote,
   authNameOf,
   type ConnectDraft,
@@ -111,6 +112,7 @@ import { Button, ErrorState, SkeletonRows } from '../ui/primitives';
 import { RadioCards } from '../ui/radioCards';
 import { StatusPill } from '../ui/StatusPill';
 import { AppSetup } from './connect/AppSetup';
+import { AskConnection } from './connect/AskConnection';
 import {
   Busy,
   backUnder,
@@ -232,6 +234,11 @@ export function ConnectScreen({ route, navigation }: Props) {
                 onPress={() => navigation.navigate('AddServer', { back: entry.name })}
               />
             ) : null}
+          </Panel>
+        ) : askToConnect(entry, url, returnTo, list.data?.connections) ? (
+          <Panel footer={null}>
+            <Header entry={entry} />
+            <AskConnection back={entry.name} />
           </Panel>
         ) : (
           <ConnectForm

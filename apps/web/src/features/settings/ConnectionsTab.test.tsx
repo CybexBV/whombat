@@ -104,7 +104,11 @@ function mockServer(
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
     const json = (data: unknown, code = 200) =>
       new Response(JSON.stringify(data), { status: code, headers: { 'content-type': 'application/json' } });
-    if (path.startsWith('/connectors') || path.startsWith('/me/connections'))
+    if (
+      path.startsWith('/connectors') ||
+      path.startsWith('/me/connections') ||
+      (method === 'POST' && path.endsWith('/chats'))
+    )
       calls.push({ method, path, body });
 
     if (method === 'GET' && path === '/connectors') return json(status);
@@ -562,8 +566,8 @@ describe('Settings → Connections, the overview (AP-673; connections-redesign.m
     expect(screen.getByRole('link', { name: 'View Google' })).toBeTruthy();
   });
 
-  it('opens Add a connection on the Connections page with its way back, Set up first, narrows by search and chip, and keeps the Custom ones for “Not in the list?”', async () => {
-    const { app, user } = await openOverview(baseStatus(), { path: '/connections?connection=add' });
+  it('opens Add a connection on the Connections page with its way back, Set up first, narrows by search and chip, and starts a private chat for an unlisted service', async () => {
+    const { app, user, calls } = await openOverview(baseStatus(), { path: '/connections?connection=add' });
     expect(document.querySelector('[data-connections-page="add"]')).toBeTruthy();
     expect(screen.queryByRole('tablist', { name: 'Settings' })).toBeNull();
     expect(screen.getByRole('link', { name: '← Connections' }).getAttribute('href')).toBe('/connected');
@@ -576,9 +580,8 @@ describe('Settings → Connections, the overview (AP-673; connections-redesign.m
     const search = await screen.findByRole('searchbox', { name: 'Search connections' });
     expect(search.getAttribute('placeholder')).toMatch(/^Search \d+ services$/);
     expect(document.querySelector('[data-provider="custom_mcp"]')).toBeNull();
-    expect(screen.getByText(/^Not in the list\? Connect/)).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'any MCP server' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'any HTTP API' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /any MCP server|any HTTP API/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Ask Neo' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Developer' }));
     const shown = () =>
@@ -591,7 +594,31 @@ describe('Settings → Connections, the overview (AP-673; connections-redesign.m
     await user.clear(search);
     await user.type(search, 'zzz');
     expect(screen.getByText('No connection matches “zzz”.')).toBeTruthy();
-    expect(screen.getByText(/^Not in the list\? Connect/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Ask Neo' }));
+    await waitFor(() => expect(app.location()).toMatch(/^\/chat\?thread=msg_/));
+    const starts = calls.filter((c) => c.path.endsWith('/chats'));
+    expect(starts).toHaveLength(1);
+    expect(starts[0]?.body).toEqual({ text: expect.stringMatching(/connect a device/) });
+    expect(JSON.stringify(starts[0]?.body)).not.toContain('zzz');
+  });
+
+  it('offers Chat on old custom setup links and lets the person retry a failed start', async () => {
+    const server = mockServer(baseStatus());
+    const user = userEvent.setup({ delay: null });
+    let attempts = 0;
+    const services = mockedServices(async (input, init) => {
+      if (init?.method === 'POST' && String(input).endsWith('/chats') && ++attempts === 1)
+        return new Response(null, { status: 503 });
+      return server.fetch(input, init);
+    });
+    const app = renderApp('/connections?connection=custom_api', services);
+    const ask = await screen.findByRole('button', { name: 'Ask Neo' });
+    await user.click(ask);
+    await screen.findByText(/Couldn’t start a chat/);
+    expect(app.location()).toContain('connection=custom_api');
+    await user.click(ask);
+    await waitFor(() => expect(app.location()).toMatch(/^\/chat\?thread=msg_/));
+    expect(attempts).toBe(2);
   });
 
   it('lists GitHub and Website feedback beside Google, each opening its own page in Connections (SS-05)', async () => {

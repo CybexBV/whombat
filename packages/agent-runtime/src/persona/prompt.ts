@@ -28,6 +28,7 @@ import {
   type Message,
   shortNameOf,
   talkingFace,
+  thingHref,
 } from '@whombat/core/domain';
 import { resolveLanguage } from '@whombat/core/i18n';
 import {
@@ -463,7 +464,8 @@ export function connectCardLine(
 ): string {
   if (card.node === 'allow_more')
     return `${person} allowed it on your card (“${card.title}”): connection ${card.answer?.connectionId} has the new permission now. Carry on with what they wanted.`;
-  return `${person} connected it on your card (“${card.title}”): it is in your connections now (${card.answer?.connectionId}), by the handle your instructions list, for connection_tools and connection_call. Carry on with what they wanted it for; if that was only connecting it, say in one short line what you can do with it now. Also give it its logo and a page of its own with connection_look, as the whombat:connection-pages skill says, and mention it in that same reply.`;
+  const page = card.answer?.connectionId ? thingHref('connection', card.answer.connectionId) : null;
+  return `${person} connected it on your card (“${card.title}”): it is in your connections now (${card.answer?.connectionId}), by the handle your instructions list, for connection_tools and connection_call. Carry on with their request. For a Custom API or MCP server, verify a useful read first, then use whombat:connection-pages and connection_look to try and save its logo and dashboard. If a read fails, explain what needs fixing and help retry here. Give one short, verified result and link to its page${page ? ` (${page})` : ''}. Never claim a reading or a saved dashboard without confirmation.`;
 }
 
 /** An automation step's checks (RN-R3): CI runs the whole gate on the pull request. */

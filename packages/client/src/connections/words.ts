@@ -64,3 +64,13 @@ export function connectionWords(
     limitNote: (service) => tr.t('connections.limitNote', { service, agent: a }),
   };
 }
+
+export function connectionPickerWords(locale?: string | null) {
+  const { t, tp } = clientTranslator(locale);
+  return {
+    all: t('connections.all'),
+    show: t('connections.show'),
+    search: (count: number) => tp('connections.search', count),
+    noMatch: (query: string) => t('connections.noMatch', { query: query.trim() }),
+  };
+}

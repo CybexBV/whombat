@@ -14,6 +14,7 @@ export * from './changeWindow';
 export * from './channels';
 export * from './chat';
 export * from './chatRuntime';
+export * from './connectionChat';
 export * from './context';
 export * from './exposure';
 export * from './files';

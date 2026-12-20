@@ -626,8 +626,7 @@
 
 .needsRow:focus-visible,
 .haveRow:focus-visible,
-.pickTile:focus-visible,
-.notListedLink:focus-visible {
+.pickTile:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: -2px;
 }
@@ -855,23 +854,36 @@
   line-height: 1.4;
 }
 
-.notListed {
-  margin: 0;
-  color: var(--mut);
-  font-size: 14px;
-  text-align: center;
+.askConnection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
 }
 
-.notListedLink {
-  border-radius: 3px;
-  color: var(--ink);
-  text-decoration: underline;
-  text-decoration-color: var(--line2);
-  text-underline-offset: 3px;
+.add > .askConnection {
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
 }
 
-.notListedLink:hover {
-  text-decoration-color: var(--ink);
+.askConnection > .main {
+  flex: 1 1 230px;
+}
+
+@media (max-width: 720px) {
+  .askConnection > button {
+    min-height: 44px;
+    flex: 1 0 auto;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+.askConnection > .error {
+  flex-basis: 100%;
 }
 
 /* EMAIL (IMAP) (connections-more-web.md AP-2764…): the servers Whombat found in one line with Change, the server fields

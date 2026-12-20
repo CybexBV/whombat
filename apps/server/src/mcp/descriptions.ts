@@ -12,6 +12,7 @@
  * - `search`: search first, recall before asking again (resourceful-agents.md RA-26).
  * - `plan_create`: one-whombat.md.
  * - `draft_automation`: ask only what changes what runs (automation-chat.md).
+ * - `connection_add`: guide a person who has only a device name or address.
  * - `connection_call`: a reading never decides what is possible (task-feedback.md TF-03).
  * - `device_probe`: what exists first, and the honest answer (one-whombat.md ONE-17, ONE-19).
  */
@@ -37,6 +38,8 @@ export const ADDED_DESCRIPTIONS: Readonly<Partial<Record<McpToolName, string>>> 
   plan_create: 'Keep its steps current with plan_update as you go: the person follows it in the thread.',
   draft_automation:
     'Ask first only what changes what runs and you can’t decide: which repository or connection, how often, whether it may act outside Chat. One short question at a time, with quick replies; pick the rest and name it in thinking. Fixing, merging and replying to customers only when asked.',
+  connection_add:
+    'When the target is missing, ask for a device model, service name, website or API address without secrets. Ask one missing detail at a time. Never ask for a key in chat. Prefer existing integrations, then device_probe and propose_device_skill for supported local devices. Help retry here on failure.',
   connection_call:
     'What a tool read earlier never decides what you can do: try the action, it asks or refuses in plain words. When a person says a setting is on, check again.',
   device_probe:

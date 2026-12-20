@@ -27,6 +27,13 @@ services, the dispatch queue).
 | CBT-09 | **Backward-compatible with older apps**: `GuideConnectAsk`, `GuideConnectOAuth`, `GuideAnswer.connectionId` and the tool's input are additive; older apps drop `connectOAuth` and follow the action's Settings link, while newer apps start OAuth directly from the card. | Older apps still work without needing a coordinated release. |
 | CBT-10 | **OAuth connect and step-up cards start OAuth directly, return to the thread, lock the card and wake the assistant**: `GuideConnectOAuth` carries the server-chosen sign-in parameters and the card's thread return path (`/<burrow>/chat?thread=<root>&guide=<cardId>`), `StartConnectionOAuthBody` preserves `access`, `finishConnectionOAuth` locks the card (`Connected · <name>` or `Allowed · <name>`) and wakes the assistant (or posts a short retry note on failure while keeping the card open), and connecting via Settings also locks matching open connect cards and returns to the thread when `returnTo` is present. Locked `add_connection` cards hide their action links. | Authenticating from chat keeps the person in their thread, never leaves a stale card waiting, and lets the assistant continue automatically without a nudge. |
 
+## Starting from Add a connection
+
+| # | Decision | Why |
+|---|---|---|
+| CBT-11 | **Ask the assistant is the way to add something unlisted.** Web and phone show one button with the assistant’s name above the catalog, including when a search has no matches. Search and its count cover listed services only. The network tab stays dedicated to finds. Old setup links and a Vault server that couldn’t move offer the same chat. A card’s sign-in link and signing in again to an existing connection still work. | People know the device or service they want. They need no knowledge of protocols. |
+| CBT-12 | **One tap starts a private thread.** Send a short request in the person’s language. Keep search text, Vault addresses and link parameters out of messages. Ask for the device, service or address, then one missing detail at a time. Use existing integrations first, then the documented API, MCP or tested local device route. Confirm on the card. Verify a useful read and link to the page, or help with the next step in the same thread. | An address can contain a key. The person chooses what to share and what to connect. |
+
 ## Not now
 
 - Catalog services' token sign-in on the card: their form already explains where the token comes from.
@@ -37,4 +44,4 @@ services, the dispatch queue).
 
 | # | Decision |
 |---|---|
-| CBT-01…CBT-10 | **Any MCP server or API is connected by talking**: the assistant sets it up as a Custom entry from its documentation, Whombat checks it and asks an MCP server how it signs in, token/open cards connect on the card, OAuth connect and step-up cards start OAuth directly and return to the thread, locking the card and waking the assistant with the new connection. (`connect-by-talking.md`) |
+| CBT-01…CBT-12 | **Any MCP server or API is connected by talking**: the assistant sets it up as a Custom entry from its documentation, Whombat checks it and asks an MCP server how it signs in, token/open cards connect on the card, OAuth connect and step-up cards start OAuth directly and return to the thread, locking the card and waking the assistant with the new connection. (`connect-by-talking.md`) |
