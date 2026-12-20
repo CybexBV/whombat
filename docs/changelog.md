@@ -5,7 +5,6 @@ them once they have been tried on Beta.
 
 ## 19 December 2026
 
-- [Whombat and Home] Whombat uses about half as much memory and starts faster.
 - [Whombat and Home] Choose which Whombat helps with your home, review what you share and check its suggestions
   before making a change.
 - [Home] On a compatible Home machine you can set up a Whombat assistant without reinstalling Home.
