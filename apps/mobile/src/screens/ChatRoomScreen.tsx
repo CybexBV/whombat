@@ -35,10 +35,21 @@ import {
 } from '@whombat/client/react';
 import { channelGroupWords, unifiedWords } from '@whombat/client/unified';
 import type { Channel, ChatRoom } from '@whombat/core';
-import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { BackHandler, View } from 'react-native';
 import { type ChatBox, ChatDestination, useChatBox } from '../all/ChatDestination';
 import { useAllWhombats } from '../all/host';
+import type { PrivateChat } from '../all/model';
+import { usePrivateChatSelection } from '../all/privateChat';
 import { WhoAnswers } from '../all/WhoAnswers';
 import { WhombatAvatar } from '../avatars/Avatars';
 import { DustyFigure } from '../avatars/DustyFigure';
@@ -138,6 +149,18 @@ export function ChatRoomScreen({ allList }: { allList?: ReactNode }) {
     [navigation],
   );
   const chosen = route.params?.room ?? null;
+  const all = useAllWhombats();
+  const selected = usePrivateChatSelection();
+  const privateChat = chosen ? null : selected;
+  const beside = useBeside();
+  useLayoutEffect(() => {
+    // A shared row changes the tab's room in place. Close the old Private detail, keeping a link's own thread.
+    if (!selected || !chosen) return;
+    all?.forgetPrivateChat(selected);
+    if (!beside || chosen === PRIVATE_ROOM) return;
+    if ((beside.params as { channel?: string } | undefined)?.channel !== chosen)
+      navigation.dispatch(StackActions.popToTop());
+  }, [all, selected, chosen, beside, navigation]);
   const place = chatPlace(entries, chosen);
   // A stale or inaccessible channel must never fall through to Private in All Whombats.
   const open = place.kind === 'room' && (!allList || place.room.kind === 'channel') ? place.room : null;
@@ -145,16 +168,19 @@ export function ChatRoomScreen({ allList }: { allList?: ReactNode }) {
   const missing = !!allList && !!chosen && chosen !== PRIVATE_ROOM && !open;
   // Over the list a room has a way back to it: the header's back, Android's back and the Chat tab pressed again.
   const inRoom = listed && (open !== null || missing);
-  const toList = useCallback(() => setChosen(null), [setChosen]);
+  const toList = useCallback(() => {
+    if (privateChat) all?.selectPrivateChat(null);
+    else setChosen(null);
+  }, [all, privateChat, setChosen]);
   useFocusEffect(
     useCallback(() => {
-      if (!inRoom) return undefined;
+      if (!inRoom && !privateChat) return undefined;
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
         toList();
         return true;
       });
       return () => sub.remove();
-    }, [inRoom, toList]),
+    }, [inRoom, privateChat, toList]),
   );
   useTabPressedAgain('ChatRoom', toList);
   const channel = open?.kind === 'channel' ? open.channel : null;
@@ -212,7 +238,7 @@ export function ChatRoomScreen({ allList }: { allList?: ReactNode }) {
   const firstRead = owner && channels === null && channelsRead.isLoading;
   // The room open here, for the Whombat's pushes: a channel, or Private (the owner's Chat); the list is none.
   useShowsConversation(
-    firstRead || open === null ? null : channel ? channel.id : (rooms.chat?.id ?? null),
+    firstRead || (open === null && !privateChat) ? null : channel ? channel.id : (rooms.chat?.id ?? null),
     channel ? 'channel' : 'room',
   );
   const reach = useScreenReach();
@@ -605,10 +631,16 @@ function newChatTitle(room: ChatRoom, locale?: string | null): string {
 }
 
 /** The new chat as a page of its own: what a list's New chat button opens (`whombat` route `NewChat`). */
-export function NewChatScreen({ route }: { route: { params?: { room?: ChatRoom; channel?: string } } }) {
+export function NewChatScreen({ route }: { route: { params?: RootStackParamList['NewChat'] } }) {
   const channel = route.params?.channel;
   if (channel) return <ChannelNewThreadPage conversationId={channel} />;
-  return <NewChatPage room={route.params?.room === 'feedback' ? 'feedback' : 'chat'} pushed />;
+  return (
+    <NewChatPage
+      room={route.params?.room === 'feedback' ? 'feedback' : 'chat'}
+      privateChat={route.params?.privateChat}
+      pushed
+    />
+  );
 }
 
 /**
@@ -684,13 +716,19 @@ function ChannelNewThreadPage({ conversationId }: { conversationId: string }) {
  * and the cursor in the box from the start; Back from the thread it becomes goes to the list. Otherwise it is the
  * right page beside Chat while nothing is open there (AP-6301), which Chat's New chat brings back and wakes.
  */
-export function NewChatPage(props: { room?: ChatRoom; pushed?: boolean }) {
+interface NewChatProps {
+  room?: ChatRoom;
+  pushed?: boolean;
+  privateChat?: PrivateChat | undefined;
+}
+
+export function NewChatPage(props: NewChatProps) {
   // The wide layout also mounts this page beside a member's channel list.
   if (!useIsOwner()) return props.pushed ? <UnavailableRoom /> : null;
   return <OwnerNewChatPage {...props} />;
 }
 
-function OwnerNewChatPage({ room = 'chat', pushed = false }: { room?: ChatRoom; pushed?: boolean }) {
+function OwnerNewChatPage({ room = 'chat', pushed = false, privateChat }: NewChatProps) {
   const { rawLocale } = useI18n();
   const chatWordsHere = chatWords(rawLocale);
   const chatCopyHere = chatCopy(rawLocale);
@@ -705,7 +743,8 @@ function OwnerNewChatPage({ room = 'chat', pushed = false }: { room?: ChatRoom; 
   const all = useAllWhombats();
   const managed = useManaged();
   const box = useChatBox();
-  const allChat = all?.on === true && room === 'chat';
+  const selected = usePrivateChatSelection();
+  const allChat = all?.on === true && room === 'chat' && !all.privateChat && !privateChat;
   const [carried] = useState(() =>
     allChat && pushed && managed ? (all?.takeDraft(managed.applianceId, managed.cacheScope) ?? null) : null,
   );
@@ -739,6 +778,9 @@ function OwnerNewChatPage({ room = 'chat', pushed = false }: { room?: ChatRoom; 
         ? navigation.navigate('Tabs', { screen: 'ChatRoom' })
         : navigation.navigate('Feedback');
   const conversationId = (room === 'chat' ? rooms.chat : rooms.feedback)?.id ?? null;
+  // A scoped page may still be on the stack when access changes. Never turn it into a picker for another box.
+  if ((privateChat && privateChat !== selected) || (room === 'chat' && all?.privateChat && !selected))
+    return pushed ? <UnavailableRoom /> : null;
   return (
     <Screen>
       {pushed ? (
@@ -783,12 +825,17 @@ function OwnerNewChatPage({ room = 'chat', pushed = false }: { room?: ChatRoom; 
             allChat
               ? (typed) => <WhoAnswers typed={typed} />
               : box
-                ? () => <ChatDestination box={box} />
+                ? () => (
+                    <ChatDestination
+                      box={box}
+                      assistant={room === 'chat' && selected ? words.Name : undefined}
+                    />
+                  )
                 : null
           }
           renderEmpty={(fill) => (
             <>
-              {carried ? <FillOnce text={carried} fill={fill} /> : null}
+              {allChat && carried ? <FillOnce text={carried} fill={fill} /> : null}
               {agent ? (
                 <DustyGreeting
                   text={allChat ? unifiedWords(rawLocale).switcher.newChatHint : words.chatEmpty}

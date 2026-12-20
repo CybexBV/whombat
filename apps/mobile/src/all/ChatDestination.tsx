@@ -1,5 +1,7 @@
+import { unifiedWords } from '@whombat/client/unified';
 import { type BurrowAccent, burrowAccentOf } from '@whombat/core';
 import { View } from 'react-native';
+import { useI18n } from '../i18n';
 import { useManaged } from '../managed/context';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -24,12 +26,22 @@ export function useChatBox(notification = false): ChatBox | null {
 }
 
 /** A placeholder goes away as soon as the person types. Keep the destination above the box. */
-export function ChatDestination({ box, channel }: { box: ChatBox; channel?: string | undefined }) {
+export function ChatDestination({
+  box,
+  channel,
+  assistant,
+}: {
+  box: ChatBox;
+  channel?: string | undefined;
+  assistant?: string | undefined;
+}) {
+  const { rawLocale } = useI18n();
   const { colors } = useTheme();
+  const label = assistant ? unifiedWords(rawLocale).switcher.agentOn(assistant, box.name) : box.name;
   return (
     <View
       accessible
-      accessibilityLabel={channel ? `${box.name} · #${channel}` : box.name}
+      accessibilityLabel={channel ? `${box.name} · #${channel}` : label}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
@@ -40,7 +52,7 @@ export function ChatDestination({ box, channel }: { box: ChatBox; channel?: stri
     >
       <WhombatMark device={box.device} name={box.name} accent={box.accent} size={22} />
       <Text size={13} weight={500} numberOfLines={1} color={colors.ink2} style={{ flexShrink: 1 }}>
-        {box.name}
+        {label}
       </Text>
       {channel ? (
         <Text size={13} color={colors.mut} numberOfLines={1} style={{ maxWidth: '47%' }}>

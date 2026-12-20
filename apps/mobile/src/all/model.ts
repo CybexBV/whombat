@@ -386,11 +386,23 @@ export interface HopRoute {
   params?: object;
 }
 
+/** A Private choice belongs to the viewer who made it, on this phone and in this burrow. */
+export interface PrivateChat {
+  device: string;
+  cacheScope: string;
+  endpointId: string | null;
+  slug: string;
+}
+
 /**
  * Where a tap goes once its Whombat is the one the phone has open: screens in order (the tab, then a page over it), or an
- * app link (`whombat://…`) as a link from outside opens it.
+ * app link (`whombat://…`) as a link from outside opens it. A private list selection takes effect only when the
+ * navigator actually opens it. An alert can still win the race.
  */
-export type HopTarget = { routes: readonly HopRoute[] } | { url: string };
+export type HopTarget =
+  | { routes: readonly HopRoute[] }
+  | { url: string }
+  | { privateChat: PrivateChat | null; showPrivateChat(choice: PrivateChat | null): void };
 
 /** A channel opens inside the Chat tab of its own Whombat. Back closes the room, keeping All open. */
 export function channelHop(channel: string): HopTarget {
@@ -473,6 +485,9 @@ export function createHops() {
   return {
     put(hop: Hop) {
       pending = hop;
+    },
+    retain(devices: ReadonlySet<string>) {
+      if (pending && !devices.has(pending.device)) pending = null;
     },
     has(device: string, scope: string) {
       return pending?.device === device && pending.cacheScope === scope && !!pending.target;
