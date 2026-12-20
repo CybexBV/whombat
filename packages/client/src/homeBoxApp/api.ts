@@ -24,6 +24,7 @@ import { type HomeBoxApi, HomeBoxError } from '../homeBox/api';
 import type { HomeAppSession } from '../homeBox/v2/session';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { sinceText } from '../managed/updates';
+import type { HomeConnection } from './connection';
 import { fillWords, homeBoxAppWords } from './words';
 
 /** Home API 2's calls in the person's sealed session. */
@@ -43,11 +44,43 @@ export interface HomeAppApi {
 
 const unreachable = (now: () => Date): HomeError => ({ code: 'unreachable', since: now().toISOString() });
 
-/** The calls of the session the app has now; while there is none, every call is `unreachable`. */
+/** The calls that only read: they may wait for a session that is still being set up. */
+const READS: ReadonlySet<string> = new Set(
+  Object.entries(HOME_CALLS)
+    .filter(([, spec]) => spec.changes === 'nothing')
+    .map(([name]) => name),
+);
+
+export interface HomeAppApiOptions {
+  /**
+   * The session being set up now (an app start, a page refresh, a reconnect): resolves true once it opens and false
+   * when it ends any other way; null while nothing is being set up.
+   */
+  opening?: () => Promise<boolean> | null;
+}
+
+/**
+ * The calls of the session the app has now; while there is none, every call is `unreachable`. With `opening`, a read
+ * made while the session is still being set up waits for it, so a page shows what it saved or that it is reading
+ * instead of an error for a moment. A call that changes something never waits: a tap goes now or not at all.
+ */
 export function homeAppApi(
   session: () => HomeAppSession | null,
   now: () => Date = () => new Date(),
+  options: HomeAppApiOptions = {},
 ): HomeAppApi {
+  const openNow = () => {
+    const open = session();
+    return open?.state().state === 'open' ? open : null;
+  };
+  const ready = async (call: string): Promise<HomeAppSession> => {
+    const open = openNow();
+    if (open) return open;
+    const opening = READS.has(call) ? (options.opening?.() ?? null) : null;
+    const opened = opening && (await opening) ? openNow() : null;
+    if (opened) return opened;
+    throw new HomeBoxV2Error(unreachable(now));
+  };
   return {
     reviewSession() {
       const current = session();
@@ -66,17 +99,44 @@ export function homeAppApi(
       };
     },
     async call(call, input) {
-      const open = session();
-      if (open?.state().state !== 'open') throw new HomeBoxV2Error(unreachable(now));
-      return open.call(call, input);
+      return (await ready(call)).call(call, input);
     },
     async callWithBytes(call, input, bytes, onSent, signal) {
-      const open = session();
-      if (open?.state().state !== 'open') throw new HomeBoxV2Error(unreachable(now));
+      const open = openNow();
+      if (!open) throw new HomeBoxV2Error(unreachable(now));
       if (!open.callWithBytes) throw new HomeBoxV2Error({ code: 'unknown_call', call });
       return open.callWithBytes(call, input, bytes, onSent, signal);
     },
   };
+}
+
+/**
+ * Waits for `connection`'s session while it is being set up: true once it opens, false when it ends another way (a
+ * refusal, no way to reach the Home box); null when it isn't being set up now.
+ */
+export function homeConnectionOpening(connection: HomeConnection): () => Promise<boolean> | null {
+  return () => {
+    if (connection.state().phase !== 'connecting') return null;
+    return new Promise<boolean>((resolve) => {
+      let off: (() => void) | null = null;
+      let done = false;
+      const check = () => {
+        const phase = connection.state().phase;
+        if (done || phase === 'connecting') return;
+        done = true;
+        off?.();
+        resolve(phase === 'open');
+      };
+      off = connection.subscribe(check);
+      if (done) off();
+      else check();
+    });
+  };
+}
+
+/** The Home screens' calls over `connection`: reads made while its session is being set up wait for it. */
+export function homeConnectionApi(connection: HomeConnection, now?: () => Date): HomeAppApi {
+  return homeAppApi(() => connection.session(), now, { opening: homeConnectionOpening(connection) });
 }
 
 export interface HomeSessionApiOptions {

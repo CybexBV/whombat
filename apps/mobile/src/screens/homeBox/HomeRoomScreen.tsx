@@ -184,7 +184,7 @@ export function HomeRoomScreen({ navigation, route }: Props) {
               name={view.name}
               floor={view.floor}
               devices={view.devices}
-              header={homeHeaderView(box, null, o)}
+              header={homeHeaderView(box, null, o, inBox?.state.phase === 'connecting')}
               rooms={rooms}
               current={route.params.room}
               onRoom={(next) => navigation.setParams({ room: next })}

@@ -691,7 +691,10 @@ own Home list, then a Whombat enrol that fails where an address is known; a Home
 own Home list. Offline, the not-yours notice and Add a box nearby sign in with `homePasskeyChallenge`, only for a
 Home box whose PeerId the device already knows. People lists a passkey's devices under it (`via`). The Home screens of
 `features/homeBox/` read it through `useHomeApi()` (`features/homeBoxApp/context.tsx`), which gives them the session's
-calls in 1.2's shapes (`homeBoxApp/api.ts`), its own query cache and its messages (`homeBoxApp/live.ts`). Its status
+calls in 1.2's shapes (`homeBoxApp/api.ts`), its own query cache and its messages (`homeBoxApp/live.ts`). While the
+session is still being set up (an app start, a page refresh, a reconnect) a read waits for it (`homeConnectionApi`) and a
+call that changes something fails at once, so the pages keep the saved start or say they are reading, and say they are
+connecting rather than that the Home box can't be reached. Its status
 says `switching` (`homeBoxApp/status.ts`), so its Home pages carry the controls; the pause card's Settings opens the Home
 box's own Settings, where its owner (`homePowers(role).decide`) has the Control switch first, and the name a change
 reads as “You set …” is the person's on that Home box (web `HomeBoxSettingsPage.tsx`, phone `homeBoxApp/SettingsPage.tsx`

@@ -113,7 +113,7 @@ export function HomeAlertPage({ alertRef }: { alertRef: string }) {
         <Text size={14} lh={1.45} color={theme.colors.ink2} testID="home-alert-older">
           {fillWords(w.older, { home })}
         </Text>
-      ) : !connected ? (
+      ) : !connected && here?.state.phase !== 'connecting' ? (
         <Text size={14} lh={1.45} color={theme.colors.ink2} testID="home-alert-offline">
           {fillWords(view ? w.offlineAnswer : w.offline, { home })}
         </Text>

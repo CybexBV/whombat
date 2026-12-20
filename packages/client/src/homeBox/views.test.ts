@@ -78,6 +78,16 @@ describe('the header and the tabs', () => {
     expect(away.tone).toBe('warn');
     expect(away.live).toContain('14:20');
     expect(away.counts).toBeNull();
+    // While the session is still being set up, not reaching the Home box isn't news yet.
+    const setting = homeHeaderView(
+      { ...box, link: { state: 'unreachable', since: '2026-12-12T14:20:00+01:00' } } as never,
+      null,
+      EN,
+      true,
+    );
+    expect(setting.tone).toBe('wait');
+    expect(setting.state).not.toBe(away.state);
+    expect(setting.live).toContain('14:20');
   });
 
   it('shows Compare with today’s count while the check runs, and leaves it out once it has ended', () => {

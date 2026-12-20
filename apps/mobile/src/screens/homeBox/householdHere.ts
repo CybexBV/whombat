@@ -49,6 +49,11 @@ export interface HouseholdState {
   problem: HouseholdProblem;
   /** The session is away: the last read shows with its date and time, and nothing is offered that changes anything. */
   cached: boolean;
+  /**
+   * The session is still being set up (an app start, a reconnect), or has just opened and reads the saved copy again: a
+   * saved read isn't a lost connection yet.
+   */
+  connecting?: boolean;
   /** Open and read: what Home allows may be offered. */
   active: boolean;
   /** “As of 12 Dec, 22:01”: Home's time of the read shown while the session is away. */
@@ -90,6 +95,9 @@ export function householdState(
     return {
       problem: null,
       cached,
+      connecting:
+        base.phase === 'connecting' ||
+        (base.phase === 'open' && !liveHouse && queries[0]?.isFetching === true),
       active: !cached,
       asOf: cached && snapAt !== null ? householdAsOf(snapAt, base.o) : null,
       pause: householdPause(house ?? null),

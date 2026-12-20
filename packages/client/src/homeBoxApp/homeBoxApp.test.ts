@@ -1,11 +1,13 @@
 import { QueryClient } from '@tanstack/query-core';
 import { HOME_BOX, PEOPLE } from '@whombat/home-api/v2/examples';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { HomeBoxError } from '../homeBox/index';
 import { type HomeBoxEntry, homeBoxEntries, type OwnHomeBox } from '../homeBox/v2/boxes';
+import type { HomeAppSession } from '../homeBox/v2/session';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
-import { homeAppApi, homeAppError, homeAppErrorText, homeSessionApi } from './api';
+import { homeAppApi, homeAppError, homeAppErrorText, homeConnectionApi, homeSessionApi } from './api';
+import type { HomeConnection, HomeConnectionState } from './connection';
 import { createFakeHomeApp } from './fake';
 import { applyHomeLiveEvent } from './live';
 import { homeBoxOfPath, homeBoxOpens, homeBoxPath, homeSwitchRows } from './menu';
@@ -173,6 +175,76 @@ describe('the Home screens over the session', () => {
     await expect(homeAppApi(() => down.connection.session(), now).call('me', {})).rejects.toMatchObject({
       error: { code: 'unreachable' },
     });
+  });
+});
+
+describe('calls while the session is being set up', () => {
+  /** The made-up Home box behind a connection that is still `connecting` until `open` (or `close`) says otherwise. */
+  function connecting() {
+    const app = createFakeHomeApp({ as: 'admin', now });
+    const session = app.connection.session();
+    if (!session) throw new Error('the made-up Home box has no session');
+    const sent: string[] = [];
+    const counted: HomeAppSession = {
+      ...session,
+      call: (call, input) => {
+        sent.push(call);
+        return session.call(call, input);
+      },
+    };
+    let state: HomeConnectionState = { phase: 'connecting' };
+    const listeners = new Set<() => void>();
+    const connection: HomeConnection = {
+      ...app.connection,
+      state: () => state,
+      subscribe(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      session: () => (state.phase === 'open' ? counted : null),
+    };
+    const become = (next: HomeConnectionState) => {
+      state = next;
+      for (const l of [...listeners]) l();
+    };
+    return {
+      api: homeConnectionApi(connection, now),
+      sent,
+      waiting: () => listeners.size,
+      open: () => become(app.connection.state()),
+      close: () => become({ phase: 'closed', why: 'unreachable', since: NOW.toISOString(), retryAt: null }),
+    };
+  }
+
+  it('lets a read wait for the session and asks it once the session opens', async () => {
+    const box = connecting();
+    const read = box.api.call('overview', {});
+    await vi.waitFor(() => expect(box.waiting()).toBe(1));
+    expect(box.sent).toEqual([]);
+    box.open();
+    expect((await read).devices).toBeGreaterThan(0);
+    expect(box.sent).toEqual(['overview']);
+    expect(box.waiting()).toBe(0);
+  });
+
+  it('fails a change at once and never sends it later', async () => {
+    const box = connecting();
+    await expect(box.api.call('mode.set', { mode: 'away' } as never)).rejects.toMatchObject({
+      error: { code: 'unreachable' },
+    });
+    expect(box.waiting()).toBe(0);
+    box.open();
+    expect(box.sent).toEqual([]);
+  });
+
+  it('fails a waiting read as unreachable when the session doesn’t open', async () => {
+    const box = connecting();
+    const read = box.api.call('overview', {});
+    await vi.waitFor(() => expect(box.waiting()).toBe(1));
+    box.close();
+    await expect(read).rejects.toMatchObject({ error: { code: 'unreachable' } });
+    expect(box.sent).toEqual([]);
+    expect(box.waiting()).toBe(0);
   });
 });
 

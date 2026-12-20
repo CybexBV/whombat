@@ -493,7 +493,8 @@ export function HouseholdTop({
           </Text>
         </View>
       ) : null}
-      {state.cached ? (
+      {/* While the session is being set up the connection line says so; the stamp says when this was read. */}
+      {state.cached && !state.connecting ? (
         <HouseholdNoticeView
           icon={WifiOff}
           text={fillHousehold(w.state.offline, { stamp: state.asOf ?? '' })}

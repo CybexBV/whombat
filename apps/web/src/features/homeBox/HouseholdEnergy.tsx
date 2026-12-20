@@ -57,14 +57,16 @@ export function HouseholdEnergy({
   // The battery only when Home reported its charge; the price only when Home answered with the person's tariff.
   const percent = energy.data?.now.battery?.percent;
   const price = tariff.data ? tariff.data.tariff : undefined;
+  const asking = tariff.data === undefined && tariff.fetchStatus === 'fetching';
   const view = useMemo(() => {
     if (!read.input || read.status !== 'ready') return null;
     return householdEnergyView({
       ...read.input,
       ...(typeof percent === 'number' ? { battery: { percent } } : {}),
       ...(price !== undefined ? { tariff: price } : {}),
+      tariffAsking: asking,
     });
-  }, [read.input, read.status, percent, price]);
+  }, [read.input, read.status, percent, price, asking]);
   if (read.status === 'unknown') return <>{fallback}</>;
 
   const retry = async () => {

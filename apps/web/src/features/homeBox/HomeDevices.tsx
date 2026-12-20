@@ -50,6 +50,7 @@ import {
   DayChart,
   type HomeDevicesSearch,
   HomeLink,
+  headDot,
   Legend,
   Problem,
   problemText,
@@ -340,7 +341,11 @@ export function DevicePageView({
   const ranged = useHomeEnergyHere();
   const [range, setRange] = useState<HistoryRange>('day');
   // The Home box's “Live”, unless the device itself isn't answering it.
-  const head = everydayDeviceHeader(homeHeaderView(box, null, o), q.data?.health ?? q.data?.device.health, o);
+  const head = everydayDeviceHeader(
+    homeHeaderView(box, null, o, here?.state.phase === 'connecting'),
+    q.data?.health ?? q.data?.device.health,
+    o,
+  );
   return (
     <>
       <BackLink target={back.target} label={back.label} />
@@ -369,10 +374,7 @@ export function DevicePageView({
           </>
         ) : null}
         <span className={styles.live} data-home-device-live={head.tone}>
-          <span
-            className={cx(styles.st, head.tone === 'ok' ? styles.stOk : styles.stWarn)}
-            aria-hidden="true"
-          />
+          <span className={cx(styles.st, headDot(head.tone))} aria-hidden="true" />
           {head.live}
         </span>
       </p>

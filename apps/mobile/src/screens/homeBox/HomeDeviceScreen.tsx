@@ -156,7 +156,7 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
               <HomeSubLine
                 parts={[{ text: view.place }, { text: view.maker, mono: true }]}
                 header={everydayDeviceHeader(
-                  homeHeaderView(box, null, o),
+                  homeHeaderView(box, null, o, inBox?.state.phase === 'connecting'),
                   device.data?.health ?? device.data?.device.health,
                   o,
                 )}

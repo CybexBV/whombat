@@ -123,6 +123,7 @@ export const HOME_BOX_WORDS = treeCatalogs(
       live: 'Live',
       counts: '{devices} devices · {values} values',
       unreachableState: 'Can’t reach the Home box',
+      connectingState: 'Connecting to the Home box…',
       asOf: 'as of {when}',
       unreachableBanner: 'Whombat can’t reach the Home box since {when}. Values shown are as of then.',
       shadowNote:
@@ -704,6 +705,7 @@ export const HOME_BOX_WORDS = treeCatalogs(
       live: 'Live',
       counts: '{devices} apparaten · {values} waarden',
       unreachableState: 'Home-box niet bereikbaar',
+      connectingState: 'Verbinden met de Home-box…',
       asOf: 'stand van {when}',
       unreachableBanner:
         'Whombat kan de Home-box niet bereiken sinds {when}. De getoonde waarden zijn van dat moment.',

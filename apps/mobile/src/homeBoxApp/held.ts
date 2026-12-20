@@ -248,10 +248,12 @@ function getOrCreateKept(box: string, make: () => HomeConnection, options: HoldH
     if (st.start) {
       seedHomeStartCache(queryClient, st.start, { nowMs: openNow });
     }
-    // Only invalidate queries that were NOT just freshly seeded by `app_welcome.start`.
+    // Only invalidate queries that were NOT just freshly seeded by `app_welcome.start`, and not a read still under
+    // way: it waited for this session and is answered by it, so reading it again would ask twice.
     void queryClient.invalidateQueries({
       queryKey: [QUERY_ROOT, 'homeBox'],
-      predicate: (query) => (query.state.dataUpdatedAt ?? 0) < openNow,
+      predicate: (query) =>
+        (query.state.dataUpdatedAt ?? 0) < openNow && query.state.fetchStatus !== 'fetching',
     });
     notifyMeta();
     scheduleSave();
