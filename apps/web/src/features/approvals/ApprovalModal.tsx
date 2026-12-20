@@ -29,7 +29,7 @@ import { liveT } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 import { useBurrowViewer } from '../runs/useBurrowViewer';
 import { WhombatTag } from '../unified/WhombatMark';
-import { WhombatNames } from '../unified/whombatIdentity';
+import { useOrgWhombatNames, WhombatNames } from '../unified/whombatIdentity';
 import { ApprovalDetails } from './ApprovalDetails';
 import styles from './ApprovalModal.module.css';
 import { AskSheet, AskSheetState } from './AskSheet';
@@ -58,6 +58,7 @@ const noPool = () => null;
 function useApprovalWhombat(burrow: Bootstrap['burrow'] | undefined) {
   const managed = useManaged();
   const pooledNames = useContext(WhombatNames);
+  const orgNames = useOrgWhombatNames(managed, burrow?.name);
   const pool = managed?.unified;
   const boxes = useSyncExternalStore(
     pool?.subscribe ?? noSubscribe,
@@ -66,20 +67,26 @@ function useApprovalWhombat(burrow: Bootstrap['burrow'] | undefined) {
   );
   if (!managed) return null;
   const { applianceId: device, appliancePeerId: peerId } = managed;
-  const others = boxes
-    ? boxes
-        .filter((b) => b.device !== device && b.status !== 'unenrolled' && b.status !== 'revoked')
-        .map((b) => ({ device: b.device, name: b.name, peerId: b.appliance?.peerId }))
-    : managed.agents?.list().flatMap((b) => {
-        if (b.device === device) return [];
-        const known = managed.whombats?.known(b.device);
-        return known?.enrolled ? [known] : [];
-      });
-  if (!others?.length) return null;
   const here = boxes?.find((b) => b.device === device);
-  const name = here?.name.trim() || managed.applianceName?.trim() || burrow?.name.trim() || device;
-  const names = pooledNames.has(device) ? pooledNames : whombatNames([...others, { device, peerId, name }]);
-  const label = names.get(device)?.label ?? name;
+  let names = orgNames;
+  if (boxes) {
+    const others = boxes.filter(
+      (b) => b.device !== device && b.status !== 'unenrolled' && b.status !== 'revoked',
+    );
+    if (!others.length) return null;
+    names = pooledNames.has(device)
+      ? pooledNames
+      : whombatNames([
+          ...others.map((b) => ({ device: b.device, name: b.name, peerId: b.appliance?.peerId })),
+          {
+            device,
+            peerId,
+            name: here?.name.trim() || managed.applianceName?.trim() || burrow?.name.trim() || device,
+          },
+        ]);
+  }
+  const label = names.get(device)?.label;
+  if (!label) return null;
   return {
     name: label,
     tag: (

@@ -18,6 +18,7 @@ import {
   showsSwitchHint,
   unifiedWords,
   type WhombatPoolSnapshot,
+  whombatNames,
 } from '@whombat/client/unified';
 import type { BurrowAccent } from '@whombat/core';
 import { LayoutGrid, Plus } from 'lucide-react';
@@ -34,7 +35,12 @@ import {
 import { HOME_ADD_PATH } from '../../features/homeBoxApp/homeOnlyPath';
 import type { UnifiedSwitch } from '../../features/unified/unifiedSwitch';
 import { markAgentOf, WhombatMark } from '../../features/unified/WhombatMark';
-import { distinguishWhombats, useWhombatNames, WhombatNames } from '../../features/unified/whombatIdentity';
+import {
+  distinguishWhombats,
+  useOrgWhombatNames,
+  useWhombatNames,
+  WhombatNames,
+} from '../../features/unified/whombatIdentity';
 import { BOX_MENU_TEXT, SWITCHER_COPY } from '../../i18n/clientWords/managed';
 import { useWebI18n } from '../../i18n/provider';
 import { useAppServices, useManaged } from '../appServicesContext';
@@ -290,6 +296,8 @@ function OneWhombatMenu({ burrowName, homeBox }: { burrowName: string; homeBox: 
  */
 function OrgMenu({ burrowName, accent }: { burrowName: string; accent: BurrowAccent | undefined }) {
   const managed = useManaged();
+  const synced = useOrgWhombatNames(managed, burrowName);
+  const here = managed && synced.get(managed.applianceId);
   const whombats = managed?.whombats ?? null;
   const { tag: locale } = useWebI18n();
   const hub = useHomeHub();
@@ -312,38 +320,47 @@ function OrgMenu({ burrowName, accent }: { burrowName: string; accent: BurrowAcc
         : [],
     [whombats, managed, directory.data, locale],
   );
-  const listed = useMemo(
-    () =>
-      rows.map((r) => {
-        const known = whombats?.known(r.device);
-        const peerId =
-          known && known.peerId === r.appliance.contentPeerId && known.orgId === r.appliance.orgId
-            ? known.peerId
-            : undefined;
-        return {
-          ...listedWhombat({
-            device: r.device,
-            name: r.name,
-            status: r.setUp ? 'unenrolled' : r.online || r.here ? 'open' : 'offline',
-            line: r.meta,
-            purpose: known?.purpose ?? null,
-            accent: (r.here && accent) || known?.accent || null,
-          }),
-          peerId,
-        };
-      }),
-    [rows, whombats, accent],
-  );
-  const names = useWhombatNames(listed);
+  const listed = useMemo(() => {
+    const boxes = rows.map((r) => {
+      const known = whombats?.known(r.device);
+      const peerId =
+        known && known.peerId === r.appliance.contentPeerId && known.orgId === r.appliance.orgId
+          ? known.peerId
+          : undefined;
+      const registered = synced.get(r.device);
+      const saved = peerId && registered?.peerId === peerId ? registered : undefined;
+      return {
+        ...listedWhombat({
+          device: r.device,
+          name: saved?.name ?? r.name,
+          status: r.setUp ? 'unenrolled' : r.online || r.here ? 'open' : 'offline',
+          line: r.meta,
+          purpose: known?.purpose ?? null,
+          accent: (r.here && accent) || known?.accent || null,
+        }),
+        peerId,
+        saved,
+        here: r.here,
+      };
+    });
+    // Keep the open box first and alphabetize the others by their synced names.
+    return boxes.sort((a, b) => Number(b.here) - Number(a.here) || a.name.localeCompare(b.name));
+  }, [rows, whombats, accent, synced]);
+  const names = useMemo(() => {
+    // A row still to set up can need a code too, but it can't change an enrolled Whombat's label.
+    const labels = new Map(whombatNames(listed));
+    for (const { device, saved } of listed) if (saved) labels.set(device, saved);
+    return labels;
+  }, [listed]);
   if (!whombats || !managed || (!rows.some((r) => !r.here) && homes.homes.length === 0))
     return (
       <div className={styles.brand}>
         {managed ? (
-          <WhombatMark small device={managed.applianceId} name={burrowName} accent={accent} />
+          <WhombatMark small device={managed.applianceId} name={here?.name ?? burrowName} accent={accent} />
         ) : (
           <WhombatLogo height={24} className={styles.logo} />
         )}
-        <span className={styles.burrow}>{burrowName}</span>
+        <span className={styles.burrow}>{here?.label ?? burrowName}</span>
       </div>
     );
   const menu = boxMenu({
@@ -354,8 +371,7 @@ function OrgMenu({ burrowName, accent }: { burrowName: string; accent: BurrowAcc
     seen: homes.seen,
     homeWaiting: homes.homeWaiting,
     can: { add: true, addHome: hub !== null },
-    // Two Whombats in one organization can share a burrow name. Use the same name and initial as the ticked row.
-    name: names.get(managed.applianceId)?.label ?? burrowName,
+    name: names.get(managed.applianceId)?.label ?? here?.label ?? burrowName,
     locale,
   });
   const byDevice = new Map(rows.map((r) => [r.device, r]));

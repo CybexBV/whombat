@@ -134,6 +134,8 @@ export interface ApplianceAppProps {
   onGone: (reason: GoneReason) => void;
   /** The account this device acts as there (remembered for recovery, AP-41). */
   onAccount: (accountId: string) => void;
+  /** Keep a rename made while the standalone organization's Whombat is open. */
+  onNameChanged?: (name: string) => void;
   /** The box's direct ways changed (`welcome.direct`): remember them for the next connection (HE-50). */
   onDirect?: (direct: DirectAddresses | null) => void;
   /** Other Whombats this device knows (they'll ask to let it in again too). */
@@ -190,6 +192,7 @@ export function ApplianceApp({
   onForget,
   onGone,
   onAccount,
+  onNameChanged,
   onDirect,
   hasOthers,
   whombats,
@@ -215,6 +218,7 @@ export function ApplianceApp({
     onBringBack,
     onMigrate,
     whombats,
+    onNameChanged,
     onPurposeChanged,
   });
   callbacks.current = {
@@ -224,6 +228,7 @@ export function ApplianceApp({
     onBringBack,
     onMigrate,
     whombats,
+    onNameChanged,
     onPurposeChanged,
   };
   const current = useRef(appliance);
@@ -548,7 +553,14 @@ export function ApplianceApp({
   useEffect(() => {
     if (!setup) return;
     const cache = setup.services.queryClient.getQueryCache();
+    let previousName: string | undefined;
     const take = (data: unknown) => {
+      // The first read may come from an older cache. Only a change here is a rename.
+      const name = (data as { burrow?: { name?: unknown } } | undefined)?.burrow?.name;
+      if (typeof name === 'string' && name.trim()) {
+        if (previousName && name !== previousName) callbacks.current.onNameChanged?.(name);
+        previousName = name;
+      }
       const agent = agentOfBootstrap(data);
       if (!agent) return;
       agentsRef.current?.remember(device, agent);
