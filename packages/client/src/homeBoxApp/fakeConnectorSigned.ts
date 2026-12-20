@@ -153,7 +153,7 @@ export function createFakeSignedConnector(
         {
           action,
           label: actor.lang === 'nl' ? 'Aan en uit' : 'On and off',
-          permission: 'off',
+          permission: 'ask',
           confirmedUses,
           allowedOffered: confirmedUses >= 3,
         },
@@ -179,7 +179,7 @@ export function createFakeSignedConnector(
         key: found.hardwareId,
         address: found.address,
         every: 30,
-        sends: { actions: [{ value: strip.main.id, action, permission: 'off' }] },
+        sends: { actions: [{ value: strip.main.id, action, permission: 'ask' }] },
       },
     };
     home.devices.push(lamp);

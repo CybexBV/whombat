@@ -79,6 +79,13 @@ it.each([0, 3] as const)(
       existingDevice: device,
     });
     const grant = { connector, action: 'power_on' };
+    expect((await api.call('connectors', {})).connectors.find((c) => c.id === connector)).toMatchObject({
+      actions: [{ action: grant.action, permission: 'ask' }],
+    });
+    expect(await api.call('device', { device })).toMatchObject({
+      source: { via: 'connector', sends: { actions: [{ permission: 'ask' }] } },
+    });
+    await api.call(use, { ...grant, permission: 'off' });
     const allowed = { ...grant, permission: 'allowed' } as const;
     const denied = { error: { code: 'connector', problem: 'allowed_not_offered' } };
     await expect(api.call(use, allowed)).rejects.toMatchObject(denied);
