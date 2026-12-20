@@ -75,18 +75,22 @@ function worker(url = '/sw.js', saved?: Map<string, Response>) {
     },
     skipWaiting: vi.fn(async () => {}),
   };
+  const cache = {
+    match: async (key: string) => {
+      // Cache.match gives each reader its own body. Leave an unread copy for the next one.
+      const hit = saved?.get(key);
+      if (hit) saved?.set(key, hit.clone());
+      return hit;
+    },
+    put: async (key: string, value: Response) => saved?.set(key, value),
+  };
   const source = readFileSync(resolve(import.meta.dirname, '../../public/sw.js'), 'utf8');
   runInNewContext(source, {
     self,
     Date,
     Object,
     Response,
-    caches: saved && {
-      open: async () => ({
-        match: async (key: string) => saved.get(key),
-        put: async (key: string, value: Response) => saved.set(key, value),
-      }),
-    },
+    caches: saved && { open: async () => cache },
     URL,
     encodeURIComponent,
     MessageChannel,
@@ -138,7 +142,37 @@ function worker(url = '/sw.js', saved?: Map<string, Response>) {
     });
     await done;
   };
-  return { push, message, click, lifecycle, shown, open, opened, source, pages, self };
+  return { push, message, click, lifecycle, shown, open, opened, source, pages, self, cache };
+}
+
+function pauseCacheOperation() {
+  let start!: () => void;
+  let finish!: () => void;
+  const started = new Promise<void>((ready) => {
+    start = ready;
+  });
+  const hold = new Promise<void>((done) => {
+    finish = done;
+  });
+  return {
+    started,
+    finish,
+    wait() {
+      start();
+      return hold;
+    },
+  };
+}
+
+/** Hold just the first reader. Other tabs can finish a separate lookup in the same cache. */
+function slowEntry(value: unknown) {
+  const response = new Response(JSON.stringify(value));
+  const read = pauseCacheOperation();
+  vi.spyOn(response, 'json').mockImplementationOnce(async () => {
+    await read.wait();
+    return value;
+  });
+  return { response, ...read };
 }
 
 describe('the web push worker', () => {
@@ -422,6 +456,55 @@ describe('a push without a preview', () => {
     expect(waking.shown[0]?.title).toBe('Mara');
     expect(waking.shown[0]?.options.icon).toBe('/icon-192.png');
   });
+
+  it('drops the name too if sign-out happens while reading the personal mark', async () => {
+    const from = 'ABCDEFGHIJKLMNOPQRSTUV';
+    const icons = slowEntry({ [from]: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==' });
+    const w = worker(
+      '/sw.js',
+      new Map([
+        ['/__whombat-whombats', new Response(JSON.stringify({ [from]: 'Lab' }))],
+        ['/__whombat-whombat-icons', icons.response],
+      ]),
+    );
+    const pending = w.push({ title: 'Mara', kind: 'message', ref: 'r32', from });
+    await icons.started;
+    await w.message({ type: 'whombats', names: {}, icons: {} });
+    icons.finish();
+    await pending;
+    expect(w.shown[0]?.title).toBe('Mara');
+    expect(w.shown[0]?.options.icon).toBe('/icon-192.png');
+  });
+
+  it('only uses sender labels from the list, even for a code matching an inherited property', async () => {
+    const w = worker();
+    await w.message({ type: 'whombats', names: {}, icons: {} });
+    await w.push({ title: 'Mara', kind: 'message', ref: 'r34', from: '__defineGetter__' });
+    expect(w.shown[0]?.title).toBe('Mara');
+    expect(w.shown[0]?.options.icon).toBe('/icon-192.png');
+  });
+
+  it('clears previews immediately and keeps them cleared after an older write finishes', async () => {
+    const saved = new Map<string, Response>();
+    const w = worker('/sw.js', saved);
+    const from = 'ABCDEFGHIJKLMNOPQRSTUV';
+    const push = { title: 'Mara', kind: 'message', ref: 'r33', from };
+    const write = pauseCacheOperation();
+    vi.spyOn(w.cache, 'put').mockImplementationOnce(async (key, value) => {
+      await write.wait();
+      return saved.set(key, value);
+    });
+    const storing = w.message({ type: 'whombats', names: { [from]: 'Lab' } });
+    await write.started;
+    const clearing = w.message({ type: 'whombats', names: {}, icons: {} });
+    await w.push(push);
+    expect(w.shown[0]?.title).toBe('Mara');
+    write.finish();
+    await Promise.all([storing, clearing]);
+    const fresh = worker('/sw.js', saved);
+    await fresh.push(push);
+    expect(fresh.shown[0]?.title).toBe('Mara');
+  });
 });
 
 describe('a home’s push without a preview', () => {
@@ -551,6 +634,77 @@ describe('a home’s push without a preview', () => {
     await w.push(boxProblem);
     await w.push({ kind: 'run', ref: 'r51', from: cabin, title: 'Door' });
     expect(w.shown.map(({ title }) => title)).toEqual(['Linden Lane', 'Cabin', 'Whombat Home', 'Door']);
+  });
+
+  it.each(['codes', 'names'])(
+    'uses the saved pair when two tabs remove a home during a slow read of %s',
+    async (entry) => {
+      const cabin = 'CDEFGHIJKLMNOPQRSTUVWX';
+      const homes = [linden, cabin];
+      const names = { [linden]: 'Linden Lane', [cabin]: 'Cabin' };
+      const slow = slowEntry(entry === 'codes' ? homes : names);
+      const saved = new Map([
+        ['/__whombat-homes', entry === 'codes' ? slow.response : new Response(JSON.stringify(homes))],
+        ['/__whombat-whombats', entry === 'names' ? slow.response : new Response(JSON.stringify(names))],
+      ]);
+      // Older workers saved just the codes and names. Exercise a current cache too.
+      if (entry === 'names') {
+        const icons = { [linden]: '/home-icon-192.png', [cabin]: '/home-icon-192.png' };
+        saved.set('/__whombat-whombat-icons', new Response(JSON.stringify(icons)));
+      }
+      const w = worker('/sw.js', saved);
+      const update = { type: 'homes', homes: [linden], names: { [linden]: names[linden] } };
+      const first = w.message(update);
+      await slow.started;
+      await w.message(update);
+      slow.finish();
+      await first;
+
+      expect(await saved.get('/__whombat-whombat-icons')?.clone().json()).toEqual({});
+      for (const current of [w, worker('/sw.js', saved)]) {
+        await current.push(boxProblem);
+        await current.push({ kind: 'run', ref: 'r51', from: cabin, title: 'Door' });
+        expect(current.shown.map(({ title, options }) => [title, options.icon])).toEqual([
+          ['Whombat Home', '/home-icon-192.png'],
+          ['Door', '/icon-192.png'],
+        ]);
+      }
+    },
+  );
+
+  it('routes immediately and accepts a complete list while the previous names are still loading', async () => {
+    const old = slowEntry({ [linden]: 'Old name' });
+    const saved = new Map([['/__whombat-whombats', old.response]]);
+    const w = worker('/sw.js', saved);
+    const first = w.message({ type: 'homes', homes: [linden], names: { [linden]: 'Linden Lane' } });
+    await old.started;
+    await w.push(boxProblem);
+    expect(w.shown[0]?.title).toBe('Whombat Home');
+    expect(w.shown[0]?.options.data).toEqual({
+      path: `/homebox?push=backup&ref=r40&from=${linden}`,
+      product: 'home',
+    });
+
+    const icon = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
+    await w.message({
+      type: 'whombats',
+      names: { [office]: 'Office', [linden]: 'Terrace' },
+      icons: { [office]: icon, [linden]: '/home-icon-192.png' },
+    });
+    const fresh = worker('/sw.js', saved);
+    await fresh.push(boxProblem);
+    expect(fresh.shown[0]?.title).toBe('Terrace');
+    old.finish();
+    await first;
+    await w.push(boxProblem);
+    const alert = { kind: 'message', ref: 'r53', from: office, title: 'Mara' };
+    await w.push(alert);
+    await w.push({ ...alert, preview: false });
+    expect(w.shown.slice(1).map(({ title, options }) => [title, options.icon])).toEqual([
+      ['Terrace', '/home-icon-192.png'],
+      ['Office · Mara', icon],
+      ['Whombat', '/icon-192.png'],
+    ]);
   });
 
   it('keeps the mixed list’s single named home when only Home has a push address', async () => {

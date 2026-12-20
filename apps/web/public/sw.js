@@ -135,7 +135,10 @@ let knownLanguage = null;
 let knownWhombats = null;
 let knownIcons = null;
 let knownHomes = null;
-let labelRevision = 0;
+// Route on the latest codes immediately. Until their names are ready, the previous codes
+// still identify which names in the shared list belong to Home.
+let pendingHomes = null;
+let labelWrites = Promise.resolve();
 
 const MAX_WHOMBAT_LABELS = 64;
 const MAX_WHOMBAT_LABEL_LEN = 120;
@@ -193,17 +196,6 @@ async function storedIcons() {
   }
 }
 
-async function rememberIcons(icons) {
-  knownIcons = cleanIcons(icons);
-  try {
-    if (typeof caches === 'undefined') return;
-    const cache = await caches.open(LOCALE_CACHE);
-    await cache.put(ICONS_ENTRY, new Response(JSON.stringify(knownIcons)));
-  } catch {
-    // Non-fatal: the app's own icon shows instead.
-  }
-}
-
 /**
  * Which of the codes a push may carry are homes': the page sends them whenever the homes this browser takes messages
  * from change, with one box too, so a home's push without a preview says a home's words. Codes only, no names.
@@ -218,7 +210,7 @@ function cleanHomes(value) {
   return out;
 }
 
-async function storedHomes(beforeUpdate = false) {
+async function committedHomes() {
   if (knownHomes) return knownHomes;
   try {
     if (typeof caches === 'undefined') return [];
@@ -226,7 +218,6 @@ async function storedHomes(beforeUpdate = false) {
     const hit = await cache.match(HOMES_ENTRY);
     if (!hit) return [];
     const saved = cleanHomes(await hit.json());
-    if (beforeUpdate) return saved;
     knownHomes ??= saved;
     return knownHomes;
   } catch {
@@ -234,40 +225,36 @@ async function storedHomes(beforeUpdate = false) {
   }
 }
 
+async function storedHomes() {
+  if (!pendingHomes && !knownHomes) await committedHomes();
+  return pendingHomes ?? knownHomes ?? [];
+}
+
 async function rememberHomes(codes, labels) {
-  const previous = labels && storedHomes(true);
-  knownHomes = cleanHomes(codes);
-  const revision = ++labelRevision;
-  if (labels) {
-    // Load the other product's part of the shared cache even after a worker restart. A newer
-    // list or sign-out wins over a slow read. Older caches can have names without icons.
-    const [before, names, icons] = await Promise.all([previous, storedWhombats(), storedIcons()]);
-    if (revision === labelRevision) {
-      const homes = cleanWhombats(labels);
-      const keep = ([code]) =>
-        !before.includes(code) && !knownHomes.includes(code) && icons[code] !== HOME_ICON;
-      const nextNames = Object.fromEntries(Object.entries(names).filter(keep));
-      const nextIcons = Object.fromEntries(Object.entries(icons).filter(keep));
-      const named = knownHomes.filter((code) => homes[code]);
-      // Only a mixed list with Whombat push off can have sent a single named home.
-      // A refresh from that home alone doesn't change how many Whombats the person has.
-      const mixed = before.length === 1 && names[before[0]];
-      if (named.length + Object.keys(nextNames).length > 1 || mixed) {
-        for (const code of named) {
-          nextNames[code] = homes[code];
-          nextIcons[code] = HOME_ICON;
-        }
-      }
-      await Promise.all([rememberWhombats(nextNames), rememberIcons(nextIcons)]);
+  const next = cleanHomes(codes);
+  pendingHomes = next;
+  if (!labels) return commitLabels();
+
+  // Each tab can finish its own reads. Another Home update replaces this list, and a
+  // complete list or sign-out commits the codes itself. Neither waits for these reads.
+  const [before, names, icons] = await Promise.all([committedHomes(), storedWhombats(), storedIcons()]);
+  if (pendingHomes !== next) return;
+  const homes = cleanWhombats(labels);
+  // Older caches can have names without icons.
+  const keep = ([code]) => !before.includes(code) && !next.includes(code) && icons[code] !== HOME_ICON;
+  const nextNames = Object.fromEntries(Object.entries(names).filter(keep));
+  const nextIcons = Object.fromEntries(Object.entries(icons).filter(keep));
+  const named = next.filter((code) => homes[code]);
+  // Only a mixed list with Whombat push off can have sent a single named home.
+  // A refresh from that home alone doesn't change how many Whombats the person has.
+  const mixed = before.length === 1 && names[before[0]];
+  if (named.length + Object.keys(nextNames).length > 1 || mixed) {
+    for (const code of named) {
+      nextNames[code] = homes[code];
+      nextIcons[code] = HOME_ICON;
     }
   }
-  try {
-    if (typeof caches === 'undefined') return;
-    const cache = await caches.open(LOCALE_CACHE);
-    await cache.put(HOMES_ENTRY, new Response(JSON.stringify(knownHomes)));
-  } catch {
-    // Non-fatal: a home's push without a preview then reads as a Whombat's.
-  }
+  return commitLabels(nextNames, nextIcons);
 }
 
 async function storedWhombats() {
@@ -285,15 +272,31 @@ async function storedWhombats() {
   }
 }
 
-async function rememberWhombats(names) {
-  knownWhombats = cleanWhombats(names);
-  try {
-    if (typeof caches === 'undefined') return;
-    const cache = await caches.open(LOCALE_CACHE);
-    await cache.put(WHOMBATS_ENTRY, new Response(JSON.stringify(knownWhombats)));
-  } catch {
-    // Non-fatal: notifications still route via `from`.
+function commitLabels(names, icons) {
+  const entries = [];
+  if (pendingHomes) {
+    knownHomes = pendingHomes;
+    pendingHomes = null;
+    entries.push([HOMES_ENTRY, knownHomes]);
   }
+  if (names) {
+    knownWhombats = cleanWhombats(names);
+    knownIcons = cleanIcons(icons);
+    entries.push([WHOMBATS_ENTRY, knownWhombats], [ICONS_ENTRY, knownIcons]);
+  }
+  // Only writes wait their turn, so an older write can't finish over a newer list or sign-out.
+  labelWrites = labelWrites.then(async () => {
+    try {
+      if (typeof caches === 'undefined') return;
+      const cache = await caches.open(LOCALE_CACHE);
+      await Promise.allSettled(
+        entries.map(([key, value]) => cache.put(key, new Response(JSON.stringify(value)))),
+      );
+    } catch {
+      // The worker still has the current list in memory.
+    }
+  });
+  return labelWrites;
 }
 
 async function storedLanguage() {
@@ -347,6 +350,14 @@ function managedText(payload, kind, language) {
   return { title, body: body || lines[kind] };
 }
 
+/** A refresh already has the routing codes. Don't wait for its reads or show the old labels. */
+async function loadSender(from, preview) {
+  const home = (await storedHomes()).includes(from);
+  if (pendingHomes || (!home && !preview)) return;
+  const names = await storedWhombats();
+  if (!pendingHomes && !home && typeof names[from] === 'string') await storedIcons();
+}
+
 async function showManaged(payload) {
   const tag = typeof payload.tag === 'string' && payload.tag ? payload.tag : payload.ref;
   if (payload.clear === true || payload.clear === '1' || payload.clear === 'true') {
@@ -363,30 +374,24 @@ async function showManaged(payload) {
   const rawTitle = typeof payload.title === 'string' ? payload.title : '';
   const rawBody = typeof payload.body === 'string' ? payload.body : '';
   const preview = !withoutPreview(payload, rawTitle, rawBody);
-  const home = from !== null && (await storedHomes()).includes(from);
+  if (from) await loadSender(from, preview);
+  // Read the current list together. A sign-out or a new list can arrive during an icon lookup.
+  const home = from !== null && (pendingHomes ?? knownHomes ?? []).includes(from);
+  const name = from && !pendingHomes ? knownWhombats?.[from] : '';
+  const boxName = typeof name === 'string' ? name.trim() : '';
   // A home's push is Home's, with its house; everything else is Whombat's, with its face.
   let icon = home ? HOME_ICON : '/icon-192.png';
   if (home && !preview) {
     // A home's own backups, updates and box problems come without a preview and hold nothing private: its name (with
     // more than one box) or “Whombat Home”, a home's line for the kind, and the house.
     const lines = homeLinesFor(language);
-    const names = await storedWhombats();
-    const boxName = typeof names[from] === 'string' ? names[from].trim() : '';
     title = boxName || lines.title;
     body = kind !== 'title' && Object.hasOwn(lines, kind) ? lines[kind] : lines.generic;
-    icon = HOME_ICON;
   }
   // Only a preview may show the Whombat name and personal mark.
-  if (from && preview) {
-    const names = await storedWhombats();
-    const boxName = typeof names[from] === 'string' ? names[from].trim() : '';
-    if (boxName && !title.startsWith(`${boxName} · `)) {
-      title = `${boxName} · ${title}`;
-    }
-    if (boxName && !home) {
-      const icons = await storedIcons();
-      if (typeof icons[from] === 'string') icon = icons[from];
-    }
+  if (preview && boxName) {
+    if (!title.startsWith(`${boxName} · `)) title = `${boxName} · ${title}`;
+    if (!home && typeof knownIcons?.[from] === 'string') icon = knownIcons[from];
   }
   // A malformed sender mustn't look like an older push without a sender.
   const sender = from ? `&from=${from}` : payload.from === undefined ? '' : '&from=';
@@ -485,8 +490,7 @@ self.addEventListener('message', (event) => {
   }
   if (data?.type === 'whombats' && data.names && typeof data.names === 'object') {
     // A page from before the pictures sends none: the app's own icon then.
-    labelRevision++;
-    const done = Promise.all([rememberWhombats(data.names), rememberIcons(data.icons)]);
+    const done = commitLabels(data.names, data.icons);
     if (typeof event.waitUntil === 'function') event.waitUntil(done);
   }
 });
