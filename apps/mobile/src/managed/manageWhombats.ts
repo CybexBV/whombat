@@ -117,6 +117,8 @@ export function rowOpenWay(
 
 /** A row as the phone shows it: what it offers, how it opens, its line and the dot on its mark. */
 export interface PhoneRowView {
+  /** Includes a short code for matching names. The row itself keeps the name used for editing and its mark. */
+  label: string;
   actions: HomeRowActions & { unlock: boolean; identity: boolean };
   way: RowOpenWay;
   line: { tone: HomeTone; text: string | null };
@@ -131,6 +133,7 @@ export function phoneRowView(
   reach: WhombatReach | undefined,
   joined: (known: KnownAppliance) => boolean,
   locale?: string | null,
+  label = row.name,
 ): PhoneRowView {
   const way = rowOpenWay(row, joined);
   const offers = homeRowActions(row, { owner: reach?.owner ?? null, opensHere: true });
@@ -155,7 +158,7 @@ export function phoneRowView(
       : baseLine;
   const online = row.retired ? null : unlock ? row.tone !== 'mut' : line.tone === 'ok';
   const health = reach?.open ? whombatHealthWords(reach.health ?? null, { locale }) : [];
-  return { actions, way, line, online, health };
+  return { label, actions, way, line, online, health };
 }
 
 /** Why a new name didn't reach the Whombat: not reachable now, not its owner, or the box refused. */

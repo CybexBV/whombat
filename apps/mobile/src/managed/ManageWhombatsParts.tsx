@@ -117,11 +117,13 @@ export function HealthLine({ words }: { words: readonly HealthWord[] }) {
 export function NameEdit({
   mark,
   name,
+  displayName = name,
   onSave,
   onClose,
 }: {
   mark: ReactNode;
   name: string;
+  displayName?: string;
   onSave: (typed: string) => Promise<string | null>;
   onClose: () => void;
 }) {
@@ -163,7 +165,7 @@ export function NameEdit({
               setTyped(v);
               setProblem(null);
             }}
-            accessibilityLabel={w.labelFor(name)}
+            accessibilityLabel={w.labelFor(displayName)}
             placeholder={w.placeholder}
             placeholderTextColor={theme.colors.placeholder}
             selectionColor={theme.colors.brand}

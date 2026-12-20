@@ -20,7 +20,7 @@ import {
   whombatNameError,
 } from '@whombat/client/managed';
 import type { ApplianceSession } from '@whombat/client/session';
-import { unifiedWords } from '@whombat/client/unified';
+import { unifiedWords, whombatNames } from '@whombat/client/unified';
 import { type BurrowAccent, burrowAccentOf } from '@whombat/core';
 import Settings2 from 'lucide-react-native/icons/settings-2';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -115,7 +115,7 @@ export interface ManageWhombatsProps {
   onUnlockBox?: (row: HomeRow, way: 'screen' | 'pair' | 'recover') => void;
 }
 
-type Asking = { kind: 'forget' | 'remove'; row: HomeRow };
+type Asking = { kind: 'forget' | 'remove'; row: HomeRow; label: string };
 
 export function ManageWhombatsScreen(props: ManageWhombatsProps) {
   const reach = useManageReach({ known: props.known, connect: props.connect });
@@ -148,8 +148,18 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
   const counts = { whombats: rows.length, homes: 0 };
   const hasHomes = linked?.boxes.some((b) => b.kind === 'homebox') === true;
   const plan = linked ? homePlanLine(linked, undefined, rawLocale) : null;
+  const names = whombatNames(
+    rows.map(({ device, name, known }) => ({ device, name, peerId: known?.peerId })),
+  );
+  const labelOf = (row: HomeRow) => names.get(row.device)?.label ?? row.name;
   const viewOf = (row: HomeRow) =>
-    phoneRowView(row, row.known ? reach.reach(row.known.device) : undefined, props.joined, rawLocale);
+    phoneRowView(
+      row,
+      row.known ? reach.reach(row.known.device) : undefined,
+      props.joined,
+      rawLocale,
+      labelOf(row),
+    );
   const identityRow = identity
     ? rows.find((r) => r.known?.peerId === identity && r.known.enrolled && !r.retired)
     : null;
@@ -173,10 +183,10 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
     if (name === null) return null;
     const live = row.known ? reach.reach(row.known.device) : undefined;
     const route = renameRoute(row, live);
-    if (route.refusal) return renameRefusalText(route.refusal, row.name, rawLocale);
+    if (route.refusal) return renameRefusalText(route.refusal, labelOf(row), rawLocale);
     if (route.box && row.known) {
       const refused = await reach.rename(row.known.device, route.box, name);
-      if (refused) return renameRefusalText(refused, row.name, rawLocale);
+      if (refused) return renameRefusalText(refused, labelOf(row), rawLocale);
     }
     if (route.directory && row.appliance && props.onRenameDirectory) {
       const failed = await props.onRenameDirectory(row.appliance, name);
@@ -195,7 +205,7 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
     if (picked === 'rename') setEditing(row.device);
     else if (picked === 'identity' && view.actions.identity && row.known) setIdentity(row.known.peerId);
     else if (picked === 'look' && view.way) props.onOpen(view.way, LOOK_PATH);
-    else if (picked === 'forget' || picked === 'remove') setAsking({ kind: picked, row });
+    else if (picked === 'forget' || picked === 'remove') setAsking({ kind: picked, row, label: view.label });
   };
 
   const column = (children: ReactNode) => (
@@ -329,6 +339,7 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
                   <NameEdit
                     mark={<RowMark row={row} view={view} />}
                     name={row.name}
+                    displayName={view.label}
                     onSave={(typed) => rename(row, typed)}
                     onClose={() => setEditing(null)}
                   />
@@ -341,7 +352,7 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
                       lead={i === 0}
                       onOpen={(path) => openRow(view, path)}
                       onUnlock={() => setUnlocking(row)}
-                      onForget={() => setAsking({ kind: 'forget', row })}
+                      onForget={() => setAsking({ kind: 'forget', row, label: view.label })}
                       onPick={(id) => pick(row, view, id)}
                     />
                   </>
@@ -456,7 +467,9 @@ function RowFace({ row, view }: { row: HomeRow; view: PhoneRowView }) {
   const k = row.known;
   const accent = burrowAccentOf(k);
   const purpose = k?.purpose ? unifiedWords(rawLocale).purposes[k.purpose].label : null;
-  const spoken = [row.name, row.openedLast ? w.openedLast : null, view.line.text].filter(Boolean).join(', ');
+  const spoken = [view.label, row.openedLast ? w.openedLast : null, view.line.text]
+    .filter(Boolean)
+    .join(', ');
   return (
     <View
       accessible
@@ -474,7 +487,7 @@ function RowFace({ row, view }: { row: HomeRow; view: PhoneRowView }) {
             numberOfLines={1}
             color={row.retired ? theme.colors.mut : theme.colors.ink}
           >
-            {row.name}
+            {view.label}
           </Text>
           {row.openedLast ? (
             <View
@@ -560,14 +573,14 @@ function RowButtons({
   const { rawLocale } = useI18n();
   const w = homeText(rawLocale);
   const phone = w.device('phone');
-  const { actions } = view;
+  const { actions, label } = view;
   if (row.retired)
     return actions.forget ? (
       <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
-        <RowButton label={w.forget} spoken={w.forgetName(row.name)} onPress={onForget} />
+        <RowButton label={w.forget} spoken={w.forgetName(label)} onPress={onForget} />
       </View>
     ) : null;
-  const menu = rowMenuSpec(row.name, actions, rawLocale);
+  const menu = rowMenuSpec(label, actions, rawLocale);
   const words = unifiedWords(rawLocale).signIn;
   if (!actions.settings && !actions.open && !actions.letIn && !actions.unlock && !menu) return null;
   return (
@@ -578,7 +591,7 @@ function RowButtons({
           feedback="wash"
           ringRadius={10}
           accessibilityRole="button"
-          accessibilityLabel={w.settingsName(row.name)}
+          accessibilityLabel={w.settingsName(label)}
           style={squareButton(theme)}
         >
           <Settings2 size={17} color={theme.colors.ink} strokeWidth={2} />
@@ -587,7 +600,7 @@ function RowButtons({
       {actions.unlock ? (
         <RowButton
           label={words.unlock}
-          spoken={words.unlockName(row.name)}
+          spoken={words.unlockName(label)}
           icon={KeyRound}
           primary={lead}
           grow
@@ -595,18 +608,18 @@ function RowButtons({
           testID={`manage-unlock-${row.device}`}
         />
       ) : actions.letIn ? (
-        <RowButton label={phone.letIn} spoken={phone.letInName(row.name)} grow onPress={() => onOpen()} />
+        <RowButton label={phone.letIn} spoken={phone.letInName(label)} grow onPress={() => onOpen()} />
       ) : actions.open ? (
         <RowButton
           label={w.open}
-          spoken={w.openName(row.name)}
+          spoken={w.openName(label)}
           primary={lead}
           grow
           arrow
           onPress={() => onOpen()}
         />
       ) : null}
-      {menu ? <MoreButton spec={menu} label={w.more(row.name)} onPick={onPick} /> : null}
+      {menu ? <MoreButton spec={menu} label={w.more(label)} onPick={onPick} /> : null}
     </View>
   );
 }
@@ -695,10 +708,10 @@ function AskSheet({
     if (failed) setProblem(failed);
     else onClose();
   };
-  const question = row
+  const question = asking
     ? forget
-      ? w.device('phone').forgetConfirm(row.name)
-      : link.removeConfirm(row.name)
+      ? w.device('phone').forgetConfirm(asking.label)
+      : link.removeConfirm(asking.label)
     : '';
   return (
     <Sheet visible={asking !== null} onClose={close} label={question} surface="sf" maxHeight="60%">
