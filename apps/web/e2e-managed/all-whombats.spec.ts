@@ -80,10 +80,7 @@ test('All Whombats: one Chat and one Inbox of every Whombat, and the name switch
   await expect(page).toHaveURL(/\/all$/);
 });
 
-test('two favourite #general channels keep their Whombat, draft and place through an alert', async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
+async function openGroupedChannels(page: Page) {
   await fresh(page);
   await fake(page, 'reset');
   await page.reload();
@@ -96,10 +93,51 @@ test('two favourite #general channels keep their Whombat, draft and place throug
 
   const sidebar = page.locator('[data-all-whombats-sidebar]');
   const group = (device: string) => sidebar.locator(`[data-channel-group="${device}"]`);
+  await expect(sidebar.locator('[data-channel="cnv_ch-general"]')).toHaveCount(2, { timeout: 30_000 });
+  return { hq, spare, sidebar, group };
+}
+
+test('an offline sender keeps its distinguishing label through retry and Back', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { hq, spare, group } = await openGroupedChannels(page);
+  const sender = group(hq.device);
+  await expect(sender).toHaveAttribute('aria-label', /Burrow HQ \(/);
+  const label = await sender.getAttribute('aria-label');
+  if (!label) throw new Error('Missing sender name');
+  const current = group(spare);
+  await current.locator('[data-channel="cnv_ch-general"]').click();
+  await expect(page.locator(`[data-screen="channel"][data-box="${spare}"] textarea`)).toBeVisible();
+  await current.locator('[aria-expanded]').click();
+  const selected = current.locator('[data-channel][aria-current="page"]');
+  await expect(selected).toHaveCount(1);
+
+  const endpoint = 'https://push.example.com/test';
+  await page.evaluate(
+    (address) => localStorage.setItem('whombat:push', JSON.stringify({ address })),
+    endpoint,
+  );
+  const ref = await fake<string>(page, 'pushRef', hq.device, { type: 'pr', number: 482 });
+  await fake(page, 'applianceOffline', hq.device, true);
+  await notificationClick(page, `/?push=message&ref=${ref}&from=${pushFromCode(endpoint, hq.device)}`);
+  const gate = page.getByRole('alert');
+  await expect(gate.getByRole('heading')).toHaveText(label, { timeout: 20_000 });
+  const retry = gate.getByRole('button', { name: 'Try now' });
+  await expect(retry).toBeVisible({ timeout: 20_000 });
+  await fake(page, 'applianceOffline', hq.device, false);
+  await retry.click();
+  await expect(page.getByRole('textbox', { name: 'Comment on PR #482' })).toBeVisible({ timeout: 20_000 });
+  await page.goBack();
+  await expect(selected).toHaveCount(1, { timeout: 30_000 });
+});
+
+test('two favourite #general channels keep their Whombat, draft and place through an alert', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const { hq, spare, sidebar, group } = await openGroupedChannels(page);
   const heading = (device: string) => group(device).locator('[aria-expanded]');
   const favourite = (device: string) => group(device).locator('[data-favourite="cnv_ch-general"]');
   const pinned = sidebar.locator('[data-favourites]');
-  await expect(sidebar.locator('[data-channel="cnv_ch-general"]')).toHaveCount(2, { timeout: 30_000 });
   await favourite(hq.device).click();
   await expect(favourite(spare)).toHaveAttribute('aria-pressed', 'false');
   await favourite(spare).click();
