@@ -1,9 +1,11 @@
 import {
+  type ControlApi,
   type ControlSession,
   type KnownAppliance,
   knownSummaries,
   pushFromCode,
 } from '@whombat/client/managed';
+import { type ApplianceSession, sessionOps } from '@whombat/client/session';
 import { SEED_NOW } from '@whombat/fixtures';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ComponentProps } from 'react';
@@ -16,12 +18,13 @@ import { COMMUNITY_ORG, COMMUNITY_REGISTRY } from '../managed/community';
 import { ManagedContext, type ManagedContextValue } from '../managed/context';
 import { preloadedStorage } from '../managed/stores';
 import { phoneRegistry, usePhoneNotifications } from '../managed/usePhoneNotifications';
+import { useManagedPush } from '../managed/usePush';
 import { ApprovalScreen } from '../screens/ApprovalScreen';
 import { deferred } from '../test/deferred';
 import { renderOnPhone } from '../test/render';
 import { WhombatButton } from '../ui/whombatButton';
 import { pushAddress, resetPushSenders } from './elsewhereStore';
-import { PreviewSendersContext } from './previewSenders';
+import { PreviewSendersContext, useSaveJoinedSender } from './previewSenders';
 import { senderScope } from './visit';
 
 const native = vi.hoisted(() => ({
@@ -30,19 +33,29 @@ const native = vi.hoisted(() => ({
     for (const wipe of [...native.wipe]) wipe();
   },
   load: vi.fn(),
+  save: vi.fn(),
   remove: vi.fn(async () => {}),
   onWipe(cb: () => void) {
     native.wipe.add(cb);
     return () => native.wipe.delete(cb);
   },
 }));
-vi.mock('../../modules/whombat-live', () => ({ WhombatLive: { setPushNames: vi.fn() } }));
+vi.mock('../../modules/whombat-live', () => ({
+  WhombatLive: {
+    setPushNames: vi.fn(),
+    lastGenericPushAt: () => null,
+    onPushToken: () => () => {},
+    onGenericPush: () => () => {},
+  },
+}));
 vi.mock('../data/secureBoxNative', () => ({ deviceBox: () => native }));
 vi.mock('../data/leaveUnsent', () => ({ leaveChecked: (go: () => void) => go() }));
-vi.mock('../managed/nativePush', () => ({ expoNativePush: { token: vi.fn() } }));
-vi.mock('../managed/usePush', () => ({
-  expoNativePush: { permission: async () => 'granted' },
-  pushStore: {},
+vi.mock('expo-device', () => ({}));
+vi.mock('expo-secure-store', () => ({ WHEN_UNLOCKED_THIS_DEVICE_ONLY: 0, getItemAsync: async () => null }));
+vi.mock('expo-notifications', () => ({
+  getPermissionsAsync: async () => ({ granted: true, status: 'granted' }),
+  getDevicePushTokenAsync: async () => ({ data: token }),
+  addPushTokenListener: () => ({ remove() {} }),
 }));
 vi.mock('../managed/leaving', () => ({ BOX_SCOPE_NAMES: [], storageScopeOf: vi.fn() }));
 vi.mock('../all/host', () => ({
@@ -100,12 +113,17 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function install() {
+function pairedPhone() {
   const store = preloadedStorage({ read: () => null, write: vi.fn(), remove: vi.fn() });
   const account = phoneRegistry(session.account.accountId, store);
   const joined = phoneRegistry(COMMUNITY_REGISTRY, store);
   account.put(work);
   joined.put(member);
+  return { store, account, joined };
+}
+
+function install() {
+  const { store, account, joined } = pairedPhone();
   native.load.mockImplementation(async (scope: string) =>
     scope === senderScope(member.peerId, 'person') ? saved : null,
   );
@@ -235,6 +253,85 @@ it('uses only the current account and its allowed organisations even while a joi
     await phone.unmount();
   }
 });
+
+it.each(['saved', 'failed', 'wiped'] as const)(
+  'names the first joined preview without a header only after a successful save (%s)',
+  async (outcome) => {
+    const { store, joined } = pairedPhone();
+    native.load.mockResolvedValue(null);
+    const write = deferred();
+    native.save.mockImplementationOnce(async (scope, name, value) => {
+      await write.promise;
+      native.load.mockImplementation(async (s, n) => (s === scope && n === name ? value : null));
+    });
+    const reply = deferred<{ registered: boolean; device: string }>();
+    const register = vi.spyOn(sessionOps, 'pushTokenSet').mockReturnValueOnce(reply.promise);
+    const box = {
+      state: () => ({
+        status: 'open',
+        info: { endpointId: 'end', authzGeneration: 1, account: { id: 'person' } },
+      }),
+    } as unknown as ApplianceSession;
+    function Registration() {
+      const onSender = useSaveJoinedSender(native, member.peerId, 'phone');
+      useManagedPush({
+        control: {} as ControlApi,
+        session: box,
+        device: member.device,
+        connection: box.state(),
+        via: 'box',
+        onSender,
+      });
+      return null;
+    }
+    function App() {
+      const { previews } = usePhoneNotifications({
+        cloud: session,
+        store,
+        endpoint: 'phone',
+        joined,
+        inJoined: true,
+        senders: Promise.resolve([]),
+      });
+      return (
+        <PreviewSendersContext.Provider value={previews}>
+          <Registration />
+        </PreviewSendersContext.Provider>
+      );
+    }
+    const phone = await renderOnPhone(<App />);
+    try {
+      expect(register).toHaveBeenCalledWith(box, expect.objectContaining({ token, platform: 'fcm' }));
+      expect(send.mock.lastCall?.[0]?.[office]).toBe('Office');
+      expect(send.mock.lastCall?.[0]?.[school]).toBeUndefined();
+      send.mockClear();
+      await act(async () => reply.resolve({ registered: true, device: saved.device }));
+      expect(native.save).toHaveBeenCalledExactlyOnceWith(
+        senderScope(member.peerId, 'person'),
+        'device',
+        saved,
+      );
+      expect(send).not.toHaveBeenCalled();
+      if (outcome === 'wiped') {
+        await act(async () => native.reset());
+        send.mockClear();
+      }
+      await act(async () => {
+        if (outcome === 'failed') write.reject(new Error('Save failed'));
+        else write.resolve();
+      });
+      if (outcome !== 'saved') {
+        expect(send).not.toHaveBeenCalled();
+        return;
+      }
+      expect(send.mock.lastCall?.[0]).toEqual({ [office]: 'Office', [school]: 'School' });
+      expect(send.mock.lastCall?.[1]?.[school]?.icon).toBe('music');
+    } finally {
+      register.mockRestore();
+      await phone.unmount();
+    }
+  },
+);
 
 it('refreshes the saved sender id after a joined registration without opening the sheet', async () => {
   const { App, list } = install();

@@ -92,7 +92,8 @@ import { StatusWidgetBridge } from '../live/StatusWidgetBridge';
 import { RootNavigator } from '../navigation/RootNavigator';
 import { prefetchNavigation } from '../navigation/useNavigationPersistence';
 import { NotificationStatus } from '../push/NotificationStatus';
-import { type PushVisit, sameEnrolment, senderScope } from '../push/visit';
+import { useSaveJoinedSender } from '../push/previewSenders';
+import { type PushVisit, sameEnrolment } from '../push/visit';
 import { AccountThemeProvider } from '../settings/accountTheme';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -618,18 +619,14 @@ function Shell({
   // A box this phone joined without a cloud account (its record says so): no control behind it here. The edition in
   // the welcome no longer decides it: every box is the same image now (whombat-link.md LNK-01).
   const community = props.community === true;
+  const onSender = useSaveJoinedSender(deviceBox(), props.appliance.peerId, props.keyPair.peerId);
   const push = useManagedPush({
     control: props.env.control,
     session: setup.raw,
     device: props.appliance.device,
     connection: state,
     via: community ? 'box' : 'control',
-    onSender: (device, account, code) => {
-      const scope = senderScope(props.appliance.peerId, account);
-      void deviceBox()
-        .save(scope, 'device', { endpoint: props.keyPair.peerId, device, code })
-        .catch(() => {});
-    },
+    onSender,
   });
   const lastScope = useRef(setup.restoredScope ?? `${props.orgId}/${props.appliance.device}`);
   if (state.status === 'open') {
