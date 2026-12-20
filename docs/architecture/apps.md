@@ -783,7 +783,9 @@ On the phone, a notification opens the sender temporarily. The app uses the same
 Whombats for taps, Android previews and approval labels. It includes both the signed-in person’s
 Whombats and those joined by invitation on this phone. The app checks the enrolment and account before
 opening the item. Back returns to the previous selection once the current screen allows leaving.
-Choosing to stay with an unsent message keeps the return path. All Whombats keeps its list positions
+Choosing to stay with an unsent message keeps the return path. Signing out closes the visit and
+discards pending taps. The previous Whombat stays closed while the phone clears its data and
+unregisters notifications. All Whombats keeps its list positions
 while the phone switches sessions. A switch keeps drafts and the safe parts of the
 navigation stack, including the selected tab and scroll offsets, in the Whombat’s encrypted device storage.
 An ordinary cold start opens Chat under any restored screens. A notification keeps the previous tab for
