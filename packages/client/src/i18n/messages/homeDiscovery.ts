@@ -122,7 +122,7 @@ export const HOME_DISCOVERY_WORDS = treeCatalogs(
       'Home luistert naar apparaten op je netwerk. Home voegt een apparaat pas toe als je dat bevestigt.',
     scanning: 'Bezig met kijken op je thuisnetwerk…',
     scanAgain: 'Opnieuw zoeken',
-    lastScan: 'Laatst gecontroleerd om {when}',
+    lastScan: 'Laatst gecontroleerd · {when}',
     empty: 'Nog niets geschikts gezien. Je kunt hieronder een apparaat op IP-adres toevoegen.',
     addDevices: 'Apparaten zoeken',
     addSelected: { one: '1 apparaat toevoegen', other: '{count} apparaten toevoegen' },
