@@ -5,7 +5,7 @@ import { DEFAULT_PREFERENCES, type Membership, type ThreadView } from '@whombat/
 import { msg_dm_dusty_mara_0912, SEED_NOW } from '@whombat/fixtures';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ComponentProps } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../data/BurrowProvider';
 import { MemberBurrow } from '../data/MemberBurrow';
@@ -16,6 +16,7 @@ import { mobileTranslator } from '../i18n/translate';
 import { ManagedContext, type ManagedContextValue } from '../managed/context';
 import { ScrollPositions, scrollPositions } from '../navigation/scrollPlace';
 import { renderOnPhone } from '../test/render';
+import { Text } from '../theme/Text';
 import { ThreadScreen } from './ThreadScreen';
 
 const world = vi.hoisted(() => ({ all: true, name: 'Workshop' }));

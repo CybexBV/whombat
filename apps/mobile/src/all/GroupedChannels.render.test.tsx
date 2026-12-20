@@ -4,7 +4,7 @@ import { channelGroupWords, channelPrefsKey, parseChannelPrefs } from '@whombat/
 import { DEFAULT_PREFERENCES, type Membership, type MeResponse } from '@whombat/core';
 import { SEED_NOW } from '@whombat/fixtures';
 import type { ReactNode } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { expect, it, vi } from 'vitest';
 import { MemberBurrow } from '../data/MemberBurrow';
 import { RoleContext } from '../data/role';
@@ -15,6 +15,7 @@ import { ManagedContext, type ManagedContextValue } from '../managed/context';
 import { ScrollPositions, scrollPositions } from '../navigation/scrollPlace';
 import { FeedbackScreen, NewChatScreen } from '../screens/ChatRoomScreen';
 import { renderOnPhone } from '../test/render';
+import { Text } from '../theme/Text';
 import { ChatTab } from './AllChat';
 import { AllDataProvider } from './data';
 import { useAllCounts } from './dataContext';
@@ -100,7 +101,7 @@ vi.mock('../ui/slideOver', () => ({
 vi.mock('../ui/swipeRow', () => ({ closeSwipeRows: vi.fn() }));
 vi.mock('../ui/workingDot', () => ({ WorkingDot: () => null }));
 vi.mock('../ui/primitives', () => ({
-  SectionLabel: Text,
+  SectionLabel: ({ children }: { children: ReactNode }) => <Text>{children}</Text>,
   SkeletonRows: () => null,
   ThemedRefreshControl: () => null,
   ErrorState: ({ text }: { text: string }) => <Text>{text}</Text>,
