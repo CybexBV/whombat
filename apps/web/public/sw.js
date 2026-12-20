@@ -543,7 +543,7 @@ function windowOf(client, product) {
 }
 
 // Firefox allows about a second after the click to open a window. Share one short wait across
-// the cache read, listing tabs, focus and replies. Leave time for an acceptance already in transit.
+// the cache read, listing tabs, replies and focus. Leave time for an acceptance already in transit.
 const TAP_WAIT_MS = 400;
 const TAP_REPLY_MS = 50;
 
@@ -563,7 +563,7 @@ async function offerTap(client, tap, timeout) {
   }
 }
 
-/** Bring the most recent matching tab forward promptly. Only a decline frees the tap for another page. */
+/** Chromium lets one click focus a tab or open a window. Save that choice until a page accepts. */
 async function tryOpenTabs(tap, timeout) {
   const windows = await Promise.race([
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }),
@@ -571,16 +571,21 @@ async function tryOpenTabs(tap, timeout) {
   ]);
   for (const client of windows ?? []) {
     if (Date.now() >= tap.until) break;
-    if (!windowOf(client, tap.product) || !('focus' in client)) continue;
+    if (!windowOf(client, tap.product) || typeof client.focus !== 'function') continue;
     try {
-      const focused = await Promise.race([client.focus(), timeout]);
-      if (Date.now() >= tap.until) break;
-      if (!windowOf(focused, tap.product)) continue;
-      const answer = await offerTap(focused, tap, timeout);
-      if (answer !== 'declined') return answer === 'accepted';
+      const answer = await offerTap(client, tap, timeout);
+      if (answer === 'declined') continue;
+      if (answer !== 'accepted') return false;
     } catch {
       // Gone, or a page this worker doesn't control yet. Try the next window.
+      continue;
     }
+    try {
+      await Promise.race([client.focus(), timeout]);
+    } catch {
+      // The tap is already in this page's history. Opening it again would deliver it twice.
+    }
+    return true;
   }
   return false;
 }
