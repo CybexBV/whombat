@@ -5,7 +5,7 @@
  * `localStorage['whombat:fixture-homeboxes']` names whose app it is (`owner`, `admin` or `member`).
  */
 
-import { HomeBoxV2Error, type WhombatHomeApi } from '@whombat/client/home-box/v2';
+import { HomeBoxV2Error, homeV2Lang, type WhombatHomeApi } from '@whombat/client/home-box/v2';
 import { type HomeSeen, joinCodeOf } from '@whombat/client/home-box-app';
 import {
   createFakeAssistance,
@@ -37,6 +37,7 @@ import {
 } from '@whombat/client/home-box-app/fake';
 import type { HomeMigrateWhombat } from '@whombat/client/home-box-app/react';
 import type { HomeBoxHub } from '../features/homeBoxApp/hub';
+import { currentLocale } from '../i18n/provider';
 
 /** Where the visual checks and a reviewer pick the shared Home box before the page loads. */
 export const HOME_BOXES_FIXTURE_KEY = 'whombat:fixture-homeboxes';
@@ -185,6 +186,19 @@ function homeEnergyFixture(): 'some' | 'none' {
   } catch {
     return 'some';
   }
+}
+
+// Exercise both a new home and an older box that shares the current API version.
+function connectorFixture() {
+  try {
+    const scenario =
+      typeof localStorage !== 'undefined' && localStorage.getItem('whombat:fixture-home-connectors');
+    if (scenario === 'empty') return { empty: true };
+    if (scenario === 'legacy') return { connectors: { setup: false as const } };
+  } catch {
+    // A browser can refuse access to local storage.
+  }
+  return {};
 }
 
 // An older Home API for a visual journey (`whombat:fixture-home-api` = `2.22`): Migrate from Home Assistant then says the
@@ -349,6 +363,10 @@ export function fixtureHomeBoxHub(
   const clock = options.clock ?? homeClockFixture();
   const minor = fixtureHomeApiMinor();
   const app = createFakeHomeApp({
+    ...connectorFixture(),
+    get lang() {
+      return homeV2Lang(currentLocale());
+    },
     ...(minor !== null && { minor }),
     as: options.as,
     now,
