@@ -5,8 +5,8 @@
  * read, and the PDF itself goes instead.
  */
 import { type ResourceLimits, Worker } from 'node:worker_threads';
-import { ATTACHMENT_LIMITS } from '@whombat/agent-runtime';
-import { SCAN_WORKER_ROLE, type ScanBudgets, type ScanJob, type ScanResult } from './scan-worker';
+import { ATTACHMENT_LIMITS } from '@whombat/agent-runtime/attachments';
+import { SCAN_WORKER_ROLE, type ScanBudgets, type ScanJob, type ScanResult } from './scan-worker-protocol';
 
 /** How long one PDF may take, from when its worker starts. */
 export const SCAN_READ_TIMEOUT_MS = 20_000;

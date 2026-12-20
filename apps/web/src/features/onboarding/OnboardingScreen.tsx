@@ -1,5 +1,5 @@
 import { WhombatAvatar } from '@whombat/avatars/react';
-import { WhombatLogo } from '@whombat/brand/react';
+import { WhombatLogo } from '@whombat/brand/logo';
 import {
   ApiError,
   agentLookBackground,

@@ -1,7 +1,7 @@
 /**
  * Path 8 equivalence: the integrated production unread queries (`chats/unread.ts`, `read/conversations.ts`) and exact
  * search (`read/search.ts`) match the frozen pre-step-7 baseline (`baselines/08-postgres-chats-search-baseline.ts`)
- * across every reader, room shape (including channels, Chat, Feedback, project chats, flat task DMs, and branches),
+ * across every reader, room shape (including channels, Chat, Feedback, retired project-key DMs, flat task DMs, and branches),
  * narrow and broad terms, filters, cursors, generic plans, and with the four `0136` indexes dropped (reversibility).
  * Also verifies the non-shipped `8b` and `8s-c` exploration prototypes against the frozen baseline.
  *
@@ -185,7 +185,7 @@ describe('integrated unread counts vs frozen baseline', () => {
     expect(await snapshot(integrated)).toEqual(await snapshot(baseline));
   });
 
-  it('matches baseline on project chats, Feedback, and flat task DMs (including mentions)', async () => {
+  it('matches baseline on retired project-key DMs, Feedback, and flat task DMs (including mentions)', async () => {
     const at = new Date().toISOString();
     await handle.sql`insert into conversations (id, burrow_id, kind, slug, title, dm_agent_id, dm_person_id, task_key, created_at)
       values

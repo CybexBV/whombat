@@ -101,6 +101,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -108,22 +109,38 @@ import (
 
 	"github.com/CybexBV/whombat/appliance/helper/pkg/trust"
 	"github.com/CybexBV/whombat/appliance/release-tools/devtuf"
+	"github.com/CybexBV/whombat/appliance/release-tools/internal/clientchannelcmd"
 	"github.com/CybexBV/whombat/contracts/go/release"
 )
 
 func main() {
-	if len(os.Args) < 2 {
+	os.Exit(dispatch(os.Args))
+}
+
+func dispatch(argv []string) int {
+	if len(argv) > 0 && filepath.Base(argv[0]) == "clientchannel" {
+		return clientchannelcmd.Run(argv[1:])
+	}
+	if len(argv) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: tufrepo <command> [flags] (see source header)")
-		os.Exit(2)
+		return 2
+	}
+	if argv[1] == "-h" || argv[1] == "--help" || argv[1] == "help" {
+		fmt.Fprintln(os.Stderr, "usage: tufrepo <command> [flags] (see source header)")
+		return 0
 	}
 	runner := run
-	if githubCommands[os.Args[1]] {
+	if githubCommands[argv[1]] {
 		runner = runGitHub
 	}
-	if err := runner(os.Args[1], os.Args[2:]); err != nil {
+	if err := runner(argv[1], argv[2:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		fmt.Fprintln(os.Stderr, "tufrepo:", err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 // prodCommands accept --env prod --custody online-pilot --keys-dir.

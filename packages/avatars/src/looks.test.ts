@@ -3,9 +3,9 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { AGENT_LOOKS, DEFAULT_AGENT_LOOK } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
+import { APP_FIGURE_URLS } from './appFigureUrls';
 import { CARD_URLS } from './cardUrls';
 import { DAILY_URLS } from './dailyUrls';
-import { FIGURE_URLS } from './figureUrls';
 import { avatarFileOf, FACE_STATES } from './index';
 import { cardFilesFor, dailyFilesFor, figureFilesFor, voiceUrlFor } from './lookArt';
 import { AVATAR_LOOKS, avatarLookOf, DEFAULT_AVATAR_LOOK, FRIEND_LOOKS, friendOf } from './looks';
@@ -59,12 +59,11 @@ describe('looks', () => {
     expect(avatarUrl('idle', 80, 'auto', 'dusty')).toBe(AVATAR_URLS.idle['bust-480']);
   });
 
-  it('keep Dusty’s welcome and burrow figures for every friend', () => {
+  it('keep Dusty’s welcome figure for every friend', () => {
     for (const look of FRIEND_LOOKS) {
-      expect(figureFilesFor('welcome', look)).toBe(FIGURE_URLS.welcome);
-      expect(figureFilesFor('spade', look)).toBe(FIGURE_URLS.spade);
+      expect(figureFilesFor('welcome', look)).toBe(APP_FIGURE_URLS.welcome);
     }
-    expect(figureFilesFor('day')).toBe(FIGURE_URLS.day);
+    expect(figureFilesFor('day')).toBe(APP_FIGURE_URLS.day);
     expect(dailyFilesFor('kite')).toBe(DAILY_URLS.kite);
     expect(cardFilesFor('nas', 'dusty')).toBe(CARD_URLS.nas);
     expect(voiceUrlFor('neo', null)).toBe(VOICE_URLS.neo);

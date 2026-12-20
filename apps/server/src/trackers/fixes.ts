@@ -65,6 +65,7 @@ import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
 import { loadAgentRow } from '../read/principals';
 import type { Services } from '../services';
+import { BoundedMap } from './bounded-map';
 import { TRACKER_CATALOG_ID, tokenRefused, trackerConnectionRow, trackerWords } from './connection';
 import { type BoundDriver, driverIdOf } from './drivers';
 import { SourceProblem, TrackerConflict, TrackerNotFound, TrackerRefusal } from './errors';
@@ -907,7 +908,7 @@ async function notify(
 }
 
 /** Since when telling a fix's customer has been failing, by `<fix>:<stage>` (in this process). */
-const NOTICE_FAILING_SINCE = new Map<string, number>();
+const NOTICE_FAILING_SINCE = new BoundedMap<string, number>(512, (at, now) => now - at > 7 * 86_400_000);
 /** How long telling the customer may keep failing before the person hears (once; the passes keep trying). */
 const NOTICE_FAILING_MS = 60 * 60_000;
 
@@ -930,12 +931,8 @@ async function notifyOrTell(
     return told;
   } catch (err) {
     const now = c.now.getTime();
-    // A fix that stopped being followed leaves its entry behind: old ones go once there are many.
-    if (NOTICE_FAILING_SINCE.size > 500)
-      for (const [k, at] of NOTICE_FAILING_SINCE)
-        if (now - at > 7 * 86_400_000) NOTICE_FAILING_SINCE.delete(k);
     const since = NOTICE_FAILING_SINCE.get(key) ?? now;
-    NOTICE_FAILING_SINCE.set(key, since);
+    NOTICE_FAILING_SINCE.set(key, since, now);
     // An hour of it in this process; for development, also hours after the merge (kept on the fix, so a restart that
     // forgot the hour doesn't keep the person from hearing).
     const late =
@@ -1030,8 +1027,8 @@ async function toldBy(
 }
 
 /** When GitHub last couldn't say whether a revision holds a fix (`<fix>:<revision>`): asked again after a while. */
-const UNSURE_AT = new Map<string, number>();
 const UNSURE_RETRY_MS = 10 * 60_000;
+const UNSURE_AT = new BoundedMap<string, number>(1024, (at, now) => now - at > UNSURE_RETRY_MS);
 
 /** How long a merged fix may take to run on development before the person hears (TA-61). */
 const NOT_LIVE_AFTER_MS = 6 * 60 * 60_000;
@@ -1336,7 +1333,7 @@ function replacedThreads(before: TrackerFixRelease | null, now: Date): Pick<Trac
 /** At most this many fixes have their release threads looked at in one pass. */
 const RELEASE_SETTLES_PER_PASS = 20;
 /** When a release thread that couldn't be settled yet is looked at again, by fix and thread (this process only). */
-const SETTLE_NEXT = new Map<string, number>();
+const SETTLE_NEXT = new BoundedMap<string, number>(1024, (until, now) => until <= now);
 
 /**
  * Settles the release threads that are over in T3 Code: a live fix's own (production runs it, however it got there),
@@ -2274,7 +2271,10 @@ async function followNamed(
 /** How often a repository's latest closed pull requests are read for fixes the mirror never saw, at most. */
 export const CLOSED_EVERY_MS = 60_000;
 /** Each repository's last read of its closed pull requests, by `<burrow>:<repo>` (in this process): ETag and when. */
-const CLOSED_READ = new Map<string, { etag: string | null; at: number }>();
+const CLOSED_READ = new BoundedMap<string, { etag: string | null; at: number }>(
+  512,
+  (v, now) => now - v.at > 24 * 60 * 60_000,
+);
 
 /**
  * Report fixes merged between two reads of the open pull requests: the mirror reads only open pull requests, so

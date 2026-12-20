@@ -19,7 +19,7 @@ vi.mock('./lookFiles', () => {
     LOOK_SMALL_FILES: { penny: 'penny-small.webp' },
     LOOK_FIGURE_FILES: { penny: { morning: 'penny-morning@3x.webp' }, clover: {}, bram: {}, romy: {} },
     LOOK_DAILY_FILES: { penny: { fishing: 'penny-fishing@3x.webp' }, clover: {}, bram: {}, romy: {} },
-    LOOK_CARD_FILES: { penny: { nas: 'penny-nas@3x.webp' }, clover: {}, bram: {}, romy: {} },
+    LOOK_CARD_FILES: { penny: { nas: 'penny-nas@2x.webp' }, clover: {}, bram: {}, romy: {} },
     LOOK_VOICE_FILES: { penny: { dusty: 'penny-plain.webp' }, clover: {}, bram: {}, romy: {} },
   };
 });
@@ -32,7 +32,7 @@ describe('a friend’s pictures', () => {
     expect(avatarSource('thinking', 24, 'auto', 'penny')).toBe('penny-small.webp');
     expect(figureFileFor('morning', 'penny')).toBe('penny-morning@3x.webp');
     expect(dailyFileFor('fishing', 'penny')).toBe('penny-fishing@3x.webp');
-    expect(cardFileFor('nas', 'penny')).toBe('penny-nas@3x.webp');
+    expect(cardFileFor('nas', 'penny')).toBe('penny-nas@2x.webp');
     expect(voiceFileFor('dusty', 'penny')).toBe('penny-plain.webp');
   });
 

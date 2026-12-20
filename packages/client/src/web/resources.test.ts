@@ -158,4 +158,60 @@ describe('object URL cache: encrypted persistent raster image store', () => {
     expect(clearSpy).toHaveBeenCalledWith('revoked');
     expect(backing.size).toBe(0);
   });
+
+  it('stays reusable on the same instance after demote dispose() and reloads from persistent store on re-promote', async () => {
+    const backing = new Map<string, StoredResourceBlob>();
+    const store: ResourceBlobStore = {
+      get: async (k) => backing.get(k) ?? null,
+      put: async (k, v) => {
+        backing.set(k, v);
+      },
+      clear: () => {
+        backing.clear();
+      },
+    };
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL');
+    try {
+      const { s, opens } = session([]);
+      const cache = createObjectUrlCache(() => s, { store });
+
+      const first = await cache.get(ref);
+      expect(first.size).toBe(7);
+      expect(cache.size()).toBe(7);
+      expect(opens()).toBe(1);
+      await Promise.resolve();
+      expect(backing.size).toBe(1);
+
+      // Demote: dispose revokes object URLs and drops in-memory bytes without touching the persistent store.
+      cache.dispose();
+      expect(cache.size()).toBe(0);
+      expect(cache.peek(ref)).toBeUndefined();
+      expect(revokeSpy).toHaveBeenCalledWith(first.url);
+
+      // Re-promote: the same cache instance allocates a fresh object URL from the persistent store with zero network calls.
+      const reloaded = await cache.get(ref);
+      expect(reloaded.size).toBe(7);
+      expect(reloaded.url).not.toBe(first.url);
+      expect(cache.size()).toBe(7);
+      expect(cache.peek(ref)).toBe(reloaded);
+      expect(opens()).toBe(1);
+    } finally {
+      revokeSpy.mockRestore();
+    }
+  });
+
+  it('aborts in-flight downloads on dispose() and allows fresh downloads afterwards', async () => {
+    const { s, finish, cancelled, opens } = slowSession();
+    const cache = createObjectUrlCache(() => s);
+    const pending = cache.get(ref);
+    cache.dispose();
+    expect(cancelled()).toBe(true);
+    finish();
+    await expect(pending).rejects.toMatchObject({ code: 'cancelled' });
+    expect(cache.size()).toBe(0);
+
+    const after = await cache.get(ref);
+    expect(after.size).toBe(7);
+    expect(opens()).toBe(2);
+  });
 });

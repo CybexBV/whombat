@@ -39,14 +39,14 @@ import {
   recoveryEnrollRequest,
   recoveryErrorKey,
   tailscalePageName,
-} from '@whombat/client/managed';
+} from '@whombat/client/managed/boot';
 import {
   type ApplianceSession,
   createSecureSession,
   OperationError,
   sessionOps,
-} from '@whombat/client/session';
-import { unifiedWords } from '@whombat/client/unified';
+} from '@whombat/client/session/boot';
+import { unifiedWords } from '@whombat/client/unified/boot';
 import type { DirectIdentity } from '@whombat/protocol/direct';
 import { type Edition, pairingFingerprint } from '@whombat/protocol/session';
 import {
@@ -67,17 +67,16 @@ import {
   BoxAppHandoffBanner,
   BoxAppMovedInterstitial,
   wantsDirectBoxPage,
-} from '../features/unified/PurposePicker';
+} from '../features/unified/BoxAppHandoff';
 import {
   COMMUNITY_TEXT,
   LINK_TEXT,
   OWN_ADDRESS_TEXT,
   PERSONAL_PASSKEY_TEXT,
-} from '../i18n/clientWords/managed';
+} from '../i18n/clientWords/managedBoot';
 import { liveT, liveText } from '../i18n/live';
 import { COPY } from '../i18n/managed';
 import { useWebI18n, WebI18nProvider } from '../i18n/provider';
-import { ApplianceApp } from './ApplianceApp';
 import type { BoxEnvironment } from './boxEnv';
 import {
   browserStorageScope,
@@ -97,7 +96,7 @@ import {
 } from './keys';
 import styles from './managed.module.css';
 import { PASSKEYS } from './passkeyEnv';
-import { personalPasskeyHere, spendPasskeyAsk, takePasskeyAsk } from './personalPasskey';
+import { personalPasskeyHere, spendPasskeyAsk, takePasskeyAsk } from './personalPasskeyStore';
 import { SignOutFailedGate } from './SignOutFailedGate';
 import { screenModeOn, startScreenMode } from './screenModeStore';
 import {
@@ -110,7 +109,8 @@ import {
   ScreenSignInScreen,
 } from './screens';
 
-// Pages most opens of the box's page never show: each loads when it is shown, so the first paint doesn't wait for them.
+// Pages most opens of the box's page never show, plus ApplianceApp which loads once the browser is enrolled.
+const ApplianceApp = lazy(() => import('./ApplianceApp').then((m) => ({ default: m.ApplianceApp })));
 const BoxSetup = lazy(() => import('./BoxSetup').then((m) => ({ default: m.BoxSetup })));
 const InviteJoinScreen = lazy(() => import('./InviteJoin').then((m) => ({ default: m.InviteJoinScreen })));
 const ScreenModeRoot = lazy(() => import('./ScreenModeRoot').then((m) => ({ default: m.ScreenModeRoot })));
@@ -313,6 +313,7 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
       // Noise XX cryptographically verifies the pinned peerId (and strictIdentity stops on mismatch). Retries
       // (attempt > 0, e.g. Back after identity_mismatch or onGone) fall through to GET /v1/direct freshly.
       if (attempt === 0 && existing?.enrolled && !screenModeOn(existing.peerId)) {
+        void import('./ApplianceApp');
         warmBrowserCacheKey();
         let key: EndpointKey;
         try {
@@ -564,59 +565,61 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
     );
   }
   const appNode = (
-    <ApplianceApp
-      key={`${known.device}|${key.peerId}|${attempt}`}
-      env={applianceEnv}
-      orgId={BOX_ORG}
-      orgName={null}
-      appliance={known}
-      keyPair={key}
-      onSignOut={() => void signOut()}
-      onSwitch={() => {
-        setPhase({ kind: 'loading' });
-        setAttempt((n) => n + 1);
-      }}
-      onNotEnrolled={() => {
-        registry().put({ ...known, enrolled: false });
-        void clearBoxBrowserCache(browserStorageScope(BOX_ORG, known.peerId, key.peerId));
-        setPhase({ kind: 'loading' });
-        setAttempt((n) => n + 1);
-      }}
-      // The box's own page has no recovery kit journey and no bring back of its own: their buttons are hidden.
-      onSetUpAgain={async () => {
-        registry().put({ ...known, enrolled: false });
-        void clearBoxBrowserCache(browserStorageScope(BOX_ORG, known.peerId, key.peerId));
-        setPhase({ kind: 'loading' });
-        try {
-          await deleteEndpointKey();
+    <Suspense fallback={null}>
+      <ApplianceApp
+        key={`${known.device}|${key.peerId}|${attempt}`}
+        env={applianceEnv}
+        orgId={BOX_ORG}
+        orgName={null}
+        appliance={known}
+        keyPair={key}
+        onSignOut={() => void signOut()}
+        onSwitch={() => {
+          setPhase({ kind: 'loading' });
           setAttempt((n) => n + 1);
-        } catch {
-          setPhase({ kind: 'signout-failed' });
-        }
-      }}
-      onForget={() => {
-        clearBoxEdition();
-        registry().clear();
-        void wipeAllBrowserCache();
-        void signOut();
-      }}
-      onGone={() => {
-        setPhase({ kind: 'loading' });
-        setAttempt((n) => n + 1);
-      }}
-      onAccount={(accountId) => registry().put({ ...known, enrolled: true, accountId })}
-      hasOthers={false}
-      page={{
-        kind: 'box',
-        secure: env.secure(),
-        atAddress: (env.ownAddress?.() ?? null) !== null,
-        host: env.ownAddress?.() ?? null,
-        ...setupWay(),
-      }}
-      {...(edition && { edition })}
-      connectReturn={connectReturn}
-      onConnectReturned={() => setConnectReturn(null)}
-    />
+        }}
+        onNotEnrolled={() => {
+          registry().put({ ...known, enrolled: false });
+          void clearBoxBrowserCache(browserStorageScope(BOX_ORG, known.peerId, key.peerId));
+          setPhase({ kind: 'loading' });
+          setAttempt((n) => n + 1);
+        }}
+        // The box's own page has no recovery kit journey and no bring back of its own: their buttons are hidden.
+        onSetUpAgain={async () => {
+          registry().put({ ...known, enrolled: false });
+          void clearBoxBrowserCache(browserStorageScope(BOX_ORG, known.peerId, key.peerId));
+          setPhase({ kind: 'loading' });
+          try {
+            await deleteEndpointKey();
+            setAttempt((n) => n + 1);
+          } catch {
+            setPhase({ kind: 'signout-failed' });
+          }
+        }}
+        onForget={() => {
+          clearBoxEdition();
+          registry().clear();
+          void wipeAllBrowserCache();
+          void signOut();
+        }}
+        onGone={() => {
+          setPhase({ kind: 'loading' });
+          setAttempt((n) => n + 1);
+        }}
+        onAccount={(accountId) => registry().put({ ...known, enrolled: true, accountId })}
+        hasOthers={false}
+        page={{
+          kind: 'box',
+          secure: env.secure(),
+          atAddress: (env.ownAddress?.() ?? null) !== null,
+          host: env.ownAddress?.() ?? null,
+          ...setupWay(),
+        }}
+        {...(edition && { edition })}
+        connectReturn={connectReturn}
+        onConnectReturned={() => setConnectReturn(null)}
+      />
+    </Suspense>
   );
   // On a Whombat's older own address, PasskeyMigrationBanner inside the shell notice slot handles the move to app.whombat.com.
   return appNode;

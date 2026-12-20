@@ -13,20 +13,12 @@ import type { HermesCheck } from '@whombat/core';
 import { privateDir } from '../host';
 import { trimMessage } from '../support/errors';
 import { HERMES_PIN } from './profile';
+import { isScriptedHermes, SCRIPTED_HERMES_SUFFIX } from './scripted';
+
+export { isScriptedHermes, SCRIPTED_HERMES_SUFFIX };
 
 /** `Hermes Agent v0.22.5 (2026.9.24) · stable · …`, the first line of `hermes --version`. */
 const VERSION_LINE = /Hermes Agent v(\d+\.\d+\.\d+[\w.+-]*)( \(scripted\))?/;
-
-/** What the scripted Hermes adds to its version (`0.22.5 (scripted)`, `testing/scripted-hermes.ts`; HE-46). */
-export const SCRIPTED_HERMES_SUFFIX = ' (scripted)';
-
-/**
- * Whether a reported Hermes version is the scripted stand-in's (HE-46): it runs turns without a CLI or a sign-in, which
- * only a server that allows it (`WHOMBAT_ALLOW_SCRIPTED=1`) lets it do. A real Hermes never says so.
- */
-export function isScriptedHermes(version: string | null | undefined): boolean {
-  return typeof version === 'string' && version.endsWith(SCRIPTED_HERMES_SUFFIX);
-}
 
 export interface HermesCheckOptions {
   /** The `hermes` executable (`hermesBin`). */

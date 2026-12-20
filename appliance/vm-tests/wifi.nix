@@ -196,7 +196,7 @@ in
       };
       systemd.services.wifi-ap-control = apUnit {
         serviceConfig = inAp // {
-          ExecStart = "${pkgs.whombat-provision}/bin/whombat-fake-control --listen 0.0.0.0:4600 --token-file /etc/whombat-fake-control/token --env dev";
+          ExecStart = "${pkgs.whombat-fake-control}/bin/whombat-fake-control --listen 0.0.0.0:4600 --token-file /etc/whombat-fake-control/token --env dev";
         };
       };
       systemd.services.wifi-ap-tuf = apUnit {

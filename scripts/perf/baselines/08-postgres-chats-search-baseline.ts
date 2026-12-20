@@ -2,11 +2,10 @@
  * Frozen pre-step-7 baseline for Path 08 (unread counts and exact full-text search).
  *
  * Mirrors `apps/server/src/chats/unread.ts`, `apps/server/src/read/conversations.ts`, and
- * `apps/server/src/read/search.ts` immediately before integrating the Path 08 speedups (including
- * `code-project:%` threaded rooms, per-reader loops in `personUnreadCounts`, sequential search preamble,
- * Drizzle-parameterized `notExists`, and wide ranked page reads) so before/after benchmarks and
- * differential equivalence suites compare the real production implementation directly against the
- * prior build.
+ * `apps/server/src/read/search.ts` immediately before integrating the Path 08 speedups (per-reader
+ * loops in `personUnreadCounts`, sequential search preamble, Drizzle-parameterized `notExists`, and
+ * wide ranked page reads) so before/after benchmarks and differential equivalence suites compare the
+ * real production implementation directly against the prior build.
  */
 import { createHash } from 'node:crypto';
 import {
@@ -86,8 +85,7 @@ export async function dropIndexes(q: Sql, names: readonly string[]): Promise<voi
 const UNREAD_THREADS_MAX = 200;
 
 const threadedRoomSql = sql`(c.kind = 'channel' or (c.kind = 'dm' and c.dm_agent_id is not null
-  and c.dm_person_id is not null and (c.task_key is null or c.task_key = 'feedback'
-  or c.task_key like 'code-project:%')))`;
+  and c.dm_person_id is not null and (c.task_key is null or c.task_key = 'feedback')))`;
 
 function idList(ids: readonly string[]): SQL {
   return sql`array[${sql.join(

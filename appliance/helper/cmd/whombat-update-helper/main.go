@@ -12,27 +12,44 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"github.com/CybexBV/whombat/appliance/helper/internal/ops"
 	"github.com/CybexBV/whombat/appliance/helper/internal/server"
+	"github.com/CybexBV/whombat/appliance/helper/internal/tpmpolicycmd"
 )
 
 func main() {
-	cfgPath := flag.String("config", "/etc/whombat/update-helper.json", "helper configuration file")
-	listen := flag.String("listen", "", "listen on this socket path instead of socket activation (development)")
-	flag.Parse()
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if err := run(*cfgPath, *listen, flag.Args(), log); err != nil {
-		log.Error("whombat-update-helper", "err", err)
-		os.Exit(1)
+	os.Exit(dispatch(os.Args))
+}
+
+func dispatch(argv []string) int {
+	if len(argv) > 0 && filepath.Base(argv[0]) == "whombat-tpm-policy" {
+		return tpmpolicycmd.Run(argv[1:])
 	}
+	fs := flag.NewFlagSet("whombat-update-helper", flag.ContinueOnError)
+	cfgPath := fs.String("config", "/etc/whombat/update-helper.json", "helper configuration file")
+	listen := fs.String("listen", "", "listen on this socket path instead of socket activation (development)")
+	if err := fs.Parse(argv[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if err := run(*cfgPath, *listen, fs.Args(), log); err != nil {
+		log.Error("whombat-update-helper", "err", err)
+		return 1
+	}
+	return 0
 }
 
 func run(cfgPath, listen string, args []string, log *slog.Logger) error {

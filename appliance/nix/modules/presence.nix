@@ -113,6 +113,11 @@ in
       description = "Whombat presence: whether someone is in front of the screen, from the camera";
       requires = [ "whombat-presence.socket" ];
       after = [ "whombat-presence.socket" ];
+      environment = {
+        GOMEMLIMIT = "48MiB";
+        GOGC = "50";
+        GOMAXPROCS = "4";
+      };
       serviceConfig = {
         Type = "notify";
         ExecStart = lib.escapeShellArgs [

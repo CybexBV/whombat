@@ -108,7 +108,7 @@ import {
   splitBurrowPath,
   workPath,
 } from '@whombat/client';
-import type { FinanceView } from '@whombat/client/finance';
+import type { FinanceView } from '@whombat/client/finance/views';
 import { api } from '@whombat/core/contracts';
 import { validateFeedbackIntegrationSearch, validateFeedbackNewSearch } from '../features/feedback/search';
 import { type FinanceSearch, guardFinanceTab, validateFinanceSearch } from '../features/finance/search';

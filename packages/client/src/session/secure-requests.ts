@@ -7,15 +7,16 @@ import {
   SESSION_MAX_DEADLINE_MS,
   SESSION_MIN_DEADLINE_MS,
 } from '@whombat/protocol';
-import {
-  API_OPERATIONS,
-  type ClientMessage,
-  EXPORT_READ_OPS,
-  SESSION_EXCLUDED_API_OPS,
-  SESSION_OPERATIONS,
-} from '@whombat/protocol/session';
+import type { ClientMessage } from '@whombat/protocol/session';
 import { newRequestId } from './ids';
-import { apiOpName } from './op-names';
+import {
+  EPHEMERAL_SESSION_OPS,
+  EXCLUDED_API_OPS,
+  EXPORT_API_OPS,
+  EXPORT_READ_API_OPS,
+  EXPORT_TRANSFER_API_OPS,
+  endpointOpName,
+} from './op-meta';
 import { readExportFile } from './resources';
 import {
   abortError,
@@ -375,23 +376,24 @@ export function createRequests(core: RequestsCore) {
     input: OperationInput,
     callOptions: CallOptions = {},
   ): Promise<OperationResponse> {
-    const op = apiOpName(ep);
-    // Not over a session (`SESSION_EXCLUDED_API_OPS`, CT-1263): the box's own Web Push keys; managed push goes through
-    // control, content-free. Answered here, never sent.
-    if (SESSION_EXCLUDED_API_OPS.includes(op))
+    const op = endpointOpName(ep);
+    // Excluded ops (such as direct-only Web Push keys) are answered locally without sending over a session.
+    if (EXCLUDED_API_OPS.has(op))
       return {
         status: 404,
         body: { error: { code: 'not_available', message: 'This isn’t available through this connection.' } },
         requestId: callOptions.requestId ?? newRequestId(),
       };
-    const spec = API_OPERATIONS.get(op);
+    const exportOp = EXPORT_API_OPS.has(op);
+    const exportTransfer = ep.contentType !== 'application/json' || EXPORT_TRANSFER_API_OPS.has(op);
+    const exportable = ep.method === 'GET' || exportOp;
     const body = input.body === undefined ? {} : { body: toJson(input.body) };
     const wire = { params: toJson(input.params), query: toJson(input.query), ...body };
-    if (spec?.transfer === 'export' || spec?.exportOp) return exportCall(op, wire, callOptions);
-    if (spec?.exportable && EXPORT_READ_OPS.includes(op)) return exportRead(op, wire, callOptions);
+    if (exportTransfer || exportOp) return exportCall(op, wire, callOptions);
+    if (exportable && EXPORT_READ_API_OPS.has(op)) return exportRead(op, wire, callOptions);
     // A read that was too large for one message last time goes straight to the stream: asking it as a request first
     // makes the box build the whole answer just to refuse it.
-    const tooLargeKey = spec?.exportable ? `${op}\n${JSON.stringify(wire)}` : null;
+    const tooLargeKey = exportable ? `${op}\n${JSON.stringify(wire)}` : null;
     if (tooLargeKey !== null && tooLarge.has(tooLargeKey)) {
       tooLarge.delete(tooLargeKey);
       tooLarge.add(tooLargeKey);
@@ -451,10 +453,11 @@ export function createRequests(core: RequestsCore) {
     input: unknown,
     callOptions: CallOptions,
   ): Promise<OperationResponse> {
-    const spec = API_OPERATIONS.get(op);
+    const exportOp = EXPORT_API_OPS.has(op);
+    const exportTransfer = EXPORT_TRANSFER_API_OPS.has(op);
     const wantsDeflate =
-      !spec?.exportOp &&
-      spec?.transfer !== 'export' &&
+      !exportOp &&
+      !exportTransfer &&
       !isSecretOp(op) &&
       (conn()?.info.capabilities.includes(CAPABILITIES.wireDeflateRaw) ?? false);
     const stream = await openResource(
@@ -463,7 +466,7 @@ export function createRequests(core: RequestsCore) {
     );
     const type = stream.meta.contentType.toLowerCase();
     const json = /[/+]json\b/.test(type);
-    const text = !json && type.startsWith('text/') && !spec?.exportOp;
+    const text = !json && type.startsWith('text/') && !exportOp;
     const file = await readExportFile(stream, EXPORT_CALL_MAX_BYTES);
     let rawBytes = file.bytes;
     if (stream.meta.encoding === 'deflate-raw') {
@@ -520,8 +523,8 @@ export function createRequests(core: RequestsCore) {
     input: unknown,
     callOptions: CallOptions & { mutating?: boolean } = {},
   ): Promise<OperationResponse> {
-    // Ephemeral session ops (`enroll.claim.begin`, CT-61): no receipt, never resent.
-    const ephemeral = SESSION_OPERATIONS.get(op)?.ephemeral === true;
+    // Ephemeral session ops (such as enrollment handshakes) have no receipt and are never resent.
+    const ephemeral = EPHEMERAL_SESSION_OPS.has(op);
     return start(op, input, callOptions.mutating === false ? 'GET' : 'POST', callOptions, ephemeral);
   }
 

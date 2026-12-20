@@ -26,7 +26,7 @@ import {
 import type { z } from 'zod';
 import { clientTree } from '../i18n/catalog';
 import { BACKUP_OFFSITE_WORDS } from '../i18n/messages/backupOffsite';
-import { OperationError } from '../session/managed-ops';
+import { OperationError } from '../session/managed-ops-boot';
 import { DeadlineExceededError } from '../session/types';
 import { backupErrorText } from './backup-setup';
 import { ago } from './status-copy';

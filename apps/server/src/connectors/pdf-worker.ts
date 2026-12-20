@@ -6,33 +6,25 @@
  * It imports nothing of Whombat's, so Node runs this file as it is (types stripped) in tests and in development.
  */
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
+import type {
+  PDF_WORKER_ROLE as PDF_WORKER_ROLE_TYPE,
+  PdfJob,
+  PdfPoolRequest,
+  PdfPoolResponse,
+  PdfPoolWorkerData,
+  PdfReply,
+} from './pdf-worker-protocol';
 
-/** What `workerData.role` says, so loading this module anywhere else does nothing. */
-export const PDF_WORKER_ROLE = 'whombat-pdf-reader';
+export type {
+  PdfJob,
+  PdfPoolRequest,
+  PdfPoolResponse,
+  PdfPoolWorkerData,
+  PdfReply,
+} from './pdf-worker-protocol';
 
-export interface PdfJob {
-  role: typeof PDF_WORKER_ROLE;
-  bytes: Uint8Array;
-  maxPages: number;
-  maxChars: number;
-}
-
-export type PdfReply =
-  | {
-      ok: true;
-      /** How many pages the PDF has. */
-      pages: number;
-      text: string;
-      /** The text of each page read (page 1 first, empty for a page without text), within the same `maxChars`. */
-      pageTexts: string[];
-      /**
-       * Each page's text again, line by line as it looks on the page: what stands on one height, left to right
-       * (`pageRows`). Some invoices draw a column of values apart from their labels, so the text above has them apart.
-       */
-      pageRows?: string[];
-      truncated: boolean;
-    }
-  | { ok: false; why: 'password' | 'broken' };
+/** Role marker in `workerData.role`, kept local so Node strips types without runtime relative imports. */
+export const PDF_WORKER_ROLE: typeof PDF_WORKER_ROLE_TYPE = 'whombat-pdf-reader';
 
 /**
  * A 2D `DOMMatrix`, enough for PDF.js to load in Node: it makes one as it loads, and Node has none. PDF.js takes the
@@ -111,20 +103,6 @@ class Matrix2D {
     return this.#copy().invertSelf();
   }
 }
-
-export interface PdfPoolWorkerData {
-  role: typeof PDF_WORKER_ROLE;
-  pool: true;
-}
-
-export interface PdfPoolRequest {
-  id: number;
-  bytes: Uint8Array;
-  maxPages: number;
-  maxChars: number;
-}
-
-export type PdfPoolResponse = { ready: true } | { id: number; reply: PdfReply };
 
 type PdfJs = typeof import('pdfjs-dist/legacy/build/pdf.mjs');
 let pdfjsReady: Promise<PdfJs> | null = null;

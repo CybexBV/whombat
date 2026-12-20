@@ -43,7 +43,7 @@ import {
 } from './home.js';
 import { hostEndpoints } from './host.js';
 import { hostsEndpoints } from './hosts.js';
-import { keptSiteEndpoints, keptSiteRunnerEndpoints } from './kept-sites.js';
+import { keptSiteEndpoints } from './kept-sites.js';
 import { looksAheadEndpoints } from './looks-ahead.js';
 import { meEndpoints } from './me.js';
 import { memoryEndpoints } from './memory.js';
@@ -52,7 +52,7 @@ import { onePasswordEndpoints } from './onepassword.js';
 import { promptEndpoints } from './prompts.js';
 import { protectedEndpoints, restoreTestEndpoints } from './protected.js';
 import { providerSignInEndpoints } from './providers.js';
-import { runnerEndpoints } from './runner.js';
+import { runnerApi } from './runner-api.js';
 import { scheduleEndpoints } from './schedules.js';
 import { searchEndpoints } from './search.js';
 import { serviceEndpoints } from './services.js';
@@ -146,6 +146,7 @@ export * from './mcp-changes.js';
 export * from './mcp-connection-look.js';
 export * from './mcp-connections.js';
 export * from './mcp-connectors.js';
+export * from './mcp-constants.js';
 export * from './mcp-deploy.js';
 export * from './mcp-feedback.js';
 export * from './mcp-finance.js';
@@ -410,8 +411,7 @@ export const api: Api = {
   finance: financeEndpoints,
 };
 
-/** Runner-only endpoints (`/internal/runner`), with the kept sites' (Whombat kept-sites.md). */
-export const runnerApi = { ...runnerEndpoints, ...keptSiteRunnerEndpoints };
+export { runnerApi } from './runner-api.js';
 
 function flatten(groups: Record<string, Record<string, AnyEndpoint>>): AnyEndpoint[] {
   return Object.values(groups).flatMap((g) => Object.values(g));

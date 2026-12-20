@@ -24,5 +24,6 @@ describe('/brand', () => {
     const masters = Object.keys(BRAND_ASSETS).filter((path) => /^(svg|png|app-icon)\//.test(path));
     expect(masters.some((path) => path.includes('whombat-home-'))).toBe(true);
     expect(masters.filter((path) => !downloads.has(fileName(path)))).toEqual([]);
+    expect(Object.keys(BRAND_ASSETS).some((path) => /^(marks|home)\//.test(path))).toBe(false);
   });
 });

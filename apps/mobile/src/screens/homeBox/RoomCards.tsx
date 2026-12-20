@@ -85,12 +85,12 @@ export function roomColors(theme: NativeTheme) {
 /* Pictures ------------------------------------------------------------------------------------------------------ */
 
 const ART = {
-  living: require('@whombat/brand/assets/home/room-living.png'),
-  bedroom: require('@whombat/brand/assets/home/room-bedroom.png'),
-  hall: require('@whombat/brand/assets/home/room-hall.png'),
+  living: require('@whombat/brand/assets/home/room-living.webp'),
+  bedroom: require('@whombat/brand/assets/home/room-bedroom.webp'),
+  hall: require('@whombat/brand/assets/home/room-hall.webp'),
 } as const;
-const WINDOW = require('@whombat/brand/assets/home/room-window.png');
-const SLATS = require('@whombat/brand/assets/home/room-slats.png');
+const WINDOW = require('@whombat/brand/assets/home/room-window.webp');
+const SLATS = require('@whombat/brand/assets/home/room-slats.webp');
 
 export type RoomArt = keyof typeof ART;
 

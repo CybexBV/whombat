@@ -121,7 +121,7 @@ function compileIndexed(key: ServerMessageKey, template: string, counted: boolea
   source += escapeRegExp(tail);
   weight += tail.length;
   if (names.length === 0) return null;
-  if (weight < 3) return null;
+  if (weight < 3 && template !== '{n} h') return null;
   const literal = template.replace(SLOT, ' ').trim();
   const oneSided = template.startsWith('{') || template.endsWith('}');
   const short = literal.split(/\s+/).filter(Boolean).length < 3;

@@ -29,7 +29,7 @@ export const FINANCE_TURN_TOOL_NAMES: readonly McpToolName[] = [
  * before the model reads the answer, and the runner's activity keeps kind and state only from then on
  * (`ToolOutcome.financeTurn`): a turn may get the books from a read as well as from a Finance tool.
  */
-export const FINANCE_TURN_META = 'whombat/financeTurn';
+export { FINANCE_TURN_META } from './mcp-constants.js';
 
 /** Of those, the tools that post: only in the turn's own conversation. */
 export const FINANCE_TURN_POSTING_TOOLS: readonly McpToolName[] = [

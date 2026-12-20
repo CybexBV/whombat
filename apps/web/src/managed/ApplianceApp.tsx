@@ -7,7 +7,6 @@
 
 import {
   appPath,
-  createClient,
   itemsNeedNewerApp,
   leftOut,
   PART_NEEDS_NEWER_APP,
@@ -845,6 +844,11 @@ function createSetup(input: {
       },
     });
   timing.mark('selected');
+  let servicesRef: AppServices | null = null;
+  const boxClient = () => {
+    if (!servicesRef) throw new Error('Appliance services are not initialized yet.');
+    return servicesRef.client;
+  };
   const services = createAppServices({
     session: raw,
     resourceStore: createBrowserBlobStore({ storageScope, getScope: activeScope }),
@@ -880,7 +884,7 @@ function createSetup(input: {
                 device: appliance.device,
                 // With other Whombats and nothing saved, the disable-only box push offers nothing, as no fallback would.
                 fallback: hostedBoxPush({
-                  client: createClient({ session: raw }),
+                  client: boxClient,
                   device: appliance.device,
                   hasOthers: input.hasOthers,
                 }),
@@ -896,9 +900,9 @@ function createSetup(input: {
               ? input.page.secure
               : window.isSecureContext && (!input.hasOthers() || hasSavedBoxPush(appliance.device))) && {
               push: input.page
-                ? createBoxWebPush({ client: createClient({ session: raw }) })
+                ? createBoxWebPush({ client: boxClient })
                 : hostedBoxPush({
-                    client: createClient({ session: raw }),
+                    client: boxClient,
                     device: appliance.device,
                     hasOthers: input.hasOthers,
                   }),
@@ -915,6 +919,7 @@ function createSetup(input: {
       ...(input.edition && { edition: input.edition }),
     },
   });
+  servicesRef = services;
   services.openTiming = timing;
   // Everything cached from this appliance: queries, encrypted snapshots/blobs, decrypted files and SVGs, commands, drafts.
   const guard = createScopeGuard([
@@ -936,7 +941,7 @@ function createSetup(input: {
  * the two applies is asked each time it is used: a Whombat added while this one stays open must count.
  */
 export function hostedBoxPush(input: {
-  client: WhombatClient;
+  client: WhombatClient | (() => WhombatClient);
   device: string;
   hasOthers: () => boolean;
   store?: Parameters<typeof createBoxWebPush>[0]['store'];

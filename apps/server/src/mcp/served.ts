@@ -34,6 +34,7 @@ import {
   UPDATE_NOTE_TOOL_NAMES,
   VAULT_SELF_SERVE_TOOL_NAMES,
 } from '@whombat/core';
+import { unwrapZodSchema } from '@whombat/core/lazy-zod';
 import { z } from 'zod';
 import { servedToolDescription } from './descriptions';
 
@@ -640,7 +641,7 @@ export function homeProposalTool(topic: 'rule' | 'control'): Tool {
       topic === 'rule'
         ? 'Suggest one automation for review in this private Chat: homeProposal for the one selected control, or homeRoutine when the question lists several controls (c1, c2, …). This cannot operate Home.'
         : 'Suggest one change for review in this private Chat. This cannot operate Home.',
-    inputSchema: leanJsonSchema(z.toJSONSchema(input)) as Tool['inputSchema'],
+    inputSchema: leanJsonSchema(z.toJSONSchema(unwrapZodSchema(input))) as Tool['inputSchema'],
   };
 }
 

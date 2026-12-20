@@ -28,7 +28,7 @@ import {
 } from '@whombat/protocol/session';
 import { clientTree } from '../i18n/catalog';
 import { PASSKEY_WORDS } from '../i18n/messages/hostManaged/passkeys';
-import { OperationError, sessionOps } from '../session/managed-ops';
+import { OperationError, bootSessionOps as sessionOps } from '../session/managed-ops-boot';
 import {
   type ApplianceSession,
   DeadlineExceededError,
@@ -50,7 +50,11 @@ import {
   withoutPrfResults,
 } from './passkey-backup-key';
 import { type PersonalSignInScope, personalBoxAction, personalBoxKind } from './personal-passkey-scope';
-import { enrollPersonalPasskeyList, type PersonalSignIn, type PersonalSignInDeps } from './personal-passkeys';
+import {
+  enrollPersonalPasskeyList,
+  type PersonalSignIn,
+  type PersonalSignInDeps,
+} from './personal-passkeys-signin';
 import { pinnedRecord, trustDecision } from './pin';
 import type { ApplianceRegistry, KnownAppliance, SyncStorage } from './registry';
 import { isRetired } from './retired';

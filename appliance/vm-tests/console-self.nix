@@ -90,7 +90,7 @@ in
       {
         imports = [ ./common/control.nix ];
         systemd.services.fake-control.serviceConfig.ExecStart =
-          lib.mkForce "${pkgs.whombat-provision}/bin/whombat-fake-control --listen 0.0.0.0:4600 --token-file /etc/whombat-fake-control/token --env dev --self-registration";
+          lib.mkForce "${pkgs.whombat-fake-control}/bin/whombat-fake-control --listen 0.0.0.0:4600 --token-file /etc/whombat-fake-control/token --env dev --self-registration";
       };
     machine =
       { pkgs, ... }:

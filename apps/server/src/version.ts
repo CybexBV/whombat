@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { schemaVersion } from './db/migrate';
+import { schemaVersion } from './db/schema-version';
 
 declare const __WHOMBAT_BUILD__:
   | { version: string; gitSha: string | null; buildTime: string | null }

@@ -4,7 +4,14 @@
  * is posted (the runner's final text, `post_message`, `reply_in_thread`, `post_card`) and never show in the message.
  * Pure.
  */
-import { MORE_HINT_MAX, SUGGESTION_MAX, SUGGESTIONS_MAX } from './message.js';
+/** Most quick replies an agent can offer under a message. */
+export const SUGGESTIONS_MAX = 3;
+
+/** Longest quick reply, in characters. */
+export const SUGGESTION_MAX = 80;
+
+/** Longest note an agent leaves about what its short reply left out. */
+export const MORE_HINT_MAX = 200;
 
 /** What a reply says, and what its last lines offer under it. */
 export type EndLines = { text: string; more: string | null; replies: string[] };

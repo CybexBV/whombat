@@ -7,9 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
@@ -20,68 +23,287 @@ var files embed.FS
 // IDPrefix is the `$id` prefix of every exported schema.
 const IDPrefix = "https://schemas.whombat.com/contracts/"
 
-var (
-	once     sync.Once
-	compiled map[string]*jsonschema.Schema
-	loadErr  error
-)
-
-func load() {
-	c := jsonschema.NewCompiler()
-	c.DefaultDraft(jsonschema.Draft2020)
-	entries, err := files.ReadDir("json")
-	if err != nil {
-		loadErr = err
-		return
-	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		data, err := files.ReadFile("json/" + e.Name())
-		if err != nil {
-			loadErr = err
-			return
-		}
-		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
-		if err != nil {
-			loadErr = fmt.Errorf("%s: %w", e.Name(), err)
-			return
-		}
-		if err := c.AddResource(IDPrefix+e.Name(), doc); err != nil {
-			loadErr = err
-			return
-		}
-		names = append(names, strings.TrimSuffix(e.Name(), ".json"))
-	}
-	compiled = make(map[string]*jsonschema.Schema, len(names))
-	for _, n := range names {
-		s, err := c.Compile(IDPrefix + n + ".json")
-		if err != nil {
-			loadErr = fmt.Errorf("%s: %w", n, err)
-			return
-		}
-		compiled[n] = s
-	}
+type schemaEntry struct {
+	once   sync.Once
+	schema *jsonschema.Schema
+	err    error
 }
 
-// Names lists the embedded schemas.
-func Names() []string {
-	once.Do(load)
-	out := make([]string, 0, len(compiled))
-	for n := range compiled {
-		out = append(out, n)
+type regexpEntry struct {
+	re  jsonschema.Regexp
+	err error
+}
+
+var (
+	namesOnce  sync.Once
+	knownNames []string
+	knownSet   map[string]struct{}
+	namesErr   error
+
+	compiledMu sync.Mutex
+	compiled   = make(map[string]*schemaEntry)
+
+	regexpMu    sync.RWMutex
+	regexpCache = make(map[string]regexpEntry)
+)
+
+func initNames() {
+	namesOnce.Do(func() {
+		entries, err := files.ReadDir("json")
+		if err != nil {
+			namesErr = err
+			return
+		}
+		names := make([]string, 0, len(entries))
+		set := make(map[string]struct{}, len(entries))
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+				continue
+			}
+			n := strings.TrimSuffix(e.Name(), ".json")
+			names = append(names, n)
+			set[n] = struct{}{}
+		}
+		sort.Strings(names)
+		knownNames = names
+		knownSet = set
+	})
+}
+
+type embedLoader struct{}
+
+func (embedLoader) Load(rawURL string) (any, error) {
+	rel, ok := strings.CutPrefix(rawURL, IDPrefix)
+	if !ok || strings.Contains(rel, "/") || !strings.HasSuffix(rel, ".json") {
+		return nil, fmt.Errorf("unexpected schema reference %q", rawURL)
 	}
+	data, err := files.ReadFile("json/" + rel)
+	if err != nil {
+		return nil, err
+	}
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", rel, err)
+	}
+	return doc, nil
+}
+
+// compileOne compiles a single embedded schema using a throwaway Compiler so the
+// unmarshaled JSON AST is reclaimed as soon as compilation finishes.
+func compileOne(name string) (*jsonschema.Schema, error) {
+	c := jsonschema.NewCompiler()
+	c.DefaultDraft(jsonschema.Draft2020)
+	c.UseLoader(embedLoader{})
+	c.UseRegexpEngine(compileRegexp)
+	s, err := c.Compile(IDPrefix + name + ".json")
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	return s, nil
+}
+
+func schemaFor(name string) (*jsonschema.Schema, error) {
+	initNames()
+	if namesErr != nil {
+		return nil, namesErr
+	}
+	if _, ok := knownSet[name]; !ok {
+		return nil, fmt.Errorf("unknown schema %q", name)
+	}
+	compiledMu.Lock()
+	entry, ok := compiled[name]
+	if !ok {
+		entry = &schemaEntry{}
+		compiled[name] = entry
+	}
+	compiledMu.Unlock()
+
+	entry.once.Do(func() {
+		entry.schema, entry.err = compileOne(name)
+	})
+	return entry.schema, entry.err
+}
+
+const (
+	boundedPrintPrefix        = `^(?:[^\p{Cc}\p{Cf}\p{Cs}\p{Z}]| ){`
+	boundedPrintSuffix        = `}$`
+	trimmedBoundedPrintPrefix = `^[^\p{Cc}\p{Cf}\p{Cs}\p{Z}](?:(?:[^\p{Cc}\p{Cf}\p{Cs}\p{Z}]| ){0,`
+	trimmedBoundedPrintSuffix = `}[^\p{Cc}\p{Cf}\p{Cs}\p{Z}])?$`
+)
+
+// compileRegexp returns a fast-path matcher for repeated printable-length patterns
+// (whose unrolled Unicode character classes otherwise bloat RE2 programs) and interns
+// every other compiled regexp across schemas.
+func compileRegexp(pattern string) (jsonschema.Regexp, error) {
+	if re, ok := parseBoundedPrint(pattern); ok {
+		return re, nil
+	}
+	if re, ok := parseTrimmedBoundedPrint(pattern); ok {
+		return re, nil
+	}
+	regexpMu.RLock()
+	entry, ok := regexpCache[pattern]
+	regexpMu.RUnlock()
+	if ok {
+		return entry.re, entry.err
+	}
+	compiled, err := regexp.Compile(pattern)
+	var re jsonschema.Regexp
+	if err == nil {
+		re = compiled
+	}
+	regexpMu.Lock()
+	if existing, ok := regexpCache[pattern]; ok {
+		regexpMu.Unlock()
+		return existing.re, existing.err
+	}
+	regexpCache[pattern] = regexpEntry{re: re, err: err}
+	regexpMu.Unlock()
+	return re, err
+}
+
+func parseNonNegInt(s string) (int, bool) {
+	if s == "" {
+		return 0, false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return 0, false
+		}
+	}
+	v, err := strconv.Atoi(s)
+	if err != nil || v < 0 {
+		return 0, false
+	}
+	return v, true
+}
+
+func isPrintNoSpace(r rune) bool {
+	if r < 0x80 {
+		return r > 0x20 && r <= 0x7e
+	}
+	return !unicode.Is(unicode.Cc, r) &&
+		!unicode.Is(unicode.Cf, r) &&
+		!unicode.Is(unicode.Cs, r) &&
+		!unicode.Is(unicode.Z, r)
+}
+
+func isPrintOrSpace(r rune) bool {
+	if r < 0x80 {
+		return r >= 0x20 && r <= 0x7e
+	}
+	return !unicode.Is(unicode.Cc, r) &&
+		!unicode.Is(unicode.Cf, r) &&
+		!unicode.Is(unicode.Cs, r) &&
+		!unicode.Is(unicode.Z, r)
+}
+
+type boundedPrintRegexp struct {
+	raw string
+	min int
+	max int
+}
+
+func (r boundedPrintRegexp) String() string { return r.raw }
+
+func (r boundedPrintRegexp) MatchString(s string) bool {
+	if len(s) < r.min {
+		return false
+	}
+	n := 0
+	for _, ch := range s {
+		n++
+		if n > r.max || !isPrintOrSpace(ch) {
+			return false
+		}
+	}
+	return n >= r.min
+}
+
+func parseBoundedPrint(pattern string) (boundedPrintRegexp, bool) {
+	body, ok := strings.CutPrefix(pattern, boundedPrintPrefix)
+	if !ok {
+		return boundedPrintRegexp{}, false
+	}
+	body, ok = strings.CutSuffix(body, boundedPrintSuffix)
+	if !ok {
+		return boundedPrintRegexp{}, false
+	}
+	minStr, maxStr, ok := strings.Cut(body, ",")
+	if !ok {
+		return boundedPrintRegexp{}, false
+	}
+	min, ok := parseNonNegInt(minStr)
+	if !ok {
+		return boundedPrintRegexp{}, false
+	}
+	max, ok := parseNonNegInt(maxStr)
+	if !ok || max < min {
+		return boundedPrintRegexp{}, false
+	}
+	return boundedPrintRegexp{raw: pattern, min: min, max: max}, true
+}
+
+type trimmedBoundedPrintRegexp struct {
+	raw string
+	mid int
+}
+
+func (r trimmedBoundedPrintRegexp) String() string { return r.raw }
+
+func (r trimmedBoundedPrintRegexp) MatchString(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	maxRunes := r.mid + 2
+	n := 0
+	var last rune
+	for _, ch := range s {
+		n++
+		if n > maxRunes {
+			return false
+		}
+		if n == 1 {
+			if !isPrintNoSpace(ch) {
+				return false
+			}
+		} else if !isPrintOrSpace(ch) {
+			return false
+		}
+		last = ch
+	}
+	return n > 0 && isPrintNoSpace(last)
+}
+
+func parseTrimmedBoundedPrint(pattern string) (trimmedBoundedPrintRegexp, bool) {
+	body, ok := strings.CutPrefix(pattern, trimmedBoundedPrintPrefix)
+	if !ok {
+		return trimmedBoundedPrintRegexp{}, false
+	}
+	body, ok = strings.CutSuffix(body, trimmedBoundedPrintSuffix)
+	if !ok {
+		return trimmedBoundedPrintRegexp{}, false
+	}
+	mid, ok := parseNonNegInt(body)
+	if !ok {
+		return trimmedBoundedPrintRegexp{}, false
+	}
+	return trimmedBoundedPrintRegexp{raw: pattern, mid: mid}, true
+}
+
+// Names lists the embedded schemas in sorted order without compiling them.
+func Names() []string {
+	initNames()
+	out := make([]string, len(knownNames))
+	copy(out, knownNames)
 	return out
 }
 
 // Validate checks that data is one JSON value valid against the named schema.
 func Validate(name string, data []byte) error {
-	once.Do(load)
-	if loadErr != nil {
-		return loadErr
-	}
-	s, ok := compiled[name]
-	if !ok {
-		return fmt.Errorf("unknown schema %q", name)
+	s, err := schemaFor(name)
+	if err != nil {
+		return err
 	}
 	inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
 	if err != nil {

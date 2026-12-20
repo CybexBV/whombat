@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { tCore } from '../i18n/catalog.js';
+import { MORE_HINT_MAX, SUGGESTION_MAX, SUGGESTIONS_MAX } from './end-lines.js';
+
+export { MORE_HINT_MAX, SUGGESTION_MAX, SUGGESTIONS_MAX } from './end-lines.js';
+
 import { AttachmentId, ConversationId, MessageId, PrincipalId, VaultEntryId } from '../ids.js';
 import { VAULT_SSH_SERVER_NAME_MAX, VaultEntryKind, VaultEntryName } from '../vault/schemas.js';
 import { MessageCard } from './cards.js';
@@ -50,12 +53,9 @@ export function messageTextFits(text: string): boolean {
   return text.length <= MESSAGE_MAX_LENGTH && messageTextJsonBytes(text) <= MESSAGE_MAX_JSON_BYTES;
 }
 
-/** The message people see when their text doesn't fit ({@link messageTextFits}), in a locale. */
-export function messageTooLong(locale?: string | null): string {
-  return tCore(locale, 'message.tooLong');
-}
+export { messageDeletedText, messageEditedLabel, messageTooLong } from './message-i18n.js';
 
-export const MESSAGE_TOO_LONG = messageTooLong('en');
+export const MESSAGE_TOO_LONG = 'That message is too long.';
 
 /**
  * A message's text as a command takes it (trimmed; may be empty where attachments stand in for it): within both
@@ -123,12 +123,6 @@ export const Attachment = z.object({
 });
 export type Attachment = z.infer<typeof Attachment>;
 
-/** Most quick replies an agent can offer under a message (docs/decisions/rich-messages.md RM-05). */
-export const SUGGESTIONS_MAX = 3;
-
-/** Longest quick reply, in characters. */
-export const SUGGESTION_MAX = 80;
-
 /** One quick reply: the words the reader sends when they tap it (“Archive the two promos”). */
 export const Suggestion = z.string().trim().min(1).max(SUGGESTION_MAX);
 
@@ -156,9 +150,6 @@ export function agentPostAsks(post: {
   if (post.asks !== undefined) return post.asks;
   return post.suggestions.length > 0 && endsWithQuestion(post.text);
 }
-
-/** Longest note an agent leaves about what its short reply left out (`MessageMore.hint`). */
-export const MORE_HINT_MAX = 200;
 
 /**
  * What an agent's short reply left out, offered as “More detail” under it (docs/decisions/concise-replies.md).
@@ -322,19 +313,9 @@ export const Message = z.object({
 });
 export type Message = z.infer<typeof Message>;
 
-/** What a deleted thread root shows instead of its text, in a locale. */
-export function messageDeletedText(locale?: string | null): string {
-  return tCore(locale, 'message.deleted');
-}
+export const MESSAGE_DELETED_TEXT = 'This message was deleted.';
 
-export const MESSAGE_DELETED_TEXT = messageDeletedText('en');
-
-/** Beside the time of an edited message, in a locale. */
-export function messageEditedLabel(locale?: string | null): string {
-  return tCore(locale, 'message.edited');
-}
-
-export const MESSAGE_EDITED_LABEL = messageEditedLabel('en');
+export const MESSAGE_EDITED_LABEL = '(edited)';
 
 /** Most pinned messages `conversations.pins` lists per conversation, newest pin first (CT-174). */
 export const PINS_MAX = 50;

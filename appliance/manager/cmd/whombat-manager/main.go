@@ -24,6 +24,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -32,24 +33,39 @@ import (
 	"github.com/CybexBV/whombat/appliance/manager/internal/daemon"
 	"github.com/CybexBV/whombat/appliance/manager/internal/factory"
 	"github.com/CybexBV/whombat/appliance/manager/internal/identity"
+	"github.com/CybexBV/whombat/appliance/manager/internal/recoverycmd"
 	"github.com/CybexBV/whombat/appliance/manager/internal/tailscale"
 	"github.com/CybexBV/whombat/appliance/manager/internal/update"
 	"github.com/CybexBV/whombat/contracts/go/protocol"
 )
 
 func main() {
-	cfgPath := flag.String("config", "/etc/whombat/manager.json", "manager configuration")
-	recoveryMode := flag.Bool("recovery", false, "known-good recovery mode: finish rollbacks, never activate")
-	flag.Parse()
+	os.Exit(dispatch(os.Args))
+}
+
+func dispatch(argv []string) int {
+	if len(argv) > 0 && filepath.Base(argv[0]) == "whombat-manager-recovery" {
+		return recoverycmd.Run(argv[1:])
+	}
+	fs := flag.NewFlagSet("whombat-manager", flag.ContinueOnError)
+	cfgPath := fs.String("config", "/etc/whombat/manager.json", "manager configuration")
+	recoveryMode := fs.Bool("recovery", false, "known-good recovery mode: finish rollbacks, never activate")
+	if err := fs.Parse(argv[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if err := run(*cfgPath, *recoveryMode, flag.Args(), log); err != nil {
+	if err := run(*cfgPath, *recoveryMode, fs.Args(), log); err != nil {
 		log.Error("whombat-manager", "err", err)
 		var ec exitCode
 		if errors.As(err, &ec) {
-			os.Exit(ec.code)
+			return ec.code
 		}
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 // exitCode gives an error its own exit status: the provisioning unit tells the console why a box can't start (NX-526).

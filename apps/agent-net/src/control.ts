@@ -7,17 +7,24 @@
 import { chmod, rm } from 'node:fs/promises';
 import { connect, createServer, type Server, type Socket } from 'node:net';
 import { StringDecoder } from 'node:string_decoder';
-import { z } from 'zod';
-import { NetPolicy } from './rules';
+import { type NetPolicy, parseNetPolicy } from './rules';
 
 /** Room for the largest policy the daemon takes (`NetPolicy` at every maximum), with its answer to `status`. */
 const LINE_MAX = 1024 * 1024;
 
-export const ControlRequest = z.discriminatedUnion('op', [
-  z.object({ op: z.literal('policy'), policy: NetPolicy }),
-  z.object({ op: z.literal('status') }),
-]);
-export type ControlRequest = z.infer<typeof ControlRequest>;
+export type ControlRequest = { op: 'policy'; policy: NetPolicy } | { op: 'status' };
+
+/** Validates and strips a control-socket request without runtime schema dependencies; returns null when invalid. */
+export function parseControlRequest(value: unknown): ControlRequest | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const obj = value as Record<string, unknown>;
+  if (obj.op === 'status') return { op: 'status' };
+  if (obj.op === 'policy') {
+    const policy = parseNetPolicy(obj.policy);
+    return policy === null ? null : { op: 'policy', policy };
+  }
+  return null;
+}
 
 export type ControlAnswer = { ok: true; policy?: NetPolicy } | { ok: false; error: string };
 
@@ -63,20 +70,20 @@ export async function startControl(o: {
     socket.on('error', () => {});
     firstLine(socket, 10_000).then(
       (line) => {
-        let parsed: ReturnType<typeof ControlRequest.safeParse>;
+        let parsed: ControlRequest | null;
         try {
-          parsed = ControlRequest.safeParse(JSON.parse(line));
+          parsed = parseControlRequest(JSON.parse(line));
         } catch {
           socket.end(`${JSON.stringify({ ok: false, error: 'not JSON' })}\n`);
           return;
         }
-        if (!parsed.success) {
+        if (parsed === null) {
           socket.end(`${JSON.stringify({ ok: false, error: 'not a request this daemon knows' })}\n`);
           return;
         }
-        if (parsed.data.op === 'policy') o.apply(parsed.data.policy);
+        if (parsed.op === 'policy') o.apply(parsed.policy);
         const answer: ControlAnswer =
-          parsed.data.op === 'status' ? { ok: true, policy: o.current() } : { ok: true };
+          parsed.op === 'status' ? { ok: true, policy: o.current() } : { ok: true };
         socket.end(`${JSON.stringify(answer)}\n`);
       },
       () => socket.destroy(),

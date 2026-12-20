@@ -87,6 +87,7 @@ export function createObjectUrlCache(
 
   function dropMemory() {
     generation += 1;
+    for (const pending of inflight.values()) pending.controller.abort();
     for (const e of entries.values()) URL.revokeObjectURL(e.url);
     entries.clear();
     inflight.clear();

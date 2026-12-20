@@ -19,9 +19,9 @@ import {
   personalPasskeyOpenedWords,
   preparePersonalSignIn,
   signInWithPersonalPasskey,
-} from '@whombat/client/managed';
-import { type ApplianceSession, ConnectError, createSecureSession } from '@whombat/client/session';
-import { unifiedWords } from '@whombat/client/unified';
+} from '@whombat/client/managed/boot';
+import { type ApplianceSession, ConnectError, createSecureSession } from '@whombat/client/session/boot';
+import { unifiedWords } from '@whombat/client/unified/boot';
 import {
   type AppProduct,
   HOSTED_APP_RP_ID,
@@ -42,7 +42,7 @@ import { webStartPath } from './lastBox';
 import { lazyWebHomePersonalSignIn } from './lazyHomePasskey';
 import styles from './managed.module.css';
 import { PASSKEYS } from './passkeyEnv';
-import { PERSONAL_LIST } from './personalPasskey';
+import { PERSONAL_LIST } from './personalPasskeyStore';
 
 const PERSONAL_OPEN_DEADLINE_MS = 15_000;
 

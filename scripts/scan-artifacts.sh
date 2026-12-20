@@ -25,18 +25,53 @@ while IFS= read -r r; do rules+=("$r"); done < <(awk '/^# repository-wide/{on=1;
 work=$(mktemp -d "${TMPDIR:-/tmp}/scan-artifacts.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
-# Unpacks archives (nested ones too, a few levels deep) into $work; prints the folders to scan.
+# Unpacks archives (nested ones too, a few levels deep) and .br files into $work; prints the folders to scan.
+unpack_br_tree() {
+  local root_dir=$1 dest rc=0
+  dest=$(mktemp -d "$work/u.XXXXXX")
+  node -e '
+    const fs = require("node:fs"), path = require("node:path"), zlib = require("node:zlib");
+    const [src, dst] = process.argv.slice(1);
+    let count = 0;
+    const walk = (d, rel) => {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const full = path.join(d, e.name), r = rel ? path.join(rel, e.name) : e.name;
+        if (e.isDirectory()) walk(full, r);
+        else if (e.isFile() && e.name.endsWith(".br")) {
+          const out = path.join(dst, r.slice(0, -3));
+          fs.mkdirSync(path.dirname(out), { recursive: true });
+          fs.writeFileSync(out, zlib.brotliDecompressSync(fs.readFileSync(full)));
+          count++;
+        }
+      }
+    };
+    walk(src, "");
+    process.exit(count > 0 ? 0 : 3);
+  ' "$root_dir" "$dest" || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    echo "$dest"
+    return 0
+  fi
+  rm -rf "$dest"
+  [ "$rc" -eq 3 ] && return 0
+  return "$rc"
+}
+
 unpack() {
-  local src=$1 depth=$2 dest
+  local src=$1 depth=$2 dest base
   dest=$(mktemp -d "$work/u.XXXXXX")
   case "$src" in
     *.tar.gz | *.tgz) tar -xzf "$src" -C "$dest" ;;
     *.tar) tar -xf "$src" -C "$dest" ;;
     *.zip | *.apk | *.aab | *.ipa | *.jar)
       python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$src" "$dest" ;;
+    *.br)
+      base=$(basename "$src" .br)
+      node -e 'const fs=require("node:fs"),z=require("node:zlib");fs.writeFileSync(process.argv[2],z.brotliDecompressSync(fs.readFileSync(process.argv[1])))' "$src" "$dest/$base" ;;
     *) rmdir "$dest"; return 0 ;;
   esac
   echo "$dest"
+  unpack_br_tree "$dest"
   if [ "$depth" -lt 3 ]; then
     while IFS= read -r -d '' inner; do unpack "$inner" $((depth + 1)); done < <(
       find "$dest" -type f \( -name '*.tar.gz' -o -name '*.tgz' -o -name '*.tar' -o -name '*.zip' -o -name '*.apk' \
@@ -50,6 +85,7 @@ for a in "$@"; do
   targets+=("$a")
   if [ -f "$a" ]; then while IFS= read -r d; do targets+=("$d"); done < <(unpack "$a" 0); fi
   if [ -d "$a" ]; then
+    while IFS= read -r d; do targets+=("$d"); done < <(unpack_br_tree "$a")
     while IFS= read -r -d '' inner; do while IFS= read -r d; do targets+=("$d"); done < <(unpack "$inner" 1); done < <(
       find "$a" -type f \( -name '*.tar.gz' -o -name '*.tgz' -o -name '*.zip' -o -name '*.apk' -o -name '*.aab' \
         -o -name '*.ipa' \) -print0)

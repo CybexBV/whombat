@@ -496,7 +496,7 @@
             "-trimpath",
             "-o",
             "../bin/",
-            "./cmd/..."
+            "./cmd/whombat-provision"
           ],
           "cwd": "provisioning",
           "env": {
@@ -513,8 +513,7 @@
             "type": "tar",
             "cwd": "bin",
             "paths": [
-              "whombat-provision",
-              "whombat-fake-control"
+              "whombat-provision"
             ]
           }
         }

@@ -58,6 +58,7 @@ import (
 	"github.com/CybexBV/whombat/appliance/backup/internal/quarantine"
 	"github.com/CybexBV/whombat/appliance/backup/internal/runtimeadmin"
 	"github.com/CybexBV/whombat/appliance/backup/internal/snap"
+	"github.com/CybexBV/whombat/appliance/backup/internal/snapdcmd"
 	"github.com/CybexBV/whombat/appliance/backup/internal/state"
 	"github.com/CybexBV/whombat/appliance/backup/pkg/coverage"
 	"github.com/CybexBV/whombat/appliance/backup/pkg/gitinv"
@@ -83,9 +84,17 @@ func die(code int, format string, a ...any) {
 }
 
 func main() {
-	global := flag.NewFlagSet("whombat-backup", flag.ExitOnError)
+	if filepath.Base(os.Args[0]) == "whombat-backup-snapd" {
+		os.Exit(snapdcmd.Run(os.Args[1:]))
+	}
+	global := flag.NewFlagSet("whombat-backup", flag.ContinueOnError)
 	cfgPath := global.String("config", "/etc/whombat-backup/config.json", "configuration file")
-	_ = global.Parse(os.Args[1:])
+	if err := global.Parse(os.Args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return
+		}
+		os.Exit(2)
+	}
 	args := global.Args()
 	if len(args) == 0 {
 		die(64, "usage: whombat-backup [-config F] run|status|destination|offsite|ssh-public-key|kit-material|snapshots|drill|serve|disk-init|disk-attach|disk-scan|quarantine|coverage")
@@ -684,7 +693,14 @@ func cmdDrill(ctx context.Context, cfg *state.Config, args []string) {
 func listener(socket string) (net.Listener, error) {
 	if os.Getenv("LISTEN_FDS") == "1" && os.Getenv("LISTEN_PID") == fmt.Sprint(os.Getpid()) {
 		f := os.NewFile(3, "socket")
-		return net.FileListener(f)
+		l, err := net.FileListener(f)
+		f.Close()
+		if err == nil {
+			if ul, ok := l.(*net.UnixListener); ok {
+				ul.SetUnlinkOnClose(false)
+			}
+		}
+		return l, err
 	}
 	_ = os.Remove(socket)
 	l, err := net.Listen("unix", socket)

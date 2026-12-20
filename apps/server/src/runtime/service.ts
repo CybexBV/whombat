@@ -22,8 +22,8 @@
  * signed events), like issuing agent tokens. What agents *do* is signed through the commands.
  */
 
-import { isScriptedHermes } from '@whombat/agent-runtime';
 import { claudeExtraUsageRequired, providerDeclinedContent } from '@whombat/agent-runtime/failures';
+import { isScriptedHermes } from '@whombat/agent-runtime/host';
 import {
   type AgentEngine,
   type AgentProvider,

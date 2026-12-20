@@ -5,7 +5,6 @@
  * names the recipient only.
  */
 import { domainToASCII } from 'node:url';
-import nodemailer from 'nodemailer';
 import { externalEffect } from '../commit/scope';
 import type { Config } from '../config';
 import type { Logger } from '../services';
@@ -91,19 +90,34 @@ export function smtpHeloName(config: {
 }
 
 function smtpTransport(config: Config): MailTransport | null {
+  if (config.NODE_ENV === 'test' || !config.SMTP_URL) return null;
   const name = smtpHeloName(config) ?? '[127.0.0.1]';
-  return config.NODE_ENV !== 'test' && config.SMTP_URL
-    ? nodemailer.createTransport(
-        {
-          url: config.SMTP_URL,
-          name,
-          connectionTimeout: config.SMTP_TIMEOUT_MS,
-          greetingTimeout: config.SMTP_TIMEOUT_MS,
-          socketTimeout: config.SMTP_TIMEOUT_MS * 2,
-        },
-        { from: config.MAIL_FROM },
+  let transportPromise: Promise<MailTransport> | null = null;
+  const load = () => {
+    transportPromise ??= import('nodemailer')
+      .then(({ default: nodemailer }) =>
+        nodemailer.createTransport(
+          {
+            url: config.SMTP_URL,
+            name,
+            connectionTimeout: config.SMTP_TIMEOUT_MS,
+            greetingTimeout: config.SMTP_TIMEOUT_MS,
+            socketTimeout: config.SMTP_TIMEOUT_MS * 2,
+          },
+          { from: config.MAIL_FROM },
+        ),
       )
-    : null;
+      .catch((err) => {
+        transportPromise = null;
+        throw err;
+      });
+    return transportPromise;
+  };
+  return {
+    async sendMail(message) {
+      return (await load()).sendMail(message);
+    },
+  };
 }
 
 /**

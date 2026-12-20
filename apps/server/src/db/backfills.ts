@@ -11,7 +11,7 @@
  * - it is bounded (a few thousand rows) and ordered by a stable key; `cursor` is that key, as text;
  * - it never calls out of the database (no mail, push, GitHub, providers): backfills are data only.
  */
-import { plainMessageText } from '@whombat/core';
+import { plainMessageText } from '@whombat/core/text';
 import type postgres from 'postgres';
 
 export interface BackfillBatch {

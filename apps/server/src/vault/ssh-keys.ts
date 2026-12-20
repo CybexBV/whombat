@@ -26,9 +26,7 @@ import {
   vaultSshKeyComment,
   vaultSshKeyForms,
 } from '@whombat/core';
-import ssh2 from 'ssh2';
-
-const { utils } = ssh2;
+import { loadSsh2 } from './ssh2-loader';
 
 /** A key ready to be sealed: the OpenSSH text (secret) and its public half (the entry's `auth`). */
 export interface SshKeyMaterial {
@@ -158,7 +156,95 @@ function openSshText(encoded: Encoded, comment: string): string {
   return `-----BEGIN OPENSSH PRIVATE KEY-----\n${lines.join('\n')}\n-----END OPENSSH PRIVATE KEY-----\n`;
 }
 
-/** The key as an entry stores it, checked by reading it back with the parser connections use. */
+function stripLeadingZeros(bytes: Buffer): Buffer {
+  let i = 0;
+  while (i < bytes.length - 1 && bytes[i] === 0) i++;
+  return bytes.subarray(i);
+}
+
+const CURVE_SIZE_BY_NAME: Record<string, number> = {
+  nistp256: 32,
+  nistp384: 48,
+  nistp521: 66,
+};
+
+/**
+ * Parses an unencrypted `openssh-key-v1` block without loading ssh2, returning its public wire blob, algorithm, and
+ * raw private numbers so generated keys and redaction forms never trigger ssh2's WebAssembly heap.
+ */
+function parseUnencryptedOpenSsh(
+  text: string,
+): { algorithm: string; publicBlob: Buffer; raw: string[] } | null {
+  const body = pemBody(text, false);
+  if (!body) return null;
+  const buf = body.bytes;
+  const magic = 'openssh-key-v1\0';
+  if (buf.length < magic.length || buf.subarray(0, magic.length).toString('latin1') !== magic) return null;
+  const pos = magic.length;
+  const readU32 = (source: Buffer, at: { p: number }): number | null => {
+    if (at.p + 4 > source.length) return null;
+    const n = source.readUInt32BE(at.p);
+    at.p += 4;
+    return n;
+  };
+  const readBuf = (source: Buffer, at: { p: number }): Buffer | null => {
+    const n = readU32(source, at);
+    if (n === null || at.p + n > source.length) return null;
+    const slice = source.subarray(at.p, at.p + n);
+    at.p += n;
+    return slice;
+  };
+  const top = { p: pos };
+  const cipher = readBuf(buf, top)?.toString('latin1');
+  const kdf = readBuf(buf, top)?.toString('latin1');
+  const kdfOptions = readBuf(buf, top);
+  const nkeys = readU32(buf, top);
+  if (cipher !== 'none' || kdf !== 'none' || !kdfOptions || nkeys !== 1) return null;
+  const publicBlob = readBuf(buf, top);
+  const privSection = readBuf(buf, top);
+  if (!publicBlob || !privSection) return null;
+  const priv = { p: 0 };
+  const check1 = readU32(privSection, priv);
+  const check2 = readU32(privSection, priv);
+  if (check1 === null || check1 !== check2) return null;
+  const algorithm = readBuf(privSection, priv)?.toString('latin1');
+  if (!algorithm) return null;
+  if (algorithm === 'ssh-ed25519') {
+    const pub = readBuf(privSection, priv);
+    const seedAndPub = readBuf(privSection, priv);
+    if (!pub || !seedAndPub || seedAndPub.length !== 64) return null;
+    return { algorithm, publicBlob, raw: [seedAndPub.subarray(0, 32).toString('base64')] };
+  }
+  if (algorithm === 'ssh-rsa') {
+    const n = readBuf(privSection, priv);
+    const e = readBuf(privSection, priv);
+    const d = readBuf(privSection, priv);
+    const qi = readBuf(privSection, priv);
+    const p = readBuf(privSection, priv);
+    const q = readBuf(privSection, priv);
+    if (!n || !e || !d || !qi || !p || !q) return null;
+    return {
+      algorithm,
+      publicBlob,
+      raw: [d, p, q].map((v) => stripLeadingZeros(v).toString('base64')),
+    };
+  }
+  if (algorithm.startsWith('ecdsa-sha2-')) {
+    const curveName = readBuf(privSection, priv)?.toString('latin1');
+    const point = readBuf(privSection, priv);
+    const d = readBuf(privSection, priv);
+    const size = curveName ? CURVE_SIZE_BY_NAME[curveName] : undefined;
+    if (!point || !d || !size) return null;
+    return {
+      algorithm,
+      publicBlob,
+      raw: [pad(stripLeadingZeros(d), size).toString('base64')],
+    };
+  }
+  return null;
+}
+
+/** The key as an entry stores it, verified by parsing the encoded OpenSSH block back. */
 function material(
   key: KeyObject,
   entryId: string,
@@ -167,9 +253,8 @@ function material(
   const encoded = encodeKey(key);
   if ('problem' in encoded) return encoded;
   const privateKey = openSshText(encoded, vaultSshKeyComment(entryId));
-  const back = utils.parseKey(privateKey);
-  const parsed = Array.isArray(back) ? back[0] : back;
-  if (!parsed || parsed instanceof Error || !parsed.getPublicSSH().equals(encoded.publicBlob))
+  const parsed = parseUnencryptedOpenSsh(privateKey);
+  if (!parsed || parsed.algorithm !== encoded.algorithm || !parsed.publicBlob.equals(encoded.publicBlob))
     return { problem: 'unreadable' };
   return {
     privateKey,
@@ -202,8 +287,12 @@ function refuse(code: VaultSshKeyProblemCode): SshKeyResult {
   };
 }
 
-/** Opens a pasted OpenSSH key with ssh2's parser (bcrypt-pbkdf for encrypted ones). */
-function openOpenSsh(text: string, passphrase: string | undefined): KeyObject | VaultSshKeyProblemCode {
+/** Opens a pasted OpenSSH key with ssh2's parser (bcrypt-pbkdf for encrypted ones), loading ssh2 on demand. */
+async function openOpenSsh(
+  text: string,
+  passphrase: string | undefined,
+): Promise<KeyObject | VaultSshKeyProblemCode> {
+  const { utils } = await loadSsh2();
   const parsed = utils.parseKey(text, passphrase);
   const key = Array.isArray(parsed) ? parsed[0] : parsed;
   if (!key) return 'unreadable';
@@ -390,10 +479,14 @@ export function sshKeyWorkProblem(text: string, format: 'openssh' | 'pem'): 'too
 }
 
 /**
- * “Use my own key” (VT-S03): the pasted key opened with its passphrase (used here once, never stored), checked and
+ * “Use my own key”: the pasted key opened with its passphrase (used here once, never stored), checked and
  * stored as OpenSSH. Problems come back in the words of `VAULT_SSH_KEY_PROBLEM_TEXT`, on `privateKey` or `passphrase`.
  */
-export function importSshKey(entryId: string, text: string, passphrase?: string | undefined): SshKeyResult {
+export async function importSshKey(
+  entryId: string,
+  text: string,
+  passphrase?: string | undefined,
+): Promise<SshKeyResult> {
   const inspected = inspectVaultSshPrivateKey(text);
   if (!inspected.ok) return refuse(inspected.code);
   const { format, encrypted } = inspected.key;
@@ -402,26 +495,19 @@ export function importSshKey(entryId: string, text: string, passphrase?: string 
   if (work === 'unreadable') return refuse('unreadable');
   if (work === 'too_slow')
     return { ok: false, code: 'unreadable', field: 'privateKey', message: SSH_KEY_TOO_SLOW_TEXT };
-  const opened = format === 'openssh' ? openOpenSsh(text, passphrase) : openPem(text, passphrase, encrypted);
+  const opened =
+    format === 'openssh' ? await openOpenSsh(text, passphrase) : openPem(text, passphrase, encrypted);
   if (typeof opened === 'string') return refuse(opened);
   const made = material(opened, entryId, 'imported');
   if ('problem' in made) return refuse(made.problem);
   return { ok: true, key: made };
 }
 
-/* Forms (VT-S10) ------------------------------------------------------------------------------------ */
+/* Forms --------------------------------------------------------------------------------------------- */
 
-/** The raw private numbers of a stored key, base64 (the forms core can't compute without parsing). */
+/** The raw private numbers of a stored unencrypted OpenSSH key, base64 (for redacting leaked key material). */
 export function rawPrivateNumbers(privateKey: string): string[] {
-  const parsed = utils.parseKey(privateKey);
-  const key = Array.isArray(parsed) ? parsed[0] : parsed;
-  if (!key || key instanceof Error) return [];
-  try {
-    const encoded = encodeKey(createPrivateKey(key.getPrivatePEM()));
-    return 'problem' in encoded ? [] : encoded.raw;
-  } catch {
-    return [];
-  }
+  return parseUnencryptedOpenSsh(privateKey)?.raw ?? [];
 }
 
 /**

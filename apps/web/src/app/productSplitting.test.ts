@@ -220,6 +220,7 @@ describe('Vite entries-aware codeSplitting and chunk naming', () => {
     const bootPkg = config.groups.find((g) => g.name === 'boot-pkg');
     const appGroup = config.groups.find((g) => g.name === 'app');
     const contractsGroup = config.groups.find((g) => g.name === 'contracts');
+    const iconsGroup = config.groups.find((g) => g.name === 'icons');
     expect(homeScreens?.entriesAware).toBe(true);
     expect(homeScreens?.entriesAwareMergeThreshold).toBe(0);
     expect(homeScreens?.includeDependenciesRecursively).toBe(false);
@@ -234,12 +235,17 @@ describe('Vite entries-aware codeSplitting and chunk naming', () => {
     expect(workScreens?.includeDependenciesRecursively).toBe(false);
     expect(workPkg?.entriesAware).toBe(true);
     expect(workPkg?.includeDependenciesRecursively).toBe(false);
-    expect(bootPkg?.entriesAware).toBe(true);
+    expect(bootPkg?.entriesAware).toBeUndefined();
     expect(bootPkg?.includeDependenciesRecursively).toBe(false);
-    expect(contractsGroup?.entriesAware).toBe(true);
+    expect(contractsGroup?.entriesAware).toBeUndefined();
     expect(contractsGroup?.includeDependenciesRecursively).toBe(false);
     expect(appGroup?.entriesAware).toBeUndefined();
     expect((appGroup?.priority ?? 0) > (homeScreens?.priority ?? 0)).toBe(true);
+    expect(iconsGroup?.entriesAware).toBe(true);
+    expect(iconsGroup?.includeDependenciesRecursively).toBe(false);
+    const iconsTest = iconsGroup?.test as RegExp | undefined;
+    expect(iconsTest?.test('/repo/node_modules/lucide-react/dist/esm/icons/arrow-right.js')).toBe(true);
+    expect(iconsTest?.test('/repo/apps/web/src/App.tsx')).toBe(false);
 
     const testHomeScreen = homeScreens?.test as (id: string) => boolean;
     const testHomePkg = homePkg?.test as (id: string) => boolean;

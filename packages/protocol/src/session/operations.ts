@@ -14,6 +14,7 @@ import {
   DeskScreensList,
   VoiceTyping,
 } from '@whombat/core/domain';
+import { lazyZodSchema } from '@whombat/core/lazy-zod';
 import { z } from 'zod';
 import {
   BackupConfigureDestinationInput,
@@ -443,12 +444,14 @@ function safetyOf(op: string, mutating: boolean): OperationSafety {
 
 /** Input of an `api` operation: the endpoint's params, query and body. */
 export function apiOperationInput(endpoint: AnyEndpoint) {
-  return z.strictObject({
-    params: endpoint.params.prefault({}),
-    query: endpoint.query.prefault({}),
-    // A body that accepts `undefined` (GET/DELETE: `NoBody`) may be absent from the JSON.
-    body: endpoint.body.safeParse(undefined).success ? endpoint.body.optional() : endpoint.body,
-  });
+  return lazyZodSchema(() =>
+    z.strictObject({
+      params: endpoint.params.prefault({}),
+      query: endpoint.query.prefault({}),
+      // A body that accepts `undefined` (GET/DELETE: `NoBody`) may be absent from the JSON.
+      body: endpoint.body.safeParse(undefined).success ? endpoint.body.optional() : endpoint.body,
+    }),
+  );
 }
 
 export type ApiOperationInput<Op extends ApiOpName> = {

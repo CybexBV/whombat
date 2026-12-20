@@ -20,7 +20,11 @@ import {
   boxPasskeyRegisterChallengeBase64url,
   passkeyEnrollChallengeBase64url,
 } from '@whombat/protocol/session';
-import { type BoxPasskeyRegisterBegin, OperationError, sessionOps } from '../session/managed-ops';
+import {
+  type BoxPasskeyRegisterBegin,
+  OperationError,
+  bootSessionOps as sessionOps,
+} from '../session/managed-ops-boot';
 import type { ApplianceSession } from '../session/types';
 import type { ControlApi } from './control';
 import { verifyPasskeyBackups } from './kit-passkey';

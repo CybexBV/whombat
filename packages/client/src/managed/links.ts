@@ -4,6 +4,12 @@
  * way, so a link opens the right Whombat when a person has several. Never an origin of the appliance itself.
  */
 
+/** The hosted account site origin. */
+export const ACCOUNT_SITE_URL = 'https://app.whombat.com';
+
+/** The path of the What's new page inside the app. */
+export const WHATS_NEW_PATH = '/settings/whats-new';
+
 /** The segments under `/appliances/<device>/` that are journeys of the apps, not burrow paths. */
 const JOURNEYS = new Set([
   'pair',

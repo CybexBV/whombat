@@ -9,7 +9,7 @@
   environment.etc."whombat-fake-control/token".text = "dev-station-token-for-vm-tests-only";
   systemd.services.fake-control = {
     wantedBy = [ "multi-user.target" ];
-    serviceConfig.ExecStart = "${pkgs.whombat-provision}/bin/whombat-fake-control --listen 0.0.0.0:4600 --token-file /etc/whombat-fake-control/token --env dev";
+    serviceConfig.ExecStart = "${pkgs.whombat-fake-control}/bin/whombat-fake-control --listen 0.0.0.0:4600 --token-file /etc/whombat-fake-control/token --env dev";
   };
   systemd.services.tuf-fixtures = {
     wantedBy = [ "multi-user.target" ];

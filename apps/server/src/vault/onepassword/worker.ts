@@ -16,54 +16,26 @@
  */
 import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
+import type {
+  ONEPASSWORD_WORKER_FLAG as ONEPASSWORD_WORKER_FLAG_TYPE,
+  OnePasswordCall,
+  OnePasswordErrorKind,
+  OnePasswordGetResult,
+  OnePasswordReply,
+  OnePasswordRequest,
+} from './worker-protocol';
 
-/** The argument the pool starts the worker with; without it, importing this module serves nothing. */
-export const ONEPASSWORD_WORKER_FLAG = '--whombat-onepassword-worker';
+export type {
+  OnePasswordCall,
+  OnePasswordErrorKind,
+  OnePasswordGetResult,
+  OnePasswordReply,
+  OnePasswordRequest,
+  OnePasswordWorkerError,
+} from './worker-protocol';
 
-/** What a request names. `probe` only loads the SDK (and so its WASM): the packaged layout's own check. */
-export type OnePasswordCall =
-  | { call: 'probe' }
-  | { call: 'check'; token: string }
-  | { call: 'overview'; token: string; vaultId: string }
-  | { call: 'list'; token: string; vaultId: string }
-  | { call: 'get'; token: string; vaultId: string; itemIds: string[] }
-  | { call: 'create'; token: string; item: Record<string, unknown> }
-  | { call: 'put'; token: string; item: Record<string, unknown> }
-  | { call: 'archive'; token: string; vaultId: string; itemId: string };
-
-export type OnePasswordRequest = OnePasswordCall & { id: number };
-
-/**
- * Why a call failed: `limit` (1Password's “too many requests”), `auth` (the token was refused or expired),
- * `forbidden` (the token may not do this: a read-only token writing), `not_found`, `network` (1Password couldn't be
- * reached, or the address wasn't 1Password's), `invalid` (a request the worker couldn't read), `failed` (anything else,
- * a stale `put` among them).
- */
-export type OnePasswordErrorKind =
-  | 'limit'
-  | 'auth'
-  | 'forbidden'
-  | 'not_found'
-  | 'network'
-  | 'invalid'
-  | 'failed';
-
-export interface OnePasswordWorkerError {
-  kind: OnePasswordErrorKind;
-  /** The SDK's words with the token and every value of the request taken out, at most 300 characters. */
-  message: string;
-}
-
-export type OnePasswordReply =
-  | { id: number; ok: true; result: unknown }
-  | { id: number; ok: false; error: OnePasswordWorkerError };
-
-/** A `get`'s answer: the items read, the ids 1Password doesn't have, and those it couldn't read. */
-export interface OnePasswordGetResult {
-  items: unknown[];
-  missing: string[];
-  failed: string[];
-}
+/** The argument the pool starts the worker with, kept local so Node strips types without runtime relative imports. */
+export const ONEPASSWORD_WORKER_FLAG: typeof ONEPASSWORD_WORKER_FLAG_TYPE = '--whombat-onepassword-worker';
 
 /** The part of the SDK the worker uses (`@1password/sdk` 0.5.0). Tests hand in a stand-in. */
 export interface SdkClient {

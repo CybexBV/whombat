@@ -15,11 +15,9 @@ vi.mock('@whombat/avatars/look-art', async (original) => {
     dailyFilesFor: (name: string, look?: string | null) =>
       look === 'penny' ? own(name) : real.dailyFilesFor(name as never, look as never),
     cardFilesFor: (card: string, look?: string | null) =>
-      look === 'penny' ? own(card) : real.cardFilesFor(card as never, look as never),
+      look === 'penny' ? { x2: own(card).x2 } : real.cardFilesFor(card as never, look as never),
     cardSrcSetFor: (card: string, look?: string | null) =>
-      look === 'penny'
-        ? `${own(card).x2} 2x, ${own(card).x3} 3x`
-        : real.cardSrcSetFor(card as never, look as never),
+      look === 'penny' ? `${own(card).x2} 2x` : real.cardSrcSetFor(card as never, look as never),
   };
 });
 

@@ -1,4 +1,4 @@
-import { WhombatLogo } from '@whombat/brand/react';
+import { WhombatLogo } from '@whombat/brand/logo';
 import { brandColors } from '@whombat/tokens';
 import type { ReactNode } from 'react';
 import { CopyButton } from '../../../components/CopyButton';
@@ -91,7 +91,7 @@ const HTML_SNIPPET = `<link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta property="og:image" content="/whombat-og-1200x630.png">`;
 
-const CODE_SNIPPET = `import { WhombatLogo } from '@whombat/brand/react';
+const CODE_SNIPPET = `import { WhombatLogo } from '@whombat/brand/logo';
 
 <WhombatLogo height={16} />                                   // symbol; ≤ 32 px draws the small symbol
 <WhombatLogo product="home" height={24} />

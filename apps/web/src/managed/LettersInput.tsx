@@ -2,7 +2,7 @@
  * The four letters from a Whombat's screen (CC-01, CC-13): any case, spaces and dashes are fine. Claiming a box, and
  * pairing its screen as a desk display (desk-display-web.md AP-3004).
  */
-import { formatClaimLettersInput } from '@whombat/client/managed';
+import { formatClaimLettersInput } from '@whombat/client/managed/boot';
 import type { InputHTMLAttributes } from 'react';
 import { cx } from '../components/cx';
 import { Input } from '../components/Input';

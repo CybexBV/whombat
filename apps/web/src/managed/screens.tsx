@@ -37,11 +37,10 @@ import {
   screenSignInRequest,
   screenSignInStart,
   screenSignInSubmit,
-  setUpOnePasskey,
   signInErrorText,
-} from '@whombat/client/managed';
-import { type ApplianceSession, OperationError, sessionOps } from '@whombat/client/session';
-import { unifiedWords } from '@whombat/client/unified';
+} from '@whombat/client/managed/boot';
+import { type ApplianceSession, OperationError, sessionOps } from '@whombat/client/session/boot';
+import { unifiedWords } from '@whombat/client/unified/boot';
 import type { AppProduct } from '@whombat/protocol/session';
 import { ArrowRight } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
@@ -52,13 +51,8 @@ import { Icon } from '../components/Icon';
 import { Input } from '../components/Input';
 import { SectionLabel } from '../components/SectionLabel';
 import { StatusDot } from '../components/StatusDot';
-import { SCREEN_MODE_TEXT } from '../features/screens/screenMode/model';
-import {
-  BACKUP_OPTIONS_TEXT,
-  KIT_GAP_TEXT,
-  PASSKEY_COPY,
-  SIGN_IN_NEW_TEXT,
-} from '../i18n/clientWords/managed';
+import { SCREEN_MODE_TEXT } from '../features/screens/screenMode/text';
+import { KIT_GAP_TEXT, PASSKEY_COPY, SIGN_IN_NEW_TEXT } from '../i18n/clientWords/managedBoot';
 import { liveT } from '../i18n/live';
 import { COPY, pairingOffText } from '../i18n/managed';
 import { currentLocale, useWebI18n } from '../i18n/provider';
@@ -70,7 +64,7 @@ import { browserLabel } from './keys';
 import { noteKitSaved } from './kitRecord';
 import { LettersInput } from './LettersInput';
 import styles from './managed.module.css';
-import { PERSONAL_LIST } from './personalPasskey';
+import { PERSONAL_LIST } from './personalPasskeyStore';
 
 export { ErrorLine, Field };
 
@@ -370,7 +364,7 @@ export function VerifyScreen({
 
 /* Claim (CC-09, AP-47) ---------------------------------------------------------------------------------- */
 
-export type { ClaimRequest } from '@whombat/client/managed';
+export type { ClaimRequest } from '@whombat/client/managed/boot';
 
 /** The person's name on the Whombat, asked only when the cloud account has none. */
 function NameField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
@@ -798,6 +792,7 @@ export function RecoveryKitScreen({
     setError(null);
     try {
       if (choices.passkey && platform && control) {
+        const { setUpOnePasskey } = await import('@whombat/client/managed');
         const added = await setUpOnePasskey({
           session,
           control,
@@ -829,8 +824,10 @@ export function RecoveryKitScreen({
       setSaved(true);
     } catch (e) {
       if (e instanceof PasskeyCancelled) return;
-      if (e instanceof PasskeyError && e.code === 'unsupported') setError(BACKUP_OPTIONS_TEXT.kit.noPrf);
-      else setError(passkeyErrorText(e) ?? COPY.claim.errors.failed);
+      if (e instanceof PasskeyError && e.code === 'unsupported') {
+        const { backupOptionsText } = await import('@whombat/client/managed');
+        setError(backupOptionsText(currentLocale()).kit.noPrf);
+      } else setError(passkeyErrorText(e) ?? COPY.claim.errors.failed);
     } finally {
       setBusy(false);
     }

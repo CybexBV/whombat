@@ -16,7 +16,7 @@ import {
   sameLastBox,
   whereToStart,
   writeLastBox,
-} from '@whombat/client/managed';
+} from '@whombat/client/managed/boot';
 import type { AppProduct } from '@whombat/protocol/session';
 import {
   HOME_ENTRY_PATH,

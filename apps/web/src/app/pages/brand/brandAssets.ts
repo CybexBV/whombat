@@ -1,12 +1,16 @@
 /**
- * The logo package's files (`packages/brand/assets`) as URLs Vite serves and bundles, for the `/brand`
- * page's previews and downloads. Every file of the package is listed; `brandAsset` throws on a typo.
+ * The logo package's downloadable files (`packages/brand/assets/{app-icon,favicon,png,social,svg}`) as URLs Vite serves
+ * and bundles for the `/brand` page's previews and downloads. Excludes `marks/` and `home/` so connection logos and
+ * Home dashboard artwork are not pulled into the Brand page chunk.
  */
-const FILES = import.meta.glob('../../../../../../packages/brand/assets/**/*.{svg,png,ico}', {
-  query: '?url',
-  import: 'default',
-  eager: true,
-}) as Record<string, string>;
+const FILES = import.meta.glob(
+  '../../../../../../packages/brand/assets/{app-icon,favicon,png,social,svg}/**/*.{svg,png,ico}',
+  {
+    query: '?url',
+    import: 'default',
+    eager: true,
+  },
+) as Record<string, string>;
 
 const PREFIX = '../../../../../../packages/brand/assets/';
 

@@ -123,7 +123,7 @@ in
       {
         imports = [ ./common/control.nix ];
         systemd.services.fake-control.serviceConfig.ExecStart =
-          lib.mkForce "${pkgs.whombat-provision}/bin/whombat-fake-control --listen 0.0.0.0:4600 --token-file /etc/whombat-fake-control/token --env dev --self-registration";
+          lib.mkForce "${pkgs.whombat-fake-control}/bin/whombat-fake-control --listen 0.0.0.0:4600 --token-file /etc/whombat-fake-control/token --env dev --self-registration";
         environment.systemPackages = [ pkgs.whombat-release-tools ];
         # The fixtures' repository with both channel roles and no release in either, over HTTPS (nginx below).
         systemd.services.tuf-fixtures.enable = lib.mkForce false;

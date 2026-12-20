@@ -12,7 +12,6 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   ONEPASSWORD_WORDS,
-  ONEPASSWORD_WORKER_IDLE_MS,
   OnePasswordItem,
   OnePasswordItemOverview,
   type OnePasswordNewItem,
@@ -25,7 +24,7 @@ import {
   type OnePasswordCall,
   type OnePasswordErrorKind,
   type OnePasswordReply,
-} from './worker';
+} from './worker-protocol';
 
 /** How a call to 1Password failed: the worker's kinds, and the pool's own `stopped` (the worker died or hung). */
 export type OnePasswordFailure = OnePasswordErrorKind | 'stopped';
@@ -74,6 +73,8 @@ export interface OnePasswordApi {
 
 /** One call's deadline: a `get` of 50 items, or a sign-in, can take a while. */
 export const ONEPASSWORD_CALL_TIMEOUT_MS = 60_000;
+/** Retire the worker after 5 minutes without work so its WASM heap exits between 10-minute sync passes. */
+export const ONEPASSWORD_POOL_IDLE_MS = 5 * 60_000;
 
 const CheckAnswer = z.object({
   vaults: z.array(z.object({ id: z.string().min(1).max(64), title: z.string().max(500) })).max(500),
@@ -154,7 +155,7 @@ export class OnePasswordPool implements OnePasswordApi {
     this.#log = options.log;
     this.#url = options.url ?? onePasswordWorkerUrl();
     this.#timeoutMs = options.timeoutMs ?? ONEPASSWORD_CALL_TIMEOUT_MS;
-    this.#idleMs = options.idleMs ?? ONEPASSWORD_WORKER_IDLE_MS;
+    this.#idleMs = options.idleMs ?? ONEPASSWORD_POOL_IDLE_MS;
   }
 
   /** Whether a worker is running now. */
@@ -231,6 +232,7 @@ export class OnePasswordPool implements OnePasswordApi {
       [
         '--disable-warning=ExperimentalWarning',
         '--max-old-space-size=256',
+        '--max-semi-space-size=4',
         fileURLToPath(this.#url),
         ONEPASSWORD_WORKER_FLAG,
       ],

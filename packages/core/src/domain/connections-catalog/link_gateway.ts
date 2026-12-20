@@ -1,5 +1,4 @@
-import { z } from 'zod';
-import type { JsonObject } from '../common.js';
+import type { z } from 'zod';
 import {
   LINK_GATEWAY_BASE_URL,
   LINK_GATEWAY_CATALOG_ID,
@@ -9,6 +8,7 @@ import {
   LinkGatewayNoArgs,
   LinkGatewaySwitchesArgs,
 } from '../link-gateway-connection.js';
+import { lazyToolDef } from './lazy-schema.js';
 import { BEARER, type CatalogEntryInput, type ConnectionToolDef } from './shared.js';
 
 const tool = (
@@ -17,14 +17,17 @@ const tool = (
   description: string,
   schema: z.ZodType = LinkGatewayNoArgs,
   write: false | 'write' | 'asks' = false,
-): ConnectionToolDef => ({
-  name,
-  title,
-  description,
-  access: write ? 'write' : 'read',
-  ...(write === 'asks' ? { sensitive: true } : {}),
-  inputSchema: z.toJSONSchema(schema) as JsonObject,
-});
+): ConnectionToolDef =>
+  lazyToolDef(
+    {
+      name,
+      title,
+      description,
+      access: write ? 'write' : 'read',
+      ...(write === 'asks' ? { sensitive: true } : {}),
+    },
+    schema,
+  );
 
 /**
  * Link Gateway's Pixel over USB (docs/decisions/link-gateway.md, docs/link-gateway-protocol.md): the phone that

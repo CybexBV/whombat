@@ -80,6 +80,8 @@
         {
           inherit (go)
             whombat-provision
+            whombat-fake-control
+            whombat-daemons
             whombat-manager
             whombat-update-helper
             whombat-release-tools
@@ -494,6 +496,8 @@
         {
           inherit (pkgs)
             whombat-provision
+            whombat-fake-control
+            whombat-daemons
             whombat-manager
             whombat-update-helper
             whombat-release-tools
@@ -1763,11 +1767,11 @@
             assert
               units == {
                 postgresql = 320;
-                whombat-server = 384;
+                whombat-server = 224;
                 whombat-manager = 48;
-                whombat-agent-net = 64;
+                whombat-agent-net = 32;
               };
-            assert lib.all (s: s.sliceConfig.MemoryMin == "816M" && s.sliceConfig.MemoryLow == "816M") [
+            assert lib.all (s: s.sliceConfig.MemoryMin == "624M" && s.sliceConfig.MemoryLow == "624M") [
               slices.whombat
               slices.whombat-critical
             ];

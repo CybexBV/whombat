@@ -29,7 +29,7 @@ import {
 import type { z } from 'zod';
 import { clientTree } from '../i18n/catalog';
 import { BACKUP_PASSKEY_WORDS } from '../i18n/messages/hostManaged/backupPasskey';
-import { OperationError, sessionOps } from '../session/managed-ops';
+import { OperationError, bootSessionOps as sessionOps } from '../session/managed-ops-boot';
 import type { ApplianceSession } from '../session/types';
 import type { ControlApi } from './control';
 import { backupKeyInput, confirmPasskeyBackupCheck, preparePasskeyBackupCheck } from './passkey-backup-key';

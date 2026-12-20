@@ -9,9 +9,9 @@ import {
   ownAddressRoute,
   parseApplianceLinkPath,
   readLocalLink,
-} from '@whombat/client/managed';
+} from '@whombat/client/managed/boot';
 import type { DirectAddresses } from '@whombat/protocol/session';
-import { PERSONAL_LIST } from './personalPasskey';
+import { PERSONAL_LIST } from './personalPasskeyStore';
 
 export type HostedOpenIntent =
   | {

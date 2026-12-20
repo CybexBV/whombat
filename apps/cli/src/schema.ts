@@ -20,7 +20,7 @@ import {
   CheckpointRequired,
   CompatManifestError,
   checkSchema,
-  createDb,
+  createSql,
   looseModeIssue,
   type MigrateResult,
   MigrationLockTimeout,
@@ -100,7 +100,7 @@ function describeCheck(check: SchemaCheck): string {
 export async function schemaCheckCommand(target: DatabaseTarget, json: boolean): Promise<CommandOutput> {
   let check: SchemaCheck;
   try {
-    const { sql } = createDb(target.url, { max: 1 });
+    const sql = createSql(target.url, { max: 1 });
     try {
       check = await checkSchema(sql);
     } finally {
@@ -147,7 +147,7 @@ export async function migrateCommand(
 ): Promise<CommandOutput> {
   let result: MigrateResult;
   try {
-    const { sql } = createDb(target.url, { max: 1 });
+    const sql = createSql(target.url, { max: 1 });
     try {
       result = await runMigrations(sql, {
         checkpoint: options.checkpoint,

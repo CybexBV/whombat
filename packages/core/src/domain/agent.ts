@@ -5,7 +5,10 @@
 
 import { z } from 'zod';
 import { coreTranslator, tCore } from '../i18n/catalog.js';
+import { AgentProvider } from './agent-provider.js';
 import { AgentEffort, modelFast, type ProviderModel } from './models.js';
+
+export { AGENT_PROVIDERS, AgentProvider } from './agent-provider.js';
 
 /* Name and face (OA-08) ------------------------------------------------------------------------------------------ */
 
@@ -126,17 +129,6 @@ export function agentStatusCopy(
 }
 
 export const AGENT_STATUS_COPY: Record<AgentStatus, { label: string; short: string }> = agentStatusCopy('en');
-
-/**
- * What answers the agent's turns (Whombat hermes-engine.md HE-32): every turn runs on Hermes's own loop. `claude` is
- * Claude Code (Claude on the person's own sign-in through Nous's DirectSDK), `codex` is ChatGPT (2.1, CT-1450: the
- * person's own ChatGPT sign-in through Hermes's `openai-codex` provider; Whombat hermes-native.md HN-02), either also on
- * an API key the person added or through the AI gateway; `local` is the OpenAI-compatible model on the person's network
- * (`LocalModelView`). The ids never change; only `PROVIDER_LABELS` names them.
- */
-export const AGENT_PROVIDERS = ['claude', 'codex', 'local'] as const;
-export const AgentProvider = z.enum(AGENT_PROVIDERS);
-export type AgentProvider = z.infer<typeof AgentProvider>;
 
 /** Which model runs the agent's turns. The person changes it (Settings → Agent). */
 export const AgentModelRuntime = z.object({

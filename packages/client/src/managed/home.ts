@@ -15,12 +15,13 @@ import { agoText, managedCopyText } from './copy';
 import { licenceDay } from './licence';
 import { linkBoxClaimUrl, linkBoxesInOrder, linkPlanLine, linkPlanTone, whombatLinkText } from './link';
 import { type LinkOffer, linkOfferSentence } from './link-offer';
+/** Where the account site is: the box's menu links there. */
+import { ACCOUNT_SITE_URL } from './links';
 import type { KnownAppliance } from './registry';
 import { isRetired } from './retired';
 import { SWITCHER_ONLINE_S } from './switcher';
 
-/** Where the account site is: the box's menu links there. */
-export const ACCOUNT_SITE_URL = 'https://app.whombat.com';
+export { ACCOUNT_SITE_URL };
 /** Where the installer is downloaded. */
 export const DOWNLOAD_URL = 'https://whombat.com/download';
 /** The account site's page that adds a Whombat by the code on its screen (`/link` still works, the box screens show it). */

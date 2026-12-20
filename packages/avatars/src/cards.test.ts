@@ -28,12 +28,11 @@ describe('Dusty’s cards', () => {
     expect(box.mark).toBe(27);
   });
 
-  it('has both files of every card, at 720 × 340 and 1080 × 510', () => {
+  it('has the 720 × 340 file of every card without upscaling to 3×', () => {
     expect(Object.keys(CARD_URLS)).toEqual([...DUSTY_CARDS]);
     for (const card of DUSTY_CARDS) {
       expect(webpSize(fileURLToPath(CARD_URLS[card].x2))).toEqual([720, 340]);
-      expect(webpSize(fileURLToPath(CARD_URLS[card].x3))).toEqual([1080, 510]);
-      expect(cardSrcSet(card)).toBe(`${CARD_URLS[card].x2} 2x, ${CARD_URLS[card].x3} 3x`);
+      expect(cardSrcSet(card)).toBe(`${CARD_URLS[card].x2} 2x`);
     }
   });
 });

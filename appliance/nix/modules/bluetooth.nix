@@ -149,6 +149,11 @@ in
       description = "Whombat Bluetooth: pairing keyboards, mice, speakers and headphones, for the runtime";
       requires = [ "whombat-bluetooth.socket" ];
       after = [ "whombat-bluetooth.socket" ];
+      environment = {
+        GOMEMLIMIT = "48MiB";
+        GOGC = "50";
+        GOMAXPROCS = "4";
+      };
       serviceConfig = {
         Type = "notify";
         ExecStart = lib.escapeShellArgs [

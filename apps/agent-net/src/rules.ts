@@ -10,8 +10,6 @@
  * - A production server only through an opening the person approved (one-person.md OP-07, OP-S114), on its port or
  *   every port but 25, and only where the rest of the wall would otherwise reach (public, home networks, local network).
  */
-import { z } from 'zod';
-
 /**
  * The local network: every private IPv4 range a LAN may use (RFC 1918 and the shared address
  * space). Never the metadata address inside shared space.
@@ -273,12 +271,11 @@ export function inAny(address: string, list: readonly string[]): boolean {
   return n !== null && contains(n, list);
 }
 
-/** An opening a person approved for a production server (AC-11): an address, one port or every port but 25. */
-export const Opening = z.object({
-  address: z.string().max(60),
-  port: z.number().int().min(1).max(65535).nullable(),
-});
-export type Opening = z.infer<typeof Opening>;
+/** An opening a person approved for a production server: an address, one port or every port but 25. */
+export interface Opening {
+  address: string;
+  port: number | null;
+}
 
 /** The longest an opening may hold without the runner saying so again. */
 export const OPENING_TTL_MAX_MS = 5 * 60_000;
@@ -287,10 +284,9 @@ export const OPENING_TTL_MAX_MS = 5 * 60_000;
  * An opening as the runner sends it: with how long it holds from the moment the daemon takes it. The daemon closes it
  * then by itself, so an opening the runner failed to remove, or stopped renewing, can't stay open.
  */
-export const TimedOpening = Opening.extend({
-  ttlMs: z.number().int().min(1).max(OPENING_TTL_MAX_MS),
-});
-export type TimedOpening = z.infer<typeof TimedOpening>;
+export interface TimedOpening extends Opening {
+  ttlMs: number;
+}
 
 /**
  * The most production addresses a policy carries. A turn names up to 200 production servers of up to 16 addresses each
@@ -298,17 +294,72 @@ export type TimedOpening = z.infer<typeof TimedOpening>;
  */
 export const PRODUCTION_ADDRESSES_MAX = 4096;
 
+/** Maximum length of any single address/CIDR string in a policy. */
+export const POLICY_ADDRESS_MAX_LEN = 60;
+/** Maximum home-network CIDR entries in a policy. */
+export const HOME_NETWORKS_MAX = 64;
+/** Maximum concurrent timed openings in a policy. */
+export const OPENINGS_MAX = 256;
+
 /**
  * What the runner sets (over `control.sock`): the person's home networks (IPv4 CIDRs), the local network switch, the
  * production servers' addresses (closed), and the openings of the commands running now.
  */
-export const NetPolicy = z.object({
-  homeNetworks: z.array(z.string().max(60)).max(64),
-  lan: z.boolean(),
-  production: z.array(z.string().max(60)).max(PRODUCTION_ADDRESSES_MAX),
-  open: z.array(TimedOpening).max(256),
-});
-export type NetPolicy = z.infer<typeof NetPolicy>;
+export interface NetPolicy {
+  homeNetworks: string[];
+  lan: boolean;
+  production: string[];
+  open: TimedOpening[];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isIntInRange(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+
+function parseAddressList(value: unknown, maxItems: number): string[] | null {
+  if (!Array.isArray(value) || value.length > maxItems) return null;
+  const out = new Array<string>(value.length);
+  for (let i = 0; i < value.length; i++) {
+    const item = value[i];
+    if (typeof item !== 'string' || item.length > POLICY_ADDRESS_MAX_LEN) return null;
+    out[i] = item;
+  }
+  return out;
+}
+
+/** Validates and strips a single timed opening; returns null on any schema violation. */
+export function parseTimedOpening(value: unknown): TimedOpening | null {
+  if (!isRecord(value)) return null;
+  const address = value.address;
+  const port = value.port;
+  const ttlMs = value.ttlMs;
+  if (typeof address !== 'string' || address.length > POLICY_ADDRESS_MAX_LEN) return null;
+  if (port !== null && !isIntInRange(port, 1, 65535)) return null;
+  if (!isIntInRange(ttlMs, 1, OPENING_TTL_MAX_MS)) return null;
+  return { address, port, ttlMs };
+}
+
+/** Validates and strips a runner network policy without external runtime dependencies; returns null when invalid. */
+export function parseNetPolicy(value: unknown): NetPolicy | null {
+  if (!isRecord(value)) return null;
+  const homeNetworks = parseAddressList(value.homeNetworks, HOME_NETWORKS_MAX);
+  if (homeNetworks === null) return null;
+  if (typeof value.lan !== 'boolean') return null;
+  const production = parseAddressList(value.production, PRODUCTION_ADDRESSES_MAX);
+  if (production === null) return null;
+  if (!Array.isArray(value.open) || value.open.length > OPENINGS_MAX) return null;
+  const open = new Array<TimedOpening>(value.open.length);
+  for (let i = 0; i < value.open.length; i++) {
+    const parsed = parseTimedOpening(value.open[i]);
+    if (parsed === null) return null;
+    open[i] = parsed;
+  }
+  return { homeNetworks, lan: value.lan, production, open };
+}
 
 /** What the wall decides on: a policy whose openings are the ones holding now. */
 export type WallPolicy = Omit<NetPolicy, 'open'> & { open: Opening[] };

@@ -76,6 +76,7 @@ import { actionKey, actionScope } from '../keys/actions.js';
 import type { KeyId } from '../keys/catalog.js';
 import type { RequestScope } from '../keys/engine.js';
 import { branchWriteKey } from '../keys/grants.js';
+import { unwrapZodSchema } from '../lazy-zod.js';
 import { BLOCKED_GUIDANCE, PENDING_APPROVAL_GUIDANCE } from '../text/outcomes.js';
 import { PAGE_GUIDE } from '../text/page.js';
 import { commitOutcome } from './errors.js';
@@ -106,8 +107,7 @@ import { VAULT_MCP_TOOLS } from './mcp-vault.js';
 import { WEATHER_MCP_TOOLS } from './mcp-weather.js';
 import { PlanStepLinkInput } from './work.js';
 
-export const MCP_PATH = '/mcp';
-export const MCP_SERVER_NAME = 'whombat';
+export { MCP_PATH, MCP_SERVER_NAME } from './mcp-constants.js';
 
 const RunNumber = z.number().int().positive().describe('Run number, e.g. 1907');
 const TEXT_DESCRIPTION = `Markdown. An HTML page (a \`\`\`html block or a <!DOCTYPE html> document) or a \`\`\`mermaid diagram shows as a live preview; up to about 45 KB, a larger page as an .html file with upload_file. ${PAGE_GUIDE}`;
@@ -1231,5 +1231,5 @@ export const WHOMBAT_TOOL_NAMES: readonly McpToolName[] = MCP_TOOL_NAMES.filter(
 
 /** JSON Schema of a tool's input, as advertised by the MCP server. */
 export function inputJsonSchema(name: McpToolName): Record<string, unknown> {
-  return z.toJSONSchema(MCP_TOOLS[name].input, { io: 'input' }) as Record<string, unknown>;
+  return z.toJSONSchema(unwrapZodSchema(MCP_TOOLS[name].input), { io: 'input' }) as Record<string, unknown>;
 }

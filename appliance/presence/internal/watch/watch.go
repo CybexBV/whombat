@@ -197,6 +197,13 @@ func (w *Watcher) Stop() {
 	w.end("stopped")
 }
 
+// Active reports whether a watch session or camera child process is currently active.
+func (w *Watcher) Active() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.session || w.child != nil || w.switching
+}
+
 // Close turns the camera off and waits, at most timeout, for the camera program to be gone (the service stopping).
 func (w *Watcher) Close(timeout time.Duration) {
 	w.mu.Lock()

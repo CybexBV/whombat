@@ -178,6 +178,11 @@ in
           "autovt@tty1.service"
         ]
         ++ lib.optional gui "whombat-kiosk.service";
+        environment = {
+          GOMEMLIMIT = "48MiB";
+          GOGC = "50";
+          GOMAXPROCS = "4";
+        };
         serviceConfig = {
           # The desk socket: N on the claim screen asks the runtime for new letters; nothing else is sent there.
           ExecStart = "${cfg.package}/bin/whombat-console ${serverArgs} --desk-socket ${deskSocket} --desk-peer-uid ${toString config.whombat.ids.whombat}";
@@ -240,6 +245,11 @@ in
         description = "Whombat console server (the graphical console's page and API)";
         wantedBy = [ "multi-user.target" ];
         after = [ "systemd-tmpfiles-setup.service" ];
+        environment = {
+          GOMEMLIMIT = "48MiB";
+          GOGC = "50";
+          GOMAXPROCS = "4";
+        };
         serviceConfig = {
           Type = "notify";
           NotifyAccess = "main";

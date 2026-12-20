@@ -78,7 +78,7 @@ async function entry(run: RestoreRun, r: BackupVaultEntryRecord): Promise<Record
       if (r.kind === 'ssh') {
         if (!r.secret) throw new Error('an SSH key without its key');
         const entryId = newId('vaultEntry');
-        const key = importSshKey(entryId, r.secret);
+        const key = await importSshKey(entryId, r.secret);
         if (!key.ok) throw new Error(key.message);
         await createVaultSshEntry.apply(run.tx, run.ctx, {
           entryId,

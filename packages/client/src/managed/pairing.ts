@@ -8,7 +8,7 @@
 import { pairingFingerprint } from '@whombat/protocol/session';
 import { clientTree } from '../i18n/catalog';
 import { SWITCHER_WORDS } from '../i18n/messages/hostManaged/switcher';
-import { OperationError } from '../session/managed-ops';
+import { OperationError } from '../session/managed-ops-boot';
 import type { ConnectionState } from '../session/types';
 
 export { pairingFingerprint };

@@ -3,10 +3,10 @@
  * name menu itself is `boxMenu` (`boxMenu.ts`).
  */
 
-import { needsYouCount } from '@whombat/core';
-import { interpolate } from '@whombat/core/i18n';
-import { unifiedWords } from './purpose';
+import { needsYouCount } from '@whombat/core/domain';
+import { interpolate } from '@whombat/core/i18n/engine';
 import type { WhombatHealthTone, WhombatPoolSnapshot } from './types';
+import { unifiedWords } from './words';
 
 /** Summarizes a Whombat's `home.overview.things` into a single calm sidebar health tone. */
 export function healthToneFromThings(

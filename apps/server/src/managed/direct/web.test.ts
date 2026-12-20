@@ -189,4 +189,95 @@ describe('a page file on the direct listener', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('serves .br-only /assets/* directly when br is accepted and streams decompressed otherwise', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wb-direct-br-only-'));
+    mkdirSync(join(dir, 'assets'));
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><title>Whombat</title>');
+    const source = 'export const app = "whombat-br-only";\n'.repeat(400);
+    const compressed = brotliCompressSync(Buffer.from(source));
+    writeFileSync(join(dir, 'assets', 'chunk-abcd1234.js.br'), compressed);
+    const brWeb = directWeb(dir);
+    if (!brWeb) throw new Error('no web build');
+    const srv = createServer((req, res) =>
+      brWeb.serve(req, res, new URL(req.url ?? '/', 'http://box').pathname),
+    );
+    srv.listen(0, '127.0.0.1');
+    await once(srv, 'listening');
+    const brPort = (srv.address() as AddressInfo).port;
+    const send = (method: 'GET' | 'HEAD', path: string, headers: Record<string, string> = {}) =>
+      new Promise<{ status: number; headers: Record<string, unknown>; body: Buffer }>((resolve, reject) => {
+        const req = request(
+          { host: '127.0.0.1', port: brPort, method, path, headers, agent: false },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (c: Buffer) => chunks.push(c));
+            res.on('end', () =>
+              resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }),
+            );
+          },
+        );
+        req.on('error', reject);
+        req.end();
+      });
+    try {
+      // Accepts br: serves .br directly with content-encoding, content-length, vary, and -br ETag.
+      const withBr = await send('GET', '/assets/chunk-abcd1234.js', { 'accept-encoding': 'gzip, br' });
+      expect(withBr.status).toBe(200);
+      expect(withBr.headers['content-type']).toBe('text/javascript; charset=utf-8');
+      expect(withBr.headers['content-encoding']).toBe('br');
+      expect(withBr.headers['content-length']).toBe(String(compressed.byteLength));
+      expect(withBr.headers.vary).toBe('Accept-Encoding');
+      expect(withBr.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+      expect(brotliDecompressSync(withBr.body).toString()).toBe(source);
+
+      // 304 Not Modified on matching br ETag.
+      const br304 = await send('GET', '/assets/chunk-abcd1234.js', {
+        'accept-encoding': 'br',
+        'if-none-match': String(withBr.headers.etag),
+      });
+      expect(br304.status).toBe(304);
+      expect(br304.body.length).toBe(0);
+
+      // Without br: streams decompressed response, omits content-length, uses distinct uncompressed ETag and vary.
+      const plainGet = await send('GET', '/assets/chunk-abcd1234.js', { 'accept-encoding': 'gzip' });
+      expect(plainGet.status).toBe(200);
+      expect(plainGet.headers['content-type']).toBe('text/javascript; charset=utf-8');
+      expect(plainGet.headers['content-encoding']).toBeUndefined();
+      expect(plainGet.headers['content-length']).toBeUndefined();
+      expect(plainGet.headers.vary).toBe('Accept-Encoding');
+      expect(plainGet.headers.etag).not.toBe(withBr.headers.etag);
+      expect(plainGet.body.toString()).toBe(source);
+
+      // HEAD without br: omits content-length and sends matching uncompressed ETag.
+      const plainHead = await send('HEAD', '/assets/chunk-abcd1234.js');
+      expect(plainHead.status).toBe(200);
+      expect(plainHead.headers['content-encoding']).toBeUndefined();
+      expect(plainHead.headers['content-length']).toBeUndefined();
+      expect(plainHead.headers.vary).toBe('Accept-Encoding');
+      expect(plainHead.headers.etag).toBe(plainGet.headers.etag);
+      expect(plainHead.body.length).toBe(0);
+
+      // 304 Not Modified on matching uncompressed ETag, and 200 when given the br ETag without br.
+      const plain304 = await send('GET', '/assets/chunk-abcd1234.js', {
+        'if-none-match': String(plainGet.headers.etag),
+      });
+      expect(plain304.status).toBe(304);
+      expect(plain304.body.length).toBe(0);
+
+      const mismatch = await send('GET', '/assets/chunk-abcd1234.js', {
+        'if-none-match': String(withBr.headers.etag),
+      });
+      expect(mismatch.status).toBe(200);
+      expect(mismatch.body.toString()).toBe(source);
+
+      // Missing asset still returns 404.
+      const missing = await send('GET', '/assets/missing-0000.js', { 'accept-encoding': 'br' });
+      expect(missing.status).toBe(404);
+    } finally {
+      srv.closeAllConnections();
+      srv.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

@@ -11,97 +11,9 @@
  */
 import { z } from 'zod';
 import { coreTranslator, hasCoreMessage } from '../i18n/catalog.js';
+import { KEY_IDS, type KeyId, type MaxTier } from './ids.js';
 
-export const KEY_IDS = [
-  'repos.read_all',
-  'canvas.write',
-  // Developer
-  'branch.feature.readwrite',
-  'branch.feature.write',
-  'tests.run',
-  'tests_ci.run',
-  'pr.open',
-  'branch.shared.push',
-  // Skills library (docs/decisions/skills-library.md SL-05): a throwaway, writable folder without a repository.
-  'workspace.scratch',
-  // Researcher
-  'messages.search',
-  'repos.read',
-  'web.browse',
-  // The browser (docs/decisions/browser.md BT-02): pages Whombat's headless Chromium opens for the agent.
-  'browser.use',
-  'messages.external',
-  // Reviewer
-  'pr.comment',
-  'pr.request_changes',
-  'pr.approve',
-  // Operator
-  'ci.run',
-  'jobs.scheduled.run',
-  'pipelines.retry',
-  'deploy.staging',
-  'deploy.production',
-  // Support
-  'customers.read',
-  'helpwidget.reply',
-  'tickets.tag',
-  'refunds.issue',
-  // Tracker reports (0.69, CT-325, Whombat report-trackers.md TA-12): held only by automations (`automationsOnly`).
-  'report.update',
-  // Replying to a tracker report's customer (0.75, CT-331, TA-27): held only by automations.
-  'report.reply',
-  // Capability packs' tools, retired in 0.113 (`KeyDef.retired`): nothing uses them.
-  'packs.tool.read',
-  'packs.tool.write',
-  // Umbrella and restricted keys (usually listed under "cannot")
-  'merge',
-  'merge.main',
-  // Writing the default branch directly (contracts 0.34, CT-211); agents may hold it since 0.36 (CT-222, AC-41).
-  'branch.main.push',
-  'code.write',
-  'code.change',
-  'deploy',
-  // Destructive commands on other machines, from the agent's commands (contracts 0.36, Whombat AC-41).
-  'commands.destructive',
-  'billing.write',
-  // People-only burrow administration
-  'agents.manage',
-  'approvals.decide',
-  'burrow.manage',
-  // Changing Whombat's settings for the person, as their tap would (Whombat assistant-settings.md; contracts 3.15).
-  'settings.change',
-  // Sharing a thread of Chat by link (Whombat share-links.md): always asks.
-  'share.link',
-  // A person's own accounts: used only in a turn for that person (Whombat one-agent.md OA-10).
-  'mail.read',
-  'mail.organize',
-  'mail.draft',
-  'mail.send',
-  'mail.delete',
-  'calendar.read',
-  'calendar.write',
-  'calendar.invite',
-  'files.read',
-  'files.write',
-  'files.share',
-  'files.delete',
-  'contacts.read',
-  // Connected services (Whombat connections-catalog.md CX-20, contracts 0.48): reading and changing what a shared
-  // connection, or the own connection of the person a turn is for, holds (Home Assistant, Notion, Todoist, …).
-  'connections.read',
-  'connections.write',
-] as const;
-
-export const KeyId = z.enum(KEY_IDS);
-export type KeyId = z.infer<typeof KeyId>;
-
-/** Grant tiers: `can` acts, `ask` needs a person to approve each time, `cannot` is blocked. */
-export const Tier = z.enum(['can', 'ask', 'cannot']);
-export type Tier = z.infer<typeof Tier>;
-
-/** The highest tier an agent may ever hold for a key. `never` = people only. */
-export const MaxTier = z.enum(['can', 'ask', 'never']);
-export type MaxTier = z.infer<typeof MaxTier>;
+export { KEY_IDS, KeyId, MaxTier, Tier } from './ids.js';
 
 export const KeyGroup = z.enum([
   'code',

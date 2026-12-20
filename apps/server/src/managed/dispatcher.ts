@@ -52,7 +52,7 @@ import { DESK_SESSION_HANDLERS } from '../desk/ops';
 import type { ScreenSessions } from '../desk/screen-sessions';
 import type { DeskService } from '../desk/service';
 import { financeAnswerFor } from '../finance/inbox';
-import { HA_HANDOVER_CALLS, HA_HANDOVER_SESSION_HANDLERS } from '../ha-handover/ops';
+import { HA_HANDOVER_CALLS, HA_HANDOVER_SESSION_HANDLERS } from '../ha-handover/lazy';
 import { hostAnswerFor, needsHostMonitoring } from '../hosts/older-apps';
 import { onLocaleChange } from '../i18n/locale';
 import { errorForLog, sqlState } from '../lib/db-errors';

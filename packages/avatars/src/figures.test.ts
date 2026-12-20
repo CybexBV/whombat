@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { APP_FIGURE_URLS } from './appFigureUrls';
 import { DAILY_FIGURES } from './daily';
 import { DAILY_URLS } from './dailyUrls';
 import { ALL_FIGURES, FIGURE_BURROW, FIGURE_MOMENTS, FIGURE_POSES, FIGURES, figurePoseAt } from './figures';
@@ -46,6 +47,13 @@ describe('Dusty standing', () => {
       expect(webpSize(fileURLToPath(FIGURE_URLS[figure].x3))).toEqual([600, 900]);
     }
     expect(figureSrcSet('night')).toBe(`${FIGURE_URLS.night.x2} 2x, ${FIGURE_URLS.night.x3} 3x`);
+    expect(Object.keys(APP_FIGURE_URLS)).toEqual([...FIGURES]);
+    for (const figure of FIGURES) {
+      expect(APP_FIGURE_URLS[figure]).toEqual(FIGURE_URLS[figure]);
+    }
+    for (const burrow of FIGURE_BURROW) {
+      expect(burrow in APP_FIGURE_URLS).toBe(false);
+    }
   });
 
   it('has both files of every daily painting, the same size as the figures', () => {

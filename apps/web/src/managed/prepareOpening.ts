@@ -1,5 +1,5 @@
-import type { KnownAppliance } from '@whombat/client/managed';
-import { type ApplianceSession, createSecureSession } from '@whombat/client/session';
+import type { KnownAppliance } from '@whombat/client/managed/boot';
+import { type ApplianceSession, createSecureSession } from '@whombat/client/session/boot';
 import type { DirectAddresses } from '@whombat/protocol/session';
 import { createOpenTiming, type OpenTiming } from '../app/openTiming';
 import { type ConnectTarget, type ManagedEnvironment, WEB_CLIENT } from './connect';

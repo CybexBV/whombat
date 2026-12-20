@@ -20,7 +20,7 @@ import {
   HERMES_PIN,
   type HermesHomeManifest,
   hermesArchiveIncludes,
-} from '@whombat/agent-runtime';
+} from '@whombat/agent-runtime/hermes-archive';
 import { HERMES_HOME_ARCHIVE_MAX_BYTES, type HermesHomeRef } from '@whombat/core';
 import { isSafeTarPath, TarWriter } from '@whombat/core/backup';
 import type { HermesArchiveSource } from '../collect/source';

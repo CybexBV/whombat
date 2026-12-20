@@ -142,7 +142,7 @@ export const vaultRoutes = [
       const made: SshKeyResult =
         source.mode === 'generate'
           ? { ok: true, key: generateSshKey(entryId) }
-          : importSshKey(entryId, source.privateKey, source.passphrase);
+          : await importSshKey(entryId, source.privateKey, source.passphrase);
       if (!made.ok) keyProblem(made, 'sshKey.');
       const result = await commitAs(ctx, createVaultSshEntry, {
         entryId,
@@ -249,7 +249,7 @@ export const vaultRoutes = [
 
   route(api.vault.replaceSshKey, async (ctx) => {
     const row = await ownSsh(ctx, ctx.params.entryId);
-    const made = importSshKey(row.id, ctx.body.privateKey, ctx.body.passphrase);
+    const made = await importSshKey(row.id, ctx.body.privateKey, ctx.body.passphrase);
     if (!made.ok) keyProblem(made);
     const result = await commitAs(ctx, replaceVaultSshKey, { entryId: row.id, ...made.key });
     rememberPassphrase(row.id, ctx.body.passphrase);

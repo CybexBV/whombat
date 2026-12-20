@@ -54,16 +54,16 @@
   mask-image: linear-gradient(to right, transparent, var(--ink) 37%);
 }
 .art[data-dashboard-lights="0"] {
-  --dusk: url("@whombat/brand/assets/home/dusk-0.png");
-  --phone: url("@whombat/brand/assets/home/phone-0.png");
+  --dusk: url("@whombat/brand/assets/home/dusk-0.webp");
+  --phone: url("@whombat/brand/assets/home/phone-0.webp");
 }
 .art[data-dashboard-lights="1"] {
-  --dusk: url("@whombat/brand/assets/home/dusk-1.png");
-  --phone: url("@whombat/brand/assets/home/phone-1.png");
+  --dusk: url("@whombat/brand/assets/home/dusk-1.webp");
+  --phone: url("@whombat/brand/assets/home/phone-1.webp");
 }
 .art[data-dashboard-lights="2"] {
-  --dusk: url("@whombat/brand/assets/home/dusk-2.png");
-  --phone: url("@whombat/brand/assets/home/phone-2.png");
+  --dusk: url("@whombat/brand/assets/home/dusk-2.webp");
+  --phone: url("@whombat/brand/assets/home/phone-2.webp");
 }
 .total,
 .total a,

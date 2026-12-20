@@ -79,6 +79,12 @@ const pairs = (folder) => (look) =>
     `  x3: ${url(`${look}/${folder}/${n}@3x.webp`)},`,
     '},',
   ]);
+const x2Only = (folder) => (look) =>
+  names(look, folder, '@2x.webp').flatMap((n) => [
+    `${key(n)}: {`,
+    `  x2: ${url(`${look}/${folder}/${n}@2x.webp`)},`,
+    '},',
+  ]);
 const singles =
   (folder, suffix, file, fileSuffix = suffix) =>
   (look) =>
@@ -127,7 +133,7 @@ ${perLook(pairs('daily'))}
 };
 
 export const LOOK_CARD_URLS: Readonly<Record<FriendLook, Partial<Record<DustyCardId, CardFiles>>>> = {
-${perLook(pairs('cards'))}
+${perLook(x2Only('cards'))}
 };
 
 export const LOOK_VOICE_URLS: Readonly<Record<FriendLook, Partial<Record<VoiceFace, string>>>> = {
@@ -138,7 +144,7 @@ ${perLook(singles('voices', '.webp', url))}
 
 writeFileSync(
   mobile,
-  `${header("Dusty's friends as the phone bundles them, as `files.ts` and its neighbours have Dusty. Metro reads `@3x` as a scale and bundles a figure's or a card's 2× and 3× files together; it needs each `require` literal.")}
+  `${header("Dusty's friends as the phone bundles them, as `files.ts` and its neighbours have Dusty. Metro reads `@2x`/`@3x` as a scale and needs each `require` literal.")}
 import type { FaceState } from '@whombat/avatars';
 import type { DustyCardId } from '@whombat/avatars/cards';
 import type { DailyFigure } from '@whombat/avatars/daily';
@@ -166,7 +172,7 @@ ${perLook(singles('daily', '@2x.webp', req, '@3x.webp'))}
 };
 
 export const LOOK_CARD_FILES: Readonly<Record<FriendLook, Partial<Record<DustyCardId, ImageSourcePropType>>>> = {
-${perLook(singles('cards', '@2x.webp', req, '@3x.webp'))}
+${perLook(singles('cards', '@2x.webp', req))}
 };
 
 export const LOOK_VOICE_FILES: Readonly<Record<FriendLook, Partial<Record<VoiceFace, ImageSourcePropType>>>> = {

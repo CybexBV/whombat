@@ -5,7 +5,7 @@ import { sessionOps } from '../session/managed-ops';
 import type { ApplianceSession } from '../session/types';
 import type { ControlApi } from './control';
 import { PasskeyError } from './passkeys';
-import { isPersonalPasskey } from './personal-passkeys';
+import { isPersonalPasskey } from './personal-passkey-list-store';
 
 /** The one passkey's setup words in a locale (English when none is given). */
 export function passkeySetupText(locale?: string | null) {

@@ -1,6 +1,18 @@
 import { z } from 'zod';
 import { coreTranslator, coreWords } from '../../i18n/catalog.js';
-import { Handle, JsonObject, JsonValue } from '../common.js';
+import { JsonObject, JsonValue } from '../common.js';
+import {
+  CONNECTION_LABEL_MAX,
+  type ConnectionAccessLevel,
+  ConnectionHandle,
+} from '../connections-dispatch.js';
+
+export {
+  CONNECTION_ACCESS_LEVELS,
+  CONNECTION_LABEL_MAX,
+  ConnectionAccessLevel,
+  ConnectionHandle,
+} from '../connections-dispatch.js';
 
 /* ---------------------------------------------------------------------------------------------- */
 /* Vocabulary                                                                                     */
@@ -106,8 +118,6 @@ export const CONNECTION_TOOLS_MAX = 128;
 
 export const CONNECTION_SECRET_MAX = 8000;
 
-export const CONNECTION_LABEL_MAX = 80;
-
 export const CONNECTION_FIELD_VALUE_MAX = 2000;
 
 /** The guide an entry gives agents, and a Custom API's “What should agents know?” (CX-01, CX-62). */
@@ -133,11 +143,6 @@ export const SERVICE_LOGIN_POLL_MS = 2000;
 export const SERVICE_LOGIN_MAX_MS = 10 * 60_000;
 
 export const SERVICE_LOGIN_USER_CODE_MAX = 32;
-
-/** A connection's handle (CX-05): `homeassistant`, `homeassistant-2`. What agents name it by. */
-export const ConnectionHandle = Handle;
-
-export type ConnectionHandle = z.infer<typeof ConnectionHandle>;
 
 export const ConnectionLabel = z.string().trim().min(1).max(CONNECTION_LABEL_MAX);
 
@@ -432,17 +437,6 @@ export const OAUTH_SIGN_IN_KINDS = ['ha_oauth', 'mcp_oauth', 'app_oauth'] as con
 export const OAuthSignInKind = z.enum(OAUTH_SIGN_IN_KINDS);
 
 export type OAuthSignInKind = z.infer<typeof OAuthSignInKind>;
-
-/**
- * What agents may do with a connection (CT-314): look only, or manage. Sign in once asks the service for a key at that
- * level where the service can limit one; Whombat itself refuses every write on a connection that looks only, whatever
- * the key could do.
- */
-export const CONNECTION_ACCESS_LEVELS = ['read', 'manage'] as const;
-
-export const ConnectionAccessLevel = z.enum(CONNECTION_ACCESS_LEVELS);
-
-export type ConnectionAccessLevel = z.infer<typeof ConnectionAccessLevel>;
 
 const CONNECTION_ACCESS_LABELS_KEYS = ['read', 'manage'] as const;
 

@@ -18,7 +18,7 @@ import type { z } from 'zod';
 import { NeedsNewerAppError } from '../http/errors';
 import { clientTree } from '../i18n/catalog';
 import { KIT_BACKUP_WORDS } from '../i18n/messages/recovery';
-import { type KitBackup, OperationError, sessionOps } from '../session/managed-ops';
+import { type KitBackup, OperationError, bootSessionOps as sessionOps } from '../session/managed-ops-boot';
 import type { ApplianceSession } from '../session/types';
 import { isPeerId } from './pin';
 

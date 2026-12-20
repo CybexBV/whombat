@@ -13,6 +13,8 @@
     ".storybook",
     "*.config.ts",
     "hosted.ts",
+    "debarrel.ts",
+    "lazy-zod.ts",
     "precompress.ts",
     "boot-preload.ts",
     "version-file.ts",

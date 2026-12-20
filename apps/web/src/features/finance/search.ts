@@ -7,7 +7,7 @@
  * their place (`financeAlias`).
  */
 import { notFound, redirect } from '@tanstack/react-router';
-import { FINANCE_VIEWS, type FinanceView } from '@whombat/client/finance';
+import { FINANCE_VIEWS, type FinanceView } from '@whombat/client/finance/views';
 import {
   AccountCode,
   FinanceAccountantBatchId,

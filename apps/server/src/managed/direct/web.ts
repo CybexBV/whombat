@@ -17,6 +17,7 @@ import { createReadStream, existsSync, readFileSync, type Stats, statSync } from
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream';
+import { createBrotliDecompress } from 'node:zlib';
 import { PAGE_POLICY } from '@whombat/core';
 
 const TYPES: Record<string, string> = {
@@ -277,10 +278,45 @@ export function directWeb(root: string): DirectWeb | null {
       const file = normalize(join(base, path));
       if (file !== base && !file.startsWith(base + sep)) return sendText(res, 404, 'Not found.');
       if (file === indexFile || path === '/') return sendIndex(req, res);
+      const immutable = path.startsWith('/assets/');
       const stat = fileStat(file);
       if (!stat) {
-        if (extname(path)) return sendText(res, 404, 'Not found.');
-        return sendIndex(req, res);
+        const brFile = `${file}.br`;
+        const brStat = immutable ? fileStat(brFile) : null;
+        if (!brStat) {
+          if (extname(path)) return sendText(res, 404, 'Not found.');
+          return sendIndex(req, res);
+        }
+        const ok = accepted(req.headers['accept-encoding']);
+        const sendBr = ok.has('br');
+        const etag = etagOf(brStat, sendBr ? 'br' : null);
+        const headers: Record<string, string> = {
+          ...headersFor(path),
+          'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
+          'cache-control': CACHE_IMMUTABLE,
+          'last-modified': brStat.mtime.toUTCString(),
+          etag,
+          vary: 'Accept-Encoding',
+          ...(sendBr ? { 'content-encoding': 'br' } : {}),
+        };
+        if (req.headers['if-none-match'] === etag) {
+          res.writeHead(304, headers);
+          res.end();
+          return;
+        }
+        if (sendBr) headers['content-length'] = String(brStat.size);
+        res.writeHead(200, headers);
+        if (req.method === 'HEAD') {
+          res.end();
+          return;
+        }
+        if (sendBr) {
+          pipeline(createReadStream(brFile), res, () => {});
+        } else {
+          // Decompress on the fly when the client does not accept Brotli, omitting content-length for chunked streaming.
+          pipeline(createReadStream(brFile), createBrotliDecompress(), res, () => {});
+        }
+        return;
       }
       const variants = ENCODINGS.flatMap((e) => {
         const variant = fileStat(file + e.ext);
@@ -290,7 +326,6 @@ export function directWeb(root: string): DirectWeb | null {
       const chosen = variants.find((v) => ok?.has(v.name)) ?? null;
       const sent = chosen?.stat ?? stat;
       const sentFile = chosen ? file + chosen.ext : file;
-      const immutable = path.startsWith('/assets/');
       const etag = immutable
         ? etagOf(sent, chosen?.name ?? null)
         : revalidatedEtag(sentFile, sent, chosen?.name ?? null);

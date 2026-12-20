@@ -15,7 +15,6 @@ import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import { localCommitParent, localFileAt, localMergeBase } from '@whombat/agent-runtime/local-repos';
-import { prFileVersions, REPOS } from '@whombat/fixtures';
 import {
   type CommitFiles,
   type CompareStatus,
@@ -382,6 +381,7 @@ export class FakeGitHub implements GitHubAdapter {
   async ready(): Promise<void> {
     this.loaded ??= (async () => {
       if (this.options.load) await this.seed(await this.options.load());
+      const { REPOS } = await import('@whombat/fixtures');
       for (const r of REPOS)
         if (!this.repos.has(r.fullName))
           await this.addRepo({
@@ -431,7 +431,7 @@ export class FakeGitHub implements GitHubAdapter {
         });
         repo.shas.add(p.headSha);
         if (!repo.git && p.state === 'open') repo.branches.set(p.branch, p.headSha);
-        if (!repo.git && p.files?.length) this.seedFiles(repo, p.headSha, p.files);
+        if (!repo.git && p.files?.length) await this.seedFiles(repo, p.headSha, p.files);
       }
     }
   }
@@ -440,7 +440,8 @@ export class FakeGitHub implements GitHubAdapter {
    * A seeded PR's files, made up to show its `+add −del` (`prFileVersions`, as the fixtures' file view does): the
    * head's versions at its head, the base's at a made-up merge base. Neither has the repo's other files.
    */
-  private seedFiles(r: FakeRepo, headSha: string, files: GhFile[]): void {
+  private async seedFiles(r: FakeRepo, headSha: string, files: GhFile[]): Promise<void> {
+    const { prFileVersions } = await import('@whombat/fixtures');
     const baseSha = createHash('sha1').update(`base:${headSha}`).digest('hex');
     const head = new Map<string, Uint8Array>();
     const base = new Map<string, Uint8Array>();

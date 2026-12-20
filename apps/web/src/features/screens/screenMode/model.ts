@@ -5,42 +5,8 @@
  */
 import { DESK_FIRST_PAGE_AFTER_S, type ScreenState } from '@whombat/client/desk';
 import { OperationError } from '@whombat/client/session';
-import { liveText } from '../../../i18n/live';
 
-export const SCREEN_MODE_TEXT = liveText({
-  way: 'screenMode.way',
-  use: 'screenMode.use',
-  on: 'screenMode.on',
-  title: 'screenMode.title',
-  steps: 'screenMode.steps',
-  works: 'screenMode.works',
-  expired: 'screenMode.expired',
-  again: 'screenMode.again',
-  back: 'screenMode.back',
-  failed: 'screenMode.failed',
-  online: 'screenMode.online',
-  offline: 'screenMode.offline',
-  locked: 'screenMode.locked',
-  unlocked: 'screenMode.unlocked',
-  lock: 'screenMode.lock',
-  unlock: 'screenMode.unlock',
-  fullscreen: 'screenMode.fullscreen',
-  exitFullscreen: 'screenMode.exitFullscreen',
-  pin: 'screenMode.pin',
-  pinWrong: 'screenMode.pinWrong',
-  pinWait: 'screenMode.pinWait',
-  noPin: 'screenMode.noPin',
-  cancel: 'screenMode.cancel',
-  delete: 'screenMode.delete',
-  answerElsewhere: 'screenMode.answerElsewhere',
-  lookElsewhere: 'screenMode.lookElsewhere',
-  notNow: 'screenMode.notNow',
-  of: 'screenMode.of',
-  previous: 'screenMode.previous',
-  next: 'screenMode.next',
-  removed: 'screenMode.removed',
-  page: 'screenMode.page',
-});
+export { SCREEN_MODE_TEXT } from './text';
 
 /** How the device calls itself in the letters' title: “tablet”, “phone”, “computer”. */
 export function deviceKind(ua: string, touch: boolean): 'tablet' | 'phone' | 'computer' {

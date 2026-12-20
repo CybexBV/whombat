@@ -15,15 +15,18 @@ import {
   type ImageJobMessage,
   type ImageWorkerReply,
   type ModelFit,
-} from './image-worker';
+} from './image-worker-protocol';
 
 /** How long one image may take in the worker, from when it starts on it. */
 export const IMAGE_JOB_TIMEOUT_MS = 10_000;
 
-/** The worker's V8 heap (the JPEG decoder's typed arrays are bounded by its own cap, `JPEG_MAX_MEMORY_MB`). */
+/** Retire an idle worker after this long so the box does not hold onto decoded image buffers. */
+export const IMAGE_WORKER_IDLE_MS = 30_000;
+
+/** The worker's V8 heap (the JPEG decoder's typed arrays are bounded by its own cap). */
 export const IMAGE_WORKER_LIMITS: ResourceLimits = {
   maxOldGenerationSizeMb: 256,
-  maxYoungGenerationSizeMb: 32,
+  maxYoungGenerationSizeMb: 8,
   stackSizeMb: 4,
 };
 
@@ -80,6 +83,8 @@ export interface ImagePoolOptions {
   /** The worker's module (tests start stand-ins). */
   url?: URL;
   timeoutMs?: number;
+  /** Retire the worker after sitting idle for this many milliseconds. */
+  idleMs?: number;
   resourceLimits?: ResourceLimits;
   /** Told when a worker fails to start or dies (never with image bytes). */
   onWorkerFailure?: (info: { reason: string; code?: string }) => void;
@@ -88,6 +93,7 @@ export interface ImagePoolOptions {
 export class ImagePool implements ImageRunner {
   timeoutMs: number;
   readonly #url: URL;
+  readonly #idleMs: number;
   readonly #limits: ResourceLimits;
   readonly #onFailure: ImagePoolOptions['onWorkerFailure'];
   readonly #queue: Pending[] = [];
@@ -95,15 +101,22 @@ export class ImagePool implements ImageRunner {
   /** The current worker posted `ready`: it loaded, so a death from now on is a job's doing. */
   #ready = false;
   #current: (Pending & { timer: NodeJS.Timeout }) | null = null;
+  #idleTimer: NodeJS.Timeout | null = null;
   #seq = 0;
-  /** Workers started so far (tests check that a dead one was replaced). */
+  /** Workers started so far (tests check that a dead or retired one was replaced). */
   started = 0;
 
   constructor(options: ImagePoolOptions = {}) {
     this.#url = options.url ?? imageWorkerUrl();
     this.timeoutMs = options.timeoutMs ?? IMAGE_JOB_TIMEOUT_MS;
+    this.#idleMs = options.idleMs ?? IMAGE_WORKER_IDLE_MS;
     this.#limits = options.resourceLimits ?? IMAGE_WORKER_LIMITS;
     this.#onFailure = options.onWorkerFailure;
+  }
+
+  /** Whether a worker thread is currently alive. */
+  get active(): boolean {
+    return this.#worker !== null;
   }
 
   run(job: ImageJob): Promise<ImageResult> {
@@ -120,18 +133,44 @@ export class ImagePool implements ImageRunner {
 
   /** Stops the worker; waiting and running jobs fail (`internal`). A later job starts a new worker. */
   async close(): Promise<void> {
+    this.#clearIdle();
     const failed = new ImageJobError('internal', 'image pool closed');
     for (const p of this.#queue.splice(0)) p.reject(failed);
     this.#finish(failed);
     const worker = this.#worker;
     this.#worker = null;
+    this.#ready = false;
     await worker?.terminate();
+  }
+
+  #clearIdle(): void {
+    if (this.#idleTimer) {
+      clearTimeout(this.#idleTimer);
+      this.#idleTimer = null;
+    }
+  }
+
+  #armIdle(worker: Worker): void {
+    this.#clearIdle();
+    if (this.#idleMs <= 0) return;
+    this.#idleTimer = setTimeout(() => {
+      this.#idleTimer = null;
+      if (this.#worker !== worker || this.#current || this.#queue.length > 0) return;
+      this.#worker = null;
+      this.#ready = false;
+      void worker.terminate();
+    }, this.#idleMs);
+    this.#idleTimer.unref();
   }
 
   #next(): void {
     if (this.#current) return;
     const pending = this.#queue.shift();
-    if (!pending) return;
+    if (!pending) {
+      if (this.#worker) this.#armIdle(this.#worker);
+      return;
+    }
+    this.#clearIdle();
     let worker: Worker;
     try {
       worker = this.#ensure();
@@ -200,6 +239,7 @@ export class ImagePool implements ImageRunner {
   /** The worker died: out of its heap, crashed, or never started. The job it had fails; the next gets a new one. */
   #onDeath(worker: Worker, err: Error): void {
     if (worker !== this.#worker) return;
+    this.#clearIdle();
     const loaded = this.#ready;
     this.#worker = null;
     this.#ready = false;
@@ -219,6 +259,7 @@ export class ImagePool implements ImageRunner {
   /** The job took too long: the worker is stopped (it may be stuck in a decode) and replaced for the next job. */
   #abandon(worker: Worker): void {
     if (worker !== this.#worker) return;
+    this.#clearIdle();
     this.#worker = null;
     this.#ready = false;
     void worker.terminate();

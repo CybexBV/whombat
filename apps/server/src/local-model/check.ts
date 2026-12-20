@@ -14,7 +14,7 @@
  */
 import { createHash } from 'node:crypto';
 import { lookup as dnsLookup } from 'node:dns/promises';
-import { checkLocalModel, LOCAL_MODEL_CHECK_MS } from '@whombat/agent-runtime';
+import { checkLocalModel, LOCAL_MODEL_CHECK_MS } from '@whombat/agent-runtime/local-model';
 import {
   type LocalModelCheck,
   type LocalModelCheckState,

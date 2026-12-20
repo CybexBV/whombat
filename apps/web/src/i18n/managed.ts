@@ -3,7 +3,7 @@
  * shape, read from the web catalog when used (`liveWords`). The English is the package's own, copied verbatim. Lists
  * and words the package builds itself keep their English.
  */
-import { COPY as COPY_EN } from '@whombat/client/managed';
+import { COPY as COPY_EN } from '@whombat/client/managed/boot';
 import { liveT, liveWords } from './live';
 
 /** The argument names of `COPY`'s template words, in order. */

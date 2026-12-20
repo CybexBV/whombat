@@ -13,7 +13,7 @@
  * of the link parsers; anything else is dropped. Records from before AP-590 (`{…, at}`) keep working until their old
  * expiry. The appliance's and control's own checks (expiry, one-time use, who may use it) stay what counts.
  */
-import { isPeerId } from '@whombat/client/managed';
+import { isPeerId } from '@whombat/client/managed/boot';
 import { expiringRecord, type KeyValueStorage } from '@whombat/client/storage';
 import { z } from 'zod';
 
