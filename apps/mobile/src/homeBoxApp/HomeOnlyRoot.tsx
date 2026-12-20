@@ -15,6 +15,8 @@ import {
   DarkTheme,
   DefaultTheme,
   NavigationContainer,
+  StackActions,
+  useIsFocused,
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -36,9 +38,13 @@ import {
   HomeBoxDashboardsScreen,
 } from './dashboardScreens';
 import { type HomeDevice, HomeDeviceContext } from './device';
+import { HomeNotificationScreen } from './HomeNotification';
+import { HomePlace } from './HomePlace';
 import { HomeLanguageProvider } from './homeLanguage';
-import { type HomeOnlyStart, homeOnlyBurrow, homeOnlyRoutes } from './homeOnly';
+import { type HomeOnlyStart, homeOnlyBurrow, homeStartStack } from './homeOnly';
+import type { HomePhoneTap } from './notify';
 import { HomeChatHost, HomeWebHostProvider } from './questionHost';
+import { HomePlaces } from './scope';
 import {
   HomeAlertScreen,
   HomeBoxAddScreen,
@@ -68,12 +74,18 @@ const NO_WEBSITE = { origin: null };
 
 export function HomeOnlyRoot({
   start,
+  notification,
+  resume = true,
+  onTaken,
   device,
   account,
   name,
   onBack,
 }: {
   start: HomeOnlyStart;
+  notification?: HomePhoneTap | null;
+  resume?: boolean;
+  onTaken?: () => void;
   /** This phone's key for Home and its own list of Home boxes; the demo's made-up ones in the demo build. */
   device: HomeDevice;
   /** The person's Whombat account, to add a Home box's own Link to it; null on a phone signed in to none (the demo). */
@@ -98,11 +110,17 @@ export function HomeOnlyRoot({
     () => new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 15_000 } } }),
   );
   const [navRef] = useState(() => createNavigationContainerRef<RootStackParamList>());
+  const [ready, setReady] = useState(false);
+  const [firstTap] = useState(onPhone ? (notification ?? null) : null);
+  const taken = useRef<HomePhoneTap | null>(null);
+  useEffect(() => {
+    if (!ready || !onPhone || !notification || notification === taken.current || !navRef.isReady()) return;
+    taken.current = notification;
+    if (notification !== firstTap) navRef.dispatch(StackActions.push('HomeNotification', notification));
+    onTaken?.();
+  }, [ready, onPhone, navRef, notification, firstTap, onTaken]);
   const burrow = useMemo(() => homeOnlyBurrow({ name, locale: rawLocale }), [name, rawLocale]);
-  const [initialState] = useState(() => {
-    const routes = homeOnlyRoutes(start);
-    return { index: routes.length - 1, routes };
-  });
+  const [initialState] = useState(() => homeStartStack(start, onPhone && resume, firstTap));
   const navTheme = useMemo(() => {
     const base = theme.dark ? DarkTheme : DefaultTheme;
     return {
@@ -145,7 +163,12 @@ export function HomeOnlyRoot({
                 </>
               ) : null}
               <HomeAccountContext.Provider value={onPhone ? account : null}>
-                <NavigationContainer ref={navRef} theme={navTheme} initialState={initialState}>
+                <NavigationContainer
+                  ref={navRef}
+                  theme={navTheme}
+                  initialState={initialState}
+                  onReady={() => setReady(true)}
+                >
                   <Stack.Navigator
                     screenOptions={{
                       headerShown: false,
@@ -156,6 +179,9 @@ export function HomeOnlyRoot({
                     <Stack.Screen name="HomeBoxAdd" component={HomeBoxAddScreen} />
                     <Stack.Screen name="HomeBox" component={HomeBoxScreen} />
                     <Stack.Screen name="HomeBoxSettings" component={HomeBoxSettingsScreen} />
+                    {onPhone ? (
+                      <Stack.Screen name="HomeNotification" component={HomeNotificationScreen} />
+                    ) : null}
                     <Stack.Screen name="HomeAlert" component={HomeAlertScreen} />
                     <Stack.Screen name="HomeBoxPeople" component={HomeBoxPeopleScreen} />
                     <Stack.Screen name="HomeBoxAssistant" component={HomeBoxAssistantScreen} />
@@ -190,7 +216,11 @@ export function HomeOnlyRoot({
       </HomeLanguageProvider>
     </HomeChatHost>
   );
-  return onPhone ? pages : <HomeWebHostProvider value={NO_WEBSITE}>{pages}</HomeWebHostProvider>;
+  return onPhone ? (
+    <HomePlaces.Provider value={HomePlace}>{pages}</HomePlaces.Provider>
+  ) : (
+    <HomeWebHostProvider value={NO_WEBSITE}>{pages}</HomeWebHostProvider>
+  );
 }
 
 /**
@@ -207,6 +237,9 @@ function IconBadge(): null {
 
 /** Reached when a page goes back with nothing under it: the Home-only pages close. */
 function Leave({ onBack }: { onBack: () => void }): ReactNode {
-  useEffect(() => onBack(), [onBack]);
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (focused) onBack();
+  }, [onBack, focused]);
   return null;
 }

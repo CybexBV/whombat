@@ -989,6 +989,8 @@ export const NL = {
   'automations.skippedMore': 'Nog {count} stappen overgeslagen',
   'navigation.new': '{count} nieuw',
   'navigation.unreadMessages': 'ongelezen berichten',
+  'navigation.notificationOffline': 'Kan deze Whombat niet bereiken.',
+  'navigation.notificationGone': 'Dit item is niet meer beschikbaar.',
   'navigation.backTo': 'Terug naar {place}',
   'navigation.showThreads': 'Gesprekken tonen',
   'navigation.hideThreads': 'Gesprekken verbergen',

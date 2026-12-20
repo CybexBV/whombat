@@ -152,23 +152,19 @@ export function homePushCodesOf(address: string | null, homes: readonly { device
 }
 
 /**
- * Picks which enrolled pinned Whombat to open when a push tap arrives while no Whombat is open:
- * opens the Whombat whose push code matches `tapFrom`, falling back to `lastUsed()`.
+ * A marked notification needs exactly one matching, still enrolled sender. A legacy notification with no
+ * code can only be opened when there is one possible sender. The last box used says nothing about either.
  */
 export async function pickApplianceForPushTap(
-  registry: Pick<ApplianceRegistry, 'list' | 'lastUsed' | 'get'>,
+  registry: Pick<ApplianceRegistry, 'list'>,
   tapFrom: string | null | undefined,
   readAddress: () => Promise<string | null>,
+  senderCode: (box: KnownAppliance, address: string | null) => string | null = (box, token) =>
+    token ? pushFromCode(token, box.device) : null,
 ): Promise<KnownAppliance | null> {
-  const enrolled = registry.list().filter((a) => a.enrolled);
-  if (tapFrom) {
-    const address = await readAddress().catch(() => null);
-    if (address) {
-      const match = enrolled.find((a) => pushFromCode(address, a.device) === tapFrom);
-      if (match) return match;
-    }
-  }
-  const last = registry.lastUsed();
-  const known = last ? registry.get(last) : undefined;
-  return known?.enrolled ? known : null;
+  const address = tapFrom ? await readAddress().catch(() => null) : null;
+  const matches = registry
+    .list()
+    .filter((box) => box.enrolled && (tapFrom == null || senderCode(box, address) === tapFrom));
+  return matches.length === 1 ? (matches[0] ?? null) : null;
 }

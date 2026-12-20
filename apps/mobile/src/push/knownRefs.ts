@@ -34,3 +34,24 @@ export class CappedRefs<V> extends Map<string, V> {
 }
 
 export const knownPushRefs: Map<string, ShadeTarget> = new CappedRefs<ShadeTarget>(KNOWN_REFS_MAX);
+
+const GONE_PREFIX = 'gone:';
+
+export function targetRefKey(scope: string, ref: string): string {
+  return `link:${scope}\u0000${ref}`;
+}
+
+/** Scoped key for a missing ref so a `gone` answer on one Whombat never poisons another. */
+export function goneRefKey(applianceId: string, ref: string): string {
+  return `${GONE_PREFIX}${applianceId}\u0000${ref}`;
+}
+
+/** Both kinds of answer belong to the same person, permission generation and Whombat. */
+export function targetsForAppliance(
+  targets: ReadonlyMap<string, ShadeTarget>,
+  scope: string | null,
+): ReadonlyMap<string, ShadeTarget> {
+  const get = (ref: string) =>
+    scope ? (targets.get(targetRefKey(scope, ref)) ?? targets.get(goneRefKey(scope, ref))) : undefined;
+  return { get, has: (ref: string) => get(ref) !== undefined } as ReadonlyMap<string, ShadeTarget>;
+}

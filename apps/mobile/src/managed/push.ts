@@ -9,6 +9,7 @@ import {
   ensurePushHandle,
   type PushState,
   type PushStore,
+  pushFromCode,
   tellAppliance,
 } from '@whombat/client/managed';
 import { type ApplianceSession, OperationError, sessionOps } from '@whombat/client/session';
@@ -71,6 +72,7 @@ export async function registerManagedPush(input: {
  * (`unknown_op`) sends none to phones.
  */
 export async function registerBoxPush(input: {
+  onSender?: (id: string, code: string) => void;
   native: NativePush;
   session: ApplianceSession;
   ask: PushAsk;
@@ -91,6 +93,7 @@ export async function registerBoxPush(input: {
       token,
       appId: native.appId,
     });
+    if (out.device) input.onSender?.(out.device, pushFromCode(token, out.device));
     return out.registered
       ? { status: 'registered', handle: BOX_PUSH_HANDLE }
       : { status: 'unavailable', reason: 'link_off' };

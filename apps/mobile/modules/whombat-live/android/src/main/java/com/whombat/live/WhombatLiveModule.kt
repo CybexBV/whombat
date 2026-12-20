@@ -167,7 +167,7 @@ class WhombatLiveModule : Module() {
       val kind = extras.getString("kind") ?: return null
       val ref = extras.getString("ref") ?: return null
       // `from` in these extras is Firebase's own sender id; which Whombat sent it is `sentBy`.
-      val from = extras.getString("sentBy")?.ifBlank { null }
+      val from = extras.getString("sentBy")
       extras.keySet().toList().forEach { intent.removeExtra(it) }
       return LiveNotifications.pushTapUrl(scheme, kind, ref, from)
     }

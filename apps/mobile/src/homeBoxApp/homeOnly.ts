@@ -10,6 +10,7 @@ import { createNowStore } from '../lib/now';
 import { deviceTimeZone, resolveTimeZone } from '../lib/time';
 import type { HomeBoxPlace } from '../navigation/homeBoxPlaces';
 import type { RootStackParamList } from '../navigation/routes';
+import type { HomePhoneTap } from './notify';
 
 /**
  * Where the Home-only pages start: adding a Home box (with an invite link), or one Home box's Home page, or a page of
@@ -45,6 +46,15 @@ type StartScreens = Pick<
 export type HomeOnlyRoute = {
   [N in keyof StartScreens]: { name: N; params: StartScreens[N] };
 }[keyof StartScreens];
+
+/** A tap that opened these pages from the list goes straight back to it. Warm taps push above the live stack. */
+export function homeStartStack(start: HomeOnlyStart, resume: boolean, tap: HomePhoneTap | null) {
+  if (tap) return { index: 1, routes: [{ name: 'Tabs' }, { name: 'HomeNotification', params: tap }] };
+  const routes = homeOnlyRoutes(start);
+  if (resume && start.screen === 'box' && !start.page && routes[0]?.name === 'HomeBox')
+    routes[0].params.resume = true;
+  return { index: routes.length - 1, routes };
+}
 
 /** The first page of the Home-only pages, as the navigator names it. */
 export function homeOnlyFirstRoute(start: HomeOnlyStart): HomeOnlyRoute {

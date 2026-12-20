@@ -39,8 +39,11 @@ export function useManagedPush(input: {
    * Whombat Link.
    */
   via?: 'control' | 'box';
+  onSender?: (device: string, account: string, code: string) => void;
 }): ManagedPush {
   const { control, session, device, connection, via = 'control' } = input;
+  const sender = useRef(input.onSender);
+  sender.current = input.onSender;
   const qc = useQueryClient();
   const [state, setState] = useState<PushState>({ status: 'off' });
   // An iPhone allowed quietly (provisional): on, without alerts; Settings offers to turn alerts on.
@@ -82,9 +85,27 @@ export function useManagedPush(input: {
       running.current = true;
       setState((s) => (s.status === 'registered' ? s : { status: 'registering' }));
       try {
+        const started = via === 'box' ? session.state() : null;
         const next =
           via === 'box'
-            ? await registerBoxPush({ native: expoNativePush, session, ask })
+            ? await registerBoxPush({
+                native: expoNativePush,
+                session,
+                ask,
+                onSender: (id, code) => {
+                  const state = session.state();
+                  if (
+                    mounted.current &&
+                    started?.status === 'open' &&
+                    state.status === 'open' &&
+                    state.info.endpointId === started.info.endpointId &&
+                    state.info.account &&
+                    state.info.account.id === started.info.account?.id &&
+                    state.info.authzGeneration === started.info.authzGeneration
+                  )
+                    sender.current?.(id, state.info.account.id, code);
+                },
+              })
             : await registerManagedPush({
                 native: expoNativePush,
                 control,

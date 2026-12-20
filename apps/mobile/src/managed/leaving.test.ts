@@ -50,6 +50,19 @@ describe('leaving a Whombat', () => {
     notificationsMock.setBadgeCountAsync.mockClear();
   });
 
+  it('keeps only drafts and navigation when switching away from a still-enrolled box', async () => {
+    const { box, parts } = await phone();
+    const cache = phoneCache(parts, { scope: LEAVING, burrows: () => new Set(), keepPlace: () => true });
+    await cache.clear('scope_changed');
+    for (const name of BOX_SCOPE_NAMES) {
+      expect(await box.load(LEAVING, name)).toEqual(
+        name === 'navigation' || name === 'drafts' ? [LEAVING] : null,
+      );
+    }
+    await cache.clear('authz_changed');
+    for (const name of BOX_SCOPE_NAMES) expect(await box.load(LEAVING, name)).toBeNull();
+  });
+
   it('a switch drops only the Whombat being left, and still drops a waiting share', async () => {
     const { box, parts, guard } = await phone();
     await guard.clearAll('scope_changed');

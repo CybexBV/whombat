@@ -3,7 +3,6 @@ import type { PushRegistration, PushStore, SavedPush } from '@whombat/client/man
 import { createSecureSession } from '@whombat/client/session';
 import { describe, expect, it } from 'vitest';
 import { parsePushTapUrl, pushTapUrl } from '../navigation/routes';
-import { createPushTaps } from './context';
 import { type NativePush, registerManagedPush, savedPushState } from './push';
 import { preloadedStorage, type TextFile } from './stores';
 
@@ -115,20 +114,6 @@ describe('notification taps', () => {
     expect(parsePushTapUrl('whombat://push?kind=approval&ref=short')).toBeNull();
     expect(parsePushTapUrl('whombat://push?kind=APPROVAL<script>&ref=AbCdEfGhIjKlMnOpQrStUv')).toBeNull();
     expect(parsePushTapUrl('whombat://approvals/12')).toBeNull();
-  });
-
-  it('holds a tap until the app listens, then hands each new one over', () => {
-    const taps = createPushTaps();
-    const tap = { kind: 'run', ref: 'AbCdEfGhIjKlMnOpQrStUv' };
-    taps.push(tap);
-    expect(taps.take()).toEqual(tap);
-    expect(taps.take()).toBeNull();
-    const seen: unknown[] = [];
-    const off = taps.subscribe((t) => seen.push(t));
-    taps.push(tap);
-    off();
-    expect(seen).toEqual([tap]);
-    expect(taps.take()).toBeNull();
   });
 });
 

@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   slug: 'hq',
   managed: null as {
     applianceId: string;
+    cacheScope: string;
     connection: { status: string };
     session: ApplianceSession & { _appliance?: string };
   } | null,
@@ -79,8 +80,8 @@ vi.mock('./phoneNotifications', () => ({
   },
 }));
 
-const { NotificationShadeBridge, goneRefKey, targetsForAppliance } = await import('./ShadeBridge');
-const { knownPushRefs } = await import('./knownRefs');
+const { NotificationShadeBridge } = await import('./ShadeBridge');
+const { knownPushRefs, goneRefKey, targetRefKey, targetsForAppliance } = await import('./knownRefs');
 const { ElsewhereBridge, codeFor, pushAddress, readShadeAgain, useElsewhere } = await import(
   './useElsewhere'
 );
@@ -88,6 +89,7 @@ const { ElsewhereBridge, codeFor, pushAddress, readShadeAgain, useElsewhere } = 
 function makeManaged(applianceId: string, status = 'open') {
   return {
     applianceId,
+    cacheScope: applianceId,
     connection: { status },
     session: { _appliance: applianceId } as unknown as ApplianceSession & { _appliance?: string },
   };
@@ -203,7 +205,10 @@ describe('NotificationShadeBridge and ElsewhereBridge', () => {
     const qc = new QueryClient();
     pushAddress.set('token-1');
     const boxACode = codeFor('token-1', 'box-a') ?? '';
-    knownPushRefs.set('ref-b2', { burrow: 'burrow-2', link: { type: 'dm', room: 'chat' } });
+    knownPushRefs.set(targetRefKey('box-a', 'ref-b2'), {
+      burrow: 'burrow-2',
+      link: { type: 'dm', room: 'chat' },
+    });
     state.shade = [{ tag: 'tag-b2', postedAt: 1000, ref: 'ref-b2', kind: 'message', from: boxACode }];
 
     let renderer!: ReturnType<typeof create>;

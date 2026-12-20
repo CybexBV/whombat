@@ -15,7 +15,7 @@ import type { CommunityBox } from '../fixtures/community';
 import { createClock } from '../lib/time';
 import type { CommunityRoute } from '../managed/CommunityApp';
 import { CommunityApp } from '../managed/CommunityApp';
-import { createLinkBus, createPushTaps } from '../managed/context';
+import { createLinkBus } from '../managed/context';
 import { type EndpointKey, loadEndpointKey, type ManagedEnvironment } from '../managed/env';
 import { Screen } from '../ui/headers';
 import { Loading } from '../ui/primitives';
@@ -72,7 +72,6 @@ export function CommunityDemo() {
     };
   }, []);
   const registry = useMemo(() => createRegistry('community-demo', memoryStorage()), []);
-  const taps = useMemo(() => createPushTaps(), []);
   const links = useMemo(() => createLinkBus(), []);
   const env = useMemo<ManagedEnvironment | null>(
     () =>
@@ -97,7 +96,7 @@ export function CommunityDemo() {
       start={ready.start}
       onLeave={() => {}}
       rekey={async () => {}}
-      taps={taps}
+      visit={null}
       links={links}
       addSignOutTask={() => () => {}}
     />
