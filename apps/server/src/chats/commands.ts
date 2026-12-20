@@ -160,6 +160,7 @@ export const startChat = defineCommand({
               text: 'Whombat Home',
               tone: 'neutral' as const,
               homeQuestion: question.topic,
+              ...(question.connector && { homeConnectorRequest: question.connector }),
             },
           }
         : finance

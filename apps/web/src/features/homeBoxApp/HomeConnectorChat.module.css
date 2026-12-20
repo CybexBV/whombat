@@ -1,0 +1,76 @@
+.card,
+.stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+
+.card {
+  align-items: flex-start;
+  max-width: 640px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.actions .action,
+.stack .action,
+.card button {
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.choices,
+.placements {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.choices legend {
+  padding: 0 0 6px;
+  font-weight: 600;
+}
+
+.choices label,
+.placements li {
+  padding: 10px 12px;
+  border-radius: var(--radius-button);
+  background: var(--sf2);
+}
+
+.choices label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  min-height: 48px;
+}
+
+.choices label + label,
+.placements li + li {
+  margin-top: 6px;
+}
+
+.placements {
+  list-style: none;
+}
+
+@media (max-width: 480px) {
+  .actions .action {
+    width: 100%;
+    min-height: 48px;
+  }
+}

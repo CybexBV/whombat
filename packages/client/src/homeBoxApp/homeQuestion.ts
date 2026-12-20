@@ -7,9 +7,12 @@
  * of the choice, or no answer from the Home box stops it there. */
 import {
   canonicalJson,
+  type HomeConnectorIntent,
+  HomeConnectorProposal,
   HomeProposal,
   HomeRoutine,
   type HomeTopic,
+  homeConnectorFits,
   sha256Hex,
   type ThreadView,
 } from '@whombat/core';
@@ -38,6 +41,15 @@ import {
 } from './agentLink';
 import type { HomeConnection } from './connection';
 import {
+  type ConnectorPlacement,
+  type ConnectorSnapshot,
+  connectorBinding,
+  connectorPlacements,
+  connectorQuestionSnapshot,
+  connectorTopic,
+  freshConnectorSnapshot,
+} from './connectorQuestion';
+import {
   homeRoutineFits,
   homeRoutineForm,
   homeRoutineLines,
@@ -47,20 +59,31 @@ import {
 import {
   checkHomeQuestion as check,
   currentHome,
+  type HomeAskOption,
   type HomeAskStart,
   type HomeAskTopic,
   type HomeIdentity,
   type HomeSnapshot,
   type HomeTarget,
+  homeIdentity,
   homeQuestionText,
   homeQuestionWords,
   homeRuleDetails,
   homeRuleWouldOpen,
   homeTarget,
+  safeConnectorQuestion,
   safeHomeQuestion,
   sameHome,
 } from './homeSnapshot';
 import { fillWords } from './words';
+
+export {
+  type ConnectorPlacement,
+  type ConnectorQuestionFacts,
+  type ConnectorQuestionStart,
+  connectorQuestionSnapshot,
+  connectorTopic,
+} from './connectorQuestion';
 
 export {
   HOME_ROUTINE_CONTROLS_MAX,
@@ -103,6 +126,7 @@ export async function homePrivateChat(session: ApplianceSession) {
       burrow,
       owner: member.principalId,
       assistant: chat.homeAssistantId,
+      ...(chat.homeConnectors && { homeConnectors: true as const }),
       chat: chat.id,
       name: chat.title,
     },
@@ -134,6 +158,7 @@ export async function homeDestinations(sources: readonly HomeChatSource[]): Prom
 
 /** What a form started from `start` may help with, before the person's choice narrows it. */
 export function homeAskTopics(start: HomeAskStart): HomeAskTopic[] {
+  if (start.kind === 'connector') return [connectorTopic(start.intent)];
   if (start.kind === 'device') return ['device', 'control'];
   if (start.kind === 'rule') return ['routine', 'rule'];
   return [start.kind];
@@ -210,6 +235,17 @@ interface Grant {
   homeName: string;
 }
 const grants = new Map<string, Grant>();
+interface ConnectorGrant {
+  who: HomeIdentity;
+  chat: Chat;
+  homeName: string;
+  consent: Consent;
+  textHash: string;
+  snapshot: ConnectorSnapshot;
+  made: number;
+}
+const connectorGrants = new Map<string, ConnectorGrant>();
+const spentConnectors = new Map<string, number>();
 const keyOf = (key: string, root: string) => canonicalJson([key, root]);
 function fresh(made: number) {
   const age = Date.now() - made;
@@ -217,6 +253,8 @@ function fresh(made: number) {
 }
 function forgetExpired() {
   for (const [key, g] of grants) if (!fresh(g.made)) grants.delete(key);
+  for (const [key, g] of connectorGrants) if (!fresh(g.made)) connectorGrants.delete(key);
+  for (const [key, at] of spentConnectors) if (!fresh(at)) spentConnectors.delete(key);
 }
 
 /**
@@ -306,13 +344,32 @@ export async function askFromHome(share: HomeShare, active: () => boolean) {
     target: { device: destination.id, appliance: ids.box, account: ids.account, assistant: chat.assistant },
   };
   const routine = topic === 'rule' && !!snapshot.routine;
-  if (routine) {
+  let connector: ConnectorSnapshot | undefined;
+  if (snapshot.connector) {
+    check(chat.homeConnectors && topic === 'device' && !routine && !target);
+    const { request, read } = snapshot.connector;
+    const now = await connectorQuestionSnapshot(
+      session,
+      { kind: 'connector', intent: request.intent, read },
+      locale,
+    );
+    check(
+      now.connector &&
+        connectorBinding(now.connector) === connectorBinding(snapshot.connector) &&
+        homeQuestionText(topic, question, now, extra, target, locale) === text,
+    );
+    connector = now.connector;
+  } else if (routine) {
     check((await liveTargets(connection, who, snapshot.targets, false)).session === session);
   } else if (topic === 'rule' || topic === 'control') {
     check(target && (await liveTarget(connection, who, target)).session === session);
   }
   // Last before sharing: switched off, another Whombat, or rights narrowed on another device counts now.
-  let revision = await allowed(connection, { ...agent, revision: null }, { topic });
+  let revision = await allowed(
+    connection,
+    { ...agent, revision: null },
+    { topic: connector ? connectorTopic(connector.request.intent) : topic },
+  );
   if (extra) revision = await allowed(connection, { ...agent, revision }, { extra: true });
   check(
     active() &&
@@ -323,7 +380,15 @@ export async function askFromHome(share: HomeShare, active: () => boolean) {
   const sent = await client.chats
     .start({
       params: { burrow: chat.burrow },
-      body: { text, homeQuestion: { topic, chat: chat.chat, assistant: chat.assistant } },
+      body: {
+        text,
+        homeQuestion: {
+          topic,
+          chat: chat.chat,
+          assistant: chat.assistant,
+          ...(connector && { connector: connector.request }),
+        },
+      },
     })
     .catch(() => {
       throw new HomeDeliveryUnknown();
@@ -340,9 +405,26 @@ export async function askFromHome(share: HomeShare, active: () => boolean) {
       !message.threadRootId &&
       message.card?.kind === 'pill' &&
       message.card.homeQuestion === topic &&
+      canonicalJson(message.card.homeConnectorRequest ?? null) ===
+        canonicalJson(connector?.request ?? null) &&
       sessionKey(destination.session) === chat.key,
   );
   const targets = routine ? snapshot.targets : target ? [target] : [];
+  if (connector?.request.allowed && active() && fresh(made)) {
+    forgetExpired();
+    const key = keyOf(chat.key, message.id);
+    check(!connectorGrants.has(key));
+    if (connectorGrants.size >= 16) connectorGrants.delete([...connectorGrants.keys()][0] as string);
+    connectorGrants.set(key, {
+      who,
+      chat,
+      homeName: share.homeName,
+      consent: { ...agent, revision },
+      textHash: sha256Hex(text),
+      snapshot: connector,
+      made,
+    });
+  }
   if ((topic === 'rule' || topic === 'control') && targets.length && active() && fresh(made)) {
     forgetExpired();
     const key = keyOf(chat.key, message.id);
@@ -365,6 +447,260 @@ export async function askFromHome(share: HomeShare, active: () => boolean) {
 }
 
 export type HomeThread = Pick<ThreadView, 'root' | 'replies' | 'conversationId'>;
+
+/** An ordinary Chat reply carries no home. A reviewed Home question can return only to the tab and home it came from. */
+export interface HomeConnectorOffer {
+  key: string;
+  root: string;
+  reply: string;
+  box: string | null;
+  intent: HomeConnectorIntent;
+  until: number;
+}
+
+function connectorIn(session: ApplianceSession, thread: HomeThread) {
+  const { root, conversationId, replies } = thread;
+  const reply = replies.at(-1);
+  check(
+    !root.threadRootId &&
+      !root.deletedAt &&
+      !root.editedAt &&
+      !root.settled &&
+      !root.provenance &&
+      root.conversationId === conversationId &&
+      reply &&
+      reply.threadRootId === root.id &&
+      reply.conversationId === conversationId &&
+      !reply.deletedAt &&
+      !reply.editedAt &&
+      !reply.provenance &&
+      reply.authorId !== root.authorId &&
+      reply.card?.kind === 'pill' &&
+      reply.card.tone === 'neutral' &&
+      reply.card.text === 'Whombat Home' &&
+      reply.card.homeConnector &&
+      !reply.card.homeQuestion &&
+      !reply.card.homeConnectorRequest &&
+      !reply.card.homeProposal &&
+      !reply.card.homeRoutine &&
+      !reply.card.financeScope,
+  );
+  const proposal = HomeConnectorProposal.parse(reply.card.homeConnector);
+  const key = keyOf(sessionKey(session), root.id);
+  const grant = connectorGrants.get(key);
+  const request = root.card?.kind === 'pill' ? root.card.homeConnectorRequest : null;
+  if (grant) {
+    check(
+      root.card?.kind === 'pill' &&
+        root.card.homeQuestion === 'device' &&
+        request &&
+        root.authorId === grant.chat.owner &&
+        reply.authorId === grant.chat.assistant &&
+        conversationId === grant.chat.chat &&
+        sha256Hex(root.text) === grant.textHash &&
+        canonicalJson(request) === canonicalJson(grant.snapshot.request),
+    );
+  } else {
+    // A Home grant lost to a reload or expiry can never fall back to an ordinary Chat request.
+    check(!root.card && (!proposal.query || safeConnectorQuestion(proposal.query)));
+  }
+  check(homeConnectorFits(request ?? null, proposal));
+  const made = grant?.made ?? Date.parse(reply.createdAt);
+  const stamp = sha256Hex(
+    canonicalJson([
+      key,
+      conversationId,
+      root.authorId,
+      root.text,
+      reply.id,
+      reply.authorId,
+      reply.createdAt,
+      reply.text,
+      proposal,
+    ]),
+  );
+  check(fresh(made) && !spentConnectors.has(stamp));
+  const offer: HomeConnectorOffer = {
+    key: stamp,
+    root: root.id,
+    reply: reply.id,
+    box: grant?.who.box ?? null,
+    intent: proposal.intent,
+    until: made + HOME_REVIEW_MS,
+  };
+  return { offer, proposal, grant, key };
+}
+
+/** For drawing an Open in Home button only. No Home session or list is read by looking at a card. */
+export function homeConnectorOffer(session: ApplianceSession, thread: HomeThread): HomeConnectorOffer | null {
+  if (thread.replies.at(-1)?.card?.kind !== 'pill') return null;
+  forgetExpired();
+  try {
+    return connectorIn(session, thread).offer;
+  } catch {
+    return null;
+  }
+}
+
+/** Pick by stable id. Never infer a home from a name, a product search, or the first available session. */
+export function homeConnectorHomes<T extends { box: string }>(
+  offer: HomeConnectorOffer,
+  homes: readonly T[],
+) {
+  const choices = homes.filter((home) => !offer.box || home.box === offer.box);
+  return { choices, selected: choices.length === 1 ? (choices[0]?.box ?? null) : null };
+}
+
+/** Local input to Home's ordinary setup/review screen. No authority to pair, save, resume or start discovery. */
+export interface HomeConnectorDraft {
+  box: string;
+  person: string;
+  intent: HomeConnectorIntent;
+  query: string | null;
+  familyId: string | null;
+  /** Local only. Match against the current step in Home before accepting any prefill. */
+  revision: string | null;
+  equipment: HomeAskOption | null;
+  placements: ConnectorPlacement[];
+}
+
+export interface HomeConnectorReview {
+  box: string;
+  home: string;
+  by: string;
+  intent: HomeConnectorIntent;
+  query: string | null;
+  family: string | null;
+  familyId: string | null;
+  equipment: readonly HomeAskOption[];
+  placements: readonly ConnectorPlacement[];
+  until: number;
+  /** One explicit confirmation, from the signed-in Home form. Home's own step and approval checks still apply. */
+  confirm<T>(
+    equipmentId: string | null,
+    active: () => boolean,
+    accept: (draft: HomeConnectorDraft) => T,
+  ): Promise<T>;
+}
+
+/** Call only on Open in Home, after the person picked a home. A Chat search has no right to read any catalogue
+ * or device data. It can only prefill the local directory. A Home question has an exact, short-lived selection. */
+export async function reviewHomeConnector(
+  offer: HomeConnectorOffer,
+  input: {
+    session: ApplianceSession;
+    /** The Whombat's device in the person's signed-in app. */
+    device: string;
+    /** The Home explicitly selected in the app. */
+    box: string;
+    homeName?: string;
+    connection: HomeConnection;
+    local: HomeAskConsent['local'];
+    active: () => boolean;
+    locale?: string | null;
+  },
+): Promise<HomeConnectorReview> {
+  const { session, device, box, connection, local, locale } = input;
+  const home = connection.session();
+  check(home && device && box === connection.box && (!offer.box || offer.box === box));
+  const who = homeIdentity(home);
+  const chatKey = sessionKey(session);
+  const ids = account(session);
+  const grant = connectorGrants.get(keyOf(chatKey, offer.root));
+  const expected = canonicalJson(offer);
+  check(
+    who.box === box && (grant ? grant.who.box === box && grant.consent.target.device === device : !offer.box),
+  );
+  if (grant) check(sameHome(connection, grant.who) === home);
+  let revision = grant?.consent.revision ?? null;
+  let originalChat = grant?.chat;
+  const verify = async (active: () => boolean) => {
+    const here = () =>
+      active() &&
+      fresh(offer.until - HOME_REVIEW_MS) &&
+      canonicalJson(offer) === expected &&
+      sessionKey(session) === chatKey &&
+      sameHome(connection, who) === home &&
+      !spentConnectors.has(offer.key);
+    check(here());
+    const [{ client, chat }, current] = await Promise.all([
+      homePrivateChat(session),
+      currentHome(connection, who),
+    ]);
+    check(
+      current === home &&
+        chat.homeConnectors &&
+        (!originalChat || canonicalJson(originalChat) === canonicalJson(chat)),
+    );
+    originalChat = chat;
+    const scope = grant ? await freshConnectorSnapshot(home, grant.snapshot) : null;
+    const thread = await client.messages.thread({
+      params: { burrow: chat.burrow, messageId: offer.root },
+      query: { limit: 1 },
+    });
+    const latest = connectorIn(session, thread);
+    check(
+      latest.grant === grant &&
+        canonicalJson(latest.offer) === expected &&
+        thread.conversationId === chat.chat &&
+        thread.root.authorId === chat.owner &&
+        thread.replies.at(-1)?.authorId === chat.assistant,
+    );
+    const agent = {
+      key: { home: box, person: who.person },
+      local: grant?.consent.local ?? local,
+      target: { device, appliance: ids.box, account: ids.account, assistant: chat.assistant },
+      revision,
+    };
+    const topic = connectorTopic(latest.proposal.intent);
+    revision = await allowed(connection, agent, topic === 'connectorSetup' ? { apply: topic } : { topic });
+    check(here());
+    return {
+      query: latest.proposal.query ?? null,
+      family: scope?.request.family ?? null,
+      familyId: scope?.familyId ?? null,
+      equipment: scope?.equipment ?? [],
+      placements: scope ? connectorPlacements(scope, latest.proposal) : [],
+    };
+  };
+  const view = await verify(input.active);
+  let spent = false;
+  return {
+    ...view,
+    box,
+    home: who.home ?? grant?.homeName ?? input.homeName ?? homeQuestionWords(locale).connector.home,
+    by: fillWords(homeQuestionWords(locale).by, { person: who.personName }),
+    intent: offer.intent,
+    until: offer.until,
+    async confirm(equipmentId, active, accept) {
+      check(!spent);
+      spent = true;
+      const current = await verify(active);
+      const equipment = current.equipment.find((item) => item.id === equipmentId) ?? null;
+      check(current.equipment.length ? equipment : equipmentId === null);
+      check(
+        active() &&
+          sameHome(connection, who) === home &&
+          sessionKey(session) === chatKey &&
+          fresh(offer.until - HOME_REVIEW_MS) &&
+          !spentConnectors.has(offer.key),
+      );
+      spentConnectors.set(offer.key, offer.until - HOME_REVIEW_MS);
+      connectorGrants.delete(keyOf(chatKey, offer.root));
+      return accept({
+        box,
+        person: who.person,
+        intent: offer.intent,
+        query: current.query,
+        familyId: current.familyId,
+        revision: grant?.snapshot.revision ?? null,
+        equipment,
+        placements: current.placements,
+      });
+    },
+  };
+}
+
 function proposalIn(g: Grant, thread: HomeThread) {
   const { root, conversationId, replies } = thread;
   const reply = replies.at(-1);
@@ -387,6 +723,7 @@ function proposalIn(g: Grant, thread: HomeThread) {
       reply.threadRootId === g.root &&
       reply.authorId === g.chat.assistant &&
       reply.card?.kind === 'pill' &&
+      !reply.card.homeConnector &&
       (g.routine
         ? !!reply.card.homeRoutine && !reply.card.homeProposal
         : reply.card.homeProposal?.kind === g.topic && !reply.card.homeRoutine),

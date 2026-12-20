@@ -18,6 +18,9 @@ import {
   FINANCE_READ_TOOL_NAMES,
   FINANCE_TOOL_NAMES,
   HOMEBOX_TOOL_NAMES,
+  HomeConnectorChatIntent,
+  HomeConnectorProposal,
+  type HomeConnectorRequest,
   HomeProposal,
   HomeRoutine,
   inputJsonSchema,
@@ -232,7 +235,7 @@ const servedCache = new Map<string, JsonObject>();
  * its name alone since contracts 0.113 (skill-store.md SST-02): no tool takes a pack.
  */
 export const SERVED_HIDDEN_PROPERTIES: Partial<Record<McpToolName, readonly string[]>> = {
-  post_card: ['homeProposal', 'homeRoutine'],
+  post_card: ['homeProposal', 'homeRoutine', 'homeConnector'],
 };
 
 /** A schema without the top-level properties named. */
@@ -615,7 +618,7 @@ export function toolEntry(name: McpToolName, hidden: readonly string[] = [], noC
  * Advertise only the inert forms this turn may send back to the app. An automation question takes the one-control form
  * or, when the app listed several controls, a routine of steps; never both.
  */
-export function homeProposalTool(topic: 'rule' | 'control'): Tool {
+export function homeProposalTool(topic: 'rule' | 'control' | HomeConnectorRequest): Tool {
   const shape = MCP_TOOLS.post_card.input.shape;
   const base = {
     conversationId: shape.conversationId,
@@ -634,14 +637,42 @@ export function homeProposalTool(topic: 'rule' | 'control'): Tool {
           homeProposal: HomeProposal.options[1].optional(),
           homeRoutine: HomeRoutine.optional(),
         })
-      : z.object({ ...base, homeProposal: HomeProposal.options[0] });
+      : typeof topic === 'object'
+        ? z.object({
+            ...base,
+            homeConnector: z.strictObject({
+              intent: z.literal(topic.intent),
+              ...(topic.intent === 'place' && {
+                suggestions: HomeConnectorProposal.shape.suggestions.unwrap(),
+              }),
+            }),
+          })
+        : z.object({ ...base, homeProposal: HomeProposal.options[0] });
   return {
     ...toolEntry('post_card'),
     description:
       topic === 'rule'
         ? 'Suggest one automation for review in this private Chat: homeProposal for the one selected control, or homeRoutine when the question lists several controls (c1, c2, …). This cannot operate Home.'
-        : 'Suggest one change for review in this private Chat. This cannot operate Home.',
+        : typeof topic === 'object'
+          ? 'Offer only the requested connector step in Home. For place, suggest names and rooms by their positions in the preview. Nothing runs or changes here.'
+          : 'Suggest one change for review in this private Chat. This cannot operate Home.',
     inputSchema: leanJsonSchema(z.toJSONSchema(unwrapZodSchema(input))) as Tool['inputSchema'],
+  };
+}
+
+/** In the owner's ordinary Chat the assistant may open the picker, with no facts or target from Home. */
+export function withHomeConnectorIntent(tool: Tool): Tool {
+  if (tool.name !== 'post_card') return tool;
+  return {
+    ...tool,
+    description: `${tool.description} Only when asked about Whombat Home connectors, offer Open in Home in this thread. Use the neutral Whombat Home pill with homeConnector and an optional public product search. Never access or operate Home.`,
+    inputSchema: {
+      ...tool.inputSchema,
+      properties: {
+        ...tool.inputSchema.properties,
+        homeConnector: leanJsonSchema(z.toJSONSchema(unwrapZodSchema(HomeConnectorChatIntent))),
+      },
+    },
   };
 }
 

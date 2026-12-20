@@ -88,20 +88,22 @@ interface PushPart {
 }
 
 /** Local push setup, for the owner of a Home box that speaks 2.25. */
-export function PushSetup({ ctx }: { ctx: SetupCtx }) {
+export function PushSetup({ ctx, family = null }: { ctx: SetupCtx; family?: PushFamily | null }) {
   const setup = useSetupHere(ctx.here, 'push.setup');
   const { access } = setup;
   if (access.view !== 'shown') return <SetupGate ctx={ctx} setup={setup} name="push" />;
-  return <PushBody ctx={ctx} access={access} setup={setup} />;
+  return <PushBody family={family} ctx={ctx} access={access} setup={setup} />;
 }
 
 function PushBody({
+  family,
   ctx,
   access,
   setup,
 }: {
   ctx: SetupCtx;
   access: Access;
+  family: PushFamily | null;
   setup: ReturnType<typeof useSetupHere<'push.setup'>>;
 }) {
   const { here, o, cw } = ctx;
@@ -109,7 +111,7 @@ function PushBody({
   const pw = useMemo(() => homePushWords(o.locale), [o.locale]);
   const summary = access.summary;
   const view = useMemo(() => homePushSummaryView(summary, o), [summary, o]);
-  const [section, setSection] = useState<Section>(summary.candidates.ready > 0 ? 'found' : 'added');
+  const [section, setSection] = useState<Section>(family || summary.candidates.ready > 0 ? 'found' : 'added');
   const change = useHomePushChange(here.app, here.box, summary.revision);
   const nodes = useHomePushNodes(here.app, summary.revision, setup.mayAsk);
   const keys = useHomePushKeys(here.app, summary.revision, setup.mayAsk);
@@ -250,6 +252,7 @@ function PushBody({
       )}
       {section === 'found' ? (
         <Found
+          family={family}
           part={part}
           nodes={nodeCaps}
           draft={drafts.add}
@@ -385,6 +388,7 @@ function PushPreview({ part }: { part: PushPart }) {
 /* Found ---------------------------------------------------------------------------------------------------------- */
 
 function Found({
+  family,
   part,
   nodes,
   draft,
@@ -392,13 +396,14 @@ function Found({
 }: {
   part: PushPart;
   nodes: ReturnType<typeof homePushNodeCapacities>;
+  family: PushFamily | null;
   draft: AddDraft;
   onDraft: (d: AddDraft) => void;
 }) {
   const { ctx, pw, access, names, may, busy, mayAsk, ask } = part;
   const { here, o } = ctx;
   const theme = useTheme();
-  const [filter, setFilter] = useState<HomePushFilter>({});
+  const [filter, setFilter] = useState<HomePushFilter>(family ? { family } : {});
   const pages = useHomePushCandidates(here.app, filter, access.summary.revision, mayAsk);
   const mayAdd = may && pages.revision === access.summary.revision;
   const fits = useMemo(

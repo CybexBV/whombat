@@ -227,6 +227,7 @@ export function ThreadScreen({ route, navigation }: Props) {
     );
   }
 
+  const latest = query.data.replies.at(-1);
   return (
     <Screen>
       {roomLike ? (
@@ -291,12 +292,12 @@ export function ThreadScreen({ route, navigation }: Props) {
           room === 'chat' &&
           !channel &&
           managed &&
-          query.data.root.card?.kind === 'pill' &&
-          query.data.root.card.homeQuestion ? (
+          ((query.data.root.card?.kind === 'pill' && query.data.root.card.homeQuestion) ||
+            (latest?.card?.kind === 'pill' && latest.card.homeConnector && latest.authorId === agent?.id)) ? (
             <>
               {jobPanel}
               <Suspense fallback={null}>
-                <HomeSuggestion key={query.data.root.id} session={managed.session} thread={query.data} />
+                <HomeSuggestion key={query.data.root.id} thread={query.data} />
               </Suspense>
             </>
           ) : (

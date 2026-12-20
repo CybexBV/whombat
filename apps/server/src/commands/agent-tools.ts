@@ -16,6 +16,7 @@ import {
   ConversationId,
   conversationLabel,
   describeAction,
+  homeConnectorFits,
   IDLE_EXECUTION,
   MCP_TOOLS,
   MessageMore,
@@ -45,9 +46,11 @@ import { prLink } from '../domain/links';
 import { publishConversation } from '../domain/members';
 import { postMessage } from '../domain/messages';
 import { indexPullRequest } from '../domain/search-index';
+import { thePerson } from '../domain/the-person';
 import { localBranchSnapshot, writeLocalChanges } from '../github/local-prs';
 import { ApiError, badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
+import { loadMessageRow } from '../read/messages';
 import { loadPrincipalRow, shortName } from '../read/principals';
 import { docReadableBy, searchResults, toSearchAnswer } from '../read/search';
 import { refuseDirectKeyGrant, refusePersonalAction } from './approvals';
@@ -77,6 +80,41 @@ export const postCard = defineCommand({
   async apply(tx, ctx, input) {
     const conversation = await loadConversationRow(tx, input.conversationId);
     if (!conversation || conversation.burrowId !== ctx.burrow.id) throw notFound('Conversation');
+    if (input.homeConnector) {
+      // Re-read the owner, destination and scope in the commit that posts the pill.
+      const owner = await thePerson(tx, ctx.burrow.id);
+      const root = input.threadRootId && (await loadMessageRow(tx, input.threadRootId));
+      const request = root && root.card?.kind === 'pill' ? root.card.homeConnectorRequest : null;
+      if (
+        !owner ||
+        ctx.actor.kind !== 'agent' ||
+        input.homeProposal ||
+        input.homeRoutine ||
+        input.card.kind !== 'pill' ||
+        input.card.tone !== 'neutral' ||
+        input.card.text !== 'Whombat Home' ||
+        input.asks !== undefined ||
+        input.suggestions !== undefined ||
+        conversation.kind !== 'dm' ||
+        conversation.taskKey !== null ||
+        conversation.chatArchivedAt ||
+        conversation.dmAgentId !== ctx.actor.id ||
+        conversation.dmPersonId !== owner.id ||
+        !root ||
+        root.authorId !== owner.id ||
+        root.conversationId !== conversation.id ||
+        root.threadRootId ||
+        root.deletedAt ||
+        root.editedAt ||
+        root.settledAt ||
+        root.outsidersRun ||
+        root.provenance ||
+        root.finance ||
+        (root.card && !(request && root.card.kind === 'pill' && root.card.homeQuestion === 'device')) ||
+        !homeConnectorFits(request ?? null, input.homeConnector)
+      )
+        throw forbidden('Only suggest a connector in your own private Chat.');
+    }
     if (input.card.kind === 'plan') {
       const [plan] = await tx
         .select({ burrowId: plans.burrowId })
@@ -95,11 +133,12 @@ export const postCard = defineCommand({
       conversation,
       text: input.text,
       card:
-        input.card.kind === 'pill' && (input.homeProposal || input.homeRoutine)
+        input.card.kind === 'pill' && (input.homeProposal || input.homeRoutine || input.homeConnector)
           ? {
               ...input.card,
               ...(input.homeProposal && { homeProposal: input.homeProposal }),
               ...(input.homeRoutine && { homeRoutine: input.homeRoutine }),
+              ...(input.homeConnector && { homeConnector: input.homeConnector }),
             }
           : input.card,
       threadRootId: input.threadRootId ?? null,

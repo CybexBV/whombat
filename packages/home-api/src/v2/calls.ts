@@ -42,7 +42,6 @@ import {
 } from '../calls.js';
 import {
   Bytes,
-  ConnectorId,
   Count,
   DeviceId,
   DifferenceId,
@@ -79,43 +78,11 @@ import { AppSensorsInput, AppSensorsOutput, HOME_APP_SENSORS_MINOR } from './app
 import { HOME_PASSKEY_RP_IDS, PasskeyRegistration } from './app-session.js';
 import { ASSISTANT_CHOICE_CALL_SPECS } from './assistant-choice.js';
 import { ASSISTANT_HOST_CALL_SPECS } from './assistant-host.js';
-import { connectorsBuildStartNeed } from './build-reference.js';
-import {
-  BuilderLearningSetInput,
-  BuilderSignin,
-  BuilderSigninRef,
-  BuilderSigninStartInput,
-  BuilderSigninSubmitInput,
-  BuilderStatus,
-} from './builder.js';
 import { type HomeCallSpec, read, whombat } from './call-spec.js';
 import { CAMERA_LIVE_CALL_SPECS } from './camera-live.js';
 import { CAMERA_CALL_SPECS } from './cameras.js';
 import { ClearImportInput, ClearImportResult, HOME_CLEAR_IMPORT_MINOR } from './clear-import.js';
-import {
-  ConnectorsRepairInput,
-  ConnectorsRepairOutput,
-  connectorsRepairNeed,
-  HOME_CONNECTOR_REPAIR_MINOR,
-} from './connector-repair.js';
-import {
-  Build,
-  ConnectorRow,
-  ConnectorSetup,
-  ConnectorsBuildCancelInput,
-  ConnectorsBuildStartInput,
-  ConnectorsEnableInput,
-  ConnectorsInstallInput,
-  ConnectorsList,
-  ConnectorsPermissionSetInput,
-  ConnectorsRemoveInput,
-  ConnectorsRemoveOutput,
-  ConnectorsSetupStepInput,
-  ConnectorsSharePreview,
-  ConnectorsShareSendInput,
-  ConnectorsShareSent,
-  HOME_CONNECTORS_MINOR,
-} from './connectors.js';
+import { CONNECTOR_CALL_SPECS, CONNECTOR_SETUP_CALL_SPECS } from './connector-calls.js';
 import {
   DashboardPlanner,
   DashboardPlannerInput,
@@ -208,6 +175,7 @@ import {
   NotifyAlertReplyOutput,
 } from './incident-alerts.js';
 import { JoinApproval } from './join.js';
+import { KNX_MAPPING_CALL_SPECS } from './knx-mapping.js';
 import { LIGHTING_CALL_SPECS } from './lighting.js';
 import {
   HOME_LIGHTS_OFF_MINOR,
@@ -578,7 +546,6 @@ const MODE = HOME_MODE_MINOR;
 const PRESENCE = HOME_PRESENCE_MINOR;
 const FAVOURITES = HOME_FAVOURITES_MINOR;
 const LIGHTS_OFF = HOME_LIGHTS_OFF_MINOR;
-const CONNECTORS = HOME_CONNECTORS_MINOR;
 const DASHBOARDS = HOME_DASHBOARDS_MINOR;
 const MOVE_AI = HOME_MOVE_AI_MINOR;
 const RULE_CHECKS = HOME_RULE_CHECKS_MINOR;
@@ -1170,105 +1137,7 @@ export const HOME_CALLS = {
     since: LIGHTS_OFF,
   },
 
-  /*
-   * From 2.9, device connectors and the builder that learns them (`connectors.ts`, `builder.ts`): owners and admins
-   * add, learn, enable and remove; sharing, the "Let Home learn devices" switch and the AI sign-in are the owner's.
-   */
-  connectors: { ...read(z.strictObject({}), ConnectorsList), ...admin, since: CONNECTORS },
-  'connectors.install': {
-    ...read(ConnectorsInstallInput, ConnectorSetup),
-    ...admin,
-    changes: 'home_records',
-    since: CONNECTORS,
-  },
-  'connectors.setup.step': {
-    ...read(ConnectorsSetupStepInput, ConnectorSetup),
-    ...admin,
-    changes: 'home_records',
-    since: CONNECTORS,
-  },
-  'connectors.build.start': {
-    ...read(ConnectorsBuildStartInput, Build),
-    ...admin,
-    needFor: connectorsBuildStartNeed,
-    changes: 'home_records',
-    since: CONNECTORS,
-  },
-  'connectors.build.cancel': {
-    ...read(ConnectorsBuildCancelInput, Build),
-    ...admin,
-    changes: 'home_records',
-    since: CONNECTORS,
-  },
-  'connectors.enable': {
-    ...read(ConnectorsEnableInput, ConnectorSetup),
-    ...admin,
-    changes: 'home_records',
-    since: CONNECTORS,
-  },
-  'connectors.permission.set': {
-    ...read(ConnectorsPermissionSetInput, ConnectorRow),
-    ...admin,
-    changes: 'home_records',
-    since: CONNECTORS,
-  },
-  'connectors.remove': {
-    ...read(ConnectorsRemoveInput, ConnectorsRemoveOutput),
-    ...admin,
-    changes: 'home_records',
-    since: CONNECTORS,
-  },
-  /* From 2.21, repairing and rolling back a connector built on this Home box (`connector-repair.ts`). */
-  'connectors.repair': {
-    ...read(ConnectorsRepairInput, ConnectorsRepairOutput),
-    ...admin,
-    needFor: connectorsRepairNeed,
-    changes: 'home_records',
-    since: HOME_CONNECTOR_REPAIR_MINOR,
-  },
-  'connectors.share.preview': {
-    ...read(z.strictObject({ connector: ConnectorId }), ConnectorsSharePreview),
-    ...owner,
-    since: CONNECTORS,
-  },
-  'connectors.share.send': {
-    ...read(ConnectorsShareSendInput, ConnectorsShareSent),
-    ...owner,
-    changes: 'home_records',
-    since: CONNECTORS,
-  },
-  'builder.status': { ...read(z.strictObject({}), BuilderStatus), ...admin, since: CONNECTORS },
-  'builder.learning.set': {
-    ...read(BuilderLearningSetInput, BuilderStatus),
-    ...owner,
-    changes: 'home_records',
-    since: CONNECTORS,
-  },
-  'builder.signin.start': {
-    ...read(BuilderSigninStartInput, BuilderSignin),
-    ...owner,
-    changes: 'home_records',
-    since: CONNECTORS,
-  },
-  'builder.signin.submit': {
-    ...read(BuilderSigninSubmitInput, BuilderSignin),
-    ...owner,
-    changes: 'home_records',
-    since: CONNECTORS,
-  },
-  'builder.signin.status': { ...read(BuilderSigninRef, BuilderSignin), ...owner, since: CONNECTORS },
-  'builder.signin.cancel': {
-    ...read(BuilderSigninRef, BuilderSignin),
-    ...owner,
-    changes: 'home_records',
-    since: CONNECTORS,
-  },
-  'builder.signout': {
-    ...read(z.strictObject({}), BuilderStatus),
-    ...owner,
-    changes: 'home_records',
-    since: CONNECTORS,
-  },
+  ...CONNECTOR_CALL_SPECS,
 
   /*
    * From 2.14, dashboards (`dashboards.ts`): everyone reads the ones they may see, chooses their own start and keeps
@@ -1484,6 +1353,8 @@ export const HOME_CALLS = {
   /** 2.47. Owner approval at the machine and each person's private choice of assistant. */
   ...ASSISTANT_HOST_CALL_SPECS,
   ...ASSISTANT_CHOICE_CALL_SPECS,
+  ...KNX_MAPPING_CALL_SPECS,
+  ...CONNECTOR_SETUP_CALL_SPECS,
 } as const satisfies Record<string, HomeCallSpec>;
 
 export type HomeCallName = keyof typeof HOME_CALLS;

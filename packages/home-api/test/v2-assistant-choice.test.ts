@@ -52,7 +52,13 @@ describe('Home API 2.47: the assistant each owner and admin chose', () => {
     expect(AT).toBe(47);
     expect(HOME_API.minor).toBeGreaterThanOrEqual(AT);
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === AT).sort()).toEqual(
-      [...ASSISTANT_CHOICE_CALL_NAMES, ...ASSISTANT_HOST_CALL_NAMES].sort(),
+      [
+        ...ASSISTANT_CHOICE_CALL_NAMES,
+        ...ASSISTANT_HOST_CALL_NAMES,
+        'knx.mapping',
+        'connectors.directory',
+        'connectors.guide',
+      ].sort(),
     );
     expect(CALL_EXAMPLES[CALL]).toBe(ASSISTANT_CHOICE_EXAMPLES.read);
     expect(HOME_CALLS[CALL]).toMatchObject({

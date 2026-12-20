@@ -22,10 +22,12 @@ export const homeHandoffWords = (locale?: string | null) => clientTree(locale, H
  * A page of a home the website opens: the page a question starts from, the move from Home Assistant, or the home's
  * assistant, where the person connects and picks one of their Whombats.
  */
-export type HomeWebPage = HomeAskStart | { kind: 'move' } | { kind: 'agent' };
+export type HomeWebPage = HomeAskStart | { kind: 'connector' } | { kind: 'move' } | { kind: 'agent' };
 
 /** The website's page of a home's assistant, under the home's own pages. */
 export const HOME_AGENT_PAGE = '/assistant';
+/** Navigation only. A question, selection or review never goes in the URL. */
+export const HOME_CONNECTOR_ASK_PATH = '/connectors';
 
 /** A Home box's key, as its pages' addresses name it. */
 const BOX = /^12D3KooW[1-9A-HJ-NP-Za-km-z]{44}$/;
@@ -41,6 +43,8 @@ const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]']);
 export function homeWebPath(box: string, page: HomeWebPage): string | null {
   if (!BOX.test(box)) return null;
   switch (page.kind) {
+    case 'connector':
+      return homeBoxPath(box, HOME_CONNECTOR_ASK_PATH);
     case 'device':
       return DEVICE.test(page.device) ? homeBoxPath(box, `/devices/${page.device}`) : null;
     case 'energy':
@@ -142,6 +146,7 @@ export function homeSuggestionNote(
   now: number = Date.now(),
 ): string | null {
   const card = thread.replies.at(-1)?.card;
+  if (card?.kind === 'pill' && card.homeConnector) return homeQuestionWords(locale).connector.manual;
   if (card?.kind !== 'pill' || (!card.homeProposal && !card.homeRoutine)) return null;
   const age = now - Date.parse(thread.root.createdAt);
   return age >= 0 && age < HOME_REVIEW_MS

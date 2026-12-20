@@ -26,7 +26,7 @@ import {
   AUTOMATION_PLAN_THINKING_MAX,
 } from '../domain/automation-plan.js';
 import { Canvas, CanvasCommentThread } from '../domain/canvas.js';
-import { HomeProposal, HomeRoutine, PostableCard } from '../domain/cards.js';
+import { HomeConnectorProposal, HomeProposal, HomeRoutine, PostableCard } from '../domain/cards.js';
 import { CareStepId } from '../domain/care-plan.js';
 import { DiffStat, FileChange, JsonObject } from '../domain/common.js';
 import { ConnectorProvider, type ConnectorService } from '../domain/connectors.js';
@@ -380,6 +380,8 @@ export const MCP_TOOLS = {
       homeProposal: HomeProposal.optional(),
       /** Only in a private Home thread about an automation that listed several controls. */
       homeRoutine: HomeRoutine.optional(),
+      /** Only in the owner's private Chat. Opens a review in Home, never performs setup. */
+      homeConnector: HomeConnectorProposal.optional(),
       threadRootId: MessageId.optional(),
       suggestions: Suggestions,
       asks: Asks,

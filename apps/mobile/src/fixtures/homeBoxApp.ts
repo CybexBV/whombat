@@ -13,6 +13,7 @@
  */
 
 import {
+  homeV2Lang,
   joinHomeBoxOverPipe,
   OwnHomeBox,
   parseHomeV2Output,
@@ -43,6 +44,7 @@ import {
 } from '@whombat/secure-channel';
 import type { HomeDevice } from '../homeBoxApp/device';
 import { memoryHomeIdentityStore } from '../homeBoxApp/stores';
+import { deviceLocale } from '../i18n/locale';
 
 /** The demo's own Whombat, as the made-up Home box knows it. */
 export const DEMO_WHOMBAT = 'demo-whombat';
@@ -56,6 +58,7 @@ let device: HomeDevice | null = null;
  */
 export function demoHomeApp(whombatName = 'Home Whombat'): FakeHomeApp {
   app ??= createFakeHomeApp({
+    lang: homeV2Lang(deviceLocale()),
     as: 'owner',
     via: { device: DEMO_WHOMBAT, name: whombatName },
     migration: 'not_started',

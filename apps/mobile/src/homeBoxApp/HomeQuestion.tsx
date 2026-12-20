@@ -3,7 +3,7 @@
  * and is asked on the website, in one browser tab that holds both the person's Home and Whombat sessions: there they
  * choose a Whombat they own, read exactly what goes to private Chat, and review any suggestion within ten minutes
  * before Home changes anything. The phone only opens that page, after saying what happens there, and reads the home
- * again when the person is back. Whombat has no Home: under a suggestion it says where it is reviewed.
+ * again when the person is back. A connector link opens only the directory. All choices stay on this phone.
  *
  * The person's assistant choice for the home comes first (PAPP-18): the phone reads it where it is kept (the Home box
  * from Home API 2.47, else this phone) and offers Ask only while it allows something here. Off, a choice not known
@@ -70,7 +70,13 @@ export function HomeAsk({ start }: { start: HomeAskStart }) {
     locale: rawLocale,
   });
   const offered = homeAskOffered(link, start);
-  const web = useHomeWebHandoff({ box: here?.box ?? '', home: here?.name ?? '', page: start, ask: label });
+  // Only the directory crosses to the browser. Choose equipment and preview what to share there.
+  const web = useHomeWebHandoff({
+    box: here?.box ?? '',
+    home: here?.name ?? '',
+    page: start.kind === 'connector' ? { kind: 'connector' } : start,
+    ask: label,
+  });
   if (here?.state.phase !== 'open' || !homeMayAsk(here.role) || !web.handoff || !offered.length) return null;
   return (
     <>

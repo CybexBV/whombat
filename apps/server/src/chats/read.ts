@@ -178,7 +178,9 @@ export async function listChats(
       ...(preview ? { lastText: preview } : {}),
       unread: unread.get(row.id)?.unread ?? 0,
       default: row.taskKey === null,
-      ...(row.taskKey === null && summaryRoom(row) === 'chat' ? { homeAssistantId: agent.id } : {}),
+      ...(row.taskKey === null && summaryRoom(row) === 'chat'
+        ? { homeAssistantId: agent.id, homeConnectors: true as const }
+        : {}),
       room: summaryRoom(row),
       ...(row.chatArchivedAt ? { archivedAt: iso(row.chatArchivedAt) } : {}),
     };

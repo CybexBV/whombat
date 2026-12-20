@@ -612,6 +612,79 @@ describe('Chat’s rooms and threads (CHT-07)', () => {
 });
 
 describe('a private question from the Home app', () => {
+  it('offers a search in Home from ordinary private Chat without a Home question or any authority', async () => {
+    const { messageId } = await start('Help me met het aansluiten van Hue beneden.');
+    const [turn] = await turnsOf(messageId);
+    if (!turn) throw new Error('no turn');
+    const auth = { dispatchId: turn.id, agentId: mine.agentId, burrowId: t.burrowId };
+    const tools = await mcpToolList(t.services, mine.agentId, turn.id);
+    const fields = tools.find((tool) => tool.name === 'post_card')?.inputSchema.properties;
+    expect(fields).toHaveProperty('homeConnector');
+    expect(fields).not.toHaveProperty('homeProposal');
+    const post = {
+      conversationId: mine.dmId,
+      threadRootId: messageId,
+      text: 'Kies de bridge in Home.',
+      card: { kind: 'pill', text: 'Whombat Home', tone: 'neutral' },
+      homeConnector: { intent: 'start', query: 'Philips Hue' },
+    };
+    for (const bad of [
+      { ...post, threadRootId: 'msg_another' },
+      { ...post, homeConnector: { intent: 'place', suggestions: [{ device: 1, room: 1 }] } },
+      { ...post, homeConnector: { intent: 'start', bridge: 'local' } },
+      { ...post, homeProposal: { kind: 'control', value: true } },
+    ])
+      expect((await callTool(t.services, auth, 'post_card', bad)).isError).toBe(true);
+    const result = await callTool(t.services, auth, 'post_card', post);
+    expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
+    const [reply] = await t.services.db.select().from(messages).where(eq(messages.threadRootId, messageId));
+    expect(reply?.card).toEqual({ ...post.card, homeConnector: post.homeConnector });
+  });
+  it('limits a reviewed connector thread to the exact intent and items, even on follow-up', async () => {
+    const connector = {
+      intent: 'place' as const,
+      family: 'Philips Hue',
+      evidence: 'verified' as const,
+      requires: [],
+      allowed: true,
+      devices: 2,
+      rooms: 1,
+    };
+    const answer = await t.commit(IDS.mara, startChat, {
+      text: 'Propose names for the two lights.',
+      homeQuestion: { topic: 'device', chat: mine.dmId, assistant: mine.agentId, connector },
+    });
+    if (answer.status !== 'ok') throw new Error(answer.status);
+    const root = answer.result.messageId;
+    expect((await message(root)).card).toMatchObject({
+      homeQuestion: 'device',
+      homeConnectorRequest: connector,
+    });
+    const [turn] = await turnsOf(root);
+    if (!turn) throw new Error('no turn');
+    const auth = { dispatchId: turn.id, agentId: mine.agentId, burrowId: t.burrowId };
+    const tools = await mcpToolList(t.services, mine.agentId, turn.id);
+    expect(tools.map((tool) => tool.name)).toEqual(['post_card']);
+    expect(tools[0]?.inputSchema.properties).toHaveProperty('homeConnector');
+    const post = {
+      conversationId: mine.dmId,
+      threadRootId: root,
+      text: 'Check the room in Home.',
+      card: { kind: 'pill', text: 'Whombat Home', tone: 'neutral' },
+      homeConnector: { intent: 'place', suggestions: [{ device: 1, name: 'Lamp', room: 1 }] },
+    };
+    for (const bad of [
+      { ...post, homeConnector: { intent: 'resume' } },
+      { ...post, homeConnector: { intent: 'place', suggestions: [{ device: 1, room: 2 }] } },
+      { ...post, homeConnector: undefined },
+      { ...post, suggestions: ['Approve'] },
+    ])
+      expect((await callTool(t.services, auth, 'post_card', bad)).isError).toBe(true);
+    const result = await callTool(t.services, auth, 'post_card', post);
+    expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
+    const [reply] = await t.services.db.select().from(messages).where(eq(messages.threadRootId, root));
+    expect(reply?.card).toEqual({ ...post.card, homeConnector: post.homeConnector });
+  });
   it('pins the destination and lets the assistant return only a matching suggestion in that thread', async () => {
     const homeQuestion = { topic: 'control' as const, chat: mine.dmId, assistant: mine.agentId };
     const input = { text: 'Turn this off.', homeQuestion };

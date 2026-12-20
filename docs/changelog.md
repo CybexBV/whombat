@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 20 December 2026
 
+- [Whombat and Home] Open Settings → Connectors in Whombat Home to see which devices work with Home,
+  find equipment on your network and add it. You can also ask your assistant to help you get started.
 - When a coding job finishes, your assistant sums up what improved and where you can try it, with the full report available if you want it.
 - [Home] Brightness sliders on your dashboard stay where you let go while the lights respond.
 - [Whombat and Home] Tap a notification to open the Whombat or home that sent it, even when you’re looking at another one.

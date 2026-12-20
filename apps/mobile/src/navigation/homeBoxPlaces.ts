@@ -3,7 +3,7 @@
  * Whombat Home app (docs/decisions/product-apps.md). Each saved, shared or bookmarked address opens the same page: the
  * app's own screen where it has one (a dashboard and its page, a room, a device, an automation, an alert, Settings,
  * People, the home's assistant, the move from Home Assistant), and otherwise the page on the hosted app (`web`): the wall screen, which keeps
- * its restricted view only there, Discover, and pages newer than this app.
+ * its restricted view only there, and pages newer than this app.
  *
  * An address only names a page. What it carries is read as words the page already knows (a dashboard's page, a family,
  * a step of the move, which view of a page) and never as something to do; anything else in it is left out, so a secret
@@ -31,6 +31,7 @@ export type HomeBoxTab = (typeof HOME_BOX_TABS)[number];
 const SHARED_SETTINGS = [
   'details',
   'rooms',
+  'connectors',
   'security',
   'control',
   'connections',
@@ -188,18 +189,21 @@ function placeOf(parts: readonly string[], query: URLSearchParams): HomeBoxPlace
  * `welcome`) are the caller's.
  */
 export function homeBoxAddressOf(rest: string, search: string): HomeBoxAddress | null {
-  const raw = rest.replace(/\/+$/, '').split('/');
-  const parts: string[] = [];
+  const [key, ...raw] = rest.replace(/\/+$/, '').split('/');
+  const box = decoded(key ?? '');
+  if (!box || !/^[A-Za-z0-9_-]{1,128}$/.test(box)) return null;
+  const under: string[] = [];
   for (const part of raw) {
     const text = decoded(part);
     if (text === null) return null;
-    parts.push(text);
+    // Only the picker has an address. Never read or forward a supplied choice, even as a path suffix.
+    if (!under.length && (text === 'connectors' || text === 'discover'))
+      return { box, place: { at: 'settings', section: 'connectors' } };
+    under.push(text);
   }
-  const [box, ...under] = parts;
-  if (!box || !/^[A-Za-z0-9_-]{1,128}$/.test(box)) return null;
   const place = placeOf(under, new URLSearchParams(search));
   if (place !== undefined) return { box, place };
-  // The wall screen, Discover or a page newer than this app: the same page on the hosted app, nothing in its query.
+  // The wall screen or a page newer than this app: the same page on the hosted app, nothing in its query.
   return { box, web: `/homebox/${[box, ...under].map(encodeURIComponent).join('/')}` };
 }
 
@@ -227,6 +231,7 @@ export function homeBoxPlacePath(place: HomeBoxPlace | null): string {
   const id = encodeURIComponent;
   switch (place.at) {
     case 'settings':
+      if (place.section === 'connectors') return '/connectors';
       return `/settings?section=${place.section}`;
     case 'start':
       return query([['page', place.page]]);

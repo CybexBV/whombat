@@ -18,6 +18,7 @@ import {
   homeCamerasSpoken,
   homeDiscoverySpoken,
   homeMayAsk,
+  homeMoveSpoken,
   homeNotifySpoken,
   homePowers,
   homeRemoteHelpApi,
@@ -30,7 +31,6 @@ import {
   useHomeDirectUpdatesOn,
   useHomeInternetUpdates,
   useHomePlace,
-  useHomeTeaching,
   useHomeUpdatesChannelSet,
 } from '@whombat/client/home-box-app/react';
 import { accountPageWords } from '@whombat/client/managed';
@@ -44,9 +44,8 @@ import { useWebI18n } from '../../i18n/provider';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
 import { HomeAlarmSetupHere } from '../homeBox/HomeAlarmSetup';
 import hb from '../homeBox/HomeBox.module.css';
-import { BackupsRow, ControlRow, SourcesRow } from '../homeBox/HomeBoxSetup';
+import { BackupsRow, ControlRow } from '../homeBox/HomeBoxSetup';
 import { PlaceSettingsRow } from '../homeBox/HomeManage';
-import { LearningRow, TeachingStage } from '../homeBox/HomeTeaching';
 import { HouseholdCameraAccessHere } from '../homeBox/HouseholdCameraAccess';
 import { HouseholdSettings } from '../homeBox/HouseholdSettings';
 import { RemoteHelpPanel } from '../settings/RemoteHelpSection';
@@ -56,7 +55,7 @@ import { HomeAppSensorsCard, homeAppSensorsShown } from './HomeAppSensors';
 import { HomeAssistantSettingsRow } from './HomeAssistantRow';
 import { HomeBackupsRow } from './HomeBackupsRow';
 import { BrowserStart, PhoneSettings } from './HomeDeviceSettings';
-import { HomeMigrateSettingsRows, useHomeMoveSourcesNote } from './HomeMigrateParts';
+import { HomeMigrateSettingsRows } from './HomeMigrateParts';
 import { HomeNotifySection } from './HomeNotifyParts';
 import { HomeOnlineAccountsCard, homeOnlineAccountsShown } from './HomeOnlineAccounts';
 import s from './HomePeoplePage.module.css';
@@ -92,10 +91,10 @@ function Settings({ here }: { here: HomeBoxHere }) {
   const powers = role ? homePowers(role) : { setUp: false, decide: false };
   // The Home box's own rows are an admin's: a member never asks for them.
   const settings = useHomeBoxSettings(here.api, powers.setUp && here.state.phase === 'open');
-  const teaching = useHomeTeaching(here.app, here.state, tag, powers.setUp);
   // From 2.23 the move says what Home does with the devices: it switches them, or only reads them until Take over.
-  const move = useHomeMoveSourcesNote(here);
-  const rows = settings.data ? homeBoxSettingsRows(settings.data, { locale: tag }, move.spoken) : null;
+  const rows = settings.data
+    ? homeBoxSettingsRows(settings.data, { locale: tag }, homeMoveSpoken(here.version))
+    : null;
   const version = settings.data?.homeBox.version ?? null;
   const key = shortKey(here.entry.fingerprint);
   const titleId = useId();
@@ -145,7 +144,6 @@ function Settings({ here }: { here: HomeBoxHere }) {
         <div className={hb.card}>
           <dl className={hb.rows}>
             {powers.decide ? <OwnLinkRows here={here} /> : null}
-            {rows ? <SourcesRow reads={rows.reads} readsNote={move.note ?? rows.readsNote} /> : null}
             <HomeMigrateSettingsRows here={here} />
           </dl>
         </div>
@@ -205,7 +203,6 @@ function Settings({ here }: { here: HomeBoxHere }) {
         </dl>
       </div>
       {household ? <HouseholdSettings here={here} part="setup" /> : null}
-      {teaching ? <LearningRow teaching={teaching} /> : null}
     </>
   );
   const last = settings.data?.backups.last;
@@ -230,7 +227,7 @@ function Settings({ here }: { here: HomeBoxHere }) {
   const account = useHomeFrameAccount();
   const panels = {
     details,
-    rooms: household || teaching ? rooms : null,
+    rooms: household ? rooms : null,
     security:
       powers.decide && homeCamerasSpoken(here.version) ? (
         <>
@@ -296,9 +293,7 @@ function Settings({ here }: { here: HomeBoxHere }) {
   };
   return (
     <div className={cx(s.page, s.pageWide)} data-home-box-settings="">
-      <TeachingStage teaching={teaching}>
-        <HomeSettingsDirectory here={here} panels={panels} updateHint={powers.setUp ? summary : undefined} />
-      </TeachingStage>
+      <HomeSettingsDirectory here={here} panels={panels} updateHint={powers.setUp ? summary : undefined} />
     </div>
   );
 }

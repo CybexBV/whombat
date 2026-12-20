@@ -17,10 +17,10 @@ export interface TheAgent {
 
 const principalsOf = (bootstrap: Bootstrap) => bootstrap.principals;
 
-export function useTheAgent(burrow: string): TheAgent {
+export function useTheAgent(burrow: string, locale?: string): TheAgent {
   const principals = useBootstrapSelect(burrow, principalsOf);
   return useMemo(() => {
     const agent = theAgentOf(principals) as Agent | undefined;
-    return { agent, words: agentWords(agent?.name) };
-  }, [principals]);
+    return { agent, words: agentWords(agent?.name, locale) };
+  }, [principals, locale]);
 }

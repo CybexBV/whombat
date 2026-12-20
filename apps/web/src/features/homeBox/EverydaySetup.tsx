@@ -259,7 +259,7 @@ function StepAct({
     case 'discover':
       return (
         <div className={s.act}>
-          <Link to={`${base}/discover` as never} className={btn} data-home-everyday-act="discover">
+          <Link to={`${base}/connectors` as never} className={btn} data-home-everyday-act="discover">
             {act.label}
           </Link>
         </div>

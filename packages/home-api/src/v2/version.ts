@@ -261,5 +261,10 @@ export {
  * A cover, light or relay can operate a door, gate or window. Manual controls keep their own rules.
  *
  * A device reporting `previews` in notify.devices accepts devicePreview in notify.settings.set.
+ *
+ * In `connectors`, `setup.directory` advertises `connectors.directory` and `setup.hue` advertises
+ * `connectors.guide` for local, resumable Hue pairing. Check these flags even on 2.47.
+ * A box reporting `setup.knx` in `connectors` offers KNX light mapping (`knx.mapping`). A new point listens first. Enabling commands takes
+ * a second review after Home has seen independent feedback.
  */
 export const HOME_API: HomeApiVersion = { major: 2, minor: 47 };

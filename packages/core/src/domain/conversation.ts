@@ -100,6 +100,8 @@ export const ChatSummary = z.object({
   default: z.boolean(),
   /** Present on the private Chat when this box understands questions shared from the Home app. */
   homeAssistantId: PrincipalId.optional(),
+  /** Only a Chat advertising this accepts connector previews. */
+  homeConnectors: z.literal(true).optional(),
   archivedAt: Timestamp.nullable().optional(),
   /**
    * Which room it is (0.93, CT-441; CHT-01, CHT-03): `chat`, `feedback`, or `task`. Absent means `task`, but a

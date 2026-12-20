@@ -37,7 +37,7 @@ export type HomeLink =
   /** Home's list of homes (`/homebox/homes`) or its welcome (`/homebox/welcome`): the app's first screen, which is both. */
   | { to: 'homes' | 'welcome' }
   /**
-   * A home's page only the hosted app has (the wall screen, Discover, a page newer than this app): `url` on the origin
+   * A home's page only the hosted app has (the wall screen, a page newer than this app): `url` on the origin
    * the link came from (the first of the app's origins for its own address), rebuilt from what was read of it.
    */
   | { to: 'web'; box: string; path: string; url: string };
@@ -199,8 +199,8 @@ const HOME_ENTRY = '/homebox';
  * doesn't claim those paths). Null for a link that isn't Home's.
  *
  * - The hosted app's own Home address (`/homebox…`, `/home/join`, Home's sign-in callbacks), from one of `uiOrigins`:
- *   unchanged, so whatever it carries stays where the sender put it (an invite or a sign-in token in the fragment,
- *   which never reaches a server).
+ *   unchanged except for the Connectors picker, which never forwards a supplied choice. An invite or a sign-in
+ *   token stays in its fragment, which never reaches a server.
  * - The app's own `whombat://` address for Home's front door, a home's page or an invite: the same page on the hosted
  *   app, with only the query that page reads and the invite back in the fragment, so nothing else the app's address
  *   carried (a widget's key) goes on. Any other `whombat://homebox…` or `whombat://home…` (a Whombat's old Home
@@ -211,7 +211,17 @@ export function homeForwardUrl(url: string, uiOrigins: readonly string[]): strin
   if (!custom) {
     const hosted = uiOriginOf(url, uiOrigins);
     if (!hosted) return null;
-    return appForLinkPath(partsOf(hosted.rest).pathname) === 'home' ? url : null;
+    const { pathname, search } = partsOf(hosted.rest);
+    if (appForLinkPath(pathname) !== 'home') return null;
+    const link = homeLinkAt(pathname, search, undefined, hosted.origin);
+    if (
+      link?.to === 'box' &&
+      typeof link.page === 'object' &&
+      link.page.at === 'settings' &&
+      link.page.section === 'connectors'
+    )
+      return `${hosted.origin}${homeLinkPath(link)}`;
+    return url;
   }
   const ui = uiOrigins[0]?.replace(/\/+$/, '');
   const { pathname } = partsOf(`/${custom[1] ?? ''}`);

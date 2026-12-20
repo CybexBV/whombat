@@ -894,7 +894,7 @@ function NextStep({
       );
     case 'add_device':
       return (
-        <Link to={`${card.base}/discover` as never} className={cls} data-home-group-next={n.action}>
+        <Link to={`${card.base}/connectors` as never} className={cls} data-home-group-next={n.action}>
           {n.label}
         </Link>
       );

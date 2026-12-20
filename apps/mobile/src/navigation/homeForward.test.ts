@@ -24,6 +24,20 @@ describe('a Whombat Home link in the Whombat app', () => {
     expect(open).toHaveBeenCalledWith(`https://app.whombat.com/homebox/${BOX}/people`);
   });
 
+  it('forwards only the Home picker from a hosted link or older app link', () => {
+    const open = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const target = `https://app.whombat.com/homebox/${BOX}/connectors`;
+    expect(forwardHomeLink(`${target}?setup=1#secret`, 30_000)).toBe(true);
+    expect(open).toHaveBeenLastCalledWith(target);
+    expect(forwardHomeLink(`whombat://homebox/${BOX}/discover?address=secret`, 50_000)).toBe(true);
+    expect(open).toHaveBeenLastCalledWith(target);
+    expect(forwardHomeLink(`${target}/choice/private?setup=1`, 80_000)).toBe(true);
+    expect(open).toHaveBeenLastCalledWith(target);
+    expect(forwardHomeLink(`${target}/choice/a%2Fb?setup=1#private`, 90_000)).toBe(true);
+    expect(open).toHaveBeenLastCalledWith(target);
+    expect(open).toHaveBeenCalledTimes(4);
+  });
+
   it('opens the browser inside the app when the same address comes straight back', async () => {
     const open = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
     const url = `https://app.whombat.com/home/join#${INVITE}`;

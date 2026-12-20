@@ -12,6 +12,8 @@ import {
   type HomeError,
   type HomeLiveMessage,
   type HomeRoute,
+  PUSH_PAGE_MAX,
+  type PushEndpointRow,
   PushSetupInput,
   RulesWorkshopInput,
   ruleEditRefusal,
@@ -19,6 +21,7 @@ import {
   templateHoldEditRefusal,
   workshopRouteAllowed,
 } from '@whombat/home-api/v2';
+import { PUSH_EXAMPLES } from '@whombat/home-api/v2/examples';
 import type { FakeHomeBox } from '../homeBox/fake';
 import { createDemoChannelSetup } from './fakeChannelSetup';
 import { createDemoGroupActions } from './fakeGroupActions';
@@ -64,7 +67,7 @@ export function createDemoSetup(
     home,
     paused,
   );
-  return async (
+  const answer = async (
     call: SetupCall,
     input: unknown,
     person: { person: string; name: string },
@@ -108,4 +111,22 @@ export function createDemoSetup(
         return { ok: true, output: setup.push(PushSetupInput.parse(input), person) };
     }
   };
+
+  // The directory reads the very same endpoints the owner can manage through push.setup.
+  function endpoints(person: { person: string; name: string }) {
+    const rows: PushEndpointRow[] = [];
+    let after: string | undefined;
+    do {
+      const page = setup.push({ action: 'endpoints', limit: PUSH_PAGE_MAX, after }, person);
+      if (page.status !== 'endpoints') return [];
+      rows.push(...page.endpoints);
+      after = page.next ?? undefined;
+    } while (after);
+    return options.seeded === false
+      ? rows.filter(
+          (row) => !PUSH_EXAMPLES.endpoints.output.endpoints.some((e) => e.endpoint === row.endpoint),
+        )
+      : rows;
+  }
+  return Object.assign(answer, { endpoints });
 }

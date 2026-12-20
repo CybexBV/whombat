@@ -2,6 +2,7 @@ import { DispatchContext, FINANCE_TURN_REFUSED } from '@whombat/core/contracts';
 import { KEY_CATALOG, type KeyId } from '@whombat/core/keys';
 import { describe, expect, it } from 'vitest';
 import { networkFor, toolKeyAccess } from '../persona/access';
+import { turnPrompt } from '../persona/prompt';
 import { base } from '../testing/contexts';
 import {
   FINANCE_MEMORY_REFUSED,
@@ -61,6 +62,57 @@ function decide(policy: HermesPolicy, tool: string, path?: string) {
 }
 
 describe('Home questions on either engine', () => {
+  it('offers the initial hand-off only in a private Chat, without a prior Home snapshot', () => {
+    const b = turn({});
+    const root = { ...b.trigger, text: 'Help me met het aansluiten van Hue beneden.' };
+    const prompt = (room: 'chat' | 'feedback') =>
+      turnPrompt(
+        DispatchContext.parse({
+          ...b,
+          conversation: { ...b.conversation, kind: 'dm', link: { type: 'dm', room } },
+          dispatch: { ...b.dispatch, trigger: 'dm', threadRootId: root.id },
+          thread: { root, replies: [] },
+        }),
+      );
+    expect(prompt('chat')).toContain('homeConnector');
+    expect(prompt('chat')).toContain('Open in Home');
+    expect(prompt('feedback')).not.toContain('homeConnector');
+  });
+  it('can only offer the reviewed connector step, never network access or setup for an unverified model', () => {
+    const b = turn({ can: ['web.browse', 'browser.use'] });
+    for (const evidence of ['verified', 'unverified']) {
+      const root = {
+        ...b.trigger,
+        card: {
+          kind: 'pill',
+          text: 'Whombat Home',
+          tone: 'neutral',
+          homeQuestion: 'device',
+          homeConnectorRequest: {
+            intent: 'start',
+            family: 'Philips Hue',
+            evidence,
+            requires: ['bridge'],
+            allowed: true,
+          },
+        },
+      };
+      const ctx = DispatchContext.parse({
+        ...b,
+        conversation: { ...b.conversation, kind: 'dm' },
+        dispatch: { ...b.dispatch, trigger: 'retry', threadRootId: root.id },
+        thread: { root, replies: [] },
+      });
+      const policy = hermesPolicy(ctx);
+      expect(decide(policy, 'terminal').action).toBe('block');
+      expect(decide(policy, 'mcp__whombat__connection_call').action).toBe('block');
+      expect(decide(policy, 'mcp__whombat__post_card').action).toBe(
+        evidence === 'verified' ? 'allow' : 'block',
+      );
+      expect(turnPrompt(ctx)).toContain('Philips Hue');
+      expect(turnPrompt(ctx).includes('homeConnector')).toBe(evidence === 'verified');
+    }
+  });
   it('keeps built-in tools off even on a retry and allows only a requested suggestion', () => {
     const b = turn({ can: ['web.browse', 'browser.use'] });
     for (const homeQuestion of ['energy', 'device', 'control', 'rule']) {

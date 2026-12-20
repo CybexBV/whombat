@@ -265,9 +265,9 @@ export function RoomsManageBar({
           <h2>{dw.emptyHome.title}</h2>
           <p>{dw.emptyHome.body}</p>
           <div className={ds.rowActions}>
-            <Link to={`${base}/discover` as never} className={ds.primaryLink}>
+            <Link to={`${base}/connectors` as never} className={ds.primaryLink}>
               <Icon icon={Radar} size={16} />
-              {dw.emptyHome.scanAction}
+              {dw.addDevices}
             </Link>
             <Button
               variant="secondary"
@@ -284,7 +284,7 @@ export function RoomsManageBar({
         </section>
       ) : (
         <div className={ds.rowActions}>
-          <Link to={`${base}/discover` as never} className={hb.rowAction} data-home-rooms-discover="">
+          <Link to={`${base}/connectors` as never} className={hb.rowAction} data-home-rooms-discover="">
             {dw.addDevices}
           </Link>
           <button
