@@ -1,0 +1,1 @@
+- You can sign in and reconnect to your Whombat through Whombat Link even when its old address is closed.

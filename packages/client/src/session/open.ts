@@ -54,8 +54,7 @@ export type OpenRelayStorage = {
 
 /**
  * Each box's open relay, by its PeerId, as its last welcome said: its relay, null when it named none (the default relay
- * then), or false for a community box, which has no relay: the open route isn't tried for it, so its PeerId never goes
- * to Whombat's relay once the app knows what it is.
+ * then), or false for a locally provisioned box that named no trusted relay.
  */
 export interface OpenRelayMemory {
   get(peerId: string): string | false | null;
@@ -117,7 +116,9 @@ export function rememberingOpenRelay(
   return {
     connect: (request) => connector.connect(request),
     welcomed(welcome: ConnectorWelcome) {
-      memory.set(peerId, welcome.edition === 'community' ? false : welcome.openRelay);
+      // A locally provisioned Whombat still says community when Link is on. Its welcome names the live relay.
+      const relay = openRelayUrlOf(welcome.openRelay);
+      memory.set(peerId, relay ?? (welcome.edition === 'community' ? false : null));
       connector.welcomed?.(welcome);
     },
   };

@@ -7,8 +7,17 @@
  * On cellular the local network goes last: its private addresses can't answer there, except over a VPN.
  */
 import { type DirectAddresses, type DirectRoute, directRoutesFor } from '@whombat/protocol/session';
-import { type ConnectRoute, openRelayRoute } from '../session/open';
+import { type ConnectRoute, type OpenRelayMemory, openRelayRoute } from '../session/open';
 import { ownAddressRoute } from './own-address';
+
+/**
+ * Older apps saved false for every locally provisioned box, even one that named a relay. A Whombat Link
+ * address lets us try the default relay again even when that address is closed. Keep local-only peers private.
+ */
+export function rememberedBoxRelay(memory: OpenRelayMemory, peerId: string, own: string | null | undefined) {
+  const saved = memory.get(peerId);
+  return saved === false && ownAddressRoute(own) ? null : saved;
+}
 
 export interface BoxRoutesInput {
   /** The box's direct ways as its last welcome said (`welcome.direct`), or a link's. */
@@ -16,8 +25,8 @@ export interface BoxRoutesInput {
   /** The box's own address (`https://<name>.whombat.app/`). */
   own?: string | null | undefined;
   /**
-   * The relay the box named in its last welcome (`Welcome.openRelay`); the default relay without one; false for a
-   * community box (no relay), which leaves the open route out.
+   * The relay the box named in its last welcome (`Welcome.openRelay`); the default relay without one; false leaves
+   * the open route out for a local-only box.
    */
   openRelay?: string | false | null | undefined;
   /** An `https://` page may open only `wss://` sockets: the local network's `ws://` ways are left out. */
