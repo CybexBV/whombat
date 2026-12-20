@@ -765,14 +765,16 @@ Home search separate from queries sent to a Whombat. Home entries open Home for 
 
 The apps match the sender before asking a Whombat what a notification opens. A tap takes priority over
 the remembered page. The web worker offers a tap to a window of the matching product. If the window
-declines, it tries another. It waits up to 400 ms in total before opening a new window when none accepts.
+declines, it tries another. The worker brings only the accepting tab forward. This saves the click’s
+permission to open a new window if no tab accepts within 400 ms.
 The hosted app lets the person leave an offline sender for the list of Whombats even in a fresh tab.
 The page keeps the tap in browser history while the sender reconnects, then replaces it with the destination.
 The sender resolves the reference in the person’s session. A direct notification identifies its Inbox row.
 The browser stores drafts and remembered screens separately for each browser key, Whombat, account and
-permission generation. Back restores the reading position from the previous history entry. When the
-person switches back through the name menu, the tab restores the position in lists, conversations
-and threads for that person and Whombat. These positions stay in memory until the tab reloads.
+permission generation. A change of access clears that Whombat’s local drafts, channel choices and
+saved places. Back restores the reading position from the previous history entry. When the person
+switches back through the name menu, the tab restores the position in lists, conversations and
+threads for that person and Whombat. These positions stay in memory until the tab reloads.
 An explicit link or notification opens its own target.
 
 On the phone, a notification opens the sender temporarily. The app uses the same list of enrolled
@@ -781,9 +783,10 @@ Whombats and those joined by invitation on this phone. The app checks the enrolm
 opening the item. Back returns to the previous selection once the current screen allows leaving.
 Choosing to stay with an unsent message keeps the return path. All Whombats keeps its list positions
 while the phone switches sessions. A switch keeps drafts and the safe parts of the
-navigation stack, including scroll offsets, in the Whombat’s encrypted device storage. A notification page
-doesn’t become the saved starting page. Home remembers a page for the current person and membership,
-excluding editors and alert references. Each phone app counts its own notifications by sender. An iPhone
+navigation stack, including the selected tab and scroll offsets, in the Whombat’s encrypted device storage.
+An ordinary cold start opens Chat under any restored screens. A notification keeps the previous tab for
+Back. The notification page itself doesn’t become the saved starting page. Home remembers a page for
+the current person and membership, excluding editors and alert references. Each phone app counts its own notifications by sender. An iPhone
 gets a fixed Home alert title from Link when a Home alert has no preview.
 The box name stays on the device. A Home box at 2.44 names each known app in the person's own list of
 notification destinations. It sends neither tokens nor provider handles in the list. An installation of the

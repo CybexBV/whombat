@@ -75,6 +75,9 @@ device is lost, and the person's own profile.
   or home. Choose a Whombat to search or ask just that one. Choose a home to find its pages on this device.
   In a browser with the home open, you can also find rooms by room or floor name. On the phone, enable
   the home in the Inbox to find its pages. A home opens in Home for any action.
+- Switching between Whombats keeps each one’s place and unsent replies. On a fresh start the phone app
+  opens Chat under any restored conversation. If the person’s access changes, the browser clears local
+  drafts, favourites and saved places for that Whombat.
 - All Whombats brings together private Chat, Inbox, Automations and Search for the Whombats you own.
   For a Whombat you joined, you can see the channels you have access to. The web Inbox also shows
   a home's problems, one row each: devices that need a look,

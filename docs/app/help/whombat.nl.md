@@ -35,6 +35,10 @@ Alle Whombats terwijl je leest en antwoordt. Hebben twee kanalen dezelfde naam? 
 antwoord naar de naam van de Whombat. Hebben de Whombats ook dezelfde naam? Dan herken je ze
 aan de korte code voor de naam.
 
+Als je teruggaat naar een Whombat, kun je verder waar je was, ook als je nog een antwoord aan het
+schrijven was. Verandert je toegang? Dan wist de browser je concepten, favorieten en opgeslagen
+plekken voor die Whombat.
+
 Tik op een melding om de Whombat te openen die de melding stuurde. Is die offline? Probeer het dan
 opnieuw of kies in de browser Terug naar je Whombats om een andere te openen.
 Je kunt ook in één Whombat of huis zoeken. Je bedient je huis in Whombat Home.

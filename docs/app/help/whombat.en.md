@@ -32,6 +32,9 @@ You can stay in All Whombats while you read and reply. Check the name above your
 Whombats have a channel with the same name. If the Whombats also have the same name, a short code
 before the name tells them apart.
 
+When you switch back to a Whombat, you can pick up where you left off, even halfway through a reply.
+If your access changes, the browser clears your drafts, favourites and saved places for that Whombat.
+
 Tap a notification to open the Whombat that sent it. If it’s offline, you can retry or choose
 Back to your Whombats in the browser to open another one.
 You can also narrow Search to one Whombat or home. Household controls open in Whombat Home.
