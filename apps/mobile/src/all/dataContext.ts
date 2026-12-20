@@ -15,6 +15,8 @@ export interface ChatList {
   rows: readonly { row: InboxRow; at: string }[];
   /** What is unread in its Chat and Feedback: its share of the Chat tab's badge. */
   unread: number;
+  /** Unread threads in Chat alone, for Private and the folded group. */
+  privateUnread: number;
   loading: boolean;
   /** Its Chat couldn't be read (the calm line over the list names it). */
   failed: boolean;
@@ -49,7 +51,8 @@ export interface ChannelList extends BoxChannelRead {
   failed: boolean;
   loading: boolean;
   refetch(): Promise<unknown>;
-  toggle(channelId?: string): void;
+  /** No argument folds the group. A channel id or null (Private) toggles a favourite. */
+  toggle(channelId?: string | null): void;
 }
 
 export interface AllData {
@@ -65,6 +68,13 @@ export interface AllData {
 }
 
 export const DataContext = createContext<AllData | null>(null);
+
+/** The header and a member's empty list open the same drawer. A visible sidebar needs no opener. */
+export const DrawerContext = createContext<{
+  expanded: boolean;
+  show: (() => void) | null;
+  privateBox: string | null;
+} | null>(null);
 
 /** The gathered lists while All Whombats is on; null otherwise. */
 export function useAllData(): AllData | null {

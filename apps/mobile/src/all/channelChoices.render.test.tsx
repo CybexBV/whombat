@@ -70,6 +70,30 @@ async function openChoices() {
   return { open, choose, choices: () => latest, close: phone.unmount };
 }
 
+it('keeps Private beside an existing shared favourite only for this viewer and pin', async () => {
+  const { open, choose, choices, close } = await openChoices();
+  try {
+    await open(studio);
+    await choose();
+    await open(lab);
+    await open(studio);
+    expect(choices().prefs).toEqual(pinned);
+    await act(async () => choices().toggle(null));
+    const stale = choices().toggle;
+    await open(studio, 'acc_lee');
+    await act(async () => stale(null));
+    expect(choices().prefs).toEqual(empty);
+    await open(lab);
+    expect(choices().prefs).toEqual(empty);
+    await open(studio);
+    expect(choices().prefs).toEqual({ ...pinned, privateFavourite: true });
+    await act(async () => choices().toggle(null));
+    expect(choices().prefs).toEqual(pinned);
+  } finally {
+    await close();
+  }
+});
+
 it('keeps choices through a Link directory change and forgets the pin even without a saved viewer', async () => {
   const registry = phoneRegistry(
     'owner',
