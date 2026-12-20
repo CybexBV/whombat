@@ -65,6 +65,8 @@ export function useHomeRulesHere(): HomeRulesHere | null {
   const scope = useHomeBoxScope();
   const last = useRef<HomeApiVersion | null>(null);
   if (scope?.state.phase === 'open') last.current = scope.state.api;
+  // Before the first session opens (an app start): the saved copy's version, so the tab is there from the start.
+  else if (last.current === null) last.current = scope?.version ?? null;
   if (!scope || !homeRulesSpoken(last.current)) return null;
   return {
     scope,

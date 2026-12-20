@@ -85,7 +85,7 @@ export function useDashboardsHere(): HomeBoxHere | null {
 
 /**
  * A Home box's start: the person's start dashboard, or `fallback` (Home as it was) when they have none, the Home box
- * doesn't speak 2.14 or the list can't be read. A tab asked for by name always opens Home as it was.
+ * doesn't speak 2.14 or the list was never read. A tab asked for by name always opens Home as it was.
  */
 export function HomeBoxStart({
   navigation,
@@ -98,10 +98,12 @@ export function HomeBoxStart({
   tab: string | undefined;
   fallback: ReactNode;
 }) {
+  const scope = useHomeBoxScope();
   const here = useDashboardsHere();
   const asked = here !== null && tab === undefined;
   const list = useHomeDashboards(here?.app ?? null, asked);
-  const start = asked && !list.isError ? list.data?.start : null;
+  // A list that failed after it was read (a refresh whose session didn't open) keeps the start it had.
+  const start = asked ? list.data?.start : null;
   if (here && start)
     return (
       <DashboardScreen
@@ -116,7 +118,16 @@ export function HomeBoxStart({
   // While the dashboard list hasn't arrived yet (first-ever cold connect with no cached snapshot), avoid mounting the
   // fallback Home screen hidden underneath so we don't fire its 6-RPC waterfall (overview/favourites/mode/presence/pause/targets).
   const waiting = asked && here?.state.phase === 'open' && !list.isError && !list.data;
-  if (waiting) return <Screen>{null}</Screen>;
+  // Opening the app before the saved copy is read: which Home API this box speaks, so whether it has a start dashboard
+  // and which tabs its Home page has, isn't known yet. Wait for the copy or the first try rather than draw Home as it
+  // was and swap it. A try that failed shows Home as it was, also while the next one connects.
+  const unknown =
+    scope !== null &&
+    !scope.view.notYours &&
+    scope.state.phase === 'connecting' &&
+    (scope.version ?? null) === null &&
+    !scope.away?.failed;
+  if (waiting || unknown) return <Screen>{null}</Screen>;
   return <View style={{ flex: 1 }}>{fallback}</View>;
 }
 

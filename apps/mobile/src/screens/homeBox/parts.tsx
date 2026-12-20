@@ -21,6 +21,7 @@ import { type ReactNode, useMemo } from 'react';
 import { View } from 'react-native';
 import { useBurrowBase, useNow } from '../../data/BurrowProvider';
 import { homeFill } from '../../data/homeSection';
+import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { useI18n } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
@@ -58,8 +59,11 @@ export function HomeTitle({ title, small = false }: { title: string; small?: boo
   );
 }
 
-/** A status mark: the green dot for a Home box connected, amber while it can't be reached. Decorative. */
-export function HomeDot({ tone, size = 8 }: { tone: 'ok' | 'warn' | 'off'; size?: number }) {
+/**
+ * A status mark: the green dot for a Home box connected, amber while it can't be reached, an empty ring for off and
+ * while the session is still being set up (`wait`). Decorative.
+ */
+export function HomeDot({ tone, size = 8 }: { tone: 'ok' | 'warn' | 'off' | 'wait'; size?: number }) {
   const theme = useTheme();
   return (
     <View
@@ -69,7 +73,7 @@ export function HomeDot({ tone, size = 8 }: { tone: 'ok' | 'warn' | 'off'; size?
         borderRadius: size / 2,
         backgroundColor:
           tone === 'ok' ? theme.colors.ok : tone === 'warn' ? theme.colors.warn : 'transparent',
-        borderWidth: tone === 'off' ? 1.5 : 0,
+        borderWidth: tone === 'off' || tone === 'wait' ? 1.5 : 0,
         borderColor: theme.colors.mut,
       }}
     />
@@ -651,7 +655,9 @@ export function HomeReading({ failed, onRetry }: { failed: boolean; onRetry: () 
 
 /** The quiet line while the Home box can't be reached: since when, and that the values shown are as of then. */
 export function HomeUnreachableLine({ box, o }: { box: PairedBox; o: HomeViewOptions }) {
-  if (box.link.state === 'connected') return null;
+  const scope = useHomeBoxScope();
+  // While the session is being set up the connection line says so: not reaching the Home box isn't news yet.
+  if (box.link.state === 'connected' || scope?.state.phase === 'connecting') return null;
   const w = homeBoxWords(o.locale).section;
   return (
     <View accessibilityLiveRegion="polite">

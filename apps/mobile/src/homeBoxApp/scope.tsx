@@ -15,9 +15,9 @@ import {
   type HomeApiVersion,
   type HomeAppApi,
   type HomeConnection,
-  homeAppApi,
   homeBoxName,
   homeBoxStatus,
+  homeConnectionApi,
   homeConnectionView,
   homePowers,
   homeRouteOpener,
@@ -202,7 +202,8 @@ function Here({
     if (ways > 0 && held.connection.state().phase === 'closed') held.connection.retry();
   }, [ways, held]);
 
-  const app = useMemo(() => homeAppApi(() => held.connection.session()), [held]);
+  // A read made while the session is being set up waits for it, so the screens don't show an error meanwhile.
+  const app = useMemo(() => homeConnectionApi(held.connection), [held]);
   const api = useMemo(
     () =>
       homeSessionApi({

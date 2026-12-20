@@ -112,7 +112,8 @@ export function HomeAppSensorsPart({ here }: { here: HomeBoxHere }) {
         <Note icon="privacy" testID="home-app-sensors-privacy">
           {`${w.privacy} ${w.foreground}`}
         </Note>
-        {!connected ? (
+        {/* While the session is being set up the connection line says so: not reaching it isn't news yet. */}
+        {!connected && here.state.phase !== 'connecting' ? (
           <Note icon="warn" testID="home-app-sensors-offline">
             {w.access.offline}
           </Note>

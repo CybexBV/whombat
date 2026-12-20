@@ -61,7 +61,8 @@ export function HomeModesCards({
   o: HomeViewOptions;
   onSettings: () => void;
 }) {
-  const api = here.state.phase === 'open' ? here.state.api : null;
+  // While the session is away, the version of the last session or the saved copy: the cards stay (their controls wait).
+  const api = here.state.phase === 'open' ? here.state.api : (here.version ?? null);
   const person = here.state.phase === 'open' ? here.state.you.person : null;
   if (!homeModesSpoken(api) && !homePresenceSpoken(api)) return null;
   return (
