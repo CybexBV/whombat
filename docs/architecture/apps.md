@@ -743,7 +743,12 @@ The sender resolves the reference in the person’s session. A direct notificati
 The browser stores drafts and remembered screens separately for each browser key, Whombat, account and
 permission generation. Back restores the reading position from the previous history entry.
 
-Each phone app counts its own notifications by sender. An iPhone gets a fixed Home alert title from Link when a Home alert has no preview.
+On the phone, a notification opens the sender temporarily. The app checks the enrolment and account before
+opening the item. Back returns to the previous selection. A switch keeps drafts and the safe parts of the
+navigation stack, including scroll offsets, in the Whombat’s encrypted device storage. A notification page
+doesn’t become the saved starting page. Home remembers a page for the current person and membership,
+excluding editors and alert references. Each phone app counts its own notifications by sender. An iPhone
+gets a fixed Home alert title from Link when a Home alert has no preview.
 The box name stays on the device. A Home box at 2.44 names each known app in the person's own list of
 notification destinations. It sends neither tokens nor provider handles in the list. An installation of the
 combined app can still receive alerts until that person stops delivery to it in Phone messages. This leaves
