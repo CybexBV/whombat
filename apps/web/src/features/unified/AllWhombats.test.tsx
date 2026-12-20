@@ -1,7 +1,7 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { queryKeys } from '@whombat/client/query';
 import { scopeFromInfo } from '@whombat/client/session';
-import { unifiedWords } from '@whombat/client/unified';
+import { listedWhombat, unifiedWords, type WhombatPoolSnapshot } from '@whombat/client/unified';
 import { burrow } from '@whombat/fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppServices } from '../../app/services';
@@ -46,7 +46,7 @@ function setup(href: string, role: 'owner' | 'member' = 'owner', officeRole: 'ow
   window.history.replaceState({}, '', href);
   const office = whombat('Office', officeRole);
   const studio = whombat('Studio', role);
-  const snapshots = [] as const;
+  const snapshots: readonly WhombatPoolSnapshot[] = [];
   const unified = { open: vi.fn(), openAll: vi.fn(), subscribe: () => () => {}, snapshots: () => snapshots };
   const page = (box: AllBox | null) => (
     <AllWhombats boxes={box ? [office.box, box] : [office.box]} unified={unified} lastUsed="Office" />
@@ -161,6 +161,23 @@ describe('the destination in All Whombats', () => {
     showRooms();
     await waitFor(() => expect(composer('Studio')?.value).toBe('Studio question'));
     expect(office.sends).not.toHaveBeenCalled();
+  });
+
+  it('shows an initial pool failure before the chosen Whombat can load its rooms', async () => {
+    localStorage.setItem(NEW_CHAT_KEY, 'Studio');
+    const { studio, unified, update } = setup('/all?new=1');
+    const starting = { ...studio.box, burrow: null };
+    update(starting);
+    await waitFor(() => expect(newChatStatus()).toBe(w.connecting));
+    const failed = { ...listedWhombat(starting), error: 'Membership unavailable' };
+    const snapshots = [failed];
+    unified.snapshots = () => snapshots;
+    update(starting);
+    await waitFor(() => expect(newChatStatus()).toBe(w.unreachable(['Studio'])));
+    expect(find('[data-new-chat] textarea')).toBeNull();
+    expect(find('[data-who-answers]')).toBeTruthy();
+    update(studio.box);
+    await waitFor(() => expect(composer('Studio')).toBeTruthy());
   });
 
   it('names the chosen Whombat when its membership read fails and offers the other owner', async () => {

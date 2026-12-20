@@ -757,6 +757,8 @@ Opening another Whombat’s channel keeps All Whombats selected. The phone check
 permissions again before opening it. Back from the channel returns to the list.
 Replies and approvals name their destination. Only verified owner sessions supply private Chat,
 Inbox, Automations and Search. Members and channel admins keep access to their channels.
+If the browser cannot verify membership on the selected Whombat, New Chat names it and lets
+the person choose another Whombat they own. The original draft stays with its Whombat.
 Search limits both the query and the assistant to the chosen Whombat. If that source disappears,
 the person picks another.
 A Home filter searches local page links and, in a browser with an open session, room and floor names.

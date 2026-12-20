@@ -241,6 +241,9 @@ function preferredChatBox(
   if (!box || box.status === 'revoked' || box.status === 'unenrolled') return;
   if (box.status === 'connecting') return { box, unavailable: false };
   if (box.status === 'open') {
+    // On first connection the pool reads membership before it can name the burrow and mount BoxRooms.
+    if (box.burrow === null)
+      return { box, unavailable: snapshots.some((s) => s.device === box.device && s.error != null) };
     const source = rooms.sources.get(box.device);
     // Both the channel list and the viewer's key wait for a live membership. Until then owner is also false.
     if (source && !source.owner && (source.channels || source.key)) return;
