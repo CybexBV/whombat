@@ -4,6 +4,20 @@ import { whombatNames } from './whombatNames';
 const a = { device: 'box-a', peerId: '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH', name: 'Studio' };
 const b = { device: 'box-b', peerId: '12D3KooWB4YDRsnEyE1AfeV5fbDEVYP4zcRcTfwhdnxydWRvdMur', name: 'Studio' };
 
+it('puts a distinct group before even a long name and keeps the original for the mark', () => {
+  const name = 'Studio '.repeat(8).trim();
+  const names = whombatNames([
+    { ...a, name },
+    { ...b, name: name.toLowerCase() },
+  ]);
+  expect(names.get(a.device)).toMatchObject({
+    name,
+    label: `UWY56 · ${name}`,
+    fingerprint: 'UWY56 PIHYS 2H3IR 2B25F W276N',
+  });
+  expect(names.get(b.device)?.label).toBe(`M4E4H · ${name.toLowerCase()}`);
+});
+
 it('counts two ways of joining the same Whombat once', () => {
   const joined = { ...a, device: a.peerId };
   const names = whombatNames([a, joined]);

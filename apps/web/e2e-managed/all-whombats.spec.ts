@@ -101,10 +101,12 @@ test('an offline sender keeps its distinguishing label through retry and Back', 
   test.setTimeout(120_000);
   const { hq, spare, group } = await openGroupedChannels(page);
   const sender = group(hq.device);
-  await expect(sender).toHaveAttribute('aria-label', /Burrow HQ \(/);
+  await expect(sender).toHaveAttribute('aria-label', /^[A-Z2-7]{5} · Burrow HQ$/);
   const label = await sender.getAttribute('aria-label');
   if (!label) throw new Error('Missing sender name');
   const current = group(spare);
+  await expect(current).toHaveAttribute('aria-label', /^[A-Z2-7]{5} · Burrow HQ$/);
+  await expect(current).not.toHaveAttribute('aria-label', label);
   await current.locator('[data-channel="cnv_ch-general"]').click();
   await expect(page.locator(`[data-screen="channel"][data-box="${spare}"] textarea`)).toBeVisible();
   await current.locator('[aria-expanded]').click();
@@ -148,6 +150,15 @@ test('two favourite #general channels keep their Whombat, draft and place throug
   await expect(heading(spare)).toHaveAttribute('aria-expanded', 'false');
   await expect(favourite(hq.device)).toHaveAttribute('aria-pressed', 'true');
   await expect(group(spare).locator('[data-channel]')).toHaveCount(0);
+  for (const device of [hq.device, spare]) {
+    const name = await group(device).getAttribute('aria-label');
+    if (!name) throw new Error('Missing channel group label');
+    expect(name).toMatch(/^[A-Z2-7]{5} · Burrow HQ$/);
+    const shortcut = pinned.locator(`a[data-box="${device}"]`);
+    await expect(shortcut.locator('[data-whombat-tag]')).toContainText(name);
+    await expect(shortcut.locator('[data-whombat-icon="letter"]')).toHaveText('B');
+    await expect(heading(device).locator('[data-whombat-icon="letter"]')).toHaveText('B');
+  }
 
   // Renaming one Whombat keeps its folded group and shortcut attached to that same channel.
   await page.goto('/whombats');
@@ -155,6 +166,7 @@ test('two favourite #general channels keep their Whombat, draft and place throug
   await row.getByRole('button', { name: /^More for / }).click();
   await page.getByRole('button', { name: 'Rename' }).click();
   const nameField = page.getByRole('textbox', { name: /^Name for / });
+  await expect(nameField).toHaveValue('Burrow HQ');
   await nameField.fill('Operations');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(nameField).toHaveCount(0);

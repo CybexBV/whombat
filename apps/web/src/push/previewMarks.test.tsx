@@ -77,6 +77,52 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it('prefixes matching preview names but draws their real initial, including after opening Manage directly', async () => {
+  const { letters, postMessage } = setup();
+  const registry = createRegistry('direct');
+  const name = 'Research '.repeat(8).trim();
+  const a = { ...lab, name, peerId: '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH' };
+  const b = { ...work, name, peerId: '12D3KooWB4YDRsnEyE1AfeV5fbDEVYP4zcRcTfwhdnxydWRvdMur' };
+  registry.put(a);
+  registry.put(b);
+  await act(async () => {
+    render(
+      <HomeFlow
+        session={null}
+        registry={registry}
+        onAdd={vi.fn()}
+        onAccount={vi.fn()}
+        onPhone={vi.fn()}
+        onSignOut={vi.fn()}
+      />,
+    );
+  });
+  // Both the original registration and its Link alias still name the same Whombat.
+  const labels = {
+    [code]: `UWY56 · ${name}`,
+    [pushFromCode(endpoint, a.device)]: `UWY56 · ${name}`,
+    [pushFromCode(endpoint, b.device)]: `M4E4H · ${name}`,
+  };
+  expect(postMessage.mock.lastCall?.[0].names).toEqual(labels);
+  // Manage draws the list while loading the account and once more when it answers.
+  expect(letters.mock.calls.length).toBeGreaterThanOrEqual(2);
+  expect(new Set(letters.mock.calls.map(([letter]) => letter))).toEqual(new Set(['R']));
+  for (const label of new Set(Object.values(labels))) expect(screen.getByText(label)).toBeTruthy();
+  letters.mockClear();
+  await act(async () =>
+    syncPreviewMarks(
+      [
+        { ...snapshots[0], name, appliance: a },
+        { ...snapshots[1], name, appliance: b },
+      ],
+      registry,
+      [],
+    ),
+  );
+  expect(postMessage.mock.lastCall?.[0].names).toEqual(labels);
+  expect(letters.mock.calls.map(([letter]) => letter)).toEqual(['R', 'R']);
+});
+
 it('syncs edits and Forget from Manage on a hard reload without opening a Whombat', async () => {
   const { postMessage, icons } = setup();
   const user = userEvent.setup({ delay: null });

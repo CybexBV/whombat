@@ -1,12 +1,12 @@
 import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
 import type { ApplianceRegistry } from '@whombat/client/managed';
-import type { WhombatPoolSnapshot } from '@whombat/client/unified';
+import { type WhombatPoolSnapshot, whombatNames } from '@whombat/client/unified';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { homePushCodes, readHomePushes } from '../features/homeBoxApp/homePushPeek';
 import { homeBoxDisplayName } from '../features/homeBoxApp/lazyHub';
 import { WhombatMark } from '../features/unified/WhombatMark';
-import { whombatIdentities } from '../features/unified/whombatIdentity';
+import { distinguishWhombats, whombatIdentities } from '../features/unified/whombatIdentity';
 import { getWipeAllEpoch } from '../managed/browserCacheWipe';
 import {
   type PushBoxName,
@@ -134,7 +134,9 @@ export function syncPreviewMarks(
       if (stale()) return;
       if (!known.every(pinned)) return refresh();
       if (homes.length) worker.postMessage({ type: 'homes', homes: homePushCodes() });
-      syncPushWhombatNames(endpoint, [...drawn, ...homes], undefined, worker);
+      // Draw the real initial first. Only the preview text gets the distinguishing code.
+      const labelled = distinguishWhombats(drawn, whombatNames(known));
+      syncPushWhombatNames(endpoint, [...labelled, ...homes], undefined, worker);
     }
     function refresh() {
       void send().catch(() => {

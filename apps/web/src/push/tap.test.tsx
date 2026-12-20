@@ -6,7 +6,14 @@ import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readPushTap, resolvePushFromDevice } from '../managed/webPush';
 import { pushPath, useOpenTap } from './openTap';
-import { listenForPushTaps, type PendingTap, pushSender, signInNext, signingInForTap } from './tap';
+import {
+  listenForPushTaps,
+  type PendingTap,
+  pushSender,
+  signInNext,
+  signingInForTap,
+  usePendingTap,
+} from './tap';
 
 vi.mock('@whombat/client/managed', async (load) => ({
   ...(await load<typeof import('@whombat/client/managed')>()),
@@ -27,6 +34,29 @@ afterEach(() => {
 });
 
 describe('selecting the sender', () => {
+  it('keeps the short code on a retry for matching names on distinct enrolled pins, even with an address', () => {
+    const name = 'Workshop '.repeat(7).trim();
+    const a: KnownAppliance = {
+      name,
+      device: 'box-a',
+      orgId: 'org',
+      enrolled: true,
+      pinSource: 'claim',
+      kitPending: false,
+      peerId: '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH',
+      ownAddress: 'https://workshop.whombat.app/',
+    };
+    const b = { ...a, device: 'box-b', peerId: '12D3KooWB4YDRsnEyE1AfeV5fbDEVYP4zcRcTfwhdnxydWRvdMur' };
+    localStorage.setItem('whombat:push', JSON.stringify({ address: endpoint }));
+    history.replaceState(null, '', `${path}&from=${from}`);
+    const { result, rerender } = renderHook((other) => usePendingTap([a, other]), { initialProps: b });
+    expect(result.current).toMatchObject({ device: a.device, ref, senderLabel: `UWY56 · ${name}` });
+    rerender({ ...b, enrolled: false });
+    expect(result.current?.senderLabel).toBeUndefined();
+    rerender({ ...b, peerId: a.peerId });
+    expect(result.current?.senderLabel).toBeUndefined();
+  });
+
   it('prefers the real device identifier and rejects ambiguous or invalid senders', () => {
     const aliases = { b: 'box-a', c: 'box-a' };
     expect(resolvePushFromDevice(endpoint, from, ['b', 'box-a'], aliases)).toBe('box-a');

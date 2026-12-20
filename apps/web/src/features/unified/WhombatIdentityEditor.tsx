@@ -20,11 +20,13 @@ import { whombatIdentities } from './whombatIdentity';
 export function WhombatIdentityEditor({
   peerId,
   name,
+  displayName = name,
   accent,
   onClose,
 }: {
   peerId: string;
   name: string;
+  displayName?: string;
   accent: BurrowAccent;
   onClose: () => void;
 }) {
@@ -47,7 +49,7 @@ export function WhombatIdentityEditor({
       <div className={styles.preview}>
         <WhombatMark large name={name} accent={accent} choice={draft} />
         <div className={styles.details}>
-          <b className={styles.name}>{name}</b>
+          <b className={styles.name}>{displayName}</b>
           <span>{words.here}</span>
         </div>
       </div>

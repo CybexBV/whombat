@@ -246,26 +246,31 @@ describe('a Whombat Home box in the app that holds the person’s Whombats', () 
     window.history.replaceState(null, '', '/');
   });
 
-  it('tells two assistants with the same box name apart even without their own addresses', async () => {
+  it('puts a distinct code before matching box names even without their own addresses', async () => {
     const saved = [...mockSnapshots];
-    const peers = await Promise.all(saved.map(() => generateIdentity()));
+    const peers = [
+      '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH',
+      '12D3KooWB4YDRsnEyE1AfeV5fbDEVYP4zcRcTfwhdnxydWRvdMur',
+    ];
+    const name = 'Office '.repeat(8).trim();
     try {
       for (const [i, box] of saved.entries()) {
         const peer = peers[i];
         if (!peer) throw new Error('Missing fixture peer');
         mockSnapshots[i] = {
           ...box,
-          name: 'Office',
+          name,
           host: null,
-          appliance: { ...makeAppliance(box.device, 'Office'), peerId: peer.peerId, ownAddress: null },
+          appliance: { ...makeAppliance(box.device, name), peerId: peer, ownAddress: null },
         };
       }
       window.history.replaceState(null, '', `/homebox/${HOME_BOX}/assistant`);
       renderUnified('test-home-identical-names');
       expect(await screen.findByTestId('home-frame')).toBeTruthy();
       expect(captured.homeFrame?.unified?.snapshots().map((s) => s.name)).toEqual(
-        peers.map((peer) => `Office (${fingerprintOf(peer.peerId)})`),
+        peers.map((peer) => `${fingerprintOf(peer).slice(0, 5)} · ${name}`),
       );
+      expect(mockSnapshots.map((s) => s.name)).toEqual([name, name]);
     } finally {
       mockSnapshots.splice(0, mockSnapshots.length, ...saved);
     }

@@ -31,7 +31,7 @@ import { useWebI18n } from '../../i18n/provider';
 import { AllWhombatsContext } from './allContext';
 import styles from './unified.module.css';
 import { accentClassName } from './WhombatPill';
-import { whombatIdentities } from './whombatIdentity';
+import { WhombatNames, whombatIdentities } from './whombatIdentity';
 
 /** The assistant named in a row or a conversation, independent of the Whombat's icon. */
 export interface MarkAgent {
@@ -109,7 +109,9 @@ export function WhombatMark(props: MarkProps) {
 
 function SavedMark(props: MarkProps) {
   const choice = useWhombatIdentity(props.device, props.peerId);
-  return <Tile {...props} choice={choice} />;
+  const display = useContext(WhombatNames).get(props.device ?? '');
+  const name = display?.label === props.name ? display.name : props.name;
+  return <Tile {...props} name={name} choice={choice} />;
 }
 
 function Tile({ name, accent, choice, online, health, small, large, inline, all, home }: MarkProps) {
@@ -164,8 +166,14 @@ export function WhombatTag({
   className,
 }: Pick<MarkProps, 'name' | 'device' | 'peerId' | 'accent' | 'agent'> & { className?: string }) {
   const { tag: uiLocale } = useWebI18n();
+  const display = useContext(WhombatNames).get(device ?? '');
+  const fingerprint = display?.label === name ? display.fingerprint : undefined;
   return (
-    <span className={cx(styles.tag, className)} data-whombat-tag="">
+    <span
+      className={cx(styles.tag, className)}
+      data-whombat-tag=""
+      title={fingerprint && `${name} (${fingerprint})`}
+    >
       <WhombatMark name={name} device={device} peerId={peerId} accent={accent} inline />
       <span className={styles.tagName}>
         {agent ? unifiedWords(uiLocale).switcher.agentOn(agent.name, name) : name}

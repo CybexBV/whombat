@@ -100,7 +100,7 @@ import { type AllBox, isAllPath } from './allContext';
 import { buildBundlePushConfig, trimDemotedBundles } from './bundleMemory';
 import styles from './unified.module.css';
 import type { UnifiedSwitch } from './unifiedSwitch';
-import { distinguishWhombats } from './whombatIdentity';
+import { distinguishWhombats, useWhombatNames, WhombatNames } from './whombatIdentity';
 
 const LazyHomeOnlyApp = lazy(() =>
   import('../homeBoxApp/HomeOnlyApp').then((m) => ({ default: m.HomeOnlyApp })),
@@ -740,21 +740,21 @@ export function UnifiedApp({
     () => EMPTY_SNAPSHOTS,
   );
 
-  const displaySnapshots = useMemo(() => distinguishWhombats(snapshots), [snapshots]);
+  const names = useWhombatNames(
+    snapshots.map(({ device, name, appliance }) => ({ device, name, peerId: appliance?.peerId })),
+  );
+  const displaySnapshots = useMemo(() => distinguishWhombats(snapshots, names), [snapshots, names]);
 
   // Share local `{ [fromCode]: name }` with the service worker and sequentially propagate Control's active push
   // handle to every connected background Whombat (avoiding localStorage races and retrying refused boxes forever).
   // Keyed on what the service worker is told and which Whombats are open, so unread counts and other ticks neither
   // add listeners again nor message the service worker.
   const pushKey = useMemo(
-    () =>
-      JSON.stringify(
-        displaySnapshots.map((b) => [b.device, b.appliance?.peerId, b.name, b.accent, b.status]),
-      ),
-    [displaySnapshots],
+    () => JSON.stringify(snapshots.map((b) => [b.device, b.appliance?.peerId, b.name, b.accent, b.status])),
+    [snapshots],
   );
-  const pushSnapshotsRef = useRef(displaySnapshots);
-  pushSnapshotsRef.current = displaySnapshots;
+  const pushSnapshotsRef = useRef(snapshots);
+  pushSnapshotsRef.current = snapshots;
   // The person's homes, so their pushes are named too (the hub is made further down, once).
   const homeBoxesRef = useRef<HomeBoxHub | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `pushKey` stands for the snapshots' parts read here.
@@ -1364,7 +1364,7 @@ export function UnifiedApp({
 
   if (unknownSender) return <UnknownSender onBack={onSwitchToList} />;
 
-  return (
+  const shell = (
     <div className={styles.shell}>
       <div className={styles.main}>
         {selection.kind === 'home' ? (
@@ -1430,4 +1430,5 @@ export function UnifiedApp({
       </div>
     </div>
   );
+  return <WhombatNames.Provider value={names}>{shell}</WhombatNames.Provider>;
 }
