@@ -96,3 +96,63 @@ describe('the fake private Chat for questions from Whombat Home', () => {
     expect(createFakeHomeAsk().controls.threads()).toEqual([]);
   });
 });
+
+describe('the fake connector replies', () => {
+  const request = {
+    intent: 'start',
+    family: 'Philips Hue',
+    evidence: 'family',
+    requires: ['bridge'],
+    matches: 2,
+    allowed: true,
+  };
+  const askAbout = (connector: unknown) =>
+    question({ homeQuestion: { topic: 'device', chat: CHAT, assistant: dusty.id, connector } });
+
+  it('advertises connector support and keeps the reviewed facts and matching proposal on separate messages', async () => {
+    const ask = createFakeHomeAsk();
+    ask.controls.on();
+    const handle = ask.wrap('dev_1', world);
+    expect((await handle('chats.list', { params }, context)).body).toMatchObject({
+      chats: [{ homeConnectors: true }],
+    });
+    const answer = await handle('chats.start', askAbout(request), context);
+    expect(answer.status).toBe(201);
+    const [sent] = ask.controls.threads();
+    expect(sent).toMatchObject({ request, connector: { intent: 'start' } });
+    const view = await handle('messages.thread', { params: { messageId: sent?.root } }, context);
+    expect(view.body).toMatchObject({
+      root: { card: { homeQuestion: 'device', homeConnectorRequest: request } },
+      replies: [{ card: { text: 'Whombat Home', tone: 'neutral', homeConnector: { intent: 'start' } } }],
+    });
+    await handle('chats.start', askAbout({ ...request, evidence: 'unverified' }), context);
+    expect(ask.controls.threads().at(-1)?.connector).toBeNull();
+    expect((await handle('chats.start', askAbout({ ...request, address: 'private' }), context)).status).toBe(
+      400,
+    );
+  });
+
+  it('answers an ordinary message only in the default private Chat, with no Home grant or numbered choices', async () => {
+    const ask = createFakeHomeAsk();
+    ask.controls.on();
+    const handle = ask.wrap('dev_1', world);
+    const send = (conversationId: string) =>
+      handle(
+        'messages.send',
+        {
+          params: { ...params, conversationId },
+          body: { text: 'Help me connect Hue downstairs.', clientId: 'send-1' },
+        },
+        context,
+      );
+    ask.controls.suggestConnector({ intent: 'place', suggestions: [{ device: 1, room: 1 }] });
+    expect((await send(CHAT)).body).toEqual({ op: 'messages.send' });
+    expect(() => ask.controls.suggestConnector({ intent: 'start', query: 'PIN 1234' })).toThrow();
+    const connector = { intent: 'start', query: 'Hue' } as const;
+    ask.controls.suggestConnector(connector);
+    expect((await send('cnv_shared')).body).toEqual({ op: 'messages.send' });
+    expect((await send(CHAT)).body).toMatchObject({ message: { card: null, clientId: 'send-1' } });
+    expect(ask.controls.threads()).toMatchObject([{ topic: null, request: null, connector }]);
+    expect((await send(CHAT)).body).toEqual({ op: 'messages.send' });
+  });
+});

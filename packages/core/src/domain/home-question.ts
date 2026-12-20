@@ -1,14 +1,21 @@
 import { z } from 'zod';
 import { ConversationId, PrincipalId } from '../ids.js';
+import { HomeConnectorRequest } from './home-connector.js';
+
+export * from './home-connector.js';
 
 /** The app chooses an existing private Chat. No Home identifiers or permission travel with the question. */
 export const HomeTopic = z.enum(['energy', 'device', 'control', 'rule']);
 export type HomeTopic = z.infer<typeof HomeTopic>;
-export const HomeQuestion = z.strictObject({
-  topic: HomeTopic,
-  chat: ConversationId,
-  assistant: PrincipalId,
-});
+export const HomeQuestion = z
+  .strictObject({
+    topic: HomeTopic,
+    chat: ConversationId,
+    assistant: PrincipalId,
+    /** A device question with a reviewed connector preview. Older apps still recognise the topic. */
+    connector: HomeConnectorRequest.optional(),
+  })
+  .refine((q) => !q.connector || q.topic === 'device');
 
 const days = z
   .array(z.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']))

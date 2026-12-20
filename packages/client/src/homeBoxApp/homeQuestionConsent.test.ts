@@ -4,7 +4,13 @@
  * Off, another Whombat, rights narrowed, a newer revision or no answer from the Home box stops it, and nothing is
  * shared or changed; nothing chosen or Skip for now lets the person pick one of their own Whombats.
  */
-import { DEFAULT_PREFERENCES, type HomeTopic, Message, type ThreadView } from '@whombat/core';
+import {
+  DEFAULT_PREFERENCES,
+  type HomeConnectorRequest,
+  type HomeTopic,
+  Message,
+  type ThreadView,
+} from '@whombat/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { ApplianceSession } from '../session/types';
@@ -13,15 +19,22 @@ import { createFakeHomeApp } from './fake';
 import { OFFICE, STUDIO } from './fakeAgentWhombats';
 import {
   askFromHome,
+  type ConnectorQuestionFacts,
+  connectorQuestionSnapshot,
+  HOME_REVIEW_MS,
   HomeConsentRefused,
   type HomeShare,
   homeAskOffered,
+  homeConnectorHomes,
+  homeConnectorOffer,
   homeDestinations,
   homeOffer,
+  reviewHomeConnector,
   reviewHomeOffer,
 } from './homeQuestion';
 import { HOME_ROUTINE_WHOLE_HOME, homeRoutineSnapshot } from './homeRoutine';
-import { type HomeSnapshot, homeIdentity, homeSnapshot } from './homeSnapshot';
+import { type HomeSnapshot, homeIdentity, homeQuestionText, homeSnapshot } from './homeSnapshot';
+import { homeWebPath } from './homeWebHandoff';
 
 const at = '2026-12-19T10:00:00.000Z';
 const owner = 'prn_mara';
@@ -43,7 +56,8 @@ function whombat(device: string, peer: string) {
     endpointId: 'ep_browser',
     authzGeneration: 1,
   };
-  const message = (topic: HomeTopic, text: string) =>
+  const capabilities = { homeConnectors: true as true | undefined, homeAssistantId: dusty };
+  const message = (topic: HomeTopic, text: string, connector?: HomeConnectorRequest) =>
     Message.parse({
       id,
       text,
@@ -59,7 +73,13 @@ function whombat(device: string, peer: string) {
       lastReplyAt: null,
       threadParticipantIds: [],
       clientId: null,
-      card: { kind: 'pill', text: 'Whombat Home', tone: 'neutral', homeQuestion: topic },
+      card: {
+        kind: 'pill',
+        text: 'Whombat Home',
+        tone: 'neutral',
+        homeQuestion: topic,
+        ...(connector && { homeConnectorRequest: connector }),
+      },
     });
   const thread: ThreadView = {
     root: message('control', ''),
@@ -71,7 +91,10 @@ function whombat(device: string, peer: string) {
   };
   const started: string[] = [];
   const call = vi.fn(
-    async (ep: { id: string }, input: { body: { homeQuestion: { topic: HomeTopic }; text: string } }) => {
+    async (
+      ep: { id: string },
+      input: { body: { homeQuestion: { topic: HomeTopic; connector?: HomeConnectorRequest }; text: string } },
+    ) => {
       switch (ep.id) {
         case 'me.get':
           return {
@@ -99,7 +122,7 @@ function whombat(device: string, peer: string) {
                   id: room,
                   title: 'Dusty',
                   default: true,
-                  homeAssistantId: dusty,
+                  ...capabilities,
                   room: 'chat',
                   unread: 0,
                   lastAt: null,
@@ -109,7 +132,11 @@ function whombat(device: string, peer: string) {
           };
         case 'chats.start':
           started.push(input.body.text);
-          thread.root = message(input.body.homeQuestion.topic, input.body.text);
+          thread.root = message(
+            input.body.homeQuestion.topic,
+            input.body.text,
+            input.body.homeQuestion.connector,
+          );
           return {
             status: 201,
             body: {
@@ -137,7 +164,14 @@ function whombat(device: string, peer: string) {
     },
   );
   const session = { state: () => ({ status: 'open', info: auth }), call } as unknown as ApplianceSession;
-  return { session, thread, started, source: { session, owner: true, name: device, device } };
+  return {
+    session,
+    thread,
+    started,
+    capabilities,
+    call,
+    source: { session, owner: true, name: device, device },
+  };
 }
 
 const pin = (device: string, appliance: string) => ({
@@ -360,5 +394,264 @@ describe('Ask from Home under the person’s assistant choice', () => {
     expect(await again.confirm()).toBe('refused');
     expect(h.writes()).toHaveLength(1);
     expect(await refusal(ask())).toBe('right');
+  });
+});
+
+async function connectorHome() {
+  const h = await home();
+  await h.choose(chosen(SUGGEST));
+  const { thread, session } = h.office;
+  const facts: ConnectorQuestionFacts = {
+    familyId: 'local-hue',
+    family: 'Philips Hue',
+    evidence: 'family',
+    requires: ['bridge', 'button'],
+    allowed: true,
+    equipment: [
+      { id: 'target-up', name: 'Upstairs' },
+      { id: 'target-down', name: 'Downstairs' },
+    ],
+    devices: [{ id: 'local-light', name: 'Ceiling' }],
+    rooms: [{ id: 'local-room', name: 'Hall' }],
+    revision: 'local-step',
+  };
+  const read = vi.fn(async () => facts);
+  const preview = (intent: HomeConnectorRequest['intent'], locale = 'en') =>
+    connectorQuestionSnapshot(h.api, { kind: 'connector', intent, read }, locale);
+  const share = (snapshot: HomeSnapshot, locale = 'en', extra = false) => ({
+    ...h.share('device', snapshot, 'dev_office', extra),
+    locale,
+    question: locale === 'nl' ? 'Help me met Hue.' : 'Help me connect Hue.',
+  });
+  const reply = (proposal: unknown) => {
+    thread.replies = [
+      Message.parse({
+        ...thread.root,
+        id: 'msg_reply',
+        authorId: dusty,
+        threadRootId: thread.root.id,
+        createdAt: new Date().toISOString(),
+        text: 'Open in Home',
+        card: { kind: 'pill', text: 'Whombat Home', tone: 'neutral', homeConnector: proposal },
+      }),
+    ];
+    return homeConnectorOffer(session, thread);
+  };
+  const input = {
+    session,
+    box: h.app.connection.box,
+    connection: h.app.connection,
+    device: 'dev_office',
+    local: memoryHomeAgentLinkStore(),
+    active,
+  };
+  const go = async (intent: 'start' | 'resume' | 'place') => {
+    await askFromHome(share(await preview(intent)), active);
+    const offer = reply(
+      intent === 'place'
+        ? { intent, suggestions: [{ device: 1, name: 'Plafondlamp', room: 1 }] }
+        : { intent },
+    );
+    if (!offer) throw new Error('no connector offer');
+    return offer;
+  };
+  return { ...h, facts, read, preview, share, reply, go, input, thread, session };
+}
+
+describe('connector questions in private Chat', () => {
+  it('sends only reviewed facts, in the chosen language, never equipment ids, addresses or the setup step', async () => {
+    const h = await connectorHome();
+    const nl = await h.preview('start', 'nl');
+    expect(nl.info).toContain('koppelknop');
+    expect(nl.info).toContain('bridge');
+    expect((await h.preview('compatibility')).info).toContain('pairing button');
+    for (const text of [
+      '123 456',
+      'Hue 0123',
+      'Hue ١٢–٣٤',
+      'My pincode',
+      'House.knxproj',
+      'bridge.local',
+      'wachtwoord',
+    ]) {
+      expect(homeQuestionText('device', text, nl, false)).toBeNull();
+    }
+    await askFromHome(h.share(nl, 'nl'), active);
+    const payload = h.office.call.mock.calls.find(([ep]) => ep.id === 'chats.start')?.[1].body;
+    expect(payload?.text).toBe(homeQuestionText('device', 'Help me met Hue.', nl, false));
+    expect(payload?.homeQuestion.connector).toMatchObject({
+      intent: 'start',
+      family: 'Philips Hue',
+      matches: 2,
+    });
+    expect(JSON.stringify(payload)).not.toMatch(/local-|target-|Downstairs|Hall|Ceiling/);
+    const path = homeWebPath(h.input.box, {
+      kind: 'connector',
+      intent: 'start',
+      read: h.read,
+      question: 'Private',
+    });
+    expect(path).toBe(`/homebox/${h.input.box}/connectors`);
+  });
+
+  it('requires a bridge choice before a single hand-off. A second card or stale mapping cannot use it', async () => {
+    const h = await connectorHome();
+    const offer = await h.go('start');
+    expect(homeConnectorHomes(offer, [{ box: h.input.box }, { box: 'other' }]).choices).toEqual([
+      { box: h.input.box },
+    ]);
+    expect(homeConnectorOffer(h.studio.session, h.thread)).toBeNull();
+    await expect(reviewHomeConnector(offer, { ...h.input, box: 'other' })).rejects.toThrow();
+    const review = await reviewHomeConnector(offer, h.input);
+    const duplicate = await reviewHomeConnector(offer, h.input);
+    const accept = vi.fn();
+    expect(review.equipment).toHaveLength(2);
+    expect(review.family).toBe('Philips Hue');
+    await expect(duplicate.confirm(null, active, accept)).rejects.toThrow();
+    expect(accept).not.toHaveBeenCalled();
+    await review.confirm('target-down', active, accept);
+    expect(accept).toHaveBeenCalledWith(
+      expect.objectContaining({
+        familyId: 'local-hue',
+        revision: 'local-step',
+        equipment: { id: 'target-down', name: 'Downstairs' },
+      }),
+    );
+    await expect(review.confirm('target-down', active, accept)).rejects.toThrow();
+    expect(homeConnectorOffer(h.session, h.thread)).toBeNull();
+    expect(accept).toHaveBeenCalledTimes(1);
+    expect(h.calls.mock.calls.every(([name]) => name === 'me' || name === 'assistant.choice')).toBe(true);
+  });
+
+  it('shares names only by choice and maps positions back to reviewed devices and rooms locally', async () => {
+    const h = await connectorHome();
+    expect((await h.preview('place')).connector?.request.allowed).toBe(false);
+    h.facts.equipment = [{ id: 'target-down', name: 'Downstairs' }];
+    const preview = await h.preview('place');
+    expect(preview.info).not.toMatch(/Hall|Ceiling/);
+    expect(preview.extra).toContain('1. Hall');
+    expect(preview.extra).toContain('1. Ceiling');
+    h.facts.rooms = [{ id: 'local-room', name: '10.100.0.4' }];
+    const privateRoom = await h.preview('place');
+    expect(privateRoom.extra).toBe(privateRoom.info);
+    h.facts.rooms = [{ id: 'local-room', name: 'Hall' }];
+    const offer = await h.go('place');
+    const review = await reviewHomeConnector(offer, h.input);
+    expect(review.placements).toEqual([
+      {
+        device: { id: 'local-light', name: 'Ceiling' },
+        name: 'Plafondlamp',
+        room: { id: 'local-room', name: 'Hall' },
+      },
+    ]);
+    // Even identical text in the second room would place the light elsewhere.
+    h.facts.rooms = [{ id: 'new-room', name: 'Hall' }];
+    const accept = vi.fn();
+    await expect(review.confirm('target-down', active, accept)).rejects.toThrow();
+    expect(accept).not.toHaveBeenCalled();
+  });
+
+  it('keeps an unverified model advice-only, refuses a changed preview and checks rights before sharing', async () => {
+    const h = await connectorHome();
+    const preview = await h.preview('start');
+    h.facts.revision = 'new-step';
+    await expect(askFromHome(h.share(preview), active)).rejects.toThrow();
+    await h.choose(chosen(READ));
+    expect(await refusal(askFromHome(h.share(await h.preview('resume')), active))).toBe('right');
+    expect(h.office.started).toEqual([]);
+    await askFromHome(h.share(await h.preview('find')), active);
+    expect(h.reply({ intent: 'start' })).toBeNull();
+    await h.choose(chosen(SUGGEST));
+    h.facts.evidence = 'unverified';
+    const model = await h.preview('start');
+    expect(model.connector?.request.allowed).toBe(false);
+    await askFromHome(h.share(model), active);
+    expect(h.reply({ intent: 'start' })).toBeNull();
+  });
+
+  it('does not send a connector preview to an older Whombat', async () => {
+    const h = await connectorHome();
+    h.office.capabilities.homeConnectors = undefined;
+    const dest = (await homeDestinations([h.office.source]))[0];
+    if (!dest) throw new Error('no legacy destination');
+    await expect(
+      askFromHome({ ...h.share(await h.preview('start')), destination: dest }, active),
+    ).rejects.toThrow();
+    expect(h.office.started).toEqual([]);
+  });
+
+  it('can explain a setup without a current step but cannot offer to resume it', async () => {
+    const h = await connectorHome();
+    delete h.facts.revision;
+    const snapshot = await h.preview('resume');
+    expect(snapshot.connector?.request.allowed).toBe(false);
+    await askFromHome(h.share(snapshot), active);
+    expect(h.reply({ intent: 'resume' })).toBeNull();
+  });
+
+  it('rechecks the actor, assistant, revision, exact reply and current step at the moment of confirmation', async () => {
+    for (const change of [
+      'off',
+      'right',
+      'revision',
+      'assistant',
+      'person',
+      'reply',
+      'step',
+      'expired',
+    ] as const) {
+      const h = await connectorHome();
+      const offer = await h.go('resume');
+      const review = await reviewHomeConnector(offer, h.input);
+      const accept = vi.fn();
+      if (change === 'off') await h.choose({ kind: 'off' });
+      if (change === 'right') await h.choose(chosen(READ));
+      if (change === 'revision') await h.choose(chosen(SUGGEST));
+      if (change === 'assistant') h.office.capabilities.homeAssistantId = 'prn_another';
+      if (change === 'person')
+        h.calls.mockImplementation((async (name: string, input: unknown) =>
+          name === 'me'
+            ? { ...((await h.real(name, input)) as object), person: 'per_another' }
+            : h.real(name, input)) as never);
+      if (change === 'reply')
+        h.thread.replies = [
+          { ...h.thread.root, id: 'msg_later', threadRootId: h.thread.root.id, card: null },
+        ];
+      if (change === 'step') h.facts.revision = 'new-step';
+      if (change === 'expired') vi.spyOn(Date, 'now').mockReturnValue(offer.until + HOME_REVIEW_MS);
+      await expect(review.confirm('target-down', active, accept), change).rejects.toThrow();
+      expect(accept, change).not.toHaveBeenCalled();
+    }
+  });
+
+  it('starts from an ordinary Chat as a search only, asks which home, and never reads equipment or shares anything', async () => {
+    const h = await connectorHome();
+    h.thread.root = { ...h.thread.root, card: null, text: 'Help me connect Hue downstairs.' };
+    const offer = h.reply({ intent: 'start', query: 'Hue' });
+    if (!offer) throw new Error('no chat intent');
+    expect(homeConnectorHomes(offer, [{ box: h.input.box }, { box: 'other' }]).selected).toBeNull();
+    expect(h.calls).not.toHaveBeenCalled();
+    const review = await reviewHomeConnector(offer, h.input);
+    expect(review).toMatchObject({ query: 'Hue', familyId: null, equipment: [], placements: [] });
+    const accept = vi.fn();
+    await review.confirm(null, active, accept);
+    expect(accept).toHaveBeenCalledOnce();
+    expect(h.read).not.toHaveBeenCalled();
+    expect(h.office.started).toEqual([]);
+    expect(h.calls.mock.calls.every(([name]) => name === 'me' || name === 'assistant.choice')).toBe(true);
+    expect(h.reply({ intent: 'place', suggestions: [{ device: 1, room: 1 }] })).toBeNull();
+  });
+
+  it('never sends a Chat search to the wrong assistant, a stale thread or a home that opted out', async () => {
+    const h = await connectorHome();
+    h.thread.root = { ...h.thread.root, card: null };
+    const offer = h.reply({ intent: 'compatibility', query: 'Hue' });
+    if (!offer) throw new Error('no chat intent');
+    await h.choose(chosen(ALL, pin('dev_studio', STUDIO)));
+    expect(await refusal(reviewHomeConnector(offer, h.input))).toBe('other');
+    await h.choose({ kind: 'off' });
+    expect(await refusal(reviewHomeConnector(offer, h.input))).toBe('off');
+    h.thread.root.editedAt = new Date().toISOString();
+    expect(homeConnectorOffer(h.session, h.thread)).toBeNull();
   });
 });

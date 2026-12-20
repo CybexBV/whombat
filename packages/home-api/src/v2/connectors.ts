@@ -105,7 +105,17 @@ export const ConnectorRow = z.object({
 });
 export type ConnectorRow = z.infer<typeof ConnectorRow>;
 
+export const HOME_CONNECTOR_SETUP_MINOR = 47;
+
 export const ConnectorsList = z.object({
+  /** Only offer these calls when the current box advertises them. Earlier 2.47 boxes omit setup. */
+  setup: z
+    .object({
+      knx: z.literal(true).optional(),
+      directory: z.literal(true).optional(),
+      hue: z.literal(true).optional(),
+    })
+    .optional(),
   connectors: z.array(ConnectorRow).max(CONNECTORS_MAX),
   /** Code connectors running, and how many this box may run (HOM-228). */
   code: z.object({ used: Count, max: z.number().int().min(0).max(CODE_CONNECTORS_MAX) }),
@@ -164,7 +174,7 @@ export const ConnectorSetup = z.discriminatedUnion('state', [
     state: z.literal('done'),
     setup: ConnectorSetupId,
     connector: ConnectorRef,
-    /** Added reading only: each action starts Off. */
+    /** On first installation each action starts at Ask me. */
     added: z.array(DeviceRow).max(32),
   }),
   z.object({
@@ -240,7 +250,7 @@ export const BuildResult = z.object({
     .max(64),
   /** What it saw and left out, because Home has no word for it yet. */
   leftOut: z.array(Name).max(32),
-  /** From 2.21 a repair marks actions with wider capabilities. Like new actions they start Off. */
+  /** From 2.21 a repair holds added or widened actions at Off until the owner reviews them. */
   actions: z
     .array(z.object({ action: ConnectorActionKey, label: Name, widened: z.boolean().optional() }))
     .max(16),

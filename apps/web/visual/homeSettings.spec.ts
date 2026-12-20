@@ -6,7 +6,7 @@ test('Home settings on the web put household controls before phone preferences',
   await page.addInitScript(() => localStorage.setItem('whombat:fixture-homeboxes', 'owner'));
   for (const theme of ['light', 'dark'] as const) {
     await openApp(page, { path, theme, width: 1440 });
-    await expect(page.locator('[data-setting]')).toHaveCount(14, { timeout: 20_000 });
+    await expect(page.locator('[data-setting]')).toHaveCount(15, { timeout: 20_000 });
     await settle(page);
     await page.screenshot({ path: info.outputPath(`settings-${theme}.png`) });
     await page.locator('[data-setting="android"]').click();

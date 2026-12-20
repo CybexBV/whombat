@@ -67,7 +67,7 @@ import type { HomeCallName, HomeCallOutput } from './calls.js';
 import { HOME_CAMERA_LIVE_MINOR, withoutCameraLive } from './camera-live.js';
 import { HOME_CAMERAS_MINOR } from './cameras.js';
 import { HOME_CONNECTOR_REPAIR_MINOR } from './connector-repair.js';
-import { type Build, HOME_CONNECTORS_MINOR } from './connectors.js';
+import { type Build, HOME_CONNECTOR_SETUP_MINOR, HOME_CONNECTORS_MINOR } from './connectors.js';
 import { DASHBOARD_PAGE_LIGHTS_MAX_2_15, HOME_DASHBOARD_LIGHTS_MINOR } from './dashboard-lights.js';
 import { HOME_DASHBOARD_PAGES_MINOR } from './dashboard-pages.js';
 import {
@@ -1079,6 +1079,10 @@ export function answerForMinor<N extends HomeCallName>(
     return targetsPageForMinor(given as HomeCallOutput<'targets'>, minor) as HomeCallOutput<N>;
   if (call === 'targets.choose')
     return targetChoiceForMinor(given as HomeCallOutput<'targets.choose'>, minor) as HomeCallOutput<N>;
+  if (call === 'connectors' && minor < HOME_CONNECTOR_SETUP_MINOR) {
+    const { setup: _setup, ...list } = given as HomeCallOutput<'connectors'>;
+    return list as HomeCallOutput<N>;
+  }
   if (call === 'notify.devices' && minor < HOME_NOTIFY_PREVIEWS_MINOR) {
     const list = given as HomeCallOutput<'notify.devices'>;
     return {

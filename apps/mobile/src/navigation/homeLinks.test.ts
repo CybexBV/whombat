@@ -83,12 +83,18 @@ describe('a Whombat Home’s link', () => {
       path: `/homebox/${BOX}/wall`,
       url: `https://app.whombat.com/homebox/${BOX}/wall`,
     });
+    for (const part of ['discover', 'connectors'])
+      expect(homeLinkOf(`whombat://homebox/${BOX}/${part}?key=secret`, [])?.home).toEqual({
+        to: 'box',
+        box: BOX,
+        page: { at: 'settings', section: 'connectors' },
+      });
     // The app's own address opens the hosted page on the app's first origin; without one there is nowhere to open it.
-    expect(homeLinkOf(`whombat://homebox/${BOX}/discover`, UI)?.home).toMatchObject({
+    expect(homeLinkOf(`whombat://homebox/${BOX}/wall`, UI)?.home).toMatchObject({
       to: 'web',
-      url: `https://app.whombat.com/homebox/${BOX}/discover`,
+      url: `https://app.whombat.com/homebox/${BOX}/wall`,
     });
-    expect(homeLinkOf(`whombat://homebox/${BOX}/discover`, [])).toBeNull();
+    expect(homeLinkOf(`whombat://homebox/${BOX}/wall`, [])).toBeNull();
   });
 
   it('names Home’s own pages on the hosted app by their words, never as a home', () => {

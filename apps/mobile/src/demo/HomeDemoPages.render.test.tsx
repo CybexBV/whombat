@@ -71,6 +71,7 @@ vi.mock('@react-navigation/native', async () => {
     DefaultTheme: { dark: false, colors: {} },
     createNavigationContainerRef: () => ({ isReady: () => true, canGoBack: () => false }),
     useIsFocused: () => true,
+    usePreventRemove: (active: boolean) => expect(active).toBe(false),
     useFocusEffect: () => {},
     useNavigation: () => nav.current,
   };
@@ -116,6 +117,7 @@ vi.mock('../ui/place', async () => {
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 // Native modules that don't load in Node, each standing in as the phone has it with no keyboard up: the shade and the
 // icon's count (the demo's pages reach neither), the keyboard, the toasts above it and the room under the page.
+vi.mock('expo-document-picker', () => ({ getDocumentAsync: vi.fn() }));
 vi.mock('expo-notifications', () => ({ setBadgeCountAsync: async () => true }));
 vi.mock('../ui/keyboard', () => ({
   KeyboardAvoidingView: ({ children }: { children?: ReactNode }) => children,
@@ -336,6 +338,7 @@ describe('Whombat Home’s demo build, its real pages without a Whombat', () => 
 
       const pages: [string, Record<string, unknown>][] = [
         ['HomeBoxSettings', { box }],
+        ['HomeBoxSettings', { box, section: 'connectors' }],
         ['HomeBoxPeople', { box }],
         ['HomeRule', { rule: 'hr_everyoneleavesaa', homeBox: box }],
         ['HomeRuleEdit', { rule: 'hr_everyoneleavesaa', homeBox: box }],
@@ -354,6 +357,11 @@ describe('Whombat Home’s demo build, its real pages without a Whombat', () => 
         expect(top()?.name).toBe(name);
         await drawn.settle();
         expect(drawn.texts().length).toBeGreaterThan(0);
+        if (params.section === 'connectors') {
+          await drawn.until(() => drawn.texts().includes('Philips Hue'));
+          expect(drawn.texts()).toContain('KNX');
+          expect((await import('expo-document-picker')).getDocumentAsync).not.toHaveBeenCalled();
+        }
         await drawn.back();
       }
     } finally {

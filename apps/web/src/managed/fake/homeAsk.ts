@@ -7,20 +7,31 @@
  * owner's own Chat, `chats.start` with a `homeQuestion` checks it is that Chat and that assistant and marks the thread's
  * first message, and a made-up assistant answers in the thread at once: in words, or for a value or a rule with the
  * suggestion a journey set (`propose`), or for an automation question with the routine of several steps a journey set
- * (`suggestRoutine`). Both are data and never a command, and both are checked against the cards' own contract. These
+ * (`suggestRoutine`). A connector answer can also start in ordinary private Chat (`suggestConnector`). These
  * threads are kept in `localStorage` like the box's own database, so a reload finds them again; nothing of a review is
  * kept, which is the app's alone.
  */
 
 import type { FakeHandler } from '@whombat/client/fake';
-import { HomeProposal, HomeRoutine, type HomeTopic, type Message } from '@whombat/core';
+import { homeQuestionWords } from '@whombat/client/home-box-app';
+import {
+  HomeConnectorProposal,
+  type HomeConnectorRequest,
+  HomeProposal,
+  HomeQuestion,
+  HomeRoutine,
+  type HomeTopic,
+  homeConnectorFits,
+  type Message,
+} from '@whombat/core';
 import { dusty, mara } from '@whombat/fixtures';
+import { currentLocale } from '../../i18n/provider';
 
 const STORAGE = 'whombat:fake-world:home-ask';
 
 interface Thread {
   device: string;
-  topic: HomeTopic;
+  topic: HomeTopic | null;
   root: Message;
   replies: Message[];
 }
@@ -31,18 +42,22 @@ interface Kept {
   proposal: HomeProposal | null;
   /** The routine it suggests for the next automation question, before `proposal`; absent in an older record. */
   routine?: HomeRoutine | null;
+  /** One scripted reply, including a search from ordinary Chat. A Home question otherwise gets its own step. */
+  connector?: HomeConnectorProposal | null;
   threads: Thread[];
 }
 
 /** One question as a journey reads it back: which Whombat, what it was about, its exact words, and the answer's. */
 export interface FakeHomeAskThread {
   device: string;
-  topic: HomeTopic;
+  topic: HomeTopic | null;
   root: string;
   text: string;
   answer: string | null;
   proposal: HomeProposal | null;
   routine: HomeRoutine | null;
+  request: HomeConnectorRequest | null;
+  connector: HomeConnectorProposal | null;
 }
 
 export interface FakeHomeAskControls {
@@ -55,6 +70,8 @@ export interface FakeHomeAskControls {
    * place (`c1`…), before any `propose` (null: none).
    */
   suggestRoutine(routine: HomeRoutine | null): void;
+  /** The next connector suggestion. A query is for ordinary private Chat, numbered choices for Home only. */
+  suggestConnector(proposal: HomeConnectorProposal | null): void;
   /** The questions the Whombats were asked, oldest first. */
   threads(): FakeHomeAskThread[];
 }
@@ -152,6 +169,10 @@ export function createFakeHomeAsk(): FakeHomeAsk {
         kept.routine = routine === null ? null : HomeRoutine.parse(routine);
         save();
       },
+      suggestConnector(proposal) {
+        kept.connector = proposal === null ? null : HomeConnectorProposal.parse(proposal);
+        save();
+      },
       threads: () =>
         kept.threads.map((t) => {
           const answer = t.replies.at(-1);
@@ -164,6 +185,8 @@ export function createFakeHomeAsk(): FakeHomeAsk {
             answer: answer?.text ?? null,
             proposal: card?.kind === 'pill' ? (card.homeProposal ?? null) : null,
             routine: card?.kind === 'pill' ? (card.homeRoutine ?? null) : null,
+            request: t.root.card?.kind === 'pill' ? (t.root.card.homeConnectorRequest ?? null) : null,
+            connector: card?.kind === 'pill' ? (card.homeConnector ?? null) : null,
           };
         }),
     },
@@ -183,14 +206,23 @@ export function createFakeHomeAsk(): FakeHomeAsk {
           query?: Record<string, unknown>;
           body?: Record<string, unknown>;
         };
-        if (op === 'chats.start' && input.body?.homeQuestion) {
-          const body = input.body as {
-            text: string;
-            homeQuestion: { topic: HomeTopic; chat: string; assistant: string };
-            subject?: unknown;
-            reuseThread?: unknown;
-            runtime?: unknown;
-          };
+        const fromHome = op === 'chats.start' && !!input.body?.homeQuestion;
+        const fromChat =
+          (op === 'chats.start' || op === 'messages.send') &&
+          !fromHome &&
+          kept.connector &&
+          homeConnectorFits(null, kept.connector) &&
+          !input.body?.threadRootId &&
+          !input.body?.subject &&
+          !input.body?.finance &&
+          !input.body?.reuseThread &&
+          (!input.body?.attachmentIds ||
+            (Array.isArray(input.body.attachmentIds) && input.body.attachmentIds.length === 0));
+        if (fromHome || fromChat) {
+          const body = input.body ?? {};
+          const parsed = fromHome ? HomeQuestion.safeParse(body.homeQuestion) : null;
+          if (parsed && !parsed.success) return refuse(400, 'bad_request', 'Invalid Home question.');
+          const question = parsed?.data;
           const params = input.params ?? {};
           const [me, chats] = await Promise.all([
             handler('me.get', {}, context),
@@ -198,21 +230,25 @@ export function createFakeHomeAsk(): FakeHomeAsk {
           ]);
           const member = (me.body as { memberships?: { principalId: string }[] })?.memberships;
           const chat = defaultChat(chats.body);
-          const question = body.homeQuestion;
+          if (op === 'messages.send' && input.params?.conversationId !== chat?.id)
+            return handler(op, raw, context);
           // As the runtime refuses: another Chat or assistant, a subject, a reused thread, a chosen runtime, no owner.
           if (
             me.status !== 200 ||
             member?.length !== 1 ||
             member[0]?.principalId !== mara.id ||
             !chat ||
-            question.chat !== chat.id ||
-            question.assistant !== dusty.id ||
-            body.subject ||
-            body.reuseThread ||
-            body.runtime
+            (question &&
+              (question.chat !== chat.id ||
+                question.assistant !== dusty.id ||
+                body.subject ||
+                body.finance ||
+                body.reuseThread ||
+                body.runtime))
           )
             return refuse(403, 'forbidden', 'Ask in your own private Chat.');
-          if (!body.text?.trim()) return refuse(400, 'bad_request', 'Say something first.');
+          if (typeof body.text !== 'string' || !body.text.trim())
+            return refuse(400, 'bad_request', 'Say something first.');
           const detail = await handler(
             'conversations.get',
             { params: { burrow: params.burrow ?? '', conversationId: chat.id } },
@@ -221,45 +257,71 @@ export function createFakeHomeAsk(): FakeHomeAsk {
           if (detail.status !== 200) return detail;
           const conversation = (detail.body as { conversation: Record<string, unknown> }).conversation;
           const at = Date.now();
+          const topic = question?.topic ?? null;
+          const request = question?.connector;
+          const scripted = kept.connector;
+          if (request || fromChat) delete kept.connector;
+          const candidate = scripted === undefined && request ? { intent: request.intent } : scripted;
+          const connector =
+            (request || fromChat) && candidate && homeConnectorFits(request ?? null, candidate)
+              ? candidate
+              : null;
           const root = message({
             id: newId() as Message['id'],
             conversationId: chat.id as Message['conversationId'],
             authorId: mara.id as Message['authorId'],
             createdAt: new Date(at).toISOString(),
             text: body.text,
-            card: { kind: 'pill', text: 'Whombat Home', tone: 'neutral', homeQuestion: question.topic },
+            clientId: typeof body.clientId === 'string' ? body.clientId : null,
+            card: topic
+              ? {
+                  kind: 'pill',
+                  text: 'Whombat Home',
+                  tone: 'neutral',
+                  homeQuestion: topic,
+                  ...(request && { homeConnectorRequest: request }),
+                }
+              : null,
           });
           // An automation question gets the routine a journey set, else the one-value suggestion, never both.
-          const routine = question.topic === 'rule' ? (kept.routine ?? null) : null;
+          const routine = topic === 'rule' ? (kept.routine ?? null) : null;
           const proposal =
-            !routine &&
-            (question.topic === 'control' || question.topic === 'rule') &&
-            kept.proposal?.kind === question.topic
+            !routine && (topic === 'control' || topic === 'rule') && kept.proposal?.kind === topic
               ? kept.proposal
               : null;
-          const suggestion = routine
-            ? { homeRoutine: routine }
-            : proposal
-              ? { homeProposal: proposal }
-              : null;
+          const suggestion = connector
+            ? { homeConnector: connector }
+            : routine
+              ? { homeRoutine: routine }
+              : proposal
+                ? { homeProposal: proposal }
+                : null;
+          const words = homeQuestionWords(currentLocale()).connector;
           const reply = message({
             id: newId() as Message['id'],
             conversationId: chat.id as Message['conversationId'],
             authorId: dusty.id as Message['authorId'],
-            createdAt: new Date(at + 1000).toISOString(),
+            createdAt: new Date(at).toISOString(),
             threadRootId: root.id,
-            text: routine ? ROUTINE_ANSWER : ANSWERS[question.topic],
+            text: connector
+              ? words.reply
+              : request
+                ? words.evidence[request.evidence]
+                : routine
+                  ? ROUTINE_ANSWER
+                  : ANSWERS[topic ?? 'device'],
             ...(suggestion && {
               card: {
                 kind: 'pill',
-                text: 'Suggestion for Whombat Home',
+                text: connector ? 'Whombat Home' : 'Suggestion for Whombat Home',
                 tone: 'neutral',
                 ...suggestion,
               },
             }),
           });
-          kept.threads.push({ device, topic: question.topic, root, replies: [reply] });
+          kept.threads.push({ device, topic, root, replies: [reply] });
           save();
+          if (op === 'messages.send') return { status: 201, body: { message: root, dispatches: [] } };
           return {
             status: 201,
             body: { conversation: { ...conversation, lastMessageAt: root.createdAt }, message: root },
@@ -299,7 +361,18 @@ export function createFakeHomeAsk(): FakeHomeAsk {
         // The owner's own Chat names its assistant, so Whombat Home's question can go there and nowhere else.
         if (op === 'chats.list' && !input.query?.archived) {
           const chat = defaultChat(r.body);
-          if (chat) Object.assign(chat, { homeAssistantId: dusty.id });
+          if (chat) {
+            const list = r.body as { chats: unknown[] };
+            return {
+              ...r,
+              body: {
+                ...list,
+                chats: list.chats.map((item) =>
+                  item === chat ? { ...chat, homeAssistantId: dusty.id, homeConnectors: true } : item,
+                ),
+              },
+            };
+          }
         }
         return r;
       };

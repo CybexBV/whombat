@@ -40,6 +40,7 @@ import {
 import { useHomePlace } from '@whombat/client/home-box-app/react';
 import { Ellipsis, TabletSmartphone } from 'lucide-react';
 import { type ReactNode, useMemo } from 'react';
+import { HomeConnectorsScreen } from '../../app/routing/lazyScreens';
 import { useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -53,7 +54,6 @@ import { EverydaySetupCard } from './EverydaySetup';
 import { CompareTab } from './HomeCompare';
 import { CompareSetupPage } from './HomeCompareSetup';
 import { DevicePageView, DevicesTab } from './HomeDevices';
-import { DiscoveryPage } from './HomeDiscovery';
 import { EnergyTab } from './HomeEnergy';
 import { HomeModes } from './HomeModes';
 import { useHomeQuickHere } from './HomeQuick';
@@ -237,7 +237,7 @@ function Paired({
     );
   else if (view.kind === 'device')
     page = <DevicePageView device={view.device} box={box} o={o} w={w} banner={banner} />;
-  else if (view.kind === 'discover') page = <DiscoveryPage owner={owner} o={o} w={w} banner={banner} />;
+  else if (view.kind === 'discover') page = <HomeConnectorsScreen discovery={{ banner }} />;
   else if (view.kind === 'compareSetup')
     page = <CompareSetupPage owner={owner} o={o} w={w} banner={banner} />;
   else if (view.kind === 'rule')

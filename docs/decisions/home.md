@@ -651,3 +651,9 @@ whole.
 | Id | Decision | Reason |
 | --- | --- | --- |
 | HOM-313 | Web and phone Settings open on the home and its box. This phone shows local controls and only offers widgets on supported builds. Personal preferences apply across devices. Browser, Android and iOS settings group registrations by Web Push, FCM and APNs. A 2.47 device row with `previews` accepts a single `devicePreview` change to the caller’s own registration. The most restrictive choice wins on a shared handle. | Web Push cannot reliably identify the phone OS. No app needs to guess, expose a token or ask an older box to change a preference it cannot store. |
+
+## Device setup in Settings and Chat
+
+| Id | Decision | Reason |
+| --- | --- | --- |
+| HOM-314 | Owners and admins can browse Connectors even in an empty home. Show support for a family separately from each bridge or device found and each connection in use. Settings, Add device and assistant suggestions lead into the same Home setup. Home checks each person's access at the step that changes the home. Pairing codes, device passwords and project files stay out of Chat. | Someone can check what works before buying hardware and finish setup without an assistant. A second bridge can be added without disturbing the first. |

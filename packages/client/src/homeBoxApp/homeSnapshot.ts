@@ -10,6 +10,7 @@ import type { HomeAppSession } from '../homeBox/v2/session';
 import { clientTree } from '../i18n/catalog';
 import { HOME_QUESTION_WORDS } from '../i18n/messages/homeQuestion';
 import type { HomeConnection } from './connection';
+import type { ConnectorQuestionStart, ConnectorSnapshot } from './connectorQuestion';
 import {
   type EnergyPeriod,
   homeEnergyAmount,
@@ -31,11 +32,12 @@ import { fillWords } from './words';
 
 export const homeQuestionWords = (locale?: string | null) => clientTree(locale, HOME_QUESTION_WORDS);
 export type HomeAskStart =
+  | ConnectorQuestionStart
   | { kind: 'energy'; period: EnergyPeriod; day: string }
   | { kind: 'device'; device: string }
   | { kind: 'rule' };
 /** What the form helps with: a topic on the wire, or a routine, which goes as an automation question. */
-export type HomeAskTopic = HomeTopic | 'routine';
+export type HomeAskTopic = HomeTopic | 'routine' | 'connector' | 'connectorSetup';
 export interface HomeAskOption {
   id: string;
   name: string;
@@ -68,6 +70,17 @@ export function safeHomeQuestion(text: string): boolean {
     ) &&
     !/(?:[a-z0-9-]+\.)+[a-z]{2,}\b|\d+\.\d+\.\d+|::|(?:[\da-f]{2}[:-]){3}|\d{5}|[\w-]{24}|(?=\w*[a-z])(?=\w*\d)\w{10}/i.test(
       s,
+    )
+  );
+}
+
+/** Setup often involves a four-digit PIN, a grouped pairing code or an uploaded project. */
+export function safeConnectorQuestion(question: string): boolean {
+  const text = question.normalize('NFKC');
+  return (
+    safeHomeQuestion(question) &&
+    !/(?:\p{N}[\s\p{Pd}]*){4}|\b(?:pairing[ -]?code|setup[ -]?code|koppelcode|toegangscode|passkey|login|knxproj|knxkeys|zip)\b/iu.test(
+      text,
     )
   );
 }
@@ -279,6 +292,7 @@ export interface HomeSnapshot {
   targets: HomeTarget[];
   /** The targets are a routine's list, `c1` first: the question may name none of them in particular. */
   routine?: boolean;
+  connector?: ConnectorSnapshot;
 }
 export async function homeSnapshot(
   session: HomeAppSession,
@@ -366,6 +380,10 @@ export function homeQuestionText(
   locale?: string | null,
 ) {
   if (!safeHomeQuestion(question)) return null;
+  if (snapshot.connector) {
+    if (topic !== 'device' || target || snapshot.routine || !safeConnectorQuestion(question)) return null;
+    return [question.trim(), extra ? snapshot.extra : snapshot.info].join('\n\n');
+  }
   const w = homeQuestionWords(locale);
   if (snapshot.routine) {
     // A routine goes as an automation question about the whole list; no single control is picked.

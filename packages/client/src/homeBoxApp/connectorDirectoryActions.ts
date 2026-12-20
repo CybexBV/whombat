@@ -1,0 +1,178 @@
+/** Routes into the existing Home forms. No route is permission to submit a form. */
+import {
+  type ConnectorConnection,
+  type ConnectorFamily,
+  type DiscoveredDevice,
+  HOME_BUILD_CANCEL_MINOR,
+  HOME_CONNECTORS_MINOR,
+  HUE_BRIDGES_MAX,
+  HUE_FAMILY,
+  type Maker,
+  type PushFamily,
+  roleMay,
+} from '@whombat/home-api/v2';
+import { clientTree } from '../i18n/catalog';
+import { HOME_TEACHING_WORDS } from '../i18n/messages/homeTeaching';
+import type { ConnectorDirectoryData } from './connectorDirectoryRead';
+import { connectorDirectoryWords, type DirectoryEntry } from './connectorDirectorySearch';
+import { homeChannelSetupMayAsk, homeChannelSetupSpoken } from './deviceChannels';
+import { homeDeviceSetupSpoken, homeDeviceSetupWords } from './deviceSetup';
+import {
+  discoveryBulkAddable,
+  discoveryNeedText,
+  homeDiscoverySpoken,
+  homeDiscoveryWords,
+} from './discovery';
+import { hueGuideSupported } from './hueGuide';
+import { knxSetupSupported } from './knxSetup';
+
+type BuiltIn = Exclude<Maker, 'connector'>;
+type Equipment = 'hue' | 'matter' | 'zigbee';
+export type ConnectorDirectoryAction = { label: string } & (
+  | { kind: 'hue'; target: { discovery: string } | { connection: string } | null }
+  | { kind: 'resume'; setup: string }
+  | { kind: 'knx'; discovery: string | null }
+  | { kind: 'device'; maker: Equipment; item: DiscoveredDevice | null }
+  | { kind: 'discovery'; item: DiscoveredDevice | null; maker: BuiltIn | null }
+  | { kind: 'sources'; maker: BuiltIn | null }
+  | { kind: 'push'; family: PushFamily | null }
+  | { kind: 'found' }
+  | { kind: 'install'; item: DiscoveredDevice }
+  | { kind: 'manage'; connector: string }
+  | { kind: 'teach'; item: DiscoveredDevice }
+  | { kind: 'learning' }
+);
+
+export function directoryActions(data: ConnectorDirectoryData, locale?: string | null) {
+  const { api, role, route, connectors, directory } = data;
+  const w = connectorDirectoryWords(locale);
+  const dw = homeDiscoveryWords(locale);
+  const device = homeDeviceSetupWords(locale);
+  const teaching = clientTree(locale, HOME_TEACHING_WORDS);
+  const admin = roleMay(role, 'admin') && api.major === 2;
+  const discover = admin && homeDiscoverySpoken(api);
+  const devices = admin && homeDeviceSetupSpoken(api);
+  const canTeach = admin && api.minor >= HOME_BUILD_CANCEL_MINOR;
+  const knx = knxSetupSupported(api, connectors, role);
+  const hue = hueGuideSupported(api, connectors, role);
+  const push = homeChannelSetupSpoken(api) && homeChannelSetupMayAsk({ role, route, connected: true });
+  const bridges = directory?.connections.filter((c) => c.family === HUE_FAMILY).length ?? 0;
+  const full = bridges >= HUE_BRIDGES_MAX;
+
+  function deviceForm(maker: Equipment, item: DiscoveredDevice | null = null): ConnectorDirectoryAction {
+    const label = maker === 'hue' && item ? w.action.pair : device[maker].title;
+    return { kind: 'device', maker, item, label };
+  }
+  function bridge(item: DiscoveredDevice | null): ConnectorDirectoryAction {
+    if (!hue) return deviceForm('hue', item);
+    const label = item ? w.action.pair : bridges ? w.action.anotherBridge : w.action.addBridge;
+    return { kind: 'hue', target: item ? { discovery: item.id } : null, label };
+  }
+  function settings(maker: BuiltIn | null): ConnectorDirectoryAction {
+    return { kind: 'sources', maker, label: w.action.sources };
+  }
+  function gateway(discovery: string | null): ConnectorDirectoryAction {
+    return { kind: 'knx', discovery, label: w.action.knx };
+  }
+
+  function shortcuts() {
+    const actions: ConnectorDirectoryAction[] = [];
+    if (!admin) return actions;
+    // Before the catalogue some homes have no family rows at all. Keep the existing setup tools.
+    if (!directory) {
+      if (devices) actions.push(bridge(null), deviceForm('zigbee'), deviceForm('matter'));
+      if (knx) actions.push(gateway(null));
+      if (push) actions.push({ kind: 'push', family: null, label: w.action.push });
+    }
+    if (discover) actions.push({ kind: 'discovery', item: null, maker: null, label: dw.addDevices });
+    actions.push(settings(null));
+    if (canTeach) actions.push({ kind: 'learning', label: teaching.settings });
+    return actions;
+  }
+
+  function family(entry: DirectoryEntry) {
+    const actions: ConnectorDirectoryAction[] = [];
+    const { maker, id, installed } = entry;
+    const offers = (call: ConnectorFamily['setup'][number]) =>
+      !entry.family || entry.family.setup.includes(call);
+    let note: string | null = null;
+    if (!admin) return { actions, note: w.access.forbidden };
+    if (maker === 'mqtt' || maker === 'esphome') {
+      if (push && offers('push.setup')) actions.push({ kind: 'push', family: maker, label: w.action.push });
+      else note = role === 'owner' ? w.note.route : w.note.owner;
+    } else if (maker === 'connector') {
+      if (installed && entry.origin !== 'built_in' && entry.row && api.minor >= HOME_CONNECTORS_MINOR)
+        actions.push({ kind: 'manage', connector: id, label: w.action.manage });
+      if (entry.family && offers('connectors.install')) {
+        // Home keeps match rules private. Let the person choose a ready discovery, without
+        // suggesting that all discoveries of the same brand use this connector.
+        note = w.note.match;
+        if (discover) actions.push({ kind: 'found', label: w.action.found });
+      }
+    } else if (maker === 'hue') {
+      if (full) note = w.note.full;
+      else if (devices && (!hue || offers('connectors.guide'))) actions.push(bridge(null));
+    } else if (maker === 'knx' && knx && offers('knx.mapping')) actions.push(gateway(null));
+    else if (maker === 'matter') {
+      if (devices && offers('matter.commission')) actions.push(deviceForm(maker));
+    } else if (maker === 'zigbee') {
+      if (devices && offers('zigbee.permitJoin')) actions.push(deviceForm(maker));
+      note = w.note.zigbee;
+    } else if (maker === 'p1') {
+      note = w.note.p1;
+      if (discover && offers('discovery.add'))
+        actions.push({ kind: 'discovery', item: null, maker: null, label: dw.addDevices });
+    } else {
+      if (discover && offers('discovery.addManual'))
+        actions.push({ kind: 'discovery', item: null, maker, label: dw.manualToggle });
+      // This form edits the original LAN sources. HomeWizard has its own discovery and address check.
+      if (maker !== 'homewizard' && offers('sources.set')) actions.push(settings(maker));
+    }
+    return { actions, note: note ?? (actions.length ? null : w.note.update) };
+  }
+
+  function connected(entry: DirectoryEntry, c: ConnectorConnection): ConnectorDirectoryAction | null {
+    if (hue && c.family === HUE_FAMILY && c.bridgeId && entry.family?.setup.includes('connectors.guide'))
+      return { kind: 'hue', target: { connection: c.id }, label: w.action.reconnect };
+    return family(entry).actions.find((a) => ['knx', 'sources', 'manage', 'push'].includes(a.kind)) ?? null;
+  }
+
+  function found(item: DiscoveredDevice, entry: DirectoryEntry | undefined, learnable: boolean) {
+    const { maker, support, needs } = item;
+    let note: string | null =
+      needs === 'knx_project_or_ha'
+        ? w.note.knx
+        : needs === 'press_link_button'
+          ? w.note.button
+          : needs
+            ? discoveryNeedText(needs, locale)
+            : null;
+    let action: ConnectorDirectoryAction | null = null;
+    if (!discover || support === 'none' || support === 'not_yet') note = w.note.unsupported;
+    else if (support === 'can_learn') {
+      if (learnable && canTeach) action = { kind: 'teach', item, label: teaching.teach };
+      else note = w.note.update;
+    } else if (support === 'ready') {
+      if (api.minor >= HOME_CONNECTORS_MINOR) {
+        action = { kind: 'install', item, label: w.action.install };
+        note = w.note.ready;
+      } else note = w.note.update;
+    } else if (!maker || maker === 'connector' || item.category === 'unsupported') note = w.note.unsupported;
+    else if (!devices && ['hue', 'matter', 'zigbee', 'homewizard', 'p1'].includes(maker))
+      note = w.note.update;
+    else if (maker === 'hue') {
+      if (full) note = w.note.full;
+      else if (!hue || !entry?.family || entry.family.setup.includes('connectors.guide'))
+        action = bridge(item);
+    } else if (maker === 'matter') {
+      if (!entry?.family || entry.family.setup.includes('matter.commission'))
+        action = deviceForm(maker, item);
+    } else if (maker === 'knx' && knx) {
+      if (!entry?.family || entry.family.setup.includes('knx.mapping')) action = gateway(item.id);
+    } else if (discoveryBulkAddable(item) && (!entry?.family || entry.family.setup.includes('discovery.add')))
+      action = { kind: 'discovery', item, maker, label: w.action.review };
+    return { action, note: note ?? (action ? null : w.note.unsupported) };
+  }
+
+  return { family, found, connected, shortcuts, hue, canTeach, discover };
+}

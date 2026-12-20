@@ -162,8 +162,8 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   yet. Energy says why comfort, charging and cost came out as they did, from what Home reported; a missing price, charge
   or reading says unknown. Activity lists what Home decided with its original reason and what replied later (confirmed,
   still waiting, not confirmed); a private reason says so instead of guessing. On the web, search Settings or open a section.
-  Home details holds the name and location. Rooms & devices includes Learning devices and the setup and
-  diagnostics Home allows. Privacy & presence includes Stop sharing. Under Your devices, This browser
+  Home details holds the name and location. Rooms & devices includes placement and diagnostics.
+  Connectors shows what works with Home and what needs setup. Privacy & presence includes Stop sharing. Under Your devices, This browser
   sets its start page and alerts. Android and iOS explain phone setup and list registered apps. Safari
   web apps appear with browsers. Notifications holds quiet hours and delivery. A device with Show alert
   previews can receive generic alerts instead. A shared phone may still hide text when previews are on.
@@ -200,7 +200,7 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   room. Philips Hue pairs a found bridge (Pair) or one at an address: press the round button on the bridge and its
   lights come in. Matter takes the code printed on the device or its box, or on the phone its QR code through the
   camera, and shows each step. A HomeWizard meter first needs its local API switched on in the HomeWizard app.
-- Voice assistants (from Home 2.8): the web has a Voice assistants card in Settings → Connections. The owner switches it on and
+- Voice assistants (from Home 2.8): the web has a Voice assistants card in Settings → Link & accounts. The owner switches it on and
   presses “Add to Apple Home, Google Home or Alexa”, which shows a pairing code and its QR code for 15 minutes to scan
   in that app; the card says how many assistants and devices are shared and which kinds are shared by default
   (lights, blinds, heating, plugs). Owners and admins share or stop sharing one device with its Voice assistants
@@ -280,7 +280,7 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   invite (a member is enough), signing in once, opening Wall screen and adding it to the home screen. From Home 2.13 it
   shows only the lights and blinds Home shares with screens instead: Light 1, Blind 1 and the like, when Home was read,
   and nothing of who is home or why; once that shared view runs out it says to open Home to refresh.
-- Its own Link (the owner's, in the Home box's Settings under Connections on the web): on, the Home box connects to Whombat's relay
+- Its own Link (the owner's, in the Home box's Settings under Link & accounts on the web): on, the Home box connects to Whombat's relay
   itself and gets its own address, so phones and browsers reach it from anywhere. It counts as one of the boxes on the
   owner's Whombat Link subscription (€4 a month covers up to 3 boxes, €1.50 a month for each one more). A Home box gets
   its updates, clock sync and optional nightly Link Backups while its own Link is on.
@@ -321,7 +321,14 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   reaches it only through its own Link, so while that is off the card says “Turn on its own Link first: support
   reaches your Whombat Home through it.” and offers no Turn on. What support did is listed under it, with each visit's
   command line.
-- Teach Home (Home API 2.11). In Settings → Rooms & devices → Learning devices, only the home owner can turn on Let Home learn
+- To check compatibility or add equipment, open Settings → Connectors as an owner or admin.
+  Search by maker or technology. Check the model, required bridge and supported features before
+  recommending a purchase. Support for a family alone cannot confirm a particular model.
+  If several bridges appear, ask which to use. For Philips Hue, approve pairing in Home and press
+  the button on that bridge. Home saves the bridge and its devices once paired. Skipping the room
+  choices leaves it connected. A KNX interface still needs addresses for the lights it serves.
+  Never ask for a project file, password or pairing code in Chat. Use the form in Home.
+- Teach Home (Home API 2.11). In Settings → Connectors → Learning devices, only the home owner can turn on Let Home learn
   devices and sign in to Claude with their subscription or an Anthropic API key. The owner and home admins
   can then choose Teach Home beside a device in Found on your network. Before every attempt they agree to send
   the device’s readings to Claude. The owner can stop any attempt, an admin only their own. Members cannot teach.
@@ -330,7 +337,7 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   before running it. If the file does not match, check for a Home update. There is no separate Claude update.
   Never ask for a code or API key in chat. The owner enters it in Home.
   On Home 2.21 an owner who knows the matching Home Assistant integration can name it when teaching a
-  device. If a device Home learned stops working after an update, open Settings → Rooms & devices → Learning devices.
+  device. If a device Home learned stops working after an update, open Settings → Connectors → Learning devices.
   Review the proposed repair and its permissions, or restore a version that worked. Check fresh readings
   before trying a control. Only the owner can apply a repair or restore a version.
 - Migrate from Home Assistant on Home 2.23 or later, on Home's web pages and in the Whombat Home app alike (owners and admins only):

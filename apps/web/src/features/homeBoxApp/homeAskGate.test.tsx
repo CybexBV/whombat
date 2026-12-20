@@ -329,13 +329,14 @@ async function askAndReview(
   await waitFor(() => expect(hub.openWhombat).toHaveBeenCalled());
   expect(assistant.started).toHaveLength(1);
   act(() => app.history.push(chatThreadHref('chat', assistant.rootId)));
-  return assistant;
+  return { ...assistant, returnHome: () => act(() => app.history.push(page)) };
 }
 
-it('shows no suggestion for review once the assistant was turned off after the question went', async () => {
-  const user = userEvent.setup({ delay: null });
-  const h = await homeServices();
-  await askAndReview(
+function askForControl(
+  user: ReturnType<typeof userEvent.setup>,
+  h: Awaited<ReturnType<typeof homeServices>>,
+) {
+  return askAndReview(
     user,
     h,
     devicePage(h.hub.app.box),
@@ -346,6 +347,29 @@ it('shows no suggestion for review once the assistant was turned off after the q
     },
     { homeProposal: { kind: 'control', value: false } },
   );
+}
+
+it('reads the device again when returning from a confirmed control in Chat', async () => {
+  const user = userEvent.setup({ delay: null });
+  const h = await homeServices();
+  const { returnHome } = await askForControl(user, h);
+  await user.click(await screen.findByRole('button', { name: w.review }));
+  const review = within(await screen.findByRole('dialog'));
+  await user.click(await review.findByRole('button', { name: /Set to Off/i }));
+  expect(await review.findByText(w.confirmed)).toBeTruthy();
+  await user.click(review.getByRole('button', { name: w.close }));
+  const reads = () => h.calls.mock.calls.filter(([name]) => name === 'device').length;
+  const before = reads();
+  await returnHome();
+  await screen.findByRole('heading', { name: /Ceiling/ });
+  await waitFor(() => expect(reads()).toBeGreaterThan(before));
+  expect(h.writes()).toHaveLength(1);
+});
+
+it('shows no suggestion for review once the assistant was turned off after the question went', async () => {
+  const user = userEvent.setup({ delay: null });
+  const h = await homeServices();
+  await askForControl(user, h);
   await h.choose({ kind: 'off' });
   await user.click(await screen.findByRole('button', { name: w.review }));
   const review = within(await screen.findByRole('dialog'));
@@ -410,7 +434,7 @@ it('shows a routine’s every step, what it leaves out and what to know, then sa
   // Nobody shares their location with Home yet: the routine saves, and the review says it won't start.
   vi.spyOn(h.home, 'call').mockImplementation((async (name: string, input: unknown) =>
     name === 'presence' ? { sharing: false, people: [] } : h.real(name, input)) as never);
-  await askAndReview(
+  const { returnHome } = await askAndReview(
     user,
     h,
     `${homeBoxPath(h.hub.app.box)}/automations`,
@@ -451,6 +475,11 @@ it('shows a routine’s every step, what it leaves out and what to know, then sa
   expect(h.writes()).toEqual([['rules.save', { draft: expect.any(String) }]]);
   const saved = (await h.home.call('rules', {})).rules.find((r) => r.name === 'Leaving home');
   expect(saved?.on).toBe(false);
+  await user.click(review.getByRole('button', { name: w.close }));
+  await returnHome();
+  const row = await screen.findByRole('link', { name: 'Leaving home' });
+  expect(row.closest('[data-home-rule]')?.getAttribute('data-home-rule-on')).toBe('false');
+  expect(h.writes()).toHaveLength(1);
 });
 
 /**

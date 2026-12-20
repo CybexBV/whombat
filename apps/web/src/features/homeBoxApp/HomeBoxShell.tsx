@@ -255,7 +255,11 @@ function under(pathname: string, href: string): boolean {
 
 /** Settings and the person's assistant for the home, which opens from Settings. */
 function settingsAt(pathname: string, base: string): boolean {
-  return under(pathname, `${base}/settings`) || under(pathname, `${base}/assistant`);
+  return (
+    under(pathname, `${base}/settings`) ||
+    under(pathname, `${base}/assistant`) ||
+    under(pathname, `${base}/connectors`)
+  );
 }
 
 /** An alert opened from its notification: a page of its own that belongs to none of the places. */

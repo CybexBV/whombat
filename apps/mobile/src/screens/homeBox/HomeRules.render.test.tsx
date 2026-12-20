@@ -6,9 +6,7 @@
  */
 import { homeBoxWords, homeRuleEditorWords, homeRulesWords } from '@whombat/client/home-box';
 import {
-  type DiscoveredDevice,
   type HomeAppApi,
-  type HomeTeaching,
   homeAppApi,
   homeBoxAppWords,
   homeBoxName,
@@ -25,7 +23,6 @@ import {
   homeSessionApi,
   homeWorkshopWords,
   memoryOwnHomeBoxStore,
-  type TeachingPanel,
 } from '@whombat/client/home-box-app';
 import { createFakeHomeApp, type FakeHomePerson } from '@whombat/client/home-box-app/fake';
 import * as homeReact from '@whombat/client/home-box-app/react';
@@ -58,7 +55,6 @@ import { HomeRoomScreen } from './HomeRoomScreen';
 import { HomeRuleEditScreen, HomeSceneEditScreen } from './HomeRuleEditor';
 import { HomeRuleScreen } from './HomeRuleScreen';
 import { HomeScreen } from './HomeScreen';
-import { HomeLearningSettings, HomeTeachingPanel } from './HomeTeaching';
 
 vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('../../managed/openSignInPage', () => ({ openSignInPage: vi.fn(async () => {}) }));
@@ -276,6 +272,20 @@ async function drawHome(here: HomeBoxHere | null, tab?: string, device: HomeDevi
     device,
   );
   return { screen, navigation };
+}
+
+function drawRule(
+  here: HomeBoxHere,
+  navigation: ReturnType<typeof navigationStub>,
+  params: ComponentProps<typeof HomeRuleScreen>['route']['params'],
+) {
+  return drawIn(
+    here,
+    <HomeRuleScreen
+      navigation={navigation as unknown as ComponentProps<typeof HomeRuleScreen>['navigation']}
+      route={{ key: 'rule', name: 'HomeRule', params }}
+    />,
+  );
 }
 
 /** Home as the app's navigator keeps it: a tab chosen with `setParams` draws the same page with its new params. */
@@ -568,13 +578,7 @@ describe('Home’s automations on the phone', () => {
     const id = rule('Afternoon sun');
     const navigation = navigationStub();
     const ask = vi.spyOn(Alert, 'alert');
-    const screen = await drawIn(
-      here,
-      <HomeRuleScreen
-        navigation={navigation as unknown as ComponentProps<typeof HomeRuleScreen>['navigation']}
-        route={{ key: 'rule', name: 'HomeRule', params: { rule: id, back: R.tab.label } }}
-      />,
-    );
+    const screen = await drawRule(here, navigation, { rule: id, back: R.tab.label });
     expect(screen.texts()).toContain('Afternoon sun');
     expect(screen.texts()).toContain(R.page.lately);
     expect(screen.texts()).toContain(R.page.takesOver);
@@ -632,13 +636,7 @@ describe('Home’s automations on the phone', () => {
       check: { state: 'waiting', matched: 1, differed: 0, since: '2026-12-07T00:00:00+01:00' },
     });
     const navigation = navigationStub();
-    const screen = await drawIn(
-      here,
-      <HomeRuleScreen
-        navigation={navigation as unknown as ComponentProps<typeof HomeRuleScreen>['navigation']}
-        route={{ key: 'rule', name: 'HomeRule', params: { rule: night, back: R.tab.label } }}
-      />,
-    );
+    const screen = await drawRule(here, navigation, { rule: night, back: R.tab.label });
     const check = screen.all('Pressable').find((n) => n.props.testID === 'home-rule-check');
     expect(check).toBeDefined();
     await act(async () => {
@@ -654,13 +652,7 @@ describe('Home’s automations on the phone', () => {
     const id = rule('Afternoon sun');
     fake.rules.setCheck(id, { editable: false });
     const navigation = navigationStub();
-    const screen = await drawIn(
-      here,
-      <HomeRuleScreen
-        navigation={navigation as unknown as ComponentProps<typeof HomeRuleScreen>['navigation']}
-        route={{ key: 'rule', name: 'HomeRule', params: { rule: id, back: R.tab.label } }}
-      />,
-    );
+    const screen = await drawRule(here, navigation, { rule: id, back: R.tab.label });
     expect(screen.texts()).toContain(R.lock.locked);
     expect(screen.texts()).toContain(R.lock.text);
     const edit = homeRuleEditorWords('en').open.edit;
@@ -740,13 +732,7 @@ describe('copying an automation to another room on the phone', () => {
 
   it('saves and undoes a disabled copy through the shared client and the demo Home box', async () => {
     const { here, fake, rule } = hereFor('owner');
-    const page = await drawIn(
-      here,
-      <HomeRuleScreen
-        navigation={navigationStub() as unknown as ComponentProps<typeof HomeRuleScreen>['navigation']}
-        route={{ key: 'rule', name: 'HomeRule', params: { rule: rule('Wake-up light'), homeBox: here.box } }}
-      />,
-    );
+    const page = await drawRule(here, navigationStub(), { rule: rule('Wake-up light'), homeBox: here.box });
     const press = async (label: string) => {
       const button = page.buttons().find((b) => b.label === label);
       expect(button, label).toBeDefined();
@@ -1270,13 +1256,7 @@ describe('what an automation sends, on the phone (Home API 2.28)', () => {
 
   it('keeps a blocked routine’s operation list without offering approval or promising it can run', async () => {
     const { here, rule } = hereFor('owner', { burst: true });
-    const screen = await drawIn(
-      here,
-      <HomeRuleScreen
-        navigation={navigationStub() as unknown as ComponentProps<typeof HomeRuleScreen>['navigation']}
-        route={{ key: 'rule', name: 'HomeRule', params: { rule: rule('Afternoon sun') } }}
-      />,
-    );
+    const screen = await drawRule(here, navigationStub(), { rule: rule('Afternoon sun') });
     await until(() => !!buttonOf(screen, OW.card.show));
     await buttonOf(screen, OW.card.show)?.press();
     await until(() => screen.all('View').some((n) => n.props.testID === 'home-operation-rows'));
@@ -1291,13 +1271,7 @@ describe('what an automation sends, on the phone (Home API 2.28)', () => {
     const sun = probe.rule('Afternoon sun');
     const { here, fake, sent, reviewed } = hereFor('owner');
     const navigation = navigationStub();
-    const screen = await drawIn(
-      here,
-      <HomeRuleScreen
-        navigation={navigation as unknown as ComponentProps<typeof HomeRuleScreen>['navigation']}
-        route={{ key: 'rule', name: 'HomeRule', params: { rule: sun } }}
-      />,
-    );
+    const screen = await drawRule(here, navigation, { rule: sun });
     await until(() => !!buttonOf(screen, OW.card.approveAgain));
     expect(sent('rules.operations')[0]).toMatchObject({ of: { of: 'rule', rule: sun }, limit: 1 });
     await buttonOf(screen, OW.card.show)?.press();
@@ -1374,13 +1348,7 @@ describe('what an automation sends, on the phone (Home API 2.28)', () => {
     const sun = probe.rule('Afternoon sun');
     const { here, sent } = hereFor('member');
     const navigation = navigationStub();
-    const screen = await drawIn(
-      here,
-      <HomeRuleScreen
-        navigation={navigation as unknown as ComponentProps<typeof HomeRuleScreen>['navigation']}
-        route={{ key: 'rule', name: 'HomeRule', params: { rule: sun } }}
-      />,
-    );
+    const screen = await drawRule(here, navigation, { rule: sun });
     await until(() => screen.texts().includes('Afternoon sun'));
     expect(buttonOf(screen, OW.card.show)).toBeUndefined();
     expect(sent('rules.operations')).toHaveLength(0);
@@ -1420,13 +1388,7 @@ describe('alerts in an automation on the phone (Home API 2.30)', () => {
       },
     });
     const navigation = navigationStub();
-    const page = await drawIn(
-      here,
-      <HomeRuleScreen
-        navigation={navigation as unknown as ComponentProps<typeof HomeRuleScreen>['navigation']}
-        route={{ key: 'rule', name: 'HomeRule', params: { rule: id, back: R.tab.label } }}
-      />,
-    );
+    const page = await drawRule(here, navigation, { rule: id, back: R.tab.label });
     await until(() => page.texts().includes(R.page.alerts));
     expect(page.texts()).toContain('Greenhouse near frost');
     expect(page.texts()).toContain('Greenhouse warm again');
@@ -1513,185 +1475,21 @@ describe('a Home box that doesn’t know this phone', () => {
   });
 });
 
-describe('Teach Home on the phone', () => {
-  const found: DiscoveredDevice = {
-    id: 'airgradient:84f703a1b2c4',
-    category: 'unsupported',
-    support: 'can_learn',
-    maker: null,
-    brand: 'airgradient',
-    name: 'AirGradient ONE',
-    model: 'I-9PSL',
-    address: '10.100.20.71',
-    port: 80,
-    via: 'mdns',
-    hardwareId: null,
-    state: 'new',
-    deviceKind: 'sensor',
-    needs: null,
-    sleeps: false,
-    generation: null,
-    seenAt: '2026-12-12T15:10:00+01:00',
-    existingDevice: null,
-  };
-
-  function home(as: FakeHomePerson) {
-    const { here } = hereFor(as, { minor: 11 });
-    const base = here.app;
-    let learning = false;
-    here.app = {
-      call: (async (call, input) => {
-        if (call === 'discovery' || call === 'discovery.scan') {
-          return {
-            items: [found],
-            scanning: false,
-            lastScanAt: found.seenAt,
-            shellyPushUrl: null,
-            next: null,
-          };
-        }
-        if (call === 'builder.status' || call === 'builder.learning.set') {
-          if (call === 'builder.learning.set') learning = (input as { on: boolean }).on;
-          return {
-            learning,
-            ai: { state: 'signed_out' },
-            build: null,
-            canCancel: false,
-            cannot: learning ? 'signed_out' : 'learning_off',
-            client: null,
-          };
-        }
-        return base.call(call, input);
-      }) as HomeAppApi['call'],
-    };
-    return here;
-  }
-
-  it.each(['owner', 'admin', 'member'] as const)(
-    'shows the right entries for a %s on a Home box',
-    async (role) => {
-      const here = home(role);
-      const settings = await drawIn(here, <HomeLearningSettings here={here} />);
-      const learning = settings.buttons().find((button) => button.label === 'Learning devices');
-      expect(!!learning).toBe(role !== 'member');
-      if (learning) {
-        await learning.press();
-        await settings.settle();
-        expect(settings.all('Switch')).toHaveLength(role === 'owner' ? 1 : 0);
-        if (role === 'owner') {
-          await act(async () => {
-            settings.all('Switch')[0]?.props.onValueChange(true);
-          });
-          await settings.settle();
-          expect(settings.all('Switch')[0]?.props.value).toBe(true);
-          const signIn = settings.buttons().find((button) => button.label === 'Sign in to Claude');
-          expect(signIn?.disabled).toBe(false);
-          await signIn?.press();
-          await settings.settle();
-          expect(settings.texts()).toEqual(
-            expect.arrayContaining(['Claude subscription', 'Anthropic API key']),
-          );
-        } else {
-          expect(settings.buttons().some((button) => button.label.includes('Claude'))).toBe(false);
-        }
-      }
-      await settings.unmount();
-
-      const { screen } = await drawHome(here, 'devices');
-      const words = homeDiscoveryWords('en');
-      const find = screen.buttons().find((button) => button.label === words.addDevices);
-      expect(!!find).toBe(role !== 'member');
-      if (find) {
-        await find.press();
-        await screen.settle();
-        expect(screen.texts()).toContain(found.name);
-        expect(screen.texts()).not.toContain(words.empty);
-        expect(screen.texts().some((text) => text.includes(words.unsupportedTitle))).toBe(false);
-        const teach = screen.buttons().find((button) => button.label === `Teach Home, ${found.name}`);
-        expect(teach?.disabled).toBe(false);
-        await teach?.press();
-        await screen.settle();
-        expect(screen.texts().some((text) => text.includes('Claude'))).toBe(true);
-        expect(screen.buttons().find((button) => button.label === 'Teach Home')?.disabled).toBe(true);
-        expect(screen.buttons().some((button) => button.label === words.scanAgain)).toBe(false);
-      }
-      await screen.unmount();
-    },
-  );
-
-  function panelBody(panel: TeachingPanel) {
-    const here = home('owner');
-    const teaching: HomeTeaching = {
-      panel,
-      busy: false,
-      teach: 'Teach Home',
-      hint: '',
-      ask: vi.fn(),
-      close: { label: 'Back', run: vi.fn() },
-      settings: { label: 'Learning devices', run: vi.fn() },
-      current: null,
-    };
-    return drawIn(here, <HomeTeachingPanel teaching={teaching} here={here} panel={panel} />);
-  }
-
-  it('masks a private answer and clears it on submit even while the step stays open', async () => {
-    const run = vi.fn();
-    const screen = await panelBody({
-      key: 'secret',
-      kind: 'signin',
-      title: 'Claude',
-      link: { url: 'https://example.com/claude', label: 'Open Claude' },
-      fields: [{ key: 'code', label: 'Code', secret: true }],
-      primary: { label: 'Sign in', run },
-    });
-    await screen
-      .buttons()
-      .find((button) => button.label === 'Open Claude')
-      ?.press();
-    expect(openSignInPage).toHaveBeenCalledWith('https://example.com/claude');
-    const field = () => screen.all('TextInput')[0]?.props;
-    expect(field()).toMatchObject({ secureTextEntry: true, autoComplete: 'off' });
-    await act(async () => {
-      field()?.onChangeText('test input');
-    });
-    await screen
-      .buttons()
-      .find((button) => button.label === 'Sign in')
-      ?.press();
-    expect(run).toHaveBeenCalledWith({ code: 'test input' });
-    expect(field()?.value).toBe('');
+it.each(['owner', 'admin', 'member'] as const)(
+  'opens the same Connectors picker from Devices for a %s with setup rights',
+  async (role) => {
+    const { here } = hereFor(role, { minor: 11 });
+    const { screen, navigation } = await drawHome(here, 'devices');
+    const find = screen.buttons().find((button) => button.label === homeDiscoveryWords('en').addDevices);
+    expect(!!find).toBe(role !== 'member');
+    if (find) {
+      await find.press();
+      expect(navigation.push).toHaveBeenCalledWith('HomeBoxSettings', {
+        box: here.box,
+        section: 'connectors',
+        back: W.section.backToDevices,
+      });
+    }
     await screen.unmount();
-  });
-
-  it('shows the readings and waits for Start reading before sending the name and room', async () => {
-    const run = vi.fn();
-    const screen = await panelBody({
-      key: 'ready',
-      kind: 'ready',
-      title: found.name,
-      steps: { label: '4/4', items: ['Looking', 'Reading', 'Checking', 'Ready'], current: 3 },
-      groups: [{ title: 'Readings', rows: [{ label: 'Humidity', value: '46 %' }] }],
-      fields: [{ key: 'name', label: 'Name', secret: false, initial: found.name }],
-      room: { label: 'Room', none: 'No room' },
-      primary: { label: 'Start reading', run },
-    });
-    expect(screen.texts()).toEqual(expect.arrayContaining(['Ready', '46 %']));
-    const kitchen = screen
-      .all('Pressable')
-      .find(
-        (node) => node.props.accessibilityLabel === 'Kitchen' && node.props.accessibilityRole === 'radio',
-      );
-    expect(kitchen).toBeDefined();
-    await act(async () => {
-      screen.all('TextInput')[0]?.props.onChangeText('Air quality');
-      kitchen?.props.onPress();
-    });
-    expect(run).not.toHaveBeenCalled();
-    await screen
-      .buttons()
-      .find((button) => button.label === 'Start reading')
-      ?.press();
-    expect(run).toHaveBeenCalledWith({ name: 'Air quality', room: 'kitchen' });
-    await screen.unmount();
-  });
-});
+  },
+);

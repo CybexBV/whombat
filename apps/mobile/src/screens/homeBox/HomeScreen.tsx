@@ -38,7 +38,7 @@ import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { HomeMoveCard } from '../../homeBoxApp/moveOutside';
 import { HomePasskeySignInPart } from '../../homeBoxApp/PasskeyPart';
 import { useI18n, useMobileT } from '../../i18n';
-import { useHomeHere, useHomeLive, useHomeMaySetUp } from '../../managed/useHomeBox';
+import { useHomeHere, useHomeLive } from '../../managed/useHomeBox';
 import type { RootStackParamList } from '../../navigation/routes';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
@@ -56,7 +56,6 @@ import { DevicesTab } from './DevicesTab';
 import { useDashboardsHere } from './dashboards/DashboardScreen';
 import { EnergyTab } from './EnergyTab';
 import { EverydayOfflinePart, EverydaySetupPart } from './Everyday';
-import { HomeDiscoverySheet } from './HomeDiscoverySheet';
 import { RoomsManageCard } from './HomeManageModals';
 import { HomeModesCards } from './HomeModesCards';
 import { HouseholdEnergyPart } from './HouseholdEnergyCard';
@@ -91,7 +90,6 @@ export function HomeScreen({ navigation, route }: Props) {
   // The page's scroll, so a tab can take the person to a part of itself far down (Templates and helpers).
   const page = useRef<ScrollView>(null);
   const o = useHomeOptions();
-  const owner = useHomeMaySetUp();
   const inBox = useHomeBoxScope();
   // A Home box at 2.14 or later: Rooms has the way into its dashboards, also for someone without a start.
   const dashboardsHere = useDashboardsHere();
@@ -141,15 +139,13 @@ export function HomeScreen({ navigation, route }: Props) {
     o,
   );
   const [refreshing, setRefreshing] = useState(false);
-  const [discoverOpen, setDiscoverOpen] = useState(false);
   const canDiscover =
     inBox?.powers.setUp && inBox.state.phase === 'open' && homeDiscoverySpoken(inBox.state.api);
   // The owner of a Home box at 2.25: channel review and their own MQTT and ESPHome devices.
-  const setUp = (push: boolean) =>
+  const setupChannels =
     inBox &&
     homeChannelSetupOffered(inBox.state.phase === 'open' ? inBox.state.api : inBox.version, inBox.role)
-      ? () =>
-          navigation.push('HomeBoxChannels', { box: inBox.box, back: w.tabs.devices, ...(push && { push }) })
+      ? () => navigation.push('HomeBoxChannels', { box: inBox.box, back: w.tabs.devices })
       : undefined;
   const overviewFloors = (overview.data?.floors ?? []).map((f) => ({ id: f.id, name: f.name }));
   const roomNames = useMemo(
@@ -167,6 +163,10 @@ export function HomeScreen({ navigation, route }: Props) {
       : tab === 'devices'
         ? w.section.backToDevices
         : w.section.backToHome;
+  const connectors = () => {
+    if (inBox && canDiscover)
+      navigation.push('HomeBoxSettings', { box: inBox.box, section: 'connectors', back });
+  };
   const open = (to: HomeTarget) => {
     if (to.kind === 'tab') navigation.setParams({ tab: to.tab });
     else if (to.kind === 'room') navigation.push('HomeRoom', { room: to.room, back, ...boxParam });
@@ -284,7 +284,7 @@ export function HomeScreen({ navigation, route }: Props) {
                 controls={controls}
                 go={{
                   people: () => navigation.push('HomeBoxPeople', { box: inBox.box, back: inBox.name }),
-                  discover: canDiscover ? () => setDiscoverOpen(true) : null,
+                  discover: canDiscover ? connectors : null,
                   rooms: () => navigation.setParams({ tab: 'rooms' }),
                   routine: rules
                     ? (rule) =>
@@ -328,7 +328,7 @@ export function HomeScreen({ navigation, route }: Props) {
                       here={inBox}
                       floors={overviewFloors}
                       empty={isHomeEmpty}
-                      onDiscover={() => setDiscoverOpen(true)}
+                      onDiscover={connectors}
                     />
                   ) : null
                 }
@@ -387,8 +387,8 @@ export function HomeScreen({ navigation, route }: Props) {
                 api={here.api}
                 valuesInAll={overview.data?.values ?? null}
                 open={open}
-                onDiscover={canDiscover ? () => setDiscoverOpen(true) : undefined}
-                onSetup={setUp(false)}
+                onDiscover={canDiscover ? connectors : undefined}
+                onSetup={setupChannels}
                 o={o}
               />
             ) : tab === 'energy' ? (
@@ -400,7 +400,7 @@ export function HomeScreen({ navigation, route }: Props) {
                   ctx={ctx}
                   controls={controls}
                   o={o}
-                  onDiscover={canDiscover ? () => setDiscoverOpen(true) : undefined}
+                  onDiscover={canDiscover ? connectors : undefined}
                 />
               </>
             ) : (
@@ -420,18 +420,6 @@ export function HomeScreen({ navigation, route }: Props) {
           <HomeNotPaired />
         )}
       </ScrollView>
-      {canDiscover && inBox ? (
-        <HomeDiscoverySheet
-          visible={discoverOpen}
-          onClose={() => setDiscoverOpen(false)}
-          here={inBox}
-          o={o}
-          onBringIn={
-            owner ? () => navigation.push('HomeBoxMigrate', { box: inBox.box, back: inBox.name }) : undefined
-          }
-          onPush={setUp(true)}
-        />
-      ) : null}
     </Screen>
   );
 }

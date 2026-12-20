@@ -13,18 +13,11 @@ import {
   type CameraLiveInput,
   HOME_API,
   HOME_APP_SENSORS_MINOR,
-  HOME_ASSISTANT_CHOICE_MINOR,
   HOME_ASSISTANT_HOST_MINOR,
   HOME_CALLS,
-  HOME_CHANNEL_SETUP_MINOR,
   HOME_DASHBOARD_PLANNER_MINOR,
-  HOME_ENTITY_COVERAGE_MINOR,
-  HOME_GROUP_ACTIONS_MINOR,
-  HOME_GROUPS_MINOR,
-  HOME_MIGRATION_LEDGER_MINOR,
   HOME_MOVE_IN_MINOR,
   HOME_NATIVE_CONTROL_MINOR,
-  HOME_RULES_HELPERS_MINOR,
   type HomeCallInput,
   type HomeCallName,
   type HomeCallOutput,
@@ -55,7 +48,6 @@ import {
 import { createFakeHomeBox, type FakeHomeBox } from '../homeBox/fake';
 import { createFakeDashboardHousehold } from '../homeBox/fakeDashboardHousehold';
 import { createFakeHomeDashboards, FAKE_EXTRA_LIGHTS } from '../homeBox/fakeDashboards';
-import { createFakeDeviceSetup } from '../homeBox/fakeDeviceSetup';
 import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
 import { createFakeHomeHealth } from '../homeBox/fakeHealth';
 import {
@@ -78,7 +70,7 @@ import { createDemoAlarm, isAlarmCall } from './fakeAlarm';
 import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { createDemoCameras, isCameraCall, isCameraLiveCall } from './fakeCameras';
-import { createFakeHomeDiscovery } from './fakeDiscovery';
+import { createFakeConnectorBox, type FakeConnectorOptions, isConnectorCall } from './fakeConnectorBox';
 import { createDemoEquipment, isEquipmentCall } from './fakeEquipmentReview';
 import { createFakeHeldControl, type FakeHeldAnswer, type FakeHeldScenario } from './fakeHeldControl';
 import { createFakeHousehold, type FakeHousehold, type FakeHouseholdScenario } from './fakeHousehold';
@@ -153,6 +145,9 @@ export const FAKE_HOME_LETTERS = 'KXQMTR';
 export const FAKE_HOME_OWN_HOST = 'linden.whombat.app';
 
 export interface FakeHomeAppOptions {
+  connectors?: FakeConnectorOptions;
+  /** Start with Linden Lane's rooms and no devices, like the managed new-home fixture. */
+  empty?: boolean;
   readonly assistantHost?: import('@whombat/home-api/v2').AssistantHostStatus;
   /** Language of the invented garden names when the demo starts. */
   lang?: 'en' | 'nl';
@@ -328,6 +323,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     world: startPaused ? 'paused' : 'paired',
     now,
     owner: PEOPLE.mara.name,
+    empty: options.empty,
     ...(many && { extraLights: FAKE_EXTRA_LIGHTS }),
   });
   const energy = createFakeHomeEnergy({ now, meters: options.energy ?? 'some' });
@@ -477,7 +473,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     home,
     () => controlPaused || moving?.migration().state === 'shadow',
     emit,
-    { many: options.manyPushCandidates },
+    { many: options.manyPushCandidates, seeded: !options.empty },
   );
   home.subscribeLive?.((message) => {
     if (message.kind === 'control') {
@@ -569,7 +565,6 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (role() === 'owner') changed('remote_help');
     },
   });
-  const discovery = createFakeHomeDiscovery({ initialName: HOME_BOX.name });
   // Home modes and who's home (2.8): Mara and Teo share it, Ines doesn't.
   const modes = createFakeHomeModes({
     now,
@@ -612,8 +607,16 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     }
     return overview;
   };
-  // Zigbee, Hue, Matter and voice assistants (2.8) on the made-up home, its joined devices arriving over time.
-  const deviceSetup = home.homeState ? createFakeDeviceSetup({ home: home.homeState, now, emit }) : null;
+  let setupSession = Symbol();
+  const deviceSetup = createFakeConnectorBox(home, {
+    initialName: HOME_BOX.name,
+    emit,
+    link: () => ownLink.on,
+    endpoints: setup.endpoints,
+    references: () => ({ rules, quick }),
+    connectors: options.connectors,
+    empty: options.empty,
+  });
   // The AI move's suggestions (Home API 2.14), from the contract's examples.
   const moveAi = createFakeMoveAi({
     now,
@@ -625,6 +628,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       (await dashboards.saveFromAi(dashboard, { person: youPerson, role: role() }))?.id ?? null,
   });
   const rules: FakeHomeRules = createFakeHomeRules({
+    seeded: !options.empty,
     sceneMedia: () => media.scenes,
     seedMediaScenes: options.seedMediaScenes ?? false,
     mediaRoom: (player) => media.room(player),
@@ -659,6 +663,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     changed: (what) => emit({ kind: 'changed', what: [what] }),
   });
   const workshop = createFakeWorkshop({
+    seeded: !options.empty,
     hasImport: () => !!moving?.snapshot().broughtIn,
     emit,
     now,
@@ -1086,31 +1091,17 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         call === 'rules.lighting' ||
         call === 'rules.save' ||
         call === 'rules.operations' ||
-        call === 'rules.workshop'
+        isDemoSetupCall(call) ||
+        isConnectorCall(call)
       ) {
         const read = readCall('home_box', call, input, reportedApi.minor, reportedApi.minor);
         if (!read.ok) return refuse(read.error);
         if (!people.some((p) => p.person === youPerson)) return refuse({ code: 'removed' });
       }
       if (
-        (call === 'devices.channels' || call === 'push.setup') &&
-        reportedApi.minor < HOME_CHANNEL_SETUP_MINOR
+        ['migration.entities', 'app.sensors', 'assistant.choice', 'migration.ledger'].includes(call) &&
+        spec.since > reportedApi.minor
       )
-        refuse({ code: 'unknown_call', call });
-      if (
-        (call === 'migration.entities' && reportedApi.minor < HOME_ENTITY_COVERAGE_MINOR) ||
-        (call === 'app.sensors' && reportedApi.minor < HOME_APP_SENSORS_MINOR)
-      )
-        refuse({ code: 'unknown_call', call });
-      if (
-        (call === 'groups.actions' && reportedApi.minor < HOME_GROUP_ACTIONS_MINOR) ||
-        (call === 'rules.helpers' && reportedApi.minor < HOME_RULES_HELPERS_MINOR)
-      )
-        refuse({ code: 'unknown_call', call });
-      if (call === 'groups' && reportedApi.minor < HOME_GROUPS_MINOR) refuse({ code: 'unknown_call', call });
-      if (call === 'assistant.choice' && reportedApi.minor < HOME_ASSISTANT_CHOICE_MINOR)
-        refuse({ code: 'unknown_call', call });
-      if (call === 'migration.ledger' && reportedApi.minor < HOME_MIGRATION_LEDGER_MINOR)
         refuse({ code: 'unknown_call', call });
       if (spec?.answeredBy !== 'home_box') refuse({ code: 'unknown_call', call });
       if (spec.need) need(spec.need);
@@ -1221,15 +1212,17 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (!told.ok) return refuse(told.error);
         return answerForMinor(call, homeAnswerOutput(call, told.output), reportedApi.minor);
       }
-      const setUp = await deviceSetup?.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
+      const setUp = await deviceSetup.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
+        person: youPerson,
+        name: you().name,
+        role: role(),
+        route,
+        session: setupSession,
+        lang: options.lang,
+      });
       if (setUp) {
         if (!setUp.ok) return refuse(setUp.error);
-        return setUp.output as HomeCallOutput<N>;
-      }
-      const discovered = discovery.answer(call, (parsed.data ?? {}) as Record<string, unknown>, iso(now()));
-      if (discovered) {
-        if (!discovered.ok) return refuse(discovered.error);
-        return discovered.output as HomeCallOutput<N>;
+        return answerForMinor(call, homeAnswerOutput(call, setUp.output), reportedApi.minor);
       }
       // A control Home's engine holds, and Home's review and choice of that same change (2.46), ahead of the move's
       // own `control`, which only counts what a pause refused.
@@ -1380,7 +1373,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       const answer = body as { ok: boolean; output?: unknown; error?: HomeError };
       if (!answer.ok) refuse(answer.error as HomeError);
       // From 2.8 each device says how it is.
-      answer.output = decorateHealth(call, answer.output);
+      answer.output = deviceSetup.decorate(call, decorateHealth(call, answer.output));
       if (call === 'device') answer.output = fakeAssistantDevice(answer.output, reportedApi.minor);
       // From 2.8 energy has periods and sources, and history reaches a week, a month or a year.
       const asked = (parsed.data ?? {}) as Record<string, unknown>;
@@ -1406,7 +1399,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
           homeAssistant: connection ? { url: connection.url, reachable: true } : null,
         } as HomeCallOutput<N>;
       }
-      return (deviceSetup ? deviceSetup.withVoice(call, answer.output) : answer.output) as HomeCallOutput<N>;
+      return answer.output as HomeCallOutput<N>;
     },
     onLive(listener) {
       liveListeners.add(listener);
@@ -1419,6 +1412,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         ? { homeBoxPeerId: HOME_BOX.key, appPeerId: KEYS.maraBrowser, nonce: 'AAAAAAAAAAAAAAAAAAAAAA' }
         : null,
     async close() {
+      setupSession = Symbol();
       cameras.end(session);
     },
   };
@@ -1523,7 +1517,10 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     household,
     setReachable(on) {
       if (reachable === on) return;
-      if (!on) cameras.end(session);
+      if (!on) {
+        setupSession = Symbol();
+        cameras.end(session);
+      }
       reachable = on;
       for (const l of [...stateListeners]) l(sessionState());
       if (on) for (const l of [...liveListeners]) l({ type: 'read_again', why: 'reopened' });

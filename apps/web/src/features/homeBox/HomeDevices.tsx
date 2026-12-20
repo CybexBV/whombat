@@ -184,7 +184,7 @@ export function DevicesTab({
           </button>
         ))}
         {canDiscover ? (
-          <Link to={`${base}/discover` as never} className={styles.filter} data-home-devices-discover="">
+          <Link to={`${base}/connectors` as never} className={styles.filter} data-home-devices-discover="">
             <Icon icon={Radar} size={14} />
             {dw.addDevices}
           </Link>

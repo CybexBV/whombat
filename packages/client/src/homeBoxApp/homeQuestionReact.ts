@@ -18,9 +18,11 @@ import { type HomeAgentResolved, homeAskDestinations, homeAskGate } from './agen
 import type { HomeAgentLinkStore } from './agentLink';
 import { homeAgentLinkWords } from './agentLinkReact';
 import type { HomeConnection } from './connection';
+import { connectorQuestionSnapshot, connectorTopic } from './connectorQuestion';
 import type { EnergyPeriod } from './energy';
 import {
   askFromHome,
+  HOME_REVIEW_MS,
   type HomeChatSource,
   HomeConsentRefused,
   HomeDeliveryUnknown,
@@ -28,7 +30,9 @@ import {
   type HomeOffer,
   type HomeOutcome,
   type HomeReview,
+  type HomeThread,
   homeAskTopics,
+  homeConnectorOffer,
   reviewHomeOffer,
 } from './homeQuestion';
 import { type HomePicker, useDestinations, usePick } from './homeQuestionPickers';
@@ -44,12 +48,45 @@ import {
   homeQuestionWords,
   homeRuleCanSet,
   homeSnapshot,
+  safeConnectorQuestion,
   safeHomeQuestion,
 } from './homeSnapshot';
 import { useHomeConnectionState } from './reactBase';
 import { fillWords } from './words';
 
 export type { HomePicker } from './homeQuestionPickers';
+
+/** The app may show the same card on either phone or web. It reads no Home until Open in Home is tapped.
+ * A phone, another tab or an expired card can still navigate to Connectors, with no draft or selection. */
+export function useHomeConnectorCard(thread: HomeThread, session?: ApplianceSession, locale?: string | null) {
+  const card = thread.replies.at(-1)?.card;
+  const proposal = card?.kind === 'pill' ? card.homeConnector : null;
+  const offer = proposal && session ? homeConnectorOffer(session, thread) : null;
+  const until = offer?.until;
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    if (!until) return;
+    let timer: ReturnType<typeof setTimeout>;
+    function expire(deadline: number) {
+      // The timer can wake before the wall clock reaches the card's deadline.
+      const left = deadline - Date.now();
+      if (left > 0 && left <= HOME_REVIEW_MS) timer = setTimeout(() => expire(deadline), left);
+      else refresh((n) => n + 1);
+    }
+    expire(until);
+    return () => clearTimeout(timer);
+  }, [until]);
+  if (!proposal) return null;
+  const w = homeQuestionWords(locale).connector;
+  return {
+    title: w.intent[proposal.intent],
+    open: w.open,
+    note: offer ? w.scope : w.manual,
+    chooseHome: w.chooseHome,
+    chooseEquipment: w.chooseEquipment,
+    offer,
+  };
+}
 
 /** What Ask says about the person's assistant choice: where a question goes, and why nothing went or changed. */
 export const homeAskGateWords = (locale?: string | null) => clientTree(locale, HOME_ASK_GATE_WORDS);
@@ -110,10 +147,27 @@ export function useHomeAsk({
   // What the choice lets the form help with; a topic its rights don't allow is never offered.
   const topics = gate.topics(homeAskTopics(start));
   // An automation starts as a routine in the person's own words; one control on a schedule is the other choice.
-  const [picked, choose] = useState<HomeAskTopic>(start.kind === 'rule' ? 'routine' : start.kind);
-  const topic: HomeAskTopic = topics.includes(picked) ? picked : (topics[0] ?? picked);
-  const wire: HomeTopic = topic === 'routine' ? 'rule' : topic;
-  const prompt = (kind: HomeAskTopic) => (kind === 'energy' || kind === 'device' ? w.prompt[kind] : '');
+  const connector = start.kind === 'connector' ? start : null;
+  const [picked, choose] = useState<HomeAskTopic>(
+    start.kind === 'connector'
+      ? connectorTopic(start.intent)
+      : start.kind === 'rule'
+        ? 'routine'
+        : start.kind,
+  );
+  const topic: HomeAskTopic = connector
+    ? connectorTopic(connector.intent)
+    : topics.includes(picked)
+      ? picked
+      : (topics[0] ?? picked);
+  const wire: HomeTopic =
+    topic === 'routine' ? 'rule' : topic === 'connector' || topic === 'connectorSetup' ? 'device' : topic;
+  const prompt = (kind: HomeAskTopic) =>
+    connector
+      ? (connector.question ?? w.connector.prompt[connector.intent])
+      : kind === 'energy' || kind === 'device'
+        ? w.prompt[kind]
+        : '';
   const [question, write] = useState(prompt(topic));
   const [chosenExtra, include] = useState(false);
   // Readings, cost and room names go along only where the choice lets the assistant read.
@@ -150,7 +204,7 @@ export function useHomeAsk({
   );
   const dest = allowed?.find((d) => d.id === destination.selected);
   const routine = topic === 'routine';
-  const needsDevice = start.kind !== 'device' && topic !== 'energy' && !routine;
+  const needsDevice = !connector && start.kind !== 'device' && topic !== 'energy' && !routine;
   const [rooms, setRooms] = useState<HomeAskOption[] | null>(null);
   useEffect(() => {
     setRooms(null);
@@ -192,17 +246,24 @@ export function useHomeAsk({
   const day = start.kind === 'energy' ? start.day : undefined;
   const room = where.selected;
   const input = useMemo(
-    (): { period: EnergyPeriod; day?: string } | { device: string } | { routine: string } | null =>
-      topic === 'energy'
-        ? { period, ...(day ? { day } : {}) }
-        : topic === 'routine'
-          ? room
-            ? { routine: room }
-            : null
-          : id
-            ? { device: id }
-            : null,
-    [topic, id, period, day, room],
+    ():
+      | { period: EnergyPeriod; day?: string }
+      | { device: string }
+      | { routine: string }
+      | { connector: NonNullable<typeof connector> }
+      | null =>
+      connector
+        ? { connector }
+        : topic === 'energy'
+          ? { period, ...(day ? { day } : {}) }
+          : topic === 'routine'
+            ? room
+              ? { routine: room }
+              : null
+            : id
+              ? { device: id }
+              : null,
+    [topic, id, period, day, room, connector],
   );
   const [read, setRead] = useState<{
     input: typeof input;
@@ -222,9 +283,11 @@ export function useHomeAsk({
       .then(async () => {
         const who = homeIdentity(session);
         const snapshot =
-          'routine' in input
-            ? await homeRoutineSnapshot(session, input.routine, locale)
-            : await homeSnapshot(session, input, locale);
+          'connector' in input
+            ? await connectorQuestionSnapshot(session, input.connector, locale)
+            : 'routine' in input
+              ? await homeRoutineSnapshot(session, input.routine, locale)
+              : await homeSnapshot(session, input, locale);
         return { snapshot, who };
       })
       .then(
@@ -277,7 +340,8 @@ export function useHomeAsk({
       : []),
     ...(view && action && !routine ? [target] : []),
   ];
-  const invalid = !!question.trim() && !safeHomeQuestion(question);
+  const invalid =
+    !!question.trim() && !(connector ? safeConnectorQuestion(question) : safeHomeQuestion(question));
   const allowedTopic = topics.includes(topic);
   const preview =
     view && allowedTopic ? homeQuestionText(wire, question, view, extra, selected, locale) : null;
@@ -313,11 +377,13 @@ export function useHomeAsk({
                   ? fillWords(l.resolved.unreachable, names)
                   : !allowed?.length
                     ? w.unavailable
-                    : (needsDevice && !rows?.length) || (action && view && !targets.length)
-                      ? w.empty
-                      : invalid
-                        ? w.safe
-                        : null));
+                    : connector && dest && !dest.chat.homeConnectors
+                      ? w.connector.update
+                      : (needsDevice && !rows?.length) || (action && view && !targets.length)
+                        ? w.empty
+                        : invalid
+                          ? w.safe
+                          : null));
   const canSend = !!(preview && dest && allowedTopic && !busy && !loading && !error);
   async function send() {
     if (!canSend || !ready || !dest || lock.current) return;
@@ -364,15 +430,25 @@ export function useHomeAsk({
     write,
     extra,
     include,
-    scope: routine ? w.routineScope : topic === 'rule' ? w.draftScope : action ? w.scope : null,
+    scope: connector
+      ? w.connector.scope
+      : routine
+        ? w.routineScope
+        : topic === 'rule'
+          ? w.draftScope
+          : action
+            ? w.scope
+            : null,
     hint: topic === 'rule' || topic === 'control' || topic === 'routine' ? w.hint[topic] : undefined,
     toggle:
       gate.extra && view && view.info !== view.extra && (routine || !action)
-        ? routine
-          ? w.roomNames
-          : topic === 'energy'
-            ? w.cost
-            : w.readings
+        ? connector
+          ? w.connector.names
+          : routine
+            ? w.roomNames
+            : topic === 'energy'
+              ? w.cost
+              : w.readings
         : null,
     preview,
     previewTitle: dest ? `${w.preview} · ${dest.name}` : w.preview,
@@ -443,8 +519,10 @@ export function useHomeReview(
     if (!review || submitted.current || outcome) return;
     submitted.current = true;
     working(true);
-    done(await review.confirm());
+    const result = await review.confirm();
+    done(result);
     working(false);
+    return result;
   }
   return {
     w,

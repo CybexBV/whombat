@@ -61,7 +61,6 @@ import {
 } from '@whombat/secure-channel';
 import { createFakeHomeBox } from '../homeBox/fake';
 import { createFakeHomeDashboards } from '../homeBox/fakeDashboards';
-import { createFakeDeviceSetup, FAKE_NEW_HOME_JOINERS } from '../homeBox/fakeDeviceSetup';
 import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
 import { createFakeHomeHealth } from '../homeBox/fakeHealth';
 import { createFakeMigration, type FakeMigration } from '../homeBox/fakeMigration';
@@ -77,7 +76,7 @@ import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { boxId, randomBytes } from './fakeBoxIds';
 import { createDemoCameras, isCameraCall, isCameraLiveCall } from './fakeCameras';
-import { createFakeHomeDiscovery } from './fakeDiscovery';
+import { createFakeConnectorBox, type FakeConnectorOptions } from './fakeConnectorBox';
 import { createDemoMedia, isMediaCall } from './fakeMedia';
 import { createFakeMoveAi } from './fakeMoveAi';
 import { createFakeMoveIn } from './fakeMoveIn';
@@ -124,6 +123,7 @@ type JoinOutcome = { done: JoinDone } | { refused: Extract<JoinFrame, { t: 'join
 export { fakeWorldHomeIdentity, fakeWorldLetters } from './fakeWorldIdentity';
 
 export interface FakeWorldHomeBoxOptions {
+  connectors?: FakeConnectorOptions;
   /** The record as the fake world keeps it. */
   home: FakeWorldHome;
   /** Its public key (hex), which its seed makes: the record names the key by its PeerId only. */
@@ -173,6 +173,7 @@ export interface FakeWorldHomeBox {
 }
 
 interface AppSessionConn {
+  setupSession: symbol;
   route: HomeRoute;
   person: string;
   way: string;
@@ -231,15 +232,6 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     ...(home.newHome && { empty: true, controlTiming: { reportMs: 1500, stepMs: 700 } }),
   });
   const energy = createFakeHomeEnergy({ now });
-  const discovery = createFakeHomeDiscovery({
-    initialName: home.name,
-    onNameChange: (name) => {
-      change((h) => {
-        h.name = name;
-      });
-    },
-  });
-
   const commit = (next: FakeWorldHome) => {
     home = FakeWorldHome.parse(next);
     cameras.refresh();
@@ -422,15 +414,19 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     changed: (what, person) =>
       live((conn) => person === null || conn.person === person, { kind: 'changed', what: [what] }),
   });
-  // Adding Zigbee, Hue and Matter devices and the voice assistants (2.8), into the made-up home.
-  const deviceSetup = made.homeState
-    ? createFakeDeviceSetup({
-        home: made.homeState,
-        now,
-        emit: (message) => live(() => true, message),
-        ...(home.newHome && { joiners: FAKE_NEW_HOME_JOINERS }),
-      })
-    : null;
+  const deviceSetup = createFakeConnectorBox(made, {
+    initialName: home.name,
+    onNameChange: (name) =>
+      change((h) => {
+        h.name = name;
+      }),
+    emit: (message) => live(() => true, message),
+    link: () => home.ownLink === true,
+    endpoints: setup.endpoints,
+    references: () => ({ rules, quick }),
+    empty: home.newHome,
+    connectors: options.connectors,
+  });
 
   // The move from Home Assistant, from the record's snapshot (or the scenario a journey picked), kept after each step.
   const ownerName = home.people.find((p) => p.role === 'owner')?.name ?? 'Owner';
@@ -865,7 +861,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   const answer = async (
     call: HomeCallName,
     input: Record<string, unknown>,
-    who: { person: string; way: string; route: HomeRoute; lang?: 'en' | 'nl' },
+    who: AppSessionConn,
     minor: number,
   ): Promise<CallResult> => {
     const person = home.people.find((p) => p.person === who.person);
@@ -1130,10 +1126,13 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
           wayName: person.ways.find((w) => w.way === who.way)?.name ?? person.name,
         });
         if (told) return told;
-        const setUp = await deviceSetup?.answer(call, input);
+        const setUp = await deviceSetup.answer(call, input, {
+          ...person,
+          route: who.route,
+          session: who.setupSession,
+          lang: who.lang,
+        });
         if (setUp) return setUp;
-        const discovered = discovery.answer(call, input, iso());
-        if (discovered) return discovered;
         const movedIn = moveIn.answer(call, input, { role: person.role, name: person.name });
         if (movedIn) return movedIn;
         const moved = migration.answer(call, input, {
@@ -1165,7 +1164,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         const res = body as { ok: boolean; output?: unknown; error?: HomeError };
         if (!res.ok) return { ok: false, error: res.error as HomeError };
         // From 2.8 each device says how it is.
-        res.output = health.decorate(call, res.output);
+        res.output = deviceSetup.decorate(call, health.decorate(call, res.output));
         if (call === 'device') res.output = fakeAssistantDevice(res.output, minor);
         // From 2.8 energy has periods and sources, and history reaches a week, a month or a year.
         if (call === 'energy') return { ok: true, output: energy.energy(res.output, input) };
@@ -1186,7 +1185,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
           );
           return { ok: true, output: { ...settings, updates: { ...settings.updates, channel } } };
         }
-        return { ok: true, output: deviceSetup ? deviceSetup.withVoice(call, res.output) : res.output };
+        return { ok: true, output: res.output };
       }
     }
   };
@@ -1299,6 +1298,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         if (w) w.lastSeen = iso();
       });
       conn = {
+        setupSession: Symbol(),
         route,
         person: found.person.person,
         way: found.way.way,
@@ -1489,7 +1489,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     remoteHelp: remoteHelp.support,
     stop() {
       stopped = true;
-      deviceSetup?.stop();
+      deviceSetup.stop();
     },
   };
   return box;

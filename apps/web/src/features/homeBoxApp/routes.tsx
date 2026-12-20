@@ -17,6 +17,7 @@ import {
   HomeBoxSettingsScreen,
   HomeBoxShellScreen,
   HomeChannelSetupScreen,
+  HomeConnectorsScreen,
   HomeDashboardsScreen,
   HomeHandoverScreen,
   HomeJoinScreen,
@@ -227,10 +228,19 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     },
   });
 
+  // The same plain path serves Settings, Add a device and the signed-in browser handoff.
+  const connectors = createRoute({
+    getParentRoute: () => shell,
+    path: 'connectors',
+    component: withScreens([HomeConnectorsScreen], function HomeBoxConnectorsRoute() {
+      return <HomeConnectorsScreen />;
+    }),
+  });
+
   const discover = createRoute({
     getParentRoute: () => shell,
     path: 'discover',
-    component: withScreens([HomeSectionScreen], function HomeBoxDiscoverRoute() {
+    component: withScreens([HomeSectionScreen, HomeConnectorsScreen], function HomeBoxDiscoverRoute() {
       return <HomeBoxPage view={{ kind: 'discover' }} />;
     }),
   });
@@ -377,6 +387,7 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     migrate,
     wall,
     bringIn,
+    connectors,
     discover,
     channels,
     compareSetup,

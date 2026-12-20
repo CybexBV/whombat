@@ -24,7 +24,6 @@ import type { RemoteHelpHere } from '../managed/useRemoteHelpHere';
 import { useAppNavigation } from '../navigation/appNavigation';
 import type { HomeSettingsSection } from '../navigation/homeBoxPlaces';
 import { PlaceSettingsCard } from '../screens/homeBox/HomeManageModals';
-import { HomeLearningSettings } from '../screens/homeBox/HomeTeaching';
 import { HouseholdSettingsPart } from '../screens/homeBox/HouseholdSettings';
 import { ControlPart } from '../settings/HomeControlPart';
 import { useSettingsScroll } from '../settings/settingsScroll';
@@ -39,6 +38,7 @@ import { BackupsPart } from './BackupsPart';
 import { HomeCameraAccessPart } from './CameraAccessPart';
 import { useHomeDevice } from './device';
 import { HomeAlarmSetupPart } from './HomeAlarmSetupPart';
+import { HomeConnectorDirectory } from './HomeConnectorDirectory';
 import { type HomeBoxHere, useHomeBoxScope } from './here';
 import { HomeMoveSettingsRow } from './moveOutside';
 import { HomeNotifyPart } from './NotifyPart';
@@ -148,29 +148,27 @@ export function HomeBoxSettingsPage({
     rooms:
       household || setup ? (
         <>
-          {household ? (
-            <Card>
+          <Card>
+            <LinkRow
+              icon={House}
+              first
+              title={t('homeSettings.openRooms')}
+              label={t('homeSettings.openRooms')}
+              onPress={() => openTab('rooms')}
+            />
+            {!setup || !household ? (
               <LinkRow
-                icon={House}
-                first
-                title={t('homeSettings.openRooms')}
-                label={t('homeSettings.openRooms')}
-                onPress={() => openTab('rooms')}
+                icon={LayoutGrid}
+                title={t('homeSettings.openDevices')}
+                label={t('homeSettings.openDevices')}
+                onPress={() => openTab('devices')}
               />
-              {!setup ? (
-                <LinkRow
-                  icon={LayoutGrid}
-                  title={t('homeSettings.openDevices')}
-                  label={t('homeSettings.openDevices')}
-                  onPress={() => openTab('devices')}
-                />
-              ) : null}
-            </Card>
-          ) : null}
+            ) : null}
+          </Card>
           {household && setup ? householdPart('setup') : null}
-          {setup ? <HomeLearningSettings here={here} /> : null}
         </>
       ) : null,
+    connectors: <HomeConnectorDirectory here={here} back={back ?? w.title} />,
     security:
       owner && homeCamerasSpoken(version) ? (
         <>

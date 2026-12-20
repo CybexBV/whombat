@@ -21,7 +21,13 @@ import { ReportCard, StoredReportCard } from './feedback-card.js';
 import { FinanceChatScope, FinanceQuestionCard } from './finance-question-card.js';
 import { FindMyWatchCard, StoredFindMyWatchCard } from './findmy-watch.js';
 import { GuideCard } from './guides.js';
-import { HomeProposal, HomeRoutine, HomeTopic } from './home-question.js';
+import {
+  HomeConnectorProposal,
+  HomeConnectorRequest,
+  HomeProposal,
+  HomeRoutine,
+  HomeTopic,
+} from './home-question.js';
 import { HomeBoxDraftCard } from './homebox-draft.js';
 import { LinkRef } from './links.js';
 import { LookPlanCard, StoredLookPlanCard } from './look-research.js';
@@ -129,6 +135,9 @@ export const PillCard = z.object({
   tone: Tone,
   // Older apps show the plain pill. Only the server marks the root of a private Home thread.
   homeQuestion: HomeTopic.optional(),
+  /** Approved facts on a device question, or an inert hand-off on an assistant reply. */
+  homeConnectorRequest: HomeConnectorRequest.optional(),
+  homeConnector: HomeConnectorProposal.optional(),
   homeProposal: HomeProposal.optional(),
   /** A suggested automation of several steps, on the assistant's reply to an automation question. */
   homeRoutine: HomeRoutine.optional(),
@@ -365,7 +374,14 @@ export const PostableCard = z.discriminatedUnion('kind', [
   ResearchCard,
   ReviewCard,
   CommitsCard,
-  PillCard.omit({ homeQuestion: true, homeProposal: true, homeRoutine: true, financeScope: true }),
+  PillCard.omit({
+    homeQuestion: true,
+    homeConnectorRequest: true,
+    homeConnector: true,
+    homeProposal: true,
+    homeRoutine: true,
+    financeScope: true,
+  }),
   AnswerCard,
   DigestCard,
 ]);

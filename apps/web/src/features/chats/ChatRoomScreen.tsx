@@ -162,8 +162,8 @@ export function ChatRoomScreen({ burrow, room }: ChatRoomScreenProps) {
   const rooms = useChatRooms(burrow);
   const ref = rooms[room];
   const conversationId = ref?.id ?? null;
-  const { words, agent: assistant } = useTheAgent(burrow);
   const { t, tag: uiLocale } = useWebI18n();
+  const { words, agent: assistant } = useTheAgent(burrow, uiLocale);
   const threads = useChatThreads(burrow, room, {
     conversationId: conversationId ?? undefined,
     enabled: !!ref,

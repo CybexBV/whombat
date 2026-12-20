@@ -24,7 +24,7 @@ import {
   useHomeZigbee,
   useHomeZigbeePermitJoin,
 } from '@whombat/client/home-box-app/react';
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { showToast } from '../../data/toast';
 import type { HomeBoxHere } from '../../homeBoxApp/here';
@@ -50,7 +50,15 @@ export type AddFlow =
 type Room = { id: string; name: string };
 
 /** The discovery sheet's “Add a device” card: Zigbee, Philips Hue and Matter, each opening its flow. */
-export function AddDeviceCard({ o, onFlow }: { o: HomeViewOptions; onFlow: (flow: AddFlow) => void }) {
+export function AddDeviceCard({
+  o,
+  onFlow,
+  offered,
+}: {
+  o: HomeViewOptions;
+  onFlow: (flow: AddFlow) => void;
+  offered?: (kind: AddFlow['kind']) => boolean;
+}) {
   const theme = useTheme();
   const w = homeDeviceSetupWords(o.locale);
   const tiles = [
@@ -68,35 +76,37 @@ export function AddDeviceCard({ o, onFlow }: { o: HomeViewOptions; onFlow: (flow
           {w.add.lead}
         </Text>
       </View>
-      {tiles.map((t) => (
-        <Touchable
-          key={t.kind}
-          accessibilityRole="button"
-          accessibilityLabel={`${t.title}, ${t.sub}`}
-          feedback="wash"
-          onPress={() => onFlow({ kind: t.kind })}
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 12,
-            minHeight: 60,
-            paddingHorizontal: 16,
-            borderTopWidth: 1,
-            borderTopColor: theme.colors.line,
-          }}
-        >
-          <HomeBrandMark brand={t.brand} size={20} tile />
-          <View style={{ flex: 1 }}>
-            <Text size={14.5} weight={600}>
-              {t.title}
-            </Text>
-            <Text size={12.5} color={theme.colors.mut}>
-              {t.sub}
-            </Text>
-          </View>
-          <ChevronRight size={16} color={theme.colors.mut} />
-        </Touchable>
-      ))}
+      {tiles
+        .filter((t) => !offered || offered(t.kind))
+        .map((t) => (
+          <Touchable
+            key={t.kind}
+            accessibilityRole="button"
+            accessibilityLabel={`${t.title}, ${t.sub}`}
+            feedback="wash"
+            onPress={() => onFlow({ kind: t.kind })}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+              minHeight: 60,
+              paddingHorizontal: 16,
+              borderTopWidth: 1,
+              borderTopColor: theme.colors.line,
+            }}
+          >
+            <HomeBrandMark brand={t.brand} size={20} tile />
+            <View style={{ flex: 1 }}>
+              <Text size={14.5} weight={600}>
+                {t.title}
+              </Text>
+              <Text size={12.5} color={theme.colors.mut}>
+                {t.sub}
+              </Text>
+            </View>
+            <ChevronRight size={16} color={theme.colors.mut} />
+          </Touchable>
+        ))}
     </HomeCard>
   );
 }
@@ -107,11 +117,13 @@ export function AddDeviceFlow({
   o,
   flow,
   onBack,
+  embedded = false,
 }: {
   here: HomeBoxHere;
   o: HomeViewOptions;
   flow: AddFlow;
   onBack: () => void;
+  embedded?: boolean;
 }) {
   const theme = useTheme();
   const w = homeDeviceSetupWords(o.locale);
@@ -123,25 +135,35 @@ export function AddDeviceFlow({
   const title = flow.kind === 'zigbee' ? w.zigbee.title : flow.kind === 'hue' ? w.hue.title : w.matter.title;
   return (
     <View style={{ gap: 14 }}>
-      <Touchable
-        accessibilityRole="button"
-        accessibilityLabel={w.add.close}
-        feedback="wash"
-        ringRadius={8}
-        onPress={onBack}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, alignSelf: 'flex-start' }}
-      >
-        <ChevronLeft size={18} color={theme.colors.ink} />
-        <Text size={14.5} weight={500}>
-          {w.add.title}
-        </Text>
-      </Touchable>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <HomeBrandMark brand={flow.kind === 'hue' ? 'philips-hue' : flow.kind} size={20} tile />
-        <Text size={17} weight={600} style={{ flex: 1 }}>
-          {title}
-        </Text>
-      </View>
+      {!embedded ? (
+        <>
+          <Touchable
+            accessibilityRole="button"
+            accessibilityLabel={w.add.close}
+            feedback="wash"
+            ringRadius={8}
+            onPress={onBack}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              minHeight: 44,
+              alignSelf: 'flex-start',
+            }}
+          >
+            <ChevronLeft size={18} color={theme.colors.ink} />
+            <Text size={14.5} weight={500}>
+              {w.add.title}
+            </Text>
+          </Touchable>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <HomeBrandMark brand={flow.kind === 'hue' ? 'philips-hue' : flow.kind} size={20} tile />
+            <Text size={17} weight={600} style={{ flex: 1 }}>
+              {title}
+            </Text>
+          </View>
+        </>
+      ) : null}
       {flow.kind === 'zigbee' ? <ZigbeeFlow here={here} rooms={rooms} o={o} /> : null}
       {flow.kind === 'hue' ? (
         <HueFlow
@@ -407,13 +429,7 @@ function HueFlow({
   const [address, setAddress] = useState(initialAddress);
   const pair = useHomeHuePair(here.app);
   const st = pair.state;
-  const [started, setStarted] = useState(false);
-  useEffect(() => {
-    if (started || !initialAddress) return;
-    setStarted(true);
-    void pair.start({ address: initialAddress, ...(bridgeId ? { bridgeId } : {}) });
-  }, [started, initialAddress, bridgeId, pair]);
-
+  // A selected bridge fills the address. Only Pair may begin checking the physical button.
   if (st.phase === 'paired') {
     const out = st.out;
     return (
@@ -473,6 +489,7 @@ function HueFlow({
     <View style={{ gap: 12 }}>
       <FormField
         label={w.hue.address}
+        editable={!initialAddress && st.phase !== 'asking'}
         value={address}
         onChangeText={setAddress}
         hint={w.hue.addressHint}
@@ -497,7 +514,7 @@ function HueFlow({
         size="md"
         label={st.phase === 'too_long' || st.phase === 'failed' ? w.hue.tryAgain : w.hue.pair}
         busy={st.phase === 'asking'}
-        disabled={!address.trim()}
+        disabled={!address.trim() || st.phase === 'asking'}
         onPress={() => void pair.start({ address: address.trim(), ...(bridgeId ? { bridgeId } : {}) })}
       />
     </View>
@@ -522,18 +539,31 @@ function MatterFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Roo
       ? homeAppErrorText(commission.error, { locale: o.locale })
       : null;
 
-  const start = (raw: string) => {
+  const submitting = useRef(false);
+  const start = async (raw: string) => {
+    if (submitting.current || here.connection.state() !== here.state) return;
     const checked = matterCodeCheck(raw);
     if (!checked.ok) {
       setInvalid(true);
       return;
     }
     setInvalid(false);
-    commission.mutate({
+    setCode('');
+    submitting.current = true;
+    const input = {
       code: checked.code,
       ...(name.trim() ? { name: name.trim() } : {}),
       ...(room ? { room } : {}),
-    });
+    };
+    try {
+      await commission.mutateAsync(input);
+    } catch {
+      // The hook displays the step that failed and Home’s explanation below.
+    } finally {
+      // React Query keeps the last variables even after an error.
+      input.code = '';
+      submitting.current = false;
+    }
   };
 
   if (commission.isSuccess && commission.data) {
@@ -584,12 +614,14 @@ function MatterFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Roo
           <FormField
             label={w.matter.code}
             value={code}
-            onChangeText={setCode}
+            onChangeText={(text) => {
+              setCode(text);
+              setInvalid(false);
+            }}
             hint={w.matter.codeHint}
             error={invalid ? w.matter.invalid : null}
             mono
-            autoCapitalize="characters"
-            autoCorrect={false}
+            secret
           />
           {invalid ? (
             <Text size={13} color={theme.colors.bad}>
@@ -603,7 +635,7 @@ function MatterFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Roo
             size="md"
             label={w.matter.start}
             disabled={!code.trim()}
-            onPress={() => start(code)}
+            onPress={() => void start(code)}
           />
         </>
       )}
@@ -622,7 +654,7 @@ function MatterFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Roo
               setScanning(false);
               setCode(found);
               showToast(w.matter.scanned);
-              start(found);
+              setInvalid(false);
               return null;
             }}
           />

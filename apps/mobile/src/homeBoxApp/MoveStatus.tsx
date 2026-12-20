@@ -41,7 +41,6 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { toasts } from '../data/toast';
 import { useAppNavigation } from '../navigation/appNavigation';
-import { HomeDiscoverySheet } from '../screens/homeBox/HomeDiscoverySheet';
 import { HomeCard } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -131,7 +130,12 @@ export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
   const answers = shown.answers;
   const [all, setAll] = useState(false);
   const [startOver, setStartOver] = useState(false);
-  const [discover, setDiscover] = useState(false);
+  const openConnectors = () =>
+    navigation.navigate('HomeBoxSettings', {
+      box: here.box,
+      section: 'connectors',
+      back: view.title,
+    });
   const canDiscover = here.powers.setUp && here.state.phase === 'open' && homeDiscoverySpoken(here.state.api);
   // A row with a suggestion is never folded away: Accept all takes only what the page shows.
   const rows = homeMoveStillRows(view.ha.rows, all);
@@ -154,7 +158,7 @@ export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
       ? { channels: () => navigation.navigate('HomeBoxChannels', { box: here.box, back: view.title }) }
       : {}),
     routines: () => navigation.navigate('HomeBox', { box: here.box, tab: 'automations' }),
-    ...(canDiscover ? { addDevice: () => setDiscover(true) } : {}),
+    ...(canDiscover ? { addDevice: openConnectors } : {}),
     ...(aiView ? { suggestions: () => show('things') } : {}),
   };
 
@@ -240,7 +244,7 @@ export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
                     label={r.connector}
                     variant="secondary"
                     icon={Plus}
-                    onPress={() => setDiscover(true)}
+                    onPress={openConnectors}
                     style={{ alignSelf: 'flex-start', paddingHorizontal: 14 }}
                   />
                 ) : null}
@@ -270,9 +274,6 @@ export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
         ) : null}
       </HomeCard>
       {startOver ? <StartOver ctx={ctx} onClose={() => setStartOver(false)} /> : null}
-      {canDiscover ? (
-        <HomeDiscoverySheet visible={discover} onClose={() => setDiscover(false)} here={here} o={o} />
-      ) : null}
     </MoveFrame>
   );
 }

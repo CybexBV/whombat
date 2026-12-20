@@ -466,7 +466,7 @@ describe('Remote help on a shared Home box', () => {
     expect(screen.queryByRole('button', { name: RH.turnOn })).toBeNull();
 
     // With its own Link on, support can reach it: the choices and Turn on.
-    await user.click(screen.getByRole('link', { name: 'Connections' }));
+    await user.click(screen.getByRole('link', { name: 'Link & accounts' }));
     const own = document.querySelector('[data-home-box-row="own-link"]') as HTMLElement;
     await user.click(within(own).getByRole('switch'));
     await waitFor(() => expect(within(own).getByRole('switch').getAttribute('aria-checked')).toBe('true'));
