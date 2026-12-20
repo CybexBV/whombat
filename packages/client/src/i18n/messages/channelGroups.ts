@@ -3,6 +3,10 @@ import { treeCatalogs } from '../tree';
 export const CHANNEL_GROUPS_WORDS = treeCatalogs(
   'channelGroups',
   {
+    allPrivateChats: 'All private chats',
+    privateOn: 'Private on {whombat}',
+    addPrivateLabel: 'Add Private on {whombat} to favourites',
+    removePrivateLabel: 'Remove Private on {whombat} from favourites',
     favourites: 'Favourites',
     expand: 'Show channels on {whombat}',
     collapse: 'Hide channels on {whombat}',
@@ -15,6 +19,10 @@ export const CHANNEL_GROUPS_WORDS = treeCatalogs(
     replyIn: 'Reply in #{channel} on {whombat}…',
   },
   {
+    allPrivateChats: 'Alle privéchats',
+    privateOn: 'Privé op {whombat}',
+    addPrivateLabel: 'Voeg Privé op {whombat} toe aan je favorieten',
+    removePrivateLabel: 'Verwijder Privé op {whombat} uit je favorieten',
     favourites: 'Favorieten',
     expand: 'Toon kanalen op {whombat}',
     collapse: 'Verberg kanalen op {whombat}',
