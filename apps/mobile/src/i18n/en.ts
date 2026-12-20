@@ -398,6 +398,8 @@ export const EN = {
   'all.whoAnswers': '{who}. Choose who answers',
   'all.whoAnswersTitle': 'Who answers',
   'all.withAgent': '{whombat}, with {agent}',
+  'all.openChannels': 'Open channels',
+  'all.closeChannels': 'Close channels',
   'places.title': 'Places',
   'places.close': 'Close Places',
   'places.line.chat': 'You and {assistant}',

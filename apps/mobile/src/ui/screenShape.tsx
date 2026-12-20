@@ -79,12 +79,20 @@ export function useListWidth(): number {
 /** Which of the two pages this is drawn on (the split stack sets it); `only` with one page. */
 export const PageSideContext = createContext<PageSide>('only');
 
+/** A fixed sidebar inside this page. Its sheets and header have only the space to the right of it. */
+export const PageInsetContext = createContext(0);
+
 /** The left and right edges, in the window, of the page this is drawn on (or of `side`). */
 export function usePageFrame(side?: PageSide): { left: number; right: number } {
   const shape = useScreenShape();
   const listWidth = useListWidth();
   const here = useContext(PageSideContext);
-  return pageFrame(shape, listWidth, side ?? here);
+  const inset = useContext(PageInsetContext);
+  const frame = pageFrame(shape, listWidth, side ?? here);
+  // Hiding Chat's list also hides its sidebar. A mounted sheet must never get a negative width.
+  return inset && (!side || side === here)
+    ? { left: Math.min(frame.left + inset, frame.right), right: frame.right }
+    : frame;
 }
 
 function useFoldInfo(): FoldInfo | null {

@@ -405,6 +405,8 @@ export const NL = {
   'all.whoAnswers': '{who}. Kies wie antwoordt',
   'all.whoAnswersTitle': 'Wie antwoordt',
   'all.withAgent': '{whombat}, met {agent}',
+  'all.openChannels': 'Kanalen openen',
+  'all.closeChannels': 'Kanalen sluiten',
   'places.title': 'Plekken',
   'places.close': 'Plekken sluiten',
   'places.line.chat': 'Jij en {assistant}',

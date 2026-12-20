@@ -36,11 +36,11 @@ import { WhombatMark as Mark } from './WhombatMark';
 
 export { WhombatMark as Mark, whombatAccentColor } from './WhombatMark';
 
-export function WhombatButton() {
+export function WhombatButton({ reserved = 0 }: { reserved?: number }) {
   const managed = useManaged();
   // The demo world runs on its in-memory box: no Whombat is opened there, and its one Whombat is the burrow shown.
   const demo = useBurrowBase().mode === 'fixtures';
-  if (managed) return <Button />;
+  if (managed) return <Button reserved={reserved} />;
   return demo ? <DemoButton /> : null;
 }
 
@@ -89,7 +89,7 @@ export function useWhombatName(): string | null {
   return (managed.community ? (own ?? listed) : (listed ?? own)) || managed.applianceId;
 }
 
-function Button() {
+function Button({ reserved }: { reserved: number }) {
   const managed = useManaged();
   const { rawLocale } = useI18n();
   const { t } = useMobileT();
@@ -100,7 +100,7 @@ function Button() {
   const all = useAllOn();
   const pool = useAllSnapshots();
   const own = useWhombatName();
-  const compact = useCompactName();
+  const compact = useCompactName(reserved);
   const hint = useSwitchHint(
     all && showsSwitchHint({ whombats: pool.length, place: { kind: 'all' }, seen: false }),
   );

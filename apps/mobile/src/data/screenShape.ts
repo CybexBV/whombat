@@ -22,6 +22,9 @@ export const TWO_PAGES_MIN_WIDTH = 840;
 /** Neither page is narrower than this. */
 export const PAGE_MIN_WIDTH = 320;
 
+/** Enough for a channel name, unread count and its separate favourite button. */
+const CHANNELS_MIN_WIDTH = 208;
+
 /** How near the crease the line between the pages snaps onto it. */
 export const FOLD_SNAP = 16;
 
@@ -102,11 +105,34 @@ export function screenShape(input: ShapeInput): ScreenShape {
     if (before >= PAGE_MIN_WIDTH && after >= PAGE_MIN_WIDTH)
       return { ...base, pages: 2, listWidth: Math.min(before, after), fold: before + fold.width / 2 };
   }
-  const listWidth = Math.min(
-    Math.max(Math.round(contentWidth * 0.45), PAGE_MIN_WIDTH),
-    contentWidth - PAGE_MIN_WIDTH,
-  );
+  const listWidth = defaultListWidth(contentWidth);
   return { ...base, pages: 2, listWidth, fold: null };
+}
+
+function defaultListWidth(width: number) {
+  return Math.min(Math.max(Math.round(width * 0.45), PAGE_MIN_WIDTH), width - PAGE_MIN_WIDTH);
+}
+
+/**
+ * All Whombats' channels come out of the available space before the list and detail share it. The saved
+ * split therefore still describes those two pages. A crease too close to the sidebar can't be a snap point.
+ */
+export function chatPageShape(shape: ScreenShape): ScreenShape {
+  const { left, right } = shape.content;
+  const width = right - left;
+  const spare = width - shape.pages * PAGE_MIN_WIDTH;
+  if (shape.tabs === 'bottom' || spare < CHANNELS_MIN_WIDTH) return shape;
+  const wanted = Math.round(width * (shape.pages === 2 ? 0.24 : 0.35));
+  // Give up a little sidebar width to keep the divider on a usable crease.
+  const before = shape.fold === null ? 0 : shape.fold - PAGE_MIN_WIDTH;
+  const limit = before >= CHANNELS_MIN_WIDTH ? before : spare;
+  const sidebar = Math.min(limit, 280, Math.max(CHANNELS_MIN_WIDTH, wanted));
+  const content = { left: left + sidebar, right };
+  const available = width - sidebar;
+  if (shape.pages === 1) return { ...shape, content, listWidth: available };
+  const fold = shape.fold !== null && shape.fold - sidebar >= PAGE_MIN_WIDTH ? shape.fold - sidebar : null;
+  const listWidth = fold === null ? defaultListWidth(available) : Math.min(fold, available - fold);
+  return { ...shape, content, fold, listWidth };
 }
 
 /** Where the line between the pages settles for a wanted list width: neither page under the minimum, on the crease when near it. */

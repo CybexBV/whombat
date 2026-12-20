@@ -27,10 +27,15 @@ export const TAB_TOP_HEIGHT = Math.max(52, SHELL_TARGET);
 
 export function TabTop({
   title,
+  leading,
+  subtitle,
   right,
   lined = true,
 }: {
   title: string;
+  /** In All Whombats, the channel drawer takes the place of the Places button. */
+  leading?: ReactNode;
+  subtitle?: string;
   /** What the tab shows beside its title (Chat's Feedback). */
   right?: ReactNode;
   /** A hairline under the row; off where the row under it draws its own (Chat's filters). */
@@ -53,24 +58,25 @@ export function TabTop({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
-    paddingLeft: tab ? 6 : 16,
+    paddingLeft: tab || leading ? 6 : 16,
     paddingRight: 6,
   } as const;
   const content = (
     <>
       {tab ? <PlacesButton current={placeOfScreen(tab)} here={here} iconOnly /> : null}
-      <Text
-        size={24}
-        weight={700}
-        tracking={-0.02}
-        numberOfLines={1}
-        accessibilityRole="header"
-        style={{ flex: 1, minWidth: 56, marginLeft: 2 }}
-      >
-        {title}
-      </Text>
+      {leading}
+      <View style={{ flex: 1, minWidth: 56, marginLeft: 2 }}>
+        <Text size={24} weight={700} tracking={-0.02} numberOfLines={1} accessibilityRole="header">
+          {title}
+        </Text>
+        {subtitle ? (
+          <Text size={13} weight={500} color={theme.colors.mut} numberOfLines={1}>
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
       {right}
-      <WhombatButton />
+      <WhombatButton reserved={leading ? SHELL_TARGET : 0} />
       {search ? (
         <Touchable
           onPress={() => navigation.navigate('Search', { back: here })}
