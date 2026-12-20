@@ -13,6 +13,8 @@ and emails.
 - Tap a notification to open the item on the Whombat that sent it. If that Whombat is offline, try again
   when it’s reachable. A home’s alert opens that home in Whombat Home. When the app can’t tell which
   box sent an alert, open the name menu and check the box you expect it came from.
+- With several Whombats, a browser or Android can show the Whombat’s own icon on a notification
+  preview. Pick it in Manage → ⋯ → Icon and colour on that device. An iPhone shows the app icon.
 - What notifies, per chat and per channel, is the person's own choice. Channels offer All (“Every new message and
   reply”, the default), Mentions (“When someone mentions you, and replies in your threads”) and Nothing (“Nothing
   from this channel”). In the owner's Chat the choices read “Every new message”, “@you, @channel, @here and your

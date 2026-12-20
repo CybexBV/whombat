@@ -730,6 +730,10 @@ The web can show health over the person’s own sessions, including joins, backu
 The icon and colour editor in Manage and Settings saves a personal choice on this device. The client
 keys it by the pinned peer so a new name or directory entry keeps the same mark. With no override,
 the mark uses the first letter and the Whombat’s own colour. Home keeps its house symbol.
+When there are several boxes, the browser and Android can show the sender’s mark on a notification
+preview. The browser draws a local PNG for the service worker. Android draws the tile from the saved
+icon and colours. A hidden preview or Android’s public lock screen omits the personal mark.
+An iPhone uses the app icon. No icon choice goes to Link.
 
 All Whombats groups the channels a person can read under their Whombat’s mark and name. The shared
 client builds Favourites from those same channels. It keeps only the choices needed to identify favourite
