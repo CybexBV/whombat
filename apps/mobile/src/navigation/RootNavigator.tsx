@@ -382,12 +382,16 @@ export function RootNavigator({
       },
     };
   }, [theme]);
+  // Back from a notification can return before the session opens. The composer checks live access before sending.
+  const choice = all?.privateChat;
+  const canResumePrivateChat = owner && !!choice && choice.cacheScope === cacheScope && choice.slug === slug;
   const persistence = useNavigationPersistence(
     persistScope,
     !!managed,
     person,
     useBarTabs(),
     sameSavedAccount,
+    canResumePrivateChat,
   );
   const saveState = persistence.onStateChange;
   // A security view the app couldn't read is its screen's (AP-701): leaving that screen clears the notice.

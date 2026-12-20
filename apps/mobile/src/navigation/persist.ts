@@ -128,6 +128,8 @@ export interface RestoreWorld {
   /** Managed builds have This Whombat's screens (the Overview, Backups, Devices, About) and Backup file. */
   managed: boolean;
   tabs?: readonly Tab[];
+  /** The All Whombats host still holds this viewer's Private choice for this Whombat. */
+  canResumePrivateChat?: boolean;
 }
 
 const str = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200;
@@ -254,6 +256,8 @@ export function restorableRoute(route: SavedRoute, world: RestoreWorld): boolean
       return str(p.itemId);
     case 'NewChat':
     case 'Settled':
+      // The draft survives a restart, but only a live Private choice can reopen its composer.
+      if (p.privateChat === 'restore' && !world.canResumePrivateChat) return false;
       if (p.channel !== undefined) return str(p.channel);
       return p.room === undefined || p.room === 'chat' || p.room === 'feedback';
     default: {

@@ -342,6 +342,32 @@ describe('resuming a Whombat on this phone', () => {
     });
   });
 
+  it('keeps the stack below a Private composer without a live choice, even when restoring the tab', () => {
+    const thread = { name: 'Thread', params: { messageId: 'msg_a' } };
+    const current = capture({
+      routes: [
+        tabs,
+        thread,
+        { name: 'NewChat', params: { room: 'chat', privateChat: 'restore' } },
+        { name: 'Search' },
+      ],
+    });
+    const restored = restore(current);
+    expect(restored?.index).toBe(1);
+    expect(restored?.routes[0]?.state?.index).toBe(1);
+    expect(restored?.routes[1]).toEqual(thread);
+    expect(restored?.routes).toHaveLength(2);
+  });
+
+  it('still restores an ordinary new chat on launch', () => {
+    const composer = { name: 'NewChat', params: { room: 'chat' } };
+    const current = capture({ routes: [{ name: 'Tabs' }, composer] });
+    expect(restorableNavigation(current, { person, burrow: BURROW, world, now: NOW })?.routes).toEqual([
+      { name: 'Tabs' },
+      composer,
+    ]);
+  });
+
   it('restores a member’s tab and unsent conversation without restoring an action, callback or old anchor', () => {
     const member: RestoreWorld = { ...world, tabs: ['ChatRoom', 'Settings'] };
     const current = capture({
