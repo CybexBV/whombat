@@ -404,14 +404,13 @@ describe('Whombat Home on the phone', () => {
   });
 
   it('finds this phone without opening controls, keeps setup owner-only and searches Dutch labels', async () => {
+    // The directory reads the Home session directly. No separate Whombat needs to finish loading first.
     const draw = (here: HomeBoxHere, locale: string) =>
       renderOnPhone(
-        <InWhombat>
-          <HomeBoxHereProvider value={here}>
-            <HomeBoxSettingsPage />
-          </HomeBoxHereProvider>
-        </InWhombat>,
-        { inner: createFixtureFetch(), locale },
+        <HomeBoxHereProvider value={here}>
+          <HomeBoxSettingsPage />
+        </HomeBoxHereProvider>,
+        { locale },
       );
     const owner = hereFor('owner');
     const page = await draw(owner, 'en');
@@ -445,10 +444,12 @@ describe('Whombat Home on the phone', () => {
     }
     const member = await draw(hereFor('member'), 'nl');
     try {
+      expect(member.texts()).toContain('Gegevens van je huis');
       expect(member.texts()).not.toContain('Apparaten bedienen');
       expect(member.texts()).not.toContain('Hulp op afstand');
       await act(async () => member.all('TextInput')[0]?.props.onChangeText('batterij'));
       expect(member.texts()).toContain('Deze telefoon');
+      expect(member.texts()).not.toContain('Gegevens van je huis');
     } finally {
       await member.unmount();
     }
