@@ -22,6 +22,7 @@ import { connectorQuestionSnapshot, connectorTopic } from './connectorQuestion';
 import type { EnergyPeriod } from './energy';
 import {
   askFromHome,
+  HOME_REVIEW_MS,
   type HomeChatSource,
   HomeConsentRefused,
   HomeDeliveryUnknown,
@@ -69,7 +70,7 @@ export function useHomeConnectorCard(thread: HomeThread, session?: ApplianceSess
     function expire(deadline: number) {
       // The timer can wake before the wall clock reaches the card's deadline.
       const left = deadline - Date.now();
-      if (left > 0) timer = setTimeout(() => expire(deadline), left);
+      if (left > 0 && left <= HOME_REVIEW_MS) timer = setTimeout(() => expire(deadline), left);
       else refresh((n) => n + 1);
     }
     expire(until);

@@ -67,7 +67,8 @@ describe('the shared connector form and card', () => {
     hook.unmount();
   });
 
-  it.each([0, 10])('expires the review even when the timer fires %i ms early', (early) => {
+  const rollbacks = [0, 10, HOME_REVIEW_MS + 1, 2 ** 31];
+  it.each(rollbacks)('checks the review window after a clock rollback of %i ms', (early) => {
     vi.useFakeTimers();
     const office = whombat({ device: 'dev_office', peer: OFFICE });
     const root = Message.parse({
@@ -111,7 +112,7 @@ describe('the shared connector form and card', () => {
     expect(hook.result.current?.offer?.intent).toBe('start');
     vi.setSystemTime(Date.now() - early);
     act(() => vi.advanceTimersByTime(HOME_REVIEW_MS));
-    if (early) {
+    if (early > 0 && early <= HOME_REVIEW_MS) {
       expect(hook.result.current?.offer?.intent).toBe('start');
       act(() => vi.advanceTimersByTime(early));
     }
