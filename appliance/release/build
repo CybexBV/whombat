@@ -361,9 +361,14 @@ fi
 numbers=$("$here/schema-numbers" "$compat" "$manifest") || die "the bundle's schema numbers couldn't be read"
 read -r reads writes _ <<<"$numbers"
 # The session protocol the server speaks (contracts SESSION_PROTOCOL): {major*1000, major*1000+minor}.
-mapfile -t protos < <(grep -oE 'SESSION_PROTOCOL = \{ major: [0-9]+, minor: [0-9]+ \}' "$runtime/app/server.mjs" | sort -u)
+# Search server.mjs and its shared chunks so split, whitespace-minified bundles match too.
+mapfile -t protos < <(
+  shopt -s nullglob
+  grep -hoE 'SESSION_PROTOCOL[[:space:]]*=[[:space:]]*\{[[:space:]]*major:[[:space:]]*[0-9]+,[[:space:]]*minor:[[:space:]]*[0-9]+[[:space:]]*\}' \
+    "$runtime/app/server.mjs" "$runtime"/app/chunk-*.mjs | sort -u
+)
 [ "${#protos[@]}" = 1 ] || die "can't read the session protocol from the server bundle (${#protos[@]} definitions)"
-[[ ${protos[0]} =~ major:\ ([0-9]+),\ minor:\ ([0-9]+) ]]
+[[ ${protos[0]} =~ major:[[:space:]]*([0-9]+),[[:space:]]*minor:[[:space:]]*([0-9]+) ]]
 pmin=$((BASH_REMATCH[1] * 1000))
 pmax=$((pmin + BASH_REMATCH[2]))
 hostAbi=$(nix eval --impure --json --expr "$rel.hostAbi")
