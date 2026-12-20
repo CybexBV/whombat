@@ -56,7 +56,14 @@ function leaveQuestion(updateSearch: SearchUpdate, localId: string, fresh: boole
   void updateSearch(
     (s) =>
       s.thread === localId
-        ? { ...s, thread: undefined, focus: undefined, ...(fresh ? { new: 1 } : { box: undefined }) }
+        ? {
+            ...s,
+            thread: undefined,
+            focus: undefined,
+            // In All Whombats the thread's source leaves with it. The list keeps its own Private scope.
+            ...(!s.channel && { source: undefined }),
+            ...(fresh ? { new: 1 } : { box: undefined }),
+          }
         : s,
     { replace: true },
   );

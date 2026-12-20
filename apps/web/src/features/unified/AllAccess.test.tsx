@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { OutcomeUnknownError } from '@whombat/client';
 import { endpointScope, queryKeys } from '@whombat/client/query';
-import { listedWhombat, unifiedWords } from '@whombat/client/unified';
+import { listedWhombat, unifiedWords, whombatNames } from '@whombat/client/unified';
 import { burrow } from '@whombat/fixtures';
 import { adminSessionOp, memberSessionOp } from '@whombat/protocol/session';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +11,7 @@ import { NEW_CHAT_KEY } from '../../managed/placeStorage';
 import type { HomeBoxHub } from '../homeBoxApp/hub';
 import { AllWhombats } from './AllWhombats';
 import type { AllBox, ReadyBox } from './allContext';
+import { distinguishWhombats, WhombatNames, whombatIdentities } from './whombatIdentity';
 
 const w = unifiedWords('en').switcher;
 
@@ -32,10 +34,11 @@ function session(
     status: 'open',
     services,
   };
+  const call = services.session.call.bind(services.session);
   const calls = vi.spyOn(services.session, 'call');
   const ops = () => calls.mock.calls.map(([endpoint]) => endpoint.id);
   const allowed = channels === 'admin' ? adminSessionOp : memberSessionOp;
-  return { box, ops, forbidden: () => ops().filter((id) => !allowed(id)) };
+  return { box, ops, calls, call, forbidden: () => ops().filter((id) => !allowed(id)) };
 }
 
 function setup(href: string, boxes: AllBox[], members: string[] = []) {
@@ -47,9 +50,18 @@ function setup(href: string, boxes: AllBox[], members: string[] = []) {
     viewerRole: members.includes(box.device) ? ('member' as const) : ('owner' as const),
   }));
   const unified = { open: vi.fn(), openAll: vi.fn(), subscribe: () => () => {}, snapshots: () => snapshots };
-  const page = (boxes: AllBox[]) => (
-    <AllWhombats boxes={boxes} unified={unified} lastUsed={boxes[0]?.device ?? null} />
-  );
+  const page = (boxes: AllBox[]) => {
+    const names = whombatNames(boxes.map(({ device, name }) => ({ device, name, peerId: `peer-${device}` })));
+    return (
+      <WhombatNames.Provider value={names}>
+        <AllWhombats
+          boxes={distinguishWhombats(boxes, names)}
+          unified={unified}
+          lastUsed={boxes[0]?.device ?? null}
+        />
+      </WhombatNames.Provider>
+    );
+  };
   const view = render(page(boxes));
   return (...next: AllBox[]) => view.rerender(page(next));
 }
@@ -102,6 +114,170 @@ describe('owner access in All Whombats', () => {
     await waitFor(() => expect(find('[data-who-answers]')?.textContent).toContain('Work'));
     expect(localStorage.getItem(NEW_CHAT_KEY)).toBeNull();
     expect(shared.forbidden()).toEqual([]);
+  });
+
+  it('keeps known headings in order even when no session can supply a row', () => {
+    const away = { ...session('Studio', 'owner').box, services: null, status: 'offline' } as const;
+    whombatIdentities.set('peer-Home', { icon: 'house', accent: 'teal' });
+    setup('/all?private=Studio&new=1', [away, { ...away, device: 'Home', name: 'Home' }]);
+    const groups = document.querySelectorAll<HTMLElement>('[data-channel-group]');
+    expect(Array.from(groups, (group) => group.dataset.channelGroup)).toEqual(['Studio', 'Home']);
+    expect(find('[data-channel]')).toBeNull();
+    expect(find('[data-new-chat]')).toBeNull();
+    expect(find('[data-channel-group="Home"] [data-whombat-icon="house"]')).toBeTruthy();
+  });
+
+  it('distinguishes Private favourites with identical names by their own code and mark', async () => {
+    const boxes = ['First', 'Second'].map((device) => ({ ...session(device, 'owner').box, name: 'Studio' }));
+    whombatIdentities.set('peer-Second', { icon: 'camera', accent: 'blue' });
+    setup('/all', boxes);
+    for (const { device } of boxes) {
+      const star = `[data-channel-group="${device}"] [data-favourite="private"]`;
+      await waitFor(() => expect(find(star)).toBeTruthy());
+      fireEvent.click(find(star) as HTMLElement);
+    }
+    const link = (device: string) => find(`[data-favourites] [data-box="${device}"][data-channel="private"]`);
+    expect(link('First')?.querySelector('[data-whombat-icon="letter"]')?.textContent).toBe('S');
+    expect(link('Second')?.querySelector('[data-whombat-icon="camera"]')).toBeTruthy();
+    expect(link('First')?.getAttribute('aria-label')).toContain('First · Studio');
+    expect(link('Second')?.getAttribute('aria-label')).toContain('Second · Studio');
+    fireEvent.click(link('Second') as HTMLElement);
+    await waitFor(() => expect(find('[data-screen="chat"]')?.dataset.box).toBe('Second'));
+  });
+
+  it('only pages through the chosen Whombat’s private threads', async () => {
+    const lab = session('Lab', 'owner');
+    const work = session('Work', 'owner');
+    const { threads } = await work.box.services.client.chats.threads({
+      params: { burrow: burrow.slug },
+      query: { room: 'chat', state: 'open' },
+    });
+    const [first, ...rest] = threads;
+    if (!first || !rest.length) throw new Error('Expected at least two open chats');
+    work.calls.mockImplementation(async (endpoint, input, options) => {
+      if (endpoint.id !== 'chats.threads') return work.call(endpoint, input, options);
+      const body =
+        input.query.before === first.lastAt
+          ? { threads: rest, next: null }
+          : { threads: [first], next: first.lastAt };
+      return { status: 200, requestId: 'page', body };
+    });
+    setup('/all?private=Work', [lab.box, work.box]);
+    const rows = () => document.querySelectorAll('li[data-box="Work"][data-root-id]');
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    fireEvent.scroll(find('[data-inbox-scroll]') as HTMLElement);
+    await waitFor(() => expect(rows()).toHaveLength(threads.length));
+    expect(lab.ops()).not.toContain('chats.threads');
+  });
+
+  it.each(['', 'private=Work&'])(
+    'restores a refused new question on its original list (%s)',
+    async (scope) => {
+      const work = session('Work', 'owner');
+      const { services } = work.box;
+      services.managed = { applianceId: 'Work', applianceName: 'Work' } as NonNullable<
+        typeof services.managed
+      >;
+      work.calls.mockImplementation(async (endpoint, input, options) => {
+        if (endpoint.id !== 'messages.send') return work.call(endpoint, input, options);
+        throw new OutcomeUnknownError(endpoint.id, options?.requestId ?? '', { acknowledged: false });
+      });
+      setup(`/all?${scope}new=1`, [work.box, session('Lab', 'owner').box]);
+      const field = () =>
+        document.querySelector<HTMLTextAreaElement>('[data-new-chat] [data-box="Work"] textarea');
+      await waitFor(() => expect(field()).toBeTruthy());
+      fireEvent.change(field() as HTMLElement, { target: { value: 'My draft' } });
+      fireEvent.click(find('[data-new-chat] button[data-ready]') as HTMLElement);
+      const check = await screen.findByRole('button', { name: 'Check again' });
+      expect(new URLSearchParams(location.search).get('source')).toBe('Work');
+      vi.spyOn(services.session, 'status').mockResolvedValue({
+        state: 'rejected',
+        response: {
+          status: 400,
+          body: {},
+          requestId: work.calls.mock.calls.find(([e]) => e.id === 'messages.send')?.[2]?.requestId ?? '',
+        },
+      });
+      fireEvent.click(check);
+      await waitFor(() => expect(field()?.value).toBe('My draft'));
+      expect(location.search).toBe(`?${scope}new=1`);
+      expect(work.ops().filter((id) => id === 'messages.send')).toHaveLength(1);
+    },
+  );
+
+  it('shows an unavailable destination when a modern session cannot confirm the owner', async () => {
+    const lab = session('Lab', 'owner');
+    const me = await lab.box.services.client.me.get({});
+    const memberships = me.memberships.map(({ role: _, ...m }) => m);
+    lab.calls.mockImplementation(async (endpoint, input, options) => {
+      if (endpoint.id !== 'me.get') return lab.call(endpoint, input, options);
+      return { status: 200, requestId: 'viewer', body: { ...me, memberships } };
+    });
+    setup('/all?private=Lab&new=1', [lab.box, session('Work', 'owner').box]);
+    await waitFor(() => expect(find('main h1')?.textContent).toBe('Lab'));
+    expect(find('[data-channel-group="Lab"] [data-channel]')).toBeNull();
+    expect(find('main textarea')).toBeNull();
+    expect(lab.ops()).not.toContain('chats.list');
+  });
+
+  it('retries a failed chat room on the requested Private without offering a different assistant', async () => {
+    const work = session('Work', 'owner');
+    const lab = session('Lab', 'owner');
+    let failed = true;
+    lab.calls.mockImplementation(async (endpoint, input, options) => {
+      if (failed && endpoint.id === 'chats.list') throw new Error('Chat unavailable');
+      return lab.call(endpoint, input, options);
+    });
+    setup('/all?private=Lab&new=1', [work.box, lab.box]);
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(find('main textarea')).toBeNull();
+    failed = false;
+    fireEvent.click(retry);
+    await waitFor(() => expect(find('[data-new-chat] [data-box="Lab"] textarea')).toBeTruthy());
+    expect(work.ops()).not.toContain('chats.threads');
+    expect(find('[data-who-answers]')).toBeNull();
+  });
+
+  it('waits for live membership before exposing Private or making owner reads on an invited admin’s session', async () => {
+    const team = session('Team', 'admin');
+    const work = session('Work', 'owner');
+    const me = await team.box.services.client.me.get({});
+    const saved = {
+      ...me,
+      memberships: me.memberships.map(({ burrowId, burrowName, burrowSlug, principalId }) => ({
+        burrowId,
+        burrowName,
+        burrowSlug,
+        principalId,
+        role: 'owner' as const,
+      })),
+    };
+    team.box.services.queryClient.setQueryData(queryKeys.me.get(), saved);
+    let showMembership!: () => void;
+    const membership = new Promise<void>((resolve) => {
+      showMembership = resolve;
+    });
+    team.calls.mockImplementation(async (endpoint, input, options) => {
+      if (endpoint.id === 'me.get') await membership;
+      return team.call(endpoint, input, options);
+    });
+    setup('/all?private=Team&new=1', [team.box, work.box]);
+    await waitFor(() => expect(find('[data-channel-group="Work"] [data-channel="private"]')).toBeTruthy());
+    // A snapshot can finish hydrating after the network request has started.
+    await act(async () => {
+      team.box.services.queryClient.setQueryData(queryKeys.me.get(), saved, { updatedAt: 1 });
+    });
+    expect(find('[data-channel-group="Team"] [data-channel]')).toBeNull();
+    expect(find('[data-new-chat]')).toBeNull();
+    expect(team.forbidden()).toEqual([]);
+    showMembership();
+    await waitFor(() =>
+      expect(find('[data-channel-group="Team"] [data-channel="cnv_ch-money"]')).toBeTruthy(),
+    );
+    expect(find('[data-channel-group="Team"] [data-channel="private"]')).toBeNull();
+    expect(find('main textarea')).toBeNull();
+    expect(team.forbidden()).toEqual([]);
+    expect(work.ops()).not.toContain('chats.threads');
   });
 
   it('searches and asks only an owner session even when the lead is a member', async () => {

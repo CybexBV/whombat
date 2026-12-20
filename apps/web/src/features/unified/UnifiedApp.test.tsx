@@ -849,6 +849,14 @@ describe('UnifiedApp cross-Whombat navigation', () => {
     expect((await screen.findByTestId('mounted-appliance')).getAttribute('data-device')).toBe('helpdesk');
   });
 
+  it('leaves conflicting Private destinations for the All router to reject, including on reload', async () => {
+    window.history.replaceState(null, '', '/all?private=helpdesk&box=home&new=1');
+    renderUnified('test-private-conflict');
+    await waitFor(() => expect(document.querySelector('[data-all-whombats]')).toBeTruthy());
+    expect(screen.queryByTestId('mounted-appliance')).toBeNull();
+    expect(window.location.search).toContain('private=helpdesk');
+  });
+
   it('opens the box named by ?box=<peerId> on any deep path and switches on whombat:navigate', async () => {
     window.history.replaceState(null, '', '/hq/automation-runs/12?box=12D3KooWhelpdesk');
     const registry = createRegistry('test-deep-box-param');

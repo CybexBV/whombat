@@ -7,8 +7,22 @@
 }
 
 .favourites {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   padding: 14px 10px 6px;
   color: var(--mut);
+}
+
+.heading.heading:disabled {
+  cursor: default;
+  background: transparent;
+  color: var(--mut);
+}
+
+.aggregate .aggregateName {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .row {
@@ -103,6 +117,7 @@
 @media (max-width: 1023.98px), (pointer: coarse) {
   .star,
   .heading.heading,
+  .aggregate.aggregate,
   .row .link {
     min-height: 44px;
   }

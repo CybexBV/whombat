@@ -448,6 +448,7 @@ const MEMBERSHIPS: Membership[] = [
     burrowSlug: burrow.slug,
     burrowName: burrow.name,
     principalId: mara.id,
+    role: 'owner',
   },
 ];
 
