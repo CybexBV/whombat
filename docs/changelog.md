@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 20 December 2026
 
+- [Home] Reloading a Home page in the browser, or opening the app on one, no longer flashes another page, an error or
+  “offline” while Home connects: your start dashboard and the saved view stay put until the live one is ready.
 - [Whombat and Home] Whombat uses about half as much memory and starts faster.
 - When you reload the web app, unconfirmed messages stay in their threads so you can check delivery.
 - Automations you turn on only act on new events, even when another automation is already listening.
