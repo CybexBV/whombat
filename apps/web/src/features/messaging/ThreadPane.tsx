@@ -842,12 +842,14 @@ function ThreadPaneBody({
   const resolvedPlaceholder =
     replyPlaceholder ?? (chatRoom ? CHAT_WORDS.replyTo(words.name) : t('messages.replyInThread'));
 
+  const latest = data?.replies.at(-1);
   const homeThread =
     chatRoom === 'chat' &&
     !inChannel &&
     ownRoom &&
-    data?.root.card?.kind === 'pill' &&
-    data.root.card.homeQuestion
+    data &&
+    ((data.root.card?.kind === 'pill' && data.root.card.homeQuestion) ||
+      (latest?.card?.kind === 'pill' && latest.card.homeConnector && latest.authorId === agent?.id))
       ? data
       : null;
   const composerNode = (

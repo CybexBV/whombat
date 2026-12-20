@@ -30,6 +30,7 @@ import {
   homeAskGateWords,
   useHomeAgentLink,
   useHomeAsk,
+  useHomeConnectorCard,
   useHomeReview,
 } from '@whombat/client/home-box-app/react';
 import { chatThreadHref } from '@whombat/core';
@@ -42,6 +43,8 @@ import ds from '../homeBox/HomeDiscovery.module.css';
 import { webHomeAgentPasskeyList } from './agentConnect';
 import { webHomeAgentLinks } from './agentLinks';
 import { type HomeBoxHere, useHomeBoxEntries, useHomeBoxHere, useHomeHub } from './context';
+import { type HomeConnectorCard, HomeConnectorChatReview } from './HomeConnectorChat';
+import connectorStyles from './HomeConnectorChat.module.css';
 import home from './HomePeoplePage.module.css';
 import s from './HomeQuestion.module.css';
 import type { HomeBoxHub } from './hub';
@@ -171,7 +174,11 @@ function Consent({ close, ...props }: HomeAskProps & { close: () => void }) {
 export function HomeAsk({ start }: { start: HomeAskStart }) {
   const here = useHomeBoxHere();
   return here?.state.phase === 'open' && homeMayAsk(here.role) && here.hub.assistantSources ? (
-    <HomeButton here={here} start={start} />
+    <HomeButton
+      key={JSON.stringify([here.box, here.state.you.person, here.role, start.kind])}
+      here={here}
+      start={start}
+    />
   ) : null;
 }
 
@@ -265,7 +272,9 @@ export function useHomeAskChats(here: HomeBoxHere, enabled = true) {
 }
 
 function HomeButton({ here, start }: { here: HomeBoxHere; start: HomeAskStart }) {
-  const [open, show] = useState(false);
+  // Keep the exact choice that opened the preview. The connector reader checks it against Home again on send.
+  const [asking, ask] = useState<HomeAskStart | null>(null);
+  const open = asking !== null;
   const [busy, working] = useState(false);
   const { tag } = useWebI18n();
   const { entry } = here;
@@ -288,7 +297,7 @@ function HomeButton({ here, start }: { here: HomeBoxHere; start: HomeAskStart })
         data-home-ask=""
         onClick={() => {
           chats.hold();
-          show(true);
+          ask(start);
         }}
       >
         {start.kind === 'rule' ? w.newRule : w.ask}
@@ -296,13 +305,13 @@ function HomeButton({ here, start }: { here: HomeBoxHere; start: HomeAskStart })
       <Modal
         open={open}
         onOpenChange={(value) => {
-          if (!busy) show(value);
+          if (!busy && !value) ask(null);
         }}
       >
         <ModalTitle>
           {w.ask} · {name}
         </ModalTitle>
-        {open ? (
+        {asking ? (
           <AskForm
             key={here.box}
             here={here}
@@ -310,10 +319,10 @@ function HomeButton({ here, start }: { here: HomeBoxHere; start: HomeAskStart })
             busy={busy}
             working={working}
             homeName={name}
-            start={start}
-            close={() => show(false)}
+            start={asking}
+            close={() => ask(null)}
             sent={(device, id) => {
-              show(false);
+              ask(null);
               chats.openThread(device, id);
             }}
           />
@@ -346,6 +355,16 @@ export function HomeSuggestion({ thread }: { thread: HomeThread }) {
   const [taken, take] = useState<HomeOffer | null>(null);
   const [closed, close] = useState(false);
   const w = homeQuestionWords(tag);
+  const connector = useHomeConnectorCard(thread, client.session, tag);
+  if (connector) return <ConnectorSuggestion key={connector.offer?.key ?? 'manual'} card={connector} />;
+  // Home can ask about an unverified model and get words alone. Keep the directory within reach.
+  const request = thread.root.card?.kind === 'pill' && thread.root.card.homeConnectorRequest;
+  if (request && !thread.root.deletedAt)
+    return (
+      <ConnectorSuggestion
+        card={{ ...w.connector, title: request.family, note: w.connector.manual, offer: null }}
+      />
+    );
   const offer = homeSuggestion(client.session, thread);
   if (closed) return null;
   if (taken)
@@ -387,7 +406,27 @@ export function HomeSuggestion({ thread }: { thread: HomeThread }) {
     </div>
   );
 }
-function Review({ offer, close }: { offer: HomeOffer; close: () => void }) {
+function ConnectorSuggestion({ card }: { card: HomeConnectorCard }) {
+  // A changed or expired offer closes its review. A new one needs a new tap.
+  const [opening, show] = useState<HomeConnectorCard | null>(null);
+  return (
+    <div className={connectorStyles.card} data-home-connector-chat="">
+      <strong>{card.title}</strong>
+      <div className={ds.muted}>{card.note}</div>
+      <Button size="lg" onClick={() => show(card)}>
+        {card.open}
+      </Button>
+      {opening ? <Review connector={opening} close={() => show(null)} /> : null}
+    </div>
+  );
+}
+
+type ReviewProps = { close: () => void } & (
+  | { offer: HomeOffer; connector?: never }
+  | { offer?: never; connector: HomeConnectorCard }
+);
+
+function Review({ offer, connector, close }: ReviewProps) {
   const hub = useHomeHub();
   const { tag } = useWebI18n();
   const w = homeQuestionWords(tag);
@@ -425,7 +464,7 @@ function Review({ offer, close }: { offer: HomeOffer; close: () => void }) {
         if (!v && !busy) close();
       }}
     >
-      <ModalTitle>{w.review}</ModalTitle>
+      <ModalTitle>{connector?.title ?? w.review}</ModalTitle>
       {waiting ? (
         <div className={ds.stack}>
           <div role="status">{w.checking}</div>
@@ -435,6 +474,8 @@ function Review({ offer, close }: { offer: HomeOffer; close: () => void }) {
             </Button>
           </div>
         </div>
+      ) : connector ? (
+        <HomeConnectorChatReview hub={failed ? null : readyHub} card={connector} close={close} />
       ) : (
         <ReviewBody hub={failed ? null : readyHub} offer={offer} close={close} onBusy={setBusy} />
       )}
