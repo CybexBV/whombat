@@ -94,7 +94,7 @@ import { labelWithAgent, markAgentOf, WhombatMark, WhombatTag } from './WhombatM
 export interface AllWhombatsProps {
   boxes: readonly AllBox[];
   unified: UnifiedSwitch;
-  /** The Whombat used last: the page takes its language and theme, and a new chat starts there. */
+  /** The Whombat used last supplies the language and theme, and the default chat if the person owns it. */
   lastUsed: string | null;
 }
 
@@ -129,9 +129,9 @@ export function AllWhombats({ boxes, unified, lastUsed }: AllWhombatsProps) {
   leadRef.current = lead?.device ?? null;
   const active = useRef<string | null>(null);
   const [newChat, setNewChat] = useState<string | null>(() => readNewChatBox() ?? lastUsed);
-  const setNewChatBox = useCallback((device: string) => {
+  const setNewChatBox = useCallback((device: string, remember = true) => {
     setNewChat(device);
-    keepNewChatBox(device);
+    if (remember) keepNewChatBox(device);
   }, []);
   const value = useMemo(
     (): AllWhombatsValue | null =>
@@ -230,6 +230,24 @@ function servicesKey(services: AppServices): number {
   return id;
 }
 
+/** Hold the person's choice through reconnects and the membership read. Only a confirmed member or
+ * a Whombat that has left the list needs a different default. */
+function preferredChatBox(
+  all: AllWhombatsValue,
+  rooms: ReturnType<typeof useAllChannels>,
+  snapshots: readonly WhombatPoolSnapshot[],
+) {
+  const box = all.boxes.find((b) => b.device === all.newChatBox);
+  if (!box || box.status === 'revoked' || box.status === 'unenrolled') return;
+  if (box.status === 'connecting') return box;
+  if (box.status === 'open') {
+    const source = rooms.sources.get(box.device);
+    // Both the channel list and the viewer's key wait for a live membership. Until then owner is also false.
+    if (source && !source.owner && (source.channels || source.key)) return;
+  } else if (snapshots.some((s) => s.device === box.device && s.viewerRole === 'member')) return;
+  return box;
+}
+
 /** The frame: the sidebar, the page, and the open thread beside Chat's list. */
 function AllShell() {
   const all = useAllWhombats();
@@ -291,7 +309,12 @@ function AllShell() {
   const invalidThread = place === 'chat' && search.thread !== undefined && !threadId;
   const openBox = !invalidThread && (channel || direct?.conversationId) ? source?.box : undefined;
   const open = threadId && openBox ? { rootId: threadId, device: openBox.device } : null;
-  const chat = useMergedChat(owners, parts, privatePage ? open : null);
+  const chat = useMergedChat(
+    owners,
+    parts,
+    privatePage ? open : null,
+    preferredChatBox(all, rooms, snapshots),
+  );
   const settled = !!channel && !open && !!search.settled;
   const beside = chat.split && !!open;
   const closePane = useCallback(() => {
