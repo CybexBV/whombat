@@ -2,7 +2,7 @@ import { DIRECT_SUBPROTOCOL_V2_INTERACTIVE } from '@whombat/protocol/direct';
 import { DEFAULT_OPEN_RELAY_URL, RELAY_CLOSE, RELAY_SUBPROTOCOL } from '@whombat/protocol/relay';
 import type { DirectAddresses } from '@whombat/protocol/session';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { boxRoutes } from '../managed/box-routes';
+import { boxRoutes, rememberedBoxRelay } from '../managed/box-routes';
 import type { ByteStreamLike, RelaySocket, SecureChannelPort, SecureConnectionLike } from './connector';
 import { dialRelay } from './connector';
 import { createDirectConnector, createRoutedConnector } from './direct';
@@ -452,6 +452,32 @@ describe('where the open route opens', () => {
     expect(heard).toEqual([WORKER]);
   });
 
+  it('recovers a linked box after an old app saved false, then uses its welcome on reconnect and restart', () => {
+    let saved = JSON.stringify({ [BOX]: false, local: false });
+    const load = () =>
+      openRelayMemory(() => ({
+        getItem: () => saved,
+        setItem: (_, value) => {
+          saved = value;
+        },
+      }));
+    const memory = load();
+    const own = 'https://home.whombat.app/';
+    const routes = (book: typeof memory) =>
+      boxRoutes({ own, openRelay: rememberedBoxRelay(book, BOX, own), secureOnly: true }).map(
+        (r) => r.socket,
+      );
+    expect(routes(memory)).toEqual([DEFAULT_OPEN_RELAY_URL, DOOR]);
+    const connector = rememberingOpenRelay({ connect: async () => ({}) as WireConnection }, memory, BOX);
+    connector.welcomed?.({ edition: 'community', openRelay: WORKER });
+    expect(routes(memory)).toEqual([WORKER, DOOR]);
+    expect(routes(load())).toEqual([WORKER, DOOR]);
+    expect(rememberedBoxRelay(load(), 'local', null)).toBe(false);
+    expect(rememberedBoxRelay(load(), 'local', 'https://home.whombat.app.example.com/')).toBe(false);
+    connector.welcomed?.({ edition: 'community', openRelay: 'wss://evil.example/v1/connect' });
+    expect(memory.get(BOX)).toBe(false);
+  });
+
   it('keeps each box’s relay from its welcomes, forgets it when a welcome names none, and survives a restart', () => {
     const data = new Map<string, string>();
     const storage: OpenRelayStorage = {
@@ -471,7 +497,7 @@ describe('where the open route opens', () => {
     said(WORKER);
     said(null);
     expect(openRelayMemory(() => storage).get(BOX)).toBeNull();
-    // A community box has no relay: once known, the open route is left out for it.
+    // A local box without a relay in its welcome remembers that choice.
     said(null, 'community');
     expect(openRelayMemory(() => storage).get(BOX)).toBe(false);
     expect(

@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 20 December 2026
 
+- You can sign in and reconnect to your Whombat through Whombat Link even when its old address is closed.
 - [Home] Search Settings on Android and iPhone. Open This phone for notification permissions and battery sharing, or Phones & browsers to hide alert previews on individual devices.
 - If your device or service isn’t listed, choose Ask in Add a connection and your assistant will guide you through setup in Chat.
 - [Home] Search Settings on the web, find your Home box controls together and manage browser, Android and iOS alerts separately.
