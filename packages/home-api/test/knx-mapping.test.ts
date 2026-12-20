@@ -35,7 +35,10 @@ describe('KNX mapping on Home API 2.47', () => {
 
   it('only advertises KNX setup to compatible clients and accepts a box without it', () => {
     const legacy = { connectors: [], code: { used: 0, max: 4 } };
-    const current = { ...legacy, setup: { knx: true as const } };
+    const current = {
+      ...legacy,
+      setup: { knx: true as const, directory: true as const, hue: true as const },
+    };
     expect(homeAnswerOutput('connectors', legacy)).toEqual(legacy);
     expect(homeAnswerOutput('connectors', current)).toEqual(current);
     expect(answerForMinor('connectors', current, 47)).toEqual(current);

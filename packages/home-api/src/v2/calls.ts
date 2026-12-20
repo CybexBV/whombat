@@ -93,6 +93,12 @@ import { CAMERA_LIVE_CALL_SPECS } from './camera-live.js';
 import { CAMERA_CALL_SPECS } from './cameras.js';
 import { ClearImportInput, ClearImportResult, HOME_CLEAR_IMPORT_MINOR } from './clear-import.js';
 import {
+  ConnectorsDirectoryInput,
+  ConnectorsDirectoryOutput,
+  HOME_CONNECTOR_DIRECTORY_MINOR,
+} from './connector-directory.js';
+import { ConnectorsGuideInput, ConnectorsGuideOutput } from './connector-guide.js';
+import {
   ConnectorsRepairInput,
   ConnectorsRepairOutput,
   connectorsRepairNeed,
@@ -1486,6 +1492,17 @@ export const HOME_CALLS = {
   ...ASSISTANT_HOST_CALL_SPECS,
   ...ASSISTANT_CHOICE_CALL_SPECS,
   ...KNX_MAPPING_CALL_SPECS,
+  'connectors.directory': {
+    ...read(ConnectorsDirectoryInput, ConnectorsDirectoryOutput),
+    ...admin,
+    since: HOME_CONNECTOR_DIRECTORY_MINOR,
+  },
+  'connectors.guide': {
+    ...read(ConnectorsGuideInput, ConnectorsGuideOutput),
+    ...admin,
+    changes: 'home_records',
+    since: HOME_CONNECTOR_DIRECTORY_MINOR,
+  },
 } as const satisfies Record<string, HomeCallSpec>;
 
 export type HomeCallName = keyof typeof HOME_CALLS;

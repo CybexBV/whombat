@@ -109,7 +109,13 @@ export const HOME_CONNECTOR_SETUP_MINOR = 47;
 
 export const ConnectorsList = z.object({
   /** Only offer these calls when the current box advertises them. Earlier 2.47 boxes omit setup. */
-  setup: z.object({ knx: z.literal(true).optional() }).optional(),
+  setup: z
+    .object({
+      knx: z.literal(true).optional(),
+      directory: z.literal(true).optional(),
+      hue: z.literal(true).optional(),
+    })
+    .optional(),
   connectors: z.array(ConnectorRow).max(CONNECTORS_MAX),
   /** Code connectors running, and how many this box may run (HOM-228). */
   code: z.object({ used: Count, max: z.number().int().min(0).max(CODE_CONNECTORS_MAX) }),

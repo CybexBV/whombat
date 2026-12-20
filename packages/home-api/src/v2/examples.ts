@@ -25,6 +25,7 @@ import type { HomeCallName } from './calls.js';
 import { CAMERA_LIVE_CALL_EXAMPLES, CAMERA_LIVE_REFUSED } from './camera-live-examples.js';
 import { CAMERA_CALL_EXAMPLES, CAMERAS_REFUSED } from './cameras-examples.js';
 import { CHANNEL_SETUP_CALL_EXAMPLES, CHANNEL_SETUP_REFUSED } from './channel-setup-examples.js';
+import { CONNECTOR_DIRECTORY_EXAMPLES } from './connector-directory-examples.js';
 import { CONNECTOR_REPAIR_CALL_EXAMPLES, CONNECTOR_REPAIR_REFUSED } from './connector-repair-examples.js';
 import {
   CONNECTOR_CALL_EXAMPLES,
@@ -128,6 +129,7 @@ export {
   PUSH_SUMMARY,
   SETUP_TOKENS,
 } from './channel-setup-examples.js';
+export * from './connector-directory-examples.js';
 export {
   CONNECTOR_REPAIR_CALL_EXAMPLES,
   CONNECTOR_REPAIR_EXAMPLES,
@@ -822,6 +824,7 @@ export const CALL_EXAMPLES = {
   ...ASSISTANT_HOST_CALL_EXAMPLES,
   ...ASSISTANT_CHOICE_CALL_EXAMPLES,
   ...KNX_MAPPING_CALL_EXAMPLES,
+  ...CONNECTOR_DIRECTORY_EXAMPLES,
   'migration.clearImport': {
     input: {},
     output: {
