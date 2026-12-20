@@ -128,8 +128,12 @@ still visible and the box returns the sent message, the app opens the resulting 
 On the web a message whose answer was lost stays on screen until its delivery is settled
 (`features/messaging/pendingSends.ts`): a new question keeps its local thread and its row in the room's list, and a
 reply stays in its thread, in Chat and in channels, each with “Not confirmed yet” and Check again (`DeliveryState`).
-These sends are kept in memory beside the session's command tracker: a refetch of a list or a thread, or a pane opened
-again, shows them again, clearing the tracker drops them, and nothing is saved. The box's copy, found by author and client id
+The session's command tracker keeps these sends through refetches and reopened panes. For reloads,
+`managed/pendingSendStorage.ts` seals each message and its original request in the tab's `sessionStorage` with
+the browser cache key. The record is bound to the browser identity, organization, box, account, permission
+generation and request id. Only an open session can restore it. A reload sends nothing and preserves any
+acknowledgement. A completed or refused send leaves storage, as does a box or browser wipe. Where storage
+is unavailable, recovery works in memory only. The box's copy, found by author and client id
 in a later read, a live event or after Check again, takes the local one's place, and a question's address moves to its
 thread. Send again appears only after Check again found that the box never got it (`not_delivered`), and sends the
 tracked request: the same request id and input, with its client id, files, thread and runtime. A reply to a question

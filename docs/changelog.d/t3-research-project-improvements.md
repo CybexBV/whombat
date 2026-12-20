@@ -1,0 +1,1 @@
+- When you reload the web app, unconfirmed messages stay in their threads so you can check delivery.

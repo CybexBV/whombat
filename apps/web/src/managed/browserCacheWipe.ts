@@ -15,6 +15,20 @@ export const KEY_ID = 'aes-gcm-v1';
 export const DATA_DB = 'whombat-cache-v1';
 export const SNAPSHOT_STORE = 'snapshots';
 export const BLOB_STORE = 'blobs';
+export const TAB_SEND_PREFIX = 'whombat:pending-send:';
+
+/** A wipe also reaches sends for boxes that aren't open in this tab right now. */
+export function clearTabSends(storageScope?: string): void {
+  const prefix = storageScope ? `${TAB_SEND_PREFIX}${storageScope}:` : TAB_SEND_PREFIX;
+  try {
+    for (const key of Object.keys(sessionStorage)) {
+      if (key.startsWith(prefix)) sessionStorage.removeItem(key);
+    }
+  } catch {
+    // Tab storage is unavailable.
+  }
+}
+
 const WIPE_CHANNEL = 'whombat:browser-cache';
 
 export type WipeMessage = (
@@ -109,8 +123,10 @@ export function ensureKeyInvalidationListener(): void {
       if (ev.data.type === 'wipe_all') {
         wipeAllEpoch += 1;
         cachedKeyPromise = null;
+        clearTabSends();
         clearAllBrowserCacheMemory();
       } else if (ev.data.type === 'clear_box' && typeof ev.data.storageScope === 'string') {
+        clearTabSends(ev.data.storageScope);
         bumpBoxEpoch(ev.data.storageScope);
       } else if (
         ev.data.type === 'refused_read' &&
@@ -271,9 +287,11 @@ export function watchBrowserCacheWipe(
       if (ev.data.type === 'wipe_all') {
         wipeAllEpoch += 1;
         cachedKeyPromise = null;
+        clearTabSends();
         clearAllBrowserCacheMemory();
         onWipe({ type: 'wipe_all' });
       } else if (ev.data.type === 'clear_box' && typeof ev.data.storageScope === 'string') {
+        clearTabSends(ev.data.storageScope);
         bumpBoxEpoch(ev.data.storageScope);
         onWipe({ type: 'clear_box', storageScope: ev.data.storageScope });
       }
@@ -292,6 +310,7 @@ export function watchBrowserCacheWipe(
 export async function wipeAllBrowserCache(): Promise<void> {
   wipeAllEpoch += 1;
   cachedKeyPromise = null;
+  clearTabSends();
   clearAllBrowserCacheMemory();
   for (const fn of [...localWipeAllListeners]) {
     try {
@@ -364,6 +383,7 @@ export async function deleteLocalBoxBrowserCache(storageScope: string): Promise<
  * Used on per-box revocation, permission change, account mismatch, or Forget.
  */
 export async function clearBoxBrowserCache(storageScope: string): Promise<void> {
+  clearTabSends(storageScope);
   bumpBoxEpoch(storageScope);
   broadcastWipe({ type: 'clear_box', storageScope });
   await deleteLocalBoxBrowserCache(storageScope);

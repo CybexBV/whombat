@@ -85,6 +85,7 @@ import type { EndpointKey } from './keys';
 import type { ManagedAgents } from './knownAgents';
 import styles from './managed.module.css';
 import { PASSKEYS, webAuthnExists } from './passkeyEnv';
+import { startPendingSendPersistence } from './pendingSendStorage';
 import { createOpening, type Opening } from './prepareOpening';
 import { ConnectionGate, IdentityStopScreen } from './screens';
 import {
@@ -359,13 +360,18 @@ export function ApplianceApp({
         clearSvgCache();
       }
     });
-    stopPersist = startBrowserSnapshotPersistence({
+    const stopSends = startPendingSendPersistence(s.raw, s.services.commands, orgId, storageScope);
+    const stopSnapshots = startBrowserSnapshotPersistence({
       storageScope,
       queryClient: s.services.queryClient,
       session: s.raw,
       getScope: () => s.guard.scope(),
       getLocale: () => currentLocale(),
     });
+    stopPersist = () => {
+      stopSends();
+      stopSnapshots();
+    };
     const offLifecycle = bindBrowserLifecycle(s.raw);
 
     // Hydrate encrypted snapshot (~2–5 ms on desktop, capped at 750 ms for slow mobile CPUs) before dialing so

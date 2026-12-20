@@ -3,18 +3,22 @@
  * new question as its thread and a reply in its thread, with “Not confirmed yet” and Check again; the box's copy takes
  * its place once it shows; Send again goes only after a check found the box never got it, as the same request.
  */
+import { webcrypto } from 'node:crypto';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import * as client from '@whombat/client';
 import { OutcomeUnknownError } from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
 import type { CommandStatus } from '@whombat/client/session';
 import { burrow } from '@whombat/fixtures';
+import { IDBFactory } from 'fake-indexeddb';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { GENERAL_ID, SLOW_THREAD } from '../../app/channelsFixtures';
 import { PVE_THREAD } from '../../app/chatChannelFixtures';
 import { DEFAULT_CHAT_ID } from '../../app/oneFixtures';
 import { Providers } from '../../app/providers';
 import type { AppServices } from '../../app/services';
+import { clearBoxBrowserCache, TAB_SEND_PREFIX, wipeAllBrowserCache } from '../../managed/browserCacheWipe';
+import { startPendingSendPersistence } from '../../managed/pendingSendStorage';
 import { pinMockDate } from '../../test/clock';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 import { pendingQuestion, withPendingRows } from '../messaging/pendingSends';
@@ -23,6 +27,8 @@ import { InboxComposer } from './useInboxComposer';
 pinMockDate();
 
 beforeAll(() => {
+  vi.stubGlobal('crypto', webcrypto);
+  vi.stubGlobal('indexedDB', new IDBFactory());
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -85,6 +91,138 @@ const pane = () => screen.findByRole('complementary', { name: 'Thread' });
 const said = (place: HTMLElement, words: string) =>
   [...place.querySelectorAll('[data-message-row]')].filter((row) => row.textContent?.includes(words));
 
+const savedKeys = () => Object.keys(sessionStorage).filter((k) => k.startsWith(TAB_SEND_PREFIX));
+
+function openTab(url: string) {
+  const s = onBox();
+  const lost = loseAnswers(s, { stored: false });
+  const stop = startPendingSendPersistence(s.session, s.commands, 'org', 'device');
+  const app = renderApp(url, s);
+  return {
+    s,
+    lost,
+    app,
+    close() {
+      stop();
+      app.unmount();
+      s.commands.clear();
+      s.session.close();
+    },
+  };
+}
+
+describe('delivery after reloading the tab', () => {
+  it('restores a question in a fresh session and retries the original request only on explicit resend', async () => {
+    const first = openTab('/chat?new=1');
+    const words = 'Check tonight’s backup.';
+    await send('Ask Neo anything', words);
+    await screen.findByText('Not confirmed yet');
+    await waitFor(() => expect(savedKeys()).toHaveLength(1));
+    expect(JSON.stringify(sessionStorage)).not.toContain(words);
+    const url = first.app.location();
+    first.close();
+
+    const second = openTab(url);
+    const thread = await pane();
+    const check = await within(thread).findByRole('button', { name: 'Check again' });
+    expect(said(thread, words)).toHaveLength(1);
+    expect(second.lost.sent).toHaveLength(0);
+    boxSays(second.s, { state: 'unknown' });
+    fireEvent.click(check);
+    const retry = await within(thread).findByRole('button', { name: 'Send again' });
+    expect(second.lost.sent).toHaveLength(0);
+    second.lost.deliver();
+    fireEvent.click(retry);
+    await waitFor(() => expect(second.app.location()).toMatch(/^\/chat\?thread=msg_chat-\d+$/));
+    expect(second.lost.sent).toEqual(first.lost.sent);
+    expect(savedKeys()).toHaveLength(0);
+    second.close();
+  });
+
+  it('discards unreadable records and never restores a different account or permission level', async () => {
+    const first = openTab('/chat?new=1');
+    await send('Ask Neo anything', 'Private question');
+    await waitFor(() => expect(savedKeys()).toHaveLength(1));
+    const key = savedKeys()[0] as string;
+    const record = sessionStorage.getItem(key) as string;
+    const state = first.s.session.state();
+    if (state.status !== 'open' || !state.info.account) throw new Error('Expected an open session');
+    first.close();
+    for (const info of [
+      { ...state.info, account: { ...state.info.account, id: 'acc_someone-else' } },
+      { ...state.info, authzGeneration: state.info.authzGeneration + 1 },
+      state.info,
+    ]) {
+      sessionStorage.setItem(key, info === state.info ? 'damaged' : record);
+      const next = onBox();
+      vi.spyOn(next.session, 'state').mockReturnValue({ status: 'open', info });
+      const stop = startPendingSendPersistence(next.session, next.commands, 'org', 'device');
+      await waitFor(() => expect(savedKeys()).toHaveLength(0));
+      expect(next.commands.list()).toEqual([]);
+      stop();
+    }
+  });
+
+  it('wipes only the affected box on revocation and every box on sign-out, even when closed', async () => {
+    const a = `${TAB_SEND_PREFIX}a:message`;
+    const b = `${TAB_SEND_PREFIX}b:message`;
+    sessionStorage.setItem(a, 'closed box');
+    sessionStorage.setItem(b, 'other box');
+    sessionStorage.setItem('another-key', 'unrelated');
+    await clearBoxBrowserCache('a');
+    expect(savedKeys()).toEqual([b]);
+    await wipeAllBrowserCache();
+    expect(savedKeys()).toEqual([]);
+    expect(sessionStorage.getItem('another-key')).toBe('unrelated');
+  });
+
+  it('still offers a check in memory when the browser refuses tab storage', async () => {
+    const put = Storage.prototype.setItem;
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key,
+      value,
+    ) {
+      if (key.startsWith(TAB_SEND_PREFIX)) throw new DOMException('Full', 'QuotaExceededError');
+      put.call(this, key, value);
+    });
+    try {
+      const first = openTab('/chat?new=1');
+      await send('Ask Neo anything', 'Check the backup.');
+      await waitFor(() => expect(blocked.mock.calls.some(([k]) => k.startsWith(TAB_SEND_PREFIX))).toBe(true));
+      expect(await screen.findByRole('button', { name: 'Check again' })).toBeTruthy();
+      expect(savedKeys()).toHaveLength(0);
+      first.close();
+    } finally {
+      blocked.mockRestore();
+    }
+  });
+
+  it('keeps an acknowledged reply checkable after reload even if the receipt has expired', async () => {
+    const url = `/chat?thread=${PVE_THREAD}`;
+    const first = openTab(url);
+    const words = 'Include the photos too.';
+    await send('Reply to Neo…', words, await pane());
+    await waitFor(() => expect(savedKeys()).toHaveLength(1));
+    boxSays(first.s, { state: 'executing' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Check again' }));
+    await screen.findByText('Received · working on it');
+    first.close();
+
+    const second = openTab(url);
+    const check = await screen.findByRole('button', { name: 'Check again' });
+    expect(said(await pane(), words)).toHaveLength(1);
+    boxSays(second.s, { state: 'unknown' });
+    await act(async () => fireEvent.click(check));
+    expect(second.s.commands.list()[0]).toMatchObject({ acknowledged: true, phase: 'unknown' });
+    expect(screen.queryByRole('button', { name: 'Send again' })).toBeNull();
+    expect(second.lost.sent).toHaveLength(0);
+    second.s.commands.clear();
+    expect(savedKeys()).toHaveLength(0);
+    second.close();
+  });
+});
+
 describe('a new question whose answer was lost', () => {
   it('keeps the file and model of an All Whombats question when its list is read again', async () => {
     const s = onBox();
@@ -99,6 +237,7 @@ describe('a new question whose answer was lost', () => {
       kind: 'text' as const,
       url: '/api/v1/burrows/burrow-hq/attachments/att_aaaaaaaaaaaa',
     };
+    const stop = startPendingSendPersistence(s.session, s.commands, 'org', 'device');
     const upload = vi.spyOn(client, 'uploadFile').mockResolvedValue(file);
     const started = vi.fn();
     const runtime = { provider: 'claude' as const, fast: true };
@@ -127,13 +266,23 @@ describe('a new question whose answer was lost', () => {
       await waitFor(() => expect(button.dataset.ready).toBe('true'));
       fireEvent.click(button);
       await waitFor(() => expect(started).toHaveBeenCalledOnce());
-      const pending = pendingQuestion(s.commands, started.mock.calls[0]?.[0]);
+      await waitFor(() => expect(savedKeys()).toHaveLength(1));
+      stop();
+      const next = onBox();
+      const done = startPendingSendPersistence(next.session, next.commands, 'org', 'device');
+      next.session.connect();
+      await waitFor(() => expect(next.commands.list()).toHaveLength(1));
+      const pending = pendingQuestion(next.commands, started.mock.calls[0]?.[0]);
+      expect(next.commands.list()[0]?.input).toEqual(lost.sent[0]?.input);
+      done();
+      next.session.close();
       expect(pending?.message.attachments).toEqual([file]);
       expect(withPendingRows([], pending ? [pending] : [], 'chat', new Map())).toMatchObject([
         { text: 'A file', runtime },
       ]);
       expect(lost.sent[0]?.input).toMatchObject({ body: { attachmentIds: [file.id], runtime } });
     } finally {
+      stop();
       upload.mockRestore();
     }
   });

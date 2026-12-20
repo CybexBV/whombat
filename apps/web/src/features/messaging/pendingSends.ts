@@ -5,7 +5,7 @@
  *
  * Kept in memory beside the session's command tracker, which holds the exact request (`TrackedCommand.input`): a send
  * shows only while the tracker still tracks it and the box didn't refuse it, so clearing the tracker (sign-out,
- * another account or box) hides them all. Nothing here is saved; a reload forgets it, as it forgets the tracker.
+ * another account or box) hides them all. The managed session saves an encrypted copy for reloads in this tab.
  */
 import type { QueryClient } from '@tanstack/react-query';
 import { sendWasLost, wentThrough } from '@whombat/client';
@@ -31,9 +31,11 @@ export interface PendingSend {
 }
 
 const stores = new WeakMap<CommandTracker, Map<string, PendingSend>>();
+const observers = new WeakMap<CommandTracker, () => void>();
 const listeners = new Set<() => void>();
 
-function changed(): void {
+function changed(tracker: CommandTracker): void {
+  observers.get(tracker)?.();
   for (const listener of [...listeners]) listener();
 }
 
@@ -51,22 +53,36 @@ function storeOf(tracker: CommandTracker): Map<string, PendingSend> {
         if (tracker.get(id)) tracked.add(send);
         else if (tracked.has(send)) sends.delete(id);
       }
-      changed();
+      changed(tracker);
     });
   }
   return store;
+}
+
+/** The session follows its own sends, including removals that leave the command in the tracker. */
+export function watchPendingSends(
+  tracker: CommandTracker,
+  update: (sends: ReadonlyMap<string, PendingSend>) => void,
+): () => void {
+  const sends = storeOf(tracker);
+  const notify = () => update(sends);
+  observers.set(tracker, notify);
+  notify();
+  return () => {
+    if (observers.get(tracker) === notify) observers.delete(tracker);
+  };
 }
 
 /** Keep `send` on screen until its delivery is settled. */
 export function rememberSend(tracker: CommandTracker | null, send: PendingSend): void {
   if (!tracker) return;
   storeOf(tracker).set(send.requestId, send);
-  changed();
+  changed(tracker);
 }
 
 /** It went, it was refused or its words went back into the box: nothing more to show. */
 export function forgetSend(tracker: CommandTracker | null, requestId: string): void {
-  if (tracker && stores.get(tracker)?.delete(requestId)) changed();
+  if (tracker && stores.get(tracker)?.delete(requestId)) changed(tracker);
 }
 
 /** The box's copy is on screen: neither the send nor its tracked command is needed any more. */
