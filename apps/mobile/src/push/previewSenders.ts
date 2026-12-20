@@ -1,6 +1,7 @@
 import type { ApplianceRegistry, KnownAppliance, SwitcherRow } from '@whombat/client/managed';
 import { createContext, useContext, useSyncExternalStore } from 'react';
-import { sameEnrolment } from './visit';
+import type { SecureBox } from '../data/secureBox';
+import { sameEnrolment, senderScope } from './visit';
 
 type Registry = Pick<ApplianceRegistry, 'list' | 'get'>;
 
@@ -58,6 +59,17 @@ export function previewSenders(endpoint: string | null, cloud: Registry | null, 
 }
 
 export const PreviewSendersContext = createContext<ReturnType<typeof previewSenders> | null>(null);
+
+/** The phone learns its token before Link replies. Refresh once previews can read Link's sender id. */
+export function useSaveJoinedSender(box: Pick<SecureBox, 'save'>, peerId: string, endpoint: string) {
+  const previews = useContext(PreviewSendersContext);
+  return (device: string, account: string, code: string) => {
+    void box
+      .save(senderScope(peerId, account), 'device', { endpoint, device, code })
+      .then(() => previews?.refresh())
+      .catch(() => {});
+  };
+}
 
 const idle = () => () => {};
 const zero = () => 0;
