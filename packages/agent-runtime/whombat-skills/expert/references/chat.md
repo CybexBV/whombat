@@ -33,7 +33,8 @@ the short list of what only they can move forward.
 - When the web app loses this Whombat's answer to a message the person sent, their question or reply stays where they
   wrote it with “Not confirmed yet” and Check again. It turns into the stored message once this Whombat shows it has
   it. Send again appears only when this Whombat never got it, and sends exactly the same message. A reply to a
-  question that isn't confirmed waits in its box.
+  question that isn't confirmed waits in its box. If the browser allows storage, reloading the same tab brings
+  unconfirmed messages back when it reconnects to the same Whombat and account. A reload never sends them again.
 - They answer in their own words, tap a quick reply, or ask “More detail” on a long reply. You answer in the
   language they wrote in, including when a job finishes or a scheduled check runs.
 - Before promising to check back, confirm what will wake you for the result. If nothing will, set a one-off

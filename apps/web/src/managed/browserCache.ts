@@ -6,7 +6,8 @@
  * reads (Chat threads, Home overview, bootstrap, rooms, channels, recent messages) answered by the box,
  * the ETags of exactly those reads, and immutable raster image attachments are stored. Vault items,
  * secrets, API keys, settings, devices, finance documents, mail content, search results, Home box data,
- * archived lists, failed refreshes, mutations, and optimistic messages are never written to disk.
+ * archived lists, failed refreshes, mutations, and optimistic messages stay out of these snapshots.
+ * Unconfirmed sends have a separate, tab-only record in pendingSendStorage.ts.
  *
  * Every entry is sealed with a non-extractable AES-GCM-256 WebCrypto key stored in IndexedDB,
  * authenticated with additional data binding the record kind and Whombat storage scope. On
@@ -209,7 +210,7 @@ registerBrowserCacheMemoryHooks({
   isRefusalEndpoint: (endpoint) => POLICY.endpoints.has(endpoint),
 });
 
-async function sealBytes(
+export async function sealBytes(
   key: CryptoKey,
   plaintext: Uint8Array,
   aadText: string,
@@ -223,7 +224,7 @@ async function sealBytes(
   return { iv, ct };
 }
 
-async function openBytes(
+export async function openBytes(
   key: CryptoKey,
   iv: Uint8Array,
   ct: ArrayBuffer,

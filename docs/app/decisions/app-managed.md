@@ -118,8 +118,11 @@ In the web app, a question or reply stays with its delivery controls through a r
 same tab. A reply typed before a question is confirmed waits in the composer. A refusal restores the words alongside
 any newer draft. If the question needs approval, the composer keeps the follow-up alone. Send again uses the original
 tracked request, including files and model. The box’s stored copy replaces the local message by author and client id.
-Signing out, switching accounts or boxes, or reloading clears this tab’s
-pending sends.
+Each tab keeps its unconfirmed messages in encrypted session storage, separate from the shared read cache.
+After a reload, the same browser identity, organization, Whombat, account and permission generation must match
+before the tab can show them again. An interrupted send waits for Check again. Acknowledged messages stay
+protected from resend even if the receipt has expired. Reloading never sends anything. Confirmation, refusal
+and clearing the account’s data remove the saved copy. If storage is unavailable, recovery lasts until reload.
 
 ## AP-15 A fake world that speaks the real protocol
 
