@@ -58,6 +58,8 @@ export async function notificationSender(input: {
 export interface PushVisit {
   target: KnownAppliance;
   tap: PushTap;
+  /** Closing this route would switch Whombats and discard the sender's outbox. */
+  switchBackKey?: string;
   /** A retry asks the same box for the same item. */
   attempt: number;
   phase: 'pending' | 'offline' | 'missing' | 'opened';

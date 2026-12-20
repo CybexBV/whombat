@@ -86,7 +86,7 @@ import { ScrollPositions } from './scrollPlace';
 import { tabBarKind } from './systemTabs';
 import { TabBar } from './TabBar';
 import { useNavigationPersistence } from './useNavigationPersistence';
-import { usePushTaps } from './usePushTaps';
+import { PushVisitBack, usePushTaps } from './usePushTaps';
 import { ViewingProvider } from './ViewingReport';
 
 const Stack = createSplitStackNavigator<RootStackParamList>();
@@ -126,6 +126,7 @@ const pageLayout = ({
   route: { key: string };
 }) => (
   <ScreenFocusLayout kind="page" navigation={navigation} routeKey={route.key}>
+    {route.key.startsWith('push-') ? <PushVisitBack routeKey={route.key} /> : null}
     <PageBoundary onBack={navigation.canGoBack() ? () => navigation.goBack() : undefined}>
       {children}
     </PageBoundary>

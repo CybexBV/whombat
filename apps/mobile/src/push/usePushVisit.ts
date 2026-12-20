@@ -55,6 +55,7 @@ export function usePushVisit(input: {
     previous.current = scope;
   }, [scope, starting, endpoint, cancel]);
 
+  const visiting = visit?.target;
   useEffect(() => {
     if (!pending || starting || !endpoint || pending.ticket !== sequence.current) return;
     let live = true;
@@ -75,7 +76,9 @@ export function usePushVisit(input: {
         setPending(null);
         if (!target) return;
         const registry = target.orgId === COMMUNITY_ORG ? joined : cloud;
-        const sameBox = registry === (inJoined ? joined : cloud) && registry?.lastUsed() === target.device;
+        // Back returns to the saved selection. A second tap leaves the Whombat actually on screen.
+        const selected = registry === (inJoined ? joined : cloud) && registry?.lastUsed() === target.device;
+        const alreadyOpen = visiting ? sameEnrolment(target, visiting) : selected;
         const open = () => {
           const now = currentRegistries.current;
           const source = target.orgId === COMMUNITY_ORG ? now.joined : now.cloud;
@@ -91,15 +94,16 @@ export function usePushVisit(input: {
           setVisit({
             tap,
             target,
+            switchBackKey: selected ? undefined : `push-visit-${ticket}`,
             phase: 'pending',
             attempt: 0,
             show: (phase) => change((v) => ({ ...v, phase })),
             retry: () => change((v) => ({ ...v, phase: 'pending', attempt: v.attempt + 1 })),
             close,
-            back: () => (sameBox ? close() : leaveChecked(close)),
+            back: () => (selected ? close() : leaveChecked(close)),
           });
         };
-        if (sameBox) open();
+        if (alreadyOpen) open();
         else leaveChecked(open);
       })
       .catch(() => {
@@ -108,7 +112,7 @@ export function usePushVisit(input: {
     return () => {
       live = false;
     };
-  }, [pending, endpoint, starting, cloud, joined, inJoined, readAddress, scope]);
+  }, [pending, endpoint, starting, cloud, joined, inJoined, readAddress, scope, visiting]);
 
   const registry = visit?.target.orgId === COMMUNITY_ORG ? joined : cloud;
   const valid =
