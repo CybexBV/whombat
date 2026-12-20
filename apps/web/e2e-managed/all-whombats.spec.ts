@@ -111,6 +111,21 @@ test('two favourite #general channels keep their Whombat, draft and place throug
   await expect(favourite(hq.device)).toHaveAttribute('aria-pressed', 'true');
   await expect(group(spare).locator('[data-channel]')).toHaveCount(0);
 
+  // Renaming one Whombat keeps its folded group and shortcut attached to that same channel.
+  await page.goto('/whombats');
+  const row = page.locator(`li[data-whombat="${spare}"]`);
+  await row.getByRole('button', { name: /^More for / }).click();
+  await page.getByRole('button', { name: 'Rename' }).click();
+  const nameField = page.getByRole('textbox', { name: /^Name for / });
+  await nameField.fill('Operations');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(nameField).toHaveCount(0);
+  await page.goto('/all');
+  await expect(heading(spare)).toContainText('Operations', { timeout: 30_000 });
+  await expect(heading(spare)).toHaveAttribute('aria-expanded', 'false');
+  await expect(heading(hq.device)).toContainText('Burrow HQ');
+  await expect(pinned.locator(`a[data-box="${spare}"]`)).toContainText('Operations');
+
   const pane = page.locator('[data-pane="thread"]');
   const reply = pane.locator('textarea');
   async function openThread(device: string) {

@@ -314,6 +314,8 @@ interface EndpointRecord {
 interface ApplianceState {
   device: string;
   name: string;
+  /** The box's own saved name, independent of Link's directory and other boxes in this browser. */
+  burrowName?: string;
   /** A community box (CT-1300): `welcome.edition`, the claim on its page, its links, mail and Web Push (AP-5430). */
   edition?: 'community';
   /**
@@ -3636,6 +3638,14 @@ export async function createFakeWorld(): Promise<FakeWorld> {
               },
             );
           const r = await viaFixtures(ep, input);
+          // The fixture fetch serves every box on the page. A rename belongs to just one of them
+          // and has to survive reopening All Whombats in a fresh page.
+          if (r.status < 300 && ep === api.burrows.update) {
+            a.burrowName = (r.body as { burrow: { name: string } }).burrow.name;
+            save();
+          }
+          if (r.status < 300 && ep === api.conversations.bootstrap)
+            (r.body as { burrow: { name: string } }).burrow.name = a.burrowName ?? burrow.name;
           // Every person in every answer wears their photo (CT-265).
           if (r.status < 300) withPhotos(r.body, photos);
           // A community box sends Web Push itself, and email once the person set a mail server (CT-1307, CT-1308).
