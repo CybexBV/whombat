@@ -22,6 +22,23 @@ real.
 - **With your passkey.** The same passkey opens all your Whombats.
 - **Invited by an owner.** Open the invite link on your phone.
 
+## Using several Whombats
+
+Open the name menu and choose All Whombats. To choose an icon and colour on this device, open
+Manage your Whombats and choose ⋯ → Icon and colour. Each Whombat’s channels sit under
+its name. Fold a group to see how much is unread in the hidden channels. In a browser, the channel
+you’re reading stays visible. Add channels from different Whombats to Favourites on this device.
+You can stay in All Whombats while you read and reply. Check the name above your reply when two
+Whombats have a channel with the same name. If the Whombats also have the same name, a short code
+before the name tells them apart.
+
+When you switch back to a Whombat, you can pick up where you left off, even halfway through a reply.
+If your access changes, the browser clears your drafts, favourites and saved places for that Whombat.
+
+Tap a notification to open the Whombat that sent it. If it’s offline, you can retry or choose
+Back to your Whombats in the browser to open another one.
+You can also narrow Search to one Whombat or home. Household controls open in Whombat Home.
+
 ## Your homes are in Whombat Home now
 
 Homes no longer open in the Whombat app. Install [Whombat Home](home.en.md) and come in as yourself: sign in with your

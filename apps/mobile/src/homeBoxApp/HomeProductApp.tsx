@@ -34,7 +34,6 @@ import { HomeOnlyPages } from '../managed/HomeOnlyPages';
 import { lastHomeStart, useOnlyHomesStart } from '../managed/homeStart';
 import { homeAppUrl } from '../managed/incomingHome';
 import { keepPhoneLastBoxIn, notePhoneLastBox } from '../managed/lastBox';
-import { expoNativePush } from '../managed/nativePush';
 import { PhoneProgressScreen } from '../managed/PhoneSignInScreens';
 import { PASSKEYS } from '../managed/passkeyEnv';
 import { type PhoneFrame, PhoneFrameContext } from '../managed/phoneFrame';
@@ -66,7 +65,7 @@ import { ownHomesFromLink, useHomeLinkAccount } from './homeLinkAccount';
 import type { HomeOnlyStart } from './homeOnly';
 import { openHomeWebPage } from './homeWebPage';
 import { nativeHomeDevice } from './native';
-import { holdHomePhoneTap, homeBoxOfPhoneTap } from './notify';
+import { type HomePhoneTap, homePhoneTap } from './notify';
 import { holdPhoneHome, tidyPhoneHome } from './phoneHomes';
 
 /** Home's own file in the app's documents: the home used last and the app's update channel. */
@@ -125,6 +124,9 @@ export function HomeProductApp() {
   const [cloud, setCloud] = useState<Cloud>(() => start.keptNow ?? 'loading');
   const [view, setView] = useState<HomeView>(() => firstHomeView(lastHomeStart()));
   const [firstView] = useState(view);
+  const [notification, setNotification] = useState<HomePhoneTap | null>(null);
+  const sequence = useRef(0);
+  const lastTap = useRef<{ key: string; until: number } | null>(null);
   /** The account's sign-in, over whatever shows: by the computer's code first, or by email. */
   const [signIn, setSignIn] = useState<{ email: boolean } | null>(null);
   /** The account page, opened from the first screen. */
@@ -222,6 +224,8 @@ export function HomeProductApp() {
 
   /** A home's pages, from a link, a notification or the first screen; the sign-in in the way goes. */
   const open = useCallback((at: HomeOnlyStart) => {
+    sequence.current++;
+    setNotification(null);
     setSignIn(null);
     setAccountOpen(false);
     setView((now) => openedHomeView(now, at));
@@ -238,6 +242,10 @@ export function HomeProductApp() {
       if (!url) return;
       const got = homeAppUrlOf(homeAppUrl(url, UI_ORIGINS));
       if (!got) return;
+      if (got.kind !== 'tap') {
+        sequence.current++;
+        setNotification(null);
+      }
       if (got.kind === 'magic') {
         setVerifyError(null);
         setVerifying(got.token);
@@ -257,22 +265,28 @@ export function HomeProductApp() {
       else if (got.kind === 'entry') return;
       else {
         const { tap } = got;
-        // A message from one of this phone's homes opens that home, where the tap waits for its pages.
-        void homeBoxOfPhoneTap(
-          nativeHomeDevice().push,
-          tap.from,
-          async () => pushAddress.get() ?? (await expoNativePush.token().catch(() => null)),
-        ).then(
-          (box) => {
-            if (!box) return;
-            holdHomePhoneTap({ box, kind: tap.kind, ref: tap.ref });
-            open({ screen: 'box', box });
-          },
-          () => {},
-        );
+        const key = `${tap.from}/${tap.ref}`;
+        if (lastTap.current?.key === key && lastTap.current.until > Date.now()) return;
+        lastTap.current = { key, until: Infinity };
+        const current = ++sequence.current;
+        void homePhoneTap(nativeHomeDevice(), tap, pushAddress.get())
+          .then((target) => {
+            if (!target || sequence.current !== current) return;
+            setSignIn(null);
+            setAccountOpen(false);
+            // Keep the entire stack beneath the temporary alert, including an editor or another home's list.
+            setView((now) =>
+              now.name === 'homes' ? now : openedHomeView(now, { screen: 'box', box: target.box }),
+            );
+            setNotification(target);
+          })
+          .catch(() => {})
+          .finally(() => {
+            if (lastTap.current?.key === key) lastTap.current.until = Date.now() + 2000;
+          });
       }
     },
-    [open, startPhone],
+    [startPhone],
   );
   useEffect(() => {
     phoneNotifications.showWhileOpen();
@@ -467,6 +481,9 @@ export function HomeProductApp() {
         <HomeOnlyPages
           key={view.link ?? 0}
           start={view.start}
+          notification={notification}
+          resume={view.link === undefined}
+          onTaken={() => setNotification(null)}
           control={signedIn ? env.control : null}
           name={signedIn ? (cloud.account.name ?? null) : null}
           onBack={() => setView(toWelcome)}

@@ -4,9 +4,10 @@
  * the tab hides or unloads), while emptying or `clearDrafts` removes from storage immediately. A draft left alone for
  * 30 days is dropped. Where storage refuses (private mode, a sandboxed frame), drafts live for the tab.
  */
+import type { QueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
+import { onForgetPlace, DRAFT_PREFIX as PREFIX, placeScope } from '../../managed/placeStorage';
 
-const PREFIX = 'whombat:draft:';
 /** A draft nobody came back to in this long is gone. */
 export const DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 /** Debounce window for persistence writes during active typing. */
@@ -76,8 +77,20 @@ export function draftKey(burrow: string, conversationId: string, threadRootId?: 
   return `${burrow}:${conversationId}${threadRootId ? `:${threadRootId}` : ''}`;
 }
 
+/** Room and thread ids are local to a Whombat. A cache without a viewer may neither read nor keep their text. */
+export function draftKeyFor(
+  cache: QueryClient,
+  burrow: string,
+  conversationId: string,
+  threadRootId?: string | null,
+): string {
+  const scope = placeScope(cache);
+  return scope === null ? '' : (scope ?? '') + draftKey(burrow, conversationId, threadRootId);
+}
+
 /** The draft kept for `key`, or `''`. */
 export function readDraft(key: string, now = Date.now()): string {
+  if (!key) return '';
   const cached = memory.get(key);
   if (cached) {
     if (now - cached.at <= DRAFT_MAX_AGE_MS) return cached.text;
@@ -125,6 +138,7 @@ function notifyDraftListeners(key: string, text: string): void {
 
 /** Keeps `text` as the draft for `key` immediately in memory and `localStorage`; an empty one is removed. */
 export function writeDraft(key: string, text: string, now = Date.now()): void {
+  if (!key) return;
   pendingWrites.delete(key);
   if (text) {
     const entry: DraftEntry = { text, at: now };
@@ -142,6 +156,7 @@ export function writeDraft(key: string, text: string, now = Date.now()): void {
  * so typing never pays synchronous storage serialization on every keystroke. Clearing (`''`) removes immediately.
  */
 function writeDraftDebounced(key: string, text: string, now = Date.now()): void {
+  if (!key) return;
   if (text) {
     const entry: DraftEntry = { text, at: now };
     memory.set(key, entry);
@@ -157,7 +172,17 @@ function writeDraftDebounced(key: string, text: string, now = Date.now()): void 
   }
 }
 
-/** Forget every draft (sign-out, account or appliance switch, revocation). */
+// A pending debounce must never put a revoked box's draft back after the wipe.
+onForgetPlace((prefix) => {
+  for (const key of memory.keys()) {
+    if (!key.startsWith(prefix)) continue;
+    pendingWrites.delete(key);
+    memory.delete(key);
+    notifyDraftListeners(key, '');
+  }
+});
+
+/** Forget every draft on sign-out. */
 export function clearDrafts(): void {
   if (persistTimer !== null) {
     clearTimeout(persistTimer);

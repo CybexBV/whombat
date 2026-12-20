@@ -28,7 +28,7 @@ export const HOME_BOX_TABS = [
 export type HomeBoxTab = (typeof HOME_BOX_TABS)[number];
 
 // Shared web settings links name a page, never a setting to change.
-const SETTINGS = [
+const SHARED_SETTINGS = [
   'details',
   'rooms',
   'connectors',
@@ -40,16 +40,10 @@ const SETTINGS = [
   'alerts',
   'privacy',
   'assistant',
-  'web',
-  'android',
-  'ios',
 ] as const;
-export type HomeSettingsSection =
-  | Exclude<(typeof SETTINGS)[number], 'android' | 'ios' | 'web'>
-  | 'phone'
-  | 'devices'
-  | 'account'
-  | 'about';
+const SETTINGS = [...SHARED_SETTINGS, 'web', 'android', 'ios'] as const;
+export const HOME_SETTINGS_SECTIONS = [...SHARED_SETTINGS, 'phone', 'devices', 'account', 'about'] as const;
+export type HomeSettingsSection = (typeof HOME_SETTINGS_SECTIONS)[number];
 
 const FAMILIES = ['climate', 'water', 'charging'] as const;
 const MOVE_STEPS = ['connect', 'bring_in', 'brought_in'] as const;

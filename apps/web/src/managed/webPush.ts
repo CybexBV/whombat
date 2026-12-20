@@ -6,8 +6,6 @@
  * click opens `/?push=<kind>&ref=<ref>`, which the app resolves through the session.
  */
 
-import type { AvatarLook } from '@whombat/avatars';
-import { avatarUrl } from '@whombat/avatars/urls';
 import type { WhombatClient } from '@whombat/client';
 import {
   type ControlApi,
@@ -21,6 +19,7 @@ import {
 import { type ApplianceSession, sessionOps } from '@whombat/client/session/boot';
 import { BOX_WEBPUSH_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { announceSignOut } from '../app/boot/signedOutElsewhere';
+import { stopHomePushCodes, watchedHomePushNames } from '../features/homeBoxApp/homePushPeek';
 
 const KEY = 'whombat:push';
 const DEVICE_MAP_KEY = 'whombat:push-devices';
@@ -109,19 +108,35 @@ export function createManagedWebPush(input: {
         window.dispatchEvent(new Event('whombat:push-changed'));
       }
     },
-    disable: () => clearPush(input.control, store, input.session),
+    async disable() {
+      await clearPush(input.control, store, input.session);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('whombat:push-changed'));
+    },
   };
 }
 
 /** The tap the service worker opened (`/?push=<kind>&ref=<ref>[&from=<from>]`), if this page is one. */
-export function readPushTap(search: string): { kind: string; ref: string; from?: string } | null {
+export function readPushTap(
+  search: string,
+): { kind: string; ref: string; from?: string; burrow?: string } | null {
   const params = new URLSearchParams(search);
   const kind = params.get('push');
   const ref = params.get('ref');
-  if (!kind || !/^[a-z]{1,20}$/.test(kind) || !ref || !/^[A-Za-z0-9_-]{22,43}$/.test(ref)) return null;
+  if (!kind || !/^[a-z]{1,20}$/.test(kind) || !ref) return null;
+  if (['push', 'ref', 'from', 'burrow'].some((key) => params.getAll(key).length > 1)) return null;
   const rawFrom = params.get('from');
-  const from = rawFrom && /^[A-Za-z0-9_-]{16,43}$/.test(rawFrom) ? rawFrom : undefined;
-  return from ? { kind, ref, from } : { kind, ref };
+  const burrow = params.get('burrow');
+  if (burrow !== null) {
+    return kind === 'direct' &&
+      rawFrom === null &&
+      /^ntf_[\w-]{1,64}$/.test(ref) &&
+      /^[a-z0-9][a-z0-9-]{0,62}$/.test(burrow)
+      ? { kind, ref, burrow }
+      : null;
+  }
+  if (!/^[A-Za-z0-9_-]{22,43}$/.test(ref)) return null;
+  if (rawFrom === null) return { kind, ref };
+  return /^[A-Za-z0-9_-]{16,43}$/.test(rawFrom) ? { kind, ref, from: rawFrom } : null;
 }
 
 export function readPushDeviceMapSync(
@@ -268,6 +283,19 @@ export function createBoxLinkWebPush(input: {
   };
 }
 
+/** Only a unique local pin may stand for a Control id. A real id takes precedence over any
+ * stale alias while Link reconciles the directory. Use the same rule for the preview and click. */
+function pushAliases(devices: readonly string[], deviceMap: Record<string, string>) {
+  const known = new Set(devices);
+  const owners = new Map<string, string | null>();
+  for (const device of known) {
+    const mapped = deviceMap[device];
+    if (typeof mapped !== 'string' || !mapped || known.has(mapped)) continue;
+    owners.set(mapped, owners.has(mapped) ? null : device);
+  }
+  return owners;
+}
+
 /** Matches a push notification's opaque `from` code back to a known Whombat device id. */
 export function resolvePushFromDevice(
   subscriptionEndpoint: string | null | undefined,
@@ -276,85 +304,90 @@ export function resolvePushFromDevice(
   deviceMap: Record<string, string> = readPushDeviceMapSync(),
 ): string | null {
   if (!subscriptionEndpoint || !from) return null;
-  for (const device of devices) {
-    if (pushFromCode(subscriptionEndpoint, device) === from) return device;
-    const mapped = deviceMap[device];
-    if (mapped && pushFromCode(subscriptionEndpoint, mapped) === from) return device;
+  for (const device of devices) if (pushFromCode(subscriptionEndpoint, device) === from) return device;
+  for (const [mapped, device] of pushAliases(devices, deviceMap)) {
+    if (device && pushFromCode(subscriptionEndpoint, mapped) === from) return device;
   }
   return null;
 }
 
-/**
- * The agent's picture a notification from its Whombat shows: its bust, as a path on this page's origin (the service
- * worker takes nothing else). Null when the picture isn't served from here.
- */
-export function pushIconPath(
-  look: AvatarLook | null | undefined,
-  origin: string | undefined = typeof location === 'undefined' ? undefined : location.origin,
-): string | null {
-  if (!origin) return null;
-  try {
-    const url = new URL(avatarUrl('idle', PUSH_ICON_SIZE, 'bust', look), origin);
-    return url.origin === origin ? url.pathname : null;
-  } catch {
-    return null;
-  }
-}
-
-/** The notification picture's size: the bust's smaller file, which notifications scale down. */
-const PUSH_ICON_SIZE = 48;
-
-/** A home's pushes carry a house in place of an agent's picture (a path on this page's origin). */
+/** Homes keep their own product icon. Whombat marks are PNGs drawn on this device. */
 export const HOME_PUSH_ICON = '/home-icon-192.png';
 
-/** A box whose pushes the service worker names: a Whombat (its agent's picture) or a home (the house). */
 export interface PushBoxName {
-  /** The id control knows the box by. */
   device: string;
   name: string;
-  look?: AvatarLook | null;
+  icon?: string | null;
   home?: boolean;
-  /** The push address the box sends to, when it isn't this browser's own subscription (a home's, saved apart). */
+  /** A home may have a separate push address. */
   endpoint?: string;
 }
 
-/**
- * Shares the local `{ [fromCode]: boxName }` map with the service worker so a person with more than one box (Whombats
- * and homes together) sees on each notification which box sent it, whenever previews are enabled, without sending
- * names to control; and `{ [fromCode]: path }` of each Whombat's agent's picture, or the house for a home, as its
- * notifications' icon (agent-looks.md).
- */
+/** Manage reads the saved pins directly. In the app, the pool supplies changes to that list. */
+export function watchPushRegistration(refresh: () => void, registryAccount?: string): () => void {
+  const onStorage = ({ key }: StorageEvent) => {
+    if (
+      key === KEY ||
+      key === DEVICE_MAP_KEY ||
+      key === 'whombat:home-push' ||
+      (registryAccount && key === `whombat:appliances:${registryAccount}`)
+    )
+      refresh();
+  };
+  window.addEventListener('storage', onStorage);
+  window.addEventListener('whombat:push-changed', refresh);
+  const workers = navigator.serviceWorker;
+  workers?.addEventListener?.('controllerchange', refresh);
+  return () => {
+    window.removeEventListener('storage', onStorage);
+    window.removeEventListener('whombat:push-changed', refresh);
+    workers?.removeEventListener?.('controllerchange', refresh);
+  };
+}
+
+let stopWatching: (() => void) | undefined;
+
+/** The latest list from Manage or the open app replaces any unfinished drawings for the old list. */
+export function watchPushNames(start: () => (() => void) | undefined): void {
+  stopWatching?.();
+  stopWatching = start();
+}
+
 export function syncPushWhombatNames(
   subscriptionEndpoint: string | null | undefined,
   boxes: readonly PushBoxName[],
   deviceMap: Record<string, string> = readPushDeviceMapSync(),
-  iconOf: (look: AvatarLook | null | undefined) => string | null = pushIconPath,
+  worker?: ServiceWorker,
 ): void {
-  if (!subscriptionEndpoint || typeof navigator === 'undefined') return;
-  const controller = navigator.serviceWorker?.controller;
-  if (!controller) return;
-  controller.postMessage({
+  if (typeof navigator === 'undefined') return;
+  const homes = watchedHomePushNames();
+  const current = homes ? [...boxes.filter((box) => !box.home), ...homes] : boxes;
+  (worker ?? navigator.serviceWorker?.controller)?.postMessage({
     type: 'whombats',
-    ...pushBoxNames(subscriptionEndpoint, boxes, deviceMap, iconOf),
+    ...pushBoxNames(subscriptionEndpoint, current, deviceMap),
   });
 }
 
-/** The service worker's name and picture maps, by each box's code: empty with one box (nothing to tell apart). */
+/** Use the same sender codes as a tap. With one box there's nothing to tell apart. */
 export function pushBoxNames(
-  subscriptionEndpoint: string,
+  subscriptionEndpoint: string | null | undefined,
   boxes: readonly PushBoxName[],
   deviceMap: Record<string, string>,
-  iconOf: (look: AvatarLook | null | undefined) => string | null = pushIconPath,
 ): { names: Record<string, string>; icons: Record<string, string> } {
   const names: Record<string, string> = {};
   const icons: Record<string, string> = {};
   if (boxes.length > 1) {
+    const aliases = pushAliases(
+      boxes.map((box) => box.device),
+      deviceMap,
+    );
     for (const box of boxes) {
-      const icon = box.home ? HOME_PUSH_ICON : iconOf(box.look);
       const endpoint = box.endpoint ?? subscriptionEndpoint;
+      if (!endpoint) continue;
+      const icon = box.home ? HOME_PUSH_ICON : box.icon;
       const codes = [pushFromCode(endpoint, box.device)];
       const mapped = box.home ? undefined : deviceMap[box.device];
-      if (mapped && mapped !== box.device) codes.push(pushFromCode(endpoint, mapped));
+      if (mapped && aliases.get(mapped) === box.device) codes.push(pushFromCode(endpoint, mapped));
       for (const code of codes) {
         names[code] = box.name;
         if (icon) icons[code] = icon;
@@ -393,6 +426,9 @@ async function forgetWorkerCopies(): Promise<void> {
  * and windows of either product start again signed out from here as well.
  */
 export function clearPushWhombatNames(): void {
+  stopWatching?.();
+  stopWatching = undefined;
+  stopHomePushCodes();
   clearPushDeviceMap();
   announceSignOut();
   void forgetWorkerCopies().catch(() => {

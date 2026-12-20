@@ -20,65 +20,33 @@ import { WhombatLive } from '../../modules/whombat-live';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { useManaged } from '../managed/context';
 import { sentHere } from './elsewhere';
-import { knownPushRefs } from './knownRefs';
+import { goneRefKey, knownPushRefs, targetRefKey, targetsForAppliance } from './knownRefs';
 import { phoneNotifications } from './phoneNotifications';
-import { inboxRows, noteRead, readInShade, refsToResolve, type ShadeTarget } from './shade';
+import { inboxRows, noteRead, readInShade, refsToResolve } from './shade';
 import { codeFor, pushAddress, readShadeAgain } from './useElsewhere';
 
 /** Changes closer together than this are looked at once. */
 const SETTLE_MS = 400;
 
-const GONE_PREFIX = 'gone:';
-
-/** Scoped key for a missing ref so a `gone` answer on one Whombat never poisons another. */
-export function goneRefKey(applianceId: string, ref: string): string {
-  return `${GONE_PREFIX}${applianceId}\u0000${ref}`;
-}
-
-/**
- * Target view for one Whombat: resolved links are shared across the app, while `gone` entries are scoped to this
- * Whombat's appliance id so an unresolved ref on Box A can never mark Box B's ref as gone.
- */
-export function targetsForAppliance(
-  targets: ReadonlyMap<string, ShadeTarget>,
-  applianceId: string | null,
-): ReadonlyMap<string, ShadeTarget> {
-  return {
-    get(ref: string): ShadeTarget | undefined {
-      const known = targets.get(ref);
-      if (known && known !== 'gone') return known;
-      if (applianceId) {
-        const gone = targets.get(goneRefKey(applianceId, ref));
-        if (gone === 'gone') return 'gone';
-      }
-      return undefined;
-    },
-    has(ref: string): boolean {
-      const known = targets.get(ref);
-      if (known && known !== 'gone') return true;
-      return applianceId !== null && targets.get(goneRefKey(applianceId, ref)) === 'gone';
-    },
-  } as ReadonlyMap<string, ShadeTarget>;
-}
-
 export function NotificationShadeBridge() {
   const { slug } = useBurrowBase();
   const qc = useQueryClient();
   const managed = useManaged();
-  const applianceId = managed?.applianceId ?? null;
+  const readAccount = managed?.cacheScope ?? null;
   const connected = managed?.connection.status === 'open';
   const latest = useRef({ slug, qc, managed });
   latest.current = { slug, qc, managed };
   const reads = useRef({ ids: new Set<string>(), allBefore: null as number | null });
-  const readScope = useRef<string>(`${applianceId ?? ''}:${slug}`);
+  const readScope = useRef<string>(`${readAccount ?? ''}:${slug}`);
 
   // Reset burrow-scoped "mark all read" watermark when switching burrows or Whombats.
   useEffect(() => {
-    const scope = `${applianceId ?? ''}:${slug}`;
+    const scope = `${readAccount ?? ''}:${slug}`;
     if (readScope.current === scope) return;
     readScope.current = scope;
     reads.current.allBefore = null;
-  }, [slug, applianceId]);
+    reads.current.ids.clear();
+  }, [slug, readAccount]);
 
   const check = useMemo(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -98,24 +66,32 @@ export function NotificationShadeBridge() {
         const here = m ? codeFor(pushAddress.get(), m.applianceId) : null;
         const shade = (await phoneNotifications.shade()).filter((n) => sentHere(n, here));
         if (disposed || !shade.length) return;
-        const targets = targetsForAppliance(knownPushRefs, boxId);
+        const scope = m?.cacheScope ?? null;
+        const targets = targetsForAppliance(knownPushRefs, scope);
         const session = m && m.connection.status === 'open' ? m.session : null;
-        if (session && boxId) {
+        if (session && boxId && scope) {
           const byRef = new Map(shade.flatMap((n) => (n.ref ? [[n.ref, n] as const] : [])));
           for (const ref of refsToResolve(shade, targets)) {
             if (disposed) return;
             const open = await resolvePushRef(session, ref);
-            if (disposed || latest.current.managed?.applianceId !== boxId) return;
-            if (open.to === 'link') knownPushRefs.set(ref, { burrow: open.burrow, link: open.link });
+            if (
+              disposed ||
+              latest.current.managed?.applianceId !== boxId ||
+              latest.current.managed.cacheScope !== m?.cacheScope
+            )
+              return;
+            if (open.to === 'link')
+              knownPushRefs.set(targetRefKey(scope, ref), { burrow: open.burrow, link: open.link });
             else if (open.to === 'inbox' && open.missing && here !== null && byRef.get(ref)?.from === here) {
-              knownPushRefs.set(goneRefKey(boxId, ref), 'gone');
+              knownPushRefs.set(goneRefKey(scope, ref), 'gone');
             }
           }
         }
         if (
           disposed ||
           latest.current.slug !== burrow ||
-          (latest.current.managed?.applianceId ?? null) !== boxId
+          (latest.current.managed?.applianceId ?? null) !== boxId ||
+          (latest.current.managed?.cacheScope ?? null) !== scope
         )
           return;
         const inboxes = cachedData<InboxResponse>(cache, 'notifications.inbox')

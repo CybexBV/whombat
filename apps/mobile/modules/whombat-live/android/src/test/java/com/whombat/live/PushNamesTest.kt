@@ -1,10 +1,55 @@
 package com.whombat.live
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PushNamesTest {
   private val names = mapOf("code-home" to "Linden Lane", "code-office" to "Burrow HQ")
+
+  private val sender = "gzrQKpY9BK36_PB_nhZoqV"
+  private val push = ManagedPush("message", "opaque", "Mara", "Hi", "thread", false, sender)
+  private val mark = JSONObject().put("icon", "headset").put("letter", "B")
+    .put("ink", "#221d18").put("fill", "#fffdf9")
+  private fun saved() = JSONObject().put(sender, mark).toString()
+
+  @Test
+  fun signOutRemovesNamesMarksAndHouseholdSenderCodes() {
+    val saved = mutableSetOf("pushNames", "pushMarks", "pushHomes", "theme")
+    PushNames.clearSenders(saved::remove)
+    assertEquals(setOf("theme"), saved)
+  }
+
+  @Test
+  fun aMarkIsPrivateToItsOwnWhombatPreview() {
+    val noRead = { error("should not read private marks") }
+    assertNull(PushNames.privateMark(push, true, noRead))
+    assertNull(PushNames.privateMark(push.copy(from = null), false, noRead))
+    assertNull(PushNames.privateMark(push.copy(title = null), false, noRead))
+    assertNull(PushNames.privateMark(push.copy(from = "other"), false, ::saved))
+    for (flag in listOf("0", "false")) {
+      val hidden = ManagedPush.from(mapOf("kind" to "message", "ref" to "r", "sentBy" to sender,
+        "title" to "Private", "body" to "Hi", "preview" to flag))!!
+      assertNull(PushNames.privateMark(hidden, false, noRead))
+    }
+  }
+
+  @Test
+  fun usesTheLatestLocalGlyphOrInitialAndIgnoresInvalidValues() {
+    fun read() = PushNames.privateMark(push, false, ::saved)
+    assertEquals("headset", read()?.icon)
+    mark.put("icon", "letter").put("letter", "É")
+    assertEquals("É", read()?.letter)
+    mark.put("letter", "too long")
+    assertNull(read())
+    mark.put("icon", "https://example.com/image.png")
+    assertNull(read())
+    mark.put("icon", "banknote").put("ink", "red")
+    assertNull(read())
+    assertNull(PushNames.privateMark(push, false) { "{}" })
+    assertNull(PushNames.privateMark(push, false) { "broken" })
+  }
 
   @Test
   fun previewStartsWithItsBoxName() {

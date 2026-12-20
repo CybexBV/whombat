@@ -20,7 +20,7 @@ import {
   type LinkAccount,
   whombatHealthWords,
 } from '@whombat/client/managed';
-import { unifiedWords } from '@whombat/client/unified';
+import { unifiedWords, whombatIdentityWords } from '@whombat/client/unified';
 import type { NativeMenuItem, NativeMenuSpec } from '../data/nativeMenu';
 
 /**
@@ -117,7 +117,9 @@ export function rowOpenWay(
 
 /** A row as the phone shows it: what it offers, how it opens, its line and the dot on its mark. */
 export interface PhoneRowView {
-  actions: HomeRowActions & { unlock: boolean };
+  /** Includes a short code for matching names. The row itself keeps the name used for editing and its mark. */
+  label: string;
+  actions: HomeRowActions & { unlock: boolean; identity: boolean };
   way: RowOpenWay;
   line: { tone: HomeTone; text: string | null };
   /** The mark's dot: null on a retired Whombat. */
@@ -131,6 +133,7 @@ export function phoneRowView(
   reach: WhombatReach | undefined,
   joined: (known: KnownAppliance) => boolean,
   locale?: string | null,
+  label = row.name,
 ): PhoneRowView {
   const way = rowOpenWay(row, joined);
   const offers = homeRowActions(row, { owner: reach?.owner ?? null, opensHere: true });
@@ -142,6 +145,7 @@ export function phoneRowView(
     (row.letIn || way?.kind === 'address' || (way?.kind === 'known' && !way.known.enrolled));
   const actions: PhoneRowView['actions'] = {
     ...offers,
+    identity: row.kind === 'whombat' && !row.retired && row.known?.enrolled === true && !!row.known.peerId,
     open: offers.open && !letIn && !unlock && way !== null,
     letIn,
     unlock,
@@ -154,7 +158,7 @@ export function phoneRowView(
       : baseLine;
   const online = row.retired ? null : unlock ? row.tone !== 'mut' : line.tone === 'ok';
   const health = reach?.open ? whombatHealthWords(reach.health ?? null, { locale }) : [];
-  return { actions, way, line, online, health };
+  return { label, actions, way, line, online, health };
 }
 
 /** Why a new name didn't reach the Whombat: not reachable now, not its owner, or the box refused. */
@@ -196,23 +200,27 @@ export function renameRefusalText(refusal: RenameRefusal, name: string, locale?:
 }
 
 /** A picked line of a row's ⋯ menu. */
-export type RowPick = 'rename' | 'look' | 'forget' | 'remove';
+export type RowPick = 'rename' | 'identity' | 'look' | 'forget' | 'remove';
 
-const ROW_PICKS: readonly RowPick[] = ['rename', 'look', 'forget', 'remove'];
+const ROW_PICKS: readonly RowPick[] = ['rename', 'identity', 'look', 'forget', 'remove'];
 
 /**
- * A row's ⋯ menu: Rename and Purpose and colour, then Forget on this phone and Remove from Whombat Link. Null when it
- * offers none of them.
+ * A row's ⋯ menu: Rename, the personal icon and colour and the shared purpose, then Forget on this phone and
+ * Remove from Whombat Link. Null when it offers none of them.
  */
 export function rowMenuSpec(
   name: string,
-  actions: Pick<HomeRowActions, RowPick>,
+  actions: Pick<HomeRowActions, Exclude<RowPick, 'identity'>> & { identity?: boolean },
   locale?: string | null,
 ): NativeMenuSpec | null {
   const w = homeText(locale);
   const phone = w.device('phone');
   const change: NativeMenuItem[] = [];
   if (actions.rename) change.push({ id: 'rename', title: w.actions.rename, icon: 'pencil' });
+  if (actions.identity) {
+    const words = whombatIdentityWords(locale);
+    change.push({ id: 'identity', title: words.title, subtitle: words.local, icon: 'square.on.circle' });
+  }
   if (actions.look) change.push({ id: 'look', title: w.actions.look, icon: 'paintpalette' });
   const leave: NativeMenuItem[] = [];
   if (actions.forget)

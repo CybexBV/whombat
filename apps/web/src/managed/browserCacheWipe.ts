@@ -6,7 +6,10 @@
  * boot, `keys.ts`, and Whombat Home can call `wipeAllBrowserCache`, `watchBrowserCacheWipe`, and
  * `clearBoxBrowserCache` without pulling Work's query appliers or Home's snapshot serializer.
  */
+
 import { wipeAllWebHomeStartSnapshots } from '../features/homeBoxApp/startCacheWipe';
+import { forgetAllWhombatIdentities } from './identityStorage';
+import { forgetPlaces } from './placeStorage';
 
 export const KEY_DB = 'whombat-cache-keys';
 export const KEY_STORE = 'keys';
@@ -124,9 +127,11 @@ export function ensureKeyInvalidationListener(): void {
         wipeAllEpoch += 1;
         cachedKeyPromise = null;
         clearTabSends();
+        forgetPlaces();
         clearAllBrowserCacheMemory();
       } else if (ev.data.type === 'clear_box' && typeof ev.data.storageScope === 'string') {
         clearTabSends(ev.data.storageScope);
+        forgetPlaces(ev.data.storageScope);
         bumpBoxEpoch(ev.data.storageScope);
       } else if (
         ev.data.type === 'refused_read' &&
@@ -288,10 +293,12 @@ export function watchBrowserCacheWipe(
         wipeAllEpoch += 1;
         cachedKeyPromise = null;
         clearTabSends();
+        forgetPlaces();
         clearAllBrowserCacheMemory();
         onWipe({ type: 'wipe_all' });
       } else if (ev.data.type === 'clear_box' && typeof ev.data.storageScope === 'string') {
         clearTabSends(ev.data.storageScope);
+        forgetPlaces(ev.data.storageScope);
         bumpBoxEpoch(ev.data.storageScope);
         onWipe({ type: 'clear_box', storageScope: ev.data.storageScope });
       }
@@ -311,6 +318,8 @@ export async function wipeAllBrowserCache(): Promise<void> {
   wipeAllEpoch += 1;
   cachedKeyPromise = null;
   clearTabSends();
+  forgetAllWhombatIdentities();
+  forgetPlaces();
   clearAllBrowserCacheMemory();
   for (const fn of [...localWipeAllListeners]) {
     try {
@@ -384,6 +393,7 @@ export async function deleteLocalBoxBrowserCache(storageScope: string): Promise<
  */
 export async function clearBoxBrowserCache(storageScope: string): Promise<void> {
   clearTabSends(storageScope);
+  forgetPlaces(storageScope);
   bumpBoxEpoch(storageScope);
   broadcastWipe({ type: 'clear_box', storageScope });
   await deleteLocalBoxBrowserCache(storageScope);

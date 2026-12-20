@@ -233,7 +233,7 @@ describe('a Home box at 2.13 on the phone', () => {
   it('keeps a price Home doesn’t have unknown', async () => {
     const { here } = hereFor('stale', 'member', { noTariff: true });
     const home = await drawHome(here, 'energy');
-    // The cost card also renders while the separate tariff request is still in flight.
+    // The heading appears while the tariff is still loading. Wait for Home’s answer.
     await home.until(() => home.texts().includes(H.energy.costMissing));
     expect(home.texts()).toContain(H.energy.cost);
     const texts = home.texts();

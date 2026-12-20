@@ -1,18 +1,32 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { createRegistry, fingerprintOf } from '@whombat/client/managed';
 import { queryKeys } from '@whombat/client/query';
+import { listedWhombat } from '@whombat/client/unified';
 import type { ApprovalResponse } from '@whombat/core';
 import { APPROVAL_CARD_WORDS } from '@whombat/core/approvals';
 import { approval as fixtureApproval } from '@whombat/fixtures';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createWebFixtureFetch, type WebFixtureOptions } from '../../app/fixtureFetch';
-import { ASSISTANT_NAME } from '../../app/oneFixtures';
+import { ASSISTANT_NAME, RESTART_APPROVAL } from '../../app/oneFixtures';
+import { registryAgents } from '../../managed/knownAgents';
 import { pinMockDate } from '../../test/clock';
 import { mockedServices, renderApp } from '../../test/renderApp';
+import { whombatIdentities } from '../unified/whombatIdentity';
 
 const QUESTION = 'Deploy feat/invoice-pdf to staging?';
 const ROOM = '/pr/482';
 const MODAL = `${ROOM}?approval=12`;
+const lab = {
+  applianceId: 'lab',
+  appliancePeerId: 'peer-lab',
+  applianceName: 'Lab',
+  applianceFingerprint: 'ABCDE FGHIJ',
+  deviceFingerprint: '',
+  kitPending: false,
+  signOut() {},
+  switchAppliance() {},
+};
 
 /** The fixture world: deploy approval #12 in PR #482's room, asked by the agent. */
 function services(options: WebFixtureOptions = {}) {
@@ -39,8 +53,155 @@ function reopen(app: ReturnType<typeof renderApp>) {
 pinMockDate();
 
 describe('approval modal', () => {
+  it.each([
+    [MODAL, 'Decline'],
+    [`/inbox?approval=${RESTART_APPROVAL}`, 'No'],
+  ])(
+    'names the approval’s own Whombat in the dialog at %s even when another has focus',
+    async (url, answer) => {
+      const app = services({ resourceful: true });
+      const boxes = [
+        { ...listedWhombat({ device: 'work', name: 'Work', status: 'open' }), focused: true },
+        listedWhombat({ device: 'lab', name: 'Lab', status: 'open' }),
+      ];
+      app.managed = {
+        ...lab,
+        applianceName: 'Old name',
+        unified: { subscribe: () => () => {}, snapshots: () => boxes, openAll() {}, open() {} },
+      };
+      whombatIdentities.set('peer-lab', { icon: 'server', accent: 'teal' });
+      const { unmount } = renderApp(url, app);
+      try {
+        const dialog = await screen.findByRole('dialog', { name: /Lab/ });
+        await within(dialog).findByRole('button', { name: answer });
+        expect(within(dialog).getByText('Lab')).toBeTruthy();
+        expect(dialog.querySelector('[data-whombat-icon="server"][data-whombat-accent="teal"]')).toBeTruthy();
+      } finally {
+        unmount();
+        whombatIdentities.set('peer-lab', { icon: 'letter', accent: null });
+      }
+    },
+  );
+
+  it('distinguishes matching names when a notification opens the sender outside All Whombats', async () => {
+    const app = services();
+    const registry = createRegistry('approval', window.sessionStorage);
+    const peer = '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH';
+    const name = 'Lab '.repeat(14).trim();
+    for (const device of ['work', 'lab']) {
+      registry.put({
+        orgId: 'org',
+        device,
+        name,
+        peerId: device === 'lab' ? peer : '12D3KooWB4YDRsnEyE1AfeV5fbDEVYP4zcRcTfwhdnxydWRvdMur',
+        pinSource: 'legacy',
+        enrolled: true,
+        kitPending: false,
+      });
+    }
+    registry.setLastUsed('work');
+    app.managed = {
+      ...lab,
+      applianceName: name,
+      appliancePeerId: peer,
+      applianceFingerprint: fingerprintOf(peer),
+      agents: registryAgents(registry),
+      whombats: { known: registry.get, list: async () => [], open() {}, claim() {} },
+    };
+    const { unmount } = renderApp(MODAL, app);
+    try {
+      const dialog = await screen.findByRole('dialog', { name: /Deploy.*UWY56 · Lab/ });
+      expect(within(dialog).getByText(`UWY56 · ${name}`)).toBeTruthy();
+      expect(dialog.querySelector('[data-whombat-tag]')?.getAttribute('title')).toContain(
+        fingerprintOf(peer),
+      );
+      expect(dialog.querySelector('[data-whombat-icon="letter"]')?.textContent).toBe('L');
+      const sidebar = document.querySelector<HTMLElement>('aside[aria-label="Sidebar"]');
+      expect(sidebar?.textContent).toContain(`UWY56 · ${name}`);
+      expect(sidebar?.querySelector('[data-whombat-icon="letter"]')?.textContent).toBe('L');
+    } finally {
+      unmount();
+      registry.clear();
+    }
+  });
+
+  it.each([
+    ['Burrow HQ', 'New Whombat', 'UWY56 · Burrow HQ', 'M4E4H · Burrow HQ'],
+    ['Studio', 'Burrow HQ', 'Burrow HQ', 'Studio'],
+  ])(
+    'keeps the synced names on an organization’s approval and menu when the other box is %s',
+    async (otherName, directoryName, here, other) => {
+      const user = userEvent.setup();
+      const app = services({ resourceful: true });
+      const registry = createRegistry('org-approval', window.sessionStorage);
+      const peer = '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH';
+      const workPeer = '12D3KooWB4YDRsnEyE1AfeV5fbDEVYP4zcRcTfwhdnxydWRvdMur';
+      const known = { orgId: 'org', enrolled: true, pinSource: 'legacy' as const, kitPending: false };
+      registry.put({ ...known, device: 'lab', peerId: peer, name: 'Burrow HQ' });
+      registry.put({ ...known, device: 'work', peerId: workPeer, name: otherName });
+      registry.put({ ...known, device: 'locked', peerId: 'old', name: 'Burrow HQ', enrolled: false });
+      registry.put({ ...known, device: 'replaced', peerId: 'previous', name: 'Previous name' });
+      registry.put({ ...known, orgId: 'elsewhere', device: 'away', peerId: 'away', name: 'Burrow HQ' });
+      const row = { orgId: 'org', state: 'claimed' as const, lastSeenAt: null, revocationsPending: 0 };
+      const work = { ...row, device: 'work', contentPeerId: workPeer, name: directoryName };
+      const open = vi.fn();
+      const connect = vi.fn();
+      app.managed = {
+        ...lab,
+        orgId: 'org',
+        applianceName: 'Earlier name',
+        appliancePeerId: peer,
+        agents: registryAgents(registry),
+        whombats: {
+          known: registry.get,
+          list: async () => [
+            { ...row, device: 'lab', contentPeerId: peer, name: 'Burrow HQ' },
+            work,
+            { ...row, device: 'locked', contentPeerId: 'old', name: 'Needs setup' },
+            { ...row, device: 'replaced', contentPeerId: 'replacement', name: 'Replacement' },
+          ],
+          open,
+          connect,
+          claim() {},
+        },
+      };
+      const { unmount } = renderApp(`/inbox?approval=${RESTART_APPROVAL}`, app);
+      try {
+        const dialog = await screen.findByRole('dialog', { name: /Burrow HQ/ });
+        await within(dialog).findByRole('button', { name: 'No' });
+        expect(within(dialog).getByText(here)).toBeTruthy();
+        const button = await waitFor(() => {
+          const el = document.querySelector<HTMLElement>('[data-whombat-switcher]');
+          if (!el) throw new Error('Waiting for the organization’s directory');
+          return el;
+        });
+        expect(within(button).getByText(here)).toBeTruthy();
+        expect(button.getAttribute('aria-label')?.startsWith(here)).toBe(true);
+        expect(button.querySelector('[data-whombat-icon="letter"]')?.textContent).toBe('B');
+        await user.keyboard('{Escape}');
+        await user.click(button);
+        const menu = within(screen.getByRole('list', { name: 'Your Whombats' }));
+        expect(menu.getByText(here).closest('button')?.getAttribute('aria-current')).toBe('true');
+        expect(menu.getByText('Needs setup')).toBeTruthy();
+        expect(menu.getByText('Replacement')).toBeTruthy();
+        expect(menu.getAllByRole('button').map((button) => button.dataset.whombat)).toEqual(
+          otherName === 'Studio'
+            ? ['lab', 'locked', 'replaced', 'work']
+            : ['lab', 'work', 'locked', 'replaced'],
+        );
+        await user.click(menu.getByText(other));
+        expect(open).toHaveBeenCalledWith(work);
+        expect(connect).not.toHaveBeenCalled();
+      } finally {
+        unmount();
+        registry.clear();
+      }
+    },
+  );
+
   it('shows who is asking, what happens, the live conditions and the explainer', async () => {
     const { dialog } = await openModal();
+    expect(dialog.querySelector('[data-whombat-tag]')).toBeNull();
     expect(within(dialog).getByText(`${ASSISTANT_NAME.toUpperCase()} IS ASKING`)).toBeTruthy();
     expect(within(dialog).getByRole('img', { name: ASSISTANT_NAME })).toBeTruthy();
     const [steps, conditions] = within(dialog).getAllByRole('list');

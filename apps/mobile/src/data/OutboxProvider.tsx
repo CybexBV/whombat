@@ -98,11 +98,15 @@ function replyRead(query: Query, messages: readonly Message[]): ReplyRead | unde
 
 export function OutboxProvider({
   scope,
+  person,
+  sameSavedAccount = false,
   connected,
   children,
 }: {
   /** The storage scope (`managed:<org>/<Whombat>`, `server:<url>`). */
   scope: string;
+  person?: string;
+  sameSavedAccount?: boolean;
   /** The managed session is open (always true over HTTP). */
   connected: boolean;
   children: ReactNode;
@@ -216,16 +220,19 @@ export function OutboxProvider({
     if (online) void outbox.flush();
     else outbox.pause();
   }, [online, outbox]);
-  // Drafts (MX-02): read at start, written when the app goes to the background, dropped (not written) once this Whombat
-  // is left — its box may already be wiped.
-  const [drafts] = useState(() => createDraftStore({ box: deviceBox(), scope }));
-  useEffect(() => {
+  // Queue unsent text before a switch can read it back or a sign-out can remove it.
+  const drafts = useMemo(
+    () => createDraftStore({ box: deviceBox(), scope, sameSavedAccount, ...(person && { person }) }),
+    [scope, person, sameSavedAccount],
+  );
+  useLayoutEffect(() => {
     void drafts.load();
     const sub = AppState.addEventListener('change', (next) => {
       if (next === 'background') void drafts.flush();
     });
     return () => {
       sub.remove();
+      void drafts.flush();
       drafts.dispose();
     };
   }, [drafts]);

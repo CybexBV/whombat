@@ -8,7 +8,7 @@ import type { ControlApi, KnownAppliance, ManagedWhombats, PushState } from '@wh
 import type { ApplianceSession, ConnectionState } from '@whombat/client/session';
 import type { AgentLook, BurrowAccent, BurrowPurpose } from '@whombat/core';
 import { createContext, useContext } from 'react';
-import type { PushTap } from '../navigation/routes';
+import type { PushVisit } from '../push/visit';
 import type { AppUpdateSource } from './appUpdate';
 
 export interface ManagedPush {
@@ -24,38 +24,6 @@ export interface ManagedPush {
   enable(): void;
   /** Opens the system settings for this app (after a denial). */
   openSettings(): void;
-}
-
-export interface PushTaps {
-  /** The tap waiting since before the burrow app was up (once). */
-  take(): PushTap | null;
-  subscribe(listener: (tap: PushTap) => void): () => void;
-  /** Keep a tap for the next burrow app (another Whombat opening for it), listeners or not. */
-  hold(tap: PushTap): void;
-}
-
-/** Taps arrive before or after the app is ready for them: held until someone listens, then handed over. */
-export function createPushTaps(): PushTaps & { push(tap: PushTap): void } {
-  let pending: PushTap | null = null;
-  const listeners = new Set<(tap: PushTap) => void>();
-  return {
-    push(tap) {
-      if (listeners.size) for (const l of [...listeners]) l(tap);
-      else pending = tap;
-    },
-    hold(tap) {
-      pending = tap;
-    },
-    take() {
-      const t = pending;
-      pending = null;
-      return t;
-    },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  };
 }
 
 /** App paths from links that named this appliance (MR-45), held until the navigator takes them. */
@@ -130,8 +98,8 @@ export interface ManagedContextValue {
   /** Switch Whombat's sheet (whombat-switcher.md AP-3084): the organization's Whombats, and opening another one. */
   whombats: ManagedWhombats;
   signOut(): void;
-  /** Notification taps to resolve through the session (the one that opened the app, then each new one). */
-  taps: PushTaps;
+  /** A notification being visited, only on the Whombat it came from. */
+  visit: PushVisit | null;
   /** A quiet one-line note in the strip under the status bar (e.g. a tapped notification's item is gone). */
   showNote(text: string): void;
   /** App paths from links that named this appliance (MR-45). */

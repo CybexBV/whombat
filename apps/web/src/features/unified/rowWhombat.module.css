@@ -1,0 +1,21 @@
+/* Keep the time or the run state legible beside a long Whombat name. */
+.source {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 45%;
+  vertical-align: middle;
+}
+
+[data-schedule-row] .source {
+  max-width: 100%;
+  align-self: flex-start;
+}
+
+/* In a narrow approval keep the status and time together, then give the name its own line. */
+@container inbox-list (width < 540px) {
+  [data-needs-you-item] section .source {
+    order: 1;
+    flex-basis: 100%;
+    max-width: 100%;
+  }
+}

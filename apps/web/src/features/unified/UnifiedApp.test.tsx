@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { createRegistry, fingerprintOf, type KnownAppliance } from '@whombat/client/managed';
+import { createRegistry, fingerprintOf, type KnownAppliance, pushFromCode } from '@whombat/client/managed';
 import type { SessionPool } from '@whombat/client/session';
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
 import { generateIdentity } from '@whombat/secure-channel';
@@ -9,6 +9,7 @@ import { WebI18nProvider } from '../../i18n/provider';
 import { browserStorageScope } from '../../managed/browserCache';
 import type { HomeBoxHub } from '../homeBoxApp/hub';
 import type { UnifiedSwitch } from './unifiedSwitch';
+import { whombatIdentities } from './whombatIdentity';
 
 /** The name's menu the open Whombat was given, for the tests to choose from. */
 const captured = vi.hoisted(() => ({
@@ -209,12 +210,12 @@ function renderUnified(scope: string, registry = createRegistry(scope)) {
   const helpdesk = makeAppliance('helpdesk', 'Helpdesk');
   registry.put(home);
   registry.put(helpdesk);
-  render(
+  const show = (appliances: KnownAppliance[]) => (
     <WebI18nProvider>
       <UnifiedApp
         env={{ connector: vi.fn() }}
         registry={registry}
-        appliances={[home, helpdesk]}
+        appliances={appliances}
         keyPair={{
           peerId: '12D3KooWClient',
           fingerprint: 'fp',
@@ -231,9 +232,10 @@ function renderUnified(scope: string, registry = createRegistry(scope)) {
         onGone={vi.fn()}
         onSetUpAgain={vi.fn(async () => {})}
       />
-    </WebI18nProvider>,
+    </WebI18nProvider>
   );
-  return registry;
+  const view = render(show([home, helpdesk]));
+  return (appliances: KnownAppliance[]) => view.rerender(show(appliances));
 }
 
 describe('a Whombat Home box in the app that holds the person’s Whombats', () => {
@@ -244,26 +246,31 @@ describe('a Whombat Home box in the app that holds the person’s Whombats', () 
     window.history.replaceState(null, '', '/');
   });
 
-  it('tells two assistants with the same box name apart even without their own addresses', async () => {
+  it('puts a distinct code before matching box names even without their own addresses', async () => {
     const saved = [...mockSnapshots];
-    const peers = await Promise.all(saved.map(() => generateIdentity()));
+    const peers = [
+      '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH',
+      '12D3KooWB4YDRsnEyE1AfeV5fbDEVYP4zcRcTfwhdnxydWRvdMur',
+    ];
+    const name = 'Office '.repeat(8).trim();
     try {
       for (const [i, box] of saved.entries()) {
         const peer = peers[i];
         if (!peer) throw new Error('Missing fixture peer');
         mockSnapshots[i] = {
           ...box,
-          name: 'Office',
+          name,
           host: null,
-          appliance: { ...makeAppliance(box.device, 'Office'), peerId: peer.peerId, ownAddress: null },
+          appliance: { ...makeAppliance(box.device, name), peerId: peer, ownAddress: null },
         };
       }
       window.history.replaceState(null, '', `/homebox/${HOME_BOX}/assistant`);
       renderUnified('test-home-identical-names');
       expect(await screen.findByTestId('home-frame')).toBeTruthy();
       expect(captured.homeFrame?.unified?.snapshots().map((s) => s.name)).toEqual(
-        peers.map((peer) => `Office (${fingerprintOf(peer.peerId)})`),
+        peers.map((peer) => `${fingerprintOf(peer).slice(0, 5)} · ${name}`),
       );
+      expect(mockSnapshots.map((s) => s.name)).toEqual([name, name]);
     } finally {
       mockSnapshots.splice(0, mockSnapshots.length, ...saved);
     }
@@ -684,6 +691,8 @@ describe('UnifiedApp cross-Whombat navigation', () => {
     const helpdesk: KnownAppliance = { ...makeAppliance('helpdesk', 'Helpdesk'), orgId: 'org_1' };
     registry.put(home);
     registry.put(helpdesk);
+    whombatIdentities.set(helpdesk.peerId, { icon: 'headset', accent: 'teal' });
+    whombatIdentities.set(home.peerId, { icon: 'star', accent: 'blue' });
 
     const stateListeners = new Set<(s: unknown) => void>();
     const noticeListeners = new Set<(n: unknown) => void>();
@@ -773,6 +782,7 @@ describe('UnifiedApp cross-Whombat navigation', () => {
         ).toHaveLength(2),
       );
       expect(cachedGetter?.()).toEqual({ accountId: 'acc_mara', authzGeneration: 5 });
+      expect(whombatIdentities.get(helpdesk.peerId).icon).toBe('headset');
 
       // 3. Background box is revoked → wipes box cache and clears cached scope completely.
       for (const fn of stateListeners) fn({ status: 'closed', reason: 'revoked' });
@@ -782,9 +792,61 @@ describe('UnifiedApp cross-Whombat navigation', () => {
         ).toHaveLength(3),
       );
       expect(cachedGetter?.()).toBeUndefined();
+      expect(whombatIdentities.get(helpdesk.peerId)).toEqual({ icon: 'letter', accent: null });
+      expect(whombatIdentities.get(home.peerId).icon).toBe('star');
     } finally {
       rx.close();
     }
+  });
+
+  it('opens the sender on a cold click and switches on another click without a page reload', async () => {
+    const endpoint = 'https://push.example.com/test';
+    localStorage.setItem('whombat:push', JSON.stringify({ address: endpoint }));
+    const path = (device: string) =>
+      `/?push=message&ref=${'r'.repeat(22)}&from=${pushFromCode(endpoint, device)}`;
+    window.history.replaceState(null, '', path('helpdesk'));
+    renderUnified('test-click-switch');
+    expect((await screen.findByTestId('mounted-appliance')).getAttribute('data-device')).toBe('helpdesk');
+    act(() => {
+      window.history.pushState(null, '', path('home'));
+      window.dispatchEvent(new Event('whombat:navigate'));
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId('mounted-appliance').getAttribute('data-device')).toBe('home'),
+    );
+  });
+
+  it('does not redirect a pending tap to the remaining box while the directory changes', async () => {
+    const endpoint = 'https://push.example.com/test';
+    localStorage.setItem('whombat:push', JSON.stringify({ address: endpoint }));
+    const from = pushFromCode(endpoint, 'helpdesk');
+    const search = `?push=message&ref=${'r'.repeat(22)}&from=${from}`;
+    window.history.replaceState(null, '', `/${search}`);
+    const sync = renderUnified('test-click-directory');
+    expect((await screen.findByTestId('mounted-appliance')).getAttribute('data-device')).toBe('helpdesk');
+    const home = makeAppliance('home', 'Home');
+    sync([home]);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(window.location.search).toBe(search);
+    sync([home, makeAppliance('helpdesk', 'Helpdesk')]);
+    expect((await screen.findByTestId('mounted-appliance')).getAttribute('data-device')).toBe('helpdesk');
+  });
+
+  it('never sends an unmatched tap to the last box and opens it when its registration arrives', async () => {
+    const endpoint = 'https://push.example.com/test';
+    localStorage.setItem('whombat:push', JSON.stringify({ address: endpoint }));
+    const registry = createRegistry('test-click-late');
+    registry.setLastUsed('home');
+    const from = pushFromCode(endpoint, 'wb-2');
+    window.history.replaceState(null, '', `/?push=message&ref=${'r'.repeat(22)}&from=${from}`);
+    renderUnified('test-click-late', registry);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.queryByTestId('mounted-appliance')).toBeNull();
+    act(() => {
+      localStorage.setItem('whombat:push-devices', JSON.stringify({ helpdesk: 'wb-2' }));
+      window.dispatchEvent(new Event('whombat:push-changed'));
+    });
+    expect((await screen.findByTestId('mounted-appliance')).getAttribute('data-device')).toBe('helpdesk');
   });
 
   it('opens the box named by ?box=<peerId> on any deep path and switches on whombat:navigate', async () => {

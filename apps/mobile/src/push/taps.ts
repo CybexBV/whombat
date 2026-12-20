@@ -25,7 +25,10 @@ export function onNotificationTap(listener: (url: string) => void): () => void {
   if (Platform.OS !== 'ios') return () => {};
   const sub = Notifications.addNotificationResponseReceivedListener((response) => {
     const url = urlFromResponse(response);
-    if (url) listener(url);
+    if (url) {
+      void Notifications.clearLastNotificationResponseAsync?.().catch(() => {});
+      listener(url);
+    }
   });
   return () => sub.remove();
 }

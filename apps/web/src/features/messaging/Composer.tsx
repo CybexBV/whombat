@@ -78,6 +78,8 @@ export interface ComposerPrompts {
 export interface ComposerProps {
   /** "Message #billing-v2", "Comment on PR #482", "Message Dusty". */
   placeholder: string;
+  /** A persistent label when several Whombats can have the same room or thread. */
+  destination?: string | undefined;
   value: string;
   onValueChange: (value: string) => void;
   /** Enter or Send with a non-empty draft. */
@@ -201,6 +203,7 @@ function VoiceComposer(
 
 function ComposerView({
   placeholder,
+  destination,
   value,
   onValueChange,
   onSubmit,
@@ -761,7 +764,7 @@ function ComposerView({
     <div
       role="combobox"
       hidden={(listening && !one) || undefined}
-      aria-label={placeholder}
+      aria-label={destination ?? placeholder}
       aria-haspopup="listbox"
       aria-owns={listOpen ? listId : undefined}
       aria-expanded={listOpen}
@@ -772,7 +775,7 @@ function ComposerView({
         className={one ? styles.chatInput : styles.input}
         value={value}
         placeholder={placeholder}
-        aria-label={placeholder}
+        aria-label={destination ?? placeholder}
         aria-describedby={one ? undefined : hintId}
         aria-autocomplete="list"
         aria-controls={listOpen ? listId : undefined}
@@ -887,6 +890,11 @@ function ComposerView({
         {codeModalEl}
         {emojiPickerEl}
         <div className={styles.chatCard}>
+          {destination && (
+            <div className={styles.destination} data-destination="" title={destination}>
+              {destination}
+            </div>
+          )}
           {popoverEl}
           {attachmentsEl}
           {summaryEl}

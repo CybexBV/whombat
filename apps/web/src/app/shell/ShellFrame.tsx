@@ -8,6 +8,7 @@ import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 
 import { IconButton } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { liveT } from '../../i18n/live';
+import { useReadingPosition } from '../routing/readingPosition';
 import styles from './ShellLayout.module.css';
 
 export interface ShellFrameProps {
@@ -44,6 +45,7 @@ export function ShellFrame({
   barEnd,
   footer,
 }: ShellFrameProps) {
+  useReadingPosition(navKey);
   const drawer = useSidebarDrawer(navKey);
   const placesLabel = liveT('places.places');
   const closeLabel = liveT('places.close');
@@ -73,6 +75,10 @@ export function ShellFrame({
       </div>
       <main
         className={styles.main}
+        onScrollCapture={({ target }) => {
+          if (target instanceof HTMLElement && !target.matches('input, textarea, [data-reading-list]'))
+            target.dataset.readingList = '';
+        }}
         hidden={paneFocus}
         data-beside={paneBeside || undefined}
         inert={drawer.open || undefined}

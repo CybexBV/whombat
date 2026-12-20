@@ -280,7 +280,7 @@ export function readableOthers(
     (b): b is WhombatPoolSnapshot & { burrowSlug: string } =>
       b.device !== mounted &&
       !!b.burrowSlug &&
-      b.viewerRole !== 'member' &&
+      b.viewerRole === 'owner' &&
       (b.status === 'open' || b.status === 'connecting' || b.status === 'updating'),
   );
 }
@@ -362,7 +362,7 @@ export function answerers(input: {
       out.push(here());
       continue;
     }
-    if (b.viewerRole === 'member' || b.status === 'unenrolled' || b.status === 'revoked') continue;
+    if (b.viewerRole !== 'owner' || b.status === 'unenrolled' || b.status === 'revoked') continue;
     out.push(
       make(
         b.device,
@@ -391,6 +391,11 @@ export interface HopRoute {
  * app link (`whombat://…`) as a link from outside opens it.
  */
 export type HopTarget = { routes: readonly HopRoute[] } | { url: string };
+
+/** A channel opens inside the Chat tab of its own Whombat. Back closes the room, keeping All open. */
+export function channelHop(channel: string): HopTarget {
+  return { routes: [{ name: 'Tabs', params: { screen: 'ChatRoom', params: { room: channel } } }] };
+}
 
 /** A thread of a Whombat's Chat, over its Chat tab so Back goes to the list. */
 export function threadHop(rootId: string, back: string): HopTarget {
@@ -449,6 +454,7 @@ export function routeOfCall(a: unknown, b?: unknown): HopRoute | null {
 
 export interface Hop {
   device: string;
+  cacheScope: string;
   target: HopTarget | null;
   /** What was typed in a new chat, carried to the Whombat that answers it. */
   draft: string | null;
@@ -468,17 +474,31 @@ export function createHops() {
     put(hop: Hop) {
       pending = hop;
     },
+    has(device: string, scope: string) {
+      return pending?.device === device && pending.cacheScope === scope && !!pending.target;
+    },
     /** Where that Whombat's navigator goes, once. */
-    take(device: string): HopTarget | null {
+    take(device: string, scope: string): HopTarget | null {
       if (!pending || pending.device !== device) return null;
+      if (pending.cacheScope !== scope) {
+        pending = null;
+        return null;
+      }
       const { target } = pending;
       pending = { ...pending, target: null };
       settle();
       return target;
     },
     /** The draft waiting for that Whombat's new chat, once. */
-    takeDraft(device: string): string | null {
-      if (!pending || pending.device !== device || !pending.draft) return null;
+    takeDraft(device: string, scope: string): string | null {
+      if (
+        !pending ||
+        pending.target ||
+        pending.device !== device ||
+        pending.cacheScope !== scope ||
+        !pending.draft
+      )
+        return null;
       const { draft } = pending;
       pending = { ...pending, draft: null };
       settle();

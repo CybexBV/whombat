@@ -14,7 +14,7 @@ import { useNavigateHref } from '../../app/routing/navigation';
 import { useToast } from '../../components/Toast';
 import { liveT } from '../../i18n/live';
 import { newestSample, PLAN_TOASTS, sampleBody } from '../cards/automationPlan';
-import { draftKey, writeDraft } from '../messaging/drafts';
+import { draftKeyFor, writeDraft } from '../messaging/drafts';
 import { automationPaths, automationThreadHref, useAutomationChannels } from './hooks';
 
 /** What a refusal says: the server's words, or that a person must approve first. */
@@ -166,6 +166,7 @@ export function useStartRun(burrow: string) {
  * so the person's next message starts that conversation.
  */
 export function useTalk(burrow: string) {
+  const qc = useQueryClient();
   const rooms = useChatRooms(burrow);
   const channels = useAutomationChannels(burrow);
   const navigate = useNavigateHref();
@@ -183,11 +184,11 @@ export function useTalk(burrow: string) {
         go(automation.talk);
         return;
       }
-      if (rooms.chat) writeDraft(draftKey(burrow, rooms.chat.id), talkAboutText(automation.name));
+      if (rooms.chat) writeDraft(draftKeyFor(qc, burrow, rooms.chat.id), talkAboutText(automation.name));
       // Chat's new chat, whose box holds the draft.
       navigate('/chat?new=1');
     },
-    [burrow, go, navigate, rooms.chat],
+    [burrow, go, navigate, rooms.chat, qc],
   );
   return { hrefOf, go, open };
 }

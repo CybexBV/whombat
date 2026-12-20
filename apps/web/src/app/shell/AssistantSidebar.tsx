@@ -128,7 +128,7 @@ export const AssistantSidebar = memo(function AssistantSidebar({ model, onSignOu
   };
   return (
     <aside className={styles.side} aria-label={t('sidebar.label')} onContextMenu={noBrowserMenu}>
-      <WhombatSwitcher burrowName={model.burrowName} />
+      <WhombatSwitcher burrowName={model.burrowName} accent={model.accent} />
 
       <div className={styles.lists}>
         <nav className={styles.nav} aria-label="Whombat">

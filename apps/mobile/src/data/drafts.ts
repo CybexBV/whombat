@@ -1,8 +1,8 @@
 /**
- * What was typed and not sent, per conversation and per thread (MX-02): kept while the person goes elsewhere, and on the
- * device between launches — sealed in the `SecureBox` with the outbox (AP-717), so a wipe (sign-out, another Whombat,
- * revocation) takes it too. Sending clears it. Saves wait until the typing rests (`DRAFT_SAVE_MS`) and are written all
- * at once; at most `DRAFTS_MAX` conversations keep one, the newest, and one older than `DRAFT_TTL_MS` is dropped.
+ * Each conversation and thread keeps its own draft between visits and launches. The `SecureBox` seals drafts
+ * alongside the outbox, so a wipe on sign-out, account change or revocation clears them too. Sending clears
+ * the draft. Saves wait for a pause in typing (`DRAFT_SAVE_MS`) and write the newest `DRAFTS_MAX` drafts
+ * together, dropping any older than `DRAFT_TTL_MS`.
  *
  * Pure apart from the injected box and timers (`OutboxProvider` wires the phone's box).
  */
@@ -62,11 +62,15 @@ export function createDraftStore(input: {
   box: SecureBox;
   /** The storage scope (`managed:<org>/<Whombat>`, `server:<url>`). */
   scope: string;
+  /** The phone, pinned peer and signed-in person (including their permission generation). */
+  person?: string;
+  /** A matching encrypted cache identifies the owner of an older, unlabelled draft file. */
+  sameSavedAccount?: boolean;
   now?: () => number;
   setTimer?: (run: () => void, ms: number) => unknown;
   clearTimer?: (timer: unknown) => void;
 }): DraftStore {
-  const { box, scope } = input;
+  const { box, scope, person } = input;
   const now = input.now ?? Date.now;
   const setTimer = input.setTimer ?? ((run, ms) => setTimeout(run, ms));
   const clearTimer = input.clearTimer ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>));
@@ -78,6 +82,7 @@ export function createDraftStore(input: {
   let offWipe: (() => void) | null = null;
   const listeners = new Set<() => void>();
 
+  const changed = new Set<string>();
   const clearPending = () => {
     if (timer !== null) clearTimer(timer);
     timer = null;
@@ -90,15 +95,44 @@ export function createDraftStore(input: {
   const watchWipe = () => {
     offWipe ??= box.onWipe(() => {
       generation++;
+      changed.clear();
       clearPending();
       drafts = {};
       finishedLoading();
     });
   };
 
+  type Saved = { person: string; entries: Record<string, Draft> };
+  // A fast switch can happen before the initial read. Merge only the keys typed here in the box's write queue.
+  const unpack = (saved: Saved | Record<string, Draft> | null) => {
+    if (!saved || typeof saved !== 'object') return {};
+    if (person && !(input.sameSavedAccount && !('person' in saved)))
+      return saved.person === person && typeof saved.entries === 'object'
+        ? ((saved as Saved).entries ?? {})
+        : {};
+    return saved as Record<string, Draft>;
+  };
   const write = async () => {
     timer = null;
     if (disposed) return;
+    if (person) {
+      const edits = [...changed].map((key) => [key, drafts[key]] as const);
+      changed.clear();
+      await box
+        .update<Saved>(scope, DRAFTS_NAME, (saved) => {
+          const entries = { ...unpack(saved) };
+          for (const [key, value] of edits) {
+            if (value) entries[key] = value;
+            else delete entries[key];
+          }
+          const kept = keptDrafts(entries, now());
+          return Object.keys(kept).length ? { person, entries: kept } : null;
+        })
+        .catch(() => {
+          for (const [key] of edits) changed.add(key);
+        });
+      return;
+    }
     const kept = keptDrafts(drafts, now());
     await (Object.keys(kept).length
       ? box.save(scope, DRAFTS_NAME, kept)
@@ -120,6 +154,7 @@ export function createDraftStore(input: {
       const had = drafts[key]?.text ?? '';
       if (had === text || (!had && !text.trim())) return;
       watchWipe();
+      changed.add(key);
       if (text.trim()) drafts = { ...drafts, [key]: { text, at: now() } };
       else {
         const { [key]: _gone, ...rest } = drafts;
@@ -131,9 +166,14 @@ export function createDraftStore(input: {
       if (disposed) return;
       watchWipe();
       const started = generation;
-      const kept = await box.load<Record<string, Draft>>(scope, DRAFTS_NAME).catch(() => null);
+      const saved = await box.load<Saved | Record<string, Draft>>(scope, DRAFTS_NAME).catch(() => null);
       if (disposed || started !== generation) return;
-      if (kept && typeof kept === 'object') drafts = { ...keptDrafts(kept, now()), ...drafts };
+      const kept = unpack(saved);
+      // Bind drafts from the older app before the next switch removes the cache that identified them.
+      if (person && input.sameSavedAccount && saved && !('person' in saved) && timer === null) void write();
+      for (const [key, draft] of Object.entries(keptDrafts(kept, now()))) {
+        if (!changed.has(key) && !drafts[key]) drafts[key] = draft;
+      }
       finishedLoading();
     },
     async flush() {

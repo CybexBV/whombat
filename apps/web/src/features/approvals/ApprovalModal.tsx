@@ -9,21 +9,27 @@ import {
   SCREEN_NEEDS_NEWER_APP,
 } from '@whombat/client';
 import { useApproval, useDecideApproval, useUndoApproval } from '@whombat/client/react';
+import { whombatNames } from '@whombat/client/unified';
 import {
   type ApprovalResponse,
   approvalView,
+  type Bootstrap,
+  burrowAccentOf,
   type CommandScope,
   conversationLabel,
   type Decider,
 } from '@whombat/core';
 import { type ApprovalAnswerKey, isEverydayAsk } from '@whombat/core/approvals';
-import { useMemo } from 'react';
+import { useContext, useMemo, useSyncExternalStore } from 'react';
+import { useManaged } from '../../app/appServicesContext';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import { liveT } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 import { useBurrowViewer } from '../runs/useBurrowViewer';
+import { WhombatTag } from '../unified/WhombatMark';
+import { useOrgWhombatNames, WhombatNames } from '../unified/whombatIdentity';
 import { ApprovalDetails } from './ApprovalDetails';
 import styles from './ApprovalModal.module.css';
 import { AskSheet, AskSheetState } from './AskSheet';
@@ -45,6 +51,58 @@ export function decisionFailedToast(result: CommitResult<ApprovalResponse> | Err
   return liveT('actionText.notThrough');
 }
 
+const noSubscribe = () => () => {};
+const noPool = () => null;
+
+/** A notification can open the sender directly, without going through All Whombats. */
+function useApprovalWhombat(burrow: Bootstrap['burrow'] | undefined) {
+  const managed = useManaged();
+  const pooledNames = useContext(WhombatNames);
+  const orgNames = useOrgWhombatNames(managed, burrow?.name);
+  const pool = managed?.unified;
+  const boxes = useSyncExternalStore(
+    pool?.subscribe ?? noSubscribe,
+    pool?.snapshots ?? noPool,
+    pool?.snapshots ?? noPool,
+  );
+  if (!managed) return null;
+  const { applianceId: device, appliancePeerId: peerId } = managed;
+  const here = boxes?.find((b) => b.device === device);
+  let names = orgNames;
+  if (boxes) {
+    const others = boxes.filter(
+      (b) => b.device !== device && b.status !== 'unenrolled' && b.status !== 'revoked',
+    );
+    if (!others.length) return null;
+    names = pooledNames.has(device)
+      ? pooledNames
+      : whombatNames([
+          ...others.map((b) => ({ device: b.device, name: b.name, peerId: b.appliance?.peerId })),
+          {
+            device,
+            peerId,
+            name: here?.name.trim() || managed.applianceName?.trim() || burrow?.name.trim() || device,
+          },
+        ]);
+  }
+  const label = names.get(device)?.label;
+  if (!label) return null;
+  return {
+    name: label,
+    tag: (
+      <WhombatNames.Provider value={names}>
+        <WhombatTag
+          className={styles.destination}
+          device={device}
+          peerId={peerId}
+          name={label}
+          accent={here?.accent ?? burrowAccentOf(burrow)}
+        />
+      </WhombatNames.Provider>
+    ),
+  };
+}
+
 /**
  * Approval modal, 560px (TODO 9.1, 9.3): live from `approvals.get` (kept current by
  * `approval.updated` on the burrow topic). Approve and Decline close the modal and toast as the mock
@@ -54,6 +112,7 @@ export function ApprovalModal({ burrow, number, open, onOpenChange }: ApprovalMo
   const { data, error, refetch, isRefetchError } = useApproval(open ? { params: { burrow, number } } : null);
   const navigateHref = useNavigateHref();
   const viewer = useBurrowViewer(burrow);
+  const whombat = useApprovalWhombat(viewer.bootstrap?.burrow);
   const toast = useToast();
   const decide = useDecideApproval(burrow);
   const undo = useUndoApproval(burrow);
@@ -146,6 +205,7 @@ export function ApprovalModal({ burrow, number, open, onOpenChange }: ApprovalMo
       <Modal open={open} onOpenChange={onOpenChange} width="lg" padded={false} className={styles.sheetModal}>
         {approval && view ? (
           <AskSheet
+            whombat={whombat?.tag}
             burrow={burrow}
             approval={approval}
             view={view}
@@ -162,6 +222,7 @@ export function ApprovalModal({ burrow, number, open, onOpenChange }: ApprovalMo
           />
         ) : (
           <AskSheetState
+            whombat={whombat?.tag}
             state={error ? (notFound ? 'empty' : 'failed') : 'loading'}
             onRetry={retry}
             onOpenInbox={() => navigateHref('/inbox')}
@@ -177,6 +238,7 @@ export function ApprovalModal({ burrow, number, open, onOpenChange }: ApprovalMo
   return (
     <Modal open={open} onOpenChange={onOpenChange} width="md">
       <ApprovalDetails
+        whombat={whombat}
         approval={approval}
         view={view}
         requester={{

@@ -29,6 +29,21 @@
   min-width: 0;
 }
 
+.channelTitle {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+}
+
+.source {
+  overflow: hidden;
+  color: var(--mut);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .title {
   margin: 0;
   overflow: hidden;

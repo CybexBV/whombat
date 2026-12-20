@@ -14,7 +14,7 @@ import {
   useUpdateChannel,
 } from '@whombat/client/react';
 import { CHANNEL_NAME_MAX, CHANNEL_TOPIC_MAX, type Channel } from '@whombat/core';
-import { type FormEvent, type Ref, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, type Ref, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
@@ -260,6 +260,7 @@ export function NewChannelDialog({ burrow, open, onOpenChange, first, onCreated 
 }
 
 export interface ChannelSettingsDialogProps {
+  whombat?: ReactNode;
   burrow: string;
   channel: Channel | null;
   onClose: () => void;
@@ -268,7 +269,13 @@ export interface ChannelSettingsDialogProps {
 }
 
 /** Channel settings: rename, the topic, whether the assistant answers every message, and Archive. */
-export function ChannelSettingsDialog({ burrow, channel, onClose, onArchived }: ChannelSettingsDialogProps) {
+export function ChannelSettingsDialog({
+  burrow,
+  channel,
+  whombat,
+  onClose,
+  onArchived,
+}: ChannelSettingsDialogProps) {
   const { t, tag } = useWebI18n();
   const { words } = useTheAgent(burrow);
   const update = useUpdateChannel(burrow);
@@ -332,6 +339,7 @@ export function ChannelSettingsDialog({ burrow, channel, onClose, onArchived }: 
         <form className={styles.form} onSubmit={submit} noValidate data-channel-settings="">
           <div className={styles.heading}>
             <ModalTitle className={styles.title}>{t('mc.channels.settings')}</ModalTitle>
+            {whombat}
           </div>
           <NameAndTopic name={name} topic={topic} onName={setName} onTopic={setTopic} />
           {access ? (

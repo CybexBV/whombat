@@ -23,10 +23,10 @@ import {
   useStartChat,
   useUndoApproval,
 } from '@whombat/client/react';
-import { type ApprovalLastingWords, type CommandScope, formatClock } from '@whombat/core';
+import { type ApprovalLastingWords, burrowAccentOf, type CommandScope, formatClock } from '@whombat/core';
 import { approvalCardWords } from '@whombat/core/approvals';
 import type { ReactNode } from 'react';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AutomationAvatar } from '../avatars/Avatars';
@@ -37,9 +37,11 @@ import { startedChatRoute } from '../data/chatRoom';
 import { whereOf } from '../data/people';
 import { useAgentWords } from '../data/useAgent';
 import { useI18n, useMobileT } from '../i18n';
+import { useManaged } from '../managed/context';
 import { backWordUnder } from '../navigation/backWord';
 import { navigateTo } from '../navigation/hooks';
 import type { RootStackParamList } from '../navigation/routes';
+import { usePreviewRecords } from '../push/previewSenders';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { ApprovalFact, TonightBox } from '../ui/approvalFacts';
@@ -50,9 +52,53 @@ import { useLargeText } from '../ui/largeText';
 import { Button, Skeleton, SkeletonRows, ThemedRefreshControl, toneTextColor } from '../ui/primitives';
 import { ReadNotice, ReadState, readErrorText, TARGET } from '../ui/readState';
 import { Touchable } from '../ui/Touchable';
+import { WhombatNames } from '../ui/useWhombatNames';
+import { WhombatMark } from '../ui/WhombatMark';
 import { showNotice, useDecisionFeedback } from './feedback';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Approval'>;
+
+// A notification visits its sender without changing the saved selection. Keep the sender above the scroller.
+function ApprovalWhombat() {
+  const managed = useManaged();
+  const names = useContext(WhombatNames);
+  const senders = usePreviewRecords();
+  const { bootstrap } = useBurrow();
+  const { colors } = useTheme();
+  if (!managed) return null;
+  const { applianceId: device, appliancePeerId: peerId } = managed;
+  const current = senders?.find(
+    (b) => b.device === device && b.peerId === peerId && b.orgId === managed.orgId,
+  );
+  if (senders && !current) return null;
+  const others = (senders ?? managed.knownWhombats?.())?.filter((b) => b.enrolled && b.peerId !== peerId);
+  if (!others?.length) return null;
+  const own = bootstrap.burrow.name.trim();
+  const listed = current?.name?.trim() || managed.applianceName?.trim();
+  const name = (managed.community ? own || listed : listed || own) || device;
+  const duplicate = others.some((b) => b.name?.trim().toLowerCase() === name.toLowerCase());
+  const display = names.get(device);
+  const detail = duplicate ? `${name} (${managed.applianceFingerprint})` : name;
+  const label = display?.peerId === peerId && display?.name === name ? display.label : detail;
+  return (
+    <View
+      accessible
+      accessibilityLabel={duplicate ? detail : label}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 22, paddingBottom: 8 }}
+    >
+      <WhombatMark
+        name={name}
+        device={device}
+        peerId={peerId}
+        accent={burrowAccentOf(bootstrap.burrow)}
+        size={16}
+      />
+      <Text size={12.5} color={colors.mut} style={{ flexShrink: 1 }}>
+        {label}
+      </Text>
+    </View>
+  );
+}
 
 export function ApprovalScreen({ route, navigation }: Props) {
   const { rawLocale, tClient } = useI18n();
@@ -84,11 +130,18 @@ export function ApprovalScreen({ route, navigation }: Props) {
 
   const approval = query.data?.approval;
 
+  const header = (
+    <>
+      <BackBar label={back} onPress={goBack} />
+      <ApprovalWhombat />
+    </>
+  );
+
   if (!approval) {
     const notFound = query.error && 'status' in query.error && query.error.status === 404;
     return (
       <Screen>
-        <BackBar label={back} onPress={goBack} />
+        {header}
         {notFound ? (
           <ReadState
             title={approvalCopy.empty}
@@ -219,7 +272,7 @@ export function ApprovalScreen({ route, navigation }: Props) {
 
   return (
     <Screen>
-      <BackBar label={back} onPress={goBack} />
+      {header}
       <ScrollView
         style={{ flex: 1 }}
         accessibilityLabel={approvalCopy.contentLabel}

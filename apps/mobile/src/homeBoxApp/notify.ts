@@ -11,18 +11,21 @@ import {
   type HomeAppApi,
   type HomeNotifyHere,
   type HomePushPlace,
-  homeBoxOfPushFrom,
   homeNotifySpoken,
   registerHomeNotify,
   removeHomeNotify,
 } from '@whombat/client/home-box-app';
+import { pushFromCode } from '@whombat/client/managed';
 import { useCallback, useEffect, useState } from 'react';
 import type { NativePush, PushAsk } from '../managed/push';
+import type { PushTap } from '../navigation/pushTapUrl';
 import {
   type HomePhonePushStore,
   type SavedHomePhonePush,
   secretHomePhonePushStore,
 } from '../push/homePushStore';
+import { homeSendersForTap, tapAddress } from '../push/legacyTaps';
+import type { HomeDevice } from './device';
 
 export { type HomePhonePushStore, type SavedHomePhonePush, secretHomePhonePushStore };
 
@@ -43,6 +46,7 @@ export async function registerHomePhonePush(input: {
   app: HomeAppApi;
   box: string;
   ask: PushAsk;
+  person?: string;
 }): Promise<HomeNotifyHere> {
   const { push, app, box, ask } = input;
   const permission = await push.native.permission(ask).catch(() => 'denied' as const);
@@ -60,7 +64,16 @@ export async function registerHomePhonePush(input: {
       token,
       appId: push.native.appId,
     });
-    await push.store.set(box, out.device ? { device: out.device } : {});
+    await push.store.set(
+      box,
+      out.device
+        ? {
+            device: out.device,
+            code: pushFromCode(token, out.device),
+            ...(input.person && { person: input.person }),
+          }
+        : {},
+    );
     return { status: 'on', registered: out.registered };
   } catch {
     return { status: 'failed' };
@@ -114,13 +127,14 @@ export function useHomePhoneNotify(input: {
   app: HomeAppApi;
   box: string;
   /** The open session (its identity says when a new one opened), with the Home API it speaks; null while closed. */
-  session: { api: { major: number; minor: number } } | null;
+  session: { api: { major: number; minor: number }; you?: { person: string } } | null;
   sessionKey: object | null;
 }): HomePhoneNotify | null {
   const { push, app, box, session, sessionKey } = input;
   const [state, setShown] = useState<HomeNotifyHere>(
     () => (sessionKey && known.get(sessionKey)) || { status: 'off' },
   );
+  const person = session?.you?.person;
   const spoken = !!push && homeNotifySpoken(session?.api);
 
   useEffect(() => {
@@ -148,12 +162,12 @@ export function useHomePhoneNotify(input: {
           return;
         }
         publishBoxState(box, sessionKey, { status: 'registering' });
-        const result = await registerHomePhonePush({ push, app, box, ask });
+        const result = await registerHomePhonePush({ push, app, box, ask, ...(person && { person }) });
         if (gen !== (boxGenerations.get(box) ?? 0)) return;
         publishBoxState(box, sessionKey, result);
       });
     },
-    [push, app, box, sessionKey],
+    [push, app, box, sessionKey, person],
   );
 
   useEffect(() => {
@@ -212,7 +226,7 @@ export function useHomePhoneNotify(input: {
         if (gen !== (boxGenerations.get(box) ?? 0)) return;
         await push.store.set(box, {});
         publishBoxState(box, sessionKey, { status: 'registering' });
-        const result = await registerHomePhonePush({ push, app, box, ask: 'ask' });
+        const result = await registerHomePhonePush({ push, app, box, ask: 'ask', ...(person && { person }) });
         if (gen !== (boxGenerations.get(box) ?? 0)) return;
         publishBoxState(box, sessionKey, result);
       });
@@ -271,52 +285,82 @@ export async function forgetHomePhonePush(
  * The Home box a tapped message came from: control marks each push with `from`, this phone's code for the box that sent
  * it, made from the phone's push address and the id control knows the box by. Null for anything else (a Whombat's).
  */
-export async function homeBoxOfPhoneTap(
+export async function homeSenderOfPhoneTap(
   push: HomePhonePush | null | undefined,
   from: string | undefined,
   address: () => Promise<string | null>,
-): Promise<string | null> {
+  cached: string | null = null,
+) {
   if (!push || !from) return null;
   const senders = await push.store.senders().catch(() => []);
-  if (senders.length === 0) return null;
-  return homeBoxOfPushFrom(await address().catch(() => null), from, senders);
-}
-
-/**
- * Tapped messages waiting per Home box, each with its kind and the push's ref (an incident alert opens by it, on that
- * Home box only), with live subscribers so an already-open Home navigator wakes immediately.
- */
-const pendingTapsByBox = new Map<string, { kind: string; ref: string | null }[]>();
-const tapSubscribersByBox = new Map<string, Set<() => void>>();
-
-export function holdHomePhoneTap(tap: HomeAlertTap): void {
-  const queue = pendingTapsByBox.get(tap.box) ?? [];
-  queue.push({ kind: tap.kind, ref: tap.ref });
-  pendingTapsByBox.set(tap.box, queue);
-  for (const listener of [...(tapSubscribersByBox.get(tap.box) ?? [])]) listener();
-}
-
-/** Subscribes to newly arrived notification taps for a specific Home box. */
-export function subscribeHomePhoneTap(box: string, listener: () => void): () => void {
-  let subs = tapSubscribersByBox.get(box);
-  if (!subs) {
-    subs = new Set();
-    tapSubscribersByBox.set(box, subs);
+  let matches = cached ? homeSendersForTap(senders, from, cached) : [];
+  if (!matches.length) {
+    const token = await tapAddress(address);
+    if (!token && cached) return null;
+    matches = homeSendersForTap(senders, from, token);
   }
-  subs.add(listener);
-  return () => {
-    subs.delete(listener);
-    if (subs.size === 0) tapSubscribersByBox.delete(box);
+  return matches.length === 1 ? (matches[0] ?? null) : null;
+}
+
+/** Bound to a local membership, even while the target's connection is opening. Never persisted as a route. */
+export interface HomePhoneTap extends HomeAlertTap {
+  joined: string;
+  sender: string;
+  person?: string;
+}
+
+export async function homePhoneTap(
+  device: Pick<HomeDevice, 'push' | 'own'>,
+  tap: PushTap,
+  cached: string | null,
+): Promise<HomePhoneTap | null> {
+  const { push, own } = device;
+  if (!push || !tap.from) return null;
+  // Capture an existing membership before even the permission read. A cold launch waits for the list.
+  if (!own.list().length && 'ready' in own) await own.ready;
+  const memberships = own.list();
+  if (!memberships.length || (await push.native.permission('look')) !== 'granted') return null;
+  const sender = await homeSenderOfPhoneTap(push, tap.from, () => push.native.token(), cached);
+  if (!sender) return null;
+  const { box } = sender;
+  const saved = await push.store.get(box);
+  const local = memberships.find((record) => record.box === box);
+  if (
+    !local ||
+    !own.list().some((h) => h.box === box && h.joined === local.joined) ||
+    !saved ||
+    saved.device !== sender.device ||
+    saved.person !== sender.person ||
+    saved.off ||
+    saved.pendingUnregister
+  )
+    return null;
+  return {
+    box,
+    kind: tap.kind,
+    ref: tap.ref,
+    joined: local.joined,
+    sender: sender.device,
+    ...(saved.person && { person: saved.person }),
   };
 }
 
-/** The oldest tap waiting for this Home box, taken once: another Home box never takes it. */
-export function takeHomePhoneTap(box: string): { kind: string; ref: string | null } | null {
-  const queue = pendingTapsByBox.get(box);
-  if (!queue || queue.length === 0) return null;
-  const tap = queue.shift() ?? null;
-  if (queue.length === 0) pendingTapsByBox.delete(box);
-  return tap;
+export async function canOpenHomeTap(
+  device: Pick<HomeDevice, 'push' | 'own'>,
+  tap: HomePhoneTap,
+  person: string,
+): Promise<boolean> {
+  if (!device.push || (await device.push.native.permission('look')) !== 'granted') return false;
+  const record = await device.push.store.get(tap.box);
+  return (
+    !!record &&
+    !record.off &&
+    !record.pendingUnregister &&
+    record.device === tap.sender &&
+    (!tap.person || tap.person === person) &&
+    (!record.person || record.person === person) &&
+    device.own.list().some((local) => local.box === tap.box && local.joined === tap.joined)
+  );
 }
 
 /** Where a tapped message opens among the phone's pages; null: the Home box's Home page, open already. */

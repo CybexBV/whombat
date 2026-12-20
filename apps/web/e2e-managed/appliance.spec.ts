@@ -4,7 +4,8 @@
  */
 import { expect, type Page, test } from '@playwright/test';
 import { pairingFingerprint, SESSION_PROTOCOL } from '@whombat/protocol/session';
-import { claimAndSaveKit, fake, fresh, saveKitAsFile, signIn } from './support';
+import { notificationClick } from './notification';
+import { claimAndSaveKit, fake, fresh, offlineAtLoad, saveKitAsFile, signIn } from './support';
 
 /** Burrow screens are burrow-less (AP-360); the open appliance's burrow is the one they show. */
 const B = '';
@@ -101,7 +102,75 @@ test('a notification tap opens what its ref resolves to; an unknown one the inbo
   await expect(
     page.getByRole('status').filter({ hasText: 'Couldn’t find what that notification was about.' }),
   ).toBeVisible({ timeout: 15_000 });
-  await expect(page).toHaveURL(new RegExp(`${B}/log\\?kind=asks$`));
+  await expect(page).toHaveURL(new RegExp(`${B}/inbox$`));
+});
+
+test('a notification opens the reply, remembers its draft, and an issue opens its own Inbox item', async ({
+  page,
+}) => {
+  const c = await setup(page);
+  const thread = 'msg_chat-pve-memory';
+  const reply = 'msg_chat-pve-1';
+  const ref = await fake<string>(page, 'pushRef', c.device, {
+    type: 'message',
+    in: { type: 'chat', id: 'cnv_chat-pve-02' },
+    threadRootId: thread,
+    messageId: reply,
+  });
+  await notificationClick(page, `/?push=message&ref=${ref}`);
+  const pane = page.getByRole('complementary', { name: 'Thread' });
+  await expect(page).toHaveURL(`/chat?thread=${thread}#${reply}`, { timeout: 15_000 });
+  await expect(pane.locator(`[data-message-id="${reply}"]`)).toBeInViewport();
+  const composer = pane.getByRole('textbox');
+  await composer.fill('Draft for this conversation');
+  await page.goto('/');
+  await expect(page).toHaveURL(`/chat?thread=${thread}`, { timeout: 15_000 });
+  await expect(composer).toHaveValue('Draft for this conversation');
+  const issue = await fake<string>(page, 'pushRef', c.device, {
+    type: 'external',
+    url: '/needs-you?item=wch_pve-01-backup',
+  });
+  await notificationClick(page, `/?push=security&ref=${issue}`);
+  await expect(page).toHaveURL('/inbox?item=wch_pve-01-backup');
+  await page.goBack();
+  await expect(composer).toHaveValue('Draft for this conversation');
+});
+
+test('a notification in a new tab lets you leave an offline Whombat without browser history', async ({
+  page,
+  context,
+}) => {
+  const box = await setup(page);
+  const ref = await fake<string>(page, 'pushRef', box.device, { type: 'pr', number: 482 });
+  const tab = await context.newPage();
+  await offlineAtLoad(tab, box.device);
+  await tab.goto(`/?push=message&ref=${ref}`);
+  const gate = tab.getByRole('alert');
+  await expect(gate.getByRole('button', { name: 'Try now' })).toBeVisible();
+  await gate.getByRole('button', { name: 'Back to your Whombats' }).click();
+  await expect(tab).toHaveURL('/whombats');
+  await expect(tab.locator(`[data-whombat="${box.device}"]`)).toBeVisible();
+});
+
+test('a live notification keeps the previous screen through an offline retry and Back', async ({ page }) => {
+  const c = await setup(page);
+  await page.goto('/settings?tab=security');
+  await expect(page.getByText('This browser', { exact: false }).first()).toBeVisible();
+  const ref = await fake<string>(page, 'pushRef', c.device, { type: 'pr', number: 482 });
+  await fake(page, 'applianceOffline', c.device, true);
+  await notificationClick(page, `/?push=message&ref=${ref}`);
+  const gate = page.getByRole('alert');
+  await expect(gate.getByRole('heading', { name: 'Burrow HQ' })).toBeVisible();
+  const retry = gate.getByRole('button', { name: 'Try now' });
+  await expect(retry).toBeVisible();
+  await fake(page, 'applianceOffline', c.device, false);
+  await retry.click();
+  await expect(page).toHaveURL('/pr/482', { timeout: 15_000 });
+  await page.goBack();
+  await expect(page).toHaveURL('/settings?tab=security');
+  await expect(page.getByText('This browser', { exact: false }).first()).toBeVisible();
+  await page.goto('/');
+  await expect(page).toHaveURL('/settings?tab=security', { timeout: 15_000 });
 });
 
 test('connection states: appliance offline shows a quiet strip, then recovers', async ({ page }) => {

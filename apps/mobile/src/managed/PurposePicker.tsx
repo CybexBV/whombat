@@ -1,10 +1,10 @@
 /**
  * The purpose and colour picker (`MobilePurposePicker`), shared by the first start and Settings → Help & about
- * (`MobilePurposeSection`): what a Whombat is for, and the colour its mark and dot have in the switcher and All
- * Whombats.
+ * (`MobilePurposeSection`): what a Whombat is for and its default colour. The personal icon and colour are
+ * saved separately on this phone.
  */
 import { useMyRole, useSessionProtocol, useSetBurrowPurpose } from '@whombat/client/react';
-import { purposeCards, unifiedWords } from '@whombat/client/unified';
+import { purposeCards, unifiedWords, whombatIdentityWords } from '@whombat/client/unified';
 import {
   BURROW_ACCENTS,
   type BurrowAccent,
@@ -21,9 +21,10 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Button, SectionLabel } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
-import { whombatAccentColor } from '../ui/whombatButton';
+import { WhombatMark, whombatAccentColor } from '../ui/WhombatMark';
 import { useManaged } from './context';
 import { Card } from './ui';
+import { WhombatIdentityEditor } from './WhombatIdentityEditor';
 
 /** Native compact purpose and accent picker used in onboarding and Settings → Help & about. */
 export function MobilePurposePicker({
@@ -98,7 +99,7 @@ export function MobilePurposePicker({
 
       <View style={{ gap: 6 }}>
         <Text size={12} weight={600} color={theme.colors.mut}>
-          {w.purpose.accentLabel}
+          {onApplyDefaultsChange ? whombatIdentityWords(rawLocale).defaultColour : w.purpose.accentLabel}
         </Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
           {BURROW_ACCENTS.map((c) => {
@@ -164,8 +165,45 @@ export function MobilePurposePicker({
   );
 }
 
-/** Native Settings → Help & about → Purpose and colour section (owner-only, protocol minor >= 88). */
+/** Settings → Help and about. Everyone can choose a local mark, only the owner can change shared defaults. */
 export function MobilePurposeSection() {
+  const { rawLocale } = useI18n();
+  const theme = useTheme();
+  const words = whombatIdentityWords(rawLocale);
+  const managed = useManaged();
+  const { bootstrap } = useBurrow();
+  const [editing, setEditing] = useState(false);
+  const name = bootstrap.burrow.name;
+  const accent = burrowAccentOf(bootstrap.burrow);
+  const peerId = managed?.appliancePeerId;
+  return (
+    <>
+      {peerId ? (
+        <Card label={words.title}>
+          <View style={{ padding: 14, gap: 12, flexDirection: 'row', alignItems: 'center' }}>
+            <WhombatMark name={name} peerId={peerId} accent={accent} size={30} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text size={15} weight={600}>
+                {name}
+              </Text>
+              <Text size={13} color={theme.colors.mut} lh={1.4}>
+                {words.here}
+              </Text>
+            </View>
+            <Button label={words.change} variant="secondary" onPress={() => setEditing(true)} />
+          </View>
+          <WhombatIdentityEditor
+            box={editing ? { peerId, name, accent } : null}
+            onClose={() => setEditing(false)}
+          />
+        </Card>
+      ) : null}
+      <PurposeDefaults />
+    </>
+  );
+}
+
+function PurposeDefaults() {
   const theme = useTheme();
   const { rawLocale } = useI18n();
   const w = unifiedWords(rawLocale);

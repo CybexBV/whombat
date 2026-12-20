@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 20 December 2026
 
+- [Whombat and Home] Tap a notification to open the Whombat or home that sent it, even when you’re looking at another one.
+- In All Whombats you can give each Whombat its own icon and colour, fold its channels away and keep your favourites together.
+- You can open a channel in All Whombats, return to where you left off and narrow a search to one Whombat or home.
 - You can sign in and reconnect to your Whombat through Whombat Link even when its old address is closed.
 - [Home] Search Settings on Android and iPhone. Open This phone for notification permissions and battery sharing, or Phones & browsers to hide alert previews on individual devices.
 - If your device or service isn’t listed, choose Ask in Add a connection and your assistant will guide you through setup in Chat.

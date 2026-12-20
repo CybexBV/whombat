@@ -5,6 +5,7 @@
  * place on the web draws its menu here: a Whombat, All Whombats, a home, a box's own page, a Home-only person. Each
  * place brings its own data and what a row does; Esc and focus leaving close it.
  */
+import { WhombatLogo } from '@whombat/brand/logo';
 import type { HomeSwitchRow } from '@whombat/client/home-box-app';
 import type { BoxMenu, MenuWhombatRow } from '@whombat/client/unified';
 import { shortCount } from '@whombat/client/unified';
@@ -28,7 +29,7 @@ import styles from './AssistantSidebar.module.css';
 /** What an action does: run something here, or go to an address (another site's opens in its own place). */
 export type MenuAct = (() => void) | { href: string; external?: boolean };
 
-/** What a Whombat's row does and draws beyond the model: where it opens, its agent's head. */
+/** What a Whombat's row does and draws beyond the model: where it opens and the assistant in its spoken label. */
 export interface MenuWhombatWay {
   open?: MenuAct;
   agent?: MarkAgent | null;
@@ -38,8 +39,6 @@ export interface MenuWhombatWay {
 
 export interface NameMenuProps {
   menu: BoxMenu;
-  /** The button's mark: the Whombat logo, the house, the layers. */
-  mark: ReactNode;
   /** Runs each time the menu opens: read the list again, look at the homes. */
   onOpen?: () => void;
   whombat: (row: MenuWhombatRow) => MenuWhombatWay;
@@ -52,17 +51,7 @@ export interface NameMenuProps {
   hint?: { text: string; close: string; onClose: () => void } | null;
 }
 
-export function NameMenu({
-  menu,
-  mark,
-  onOpen,
-  whombat,
-  onAll,
-  onHome,
-  actions,
-  extra,
-  hint,
-}: NameMenuProps) {
+export function NameMenu({ menu, onOpen, whombat, onAll, onHome, actions, extra, hint }: NameMenuProps) {
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const close = () => setOpen(false);
@@ -100,6 +89,7 @@ export function NameMenu({
       ? { label: menu.actions.account, icon: CreditCard, act: actions.account, hook: 'menu-account' }
       : null,
   ].filter((a) => a !== null);
+  const current = menu.whombats.find((row) => row.here);
   const hasWhombats = menu.all !== null || menu.whombats.length > 0;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: closes the menu on Esc from inside it
@@ -123,7 +113,19 @@ export function NameMenu({
         data-whombat-switcher=""
         data-place={menu.button.kind}
       >
-        {mark}
+        {current ? (
+          <WhombatMark
+            small
+            device={current.device}
+            peerId={current.peerId}
+            name={menu.button.name}
+            accent={current.accent}
+          />
+        ) : menu.button.kind === 'home' ? (
+          <WhombatMark name={menu.button.name} home small />
+        ) : (
+          <WhombatLogo height={24} className={styles.logo} />
+        )}
         <span className={styles.burrow}>{menu.button.name}</span>
         {menu.button.count > 0 ? (
           <span
@@ -182,17 +184,14 @@ export function NameMenu({
                   const way = whombat(r);
                   const body = (
                     <>
-                      {way.setUp ? (
-                        <WhombatMark name={r.name} accent={r.accent} agent={way.agent ?? null} />
-                      ) : (
-                        <WhombatMark
-                          name={r.name}
-                          accent={r.accent}
-                          online={r.online}
-                          health={r.health}
-                          agent={way.agent ?? null}
-                        />
-                      )}
+                      <WhombatMark
+                        device={r.device}
+                        peerId={r.peerId}
+                        name={r.name}
+                        accent={r.accent}
+                        online={way.setUp ? undefined : r.online}
+                        health={r.health}
+                      />
                       <span className={styles.whombatText}>
                         <b>{r.name}</b>
                         <small>{r.line}</small>

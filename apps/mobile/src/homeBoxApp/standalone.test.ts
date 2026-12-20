@@ -10,7 +10,7 @@ import { homeBoxAppWords, homeBoxOpens } from '@whombat/client/home-box-app';
 import { describe, expect, it, vi } from 'vitest';
 import { homeAccountOf, ownLinkAccountView } from './account';
 import { knownNearbyPeer, offersOwnLink } from './addFlow';
-import { homeOnlyBurrow, homeOnlyFirstRoute, homeOnlyRoutes } from './homeOnly';
+import { homeOnlyBurrow, homeOnlyFirstRoute, homeOnlyRoutes, homeStartStack } from './homeOnly';
 
 const S = homeBoxAppWords('en').standalone.phone;
 const BOX = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
@@ -49,6 +49,21 @@ describe('the Home-only pages', () => {
       { name: 'HomeBoxPeople', params: { box: BOX } },
     ]);
     expect(homeOnlyRoutes({ screen: 'add' })).toEqual([{ name: 'HomeBoxAdd', params: undefined }]);
+  });
+
+  it('resumes a selected home, gives a link priority and puts the list under a tap from the list', () => {
+    const start = { screen: 'box', box: BOX } as const;
+    expect(homeStartStack(start, true, null).routes).toEqual([
+      { name: 'HomeBox', params: { box: BOX, resume: true } },
+    ]);
+    expect(homeStartStack(start, false, null).routes).toEqual(homeOnlyRoutes(start));
+    const people = { ...start, page: 'people' } as const;
+    expect(homeStartStack(people, true, null).routes).toEqual(homeOnlyRoutes(people));
+    const tap = { box: BOX, joined: 'today', sender: 'registered', kind: 'run', ref: 'n'.repeat(22) };
+    expect(homeStartStack(start, true, tap)).toEqual({
+      index: 1,
+      routes: [{ name: 'Tabs' }, { name: 'HomeNotification', params: tap }],
+    });
   });
 
   it('give the Home screens a burrow of the person alone: their name, the clock and a time zone', () => {

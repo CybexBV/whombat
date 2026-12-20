@@ -3,7 +3,7 @@
  * load the gathering code with the app.
  */
 import type { InboxRow, NeedsYouButton, NeedsYouListView } from '@whombat/client';
-import type { WhombatPoolSnapshot } from '@whombat/client/unified';
+import type { BoxChannelRead, ChannelGroups, WhombatPoolSnapshot } from '@whombat/client/unified';
 import type { HomeSeverity, NeedsYouItem } from '@whombat/core';
 import { createContext, useContext, useMemo } from 'react';
 import type { ScopeValue } from './scope';
@@ -43,12 +43,23 @@ export interface InboxList {
   refetch(): Promise<unknown>;
 }
 
+/** The current viewer's channels. Favourites are references into this read, never a copy of it. */
+export interface ChannelList extends BoxChannelRead {
+  scope: ScopeValue | null;
+  failed: boolean;
+  loading: boolean;
+  refetch(): Promise<unknown>;
+  toggle(channelId?: string): void;
+}
+
 export interface AllData {
   /** Every Whombat in the pool's order (the person's), the open one among them. */
   devices: readonly string[];
   boxes: readonly WhombatPoolSnapshot[];
   /** The open Whombat. */
   mounted: string;
+  channels: ReadonlyMap<string, ChannelList>;
+  groups: ChannelGroups;
   chats: ReadonlyMap<string, ChatList>;
   inboxes: ReadonlyMap<string, InboxList>;
 }
@@ -68,7 +79,7 @@ export function useAllCounts(): { chat: number; inbox: { count: number; tone: Ho
   const data = useAllData();
   return useMemo(() => {
     if (!data) return null;
-    let chat = 0;
+    let chat = data.groups.unread;
     let count = 0;
     let tone: HomeSeverity | null = null;
     for (const c of data.chats.values()) chat += c.unread;

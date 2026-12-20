@@ -55,7 +55,9 @@ function isValidBoxRecord(raw: unknown): raw is OwnHomeBoxPeek {
 }
 
 /** Reads this browser's stored Home boxes without loading the Home client schemas; drops corrupt storage as empty. */
-export function peekWebOwnHomeBoxes(storage: Storage | null = pageStorage()): OwnHomeBoxPeek[] {
+export function peekWebOwnHomeBoxes(
+  storage: Pick<Storage, 'getItem'> | null = pageStorage(),
+): OwnHomeBoxPeek[] {
   if (!storage) return [];
   try {
     const raw = storage.getItem(OWN_HOME_BOXES_KEY);

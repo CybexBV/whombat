@@ -13,7 +13,7 @@ import { useSearchUpdate } from '../../app/routing/navigation';
 import { liveT } from '../../i18n/live';
 import { useToastIfAny } from '../../lib/toast';
 import { outcomeText, refusalText } from '../conversations/refusal';
-import { draftKey, readDraft, writeDraft } from './drafts';
+import { draftKeyFor, readDraft, writeDraft } from './drafts';
 import { confirmOptimisticChatThread, rollbackOptimisticChatThread } from './optimisticThreads';
 import {
   forgetSend,
@@ -112,7 +112,7 @@ export function useStoredQuestions(burrow: string, conversationId: string | null
         rollbackOptimisticChatThread(qc, queries, {
           burrow,
           localId,
-          keepDraftIn: draftKey(burrow, send.conversationId),
+          keepDraftIn: draftKeyFor(qc, burrow, send.conversationId),
         });
         sendArrived(commands, send.requestId);
         leaveQuestion(updateSearch, localId, false);
@@ -152,7 +152,7 @@ function useReturnDraft() {
     const send = pendingSend(commands, requestId);
     if (!send) return;
     const { burrow, conversationId, threadRootId, message } = send;
-    const key = draftKey(burrow, threadRootId ? 'thread' : conversationId, threadRootId);
+    const key = draftKeyFor(qc, burrow, threadRootId ? 'thread' : conversationId, threadRootId);
     forgetSend(commands, requestId);
     rollbackOptimisticMessage(qc, conversationId, send.clientId);
     if (send.room && !threadRootId) {
@@ -232,7 +232,7 @@ export function useSendActions() {
             rollbackOptimisticChatThread(qc, queries, {
               burrow: params.burrow,
               localId: question.message.id,
-              keepDraftIn: draftKey(params.burrow, conversationId),
+              keepDraftIn: draftKeyFor(qc, params.burrow, conversationId),
             });
             leaveQuestion(updateSearch, question.message.id, true);
           }

@@ -7,6 +7,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PVE_THREAD } from '../../app/chatChannelFixtures';
+import { saveReadingPosition } from '../../app/routing/readingPosition';
 import { renderApp } from '../../test/renderApp';
 import { SCROLL_WORDS, useThreadScroll, waitingCardTop } from './useThreadScroll';
 
@@ -68,6 +69,55 @@ async function openThread() {
 }
 
 describe('opening a thread', () => {
+  it.each([false, true])('keeps the restored position as rows settle (with a reply anchor: %s)', (anchor) => {
+    // A reply just above the end is still the reader's chosen spot.
+    const top = anchor ? height - 50 : 500;
+    function Thread() {
+      const listRef = useRef<HTMLDivElement>(null);
+      function layOutReply(row: HTMLDivElement | null) {
+        if (!row) return;
+        row.getBoundingClientRect = () => new DOMRect(0, top - (listRef.current?.scrollTop ?? 0), 100, 50);
+      }
+      useThreadScroll(listRef, { rootId: 'msg_1', count: 10, newest: 'msg_10', typing: 0, target: null });
+      return (
+        <main>
+          <div ref={listRef} data-thread-scroll="" data-testid="saved">
+            {anchor && <div data-message-id="msg_10" ref={layOutReply} />}
+          </div>
+        </main>
+      );
+    }
+    const before = history.state;
+    try {
+      const shown = render(<Thread />);
+      screen.getByTestId('saved').scrollTop = top;
+      saveReadingPosition();
+      shown.unmount();
+      render(<Thread />);
+      settle(8000);
+      expect(screen.getByTestId('saved').scrollTop).toBe(top);
+    } finally {
+      history.replaceState(before, '');
+    }
+  });
+
+  it('finds and highlights a linked reply when an earlier page supplies it', () => {
+    function Thread({ loaded }: { loaded: boolean }) {
+      const listRef = useRef<HTMLDivElement>(null);
+      useThreadScroll(listRef, {
+        rootId: 'msg_1',
+        count: loaded ? 3 : 2,
+        newest: 'msg_10',
+        typing: 0,
+        target: 'msg_4',
+      });
+      return <div ref={listRef}>{loaded && <div data-message-id="msg_4" data-testid="linked" />}</div>;
+    }
+    const view = render(<Thread loaded={false} />);
+    view.rerender(<Thread loaded />);
+    expect(screen.getByTestId('linked').hasAttribute('data-flash')).toBe(true);
+  });
+
   it('stays at the end while the replies settle', async () => {
     const { list } = await openThread();
     settle(9000);

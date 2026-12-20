@@ -479,12 +479,13 @@ export function HomeNotifyBackground({ here }: { here: HomeBoxHere }) {
       void refreshHomeWebPush(app, box).catch(() => {});
       const tap = takeHomePushTap(box);
       // From 2.30 an automation's message may be an incident alert: opened once here, and its page reads what it said.
+      const address = window.location.href;
       if (tap)
         void resolveHomePushTap(app, tap, api).then(({ place, opened }) => {
           // A late answer opens nothing once the person left these pages or the session it was asked in ended.
-          if (!mine.shown || connection.session() !== session) return;
+          if (!mine.shown || connection.session() !== session || window.location.href !== address) return;
           if (place.to === 'alert') seedHomeAlert(latest.current.qc, place.ref, opened);
-          void latest.current.navigate({ to: homeBoxPath(box, homePushRest(place)) } as never);
+          void latest.current.navigate({ to: homeBoxPath(box, homePushRest(place)), replace: true } as never);
         });
     }
     return () => {

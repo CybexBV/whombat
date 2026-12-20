@@ -18,9 +18,11 @@ import {
   showsSwitchHint,
   unifiedWords,
   type WhombatPoolSnapshot,
+  whombatNames,
 } from '@whombat/client/unified';
+import type { BurrowAccent } from '@whombat/core';
 import { LayoutGrid, Plus } from 'lucide-react';
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useContext, useMemo, useState, useSyncExternalStore } from 'react';
 import { useHomeFrameAccount } from '../../features/homeBoxApp/frameAccount';
 import {
   useHomeBoxEntries,
@@ -33,6 +35,12 @@ import {
 import { HOME_ADD_PATH } from '../../features/homeBoxApp/homeOnlyPath';
 import type { UnifiedSwitch } from '../../features/unified/unifiedSwitch';
 import { markAgentOf, WhombatMark } from '../../features/unified/WhombatMark';
+import {
+  distinguishWhombats,
+  useOrgWhombatNames,
+  useWhombatNames,
+  WhombatNames,
+} from '../../features/unified/whombatIdentity';
 import { BOX_MENU_TEXT, SWITCHER_COPY } from '../../i18n/clientWords/managed';
 import { useWebI18n } from '../../i18n/provider';
 import { useAppServices, useManaged } from '../appServicesContext';
@@ -52,9 +60,11 @@ const WHOMBATS_FRESH_MS = 60_000;
 export function WhombatSwitcher({
   burrowName,
   homeBox = null,
+  accent,
 }: {
   /** The open Whombat's name, or the open home's. */
   burrowName: string;
+  accent?: BurrowAccent | undefined;
   /** The home open now (its pages have the same menu); null on a Whombat's pages. */
   homeBox?: string | null;
 }) {
@@ -81,14 +91,8 @@ export function WhombatSwitcher({
   if (hub && (homeBox !== null || !managed))
     return <OneWhombatMenu burrowName={burrowName} homeBox={homeBox} />;
   // The box's own page has no organization behind it: its menu is the account's Whombats, through the box.
-  if (managed?.page?.kind === 'box') return <BoxPageMenu burrowName={burrowName} />;
-  return <OrgMenu burrowName={burrowName} />;
-}
-
-/** The mark on the name button: the house in a home, the layers in All Whombats, else the Whombat logo. */
-function ButtonMark({ kind, name }: { kind: MenuPlace['kind']; name: string }) {
-  if (kind === 'home') return <WhombatMark name={name} home small />;
-  return <WhombatLogo height={24} className={styles.logo} />;
+  if (managed?.page?.kind === 'box') return <BoxPageMenu burrowName={burrowName} accent={accent} />;
+  return <OrgMenu burrowName={burrowName} accent={accent} />;
 }
 
 /**
@@ -162,6 +166,9 @@ export function UnifiedSwitcher({
   const { tag: locale } = useWebI18n();
   const hub = useHomeHub();
   const boxes = useSyncExternalStore(unified.subscribe, unified.snapshots, unified.snapshots);
+  const names = useContext(WhombatNames);
+  const here = place.kind === 'whombat' ? names.get(place.device) : undefined;
+  const buttonName = here && here.label !== here.name ? here.label : burrowName;
   const homes = useHomesInput();
   const [hintSeen, hintDone] = useHintSeen();
   const menu = useMemo(
@@ -180,10 +187,10 @@ export function UnifiedSwitcher({
           manage: !!unified.manage,
           account: !!unified.account,
         },
-        name: place.kind === 'all' ? null : (burrowName ?? null),
+        name: place.kind === 'all' ? null : (buttonName ?? null),
         locale,
       }),
-    [boxes, homes.homes, homes.seen, homes.homeWaiting, homes.any, place, unified, burrowName, locale],
+    [boxes, homes.homes, homes.seen, homes.homeWaiting, homes.any, place, unified, buttonName, locale],
   );
   const w = unifiedWords(locale).switcher;
   const hint = showsSwitchHint({ whombats: boxes.length, place, seen: hintSeen })
@@ -192,10 +199,9 @@ export function UnifiedSwitcher({
   return (
     <NameMenu
       menu={menu}
-      mark={<ButtonMark kind={menu.button.kind} name={menu.button.name} />}
       onOpen={homes.look}
       whombat={(r) => ({
-        // Each Whombat's agent on its mark, so several Whombats' agents can be told apart.
+        // Name the assistant in the row's spoken label.
         agent: markAgentOf(boxes.find((b) => b.device === r.device)),
         // From a home back to the Whombat under it: its first page, which its own router then hears.
         open: () => (r.device === under ? unified.open(r.device, '/') : unified.open(r.device)),
@@ -253,7 +259,6 @@ function OneWhombatMenu({ burrowName, homeBox }: { burrowName: string; homeBox: 
   return (
     <NameMenu
       menu={menu}
-      mark={<ButtonMark kind={menu.button.kind} name={menu.button.name} />}
       onOpen={homes.look}
       whombat={() => ({ open: () => void navigate({ to: '/' }) })}
       onHome={openHomeBox}
@@ -289,8 +294,10 @@ function OneWhombatMenu({ burrowName, homeBox }: { burrowName: string; homeBox: 
  * mounts and each time the menu opens, with this browser's homes after them; the list and Claim at its foot. Alone,
  * with no other Whombat and no home, the name is just the name.
  */
-function OrgMenu({ burrowName }: { burrowName: string }) {
+function OrgMenu({ burrowName, accent }: { burrowName: string; accent: BurrowAccent | undefined }) {
   const managed = useManaged();
+  const synced = useOrgWhombatNames(managed, burrowName);
+  const here = managed && synced.get(managed.applianceId);
   const whombats = managed?.whombats ?? null;
   const { tag: locale } = useWebI18n();
   const hub = useHomeHub();
@@ -313,44 +320,64 @@ function OrgMenu({ burrowName }: { burrowName: string }) {
         : [],
     [whombats, managed, directory.data, locale],
   );
-  const listed = useMemo(
-    () =>
-      rows.map((r) => {
-        const known = whombats?.known(r.device);
-        return listedWhombat({
+  const listed = useMemo(() => {
+    const boxes = rows.map((r) => {
+      const known = whombats?.known(r.device);
+      const peerId =
+        known && known.peerId === r.appliance.contentPeerId && known.orgId === r.appliance.orgId
+          ? known.peerId
+          : undefined;
+      const registered = synced.get(r.device);
+      const saved = peerId && registered?.peerId === peerId ? registered : undefined;
+      return {
+        ...listedWhombat({
           device: r.device,
-          name: r.name,
+          name: saved?.name ?? r.name,
           status: r.setUp ? 'unenrolled' : r.online || r.here ? 'open' : 'offline',
           line: r.meta,
           purpose: known?.purpose ?? null,
-          accent: known?.accent ?? null,
-        });
-      }),
-    [rows, whombats],
-  );
+          accent: (r.here && accent) || known?.accent || null,
+        }),
+        peerId,
+        saved,
+        here: r.here,
+      };
+    });
+    // Keep the open box first and alphabetize the others by their synced names.
+    return boxes.sort((a, b) => Number(b.here) - Number(a.here) || a.name.localeCompare(b.name));
+  }, [rows, whombats, accent, synced]);
+  const names = useMemo(() => {
+    // A row still to set up can need a code too, but it can't change an enrolled Whombat's label.
+    const labels = new Map(whombatNames(listed));
+    for (const { device, saved } of listed) if (saved) labels.set(device, saved);
+    return labels;
+  }, [listed]);
   if (!whombats || !managed || (!rows.some((r) => !r.here) && homes.homes.length === 0))
     return (
       <div className={styles.brand}>
-        <WhombatLogo height={24} className={styles.logo} />
-        <span className={styles.burrow}>{burrowName}</span>
+        {managed ? (
+          <WhombatMark small device={managed.applianceId} name={here?.name ?? burrowName} accent={accent} />
+        ) : (
+          <WhombatLogo height={24} className={styles.logo} />
+        )}
+        <span className={styles.burrow}>{here?.label ?? burrowName}</span>
       </div>
     );
   const menu = boxMenu({
-    whombats: listed,
+    whombats: distinguishWhombats(listed, names),
     homes: homes.homes,
     place: { kind: 'whombat', device: managed.applianceId },
     app: 'web',
     seen: homes.seen,
     homeWaiting: homes.homeWaiting,
     can: { add: true, addHome: hub !== null },
-    name: burrowName,
+    name: names.get(managed.applianceId)?.label ?? here?.label ?? burrowName,
     locale,
   });
   const byDevice = new Map(rows.map((r) => [r.device, r]));
-  return (
+  const switcher = (
     <NameMenu
       menu={menu}
-      mark={<ButtonMark kind="whombat" name={burrowName} />}
       onOpen={() => {
         void directory.refetch();
         homes.look();
@@ -375,6 +402,7 @@ function OrgMenu({ burrowName }: { burrowName: string }) {
       actions={{ add: () => whombats.claim() }}
     />
   );
+  return <WhombatNames.Provider value={names}>{switcher}</WhombatNames.Provider>;
 }
 
 /** The box's Link state and its account's other Whombats change rarely; the menu asks again each time it opens. */
@@ -385,8 +413,9 @@ const BOX_MENU_FRESH_MS = 60_000;
  * WHOMBATS, this one ticked, the account's other Whombats (each opens at its own address, in this tab), “All Whombats”
  * and “Add a Whombat” on the account site. Without Link it is the name as before: there is no account to go back to.
  */
-function BoxPageMenu({ burrowName }: { burrowName: string }) {
-  const { session } = useAppServices();
+function BoxPageMenu({ burrowName, accent }: { burrowName: string; accent: BurrowAccent | undefined }) {
+  const { session, managed } = useAppServices();
+  const device = managed?.applianceId ?? 'this';
   const { tag: locale } = useWebI18n();
   const reach = useQuery({
     queryKey: ['box-menu', 'reach'],
@@ -406,38 +435,47 @@ function BoxPageMenu({ burrowName }: { burrowName: string }) {
     staleTime: BOX_MENU_FRESH_MS,
   });
   const rows = useMemo(() => boxMenuRows(others.data ?? [], Date.now(), locale), [others.data, locale]);
+  const names = useWhombatNames([{ device, name: burrowName, peerId: managed?.appliancePeerId }, ...rows]);
   if (!linked)
     return (
       <div className={styles.brand}>
-        <WhombatLogo height={24} className={styles.logo} />
+        <WhombatMark small device={device} name={burrowName} accent={accent} />
         <span className={styles.burrow}>{burrowName}</span>
       </div>
     );
-  const here = listedWhombat({ device: 'this', name: burrowName, status: 'open', line: BOX_MENU_TEXT.here });
-  const menu = boxMenu({
-    whombats: [
-      here,
-      ...rows.map((r) =>
-        listedWhombat({
-          device: r.device,
-          name: r.name,
-          status: r.tone === 'ok' ? 'open' : 'offline',
-          line: r.text,
-        }),
-      ),
-    ],
-    homes: [],
-    place: { kind: 'whombat', device: 'this' },
-    app: 'web',
+  const here = listedWhombat({
+    device,
     name: burrowName,
+    accent: accent ?? null,
+    status: 'open',
+    line: BOX_MENU_TEXT.here,
+  });
+  const menu = boxMenu({
+    whombats: distinguishWhombats(
+      [
+        here,
+        ...rows.map((r) =>
+          listedWhombat({
+            device: r.device,
+            name: r.name,
+            status: r.tone === 'ok' ? 'open' : 'offline',
+            line: r.text,
+          }),
+        ),
+      ],
+      names,
+    ),
+    homes: [],
+    place: { kind: 'whombat', device },
+    app: 'web',
+    name: names.get(device)?.label ?? burrowName,
     locale,
   });
   const urls = new Map(rows.map((r) => [r.device, r.url]));
   const out = (href: string): MenuAct => ({ href, external: true });
-  return (
+  const switcher = (
     <NameMenu
       menu={menu}
-      mark={<ButtonMark kind="whombat" name={burrowName} />}
       onOpen={() => void others.refetch()}
       whombat={(r) => {
         const url = urls.get(r.device);
@@ -449,4 +487,5 @@ function BoxPageMenu({ burrowName }: { burrowName: string }) {
       ]}
     />
   );
+  return <WhombatNames.Provider value={names}>{switcher}</WhombatNames.Provider>;
 }

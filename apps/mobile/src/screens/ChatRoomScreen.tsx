@@ -33,10 +33,11 @@ import {
   useChatRooms,
   useHandoffs,
 } from '@whombat/client/react';
-import { unifiedWords } from '@whombat/client/unified';
+import { channelGroupWords, unifiedWords } from '@whombat/client/unified';
 import type { Channel, ChatRoom } from '@whombat/core';
 import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, View } from 'react-native';
+import { type ChatBox, ChatDestination, useChatBox } from '../all/ChatDestination';
 import { useAllWhombats } from '../all/host';
 import { WhoAnswers } from '../all/WhoAnswers';
 import { WhombatAvatar } from '../avatars/Avatars';
@@ -47,11 +48,12 @@ import { chatCopy } from '../data/chatRoom';
 import { HEADER_GAP } from '../data/headerFit';
 import { ownerNameOf } from '../data/memberApp';
 import { copiedText } from '../data/messageActions';
-import { useManagesChannels, useRole } from '../data/role';
+import { useIsOwner, useManagesChannels, useRole } from '../data/role';
 import {
   channelHint,
   chatPlace,
   listsRooms,
+  PRIVATE_ROOM,
   parseRoomPick,
   type RoomEntry,
   roomEntries,
@@ -88,6 +90,7 @@ import { RoomList } from '../ui/roomList';
 import { SlideOver } from '../ui/slideOver';
 import { Touchable } from '../ui/Touchable';
 import { TabTop } from '../ui/topRow';
+import { WhombatMark } from '../ui/WhombatMark';
 import { ChannelMenuSheet, ChannelSettingsSheet, NewChannelSheet } from './ChannelSheets';
 import { ChatInbox } from './ChatInbox';
 import { ChatView } from './ChatView';
@@ -101,7 +104,8 @@ import { ChatView } from './ChatView';
  * and how many people see it under that, and for the owner and admins a button to its settings. A link to a room opens
  * it directly. Without a channel Chat opens straight into the owner's chat; channels are made in Settings → People.
  */
-export function ChatRoomScreen() {
+export function ChatRoomScreen({ allList }: { allList?: ReactNode }) {
+  const box = useChatBox();
   const { t: tMobile } = useMobileT();
   const { rawLocale } = useI18n();
   const chatWordsHere = chatWords(rawLocale);
@@ -112,7 +116,7 @@ export function ChatRoomScreen() {
   const manages = useManagesChannels();
   const rooms = useChatRooms(owner ? slug : null);
   const channelsRead = useChannels(slug);
-  const channels = channelsRead.data?.channels ?? null;
+  const channels = allList && channelsRead.error ? null : (channelsRead.data?.channels ?? null);
   const people = useChannelPeople(channels ? slug : null).data?.people;
   const entries = useMemo(
     () =>
@@ -125,22 +129,23 @@ export function ChatRoomScreen() {
       }),
     [role.role, role.admin, rooms.chat?.unread, channels, rawLocale],
   );
-  // The room open over the list; null shows the list (or, without a channel, the owner's chat).
-  const [chosen, setChosen] = useState<string | null>(null);
-  // A link to a room (a push, a notification, a search hit) opens it; the room chosen by hand after it stays.
+  // Keep the room in the tab's state. Restoring it still requires a match in the viewer's own rooms.
   const route = useRoute<RouteProp<TabParamList, 'ChatRoom'>>();
-  const asked = route.params?.room;
-  useEffect(() => {
-    if (!asked) return;
-    setChosen(asked);
-    navigation.setParams({ room: undefined } as never);
-  }, [asked, navigation]);
+  const setChosen = useCallback(
+    (room: string | null) => {
+      navigation.setParams({ room: room ?? undefined } as never);
+    },
+    [navigation],
+  );
+  const chosen = route.params?.room ?? null;
   const place = chatPlace(entries, chosen);
-  const open = place.kind === 'room' ? place.room : null;
-  const listed = listsRooms(entries);
+  // A stale or inaccessible channel must never fall through to Private in All Whombats.
+  const open = place.kind === 'room' && (!allList || place.room.kind === 'channel') ? place.room : null;
+  const listed = !!allList || listsRooms(entries);
+  const missing = !!allList && !!chosen && chosen !== PRIVATE_ROOM && !open;
   // Over the list a room has a way back to it: the header's back, Android's back and the Chat tab pressed again.
-  const inRoom = listed && open !== null;
-  const toList = useCallback(() => setChosen(null), []);
+  const inRoom = listed && (open !== null || missing);
+  const toList = useCallback(() => setChosen(null), [setChosen]);
   useFocusEffect(
     useCallback(() => {
       if (!inRoom) return undefined;
@@ -211,45 +216,62 @@ export function ChatRoomScreen() {
     channel ? 'channel' : 'room',
   );
   const reach = useScreenReach();
-  const roomPage =
-    open === null ? null : (
-      <>
-        {listed ? (
-          <RoomHeader
-            title={open.label}
-            back={{ label: chatWordsHere.chat, onPress: toList }}
-            right={settingsButton}
-          />
-        ) : null}
-        {channel ? (
-          <ChannelHead channel={channel} people={channelPeopleCount(channel, people)} locked={manages} />
-        ) : null}
-        {channel ? (
-          <ChannelBody key={channel.id} channel={channel} />
-        ) : (
-          <RoomBody
-            room="chat"
-            conversationId={rooms.chat?.id ?? null}
-            known={rooms.known}
-            failed={!!rooms.error}
-            back={listed ? open.label : chatWordsHere.chat}
-          />
-        )}
-      </>
-    );
+  const roomPage = missing ? (
+    <>
+      <RoomHeader
+        title={chatWordsHere.chat}
+        box={box}
+        back={{ label: chatWordsHere.chat, onPress: toList }}
+      />
+      {channelsRead.error ? (
+        <ErrorState text={tMobile('rooms.failed')} onRetry={() => void channelsRead.refetch()} />
+      ) : channels ? (
+        <ErrorState text={tMobile('channel.gone')} />
+      ) : (
+        <SkeletonRows count={4} lines={2} label={tMobile('screens.loading-the-threads')} />
+      )}
+    </>
+  ) : open === null ? null : (
+    <>
+      {listed ? (
+        <RoomHeader
+          title={open.label}
+          box={box}
+          back={{ label: chatWordsHere.chat, onPress: toList }}
+          right={settingsButton}
+        />
+      ) : null}
+      {channel ? (
+        <ChannelHead channel={channel} people={channelPeopleCount(channel, people)} locked={manages} />
+      ) : null}
+      {channel ? (
+        <ChannelBody key={channel.id} channel={channel} />
+      ) : (
+        <RoomBody
+          room="chat"
+          conversationId={rooms.chat?.id ?? null}
+          known={rooms.known}
+          failed={!!rooms.error}
+          back={listed ? open.label : chatWordsHere.chat}
+        />
+      )}
+    </>
+  );
   return (
     <Screen>
       {listed ? (
         // With a channel, a room slides in over the list as a pushed page does, and goes back the same way.
         <SlideOver
           under={
-            <>
-              <TabTop title={chatWordsHere.chat} lined />
-              <RoomList rooms={entries} onOpen={pick} menuOf={menuOf} onPick={pickInMenu} />
-            </>
+            allList ?? (
+              <>
+                <TabTop title={chatWordsHere.chat} lined />
+                <RoomList rooms={entries} onOpen={pick} menuOf={menuOf} onPick={pickInMenu} />
+              </>
+            )
           }
           over={inRoom ? roomPage : null}
-          overKey={inRoom ? open.key : null}
+          overKey={inRoom ? chosen : null}
           onBack={toList}
           reach={reach}
         />
@@ -363,9 +385,10 @@ function ChannelBody({ channel }: { channel: Channel }) {
   const back = channelLabel(channel.name, rawLocale);
   const threaded = useMemo(
     () => ({
-      onThreadStarted: (rootId: string) => navigation.navigate('Thread', { messageId: rootId, back }),
+      onThreadStarted: (rootId: string) =>
+        navigation.navigate('Thread', { messageId: rootId, back, channel: channel.id }),
     }),
-    [navigation, back],
+    [navigation, back, channel.id],
   );
   const newChat = useMemo(
     () => ({
@@ -421,6 +444,35 @@ function ChannelSettingsButton({ label, onPress }: { label: string; onPress: () 
 
 /** The Feedback room, one of Places; its back names where it was opened from (Chat when nothing says). */
 export function FeedbackScreen() {
+  return useIsOwner() ? <OwnerFeedbackScreen /> : <UnavailableRoom />;
+}
+
+/** A saved or linked private room can't be opened by a member. Keep a way back without asking for it. */
+function UnavailableRoom() {
+  const { t } = useMobileT();
+  const { rawLocale } = useI18n();
+  const navigation = useAppNavigation();
+  const box = useChatBox();
+  return (
+    <Screen>
+      <RoomHeader
+        title={chatWords(rawLocale).chat}
+        box={box}
+        back={{
+          label: t('screens2.common.back'),
+          onPress: () =>
+            navigation.canGoBack()
+              ? navigation.goBack()
+              : navigation.navigate('Tabs', { screen: 'ChatRoom' }),
+        }}
+      />
+      <ErrorState text={t('data.messages.notInConversation')} />
+    </Screen>
+  );
+}
+
+function OwnerFeedbackScreen() {
+  const box = useChatBox();
   const { rawLocale } = useI18n();
   const chatWordsHere = chatWords(rawLocale);
   const navigation = useAppNavigation();
@@ -434,6 +486,7 @@ export function FeedbackScreen() {
     <Screen>
       <RoomHeader
         title={chatWordsHere.feedback}
+        box={box}
         back={{ label: from ?? chatWordsHere.chat, onPress: goBack }}
       />
       <RoomBody
@@ -570,41 +623,57 @@ function ChannelNewThreadPage({ conversationId }: { conversationId: string }) {
   const { slug } = useBurrowBase();
   const role = useRole();
   const agent = useTheAgentHere();
-  const channel = useChannels(slug).data?.channels.find((c) => c.id === conversationId) ?? null;
+  const box = useChatBox();
+  const read = useChannels(slug);
+  const channel = read.error ? null : read.data?.channels.find((c) => c.id === conversationId && !c.archived);
   const back = channel ? channelLabel(channel.name, rawLocale) : chatWordsHere.chat;
   const threaded = useMemo(
     () => ({
       onThreadStarted: (rootId: string) =>
-        navigation.dispatch(StackActions.replace('Thread', { messageId: rootId, back })),
+        navigation.dispatch(
+          StackActions.replace('Thread', { messageId: rootId, back, channel: conversationId }),
+        ),
     }),
-    [navigation, back],
+    [navigation, back, conversationId],
   );
   const goBack = () =>
     navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs', { screen: 'ChatRoom' });
   return (
     <Screen>
       <ChatHeader onBack={goBack} backLabel={back} title={chatWordsHere.newThread} subtitle={back} />
-      <ChatView
-        conversationId={conversationId}
-        authors
-        placeholder={channel ? tMobile('channel.placeholder', { name: channel.name }) : chatWordsHere.reply}
-        backLabel={back}
-        threaded={threaded}
-        channel
-        fresh
-        focusKey={1}
-        composerNote={
+      {!channel ? (
+        read.error ? (
+          <ErrorState text={tMobile('rooms.failed')} onRetry={() => void read.refetch()} />
+        ) : read.data ? (
+          <ErrorState text={tMobile('channel.gone')} />
+        ) : (
+          <SkeletonRows count={3} lines={1} label={tMobile('screens.loading-the-threads')} />
+        )
+      ) : (
+        <ChatView
+          conversationId={channel.id}
+          authors
+          placeholder={
+            box
+              ? channelGroupWords(rawLocale).messageIn(channel.name, box.name)
+              : tMobile('channel.placeholder', { name: channel.name })
+          }
+          composerTop={box ? () => <ChatDestination box={box} channel={channel.name} /> : null}
+          destination={box?.name}
+          backLabel={back}
+          threaded={threaded}
           channel
-            ? channelHint(
-                { listens: channel.assistantListens, access: role.access, assistant: agent?.name ?? '' },
-                rawLocale,
-              )
-            : null
-        }
-        renderEmpty={() => (
-          <RoomEmpty avatar={<WhombatAvatar size={44} silhouette />} text={tMobile('channel.empty')} />
-        )}
-      />
+          fresh
+          focusKey={1}
+          composerNote={channelHint(
+            { listens: channel.assistantListens, access: role.access, assistant: agent?.name ?? '' },
+            rawLocale,
+          )}
+          renderEmpty={() => (
+            <RoomEmpty avatar={<WhombatAvatar size={44} silhouette />} text={tMobile('channel.empty')} />
+          )}
+        />
+      )}
     </Screen>
   );
 }
@@ -615,7 +684,13 @@ function ChannelNewThreadPage({ conversationId }: { conversationId: string }) {
  * and the cursor in the box from the start; Back from the thread it becomes goes to the list. Otherwise it is the
  * right page beside Chat while nothing is open there (AP-6301), which Chat's New chat brings back and wakes.
  */
-export function NewChatPage({ room = 'chat', pushed = false }: { room?: ChatRoom; pushed?: boolean }) {
+export function NewChatPage(props: { room?: ChatRoom; pushed?: boolean }) {
+  // The wide layout also mounts this page beside a member's channel list.
+  if (!useIsOwner()) return props.pushed ? <UnavailableRoom /> : null;
+  return <OwnerNewChatPage {...props} />;
+}
+
+function OwnerNewChatPage({ room = 'chat', pushed = false }: { room?: ChatRoom; pushed?: boolean }) {
   const { rawLocale } = useI18n();
   const chatWordsHere = chatWords(rawLocale);
   const chatCopyHere = chatCopy(rawLocale);
@@ -628,9 +703,12 @@ export function NewChatPage({ room = 'chat', pushed = false }: { room?: ChatRoom
   const qc = useQueryClient();
   // All Whombats: the person chooses who answers over the box; words typed for another Whombat's assistant came along.
   const all = useAllWhombats();
-  const device = useManaged()?.applianceId ?? null;
+  const managed = useManaged();
+  const box = useChatBox();
   const allChat = all?.on === true && room === 'chat';
-  const [carried] = useState(() => (allChat && device ? (all?.takeDraft(device) ?? null) : null));
+  const [carried] = useState(() =>
+    allChat && pushed && managed ? (all?.takeDraft(managed.applianceId, managed.cacheScope) ?? null) : null,
+  );
   const resting = useContext(RestingPageContext);
   // The button that hides Chat's list starts the header (it is there whenever this page is beside Chat).
   const toggles = useContext(ListToggleContext) !== null;
@@ -700,7 +778,14 @@ export function NewChatPage({ room = 'chat', pushed = false }: { room?: ChatRoom
           chatRoom={room}
           fresh
           focusKey={focusKey}
-          composerTop={allChat ? (typed) => <WhoAnswers typed={typed} /> : null}
+          destination={box?.name}
+          composerTop={
+            allChat
+              ? (typed) => <WhoAnswers typed={typed} />
+              : box
+                ? () => <ChatDestination box={box} />
+                : null
+          }
           renderEmpty={(fill) => (
             <>
               {carried ? <FillOnce text={carried} fill={fill} /> : null}
@@ -779,11 +864,14 @@ function RoomHeader({
   title,
   back,
   right,
+  box,
 }: {
   title: string;
+  box?: ChatBox | null;
   back: { label: string; onPress: () => void };
   right?: ReactNode;
 }) {
+  const theme = useTheme();
   return (
     <View
       style={{
@@ -798,15 +886,17 @@ function RoomHeader({
     >
       <ListToggleButton />
       <BackButton label={back.label} onPress={back.onPress} compact />
-      <Text
-        size={24}
-        weight={700}
-        numberOfLines={1}
-        accessibilityRole="header"
-        style={{ flex: 1, minWidth: 56 }}
-      >
-        {title}
-      </Text>
+      {box ? <WhombatMark device={box.device} name={box.name} accent={box.accent} size={32} /> : null}
+      <View style={{ flex: 1, minWidth: 56 }}>
+        <Text size={box ? 19 : 24} weight={700} numberOfLines={1} accessibilityRole="header">
+          {title}
+        </Text>
+        {box ? (
+          <Text size={13} color={theme.colors.mut} numberOfLines={1}>
+            {box.name}
+          </Text>
+        ) : null}
+      </View>
       {right}
     </View>
   );

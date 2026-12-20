@@ -44,6 +44,7 @@ import {
   useTheAgent,
   useUpdateLooksAhead,
 } from '@whombat/client/react';
+import { replyOnPlaceholder } from '@whombat/client/unified';
 import { type AheadNamedSource, thingId } from '@whombat/core';
 import { isBackupPasskeyHref, protocolAtLeast, UNIFIED_APP_MINOR } from '@whombat/protocol/session';
 import {
@@ -64,7 +65,7 @@ import {
   Star,
   TriangleAlert,
 } from 'lucide-react';
-import { Fragment, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useAppServices } from '../../app/providers';
 import { useNavigateHref, useSearchUpdate } from '../../app/routing/navigation';
 import { LoadErrorNote } from '../../app/runtime';
@@ -92,6 +93,7 @@ import { useThingCard } from '../things/useKnownThings';
 import { HomeIssues } from '../unified/allHomesIssues';
 import { HomesNow, useHomesNowBoxes } from '../unified/homesNow';
 import { PurposePromptBanner } from '../unified/PurposePicker';
+import type { RowWhombat } from '../unified/rowWhombat';
 import styles from './NeedsYouScreen.module.css';
 
 /** A row drawn by whoever lists it (All Whombats), with whether a link names it. */
@@ -522,7 +524,7 @@ function Row({
   /** The Dusty card of the thing it is about. */
   thing?: ThingCard | null;
   /** The Whombat it is on, at the start of its line (All Whombats). */
-  whombat?: ReactNode;
+  whombat?: RowWhombat | null;
 }) {
   const NEEDS_YOU_WORDS = useNeedsYouWords();
   const { t, tag: uiLocale } = useWebI18n();
@@ -539,7 +541,9 @@ function Row({
   const bad = !fixed && row.group === 'you' && row.tone === 'bad';
   const shown = row.buttons.filter((b) => !b.more);
   const more = needsYouMore(row, uiLocale);
-  const headId = `need-${row.id}`;
+  // Two Whombats can use the same item id.
+  const headId = useId();
+  const title = whombat?.label(row.title) ?? row.title;
   const meta = [row.meta, row.state].filter(Boolean).join(' · ');
   // An approval is the one approval card, its facts and exact later time before its answers (approval-card.md).
   const card =
@@ -561,7 +565,8 @@ function Row({
     <article
       ref={ref}
       className={styles.row}
-      aria-labelledby={headId}
+      aria-labelledby={whombat ? undefined : headId}
+      aria-label={whombat ? title : undefined}
       data-needs-you-item={row.id}
       data-research={row.says ? row.says.state : undefined}
       data-tone={bad ? 'bad' : fixed ? 'ok' : undefined}
@@ -574,7 +579,13 @@ function Row({
       <div className={styles.text}>
         <h3 id={headId} className={styles.title}>
           {row.href ? (
-            <AppLink href={row.href} {...linkProps(row.href)} className={styles.titleLink}>
+            <AppLink
+              href={whombat?.href(row.href) ?? row.href}
+              {...linkProps(row.href)}
+              className={styles.titleLink}
+              aria-label={whombat ? title : undefined}
+              onClick={whombat?.follow(row.href)}
+            >
               {hasPasskey ? (passkey?.view?.title ?? row.title) : row.title}
             </AppLink>
           ) : hasPasskey ? (
@@ -587,13 +598,13 @@ function Row({
         {row.item.ahead?.sources.length ? <AheadSources sources={row.item.ahead.sources} /> : null}
         {meta || whombat ? (
           <p className={styles.meta}>
-            {whombat}
+            {whombat?.tag}
             {whombat && meta ? ' · ' : null}
             {meta}
           </p>
         ) : null}
         {row.item.kind === 'ahead' && row.item.ahead && row.group === 'you' && onReply ? (
-          <AheadReplyForm name={name} disabled={busy} onSubmit={onReply} />
+          <AheadReplyForm name={name} whombat={whombat} disabled={busy} onSubmit={onReply} />
         ) : null}
         {hasPasskey && passkey?.note ? (
           <p className={styles.feedback} role="status">
@@ -621,6 +632,9 @@ function Row({
                   !!passkey &&
                   (passkey.busy || (!passkey.view && !passkey.loadError)))
               }
+              aria-label={whombat?.label(
+                isPasskeyButton(row.item.href, b) && passkey ? passkey.label : b.label,
+              )}
               onClick={() => onPress(b)}
             >
               {b.kind === 'settle' ? <Icon icon={Check} size={15} /> : null}
@@ -629,7 +643,10 @@ function Row({
           ))}
           {more.length ? (
             <MenuButton
-              label={t('needsYou.moreFor', { more: NEEDS_YOU_WORDS.more, title: row.title })}
+              label={t('needsYou.moreFor', {
+                more: NEEDS_YOU_WORDS.more,
+                title: whombat?.label(row.title) ?? row.title,
+              })}
               className={cx(styles.btn, styles.more)}
               disabled={busy}
               items={more.map((b) => ({ label: b.label, onSelect: () => onPress(b) }))}
@@ -666,16 +683,21 @@ function AheadSources({ sources }: { sources: readonly AheadNamedSource[] }) {
 /** Inline reply box on an open Looks ahead Inbox finding: submitting promotes the finding into a Chat thread. */
 function AheadReplyForm({
   name,
+  whombat,
   disabled,
   onSubmit,
 }: {
   name: string;
+  whombat: RowWhombat | null;
   disabled: boolean;
   onSubmit: (text: string) => Promise<boolean>;
 }) {
   const [draft, setDraft] = useState('');
   const trimmed = draft.trim();
-  const placeholder = LOOKS_AHEAD_WORDS.replyPlaceholder(name);
+  const { tag: locale } = useWebI18n();
+  const placeholder = whombat
+    ? replyOnPlaceholder(name, whombat.name, locale)
+    : LOOKS_AHEAD_WORDS.replyPlaceholder(name);
   return (
     <form
       className={styles.replyForm}
@@ -700,7 +722,7 @@ function AheadReplyForm({
         type="submit"
         className={styles.replySend}
         disabled={disabled || !trimmed}
-        aria-label={LOOKS_AHEAD_WORDS.sendReply}
+        aria-label={whombat?.label(LOOKS_AHEAD_WORDS.sendReply) ?? LOOKS_AHEAD_WORDS.sendReply}
       >
         <Icon icon={ArrowUp} size={15} />
       </button>
@@ -726,39 +748,45 @@ function ApprovalRow({
   focused: boolean;
   busy: boolean;
   onPress: (button: NeedsYouButton) => void;
-  whombat?: ReactNode;
+  whombat?: RowWhombat | null;
 }) {
   const NEEDS_YOU_WORDS = useNeedsYouWords();
   const { t, tag: uiLocale } = useWebI18n();
   const more = needsYouMore(row, uiLocale);
   const number = row.item.approvalNumber;
   const mayHaveGoneThrough = useUnknownAnswer(burrow, number);
-  const check = useAskToCheck(burrow, row.title);
+  const check = useAskToCheck(burrow, row.title, whombat?.activate);
   const updateSearch = useSearchUpdate();
   // The assistant's draft report: Edit opens the form with it, as on its card in Chat. Too long to read here, it
   // offers no yes: Open approval shows all of it, where it can be sent, beside the answers (as on the phone). So does a
   // card Whombat answers only where every line shows (a Finance card): its Open becomes Open approval, here.
   const draftId = teamReportDraftOfHref(row.item.href);
   const navigate = useNavigateHref();
+  // An approval number means something only on the Whombat that asked.
+  const showApproval = () => {
+    if (whombat) whombat.open(`/inbox?approval=${number}`);
+    else void updateSearch((prev) => ({ ...prev, approval: number }));
+  };
   const openApproval =
     number && !row.buttons.some((b) => b.action?.kind === 'approve')
       ? {
           id: 'open_approval',
           label: NEEDS_YOU_WORDS.openApproval,
-          onSelect: () => void updateSearch((prev) => ({ ...prev, approval: number })),
+          onSelect: showApproval,
         }
       : null;
   return (
     <article
       ref={ref}
       className={cx(styles.row, styles.approvalRow)}
-      aria-label={row.title}
+      aria-label={whombat?.label(row.title) ?? row.title}
       data-needs-you-item={row.id}
       data-focused={focused || undefined}
     >
       <AskCard
         level={3}
         facts={card}
+        asker={whombat?.tag}
         pending
         busy={busy}
         answers={[
@@ -773,30 +801,28 @@ function ApprovalRow({
           draftId
             ? {
                 label: teamReportWords(uiLocale).edit,
-                href: teamReportDraftPath(draftId),
-                onNavigate: navigate,
+                href: whombat?.href(teamReportDraftPath(draftId)) ?? teamReportDraftPath(draftId),
+                onNavigate: whombat ? () => whombat.open(teamReportDraftPath(draftId)) : navigate,
               }
             : undefined
         }
         details={
           number && !openApproval ? (
             <div>
-              <button
-                type="button"
-                className={styles.btn}
-                onClick={() => void updateSearch((prev) => ({ ...prev, approval: number }))}
-              >
+              <button type="button" className={styles.btn} onClick={showApproval}>
                 {NEEDS_YOU_WORDS.openApproval}
               </button>
             </div>
           ) : null
         }
       />
-      {whombat ? <p className={styles.meta}>{whombat}</p> : null}
       {more.length ? (
         <div className={styles.approvalMore} data-row-actions="">
           <MenuButton
-            label={t('needsYou.moreFor', { more: NEEDS_YOU_WORDS.more, title: row.title })}
+            label={t('needsYou.moreFor', {
+              more: NEEDS_YOU_WORDS.more,
+              title: whombat?.label(row.title) ?? row.title,
+            })}
             className={cx(styles.btn, styles.more)}
             disabled={busy}
             items={more.map((b) => ({ label: b.label, onSelect: () => onPress(b) }))}
@@ -863,12 +889,13 @@ const SETTLE_TOAST_MS = 8000;
  * Where focus goes once a row leaves the list: the first button of the row after it (or before it, at the end), so a
  * keyboard can settle one row after another.
  */
-function focusAfter(id: string): () => void {
-  const at = (key: string) => document.querySelector(`[data-needs-you-item="${CSS.escape(key)}"]`);
-  const row = at(id);
-  const next = (row?.nextElementSibling ?? row?.previousElementSibling)?.getAttribute('data-needs-you-item');
+function focusAfter(id: string, device?: string): () => void {
+  const box = device ? `[data-box="${CSS.escape(device)}"] ` : '';
+  const row = document.querySelector(`${box}[data-needs-you-item="${CSS.escape(id)}"]`);
+  // In the mixed list a wrapper owns the Whombat and two siblings can share an item id.
+  const entry = device ? row?.closest('[data-box]') : row;
+  const target = entry?.nextElementSibling ?? entry?.previousElementSibling;
   return () => {
-    const target = next ? at(next) : null;
     (
       target?.querySelector<HTMLElement>('[data-row-actions] button') ??
       target?.querySelector<HTMLElement>('a')
@@ -883,12 +910,18 @@ function focusAfter(id: string): () => void {
  * the item, `needsYou.discuss`; an older Whombat: the question in the thing's thread); Stop watching this (with Undo);
  * Bring it back.
  */
-function useListActions(burrow: string, timeZone: string, words: { name: string; Name: string }) {
+function useListActions(
+  burrow: string,
+  timeZone: string,
+  words: { name: string; Name: string },
+  whombat?: RowWhombat,
+) {
   const { tag: uiLocale } = useWebI18n();
   const NEEDS_YOU_WORDS = useNeedsYouWords();
   const qc = useQueryClient();
   const toast = useToast();
-  const navigateHref = useNavigateHref();
+  const navigate = useNavigateHref();
+  const navigateHref = whombat?.open ?? navigate;
   const backupPasskey = useBackupPasskeyTap();
   const actions = useNeedsYouActions(burrow, timeZone);
   const start = useStartChat(burrow);
@@ -916,8 +949,12 @@ function useListActions(burrow: string, timeZone: string, words: { name: string;
   const [busy, setBusy] = useState<string | null>(null);
 
   /** The question in the thing's own thread (a new one only when it has none), then that thread. */
-  const ask = async (text: string, subject: NeedsYouListRow['item']['subject'] | null) => {
-    const result = await start.mutateAsync({ text, subject, reuseThread: true });
+  const ask = async (
+    text: string,
+    subject: NeedsYouListRow['item']['subject'] | null,
+    reuseThread = true,
+  ) => {
+    const result = await start.mutateAsync({ text, subject, reuseThread });
     if (result.status === 'ok') navigateHref(startedChatPath(result.data));
     else toast.show(NEEDS_YOU_WORDS.failed);
   };
@@ -967,9 +1004,17 @@ function useListActions(burrow: string, timeZone: string, words: { name: string;
         }
         navigateHref(intent.href);
         return;
-      case 'action':
-        void actions.run(row.id, item.ref, needsYouIntent(item, intent.action, Date.now(), timeZone));
+      case 'action': {
+        const action = needsYouIntent(item, intent.action, Date.now(), timeZone);
+        if (action.type === 'open') navigateHref(action.href);
+        else if (whombat && action.type === 'investigate') {
+          setBusy(row.id);
+          void ask(action.text, action.subject, false)
+            .catch(() => toast.show(NEEDS_YOU_WORDS.failed))
+            .finally(() => setBusy(null));
+        } else void actions.run(row.id, item.ref, action);
         return;
+      }
       case 'snooze':
         void actions.run(row.id, item.ref, { type: 'snooze', ref: intent.ref, until: intent.until });
         return;
@@ -982,7 +1027,7 @@ function useListActions(burrow: string, timeZone: string, words: { name: string;
         // The answer goes where the question was asked (its thread, or a task chat itself); the person stays here, the
         // toast opens that place.
         const { href } = intent;
-        const moveFocus = focusAfter(row.id);
+        const moveFocus = focusAfter(row.id, whombat?.device);
         const sent = answer.mutateAsync({
           ref: item.ref,
           conversationId: intent.conversationId,
@@ -1033,7 +1078,7 @@ function useListActions(burrow: string, timeZone: string, words: { name: string;
           return;
         }
         case 'aheadFeedback': {
-          const moveFocus = focusAfter(row.id);
+          const moveFocus = focusAfter(row.id, whombat?.device);
           const pending = aheadFeedback.mutateAsync({ checkId: intent.checkId, verdict: intent.verdict });
           moveFocus();
           const result = await pending;
@@ -1064,7 +1109,7 @@ function useListActions(burrow: string, timeZone: string, words: { name: string;
         }
         case 'settle': {
           const { ref, line } = intent;
-          const moveFocus = focusAfter(row.id);
+          const moveFocus = focusAfter(row.id, whombat?.device);
           const settled = settling.mutateAsync({ ref, ignored: true, line, id: row.id });
           moveFocus();
           const result = await settled;

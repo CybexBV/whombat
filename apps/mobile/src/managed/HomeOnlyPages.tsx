@@ -8,14 +8,21 @@ import { useMemo } from 'react';
 import { homeAccountOf } from '../homeBoxApp/account';
 import type { HomeOnlyStart } from '../homeBoxApp/homeOnly';
 import { nativeHomeDevice } from '../homeBoxApp/native';
+import type { HomePhoneTap } from '../homeBoxApp/notify';
 
 export function HomeOnlyPages({
   start,
+  notification,
+  resume,
+  onTaken,
   control,
   name,
   onBack,
 }: {
   start: HomeOnlyStart;
+  notification: HomePhoneTap | null;
+  resume: boolean;
+  onTaken(): void;
   /** Control, when the phone is signed in to the person's account; null without one. */
   control: ControlApi | null;
   name: string | null;
@@ -29,6 +36,9 @@ export function HomeOnlyPages({
       // A link to another Home page opens the pages afresh there.
       key={JSON.stringify(start)}
       start={start}
+      notification={notification}
+      resume={resume}
+      onTaken={onTaken}
       device={nativeHomeDevice()}
       account={account}
       name={name ?? ''}

@@ -25,6 +25,15 @@
   font-weight: 500;
 }
 
+.title:has([data-whombat-tag]) {
+  flex: 1;
+  min-width: 0;
+}
+
+.title [data-whombat-tag] {
+  margin-top: 4px;
+}
+
 .close {
   width: 44px;
   height: 44px;
@@ -113,6 +122,18 @@
 @media (max-height: 650px) {
   .sheet {
     height: auto;
+  }
+
+  /* With a second line in the header, let the whole request scroll beneath it. */
+  .sheet:has([data-whombat-tag]) {
+    flex: none;
+  }
+
+  .head:has([data-whombat-tag]) {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--sf);
   }
 }
 

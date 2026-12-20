@@ -1,4 +1,5 @@
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouterState } from '@tanstack/react-router';
 import {
   canSettle,
   composerMentionTargets,
@@ -65,6 +66,7 @@ import {
 } from 'react';
 import { useAppServices } from '../../app/providers';
 import { useHereHref, useNavigateHref, useSearchUpdate } from '../../app/routing/navigation';
+import { threadPosition } from '../../app/routing/readingPosition';
 import { IconButton } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { ErrorNote, SkeletonRows } from '../../components/ListState';
@@ -95,7 +97,7 @@ import { ShareDialog } from '../shares/ShareDialog';
 import { Composer } from './Composer';
 import roomStyles from './ConversationRoom.module.css';
 import { DeliveryState } from './DeliveryState';
-import { draftKey, readDraft, useDraft, writeDraft } from './drafts';
+import { draftKeyFor, readDraft, useDraft, writeDraft } from './drafts';
 import { HandoffLines } from './Handoff';
 import { JobCard, JobDetails } from './JobView';
 import { TypingIndicator } from './MessageList';
@@ -152,6 +154,12 @@ export interface ThreadPaneProps {
   header?: ReactNode;
   /** The reply box's words (default: “Reply in thread”, or “Reply to {assistant}…” in a room). */
   replyPlaceholder?: string;
+  /** In All Whombats the head and the reply box both say where the message goes. */
+  destination?: string | undefined;
+  /** A direct chat in All only accepts a thread from that Whombat's private conversation. */
+  expectedConversationId?: string;
+  /** In a merged list settling can change both the device and the thread. */
+  onSettled?: () => void;
   /** The Whombat a Chat thread is on, first in its head (All Whombats). */
   whombat?: ReactNode;
   /** A room thread's one way out (“← Chat”, “← Inbox”): its head is then the room thread's (`ThreadView` `back`). */
@@ -252,6 +260,7 @@ const ThreadReplyComposer = memo(function ThreadReplyComposer({
   mentionList,
   replies,
   replyPlaceholder,
+  destination,
   replyFocusKey,
   onEditLast,
   externalNotice,
@@ -274,6 +283,7 @@ const ThreadReplyComposer = memo(function ThreadReplyComposer({
   mentionList: readonly Principal[] | null;
   replies: readonly Message[];
   replyPlaceholder: string;
+  destination: string | undefined;
   replyFocusKey: number | undefined;
   onEditLast: () => boolean;
   externalNotice: ReactNode;
@@ -308,7 +318,7 @@ const ThreadReplyComposer = memo(function ThreadReplyComposer({
     };
   }, [pickFilesRef, conversationId, uploads.pick]);
   // The reply's draft is kept per thread, across reloads, under its root (known before the thread loads).
-  const key = draftKey(burrow, 'thread', threadId);
+  const key = draftKeyFor(qc, burrow, 'thread', threadId);
   const [draft, setDraft] = useDraft(key);
   const runtimeTool = useThreadRuntimeTool(burrow, threadId, replies, chatRoom === 'chat' && !optimistic);
 
@@ -343,14 +353,14 @@ const ThreadReplyComposer = memo(function ThreadReplyComposer({
         // The optimistic root failed and was rolled back; preserve the follow-up text in the
         // conversation draft (never orphaned under the dead local thread key).
         if (conversationId && text) {
-          const convKey = draftKey(burrow, conversationId);
+          const convKey = draftKeyFor(qc, burrow, conversationId);
           const existing = readDraft(convKey);
           writeDraft(convKey, existing ? `${existing}\n\n${text}` : text);
         }
         toast?.show(liveT('actionText.sendFailed'));
         return;
       }
-      const realDraftKey = draftKey(burrow, 'thread', realRootId);
+      const realDraftKey = draftKeyFor(qc, burrow, 'thread', realRootId);
       const targets = composerMentionTargets(principals, meId);
       const formatted = composerText(text, targets);
       const body = formatted.startsWith('//') ? formatted.slice(1) : formatted;
@@ -434,6 +444,7 @@ const ThreadReplyComposer = memo(function ThreadReplyComposer({
     <Composer
       variant="reply"
       placeholder={replyPlaceholder}
+      destination={destination}
       value={draft}
       onValueChange={(value) => {
         setDraft(value);
@@ -534,6 +545,9 @@ function ThreadPaneBody({
   renderSubject,
   header,
   replyPlaceholder,
+  destination,
+  expectedConversationId,
+  onSettled,
   whombat = null,
   back = null,
   channel = null,
@@ -542,7 +556,12 @@ function ThreadPaneBody({
 }: ThreadPaneProps & { pages: ThreadPagesResult; optimistic: boolean }) {
   const { t, tag } = useWebI18n();
   const inChannel = !!channel;
-  const { data, error, refetch } = pages;
+  // Check before subscribing, marking read, drawing cards or offering a reply under the wrong room's name.
+  const expected = expectedConversationId ?? channel?.id;
+  const mismatch = !!whombat && !!expected && pages.data && pages.data.conversationId !== expected;
+  const data = mismatch || (whombat && pages.error) ? undefined : pages.data;
+  const { refetch } = pages;
+  const error = mismatch || pages.error;
   const { lookup, principals, me, timeZone, people: channelPeople } = useChannelPeopleHere(burrow, inChannel);
   // “More detail” wakes the assistant: a member who may only talk can't ask it.
   const mayAskMore = memberWakesAssistant(useMyRole(burrow).access);
@@ -742,11 +761,23 @@ function ThreadPaneBody({
   const workLine = threaded ? threadWorkLine(handoffs, now.valueOf(), tag) : null;
   const replies = useMemo(() => messages.slice(1), [messages]);
   // A copied reply link (`?thread=<root>#msg_…`) opens the thread at that reply.
-  const [target] = useState(() =>
-    typeof window !== 'undefined' && window.location.hash.startsWith('#msg_')
-      ? window.location.hash.slice(1)
-      : null,
-  );
+  const hash = useRouterState({ select: (state) => state.location.hash });
+  const target = /^msg_[\w-]{1,64}$/.test(hash) ? hash : null;
+  const saved = threadPosition();
+  const seek = saved ? saved.anchor : target;
+  const { more, loadingEarlier, loadEarlier } = pages;
+  useEffect(() => {
+    if (
+      !seek ||
+      !data ||
+      !more ||
+      loadingEarlier ||
+      seek === data?.root.id ||
+      pages.replies.some((m) => m.id === seek)
+    )
+      return;
+    loadEarlier();
+  }, [seek, more, loadingEarlier, loadEarlier, data, pages.replies]);
 
   // Quick replies on the thread's newest message; in the person's own rooms without a mention.
   const quick = useMemo(
@@ -775,17 +806,22 @@ function ThreadPaneBody({
   const renderCard = useCallback(
     (m: Message, inside?: readonly Message[]) =>
       m.card ? (
-        <MessageCard
-          burrow={burrow}
-          card={m.card}
-          messageId={m.id}
-          conversationId={m.conversationId}
-          nested={inside}
-          variant="thread"
-          attachments={m.attachments}
-        />
+        <>
+          {whombat && m.card.kind === 'approval' ? (
+            <div className={viewStyles.approvalSource}>{whombat}</div>
+          ) : null}
+          <MessageCard
+            burrow={burrow}
+            card={m.card}
+            messageId={m.id}
+            conversationId={m.conversationId}
+            nested={inside}
+            variant="thread"
+            attachments={m.attachments}
+          />
+        </>
       ) : null,
-    [burrow],
+    [burrow, whombat],
   );
 
   // Return null for every message without quick replies or inline job details so memoized rows keep referential equality.
@@ -870,6 +906,7 @@ function ThreadPaneBody({
       mentionList={channelMentions}
       replies={replies}
       replyPlaceholder={resolvedPlaceholder}
+      destination={destination}
       replyFocusKey={replyFocusKey}
       onEditLast={onEditLast}
       externalNotice={quickSender.notice}
@@ -926,7 +963,7 @@ function ThreadPaneBody({
             }
             header={header}
             headExtra={
-              chatRoom ? (
+              chatRoom || whombat ? (
                 <>
                   {whombat}
                   {data?.root.subject && renderSubject ? renderSubject(data.root.subject) : null}
@@ -973,6 +1010,11 @@ function ThreadPaneBody({
                     className={viewStyles.settleButton}
                     onClick={() => {
                       // Beside the list the next thread opens, as archiving mail does; otherwise back to the room.
+                      if (onSettled) {
+                        settle(threadId);
+                        onSettled();
+                        return;
+                      }
                       const next =
                         split && chatRoom && !inChannel ? inboxNextAfter(chatRoom, threadId) : null;
                       settle(threadId);
@@ -1064,7 +1106,7 @@ function ThreadPaneBody({
             }
             handoffCount={(homeThread ? 1 : 0) + extraHandoffs.length + (jobAtEnd ? 1 : 0)}
             earlier={
-              pages.more ? (
+              data && pages.more ? (
                 <button
                   type="button"
                   className={roomStyles.older}
@@ -1077,7 +1119,7 @@ function ThreadPaneBody({
               ) : null
             }
             target={target}
-            composer={composerNode}
+            composer={whombat && !data ? false : composerNode}
             onPickFiles={conversationId ? forwardPickFiles : null}
             viewerId={me?.id}
             // A channel's messages all show who wrote them, the viewer's own too.

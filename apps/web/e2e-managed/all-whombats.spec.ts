@@ -4,6 +4,8 @@
  * beside one Whombat's name a red count says what waits in the others.
  */
 import { expect, type Page, test } from '@playwright/test';
+import { pushFromCode } from '@whombat/client/managed/boot';
+import { notificationClick } from './notification';
 import { agreeToTerms, type Console, claimFresh, consoles, fake, fresh, signIn, skipToApp } from './support';
 
 const switcher = (page: Page) => page.locator('[data-whombat-switcher]');
@@ -76,4 +78,149 @@ test('All Whombats: one Chat and one Inbox of every Whombat, and the name switch
   await page.locator('[data-whombat="all"]').click();
   await expect(page.locator('[data-all-whombats-sidebar]')).toBeVisible({ timeout: 20_000 });
   await expect(page).toHaveURL(/\/all$/);
+});
+
+async function openGroupedChannels(page: Page) {
+  await fresh(page);
+  await fake(page, 'reset');
+  await page.reload();
+  await signIn(page);
+  const hq = await claimFresh(page);
+  await claimSpare(page);
+  const spare = (await fake<Record<string, { device: string }>>(page, 'cards')).spare?.device as string;
+  await page.evaluate(() => localStorage.setItem('whombat:fixture-channels', 'owner'));
+  await page.goto('/all');
+
+  const sidebar = page.locator('[data-all-whombats-sidebar]');
+  const group = (device: string) => sidebar.locator(`[data-channel-group="${device}"]`);
+  await expect(sidebar.locator('[data-channel="cnv_ch-general"]')).toHaveCount(2, { timeout: 30_000 });
+  return { hq, spare, sidebar, group };
+}
+
+test('an offline sender keeps its distinguishing label through retry and Back', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { hq, spare, group } = await openGroupedChannels(page);
+  const sender = group(hq.device);
+  await expect(sender).toHaveAttribute('aria-label', /^[A-Z2-7]{5} · Burrow HQ$/);
+  const label = await sender.getAttribute('aria-label');
+  if (!label) throw new Error('Missing sender name');
+  const current = group(spare);
+  await expect(current).toHaveAttribute('aria-label', /^[A-Z2-7]{5} · Burrow HQ$/);
+  await expect(current).not.toHaveAttribute('aria-label', label);
+  await current.locator('[data-channel="cnv_ch-general"]').click();
+  await expect(page.locator(`[data-screen="channel"][data-box="${spare}"] textarea`)).toBeVisible();
+  await current.locator('[aria-expanded]').click();
+  const selected = current.locator('[data-channel][aria-current="page"]');
+  await expect(selected).toHaveCount(1);
+
+  const endpoint = 'https://push.example.com/test';
+  await page.evaluate(
+    (address) => localStorage.setItem('whombat:push', JSON.stringify({ address })),
+    endpoint,
+  );
+  const ref = await fake<string>(page, 'pushRef', hq.device, { type: 'pr', number: 482 });
+  await fake(page, 'applianceOffline', hq.device, true);
+  await notificationClick(page, `/?push=message&ref=${ref}&from=${pushFromCode(endpoint, hq.device)}`);
+  const gate = page.getByRole('alert');
+  await expect(gate.getByRole('heading')).toHaveText(label, { timeout: 20_000 });
+  const retry = gate.getByRole('button', { name: 'Try now' });
+  await expect(retry).toBeVisible({ timeout: 20_000 });
+  await fake(page, 'applianceOffline', hq.device, false);
+  await retry.click();
+  await expect(page.getByRole('textbox', { name: 'Comment on PR #482' })).toBeVisible({ timeout: 20_000 });
+  await page.goBack();
+  await expect(selected).toHaveCount(1, { timeout: 30_000 });
+});
+
+test('two favourite #general channels keep their Whombat, draft and place through an alert', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const { hq, spare, sidebar, group } = await openGroupedChannels(page);
+  const heading = (device: string) => group(device).locator('[aria-expanded]');
+  const favourite = (device: string) => group(device).locator('[data-favourite="cnv_ch-general"]');
+  const pinned = sidebar.locator('[data-favourites]');
+  await favourite(hq.device).click();
+  await expect(favourite(spare)).toHaveAttribute('aria-pressed', 'false');
+  await favourite(spare).click();
+  await heading(spare).click();
+  await expect(heading(spare)).toHaveAccessibleName(/4 unread/);
+  await page.reload();
+  await expect(pinned.locator('a')).toHaveCount(2, { timeout: 30_000 });
+  await expect(heading(spare)).toHaveAttribute('aria-expanded', 'false');
+  await expect(favourite(hq.device)).toHaveAttribute('aria-pressed', 'true');
+  await expect(group(spare).locator('[data-channel]')).toHaveCount(0);
+  for (const device of [hq.device, spare]) {
+    const name = await group(device).getAttribute('aria-label');
+    if (!name) throw new Error('Missing channel group label');
+    expect(name).toMatch(/^[A-Z2-7]{5} · Burrow HQ$/);
+    const shortcut = pinned.locator(`a[data-box="${device}"]`);
+    await expect(shortcut.locator('[data-whombat-tag]')).toContainText(name);
+    await expect(shortcut.locator('[data-whombat-icon="letter"]')).toHaveText('B');
+    await expect(heading(device).locator('[data-whombat-icon="letter"]')).toHaveText('B');
+  }
+
+  // Renaming one Whombat keeps its folded group and shortcut attached to that same channel.
+  await page.goto('/whombats');
+  const row = page.locator(`li[data-whombat="${spare}"]`);
+  await row.getByRole('button', { name: /^More for / }).click();
+  await page.getByRole('button', { name: 'Rename' }).click();
+  const nameField = page.getByRole('textbox', { name: /^Name for / });
+  await expect(nameField).toHaveValue('Burrow HQ');
+  await nameField.fill('Operations');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(nameField).toHaveCount(0);
+  await page.goto('/all');
+  await expect(heading(spare)).toContainText('Operations', { timeout: 30_000 });
+  await expect(heading(spare)).toHaveAttribute('aria-expanded', 'false');
+  await expect(heading(hq.device)).toContainText('Burrow HQ');
+  await expect(pinned.locator(`a[data-box="${spare}"]`)).toContainText('Operations');
+
+  const pane = page.locator('[data-pane="thread"]');
+  const reply = pane.locator('textarea');
+  async function openThread(device: string) {
+    const link = pinned.locator(`a[data-box="${device}"]`);
+    const name = await group(device).getAttribute('aria-label');
+    if (!name) throw new Error('Missing channel group label');
+    await expect(link.locator('[data-whombat-tag]')).toContainText(name);
+    await link.click();
+    const room = page.locator(`[data-screen="channel"][data-box="${device}"]`);
+    await room.locator('[data-root-id="msg_ch-search"] [data-inbox-row]').click();
+    await expect(pane).toHaveAttribute('data-box', device);
+    await expect(reply).toHaveAttribute('aria-label', /general/);
+    expect(await reply.getAttribute('aria-label')).toContain(name);
+    await expect(sidebar).toBeVisible();
+    expect(new URL(page.url()).searchParams.get('source')).toBe(device);
+  }
+  await openThread(hq.device);
+  await reply.fill('Office draft');
+  await openThread(spare);
+  await expect(reply).toHaveValue('');
+  await reply.fill('Spare room draft');
+  await page.setViewportSize({ width: 1440, height: 540 });
+  const list = pane.locator('[data-thread-scroll]');
+  await list.evaluate((element) => {
+    element.scrollTop = 42;
+  });
+  await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(42);
+  const endpoint = 'https://push.example.com/test';
+  await page.evaluate(
+    (address) => localStorage.setItem('whombat:push', JSON.stringify({ address })),
+    endpoint,
+  );
+  const ref = await fake<string>(page, 'pushRef', hq.device, { type: 'pr', number: 482 });
+  await notificationClick(page, `/?push=message&ref=${ref}&from=${pushFromCode(endpoint, hq.device)}`);
+  await expect(page.getByRole('textbox', { name: 'Comment on PR #482' })).toBeVisible();
+  await page.goBack();
+  await expect(pane).toHaveAttribute('data-box', spare);
+  await expect(reply).toHaveValue('Spare room draft');
+  await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(42);
+  await openThread(hq.device);
+  await expect(reply).toHaveValue('Office draft');
+  await reply.press('Enter');
+  await expect(list.getByText('Office draft')).toBeVisible();
+  await expect(reply).toHaveValue('');
+  await expect(sidebar).toBeVisible();
+  await pinned.locator('[data-favourite]').first().click();
+  await expect(pinned.locator('a')).toHaveCount(1);
 });

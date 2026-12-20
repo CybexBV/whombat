@@ -23,6 +23,7 @@ import {
   fake,
   fresh,
   homeBox,
+  offlineAtLoad,
   signIn,
   skipToApp,
 } from './support';
@@ -358,21 +359,7 @@ test('the only chosen Whombat is offline before the browser opens and never need
   const { key, hq } = await ownerClaimsAHome(page);
   await choose(page, hq);
 
-  // The fake keeps outages in memory. Apply this one as soon as the next page creates its world,
-  // before the app can open a session and learn Mara’s role from the Whombat.
-  await page.addInitScript((device) => {
-    Object.defineProperty(window, '__WHOMBAT_FAKE__', {
-      configurable: true,
-      set(faults: { applianceOffline: (id: string, offline: boolean) => void }) {
-        Object.defineProperty(window, '__WHOMBAT_FAKE__', {
-          configurable: true,
-          writable: true,
-          value: faults,
-        });
-        faults.applianceOffline(device, true);
-      },
-    });
-  }, hq);
+  await offlineAtLoad(page, hq);
   await page.goto(`/homebox/${key}/assistant`);
   await expect(now(page)).toHaveAttribute('data-home-assistant-now', 'unreachable', { timeout: 30_000 });
   await expect(whombat(page, hq)).toHaveAttribute('data-availability', 'unreachable');

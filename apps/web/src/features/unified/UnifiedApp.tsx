@@ -51,6 +51,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { saveReadingPosition } from '../../app/routing/readingPosition';
 import { type AppServices, createAppServices } from '../../app/services';
 import { currentLocale } from '../../i18n/provider';
 import { ApplianceApp, type PooledApplianceSetup } from '../../managed/ApplianceApp';
@@ -73,37 +74,33 @@ import {
   parseHostedOpenIntent,
   reconcileBoxUrl,
 } from '../../managed/hostedOpenIntent';
+import { forgetWhombatIdentity } from '../../managed/identityStorage';
 import type { EndpointKey } from '../../managed/keys';
 import { registryAgents } from '../../managed/knownAgents';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
 import { startPendingSendPersistence } from '../../managed/pendingSendStorage';
+import { bindPlaceScope } from '../../managed/placeStorage';
 import {
   BOX_LINK_PUSH_HANDLE,
   localPushStore,
-  type PushBoxName,
-  readPushTap,
   readSavedPushSync,
   registerBoxLinkWebPush,
-  resolvePushFromDevice,
-  syncPushWhombatNames,
+  watchPushRegistration,
 } from '../../managed/webPush';
+import { pushHomeNames, syncPreviewMarks } from '../../push/previewMarks';
+import { usePendingTap } from '../../push/tap';
+import { UnknownSender } from '../../push/UnknownSender';
 import { homeBoxKeyOfPath, homeBoxUrl } from '../homeBoxApp/homeOnlyPath';
-import { readHomePushes } from '../homeBoxApp/homePushPeek';
 import type { HomeBoxHub } from '../homeBoxApp/hub';
-import {
-  createLazyHomeBoxHub,
-  haWhombatConnecting,
-  homeBoxDisplayName,
-  type LazyHomeBoxHub,
-} from '../homeBoxApp/lazyHub';
+import { createLazyHomeBoxHub, haWhombatConnecting, type LazyHomeBoxHub } from '../homeBoxApp/lazyHub';
 import { clearSvgCache } from '../messaging/attachmentSource';
-import { clearDrafts } from '../messaging/drafts';
 import { resetUploads } from '../messaging/useUploads';
 import { AllWhombats } from './AllWhombats';
 import { type AllBox, isAllPath } from './allContext';
 import { buildBundlePushConfig, trimDemotedBundles } from './bundleMemory';
 import styles from './unified.module.css';
 import type { UnifiedSwitch } from './unifiedSwitch';
+import { distinguishWhombats, useWhombatNames, WhombatNames } from './whombatIdentity';
 
 const LazyHomeOnlyApp = lazy(() =>
   import('../homeBoxApp/HomeOnlyApp').then((m) => ({ default: m.HomeOnlyApp })),
@@ -211,23 +208,12 @@ function initialSelectionFromUrl(
   fallback?: RailSelection,
 ): RailSelection {
   if (typeof window !== 'undefined') {
-    // 1. Desktop Web Push click (`/?push=<kind>&ref=<ref>&from=<from>`): match synchronously so no wrong box mounts.
-    const tap = readPushTap(window.location.search);
-    if (tap?.from) {
-      const savedPush = readSavedPushSync();
-      const matched = resolvePushFromDevice(
-        savedPush?.address,
-        tap.from,
-        appliances.map((a) => a.device),
-      );
-      if (matched) return { kind: 'box', device: matched };
-    }
-    // 2. Explicit `?box=<device|peerId>` selection on any path (including deep links to threads, runs, settings).
+    // Explicit `?box=<device|peerId>` selection on any path (including deep links to threads, runs, settings).
     const boxMatch = findEnrolledByBoxParam(appliances, window.location.search);
     if (boxMatch) {
       return { kind: 'box', device: boxMatch.device };
     }
-    // 3. Box-page handoff (`/?open=<host>#peer=<peerId>`): pin-checked via findEnrolledForIntent.
+    // Box-page handoff (`/?open=<host>#peer=<peerId>`): pin-checked via findEnrolledForIntent.
     const openIntent = parseHostedOpenIntent(
       window.location.pathname,
       window.location.search,
@@ -237,15 +223,15 @@ function initialSelectionFromUrl(
       const hit = findEnrolledForIntent(appliances, openIntent);
       if (hit) return { kind: 'box', device: hit.device };
     }
-    // 4. All Whombats' pages, and a Home box's own pages.
+    // All Whombats' pages, and a Home box's own pages.
     if (isAllPath(window.location.pathname)) return { kind: 'all' };
     if (homeBoxKeyOfPath(window.location.pathname)) return { kind: 'home' };
-    // 5. History state written by rail switches (preserves selected box across reloads and Back).
+    // History state written by rail switches (preserves selected box across reloads and Back).
     const state = window.history.state as { whombatSelection?: unknown } | null;
     if (isValidSelection(state?.whombatSelection, appliances)) {
       return state.whombatSelection;
     }
-    // 6. Deep route inside a Whombat (e.g. `/chats/...`, `/settings` after inner navigation cleared `?box=`).
+    // Deep route inside a Whombat (e.g. `/chats/...`, `/settings` after inner navigation cleared `?box=`).
     if (window.location.pathname !== '/' && lastUsed && appliances.some((a) => a.device === lastUsed)) {
       return { kind: 'box', device: lastUsed };
     }
@@ -257,24 +243,15 @@ function initialSelectionFromUrl(
   return { kind: 'all' };
 }
 
-/** The homes whose pushes this browser takes, by the id control knows each by, with their names. */
-function pushHomeNames(hub: HomeBoxHub | null): PushBoxName[] {
-  if (!hub) return [];
-  const saved = readHomePushes();
-  return hub.entries().flatMap((e) => {
-    const push = saved[e.box];
-    return push?.device
-      ? [{ device: push.device, name: homeBoxDisplayName(e), home: true, endpoint: push.endpoint }]
-      : [];
-  });
-}
-
 function pushSelectionUrl(next: RailSelection, targetPath?: string): void {
   if (typeof window === 'undefined') return;
   const state = { whombatSelection: next };
   if (targetPath) {
     // A page of a Whombat that All Whombats' router has put in the address already: that entry becomes the Whombat's.
-    if (window.location.pathname + window.location.search === targetPath)
+    if (
+      window.history.state?.whombatSelection?.kind === 'all' &&
+      window.location.pathname + window.location.search + window.location.hash === targetPath
+    )
       window.history.replaceState(state, '', targetPath);
     else window.history.pushState(state, '', targetPath);
     window.dispatchEvent(new PopStateEvent('popstate', { state }));
@@ -323,9 +300,17 @@ export function UnifiedApp({
   // biome-ignore lint/correctness/useExhaustiveDependencies: `appliancesKey` captures every field the pool tracks.
   const stableAppliances = useMemo(() => appliances, [appliancesKey]);
 
+  const tap = usePendingTap(stableAppliances);
+  const unknownSender = tap === null;
   const [selection, setSelection] = useState<RailSelection>(() =>
-    initialSelectionFromUrl(stableAppliances, registry.lastUsed(), initialSelection),
+    tap
+      ? { kind: 'box', device: tap.device }
+      : initialSelectionFromUrl(stableAppliances, registry.lastUsed(), initialSelection),
   );
+  // A tap can arrive with this tab already open, or become identifiable when Link reconciles the local pin.
+  if (tap && (selection.kind !== 'box' || selection.device !== tap.device)) {
+    setSelection({ kind: 'box', device: tap.device });
+  }
 
   const registryRef = useRef(registry);
   registryRef.current = registry;
@@ -423,7 +408,8 @@ export function UnifiedApp({
         // Deduplicate only the paired notice+state emitted together by `secure.ts` on one event.
         let skipNextOpenClear = false;
         let skipNextNoticeClear = false;
-        const wipeBox = () => {
+        const wipeBox = (reason: 'revoked' | 'not_enrolled' | 'identity_mismatch') => {
+          if (reason !== 'identity_mismatch') forgetWhombatIdentity(appliance.peerId);
           cachedScopeByDevice.current.delete(appliance.device);
           session.clearEtags?.();
           if (!bundlesBySession.current.has(session)) void clearBoxBrowserCache(storageScope);
@@ -461,13 +447,13 @@ export function UnifiedApp({
               st.reason === 'not_enrolled' ||
               st.reason === 'identity_mismatch'
             ) {
-              wipeBox();
+              wipeBox(st.reason);
             }
           }
         });
         session.onNotice((n) => {
           if (n.kind === 'revoked') {
-            wipeBox();
+            wipeBox('revoked');
             return;
           }
           if (n.kind !== 'authz_changed') return;
@@ -614,6 +600,8 @@ export function UnifiedApp({
   // Reconcile selection when appliances change: follow peerId seamlessly if a device key migrated to
   // Control's ID, or fall back cleanly when the active Whombat was forgotten/removed.
   useEffect(() => {
+    // A directory refresh can briefly remove the sender. Keep its tap until we can identify it again.
+    if (unknownSender) return;
     if (selection.kind !== 'box') {
       selectedPeerIdRef.current = null;
       return;
@@ -652,7 +640,7 @@ export function UnifiedApp({
           : '/all';
       window.history.replaceState({ whombatSelection: next }, '', url);
     }
-  }, [stableAppliances, selection]);
+  }, [stableAppliances, selection, unknownSender]);
 
   // Tag every inner history navigation (such as TanStack Router redirects/pushes inside ApplianceApp) with the
   // active Whombat so browser Back/Forward and multi-tab reloads always restore the right Whombat.
@@ -678,6 +666,7 @@ export function UnifiedApp({
   // Focus tracking: focused box warms bulk; demoted boxes drop bulk and keep `viewing.set(null)`.
   useEffect(() => {
     pool?.focus(selection.kind === 'box' ? selection.device : null);
+    if (unknownSender) return;
     if (selection.kind === 'box') {
       registryRef.current.setLastUsed(selection.device);
     }
@@ -692,7 +681,7 @@ export function UnifiedApp({
         window.history.replaceState({ ...cur, whombatSelection: selection }, '', window.location.href);
       }
     }
-  }, [pool, selection]);
+  }, [pool, selection, unknownSender]);
 
   // Follow browser Back / Forward for rail selection.
   useEffect(() => {
@@ -751,49 +740,31 @@ export function UnifiedApp({
     () => EMPTY_SNAPSHOTS,
   );
 
-  // Distinguish matching names in Home and Chat, including boxes reached by PeerId without an address.
-  const displaySnapshots = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const s of snapshots) {
-      const key = s.name.trim().toLowerCase();
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    return snapshots.map((s) => {
-      const dup = (counts.get(s.name.trim().toLowerCase()) ?? 0) > 1;
-      if (!dup) return s;
-      const peer = s.appliance?.peerId;
-      const label = s.host || (peer ? fingerprintOf(peer) : s.device);
-      return { ...s, name: `${s.name} (${label})` };
-    });
-  }, [snapshots]);
+  const names = useWhombatNames(
+    snapshots.map(({ device, name, appliance }) => ({ device, name, peerId: appliance?.peerId })),
+  );
+  const displaySnapshots = useMemo(() => distinguishWhombats(snapshots, names), [snapshots, names]);
 
   // Share local `{ [fromCode]: name }` with the service worker and sequentially propagate Control's active push
   // handle to every connected background Whombat (avoiding localStorage races and retrying refused boxes forever).
   // Keyed on what the service worker is told and which Whombats are open, so unread counts and other ticks neither
   // add listeners again nor message the service worker.
   const pushKey = useMemo(
-    () =>
-      JSON.stringify(
-        displaySnapshots.map((b) => [b.device, b.name, b.assistantLook ?? null, b.status === 'open']),
-      ),
-    [displaySnapshots],
+    () => JSON.stringify(snapshots.map((b) => [b.device, b.appliance?.peerId, b.name, b.accent, b.status])),
+    [snapshots],
   );
-  const pushSnapshotsRef = useRef(displaySnapshots);
-  pushSnapshotsRef.current = displaySnapshots;
+  const pushSnapshotsRef = useRef(snapshots);
+  pushSnapshotsRef.current = snapshots;
   // The person's homes, so their pushes are named too (the hub is made further down, once).
   const homeBoxesRef = useRef<HomeBoxHub | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `pushKey` stands for the snapshots' parts read here.
   useEffect(() => {
-    if (pushSnapshotsRef.current.length === 0) return;
     const syncPush = () => {
-      const saved = readSavedPushSync();
-      if (!saved?.address) return;
       const boxes = pushSnapshotsRef.current;
-      syncPushWhombatNames(saved.address, [
-        ...boxes.map((b) => ({ device: b.device, name: b.name, look: b.assistantLook ?? null })),
-        ...pushHomeNames(homeBoxesRef.current),
-      ]);
-      if (!pool || !saved.handle) return;
+      if (pool)
+        syncPreviewMarks(boxes, registryRef.current, pushHomeNames(homeBoxesRef.current?.entries() ?? []));
+      const saved = readSavedPushSync();
+      if (!pool || !saved?.address || !saved.handle) return;
       const boxLink = !env.control && saved.handle === BOX_LINK_PUSH_HANDLE;
       if (!env.control && !boxLink) return;
       const store = localPushStore();
@@ -830,22 +801,12 @@ export function UnifiedApp({
         });
       }
     };
-    const onStorage = (ev: StorageEvent) => {
-      if (ev.key === 'whombat:push') syncPush();
-    };
     syncPush();
-    window.addEventListener('whombat:push-changed', syncPush);
-    window.addEventListener('storage', onStorage);
-    const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined;
-    sw?.addEventListener?.('controllerchange', syncPush);
-    return () => {
-      window.removeEventListener('whombat:push-changed', syncPush);
-      window.removeEventListener('storage', onStorage);
-      sw?.removeEventListener?.('controllerchange', syncPush);
-    };
+    return watchPushRegistration(syncPush);
   }, [pushKey, env.control, pool]);
 
   const selectAndPush = useCallback((next: RailSelection, targetPath?: string) => {
+    saveReadingPosition();
     if (next.kind === 'box') {
       registryRef.current.setLastUsed(next.device);
       const hit = appliancesRef.current.find((a) => a.device === next.device);
@@ -1030,22 +991,13 @@ export function UnifiedApp({
   // A home joined or forgotten changes which boxes the browser's notifications name (the hub also says when only a
   // Whombat's count changed: those are told above, once their names change).
   useEffect(() => {
-    let told = JSON.stringify(pushHomeNames(homeBoxes));
+    let told = JSON.stringify(pushHomeNames(homeBoxes.entries()));
     return homeBoxes.subscribe(() => {
-      const homes = pushHomeNames(homeBoxes);
+      const homes = pushHomeNames(homeBoxes.entries());
       const key = JSON.stringify(homes);
       if (key === told) return;
       told = key;
-      const saved = readSavedPushSync();
-      if (!saved?.address) return;
-      syncPushWhombatNames(saved.address, [
-        ...pushSnapshotsRef.current.map((b) => ({
-          device: b.device,
-          name: b.name,
-          look: b.assistantLook ?? null,
-        })),
-        ...homes,
-      ]);
+      syncPreviewMarks(pushSnapshotsRef.current, registryRef.current, homes);
     });
   }, [homeBoxes]);
 
@@ -1200,6 +1152,7 @@ export function UnifiedApp({
       let disposed = false;
       let wiped = false;
       const offGuard = guard.watch(session, orgId);
+      bindPlaceScope(services.queryClient, storageScope, activeScope);
       if (initial.status === 'open') {
         const liveScope = scopeFromInfo(orgId, initial.info);
         guard.enter(liveScope);
@@ -1230,7 +1183,6 @@ export function UnifiedApp({
           services.resources.dispose();
           services.commands.clear();
           resetUploads();
-          clearDrafts();
           clearSvgCache();
           return;
         }
@@ -1243,7 +1195,6 @@ export function UnifiedApp({
           services.commands.clear();
           if (selectionRef.current.kind === 'box' && selectionRef.current.device === device) {
             resetUploads();
-            clearDrafts();
             clearSvgCache();
           }
         }
@@ -1411,7 +1362,9 @@ export function UnifiedApp({
     return control ? () => control.pushVapidKey() : undefined;
   }, [env]);
 
-  return (
+  if (unknownSender) return <UnknownSender onBack={onSwitchToList} />;
+
+  const shell = (
     <div className={styles.shell}>
       <div className={styles.main}>
         {selection.kind === 'home' ? (
@@ -1424,7 +1377,8 @@ export function UnifiedApp({
         ) : selection.kind === 'box' && selectedAppliance ? (
           pool && !waitingForPooledHandle ? (
             <ApplianceApp
-              key={`${selectedAppliance.device}|${keyPair.peerId}`}
+              key={`${selectedAppliance.device}|${selectedAppliance.peerId}|${keyPair.peerId}`}
+              {...(tap && { pendingTap: tap })}
               {...(focusedBundle && { pooled: focusedBundle })}
               env={env}
               orgId={selectedAppliance.orgId}
@@ -1476,4 +1430,5 @@ export function UnifiedApp({
       </div>
     </div>
   );
+  return <WhombatNames.Provider value={names}>{shell}</WhombatNames.Provider>;
 }

@@ -25,6 +25,7 @@ import {
   useSettleChannelThread,
   useTheAgent,
 } from '@whombat/client/react';
+import { channelGroupWords } from '@whombat/client/unified';
 import { type Channel, type ChannelPerson, type ChatThread, shortNameOf } from '@whombat/core';
 import { Check, ChevronRight, Hash, Lock, Plus, Settings, SquarePen, Users } from 'lucide-react';
 import {
@@ -61,6 +62,8 @@ import { useFileDrop } from '../messaging/useFileDrop';
 import { useNow } from '../messaging/useRoom';
 import { useThreadsWithUnsettled } from '../messaging/useSendRecovery';
 import { useStableCallback } from '../messaging/useStableCallback';
+import { ALL_CHAT_PATH, allChatHref, type WhombatSource } from '../unified/allContext';
+import { WhombatMark, WhombatTag } from '../unified/WhombatMark';
 import { ChannelSettingsDialog, NewChannelDialog } from './ChannelDialogs';
 import { ChannelNotifyButton } from './ChannelNotifyButton';
 import styles from './ChannelRoomScreen.module.css';
@@ -68,7 +71,8 @@ import { useChannelComposer } from './useChannelComposer';
 import { useChannelPeopleHere } from './useChannelPeopleHere';
 
 /** A channel's address, and a thread of it. */
-export function channelHref(id: string, rootId?: string): string {
+export function channelHref(id: string, rootId?: string, device?: string): string {
+  if (device) return allChatHref(device, id, rootId);
   return rootId ? `/channels/${id}?thread=${encodeURIComponent(rootId)}` : `/channels/${id}`;
 }
 
@@ -102,7 +106,15 @@ export function ownerOf(people: readonly ChannelPerson[]): ChannelPerson | undef
  * narrower screen has that box under the threads. Without a channel (`channelId` null) it says there is none yet, and
  * offers the owner New channel.
  */
-export function ChannelRoomScreen({ burrow, channelId }: { burrow: string; channelId: string | null }) {
+export function ChannelRoomScreen({
+  burrow,
+  channelId,
+  source,
+}: {
+  burrow: string;
+  channelId: string | null;
+  source?: WhombatSource;
+}) {
   const { t, tag } = useWebI18n();
   const role = useMyRole(burrow);
   const owner = role.known && role.role === 'owner';
@@ -125,7 +137,7 @@ export function ChannelRoomScreen({ burrow, channelId }: { burrow: string; chann
       first={channels.length === 0}
       onCreated={(c) => {
         setNewOpen(false);
-        navigateHref(channelHref(c.id));
+        navigateHref(channelHref(c.id, undefined, source?.device));
       }}
     />
   ) : null;
@@ -173,6 +185,7 @@ export function ChannelRoomScreen({ burrow, channelId }: { burrow: string; chann
         key={channel.id}
         burrow={burrow}
         channel={channel}
+        source={source}
         people={people}
         owner={owner}
         manage={manage}
@@ -185,10 +198,11 @@ export function ChannelRoomScreen({ burrow, channelId }: { burrow: string; chann
         <ChannelSettingsDialog
           burrow={burrow}
           channel={settingsOpen ? channel : null}
+          whombat={source && <WhombatTag device={source.device} name={source.name} accent={source.accent} />}
           onClose={() => setSettingsOpen(false)}
           onArchived={() => {
             setSettingsOpen(false);
-            navigateHref('/channels', { replace: true });
+            navigateHref(source ? ALL_CHAT_PATH : '/channels', { replace: true });
           }}
         />
       ) : null}
@@ -202,6 +216,7 @@ const ChannelAskComposer = memo(function ChannelAskComposer({
   burrow,
   conversationId,
   placeholder,
+  destination,
   hint,
   onStarted,
   pickFilesRef,
@@ -210,6 +225,7 @@ const ChannelAskComposer = memo(function ChannelAskComposer({
   burrow: string;
   conversationId: string;
   placeholder: string;
+  destination: string | undefined;
   hint: string;
   onStarted: (rootId: string) => void;
   pickFilesRef: MutableRefObject<((files: File[]) => void) | null>;
@@ -219,6 +235,7 @@ const ChannelAskComposer = memo(function ChannelAskComposer({
     burrow,
     conversationId,
     placeholder,
+    destination,
     onStarted,
   });
   useLayoutEffect(() => {
@@ -245,6 +262,7 @@ const ChannelAskComposer = memo(function ChannelAskComposer({
 function ChannelRoom({
   burrow,
   channel,
+  source,
   people,
   owner,
   manage,
@@ -255,6 +273,7 @@ function ChannelRoom({
 }: {
   burrow: string;
   channel: Channel;
+  source: WhombatSource | undefined;
   people: readonly ChannelPerson[];
   owner: boolean;
   /** The owner or an admin: the channel's settings and its people. */
@@ -304,7 +323,7 @@ function ChannelRoom({
       timeZone,
       openRootId: openId,
       locale,
-    }).map((r) => ({ ...r, href: channelHref(conversationId, r.rootId) }));
+    }).map((r) => ({ ...r, href: channelHref(conversationId, r.rootId, source?.device) }));
     // What waits in a channel waits for the owner, who alone answers its cards: a member's rows say so. Whether a
     // thread may settle stays as it really is.
     return owner ? all : memberInboxRows(all, ownerName, locale);
@@ -322,6 +341,7 @@ function ChannelRoom({
     openId,
     locale,
     conversationId,
+    source?.device,
   ]);
   const authorOf = useMemo(() => new Map(listed.map((th) => [th.rootId, th.authorId])), [listed]);
   const [filter, setFilter] = useState<InboxFilter>('all');
@@ -400,6 +420,7 @@ function ChannelRoom({
       burrow={burrow}
       conversationId={conversationId}
       placeholder={placeholder}
+      destination={source && channelGroupWords(locale).channelOn(channel.name, source.name)}
       hint={hint}
       onStarted={onStarted}
       pickFilesRef={pickFilesRef}
@@ -415,6 +436,7 @@ function ChannelRoom({
     <section
       className={chatStyles.room}
       data-screen="channel"
+      data-box={source?.device}
       data-split={split || undefined}
       aria-label={name}
       {...drop.handlers}
@@ -429,6 +451,7 @@ function ChannelRoom({
           {knowsAccess ? (
             <AccessHead
               channel={channel}
+              source={source}
               audience={audience}
               lookup={lookup}
               manage={manage}
@@ -438,16 +461,7 @@ function ChannelRoom({
             />
           ) : (
             <header className={styles.head} data-channel-head="">
-              <div className={styles.headMain}>
-                <h1 className={styles.title}>
-                  <span className={styles.hash} aria-hidden="true">
-                    #
-                  </span>
-                  <span className={styles.srOnly}># </span>
-                  {channel.name}
-                </h1>
-                {channel.topic ? <span className={styles.topic}>{channel.topic}</span> : null}
-              </div>
+              <ChannelTitle channel={channel} source={source} />
               {/* biome-ignore lint/a11y/useSemanticElements: a labelled group of faces, not a form's fieldset */}
               <div className={styles.faces} role="group" aria-label={t('mc.channels.people')}>
                 {faces.map((p) => (
@@ -526,6 +540,7 @@ function ChannelRoom({
                     key={row.rootId}
                     burrow={burrow}
                     row={row}
+                    {...(source && { box: source.device, boxName: source.name })}
                     selected={row.rootId === openId}
                     canSettle={known && row.settleable}
                     onOpen={rowOpen}
@@ -602,6 +617,7 @@ function ChannelRoom({
  */
 function AccessHead({
   channel,
+  source,
   audience,
   lookup,
   manage,
@@ -610,6 +626,7 @@ function AccessHead({
   onSettings,
 }: {
   channel: Channel;
+  source: WhombatSource | undefined;
   audience: readonly ChannelPerson[];
   lookup: ReturnType<typeof useChannelPeopleHere>['lookup'];
   manage: boolean;
@@ -631,16 +648,7 @@ function AccessHead({
   return (
     <>
       <header className={styles.head} data-channel-head="">
-        <div className={styles.headMain}>
-          <h1 className={styles.title}>
-            <span className={styles.hash} aria-hidden="true">
-              #
-            </span>
-            <span className={styles.srOnly}># </span>
-            {channel.name}
-          </h1>
-          {channel.topic ? <span className={styles.topic}>{channel.topic}</span> : null}
-        </div>
+        <ChannelTitle channel={channel} source={source} />
         {bell || manage ? (
           <div className={styles.headActions}>
             {bell}
@@ -674,5 +682,30 @@ function AccessHead({
         </div>
       </div>
     </>
+  );
+}
+
+function ChannelTitle({ channel, source }: { channel: Channel; source: WhombatSource | undefined }) {
+  return (
+    <div className={styles.headMain}>
+      <div className={styles.channelTitle}>
+        {source && <WhombatMark device={source.device} name={source.name} accent={source.accent} />}
+        <div className={styles.headMain}>
+          <h1 className={styles.title} title={channel.name}>
+            <span className={styles.hash} aria-hidden="true">
+              #
+            </span>
+            <span className={styles.srOnly}># </span>
+            {channel.name}
+          </h1>
+          {source && (
+            <span className={styles.source} title={source.name}>
+              {source.name}
+            </span>
+          )}
+        </div>
+      </div>
+      {channel.topic ? <span className={styles.topic}>{channel.topic}</span> : null}
+    </div>
   );
 }

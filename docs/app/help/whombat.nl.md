@@ -24,6 +24,25 @@ is echt.
 - **Met je passkey.** Dezelfde passkey opent al je Whombats.
 - **Uitgenodigd door een eigenaar.** Open de uitnodigingslink op je telefoon.
 
+## Meerdere Whombats gebruiken
+
+Open het menu bij de naam en kies Alle Whombats. Kies voor elke Whombat een pictogram en kleur
+voor dit apparaat via Je Whombats beheren → ⋯ → Pictogram en kleur.
+De kanalen staan onder de naam. Klap een groep in om te zien hoeveel berichten je in de verborgen
+kanalen nog niet hebt gelezen. In de browser blijft het kanaal dat je leest zichtbaar.
+Je kunt kanalen van verschillende Whombats toevoegen aan Favorieten op dit apparaat. Je blijft in
+Alle Whombats terwijl je leest en antwoordt. Hebben twee kanalen dezelfde naam? Kijk dan bij je
+antwoord naar de naam van de Whombat. Hebben de Whombats ook dezelfde naam? Dan herken je ze
+aan de korte code voor de naam.
+
+Als je teruggaat naar een Whombat, kun je verder waar je was, ook als je nog een antwoord aan het
+schrijven was. Verandert je toegang? Dan wist de browser je concepten, favorieten en opgeslagen
+plekken voor die Whombat.
+
+Tik op een melding om de Whombat te openen die de melding stuurde. Is die offline? Probeer het dan
+opnieuw of kies in de browser Terug naar je Whombats om een andere te openen.
+Je kunt ook in één Whombat of huis zoeken. Je bedient je huis in Whombat Home.
+
 ## Je huizen staan nu in Whombat Home
 
 Huizen openen niet meer in de Whombat-app. Installeer [Whombat Home](home.nl.md) en kom binnen als jezelf: log in met
