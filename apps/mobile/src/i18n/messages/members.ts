@@ -13,6 +13,8 @@ export const MEMBERS_EN = {
   'rooms.noChannelsAdmin': 'There are no channels here yet. Make the first one with New channel.',
   'rooms.failed': 'The channels didn’t load.',
   'rooms.pickChannel': 'Choose a channel to see its conversations.',
+  'rooms.pickChat': 'Choose a chat from the list to read it here.',
+  'rooms.pickThread': 'Choose a thread or tap “{action}” in the list.',
   'rooms.markAllRead': 'Mark all as read',
 
   'channel.people': { one: '{count} person', other: '{count} people' },
@@ -117,6 +119,8 @@ export const MEMBERS_NL: Record<keyof typeof MEMBERS_EN, MessageValue> = {
   'rooms.noChannelsAdmin': 'Er zijn hier nog geen kanalen. Maak het eerste met Nieuw kanaal.',
   'rooms.failed': 'De kanalen zijn niet geladen.',
   'rooms.pickChannel': 'Kies een kanaal om de gesprekken te zien.',
+  'rooms.pickChat': 'Kies een chat uit de lijst om die hier te lezen.',
+  'rooms.pickThread': 'Kies een gesprek of tik in de lijst op “{action}”.',
   'rooms.markAllRead': 'Markeer alles als gelezen',
 
   'channel.people': { one: '{count} persoon', other: '{count} mensen' },
