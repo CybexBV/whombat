@@ -150,13 +150,14 @@ function useNarrow(ref: RefObject<HTMLElement | null>, max: number): boolean {
 
 /**
  * Home's start (`/homebox/<key>`): the person's start dashboard, or `fallback` (Home as it was) when they have none,
- * the Home box doesn't speak 2.14 or the list can't be read.
+ * the Home box doesn't speak 2.14 or the list was never read.
  */
 export function HomeDashboardStart({ o, fallback }: { o: HomeViewOptions; fallback: ReactNode }) {
   const here = useDashboardsHere();
   const list = useHomeDashboards(here?.app ?? null, here !== null && here.state.phase !== 'connecting');
   const search = useSearch({ strict: false }) as { page?: string };
-  const start = here && !list.isError ? list.data?.start : null;
+  // A list that failed after it was read (a refresh whose session didn't open) keeps the start it had.
+  const start = here ? list.data?.start : null;
   if (here && start)
     return (
       <HomeDashboardPage

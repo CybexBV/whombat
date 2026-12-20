@@ -124,7 +124,10 @@ export interface HouseholdRead {
   active: boolean;
   /** The page shows a saved read (the session dropped or the read went old): no actions, the time it was read. */
   cached: boolean;
-  /** The session is still being set up (an app start, a page refresh): a saved read isn't a lost connection yet. */
+  /**
+   * The session is still being set up (an app start, a page refresh), or has just opened and reads the saved copy again:
+   * a saved read isn't a lost connection yet.
+   */
   connecting: boolean;
   /** “As of 12 Dec, 22:01”: when Home read what the page shows. */
   asOf: string | null;
@@ -225,7 +228,7 @@ export function useHouseholdRead(
     input,
     active: open && current,
     cached,
-    connecting: box?.state.phase === 'connecting',
+    connecting: box?.state.phase === 'connecting' || (open && !liveHouse && house.isFetching),
     asOf: snapAt !== null ? householdAsOf(snapAt, o) : null,
     pause: householdPause(house.data ?? null),
     retry,

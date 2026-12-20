@@ -95,8 +95,15 @@ const shown = (selector: string) =>
 
 /** Everything the page shows on the way, checked on each change. */
 function watchPage() {
-  const seen = { dashboard: false, lostDashboard: false, alerts: [] as string[], places: [] as string[] };
+  const seen = {
+    dashboard: false,
+    lostDashboard: false,
+    alerts: [] as string[],
+    places: [] as string[],
+    offline: false,
+  };
   const check = () => {
+    seen.offline ||= document.querySelector('[data-household-notice="offline"]') !== null;
     const dashboard = shown('[data-dash]').length > 0;
     if (seen.dashboard && !dashboard) seen.lostDashboard = true;
     seen.dashboard ||= dashboard;
@@ -171,6 +178,8 @@ describe('a page refresh while the Home box connects', () => {
     open();
     await waitFor(() => expect(document.querySelector('[data-household-stamp="live"]')).not.toBeNull());
     page.stop();
+    // Nor while the open session reads it again.
+    expect(page.seen.offline).toBe(false);
     expect(page.seen.alerts).toEqual([]);
     expect(failed).toEqual([]);
     view.unmount();
