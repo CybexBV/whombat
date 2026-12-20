@@ -125,22 +125,20 @@ export function ChatRoomScreen() {
       }),
     [role.role, role.admin, rooms.chat?.unread, channels, rawLocale],
   );
-  // The room open over the list; null shows the list (or, without a channel, the owner's chat).
-  const [chosen, setChosen] = useState<string | null>(null);
-  // A link to a room (a push, a notification, a search hit) opens it; the room chosen by hand after it stays.
+  // Keep the room in the tab's state. Restoring it still requires a match in the viewer's own rooms.
   const route = useRoute<RouteProp<TabParamList, 'ChatRoom'>>();
-  const asked = route.params?.room;
-  useEffect(() => {
-    if (!asked) return;
-    setChosen(asked);
-    navigation.setParams({ room: undefined } as never);
-  }, [asked, navigation]);
-  const place = chatPlace(entries, chosen);
+  const setChosen = useCallback(
+    (room: string | null) => {
+      navigation.setParams({ room: room ?? undefined } as never);
+    },
+    [navigation],
+  );
+  const place = chatPlace(entries, route.params?.room ?? null);
   const open = place.kind === 'room' ? place.room : null;
   const listed = listsRooms(entries);
   // Over the list a room has a way back to it: the header's back, Android's back and the Chat tab pressed again.
   const inRoom = listed && open !== null;
-  const toList = useCallback(() => setChosen(null), []);
+  const toList = useCallback(() => setChosen(null), [setChosen]);
   useFocusEffect(
     useCallback(() => {
       if (!inRoom) return undefined;

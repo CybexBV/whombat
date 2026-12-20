@@ -89,16 +89,7 @@ import {
   thingId,
 } from '@whombat/core';
 import { type ReactElement, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Alert,
-  FlatList,
-  Keyboard,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
-  Platform,
-  View,
-  type ViewToken,
-} from 'react-native';
+import { Alert, FlatList, Platform, View, type ViewToken } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NativeMenuView } from '../../modules/whombat-menu';
 import type { ReplyPlace } from '../avatars/ReplyFace';
@@ -112,8 +103,6 @@ import {
   endAfterScroll,
   followAction,
   isAtEnd,
-  REVEAL_WAIT_MS,
-  revealBy,
 } from '../data/chatScroll';
 import { filesToSend, sendWithFollowUp } from '../data/composerSends';
 import { useFileAccess } from '../data/fileAccess';
@@ -153,6 +142,7 @@ import { useManaged } from '../managed/context';
 import { useForeground } from '../managed/useHostStatus';
 import { useAppNavigation, useOpenLink, useOpenUrl } from '../navigation/hooks';
 import { isBesideThread, useBeside } from '../navigation/panes';
+import { useScrollPlace } from '../navigation/scrollPlace';
 import { type AddChoice, attachChoices } from '../ui/attachments';
 import { Composer } from '../ui/chat';
 import { copyToClipboard } from '../ui/clipboard';
@@ -167,7 +157,7 @@ import { useListPlaced } from '../ui/listPlaced';
 import { EmojiSheet, MessageMenuSheet, useRecentEmoji } from '../ui/messageMenu';
 import { OutboxRows } from '../ui/outbox';
 import { ErrorState, QuietText, SkeletonRows } from '../ui/primitives';
-import { type RevealInList, RevealInListContext } from '../ui/revealInList';
+import { RevealInListContext } from '../ui/revealInList';
 import { focusRowSoon, rowAfter } from '../ui/rowFocus';
 import { useAfterSheet } from '../ui/sheet';
 import { closeSwipeRows } from '../ui/swipeRow';
@@ -190,6 +180,7 @@ import {
 import { usePromptsInChat } from './PromptPicker';
 import { QuestionCard, useOpenQuestion } from './questionCard';
 import { canScrollToEnd, scrollToRow } from './scrollToRow';
+import { useRevealInList } from './useRevealInList';
 
 /** The settled cards open in a row, as the row takes them (its own id and those of the cards inside its run, AP-901). */
 function openIn(open: ReadonlySet<string>, item: ChatItem): string {
@@ -962,7 +953,11 @@ export function ChatView({
   const lastRef = useRef(last);
   lastRef.current = last;
   const seen = useRef('');
-  const atEnd = useRef(true);
+  const scroll = useScrollPlace(
+    threadRootId ? `thread/${threadRootId}` : conversationId ? `chat/${conversationId}` : null,
+    anchor !== null,
+  );
+  const atEnd = useRef(!scroll.pending());
   const [newBelow, setNewBelow] = useState(false);
   // An anchor owns the scroll while it is looked for and shown (MX-03).
   const anchoring = useRef(anchor !== null);
@@ -984,6 +979,8 @@ export function ChatView({
     [],
   );
   const jumpToEnd = () => {
+    scroll.drag();
+    scroll.record(null);
     seen.current = lastRef.current;
     atEnd.current = true;
     anchoring.current = false;
@@ -1004,40 +1001,7 @@ export function ChatView({
   const flinging = useRef(false);
   const handsOffAt = useRef(0);
   const readerScrolls = () => dragging.current || flinging.current || Date.now() < handsOffAt.current;
-  // A field in a row: once the keyboard is up and the list has shrunk above it (the list's own following has
-  // run by then), the list scrolls just enough that the field's form shows above the composer.
-  const listBox = useRef<View>(null);
-  // Where the list is: its scroll events are throttled with no last one, so where a scroll ends counts too.
-  const scrollY = useRef(0);
-  const keepScrollY = ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
-    scrollY.current = e.contentOffset.y;
-  };
-  const reveal = useCallback<RevealInList>((node) => {
-    const show = () =>
-      requestAnimationFrame(() => {
-        const box = listBox.current;
-        if (!box || !node) return;
-        box.measureInWindow((_x, top, _width, height) =>
-          node.measureInWindow((_nx, nodeTop, _nodeWidth, nodeHeight) => {
-            const by = revealBy(
-              { top: nodeTop, bottom: nodeTop + nodeHeight },
-              { top, bottom: top + height },
-            );
-            if (by > 0) list.current?.scrollToOffset({ offset: scrollY.current + by, animated: true });
-          }),
-        );
-      });
-    if (Keyboard.isVisible()) {
-      show();
-      return;
-    }
-    const shown = Keyboard.addListener('keyboardDidShow', () => {
-      shown.remove();
-      show();
-    });
-    // A hardware keyboard raises nothing: stop waiting for it.
-    setTimeout(() => shown.remove(), REVEAL_WAIT_MS);
-  }, []);
+  const { listBox, scrollY, keepScrollY, reveal } = useRevealInList(list, scroll);
   // What would have taken the list to the end while the reader scrolled: asked again once they let go.
   const followLater = useRef(false);
   const afterReaderTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1048,6 +1012,7 @@ export function ChatView({
     [],
   );
   const follow = (shrank = false) => {
+    if (scroll.pending()) return;
     const action = followAction({
       atEnd: atEnd.current,
       seen: seen.current,
@@ -1079,7 +1044,17 @@ export function ChatView({
     const shrank = height < contentHeight.current;
     contentHeight.current = height;
     if (shrank) shrankAt.current = Date.now();
-    follow(shrank);
+    if (
+      !anchoring.current &&
+      items.length &&
+      scroll.sized(height, (offset) => {
+        atEnd.current = false;
+        seen.current = lastRef.current;
+        list.current?.scrollToOffset({ offset, animated: false });
+      })
+    )
+      setNewBelow(false);
+    else follow(shrank);
     placing.sized();
   };
 
@@ -1453,6 +1428,7 @@ export function ChatView({
               if (end === 'at') atEnd.current = true;
               else if (end === 'left') atEnd.current = false;
               else if (end === 'back') follow();
+              if (readerScrolls()) scroll.record(atEnd.current ? null : Math.max(0, e.contentOffset.y));
               // Reaching the end by hand: what was new there is seen.
               if (atEnd.current && !anchoring.current) {
                 seen.current = lastRef.current;
@@ -1473,6 +1449,7 @@ export function ChatView({
               );
             }}
             onScrollBeginDrag={() => {
+              scroll.drag();
               dragging.current = true;
               // A scroll closes a swiped thread's panels.
               closeSwipeRows();

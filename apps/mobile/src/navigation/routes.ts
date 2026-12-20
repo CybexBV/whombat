@@ -1,3 +1,4 @@
+import type { HomePhoneTap } from '../homeBoxApp/notify';
 /** Navigation params and where a `LinkRef` opens on mobile. Pure. */
 
 import {
@@ -312,7 +313,8 @@ export type RootStackParamList = DashParams & {
    * A Whombat Home box as a box of its own (docs/decisions/home.md), by its key: today's Home pages in the person's own
    * sealed session (`tab` and `back` as Home's), its settings, and People.
    */
-  HomeBox: { box: string; tab?: string; back?: string; page?: string };
+  HomeBox: { box: string; tab?: string; back?: string; page?: string; resume?: boolean };
+  HomeNotification: HomePhoneTap;
   HomeBoxSettings: { box: string; back?: string; section?: import('./homeBoxPlaces').HomeSettingsSection };
   HomeAlert: { box: string; ref: string }; // an incident alert, opened by its push's ref
   HomeBoxPeople: { box: string; back?: string };

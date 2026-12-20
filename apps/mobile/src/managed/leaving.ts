@@ -1,6 +1,6 @@
 /**
  * What the phone drops of a Whombat as it leaves it. Switching to another Whombat drops only the one being left: its
- * saved copies, its live activities and any share waiting to be sent. The other Whombats' saved copies and their
+ * cached reads, its live activities and any share waiting to be sent. The other Whombats' saved copies and their
  * notifications stay, so the switcher can still count what waits on them. Signing out, a removed phone or another
  * account drops everything: every notification and live activity, every saved copy and its key, the shares and the
  * push refs the app learned.
@@ -14,6 +14,11 @@ import { QUERY_CACHE_NAME } from '../data/queryPersist';
 import type { SecureBox } from '../data/secureBox';
 import { SYNC_LOG_NAME } from '../data/syncLog';
 import { NAV_STATE_NAME } from '../navigation/persist';
+
+/** The storage scope of a Whombat's data on the device: the account isn't known before the session opens. */
+export function storageScopeOf(orgId: string, device: string): string {
+  return `managed:${orgId}/${device}`;
+}
 
 /** Everything a Whombat keeps in its own storage scope on the device. */
 export const BOX_SCOPE_NAMES = [
@@ -58,7 +63,7 @@ export async function wipePhone(parts: PhoneParts): Promise<void> {
 /** The one Whombat being left: its own scope's saved copies and the live activities of its burrows. */
 export async function leaveBox(
   parts: PhoneParts,
-  box: { scope: string; burrows: ReadonlySet<string> },
+  box: { scope: string; burrows: ReadonlySet<string>; keepPlace?: boolean },
 ): Promise<void> {
   // A share picked for the Whombat being left isn't carried to the next one.
   parts.wipeShares();
@@ -74,7 +79,9 @@ export async function leaveBox(
     .catch(() => {});
   await Promise.all([
     ending,
-    ...BOX_SCOPE_NAMES.map((name) => parts.box.remove(box.scope, name).catch(() => {})),
+    ...BOX_SCOPE_NAMES.filter(
+      (name) => !box.keepPlace || (name !== NAV_STATE_NAME && name !== DRAFTS_NAME),
+    ).map((name) => parts.box.remove(box.scope, name).catch(() => {})),
   ]);
 }
 
@@ -84,12 +91,16 @@ export async function leaveBox(
  */
 export function phoneCache(
   parts: PhoneParts,
-  box: { scope: string; burrows: () => ReadonlySet<string> },
+  box: { scope: string; burrows: () => ReadonlySet<string>; keepPlace?: () => boolean },
 ): ScopedCache {
   return {
     clear(reason) {
       if (!leavesOthers(reason)) return wipePhone(parts);
-      return leaveBox(parts, { scope: box.scope, burrows: box.burrows() });
+      return leaveBox(parts, {
+        scope: box.scope,
+        burrows: box.burrows(),
+        keepPlace: box.keepPlace?.() ?? false,
+      });
     },
   };
 }

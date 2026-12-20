@@ -121,6 +121,9 @@ data class ManagedPush(
     fun from(data: Map<String, String>): ManagedPush? {
       val kind = data["kind"] ?: return null
       val ref = data["ref"] ?: return null
+      // A broken sender must never become an unmarked notification from an older box.
+      val sender = data["sentBy"]
+      if (sender != null && !sender.matches(Regex("[A-Za-z0-9_-]{22}"))) return null
       val hidden = hidesPreview(data["preview"])
       return ManagedPush(
         kind = kind,
@@ -129,7 +132,7 @@ data class ManagedPush(
         body = if (hidden) null else data["body"]?.ifBlank { null },
         tag = data["tag"]?.ifEmpty { null } ?: ref,
         clear = data["clear"] == "1" || data["clear"] == "true",
-        from = data["sentBy"]?.ifBlank { null },
+        from = sender,
       )
     }
   }

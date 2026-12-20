@@ -74,6 +74,7 @@ import { useI18n, useMobileT } from '../i18n';
 import { useManaged } from '../managed/context';
 import { useAppNavigation } from '../navigation/hooks';
 import { isBesideThread, useBeside } from '../navigation/panes';
+import { useScrollPlace } from '../navigation/scrollPlace';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { copyToClipboard } from '../ui/clipboard';
@@ -153,6 +154,8 @@ export function ChatInbox({
   const [filter, setFilter] = useState<InboxFilter>('all');
   const counts = inboxCounts(rows);
   const shown = inboxFiltered(rows, filter);
+  const list = useRef<FlatList<InboxRow>>(null);
+  const scroll = useScrollPlace(`inbox/${conversationId}/${filter}`);
 
   // Copy link where the thread has a web address (not in the demo world); Share for Chat on a box.
   const webUrl = useWebUrl();
@@ -257,6 +260,12 @@ export function ChatInbox({
       />
       <View style={{ flex: 1 }}>
         <FlatList
+          ref={list}
+          onContentSizeChange={(_, height) => {
+            if (shown.length)
+              scroll.sized(height, (offset) => list.current?.scrollToOffset({ offset, animated: false }));
+          }}
+          onScroll={({ nativeEvent }) => scroll.record(Math.max(0, nativeEvent.contentOffset.y))}
           data={shown as InboxRow[]}
           keyExtractor={(r) => r.rootId}
           renderItem={renderItem}
@@ -268,7 +277,10 @@ export function ChatInbox({
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           showsVerticalScrollIndicator={false}
-          onScrollBeginDrag={closeSwipeRows}
+          onScrollBeginDrag={() => {
+            scroll.drag();
+            closeSwipeRows();
+          }}
           onEndReachedThreshold={0.5}
           onEndReached={() => {
             if (threads.hasMore && !threads.loadingMore) threads.loadMore();

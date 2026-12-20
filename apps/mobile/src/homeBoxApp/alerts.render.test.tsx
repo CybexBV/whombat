@@ -27,11 +27,11 @@ import { memoryStore, STORAGE_KEYS } from '../lib/kv';
 import { renderOnPhone } from '../test/render';
 import { ThemeProvider, useTheme } from '../theme/theme';
 import { HomeAlertPage } from './AlertPage';
+import { useHomePhoneTaps } from './HomeNotification';
 import { type HomeBoxHere, HomeBoxHereContext } from './here';
 import { HomeNotifyPart } from './NotifyPart';
-import { holdHomePhoneTap, homePushRoute, takeHomePhoneTap } from './notify';
+import { type HomePhonePush, type HomePhoneTap, homePushRoute } from './notify';
 import { HomePresenceInputsPart } from './PresenceInputsPart';
-import { useHomePhoneTaps } from './scope';
 
 // A screen reader that is on, and where it was asked to put its focus.
 const reader = vi.hoisted(() => ({ on: false, focused: [] as unknown[] }));
@@ -48,7 +48,11 @@ vi.mock('react-native', async (original) => {
   };
 });
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
+const page = vi.hoisted(() => ({ focused: true, enabled: true }));
+vi.mock('@react-navigation/native', () => ({
+  useIsFocused: () => page.focused,
+  StackActions: { replace: (...route: unknown[]) => route },
+}));
 vi.mock('../ui/BrandMark', () => ({ BrandMark: () => null }));
 vi.mock('../ui/WhombatLogo', () => ({ WhombatLogo: () => null }));
 vi.mock('../ui/screenBottom', () => ({ useBottomRoom: () => 0 }));
@@ -62,6 +66,8 @@ const routed = vi.hoisted(() => [] as unknown[][]);
 vi.mock('../navigation/appNavigation', () => ({
   useAppNavigation: () => ({
     navigate: (...to: unknown[]) => void routed.push(to),
+    isFocused: () => page.focused,
+    dispatch: (to: unknown[]) => void routed.push(to),
     goBack: vi.fn(),
     push: vi.fn(),
     canGoBack: () => true,
@@ -695,7 +701,8 @@ describe('a tapped notification on the phone', () => {
   const shown = new Set<ReactTestRenderer>();
   beforeEach(() => {
     routed.length = 0;
-    takeHomePhoneTap('box-a');
+    page.focused = true;
+    page.enabled = true;
   });
   afterEach(async () => {
     for (const renderer of shown) await act(async () => renderer.unmount());
@@ -730,8 +737,11 @@ describe('a tapped notification on the phone', () => {
       held,
       release,
       /** The open session's state, new on each draw. */
-      open: () => ({ api: { major: 2, minor: 30 } as Version }),
+      open: () => session && { api: { major: 2, minor: 30 } as Version, you: { person: 'person-a' } },
       /** The sealed session ends and another opens, as after a drop or another person signing in. */
+      offline: () => {
+        session = null;
+      },
       reconnect: () => {
         session = { box };
       },
@@ -739,8 +749,18 @@ describe('a tapped notification on the phone', () => {
   }
 
   type Opening = ReturnType<typeof heldOpening>;
+  const tap: HomePhoneTap = { box: 'box-a', joined: 'today', sender: 'registered', kind: 'run', ref: REF };
+  const phone = {
+    push: {
+      native: { permission: async () => 'granted' },
+      store: { get: async () => ({ device: 'registered', off: !page.enabled }) },
+    } as unknown as HomePhonePush,
+    own: {
+      list: () => [{ box: 'box-a', joined: 'today' }],
+    } as unknown as import('./device').HomeDevice['own'],
+  };
   function Taps({ of }: { of: Opening }) {
-    useHomePhoneTaps(of.held, of.app, of.open());
+    useHomePhoneTaps(of.held, of.app, of.open(), tap, phone);
     return null;
   }
 
@@ -782,9 +802,49 @@ describe('a tapped notification on the phone', () => {
       .filter((q) => q.state.data !== undefined)
       .map((q) => q.state.data);
 
+  it('keeps the original alert until its home opens after a retry', async () => {
+    const box = heldOpening();
+    box.offline();
+    const drawn = await taps(box);
+    expect(box.sent).toEqual([]);
+    expect(routed).toEqual([]);
+    box.reconnect();
+    await drawn.redraw(box);
+    await asked(box);
+    await act(async () => box.release());
+    expect(routed).toEqual([['HomeAlert', { box: 'box-a', ref: REF }]]);
+  });
+
+  it('waits until its page is visible again and never opens its answer over a newer tap', async () => {
+    const box = heldOpening();
+    const drawn = await taps(box);
+    await asked(box);
+    page.focused = false;
+    await drawn.redraw(box);
+    await act(async () => box.release());
+    expect(routed).toEqual([]);
+    page.focused = true;
+    await drawn.redraw(box);
+    expect(routed).toEqual([['HomeAlert', { box: 'box-a', ref: REF }]]);
+    expect(box.of('notify.alert.open')).toHaveLength(1);
+  });
+
+  it('discards a hidden answer if messages were turned off before returning to it', async () => {
+    const box = heldOpening();
+    const drawn = await taps(box);
+    await asked(box);
+    page.focused = false;
+    await drawn.redraw(box);
+    await act(async () => box.release());
+    page.enabled = false;
+    page.focused = true;
+    await drawn.redraw(box);
+    expect(routed).toEqual([]);
+    expect(seeded(box)).toEqual([]);
+  });
+
   it('opens once, though React runs it twice and the screen draws again while it opens', async () => {
     const box = heldOpening();
-    holdHomePhoneTap({ box: 'box-a', kind: 'run', ref: REF });
     const drawn = await taps(box, { strict: true });
     await asked(box);
     await drawn.redraw(box);
@@ -800,7 +860,6 @@ describe('a tapped notification on the phone', () => {
 
   it('opens nothing when its session ended before the answer came, even before the screen draws again', async () => {
     const box = heldOpening();
-    holdHomePhoneTap({ box: 'box-a', kind: 'run', ref: REF });
     const drawn = await taps(box);
     await asked(box);
     box.reconnect();
@@ -815,7 +874,6 @@ describe('a tapped notification on the phone', () => {
 
   it('opens nothing after its pages closed, or moved to another Home box', async () => {
     const left = heldOpening();
-    holdHomePhoneTap({ box: 'box-a', kind: 'run', ref: REF });
     const first = await taps(left);
     await asked(left);
     await first.close();
@@ -826,7 +884,6 @@ describe('a tapped notification on the phone', () => {
 
     const moved = heldOpening();
     const other = heldOpening('box-b');
-    holdHomePhoneTap({ box: 'box-a', kind: 'run', ref: REF });
     const second = await taps(moved);
     await asked(moved);
     await second.redraw(other);
@@ -837,11 +894,12 @@ describe('a tapped notification on the phone', () => {
     expect(other.sent).toEqual([]);
   });
 
-  it('is handed with its ref only to the Home box it came from, and opens the alert’s page', () => {
-    holdHomePhoneTap({ box: 'box-a', kind: 'run', ref: REF });
-    expect(takeHomePhoneTap('box-b')).toBeNull();
-    expect(takeHomePhoneTap('box-a')).toEqual({ kind: 'run', ref: REF });
-    expect(takeHomePhoneTap('box-a')).toBeNull();
+  it('is handed with its ref only to the Home box it came from, and opens the alert’s page', async () => {
+    const other = heldOpening('box-b');
+    await taps(other);
+    await settle();
+    expect(other.sent).toEqual([]);
+    expect(routed).toEqual([]);
     expect(homePushRoute('box-a', { to: 'alert', ref: REF })).toEqual({
       name: 'HomeAlert',
       params: { box: 'box-a', ref: REF },

@@ -4,7 +4,7 @@
  * tabs on the left and what they opened on the right, and the tabs go down the side where the system keeps its own
  * bar (`SplitStack`, docs/app/decisions/iphone-duo.md). Along the bottom of an iPhone the bar is iOS's own (`GlassTabs`,
  * native-feel.md). The bar is Chat, Inbox, Automations and Settings on every Whombat (one-layout-android.md), and the
- * app opens on Chat at every cold start.
+ * app opens on Chat when there is no saved place.
  *
  * Only Chat, where the app opens, is imported up front (AP-2644); every other screen's module is required the first
  * time it shows (`getComponent`, AP-932), so the navigator's first render doesn't load ~40 screens. `typeof import(…)`
@@ -22,9 +22,7 @@ import {
 } from '@react-navigation/native';
 import { leftOut } from '@whombat/client';
 import { useHostsLive } from '@whombat/client/hosts/react';
-import { type PushOpen, pushKindOf, pushTarget, resolvePushRef } from '@whombat/client/managed';
 import { useMarkNotificationsRead, useWhombat } from '@whombat/client/react';
-import type { LinkRef } from '@whombat/core';
 import {
   type ComponentProps,
   type ReactElement,
@@ -33,6 +31,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
 } from 'react';
 import { Linking, Platform, View } from 'react-native';
 import { ChatTab } from '../all/AllChat';
@@ -40,22 +39,17 @@ import { AllDataProvider } from '../all/data';
 import { AllHops, useAllOn } from '../all/host';
 import { tabIn } from '../all/model';
 import { useBurrowBase } from '../data/BurrowProvider';
-import { leaveChecked } from '../data/leaveUnsent';
 import { tabFor } from '../data/memberApp';
 import { useIsOwner, useRole } from '../data/role';
 import { isShareUrl } from '../data/shareInbox';
-import { INBOX_TAB, knownTab, type Tab as TabName, tabWords } from '../data/shell';
+import { knownTab, type Tab as TabName } from '../data/shell';
 import { noteRoute } from '../errors/nativeErrorNotes';
-import { useI18n } from '../i18n';
 import { UI_ORIGINS } from '../managed/config';
 import { useBurrowSwitch, useManaged } from '../managed/context';
-import { managedCopy } from '../managed/copy';
-import { expoNativePush } from '../managed/usePush';
-import { knownPushRefs } from '../push/knownRefs';
 import { PushAskSheet } from '../push/PushAskSheet';
-import { goneRefKey, NotificationShadeBridge, targetsForAppliance } from '../push/ShadeBridge';
-import { initialNotificationUrl, onNotificationTap } from '../push/taps';
-import { codeFor, ElsewhereBridge, pushAddress } from '../push/useElsewhere';
+import { NotificationShadeBridge } from '../push/ShadeBridge';
+import { onNotificationTap } from '../push/taps';
+import { ElsewhereBridge } from '../push/useElsewhere';
 import { FinanceLinkBridge } from '../screens/finance/FinanceLinkBridge';
 import { HostTasksBridge } from '../screens/HostTasksBridge';
 import { useTheme } from '../theme/theme';
@@ -68,22 +62,19 @@ import { ConnectReturnBridge } from './ConnectReturnBridge';
 import { createGlassTabNavigator } from './GlassTabs';
 import { forwardHomeLink, forwardHomePath } from './homeForward';
 import { homeForwardUrl } from './homeLinks';
-import { APP_ORIGINS, navigationRef, openAppUrl } from './hooks';
+import { navigationRef } from './hooks';
+import { initialNavigationUrl } from './launch';
 import { PageBoundary } from './PageBoundary';
 import { useLastTab } from './panes';
 import {
-  appScreenOfLink,
   appUrlForPath,
   burrowOfPath,
   LINKING_PREFIXES,
   LINKING_SCREENS,
   type OpenedNotification,
-  type PushTap,
   parseNotificationUrl,
   parsePushTapUrl,
-  pushTapFallback,
   type RootStackParamList,
-  routeForLink,
   SCREEN_IDS,
   stripLinkedActionParams,
   type TabParamList,
@@ -91,9 +82,11 @@ import {
 import { ScreenFocusLayout } from './ScreenFocus';
 import { ShareIntentBridge } from './ShareIntentBridge';
 import { createSplitStackNavigator } from './SplitStack';
+import { ScrollPositions } from './scrollPlace';
 import { tabBarKind } from './systemTabs';
 import { TabBar } from './TabBar';
 import { useNavigationPersistence } from './useNavigationPersistence';
+import { usePushTaps } from './usePushTaps';
 import { ViewingProvider } from './ViewingReport';
 
 const Stack = createSplitStackNavigator<RootStackParamList>();
@@ -284,7 +277,7 @@ function useLinking(
       // a screen do something (approve, decline, …) the instant it opens, without a tap.
       getStateFromPath: (path, options) => stripLinkedActionParams(getStateFromPathDefault(path, options)),
       async getInitialURL() {
-        return resolve((await Linking.getInitialURL()) ?? (await initialNotificationUrl()));
+        return resolve(await initialNavigationUrl());
       },
       subscribe(listener) {
         const forward = (url: string) => {
@@ -300,178 +293,6 @@ function useLinking(
       },
     };
   }, []);
-}
-
-/** The tab under the stack, named for the “‹ …” of a screen a push opens over it (Chat before the tabs are drawn). */
-function shownTabWord(locale: string | null | undefined): string {
-  const tabs = navigationRef.isReady() ? navigationRef.getRootState()?.routes[0] : undefined;
-  const state = tabs?.state as { index?: number; routes: { name: string }[] } | undefined;
-  return tabWords(locale ?? undefined)[knownTab(state?.routes[state.index ?? 0]?.name)];
-}
-
-/**
- * A managed push names only a kind and an opaque ref: once the app is open, the appliance resolves the ref
- * (`push.resolve`, CT-49) and its link opens; `not_found` (gone, or no longer visible) opens the inbox with a quiet
- * note. Only an appliance without `push.resolve` falls back to the kind: the newest unread inbox row of that kind
- * (an approval push opens the approval waiting for the person), This Whombat for news about the appliance itself.
- */
-function usePushTaps(navRef: typeof navigationRef) {
-  const { rawLocale } = useI18n();
-  const managedCopyHere = managedCopy(rawLocale);
-
-  // The sidebar as it is when a tap comes: reading it doesn't draw the navigator again for every message.
-  const { slug, currentBootstrap } = useBurrowBase();
-  const { client } = useWhombat();
-  const managed = useManaged();
-  // A member has no Inbox: what a push of theirs can't open, Chat shows (members-channels.md).
-  const owner = useIsOwner();
-  const homeTab: TabName = owner ? INBOX_TAB : 'ChatRoom';
-  const byKind = useCallback(
-    async (tap: PushTap, alive: () => boolean) => {
-      if (!owner) {
-        navRef.navigate('Tabs', { screen: homeTab });
-        return;
-      }
-      const inbox = await client.notifications.inbox({ params: { burrow: slug }, query: { filter: 'all' } });
-      if (!alive()) return;
-      const items = inbox.sections.flatMap((section) => section.items);
-      const target = pushTarget(pushKindOf(tap.kind), slug, items);
-      for (let i = 0; i < 50 && alive() && !navRef.isReady(); i++)
-        await new Promise((ok) => setTimeout(ok, 100));
-      if (!alive() || !navRef.isReady()) return;
-      if (target.to === 'appliance') {
-        navRef.navigate('Whombat');
-        return;
-      }
-      if (target.to === 'inbox') {
-        navRef.navigate('Tabs', { screen: INBOX_TAB });
-        return;
-      }
-      const route = routeForLink(
-        target.item.link as LinkRef,
-        currentBootstrap().sidebar,
-        shownTabWord(rawLocale),
-        {
-          deployments: true,
-        },
-      );
-      if (route) (navRef.navigate as (name: string, params?: object) => void)(route.name, route.params);
-      void client.notifications
-        .markRead({ params: { burrow: slug }, body: { ids: [target.item.id] } })
-        .catch(() => {});
-    },
-    [client, slug, currentBootstrap, navRef, rawLocale, owner, homeTab],
-  );
-  const session = managed?.session;
-  const showNote = managed?.showNote;
-  const boxId = managed?.applianceId ?? null;
-  const resolve = useCallback(
-    async (tap: PushTap, alive: () => boolean) => {
-      if (!session) return byKind(tap, alive);
-      // Already looked up (the shade check does it for what is on screen): open it without asking the Whombat again.
-      // A push that was gone on one Whombat says nothing about another's with the same ref.
-      const known = targetsForAppliance(knownPushRefs, boxId).get(tap.ref);
-      const open: PushOpen =
-        known === 'gone'
-          ? { to: 'inbox', missing: true }
-          : known
-            ? { to: 'link', ...known }
-            : await resolvePushRef(session, tap.ref);
-      if (!alive()) return;
-      if (open.to === 'by_kind') return byKind(tap, alive);
-      if (open.to === 'link') knownPushRefs.set(tap.ref, { burrow: open.burrow, link: open.link });
-      else if (open.missing && boxId) knownPushRefs.set(goneRefKey(boxId, tap.ref), 'gone');
-      for (let i = 0; i < 50 && alive() && !navRef.isReady(); i++)
-        await new Promise((ok) => setTimeout(ok, 100));
-      if (!alive() || !navRef.isReady()) return;
-      // This app shows one burrow; a link of another opens the inbox (Connections).
-      const route =
-        open.to === 'link' && open.burrow === slug
-          ? routeForLink(open.link, currentBootstrap().sidebar, shownTabWord(rawLocale), {
-              deployments: true,
-            })
-          : null;
-      if (route) {
-        (navRef.navigate as (name: string, params?: object) => void)(route.name, route.params);
-        return;
-      }
-      // A page of the app as an external link (`/reports/…` by its path, `/needs-you?item=…`, `/things/…`, `/chats/…` on
-      // the web app, AP-1376): its screen here, the item itself where it names one (NYL-09).
-      if (open.to === 'link' && open.burrow === slug) {
-        const screen = appScreenOfLink(open.link, APP_ORIGINS);
-        if (screen && openAppUrl(screen)) return;
-      }
-      // No screen of its own: a push about the Whombat itself This Whombat (the desk screen asking to unlock,
-      // desk-display-android.md AP-3055), the rest the inbox, Needs you.
-      const fallback = pushTapFallback(tap.kind);
-      if (fallback === 'whombat' && owner) {
-        navRef.navigate('Whombat');
-        return;
-      }
-      navRef.navigate('Tabs', { screen: homeTab });
-      // Control's own alerts (Whombat Link's offline warning) are generic and have no item on the Whombat to miss.
-      if (open.to === 'inbox' && open.missing && tap.kind !== 'generic')
-        showNote?.(managedCopyHere.push.notFound);
-    },
-    [
-      session,
-      showNote,
-      boxId,
-      byKind,
-      slug,
-      currentBootstrap,
-      navRef,
-      managedCopyHere.push.notFound,
-      rawLocale,
-      owner,
-      homeTab,
-    ],
-  );
-  // A push another of the person's Whombats sent opens that Whombat, and the tap waits for it there. One whose
-  // Whombat isn't in the list (or a push without a code) opens here, as before.
-  const whombats = managed?.whombats;
-  const current = managed?.applianceId;
-  const taps = managed?.taps;
-  const elsewhere = useCallback(
-    async (tap: PushTap, alive: () => boolean): Promise<boolean> => {
-      if (!tap.from || !whombats || !current || !taps) return false;
-      // A tap that started the app can come before notifications registered: the address is the phone's token.
-      const address = pushAddress.get() ?? (await expoNativePush.token().catch(() => null));
-      const here = codeFor(address, current);
-      if (!here || tap.from === here) return false;
-      const list = await whombats.list().catch(() => []);
-      // This navigator went meanwhile (another Whombat opened): the tap is the next one's, not to be opened here.
-      if (!alive()) return true;
-      const other = list.find((a) => a.device !== current && codeFor(address, a.device) === tap.from);
-      if (!other) return false;
-      // Messages this Whombat hasn't sent yet are asked about first; staying here drops the tap.
-      leaveChecked(() => {
-        taps.hold(tap);
-        whombats.open(other);
-      });
-      return true;
-    },
-    [whombats, current, taps],
-  );
-  // Taps from the managed root: one that opened the app (before this appliance's session was up), then each new one.
-  // A tap still being looked up when this navigator goes (another Whombat, another burrow) opens nothing here.
-  useEffect(() => {
-    if (!taps) return;
-    let alive = true;
-    const still = () => alive;
-    const open = async (tap: PushTap) => {
-      if (!(await elsewhere(tap, still)) && alive) await resolve(tap, still);
-    };
-    const pending = taps.take();
-    if (pending) void open(pending).catch(() => {});
-    const off = taps.subscribe((tap) => {
-      void open(tap).catch(() => {});
-    });
-    return () => {
-      alive = false;
-      off();
-    };
-  }, [taps, resolve, elsewhere]);
 }
 
 /**
@@ -511,7 +332,15 @@ function AppLinks() {
  * `persistScope`: the storage scope (`server:<url>`, `managed:<org>/<Whombat>`) the navigation state is kept under across
  * a killed process (MN-01); null keeps nothing (the demo world).
  */
-export function RootNavigator({ persistScope = null }: { persistScope?: string | null }) {
+export function RootNavigator({
+  persistScope = null,
+  person,
+  sameSavedAccount = false,
+}: {
+  persistScope?: string | null;
+  person?: string;
+  sameSavedAccount?: boolean;
+}) {
   const theme = useTheme();
   // Not the bootstrap: every new message changes it, and this draws the whole navigator.
   const { slug } = useBurrowBase();
@@ -520,7 +349,8 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
   const owner = useIsOwner();
   const markRead = useMarkNotificationsRead(slug);
   const navRef = navigationRef;
-  usePushTaps(navRef);
+  const [ready, setReady] = useState(false);
+  const checkVisit = usePushTaps(ready);
   const linking = useLinking(({ burrow, notificationId }) => {
     if (!notificationId || !owner) return;
     if (!burrow || burrow === slug) markRead.mutate({ ids: [notificationId] });
@@ -545,11 +375,18 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
       },
     };
   }, [theme]);
-  const persistence = useNavigationPersistence(persistScope, !!managed);
+  const persistence = useNavigationPersistence(
+    persistScope,
+    !!managed,
+    person,
+    useBarTabs(),
+    sameSavedAccount,
+  );
   const saveState = persistence.onStateChange;
   // A security view the app couldn't read is its screen's (AP-701): leaving that screen clears the notice.
   const focused = useRef<string | undefined>(undefined);
   const onStateChange = useCallback(() => {
+    checkVisit();
     saveState();
     const route = navigationRef.getCurrentRoute();
     noteRoute(route?.name);
@@ -557,10 +394,11 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
     if (key === focused.current) return;
     focused.current = key;
     leftOut.clearStrict();
-  }, [saveState]);
+  }, [checkVisit, saveState]);
   const restored = persistence.onReady;
   const onReady = useCallback(() => {
     restored();
+    setReady(true);
     noteRoute(navigationRef.getCurrentRoute()?.name);
   }, [restored]);
   // The saved place loads first (at most a second), so the first screen is the right one; then the container asks
@@ -1264,5 +1102,9 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
     </NavigationContainer>
   );
   // What is on screen, told to this Whombat so it keeps back the push for what the person is reading.
-  return <ViewingProvider>{container}</ViewingProvider>;
+  return (
+    <ScrollPositions.Provider value={persistence.positions}>
+      <ViewingProvider>{container}</ViewingProvider>
+    </ScrollPositions.Provider>
+  );
 }

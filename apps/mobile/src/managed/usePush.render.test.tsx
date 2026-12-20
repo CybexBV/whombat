@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ControlApi, PushState } from '@whombat/client/managed';
-import type { ApplianceSession, ConnectionState } from '@whombat/client/session';
+import { type ApplianceSession, type ConnectionState, sessionOps } from '@whombat/client/session';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deferred } from '../test/deferred';
@@ -104,6 +104,53 @@ describe('useManagedPush resilience', () => {
   afterEach(() => {
     pushAddress.set(null);
   });
+
+  it.each([true, false])(
+    'keeps a joined box’s sender only for the endpoint and person that registered (same person %s)',
+    async (same) => {
+      const qc = new QueryClient();
+      const out = deferred<{ registered: boolean; device: string }>();
+      const set = vi.spyOn(sessionOps, 'pushTokenSet').mockImplementationOnce(() => out.promise);
+      const onSender = vi.fn();
+      let person = 'member';
+      const session = {
+        state: () => ({
+          status: 'open',
+          info: { endpointId: 'end', authzGeneration: 1, account: { id: person } },
+        }),
+      } as unknown as ApplianceSession;
+      function Harness() {
+        useManagedPush({
+          control: {} as ControlApi,
+          session,
+          device: 'local-peer',
+          connection: session.state(),
+          via: 'box',
+          onSender,
+        });
+        return null;
+      }
+      let renderer!: ReturnType<typeof create>;
+      try {
+        await act(async () => {
+          renderer = create(
+            <QueryClientProvider client={qc}>
+              <Harness />
+            </QueryClientProvider>,
+          );
+        });
+        expect(set).toHaveBeenCalledOnce();
+        if (!same) person = 'other';
+        await act(async () => out.resolve({ registered: true, device: 'sender-id' }));
+        if (same)
+          expect(onSender).toHaveBeenCalledWith('sender-id', 'member', codeFor('token-1', 'sender-id'));
+        else expect(onSender).not.toHaveBeenCalled();
+      } finally {
+        await act(async () => renderer?.unmount());
+        set.mockRestore();
+      }
+    },
+  );
 
   it('retries registration on the next open connection after a failure instead of latching registeredOnce', async () => {
     const qc = new QueryClient();

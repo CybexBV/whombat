@@ -973,6 +973,8 @@ export const EN = {
   'automations.skippedMore': '{count} more steps skipped',
   'navigation.new': '{count} new',
   'navigation.unreadMessages': 'unread messages',
+  'navigation.notificationOffline': 'Can’t reach this Whombat.',
+  'navigation.notificationGone': 'This item is no longer available.',
   'navigation.backTo': 'Back to {place}',
   'navigation.showThreads': 'Show threads',
   'navigation.hideThreads': 'Hide threads',

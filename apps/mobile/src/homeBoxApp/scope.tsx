@@ -12,8 +12,6 @@ import {
   EVERYDAY_AWAY_START,
   type EverydayAway,
   everydayAway,
-  type HomeApiVersion,
-  type HomeAppApi,
   type HomeConnection,
   homeBoxName,
   homeBoxStatus,
@@ -22,14 +20,19 @@ import {
   homePowers,
   homeRouteOpener,
   homeSessionApi,
-  resolveHomePushTap,
 } from '@whombat/client/home-box-app';
-import { seedHomeAlert, useHomeConnectionState } from '@whombat/client/home-box-app/react';
-import { type ReactNode, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useHomeConnectionState } from '@whombat/client/home-box-app/react';
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from 'react';
 import { useI18n } from '../i18n';
 import { HomeWidgetBridge } from '../live/HomeWidgetBridge';
-import { notePhoneLastBox } from '../managed/lastBox';
-import { useAppNavigation } from '../navigation/appNavigation';
 import { HomeHeldReviewHere } from '../screens/homeBox/HeldReviewSheet';
 import { HomeAppSensorsHere } from './appSensorsHere';
 import type { HomeDevice } from './device';
@@ -37,11 +40,12 @@ import { useHomeDevice } from './device';
 import { type HomeBoxes, useHomeBoxes } from './entries';
 import { forgetHomeOnPhone } from './forget';
 import { HomeAppChannel } from './HomeAppChannel';
+import type { HomePlace } from './HomePlace';
 import { type HeldHomeBox, holdHomeBox } from './held';
 import { type HomeBoxHere, HomeBoxHereContext, type HomeRole } from './here';
 import { HomeMoveAiDoneHere } from './moveAiDone';
 import { currentHomeNetwork } from './network';
-import { homePushRoute, subscribeHomePhoneTap, takeHomePhoneTap, useHomePhoneNotify } from './notify';
+import { useHomePhoneNotify } from './notify';
 
 /**
  * The person's connection to one Home box: the demo's made-up one, or a sealed session over the ways its entry lists
@@ -76,13 +80,12 @@ export function connectHomeBox(
   });
 }
 
+/** Only a real phone navigator supplies the component that remembers where the person was. */
+export const HomePlaces = createContext<typeof HomePlace | null>(null);
+
 /** The Home box's pages: its session, its cache and what the person may do there. */
 export function HomeBoxScope({ box, children }: { box: string; children: ReactNode }) {
   const device = useHomeDevice();
-  // A home of the person's opening is the box used last on this phone (never the demo world's made-up one).
-  useEffect(() => {
-    if (device && !device.demo) notePhoneLastBox({ kind: 'home', box });
-  }, [device, box]);
   const boxes = useHomeBoxes();
   const { rawLocale } = useI18n();
   const entry = boxes.entries.find((e) => e.box === box) ?? null;
@@ -120,54 +123,6 @@ export function HomeBoxScope({ box, children }: { box: string; children: ReactNo
   );
 }
 
-/**
- * A tapped message from this Home box opens where it belongs once the session is up — and wakes an already-open box.
- * Each tap is taken once, and its answer opens a page only in the session it was asked in while these pages still show
- * it. React running the effect again for that session (Strict Mode, a new navigation or state) keeps it.
- */
-export function useHomePhoneTaps(
-  held: Pick<HeldHomeBox, 'box' | 'connection' | 'queryClient'>,
-  app: HomeAppApi,
-  open: { api: HomeApiVersion } | null,
-): void {
-  const { box, connection, queryClient } = held;
-  const navigation = useAppNavigation();
-  const latest = useRef({ navigation, app, api: open?.api ?? null });
-  latest.current = { navigation, app, api: open?.api ?? null };
-  const session = open ? connection.session() : null;
-  const showing = useRef<{ session: object; box: string; shown: boolean } | null>(null);
-  useEffect(() => {
-    if (!session) return;
-    const known = showing.current;
-    const mine = known?.session === session && known.box === box ? known : { session, box, shown: true };
-    mine.shown = true;
-    showing.current = mine;
-    const current = () => mine.shown && connection.session() === session;
-    const consume = () => {
-      // A tap that comes while the session changes waits for the next session's pages.
-      if (!current()) return;
-      const tap = takeHomePhoneTap(box);
-      if (!tap) return;
-      const { app: asker, api } = latest.current;
-      // From 2.30 an automation's message may be an incident alert: opened once here, and its page reads what it said.
-      void resolveHomePushTap(asker, tap, api).then(({ place, opened }) => {
-        // A late answer opens nothing once the person left these pages or the session it was asked in ended.
-        if (!current()) return;
-        if (place.to === 'alert') seedHomeAlert(queryClient, place.ref, opened);
-        const route = homePushRoute(box, place);
-        const { navigation } = latest.current;
-        if (route) (navigation.navigate as (name: string, params?: object) => void)(route.name, route.params);
-      });
-    };
-    consume();
-    const off = subscribeHomePhoneTap(box, consume);
-    return () => {
-      mine.shown = false;
-      off();
-    };
-  }, [session, box, connection, queryClient]);
-}
-
 function Here({
   held,
   entry,
@@ -183,6 +138,7 @@ function Here({
 }) {
   const { rawLocale } = useI18n();
   const state = useHomeConnectionState(held.connection);
+  const Remember = useContext(HomePlaces);
   // Re-render when async encrypted start snapshot hydration updates `hadOpen()` / `lastApi()`.
   const subscribeMeta = useMemo(() => held.subscribeMeta ?? (() => () => {}), [held]);
   useSyncExternalStore(
@@ -237,7 +193,6 @@ function Here({
     session: open,
     sessionKey: open ? (held.connection.session() ?? null) : null,
   });
-  useHomePhoneTaps(held, app, open);
   const version = state.phase === 'open' ? state.api : (held.lastApi?.() ?? null);
   const value: HomeBoxHere = {
     box: held.box,
@@ -260,6 +215,7 @@ function Here({
   };
   return (
     <HomeBoxHereContext.Provider value={value}>
+      {Remember ? <Remember box={held.box} device={device} person={open?.you.person ?? null} /> : null}
       {/* The phone's Home widget follows the favourites of the Home box open now; never the demo's made-up one. */}
       {device.demo ? null : (
         <HomeWidgetBridge box={held.box} connection={held.connection} name={name} locale={rawLocale} />

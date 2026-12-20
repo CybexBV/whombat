@@ -50,7 +50,7 @@ export interface PushTap {
 }
 
 export function pushTapUrl(tap: PushTap): string {
-  const from = tap.from ? `&from=${encodeURIComponent(tap.from)}` : '';
+  const from = tap.from !== undefined ? `&from=${encodeURIComponent(tap.from)}` : '';
   return `${APP_SCHEME}://push?kind=${encodeURIComponent(tap.kind)}&ref=${encodeURIComponent(tap.ref)}${from}`;
 }
 
@@ -60,28 +60,32 @@ export function parsePushTapUrl(url: string | null | undefined): PushTap | null 
   const params = new Map<string, string>();
   for (const pair of url.slice(prefix.length).split('&')) {
     const [k, v] = queryPair(pair);
-    if (k) params.set(queryPart(k), queryPart(v));
+    const key = queryPart(k);
+    if (params.has(key)) return null;
+    params.set(key, queryPart(v));
   }
   const kind = params.get('kind');
   const ref = params.get('ref');
   // The ref is opaque, 22–43 base64url characters; anything else is not ours.
   if (!kind || !/^[a-z]{1,20}$/.test(kind) || !ref || !/^[A-Za-z0-9_-]{22,43}$/.test(ref)) return null;
-  // Which box sent it: 22 base64url characters; anything else is left out and the tap opens on the open box.
+  // Never downgrade a broken sender to an older, unmarked notification.
   const from = params.get('from');
-  return { kind, ref, ...(from && /^[A-Za-z0-9_-]{22}$/.test(from) ? { from } : {}) };
+  if (from !== undefined && !/^[A-Za-z0-9_-]{22}$/.test(from)) return null;
+  return { kind, ref, ...(from ? { from } : {}) };
 }
 
 /** iOS: the URL for a tapped push's data, or null when it is not a Whombat push. */
 export function urlFromPushData(data: unknown): string | null {
   if (!data || typeof data !== 'object') return null;
   // A managed box's APNs push carries `w: {kind, ref, from}` (control's generic alert).
-  const w = (data as { w?: unknown }).w;
-  if (w && typeof w === 'object') {
+  if ('w' in data) {
+    const w = data.w;
+    if (!w || typeof w !== 'object') return null;
     const { kind, ref, from } = w as Record<string, unknown>;
-    if (typeof kind === 'string' && typeof ref === 'string') {
-      const url = pushTapUrl({ kind, ref, ...(typeof from === 'string' && from ? { from } : {}) });
-      return parsePushTapUrl(url) ? url : null;
-    }
+    if (from !== undefined && (typeof from !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(from))) return null;
+    if (typeof kind !== 'string' || typeof ref !== 'string') return null;
+    const url = pushTapUrl({ kind, ref, ...(from ? { from } : {}) });
+    return parsePushTapUrl(url) ? url : null;
   }
   const { path, burrow, notificationId } = data as Record<string, unknown>;
   if (typeof path !== 'string' || !path) return null;
