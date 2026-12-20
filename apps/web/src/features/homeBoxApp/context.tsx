@@ -18,9 +18,9 @@ import {
   type HomeConnectionState,
   type HomeHandoverRehearsal,
   type HomeRole,
-  homeAppApi,
   homeBoxPath,
   homeBoxStatus,
+  homeConnectionApi,
   homeSessionApi,
   seedHomeStartCache,
   seedHomeStartSnapshot,
@@ -200,9 +200,11 @@ export function HomeBoxProvider({
     prevPhaseRef.current = state.phase;
     if (state.phase === 'open' && !wasOpen) {
       const openNow = openNowRef.current ?? Date.now();
+      // A read still under way waited for this session and is answered by it: reading it again would ask twice.
       void qc.invalidateQueries({
         queryKey: [HOME_BOX_STATUS_KEY[0], 'homeBox'],
-        predicate: (query) => (query.state.dataUpdatedAt ?? 0) < openNow,
+        predicate: (query) =>
+          (query.state.dataUpdatedAt ?? 0) < openNow && query.state.fetchStatus !== 'fetching',
       });
     }
   }, [qc, state.phase]);
@@ -325,7 +327,7 @@ export function HomeBoxProvider({
   );
 }
 
-/** Home API 2's calls in this connection's session. */
+/** Home API 2's calls in this connection's session; a read made while it is being set up waits for it. */
 export function useHomeAppApi(connection: HomeConnection): HomeAppApi {
-  return useMemo(() => homeAppApi(() => connection.session()), [connection]);
+  return useMemo(() => homeConnectionApi(connection), [connection]);
 }
