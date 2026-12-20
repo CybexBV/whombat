@@ -154,7 +154,7 @@ export const BackupRestoreItem = z.object({
  * Where a restore is: `none` (no restore on this box), `restoring` (the backup is being checked and put back; the
  * runtime is stopped for most of it), `checking` (back, waiting for the person's answers; nothing runs on its own),
  * `failed` (it was refused, or stopped part-way and this Whombat was put back as it was; the backup is untouched, and
- * it can be tried again), `released` (done).
+ * it can be tried again, or only the final restart failed), `released` (done).
  */
 export const BackupRestorePhase = z.enum(['none', 'restoring', 'checking', 'failed', 'released']);
 export type BackupRestorePhase = z.infer<typeof BackupRestorePhase>;
@@ -167,6 +167,8 @@ export type BackupRestorePhase = z.infer<typeof BackupRestorePhase>;
  */
 export const BackupRestoreReason = ident(32);
 export const BACKUP_RESTORE_INTERRUPTED = 'interrupted';
+/** The backup is already in place. Trying this checkpoint again repeats only the restart. */
+export const BACKUP_RESTART_FAILED = 'restart_failed';
 
 export const BackupRestoreState = z.object({
   phase: BackupRestorePhase,

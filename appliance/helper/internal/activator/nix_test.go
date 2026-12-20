@@ -400,3 +400,32 @@ func TestNixCable(t *testing.T) {
 		t.Fatalf("calls:\n%s", strings.Join(r.calls, "\n"))
 	}
 }
+
+type restoreRunner struct {
+	*recRunner
+	fail string
+}
+
+func (r restoreRunner) Run(ctx context.Context, in io.Reader, argv ...string) ([]byte, error) {
+	out, err := r.recRunner.Run(ctx, in, argv...)
+	if strings.Contains(strings.Join(argv, " "), r.fail) {
+		return nil, fmt.Errorf("failed %s", r.fail)
+	}
+	return out, err
+}
+
+func TestRestartAfterRestoreStartsRuntimeEvenWhenHostsFail(t *testing.T) {
+	for _, load := range []string{"loaded", "not-found"} {
+		n, r := newNix(t)
+		r.runOut = []byte(load + "\n")
+		n.R = restoreRunner{r, "is-active"}
+		err := n.RestartAfterRestore(t.Context())
+		if load == "loaded" {
+			if err == nil || !strings.Contains(r.calls[1], "restart -- whombat-hosts.service") || len(r.calls) != 4 || !strings.Contains(r.calls[3], "restart -- whombat-runtime.target") {
+				t.Fatalf("must report hosts and restart the runtime: %v %v", r.calls, err)
+			}
+		} else if err != nil || len(r.calls) != 2 || !strings.Contains(r.calls[1], "restart -- whombat-runtime.target") {
+			t.Fatalf("no hosts service: %v %v", r.calls, err)
+		}
+	}
+}

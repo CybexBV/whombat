@@ -280,6 +280,9 @@ func New(cfg *config.Config, recovery bool, log *slog.Logger) (*Daemon, error) {
 	d.Broker.Channel = d.Channel // the update channel's routes (broker/channel.go)
 	if cfg.BackupSocket != "" {
 		bc := backupclient.Client{Socket: cfg.BackupSocket}
+		d.Broker.Restarts = broker.NewRestoreRestarts(filepath.Join(cfg.StateRoot(), "restore-restart.json"),
+			func() string { return socketIdentity(cfg.Runtime.AdminSocket) },
+			func(ctx context.Context) bool { return d.Engine.Health.Check(ctx, "").OK })
 		d.Broker.RestoreState = func(ctx context.Context) (broker.RestoreState, error) {
 			phase, since, err := bc.Restore(ctx)
 			return broker.RestoreState{Phase: phase, Since: since}, err

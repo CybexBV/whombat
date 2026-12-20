@@ -59,6 +59,7 @@ import roomStyles from '../messaging/ConversationRoom.module.css';
 import { PrincipalAvatar } from '../messaging/PrincipalAvatar';
 import { useFileDrop } from '../messaging/useFileDrop';
 import { useNow } from '../messaging/useRoom';
+import { useThreadsWithUnsettled } from '../messaging/useSendRecovery';
 import { useStableCallback } from '../messaging/useStableCallback';
 import { ChannelSettingsDialog, NewChannelDialog } from './ChannelDialogs';
 import { ChannelNotifyButton } from './ChannelNotifyButton';
@@ -266,6 +267,11 @@ function ChannelRoom({
   const { t } = useWebI18n();
   const conversationId = channel.id;
   const threads = useChannelThreads(burrow, conversationId, { state: 'open' });
+  const chatRows = useMemo(
+    () => threads.threads.map((th) => ({ ...th, room: 'chat' }) as ChatThread),
+    [threads.threads],
+  );
+  const listed = useThreadsWithUnsettled(burrow, 'chat', conversationId, chatRows);
   const unread = useChannelUnread(burrow, conversationId);
   const { me, lookup, timeZone, principals } = useChannelPeopleHere(burrow);
   const agentId = principals.find((p) => p.kind === 'agent')?.id ?? null;
@@ -286,28 +292,24 @@ function ChannelRoom({
   const ownerName = ownerOf(people)?.shortName ?? '';
 
   const rows = useMemo(() => {
-    const all = inboxRows(
-      threads.threads.map((th) => ({ ...th, room: 'chat' }) as ChatThread),
-      unread,
-      {
-        me: me?.id,
-        agentId,
-        agentName: assistant,
-        nameOf: (id) => {
-          const who = lookup(id);
-          return who ? shortNameOf(who) : null;
-        },
-        now,
-        timeZone,
-        openRootId: openId,
-        locale,
+    const all = inboxRows(listed, unread, {
+      me: me?.id,
+      agentId,
+      agentName: assistant,
+      nameOf: (id) => {
+        const who = lookup(id);
+        return who ? shortNameOf(who) : null;
       },
-    ).map((r) => ({ ...r, href: channelHref(conversationId, r.rootId) }));
+      now,
+      timeZone,
+      openRootId: openId,
+      locale,
+    }).map((r) => ({ ...r, href: channelHref(conversationId, r.rootId) }));
     // What waits in a channel waits for the owner, who alone answers its cards: a member's rows say so. Whether a
     // thread may settle stays as it really is.
     return owner ? all : memberInboxRows(all, ownerName, locale);
   }, [
-    threads.threads,
+    listed,
     owner,
     ownerName,
     unread,
@@ -321,10 +323,7 @@ function ChannelRoom({
     locale,
     conversationId,
   ]);
-  const authorOf = useMemo(
-    () => new Map(threads.threads.map((th) => [th.rootId, th.authorId])),
-    [threads.threads],
-  );
+  const authorOf = useMemo(() => new Map(listed.map((th) => [th.rootId, th.authorId])), [listed]);
   const [filter, setFilter] = useState<InboxFilter>('all');
   const shown = useMemo(() => inboxFiltered(rows, filter), [rows, filter]);
   const counts = useMemo(() => inboxCounts(rows), [rows]);

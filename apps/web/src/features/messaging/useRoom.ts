@@ -15,8 +15,9 @@ import {
   workingFaceState,
   workingLabel,
 } from '@whombat/client';
-import { queryKeys, type TypingEntry } from '@whombat/client/query';
+import { newClientId, optimisticMessage, queryKeys, type TypingEntry } from '@whombat/client/query';
 import {
+  sendRequestId,
   useAgentNow,
   useBootstrap,
   useMarkRead,
@@ -27,6 +28,8 @@ import {
   useWhombat,
 } from '@whombat/client/react';
 import {
+  type Attachment,
+  type ChatRoom,
   type ChatRuntime,
   type ConversationDetail,
   type Message,
@@ -49,6 +52,7 @@ import {
   skillAddressNotice,
   viewerTimeZone,
 } from './model';
+import { forgetSend, readSendAgain, rememberSend, sendFailure } from './pendingSends';
 
 /** How long the scripted reply takes in fixture mode (the mock's `sendDraft()` waits 1.6 s). */
 export const FIXTURE_REPLY_DELAY_MS = 1600;
@@ -233,12 +237,18 @@ export interface SendOptions {
 export interface SendRoute {
   /** What answers the new thread (the Chat's top-level box, contracts 0.96.1 CT-469; chat-runtime.md AP-2684). */
   runtime?: ChatRuntime;
+  /** The send's client id (and so its request id), when the caller needs to find it again. */
+  clientId?: string;
+  /** The files it carries, shown with it while its delivery isn't settled. */
+  attachments?: readonly Attachment[];
+  /** A new question of Chat or Feedback: where its own thread shows while its delivery isn't settled. */
+  question?: { room: ChatRoom; where: string };
 }
 
 /**
  * How a send ended for the box. `sent`: it went. `pending`: it waits for a person's approval, or may have arrived
- * (its bubble says “Not confirmed yet”): the box stays empty so no second copy follows. `lost`: it didn't go, and the
- * words go back into the box.
+ * (its bubble says “Not confirmed yet” with Check again, `pendingSends.ts`): the box stays empty so no second copy
+ * follows. `lost`: it didn't go, and the words go back into the box.
  */
 export type SubmitOutcome = 'sent' | 'pending' | 'lost';
 
@@ -248,8 +258,6 @@ export interface SendState {
   notice: string | null;
   clearNotice: () => void;
   sending: boolean;
-  /** Sends a message again with its own client id (the same request: it can't be applied twice, AP-14). */
-  resend: (message: Message) => void;
 }
 
 /** Optimistic sending (docs/decisions/messaging.md). */
@@ -264,7 +272,7 @@ export function useSend({
   onSent,
 }: SendOptions): SendState {
   const qc = useQueryClient();
-  const { realtime } = useWhombat();
+  const { realtime, commands } = useWhombat();
   const [notice, setNotice] = useState<string | null>(null);
   const send = useSendMessage({ burrow, conversationId: conversationId ?? '', threadRootId });
   const cancels = useRef<(() => void)[]>([]);
@@ -292,13 +300,40 @@ export function useSend({
         return 'lost';
       }
       const body = text.startsWith('//') ? text.slice(1) : text;
+      const mentions = resolveMentions(body, targets);
+      const clientId = route?.clientId ?? newClientId();
+      const requestId = sendRequestId(clientId);
+      // Shown until its delivery is settled, also after a refetch of the thread or the list.
+      if (meId)
+        rememberSend(commands, {
+          requestId,
+          clientId,
+          burrow,
+          conversationId,
+          threadRootId,
+          message: {
+            ...optimisticMessage({
+              conversationId,
+              authorId: meId,
+              text: body,
+              clientId,
+              threadRootId,
+              mentions,
+            }),
+            attachments: [...(route?.attachments ?? [])],
+          },
+          ...(route?.question && !threadRootId ? route.question : {}),
+          ...(route?.runtime ? { runtime: route.runtime } : {}),
+        });
       try {
         const result = await send.mutateAsync({
           text: body,
           attachmentIds: attachmentIds?.length ? attachmentIds : undefined,
-          mentions: resolveMentions(body, targets),
+          mentions,
+          clientId,
           ...(route?.runtime ? { runtime: route.runtime } : {}),
         });
+        forgetSend(commands, requestId);
         if (result.status !== 'ok') {
           setNotice(outcomeText(result));
           return sendWasLost({ result }) ? 'lost' : 'pending';
@@ -319,28 +354,34 @@ export function useSend({
         }
         return 'sent';
       } catch (err) {
-        // A send that may have arrived isn't a failure: its bubble offers Check again, with the same client id.
-        if (!sendWasLost({ error: err })) return 'pending';
+        // A send that may have arrived, or went through without its answer, isn't a failure: its bubble stays with
+        // Check again (same client id) until the box's copy, read again here, takes its place.
+        if (sendFailure(err) !== 'lost') {
+          readSendAgain(qc, { conversationId, threadRootId });
+          return 'pending';
+        }
+        forgetSend(commands, requestId);
         setNotice(errorNotice(err, liveT('actionText.sendFailed')));
         return 'lost';
       }
     },
-    [agentId, conversationId, meId, onSent, principals, qc, realtime, send, skills, threadRootId],
+    [
+      agentId,
+      burrow,
+      commands,
+      conversationId,
+      meId,
+      onSent,
+      principals,
+      qc,
+      realtime,
+      send,
+      skills,
+      threadRootId,
+    ],
   );
 
-  const resend = useCallback(
-    (m: Message) => {
-      if (!m.clientId) return;
-      send.mutate({
-        text: m.text,
-        clientId: m.clientId,
-        mentions: m.mentions,
-        attachmentIds: m.attachments.length ? m.attachments.map((a) => a.id) : undefined,
-      });
-    },
-    [send],
-  );
-  return { submit, notice, clearNotice: () => setNotice(null), sending: send.isPending, resend };
+  return { submit, notice, clearNotice: () => setNotice(null), sending: send.isPending };
 }
 
 function errorNotice(err: unknown, fallback: string): string {

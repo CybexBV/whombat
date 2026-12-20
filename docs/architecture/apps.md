@@ -124,7 +124,22 @@ if another edit is waiting. The browser tells other tabs for that box which endp
 before saving its answers again. The notice carries neither query arguments nor answers.
 A storage wipe clears stored and in-memory outbox and draft data. Pending outbox reads and
 sends stop updating the outbox at a wipe or when the person leaves it. When the composer that queued a new chat is
-still visible and the box returns the sent message, the app opens the resulting thread. Rules both apps use (the
+still visible and the box returns the sent message, the app opens the resulting thread.
+On the web a message whose answer was lost stays on screen until its delivery is settled
+(`features/messaging/pendingSends.ts`): a new question keeps its local thread and its row in the room's list, and a
+reply stays in its thread, in Chat and in channels, each with “Not confirmed yet” and Check again (`DeliveryState`).
+The session's command tracker keeps these sends through refetches and reopened panes. For reloads,
+`managed/pendingSendStorage.ts` seals each message and its original request in the tab's `sessionStorage` with
+the browser cache key. The record is bound to the browser identity, organization, box, account, permission
+generation and request id. Only an open session can restore it. A reload sends nothing and preserves any
+acknowledgement. A completed or refused send leaves storage, as does a box or browser wipe. Where storage
+is unavailable, recovery works in memory only. The box's copy, found by author and client id
+in a later read, a live event or after Check again, takes the local one's place, and a question's address moves to its
+thread. Send again appears only after Check again found that the box never got it (`not_delivered`), and sends the
+tracked request: the same request id and input, with its client id, files, thread and runtime. A reply to a question
+that isn't confirmed waits in its box. If the question needs approval, the reply moves to the new chat’s composer.
+When Check again finds that a reply needs approval, the thread drops the local copy until the box posts it.
+Rules both apps use (the
 automation asker, notification words, the Vault form's rules, schedules' and tracker reports' words, the managed app's
 session hooks) are `@whombat/client`'s. Shared
 Markdown parsing matches labels, skips list gaps, compiles fences and counts URL punctuation once per relevant

@@ -76,6 +76,7 @@ import {
 import type { EndpointKey } from '../../managed/keys';
 import { registryAgents } from '../../managed/knownAgents';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
+import { startPendingSendPersistence } from '../../managed/pendingSendStorage';
 import {
   BOX_LINK_PUSH_HANDLE,
   localPushStore,
@@ -1204,13 +1205,18 @@ export function UnifiedApp({
         guard.enter(liveScope);
         if (liveScope) cachedScopeByDevice.current.set(device, liveScope);
       }
-      const stopPersist = startBrowserSnapshotPersistence({
+      const stopSends = startPendingSendPersistence(session, services.commands, orgId, storageScope);
+      const stopSnapshots = startBrowserSnapshotPersistence({
         storageScope,
         queryClient: services.queryClient,
         session,
         getScope: () => guard.scope(),
         getLocale: () => currentLocale(),
       });
+      const stopPersist = () => {
+        stopSends();
+        stopSnapshots();
+      };
       const offWipe = watchBrowserCacheWipe((msg) => {
         if (msg.type === 'wipe_all') {
           // Cross-tab sign-out: tear down locally without re-broadcasting or running confirm / control.signOut.

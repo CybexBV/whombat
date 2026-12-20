@@ -3,9 +3,9 @@
  * server down through the Servers connection with no assistant turn and no model (the fake hosts service is on a local
  * socket: nothing leaves the box), a server already off is a quiet no-op, the server this Whombat runs on still asks on
  * the approval card, a light goes off through Home Assistant's own API, a UPS on battery acts through a quiet window
- * that hushes only news, a Home Assistant state that must hold waits its minutes, and a doorbell pressed again within the
- * cooldown starts nothing more. Postgres because every step is a signed commit and every start a claim in the scan's
- * transaction.
+ * that hushes only news, a Home Assistant state that must hold waits its minutes (and ends with the automation switched
+ * off), and a doorbell pressed again within the cooldown starts nothing more. Postgres because every step is a signed
+ * commit and every start a claim in the scan's transaction.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -42,7 +42,12 @@ import { personAccountId } from '../read/principals';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { insertConnection } from '../test/connections';
 import { useVaultNetForTests } from '../vault/net';
-import { publishAutomationDraft, runAutomationNow, saveAutomationDraft } from './commands';
+import {
+  publishAutomationDraft,
+  runAutomationNow,
+  saveAutomationDraft,
+  setAutomationEnabled,
+} from './commands';
 import { noteSmartHome, smartHomePrincipal, smartHomeTriggersFor } from './home-triggers';
 import { acceptAutomationPlan, proposeAutomationPlan } from './plans';
 import { settleUntilQuiet } from './testing/settle';
@@ -918,6 +923,54 @@ describe('Home Assistant and Protect starts', () => {
     await w.settle();
     expect(await waits()).toHaveLength(0);
     expect(await w.runs(id)).toHaveLength(0);
+  });
+
+  it('ends a wait when switched off, and starts nothing from it when switched on again', async () => {
+    const id = await w.publish(
+      definition(
+        [tell('{{trigger.text}}')],
+        [
+          {
+            kind: 'home_state',
+            connectionId: haId,
+            entity: 'binary_sensor.attic_leak',
+            entityName: 'Attic leak',
+            to: 'on',
+            forMinutes: 10,
+          },
+        ],
+      ),
+      { name: 'Attic leak' },
+    );
+    const waits = () =>
+      w.services.db.select().from(automationWaits).where(eq(automationWaits.automationId, id));
+    const now = vi.spyOn(smartHomeTriggersFor(w.services), 'current');
+    try {
+      const changedAt = w.now().getTime() / 1000;
+      await signSmartHome({
+        connectionId: haId,
+        changes: [
+          { entity: 'binary_sensor.attic_leak', name: 'Attic leak', from: 'off', to: 'on', changedAt },
+        ],
+      });
+      await w.settle();
+      const [wait] = await waits();
+      expect(wait).toBeTruthy();
+      // Switched off before its time: the wait ends then, not whenever a scan might come to it.
+      await w.ok(IDS.mara, setAutomationEnabled, { automationId: id, enabled: false });
+      expect(await waits()).toHaveLength(0);
+      // On again in the same instant, with the wait as a release before this one leaves it, and still wet from that
+      // change at its time: the change came before it listened again, so the wait ends and nothing starts.
+      await w.ok(IDS.mara, setAutomationEnabled, { automationId: id, enabled: true });
+      if (wait) await w.services.db.insert(automationWaits).values(wait);
+      w.advance(10 * MINUTE);
+      now.mockReturnValue({ state: 'on', changedAt });
+      await w.settle();
+      expect(await w.runs(id)).toHaveLength(0);
+      expect(await waits()).toHaveLength(0);
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it('reads Home Assistant once per step when the assistant proposes an automation, and when it is turned on', async () => {

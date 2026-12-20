@@ -31,7 +31,8 @@ import { LIMITED_WORDS, tellLimited } from '../../trackers/stuck';
 import { publisherCheck } from '../authority';
 import { itemThread } from '../github-items';
 import { smartHomeTriggersFor } from '../home-triggers';
-import { createRun, runsToday } from '../runs';
+import { listensFromEvent } from '../listening';
+import { burrowRunsLastHour, createRun, runsToday } from '../runs';
 import { postInRunThread } from '../steps/thread';
 import { ACTIVE_RUN_STATUSES, type AutomationRunRow, listensToEvents, readsEvents } from '../store';
 import { EVENT_TYPES, eventCause, eventFacts } from './event-facts';
@@ -58,7 +59,7 @@ export type TriggerLimits = Pick<EngineOptions, 'maxCausalDepth' | 'burrowRunsPe
  * Burrows with a live automation that reads events (a message, reaction or GitHub trigger in its current version).
  * Only those are scanned (SV-03): a burrow whose automations only run on schedules, webhooks or by hand takes no lock
  * and moves no cursor; publishing or switching one on that reads events starts its cursor at the latest event
- * (`ensureCursor`).
+ * (`listenFrom`).
  */
 export async function eventBurrows(db: Db): Promise<string[]> {
   const rows = await db
@@ -151,12 +152,15 @@ export async function scanBurrow(
     for (const { event, pending, wait } of work) {
       if (pending) await dropIncidentTrigger(tx, pending);
       const facts = live.length ? await eventFacts(tx, event) : null;
-      // A wait of an automation switched off or published again since (its version isn't live any more), or of a change
-      // Whombat can't read, ends here: nothing else would end it.
+      // A wait of an automation switched off or published again since (its version isn't live any more), of a change
+      // from before it last began listening, or of a change Whombat can't read, ends here: nothing else would end it.
       if (
         wait &&
         (facts?.facts.kind !== 'home_state' ||
-          !live.some(({ a, v }) => a.id === wait.automationId && v.n === wait.version))
+          !live.some(
+            ({ a, v }) =>
+              a.id === wait.automationId && v.n === wait.version && !heardBefore(a, event, 'home_state'),
+          ))
       ) {
         await dropHomeWait(tx, wait.automationId, wait.key);
         continue;
@@ -167,6 +171,8 @@ export async function scanBurrow(
         if (pending && (pending.automationId !== a.id || pending.version !== v.n)) continue;
         if (wait && wait.automationId !== a.id) continue;
         const kind = facts.facts.kind;
+        // Signed before this automation began listening: it was for the others the shared cursor still read for.
+        if (heardBefore(a, event, kind)) continue;
         if (kind === 'home_state' || kind === 'protect') {
           // What Home Assistant or Protect saw before this version was published was for another automation.
           if (!direct || event.createdAt < v.publishedAt) continue;
@@ -346,6 +352,15 @@ export async function scanBurrow(
   return result;
 }
 
+/**
+ * Whether an event came no later than the latest one when this automation began listening (published, switched on, or
+ * given other triggers): the cursor is the burrow's, so it may still read such events for another automation. Mail and
+ * help desks go by their own times.
+ */
+function heardBefore(a: { eventsFromSeq: number | null }, event: { seq: number }, kind: string): boolean {
+  return listensFromEvent(kind) && a.eventsFromSeq !== null && event.seq <= a.eventsFromSeq;
+}
+
 /** Why an event may not start a run of an automation its publisher can no longer act for (null: it may). */
 async function triggerRefusal(
   tx: Db,
@@ -358,21 +373,6 @@ async function triggerRefusal(
   if (conversationId && !(await inBurrow(tx, burrowId, conversationId)))
     return 'Blocked: the room this automation listens to is gone, so it can’t act on what happens there.';
   return null;
-}
-
-async function burrowRunsLastHour(tx: Db, burrowId: string, now: Date) {
-  const [row] = await tx
-    .select({ n: sql<number>`count(*)::int` })
-    .from(automationRuns)
-    .where(
-      and(
-        eq(automationRuns.burrowId, burrowId),
-        sql`${automationRuns.createdAt} > ${new Date(now.getTime() - 3_600_000).toISOString()}::timestamptz`,
-        // A skipped run (a report kept past a limit, a blocked one) started nothing, as `runsToday` counts too.
-        sql`${automationRuns.status} <> 'skipped'`,
-      ),
-    );
-  return row?.n ?? 0;
 }
 
 /** Whether this automation has a run going for this thread (a reply in it is part of that run). */

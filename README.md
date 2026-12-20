@@ -47,8 +47,9 @@ Your data lives on the box, and it works with the Claude or ChatGPT you already 
   MCP server, you connect by asking.
 - **Automations by asking.** Say what should happen and when. The assistant writes it up as a plan you check and turn
   on.
-- **Backups without the homework.** Every night, to your NAS (where the box can add backups but not delete them), a
-  USB disk or a bucket, locked with your passkey. Bring your whole Whombat back on a new box from the app.
+- **Backups without the homework.** Every six hours by default, to your NAS (where the box can add backups but
+  not delete them), a USB disk or a bucket, locked with your passkey. Bring your whole Whombat back on a new box
+  from the app.
 - **Your AI, no margin.** Sign in with your Claude or ChatGPT subscription, use an API key or connect a custom
   OpenAI-compatible AI model (services like OpenRouter or Google Gemini, or a server on your own network). Your sign-in
   stays on the box.
@@ -69,23 +70,25 @@ Your data lives on the box, and it works with the Claude or ChatGPT you already 
    | | **Easy: Whombat Link** (recommended) | **Expert: Tailscale or Headscale** (free) |
    |---|---|---|
    | Away from home | Open it from anywhere, with nothing to set up on your devices | Tailscale on each phone and computer you use |
-   | Address | Its own secure web address | Its Tailscale name, with HTTPS turned on in Tailscale |
+   | Address | [app.whombat.com](https://app.whombat.com) | Its Tailscale name, with HTTPS turned on in Tailscale |
    | Phone notifications | Yes, on iPhone and Android, even with the app closed | Not while the app is closed |
    | When it goes offline | An email and a notification on your phones | Nothing tells you |
    | Shared links and remote help | Yes | Not available |
    | Price | First month free, then €4 a month for up to 3 Whombats, €1.50 a month for each one more (sold in EU countries for now) | Free |
 
-5. **Claim it.** Open the address the screen shows and type in its letters (with Whombat Link, sign in or create an
-   account at [app.whombat.com](https://app.whombat.com) first). Now it's yours.
+5. **Claim it.** With Whombat Link, sign in or create an account at [app.whombat.com/add](https://app.whombat.com/add).
+   With Expert setup, open the address on your Whombat’s screen. Enter the letters on the screen to claim it.
 6. **Connect your AI** and say hello to Dusty.
 
 **What it needs:** any small, quiet PC will do. A virtual machine needs UEFI without enrolled keys, no TPM, 4 cores,
 8 GB of memory without ballooning, a disk of 120 GB or more and a bridged network. The installer erases the whole
 disk, and it doesn't encrypt it: use a machine or VM storage that is encrypted underneath if that matters to you.
 
-**The apps:** the web app opens at your Whombat's own address or its Tailscale name. Android:
-[app.whombat.com/mobile](https://app.whombat.com/mobile) (it updates itself). iPhone: in testing on TestFlight, join at
-[testflight.apple.com/join/YM62X9Kw](https://testflight.apple.com/join/YM62X9Kw).
+**The apps:** open [app.whombat.com](https://app.whombat.com) with Whombat Link or use your Whombat’s Tailscale name
+with Expert setup. On Android, download the app at
+[app.whombat.com/mobile](https://app.whombat.com/mobile) (it updates itself). On iPhone, join the
+[TestFlight beta](https://testflight.apple.com/join/YM62X9Kw).
+For a Home box, see the [Whombat Home guide](docs/app/help/home.en.md).
 
 ## A tour
 
@@ -135,7 +138,7 @@ everywhere.
 | Whombat Link adds | Every Whombat has, free |
 |---|---|
 | The way in from anywhere, with nothing to set up on your devices | Your assistant, its automations and connections |
-| Your Whombat's own secure web address | The web, iPhone and Android apps at home |
+| One sign-in for your Whombats at [app.whombat.com](https://app.whombat.com) | The web, iPhone and Android apps at home |
 | Notifications on your iPhone and Android phone | Backups, on your NAS, a USB disk or a bucket |
 | An email and a phone notification when your Whombat goes offline | Signed updates, on Production or Beta |
 | Shared links, and remote help when you ask for it | Away from home with Tailscale or Headscale |
@@ -203,9 +206,9 @@ by itself when an update fails, and backups and recovery work without you openin
 on a system built for it. For development, a community box from this source runs on a Linux machine (see Build from
 source).
 
-**Why only HTTPS, and no port forwarding?** Passkeys and the app's encryption need a secure page, so the box serves its
-app only over HTTPS: at its own address with Whombat Link, or at its Tailscale name. The box only makes outgoing
-connections, so there is nothing to open on your router.
+**Why only HTTPS, and no port forwarding?** Passkeys and the app's encryption need a secure page, so the web app uses
+HTTPS at [app.whombat.com](https://app.whombat.com) with Whombat Link or at your Whombat’s Tailscale name with
+Expert setup. The box only makes outgoing connections, so there is nothing to open on your router.
 
 **Can I build my own image?** Yes, everything is in `appliance/` ([appliance/README.md](appliance/README.md)). A
 self-built image has test keys and no update channel of its own yet, so it won't update by itself; the ISO from

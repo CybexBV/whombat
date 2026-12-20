@@ -26,5 +26,6 @@ export * from './manifest.js';
 export * from './notes.js';
 export * from './records.js';
 export * from './remap.js';
+export * from './restart.js';
 export * from './restore.js';
 export * from './tar.js';

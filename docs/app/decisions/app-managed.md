@@ -114,6 +114,16 @@ contract's per-op classification decides, not op names (AP-570…AP-573, `retry-
 asked again. A delivery deadline applies until `accepted`; accepted work is waited for (disconnects never cancel
 it). Status words are quiet: “Sending…”, “Received · working on it”, “Not confirmed yet”, “Not sent”.
 
+In the web app, a question or reply stays with its delivery controls through a refetch or a reopened pane in the
+same tab. A reply typed before a question is confirmed waits in the composer. A refusal restores the words alongside
+any newer draft. If the question needs approval, the composer keeps the follow-up alone. Send again uses the original
+tracked request, including files and model. The box’s stored copy replaces the local message by author and client id.
+Each tab keeps its unconfirmed messages in encrypted session storage, separate from the shared read cache.
+After a reload, the same browser identity, organization, Whombat, account and permission generation must match
+before the tab can show them again. An interrupted send waits for Check again. Acknowledged messages stay
+protected from resend even if the receipt has expired. Reloading never sends anything. Confirmation, refusal
+and clearing the account’s data remove the saved copy. If storage is unavailable, recovery lasts until reload.
+
 ## AP-15 A fake world that speaks the real protocol
 
 `@whombat/client/fake` is an in-memory appliance that encodes and decodes every message with `@whombat/protocol`'s
