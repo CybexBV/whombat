@@ -19,6 +19,7 @@ import {
   type CatalogSignIn,
   type ConnectionView,
   catalogEntry,
+  connectsByTalking,
   fieldShown,
   fieldsFor,
   isAgentConnection,
@@ -499,3 +500,24 @@ export function connectionConnectErrorText(locale?: string | null): Record<Conne
 
 export const CONNECTION_CONNECT_ERROR_TEXT: Record<ConnectionConnectError, string> =
   connectionConnectErrorText('en');
+
+// Count only searchable services. Either custom entry is enough to offer the single Ask button.
+export function connectionPicker<T extends Pick<CatalogEntry, 'category'>>(offered: readonly T[]) {
+  const listed = offered.filter((entry) => !connectsByTalking(entry));
+  return { listed, showAsk: listed.length < offered.length };
+}
+
+/** Old links to a new Custom connection go to Chat. Keep a card's sign-in and existing connections' sign-in working. */
+export function askToConnect(
+  entry: Pick<CatalogEntry, 'category' | 'id'>,
+  url: string | undefined,
+  returnTo: string | null | undefined,
+  connections: readonly Pick<ConnectionView, 'catalogId' | 'fields'>[] = [],
+): boolean {
+  if (!connectsByTalking(entry)) return false;
+  if (!url) return true;
+  // The card's fallback link can return to any conversation, including Feedback.
+  if (entry.id === 'custom_mcp' && returnTo && /[?&]guide=msg_[A-Za-z0-9_-]{1,64}(&|$)/.test(returnTo))
+    return false;
+  return !connections.some((c) => c.catalogId === entry.id && c.fields.url === url);
+}

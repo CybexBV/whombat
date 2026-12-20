@@ -40,8 +40,6 @@ import {
 } from '../data/vault';
 import { vaultFormText } from '../data/vaultForm';
 import { useI18n, useMobileT } from '../i18n';
-import { connectionsScreenUrl } from '../navigation/connectionLinks';
-import { openAppUrl } from '../navigation/hooks';
 import type { RootStackParamList } from '../navigation/routes';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -63,6 +61,7 @@ import { StatusPill } from '../ui/StatusPill';
 import { useBottomRoom } from '../ui/screenBottom';
 import { Sheet } from '../ui/sheet';
 import { switchColors } from '../ui/switchColors';
+import { AskConnection } from './connect/AskConnection';
 import { errorText, outcomeText, showNotice } from './feedback';
 import { ReplaceSecretSheet, type ReplaceTarget } from './ReplaceSecretSheet';
 
@@ -211,21 +210,7 @@ export function VaultEntryScreen({ route, navigation }: Props) {
             {model.moveToConnections ? (
               <Section title={vaultMcpMoveTextHere.title.toUpperCase()}>
                 <CardNote>{vaultMcpMoveTextHere.body}</CardNote>
-                <View style={{ paddingHorizontal: 16, paddingVertical: 8 }}>
-                  <Button
-                    label={vaultMcpMoveTextHere.link}
-                    variant="secondary"
-                    onPress={() =>
-                      openAppUrl(
-                        connectionsScreenUrl(
-                          `?tab=connections&connection=custom_mcp${
-                            query.data?.entry.url ? `&url=${encodeURIComponent(query.data.entry.url)}` : ''
-                          }`,
-                        ),
-                      )
-                    }
-                  />
-                </View>
+                <AskConnection back={model.name} fromVault />
               </Section>
             ) : null}
 

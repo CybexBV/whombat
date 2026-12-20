@@ -394,6 +394,7 @@ describe('what a connect card tells the turn it wakes (connect-by-talking.md)', 
     // Its logo and page come next (connection-looks.md).
     expect(line).toContain('connection_look');
     expect(line).toContain('whombat:connection-pages');
+    expect(line).toContain('/things/connection%3Acon_abc');
     // A step-up permission allowed: no new logo asked for.
     const allowed = connectCardLine('Mara', {
       node: 'allow_more',

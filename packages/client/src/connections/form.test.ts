@@ -2,8 +2,10 @@ import { catalogEntry } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
 import { ApiError, InvalidRequestError } from '../http/errors';
 import {
+  askToConnect,
   connectableEntry,
   connectButtonText,
+  connectionPicker,
   connectionState,
   connectionStateKind,
   connectProblem,
@@ -316,5 +318,31 @@ describe('whose a connection is, and what may connect', () => {
       'password',
     ]);
     expect(sessionSecret(entry('homeassistant'))).toBeNull();
+  });
+});
+
+describe('setting up unlisted services in Chat', () => {
+  const url = 'https://mcp.example.com/mcp';
+  it('counts only listed services and offers one chat when either custom route is available', () => {
+    const listed = [entry('homeassistant')];
+    expect(connectionPicker(listed)).toEqual({ listed, showAsk: false });
+    for (const id of ['custom_api', 'custom_mcp']) {
+      expect(connectionPicker([...listed, entry(id)])).toEqual({ listed, showAsk: true });
+    }
+  });
+
+  it('routes new custom links to the assistant and leaves listed services alone', () => {
+    expect(askToConnect(entry('custom_api'), undefined, undefined)).toBe(true);
+    expect(askToConnect(entry('custom_mcp'), url, '/chat?thread=msg_root')).toBe(true);
+    expect(askToConnect(entry('homeassistant'), undefined, undefined)).toBe(false);
+  });
+
+  it('preserves sign-in from a card or an existing connection at the same address', () => {
+    const mcp = entry('custom_mcp');
+    const saved = [{ catalogId: mcp.id, fields: { url } }];
+    expect(askToConnect(mcp, url, '/burrow-hq/chat?thread=msg_root&guide=msg_card')).toBe(false);
+    expect(askToConnect(mcp, url, undefined, saved)).toBe(false);
+    expect(askToConnect(mcp, url + '/other', undefined, saved)).toBe(true);
+    expect(askToConnect(entry('custom_api'), url, undefined, saved)).toBe(true);
   });
 });

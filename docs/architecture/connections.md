@@ -175,12 +175,18 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   don't sign in; a code is held in the server's memory for the turn that asked, once. The agent is woken in the card's
   thread with how it went and the entry's id, never the value, unless the turn that asked still waits for it. The agent
   never asks for a secret in a message; `vault_add_server` takes no password. Proxmox VE, its Backup Server and Unraid
-  (`asServer`) are offered as servers first. Any MCP server or API outside the catalog is set up by talking
+  (`asServer`) are offered as servers first.
+- **Unlisted devices and services.** Add a connection on web and phone uses `useConnectionChat` to start a private
+  thread with a localized request, without copying search text or a link into Chat. The assistant asks for a model,
+  service or address and checks existing integrations first. For supported local devices it tries the manual’s
+  readings with `device_probe` and offers a tested profile with `propose_device_skill`. An MCP server or API outside
+  the catalog is set up by talking
   ([connect-by-talking.md](../decisions/connect-by-talking.md)): the agent gives `connection_add` a Custom entry
   (`custom_mcp`, `custom_api`) with its name, address, sign-in and notes; Whombat checks the address, asks an MCP server
   how it signs in, and posts a card that says what it connects and takes the key in a write-only field. Connect runs the
   connect form's own path as the person (the check with the key, then the tools read) and wakes the agent in the card's
-  thread with the new connection; an MCP server with its own sign-in gets the form's link instead.
+  thread with the new connection. An MCP server with its own sign-in opens it from the card and returns to the
+  thread. The assistant checks a read, tries its dashboard and logo and links to the connection’s page.
 - **Freshdesk and Freshservice** (`connections-catalog/freshdesk.ts`, `freshservice.ts`, `things/kinds/business/freshworks*.ts`):
   two catalog entries on the same API v2 under the account's own `<name>.freshdesk.com` or `<name>.freshservice.com`,
   reached through `connection_request` with a guide; replies to customers, merges, bulk changes, deletes and changes to

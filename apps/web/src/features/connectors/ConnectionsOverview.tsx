@@ -4,7 +4,7 @@
  * NEEDS YOU first (a connection that needs connecting again or attention, with the fix on its row), then ACCOUNTS and
  * APPS AND SERVICES in one-line rows (logo, name, its line, a dot; one kind of connection, AP-5711; two that nothing
  * tells apart say so), then a strip of what was found on your network. Add a connection (`&connection=add`) is the
- * catalog: a search box, category chips, On your network, small tiles you press as a whole, and “Not in the list?” for
+ * catalog: a search box, category chips, On your network, small tiles you press as a whole, and a chat for
  * the Custom ones; `&found=1` (the assistant's link after the first scan, Whombat desk-found.md DF-05) opens it at On
  * your network (AP-3801). A row or a tile opens its own page (`&connection=github|google|feedback|homeassistant…`), where
  * connecting, the checks and an app's setup are. With nothing connected the overview shows the catalog itself.
@@ -14,7 +14,13 @@ import { createLink, Link } from '@tanstack/react-router';
 import { isBrandMark, WORDMARKS } from '@whombat/brand';
 import { WhombatLogo } from '@whombat/brand/logo';
 import { BrandMark } from '@whombat/brand/react';
-import { type ConnectionWords, sameNameKeys, settingsConnectionGroups } from '@whombat/client/connections';
+import {
+  type ConnectionWords,
+  connectionPicker,
+  connectionPickerWords,
+  sameNameKeys,
+  settingsConnectionGroups,
+} from '@whombat/client/connections';
 import { useSessionProtocol } from '@whombat/client/react';
 import { thingHref } from '@whombat/core';
 import {
@@ -48,6 +54,7 @@ import { AppLink } from '../files/AppLink';
 import { GitHubMark } from '../settings/GitHubMark';
 import settings from '../settings/SettingsScreen.module.css';
 import { type ThingLinkProps, useThingLinkProps } from '../things/prefetch';
+import { AskConnection } from './AskConnection';
 import c from './Connectors.module.css';
 import { type CatalogRow, connectionSearch, groupByCategory, matchesSearch, type StateTone } from './catalog';
 import { FoundOnNetwork, FoundStrip, foundCount, useFoundScan } from './FoundOnNetwork';
@@ -219,9 +226,6 @@ export interface CatalogOverview {
   rows: readonly CatalogRow[];
   tiles: readonly CatalogTile[];
 }
-
-/** The catalog's category that leaves the grid for “Not in the list?” (AP-1164). */
-const CUSTOM: CatalogCategory = 'custom';
 
 /**
  * A connection on the overview, a builtin's or a catalog one, in one shape (AP-1159, AP-1160, AP-1177): its name, where
@@ -609,7 +613,7 @@ function RowLink({
 
 /**
  * Add a connection's body (AP-1162…AP-1164, AP-10120…AP-10122): the search box, the chips, and under All one steady
- * line of what the scan found, the tiles by category and “Not in the list?”; under On your network the full section.
+ * line of what the scan found, Ask and the tiles by category; under On your network the full section.
  * Also the overview's own body while nothing is connected (AP-1166). `initial` is the chip it opens with (On your
  * network for `&found=1`, AP-3801); where the viewer can't scan, All.
  */
@@ -632,8 +636,8 @@ function AddConnection({
   const [show, setShow] = useState<Show>(initial);
   const searchId = useId();
   const found = useFoundScan(canScan ? burrow : null);
-  const custom = tiles.filter((t) => t.category === CUSTOM);
-  const listed = tiles.filter((t) => t.category !== CUSTOM);
+  const { listed, showAsk } = connectionPicker(tiles);
+  const picker = useLocaleWords(connectionPickerWords);
   const categories = groupByCategory(listed).map((g) => g.category);
   const network = !found.refused;
   const networkCount = foundCount(found);
@@ -659,7 +663,7 @@ function AddConnection({
           type="search"
           size="md"
           className={c.addSearchInput}
-          placeholder={`Search ${listed.length + custom.length} services`}
+          placeholder={picker.search(listed.length)}
           autoComplete="off"
           spellCheck={false}
           autoFocus={autoFocus}
@@ -668,9 +672,9 @@ function AddConnection({
         />
       </label>
       <fieldset className={c.addChips}>
-        <legend className={c.srOnly}>Show</legend>
+        <legend className={c.srOnly}>{picker.show}</legend>
         <Chip active={picked === 'all'} onClick={() => setShow('all')}>
-          All
+          {picker.all}
         </Chip>
         {network && (
           <Chip
@@ -688,12 +692,13 @@ function AddConnection({
           </Chip>
         ))}
       </fieldset>
+      {picked !== 'network' && showAsk && <AskConnection burrow={burrow} />}
       {network && picked === 'all' && <FoundStrip found={found} query={query} onSeeAll={seeAll} />}
       {network && picked === 'network' && <FoundOnNetwork found={found} query={query} />}
       {picked !== 'network' &&
         (nothing ? (
           <div className={settings.card}>
-            <p className={settings.empty}>No connection matches “{query.trim()}”.</p>
+            <p className={settings.empty}>{picker.noMatch(query)}</p>
           </div>
         ) : (
           groups.map((group) => (
@@ -713,26 +718,7 @@ function AddConnection({
             </section>
           ))
         ))}
-      {picked !== 'network' && custom.length > 0 && <NotListed custom={custom} />}
     </div>
-  );
-}
-
-/** “Not in the list? Connect any MCP server or any HTTP API.” — the Custom entries, out of the grid (AP-1164). */
-function NotListed({ custom }: { custom: readonly Tile[] }) {
-  const mcp = custom.find((t) => t.catalogId === 'custom_mcp');
-  const rest = custom.find((t) => t.catalogId === 'custom_api');
-  const link = (tile: Tile, text: string) => (
-    <Link to="/settings" search={tile.search} className={c.notListedLink}>
-      {text}
-    </Link>
-  );
-  return (
-    <p className={c.notListed}>
-      Not in the list? Connect {mcp && link(mcp, 'any MCP server')}
-      {mcp && rest ? ' or ' : null}
-      {rest && link(rest, 'any HTTP API')}.
-    </p>
   );
 }
 

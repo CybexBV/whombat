@@ -606,7 +606,7 @@ decision gets a row in the section it belongs to.
 | CIC-10…CIC-15 | The agent asks for a secret with a write-only card that saves it straight to the Vault. (`connect-in-chat.md`) |
 | CIC-20…CIC-24 | **Found on your network finds servers** (SSH) and offers Add as a server for them and for Proxmox VE, its Backup Server and Unraid; servers added already are left out. (`connect-in-chat.md`) |
 | CIC-30…CIC-32 | **A failed Add a server ends in one plain card** with the one step that helps: the one line to run, trusting a changed key, or Try again. (`connect-in-chat.md`) |
-| CBT-01…CBT-10 | Any MCP server or API is connected by talking: the assistant fills in a Custom entry. (`connect-by-talking.md`) |
+| CBT-01…CBT-12 | Ask in Add a connection starts a private chat to set up an unlisted device, MCP server or API. (`connect-by-talking.md`) |
 | CLK-01…CLK-13 | A connection set up by talking gets a logo and a read-only page of its own. (`connection-looks.md`) |
 | MK-01…MK-04 | A server shows what it runs, and every connection shows its maker's real logo, drawn from `@whombat/brand`. (`marks.md`) |
 | STG-21…STG-31 | **The Vault reads as what the assistant can sign in to**: kinds in words, expert fields under Advanced, fingerprints under Technical details, one trust question. (`settings-groups.md`) |

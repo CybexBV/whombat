@@ -21,6 +21,19 @@ describe('what Whombat adds to its tools’ descriptions', () => {
     }
   });
 
+  it('guides connection setup from a model or address and points to the device tools', () => {
+    const instructions = toolEntry('connection_add').description;
+    for (const fact of [
+      'device model',
+      'API address',
+      'device_probe',
+      'propose_device_skill',
+      'custom_api',
+      'custom_mcp',
+    ])
+      expect(instructions).toContain(fact);
+  });
+
   it('start_run says how a run’s starting turn ends, in the runner’s own word', () => {
     expect(toolEntry('start_run').description).toContain(NO_REPLY);
     expect(toolEntry('finish_run').description).toContain('asks: true');

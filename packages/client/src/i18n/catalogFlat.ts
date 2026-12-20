@@ -861,6 +861,15 @@ export const CLIENT_EN = {
 
   // Connections words
   'connections.intro': 'Services {agent} can use for you.',
+  'connections.all': 'All',
+  'connections.show': 'Show',
+  'connections.search': { one: 'Search {count} service', other: 'Search {count} services' },
+  'connections.noMatch': 'No connection matches “{query}”.',
+  'connections.notListed': 'Can’t find your device or service?',
+  'connections.askHint': '{agent} can help you connect it.',
+  'connections.askSetup': 'Can you help me connect a device or service that isn’t listed?',
+  'connections.askVault': 'Can you help me connect an MCP server from my Vault?',
+  'connections.askFailed': 'Couldn’t start a chat. Try again.',
   'connections.addHint': '{Agent} uses it as soon as it’s connected.',
   'connections.github': 'Repositories, branches and pull requests for {agent}.',
   'connections.feedback': 'A feedback button on your website; reports come to your chat with {agent}.',
@@ -2005,6 +2014,15 @@ export const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
 
   // Connections words
   'connections.intro': 'Diensten die {agent} voor je kan gebruiken.',
+  'connections.all': 'Alles',
+  'connections.show': 'Tonen',
+  'connections.search': { one: 'Zoek in {count} dienst', other: 'Zoek in {count} diensten' },
+  'connections.noMatch': 'Geen koppeling past bij “{query}”.',
+  'connections.notListed': 'Kun je je apparaat of dienst niet vinden?',
+  'connections.askHint': '{agent} kan je helpen om het te koppelen.',
+  'connections.askSetup': 'Ik wil iets koppelen dat niet in de lijst staat. Kun je me helpen?',
+  'connections.askVault': 'Kun je me helpen een MCP-server uit mijn Kluis te koppelen?',
+  'connections.askFailed': 'Het gesprek kon niet starten. Probeer het opnieuw.',
   'connections.addHint': '{Agent} gebruikt het zodra het gekoppeld is.',
   'connections.github': 'Repositories, branches en pull requests voor {agent}.',
   'connections.feedback': 'Een feedbackknop op je website; meldingen komen in je chat met {agent}.',

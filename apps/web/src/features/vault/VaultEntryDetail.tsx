@@ -9,7 +9,6 @@
  * updates at once.
  */
 
-import { createLink } from '@tanstack/react-router';
 import { vaultEntryRemoveNote, vaultEntryStaysMcp, vaultProblemOf, vaultTotpLine } from '@whombat/client';
 import { useTheAgent, useVaultEntry, useVaultWrite } from '@whombat/client/react';
 import { api } from '@whombat/core/contracts';
@@ -24,7 +23,7 @@ import {
   vaultUseRow,
 } from '@whombat/core/vault';
 import { type FormEvent, useId, useState } from 'react';
-import { Button, ButtonLink } from '../../components/Button';
+import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { ErrorNote, SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
@@ -34,6 +33,7 @@ import { Toggle } from '../../components/Toggle';
 import { VAULT_MCP_MOVE_TEXT, VAULT_TOTP_TEXT } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
+import { AskConnection } from '../connectors/AskConnection';
 import { useBurrowViewer } from '../runs/useBurrowViewer';
 import { DangerFold } from '../settings/DangerFold';
 import { AgentAccess } from './AgentAccess';
@@ -43,8 +43,6 @@ import { SshPublicKey } from './SshKey';
 import { SshServers } from './SshServers';
 import { useVaultWords } from './useVaultWords';
 import styles from './Vault.module.css';
-
-const RouterButtonLink = createLink(ButtonLink);
 
 export function VaultEntryDetailView({
   burrow,
@@ -84,7 +82,7 @@ export function VaultEntryDetailView({
     );
   return (
     <>
-      {vaultEntryStaysMcp(entry) && <MoveToConnections entry={entry} />}
+      {vaultEntryStaysMcp(entry) && <MoveToConnections burrow={burrow} />}
       <About burrow={burrow} entry={entry} />
       {entry.kind === 'secret' ? (
         <div className={styles.block}>
@@ -530,11 +528,7 @@ function AuthenticatorKey({ burrow, entry }: EntryProps) {
 
 /* MOVE IT TO CONNECTIONS --------------------------------------------------------------------------- */
 
-/**
- * An MCP server the Vault couldn't move to Connections (VLT-30; AP-6670): it keeps working, and its page points at
- * Connections' Custom MCP server with its address filled in.
- */
-function MoveToConnections({ entry }: { entry: VaultEntryDetail }) {
+function MoveToConnections({ burrow }: { burrow: string }) {
   return (
     <div className={styles.block} data-block="move">
       <div className={styles.warnNote} role="note" data-notice="move">
@@ -542,22 +536,7 @@ function MoveToConnections({ entry }: { entry: VaultEntryDetail }) {
           <strong>{VAULT_MCP_MOVE_TEXT.title}</strong>
         </p>
         <p className={styles.noticeText}>{VAULT_MCP_MOVE_TEXT.body}</p>
-        <div>
-          <RouterButtonLink
-            variant="secondary"
-            size="sm"
-            to="/settings"
-            search={
-              {
-                tab: 'connections',
-                connection: 'custom_mcp',
-                ...(entry.url ? { url: entry.url } : {}),
-              } as never
-            }
-          >
-            {VAULT_MCP_MOVE_TEXT.link}
-          </RouterButtonLink>
-        </div>
+        <AskConnection burrow={burrow} fromVault />
       </div>
     </div>
   );

@@ -271,8 +271,7 @@ export const SETTINGS_AREA_WORDS = treeCatalogs(
       keptPasswordWhen: 'Signs in with a kept password · {when}',
       mcp: {
         title: 'Move it to Connections',
-        body: 'MCP servers are connected in Connections now, as a Custom MCP server. Add it there and remove it here.',
-        link: 'Open Custom MCP server',
+        body: 'Ask your assistant to connect this MCP server. Keep this entry until the new connection works.',
       },
       auth: {
         bearer: 'A bearer token',
@@ -701,8 +700,7 @@ export const SETTINGS_AREA_WORDS = treeCatalogs(
       keptPasswordWhen: 'Logt in met een bewaard wachtwoord · {when}',
       mcp: {
         title: 'Verplaats het naar Koppelingen',
-        body: 'MCP-servers koppel je nu in Koppelingen, als een eigen MCP-server. Voeg hem daar toe en verwijder hem hier.',
-        link: 'Eigen MCP-server openen',
+        body: 'Vraag je assistent om deze MCP-server te koppelen. Bewaar dit item tot de nieuwe koppeling werkt.',
       },
       auth: {
         bearer: 'Een bearer-token',

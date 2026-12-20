@@ -5,14 +5,14 @@
  * that scrolls sideways), listed by category as compact rows — logo, name, one line of description, a “Connected” tag
  * when you have a connection of it or “Set up” when it must be set up first, ›. A row opens the entry's Connect
  * {Name}, or an account's own screen (phone-connect.md PC-01, PC-02, AP-2902): before, it opened the web page, which the
- * managed app caught and turned back into Settings → Connections. The footer offers the Custom entries: “Not in the
- * list? Connect any MCP server or any HTTP API.” What the network scan found (PC-08, AP-2913) is one steady line of chips
+ * managed app caught and turned back into Settings → Connections. Ask starts a chat about an unlisted service or device.
+ * What the network scan found (PC-08, AP-2913) is one steady line of chips
  * at the top of All and the full section under its own chip, “On your network 3” after All (connections-add-steady.md
  * AP-10123), which the assistant's `found=1` link opens with.
  */
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import type { FoundRow } from '@whombat/client/connections';
+import { connectionPicker, connectionPickerWords, type FoundRow } from '@whombat/client/connections';
 import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useBurrow } from '../data/BurrowProvider';
@@ -20,11 +20,8 @@ import {
   type AddCategory,
   type AvailableRow,
   addConnectionChips,
-  addConnectionFooter,
   addConnectionGroups,
   addConnectionText,
-  addNoMatch,
-  addSearchPlaceholder,
   type ConnectionOpens,
   connectionsText,
 } from '../data/connections';
@@ -44,6 +41,7 @@ import { StatusPill } from '../ui/StatusPill';
 import { useBottomRoom } from '../ui/screenBottom';
 import { Touchable } from '../ui/Touchable';
 import { hitSlopFor } from '../ui/touchTarget';
+import { AskConnection } from './connect/AskConnection';
 import { FoundOnNetwork, FoundStrip, foundCount, foundText, useFoundScan } from './connect/FoundOnNetwork';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'AddConnection'>;
@@ -100,9 +98,10 @@ export function AddConnectionScreen({ navigation, route }: Props) {
           url: row.url,
           back: addConnectionTextHere.title,
         });
-  const footer = addConnectionFooter(offered);
+  const { listed, showAsk } = connectionPicker(offered);
   const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Connections'));
-  const placeholder = addSearchPlaceholder(offered.length, rawLocale);
+  const picker = connectionPickerWords(rawLocale);
+  const placeholder = picker.search(listed.length);
   // The entries' statuses say what's turned off here, the accounts whether Email (IMAP) is offered; until both answer
   // (or fail) the list would change under a finger.
   const ready = settled;
@@ -207,6 +206,9 @@ export function AddConnectionScreen({ navigation, route }: Props) {
           })}
         </ScrollView>
 
+        {ready && category !== 'network' && showAsk ? (
+          <AskConnection back={addConnectionTextHere.title} />
+        ) : null}
         {category === 'network' ? (
           <FoundOnNetwork found={found} burrow={slug} query={q} onConnect={connectFound} />
         ) : null}
@@ -223,7 +225,7 @@ export function AddConnectionScreen({ navigation, route }: Props) {
         ) : groups.length === 0 ? (
           q.trim() ? (
             <Section>
-              <CardNote>{addNoMatch(q, rawLocale)}</CardNote>
+              <CardNote>{picker.noMatch(q)}</CardNote>
             </Section>
           ) : null
         ) : (
@@ -235,9 +237,6 @@ export function AddConnectionScreen({ navigation, route }: Props) {
             </Section>
           ))
         )}
-        {ready && category !== 'network' ? (
-          <AddFooter mcp={open(footer.mcp?.opens ?? null)} api={open(footer.api?.opens ?? null)} />
-        ) : null}
       </ScrollView>
     </Screen>
   );
@@ -274,91 +273,5 @@ function AddRow({ row, onPress }: { row: AvailableRow; onPress: (() => void) | u
         </Text>
       ) : null}
     </ListRow>
-  );
-}
-
-/**
- * “Not in the list? Connect any MCP server or any HTTP API.” (AP-1175), centred and muted, each link opening its Custom
- * entry's Connect {Name} (AP-2902); a link whose entry isn't offered is left out, and with neither the line goes.
- * The words wrap as pieces, so a link never breaks across lines; each link is its own TalkBack stop (“Connect any MCP
- * server”, a link).
- */
-function AddFooter({ mcp, api }: { mcp: (() => void) | undefined; api: (() => void) | undefined }) {
-  const { rawLocale } = useI18n();
-  const addConnectionTextHere = addConnectionText(rawLocale);
-
-  const theme = useTheme();
-  if (!mcp && !api) return null;
-  // “Connect” is in each link's TalkBack label instead.
-  const words = (text: string, hidden = false) => (
-    <Text
-      size={13.5}
-      lh={1.45}
-      color={theme.colors.mut}
-      accessibilityElementsHidden={hidden}
-      importantForAccessibility={hidden ? 'no' : 'auto'}
-    >
-      {text}
-    </Text>
-  );
-  return (
-    <View
-      style={{
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        justifyContent: 'center',
-        alignItems: 'baseline',
-        columnGap: 4,
-        rowGap: 2,
-        paddingHorizontal: 22,
-        paddingTop: 6,
-      }}
-    >
-      {words(addConnectionTextHere.footer)}
-      {words(addConnectionTextHere.connect, true)}
-      {mcp ? <FooterLink label={addConnectionTextHere.mcp} onPress={mcp} last={!api} /> : null}
-      {mcp && api ? words(addConnectionTextHere.or) : null}
-      {api ? <FooterLink label={addConnectionTextHere.api} onPress={api} last /> : null}
-    </View>
-  );
-}
-
-/** A link in the footer: underlined like the app's other inline links, padded to 44dp; the sentence's full stop after the last. */
-function FooterLink({ label, onPress, last }: { label: string; onPress: () => void; last: boolean }) {
-  const { rawLocale } = useI18n();
-  const addConnectionTextHere = addConnectionText(rawLocale);
-
-  const theme = useTheme();
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
-      <Touchable
-        accessibilityRole="link"
-        accessibilityLabel={`${addConnectionTextHere.connect} ${label}`}
-        feedback="fade"
-        hitSlop={{ top: 13, bottom: 13, left: 6, right: 6 }}
-        onPress={onPress}
-      >
-        <Text
-          size={13.5}
-          lh={1.45}
-          weight={500}
-          color={theme.colors.ink2}
-          style={{ textDecorationLine: 'underline', textDecorationColor: theme.colors.line2 }}
-        >
-          {label}
-        </Text>
-      </Touchable>
-      {last ? (
-        <Text
-          size={13.5}
-          lh={1.45}
-          color={theme.colors.mut}
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-        >
-          .
-        </Text>
-      ) : null}
-    </View>
   );
 }

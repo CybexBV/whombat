@@ -1,3 +1,4 @@
+import { connectionPicker, connectionPickerWords } from '@whombat/client/connections';
 import {
   CATALOG,
   type CatalogEntryStatus,
@@ -9,12 +10,8 @@ import { SEED_NOW, SEED_TIME_ZONE } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import {
   addConnectionChips,
-  addConnectionFooter,
   addConnectionGroups,
   addConnectionRows,
-  addConnectionText,
-  addNoMatch,
-  addSearchPlaceholder,
   connectedRows,
   connectionDetail,
   connectionLogo,
@@ -383,13 +380,13 @@ describe('Add a connection (AP-1173…AP-1175)', () => {
   });
 
   it('counts what is offered in the search field', () => {
-    const offered = addConnectionRows(statuses, [], 'hq').length;
-    expect(offered).toBeLessThan(addConnectionRows(null, [], 'hq').length);
-    expect(addSearchPlaceholder(offered)).toBe(`Search ${offered} services`);
-    expect(addSearchPlaceholder(1)).toBe('Search 1 service');
+    const offered = connectionPicker(addConnectionRows(statuses, [], 'hq')).listed.length;
+    expect(offered).toBeLessThan(connectionPicker(addConnectionRows(null, [], 'hq')).listed.length);
+    expect(connectionPickerWords().search(offered)).toBe(`Search ${offered} services`);
+    expect(connectionPickerWords().search(1)).toBe('Search 1 service');
   });
 
-  it('has All, then a chip per category with an entry, and lists by category, Custom only while searching', () => {
+  it('has All, then a chip per category with an entry, and lists by category, without manual Custom results even while searching', () => {
     const rows = addConnectionRows(null, [], 'hq');
     const chips = addConnectionChips(rows);
     expect(chips[0]?.label).toBe('All');
@@ -403,9 +400,9 @@ describe('Add a connection (AP-1173…AP-1175)', () => {
     expect(home.map((g) => g.title)).toEqual(['HOME']);
     expect(home[0]?.rows.map((r) => r.id)).toContain('homeassistant');
     expect(home[0]?.rows.every((r) => r.category === 'home')).toBe(true);
-    expect(addConnectionGroups(rows, 'all', 'mcp').flatMap((g) => g.rows.map((r) => r.id))).toEqual([
-      'custom_mcp',
-    ]);
+    for (const q of ['mcp', 'api', 'custom']) {
+      expect(addConnectionGroups(rows, 'all', q).map((g) => g.category)).not.toContain('custom');
+    }
   });
 
   it('matches every word, in any order, in the name, description or category', () => {
@@ -426,17 +423,7 @@ describe('Add a connection (AP-1173…AP-1175)', () => {
     expect(ids('photo', 'files')).toEqual(['immich']);
     expect(ids('dropbox', 'files')).toEqual(['dropbox']);
     expect(ids('zzz')).toEqual([]);
-    expect(addNoMatch(' zzz ')).toBe('No connection matches “zzz”.');
-  });
-
-  it('offers the Custom entries in the footer, each only when offered', () => {
-    const rows = addConnectionRows(null, [], 'hq');
-    const footer = addConnectionFooter(rows);
-    expect(footer.mcp?.webPath).toBe('/settings?tab=connections&connection=custom_mcp&burrow=hq');
-    expect(footer.api?.webPath).toBe('/settings?tab=connections&connection=custom_api&burrow=hq');
-    const off = addConnectionRows(allStatuses({ custom_api: { available: false, reason: 'off' } }), [], 'hq');
-    expect(addConnectionFooter(off).api).toBeNull();
-    expect(addConnectionText().mcp).toBe('any MCP server');
+    expect(connectionPickerWords().noMatch(' zzz ')).toBe('No connection matches “zzz”.');
   });
 });
 

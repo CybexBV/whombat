@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 20 December 2026
 
+- If your device or service isn’t listed, choose Ask in Add a connection and your assistant will guide you through setup in Chat.
 - [Home] Search Settings on the web, find your Home box controls together and manage browser, Android and iOS alerts separately.
   On a supported Home box you can hide message previews on individual devices.
 - [Home] Reloading a Home page in the browser, or opening the app on one, no longer flashes another page, an error or
