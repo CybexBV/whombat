@@ -131,5 +131,5 @@ export function usePrivateChat() {
   };
   // Remount the list at its saved offset when its sources return. Other verified owners can still fill All.
   const waiting = !!pending || (owner && !verified && data?.chats.size === 0);
-  return { device: choice?.device ?? null, waiting, select, canStart, newChat };
+  return { device: (choice ?? pending)?.device ?? null, waiting, select, canStart, newChat };
 }

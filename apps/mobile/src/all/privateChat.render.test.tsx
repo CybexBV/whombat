@@ -458,6 +458,7 @@ it('waits for the chosen owner when the navigator takes a hop before the session
   await draw('Lab');
   expect(chat.canStart).toBe(false);
   expect(chat.waiting).toBe(true);
+  expect(chat.device).toBe('Lab');
   expect(mode.privateChat?.device).toBe('Lab');
   await start();
   expect(field()).toBeUndefined();
@@ -488,6 +489,7 @@ it.each([false, true])('keeps the draft and target through suspension and rekey 
     await draw('Studio');
     expect(mode.privateChat).toBe(choice);
     expect(chat.waiting).toBe(true);
+    expect(chat.device).toBe('Studio');
     expect(chat.canStart).toBe(false);
     expect(field()).toBeUndefined();
     expect(phone.texts()).toContain(mobileTranslator('en').t('screens.loading-messages'));

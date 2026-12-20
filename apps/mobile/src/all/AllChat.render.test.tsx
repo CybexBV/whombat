@@ -286,7 +286,7 @@ it('holds the Private list’s place without showing other chats or acting on ol
     list()?.onScroll({ nativeEvent: { contentOffset: { y: 240 } } });
     const old = rows()[0];
     const oldList = list();
-    await show(null, [lab], false, true);
+    await show(mounted, [lab], false, true);
     expect(rows()).toHaveLength(0);
     expect(phone.buttons().map((button) => button.label)).not.toContain(chatWords('en').newChat);
     old?.onAct(root, 'settle');
