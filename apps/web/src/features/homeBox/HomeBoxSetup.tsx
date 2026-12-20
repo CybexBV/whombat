@@ -6,9 +6,11 @@
  * paired too, until an owner deletes them.
  */
 
+import { replaceEqualDeep } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
   HOME_MODBUS_MAKERS,
+  HOME_SOURCE_MAKERS,
   type HomeBackupRowView,
   type HomeBoxApi,
   type HomeBoxSettings,
@@ -50,7 +52,7 @@ import {
   type ShellyGeneration,
 } from '@whombat/client/home-box-app';
 import { Plus, X } from 'lucide-react';
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -155,7 +157,7 @@ export function SourcesRow({
   const dw = homeDiscoveryWords(o.locale);
   const canDiscover = here?.state.phase === 'open' && homeDiscoverySpoken(here.state.api);
   const sources = useHomeSources(homeBox);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<HomeBoxApi | null>(null);
   const view = sources.data ? homeSourcesView(sources.data, o) : null;
   if (!reads && !view) return null;
   return (
@@ -206,7 +208,7 @@ export function SourcesRow({
           <button
             type="button"
             className={styles.rowAction}
-            onClick={() => setEditing(true)}
+            onClick={() => setEditing(homeBox)}
             data-home-box-sources-change=""
           >
             {t.change}
@@ -216,13 +218,14 @@ export function SourcesRow({
           {b.readsDevices}
         </Link>
       </div>
-      {sources.data ? (
+      {editing === homeBox && sources.data ? (
         <SourcesDialog
-          open={editing}
+          key={`${here?.box}:${maker}`}
           sources={sources.data}
+          reload={() => sources.refetch({ throwOnError: true }).then((result) => result.data)}
           only={maker}
           saved={saved}
-          onClose={() => setEditing(false)}
+          onClose={() => setEditing(null)}
         />
       ) : null}
     </div>
@@ -233,18 +236,20 @@ export function SourcesRow({
 function SourcesDialog({
   only,
   saved,
-  open,
+  reload,
   sources,
   onClose,
 }: {
-  open: boolean;
+  reload: () => Promise<HomeSources | undefined>;
   sources: HomeSources;
   only: HomeSourceMaker | null;
   saved: (() => void) | undefined;
   onClose: () => void;
 }) {
   const homeBox = useHomeApi();
-  const o = useOptions();
+  const here = useHomeBoxHere();
+  const { t: translate, tag: locale } = useWebI18n();
+  const o = { locale };
   const t = useLocaleWords(homeSetupWords).sources;
   // While the Home box switches, the lead says where what it may send comes from.
   const status = useHomeBoxStatus(homeBox).data;
@@ -252,42 +257,66 @@ function SourcesDialog({
   const save = useHomeSourcesSave(homeBox);
   const toast = useToast();
   const id = useId();
-  const [draft, setDraft] = useState<HomeSourcesDraft>(() => homeSourcesDraft(sources.settings));
+  // Live updates can refresh the list while this draft stays based on what the person opened.
+  const [original] = useState(sources.settings);
+  const [session] = useState(() => here?.connection.session());
+  const [draft, setDraft] = useState<HomeSourcesDraft>(() => homeSourcesDraft(original));
   const [tried, setTried] = useState(false);
   const [nextKey, setNextKey] = useState(0);
-  const saveReset = save.reset;
-  const wasOpenRef = useRef(false);
-  const settingsRef = useRef(sources.settings);
-  settingsRef.current = sources.settings;
-
-  // Each opening starts from what the Home box reads now (never wiping edits on a background refetch while open).
-  useEffect(() => {
-    const justOpened = open && !wasOpenRef.current;
-    wasOpenRef.current = open;
-    if (!justOpened) return;
-    setDraft(homeSourcesDraft(settingsRef.current));
-    setTried(false);
-    saveReset();
-  }, [open, saveReset]);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  useLayoutEffect(
+    () => () => {
+      saving.current = false;
+    },
+    [],
+  );
 
   const check = homeSourcesCheck(draft, o);
   const problems = tried ? check.problems : {};
   const view = homeSourcesView(sources, o);
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
     setTried(true);
-    if (!check.settings || save.isPending) return;
-    // The box accepts the complete settings. Keep all other makers as last read, including the newer sources.
-    const settings = only
-      ? { ...sources.settings, [only]: check.settings[only] }
-      : { ...sources.settings, ...check.settings };
-    save.mutate(settings, {
-      onSuccess: () => {
-        toast.show(t.saved);
-        saved?.();
-        onClose();
-      },
-    });
+    const { settings } = check;
+    if (!settings || saving.current) return;
+    const changed = (maker: HomeSourceMaker, other: HomeSources['settings']) =>
+      replaceEqualDeep(original[maker], other[maker]) !== original[maker];
+    const edited = HOME_SOURCE_MAKERS.filter(
+      (maker) => (!only || maker === only) && changed(maker, settings),
+    );
+    if (!edited.length) return onClose();
+    saving.current = true;
+    setBusy(true);
+    setProblem(null);
+    const current = () =>
+      saving.current &&
+      (!here ||
+        (session?.box === here.box &&
+          here.connection.session() === session &&
+          here.connection.state() === here.state));
+    try {
+      if (!current()) return;
+      // Home accepts the whole document. Keep other edits and refuse the entire save on a conflict.
+      const fresh = await reload();
+      if (!current()) return;
+      if (!fresh || edited.some((maker) => changed(maker, fresh.settings))) {
+        setProblem(translate('homeSettings.sourceChanged'));
+        return;
+      }
+      const patch = Object.fromEntries(edited.map((maker) => [maker, settings[maker]]));
+      await save.mutateAsync({ ...fresh.settings, ...patch });
+      if (!current()) return;
+      toast.show(t.saved);
+      saved?.();
+      onClose();
+    } catch (reason) {
+      if (current()) setProblem(homeBoxErrorText(reason, o));
+    } finally {
+      if (saving.current) setBusy(false);
+      saving.current = false;
+    }
   };
 
   const field = (
@@ -342,6 +371,7 @@ function SourcesDialog({
           id={`${id}-${maker}-on`}
           size="sm"
           checked={on}
+          disabled={busy}
           onCheckedChange={set}
           aria-label={`${t.read}: ${name}`}
         />
@@ -358,7 +388,7 @@ function SourcesDialog({
 
   return (
     <Modal
-      open={open}
+      open
       onOpenChange={(next) => (next ? undefined : onClose())}
       padded={false}
       width="lg"
@@ -367,7 +397,7 @@ function SourcesDialog({
       <form onSubmit={submit} noValidate data-home-box-sources-dialog="">
         <ModalTitle className={styles.dialogTitle}>{t.title}</ModalTitle>
         <p className={styles.dialogText}>{switching ? t.leadSwitching : t.lead}</p>
-        <fieldset className={styles.sourceSet} hidden={!!only && only !== 'knx'}>
+        <fieldset className={styles.sourceSet} disabled={busy} hidden={!!only && only !== 'knx'}>
           {head('knx', draft.knx.on, (on) => setDraft({ ...draft, knx: { ...draft.knx, on } }))}
           <div className={styles.fields}>
             {field(
@@ -380,7 +410,7 @@ function SourcesDialog({
           </div>
         </fieldset>
         {HOME_MODBUS_MAKERS.filter((maker) => !only || maker === only).map((maker) => (
-          <fieldset key={maker} className={styles.sourceSet}>
+          <fieldset key={maker} className={styles.sourceSet} disabled={busy}>
             {head(maker, draft[maker].on, (on) => setDraft({ ...draft, [maker]: { ...draft[maker], on } }))}
             <div className={styles.fields}>
               {field(
@@ -400,7 +430,7 @@ function SourcesDialog({
             </div>
           </fieldset>
         ))}
-        <fieldset className={styles.sourceSet} hidden={!!only && only !== 'shelly'}>
+        <fieldset className={styles.sourceSet} disabled={busy} hidden={!!only && only !== 'shelly'}>
           {head('shelly', draft.shelly.on, (on) => setDraft({ ...draft, shelly: { ...draft.shelly, on } }))}
           {shellys.length ? (
             <ul className={styles.shellys}>
@@ -515,17 +545,17 @@ function SourcesDialog({
             {problems.form}
           </p>
         ) : null}
-        {save.isError ? (
+        {problem ? (
           <p className={styles.problem} role="alert">
-            {homeBoxErrorText(save.error, o)}
+            {problem}
           </p>
         ) : null}
         <div className={styles.dialogButtons}>
           <Button size="lg" onClick={onClose}>
             {t.cancel}
           </Button>
-          <Button size="lg" variant="primary" type="submit" disabled={save.isPending}>
-            {save.isPending ? t.saving : t.save}
+          <Button size="lg" variant="primary" type="submit" disabled={busy}>
+            {busy ? t.saving : t.save}
           </Button>
         </div>
       </form>

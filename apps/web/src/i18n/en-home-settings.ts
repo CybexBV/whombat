@@ -41,6 +41,7 @@ export const EN_HOME_SETTINGS = {
   'homeSettings.setupTools': 'Setup tools',
   'homeSettings.suggested': 'Suggested in Chat',
   'homeSettings.deviceChange': 'This device has changed. Check the list again.',
+  'homeSettings.sourceChanged': 'These settings changed. Close this form and open it again.',
   'homeSettings.expires': 'Continue before {when}',
   'homeSettings.more': 'Show more',
   'homeSettings.fewer': 'Show fewer',

@@ -43,6 +43,7 @@ export const NL_HOME_SETTINGS = {
   'homeSettings.setupTools': 'Instelopties',
   'homeSettings.suggested': 'Voorgesteld in Chat',
   'homeSettings.deviceChange': 'Dit apparaat is veranderd. Controleer de lijst opnieuw.',
+  'homeSettings.sourceChanged': 'Deze instellingen zijn gewijzigd. Sluit dit formulier en open het opnieuw.',
   'homeSettings.expires': 'Ga verder vóór {when}',
   'homeSettings.more': 'Meer tonen',
   'homeSettings.fewer': 'Minder tonen',
