@@ -4,27 +4,30 @@
  * tagged with its Whombat (`allSearchView`). A result opens on its own Whombat. Asking stays with one Whombat the person
  * picks (the one new chats go to until they pick another), and its answer shows here with its Whombat's name.
  */
+import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { appPath } from '@whombat/client';
 import { licenceRefusalText } from '@whombat/client/managed';
 import {
   type AllSearchChat,
   type AllSearchThing,
+  allSearchScope,
   allSearchView,
   allWhombatsWords,
   askDeviceOf,
+  type SearchSource,
   unifiedWords,
 } from '@whombat/client/unified';
 import { type AgentLook, type AnswerAction, formatAnswerMeta, type SearchAnswer } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { segmentCitations } from '@whombat/core/text';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { WhombatAvatar } from '../avatars/Avatars';
 import { placeWords } from '../data/places';
 import { useIsOwner } from '../data/role';
 import { type SearchEntry, searchCopy } from '../data/search';
-import { useI18n } from '../i18n';
+import { useI18n, useMobileT } from '../i18n';
 import { useManaged } from '../managed/context';
 import type { RootStackParamList } from '../navigation/routes';
 import { ResultRow, SearchField, SmallButton, StateCard } from '../screens/SearchScreen';
@@ -42,7 +45,9 @@ import { Touchable } from '../ui/Touchable';
 import { Mark, useWhombatName, whombatAccentColor } from '../ui/whombatButton';
 import { UnreachableLine } from './AllChat';
 import { useAllData } from './dataContext';
+import { useHomeInbox } from './homes';
 import { hopOf, readableOthers, unreachableLine } from './model';
+import { HomeSearchRow, SearchSources } from './SearchSources';
 import { ForeignScope, openHrefOn } from './scope';
 import { type BoxSearch, BoxSearchReader } from './searchReader';
 
@@ -63,12 +68,14 @@ export function AllSearchScreen({ navigation, route }: Props) {
   const ownName = useWhombatName();
   const mounted = data?.mounted ?? managed?.applianceId ?? '';
   const boxes = data?.boxes ?? NO_BOXES;
-  const [query, setQuery] = useState(route.params?.q ?? '');
+  const [source, setSource] = useState<string | null>(null);
+  const [draft, setDraft] = useState(route.params?.q ?? '');
+  const [homeDraft, setHomeDraft] = useState<string | null>(null);
   const input = useRef<TextInput>(null);
 
   // Whose chats are searched: the person's own Whombats, as All Whombats' Chat reads them (a member has none there).
   const others = useMemo(() => readableOthers(boxes, mounted), [boxes, mounted]);
-  const devices = useMemo(
+  const available = useMemo(
     () => [...(owner && mounted ? [mounted] : []), ...others.map((b) => b.device)],
     [owner, mounted, others],
   );
@@ -82,6 +89,34 @@ export function AllSearchScreen({ navigation, route }: Props) {
     return whombatAccentColor(known?.accent ?? null, theme);
   };
 
+  // Only the owner's enabled Inbox targets. No check, stored Home session or household readings on this phone.
+  const { t } = useMobileT();
+  const inbox = useHomeInbox(useIsFocused());
+  const scope = useMemo(
+    () =>
+      allSearchScope({
+        source,
+        whombats: available.map((device) => ({
+          device,
+          name: nameOf(device),
+          accent: boxes.find((b) => b.device === device)?.accent ?? null,
+        })),
+        homes: inbox.on
+          ? inbox.targets.map(({ box, short }) => ({
+              box,
+              name: inbox.targets.length > 1 ? t('homeInbox.homeKey', { key: short }) : t('homeInbox.home'),
+            }))
+          : [],
+        locale: rawLocale,
+      }),
+    [source, available, boxes, nameOf, inbox.on, inbox.targets, rawLocale, t],
+  );
+  const { devices, selected } = scope;
+  const homeOnly = selected?.kind === 'home';
+  const local = homeOnly || !selected;
+  const query = local ? (homeDraft ?? draft) : draft;
+  const setQuery = local ? setHomeDraft : setDraft;
+  const title = source === null && !scope.homes.length ? w.allSearchTitle : copy.title;
   const [reads, setReads] = useState<ReadonlyMap<string, BoxSearch>>(new Map());
   const report = useCallback((device: string, value: BoxSearch | null) => {
     setReads((cur) => {
@@ -94,14 +129,29 @@ export function AllSearchScreen({ navigation, route }: Props) {
   }, []);
 
   const read = useMemo(
-    () => allSearchView({ q: query, order: devices, reads, keyOf: (e: SearchEntry) => e.key }),
-    [query, devices, reads],
+    () =>
+      allSearchView({
+        q: query,
+        order: devices,
+        homes: scope.homes,
+        browseHome: homeOnly,
+        locale: rawLocale,
+        reads,
+        keyOf: (e: SearchEntry) => e.key,
+      }),
+    [query, devices, scope.homes, homeOnly, rawLocale, reads],
   );
-  // Until the open Whombat's reader first says what it found, it is searching (not “nothing found”).
-  const firstRead = !!query.trim() && devices.includes(mounted) && !reads.has(mounted);
+  const firstRead = !!query.trim() && devices.some((device) => !reads.has(device));
   const found =
     firstRead && read.state === 'none' ? { ...read, state: 'loading' as const, loading: true } : read;
-  const unreachable = unreachableLine({ boxes, mounted, failed: found.failed }, rawLocale);
+  const unreachable = unreachableLine(
+    {
+      boxes: source === null ? boxes : boxes.filter((b) => devices.includes(b.device)),
+      mounted,
+      failed: found.failed,
+    },
+    rawLocale,
+  );
 
   // Who answers an Ask: one Whombat, the one new chats go to until the person picks another.
   const [picked, setPicked] = useState<string | null>(null);
@@ -112,22 +162,38 @@ export function AllSearchScreen({ navigation, route }: Props) {
   const [asking, setAsking] = useState(false);
   const [askProblem, setAskProblem] = useState<string | null>(null);
   const typed = query.trim();
+  const request = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a reply belongs to these words on this Whombat.
+  useEffect(() => {
+    request.current++;
+    setAsked(null);
+    setAsking(false);
+    setAskProblem(null);
+  }, [askAt, typed]);
+  const choose = ({ key, kind }: SearchSource) => {
+    if (kind !== 'home') setHomeDraft(null);
+    if (!selected) setDraft('');
+    setSource(key);
+    setPicking(false);
+  };
   const runAsk = async () => {
     if (!typed || !askAt || !askRead || asking) return;
+    const current = ++request.current;
     setAsking(true);
     setAskProblem(null);
     try {
       const answer = await askRead.ask(typed);
-      if (answer && answer.status !== 'none') setAsked({ q: typed, device: askAt, answer });
+      if (current === request.current && answer && answer.status !== 'none')
+        setAsked({ q: typed, device: askAt, answer });
     } catch (err) {
-      setAskProblem(licenceRefusalText(err, rawLocale) ?? aw.noAnswer);
+      if (current === request.current) setAskProblem(licenceRefusalText(err, rawLocale) ?? aw.noAnswer);
     } finally {
-      setAsking(false);
+      if (current === request.current) setAsking(false);
     }
   };
   // The answer as its Whombat says it now (its live updates patch it), else as the Ask came back.
   const shownAnswer = (() => {
-    if (!asked || asked.q !== typed) return null;
+    if (!asked || asked.device !== askAt || asked.q !== typed || !askRead) return null;
     const live = reads.get(asked.device)?.answer;
     return live && live.id === asked.answer.id && live.status !== 'none' ? live : asked.answer;
   })();
@@ -141,7 +207,7 @@ export function AllSearchScreen({ navigation, route }: Props) {
     if (o.kind !== 'thing') return;
     const scope = reads.get(device)?.scope ?? null;
     if (o.href) return void openHrefOn(scope?.hop ?? null, o.href);
-    const params = { thingId: o.thingId, title: o.title, back: w.allSearchTitle };
+    const params = { thingId: o.thingId, title: o.title, back: title };
     if (scope) scope.hop(hopOf({ name: 'Thing', params }));
     else navigation.navigate('Thing', params);
   };
@@ -156,7 +222,12 @@ export function AllSearchScreen({ navigation, route }: Props) {
     for (const device of found.failed) reads.get(device)?.retry();
   };
 
-  const status = !typed ? '' : found.state === 'loading' ? copy.searching : copy.count(found.total);
+  const status =
+    !selected || found.state === 'empty'
+      ? ''
+      : found.state === 'loading'
+        ? copy.searching
+        : copy.count(found.total);
   const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs'));
   const tagOf = (device: string) => <WhombatTag name={nameOf(device)} color={colorOf(device)} />;
 
@@ -184,10 +255,10 @@ export function AllSearchScreen({ navigation, route }: Props) {
         >
           <View style={{ gap: 6 }}>
             <Text size={28} weight={700} tracking={-0.02} accessibilityRole="header">
-              {w.allSearchTitle}
+              {title}
             </Text>
             <Text size={15} lh={1.4} color={theme.colors.ink2}>
-              {w.allSearchIntro}
+              {scope.intro}
             </Text>
           </View>
           {unreachable ? (
@@ -200,9 +271,12 @@ export function AllSearchScreen({ navigation, route }: Props) {
             value={query}
             onChange={setQuery}
             autoFocus={!route.params?.q}
-            label={copy.field}
+            label={
+              homeOnly ? w.searchThisHome : selected && source ? w.searchHere(selected.name) : copy.field
+            }
             clearLabel={copy.clear}
           />
+          <SearchSources filters={scope.filters} source={source} onChoose={choose} />
           <Text size={13} color={theme.colors.mut} accessibilityLiveRegion="polite">
             {status}
           </Text>
@@ -215,8 +289,8 @@ export function AllSearchScreen({ navigation, route }: Props) {
               onAction={onAnswerAction}
             />
           ) : null}
-          {found.state === 'empty' ? (
-            <StateCard icon title={copy.emptyTitle} body={w.allSearchIntro} />
+          {!selected ? null : found.state === 'empty' ? (
+            <StateCard icon title={copy.emptyTitle} body={scope.intro} />
           ) : found.state === 'loading' ? (
             <View accessibilityState={{ busy: true }} style={{ gap: 12 }}>
               <StateCard title={copy.looking(typed)} />
@@ -240,6 +314,18 @@ export function AllSearchScreen({ navigation, route }: Props) {
             )
           ) : (
             <>
+              {found.homes.length ? (
+                <ResultGroup title={w.searchHomes} group="homes">
+                  {found.homes.map((home, index) => (
+                    <HomeSearchRow
+                      key={home.key}
+                      first={index === 0}
+                      result={home}
+                      openDoor={inbox.openDoor}
+                    />
+                  ))}
+                </ResultGroup>
+              ) : null}
               {found.chats.length ? (
                 <ResultGroup title={copy.groups.chats} group="chats">
                   {found.chats.map((chat, i) => (
@@ -299,28 +385,30 @@ export function AllSearchScreen({ navigation, route }: Props) {
               ) : null}
             </>
           )}
-          {typed && askAt ? (
+          {typed && askAt && askRead ? (
             <View style={{ gap: 8, marginTop: 8 }} testID="all-search-ask">
-              <Touchable
-                onPress={() => setPicking(true)}
-                feedback="wash"
-                ringRadius={10}
-                accessibilityRole="button"
-                accessibilityLabel={`${w.agentOn(askRead?.agent ?? '', nameOf(askAt))}. ${aw.pick}`}
-                accessibilityState={{ expanded: picking }}
-                style={{ minHeight: SHELL_TARGET, flexDirection: 'row', alignItems: 'center', gap: 8 }}
-              >
-                <Text size={11.5} mono color={theme.colors.mut}>
-                  {w.whoAnswers}
-                </Text>
-                <Text size={14} weight={600} numberOfLines={1} style={{ flexShrink: 1 }}>
-                  {w.agentOn(askRead?.agent ?? '', nameOf(askAt))}
-                </Text>
-                <ChevronDown size={14} color={theme.colors.mut} strokeWidth={2.25} />
-              </Touchable>
-              <View style={{ flexDirection: 'row' }}>
+              {devices.length > 1 ? (
+                <Touchable
+                  onPress={() => setPicking(true)}
+                  feedback="wash"
+                  ringRadius={10}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${w.agentOn(askRead.agent, nameOf(askAt))}. ${aw.pick}`}
+                  accessibilityState={{ expanded: picking }}
+                  style={{ minHeight: SHELL_TARGET, flexDirection: 'row', alignItems: 'center', gap: 8 }}
+                >
+                  <Text size={11.5} mono color={theme.colors.mut}>
+                    {w.whoAnswers}
+                  </Text>
+                  <Text size={14} weight={600} numberOfLines={1} style={{ flexShrink: 1 }}>
+                    {w.agentOn(askRead.agent, nameOf(askAt))}
+                  </Text>
+                  <ChevronDown size={14} color={theme.colors.mut} strokeWidth={2.25} />
+                </Touchable>
+              ) : null}
+              <View style={{ alignItems: 'flex-start' }}>
                 <SmallButton
-                  label={w.allSearchAsk(askRead?.agent ?? '', nameOf(askAt))}
+                  label={w.allSearchAsk(askRead.agent, nameOf(askAt))}
                   onPress={() => void runAsk()}
                 />
               </View>
@@ -337,7 +425,12 @@ export function AllSearchScreen({ navigation, route }: Props) {
           ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
-      <Sheet visible={picking} onClose={() => setPicking(false)} title={w.whoAnswers} label={aw.pick}>
+      <Sheet
+        visible={picking && devices.length > 1}
+        onClose={() => setPicking(false)}
+        title={w.whoAnswers}
+        label={aw.pick}
+      >
         <SheetScrollView>
           {devices.map((device) => {
             const agent = reads.get(device)?.agent ?? '';

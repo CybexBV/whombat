@@ -1,0 +1,64 @@
+.search {
+  overflow-wrap: anywhere;
+}
+
+.search [data-whombat-tag],
+.search [data-all-search-ask] button {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.search [data-search-group="things"] [data-whombat-tag] {
+  max-width: 40%;
+}
+
+.search [data-all-search-ask] label,
+.search [data-all-search-ask] select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 14px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.filters .source {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.source:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .filters .source {
+    min-width: 44px;
+  }
+
+  .filters .source,
+  .search [data-all-search-ask] select,
+  .search [data-all-search-ask] button {
+    min-height: 44px;
+  }
+
+  .search [data-all-search-ask] label {
+    flex-wrap: wrap;
+  }
+}
