@@ -56,21 +56,21 @@ afterEach(() => {
 
 describe('Settings → Owner tools', () => {
   it('only the owner of a Home with a rehearsal finds Control handover', async () => {
-    const owner = open('interrupted', `${BASE}/settings`);
+    const owner = open('interrupted', `${BASE}/settings?section=rooms`);
     const row = await waitForEl('[data-household-card="owner-tools"] [data-household-row="handover"]');
     expect(row.getAttribute('href')).toBe(PAGE);
     owner.unmount();
 
     for (const as of ['admin', 'member'] as const) {
-      const other = open('interrupted', `${BASE}/settings`, as);
-      await waitForEl('[data-household-card="this-device"]');
+      const other = open('interrupted', `${BASE}/settings?section=rooms`, as);
+      await waitForEl('div[data-household-settings]');
       expect(document.querySelector('[data-household-card="owner-tools"]')).toBeNull();
       other.unmount();
     }
 
     // No rehearsal handed to the app (a live box today): no entry at all.
-    open(null, `${BASE}/settings`);
-    await waitForEl('[data-household-card="this-device"]');
+    open(null, `${BASE}/settings?section=rooms`);
+    await waitForEl('div[data-household-settings]');
     expect(document.querySelector('[data-household-card="owner-tools"]')).toBeNull();
   });
 });

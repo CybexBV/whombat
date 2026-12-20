@@ -1,16 +1,5 @@
-/**
- * A shared Home box's Settings page (docs/decisions/home.md): the Home box itself (the home's name, its version when it
- * says it, its key), the person's role there, and for those who set the home up the Home box's own rows, as Settings →
- * This Whombat → Whombat Home showed them: what it reads (with Change), its updates, and for the owner its backups and
- * recovery code, and for the owner first the Control switch that pauses all control, then the switch for the Home box's
- * own Link, with the code that adds it to their Whombat account while that waits; then, for owners and admins, the Home
- * Assistant the home moves from and where that move stands (HomeMigrateParts.tsx). For the owner of a Home box at
- * Home API 2.7, remote help follows: Whombat support let in for a while, as on a Whombat's Settings, once its own Link
- * is on. From Home API 2.8 everyone has Phone messages: this browser, their phones and browsers on the Home box and what
- * they hear about. From Home API 2.13 the household's part leads: the person's privacy, the setup Home lets them do
- * and this device (HouseholdSettings.tsx). Everything goes through the person's own sealed session (`useHomeApi`).
- */
-
+/** Each section keeps the Home box's role and version checks. Only the open section mounts its controls. */
+import { Link } from '@tanstack/react-router';
 import { WhombatLogo } from '@whombat/brand/logo';
 import {
   type HomeBoxSettingsRowsView,
@@ -26,7 +15,9 @@ import {
   fillWords,
   homeBoxAppWords,
   homeBoxName,
+  homeCamerasSpoken,
   homeDiscoverySpoken,
+  homeMayAsk,
   homeNotifySpoken,
   homePowers,
   homeRemoteHelpApi,
@@ -45,7 +36,6 @@ import {
 import { accountPageWords } from '@whombat/client/managed';
 import { useId, useMemo } from 'react';
 import { cx } from '../../components/cx';
-
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
@@ -65,12 +55,14 @@ import { openAccountPage, useHomeFrameAccount } from './frameAccount';
 import { HomeAppSensorsCard, homeAppSensorsShown } from './HomeAppSensors';
 import { HomeAssistantSettingsRow } from './HomeAssistantRow';
 import { HomeBackupsRow } from './HomeBackupsRow';
+import { BrowserStart, PhoneSettings } from './HomeDeviceSettings';
 import { HomeMigrateSettingsRows, useHomeMoveSourcesNote } from './HomeMigrateParts';
 import { HomeNotifySection } from './HomeNotifyParts';
 import { HomeOnlineAccountsCard, homeOnlineAccountsShown } from './HomeOnlineAccounts';
 import s from './HomePeoplePage.module.css';
 import { HomePresenceInputsCard, homePresenceInputsShown } from './HomePresenceInputs';
 import { canRenameHome, HomeRenameButton } from './HomeRename';
+import { HomeSettingsDirectory } from './HomeSettingsDirectory';
 import { HomeVoiceCard, homeVoiceShown } from './HomeVoice';
 import { HomeWhatsNewRow } from './HomeWhatsNewRow';
 import { PendingCode, useOwnLinkSwitch } from './OwnLinkParts';
@@ -92,7 +84,7 @@ export function HomeBoxSettingsPage() {
 }
 
 function Settings({ here }: { here: HomeBoxHere }) {
-  const { tag } = useWebI18n();
+  const { tag, t, locale } = useWebI18n();
   const words = useMemo(() => homeBoxAppWords(tag), [tag]);
   const b = useLocaleWords(homeBoxWords).box;
   const w = words.settings;
@@ -110,111 +102,202 @@ function Settings({ here }: { here: HomeBoxHere }) {
   const roleView = role ? homeRoleView(role, tag) : null;
   const household = householdSpoken(here.version?.major === 2 ? here.version.minor : null);
 
-  return (
-    <div className={cx(s.page, household && s.pageWide)} data-home-box-settings="">
-      <TeachingStage teaching={teaching}>
-        <header>
-          <h1 className={s.title}>{w.title}</h1>
-        </header>
-        {household ? <HouseholdSettings here={here} /> : null}
-        {/* A person's own phone battery sharing, from 2.27: started on the phone, shown and stopped here too. */}
-        {household && homeAppSensorsShown(here) ? <HomeAppSensorsCard here={here} /> : null}
-        {/* The person's own yes or no to the presence inputs bound to them, from 2.30. */}
-        {household && homePresenceInputsShown(here) ? <HomePresenceInputsCard here={here} /> : null}
-        {/* The owner's camera access, from 2.31: who may see pictures of which camera, and for how long. */}
-        {household ? <HouseholdCameraAccessHere /> : null}
-        {/* The owner's online accounts, from 2.35: what each may read, its consent, and switching it off. */}
-        {household && homeOnlineAccountsShown(here) ? (
-          <HomeOnlineAccountsCard key={here.box} here={here} />
-        ) : null}
-        {household ? <HomeAlarmSetupHere /> : null}
-        <section className={hb.card} aria-labelledby={titleId} data-home-box-about="">
-          <div className={hb.head}>
-            <span className={hb.tile} aria-hidden="true">
-              <WhombatLogo product="home" height={17} />
-            </span>
-            <span className={hb.headText}>
-              <h2 id={titleId} className={hb.headTitle}>
-                {homeBoxName(here.entry)}
-              </h2>
-              <small className={hb.headMeta}>
-                {version ? fillWords(w.aboutLine, { version, key }) : fillWords(w.aboutNoVersion, { key })}
-              </small>
-            </span>
-            {/* Owners and admins rename the home here; the name menu shows the new name at once. */}
-            {canRenameHome(here) ? <HomeRenameButton here={here} name={homeBoxName(here.entry)} /> : null}
+  const { state } = here;
+  const online = state.phase === 'open';
+  const notify = online && homeNotifySpoken(state.api);
+  const name = homeBoxName(here.entry);
+  const details = (
+    <section className={hb.card} aria-labelledby={titleId} data-home-box-about="">
+      <div className={hb.head}>
+        <span className={hb.tile} aria-hidden="true">
+          <WhombatLogo product="home" height={17} />
+        </span>
+        <span className={hb.headText}>
+          <h2 id={titleId} className={hb.headTitle}>
+            {homeBoxName(here.entry)}
+          </h2>
+          <small className={hb.headMeta}>
+            {version ? fillWords(w.aboutLine, { version, key }) : fillWords(w.aboutNoVersion, { key })}
+          </small>
+        </span>
+        {/* Owners and admins rename the home here; the name menu shows the new name at once. */}
+        {canRenameHome(here) ? <HomeRenameButton here={here} name={homeBoxName(here.entry)} /> : null}
+      </div>
+      <dl className={hb.rows}>
+        {role && roleView ? (
+          <div className={hb.row} data-home-box-row="you">
+            <dt className={hb.rowLabel}>{words.people.you}</dt>
+            <dd className={hb.rowText}>
+              {fillWords(w.you, { role: words.roles.asWord[role] })}
+              <small className={hb.rowSmall}>{roleView.line}</small>
+            </dd>
           </div>
+        ) : null}
+
+        {powers.setUp && rows ? <PlaceSettingsRow here={here} /> : null}
+        {!household ? <YourPasskeyRow here={here} /> : null}
+      </dl>
+    </section>
+  );
+  const connections =
+    powers.setUp && online ? (
+      <>
+        <div className={hb.card}>
           <dl className={hb.rows}>
-            {/* The owner's Control switch pauses all control on the Home box at once, first as on a Whombat's own. */}
-            {powers.decide && here.state.phase === 'open' ? (
-              <ControlRow
-                api={here.api}
-                me={here.state.you?.name ?? null}
-                rules={homeRulesSpoken(here.state.api)}
-              />
-            ) : null}
-            {/* Migrate from Home Assistant, for owners and admins: where it stands, and the way back into it. */}
-            {powers.setUp && here.state.phase === 'open' ? <HomeMigrateSettingsRows here={here} /> : null}
-            {role && roleView ? (
-              <div className={hb.row} data-home-box-row="you">
-                <dt className={hb.rowLabel}>{words.people.you}</dt>
-                <dd className={hb.rowText}>
-                  {fillWords(w.you, { role: words.roles.asWord[role] })}
-                  <small className={hb.rowSmall}>{roleView.line}</small>
-                </dd>
-              </div>
-            ) : null}
-            {/* The person's assistant for this home, on this browser: the page to pick or change it. */}
-            <HomeAssistantSettingsRow here={here} />
-            <YourPasskeyRow here={here} />
-            {/* Its own Link is the owner's: on, the Home box is reached from anywhere at its own address. */}
-            {powers.decide && here.state.phase === 'open' ? <OwnLinkRows here={here} /> : null}
-            {powers.setUp && rows && settings.data ? (
-              <>
-                <PlaceSettingsRow here={here} />
-                <SourcesRow reads={rows.reads} readsNote={move.note ?? rows.readsNote} />
-                {/* The owner chooses the channel (2.2); everyone else reads which it is. */}
-                {powers.decide && here.state.phase === 'open' && homeUpdateChannelSpoken(here.state.api) ? (
-                  <UpdatesChannelRow here={here} rows={rows} label={b.updates} />
-                ) : (
-                  <div className={hb.row} data-home-box-row="updates">
-                    <dt className={hb.rowLabel}>{b.updates}</dt>
-                    <dd className={hb.rowText}>{rows.updates}</dd>
-                  </div>
-                )}
-                {powers.decide && here.state.phase === 'open' && homeMaintenanceSpoken(here.state.api) ? (
-                  <InternetUpdatesRow here={here} />
-                ) : null}
-                {/* The recovery code and restoring a backup are the owner's. */}
-                {powers.decide && here.state.phase === 'open' ? (
-                  homeMaintenanceSpoken(here.state.api) ? (
-                    <HomeBackupsRow
-                      key={here.box}
-                      here={here}
-                      settings={settings.data}
-                      last={rows.backupLast}
-                    />
-                  ) : (
-                    <BackupsRow settings={settings.data} text={rows.backups} last={rows.backupLast} />
-                  )
-                ) : null}
-              </>
-            ) : null}
-            {/* What changed in Whombat Home lately: everyone's, whatever their role. */}
-            <HomeWhatsNewRow />
+            {powers.decide ? <OwnLinkRows here={here} /> : null}
+            {rows ? <SourcesRow reads={rows.reads} readsNote={move.note ?? rows.readsNote} /> : null}
+            <HomeMigrateSettingsRows here={here} />
           </dl>
-        </section>
-        {teaching ? <LearningRow teaching={teaching} /> : null}
-        {/* Phone messages are everyone's own, from 2.8: this browser, their phones and browsers, what they hear about. */}
-        {here.state.phase === 'open' && homeNotifySpoken(here.state.api) ? (
-          <HomeNotifySection here={here} home={homeBoxName(here.entry)} />
-        ) : null}
-        {/* Voice assistants, from 2.8: owners and admins see them, the owner switches them and pairs. */}
+        </div>
+        {homeOnlineAccountsShown(here) ? <HomeOnlineAccountsCard key={here.box} here={here} /> : null}
         {homeVoiceShown(here) ? <HomeVoiceCardWithZone here={here} locale={tag} /> : null}
-        {/* Remote help is the owner's, from 2.7: support reaches the Home box through its own Link. */}
-        {powers.decide && here.state.phase === 'open' && homeRemoteHelpSpoken(here.state.api) ? (
-          <HomeRemoteHelp here={here} />
+      </>
+    ) : null;
+  const maintenance = (
+    <div className={hb.card}>
+      <dl className={hb.rows}>
+        {powers.setUp && rows && settings.data ? (
+          <>
+            {/* The owner chooses the channel (2.2); everyone else reads which it is. */}
+            {powers.decide && here.state.phase === 'open' && homeUpdateChannelSpoken(here.state.api) ? (
+              <UpdatesChannelRow here={here} rows={rows} label={b.updates} />
+            ) : (
+              <div className={hb.row} data-home-box-row="updates">
+                <dt className={hb.rowLabel}>{b.updates}</dt>
+                <dd className={hb.rowText}>{rows.updates}</dd>
+              </div>
+            )}
+            {powers.decide && here.state.phase === 'open' && homeMaintenanceSpoken(here.state.api) ? (
+              <InternetUpdatesRow here={here} />
+            ) : null}
+            {/* The recovery code and restoring a backup are the owner's. */}
+            {powers.decide && here.state.phase === 'open' ? (
+              homeMaintenanceSpoken(here.state.api) ? (
+                <HomeBackupsRow key={here.box} here={here} settings={settings.data} last={rows.backupLast} />
+              ) : (
+                <BackupsRow settings={settings.data} text={rows.backups} last={rows.backupLast} />
+              )
+            ) : null}
+          </>
         ) : null}
+        <HomeWhatsNewRow />
+      </dl>
+    </div>
+  );
+  const rooms = (
+    <>
+      <div className={hb.card}>
+        <dl className={hb.rows}>
+          {household ? (
+            <div className={hb.row}>
+              <dt className={hb.rowLabel}>
+                <Link to={`${here.base}/rooms` as never} className={hb.rowAction}>
+                  {t('homeSettings.openRooms')}
+                </Link>
+              </dt>
+              <dd className={hb.rowText}>
+                <Link to={`${here.base}/devices` as never} className={hb.rowAction}>
+                  {t('homeSettings.openDevices')}
+                </Link>
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+      </div>
+      {household ? <HouseholdSettings here={here} part="setup" /> : null}
+      {teaching ? <LearningRow teaching={teaching} /> : null}
+    </>
+  );
+  const last = settings.data?.backups.last;
+  const summary =
+    settings.data?.updates.state === 'up_to_date'
+      ? [
+          t('homeSettings.ok'),
+          powers.decide && last
+            ? t('homeSettings.backup', {
+                when: new Date(last.at).toLocaleString(locale, {
+                  day: 'numeric',
+                  month: 'short',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                }),
+              })
+            : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : rows?.updatesState;
+  const account = useHomeFrameAccount();
+  const panels = {
+    details,
+    rooms: household || teaching ? rooms : null,
+    security:
+      powers.decide && homeCamerasSpoken(here.version) ? (
+        <>
+          <HouseholdCameraAccessHere />
+          <HomeAlarmSetupHere />
+        </>
+      ) : null,
+    control:
+      powers.decide && online ? (
+        <div className={hb.card}>
+          <dl className={hb.rows}>
+            <ControlRow api={here.api} me={state.you.name} rules={homeRulesSpoken(state.api)} />
+          </dl>
+        </div>
+      ) : null,
+    connections,
+    updates: maintenance,
+    help:
+      powers.decide && online && homeRemoteHelpSpoken(state.api) ? (
+        <>
+          <HomeRemoteHelp here={here} />
+          <Link to="." search={{ section: 'connections' } as never} className={hb.rowAction}>
+            {t('homeSettings.connections')}
+          </Link>
+        </>
+      ) : null,
+    alerts: notify ? <HomeNotifySection here={here} home={name} /> : null,
+    privacy: household ? (
+      <>
+        <HouseholdSettings here={here} part="privacy" />
+        {homePresenceInputsShown(here) ? <HomePresenceInputsCard here={here} /> : null}
+        {account ? (
+          <div className={hb.card}>
+            <dl className={hb.rows}>
+              <YourPasskeyRow here={here} />
+            </dl>
+          </div>
+        ) : null}
+      </>
+    ) : null,
+    assistant:
+      online && homeMayAsk(role) ? (
+        <div className={hb.card}>
+          <dl className={hb.rows}>
+            <HomeAssistantSettingsRow here={here} />
+          </dl>
+        </div>
+      ) : null,
+    web:
+      notify || household ? (
+        <>
+          {household ? <BrowserStart here={here} /> : null}
+          {notify ? <HomeNotifySection here={here} home={name} scope="web" /> : null}
+        </>
+      ) : null,
+    android: notify ? (
+      <PhoneSettings here={here} platform="android">
+        {homeAppSensorsShown(here) ? <HomeAppSensorsCard here={here} /> : null}
+        {household ? <HouseholdSettings here={here} part="widgets" /> : null}
+      </PhoneSettings>
+    ) : null,
+    ios: notify ? <PhoneSettings here={here} platform="ios" /> : null,
+  };
+  return (
+    <div className={cx(s.page, s.pageWide)} data-home-box-settings="">
+      <TeachingStage teaching={teaching}>
+        <HomeSettingsDirectory here={here} panels={panels} updateHint={powers.setUp ? summary : undefined} />
       </TeachingStage>
     </div>
   );

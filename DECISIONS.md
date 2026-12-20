@@ -516,6 +516,7 @@ decision gets a row in the section it belongs to.
 | HOM-310 | Home API 2.43 distinguishes flow switches from valve position switches and protects water setups from older editors. (`home.md`) |
 | HOM-311 | One local engine protects manual choices across restarts and keeps an automation paused when another controller may still own it. (`home.md`) |
 | HOM-312 | An owner can add a Whombat with its own identity and backups on a capable Home machine without reinstalling Home. (`home.md`) |
+| HOM-313 | Home web settings separate shared setup, personal choices and devices. Preview text needs consent from every registration on the receiving handle. (`home.md`) |
 
 ## Conversations and behaviour
 

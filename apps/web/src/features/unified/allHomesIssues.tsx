@@ -445,11 +445,12 @@ function HomeIssueRowView({
   row: HomeIssueRow;
   onOpen: (box: string, rest?: string) => void;
 }) {
+  const path = row.kind === 'backup_late' ? '/settings?section=updates' : row.path;
   const headId = `need-${row.key.replace(/:/g, '-')}`;
   const open = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
     event.preventDefault();
-    onOpen(row.box, row.path);
+    onOpen(row.box, path);
   };
   return (
     <article
@@ -465,7 +466,7 @@ function HomeIssueRowView({
       <div className={styles.text}>
         <h3 id={headId} className={styles.title}>
           <a
-            href={homeBoxUrl(row.box, row.path)}
+            href={homeBoxUrl(row.box, path)}
             className={styles.titleLink}
             aria-label={row.label}
             title={row.hint}

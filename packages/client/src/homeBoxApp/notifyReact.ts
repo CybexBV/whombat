@@ -76,3 +76,13 @@ export function useHomeNotifyRemove(api: HomeAppApi | null) {
       void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call: 'notify.devices' }] }),
   });
 }
+
+/** One registration, never an optimistic change to the whole person's settings. */
+export function useHomePreviewChange(api: HomeAppApi) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (devicePreview: NonNullable<HomeCallInput<'notify.settings.set'>['devicePreview']>) =>
+      api.call('notify.settings.set', { devicePreview }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: homeAppQueryKey('notify.devices') }),
+  });
+}

@@ -38,6 +38,7 @@ import { mediaPartAt } from './media-for-minor.js';
 import { HOME_MEDIA_SCENE_MINOR, sceneMediaInputAt } from './media-scene.js';
 import { HOME_MEDIA_MINOR } from './media-steps.js';
 import { HOME_MOVE_IN_MINOR } from './move-in.js';
+import { HOME_NOTIFY_PREVIEWS_MINOR } from './notify.js';
 import { HOME_OPERATION_REVIEWS_MINOR } from './operation-reviews.js';
 import { type HomeRole, type LinkJob, roleMay } from './people.js';
 import { HOME_RULE_CHECKS_MINOR } from './rule-checks.js';
@@ -182,6 +183,12 @@ export function readCall(
   ) {
     return { ok: false, error: { code: 'invalid_input', paths: ['reviewed'] } };
   }
+  if (
+    call === 'notify.settings.set' &&
+    agreedMinor < HOME_NOTIFY_PREVIEWS_MINOR &&
+    'devicePreview' in parsed.data
+  )
+    return { ok: false, error: { code: 'invalid_input', paths: ['devicePreview'] } };
   // Below 2.30 nobody saw an incident part, an answer trigger or quiet hours, so none may come in.
   if (agreedMinor < HOME_INCIDENT_ALERTS_MINOR) {
     if (call === 'notify.settings.set' && (parsed.data as { quiet?: unknown }).quiet !== undefined) {

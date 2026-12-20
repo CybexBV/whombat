@@ -201,7 +201,11 @@ export function PauseCard({ view }: { view: HomePauseCardView }) {
         <small className={c.pauseLine}>{view.line}</small>
       </div>
       {view.settings ? (
-        <Link to={`${base}/settings` as never} className={cx(styles.btn, c.pauseBtn)}>
+        <Link
+          to={`${base}/settings` as never}
+          search={{ section: 'control' } as never}
+          className={cx(styles.btn, c.pauseBtn)}
+        >
           {view.settings}
         </Link>
       ) : null}

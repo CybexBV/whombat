@@ -75,9 +75,62 @@ describe('a shared Home box', () => {
     expect(onSignOut).toHaveBeenCalledOnce();
   });
 
+  it('opens home settings first and finds phone, browser and shared controls separately', async () => {
+    const user = userEvent.setup();
+    const first = renderApp(`${BASE}/settings`, fixtureServices({ homeBoxes: 'owner' }));
+    await waitForEl('[data-setting="android"]');
+    expect(document.querySelector('[data-home-notify], [data-household-card="app-sensors"]')).toBeNull();
+    expect(
+      [...document.querySelectorAll('[data-group] [data-setting]')].map((e) =>
+        e.getAttribute('data-setting'),
+      ),
+    ).toEqual([
+      'details',
+      'rooms',
+      'people',
+      'security',
+      'control',
+      'connections',
+      'updates',
+      'help',
+      'alerts',
+      'privacy',
+      'assistant',
+      'web',
+      'android',
+      'ios',
+    ]);
+    const input = screen.getByRole('searchbox');
+    await user.type(input, 'battery');
+    expect(document.querySelectorAll('[data-setting]')).toHaveLength(1);
+    await user.click(await waitForEl('[data-setting="android"]'));
+    await waitForEl('[data-household-card="app-sensors"]');
+    expect(document.querySelector('[data-home-notify-here]')).toBeNull();
+    await user.click(screen.getByRole('link', { name: 'All settings' }));
+    await user.clear(screen.getByRole('searchbox'));
+    await user.click(await waitForEl('[data-setting="ios"]'));
+    expect(await screen.findByText('Add to Home Screen')).toBeTruthy();
+    expect(document.querySelector('[data-household-card="app-sensors"]')).toBeNull();
+    await user.click(screen.getByRole('link', { name: /Browser notifications/ }));
+    await waitForEl('[data-home-notify-here]');
+    const start = screen.getByRole('combobox');
+    await user.selectOptions(start, 'energy');
+    expect((start as HTMLSelectElement).value).toBe('energy');
+    first.unmount();
+    const next = renderApp(BASE, fixtureServices({ homeBoxes: 'owner' }));
+    await waitFor(() => expect(next.location()).toBe(`${BASE}/energy`));
+    const places = screen.getByRole('navigation', { name: W.nav.label });
+    await user.click(within(places).getByRole('link', { name: W.nav.home }));
+    await waitFor(() => expect(next.location()).toBe(BASE));
+    await waitForEl('[data-home-section="paired"]');
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('whombat:home-start:')) localStorage.removeItem(key);
+    }
+  });
+
   it('lets the owner rename the home from its Settings, and only them and admins', async () => {
     const user = userEvent.setup();
-    renderApp(`${BASE}/settings`, fixtureServices({ homeBoxes: 'owner' }));
+    renderApp(`${BASE}/settings?section=details`, fixtureServices({ homeBoxes: 'owner' }));
     await user.click(await waitForEl('[data-home-rename]'));
     const form = await waitForEl('[data-home-rename-form]');
     const field = within(form).getByRole('textbox');
@@ -88,7 +141,7 @@ describe('a shared Home box', () => {
   });
 
   it('keeps Rename from a member', async () => {
-    renderApp(`${BASE}/settings`, fixtureServices({ homeBoxes: 'member' }));
+    renderApp(`${BASE}/settings?section=details`, fixtureServices({ homeBoxes: 'member' }));
     await waitForEl('[data-home-box-row="you"]');
     expect(document.querySelector('[data-home-rename]')).toBeNull();
   });

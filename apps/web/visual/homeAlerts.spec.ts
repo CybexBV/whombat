@@ -60,7 +60,7 @@ async function openSettings(page: Page, theme: Theme, lang: Lang, width = 1440) 
   await page.evaluate((to) => {
     history.pushState({}, '', to);
     dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
-  }, SETTINGS);
+  }, `${SETTINGS}?section=alerts`);
   const quiet = page.locator('[data-home-notify-setting="quiet"]');
   await quiet.waitFor();
   await expect(quiet).not.toBeChecked();
@@ -70,12 +70,14 @@ async function openSettings(page: Page, theme: Theme, lang: Lang, width = 1440) 
   await from.fill('22:30');
   await from.blur();
   await expect(from).toBeEnabled();
+  await goTo(page, `${SETTINGS}?section=privacy`);
   const pending = page.locator('[data-household-row="presence-input-pending"]');
   await expect(pending).toHaveCount(2);
   await pending
     .getByRole('button', { name: fillWords(w.inputs.allowLabel, { name: 'Front door keypad' }), exact: true })
     .click();
   await expect(page.locator('[data-household-row="presence-input-given"]')).toHaveCount(1);
+  await goTo(page, `${SETTINGS}?section=alerts`);
 }
 
 async function openAlert(page: Page, theme: Theme, lang: Lang, width = 1440) {
@@ -307,6 +309,7 @@ for (const theme of THEMES) {
         await expect(page.getByLabel(w.quiet.from, { exact: true })).toHaveValue('22:30');
         await expect(page.getByLabel(w.quiet.to, { exact: true })).toHaveValue('07:00');
         await shot(page, `quiet-${theme}-${lang}`, '[data-home-notify-row="quiet"]');
+        await goTo(page, `${SETTINGS}?section=privacy`);
         const inputs = page.locator('[data-household-card="presence-inputs"]');
         await expect(inputs.locator('[data-household-row="presence-input-given"]')).toHaveCount(1);
         const pending = inputs.locator('[data-household-row="presence-input-pending"]');
@@ -321,10 +324,14 @@ for (const theme of THEMES) {
 
       test(`Settings at a phone's width (${theme}, ${lang})`, async ({ page }) => {
         await openSettings(page, theme, lang, PHONE);
+        await page.locator('[data-home-notify-row="quiet-window"]').waitFor();
+        await fitsWidth(page, '[data-home-notify-row="quiet-window"]', 'quiet hours');
+        await shot(page, `quiet-phone-${theme}-${lang}`, '[data-home-notify-row="quiet-window"]');
+        await goTo(page, `${SETTINGS}?section=privacy`);
         await page.locator('[data-household-card="presence-inputs"]').waitFor();
         await settle(page);
         await fitsWidth(page, '[data-household-card="presence-inputs"]', 'presence inputs');
-        await fitsWidth(page, '[data-home-notify-row="quiet-window"]', 'quiet hours');
+
         await bigTargets(page, '[data-household-card="presence-inputs"]');
         const pending = page.locator('[data-household-row="presence-input-pending"]');
         const detail = await pending.locator('small').boundingBox();
@@ -333,7 +340,6 @@ for (const theme of THEMES) {
         expect(allow?.y).toBeGreaterThanOrEqual((detail?.y ?? 0) + (detail?.height ?? 0));
         await tabsAtBottom(page);
         await shot(page, `inputs-phone-${theme}-${lang}`, '[data-household-card="presence-inputs"]');
-        await shot(page, `quiet-phone-${theme}-${lang}`, '[data-home-notify-row="quiet-window"]');
       });
     });
   }

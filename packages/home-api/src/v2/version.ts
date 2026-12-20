@@ -259,5 +259,7 @@ export {
  * on its own device. Members cannot ask about a home or set a choice on the box.
  * On the device page, `assistantRule` tells the app when Home allows a device in an assistant automation draft.
  * A cover, light or relay can operate a door, gate or window. Manual controls keep their own rules.
+ *
+ * A device reporting `previews` in notify.devices accepts devicePreview in notify.settings.set.
  */
 export const HOME_API: HomeApiVersion = { major: 2, minor: 47 };

@@ -105,7 +105,7 @@ import { HOME_MOVE_AI_MINOR, type MoveAiDecided } from './move-ai.js';
 import { HOME_MOVE_AI_OUTCOMES_MINOR } from './move-ai-outcomes.js';
 import { HOME_MOVE_IN_MINOR } from './move-in.js';
 import { HOME_NATIVE_CONTROL_MINOR, targetChoiceForMinor, targetsPageForMinor } from './native-control.js';
-import { HOME_NOTIFY_APP_MINOR } from './notify.js';
+import { HOME_NOTIFY_APP_MINOR, HOME_NOTIFY_PREVIEWS_MINOR } from './notify.js';
 import { HOME_ONLINE_SIGN_IN_MINOR, onlineWithoutSignIn } from './online-sign-in.js';
 import { HOME_OPERATION_REVIEWS_MINOR } from './operation-reviews.js';
 import type { HomeRole } from './people.js';
@@ -1079,9 +1079,14 @@ export function answerForMinor<N extends HomeCallName>(
     return targetsPageForMinor(given as HomeCallOutput<'targets'>, minor) as HomeCallOutput<N>;
   if (call === 'targets.choose')
     return targetChoiceForMinor(given as HomeCallOutput<'targets.choose'>, minor) as HomeCallOutput<N>;
-  if (call === 'notify.devices' && minor < HOME_NOTIFY_APP_MINOR) {
+  if (call === 'notify.devices' && minor < HOME_NOTIFY_PREVIEWS_MINOR) {
     const list = given as HomeCallOutput<'notify.devices'>;
-    return { ...list, devices: list.devices.map(({ app: _app, ...device }) => device) } as HomeCallOutput<N>;
+    return {
+      ...list,
+      devices: list.devices.map(({ app, previews: _previews, ...device }) =>
+        app && minor >= HOME_NOTIFY_APP_MINOR ? { ...device, app } : device,
+      ),
+    } as HomeCallOutput<N>;
   }
   let before247 = given;
   if (call === 'device' && minor < HOME_ASSISTANT_CHOICE_MINOR) {

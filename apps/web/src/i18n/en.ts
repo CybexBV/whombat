@@ -11,6 +11,7 @@ import { EN_ACTIONS } from './en-actions';
 import { EN_CHAT_WORK } from './en-chat-work';
 import type { EN_FINANCE } from './en-finance';
 import { EN_HOME_ISSUES } from './en-home-issues';
+import { EN_HOME_SETTINGS } from './en-home-settings';
 import { EN_MEMBERS } from './en-members';
 import { EN_MOBILE_HOME } from './en-mobile-home';
 import type { EN_PIXEL } from './en-pixel';
@@ -3086,6 +3087,7 @@ export const EN_BOOT = {
   ...EN_VAULT,
   ...EN_ACTIONS,
   ...EN_CHAT_WORK,
+  ...EN_HOME_SETTINGS,
   ...EN_HOME_ISSUES,
   ...EN_PRODUCT_ENTRY,
 } as const satisfies MessageCatalog;

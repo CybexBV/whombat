@@ -193,7 +193,7 @@ describe('a Whombat Home box with no Whombat', () => {
   it('keeps Link off while the owner chooses direct updates', async () => {
     const hub = homeOnlyHub();
     const user = userEvent.setup();
-    render(<HomeOnlyApp hub={hub} initial={`${BASE}/settings`} onLeave={() => {}} />);
+    render(<HomeOnlyApp hub={hub} initial={`${BASE}/settings?section=updates`} onLeave={() => {}} />);
     const toggle = await screen.findByRole('switch', { name: /Updates without Link/i });
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     await user.click(toggle);
@@ -203,7 +203,9 @@ describe('a Whombat Home box with no Whombat', () => {
   });
 
   it('explains that Link includes updates', async () => {
-    render(<HomeOnlyApp hub={homeOnlyHub()} initial={`${BASE}/settings`} onLeave={() => {}} />);
+    render(
+      <HomeOnlyApp hub={homeOnlyHub()} initial={`${BASE}/settings?section=connections`} onLeave={() => {}} />,
+    );
     const updates = await waitForEl('[data-home-own-link-updates]');
     expect(updates.textContent).toBe(W.standalone.phone.getUpdates);
   });
@@ -216,7 +218,7 @@ describe('a Whombat Home box with no Whombat', () => {
       url: 'https://app.whombat.com/link',
       expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
     });
-    render(<HomeOnlyApp hub={hub} initial={`${BASE}/settings`} onLeave={() => {}} />);
+    render(<HomeOnlyApp hub={hub} initial={`${BASE}/settings?section=connections`} onLeave={() => {}} />);
     await user.click(await waitForEl('[data-home-own-link]'));
     expect((await waitForEl('[data-home-own-link-code]')).textContent).toBe('KXQM-TRWA');
     const add = document.querySelector('[data-home-own-link-add]') as HTMLAnchorElement;

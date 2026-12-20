@@ -85,6 +85,15 @@ function InHomeBox({
   );
 }
 
+async function openSetting(section: string) {
+  const link = await waitFor(() => {
+    const row = document.querySelector<HTMLElement>(`[data-setting="${section}"]`);
+    if (!row) throw new Error(`missing ${section}`);
+    return row;
+  });
+  await userEvent.setup().click(link);
+}
+
 const all = (selector: string) => document.querySelectorAll(selector);
 
 describe('People on a shared Home box', () => {
@@ -206,6 +215,7 @@ describe('Control on a shared Home box', () => {
         <HomeBoxSettingsPage />
       </InHomeBox>,
     );
+    await openSetting('control');
     const row = await waitFor(() => {
       const found = controlRow();
       if (!found) throw new Error('no Control row yet');
@@ -225,7 +235,9 @@ describe('Control on a shared Home box', () => {
       </InHomeBox>,
     );
     // Once the Home box has said the role, a member's settings are drawn: no Control row among them.
-    await waitFor(() => expect(document.querySelector('[data-home-box-row="you"]')).toBeTruthy());
+    await waitFor(() => expect(document.querySelector('[data-setting="web"]')).toBeTruthy());
+    expect(document.querySelector('[data-setting="control"]')).toBeNull();
+    await openSetting('details');
     expect(controlRow()).toBeNull();
   });
 });
@@ -266,6 +278,7 @@ describe('Backups on the open Home box', () => {
     vi.stubGlobal('PublicKeyCredential', function PublicKeyCredential() {});
     vi.stubGlobal('navigator', Object.create(navigator, { credentials: { value: { get } } }));
     const calls = settings();
+    await openSetting('updates');
     await user.click(await button(w.save));
     const field = screen.getByLabelText(b.recoveryCode) as HTMLInputElement;
     expect(field.type).toBe('password');
@@ -314,6 +327,7 @@ describe('Backups on the open Home box', () => {
     const user = userEvent.setup();
     vi.stubGlobal('PublicKeyCredential', undefined);
     const calls = settings();
+    await openSetting('updates');
     const review = async () => {
       await user.click(await button(b.restore));
       const list = within(await screen.findByRole('dialog'));
@@ -343,6 +357,7 @@ describe('Its own Link on a shared Home box', () => {
         <HomePeoplePage />
       </InHomeBox>,
     );
+    await openSetting('connections');
     const row = await waitFor(() => {
       const found = ownLinkRow();
       if (!found) throw new Error('no own Link row yet');
@@ -376,7 +391,9 @@ describe('Its own Link on a shared Home box', () => {
         <HomeBoxSettingsPage />
       </InHomeBox>,
     );
-    await waitFor(() => expect(document.querySelector('[data-home-box-row="you"]')).toBeTruthy());
+    await waitFor(() => expect(document.querySelector('[data-setting="web"]')).toBeTruthy());
+    expect(document.querySelector('[data-setting="connections"]')).toBeNull();
+    await openSetting('details');
     expect(ownLinkRow()).toBeNull();
   });
 });
@@ -399,6 +416,7 @@ describe('Updates on a shared Home box', () => {
         <HomeBoxSettingsPage />
       </InHomeBox>,
     );
+    await openSetting('updates');
     const updates = await row();
     const group = within(updates).getByRole('radiogroup', { name: C.label });
     const production = within(group).getByRole('radio', { name: 'Production' });
@@ -417,6 +435,7 @@ describe('Updates on a shared Home box', () => {
         <HomeBoxSettingsPage />
       </InHomeBox>,
     );
+    await openSetting('updates');
     const updates = await row();
     expect(within(updates).queryByRole('radiogroup')).toBeNull();
     expect(updates.textContent).toContain('Production updates.');
@@ -436,6 +455,7 @@ describe('Remote help on a shared Home box', () => {
         <HomeBoxSettingsPage />
       </InHomeBox>,
     );
+    await openSetting('help');
     const linkOff = await waitFor(() => {
       const found = document.querySelector('[data-remote-help-link-off]');
       if (!found) throw new Error('no remote help yet');
@@ -446,8 +466,12 @@ describe('Remote help on a shared Home box', () => {
     expect(screen.queryByRole('button', { name: RH.turnOn })).toBeNull();
 
     // With its own Link on, support can reach it: the choices and Turn on.
+    await user.click(screen.getByRole('link', { name: 'Connections' }));
     const own = document.querySelector('[data-home-box-row="own-link"]') as HTMLElement;
     await user.click(within(own).getByRole('switch'));
+    await waitFor(() => expect(within(own).getByRole('switch').getAttribute('aria-checked')).toBe('true'));
+    await user.click(screen.getByRole('link', { name: 'All settings' }));
+    await openSetting('help');
     const turnOn = await screen.findByRole('button', { name: RH.turnOn });
     expect(document.querySelector('[data-remote-help-link-off]')).toBeNull();
     // Mara has no passkey on the made-up Home box: she confirms in the dialog.
@@ -465,7 +489,9 @@ describe('Remote help on a shared Home box', () => {
         <HomeBoxSettingsPage />
       </InHomeBox>,
     );
-    await waitFor(() => expect(document.querySelector('[data-home-box-row="you"]')).toBeTruthy());
+    await waitFor(() => expect(document.querySelector('[data-setting="web"]')).toBeTruthy());
+    expect(document.querySelector('[data-setting="help"]')).toBeNull();
+    await openSetting('details');
     expect(section()).toBeNull();
   });
 });

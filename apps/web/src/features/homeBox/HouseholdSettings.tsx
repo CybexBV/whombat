@@ -1,6 +1,6 @@
 /**
  * The household part of a Home box's Settings at Home API 2.13 (docs/design-handoff/home-everywhere/,
- * `?view=settings`): the person's own privacy first (Stop sharing withdraws whether they're home at once), then, only
+ * `?view=settings`): the person's own privacy (Stop sharing withdraws whether they're home at once), then, only
  * for an account Home lets set up or diagnose this home, Devices and rooms, what a device's replacement would touch
  * (review only: nothing is replaced here) and the energy diagnostics; then this device's widgets. Who sees the setup
  * comes from Home's own permissions for this session (`householdSettingsView`), never from a role alone.
@@ -34,6 +34,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
+import { useWebI18n } from '../../i18n/provider';
 import { type HomeBoxHere, useHomeHandover } from '../homeBoxApp/context';
 import s from './Household.module.css';
 import {
@@ -53,7 +54,14 @@ import {
 
 type Open = { kind: 'impact'; device: string | null } | { kind: 'diagnostics' } | { kind: 'widgets' };
 
-export function HouseholdSettings({ here: box }: { here: HomeBoxHere }) {
+export function HouseholdSettings({
+  here: box,
+  part,
+}: {
+  here: HomeBoxHere;
+  part: 'privacy' | 'setup' | 'widgets';
+}) {
+  const { t } = useWebI18n();
   const o = useHouseholdOptions();
   const w = useHouseholdWords(o);
   const read = useHouseholdRead(o);
@@ -94,81 +102,79 @@ export function HouseholdSettings({ here: box }: { here: HomeBoxHere }) {
       {read.status === 'lost' || read.status === 'error' ? (
         <StateNotice read={read} w={w} onRetry={() => void read.retry()} />
       ) : null}
-      <div className={s.columns}>
-        <div className={s.column}>
-          <Card title={w.settings.privacy} data="privacy">
-            <div ref={privacyRef} tabIndex={-1} className={s.focusable}>
-              <Row
-                icon={Users}
-                title={view.share.title}
-                detail={view.share.detail}
-                data="share"
-                end={
-                  view.share.canStop ? (
-                    <Button onClick={stop} disabled={change.share.isPending}>
-                      {w.act.stopSharing}
-                    </Button>
-                  ) : undefined
-                }
-              />
-            </div>
-          </Card>
-          {setup ? (
-            <Card title={w.settings.setup} data="setup">
-              {setup.devices ? (
-                <Row
-                  icon={House}
-                  title={w.settings.devices}
-                  detail={w.settings.devicesDetail}
-                  href={`${box.base}/devices`}
-                  data="devices"
-                />
-              ) : null}
-              {setup.impact ? (
-                <Row
-                  icon={Plug}
-                  title={w.settings.impact}
-                  detail={w.settings.impactDetail}
-                  onClick={() => setOpen({ kind: 'impact', device: null })}
-                  data="impact"
-                />
-              ) : null}
-              {setup.diagnostics ? (
-                <Row
-                  icon={Activity}
-                  title={w.settings.diagnostics}
-                  detail={w.settings.diagnosticsDetail}
-                  onClick={() => setOpen({ kind: 'diagnostics' })}
-                  data="diagnostics"
-                />
-              ) : null}
-            </Card>
-          ) : null}
-        </div>
-        <div className={s.column}>
-          <Card title={w.settings.thisDevice} data="this-device">
+      {part === 'privacy' ? (
+        <Card title={w.settings.privacy} data="privacy">
+          <div ref={privacyRef} tabIndex={-1} className={s.focusable}>
             <Row
-              icon={Monitor}
-              title={w.settings.widgets}
-              detail={w.settings.widgetsDetail}
-              onClick={() => setOpen({ kind: 'widgets' })}
-              data="widgets"
+              icon={Users}
+              title={view.share.title}
+              detail={view.share.detail}
+              data="share"
+              end={
+                view.share.canStop ? (
+                  <Button onClick={stop} disabled={change.share.isPending}>
+                    {w.act.stopSharing}
+                  </Button>
+                ) : undefined
+              }
             />
-          </Card>
-          {/* Only where the app was handed a rehearsal (fixture mode), and only for the owner. */}
-          {handover && box.role === 'owner' ? (
-            <Card title={hw.ownerTools} data="owner-tools">
-              <Row
-                icon={ListChecks}
-                title={hw.title}
-                detail={hw.entryDetail}
-                href={`${box.base}/settings/handover`}
-                data="handover"
-              />
-            </Card>
+          </div>
+        </Card>
+      ) : null}
+      {part === 'setup' && setup ? (
+        <Card title={w.settings.setup} data="setup">
+          {setup.devices ? (
+            <Row
+              icon={House}
+              title={w.settings.devices}
+              detail={w.settings.devicesDetail}
+              href={`${box.base}/devices`}
+              data="devices"
+            />
           ) : null}
-        </div>
-      </div>
+          {setup.impact ? (
+            <Row
+              icon={Plug}
+              title={w.settings.impact}
+              detail={w.settings.impactDetail}
+              onClick={() => setOpen({ kind: 'impact', device: null })}
+              data="impact"
+            />
+          ) : null}
+          {setup.diagnostics ? (
+            <Row
+              icon={Activity}
+              title={w.settings.diagnostics}
+              detail={w.settings.diagnosticsDetail}
+              onClick={() => setOpen({ kind: 'diagnostics' })}
+              data="diagnostics"
+            />
+          ) : null}
+        </Card>
+      ) : null}
+      {part === 'widgets' ? (
+        <Card title={t('homeSettings.widgetHelp')} data="this-device">
+          <Row
+            icon={Monitor}
+            title={w.settings.widgets}
+            detail={w.settings.widgetsDetail}
+            onClick={() => setOpen({ kind: 'widgets' })}
+            data="widgets"
+          />
+        </Card>
+      ) : null}
+      {/* Only where the app was handed a rehearsal (fixture mode), and only for the owner. */}
+      {part === 'setup' && handover && box.role === 'owner' ? (
+        <Card title={hw.ownerTools} data="owner-tools">
+          <Row
+            icon={ListChecks}
+            title={hw.title}
+            detail={hw.entryDetail}
+            href={`${box.base}/settings/handover`}
+            data="handover"
+          />
+        </Card>
+      ) : null}
       <Announcer said={said} />
       {open?.kind === 'widgets' ? (
         <Sheet

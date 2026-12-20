@@ -30,6 +30,8 @@ import { ClockTime } from './rules.js';
 export const HOME_NOTIFY_MINOR = 8;
 /** The box identifies each known notification app without sharing its token or package id. */
 export const HOME_NOTIFY_APP_MINOR = 44;
+/** The person may suppress preview text separately for each registered way in. */
+export const HOME_NOTIFY_PREVIEWS_MINOR = 47;
 
 /** Push transports a Home box registers with control (`@whombat/protocol` `NativePushToken`). */
 export const HOME_PUSH_PLATFORMS = ['apns', 'fcm', 'webpush'] as const;
@@ -96,6 +98,8 @@ export const NotifyDeviceRow = z.object({
   platform: HomePushPlatform,
   /** Absent on older boxes and for unrecognised registrations. This is a label, never proof of a shared phone. */
   app: z.enum(['home', 'whombat', 'browser']).optional(),
+  /** Optional on 2.47. Even when allowed here, a shared phone may still get a generic alert. */
+  previews: z.boolean().optional(),
   /** True for the phone or browser making this call. */
   thisOne: z.boolean(),
   /** True when control holds a live handle for this device; false while waiting for the box's own Link. */
@@ -169,6 +173,8 @@ export type NotifySettings = z.infer<typeof NotifySettings>;
 
 export const NotifySettingsSetInput = z
   .strictObject({
+    /** Change one of your own devices, separately from the account-wide preferences. */
+    devicePreview: z.strictObject({ way: WayInId, enabled: z.boolean() }).optional(),
     rules: z.boolean().optional(),
     deviceProblems: z.boolean().optional(),
     boxProblems: z.boolean().optional(),
@@ -178,11 +184,13 @@ export const NotifySettingsSetInput = z
   })
   .refine(
     (v) =>
-      v.rules !== undefined ||
-      v.deviceProblems !== undefined ||
-      v.boxProblems !== undefined ||
-      v.urgent !== undefined ||
-      v.quiet !== undefined,
-    'set at least one setting',
+      v.devicePreview !== undefined
+        ? Object.keys(v).length === 1
+        : v.rules !== undefined ||
+          v.deviceProblems !== undefined ||
+          v.boxProblems !== undefined ||
+          v.urgent !== undefined ||
+          v.quiet !== undefined,
+    'set one device preview or one or more personal settings',
   );
 export type NotifySettingsSetInput = z.infer<typeof NotifySettingsSetInput>;
