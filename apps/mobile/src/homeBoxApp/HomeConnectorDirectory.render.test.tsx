@@ -22,7 +22,7 @@ import {
 } from '@whombat/client/home-box-app';
 import { createFakeHomeApp, type FakeHomePerson } from '@whombat/client/home-box-app/fake';
 import type { ComponentProps, ReactNode } from 'react';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, AppState, type AppStateStatus } from 'react-native';
 import { act } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { memoryStore, STORAGE_KEYS } from '../lib/kv';
@@ -91,11 +91,14 @@ const dw = homeDiscoveryWords('en');
 type Options = Parameters<typeof createFakeHomeApp>[0];
 type Screen = Awaited<ReturnType<typeof renderOnPhone>>;
 const open = new Set<Screen>();
+const initialAppState = AppState.currentState;
 afterEach(async () => {
   for (const screen of open) await screen.unmount();
   open.clear();
   nav.focused = true;
   nav.back = null;
+  AppState.currentState = initialAppState;
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.clearAllMocks();
 });
@@ -838,8 +841,20 @@ it('opens Link and accounts from a signed install only on request, leaving Link 
   expect(manager(screen)).toBeUndefined();
 });
 
-it('stops polling when a retained guide is covered and offers pending setup without resuming automatically', async () => {
-  const { screen, fake, here, requested } = await draw(fixture({ connectors: { hueButton: () => false } }));
+async function startHue(buttonPressed: boolean) {
+  const listeners = new Set<(state: AppStateStatus) => void>();
+  vi.spyOn(AppState, 'addEventListener').mockImplementation((event, listener) => {
+    if (event === 'change') listeners.add(listener);
+    return { remove: () => listeners.delete(listener) };
+  });
+  const appState = (state: AppStateStatus) =>
+    act(async () => {
+      AppState.currentState = state;
+      for (const listener of [...listeners]) listener(state);
+    });
+  const { screen, fake, here, requested } = await draw(
+    fixture({ connectors: { hueButton: () => buttonPressed } }),
+  );
   const bridge = (await fake.session.call('discovery', {})).items.find((i) => i.maker === 'hue');
   if (!bridge) throw new Error('Missing fixture bridge');
   const words = hueGuideWords('en');
@@ -851,26 +866,132 @@ it('stops polling when a retained guide is covered and offers pending setup with
   const count = () => requested().filter((c) => c === 'connectors.guide').length;
   expect(count()).toBe(1);
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-  try {
-    await screen
-      .buttons()
-      .find((b) => b.label === words.approve)
-      ?.press();
-    await act(async () => vi.advanceTimersByTimeAsync(HUE_ASK_EVERY_MS + 10).then(() => {}));
-    expect(count()).toBe(3);
-    nav.focused = false;
-    await screen.rerender(element(here));
+  await screen
+    .buttons()
+    .find((b) => b.label === words.approve)
+    ?.press();
+  await act(async () => vi.advanceTimersByTimeAsync(HUE_ASK_EVERY_MS + 10).then(() => {}));
+  expect(count()).toBe(3);
+  return { screen, fake, here, bridge, words, count, appState };
+}
+
+it.each(['navigation', 'background'])(
+  'stops polling when covered by %s and offers pending setup without resuming automatically',
+  async (cover) => {
+    const { screen, here, bridge, count, appState } = await startHue(false);
+    if (cover === 'background') await appState('background');
+    else {
+      nav.focused = false;
+      await screen.rerender(element(here));
+    }
     await act(async () => vi.advanceTimersByTimeAsync(HUE_ASK_EVERY_MS * 3).then(() => {}));
     expect(count()).toBe(3);
-  } finally {
     vi.useRealTimers();
-  }
-  nav.focused = true;
-  await screen.rerender(element(here));
-  await until(screen, () => screen.texts().includes(w.pending));
-  expect(guide(screen)).toBeUndefined();
+    if (cover === 'background') {
+      await until(screen, () => screen.texts().includes(w.pending));
+      await press(screen, [w.action.resume, bridge.name, bridge.address].join(', '));
+      expect(guide(screen)).toBeUndefined();
+      await appState('active');
+    } else {
+      nav.focused = true;
+      await screen.rerender(element(here));
+    }
+    await until(screen, () => screen.texts().includes(w.pending));
+    expect(guide(screen)).toBeUndefined();
+    expect(count()).toBe(3);
+  },
+);
+
+async function editHueLamp() {
+  const started = await startHue(true);
+  vi.useRealTimers();
+  const { screen, words } = started;
+  await until(screen, () => screen.texts().includes(words.review));
+  const field = () => screen.all('TextInput')[0]?.props;
+  const lamp = field()?.value;
+  await act(async () => field()?.onChangeText('Window'));
+  expect(field()?.value).toBe('Window');
+  return { ...started, field, lamp };
+}
+
+it('keeps unsaved Hue names and rooms across an app switch until the person saves', async () => {
+  const { screen, fake, words, count, appState, field, lamp } = await editHueLamp();
+  await press(screen, [lamp, words.room, words.noRoom].join(' · '));
+  const kitchen = screen
+    .all('Pressable')
+    .find(
+      (p) => p.props.accessibilityRole === 'radio' && p.props.accessibilityLabel.startsWith('Kitchen · '),
+    );
+  expect(kitchen).toBeDefined();
+  const room = [lamp, words.room, kitchen?.props.accessibilityLabel].join(' · ');
+  await act(async () => kitchen?.props.onPress());
+  await appState('inactive');
+  await appState('background');
+  await appState('active');
+  expect(field()?.value).toBe('Window');
+  expect(screen.texts()).toEqual(expect.arrayContaining([words.connected, words.review]));
+  expect(screen.buttons().some((b) => b.label === room)).toBe(true);
+  expect(count()).toBe(3);
+  await press(screen, words.finish);
+  expect(count()).toBe(4);
+  expect(fake.session.call).toHaveBeenCalledWith(
+    'connectors.guide',
+    expect.objectContaining({
+      action: 'finish',
+      changes: [{ device: expect.any(String), name: 'Window', room: 'kitchen' }],
+    }),
+  );
+  expect(screen.texts()).toContain(words.done);
+});
+
+it('ignores Hue edits and taps delivered while hidden or left over from before an app switch', async () => {
+  const { screen, words, count, appState, field } = await editHueLamp();
+  const tap = (label: string) =>
+    screen.all('Pressable').find((p) => p.props.accessibilityLabel === label)?.props.onPress;
+  const finish = tap(words.finish);
+  const skip = tap(words.skip);
+  const rename = field()?.onChangeText;
+  await appState('inactive');
+  await act(async () => skip({}));
+  await appState('background');
+  expect(screen.all('TextInput')).toHaveLength(0);
+  await act(async () => {
+    finish({});
+    skip({});
+    rename('Hidden');
+  });
+  await appState('active');
+  await act(async () => finish({}));
+  expect(field()?.value).toBe('Window');
   expect(count()).toBe(3);
 });
+
+it.each(['screen', 'session', 'role'])(
+  'discards a hidden Hue review when the %s changes and resumes only saved placements',
+  async (change) => {
+    const { screen, here, fake, bridge, words, count, appState, field, lamp } = await editHueLamp();
+    await appState('background');
+    if (change === 'session') await act(async () => fake.setReachable(false));
+    else if (change === 'role') {
+      await screen.rerender(element({ ...here, role: 'member', powers: homePowers('member') }));
+    } else {
+      nav.focused = false;
+      await screen.rerender(element(here));
+    }
+    expect(guide(screen)).toBeUndefined();
+    nav.focused = true;
+    await act(async () => fake.setReachable(true));
+    await appState('active');
+    await screen.rerender(element({ ...here, state: here.connection.state() }));
+    await until(screen, () => screen.texts().includes(w.pending));
+    await press(screen, [w.action.resume, bridge.name, bridge.address].join(', '));
+    expect(count()).toBe(3);
+    await press(screen, [words.resume, bridge.name, bridge.address].join(' · '));
+    expect(count()).toBe(4);
+    expect(field()?.value).toBe(lamp);
+    expect(screen.buttons().find((b) => b.label === words.finish)?.disabled).toBe(true);
+  },
+);
 
 it.each(['owner', 'admin'] as const)(
   'opens Learning devices in the picker with the right controls for %s',

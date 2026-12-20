@@ -16,7 +16,7 @@ import {
   useHomeTeaching,
 } from '@whombat/client/home-box-app/react';
 import { useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { AppState, View } from 'react-native';
 import { useI18n, useMobileT } from '../i18n';
 import { useForeground } from '../lib/useForeground';
 import { useAppNavigation } from '../navigation/appNavigation';
@@ -121,13 +121,9 @@ function DirectoryVisit({
   // Only the two neutral lists can open another review. Returning to them must never restore form fields.
   const [origin, setOrigin] = useState<Extract<Action, { kind: 'discovery' | 'sources' }> | null>(null);
   const filter = useRef<Pick<ConnectorDirectory, 'query' | 'category'> | null>(null);
-  // A browser or another app can cover a retained screen without changing the navigation focus.
-  // Leave document selection alone. The KNX form owns its native file picker.
+  // Legacy Hue only pairs. The guide knows when pairing has ended and room review can stay open.
   const foreground = useForeground();
-  const pairing =
-    form?.action.kind === 'hue' ||
-    form?.action.kind === 'resume' ||
-    (form?.action.kind === 'device' && form.action.maker === 'hue');
+  const pairing = form?.action.kind === 'device' && form.action.maker === 'hue';
   useEffect(() => {
     if (!foreground && pairing) {
       setForm(origin ? { action: origin } : null);
@@ -219,7 +215,7 @@ function DirectoryVisit({
       case 'hue':
       case 'resume':
         // Hold the exact choice. The first successful guide read may remove this discovery from the directory.
-        if (source) {
+        if (source && AppState.currentState === 'active') {
           setChoice((n) => n + 1);
           setOrigin(tools);
           setForm({ action: next, family: source });

@@ -7,8 +7,8 @@ import {
   hueGuideWords,
 } from '@whombat/client/home-box-app';
 import { type HueGuide, useHueButtonSeconds, useHueGuide } from '@whombat/client/home-box-app/react';
-import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, findNodeHandle, View } from 'react-native';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, AppState, findNodeHandle, View } from 'react-native';
 import { useI18n, useMobileT } from '../i18n';
 import { HomeBrandMark } from '../screens/homeBox/HomeBrandMark';
 import { HomeCard, HomeCardHead, HomeHeading } from '../screens/homeBox/parts';
@@ -43,11 +43,58 @@ const localInput = {
   spellCheck: false,
 } as const;
 
+/** Keep the connected review in the session hook while the person checks names in another app.
+ * A hidden pairing must stop checking the button and wait for an explicit Resume. */
+function useVisibleGuide(here: HomeBoxHere, close: () => void) {
+  const guide = useHueGuide(here);
+  const connected = guide.phase === 'connected';
+  const [visit, setVisit] = useState(() => (AppState.currentState === 'active' ? Symbol() : null));
+  const current = useRef(visit);
+  useLayoutEffect(() => {
+    current.current = visit;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setVisit(Symbol());
+      else if (state === 'background') {
+        current.current = null;
+        setVisit(null);
+        if (!connected) close();
+      }
+    });
+    return () => {
+      current.current = null;
+      sub.remove();
+    };
+  }, [close, connected, visit]);
+  if (visit === null) return null;
+
+  // Native input can arrive after the controls disappear, even after the app comes back.
+  function visible<Args extends unknown[], Result>(run: (...args: Args) => Result) {
+    return (...args: Args) => {
+      if (visit === current.current && AppState.currentState === 'active') return run(...args);
+    };
+  }
+  return {
+    ...guide,
+    close: visible(close),
+    refresh: visible(guide.refresh),
+    begin: visible(guide.begin),
+    resume: visible(guide.resume),
+    approve: visible(guide.approve),
+    retry: visible(guide.retry),
+    recover: visible(guide.recover),
+    cancel: visible(guide.cancel),
+    reset: visible(guide.reset),
+    edit: visible(guide.edit),
+    skip: visible(guide.skip),
+    finish: visible(guide.finish),
+  };
+}
+
 export function HomeHueGuide({ here, action, family, close }: Props) {
   const { rawLocale } = useI18n();
-  const g = useHueGuide(here);
+  const g = useVisibleGuide(here, close);
   const w = hueGuideWords(rawLocale);
-
+  if (!g) return null;
   if (g.access !== 'ready') {
     return (
       <View style={{ gap: 12 }}>
@@ -65,9 +112,9 @@ export function HomeHueGuide({ here, action, family, close }: Props) {
     <View style={{ gap: 16 }}>
       <StepHeading key={g.phase} g={g} w={w} />
       {g.phase === 'idle' ? (
-        <ChooseBridge g={g} w={w} action={action} family={family} close={close} />
+        <ChooseBridge g={g} w={w} action={action} family={family} close={g.close} />
       ) : (
-        <BridgeStep g={g} w={w} close={close} />
+        <BridgeStep g={g} w={w} close={g.close} />
       )}
     </View>
   );
