@@ -1,7 +1,13 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { queryKeys } from '@whombat/client/query';
 import { scopeFromInfo } from '@whombat/client/session';
-import { listedWhombat, unifiedWords, type WhombatPoolSnapshot } from '@whombat/client/unified';
+import {
+  channelGroupWords,
+  listedWhombat,
+  unifiedWords,
+  type WhombatPoolSnapshot,
+} from '@whombat/client/unified';
+import { sha256Hex } from '@whombat/core/audit';
 import { burrow } from '@whombat/fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppServices } from '../../app/services';
@@ -14,7 +20,7 @@ import {
 import { bindPlaceScope, NEW_CHAT_KEY } from '../../managed/placeStorage';
 import { nextChat } from './AllChat';
 import { AllWhombats } from './AllWhombats';
-import { type AllBox, allChatHref, chatSource, type ReadyBox } from './allContext';
+import { type AllBox, allChatHref, chatSource, privateChatHref, type ReadyBox } from './allContext';
 
 function whombat(device: string, channels: 'owner' | 'member' = 'owner') {
   const services = createAppServices({ fixtures: { channels } });
@@ -67,6 +73,15 @@ const choiceKeys = () => Object.keys(localStorage).filter((key) => key.startsWit
 const starFor = (device: string) => find(`[data-channel-group="${device}"] [data-favourite="${general}"]`);
 const heading = (device: string) => find(`[data-channel-group="${device}"] [aria-expanded]`);
 const shortcut = (device: string) => find(`[data-favourites] [data-box="${device}"]`);
+const privateRow = (device: string) => find(`[data-channel-group="${device}"] [data-channel="private"]`);
+const privateStar = (device: string) => find(`[data-channel-group="${device}"] [data-favourite="private"]`);
+const aggregate = () => find('[data-channel="all-private"]');
+const splitPane = () =>
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    matches: media === '(min-width: 1240px)',
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
 
 async function wipeFromAnotherTab(storageScope?: string) {
   const other = new BroadcastChannel('whombat:browser-cache');
@@ -257,7 +272,9 @@ describe('the destination in All Whombats', () => {
     update({ ...studio.box, status: 'offline' });
     expect(find('[data-favourites]')).toBeNull();
     expect(find('[data-pane="thread"]')).toBeNull();
-    expect(find('[data-channel-group="Studio"]')).toBeNull();
+    expect(heading('Studio')?.textContent).toContain('Studio');
+    expect(heading('Studio')?.hasAttribute('disabled')).toBe(true);
+    expect(find('[data-channel-group="Studio"] [data-channel]')).toBeNull();
     update(whombat('Studio', 'member').box);
     await waitFor(() => expect(find('[data-approval-waiting]')).toBeTruthy());
     expect(find('[data-answer="now"]')).toBeNull();
@@ -283,6 +300,79 @@ describe('the destination in All Whombats', () => {
     expect(find(`[data-favourites] ${selected}`)?.dataset.channel).toBe(general);
     expect(find(`[data-channel-group="Studio"] ${selected}`)).toBeNull();
     expect(heading('Studio')?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('counts Chat alone in Private and combines it with each shared channel once, including the selected one', async () => {
+    const { office, studio } = setup(allChatHref('Studio', general));
+    await waitFor(() => expect(find('[data-screen="channel"][data-box="Studio"] textarea')).toBeTruthy());
+    await waitFor(() => expect(privateRow('Office')).toBeTruthy());
+    const params = { burrow: burrow.slug };
+    const chats = queryKeys.chats.list({ params });
+    const channels = queryKeys.channels.list({ params });
+    const { queryClient: qc } = studio.box.services;
+    await waitFor(() => expect(qc.getQueryData(chats)?.chats.length).toBeGreaterThan(0));
+    act(() => {
+      for (const { box } of [office, studio]) {
+        const chat = {
+          id: 'cnv_main',
+          title: 'Chat',
+          default: true,
+          lastAt: null,
+          unread: box === office.box ? 3 : 7,
+        };
+        box.services.queryClient.setQueryData(chats, {
+          chats: [chat, { ...chat, id: 'cnv_feedback', room: 'feedback', default: false, unread: 11 }],
+        });
+      }
+      office.box.services.queryClient.setQueryData(channels, { channels: [] });
+      qc.setQueryData(
+        channels,
+        (old) =>
+          old && {
+            channels: old.channels.map((c) => ({ ...c, unread: c.id === general ? 5 : 0 })),
+          },
+      );
+    });
+    await waitFor(() => expect(aggregate()?.getAttribute('aria-label')).toContain('10 unread'));
+    expect(privateRow('Office')?.getAttribute('aria-label')).toContain('3 unread');
+    expect(privateRow('Studio')?.getAttribute('aria-label')).toContain('7 unread');
+    expect(find('[data-channel-group="Office"] [data-channel^="cnv_"]')).toBeNull();
+    expect(find('[data-channel-group="Studio"] [data-channel]')?.dataset.channel).toBe('private');
+    fireEvent.click(privateStar('Studio') as HTMLElement);
+    fireEvent.click(starFor('Studio') as HTMLElement);
+    fireEvent.click(heading('Studio') as HTMLElement);
+    expect(heading('Studio')?.getAttribute('aria-label')).toContain('12 unread');
+    expect(aggregate()?.getAttribute('aria-label')).toContain('10 unread');
+    expect(find('[data-chat-total]')).toBeNull();
+  });
+
+  it('keeps a private shortcut bound to the same viewer and mark through rename, folding and forget', async () => {
+    const { studio, update } = setup(privateChatHref('Studio'));
+    await waitFor(() => expect(privateStar('Studio') && starFor('Studio')).toBeTruthy());
+    fireEvent.click(heading('Studio') as HTMLElement);
+    expect(privateRow('Studio')?.getAttribute('aria-current')).toBe('page');
+    fireEvent.click(privateStar('Studio') as HTMLElement);
+    expect(privateRow('Studio')).toBeNull();
+    expect(shortcut('Studio')?.getAttribute('aria-current')).toBe('page');
+    expect(shortcut('Studio')?.getAttribute('aria-label')).toContain(
+      channelGroupWords('en').privateOn('Studio'),
+    );
+    expect(shortcut('Studio')?.querySelector('[data-whombat-icon]')?.textContent).toBe('S');
+    expect(privateStar('Office')?.getAttribute('aria-pressed')).toBe('false');
+    const key = choiceKeys()[0] as string;
+    expect(JSON.parse(localStorage.getItem(key) as string)).toEqual({
+      collapsed: true,
+      favouriteIds: [sha256Hex(`${key}:private`)],
+    });
+    update({ ...whombat('Studio').box, device: 'reconciled', name: 'Lab' });
+    await waitFor(() => expect(shortcut('reconciled')?.textContent).toContain('Lab'));
+    expect(shortcut('reconciled')?.getAttribute('href')).toBe('/all?private=reconciled');
+    expect(shortcut('reconciled')?.querySelector('[data-whombat-icon]')?.textContent).toBe('L');
+    expect(heading('reconciled')?.getAttribute('aria-expanded')).toBe('false');
+    await act(() => clearBoxBrowserCache(studio.storage));
+    expect(shortcut('reconciled')).toBeNull();
+    expect(heading('reconciled')?.getAttribute('aria-expanded')).toBe('true');
+    expect(choiceKeys()).toHaveLength(0);
   });
 
   it('ignores a stale click after the authenticated scope is gone, even while the channel is visible', async () => {
@@ -375,6 +465,153 @@ describe('the destination in All Whombats', () => {
     expect(studio.threads()).toHaveLength(0);
   });
 
+  it('pins the split composer to the chosen Private without changing the saved aggregate assistant or either draft', async () => {
+    splitPane();
+    localStorage.setItem(NEW_CHAT_KEY, 'Office');
+    const { office, studio } = setup('/all');
+    await waitFor(() => expect(find('[data-who-answers]')).toBeTruthy());
+    fireEvent.change(composer('Office') as HTMLElement, { target: { value: 'Office draft' } });
+    fireEvent.click(privateRow('Studio') as HTMLElement);
+    await waitFor(() => expect(composer('Studio')?.value).toBe(''));
+    expect(find('[data-who-answers]')).toBeNull();
+    expect(find('[data-new-chat] [data-whombat-tag]')?.textContent).toContain('Studio');
+    expect(find('li[data-box="Office"][data-root-id]')).toBeNull();
+    expect(find('li[data-box="Studio"][data-root-id]')).toBeTruthy();
+    expect(privateRow('Studio')?.getAttribute('aria-current')).toBe('page');
+    expect(aggregate()?.getAttribute('aria-current')).toBeNull();
+    fireEvent.change(composer('Studio') as HTMLElement, { target: { value: 'Studio draft' } });
+    fireEvent.click(aggregate() as HTMLElement);
+    await waitFor(() => expect(composer('Office')?.value).toBe('Office draft'));
+    expect(find('[data-who-answers]')?.textContent).toContain('Office');
+    fireEvent.click(privateRow('Studio') as HTMLElement);
+    await waitFor(() => expect(composer('Studio')?.value).toBe('Studio draft'));
+    fireEvent.click(find('[data-new-chat] button[data-ready]') as HTMLElement);
+    await waitFor(() => expect(find('[data-pane="thread"]')?.dataset.box).toBe('Studio'));
+    expect(new URLSearchParams(location.search).get('private')).toBe('Studio');
+    expect(studio.sends).toHaveBeenCalledOnce();
+    expect(office.sends).not.toHaveBeenCalled();
+    expect(localStorage.getItem(NEW_CHAT_KEY)).toBe('Office');
+  });
+
+  it('keeps the scoped thread, filter and New chat in the narrow Places drawer and on Back', async () => {
+    const { office, studio } = setup('/all');
+    await waitFor(() => expect(privateRow('Studio')).toBeTruthy());
+    const places = find('main [aria-haspopup="dialog"]') as HTMLElement;
+    fireEvent.click(places);
+    expect(find('[role="dialog"] [data-channel-group="Studio"]')).toBeTruthy();
+    fireEvent.click(privateRow('Studio') as HTMLElement);
+    await waitFor(() => expect(find('[data-screen="chat"]')?.dataset.box).toBe('Studio'));
+    expect(places.getAttribute('aria-expanded')).toBe('false');
+    const first = 'li[data-box="Studio"][data-root-id] [data-inbox-row]';
+    await waitFor(() => expect(find(first)).toBeTruthy());
+    const item = find(first) as HTMLElement;
+    const href = new URL(item.getAttribute('href') as string, location.href);
+    expect(href.searchParams.get('private')).toBe('Studio');
+    expect(href.searchParams.get('source')).toBe('Studio');
+    fireEvent.click(item);
+    await waitFor(() => expect(find('[data-thread-back]')?.getAttribute('href')).toBe('/all?private=Studio'));
+    expect(studio.threads()).toHaveLength(1);
+    expect(office.threads()).toHaveLength(0);
+    fireEvent.click(find('[data-thread-back]') as HTMLElement);
+    await waitFor(() => expect(location.search).toBe('?private=Studio'));
+    fireEvent.click(find('[data-filter="working"]') as HTMLElement);
+    await waitFor(() => expect(find('[data-filter="working"]')?.getAttribute('aria-pressed')).toBe('true'));
+    fireEvent.click(find('[data-new-chat-button]') as HTMLElement);
+    await waitFor(() => expect(composer('Studio')).toBeTruthy());
+    expect(find('[data-who-answers]')).toBeNull();
+    expect(find('[data-new-chat-back]')?.getAttribute('href')).toBe('/all?private=Studio&filter=working');
+    fireEvent.click(find('[data-new-chat-back]') as HTMLElement);
+    await waitFor(() => expect(find('[data-new-chat]')).toBeNull());
+    expect(find('[data-filter="working"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(privateRow('Studio')?.getAttribute('aria-current')).toBe('page');
+  });
+
+  it('settles only within the selected Whombat and leaves an aggregate thread unscoped', async () => {
+    splitPane();
+    const { studio, office } = setup('/all?private=Studio');
+    const selected = 'li[data-box="Studio"] [data-row-settle]';
+    await waitFor(() => expect(find(selected)).toBeTruthy());
+    const row = find(selected)?.closest('li') as HTMLElement;
+    const id = row.dataset.rootId;
+    fireEvent.click(row.querySelector('[data-inbox-row]') as HTMLElement);
+    await waitFor(() => expect(find('[data-thread-settle]')).toBeTruthy());
+    fireEvent.click(find('[data-thread-settle]') as HTMLElement);
+    await waitFor(() => expect(new URLSearchParams(location.search).get('thread')).not.toBe(id));
+    expect(find('[data-pane="thread"]')?.dataset.box).toBe('Studio');
+    expect(new URLSearchParams(location.search).get('private')).toBe('Studio');
+    expect(office.threads()).toHaveLength(0);
+    expect(studio.settlements()).toHaveLength(1);
+    fireEvent.click(aggregate() as HTMLElement);
+    const twin = `li[data-box="Office"][data-root-id="${id}"] [data-inbox-row]`;
+    await waitFor(() => expect(find(twin)).toBeTruthy());
+    fireEvent.click(find(twin) as HTMLElement);
+    await waitFor(() => expect(find('[data-pane="thread"]')?.dataset.box).toBe('Office'));
+    expect(aggregate()?.getAttribute('aria-current')).toBe('page');
+    expect(new URLSearchParams(location.search).has('private')).toBe(false);
+    expect(find('li[data-box="Studio"][data-root-id]')).toBeTruthy();
+  });
+
+  it('restores the scoped filter and reading position on browser Back', async () => {
+    setup('/all?private=Studio&filter=working');
+    const list = () => find('[data-inbox-scroll]');
+    await waitFor(() => expect(list()).toBeTruthy());
+    const first = list() as HTMLElement;
+    first.scrollTop = 317;
+    fireEvent.click(aggregate() as HTMLElement);
+    await waitFor(() => expect(aggregate()?.getAttribute('aria-current')).toBe('page'));
+    expect(list()?.scrollTop).toBe(0);
+    expect(find('[data-filter="working"]')?.getAttribute('aria-pressed')).toBe('true');
+    window.history.back();
+    await waitFor(() => expect(privateRow('Studio')?.getAttribute('aria-current')).toBe('page'));
+    expect(find('[data-filter="working"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(list()?.scrollTop).toBe(317);
+  });
+
+  it('keeps the entered address and its draft through a disconnect and never offers another composer', async () => {
+    const { studio, office, update } = setup('/all?private=Studio&new=1');
+    await waitFor(() => expect(composer('Studio')).toBeTruthy());
+    fireEvent.change(composer('Studio') as HTMLElement, { target: { value: 'This is for Studio' } });
+    update({ ...studio.box, status: 'offline', services: null });
+    expect(find('[data-new-chat]')).toBeNull();
+    expect(find('main')?.textContent).toContain('Studio');
+    update(whombat('Studio').box);
+    await waitFor(() => expect(composer('Studio')?.value).toBe('This is for Studio'));
+    update(whombat('Studio', 'member').box);
+    await waitFor(() => expect(starFor('Studio')).toBeTruthy());
+    expect(privateRow('Studio')).toBeNull();
+    expect(find('[data-new-chat]')).toBeNull();
+    expect(find('main textarea')).toBeNull();
+    update(null);
+    expect(find('main textarea')).toBeNull();
+    expect(location.search).toBe('?private=Studio&new=1');
+    expect(office.sends).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'private=Studio&source=Office&thread=msg_same',
+    'private=Studio&channel=cnv_ch-general&source=Studio',
+    'private=Studio&private=Office&new=1',
+    'private=&new=1',
+    'private=Studio&box=Office',
+    'private=Unknown',
+    'source=Unknown&new=1',
+    'source=Office&source=Studio&thread=msg_same',
+    'private=Studio&thread=not-a-message',
+    'private=Studio&thread=msg_same',
+    'private=Studio&source=Studio&thread=not-a-message',
+    'private=Studio&new=1&thread=msg_same',
+  ])('keeps an invalid chat address off both composers and thread readers (%s)', async (search) => {
+    splitPane();
+    const { office, studio } = setup(`/all?${search}`);
+    await waitFor(() => expect(privateRow('Studio') && privateRow('Office')).toBeTruthy());
+    expect(find('[data-pane="thread"]')).toBeNull();
+    expect(find('textarea')).toBeNull();
+    expect(find('[data-new-chat]')).toBeNull();
+    expect(aggregate()?.getAttribute('aria-current')).toBeNull();
+    expect(office.threads()).toHaveLength(0);
+    expect(studio.threads()).toHaveLength(0);
+  });
+
   it('does not open a private thread by id alone', async () => {
     const { office, studio } = setup('/all?thread=msg_same');
     await waitFor(() => expect(find('[data-channel-group="Studio"]')).toBeTruthy());
@@ -401,11 +638,7 @@ describe('the destination in All Whombats', () => {
   });
 
   it('settles a private thread onto its twin on the next Whombat and reads that copy there', async () => {
-    vi.stubGlobal('matchMedia', (media: string) => ({
-      matches: media === '(min-width: 1240px)',
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }));
+    splitPane();
     const { office, studio } = setup('/all');
     const selector = 'li[data-box="Office"] [data-row-settle]';
     await waitFor(() => expect(find(selector)).toBeTruthy());

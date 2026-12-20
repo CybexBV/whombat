@@ -16,7 +16,9 @@ import { memberBootstrap, membersWords, myRoleIn } from '@whombat/client';
 import { useBootstrap, useChannelPeople, useMe, useTheAgent } from '@whombat/client/react';
 import {
   boxMenu,
+  channelGroupWords,
   type GroupedChannel,
+  type GroupedPrivate,
   type MenuPlace,
   shortCount,
   unifiedWords,
@@ -24,7 +26,7 @@ import {
   waitingTotal,
 } from '@whombat/client/unified';
 import { agentLookOf } from '@whombat/core';
-import { Inbox, Lock, MessageCircle, Search, Zap } from 'lucide-react';
+import { Inbox, MessageCircle, Search, Zap } from 'lucide-react';
 import {
   type MouseEvent,
   Suspense,
@@ -38,12 +40,14 @@ import {
 } from 'react';
 import { BoxProviders, Providers } from '../../app/providers';
 import { useNavigateHref, useSearchUpdate } from '../../app/routing/navigation';
+import { saveReadingPosition } from '../../app/routing/readingPosition';
 import type { AppServices } from '../../app/services';
 import { Me } from '../../app/shell/AssistantSidebar';
 import sidebarStyles from '../../app/shell/AssistantSidebar.module.css';
 import { SEARCH_INPUT_SELECTOR, useBurrowRealtime, useSignOut } from '../../app/shell/hooks';
 import { ModalHost } from '../../app/shell/hosts';
 import { resolveKeyAction } from '../../app/shell/keyboard';
+import { ShellFrame } from '../../app/shell/ShellFrame';
 import { ShellLayout } from '../../app/shell/ShellLayout';
 import { modalFor } from '../../app/shell/shellState';
 import { UnifiedSwitcher } from '../../app/shell/WhombatSwitcher';
@@ -78,9 +82,10 @@ import {
   type AllWhombatsValue,
   BOX_ATTR,
   boxOfEvent,
-  chatSource,
+  chatDestination,
   isReady,
   OwnerBoxesContext,
+  privateChatHref,
   type ReadyBox,
   useAllWhombats,
 } from './allContext';
@@ -138,7 +143,7 @@ export function AllWhombats({ boxes, unified, lastUsed }: AllWhombatsProps) {
       lead ? { boxes, unified, active, lead, newChatBox: newChat ?? lead.device, setNewChatBox } : null,
     [boxes, unified, lead, newChat, setNewChatBox],
   );
-  if (!value || !lead) return <AllConnecting unified={unified} />;
+  if (!value || !lead) return <AllConnecting unified={unified} boxes={boxes} />;
   return (
     <AllWhombatsContext.Provider value={value}>
       <Providers services={lead.services}>
@@ -148,18 +153,34 @@ export function AllWhombats({ boxes, unified, lastUsed }: AllWhombatsProps) {
   );
 }
 
-/** None of the Whombats can be read yet: the name's menu, and a quiet line. */
-function AllConnecting({ unified }: { unified: UnifiedSwitch }) {
-  const { tag: uiLocale } = useWebI18n();
+/** Keep the same Whombats in Places while their sessions are unavailable. */
+function AllConnecting({ unified, boxes }: Pick<AllWhombatsProps, 'unified' | 'boxes'>) {
+  const { t, tag: uiLocale } = useWebI18n();
   const w = unifiedWords(uiLocale).switcher;
+  const rooms = useAllChannels([], boxes);
+  const offline = boxes.length && boxes.every((b) => b.status !== 'open' && b.status !== 'connecting');
   return (
-    <div className={unifiedStyles.allWaiting} data-all-whombats="" aria-busy="true">
-      <aside className={sidebarStyles.side}>
-        <UnifiedSwitcher unified={unified} place={ALL_PLACE} />
-      </aside>
-      <main className={unifiedStyles.allWaitingMain}>
-        <p role="status">{w.connecting}</p>
-      </main>
+    <div className={unifiedStyles.allWaiting} data-all-whombats="" aria-busy={!offline}>
+      <ShellFrame
+        sidebar={
+          <aside className={sidebarStyles.side} aria-label={t('sidebar.label')} data-all-whombats-sidebar="">
+            <UnifiedSwitcher unified={unified} place={ALL_PLACE} />
+            <div className={sidebarStyles.lists}>
+              <div className={sidebarStyles.navRow}>
+                <Icon icon={MessageCircle} size={20} />
+                <span className={sidebarStyles.navLabel}>{CHAT_WORDS.chat}</span>
+              </div>
+              <div className={sidebarStyles.rooms} data-channels="">
+                <AllChannels rooms={rooms} active={null} />
+              </div>
+            </div>
+          </aside>
+        }
+      >
+        <div className={unifiedStyles.allWaitingMain}>
+          <p role="status">{offline ? w.unreachable(boxes.map((b) => b.name)) : w.connecting}</p>
+        </div>
+      </ShellFrame>
     </div>
   );
 }
@@ -186,8 +207,17 @@ function AllRouter() {
   const [router, setRouter] = useState<ReturnType<typeof createAllRouter> | null>(null);
   useLayoutEffect(() => {
     const active = createAllRouter();
+    // The router queues browser writes. Save the list we are leaving, then commit the entry before
+    // the next list's layout reads its bookmark. On Back the browser has already changed entries.
+    const stop = active.history.subscribe(({ action, location }) => {
+      const current = window.history.state?.__TSR_key;
+      if (!current || current === location.state.__TSR_key) return;
+      if (action.type === 'PUSH') saveReadingPosition();
+      active.history.flush();
+    });
     setRouter(active);
     return () => {
+      stop();
       // Only the visible app can listen to Back or change the browser address.
       active.history.flush();
       active.history.destroy();
@@ -246,7 +276,7 @@ function preferredChatBox(
       return { box, unavailable: snapshots.some((s) => s.device === box.device && s.error != null) };
     const source = rooms.sources.get(box.device);
     // Both the channel list and the viewer's key wait for a live membership. Until then owner is also false.
-    if (source && !source.owner && (source.channels || source.key)) return;
+    if (source?.member) return;
     // A failed membership read leaves no private Chat to wait for. An owner can still chat without channels.
     return { box, unavailable: source?.failed === 'membership' };
   }
@@ -274,15 +304,17 @@ function AllShell() {
             : null;
   const ready = useMemo(() => all.boxes.filter(isReady), [all.boxes]);
   const { t, tag } = useWebI18n();
-  const rooms = useAllChannels(ready);
-  const channelPage = place === 'chat' && search.channel !== undefined;
-  const privatePage = place === 'chat' && !channelPage;
-  const device = place === 'chat' ? chatSource(search) : null;
+  const rooms = useAllChannels(ready, all.boxes);
+  const destination = place === 'chat' ? chatDestination(search) : null;
+  const invalid = place === 'chat' && !destination;
+  const channelPage = !!destination?.channel;
+  const privatePage = !!destination && !channelPage;
+  const scope = destination?.scope ?? null;
+  const device = destination?.device;
   const source = device ? rooms.sources.get(device) : undefined;
+  const group = rooms.groups.find((g) => g.device === device);
   const channel = channelPage
-    ? (rooms.groups
-        .find((group) => group.device === device)
-        ?.rows.find((row) => row.channel.id === search.channel) ?? null)
+    ? (group?.rows.find((row) => row.channel.id === destination?.channel) ?? null)
     : null;
   const now = useNow(60_000);
   const lastOutsideSearch = useRef<string>(ALL_CHAT_PATH);
@@ -308,20 +340,24 @@ function AllShell() {
     }),
     [all.boxes, owners, snapshots],
   );
-  const { reads: parts, onRead: onPart } = useBoxReads<BoxChat>(owners);
-  const threadId = place === 'chat' && typeof search.thread === 'string' ? search.thread : null;
+  const chatBoxes = useMemo(
+    () => (scope ? owners.filter((b) => b.device === scope) : owners),
+    [owners, scope],
+  );
+  const { reads: parts, onRead: onPart } = useBoxReads<BoxChat>(chatBoxes);
+  const threadId = destination?.thread;
   // Even an exact thread id can occur on two Whombats. Never infer its device from list order.
   const direct = privatePage && device ? parts.get(device) : undefined;
-  const invalidThread = place === 'chat' && search.thread !== undefined && !threadId;
-  const openBox = !invalidThread && (channel || direct?.conversationId) ? source?.box : undefined;
+  const openBox = channel || direct?.conversationId ? source?.box : undefined;
   const open = threadId && openBox ? { rootId: threadId, device: openBox.device } : null;
   const chat = useMergedChat(
-    owners,
+    chatBoxes,
     parts,
     privatePage ? open : null,
-    preferredChatBox(all, rooms, snapshots),
+    scope ? undefined : preferredChatBox(all, rooms, snapshots),
+    destination,
   );
-  const settled = !!channel && !open && !!search.settled;
+  const settled = !!channel && !!destination?.settled;
   const beside = chat.split && !!open;
   const closePane = useCallback(() => {
     if (channelPage)
@@ -395,15 +431,21 @@ function AllShell() {
         <ChannelRoomScreen burrow={openBox.burrow} channelId={channel.channel.id} source={openBox} />
       </BoxProviders>
     );
-  } else if (channelPage || invalidThread || (threadId && !open)) {
+  } else if (channelPage || invalid || ((threadId || scope) && !openBox)) {
     const target = all.boxes.find((box) => box.device === device);
     const disconnected = target && target.status !== 'open' && target.status !== 'connecting';
     const loading =
       target &&
       !disconnected &&
+      !(target.burrow === null && snapshots.some((s) => s.device === device && s.error != null)) &&
       (!source ||
-        (!source.failed && (channelPage ? !source.channels : source.owner && (!direct || direct.loading))));
+        (channelPage
+          ? !source.failed && !source.channels
+          : source.owner
+            ? !direct || direct.loading
+            : !source.failed && !source.member));
     const kind = channelPage ? 'channel' : 'chat';
+    const retry = direct?.failed ? direct.retry : source?.failed ? source.retry : null;
     screen = loading ? (
       <RoomStatus screen={kind} />
     ) : (
@@ -413,14 +455,16 @@ function AllShell() {
         message={
           (disconnected && unifiedWords(tag).switcher.unreachable([target.name])) ||
           t(
-            channelPage && !invalidThread
+            channelPage
               ? source?.failed
                 ? 'mc.channels.couldntLoad'
                 : 'mc.channels.gone'
-              : 'messages.threadGone',
+              : threadId
+                ? 'messages.threadGone'
+                : 'chats.privateUnavailable',
           )
         }
-        {...(source?.failed && { onRetry: source.retry })}
+        {...(retry && { onRetry: retry })}
         action={<AppLink href={ALL_CHAT_PATH}>{CHAT_WORDS.chat}</AppLink>}
       />
     );
@@ -438,7 +482,7 @@ function AllShell() {
           !rooms.sources.get(box.device)?.failed),
     );
     const channels = membersWords(tag).channels;
-    screen = rooms.groups.length ? (
+    screen = rooms.groups.some((g) => g.rows.length) ? (
       <RoomStatus
         screen="chat"
         title={channels}
@@ -471,7 +515,7 @@ function AllShell() {
         >
           <BoxLive box={b} owner={!!rooms.sources.get(b.device)?.owner} />
           {b.status === 'open' && <BoxRooms box={b} onRead={rooms.onRead} />}
-          {privatePage && rooms.sources.get(b.device)?.owner ? (
+          {privatePage && (!scope || scope === b.device) && rooms.sources.get(b.device)?.owner ? (
             <BoxChatRows
               box={b}
               openId={open?.device === b.device ? open.rootId : null}
@@ -486,8 +530,9 @@ function AllShell() {
           <AllSidebar
             place={place}
             rooms={rooms}
-            active={channel}
-            privatePage={privatePage}
+            active={channel ?? (scope ? (group?.privateRow ?? null) : null)}
+            aggregate={privatePage && !scope}
+            filter={chat.filter}
             snapshots={snapshots}
           />
         }
@@ -523,6 +568,8 @@ function AllShell() {
                     box={openBox}
                     rootId={open.rootId}
                     conversationId={direct.conversationId}
+                    listHref={privateChatHref(scope, chat.filter)}
+                    scoped={!!scope}
                     close={closePane}
                     onSettled={() => chat.settled(open)}
                   />
@@ -606,12 +653,16 @@ function AllThread({
   box,
   rootId,
   conversationId,
+  listHref,
+  scoped,
   close,
   onSettled,
 }: {
   box: ReadyBox;
   rootId: string;
   conversationId: string;
+  listHref: string;
+  scoped: boolean;
   close: () => void;
   onSettled: () => void;
 }) {
@@ -630,7 +681,11 @@ function AllThread({
         if (!focus) close();
       }}
       chatRoom="chat"
-      back={{ label: CHAT_WORDS.chat, href: ALL_CHAT_PATH, onBack: close }}
+      back={{
+        label: scoped ? channelGroupWords(uiLocale).private : CHAT_WORDS.chat,
+        href: listHref,
+        onBack: close,
+      }}
       renderSubject={(subject) => <SubjectChip burrow={box.burrow} subject={subject} />}
       destination={unifiedWords(uiLocale).switcher.agentOn(words.name, box.name)}
       whombat={
@@ -657,13 +712,15 @@ function AllSidebar({
   place,
   rooms,
   active,
-  privatePage,
+  aggregate,
+  filter,
   snapshots,
 }: {
   place: 'chat' | 'inbox' | 'automations' | 'search' | null;
   rooms: ReturnType<typeof useAllChannels>;
-  active: GroupedChannel | null;
-  privatePage: boolean;
+  active: GroupedChannel | GroupedPrivate | null;
+  aggregate: boolean;
+  filter: ReturnType<typeof useMergedChat>['filter'];
   snapshots: readonly WhombatPoolSnapshot[];
 }) {
   const all = useAllWhombats();
@@ -677,7 +734,6 @@ function AllSidebar({
   // The homes' rows count while the Inbox shows them, so the badge says what Needs you lists.
   const waiting =
     waitingTotal(snapshots.filter((b) => rooms.sources.get(b.device)?.owner)) + useAllHomeInboxCount();
-  const hasPrivate = Array.from(rooms.sources.values()).some((s) => s.owner);
   const places = appPlaceWords('');
   const signOut = useSignOut();
   const onSignOut = useCallback(() => void signOut(), [signOut]);
@@ -692,7 +748,7 @@ function AllSidebar({
       <div className={sidebarStyles.lists}>
         <nav className={sidebarStyles.nav} aria-label={w.allWhombats}>
           <AppLink
-            href={ALL_CHAT_PATH}
+            href={privateChatHref(null, filter)}
             className={cx(sidebarStyles.navRow, place === 'chat' && sidebarStyles.on)}
             aria-label={unread ? `${places.chat.label}, ${unread} ${t('sidebar.unread')}` : places.chat.label}
             data-nav="chat"
@@ -706,24 +762,7 @@ function AllSidebar({
             ) : null}
           </AppLink>
           <div className={sidebarStyles.rooms} data-channels="">
-            {hasPrivate && (
-              <AppLink
-                href={ALL_CHAT_PATH}
-                className={cx(
-                  sidebarStyles.channelRow,
-                  unifiedStyles.privateRow,
-                  privatePage && sidebarStyles.channelOn,
-                )}
-                aria-current={privatePage ? 'page' : undefined}
-                data-channel="private"
-              >
-                <span className={sidebarStyles.channelGlyph} aria-hidden="true">
-                  <Icon icon={Lock} size={14} />
-                </span>
-                <span className={sidebarStyles.channelName}>{membersWords(uiLocale).private}</span>
-              </AppLink>
-            )}
-            <AllChannels rooms={rooms} active={active} />
+            <AllChannels rooms={rooms} active={active} aggregate={aggregate} filter={filter} />
           </div>
           <AppLink
             href={ALL_INBOX_PATH}

@@ -2461,6 +2461,7 @@ export const NL = {
   'chats.didntStart': 'Die chat is niet gestart. Probeer het zo opnieuw.',
   'chats.couldntOpen': 'Dit kon niet worden geopend. Probeer het opnieuw.',
   'chats.chatCouldntOpen': 'Chat kon niet worden geopend. Probeer het opnieuw.',
+  'chats.privateUnavailable': 'Deze privéchats zijn niet beschikbaar.',
   'chats.threadsFailed': 'De gesprekken konden niet worden geladen. Probeer het opnieuw.',
   'chats.threads': 'Gesprekken',
   'chats.settledFailed': 'De afgehandelde gesprekken konden niet worden geladen. Probeer het opnieuw.',

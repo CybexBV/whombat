@@ -121,10 +121,11 @@ export function useManagedSelection(registry: ApplianceRegistry, search: string)
   const tap = usePendingTap(enrolledAll);
   const entry = window.history.state?.whombatSelection;
   const back = entry?.kind === 'box' ? enrolledAll.find((a) => a.device === entry.device) : null;
-  const selected =
-    tap === null
-      ? null
-      : (tap?.device ?? findEnrolledByBoxParam(enrolledAll, search)?.device ?? back?.device);
+  // On /all a legacy ?box= belongs to a thread. It mustn't change the default Whombat.
+  const explicit = isAllPath(window.location.pathname)
+    ? undefined
+    : (findEnrolledByBoxParam(enrolledAll, search)?.device ?? back?.device);
+  const selected = tap === null ? null : (tap?.device ?? explicit);
   useEffect(() => {
     if (selected) registry.setLastUsed(selected);
   }, [registry, selected]);

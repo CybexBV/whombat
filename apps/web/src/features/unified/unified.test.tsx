@@ -1,11 +1,11 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { createRegistry, type KnownAppliance } from '@whombat/client/managed';
 import { type WhombatPoolSnapshot, whombatNames, whyMultipleWhombats } from '@whombat/client/unified';
 import { describe, expect, it, vi } from 'vitest';
 import { UnifiedSwitcher } from '../../app/shell/WhombatSwitcher';
 import { WebI18nProvider } from '../../i18n/provider';
 import { findEnrolledForIntent, parseHostedOpenIntent } from '../../managed/HostedDirectEnroll';
-import { mergeDirectIntoAccountRegistry } from '../../managed/UnifiedEntry';
+import { mergeDirectIntoAccountRegistry, useManagedSelection } from '../../managed/UnifiedEntry';
 import {
   BoxAppHandoffBanner,
   PurposePicker,
@@ -52,6 +52,35 @@ function makeSwitch(boxes: readonly WhombatPoolSnapshot[], over: Partial<Unified
 }
 
 describe('Unified web shell components', () => {
+  it('preserves the default Whombat when a thread names a box in All', () => {
+    const registry = createRegistry('test-private-links');
+    for (const device of ['home', 'studio']) {
+      registry.put({
+        device,
+        name: device,
+        orgId: '',
+        peerId: `peer-${device}`,
+        pinSource: 'claim',
+        enrolled: true,
+        kitPending: false,
+      });
+    }
+    registry.setLastUsed('home');
+    try {
+      history.replaceState(null, '', '/all?box=studio&thread=msg_same');
+      const { result, rerender } = renderHook(() => useManagedSelection(registry, location.search));
+      expect(result.current.selected).toBeUndefined();
+      expect(registry.lastUsed()).toBe('home');
+      history.replaceState(null, '', '/chat?box=studio');
+      rerender();
+      expect(result.current.selected).toBe('studio');
+      expect(registry.lastUsed()).toBe('studio');
+    } finally {
+      registry.clear();
+      history.replaceState(null, '', '/');
+    }
+  });
+
   it('keeps the distinguishing code on the switcher button and both rows, with the original initial', () => {
     const name = 'Studio '.repeat(11).trim();
     const boxes = [
