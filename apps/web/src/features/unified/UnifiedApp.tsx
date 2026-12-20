@@ -74,6 +74,7 @@ import {
   parseHostedOpenIntent,
   reconcileBoxUrl,
 } from '../../managed/hostedOpenIntent';
+import { forgetWhombatIdentity } from '../../managed/identityStorage';
 import type { EndpointKey } from '../../managed/keys';
 import { registryAgents } from '../../managed/knownAgents';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
@@ -82,22 +83,16 @@ import { bindPlaceScope } from '../../managed/placeStorage';
 import {
   BOX_LINK_PUSH_HANDLE,
   localPushStore,
-  type PushBoxName,
   readSavedPushSync,
   registerBoxLinkWebPush,
+  watchPushRegistration,
 } from '../../managed/webPush';
-import { syncPreviewMarks } from '../../push/previewMarks';
+import { pushHomeNames, syncPreviewMarks } from '../../push/previewMarks';
 import { usePendingTap } from '../../push/tap';
 import { UnknownSender } from '../../push/UnknownSender';
 import { homeBoxKeyOfPath, homeBoxUrl } from '../homeBoxApp/homeOnlyPath';
-import { readHomePushes } from '../homeBoxApp/homePushPeek';
 import type { HomeBoxHub } from '../homeBoxApp/hub';
-import {
-  createLazyHomeBoxHub,
-  haWhombatConnecting,
-  homeBoxDisplayName,
-  type LazyHomeBoxHub,
-} from '../homeBoxApp/lazyHub';
+import { createLazyHomeBoxHub, haWhombatConnecting, type LazyHomeBoxHub } from '../homeBoxApp/lazyHub';
 import { clearSvgCache } from '../messaging/attachmentSource';
 import { resetUploads } from '../messaging/useUploads';
 import { AllWhombats } from './AllWhombats';
@@ -105,6 +100,7 @@ import { type AllBox, isAllPath } from './allContext';
 import { buildBundlePushConfig, trimDemotedBundles } from './bundleMemory';
 import styles from './unified.module.css';
 import type { UnifiedSwitch } from './unifiedSwitch';
+import { distinguishWhombats } from './whombatIdentity';
 
 const LazyHomeOnlyApp = lazy(() =>
   import('../homeBoxApp/HomeOnlyApp').then((m) => ({ default: m.HomeOnlyApp })),
@@ -245,18 +241,6 @@ function initialSelectionFromUrl(
     return { kind: 'box', device: appliances[0].device };
   }
   return { kind: 'all' };
-}
-
-/** The homes whose pushes this browser takes, by the id control knows each by, with their names. */
-function pushHomeNames(hub: HomeBoxHub | null): PushBoxName[] {
-  if (!hub) return [];
-  const saved = readHomePushes();
-  return hub.entries().flatMap((e) => {
-    const push = saved[e.box];
-    return push?.device
-      ? [{ device: push.device, name: homeBoxDisplayName(e), home: true, endpoint: push.endpoint }]
-      : [];
-  });
 }
 
 function pushSelectionUrl(next: RailSelection, targetPath?: string): void {
@@ -424,7 +408,8 @@ export function UnifiedApp({
         // Deduplicate only the paired notice+state emitted together by `secure.ts` on one event.
         let skipNextOpenClear = false;
         let skipNextNoticeClear = false;
-        const wipeBox = () => {
+        const wipeBox = (reason: 'revoked' | 'not_enrolled' | 'identity_mismatch') => {
+          if (reason !== 'identity_mismatch') forgetWhombatIdentity(appliance.peerId);
           cachedScopeByDevice.current.delete(appliance.device);
           session.clearEtags?.();
           if (!bundlesBySession.current.has(session)) void clearBoxBrowserCache(storageScope);
@@ -462,13 +447,13 @@ export function UnifiedApp({
               st.reason === 'not_enrolled' ||
               st.reason === 'identity_mismatch'
             ) {
-              wipeBox();
+              wipeBox(st.reason);
             }
           }
         });
         session.onNotice((n) => {
           if (n.kind === 'revoked') {
-            wipeBox();
+            wipeBox('revoked');
             return;
           }
           if (n.kind !== 'authz_changed') return;
@@ -755,21 +740,7 @@ export function UnifiedApp({
     () => EMPTY_SNAPSHOTS,
   );
 
-  // Distinguish matching names in Home and Chat, including boxes reached by PeerId without an address.
-  const displaySnapshots = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const s of snapshots) {
-      const key = s.name.trim().toLowerCase();
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    return snapshots.map((s) => {
-      const dup = (counts.get(s.name.trim().toLowerCase()) ?? 0) > 1;
-      if (!dup) return s;
-      const peer = s.appliance?.peerId;
-      const label = s.host || (peer ? fingerprintOf(peer) : s.device);
-      return { ...s, name: `${s.name} (${label})` };
-    });
-  }, [snapshots]);
+  const displaySnapshots = useMemo(() => distinguishWhombats(snapshots), [snapshots]);
 
   // Share local `{ [fromCode]: name }` with the service worker and sequentially propagate Control's active push
   // handle to every connected background Whombat (avoiding localStorage races and retrying refused boxes forever).
@@ -790,7 +761,8 @@ export function UnifiedApp({
   useEffect(() => {
     const syncPush = () => {
       const boxes = pushSnapshotsRef.current;
-      if (pool) syncPreviewMarks(boxes, registryRef.current, pushHomeNames(homeBoxesRef.current));
+      if (pool)
+        syncPreviewMarks(boxes, registryRef.current, pushHomeNames(homeBoxesRef.current?.entries() ?? []));
       const saved = readSavedPushSync();
       if (!pool || !saved?.address || !saved.handle) return;
       const boxLink = !env.control && saved.handle === BOX_LINK_PUSH_HANDLE;
@@ -829,19 +801,8 @@ export function UnifiedApp({
         });
       }
     };
-    const onStorage = (ev: StorageEvent) => {
-      if (ev.key === 'whombat:push' || ev.key === 'whombat:push-devices') syncPush();
-    };
     syncPush();
-    window.addEventListener('whombat:push-changed', syncPush);
-    window.addEventListener('storage', onStorage);
-    const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined;
-    sw?.addEventListener?.('controllerchange', syncPush);
-    return () => {
-      window.removeEventListener('whombat:push-changed', syncPush);
-      window.removeEventListener('storage', onStorage);
-      sw?.removeEventListener?.('controllerchange', syncPush);
-    };
+    return watchPushRegistration(syncPush);
   }, [pushKey, env.control, pool]);
 
   const selectAndPush = useCallback((next: RailSelection, targetPath?: string) => {
@@ -1030,9 +991,9 @@ export function UnifiedApp({
   // A home joined or forgotten changes which boxes the browser's notifications name (the hub also says when only a
   // Whombat's count changed: those are told above, once their names change).
   useEffect(() => {
-    let told = JSON.stringify(pushHomeNames(homeBoxes));
+    let told = JSON.stringify(pushHomeNames(homeBoxes.entries()));
     return homeBoxes.subscribe(() => {
-      const homes = pushHomeNames(homeBoxes);
+      const homes = pushHomeNames(homeBoxes.entries());
       const key = JSON.stringify(homes);
       if (key === told) return;
       told = key;

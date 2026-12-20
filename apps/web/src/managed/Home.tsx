@@ -20,6 +20,7 @@ import {
   type HomeRow,
   homePlanLine,
   homeRows,
+  hostOfAddress,
   type KnownAppliance,
   knownFor,
   type LinkAccount,
@@ -36,6 +37,7 @@ import {
 } from '@whombat/client/managed';
 import { useManageHomeReach } from '@whombat/client/managed/react';
 import { unifiedWords } from '@whombat/client/unified';
+import { burrowAccentOf } from '@whombat/core';
 import { ArrowRight, ChevronDown, KeyRound, LogOut, Plus, Smartphone, Sparkles, User, X } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button, IconButton } from '../components/Button';
@@ -45,9 +47,11 @@ import { StatusDot } from '../components/StatusDot';
 import { disableHomeWebPush } from '../features/homeBoxApp/homeNotify';
 import { HOME_LIST_PATH } from '../features/homeBoxApp/homeOnlyPath';
 import unifiedStyles from '../features/unified/unified.module.css';
+import { distinguishWhombats } from '../features/unified/whombatIdentity';
 import { HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
 import { liveT } from '../i18n/live';
 import { currentLocale } from '../i18n/provider';
+import { pushHomeNames, syncPreviewMarks } from '../push/previewMarks';
 import type { DirectEnvironment, ManagedEnvironment } from './connect';
 import { AddHomeBox, FirstWhombat } from './FirstWhombat';
 import { HostedDirectEnroll, type HostedOpenIntent } from './HostedDirectEnroll';
@@ -69,6 +73,7 @@ import {
   useWebHomeKey,
   WebPersonalResultScreen,
 } from './WebPersonalSignIn';
+import { watchPushRegistration } from './webPush';
 import { useOwnHomeBoxes, YourHomes } from './YourHomes';
 
 /* The frame: the top bar with the logo and the account's menu, then one column ---------------------------- */
@@ -661,9 +666,35 @@ export function HomeFlow({
 
   const linkBoxes = account && account !== 'error' ? account.boxes : [];
 
+  const { list: ownList, store: ownStore } = own;
+  // A direct visit to Manage has no session pool. Use the same names as its rows, but only
+  // the browser's own enrolled pins may identify a sender, never a directory entry alone.
+  useEffect(() => {
+    if (homeOnly || !registry) return;
+    const rows = homeRows({
+      account: account === 'error' ? null : account,
+      hosted: hosted ?? null,
+      known,
+      lastOpened: null,
+      locale: currentLocale(),
+    });
+    const boxes = rows.flatMap(({ known: appliance, retired, name }) => {
+      if (!appliance?.enrolled || retired) return [];
+      const accent = burrowAccentOf(appliance);
+      const host = hostOfAddress(appliance.ownAddress);
+      return [{ device: appliance.device, appliance, name, accent, host }];
+    });
+    syncPreviewMarks(distinguishWhombats(boxes), registry, pushHomeNames(ownList));
+  }, [homeOnly, registry, known, ownList, account, hosted]);
+
+  const registryAccount = session?.account.accountId ?? 'direct';
+  useEffect(() => {
+    if (homeOnly || !registry) return;
+    return watchPushRegistration(() => setRegEpoch((n) => n + 1), registryAccount);
+  }, [homeOnly, registry, registryAccount]);
+
   // A Home box found by its address alone keeps its device id from now on, so it is still found after the address
   // changes (the account's list names no Home box key).
-  const { list: ownList, store: ownStore } = own;
   useEffect(() => {
     if (!account || account === 'error') return;
     for (const box of account.boxes) {

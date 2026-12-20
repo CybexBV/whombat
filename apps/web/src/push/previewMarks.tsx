@@ -1,9 +1,13 @@
+import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
 import type { ApplianceRegistry } from '@whombat/client/managed';
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import { homePushCodes, readHomePushes } from '../features/homeBoxApp/homePushPeek';
+import { homeBoxDisplayName } from '../features/homeBoxApp/lazyHub';
 import { WhombatMark } from '../features/unified/WhombatMark';
 import { whombatIdentities } from '../features/unified/whombatIdentity';
+import { getWipeAllEpoch } from '../managed/browserCacheWipe';
 import {
   type PushBoxName,
   readSavedPushSync,
@@ -12,6 +16,19 @@ import {
 } from '../managed/webPush';
 
 type Box = Pick<WhombatPoolSnapshot, 'device' | 'name' | 'accent'> & { peerId: string };
+
+/** Only homes that send alerts here count. Each can have its own push address. */
+export function pushHomeNames(
+  entries: readonly Pick<HomeBoxEntry, 'box' | 'name' | 'fingerprint'>[],
+): PushBoxName[] {
+  const saved = readHomePushes();
+  return entries.flatMap((e) => {
+    const push = saved[e.box];
+    return push?.device
+      ? [{ device: push.device, name: homeBoxDisplayName(e), home: true, endpoint: push.endpoint }]
+      : [];
+  });
+}
 
 /** Copy the actual switcher tile to a local PNG. Only the app's own Lucide glyph goes into
  * the SVG image. A letter, even punctuation from a box name, is always drawn as plain text. */
@@ -79,10 +96,10 @@ async function drawMarks(boxes: Box[]): Promise<PushBoxName[]> {
   }
 }
 
-/** Names and marks never go to Control. Recheck the pins when a choice changes on Manage,
- * which stays open even when the pool has unmounted. A sign-out cancels unfinished pictures. */
+/** Names and marks never go to Control. Both Manage and the open app can supply the pinned boxes. */
 export function syncPreviewMarks(
-  snapshots: readonly Pick<WhombatPoolSnapshot, 'device' | 'name' | 'accent' | 'status' | 'appliance'>[],
+  snapshots: readonly (Pick<WhombatPoolSnapshot, 'device' | 'name' | 'accent' | 'appliance'> &
+    Partial<Pick<WhombatPoolSnapshot, 'status'>>)[],
   registry: Pick<ApplianceRegistry, 'get'>,
   homes: PushBoxName[],
 ) {
@@ -93,28 +110,38 @@ export function syncPreviewMarks(
       : [];
   });
   watchPushNames(() => {
+    const workers = navigator.serviceWorker;
+    if (!workers) return;
+    const epoch = getWipeAllEpoch();
     let generation = 0;
-    function refresh() {
+    const pinned = ({ device, peerId }: Box) => {
+      const record = registry.get(device);
+      return record?.enrolled && record.peerId === peerId;
+    };
+    async function send() {
       const current = ++generation;
       const endpoint = readSavedPushSync()?.address;
-      if (!navigator.serviceWorker?.controller) return false;
-      const known = boxes.filter(({ device, peerId }) => {
-        const record = registry.get(device);
-        return record?.enrolled && record.peerId === peerId;
-      });
-      if (!endpoint || !known.length || known.length + homes.length < 2) {
-        syncPushWhombatNames(endpoint, [...known, ...homes]);
-        return false;
-      }
-      void drawMarks(known)
-        .catch(() => known)
-        .then((drawn) => {
-          if (current === generation && readSavedPushSync()?.address === endpoint)
-            syncPushWhombatNames(endpoint, [...drawn, ...homes]);
-        });
-      return true;
+      const stale = () =>
+        current !== generation || epoch !== getWipeAllEpoch() || readSavedPushSync()?.address !== endpoint;
+      // On a hard reload the active worker can receive pushes without controlling this page.
+      const worker = workers.controller ?? (await workers.getRegistration?.('/sw.js'))?.active;
+      if (!worker || stale()) return;
+      const known = boxes.filter(pinned);
+      const drawn =
+        endpoint && known.length && known.length + homes.length > 1
+          ? await drawMarks(known).catch(() => known)
+          : known;
+      if (stale()) return;
+      if (!known.every(pinned)) return refresh();
+      if (homes.length) worker.postMessage({ type: 'homes', homes: homePushCodes() });
+      syncPushWhombatNames(endpoint, [...drawn, ...homes], undefined, worker);
     }
-    if (!refresh()) return;
+    function refresh() {
+      void send().catch(() => {
+        // A browser can block the registration or stop the worker while we draw.
+      });
+    }
+    refresh();
     const off = whombatIdentities.subscribe(refresh);
     const theme = new MutationObserver(refresh);
     theme.observe(document.documentElement, { attributeFilter: ['data-theme'] });

@@ -5,6 +5,7 @@
 import { type ApplianceRegistry, forgetAppliance } from '@whombat/client/managed/boot';
 import { browserStorageScope, clearBoxBrowserCache } from './browserCacheWipe';
 import { forgetHeldFor } from './held';
+import { forgetWhombatIdentity } from './identityStorage';
 import { forgetNewChatBox } from './placeStorage';
 import { localPushStore } from './webPush';
 
@@ -15,7 +16,10 @@ export function forgetOnThisBrowser(
 ): void {
   const known = registry.get(device);
   registry.remove(device);
-  if (known) void clearBoxBrowserCache(browserStorageScope(known.orgId, known.peerId, endpointPeerId));
+  if (known) {
+    forgetWhombatIdentity(known.peerId);
+    void clearBoxBrowserCache(browserStorageScope(known.orgId, known.peerId, endpointPeerId));
+  }
   forgetHeldFor(device);
   forgetNewChatBox(device);
   // Only tidying the local list (the Whombat won't wake this browser any more): a storage failure changes nothing.

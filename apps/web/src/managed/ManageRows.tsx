@@ -16,7 +16,7 @@ import {
   whombatNameError,
   whombatUrl,
 } from '@whombat/client/managed';
-import { DEFAULT_WHOMBAT_IDENTITY, unifiedWords, whombatIdentityWords } from '@whombat/client/unified';
+import { unifiedWords, whombatIdentityWords } from '@whombat/client/unified';
 import { burrowAccentOf } from '@whombat/core';
 import {
   ExternalLink,
@@ -39,7 +39,6 @@ import unifiedStyles from '../features/unified/unified.module.css';
 import { WhombatIdentityEditor } from '../features/unified/WhombatIdentityEditor';
 import { WhombatMark } from '../features/unified/WhombatMark';
 import { accentClassName } from '../features/unified/WhombatPill';
-import { whombatIdentities } from '../features/unified/whombatIdentity';
 import { HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
 import { currentLocale } from '../i18n/provider';
 import type { HomeScreenProps } from './Home';
@@ -76,12 +75,6 @@ export function rowView(row: HomeRow, props: HomeScreenProps) {
 }
 
 export type RowProps = { row: HomeRow; editing: boolean; onEdit: (on: boolean) => void } & HomeScreenProps;
-
-function forget(row: HomeRow, onForget: HomeScreenProps['onForget']) {
-  if (!onForget) return;
-  onForget(row);
-  if (row.known) whombatIdentities.set(row.known.peerId, DEFAULT_WHOMBAT_IDENTITY);
-}
 
 /** The Whombat's own mark as the name menu draws it, with its state at the corner. */
 export function RowMark({ row, tone }: { row: HomeRow; tone: HomeRow['tone'] }) {
@@ -279,7 +272,7 @@ export function WhombatRow(props: RowProps & { lead: boolean }) {
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => forget(row, onForget)}
+                  onClick={() => onForget(row)}
                   aria-label={HOME_TEXT.forgetName(row.name)}
                 >
                   {HOME_TEXT.forget}
@@ -563,7 +556,7 @@ function MoreMenu({
               size="sm"
               onClick={() => {
                 setAsking(null);
-                forget(row, onForget);
+                onForget?.(row);
               }}
             >
               {HOME_TEXT.forgetIt}
