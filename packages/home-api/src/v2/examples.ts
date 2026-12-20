@@ -50,6 +50,7 @@ import { GROUP_ACTION_CALL_EXAMPLES, GROUP_ACTIONS_REFUSED } from './group-actio
 import { GROUP_CALL_EXAMPLES, GROUPS_REFUSED } from './groups-examples.js';
 import { HEALTH_CALL_EXAMPLES, HEALTH_REFUSED } from './health-examples.js';
 import { INCIDENT_ALERT_CALL_EXAMPLES, INCIDENT_ALERTS_REFUSED } from './incident-alerts-examples.js';
+import { KNX_MAPPING_CALL_EXAMPLES, KNX_MAPPING_REFUSED } from './knx-mapping-examples.js';
 import { LIGHTING_CALL_EXAMPLES, LIGHTING_REFUSED } from './lighting-examples.js';
 import type { HomeLiveKind } from './live.js';
 import { MEDIA_CALL_EXAMPLES, MEDIA_REFUSED } from './media-examples.js';
@@ -244,6 +245,7 @@ export {
   OPENED_CELLAR,
   PRESENCE_INPUT_REFS,
 } from './incident-alerts-examples.js';
+export * from './knx-mapping-examples.js';
 export * from './lighting-examples.js';
 export * from './media-examples.js';
 export * from './media-scene-examples.js';
@@ -819,6 +821,7 @@ export const CALL_EXAMPLES = {
   ...ONLINE_SIGN_IN_CALL_EXAMPLES,
   ...ASSISTANT_HOST_CALL_EXAMPLES,
   ...ASSISTANT_CHOICE_CALL_EXAMPLES,
+  ...KNX_MAPPING_CALL_EXAMPLES,
   'migration.clearImport': {
     input: {},
     output: {
@@ -1434,6 +1437,7 @@ export const REFUSED = [
   ...ONLINE_SIGN_IN_REFUSED,
   ...ASSISTANT_HOST_REFUSED,
   ...ASSISTANT_CHOICE_REFUSED,
+  ...KNX_MAPPING_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

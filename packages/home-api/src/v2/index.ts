@@ -109,6 +109,7 @@ export * from './incident-alerts.js';
 export * from './incident-for-minor.js';
 export * from './incident-steps.js';
 export * from './join.js';
+export * from './knx-mapping.js';
 export * from './light-steps.js';
 export * from './lighting.js';
 export * from './lighting-for-minor.js';

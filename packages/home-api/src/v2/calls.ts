@@ -208,6 +208,7 @@ import {
   NotifyAlertReplyOutput,
 } from './incident-alerts.js';
 import { JoinApproval } from './join.js';
+import { KNX_MAPPING_CALL_SPECS } from './knx-mapping.js';
 import { LIGHTING_CALL_SPECS } from './lighting.js';
 import {
   HOME_LIGHTS_OFF_MINOR,
@@ -1484,6 +1485,7 @@ export const HOME_CALLS = {
   /** 2.47. Owner approval at the machine and each person's private choice of assistant. */
   ...ASSISTANT_HOST_CALL_SPECS,
   ...ASSISTANT_CHOICE_CALL_SPECS,
+  ...KNX_MAPPING_CALL_SPECS,
 } as const satisfies Record<string, HomeCallSpec>;
 
 export type HomeCallName = keyof typeof HOME_CALLS;

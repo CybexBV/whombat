@@ -261,5 +261,8 @@ export {
  * A cover, light or relay can operate a door, gate or window. Manual controls keep their own rules.
  *
  * A device reporting `previews` in notify.devices accepts devicePreview in notify.settings.set.
+ *
+ * 2.48 adds KNX light mapping (`knx.mapping`). A new point listens first. Enabling commands takes
+ * a second review after Home has seen independent feedback.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 47 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 48 };
