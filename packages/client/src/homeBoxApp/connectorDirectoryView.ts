@@ -102,15 +102,11 @@ function discoveries(
   for (let item of all) {
     if (item.maker === 'hue') {
       const id = bridgeId(item.hardwareId);
-      if (
-        (id ? bridges.has(id) : addresses.has(item.address)) ||
-        pending.some((p) => p.address === item.address)
-      )
-        continue;
-      if (id) {
-        bridges.add(id);
-        item = full.get(`${id}@${item.address}`) ?? item;
-      }
+      if (id ? bridges.has(id) : addresses.has(item.address)) continue;
+      // A pending guide owns this sighting too. Don't offer the same bridge again at its old address.
+      if (id) bridges.add(id);
+      if (pending.some((p) => p.address === item.address)) continue;
+      if (id) item = full.get(`${id}@${item.address}`) ?? item;
       addresses.add(item.address);
     }
     const identity =

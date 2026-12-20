@@ -298,6 +298,19 @@ describe('equipment and discoveries', () => {
     }
     const moved = { ...dhcp, address: '10.100.20.99' };
     expect(connectorDirectoryView(home([moved, second])).found.map((f) => f.item)).toEqual([moved]);
+    const data = home([moved, second, first]);
+    data.directory.pending = [
+      {
+        family: HUE_FAMILY,
+        setup: 'cs_12345678',
+        name: moved.name,
+        address: moved.address,
+        expires: new Date(Date.now() + 60_000).toISOString(),
+      },
+    ];
+    const view = connectorDirectoryView(data);
+    expect(view.pending).toHaveLength(1);
+    expect(view.found.map((f) => f.item)).toEqual([first]);
   });
 
   it('uses the bridge ID before its network address and hides repeats, ignored and added rows', () => {
