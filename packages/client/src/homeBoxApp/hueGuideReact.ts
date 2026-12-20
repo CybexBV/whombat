@@ -8,7 +8,7 @@ import {
   HUE_BUTTON_SECONDS,
   HUE_FAMILY,
 } from '@whombat/home-api/v2';
-import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { HomeAppSession } from '../homeBox/v2/session';
 import { QUERY_ROOT } from '../query/keys';
 import { type HomeAppApi, homeAppError } from './api';
@@ -63,6 +63,11 @@ function phaseOf({ guide, recovery }: State) {
 
 function identity(guide: Guide) {
   return { setup: guide.setup, revision: guide.revision };
+}
+
+/** Even when the device clock is behind Home, one approval lasts at most one button window. */
+function buttonDeadline(until: string) {
+  return Math.min(Date.parse(until), Date.now() + HUE_BUTTON_SECONDS * 1000);
 }
 
 function hueForm(
@@ -222,7 +227,7 @@ function hueForm(
       );
       return;
     }
-    if (!deadline) deadline = Math.min(Date.parse(guide.until), Date.now() + HUE_BUTTON_SECONDS * 1000);
+    if (!deadline) deadline = buttonDeadline(guide.until);
     const left = deadline - Date.now();
     if (left <= 0) return failed('timed_out', 'resume');
     // A wait means one check is already in flight, possibly on a different device. Read its outcome.
@@ -518,3 +523,22 @@ export function useHueGuide(here: HueGuideHome | null, draft?: HomeConnectorDraf
 }
 
 export type HueGuide = ReturnType<typeof useHueGuide>;
+
+/** Display only. Home can still report a successful check after the button window closes. */
+export function useHueButtonSeconds(until: string) {
+  const end = useMemo(() => buttonDeadline(until), [until]);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    function tick() {
+      const time = Date.now();
+      setNow(time);
+      // Tick when the displayed second changes, even after a delayed callback.
+      const left = end - time;
+      if (left > 0) timer = setTimeout(tick, left % 1000 || 1000);
+    }
+    tick();
+    return () => clearTimeout(timer);
+  }, [end]);
+  return Math.max(0, Math.ceil((end - now) / 1000));
+}

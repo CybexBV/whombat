@@ -54,9 +54,15 @@
   padding-bottom: 8px;
 }
 
-/* Leave space for the periodic check so Cancel stays under the pointer. */
 .checking {
-  min-height: 2rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 4px 0 8px;
+}
+
+.checking [role="timer"] {
+  font-variant-numeric: tabular-nums;
 }
 
 .guide .hint,

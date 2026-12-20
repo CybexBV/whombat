@@ -34,6 +34,7 @@ export const HOME_HUE_GUIDE_WORDS = treeCatalogs(
       'Once you press the button, Home saves this bridge and its devices so it can read them and control the lights. You can choose names and rooms afterwards.',
     approve: 'Continue to pairing',
     press: 'Press the round button on top of this bridge. Home checks automatically.',
+    remaining: { one: '1 second left', other: '{count} seconds left' },
     wait: 'Home is connecting…',
     connected: 'Connected',
     saved: 'Home has saved this bridge. If you skip this step, it stays connected.',
@@ -58,7 +59,7 @@ export const HOME_HUE_GUIDE_WORDS = treeCatalogs(
     notice: {
       invalid_address: 'Enter an IPv4 address on your home network.',
       unreachable: 'Home can’t reach the bridge. Check its address, power and network cable.',
-      busy: 'Another setup is still running. Wait a moment, then try again.',
+      busy: 'Home is busy. Try again shortly. If someone else hasn’t finished setting up this bridge, you may need to wait up to 15 minutes.',
       stale: 'This step changed. Resume setup to see the latest details.',
       expired: 'This setup has expired. Check your connected bridges before starting again.',
       changed: 'The bridge or its address changed. Choose the bridge again.',
@@ -105,6 +106,7 @@ export const HOME_HUE_GUIDE_WORDS = treeCatalogs(
       'Zodra je op de knop drukt, slaat Home deze bridge en de apparaten op om ze uit te lezen en de lampen te bedienen. Daarna kun je namen en kamers kiezen.',
     approve: 'Verder met koppelen',
     press: 'Druk op de ronde knop boven op deze bridge. Home controleert dit vanzelf.',
+    remaining: { one: 'Nog 1 seconde', other: 'Nog {count} seconden' },
     wait: 'Home maakt verbinding…',
     connected: 'Verbonden',
     saved: 'Home heeft deze bridge opgeslagen. Als je deze stap overslaat, blijft de bridge verbonden.',
@@ -129,7 +131,7 @@ export const HOME_HUE_GUIDE_WORDS = treeCatalogs(
     notice: {
       invalid_address: 'Vul een IPv4-adres op je thuisnetwerk in.',
       unreachable: 'Home kan de bridge niet bereiken. Controleer het adres, de stroom en de netwerkkabel.',
-      busy: 'Er wordt nog iets ingesteld. Wacht even en probeer het opnieuw.',
+      busy: 'Home is bezig. Probeer het zo opnieuw. Als iemand anders het instellen van deze bridge niet heeft afgerond, moet je misschien tot 15 minuten wachten.',
       stale: 'Deze stap is veranderd. Ga verder met instellen om de laatste gegevens te zien.',
       expired:
         'De tijd om in te stellen is verstreken. Controleer je verbonden bridges voor je opnieuw begint.',

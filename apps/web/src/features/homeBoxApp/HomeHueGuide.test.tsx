@@ -226,12 +226,15 @@ it('distinguishes bridges with the same name and separates checking, approval an
   ]);
   expect(document.activeElement).toBe(screen.getByText(w.confirm));
   expect(screen.getByText(w.saves)).toBeTruthy();
+  expect(screen.queryByRole('timer')).toBeNull();
   expect(screen.queryByText('10.100.20.41')).toBeNull();
   await h.user.click(button(w.approve));
   expect(h.guide).toHaveBeenLastCalledWith({ action: 'approve', understood: true, revision: 1, setup });
   expect(screen.getByText(w.press)).toBeTruthy();
+  expect(screen.getByRole('timer')).toBeTruthy();
   expect(screen.getByText(target.address)).toBeTruthy();
   await h.user.click(button(w.cancel));
+  expect(screen.queryByRole('timer')).toBeNull();
   expect(h.guide).toHaveBeenLastCalledWith({ action: 'cancel', revision: 2, setup });
   await h.user.click(button(w.back));
   expect(h.close).toHaveBeenCalledOnce();
@@ -257,15 +260,48 @@ it('limits a discovery action to that bridge and retries a timeout only into a n
   expect(screen.queryByRole('button')).toBeNull();
 });
 
+it('counts down from Home’s deadline on resume and leaves a late check to Home', async () => {
+  const h = mount(resume);
+  const start = await screen.findByRole('button', { name: w.resume });
+  vi.useFakeTimers();
+  let reply = () => {};
+  h.guide.mockResolvedValueOnce({ ...h.press, until: iso(2.25) }).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        reply = () => resolve(h.connected);
+      }),
+  );
+  await act(async () => start.click());
+  const timer = screen.getByRole('timer');
+  expect(timer.textContent).toBe('3 seconds left');
+  expect(timer.getAttribute('aria-live')).toBe('off');
+  expect(timer.closest('[role="status"]')).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(1250));
+  expect(timer.textContent).toBe('1 second left');
+  expect(h.guide).toHaveBeenCalledOnce();
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(screen.queryByRole('timer')).toBeNull();
+  expect(screen.getByText(w.busy.check).closest('[role="status"]')).toBeNull();
+  expect(screen.queryByText(w.notice.timed_out)).toBeNull();
+  await act(async () => reply());
+  expect(screen.getByText(w.connected)).toBeTruthy();
+  expect(h.guide.mock.calls).toEqual([
+    [{ action: 'resume', setup }],
+    [{ action: 'check', revision: 2, setup }],
+  ]);
+});
+
 it('keeps the selected bridge and Cancel available during a button check', async () => {
   const h = mount(resume);
+  // The device clock is a minute behind Home. The countdown must still move on every check.
+  const press = { ...h.press, until: iso(120) };
   let reply = () => {};
   h.guide
-    .mockResolvedValueOnce(h.press)
+    .mockResolvedValueOnce(press)
     .mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          reply = () => resolve(h.press);
+          reply = () => resolve(press);
         }),
     )
     .mockResolvedValueOnce({ ...h.started, state: 'cancelled', revision: 3 });
@@ -273,12 +309,14 @@ it('keeps the selected bridge and Cancel available during a button check', async
   vi.useFakeTimers();
   await act(async () => start.click());
   await act(async () => vi.advanceTimersByTimeAsync(HUE_ASK_EVERY_MS));
+  expect(screen.getByRole('timer').textContent).toBe(w.remaining(58));
   expect(screen.getByText(w.busy.check)).toBeTruthy();
   expect(screen.getByText(target.name)).toBeTruthy();
   expect(screen.getByText(target.address)).toBeTruthy();
   expect(screen.getByText(w.press)).toBeTruthy();
   await act(async () => button(w.cancel).click());
   expect(screen.getByText(w.busy.cancel)).toBeTruthy();
+  expect(screen.queryByRole('timer')).toBeNull();
   expect(button(w.cancel)).toHaveProperty('disabled', true);
   await act(async () => reply());
   expect(screen.getByText(w.cancelled)).toBeTruthy();
@@ -294,6 +332,7 @@ it('waits for a setup already in progress, then shows the saved bridge even with
   vi.useFakeTimers();
   await act(async () => start.click());
   expect(screen.getByText(w.wait)).toBeTruthy();
+  expect(screen.queryByRole('timer')).toBeNull();
   expect(screen.queryByText(w.approve)).toBeNull();
   await act(async () => vi.advanceTimersByTimeAsync(HUE_ASK_EVERY_MS));
   expect(screen.getByText(w.saved)).toBeTruthy();
@@ -302,6 +341,23 @@ it('waits for a setup already in progress, then shows the saved bridge even with
   expect(screen.queryByText(w.finish)).toBeNull();
   expect(h.guide.mock.calls).toEqual([[{ action: 'resume', setup }], [{ action: 'resume', setup }]]);
 });
+
+it.each(['en', 'nl'])(
+  'explains the possible wait for an unfinished setup without taking it over (%s)',
+  async (locale) => {
+    const words = hueGuideWords(locale);
+    const h = mount(reconnect, locale);
+    h.guide.mockResolvedValueOnce({ state: 'refused', problem: 'busy', recovery: 'start' });
+    await h.user.click(await screen.findByRole('button', { name: words.reconnect }));
+    expect(screen.getByText(words.notice.busy).textContent).toContain(
+      locale === 'nl' ? '15 minuten' : '15 minutes',
+    );
+    expect(screen.queryByRole('button', { name: words.resume })).toBeNull();
+    await h.user.click(button(words.back));
+    expect(h.close).toHaveBeenCalledOnce();
+    expect(h.guide).toHaveBeenCalledOnce();
+  },
+);
 
 it('checks a typed address in Dutch and leaves a lost start for the directory to find', async () => {
   const nl = hueGuideWords('nl');

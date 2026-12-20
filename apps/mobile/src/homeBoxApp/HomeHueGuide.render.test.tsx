@@ -212,8 +212,10 @@ it('checks only the chosen bridge, then waits for approval and keeps Cancel duri
   expect(screen.texts()).toEqual(
     expect.arrayContaining([target.name, target.address, button.step.where, w.busy.check]),
   );
+  expect(screen.texts()).toContain(w.remaining(56));
   await press(w.cancel);
   expect(screen.texts()).toContain(w.busy.cancel);
+  expect(screen.all('Text').some((node) => node.props.accessibilityRole === 'timer')).toBe(false);
   await act(async () => {
     reply();
   });
@@ -221,6 +223,26 @@ it('checks only the chosen bridge, then waits for approval and keeps Cancel duri
   expect(screen.texts()).toContain(w.cancelled);
   await press(w.back);
   expect(close).toHaveBeenCalledOnce();
+});
+
+it('keeps the Dutch countdown quiet and on the same deadline across button checks', async () => {
+  const { w, screen, guide, press } = await phone(resume, { locale: 'nl' });
+  const resumed = { ...button, until: new Date(now + 3000).toISOString() };
+  guide.mockResolvedValueOnce(resumed).mockResolvedValueOnce(resumed).mockResolvedValueOnce(connected);
+  await press(`${w.resume} · ${target.name} · ${target.address}`);
+  const timer = () => screen.all('Text').find((node) => node.props.accessibilityRole === 'timer');
+  expect(timer()?.props.accessibilityLiveRegion).toBe('none');
+  expect(screen.texts()).toContain('Nog 3 seconden');
+  await tick();
+  expect(screen.texts()).toContain('Nog 1 seconde');
+  expect(guide.mock.calls).toEqual([
+    [{ action: 'resume', setup }],
+    [{ action: 'check', setup, revision: 2 }],
+  ]);
+  await tick();
+  expect(guide).toHaveBeenLastCalledWith({ action: 'resume', setup });
+  expect(timer()).toBeUndefined();
+  expect(screen.texts()).toContain(w.connected);
 });
 
 it('checks a manual address locally and sends nothing again after a lost start', async () => {

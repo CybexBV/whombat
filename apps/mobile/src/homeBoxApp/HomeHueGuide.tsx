@@ -6,7 +6,7 @@ import {
   type HueGuideWords,
   hueGuideWords,
 } from '@whombat/client/home-box-app';
-import { type HueGuide, useHueGuide } from '@whombat/client/home-box-app/react';
+import { type HueGuide, useHueButtonSeconds, useHueGuide } from '@whombat/client/home-box-app/react';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, findNodeHandle, View } from 'react-native';
 import { useI18n, useMobileT } from '../i18n';
@@ -255,9 +255,33 @@ function stepInstruction(g: HueGuide, w: HueGuideWords) {
   }
 }
 
+/** A stable hint while Home checks, without a new announcement for each attempt. */
+function ButtonProgress({ until, w }: { until: string; w: HueGuideWords }) {
+  const seconds = useHueButtonSeconds(until);
+  const theme = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 4 }}>
+      <Hint>{w.busy.check}</Hint>
+      {seconds > 0 ? (
+        <Text
+          accessibilityRole="timer"
+          accessibilityLiveRegion="none"
+          size={13.5}
+          lh={1.5}
+          color={theme.colors.ink2}
+          style={{ fontVariant: ['tabular-nums'] }}
+        >
+          {w.remaining(seconds)}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 function BridgeStep({ g, w, close }: Form & Pick<Props, 'close'>) {
   const { phase, target, busy, notice, recovery } = g;
   const instruction = stepInstruction(g, w);
+  const checking = phase === 'press_button' || phase === 'wait';
   return (
     <>
       {target ? (
@@ -268,6 +292,9 @@ function BridgeStep({ g, w, close }: Form & Pick<Props, 'close'>) {
               <Text size={15} lh={1.5}>
                 {instruction}
               </Text>
+              {phase === 'press_button' && g.until && busy !== 'cancel' ? (
+                <ButtonProgress until={g.until} w={w} />
+              ) : null}
             </View>
           ) : null}
         </HomeCard>
@@ -305,7 +332,7 @@ function BridgeStep({ g, w, close }: Form & Pick<Props, 'close'>) {
           }}
         />
       ) : null}
-      {busy ? <Note live>{w.busy[busy]}</Note> : null}
+      {busy && (!checking || busy === 'cancel') ? <Note live>{w.busy[busy]}</Note> : null}
       {phase === 'connected' ? (
         <>
           {g.canSkip ? (

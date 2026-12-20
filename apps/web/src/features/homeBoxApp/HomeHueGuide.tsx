@@ -8,7 +8,7 @@ import {
   hueGuidePendingForDraft,
   hueGuideWords,
 } from '@whombat/client/home-box-app';
-import { type HueGuide, useHueGuide } from '@whombat/client/home-box-app/react';
+import { type HueGuide, useHueButtonSeconds, useHueGuide } from '@whombat/client/home-box-app/react';
 import { ArrowLeft, CircleAlert, CircleCheck, Info, RefreshCw } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -73,8 +73,11 @@ export function HomeHueGuide({ here, action, family, draft, close }: Props) {
         {g.target && <Bridge bridge={g.target} />}
         {g.phase === 'confirm' && <p>{g.instruction ?? w.saves}</p>}
         {checking && <p>{g.instruction ?? (g.phase === 'press_button' ? w.press : w.wait)}</p>}
+        {g.phase === 'press_button' && g.until && g.busy !== 'cancel' && (
+          <ButtonProgress until={g.until} w={w} />
+        )}
         {g.phase === 'connected' && <p>{w.saved}</p>}
-        <div role="status" aria-atomic="true" className={cx(s.status, checking && s.checking)}>
+        <div role="status" aria-atomic="true" className={s.status}>
           {g.access !== 'ready' && (
             <Notice
               icon={Info}
@@ -94,7 +97,7 @@ export function HomeHueGuide({ here, action, family, draft, close }: Props) {
               {w.notice[g.notice]}
             </Notice>
           )}
-          {g.busy && <span className={s.hint}>{w.busy[g.busy]}</span>}
+          {g.busy && (!checking || g.busy === 'cancel') && <span className={s.hint}>{w.busy[g.busy]}</span>}
         </div>
         {g.access === 'ready' && g.phase === 'idle' && (
           <Selection here={here} action={action} family={family} draft={place} close={close} g={g} w={w} />
@@ -105,6 +108,21 @@ export function HomeHueGuide({ here, action, family, draft, close }: Props) {
       </Card>
       {g.phase === 'connected' && <Review g={g} w={w} />}
     </section>
+  );
+}
+
+/** Keep routine checks and timer ticks outside the live status. */
+function ButtonProgress({ until, w }: { until: string; w: HueGuideWords }) {
+  const seconds = useHueButtonSeconds(until);
+  return (
+    <div className={cx(s.checking, s.hint)}>
+      <span>{w.busy.check}</span>
+      {seconds > 0 && (
+        <span role="timer" aria-live="off">
+          {w.remaining(seconds)}
+        </span>
+      )}
+    </div>
   );
 }
 
