@@ -44,6 +44,10 @@ class WhombatLiveModule : Module() {
       PushNames.save(context, namesJson)
     }
 
+    Function("setPushPreviews") { namesJson: String, marksJson: String ->
+      PushNames.save(context, namesJson, marksJson)
+    }
+
     /** Which codes are the person's homes', so a home's push without a preview says a home's words. */
     Function("setPushHomes") { codesJson: String ->
       PushNames.saveHomes(context, codesJson)

@@ -293,20 +293,30 @@ describe('UnifiedApp keeps what didn’t change', () => {
     expect(managedOf(after)?.orgName).toBe('Northwind BV');
   });
 
-  it('tells the service worker the names again only when a name or look changes, not on an unread tick', () => {
-    const { view } = setup('/?box=home');
-    render(view([appliance('home', 'Home'), appliance('helpdesk', 'Helpdesk')]));
+  it('refreshes preview names and accents independently of unread counts and assistant faces', async () => {
+    const { props, view } = setup('/?box=home');
+    const boxes = [appliance('home', 'Home'), appliance('helpdesk', 'Helpdesk')];
+    for (const box of boxes) props.registry.put(box);
+    // The service worker still gets the names when this browser cannot draw icons.
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    await act(async () => {
+      render(view(boxes));
+    });
     const [pool] = seen.pools;
     const calls = seen.names.mock.calls.length;
     expect(calls).toBeGreaterThan(0);
 
-    act(() => pool?.patch('helpdesk', { unreadChatCount: 3, waitingCount: 2 }));
+    await act(async () =>
+      pool?.patch('helpdesk', { unreadChatCount: 3, waitingCount: 2, assistantLook: 'romy' }),
+    );
     expect(seen.names).toHaveBeenCalledTimes(calls);
 
-    act(() => pool?.patch('helpdesk', { name: 'Service desk' }));
+    await act(async () => pool?.patch('helpdesk', { name: 'Service desk' }));
     expect(seen.names).toHaveBeenCalledTimes(calls + 1);
     expect(seen.names.mock.lastCall?.[1]).toContainEqual(
       expect.objectContaining({ device: 'helpdesk', name: 'Service desk' }),
     );
+    await act(async () => pool?.patch('helpdesk', { accent: 'teal' }));
+    expect(seen.names).toHaveBeenCalledTimes(calls + 2);
   });
 });

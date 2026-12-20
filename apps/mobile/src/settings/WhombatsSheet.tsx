@@ -25,7 +25,8 @@ import { useI18n, useMobileT } from '../i18n';
 import { useManaged } from '../managed/context';
 import { HomeAppSheetRow } from '../managed/HomeAppLink';
 import { openHomeProduct } from '../managed/homeProductLink';
-import { sendPushNames, useElsewhere } from '../push/elsewhereStore';
+import { useElsewhere } from '../push/elsewhereStore';
+import { syncPreviewMarks } from '../push/previewMarks';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Check, LayoutGrid, Plus } from '../ui/icons';
@@ -129,14 +130,20 @@ function SheetBody({ visible, onClose }: WhombatsSheetProps) {
         : null,
     [rows, whombats, on, pool, waitingHere, elsewhere, rawLocale, current, agentName, agentLook],
   );
-  // Android names the Whombat a notification came from when there is more than one: the list it just read says them.
+  // The directory may have fresher names than the phone's saved list.
+  const endpoint = managed?.devicePeerId;
   useEffect(() => {
-    if (!view) return;
-    sendPushNames(
-      view.rows.filter((r) => !r.setUp).map((r) => ({ device: r.device, name: r.name })),
-      [],
-    );
-  }, [view]);
+    if (!visible || !endpoint || !rows || !whombats) return;
+    syncPreviewMarks({
+      endpoint,
+      theme,
+      records: () =>
+        rows.flatMap(({ device, name }) => {
+          const record = whombats.known(device);
+          return record ? [{ ...record, name }] : [];
+        }),
+    });
+  }, [endpoint, rows, whombats, theme, visible]);
   if (!managed || !whombats) return null;
 
   // What a row opens (another Whombat, Manage, Whombat Home) waits until the sheet is down: iOS shows nothing new under a

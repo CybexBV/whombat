@@ -14,7 +14,6 @@ import {
   hasSavedBoxPush,
   localPushStore,
   pushBoxNames,
-  pushIconPath,
   readPushDeviceMapSync,
   resolvePushFromDevice,
   syncPushWhombatNames,
@@ -206,7 +205,7 @@ describe('the saved push registration when local storage can’t be reached (AP-
   });
 });
 
-describe('each Whombat’s agent on its notifications', () => {
+describe('each Whombat’s mark on its notifications', () => {
   /** A service worker controlling the page, whose messages the test reads. */
   function controlled() {
     const postMessage = vi.fn();
@@ -220,30 +219,21 @@ describe('each Whombat’s agent on its notifications', () => {
     Reflect.deleteProperty(navigator, 'serviceWorker');
   });
 
-  it('tells the service worker each Whombat’s name and agent picture by its from code, and nothing for one alone', () => {
+  it('maps names and local marks to directory and joined senders, and clears both with one box', () => {
     const postMessage = controlled();
     const endpoint = 'https://push.example/sub';
-    const iconOf = (look: string | null | undefined) => (look ? `/assets/${look}-idle-160.webp` : null);
-    syncPushWhombatNames(
-      endpoint,
-      [
-        { device: 'home', name: 'Home', look: 'dusty' },
-        { device: 'books', name: 'Books', look: 'penny' },
-        { device: 'lab', name: 'Lab' },
-      ],
-      {},
-      iconOf,
-    );
-    const home = pushFromCode(endpoint, 'home');
-    const books = pushFromCode(endpoint, 'books');
-    const lab = pushFromCode(endpoint, 'lab');
+    const icon = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
+    const office = { device: 'office', name: 'Office', icon };
+    const lab = { device: 'peer-lab', name: 'Lab', icon: null };
+    syncPushWhombatNames(endpoint, [office, lab], { office: 'control-office' });
+    const direct = pushFromCode(endpoint, 'office');
+    const joined = pushFromCode(endpoint, 'control-office');
     expect(postMessage).toHaveBeenCalledWith({
       type: 'whombats',
-      names: { [home]: 'Home', [books]: 'Books', [lab]: 'Lab' },
-      icons: { [home]: '/assets/dusty-idle-160.webp', [books]: '/assets/penny-idle-160.webp' },
+      names: { [direct]: 'Office', [joined]: 'Office', [pushFromCode(endpoint, lab.device)]: 'Lab' },
+      icons: { [direct]: icon, [joined]: icon },
     });
-    // Nothing about one Whombat alone.
-    syncPushWhombatNames(endpoint, [{ device: 'home', name: 'Home', look: 'romy' }], {});
+    syncPushWhombatNames(endpoint, [office], {});
     expect(postMessage).toHaveBeenLastCalledWith({ type: 'whombats', names: {}, icons: {} });
   });
 
@@ -274,22 +264,15 @@ describe('each Whombat’s agent on its notifications', () => {
     const maps = pushBoxNames(
       endpoint,
       [
-        { device: 'office', name: 'Office', look: 'dusty' },
+        { device: 'office', name: 'Office' },
         { device: 'hbx_dev', name: 'Linden Lane', home: true, endpoint: homeEndpoint },
       ],
       {},
-      () => '/assets/dusty.webp',
     );
     const home = pushFromCode(homeEndpoint, 'hbx_dev');
     expect(maps.names[home]).toBe('Linden Lane');
     expect(maps.icons[home]).toBe(HOME_PUSH_ICON);
     expect(maps.names[pushFromCode(endpoint, 'office')]).toBe('Office');
-  });
-
-  it('uses only a picture served from the page’s own origin, as a path', () => {
-    const here = pushIconPath('penny', window.location.origin);
-    expect(here).toMatch(/^\/[^/].*\.webp$/);
-    expect(pushIconPath('penny', 'https://elsewhere.example')).toBeNull();
   });
 });
 

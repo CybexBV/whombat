@@ -7,7 +7,7 @@ import org.json.JSONObject
 /**
  * Which box sent a managed push, by the code it carries (`sentBy`): the app writes the person's boxes here when they have
  * more than one (Whombats and homes), so a notification with a preview starts with its box's name, as the web's do.
- * Only names, kept on the phone for pushes that come while the app is closed; with one box the map is empty. Apart from
+ * Names and personal marks stay on the phone for pushes while the app is closed. With one box both maps are empty. Apart from
  * them, which codes are homes': a home's push without a preview (its own backups, updates and box problems) then says a
  * home's words, not a Whombat's.
  */
@@ -15,9 +15,29 @@ object PushNames {
   private const val PREFS = "com.whombat.live"
   private const val KEY = "pushNames"
 
-  fun save(context: Context, namesJson: String) {
-    val clean = runCatching { JSONObject(namesJson).toString() }.getOrDefault("{}")
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, clean).apply()
+  private const val MARKS_KEY = "pushMarks"
+
+  fun save(context: Context, namesJson: String, marksJson: String = "{}") {
+    fun clean(value: String) = runCatching { JSONObject(value).toString() }.getOrDefault("{}")
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+      .putString(KEY, clean(namesJson))
+      .putString(MARKS_KEY, clean(marksJson))
+      .apply()
+  }
+
+  fun clear(context: Context) {
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).remove(MARKS_KEY).apply()
+  }
+
+  internal fun mark(context: Context, push: ManagedPush, homeIcon: Boolean): PushMark? =
+    privateMark(push, homeIcon) {
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(MARKS_KEY, null)
+    }
+
+  internal fun privateMark(push: ManagedPush, homeIcon: Boolean, read: () -> String?): PushMark? {
+    if (homeIcon || push.title == null || push.from == null) return null
+    val raw = read() ?: return null
+    return runCatching { JSONObject(raw).optJSONObject(push.from)?.let { PushMark.parse(it) } }.getOrNull()
   }
 
   fun read(context: Context): Map<String, String> {

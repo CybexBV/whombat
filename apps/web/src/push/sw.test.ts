@@ -32,7 +32,7 @@ function page(path: string, origin = 'https://app.example', controlled = true): 
 }
 
 /** `public/sw.js` in a fake worker scope: what it shows and closes for a push (AP-808). */
-function worker(url = '/sw.js') {
+function worker(url = '/sw.js', saved?: Map<string, Response>) {
   const listeners = new Map<string, (event: unknown) => void>();
   const shown: Array<{ title: string; options: Record<string, unknown> }> = [];
   const pages: Page[] = [];
@@ -61,6 +61,13 @@ function worker(url = '/sw.js') {
   runInNewContext(source, {
     self,
     Object,
+    Response,
+    caches: saved && {
+      open: async () => ({
+        match: async (key: string) => saved.get(key),
+        put: async (key: string, value: Response) => saved.set(key, value),
+      }),
+    },
     URL,
     encodeURIComponent,
     MessageChannel,
@@ -308,43 +315,91 @@ describe('a push without a preview', () => {
     });
   });
 
-  it('shows each Whombat’s agent picture as its icon, only where previews show and only a path of its own', async () => {
+  it('shows only a known sender’s local PNG, on a preview, until replaced or forgotten', async () => {
     const w = worker();
     const books = 'ABCDEFGHIJKLMNOPQRSTUV';
     const lab = 'BCDEFGHIJKLMNOPQRSTUVW';
-    const odd = 'CDEFGHIJKLMNOPQRSTUVWX';
-    await w.message({
-      type: 'whombats',
-      names: { [books]: 'Books', [lab]: 'Lab', [odd]: 'Odd' },
-      icons: {
-        [books]: '/assets/penny-idle-160-1a2b3c4d.webp',
-        [lab]: 'https://elsewhere.example/a.webp',
-        [odd]: '/assets/../secret.png',
-      },
-    });
-    const preview = { title: 'Penny', body: 'Your invoice is filed.', kind: 'message' };
-    await w.push({ ...preview, ref: 'r20', from: books });
-    await w.push({ ...preview, ref: 'r21', from: lab });
-    await w.push({ ...preview, ref: 'r22', from: odd });
-    await w.push({ ...preview, ref: 'r23', from: 'DEFGHIJKLMNOPQRSTUVWXY' });
-    await w.push({ ...preview, ref: 'r24', from: books, preview: false });
-    expect(w.shown.map((s) => s.options.icon)).toEqual([
-      '/assets/penny-idle-160-1a2b3c4d.webp',
-      '/icon-192.png',
-      '/icon-192.png',
-      '/icon-192.png',
-      // Without a preview nothing says which Whombat it is from.
-      '/icon-192.png',
+    const alert = { title: 'Penny', body: 'Filed.', kind: 'message', ref: 'r20', from: books };
+    const first = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
+    const next = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUA==';
+    const update = (name: string, icon: string) =>
+      w.message({ type: 'whombats', names: { [books]: name }, icons: { [books]: icon, [lab]: icon } });
+    await update('Books', first);
+    await w.push(alert);
+    await w.push({ ...alert, preview: false });
+    await w.push({ ...alert, generic: true });
+    await w.push({ ...alert, from: lab });
+    await update('Office', next);
+    await w.push(alert);
+    await w.message({ type: 'whombats', names: { [books]: 'Office' } });
+    await w.push(alert);
+    await w.message({ type: 'whombats', names: {}, icons: {} });
+    await w.push(alert);
+    expect(w.shown.map(({ title, options }) => [title, options.icon])).toEqual([
+      ['Books · Penny', first],
+      ['Whombat', '/icon-192.png'],
+      ['Whombat', '/icon-192.png'],
+      ['Penny', '/icon-192.png'],
+      ['Office · Penny', next],
+      ['Office · Penny', '/icon-192.png'],
+      ['Penny', '/icon-192.png'],
     ]);
   });
 
-  it('forgets the pictures when a page sends none', async () => {
+  it('rejects remote, local, legacy, malformed and oversized icon URLs from pages and pushes', async () => {
     const w = worker();
-    const books = 'ABCDEFGHIJKLMNOPQRSTUV';
-    await w.message({ type: 'whombats', names: { [books]: 'Books' }, icons: { [books]: '/assets/p.webp' } });
-    await w.message({ type: 'whombats', names: { [books]: 'Books' } });
-    await w.push({ title: 'Penny', body: 'Hi', kind: 'message', ref: 'r30', from: books });
-    expect(w.shown[0]?.options.icon).toBe('/icon-192.png');
+    const from = 'ABCDEFGHIJKLMNOPQRSTUV';
+    for (const icon of [
+      'https://elsewhere.example/a.webp',
+      '/assets/../secret.png',
+      '/assets/penny-idle.webp',
+      'data:image/svg+xml,<svg/>',
+      'data:image/png;base64,invalid',
+      `data:image/png;base64,iVBORw0KGgo${'a'.repeat(32768)}`,
+    ]) {
+      await w.message({ type: 'whombats', names: { [from]: 'Office' }, icons: { [from]: icon } });
+      await w.push({ title: 'Mara', kind: 'message', ref: 'r30', from, icon });
+      expect(w.shown.at(-1)?.options.icon).toBe('/icon-192.png');
+    }
+  });
+
+  it('a fresh worker restores local previews and a late cache read cannot undo sign-out', async () => {
+    const saved = new Map<string, Response>();
+    const from = 'ABCDEFGHIJKLMNOPQRSTUV';
+    const icon = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
+    const push = { title: 'Mara', kind: 'message', ref: 'r31', from };
+    await worker('/sw.js', saved).message({
+      type: 'whombats',
+      names: { [from]: 'Lab' },
+      icons: { [from]: icon },
+    });
+    const fresh = worker('/sw.js', saved);
+    await fresh.push(push);
+    expect(fresh.shown[0]?.title).toBe('Lab · Mara');
+    expect(fresh.shown[0]?.options.icon).toBe(icon);
+
+    let finish!: () => void;
+    let reading!: () => void;
+    const started = new Promise<void>((resolve) => {
+      reading = resolve;
+    });
+    const old = saved.get('/__whombat-whombats');
+    if (!old) throw new Error('Missing saved names');
+    vi.spyOn(old, 'json').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ [from]: 'Lab' });
+          reading();
+        }),
+    );
+    const waking = worker('/sw.js', saved);
+    const pending = waking.push(push);
+    await started;
+    await waking.message({ type: 'whombats', names: {}, icons: {} });
+    finish();
+    await pending;
+    expect(waking.shown[0]?.title).toBe('Mara');
+    expect(waking.shown[0]?.options.icon).toBe('/icon-192.png');
   });
 });
 
@@ -355,7 +410,7 @@ describe('a home’s push without a preview', () => {
 
   it.each(['en', 'nl'])('handles older per-kind pushes and explicit previews in %s', async (language) => {
     const w = worker(`/sw.js?lang=${language}`);
-    const icon = '/assets/penny-idle-160-1a2b3c4d.webp';
+    const icon = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
     await w.message({ type: 'whombats', names: { [office]: 'Office' }, icons: { [office]: icon } });
     await w.message({ type: 'homes', homes: [linden] });
     for (const kind of ['backup', 'security', 'run', 'update'] as const) {
@@ -424,6 +479,19 @@ describe('a home’s push without a preview', () => {
       ['Front door', 'Opened at 22:10', '/home-icon-192.png', '/home-badge-96.png'],
       ['Whombat', pushText().backup, '/icon-192.png', '/badge-96.png'],
     ]);
+  });
+
+  it('keeps the house on a Home preview even if an old mark is still saved for its code', async () => {
+    const w = worker();
+    await w.message({ type: 'homes', homes: [linden] });
+    await w.message({
+      type: 'whombats',
+      names: { [linden]: 'Linden Lane' },
+      icons: { [linden]: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==' },
+    });
+    await w.push({ title: 'Front door', kind: 'run', ref: 'r45', from: linden });
+    expect(w.shown[0]?.title).toBe('Linden Lane · Front door');
+    expect(w.shown[0]?.options.icon).toBe('/home-icon-192.png');
   });
 
   it('carries Home’s small mark: the file Home’s Android notifications use, served beside Whombat’s', () => {

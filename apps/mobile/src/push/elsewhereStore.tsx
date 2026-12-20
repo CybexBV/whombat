@@ -10,13 +10,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 import { type ShadeNotification, WhombatLive } from '../../modules/whombat-live';
 import { PRODUCT } from '../product';
-import {
-  type ElsewhereCounts,
-  elsewhereCounts,
-  type HomeSender,
-  homePushCodesOf,
-  pushNamesOf,
-} from './elsewhere';
+import { type ElsewhereCounts, elsewhereCounts, type HomeSender, homePushCodesOf } from './elsewhere';
 
 function store<T>(initial: T) {
   let value = initial;
@@ -115,25 +109,6 @@ export function useElsewhere(device: string | null, home: string | null = null):
       }),
     [address, shade, device, home, senders],
   );
-}
-
-let namesSent: string | null = null;
-
-/**
- * Tells Android which box each code stands for, so a notification says which box sent it when the person has more
- * than one of this app's own: Whombat names its Whombats as the app last listed them, Whombat Home the homes that send
- * to this phone. Only when it changed.
- */
-export function sendPushNames(
-  whombats: readonly { device: string; name: string }[],
-  homes: readonly { device: string; name: string }[],
-): void {
-  if (Platform.OS !== 'android') return;
-  const names = pushNamesOf(pushAddress.get(), PRODUCT === 'home' ? homes : whombats);
-  const key = JSON.stringify(names);
-  if (key === namesSent) return;
-  namesSent = key;
-  WhombatLive.setPushNames(names);
 }
 
 let homesSent: string | null = null;

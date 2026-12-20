@@ -13,12 +13,13 @@ import type { SyncStorage } from '@whombat/client/managed';
 import { nameButtonLabel, showsSwitchHint, unifiedWords } from '@whombat/client/unified';
 import { burrowAccentOf } from '@whombat/core';
 import { useEffect, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { View } from 'react-native';
 import { useAllOn, useAllSnapshots } from '../all/host';
 import { useBurrowAgent, useBurrowBase, useBurrowName } from '../data/BurrowProvider';
 import { useI18n, useMobileT } from '../i18n';
 import { useManaged } from '../managed/context';
-import { sendPushNames, useElsewhere } from '../push/elsewhereStore';
+import { useElsewhere } from '../push/elsewhereStore';
+import { syncPreviewMarks } from '../push/previewMarks';
 import { WhombatsSheet } from '../settings/WhombatsSheet';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -99,11 +100,18 @@ function Button() {
   const hint = useSwitchHint(
     all && showsSwitchHint({ whombats: pool.length, place: { kind: 'all' }, seen: false }),
   );
-  usePushNames();
+  const theme = useTheme();
+  const records = managed?.knownWhombats;
+  const endpoint = managed?.devicePeerId;
+  const registration = managed?.push?.state;
+  const accent = burrowAccentOf(managed?.whombats.known(managed.applianceId));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: registration, name and accent changes refresh the saved records.
+  useEffect(() => {
+    if (!endpoint || !records) return;
+    syncPreviewMarks({ endpoint, records, theme });
+  }, [records, endpoint, registration, theme, own, accent]);
   if (!managed) return null;
   const name = all ? w.allWhombats : (own ?? managed.applianceId);
-  const currentKnown = managed.whombats.known(managed.applianceId);
-  const currentAccent = burrowAccentOf(currentKnown);
   // The sheet's rows added up, the other Whombats only: All Whombats lists every Whombat's own, so none count there.
   const waiting = all ? 0 : Math.max(0, elsewhere.total - elsewhere.homes);
   const spokenName = !all && agentHere ? t('all.withAgent', { whombat: name, agent: agentHere.name }) : name;
@@ -132,7 +140,7 @@ function Button() {
                 name={name}
                 device={managed.applianceId}
                 peerId={managed.appliancePeerId}
-                accent={currentAccent}
+                accent={accent}
               />
             )
           }
@@ -225,43 +233,6 @@ function SwitchHint({ text, close, onClose }: { text: string; close: string; onC
       </Touchable>
     </View>
   );
-}
-
-/** The person's Whombats as the app listed them once this run, for the names Android puts on notifications. */
-let listed: Promise<readonly { device: string; name: string }[]> | null = null;
-
-/**
- * Android names the Whombat a notification came from when there is more than one: the person's Whombats, listed once
- * each time the app starts. The sheet says them again whenever it lists.
- */
-function usePushNames() {
-  const whombats = useManaged()?.whombats ?? null;
-  useEffect(() => {
-    if (Platform.OS !== 'android' || !whombats) return;
-    let live = true;
-    const asked =
-      listed ??
-      whombats.list().then(
-        (list) =>
-          list
-            .filter((a) => whombats.known(a.device)?.enrolled !== false && !!a.name)
-            .map((a) => ({ device: a.device, name: a.name ?? '' })),
-        (error: unknown) => {
-          listed = null;
-          throw error;
-        },
-      );
-    listed = asked;
-    asked.then(
-      (list) => {
-        if (live) sendPushNames(list, []);
-      },
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [whombats]);
 }
 
 /** All Whombats' mark: the layers glyph on a round `sf2` tile, the size of a Whombat's mark. Decorative. */
