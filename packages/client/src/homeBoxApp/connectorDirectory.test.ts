@@ -278,6 +278,26 @@ describe('equipment and discoveries', () => {
     expect(connectorDirectoryView(data, { query: 'Hue BSB999' }).browse[0]?.evidence).toBe('unverified');
   });
 
+  it('counts a Hue MAC and its full bridge ID once, including a saved legacy bridge', () => {
+    const dhcp = {
+      ...second,
+      id: 'philips-hue:001788654321',
+      hardwareId: '001788654321',
+      via: 'dhcp' as const,
+    };
+    for (const sightings of [
+      [dhcp, second],
+      [second, dhcp],
+    ]) {
+      const data = home([...sightings, first]);
+      expect(connectorDirectoryView(data).found).toHaveLength(2);
+      for (const bridgeId of [dhcp.hardwareId, second.hardwareId]) {
+        data.directory.connections = [{ ...saved, bridgeId }];
+        expect(connectorDirectoryView(data).found.map((f) => f.item.id)).toEqual([first.id]);
+      }
+    }
+  });
+
   it('uses the bridge ID before its network address and hides repeats, ignored and added rows', () => {
     const data = home([
       first,

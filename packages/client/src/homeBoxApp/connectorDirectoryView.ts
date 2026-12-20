@@ -58,8 +58,11 @@ function entries(data: ConnectorDirectoryData) {
     : [...rows.values()].map((row) => directoryEntry(row, row));
 }
 
-function bridgeId(item: DiscoveredDevice) {
-  return HueBridgeId.safeParse(item.hardwareId).data?.toLowerCase() ?? null;
+/** DHCP can report the same bridge by MAC that mDNS reports by its full Hue ID.
+ * Only group the rows here. Home still checks the original discovery when pairing. */
+function bridgeId(raw: string | null | undefined) {
+  const id = HueBridgeId.safeParse(raw).data?.toLowerCase();
+  return id?.length === 12 ? `${id.slice(0, 6)}fffe${id.slice(6)}` : (id ?? null);
 }
 
 /** A DHCP address is only a fallback. A second bridge can use an old address or have the same name. */
@@ -83,15 +86,15 @@ function discoveries(
   );
   const teach = new Set(groupDiscoveredForTeaching(all, routes.canTeach).learnable);
   const known = connections.filter((c) => c.family === HUE_FAMILY);
-  const bridges = new Set(known.map((c) => c.bridgeId?.toLowerCase()).filter(Boolean));
+  const bridges = new Set(known.map((c) => bridgeId(c.bridgeId)).filter(Boolean));
   const addresses = new Set([
     ...known.map((c) => c.address),
-    ...all.filter((i) => i.maker === 'hue' && bridgeId(i)).map((i) => i.address),
+    ...all.filter((i) => i.maker === 'hue' && bridgeId(i.hardwareId)).map((i) => i.address),
   ]);
   const result: ConnectorDirectoryFound[] = [];
   for (const item of all) {
     if (item.maker === 'hue') {
-      const id = bridgeId(item);
+      const id = bridgeId(item.hardwareId);
       if (
         (id ? bridges.has(id) : addresses.has(item.address)) ||
         pending.some((p) => p.address === item.address)
