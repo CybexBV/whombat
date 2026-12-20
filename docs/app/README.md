@@ -79,7 +79,7 @@ route), the box's own address, and the relay with control's ticket (`docs/archit
 in-memory box serving the mock world; `VITE_FIXTURE_VOICE=ready` (or `gpu`, `downloading`, `failed`, `off`) gives that box
 voice typing's fake speech service, so the composers' mic records and This Whombat shows VOICE TYPING. With `pnpm dev` (the runtime) running, `pnpm dev:web` opens its page at :5180 and
 signs in on this machine with a name and an email (the runtime's development enrolment; `WHOMBAT_DIRECT_PORT`, else
-the runtime's `PORT + 80`). A community box (`GET /v1/direct` says `edition: community`) has no relay or control: its
+the runtime's `PORT + 80`). A locally provisioned box (`edition: community`) can use the relay through Whombat Link. Its
 page claims it when nobody has (the four letters on its screen, the person's account, Tailscale with an optional login
 server of your own), and the person's other devices come in with the links and QR codes it makes (`/add-device`).
 

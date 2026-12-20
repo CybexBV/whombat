@@ -170,7 +170,7 @@ decision gets a row in the section it belongs to.
 | ORT-21, ORT-22 | The welcome names the open route's relay to every device; the box counts sessions per way in and app build, in memory. (`open-route.md`) |
 | ORT-23 | Links point at the box's own page while open, and at `app.whombat.com/<path>?box=<PeerId>` once the old address is closed. (`open-route.md`, `own-address.md`) |
 | ORT-24, ORT-25 | The apps try the open route after the home network and Tailscale, before the door; a way counts after its handshake, a refusal means the next way, another box the identity stop. (`open-route.md`) |
-| ORT-26…ORT-29 | The apps remember each box's open relay, reach it by PeerId from every hosted way in, try it first for a Home box, and the hosted page's CSP allows it. (`open-route.md`) |
+| ORT-26…ORT-29, ORT-36 | Apps keep the relay a box names regardless of edition, retry it for Link addresses and use it for hosted sign-in and Home. (`open-route.md`) |
 | ORT-30…ORT-32 | Home API 2.45 adds `app_welcome.openRelay` and sealed `join_start.claim`; apps remember Home open relays and use the open route for invites and claims. (`open-route.md`) |
 | ORT-33, ORT-34 | Apps keep only open relays on Whombat's own relay hosts; a box ends open streams 2.5 s after it stops taking them, so the answer goes out. (`open-route.md`) |
 | ORT-35 | Before full door retirement: claim links, Home invites' host and the Open from anywhere row stop needing the box's address. (`open-route.md`) |

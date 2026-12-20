@@ -38,6 +38,8 @@ Whombat Team.
   says how many people can sign in only there: once it’s closed they can’t sign in, so they make a passkey at
   app.whombat.com from the old address first, or are invited again afterwards. Turning it on again brings the address
   back as it was, passkeys made there included, and Whombat won’t close it by itself again.
+  If a linked Whombat looks offline right after sign-in with the old address closed, reload app.whombat.com or
+  update the phone app. It can find the relay again without reopening the address or replacing the passkey.
 - Email: through Whombat Link, or through the person’s own mail server (Email under Network and access).
 - Updates: it looks for a newer version every hour. Production gets tested versions; Beta gets new ones first.
   “Ask before updating” makes each update wait for the owner’s yes. “When to update” sets the hours it may install.

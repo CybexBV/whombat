@@ -12,6 +12,7 @@ import {
   controlTickets,
   createHttpControl,
   fingerprintOf,
+  rememberedBoxRelay,
 } from '@whombat/client/managed';
 import { secureChannelPort } from '@whombat/client/secure-channel';
 import {
@@ -231,13 +232,15 @@ function directConnector(
   book: OpenRelayMemory,
 ): SessionConnector {
   return createDirectConnector({
-    routes: () =>
-      mobileDirectRoutes({
+    routes: () => {
+      const own = t.own?.();
+      return mobileDirectRoutes({
         direct: t.direct?.(),
-        own: t.own?.(),
-        openRelay: book.get(t.peerId),
+        own,
+        openRelay: rememberedBoxRelay(book, t.peerId, own),
         network: network(),
-      }),
+      });
+    },
     secure,
     identity: async () => t.key.identity,
     appliance: { peerId: t.peerId },
