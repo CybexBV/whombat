@@ -740,7 +740,10 @@ client builds Favourites from those same channels. It keeps only the choices nee
 channels and folded groups on this device. A channel’s Whombat supplies its session and permissions even
 when two boxes have identical channel names. On the web, `/all` keeps the Whombat in `source` alongside
 the channel and thread IDs. The page checks the current channel list and the thread’s conversation before
-offering a reply. Replies and approvals name their destination. Search limits both
+offering a reply. On the phone, Chat puts the groups and Favourites above the combined thread list.
+Opening another Whombat’s channel keeps All Whombats selected. The phone checks the account and
+permissions again before opening it. Back from the channel returns to the list.
+Replies and approvals name their destination. Search limits both
 the query and the assistant to the chosen Whombat. If that source disappears, the person picks another.
 A Home filter searches local page links and, in a browser with an open session, room and floor names.
 The Whombat phone app offers links for homes enabled in the Inbox. The apps keep words typed in a
@@ -756,7 +759,9 @@ person switches back through the name menu, the tab restores the position in lis
 and threads for that person and Whombat. These positions stay in memory until the tab reloads.
 An explicit link or notification opens its own target.
 
-On the phone, a notification opens the sender temporarily. The app checks the enrolment and account before
+On the phone, a notification opens the sender temporarily. The app uses the same list of enrolled
+Whombats for taps, Android previews and approval labels. It includes both the signed-in person’s
+Whombats and those joined by invitation on this phone. The app checks the enrolment and account before
 opening the item. Back returns to the previous selection. A switch keeps drafts and the safe parts of the
 navigation stack, including scroll offsets, in the Whombat’s encrypted device storage. A notification page
 doesn’t become the saved starting page. Home remembers a page for the current person and membership,
