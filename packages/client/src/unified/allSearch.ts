@@ -20,6 +20,7 @@ export interface SearchHome {
 export interface SearchSource {
   key: string | null;
   kind: 'all' | 'whombat' | 'home';
+  device?: string;
   name: string;
   label: string;
   accent?: BurrowAccent | null;
@@ -42,7 +43,7 @@ export function allSearchScope(input: {
   const local: SearchHome[] = [];
   for (const { device, name, accent } of whombats) {
     const key = `whombat:${device}`;
-    filters.push({ key, kind: 'whombat', name, label: w.searchWhombat(name), accent });
+    filters.push({ key, kind: 'whombat', device, name, label: w.searchWhombat(name), accent });
     if (source === null || source === key) devices.push(device);
   }
   for (const home of homes) {

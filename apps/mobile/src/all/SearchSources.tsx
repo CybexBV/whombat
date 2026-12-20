@@ -54,7 +54,7 @@ export function SearchSources({
             {filter.kind === 'home' ? (
               <HomeMark size={22} />
             ) : filter.kind === 'whombat' ? (
-              <Mark name={filter.name} accent={filter.accent ?? null} size={22} soft />
+              <Mark device={filter.device} name={filter.name} accent={filter.accent ?? null} size={22} soft />
             ) : null}
             <Text
               size={14}

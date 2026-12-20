@@ -95,6 +95,7 @@ import { HERMES_WORDS_TREE, THIS_WHOMBAT_WORDS, WHOMBAT_NAME_WORDS } from './thi
 import { UNIFIED_WORDS } from './unified';
 import { VAULT_ROW_WORDS } from './vaultRow';
 import { WHATS_NEW_APPS_WORDS } from './whatsNewApps';
+import { WHOMBAT_IDENTITY_WORDS } from './whombatIdentity';
 
 const AREAS = [
   ASSISTANT_HOST_WORDS,
@@ -126,6 +127,7 @@ const AREAS = [
   VAULT_ROW_WORDS,
   UNIFIED_WORDS,
   CHANNEL_GROUPS_WORDS,
+  WHOMBAT_IDENTITY_WORDS,
   ALL_WHOMBATS_WORDS,
   HOME_BOX_WORDS,
   HOME_BOX_APP_WORDS,

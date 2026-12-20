@@ -26,7 +26,8 @@ is echt.
 
 ## Meerdere Whombats gebruiken
 
-Open het menu bij de naam en kies Alle Whombats. Elke Whombat heeft een eigen pictogram en kleur.
+Open het menu bij de naam en kies Alle Whombats. Kies voor elke Whombat een pictogram en kleur
+voor dit apparaat via Je Whombats beheren → ⋯ → Pictogram en kleur.
 De kanalen staan onder de naam. Klap een groep in om te zien hoeveel berichten nog ongelezen zijn.
 Je kunt kanalen van verschillende Whombats toevoegen aan Favorieten op dit apparaat. Je blijft in
 Alle Whombats terwijl je leest en antwoordt. Hebben twee kanalen dezelfde naam? Kijk dan bij je

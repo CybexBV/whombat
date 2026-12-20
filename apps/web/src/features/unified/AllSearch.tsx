@@ -358,6 +358,7 @@ function AllSearch({ search }: { search: { q?: unknown; source?: unknown } }) {
               >
                 {filter.kind !== 'all' ? (
                   <WhombatMark
+                    device={filter.device}
                     name={filter.name}
                     accent={filter.accent ?? null}
                     home={filter.kind === 'home'}
@@ -447,7 +448,7 @@ function AllSearch({ search }: { search: { q?: unknown; source?: unknown } }) {
                           <SearchResultRow
                             result={result}
                             author={author}
-                            whombat={<WhombatTag name={box.name} accent={box.accent} />}
+                            whombat={<WhombatTag device={box.device} name={box.name} accent={box.accent} />}
                             onOpen={() => all.unified.open(box.device, appPath(result.link))}
                           />
                         </AgentLookProvider>
@@ -491,6 +492,7 @@ function AllSearch({ search }: { search: { q?: unknown; source?: unknown } }) {
                           <small className={styles.rowLine}>{entry.line}</small>
                         </span>
                         <WhombatTag
+                          device={box.device}
                           name={box.name}
                           accent={box.accent}
                           className={unifiedStyles.catalogTag}

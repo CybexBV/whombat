@@ -65,7 +65,8 @@ device is lost, and the person's own profile.
   A home's line says what the app just saw: Online, On your home network, Only on your home network (its own Link is
   off, so a browser can't reach it), or Can't reach it · last seen. Each Whombat can have a purpose and a colour; any
   box can be renamed by its owner (a home also by its admins). The Whombat’s icon and colour help tell it
-  apart from other Whombats even if their assistants look alike.
+  apart from other Whombats even if their assistants look alike. In Manage, open ⋯ → Icon and colour.
+  It applies only on this device. Choose Use defaults and Save to return to the initial and shared colour.
 - In All Whombats, each Whombat’s channels sit under its name. Fold a group to see just its unread count.
   Add channels to Favourites to keep them together on this device. Opening a channel keeps you in All Whombats.
   Check the Whombat’s name before replying or approving something. Search can narrow results to one Whombat

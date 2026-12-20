@@ -24,7 +24,8 @@ real.
 
 ## Using several Whombats
 
-Open the name menu and choose All Whombats. Each Whombat has its own icon and colour. Its channels sit under
+Open the name menu and choose All Whombats. To choose an icon and colour on this device, open
+Manage your Whombats and choose ⋯ → Icon and colour. Each Whombat’s channels sit under
 its name. Fold a group to see its unread count, or add channels from different Whombats to Favourites on this
 device. You can stay in All Whombats while you read and reply. Check the name above your reply when two
 Whombats have a channel with the same name.

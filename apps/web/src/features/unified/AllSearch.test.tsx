@@ -20,6 +20,8 @@ import { AllSearchScreen } from './AllSearch';
 import { ALL_SEARCH_PATH, AllWhombatsContext, type ReadyBox } from './allContext';
 import { HOME_ISSUES_CHOICE } from './allHomesIssues';
 
+import { whombatIdentities } from './whombatIdentity';
+
 const w = unifiedWords('en').switcher;
 const reply = { status: 'ok', httpStatus: 202, data: { answer: searchAnswer } } as const;
 
@@ -105,6 +107,22 @@ function setup(search = '') {
 
 describe('Search in All Whombats', () => {
   afterEach(() => vi.restoreAllMocks());
+
+  it('uses the saved icon on the filter and its results even with the same assistant', async () => {
+    whombatIdentities.set('lab', { icon: 'server', accent: 'teal' });
+    try {
+      setup('?source=whombat%3Alab&q=backup');
+      const filter = await screen.findByRole('button', { name: w.searchWhombat('Lab') });
+      const mark = '[data-whombat-icon="server"][data-whombat-accent="teal"]';
+      expect(filter.querySelector(mark)).toBeTruthy();
+      expect(screen.getByRole('button', { name: w.searchWhombat('Work') }).querySelector(mark)).toBeNull();
+      await waitFor(() => expect(document.querySelector(`[data-whombat-tag] ${mark}`)).toBeTruthy());
+    } finally {
+      act(() => {
+        whombatIdentities.set('lab', { icon: 'letter', accent: null });
+      });
+    }
+  });
 
   it('only reads and asks the selected box, then hides its answer when another one is chosen', async () => {
     const { work, lab, open, connection } = setup('?source=whombat%3Alab&q=backup');

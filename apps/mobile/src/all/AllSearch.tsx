@@ -18,7 +18,13 @@ import {
   type SearchSource,
   unifiedWords,
 } from '@whombat/client/unified';
-import { type AgentLook, type AnswerAction, formatAnswerMeta, type SearchAnswer } from '@whombat/core';
+import {
+  type AgentLook,
+  type AnswerAction,
+  type BurrowAccent,
+  formatAnswerMeta,
+  type SearchAnswer,
+} from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { segmentCitations } from '@whombat/core/text';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -42,7 +48,7 @@ import { Skeleton } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { Sheet, SheetScrollView } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
-import { Mark, useWhombatName, whombatAccentColor } from '../ui/whombatButton';
+import { Mark, useWhombatName } from '../ui/whombatButton';
 import { UnreachableLine } from './AllChat';
 import { useAllData } from './dataContext';
 import { useHomeInbox } from './homes';
@@ -84,11 +90,6 @@ export function AllSearchScreen({ navigation, route }: Props) {
       boxes.find((b) => b.device === device)?.name ?? (device === mounted ? (ownName ?? device) : device),
     [boxes, mounted, ownName],
   );
-  const colorOf = (device: string) => {
-    const known = boxes.find((b) => b.device === device);
-    return whombatAccentColor(known?.accent ?? null, theme);
-  };
-
   // Only the owner's enabled Inbox targets. No check, stored Home session or household readings on this phone.
   const { t } = useMobileT();
   const inbox = useHomeInbox(useIsFocused());
@@ -229,7 +230,13 @@ export function AllSearchScreen({ navigation, route }: Props) {
         ? copy.searching
         : copy.count(found.total);
   const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs'));
-  const tagOf = (device: string) => <WhombatTag name={nameOf(device)} color={colorOf(device)} />;
+  const tagOf = (device: string) => (
+    <WhombatTag
+      device={device}
+      name={nameOf(device)}
+      accent={boxes.find((b) => b.device === device)?.accent}
+    />
+  );
 
   return (
     <Screen>
@@ -434,7 +441,6 @@ export function AllSearchScreen({ navigation, route }: Props) {
         <SheetScrollView>
           {devices.map((device) => {
             const agent = reads.get(device)?.agent ?? '';
-            const look = reads.get(device)?.look ?? null;
             const known = boxes.find((b) => b.device === device);
             const label = w.agentOn(agent, nameOf(device));
             return (
@@ -459,13 +465,7 @@ export function AllSearchScreen({ navigation, route }: Props) {
                   borderTopColor: theme.colors.line,
                 }}
               >
-                <Mark
-                  name={nameOf(device)}
-                  accent={known?.accent ?? null}
-                  size={38}
-                  soft
-                  agent={look ? { name: agent, look } : null}
-                />
+                <Mark device={device} name={nameOf(device)} accent={known?.accent ?? null} size={38} soft />
                 <Text size={15.5} weight={600} numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
                   {label}
                 </Text>
@@ -532,16 +532,20 @@ function ResultGroup({
   );
 }
 
-/** The Whombat a result is on: its dot in its colour and its name, under the result's line. */
-function WhombatTag({ name, color }: { name: string; color: string }) {
+/** The Whombat a result is on: its icon and name, under the result's line. */
+function WhombatTag({
+  device,
+  name,
+  accent,
+}: {
+  device: string;
+  name: string;
+  accent: BurrowAccent | undefined;
+}) {
   const theme = useTheme();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
-      <View
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }}
-      />
+      <Mark device={device} name={name} accent={accent} size={16} />
       <Text size={11.5} mono color={theme.colors.mut} numberOfLines={1} style={{ flexShrink: 1 }}>
         {name}
       </Text>
