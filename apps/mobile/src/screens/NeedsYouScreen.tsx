@@ -30,7 +30,8 @@ import {
 } from 'react';
 import { Platform, ScrollView, useWindowDimensions, View } from 'react-native';
 import { HomeInboxSection } from '../all/homes';
-import { rowOn } from '../all/model';
+import type { WhombatSource } from '../all/inboxSources';
+import { rowKey, rowOn } from '../all/model';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
 import { startedChatRoute } from '../data/chatRoom';
 import { inboxMoreMenu } from '../data/nativeMenu';
@@ -85,11 +86,11 @@ import { useBottomRoom } from '../ui/screenBottom';
 import { closeSwipeRows, type SwipeAction, SwipeRow } from '../ui/swipeRow';
 import { Touchable } from '../ui/Touchable';
 import { TabTop } from '../ui/topRow';
-import type { RowWhombat } from './ChatInbox';
 import { useDecisionFeedback } from './feedback';
 import { Section } from './home/Section';
 import { AgentNameClash } from './inbox/AgentNameClash';
 import { DayOff } from './inbox/DayOff';
+import { WhombatTag } from './inbox/WhombatTag';
 import { NeedsYouSheet, useNeedsYouPress } from './NeedsYouSheet';
 
 const GLYPHS: Record<NeedsYouGlyph, LucideIcon> = {
@@ -423,11 +424,11 @@ export function SettledBar({
 
 /**
  * All Whombats' Inbox: for each row of a group made of several Whombats' rows, its key across them, its Whombat (the
- * name and dot on its meta line) and its Whombat's providers around it, so its buttons act there.
+ * name and mark on its meta line) and its Whombat's providers around it, so its buttons act there.
  */
 export interface InboxRowEach {
   key(row: NeedsYouListRow): string;
-  tag(row: NeedsYouListRow): RowWhombat | null;
+  tag(row: NeedsYouListRow): WhombatSource | null;
   wrap(row: NeedsYouListRow, node: ReactNode): ReactNode;
 }
 
@@ -543,8 +544,8 @@ function Row({
   onAct: (id: string) => Promise<void>;
   /** Opens the More sheet with these buttons, where iOS's own menu isn't. */
   onMenu: (buttons: NeedsYouButton[]) => void;
-  /** All Whombats: the Whombat it is from, its dot and name first on the meta line. */
-  tag?: RowWhombat | null;
+  /** All Whombats: the Whombat it is from, its mark and name first on the meta line. */
+  tag?: WhombatSource | null;
 }) {
   const { rawLocale } = useI18n();
   const needsYouWordsHere = needsYouWords(rawLocale);
@@ -562,7 +563,8 @@ function Row({
   };
   // Where a screen reader's focus comes back to after its sheet, or after the row before it settled.
   const focusRef = useRef<View>(null);
-  useEffect(() => registerRowFocus(`inbox:${row.id}`, focusRef), [row.id]);
+  const focusId = tag ? rowKey(tag.device, row.id) : row.id;
+  useEffect(() => registerRowFocus(`inbox:${focusId}`, focusRef), [focusId]);
   // The tile's colour: what needs the person in its severity (a question the first chart colour, the mock's blue), the
   // others calm; green with a check once the assistant fixed it.
   const color = says?.fixed
@@ -639,7 +641,8 @@ function Row({
   const swipe = phoneRowSwipe(row);
   const actions = phoneRowActions(row);
   const held = [...(swipe?.edge ? [swipe.edge] : []), ...(swipe?.more ?? [])];
-  const heldMenu = held.length ? inboxMoreMenu(held, row.title) : null;
+  const title = tag ? rowOn(row.title, tag.name, rawLocale) : row.title;
+  const heldMenu = held.length ? inboxMoreMenu(held, title) : null;
   const a11y = {
     accessibilityLabel: tag ? rowOn(row.label, tag.name, rawLocale) : row.label,
     // Screen readers can't swipe or hold: Settle and More's choices are the row's own actions.
@@ -654,7 +657,7 @@ function Row({
   const approvalRow = inline && row.item.kind === 'approval';
   const inlineActions =
     inline && !approvalRow ? (
-      <InlineActions inline={inline} title={row.title} busy={busy} onPress={press} onMenu={onMenu} />
+      <InlineActions inline={inline} title={title} tag={tag} busy={busy} onPress={press} onMenu={onMenu} />
     ) : null;
   const lineBody = !opens ? (
     <View ref={focusRef} style={style} accessible {...a11y}>
@@ -710,7 +713,7 @@ function Row({
       icon: Ellipsis,
       tone: 'neutral',
       run: () => onMenu(more),
-      menu: { spec: inboxMoreMenu(more, row.title), onPick: press },
+      menu: { spec: inboxMoreMenu(more, title), onPick: press },
     });
   return (
     <SwipeRow trailing={trailing}>
@@ -738,17 +741,20 @@ function Row({
  */
 function InlineActions({
   inline,
+  tag,
   title,
   busy,
   onPress,
   onMenu,
 }: {
   inline: PhoneRowInline;
+  tag: WhombatSource | null;
   title: string;
   busy: string | null;
   onPress: (id: string) => void;
   onMenu: (buttons: NeedsYouButton[]) => void;
 }) {
+  const { rawLocale } = useI18n();
   const { lead, answers, more } = inline;
   if (!lead && !answers.length && !more.length) return null;
   return (
@@ -766,6 +772,7 @@ function InlineActions({
       {lead ? (
         <Button
           label={lead.label}
+          accessibilityLabel={tag ? rowOn(lead.label, tag.name, rawLocale) : lead.label}
           variant={lead.look === 'quiet' ? 'secondary' : lead.look}
           wrap
           busy={busy === lead.id}
@@ -778,6 +785,7 @@ function InlineActions({
         <Button
           key={b.id}
           label={b.label}
+          accessibilityLabel={tag ? rowOn(b.label, tag.name, rawLocale) : b.label}
           variant="secondary"
           wrap
           busy={busy === b.id}
@@ -857,7 +865,7 @@ function ApprovalRow({
   row: NeedsYouListRow;
   first: boolean;
   /** All Whombats: the Whombat that asks. */
-  tag: RowWhombat | null;
+  tag: WhombatSource | null;
   inline: PhoneRowInline;
   busy: string | null;
   /** Where a screen reader's focus comes back to (the row's own). */
@@ -901,19 +909,11 @@ function ApprovalRow({
             <Text size={12} weight={500} mono color={theme.colors.warnText} style={{ flex: 1 }}>
               {`○ ${card.status}`}
             </Text>
-            {tag ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <WhombatDot color={tag.color} />
-                <Text size={12} mono color={theme.colors.mut}>
-                  {`${tag.name} · ${card.asked}`}
-                </Text>
-              </View>
-            ) : (
-              <Text size={12} mono color={theme.colors.mut}>
-                {card.asked}
-              </Text>
-            )}
+            <Text size={12} mono color={theme.colors.mut}>
+              {card.asked}
+            </Text>
           </View>
+          {tag ? <WhombatTag source={tag} /> : null}
           <Text size={21} weight={700} lh={1.2} tracking={-0.02} accessibilityRole="header">
             {card.title}
           </Text>
@@ -945,6 +945,7 @@ function ApprovalRow({
             <Button
               key={b.id}
               label={b.label}
+              accessibilityLabel={tag ? rowOn(b.label, tag.name, rawLocale) : b.label}
               variant="secondary"
               size="lg"
               wrap
@@ -956,6 +957,11 @@ function ApprovalRow({
           {doors.approvalNumber ? (
             <Button
               label={needsYouWordsHere.openApproval}
+              accessibilityLabel={
+                tag
+                  ? rowOn(needsYouWordsHere.openApproval, tag.name, rawLocale)
+                  : needsYouWordsHere.openApproval
+              }
               variant="secondary"
               size="lg"
               wrap
@@ -972,6 +978,9 @@ function ApprovalRow({
           {doors.draftId ? (
             <Button
               label={teamReportWordsHere.edit}
+              accessibilityLabel={
+                tag ? rowOn(teamReportWordsHere.edit, tag.name, rawLocale) : teamReportWordsHere.edit
+              }
               variant="secondary"
               size="lg"
               wrap
@@ -989,15 +998,20 @@ function ApprovalRow({
       </View>
       {inline.more.length ? (
         <View style={{ alignItems: 'flex-end' }}>
-          <MoreButton buttons={inline.more} title={row.title} onPick={onPress} onMenu={onMenu} />
+          <MoreButton
+            buttons={inline.more}
+            title={tag ? rowOn(row.title, tag.name, rawLocale) : row.title}
+            onPick={onPress}
+            onMenu={onMenu}
+          />
         </View>
       ) : null}
     </View>
   );
 }
 
-/** A row's grey meta line; in All Whombats its Whombat's dot and name first (“● Support · 14:02”). */
-function MetaLine({ tag, text }: { tag: RowWhombat | null; text: string }) {
+/** The Whombat's name and the item's time can each shorten independently. */
+function MetaLine({ tag, text }: { tag: WhombatSource | null; text: string }) {
   const theme = useTheme();
   const words = (
     <Text
@@ -1007,25 +1021,14 @@ function MetaLine({ tag, text }: { tag: RowWhombat | null; text: string }) {
       numberOfLines={1}
       style={tag ? { flexShrink: 1 } : { marginTop: 2 }}
     >
-      {tag ? (text ? `${tag.name} · ${text}` : tag.name) : text}
+      {tag && text ? `· ${text}` : text}
     </Text>
   );
   if (!tag) return words;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
-      <WhombatDot color={tag.color} />
-      {words}
+      <WhombatTag source={tag} inline={!!text} />
+      {text ? words : null}
     </View>
-  );
-}
-
-/** A Whombat's dot in its colour. Decorative: the row's name says which Whombat. */
-function WhombatDot({ color }: { color: string }) {
-  return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }}
-    />
   );
 }

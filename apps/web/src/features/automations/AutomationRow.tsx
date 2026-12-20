@@ -16,7 +16,7 @@ import {
   schedulePromptLine,
 } from '@whombat/core';
 import { ChevronRight } from 'lucide-react';
-import { Fragment, type MouseEvent, type ReactNode, useMemo } from 'react';
+import { Fragment, type MouseEvent, useMemo } from 'react';
 import { intentHandlers } from '../../app/routing/prefetch';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
@@ -24,6 +24,7 @@ import { Icon } from '../../components/Icon';
 import { Toggle } from '../../components/Toggle';
 import { liveT } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
+import type { RowWhombat } from '../unified/rowWhombat';
 import styles from './Automations.module.css';
 import { nextRunWords } from './automationModel';
 import { automationPaths, readAutomationPage } from './hooks';
@@ -81,7 +82,7 @@ export function AutomationRow({
   row: AutomationListRow;
   onOpen: (href: string) => void;
   /** Optional Whombat tag shown at the start of the metadata line in All Whombats. */
-  whombat?: ReactNode;
+  whombat?: RowWhombat;
 }) {
   const href = automationPaths.one(row.id);
   // About to be opened (rested on, reached by the keyboard, pressed): the page's code, the automation and its runs are
@@ -100,10 +101,11 @@ export function AutomationRow({
   return (
     <a
       className={styles.listRow}
-      href={href}
+      href={whombat?.href(href) ?? href}
       {...intent}
       onClick={follow(onOpen, href)}
-      aria-label={row.accessibilityLabel}
+      aria-label={whombat?.label(row.accessibilityLabel) ?? row.accessibilityLabel}
+      data-box={whombat?.device}
       data-automation-row={row.id}
       data-automation-state={row.state.tone}
     >
@@ -115,7 +117,7 @@ export function AutomationRow({
         <span className={styles.rowLine}>
           {whombat ? (
             <>
-              {whombat}
+              {whombat.tag}
               {row.line.length > 0 ? ' · ' : null}
             </>
           ) : null}
@@ -184,15 +186,17 @@ export function ScheduleRow({
   onRemove: () => void;
   /** Its thread, where it was made; absent: none. */
   onTalk?: () => void;
-  /** Optional Whombat tag shown at the start of the status line in All Whombats. */
-  whombat?: ReactNode;
+  /** In All Whombats the name sits above the times, leaving room for both runs. */
+  whombat?: RowWhombat;
 }) {
   const { t } = useWebI18n();
   const words = scheduleRowWords(schedule, timeZone, now);
+  const label = whombat?.label(words.name) ?? words.name;
   const on = schedule.status === 'active';
   return (
     <div
       className={styles.scheduleRow}
+      data-box={whombat?.device}
       data-schedule-row={schedule.id}
       data-schedule-status={schedule.status}
     >
@@ -201,14 +205,9 @@ export function ScheduleRow({
           <SourceTile burrow="" tile={SCHEDULE_TILE} size="mark" />
           <span className={styles.listName}>{words.name}</span>
         </span>
+        {whombat?.tag}
         <span className={styles.listWhen}>{words.when}</span>
         <span className={styles.stateLine}>
-          {whombat ? (
-            <>
-              {whombat}
-              <span className={styles.stateSep}>·</span>
-            </>
-          ) : null}
           <StateDot tone={on ? 'on' : 'off'} />
           <span className={styles.stateLabel}>{words.state}</span>
           {[words.next, words.last].flatMap((w) =>
@@ -231,7 +230,7 @@ export function ScheduleRow({
               size="sm"
               className={styles.target}
               onClick={onTalk}
-              aria-label={t('automations.talkAboutLabel', { name: words.name })}
+              aria-label={t('automations.talkAboutLabel', { name: label })}
             >
               {t('common.talkAboutIt')}
             </Button>
@@ -243,14 +242,14 @@ export function ScheduleRow({
               className={styles.target}
               disabled={busy}
               onClick={onRemove}
-              aria-label={`Remove: ${words.name}`}
+              aria-label={`Remove: ${label}`}
             >
               Remove
             </Button>
           )}
         </div>
       </div>
-      <Toggle size="sm" checked={on} disabled={busy} onCheckedChange={onSwitch} aria-label={words.name} />
+      <Toggle size="sm" checked={on} disabled={busy} onCheckedChange={onSwitch} aria-label={label} />
     </div>
   );
 }

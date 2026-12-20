@@ -6,13 +6,20 @@
  * At home card after it, when the person turned it on and checks them (`HomeIssues`).
  */
 
-import { type NeedsYouListRow, type NeedsYouListView, needsYouListView } from '@whombat/client';
-import { useHomeOverview, useTheAgent } from '@whombat/client/react';
+import {
+  lookFixOutcomeText,
+  type NeedsYouListRow,
+  type NeedsYouListView,
+  needsYouListView,
+  threadToOpen,
+} from '@whombat/client';
+import { useFixLook, useHomeOverview, useTheAgent } from '@whombat/client/react';
 import { homeStandIn, type MergedInboxEntry, mergeInboxViews, unifiedWords } from '@whombat/client/unified';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BoxProviders } from '../../app/providers';
 import { cx } from '../../components/cx';
 import { SkeletonRows } from '../../components/ListState';
+import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
 import { useNeedsYouWords } from '../../i18n/words';
 import home from '../home/Home.module.css';
@@ -29,8 +36,8 @@ import { BOX_ATTR, isReady, type ReadyBox, useAllWhombats } from './allContext';
 import { HomeInboxRowView, useAllHomeRowBoxes, useAllHomeRows } from './allHomes';
 import { HomeIssues } from './allHomesIssues';
 import { HomesNow } from './homesNow';
+import { rowWhombat } from './rowWhombat';
 import unifiedStyles from './unified.module.css';
-import { WhombatTag } from './WhombatMark';
 
 /** One Whombat's Inbox as read for All Whombats. */
 interface BoxInbox {
@@ -208,7 +215,16 @@ export function AllInboxScreen() {
 
 /** One Inbox row on its Whombat: its buttons act there, and its line starts with that Whombat. */
 function AllInboxRow({ box, row, read }: { box: ReadyBox; row: NeedsYouListRow; read: BoxInbox }) {
-  const act = useNeedsYouListActions(box.burrow, read.timeZone, read.words);
+  const whombat = rowWhombat(box, useAllWhombats());
+  const act = useNeedsYouListActions(box.burrow, read.timeZone, read.words, whombat);
+  const toast = useToast();
+  // A fix can finish after the person has moved to another Whombat.
+  const fix = useFixLook(box.burrow, (outcome, thread) => {
+    const text = lookFixOutcomeText(outcome);
+    if (text) toast.show(text);
+    const path = threadToOpen(thread);
+    if (path) whombat.open(path);
+  });
   return (
     <div className={unifiedStyles.boxRow} {...{ [BOX_ATTR]: box.device }}>
       <NeedsYouRow
@@ -217,10 +233,13 @@ function AllInboxRow({ box, row, read }: { box: ReadyBox; row: NeedsYouListRow; 
         timeZone={read.timeZone}
         name={read.words.name}
         focused={false}
-        busy={act.busy === row.id}
-        onPress={(b) => act.press(row, b)}
+        busy={act.busy === row.id || fix.isPending}
+        onPress={(b) => {
+          if (b.kind === 'fix' && row.item.research) fix.mutate(row.item.research);
+          else act.press(row, b);
+        }}
         onReply={(text) => act.replyAhead(row, text)}
-        whombat={<WhombatTag name={box.name} accent={box.accent} />}
+        whombat={whombat}
       />
     </div>
   );

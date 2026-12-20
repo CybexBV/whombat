@@ -21,9 +21,9 @@ import styles from '../automations/Automations.module.css';
 import { listedSchedules } from '../automations/automationModel';
 import { useAutomationNames, useAutomations } from '../automations/hooks';
 import { useBurrowViewer } from '../runs/useBurrowViewer';
-import { BOX_ATTR, isReady, type ReadyBox, useAllWhombats } from './allContext';
+import { isReady, type ReadyBox, useAllWhombats } from './allContext';
+import { rowWhombat } from './rowWhombat';
 import unifiedStyles from './unified.module.css';
-import { WhombatTag } from './WhombatMark';
 
 interface BoxAutomationsRead {
   device: string;
@@ -107,7 +107,8 @@ function AllScheduleItem({
   const resume = useScheduleAction(api.schedules.resume);
   const remove = useScheduleAction(api.schedules.remove);
   const [busy, setBusy] = useState(false);
-  const copy = scheduleCopy(agentName);
+  const { tag: locale } = useWebI18n();
+  const copy = scheduleCopy(unifiedWords(locale).switcher.agentOn(agentName, box.name), locale);
 
   const onSwitch = (on: boolean) => {
     setBusy(true);
@@ -137,20 +138,18 @@ function AllScheduleItem({
 
   const threadId = schedule.threadRootId;
   return (
-    <div className={unifiedStyles.boxRow} {...{ [BOX_ATTR]: box.device }}>
-      <ScheduleRow
-        schedule={schedule}
-        timeZone={timeZone}
-        now={now}
-        busy={busy}
-        onSwitch={onSwitch}
-        onRemove={onRemove}
-        {...(threadId && {
-          onTalk: () => all.unified.open(box.device, `/chat?thread=${encodeURIComponent(threadId)}`),
-        })}
-        whombat={<WhombatTag name={box.name} accent={box.accent} />}
-      />
-    </div>
+    <ScheduleRow
+      schedule={schedule}
+      timeZone={timeZone}
+      now={now}
+      busy={busy}
+      onSwitch={onSwitch}
+      onRemove={onRemove}
+      {...(threadId && {
+        onTalk: () => all.unified.open(box.device, `/chat?thread=${encodeURIComponent(threadId)}`),
+      })}
+      whombat={rowWhombat(box, all)}
+    />
   );
 }
 
@@ -243,14 +242,12 @@ export function AllAutomationsScreen() {
                       look={box.look}
                       pipe={false}
                     >
-                      <div className={unifiedStyles.boxRow} {...{ [BOX_ATTR]: box.device }}>
-                        <AutomationRow
-                          burrow={box.burrow}
-                          row={row}
-                          whombat={<WhombatTag name={box.name} accent={box.accent} />}
-                          onOpen={(href) => all.unified.open(box.device, href)}
-                        />
-                      </div>
+                      <AutomationRow
+                        burrow={box.burrow}
+                        row={row}
+                        whombat={rowWhombat(box, all)}
+                        onOpen={(href) => all.unified.open(box.device, href)}
+                      />
                     </BoxProviders>
                   ))}
                 </div>
