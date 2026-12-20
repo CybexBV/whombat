@@ -49,7 +49,7 @@ export function WhoAnswers({ typed }: { typed: () => string }) {
   if (!all?.on || !here) return null;
   const pick = (a: Answerer) => {
     setOpen(false);
-    if (a.here) return;
+    if (a.here || !a.online) return;
     all.hop(a.device, newChatHop(), typed().trim() ? typed() : null);
   };
   return (
@@ -62,7 +62,7 @@ export function WhoAnswers({ typed }: { typed: () => string }) {
           accessibilityRole="button"
           accessibilityLabel={t('all.whoAnswers', { who: here.label })}
           accessibilityState={{ expanded: open }}
-          style={{ minHeight: 44, justifyContent: 'center' }}
+          style={{ minHeight: 44, maxWidth: '100%', justifyContent: 'center' }}
         >
           <View
             style={{
@@ -77,6 +77,7 @@ export function WhoAnswers({ typed }: { typed: () => string }) {
             }}
           >
             <Mark
+              device={here.device}
               name={here.whombat}
               accent={here.tint}
               size={24}
@@ -84,7 +85,13 @@ export function WhoAnswers({ typed }: { typed: () => string }) {
               agent={{ name: here.agent, look: here.look }}
               ring={theme.colors.sf2}
             />
-            <Text size={14} weight={600} numberOfLines={1} maxFontSizeMultiplier={1.4}>
+            <Text
+              size={14}
+              weight={600}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.4}
+              style={{ flexShrink: 1 }}
+            >
               {here.label}
             </Text>
             <ChevronDown size={14} color={theme.colors.mut} strokeWidth={2.25} />
@@ -102,6 +109,7 @@ export function WhoAnswers({ typed }: { typed: () => string }) {
           {list.map((a) => (
             <Touchable
               key={a.device}
+              disabled={!a.online}
               onPress={() => pick(a)}
               feedback="wash"
               accessibilityRole="button"
@@ -119,6 +127,7 @@ export function WhoAnswers({ typed }: { typed: () => string }) {
               }}
             >
               <Mark
+                device={a.device}
                 name={a.whombat}
                 accent={a.tint}
                 size={38}

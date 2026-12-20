@@ -36,7 +36,7 @@ import {
 import { Linking, Platform, View } from 'react-native';
 import { ChatTab } from '../all/AllChat';
 import { AllDataProvider } from '../all/data';
-import { AllHops, useAllOn } from '../all/host';
+import { runHop, useAllOn, useAllWhombats } from '../all/host';
 import { tabIn } from '../all/model';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { tabFor } from '../data/memberApp';
@@ -349,6 +349,12 @@ export function RootNavigator({
   const owner = useIsOwner();
   const markRead = useMarkNotificationsRead(slug);
   const navRef = navigationRef;
+  const all = useAllWhombats();
+  const device = managed?.applianceId;
+  // Do not mount yesterday's screen (or let it take a new chat's draft) before handling a tap in All.
+  // The saved offsets still load. A notification visits the saved stack and Back returns to it.
+  const cacheScope = managed?.cacheScope;
+  const tapped = device && cacheScope && !managed?.visit && all?.on && all.hasHop(device, cacheScope);
   const [ready, setReady] = useState(false);
   const checkVisit = usePushTaps(ready);
   const linking = useLinking(({ burrow, notificationId }) => {
@@ -398,9 +404,17 @@ export function RootNavigator({
   const restored = persistence.onReady;
   const onReady = useCallback(() => {
     restored();
+    if (device && cacheScope && all) {
+      const target = all.takeHop(device, cacheScope);
+      if (target) {
+        const opened = !managed?.visit && all.on && runHop(target);
+        // If an alert won the race, a later new chat must not receive the cancelled tap's words.
+        if (!opened) all.takeDraft(device, cacheScope);
+      }
+    }
     setReady(true);
     noteRoute(navigationRef.getCurrentRoute()?.name);
-  }, [restored]);
+  }, [restored, all, device, cacheScope, managed?.visit]);
   // The saved place loads first (at most a second), so the first screen is the right one; then the container asks
   // whether a link opened the app. Both wait with the launch screen up (AP-2643).
   const waiting = (
@@ -415,13 +429,11 @@ export function RootNavigator({
       theme={navTheme}
       linking={linking}
       fallback={waiting}
-      initialState={persistence.initialState}
+      initialState={tapped ? undefined : persistence.initialState}
       onReady={onReady}
       onStateChange={onStateChange}
     >
       <AppLinks />
-      {/* A tap on another Whombat's row in All Whombats, going where it was meant to once that Whombat opened. */}
-      <AllHops />
       {/* The one question about notifications, where the phone must ask before Whombat notifies. */}
       <PushAskSheet />
       {/* Everyone's: the notifications in the shade clear as they are read, and the other Whombats' counts stay true. */}

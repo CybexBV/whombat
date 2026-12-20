@@ -304,7 +304,7 @@ describe('resuming a Whombat on this phone', () => {
     const current = capture({
       routes: [
         tabs,
-        { name: 'Thread', key: 'original', params: { messageId: 'msg_a' } },
+        { name: 'Thread', key: 'original', params: { messageId: 'msg_a', channel: 'channel-a' } },
         { name: 'Approval', key: 'push-3', params: { number: 45 } },
         { name: 'Run', params: { number: 17 } },
       ],
@@ -313,7 +313,10 @@ describe('resuming a Whombat on this phone', () => {
     expect(restored?.routes).toHaveLength(2);
     expect(restored?.routes[0]?.state?.routes[1]?.name).toBe('NeedsYou');
     expect(restored?.routes[0]?.state?.routes[0]?.params).toEqual({ room: 'channel-a' });
-    expect(restored?.routes[1]).toEqual({ name: 'Thread', params: { messageId: 'msg_a' } });
+    expect(restored?.routes[1]).toEqual({
+      name: 'Thread',
+      params: { messageId: 'msg_a', channel: 'channel-a' },
+    });
     expect(restore(current, 'another-phone/person/1')).toBeUndefined();
     expect(restore(current, 'endpoint/peer/person/2')).toBeUndefined();
     expect(restore(current, person, { ...world, tabs: ['ChatRoom', 'Settings'] })?.routes[0]).toEqual({

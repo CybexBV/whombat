@@ -19,6 +19,7 @@ vi.mock('../data/BurrowProvider', () => ({
   useNow: () => new Date('2026-12-11T10:00:00Z'),
 }));
 
+vi.mock('../data/secureBoxNative', () => ({ deviceBox: vi.fn() }));
 vi.mock('../data/role', () => ({ useIsOwner: () => true }));
 vi.mock('../data/useAgent', () => ({ useAgentWords: () => ({ name: 'Dusty' }) }));
 vi.mock('../data/useThreadOpening', () => ({ usePrefetchThread: () => () => {} }));
