@@ -21,6 +21,7 @@ import {
   resumeReading,
   saveReadingPosition,
   showReadingPlace,
+  threadPosition,
 } from './readingPosition';
 
 function viewer(box: string, person: string, browser = 'device-a') {
@@ -63,6 +64,31 @@ function savedConversation() {
 afterEach(() => localStorage.clear());
 
 describe('reopening a Whombat', () => {
+  it('keeps mixed thread anchors out of history and drops them on forget', () => {
+    const original = { state: history.state, url: location.href };
+    const main = document.createElement('main');
+    const list = document.createElement('div');
+    list.dataset.threadScroll = '';
+    const row = document.createElement('div');
+    row.dataset.messageId = 'msg_private';
+    row.getBoundingClientRect = () => new DOMRect(0, 0, 100, 25);
+    Object.defineProperty(list, 'scrollHeight', { value: 1000 });
+    list.append(row);
+    list.scrollTop = 42;
+    main.append(list);
+    document.body.append(main);
+    onTestFinished(() => {
+      main.remove();
+      history.replaceState(original.state, '', original.url);
+    });
+    history.replaceState({ __TSR_key: 'mixed' }, '', '/all');
+    saveReadingPosition();
+    expect(threadPosition()).toMatchObject({ top: 42, anchor: 'msg_private' });
+    expect(JSON.stringify(history.state)).not.toContain('msg_private');
+    forgetPlaces('work');
+    expect(threadPosition()).toBeUndefined();
+  });
+
   it('only gives the signed-in viewer a channel key, even with cached account details', () => {
     const a = viewer('box-a', 'acc_alex');
     const key = channelChoiceKey(a.cache, 'acc_alex');

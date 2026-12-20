@@ -31,8 +31,13 @@ interface Reader {
 const readers = new Map<string, Reader>();
 let active: QueryClient | undefined;
 
+// A mixed list can belong to several viewers. Only keep its message anchors in this tab,
+// and retire them together when any of those Whombats is forgotten.
+const mixed = new Map<string, Position>();
+
 onForgetPlace((prefix) => {
   for (const scope of readers.keys()) if (scope.startsWith(prefix)) readers.delete(scope);
+  mixed.clear();
 });
 
 /** Only the foreground browser router can supply a place, even when other sessions stay warm. */
@@ -64,7 +69,8 @@ export function resumeReading(cache: QueryClient, place: string) {
 
 function position(): Position | undefined {
   const entry = typeof window === 'undefined' ? null : window.history.state;
-  const scroll: Position | undefined = entry?.whombatScroll;
+  const saved: Position | string | undefined = entry?.whombatScroll;
+  const scroll = typeof saved === 'string' ? mixed.get(saved) : saved;
   if (!scroll && !entry?.whombatResume) return;
   const reader = active && readerOf(active);
   if (active && !reader) return;
@@ -118,13 +124,19 @@ export function saveReadingPosition() {
       break;
     }
   }
+  let bookmark: Position | string = scroll;
   if (reader) {
     scroll.reader = reader.id;
     if (reader.place) reader.last = { place: reader.place, scroll };
     else delete reader.last;
+  } else {
+    bookmark = crypto.getRandomValues(new Uint32Array(4)).join('-');
+    const oldest = mixed.keys().next().value;
+    if (mixed.size >= 24 && oldest) mixed.delete(oldest);
+    mixed.set(bookmark, scroll);
   }
   // Recording a position must not ask the current box's router to load the page again.
-  History.prototype.replaceState.call(history, { ...history.state, whombatScroll: scroll }, '');
+  History.prototype.replaceState.call(history, { ...history.state, whombatScroll: bookmark }, '');
 }
 
 /** Wait for lazy lists and their rows to mount. As soon as a reader takes over, their position wins. */
