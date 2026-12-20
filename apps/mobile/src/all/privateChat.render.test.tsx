@@ -144,7 +144,7 @@ let generation: number;
 let endpoint: string;
 let viewer: string;
 let authenticated: boolean;
-let visitor: boolean;
+let visitor: false | 'local' | 'other';
 let phone: Awaited<ReturnType<typeof renderOnPhone>>;
 let chat: ReturnType<typeof usePrivateChat>;
 let tab: NavigationProp<TabParamList, 'ChatRoom'>;
@@ -177,7 +177,13 @@ function managed(device: string) {
     appliancePeerId: known(device)?.peerId,
     whombats: { known },
     cacheScope: `org/peer-${device}/${viewer}/${generation}`,
-    visit: visitor ? {} : null,
+    visit: visitor
+      ? {
+          phase: 'opened',
+          target: known(device),
+          switchBackKey: visitor === 'other' ? 'push-visit-1' : undefined,
+        }
+      : null,
   } as unknown as ManagedContextValue;
 }
 
@@ -536,7 +542,7 @@ it.each(['same owner', 'different endpoint', 'lost choice'])(
       name: 'NewChat',
       params: { room: 'chat', privateChat: 'restore' },
     });
-    visitor = true;
+    visitor = 'other';
     await draw('Lab');
     expect(chat.device).toBeNull();
     expect(field()).toBeUndefined();
@@ -621,7 +627,7 @@ it('discards a pending tap and a visited selection if that Whombat leaves the ph
   expect(chat.device).toBeNull();
   await select('Lab');
   expect(chat.device).toBe('Lab');
-  visitor = true;
+  visitor = 'other';
   await draw('Studio');
   lab.enrolled = false;
   await draw('Studio');
@@ -658,14 +664,14 @@ it.each(['permissions', 'newer tap'])(
 it('lets a visit take precedence over a hop and restores only a previously opened Private on Back', async () => {
   await draw('Guest');
   await select('Studio');
-  visitor = true;
+  visitor = 'other';
   await draw('Studio');
   visitor = false;
   await draw('Studio');
   expect(chat.device).toBeNull();
   await select('Studio');
   expect(chat.device).toBe('Studio');
-  visitor = true;
+  visitor = 'other';
   await draw('Studio');
   expect(chat.device).toBeNull();
   expect(chat.canStart).toBe(false);
@@ -674,4 +680,22 @@ it('lets a visit take precedence over a hop and restores only a previously opene
   visitor = false;
   await draw('Studio');
   expect(chat.device).toBe('Studio');
+});
+
+it('keeps the selected list usable beside an alert from the same Whombat', async () => {
+  wide = true;
+  await draw('Studio');
+  await select('Studio');
+  visitor = 'local';
+  await draw('Studio');
+  await act(async () => navigationRef.navigate('Thread', { messageId: 'msg_alert' }));
+  expect(navigationRef.getCurrentRoute()?.name).toBe('Thread');
+  expect(chat.device).toBe('Studio');
+  expect(chat.canStart).toBe(true);
+  await select(null);
+  expect(navigationRef.getCurrentRoute()?.name).toBe('ChatRoom');
+  expect(chat.device).toBeNull();
+  await select('Studio');
+  expect(chat.device).toBe('Studio');
+  expect(open).not.toHaveBeenCalled();
 });

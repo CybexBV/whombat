@@ -69,6 +69,13 @@ export interface AllData {
 
 export const DataContext = createContext<AllData | null>(null);
 
+// A known owner may still be reconnecting. This is only a loading hint, never permission to read.
+export function waitingForPrivateChat(data: AllData | null) {
+  return data?.boxes.some(
+    (box) => box.device !== data.mounted && box.status === 'connecting' && box.viewerRole === 'owner',
+  );
+}
+
 /** The header and a member's empty list open the same drawer. A visible sidebar needs no opener. */
 export const DrawerContext = createContext<{
   expanded: boolean;

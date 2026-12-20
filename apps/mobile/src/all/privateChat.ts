@@ -71,11 +71,13 @@ export function usePrivateChatSelection() {
       if (session?.state().status === 'closed') all?.forgetPrivateChat(choice);
     };
   }, [all, choice, lost, session]);
-  const verified = !!access && access !== 'waiting' && !managed?.visit;
+  // A local alert just pushes a detail. Only a visit to a different Whombat suspends the list beside it.
+  const visitingAnother = !!managed?.visit?.switchBackKey;
+  const verified = !!access && access !== 'waiting' && !visitingAnother;
   return {
     verified,
     selected: verified ? choice : null,
-    pending: access === 'waiting' && !managed?.visit ? choice : null,
+    pending: access === 'waiting' && !visitingAnother ? choice : null,
   };
 }
 
@@ -93,7 +95,7 @@ export function usePrivateChat() {
   const resting = useContext(RestingPageContext);
   const beside = usePaneRole() === 'list' ? resting : null;
   const { selected: choice, pending, verified } = usePrivateChatSelection();
-  const active = all?.on && managed && !managed.visit && data?.mounted === managed.applianceId;
+  const active = all?.on && managed && !managed.visit?.switchBackKey && data?.mounted === managed.applianceId;
 
   const select = (device: string | null) => {
     if (!active) return;

@@ -116,10 +116,12 @@ function Chat({
   channel = null,
   collapsed = false,
   preferences = true,
+  waiting = false,
 }: {
   channel?: string | null;
   collapsed?: boolean;
   preferences?: boolean;
+  waiting?: boolean;
 }) {
   const scope = {
     device: 'home',
@@ -162,6 +164,7 @@ function Chat({
       toggle: vi.fn(),
     },
   ];
+  if (waiting) sources.length = 0;
   const data: AllData = {
     mounted: studio.device,
     boxes,
@@ -360,6 +363,16 @@ it('keeps the sidebar when a channel opens and changes back to a drawer when the
     expect(phone.all('Modal')).toHaveLength(0);
     expect(button(words.allPrivateChats)).toBeDefined();
     expect(phone.texts()).toContain(unifiedWords('en').switcher.allWhombats);
+  } finally {
+    await phone.unmount();
+  }
+});
+
+it('keeps the owner’s combined list title while the first private rows load', async () => {
+  const { phone, words } = await start();
+  try {
+    await phone.rerender(<Chat waiting />);
+    expect(phone.texts()).toContain(words.allPrivateChats);
   } finally {
     await phone.unmount();
   }

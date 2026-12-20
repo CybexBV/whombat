@@ -141,7 +141,7 @@ async function start(locale = 'en') {
   const list = () => phone.all('FlatList')[0]?.props;
   const filters = () => phone.all('FilterBar')[0]?.props;
   const rows = () => phone.all('Row').map((r) => r.props);
-  return { phone, show, list, filters, rows, move, studio, lab, channel, drawer };
+  return { phone, show, list, filters, rows, move, studio, lab, channel, drawer, boxes };
 }
 
 it('limits rows, actions, paging, refresh and New chat to the selected assistant', async () => {
@@ -315,6 +315,22 @@ it('opens Channels for a member without offering private filters or a composer',
       .find((b) => b.label === channelGroupWords('nl').channels)
       ?.press();
     expect(drawer.show).toHaveBeenCalledOnce();
+  } finally {
+    await phone.unmount();
+  }
+});
+
+it('waits for a known owner’s list when the open Whombat is shared with the viewer', async () => {
+  const { phone, show, boxes, rows } = await start();
+  try {
+    Object.assign(boxes[1], { viewerRole: 'owner', status: 'connecting' });
+    await show(null, [], true);
+    const { t } = mobileTranslator('en');
+    expect(
+      phone.all('View').some((v) => v.props.accessibilityLabel === t('screens.loading-the-threads')),
+    ).toBe(true);
+    expect(rows()).toHaveLength(0);
+    expect(phone.buttons().map((b) => b.label)).not.toContain(chatWords('en').newChat);
   } finally {
     await phone.unmount();
   }

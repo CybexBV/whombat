@@ -31,7 +31,7 @@ import { useBottomRoom } from '../ui/screenBottom';
 import { closeSwipeRows } from '../ui/swipeRow';
 import { useWhombatName, whombatAccentColor } from '../ui/whombatButton';
 import { AllChatHeader } from './ChatNavigation';
-import { type AllData, type ChatList, DrawerContext, useAllData } from './dataContext';
+import { type AllData, type ChatList, DrawerContext, useAllData, waitingForPrivateChat } from './dataContext';
 import { useAllOn } from './host';
 import { type MergedChatRow, mergeChatRows, threadHop, unreachableLine } from './model';
 import { usePrivateChat } from './privateChat';
@@ -295,7 +295,7 @@ function ConversationList({
     // After a hop one Whombat may have only its first page again, short of the saved offset.
     if (device !== null && size.scroll.pending()) loadMore();
   };
-  const memberOnly = device === null && !owner && !lists.length;
+  const memberOnly = device === null && !owner && !lists.length && !waitingForPrivateChat(data);
   const loading = lists.some((l) => l.loading) || (!lists.length && !memberOnly);
   const empty = loading ? (
     <SkeletonRows count={6} lines={2} label={tMobile('screens.loading-the-threads')} />

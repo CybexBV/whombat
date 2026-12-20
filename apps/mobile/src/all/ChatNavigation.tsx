@@ -2,6 +2,7 @@ import { chatWords } from '@whombat/client';
 import { channelGroupWords } from '@whombat/client/unified';
 import { lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Keyboard, View } from 'react-native';
+import { useIsOwner } from '../data/role';
 import { chatPageShape } from '../data/screenShape';
 import { useI18n, useMobileT } from '../i18n';
 import { useAppNavigation } from '../navigation/hooks';
@@ -13,7 +14,7 @@ import { PageInsetContext, useScreenShape } from '../ui/screenShape';
 import { Touchable } from '../ui/Touchable';
 import { TabTop } from '../ui/topRow';
 import type { ChatBox } from './ChatDestination';
-import { DrawerContext, useAllData } from './dataContext';
+import { DrawerContext, useAllData, waitingForPrivateChat } from './dataContext';
 import { usePrivateChat } from './privateChat';
 
 // A phone only needs the channel rows and their controls once the person opens the drawer.
@@ -52,9 +53,10 @@ export function AllChatHeader() {
   const drawer = useContext(DrawerContext);
   const data = useAllData();
   const words = channelGroupWords(rawLocale);
+  const owner = useIsOwner();
   const scope = drawer?.privateBox
     ? words.privateOn(drawer.privateBox)
-    : data?.groups.groups.some((group) => group.privateRow)
+    : owner || waitingForPrivateChat(data) || data?.groups.groups.some((group) => group.privateRow)
       ? words.allPrivateChats
       : words.channels;
   return (
