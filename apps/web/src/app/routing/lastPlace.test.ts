@@ -10,7 +10,9 @@ import {
 import {
   bindPlaceScope,
   channelChoiceKey,
+  forgetNewChatBox,
   forgetPlaces,
+  NEW_CHAT_KEY,
   PLACE_PREFIX,
   placeScope,
 } from '../../managed/placeStorage';
@@ -115,6 +117,17 @@ describe('reopening a Whombat', () => {
     expect(keys.map((key) => localStorage.getItem(key))).toEqual([null, null, 'saved', 'saved']);
     await wipeAllBrowserCache();
     expect(Object.keys(localStorage)).toEqual(['unrelated']);
+  });
+
+  it('clears the last new-chat destination on forget or sign-out', async () => {
+    localStorage.setItem(NEW_CHAT_KEY, 'studio');
+    forgetNewChatBox('office');
+    expect(localStorage.getItem(NEW_CHAT_KEY)).toBe('studio');
+    forgetNewChatBox('studio');
+    expect(localStorage.getItem(NEW_CHAT_KEY)).toBeNull();
+    localStorage.setItem(NEW_CHAT_KEY, 'office');
+    await wipeAllBrowserCache();
+    expect(localStorage.getItem(NEW_CHAT_KEY)).toBeNull();
   });
 
   it('resumes its own screen and conversation only for this browser, person and permission generation', () => {

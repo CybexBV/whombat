@@ -23,6 +23,16 @@ export function placeScope(cache: QueryClient): string | null | undefined {
 
 export const DRAFT_PREFIX = 'whombat:draft:';
 export const PLACE_PREFIX = 'whombat:place:';
+export const NEW_CHAT_KEY = 'whombat:all:new-chat';
+
+/** A forgotten Whombat must not remain the default destination for a new conversation. */
+export function forgetNewChatBox(device?: string) {
+  try {
+    if (!device || localStorage.getItem(NEW_CHAT_KEY) === device) localStorage.removeItem(NEW_CHAT_KEY);
+  } catch {
+    // Storage blocked.
+  }
+}
 
 /** Forget can identify every viewer's choices from the pinned box and browser key alone. */
 function channelPrefix(storageScope?: string) {
@@ -51,6 +61,7 @@ export function onForgetPlace(clear: ForgetListener) {
 
 /** Also works when signing out from Home or forgetting a box whose screens never loaded in this tab. */
 export function forgetPlaces(storageScope?: string) {
+  if (!storageScope) forgetNewChatBox();
   const prefix = storageScope ? `${storageScope}:` : '';
   const channels = channelPrefix(storageScope);
   for (const clear of listeners) clear(prefix, channels);

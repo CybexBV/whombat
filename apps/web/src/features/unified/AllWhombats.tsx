@@ -54,6 +54,7 @@ import { SidePane } from '../../components/SidePane/SidePane';
 import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { appPlaceWords, CHAT_WORDS, PLACES_WORDS, SEARCH_WORDS, SETTLE_WORDS } from '../../i18n/shared';
+import { NEW_CHAT_KEY } from '../../managed/placeStorage';
 import { ChannelRoomScreen } from '../channels/ChannelRoomScreen';
 import { ChannelSettledPane } from '../channels/ChannelSettledPane';
 import { ChannelThreadPane } from '../channels/ChannelThreadPane';
@@ -95,9 +96,6 @@ export interface AllWhombatsProps {
   /** The Whombat used last: the page takes its language and theme, and a new chat starts there. */
   lastUsed: string | null;
 }
-
-/** Where the Whombat chosen for a new chat is remembered in this browser. */
-const NEW_CHAT_KEY = 'whombat:all:new-chat';
 
 /** All Whombats as the name menu's open place. */
 const ALL_PLACE: MenuPlace = { kind: 'all' };
