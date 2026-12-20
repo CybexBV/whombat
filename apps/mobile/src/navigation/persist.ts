@@ -80,7 +80,7 @@ const PLACE_PARAMS = new Set([
   'section',
 ]);
 
-function plainParams(params: object | undefined): Record<string, unknown> | undefined {
+function plainParams(name: string, params: object | undefined): Record<string, unknown> | undefined {
   if (!params || typeof params !== 'object' || Array.isArray(params)) return undefined;
   const entries = Object.entries(params).filter(
     ([key, value]) =>
@@ -89,6 +89,8 @@ function plainParams(params: object | undefined): Record<string, unknown> | unde
         ? value.length <= 2048
         : typeof value === 'number' && Number.isSafeInteger(value)),
   );
+  // A scoped draft must never reopen with the assistant picker. Only the live host can supply its destination.
+  if (name === 'NewChat' && 'privateChat' in params) entries.push(['privateChat', 'restore']);
   return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
@@ -100,7 +102,7 @@ function snapshotState(state: NavigationStateLike): SavedState {
     .slice(0, temporary < 0 ? index + 1 : Math.min(index + 1, temporary))
     .map((r) => {
       const out: SavedRoute = { name: r.name };
-      const params = plainParams(r.params);
+      const params = plainParams(r.name, r.params);
       if (params) out.params = params;
       const nested = r.state as NavigationStateLike | undefined;
       if (nested && Array.isArray(nested.routes) && nested.routes.length) out.state = snapshotState(nested);
@@ -290,7 +292,7 @@ export function restorableNavigation(
   const above: SavedRoute[] = [];
   for (const route of first?.name === 'Tabs' ? rest : saved.state.routes) {
     if (typeof route?.name !== 'string') break;
-    const clean = plainParams(route.params);
+    const clean = plainParams(route.name, route.params);
     const safe = clean ? { name: route.name, params: clean } : { name: route.name };
     if (!restorableRoute(safe, input.world)) break;
     const params = chatParams(safe, input.locale);

@@ -121,6 +121,7 @@ it('keeps every heading, counting Chat once in Private and Feedback only on the 
   const peerId = 'peer-lab';
   const known = { orgId: 'org', peerId, enrolled: true };
   let live = true;
+  let endpointId: string | null = 'phone';
   let data!: AllData;
   let badge: number | undefined;
   function List() {
@@ -137,7 +138,7 @@ it('keeps every heading, counting Chat once in Private and Feedback only on the 
         appliance: { id: peerId },
         account: { id: account },
         authzGeneration: 1,
-        endpointId: 'phone',
+        endpointId,
       },
     };
     const managed = {
@@ -219,6 +220,11 @@ it('keeps every heading, counting Chat once in Private and Feedback only on the 
     expect(group()?.privateRow).toBeUndefined();
     expect(shortcuts()).toEqual([]);
     live = true;
+    endpointId = null;
+    await show();
+    expect(group()?.privateRow).toBeUndefined();
+    expect(data.chats.size).toBe(0);
+    endpointId = 'phone';
     account = 'acc_lee';
     await show();
     await act(async () => press?.(null));

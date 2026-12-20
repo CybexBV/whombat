@@ -37,6 +37,7 @@ import { channelGroupWords, unifiedWords } from '@whombat/client/unified';
 import type { Channel, ChatRoom } from '@whombat/core';
 import {
   type ReactNode,
+  type RefObject,
   useCallback,
   useContext,
   useEffect,
@@ -126,7 +127,8 @@ export function ChatRoomScreen({ allList }: { allList?: ReactNode }) {
   const role = useRole();
   const owner = role.role === 'owner';
   const manages = useManagesChannels();
-  const rooms = useChatRooms(owner ? slug : null);
+  const { selected, pending, verified } = usePrivateChatSelection();
+  const rooms = useChatRooms(owner && (!allList || verified) ? slug : null);
   const channelsRead = useChannels(slug);
   const channels = allList && channelsRead.error ? null : (channelsRead.data?.channels ?? null);
   const people = useChannelPeople(channels ? slug : null).data?.people;
@@ -151,17 +153,17 @@ export function ChatRoomScreen({ allList }: { allList?: ReactNode }) {
   );
   const chosen = route.params?.room ?? null;
   const all = useAllWhombats();
-  const selected = usePrivateChatSelection();
-  const privateChat = chosen ? null : selected;
+  const choice = selected ?? pending;
+  const privateChat = chosen ? null : choice;
   const beside = useBeside();
   useLayoutEffect(() => {
     // A shared row changes the tab's room in place. Close the old Private detail, keeping a link's own thread.
-    if (!selected || !chosen) return;
-    all?.forgetPrivateChat(selected);
+    if (!choice || !chosen) return;
+    all?.forgetPrivateChat(choice);
     if (!beside || chosen === PRIVATE_ROOM) return;
     if ((beside.params as { channel?: string } | undefined)?.channel !== chosen)
       navigation.dispatch(StackActions.popToTop());
-  }, [all, selected, chosen, beside, navigation]);
+  }, [all, choice, chosen, beside, navigation]);
   const place = chatPlace(entries, chosen);
   // A stale or inaccessible channel must never fall through to Private in All Whombats.
   const open = place.kind === 'room' && (!allList || place.room.kind === 'channel') ? place.room : null;
@@ -241,7 +243,11 @@ export function ChatRoomScreen({ allList }: { allList?: ReactNode }) {
   const firstRead = owner && channels === null && channelsRead.isLoading;
   // The room open here, for the Whombat's pushes: a channel, or Private (the owner's Chat); the list is none.
   useShowsConversation(
-    firstRead || (open === null && !privateChat) ? null : channel ? channel.id : (rooms.chat?.id ?? null),
+    firstRead || (open === null && (!privateChat || !verified))
+      ? null
+      : channel
+        ? channel.id
+        : (rooms.chat?.id ?? null),
     channel ? 'channel' : 'room',
   );
   const reach = useScreenReach();
@@ -652,12 +658,17 @@ function newChatTitle(room: ChatRoom, locale?: string | null): string {
 
 /** The new chat as a page of its own: what a list's New chat button opens (`whombat` route `NewChat`). */
 export function NewChatScreen({ route }: { route: { params?: RootStackParamList['NewChat'] } }) {
+  // Capture the choice once on Back from an alert. A later selection cannot take over a restored draft.
+  const all = useAllWhombats();
+  const [restored] = useState(all?.privateChat ?? undefined);
+  const choice = route.params?.privateChat;
+  if (choice === 'restore' && !restored) return <UnavailableRoom />;
   const channel = route.params?.channel;
   if (channel) return <ChannelNewThreadPage conversationId={channel} />;
   return (
     <NewChatPage
       room={route.params?.room === 'feedback' ? 'feedback' : 'chat'}
-      privateChat={route.params?.privateChat}
+      privateChat={choice === 'restore' ? restored : choice}
       pushed
     />
   );
@@ -750,12 +761,12 @@ export function NewChatPage(props: NewChatProps) {
 
 function OwnerNewChatPage({ room = 'chat', pushed = false, privateChat }: NewChatProps) {
   const { rawLocale } = useI18n();
+  const { t } = useMobileT();
   const chatWordsHere = chatWords(rawLocale);
   const chatCopyHere = chatCopy(rawLocale);
 
   const navigation = useAppNavigation();
   const { slug } = useBurrowBase();
-  const rooms = useChatRooms(slug);
   const words = useAgentWords();
   const agent = useTheAgentHere();
   const qc = useQueryClient();
@@ -763,11 +774,15 @@ function OwnerNewChatPage({ room = 'chat', pushed = false, privateChat }: NewCha
   const all = useAllWhombats();
   const managed = useManaged();
   const box = useChatBox();
-  const selected = usePrivateChatSelection();
+  const { selected, pending, verified } = usePrivateChatSelection();
+  const waiting = all?.on && room === 'chat' && !verified;
+  const rooms = useChatRooms(waiting ? null : slug);
   const allChat = all?.on === true && room === 'chat' && !all.privateChat && !privateChat;
   const [carried] = useState(() =>
     allChat && pushed && managed ? (all?.takeDraft(managed.applianceId, managed.cacheScope) ?? null) : null,
   );
+  // The composer remounts after a reconnect. Never overwrite later edits with the originally carried words.
+  const toFill = useRef(carried);
   const resting = useContext(RestingPageContext);
   // The button that hides Chat's list starts the header (it is there whenever this page is beside Chat).
   const toggles = useContext(ListToggleContext) !== null;
@@ -799,7 +814,8 @@ function OwnerNewChatPage({ room = 'chat', pushed = false, privateChat }: NewCha
         : navigation.navigate('Feedback');
   const conversationId = (room === 'chat' ? rooms.chat : rooms.feedback)?.id ?? null;
   // A scoped page may still be on the stack when access changes. Never turn it into a picker for another box.
-  if ((privateChat && privateChat !== selected) || (room === 'chat' && all?.privateChat && !selected))
+  const choice = selected ?? pending;
+  if ((privateChat && privateChat !== choice) || (room === 'chat' && all?.privateChat && !choice))
     return pushed ? <UnavailableRoom /> : null;
   return (
     <Screen>
@@ -824,7 +840,9 @@ function OwnerNewChatPage({ room = 'chat', pushed = false, privateChat }: NewCha
           </Text>
         </LinedHeader>
       )}
-      {!conversationId && rooms.error && !rooms.known ? (
+      {waiting ? (
+        <SkeletonRows count={6} avatarSize={24} lines={1} label={t('screens.loading-messages')} />
+      ) : !conversationId && rooms.error && !rooms.known ? (
         <ErrorState
           text={room === 'chat' ? chatCopyHere.failed : chatCopyHere.feedbackFailed}
           onRetry={() => void qc.invalidateQueries({ queryKey: queryKeys.scope('chats.list') })}
@@ -855,7 +873,7 @@ function OwnerNewChatPage({ room = 'chat', pushed = false, privateChat }: NewCha
           }
           renderEmpty={(fill) => (
             <>
-              {allChat && carried ? <FillOnce text={carried} fill={fill} /> : null}
+              {allChat && carried ? <FillOnce text={toFill} fill={fill} /> : null}
               {agent ? (
                 <DustyGreeting
                   text={allChat ? unifiedWords(rawLocale).switcher.newChatHint : words.chatEmpty}
@@ -872,12 +890,11 @@ function OwnerNewChatPage({ room = 'chat', pushed = false, privateChat }: NewCha
 }
 
 /** Puts words carried from another Whombat's new chat into the box, once. */
-function FillOnce({ text, fill }: { text: string; fill: (text: string) => void }) {
-  const done = useRef(false);
+function FillOnce({ text, fill }: { text: RefObject<string | null>; fill: (text: string) => void }) {
   useEffect(() => {
-    if (done.current) return;
-    done.current = true;
-    fill(text);
+    if (!text.current) return;
+    fill(text.current);
+    text.current = null;
   }, [text, fill]);
   return null;
 }

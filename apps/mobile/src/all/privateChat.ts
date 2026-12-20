@@ -1,6 +1,6 @@
-import { scopeFromInfo, scopeKey } from '@whombat/client/session';
+import { scopeFromInfo, scopeKey, TERMINAL_REASONS } from '@whombat/client/session';
 import { useContext, useLayoutEffect } from 'react';
-import { useBurrowBase } from '../data/BurrowProvider';
+import { type BurrowBase, useBurrowBase } from '../data/BurrowProvider';
 import { useIsOwner } from '../data/role';
 import { type ManagedContextValue, useManaged } from '../managed/context';
 import { useAppNavigation } from '../navigation/hooks';
@@ -10,39 +10,73 @@ import { useAllWhombats } from './host';
 import { newChatHop, type PrivateChat } from './model';
 import { sessionStillOpen, useForeignHop } from './scope';
 
-/** Recheck the session that drew the row. A saved name, favourite or pool summary is never enough. */
-function liveChat(managed: ManagedContextValue | null, device: string, slug: string): PrivateChat | null {
-  if (managed?.connection.status !== 'open' || !sessionStillOpen(managed, device)) return null;
-  const { info } = managed.connection;
+/** A suspended session keeps its place, never permission to read or send. Check both the screen and the live socket. */
+function chatAccess(
+  managed: ManagedContextValue | null,
+  device: string,
+  { slug, me }: BurrowBase,
+  choice: PrivateChat | null = null,
+): PrivateChat | 'waiting' | null {
+  if (managed?.applianceId !== device) return null;
+  const { cacheScope, connection } = managed;
+  if (choice && (choice.device !== device || choice.cacheScope !== cacheScope || choice.slug !== slug))
+    return null;
   const known = managed.whombats.known(device);
-  if (!known?.enrolled || known.peerId !== info.appliance.id) return null;
-  const scope = scopeFromInfo(known.orgId, info);
-  if (!scope || scopeKey(scope) !== managed.cacheScope) return null;
-  return { device, slug, cacheScope: managed.cacheScope, endpointId: info.endpointId };
+  if (!known?.enrolled || known.peerId !== managed.appliancePeerId) return null;
+  const now = managed.session.state();
+  for (const state of [connection, now]) {
+    if (state.status === 'idle' || state.status === 'connecting') continue;
+    if (state.status === 'reconnecting' && !TERMINAL_REASONS.has(state.reason)) continue;
+    if (state.status !== 'open') return null;
+    const { info } = state;
+    const scope = scopeFromInfo(known.orgId, info);
+    if (
+      !scope ||
+      scope.applianceId !== known.peerId ||
+      scopeKey(scope) !== cacheScope ||
+      (me?.accountId && me.accountId !== scope.accountId) ||
+      !info.endpointId ||
+      (choice && choice.endpointId !== info.endpointId)
+    )
+      return null;
+  }
+  if (connection.status !== 'open' || now.status !== 'open') return 'waiting';
+  if (!sessionStillOpen(managed, device)) return null;
+  return choice ?? { device, slug, cacheScope, endpointId: connection.info.endpointId };
 }
 
-function stillHere(choice: PrivateChat, managed: ManagedContextValue | null, slug: string) {
-  const here = liveChat(managed, choice.device, slug);
-  return (
-    here?.cacheScope === choice.cacheScope &&
-    here.endpointId === choice.endpointId &&
-    here.slug === choice.slug
-  );
+/** For an owner's rows and actions. A choice held during a reconnect is not enough. */
+export function liveChat(managed: ManagedContextValue | null, device: string, base: BurrowBase) {
+  const access = chatAccess(managed, device, base);
+  return access === 'waiting' ? null : access;
 }
 
-/** The current owner's Private, or null for All private chats. A notification visits its own destination. */
-export function usePrivateChatSelection(): PrivateChat | null {
+/** Only a verified owner sees Private. A notification temporarily visits its own destination. */
+export function usePrivateChatSelection() {
   const all = useAllWhombats();
   const managed = useManaged();
   const owner = useIsOwner();
-  const { slug } = useBurrowBase();
+  const base = useBurrowBase();
   const foreign = useForeignHop();
   const choice = all?.on && !foreign ? all.privateChat : null;
-  const selected = choice && owner && stillHere(choice, managed, slug) ? choice : null;
+  const access =
+    all?.on && !foreign && owner && managed ? chatAccess(managed, managed.applianceId, base, choice) : null;
+  const session = managed?.session;
+  const lost = access === null;
   useLayoutEffect(() => {
-    if (choice && !selected) all?.forgetPrivateChat(choice);
-  }, [all, choice, selected]);
-  return managed?.visit ? null : selected;
+    if (!choice) return;
+    if (lost) return all?.forgetPrivateChat(choice);
+    // On a terminal close the appliance gate replaces the navigator before it can render the closed state.
+    return () => {
+      if (session?.state().status === 'closed') all?.forgetPrivateChat(choice);
+    };
+  }, [all, choice, lost, session]);
+  const verified = !!access && access !== 'waiting' && !managed?.visit;
+  return {
+    verified,
+    selected: verified ? choice : null,
+    pending: access === 'waiting' && !managed?.visit ? choice : null,
+  };
 }
 
 /**
@@ -54,11 +88,11 @@ export function usePrivateChat() {
   const data = useAllData();
   const managed = useManaged();
   const owner = useIsOwner();
-  const { slug } = useBurrowBase();
+  const base = useBurrowBase();
   const navigation = useAppNavigation();
   const resting = useContext(RestingPageContext);
   const beside = usePaneRole() === 'list' ? resting : null;
-  const choice = usePrivateChatSelection();
+  const { selected: choice, pending, verified } = usePrivateChatSelection();
   const active = all?.on && managed && !managed.visit && data?.mounted === managed.applianceId;
 
   const select = (device: string | null) => {
@@ -67,21 +101,35 @@ export function usePrivateChat() {
     const scope = data.chats.get(device)?.scope;
     const target =
       device === data.mounted
-        ? owner && liveChat(managed, device, slug)
-        : scope?.role.role === 'owner' && liveChat(scope.managed, device, scope.burrow.base.slug);
+        ? owner && liveChat(managed, device, base)
+        : scope?.role.role === 'owner' && liveChat(scope.managed, device, scope.burrow.base);
     if (target) all.selectPrivateChat(target);
   };
 
   // In the combined list a member starts on the first Whombat they own. A specific choice never falls back.
   const firstOwned = data?.devices
     .map((d) => data.chats.get(d))
-    .find((list) => list?.scope?.role.role === 'owner' && !list.loading && !list.failed);
-  const canStart = !!active && (all.privateChat ? !!choice : owner || !!firstOwned);
+    .find((list) => list?.scope?.role.role === 'owner' && !list.loading && !list.failed)?.scope;
+  const canStart =
+    !!active &&
+    (owner ? verified : !all.privateChat && !!firstOwned && sessionStillOpen(managed, managed.applianceId));
   const newChat = () => {
-    if (!canStart || (choice && !stillHere(choice, managed, slug))) return;
-    if (!owner) return firstOwned?.scope?.hop(newChatHop());
+    if (!canStart) return;
+    if (!owner) {
+      if (
+        firstOwned &&
+        sessionStillOpen(managed, managed.applianceId) &&
+        liveChat(firstOwned.managed, firstOwned.device, firstOwned.burrow.base)
+      )
+        firstOwned.hop(newChatHop());
+      return;
+    }
+    const live = chatAccess(managed, managed.applianceId, base, choice);
+    if (!live || live === 'waiting') return;
     if (beside) return beside.show();
     navigation.navigate('NewChat', { room: 'chat', ...(choice && { privateChat: choice }) });
   };
-  return { device: choice?.device ?? null, select, canStart, newChat };
+  // Remount the list at its saved offset when its sources return. Other verified owners can still fill All.
+  const waiting = !!pending || (owner && !verified && data?.chats.size === 0);
+  return { device: choice?.device ?? null, waiting, select, canStart, newChat };
 }
