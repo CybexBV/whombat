@@ -57,6 +57,7 @@ import { HOME_HANDOFF_WORDS } from './homeHandoff';
 import { HOME_HANDOVER_WORDS } from './homeHandover';
 import { HOME_HEALTH_WORDS } from './homeHealth';
 import { HOME_HOUSEHOLD_WORDS } from './homeHousehold';
+import { HOME_KNX_SETUP_WORDS } from './homeKnxSetup';
 import { HOME_LEDGER_WORDS } from './homeLedger';
 import { HOME_LIGHTING_REPAIR_WORDS } from './homeLightingRepair';
 import { HOME_MAINTENANCE_REVIEW_WORDS } from './homeMaintenanceReview';
@@ -152,6 +153,7 @@ const AREAS = [
   HOME_DASHBOARDS_WORDS,
   HOME_ROOM_WORDS,
   HOME_HOUSEHOLD_WORDS,
+  HOME_KNX_SETUP_WORDS,
   HOME_HANDOVER_WORDS,
   HOME_ASSISTANCE_WORDS,
   HOME_NOTIFY_WORDS,

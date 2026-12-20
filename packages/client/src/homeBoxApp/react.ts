@@ -35,6 +35,7 @@ export * from './homeMoveReact';
 export * from './homeQuestionReact';
 export * from './householdReact';
 export * from './incidentAlertsReact';
+export * from './knxSetupReact';
 export * from './lightingRepairReact';
 export * from './lightOptionsReact';
 export * from './maintenanceReviewReact';

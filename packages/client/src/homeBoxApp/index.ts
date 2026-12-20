@@ -138,6 +138,7 @@ export * from './household';
 export * from './householdSetup';
 export * from './incidentAlerts';
 export * from './join';
+export * from './knxSetup';
 export * from './lightingRepair';
 export * from './live';
 export * from './maintenanceReview';
