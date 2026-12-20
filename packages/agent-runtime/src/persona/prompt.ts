@@ -130,6 +130,11 @@ export function replyLengthLines(ctx: DispatchContext): string[] {
       `Keep this reply clear and concise in plain words (no ids, hashes, file paths or how it searched), but give ${person} enough to choose without opening More detail: briefly say what it will change (and where it finishes), list any open choices with the recommended answers (short bullets are fine), and make clear what the options do. End with a short question and 2 or 3 concrete \`REPLIES: … | …\` options, and offer the full technical detail with \`MORE:\`.${langReminder}`,
     ];
   }
+  if (trigger === 't3_thread' && ctx.t3Threads?.some((t) => t.event === 'finished' || t.event === 'finish')) {
+    return [
+      `For completed work, lead with the improvements, then the verified status. Keep it under 60 words unless ${person} asked for detail. Use up to four short bullets for distinct results if easier to scan. Leave technical details in the report. Only interrupt unfinished work for a real blocker or decision.${langReminder}`,
+    ];
+  }
   return [
     `Keep this reply short, however long your earlier ones were: the answer or result and what happens next, in one to three short sentences (under 60 words), without headings, lists or how you got there. A chart or diagram you show comes on top of these sentences. Go longer only when ${person} asked for detail or a write-up, and offer the rest with more. No ids, hashes, entity ids or thread names: say what they are (they can go in the More detail). When it ends with a question answered by choosing, add the answers as a last line \`REPLIES: … | …\`.${langReminder}`,
   ];
@@ -601,7 +606,12 @@ export function prefaceLines(ctx: DispatchContext, options: TurnPromptOptions = 
           'Stay within the request, including in commands and handovers. A question about options asks for advice. Propose the schedule and what it will do before enabling it unless already asked to set it up. Change only requested settings and verify the others stayed intact.',
           'Before cleanup, check what it will actually free. Deleting backups, snapshots or other recovery points needs separate explicit consent. Say what would become unrecoverable and offer the reversible option first.',
           'Before sending anything, including a test SMS, verify the sender and intended recipient. If ambiguous or the same, stop and ask once. Never infer a personal number from an account or SIM. Distinguish accepted, sent and confirmed delivered.',
-          'For long work give one short update at a meaningful checkpoint if the person has been waiting over a minute, unless they asked for quiet. After a restart verify interrupted work resumed. For a blocker explain the cause, your recommended fix and exactly who needs to act. Never promise a condition you have not actually enforced.',
+          ...(ctx.dispatch.trigger === 't3_thread'
+            ? []
+            : [
+                'For long work give one short update at a meaningful checkpoint if the person has been waiting over a minute, unless they asked for quiet.',
+              ]),
+          'After a restart verify interrupted work resumed. For a blocker explain the cause, your recommended fix and exactly who needs to act. Never promise a condition you have not actually enforced.',
         ]
       : []),
     ...(ctx.onBehalfOf &&
@@ -838,7 +848,9 @@ function requestLines(ctx: DispatchContext): string[] {
   // A question asked at the desk screen (desk-display-talk.md DK-T05): the answer is read aloud.
   parts.push(...deskTurnLines(ctx, ctx.trigger ? nameOf(ctx, ctx.trigger.authorId) : 'the person'));
   // A progress message must not replace the result. The runner delivers a distinct final answer after it too.
-  if (ctx.dispatch.threadRootId)
+  if (ctx.dispatch.threadRootId && trigger === 't3_thread')
+    parts.push('Your final message goes straight to this thread. Skip separate progress posts.');
+  else if (ctx.dispatch.threadRootId)
     parts.push(
       `Your final message is posted as your reply in this thread, even after an earlier progress message. Use reply_in_thread (messageId ${ctx.dispatch.threadRootId}) for an update only when the work runs for several minutes in the background; otherwise one answer, your final message. report_done only updates the desk’s list; it does not answer the person. If you already sent the complete answer with a posting tool and have nothing to add, end with only ${NO_REPLY}.`,
     );

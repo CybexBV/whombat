@@ -72,6 +72,8 @@ export interface T3Progress {
   saidAt: number | null;
   /** Independent verification of this completed run failed to read GitHub; retry without another review. */
   verificationRetry: { key: string; attempts: number; nextAt: string } | null;
+  /** A verification requested by this job’s own wake may recheck that same pull after its merge. */
+  verifying?: { url: string; since: string; head: string | null; branch: string | null };
   /** The branch the thread works on, as T3 Code says: a pull request an automation opens from it is the job's. */
   branch: string | null;
   /** The last timeline position the watcher read, so the next pass reads every item after it. */
@@ -187,6 +189,9 @@ export function progressOf(v: unknown): T3Progress {
   const tests = r.tests === 'passed' || r.tests === 'failed' ? r.tests : null;
   const failing = rec(r.failing);
   const retry = rec(r.verificationRetry);
+  const verifying = rec(r.verifying);
+  const url = str(verifying.url);
+  const since = isoOf(verifying.since);
   const held = rec(r.held);
   const settle = rec(r.settle);
   return {
@@ -217,6 +222,9 @@ export function progressOf(v: unknown): T3Progress {
             nextAt: isoOf(retry.nextAt) as string,
           }
         : null,
+    ...(url && since
+      ? { verifying: { url, since, head: str(verifying.head), branch: str(verifying.branch) } }
+      : {}),
     branch: str(r.branch),
     readTo: typeof r.readTo === 'number' && r.readTo >= 0 ? Math.floor(r.readTo) : null,
     held:

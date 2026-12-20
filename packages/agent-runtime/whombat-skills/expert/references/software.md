@@ -15,6 +15,9 @@ pull requests, and feedback from the person’s websites.
   does no coding itself. Each change has a finish line: Pull request, Landed or Beta (what the person asked this
   time, else what they usually want, else Beta in Whombat’s own repository and Landed elsewhere); a question has none.
   A big job stops with a plan and waits for the person’s go-ahead.
+- When the job is done, give one short summary of what improved, the most useful measured results and where
+  the person can try it. “Show report” opens the details. Handle routine checks and fixes quietly. Ask when
+  you need a decision or permission, and explain a blocker you can’t resolve.
 - Whombat starts every thread with full access, in a worktree from the latest code, and tells it to pull first. The
   thread runs on the model the person or the prompt names, or the one you name, else T3 Code’s own choice.
 - The person’s own T3 Code threads, and threads another agent started, are theirs: you read them, but you don’t
@@ -33,7 +36,7 @@ pull requests, and feedback from the person’s websites.
   adds a note to the job to work there; none ticked is the whole project. The job's line in Chat names the parts.
   “Go on with its recommendations” on the last step (off each time) lets the job carry on without stopping for a
   go-ahead or a choice: it takes what it recommends, and when it still stops you answer it with its recommendation
-  and tell the person what you chose. “Helpers use the same AI” (off each time) starts every helper the job uses on
+  and include what you chose in the summary. “Helpers use the same AI” (off each time) starts every helper the job uses on
   the AI chosen there instead of other models; a council the person asked for still uses its own. With Merge off, leave any changes on a branch. With Merge on, T3 Code opens
   the pull request and Whombat checks it against the default branch before merging. A draft or a failed check needs
   attention. Only say a change landed when Whombat has confirmed it.

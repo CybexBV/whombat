@@ -5,6 +5,7 @@
 import { DispatchContext } from '@whombat/core/contracts';
 import { describe, expect, it } from 'vitest';
 import { mention } from '../testing/contexts';
+import { turnPrompt } from './prompt';
 import {
   lookTurnLines,
   notifyTurnLines,
@@ -343,6 +344,43 @@ describe('t3ThreadTurnLines (Whombat t3code.md)', () => {
     const told = t3ThreadTurnLines(woken([moved({ reported: false })]), 'NO_REPLY').join('\n');
     expect(told).toContain('plain sentences, in your own words');
     expect(told).not.toContain('folded');
+  });
+
+  it('leads with the original gains even when the last event only confirms Beta', () => {
+    const prompt = turnPrompt(
+      woken([
+        moved({
+          event: 'finish',
+          answer: 'Idle memory dropped 64%. [[/t3 code]]',
+          finish: { line: 'beta', state: 'in_beta', commit: 'abcdef123456', until: null },
+        }),
+      ]),
+    );
+    for (const fact of ['64%', 'in Beta', 'original task', 'measured gains', 'technical details', 'NO_REPLY'])
+      expect(prompt).toContain(fact);
+    expect(prompt.match(/\[\[\/t3 code\]\]/g)).toHaveLength(1);
+    expect(prompt.split('\n').at(-1)).toContain('under 60 words');
+    expect(prompt).not.toContain('meaningful checkpoint');
+    expect(prompt).not.toContain('several minutes in the background');
+  });
+
+  it('uses the later merge decision and handles fixable checks quietly', () => {
+    const text = t3ThreadTurnLines(
+      woken([moved({ reported: true, promptMerge: { outcome: 'checks_failed', reason: null } })]),
+      'NO_REPLY',
+    ).join('\n');
+    for (const fact of ['checks_failed', 'same thread', 'NO_REPLY', 'finishLine "pr"', 'review'])
+      expect(text).toContain(fact);
+    const refused = t3ThreadTurnLines(
+      woken([
+        moved({
+          promptMerge: { outcome: 'left', reason: 'Review needed [[/t3 code]]' },
+        }),
+      ]),
+      'NO_REPLY',
+    ).join('\n');
+    expect(refused).toContain('Review needed');
+    expect(refused.match(/\[\[\/t3 code\]\]/g)).toHaveLength(1);
   });
 
   it('tells the assistant to continue an unlanded report run instead of replying NO_REPLY on a T3 Code wake', () => {

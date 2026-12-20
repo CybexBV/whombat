@@ -640,6 +640,7 @@ decision gets a row in the section it belongs to.
 | CODE-01…CODE-45 | One Chat: software work stays in Chat, and there is no separate Code place. (`one-chat.md`) |
 | FT-01…FT-24 | Work is tested with `fast-test`; Repositories and the build servers are gone. (`fast-testing.md`) |
 | FAC-01…FAC-13 | Whombat is the foreman of software work in T3 Code: a finish line per job it checks itself, and a big plan waits for the person with concrete one-tap choices. (`factory.md`) |
+| CFT-05…CFT-07 | Coding jobs get one short summary of the improvements and verified outcome, with routine checks and repairs kept quiet. (`chat-follow-through.md`) |
 | CFT-01…CFT-04 | Background jobs wake the assistant privately, promised checks survive settlement and the apps group reports with the assistant’s reply. (`chat-follow-through.md`) |
 | ASCP-02, ASCP-03 | Outgoing mail checks its recipients, and the thread tells an approval apart from its result. (`action-scope.md`) |
 | FTH-02, FTH-03 | Identical launch retries reuse the request, and the runner reads older profiles in place. (`follow-through.md`) |

@@ -633,7 +633,7 @@ export class T3Watcher {
           .set({ progress: { ...progress, held: null, asked: false, personSaid: [] } })
           .where(and(pk, sameProgress(progress))),
       );
-    if (!moved?.dispatchId || watching.length || plan) return;
+    if ((!moved?.dispatchId && !moved?.summaryPending) || watching.length || plan) return;
     await this.#settleLater(watch, state.status);
   }
 

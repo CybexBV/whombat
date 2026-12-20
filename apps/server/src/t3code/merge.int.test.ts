@@ -11,6 +11,8 @@ import { MERGE_WORDS } from '../automations/merge';
 import { catalogConnections, messages, pullRequests, t3Watches } from '../db/schema/index';
 import { tServer } from '../i18n/catalog';
 import { IDS, useAutomationWorld } from '../test/automations';
+import { followFinishLines } from './finish';
+import { t3ThreadMoved, t3ThreadsOf } from './follow';
 import { mergePromptJobs, PROMPT_MERGE_GRACE_MS } from './merge';
 
 const w = useAutomationWorld();
@@ -122,6 +124,73 @@ const said = async (text: string) =>
     );
 
 describe('a prompt’s work merged when it’s done', () => {
+  it.each(['success', 'failure'] as const)(
+    'combines the report and %s check into one private wake',
+    async (check) => {
+      const threadId = 'mcp:summary-' + check;
+      const number = await openPr('prompt/summary-' + check, check);
+      await endedJob(threadId, number, { finishLine: 'pr' });
+      const [watch] = await w.services.db
+        .update(t3Watches)
+        .set({ state: 'watching' })
+        .where(eq(t3Watches.threadId, threadId))
+        .returning();
+      if (!watch?.told) throw new Error('expected watch');
+      const answer = 'Opening the app downloads 40% less data.';
+      await w.services.pipeline.commit(
+        t3ThreadMoved,
+        {
+          connectionId: CONNECTION,
+          threadId,
+          key: 'done:summary',
+          ends: true,
+          update: { ...watch.told, answer },
+          result: {
+            text: answer,
+            jobResult: {
+              handoffId: threadId,
+              outcome: 'completed',
+              endedAt: w.now().toISOString(),
+              tests: null,
+              changes: null,
+              pullRequest: null,
+              durationMs: null,
+              program: null,
+              url: null,
+              cut: false,
+            },
+          },
+        },
+        { burrowId: w.burrowId, actorId: IDS.dusty },
+      );
+      const read = async () =>
+        (await w.services.db.select().from(t3Watches).where(eq(t3Watches.threadId, threadId)))[0];
+      await followFinishLines(w.services);
+      expect(await read()).toMatchObject({ dispatchId: null, merge: { summaryPending: true } });
+      await mergePromptJobs(w.services);
+      const settled = await read();
+      if (!settled?.dispatchId) throw new Error('expected a summary wake');
+      const outcome = check === 'success' ? 'merged' : 'checks_failed';
+      expect(
+        await t3ThreadsOf(w.services.db, { id: settled.dispatchId, trigger: 't3_thread' }),
+      ).toContainEqual(
+        expect.objectContaining({
+          threadId,
+          answer,
+          reported: true,
+          finish: null,
+          promptMerge: { outcome, reason: null },
+        }),
+      );
+      expect(fake().merges.some((m) => m.number === number)).toBe(check === 'success');
+      expect(await said(MERGE_WORDS.merged(number, 'main'))).toHaveLength(0);
+      expect(await said(MERGE_WORDS.checksFailed(number))).toHaveLength(0);
+      await mergePromptJobs(w.services);
+      await followFinishLines(w.services);
+      expect((await read())?.dispatchId).toBe(settled.dispatchId);
+    },
+  );
+
   it('merges the pull request once its checks pass, and says so in the thread', async () => {
     const number = await openPr('prompt/green', 'success');
     await endedJob('mcp:thread-green', number);
