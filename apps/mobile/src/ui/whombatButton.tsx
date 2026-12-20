@@ -12,14 +12,14 @@
 import type { SyncStorage } from '@whombat/client/managed';
 import { nameButtonLabel, showsSwitchHint, unifiedWords } from '@whombat/client/unified';
 import { burrowAccentOf } from '@whombat/core';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { useAllOn, useAllSnapshots } from '../all/host';
 import { useBurrowAgent, useBurrowBase, useBurrowName } from '../data/BurrowProvider';
 import { useI18n, useMobileT } from '../i18n';
 import { useManaged } from '../managed/context';
 import { useElsewhere } from '../push/elsewhereStore';
-import { syncPreviewMarks } from '../push/previewMarks';
+import { PreviewSendersContext } from '../push/previewSenders';
 import { WhombatsSheet } from '../settings/WhombatsSheet';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -100,16 +100,13 @@ function Button() {
   const hint = useSwitchHint(
     all && showsSwitchHint({ whombats: pool.length, place: { kind: 'all' }, seen: false }),
   );
-  const theme = useTheme();
-  const records = managed?.knownWhombats;
-  const endpoint = managed?.devicePeerId;
-  const registration = managed?.push?.state;
+  const previews = useContext(PreviewSendersContext);
+  const registration = managed?.community ? managed.push?.state : null;
   const accent = burrowAccentOf(managed?.whombats.known(managed.applianceId));
-  // biome-ignore lint/correctness/useExhaustiveDependencies: registration, name and accent changes refresh the saved records.
+  // A joined box may just have saved the id Link uses for its notifications.
   useEffect(() => {
-    if (!endpoint || !records) return;
-    syncPreviewMarks({ endpoint, records, theme });
-  }, [records, endpoint, registration, theme, own, accent]);
+    if (registration?.status === 'registered' || registration?.status === 'unavailable') previews?.refresh();
+  }, [previews, registration]);
   if (!managed) return null;
   const name = all ? w.allWhombats : (own ?? managed.applianceId);
   // The sheet's rows added up, the other Whombats only: All Whombats lists every Whombat's own, so none count there.

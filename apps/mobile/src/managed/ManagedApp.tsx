@@ -63,6 +63,7 @@ import { prefetchNavigation } from '../navigation/useNavigationPersistence';
 import { loadLegacyHomeSenders } from '../push/elsewhereStore';
 import { secretHomePhonePushStore } from '../push/homePushStore';
 import { phoneNotifications } from '../push/phoneNotifications';
+import { PreviewSendersContext } from '../push/previewSenders';
 import { onNotificationTap } from '../push/taps';
 import type { PushVisit } from '../push/visit';
 import { Screen } from '../ui/headers';
@@ -351,7 +352,7 @@ export function ManagedApp() {
   const [lookAround, setLookAround] = useState(false);
   const [verifying, setVerifying] = useState<string | null>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
-  const { visit, cancel, routeTap } = usePhoneNotifications({
+  const { visit, cancel, routeTap, previews } = usePhoneNotifications({
     cloud,
     store: storage(),
     endpoint: key && key !== 'error' ? key.peerId : null,
@@ -541,6 +542,7 @@ export function ManagedApp() {
 
   const signOut = useCallback(async () => {
     cancel();
+    previews.close();
     const capped = (work: Promise<void>) =>
       Promise.race([work.catch(() => {}), new Promise<void>((ok) => setTimeout(ok, 3000))]);
     // Persist local sign-out (your passkey's list, kept session and bearer token) before remote cleanup so a process
@@ -565,7 +567,7 @@ export function ManagedApp() {
     await capped(clearCloudStatusWidget(WhombatLive));
     if (detached) await capped(detached.signOut());
     setCloud(null);
-  }, [env, start, accountHere, cancel]);
+  }, [env, start, accountHere, cancel, previews]);
 
   // What is the person's, for the Account screen and Settings, wherever they open.
   const account = cloud && typeof cloud === 'object' ? cloud.account : null;
@@ -698,13 +700,16 @@ export function ManagedApp() {
       />
     );
   }
+  const withPreviews = (root: ReactNode) => (
+    <PreviewSendersContext.Provider value={previews}>{root}</PreviewSendersContext.Provider>
+  );
   const communityStart = visit
     ? visit.target.orgId === COMMUNITY_ORG
       ? ({ name: 'open' } as const)
       : null
     : community;
   if (communityStart && key && key !== 'error')
-    return (
+    return withPreviews(
       <CommunityApp
         key={key.peerId}
         env={env}
@@ -725,7 +730,7 @@ export function ManagedApp() {
         visit={visit}
         links={links}
         addSignOutTask={addSignOutTask}
-      />
+      />,
     );
   if (cloud === 'loading' || key === null)
     return (
@@ -818,7 +823,7 @@ export function ManagedApp() {
         onSignOut={() => void signOut()}
       />
     );
-  return (
+  return withPreviews(
     <PhoneFrameContext.Provider value={frame}>
       <SignedIn
         // Another account or a new key (set up again) starts afresh (its first route comes from the registry).
@@ -843,7 +848,7 @@ export function ManagedApp() {
         onNoteSeen={() => setPasskeyNote(null)}
         {...(PASSKEYS && { onPasskey: yourPasskey.run })}
       />
-    </PhoneFrameContext.Provider>
+    </PhoneFrameContext.Provider>,
   );
 }
 

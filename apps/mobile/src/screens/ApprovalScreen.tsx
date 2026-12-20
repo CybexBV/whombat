@@ -41,6 +41,7 @@ import { useManaged } from '../managed/context';
 import { backWordUnder } from '../navigation/backWord';
 import { navigateTo } from '../navigation/hooks';
 import type { RootStackParamList } from '../navigation/routes';
+import { usePreviewRecords } from '../push/previewSenders';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { ApprovalFact, TonightBox } from '../ui/approvalFacts';
@@ -59,14 +60,19 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Approval'>;
 // A notification visits its sender without changing the saved selection. Keep the sender above the scroller.
 function ApprovalWhombat() {
   const managed = useManaged();
+  const senders = usePreviewRecords();
   const { bootstrap } = useBurrow();
   const { colors } = useTheme();
   if (!managed) return null;
   const { applianceId: device, appliancePeerId: peerId } = managed;
-  const others = managed.knownWhombats?.().filter((b) => b.enrolled && b.device !== device);
+  const current = senders?.find(
+    (b) => b.device === device && b.peerId === peerId && b.orgId === managed.orgId,
+  );
+  if (senders && !current) return null;
+  const others = (senders ?? managed.knownWhombats?.())?.filter((b) => b.enrolled && b.peerId !== peerId);
   if (!others?.length) return null;
   const own = bootstrap.burrow.name.trim();
-  const listed = managed.applianceName?.trim();
+  const listed = current?.name?.trim() || managed.applianceName?.trim();
   const name = (managed.community ? own || listed : listed || own) || device;
   const duplicate = others.some((b) => b.name?.trim().toLowerCase() === name.toLowerCase());
   const label = duplicate ? `${name} (${managed.applianceFingerprint})` : name;

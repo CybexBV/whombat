@@ -18,6 +18,7 @@ type Source = {
   endpoint: string;
   records: () => readonly KnownAppliance[];
   theme: NativeTheme;
+  subscribe?: (changed: () => void) => () => void;
 };
 
 /** A joined Whombat registers through Link. Use the same per-person, per-phone sender as a tap. */
@@ -28,7 +29,7 @@ export async function previewMarks(
 ) {
   const marks: Record<string, PushMark> = {};
   const enrolled = records().filter((r) => r.enrolled);
-  if (!address || enrolled.length < 2) return { names: {}, marks };
+  if (!address || new Set(enrolled.map((record) => record.peerId)).size < 2) return { names: {}, marks };
   const senders = await Promise.all(
     enrolled.map(async (record) => {
       let device = record.device;
@@ -60,16 +61,9 @@ export async function previewMarks(
   return { names, marks };
 }
 
-let stop: (() => void) | undefined;
-
-/** The top row unmounts on Manage, where people change a mark or forget a box. Keep listening
- * to those local choices until the next list or a wipe. Never issue a directory read for one. */
-export function syncPreviewMarks(source: Source, storage?: Pick<SecureBox, 'load' | 'onWipe'>) {
+/** One writer above both app roots. A switch, a tap and Manage all keep the same subscriptions. */
+export function syncPreviewMarks(source: Source, box: Pick<SecureBox, 'load' | 'onWipe'>) {
   if (Platform.OS !== 'android' || IS_HOME) return;
-  stop?.();
-  // Subscribe before the first asynchronous read. A sign-out must also cancel that first read.
-  const box =
-    storage ?? (require('../data/secureBoxNative') as typeof import('../data/secureBoxNative')).deviceBox();
   let generation = 0;
   const refresh = async () => {
     const current = ++generation;
@@ -77,6 +71,7 @@ export function syncPreviewMarks(source: Source, storage?: Pick<SecureBox, 'load
     if (current === generation) WhombatLive.setPushNames(names, marks);
   };
   const changed = () => void refresh().catch(() => {});
+  const offRecords = source.subscribe?.(changed);
   const offChoice = whombatIdentities.subscribe(changed);
   const offAddress = pushAddress.subscribe(changed);
   const offWipe = box.onWipe(dispose);
@@ -85,8 +80,8 @@ export function syncPreviewMarks(source: Source, storage?: Pick<SecureBox, 'load
     offWipe();
     offAddress();
     offChoice();
-    if (stop === dispose) stop = undefined;
+    offRecords?.();
   }
-  stop = dispose;
   changed();
+  return dispose;
 }
