@@ -12,6 +12,7 @@
  */
 import { type ApplianceRegistry, type KnownAppliance, pushFromCode } from '@whombat/client/managed';
 import type { ShadeNotification } from '../../modules/whombat-live';
+import { type NamedWhombat, whombatNames } from '../ui/whombatNames';
 
 /** Which app counts: Whombat (its Whombats) or Whombat Home (its homes). */
 export type PushProduct = 'whombat' | 'home';
@@ -129,16 +130,14 @@ export function elsewhereCounts(input: {
  * more than one box (Android draws them itself, `WhombatLive.setPushNames`). Empty with one box, or before the phone
  * knows its push address. Like a tap, an ambiguous sender cannot name a box.
  */
-export function pushNamesOf(
-  address: string | null,
-  boxes: readonly { device: string; name: string | null }[],
-): Record<string, string> {
+export function pushNamesOf(address: string | null, boxes: readonly NamedWhombat[]): Record<string, string> {
   const names: Record<string, string> = {};
   if (!address || boxes.length < 2) return names;
+  const labels = whombatNames(boxes);
   const seen = new Set<string>();
   for (const box of boxes) {
     const code = pushFromCode(address, box.device);
-    const name = box.name?.trim();
+    const name = labels.get(box.device)?.label;
     if (seen.has(code)) delete names[code];
     else if (name) names[code] = name;
     seen.add(code);

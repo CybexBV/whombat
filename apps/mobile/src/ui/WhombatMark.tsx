@@ -7,7 +7,7 @@ import {
 import type { AgentLook, BurrowAccent } from '@whombat/core';
 import type { NativeTheme } from '@whombat/tokens';
 import Briefcase from 'lucide-react-native/icons/briefcase';
-import { useSyncExternalStore } from 'react';
+import { useContext, useSyncExternalStore } from 'react';
 import { View } from 'react-native';
 import { useManaged } from '../managed/context';
 import { Text } from '../theme/Text';
@@ -26,6 +26,7 @@ import {
   Star,
   Zap,
 } from './icons';
+import { WhombatNames } from './useWhombatNames';
 import { whombatIdentities } from './whombatIdentity';
 
 const GLYPHS = {
@@ -119,10 +120,11 @@ function SavedMark(props: MarkProps) {
   return <Tile {...props} choice={choice} />;
 }
 
-function Tile({ name, accent, choice, size = 26, online = null, health, ring }: MarkProps) {
+function Tile({ name, device, accent, choice, size = 26, online = null, health, ring }: MarkProps) {
   const theme = useTheme();
   const { colors, radii } = theme;
-  const mark = whombatIdentity(name, accent, choice);
+  const display = useContext(WhombatNames).get(device ?? '');
+  const mark = whombatIdentity(display?.label === name ? display.name : name, accent, choice);
   const fill = whombatAccentColor(mark.accent, theme);
   const ink = whombatAccentText(mark.accent, theme);
   const Glyph = mark.icon === 'letter' ? null : GLYPHS[mark.icon];

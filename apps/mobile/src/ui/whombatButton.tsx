@@ -31,6 +31,7 @@ import {
   useCompactName,
 } from './nameButtonFace';
 import { Touchable } from './Touchable';
+import { WhombatNames } from './useWhombatNames';
 import { WhombatMark as Mark } from './WhombatMark';
 
 export { WhombatMark as Mark, whombatAccentColor } from './WhombatMark';
@@ -75,6 +76,7 @@ function DemoButton() {
  */
 export function useWhombatName(): string | null {
   const managed = useManaged();
+  const names = useContext(WhombatNames);
   const own = useBurrowName()?.trim() || null;
   const listed = managed?.applianceName?.trim() || null;
   const nameSeen = managed?.community ? managed.nameSeen : undefined;
@@ -82,6 +84,8 @@ export function useWhombatName(): string | null {
     if (own && nameSeen) nameSeen(own);
   }, [own, nameSeen]);
   if (!managed) return null;
+  const display = names.get(managed.applianceId);
+  if (display && display.peerId === managed.appliancePeerId) return display.label;
   return (managed.community ? (own ?? listed) : (listed ?? own)) || managed.applianceId;
 }
 
