@@ -317,6 +317,15 @@ structured data. The app keeps the target and a single-use review in memory for 
 both identities, re-reads controls and pause state, and asks for confirmation. Home checks and executes
 the command or saves its own reviewed automation draft switched off. Uncertain replies are never retried.
 A Home without an assistant uses its usual controls and automation editor.
+
+**Settings → Connectors** groups the equipment already configured, discoveries and supported families.
+The family describes what can work. A connection identifies the specific equipment, so a second bridge
+can appear in discovery while the first has devices in rooms. The app checks the Home API version
+before offering a setup step. Home owns pairing and checks who may resume it. For Philips Hue the person
+confirms pairing before pressing the bridge button. The bridge and devices are then saved. Naming and
+placing the lights is a separate step. A suggestion in private Chat can open setup, but only the
+person's Home session can apply changes. Device credentials and project files stay out of Chat.
+
 Home API 2.9 adds connectors. The negotiated minor controls device visibility, including individual reads and deletes.
 From Home API 2.11, **Found on your network** offers **Teach Home** for learnable devices. The web and phone
 screens share a flow in `homeBoxApp/teachingFlow.ts` over the person's sealed Home session. Only the owner can
