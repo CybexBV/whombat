@@ -28,10 +28,17 @@ is echt.
 
 Open het menu bij de naam en kies Alle Whombats. Kies voor elke Whombat een pictogram en kleur
 voor dit apparaat via Je Whombats beheren → ⋯ → Pictogram en kleur.
-De kanalen staan onder de naam. Klap een groep in om te zien hoeveel berichten je in de verborgen
-kanalen nog niet hebt gelezen. In de browser blijft het kanaal dat je leest zichtbaar.
-Je kunt kanalen van verschillende Whombats toevoegen aan Favorieten op dit apparaat. Je blijft in
-Alle Whombats terwijl je leest en antwoordt. Hebben twee kanalen dezelfde naam? Kijk dan bij je
+Op je telefoon open je het kanaalmenu bovenaan in Chat. Op een breed scherm staan de kanalen
+naast je gesprekken.
+
+Kies **Alle privéchats** om de gesprekken te zien van alle Whombats waarvan je eigenaar bent.
+Kies **Privé** onder een Whombat om alleen de gesprekken van die Whombat te zien. Een nieuwe chat
+gaat dan naar de assistent van die Whombat. Heeft iemand je uitgenodigd voor een Whombat?
+Dan zie je alleen de kanalen die met je zijn gedeeld.
+
+Met de ster naast Privé of een gedeeld kanaal zet je het bij je Favorieten op dit apparaat.
+Klap een groep in om te zien hoeveel gesprekken nog ongelezen zijn. Je blijft in Alle Whombats
+terwijl je leest en antwoordt. Hebben twee kanalen dezelfde naam? Kijk dan bij je
 antwoord naar de naam van de Whombat. Hebben de Whombats ook dezelfde naam? Dan herken je ze
 aan de korte code voor de naam.
 
