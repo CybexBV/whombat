@@ -4,6 +4,8 @@ import {
   channelGroupWords,
   type GroupedChannel,
   type GroupedPrivate,
+  unifiedWords,
+  type WhombatPoolStatus,
 } from '@whombat/client/unified';
 import { View } from 'react-native';
 import { useManagesChannels } from '../data/role';
@@ -26,7 +28,7 @@ import { channelHop } from './model';
 import { RowScope, sessionStillOpen, useForeignHop } from './scope';
 
 const TARGET = 48;
-type Box = Pick<RowWhombat, 'name' | 'accent'>;
+type Box = Pick<RowWhombat, 'name' | 'accent'> & { status?: WhombatPoolStatus };
 type Row = GroupedPrivate | GroupedChannel;
 
 export interface ChannelSelection {
@@ -50,6 +52,8 @@ export function GroupedChannels({
   const { t } = useMobileT();
   const { colors, radii } = useTheme();
   const words = channelGroupWords(rawLocale);
+  const connection = useManaged()?.connection?.status;
+  const offlineLabel = unifiedWords(rawLocale).switcher.offline;
   const { groups } = data.groups;
   const favourites = channelFavourites(groups);
   const privateRows = groups.flatMap((group) => group.privateRow ?? []);
@@ -132,11 +136,23 @@ export function GroupedChannels({
         if (!box) return null;
         const source = sourceOf(device);
         const expandable = source && (!!privateRow || rows.length > 0);
+        // The mounted Whombat has its own live session outside the pool.
+        const offline =
+          !expandable &&
+          (device === data.mounted
+            ? connection === 'closed' || connection === 'reconnecting'
+            : !!box.status && box.status !== 'open' && box.status !== 'connecting');
         const label = words.groupLabel(box.name, collapsed);
         const Chevron = collapsed ? ChevronRight : ChevronDown;
         const heading = (
           <>
-            <WhombatMark device={device} name={box.name} accent={box.accent} size={22} />
+            <WhombatMark
+              device={device}
+              name={box.name}
+              accent={box.accent}
+              size={22}
+              online={offline ? false : null}
+            />
             <Text weight={600} size={15.5} numberOfLines={2} style={{ flex: 1 }}>
               {box.name}
             </Text>
@@ -158,7 +174,7 @@ export function GroupedChannels({
               key={device}
               accessible
               accessibilityRole="header"
-              accessibilityLabel={box.name}
+              accessibilityLabel={offline ? `${box.name}, ${offlineLabel}` : box.name}
               style={style}
             >
               {heading}

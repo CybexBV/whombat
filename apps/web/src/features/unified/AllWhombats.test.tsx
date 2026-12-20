@@ -71,7 +71,7 @@ const composer = (device: string) =>
   document.querySelector<HTMLTextAreaElement>(`[data-new-chat] [data-box="${device}"] textarea`);
 const choiceKeys = () => Object.keys(localStorage).filter((key) => key.startsWith('whombat:channel-groups:'));
 const starFor = (device: string) => find(`[data-channel-group="${device}"] [data-favourite="${general}"]`);
-const heading = (device: string) => find(`[data-channel-group="${device}"] [aria-expanded]`);
+const heading = (device: string) => find(`[data-channel-group="${device}"] > button`);
 const shortcut = (device: string) => find(`[data-favourites] [data-box="${device}"]`);
 const privateRow = (device: string) => find(`[data-channel-group="${device}"] [data-channel="private"]`);
 const privateStar = (device: string) => find(`[data-channel-group="${device}"] [data-favourite="private"]`);
@@ -274,6 +274,8 @@ describe('the destination in All Whombats', () => {
     expect(find('[data-pane="thread"]')).toBeNull();
     expect(heading('Studio')?.textContent).toContain('Studio');
     expect(heading('Studio')?.hasAttribute('disabled')).toBe(true);
+    expect(heading('Studio')?.hasAttribute('aria-expanded')).toBe(false);
+    expect(heading('Studio')?.hasAttribute('aria-controls')).toBe(false);
     expect(find('[data-channel-group="Studio"] [data-channel]')).toBeNull();
     update(whombat('Studio', 'member').box);
     await waitFor(() => expect(find('[data-approval-waiting]')).toBeTruthy());

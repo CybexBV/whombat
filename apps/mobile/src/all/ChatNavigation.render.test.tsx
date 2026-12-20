@@ -235,6 +235,15 @@ it('opens the same drawer from Chat and a shared channel and dismisses it before
     expect(own).toBeGreaterThan(group);
     expect(shared).toBeGreaterThan(own);
     expect(phone.texts()).toContain('Workshop');
+    expect(
+      phone
+        .all('View')
+        .some(
+          (node) =>
+            node.props.accessibilityRole === 'header' &&
+            node.props.accessibilityLabel === `Workshop, ${unifiedWords('en').switcher.offline}`,
+        ),
+    ).toBe(true);
     await press(words.privateFavouriteLabel('Studio', false));
     expect(env.toggle).toHaveBeenCalledWith(null);
     await press(words.groupLabel('Studio', false));

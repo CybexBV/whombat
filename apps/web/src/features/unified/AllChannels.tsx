@@ -264,8 +264,8 @@ function Group({ group, rooms, active, filter = 'all' }: SidebarProps & { group:
       <button
         type="button"
         className={cx(sidebar.channelRow, styles.heading)}
-        aria-expanded={!collapsed}
-        aria-controls={id}
+        aria-expanded={empty ? undefined : !collapsed}
+        aria-controls={empty ? undefined : id}
         disabled={empty || !source?.key}
         title={label}
         aria-label={count ? `${label}, ${unread} ${t('sidebar.unread')}` : label}
