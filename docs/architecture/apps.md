@@ -780,12 +780,14 @@ keeps that list open. The page checks the active membership, the current channel
 thread’s conversation before offering a reply.
 The phone opens channel navigation in a drawer from the Chat header. Where
 there is room it stays beside the conversation list. Each scrolls independently.
+With a shared channel open, the other pane asks the person to pick or start a thread.
 Opening another Whombat’s channel keeps All Whombats selected. The phone checks the account and
 permissions again before opening it. Back from the channel returns to the list.
 Replies and approvals name their destination. Only verified owner sessions supply private Chat,
 Inbox, Automations and Search. Members and channel admins keep access to their channels.
 In All private chats the person can choose who answers. A new chat in Private uses the selected
-Whombat’s session, including when the composer sits beside the list. If the browser loses access
+Whombat’s session, including when the composer sits beside the list. While the phone reconnects,
+it keeps the selected Whombat and waits for access checks before allowing a send. If the browser loses access
 to that Whombat it keeps its address and shows the problem. The draft stays with its Whombat.
 Search limits both the query and the assistant to the chosen Whombat. If that source disappears,
 the person picks another.

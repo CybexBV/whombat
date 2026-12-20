@@ -74,6 +74,7 @@ device is lost, and the person's own profile.
   Only the owner sees Private, even when there are no shared channels. A member or invited admin sees
   only the channels they can read. Star Private or a channel to keep it in Favourites on this device.
   Fold the group to see its unread count. Opening a channel keeps you in All Whombats.
+  On a wide phone or tablet, pick a thread or start one to write in that shared channel.
   Check the Whombat’s name before replying or approving something. Search can narrow results to one Whombat
   or home. Choose a Whombat to search or ask just that one. Choose a home to find its pages on this device.
   In a browser with the home open, you can also find rooms by room or floor name. On the phone, enable
