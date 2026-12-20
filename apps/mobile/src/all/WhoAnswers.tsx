@@ -16,6 +16,7 @@ import { useTheme } from '../theme/theme';
 import { Check, ChevronDown } from '../ui/icons';
 import { Sheet } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
+import { useDisplayBoxes } from '../ui/useWhombatNames';
 import { Mark, useWhombatName } from '../ui/whombatButton';
 import { useAllSnapshots, useAllWhombats } from './host';
 import { type Answerer, answerers, newChatHop } from './model';
@@ -26,7 +27,7 @@ export function WhoAnswers({ typed }: { typed: () => string }) {
   const { t } = useMobileT();
   const w = unifiedWords(rawLocale).switcher;
   const all = useAllWhombats();
-  const boxes = useAllSnapshots();
+  const boxes = useDisplayBoxes(useAllSnapshots());
   const managed = useManaged();
   const name = useWhombatName();
   const words = useAgentWords();

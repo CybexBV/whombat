@@ -13,6 +13,8 @@ import { act } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { searchCopy } from '../data/search';
 import { renderOnPhone } from '../test/render';
+import { useDisplayBoxes, WhombatNames } from '../ui/useWhombatNames';
+import { whombatNames } from '../ui/whombatNames';
 import type { BoxSearch, ReportSearch } from './searchReader';
 
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
@@ -110,7 +112,7 @@ const DATA = {
   chats: new Map(),
   inboxes: new Map(),
 };
-vi.mock('./dataContext', () => ({ useAllData: () => DATA }));
+vi.mock('./dataContext', () => ({ useAllData: () => ({ ...DATA, boxes: useDisplayBoxes(DATA.boxes) }) }));
 
 function result(id: string, snippet: string, createdAt: string): SearchResult {
   return {
@@ -191,6 +193,41 @@ function search(q = '') {
 }
 
 describe('Search across All Whombats on the phone', () => {
+  it('uses the same short pin on filters, results and Ask, even after filtering to one namesake', async () => {
+    const name = 'Studio for the design and production of community events';
+    const labels = whombatNames([
+      { device: 'box-a', name, peerId: LINDEN },
+      { device: 'box-b', name, peerId: BEACH },
+    ]);
+    const phone = await renderOnPhone(
+      <WhombatNames.Provider value={labels}>
+        <AllSearchScreen
+          route={{ key: 's', name: 'Search', params: { q: 'backup' } }}
+          navigation={{} as ComponentProps<typeof AllSearchScreen>['navigation']}
+        />
+      </WhombatNames.Provider>,
+    );
+    try {
+      const first = `UWY56 · ${name}`;
+      const second = `M4E4H · ${name}`;
+      expect(phone.buttons().map((button) => button.label)).toContain(w.searchWhombat(first));
+      expect(phone.buttons().find((button) => button.label.includes('NAS'))?.label).toContain(second);
+      await phone
+        .buttons()
+        .find((button) => button.label === w.searchWhombat(second))
+        ?.press();
+      expect(phone.texts()).toContain(second);
+      expect(phone.texts()).not.toContain('Backup of the photos');
+      await phone
+        .buttons()
+        .find((button) => button.label === w.allSearchAsk('Penny', second))
+        ?.press();
+      expect(asks).toEqual([{ device: 'box-b', q: 'backup' }]);
+    } finally {
+      await phone.unmount();
+    }
+  });
+
   it('shows both Whombats’ chats tagged by Whombat, opens each on its own, and asks the picked one', async () => {
     const navigation = {
       canGoBack: () => true,

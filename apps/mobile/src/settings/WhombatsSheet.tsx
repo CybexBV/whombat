@@ -33,7 +33,9 @@ import { Check, LayoutGrid, Plus } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Sheet, useAfterSheet } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
+import { WhombatNames } from '../ui/useWhombatNames';
 import { AllMark, Mark } from '../ui/whombatButton';
+import { type NamedWhombat, whombatNames } from '../ui/whombatNames';
 
 /** What the Inbox badge needs of Home's overview: the same read as the Inbox's, its count only. */
 const waitingOf = (overview: HomeOverview) => needsYouTabBadge(overview).count;
@@ -116,11 +118,26 @@ function SheetBody({ visible, onClose }: WhombatsSheetProps) {
     };
   }, [visible, current, whombats, rawLocale, asks]);
   const on = all?.on === true;
+  const enrolled = useContext(WhombatNames);
+  const names = useMemo(() => {
+    if (!rows || !whombats) return enrolled;
+    // Include rows still to set up. The directory can supply a name, never a new pin.
+    const boxes = new Map<string, NamedWhombat>(enrolled);
+    for (const { device, name, appliance } of rows) {
+      const known = whombats.known(device);
+      const peerId =
+        known && known.peerId === appliance.contentPeerId && known.orgId === appliance.orgId
+          ? known.peerId
+          : undefined;
+      boxes.set(device, { device, name, peerId });
+    }
+    return whombatNames([...boxes.values()]);
+  }, [enrolled, rows, whombats]);
   const view = useMemo(
     () =>
       rows && whombats
         ? sheetView({
-            rows,
+            rows: rows.map((row) => ({ ...row, name: names.get(row.device)?.label ?? row.name })),
             all: on,
             // The open Whombat's own reads say how it is; the pool leaves it to them.
             pool: on && pool.length ? pool.filter((p) => p.device !== current) : null,
@@ -131,7 +148,7 @@ function SheetBody({ visible, onClose }: WhombatsSheetProps) {
             locale: rawLocale,
           })
         : null,
-    [rows, whombats, on, pool, waitingHere, elsewhere, rawLocale, current, agentName, agentLook],
+    [rows, names, whombats, on, pool, waitingHere, elsewhere, rawLocale, current, agentName, agentLook],
   );
   if (!managed || !whombats) return null;
 
@@ -210,7 +227,7 @@ function SheetBody({ visible, onClose }: WhombatsSheetProps) {
                 style={row}
               >
                 <Mark
-                  name={r.name}
+                  name={names.get(r.device)?.name ?? r.name}
                   device={r.device}
                   accent={r.tint}
                   size={36}

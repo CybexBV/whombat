@@ -19,6 +19,7 @@ import { usePrefetchThread } from '../data/useThreadOpening';
 import { useI18n } from '../i18n';
 import { useManaged } from '../managed/context';
 import { useInboxMarks, useInboxRows } from '../screens/ChatInbox';
+import { useDisplayBoxes, usePhoneWhombatNames, WhombatNames } from '../ui/useWhombatNames';
 import { useChannelChoices } from './channelChoices';
 import { type AllData, type ChannelList, type ChatList, DataContext, type InboxList } from './dataContext';
 import { useAllOn, useAllSnapshots } from './host';
@@ -74,11 +75,18 @@ function useMapState<T extends { scope: ScopeValue | null }>(
  * Inside the navigator's container, so a row's taps can go to a screen.
  */
 export function AllDataProvider({ children }: { children: ReactNode }) {
-  return useAllOn() ? <Gather>{children}</Gather> : children;
+  const names = usePhoneWhombatNames(useAllSnapshots());
+  const all = useAllOn();
+  return (
+    <WhombatNames.Provider value={names}>
+      {all ? <Gather>{children}</Gather> : children}
+    </WhombatNames.Provider>
+  );
 }
 
 function Gather({ children }: { children: ReactNode }) {
   const boxes = useAllSnapshots();
+  const display = useDisplayBoxes(boxes);
   const mounted = useManaged()?.applianceId ?? '';
   const [channels, reportChannels] = useMapState<ChannelList>(mounted, boxes);
   const [chats, reportChat] = useMapState<ChatList>(mounted, boxes);
@@ -97,8 +105,8 @@ function Gather({ children }: { children: ReactNode }) {
     [channels, devices],
   );
   const value = useMemo<AllData>(
-    () => ({ devices, boxes, mounted, channels, groups, chats, inboxes }),
-    [devices, boxes, mounted, channels, groups, chats, inboxes],
+    () => ({ devices, boxes: display, mounted, channels, groups, chats, inboxes }),
+    [devices, display, mounted, channels, groups, chats, inboxes],
   );
   return (
     <DataContext.Provider value={value}>

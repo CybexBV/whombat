@@ -102,6 +102,23 @@ it('treats the same pinned Whombat enrolled both ways as one', async () => {
   expect(await previewMarks({ ...source, records }, token, box)).toEqual({ names: {}, marks: {} });
 });
 
+it('distinguishes long matching names before the preview can cut them off and keeps both initials', async () => {
+  const name = 'Studio for the design and production of community events';
+  const records = () => [
+    { ...office, peerId: '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH', name },
+    {
+      ...joined,
+      peerId: '12D3KooWB4YDRsnEyE1AfeV5fbDEVYP4zcRcTfwhdnxydWRvdMur',
+      name: ` ${name.toUpperCase()} `,
+    },
+  ];
+  box.load.mockResolvedValue(saved);
+  const { names, marks } = await previewMarks({ ...source, records }, token, box);
+  expect(names).toEqual({ [work]: `UWY56 · ${name}`, [school]: `M4E4H · ${name.toUpperCase()}` });
+  expect(marks[work]?.letter).toBe('S');
+  expect(marks[school]?.letter).toBe('S');
+});
+
 it('replaces names and marks after edits, reset, token rotation and removal', async () => {
   let records = source.records();
   box.load.mockResolvedValue(saved);

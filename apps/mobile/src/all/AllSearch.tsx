@@ -27,7 +27,7 @@ import {
 } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { segmentCitations } from '@whombat/core/text';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { WhombatAvatar } from '../avatars/Avatars';
 import { placeWords } from '../data/places';
@@ -48,6 +48,7 @@ import { Skeleton } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { Sheet, SheetScrollView } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
+import { WhombatNames } from '../ui/useWhombatNames';
 import { Mark, useWhombatName } from '../ui/whombatButton';
 import { UnreachableLine } from './AllChat';
 import { useAllData } from './dataContext';
@@ -493,9 +494,10 @@ function OtherReader({
   others: readonly { device: string; burrowSlug: string; name: string }[];
 }) {
   const box = others.find((b) => b.device === device);
+  const rawName = useContext(WhombatNames).get(device)?.name;
   if (!box) return null;
   return (
-    <ForeignScope device={device} slug={box.burrowSlug} name={box.name}>
+    <ForeignScope device={device} slug={box.burrowSlug} name={rawName ?? box.name}>
       <BoxSearchReader device={device} q={q} report={report} />
     </ForeignScope>
   );

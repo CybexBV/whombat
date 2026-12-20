@@ -38,16 +38,15 @@ export async function previewMarks(
         const saved = await box.load<{ endpoint: string; device: string }>(scope, 'device').catch(() => null);
         if (saved?.endpoint === endpoint && saved.device) device = saved.device;
       }
-      return { device, name: record.name, record };
+      return { device, name: record.name, peerId: record.peerId, record };
     }),
   );
   const names = pushNamesOf(address, senders);
   for (const { device, record } of senders) {
     const code = pushFromCode(address, device);
-    const name = names[code];
-    if (!name) continue;
+    if (!names[code] || !record.name) continue;
     const { icon, letter, accent } = whombatIdentity(
-      name,
+      record.name,
       burrowAccentOf(record),
       whombatIdentities.get(record.peerId),
     );

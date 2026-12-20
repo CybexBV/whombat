@@ -26,7 +26,7 @@ import {
 import { type ApprovalLastingWords, burrowAccentOf, type CommandScope, formatClock } from '@whombat/core';
 import { approvalCardWords } from '@whombat/core/approvals';
 import type { ReactNode } from 'react';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AutomationAvatar } from '../avatars/Avatars';
@@ -52,6 +52,7 @@ import { useLargeText } from '../ui/largeText';
 import { Button, Skeleton, SkeletonRows, ThemedRefreshControl, toneTextColor } from '../ui/primitives';
 import { ReadNotice, ReadState, readErrorText, TARGET } from '../ui/readState';
 import { Touchable } from '../ui/Touchable';
+import { WhombatNames } from '../ui/useWhombatNames';
 import { WhombatMark } from '../ui/WhombatMark';
 import { showNotice, useDecisionFeedback } from './feedback';
 
@@ -60,6 +61,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Approval'>;
 // A notification visits its sender without changing the saved selection. Keep the sender above the scroller.
 function ApprovalWhombat() {
   const managed = useManaged();
+  const names = useContext(WhombatNames);
   const senders = usePreviewRecords();
   const { bootstrap } = useBurrow();
   const { colors } = useTheme();
@@ -75,11 +77,13 @@ function ApprovalWhombat() {
   const listed = current?.name?.trim() || managed.applianceName?.trim();
   const name = (managed.community ? own || listed : listed || own) || device;
   const duplicate = others.some((b) => b.name?.trim().toLowerCase() === name.toLowerCase());
-  const label = duplicate ? `${name} (${managed.applianceFingerprint})` : name;
+  const display = names.get(device);
+  const detail = duplicate ? `${name} (${managed.applianceFingerprint})` : name;
+  const label = display?.peerId === peerId && display?.name === name ? display.label : detail;
   return (
     <View
       accessible
-      accessibilityLabel={label}
+      accessibilityLabel={duplicate ? detail : label}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 22, paddingBottom: 8 }}
     >
       <WhombatMark
