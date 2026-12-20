@@ -469,6 +469,109 @@ describe('a home’s push without a preview', () => {
     ]);
   });
 
+  it('updates only Home names, even on a fresh worker with a mixed cache', async () => {
+    const saved = new Map<string, Response>();
+    const cabin = 'CDEFGHIJKLMNOPQRSTUVWX';
+    const icon = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
+    const old = worker('/sw.js', saved);
+    await old.message({ type: 'homes', homes: [linden] });
+    await old.message({
+      type: 'whombats',
+      names: { [office]: 'Office', [linden]: 'Old name' },
+      icons: { [office]: icon, [linden]: '/home-icon-192.png' },
+    });
+    const fresh = worker('/sw.js', saved);
+    await fresh.message({
+      type: 'homes',
+      homes: [linden, cabin],
+      names: { [linden]: 'Linden Lane', [cabin]: 'Cabin', [office]: 'Not a home' },
+    });
+    const message = { kind: 'message', ref: 'r50', title: 'Mara', from: office };
+    await fresh.push(boxProblem);
+    await fresh.push({ ...message, from: cabin });
+    await fresh.push(message);
+    await fresh.push({ ...message, preview: false });
+    expect(fresh.shown.map(({ title, options }) => [title, options.icon])).toEqual([
+      ['Linden Lane', '/home-icon-192.png'],
+      ['Cabin · Mara', '/home-icon-192.png'],
+      ['Office · Mara', icon],
+      ['Whombat', '/icon-192.png'],
+    ]);
+
+    await fresh.message({ type: 'homes', homes: [cabin], names: { [cabin]: 'Lake' } });
+    const again = worker('/sw.js', saved);
+    await again.push({ ...message, from: linden });
+    await again.push({ ...boxProblem, from: cabin });
+    await again.push(message);
+    expect(again.shown.map(({ title, options }) => [title, options.icon])).toEqual([
+      ['Mara', '/icon-192.png'],
+      ['Lake', '/home-icon-192.png'],
+      ['Office · Mara', icon],
+    ]);
+  });
+
+  it('can read the existing Home cache after an initial miss', async () => {
+    const saved = new Map<string, Response>();
+    const w = worker('/sw.js', saved);
+    await w.push(boxProblem);
+    saved.set('/__whombat-homes', new Response(JSON.stringify([linden])));
+    saved.set('/__whombat-whombats', new Response(JSON.stringify({ [linden]: 'Linden Lane' })));
+    await w.push(boxProblem);
+    expect(w.shown.map(({ title }) => title)).toEqual(['Whombat', 'Linden Lane']);
+  });
+
+  it('names subscribed homes on their own and returns to a generic title with one left', async () => {
+    const w = worker();
+    const cabin = 'CDEFGHIJKLMNOPQRSTUVWX';
+    const names = { [linden]: 'Linden Lane', [cabin]: 'Cabin' };
+    await w.message({ type: 'homes', homes: [linden, cabin], names });
+    await w.push(boxProblem);
+    await w.push({ ...boxProblem, from: cabin });
+    await w.message({ type: 'homes', homes: [linden], names: { [linden]: names[linden] } });
+    await w.push(boxProblem);
+    await w.push({ kind: 'run', ref: 'r51', from: cabin, title: 'Door' });
+    expect(w.shown.map(({ title }) => title)).toEqual(['Linden Lane', 'Cabin', 'Whombat Home', 'Door']);
+  });
+
+  it('keeps the mixed list’s single named home when only Home has a push address', async () => {
+    const w = worker();
+    await w.message({ type: 'homes', homes: [linden] });
+    await w.message({
+      type: 'whombats',
+      names: { [linden]: 'Linden Lane' },
+      icons: { [linden]: '/home-icon-192.png' },
+    });
+    await w.message({ type: 'homes', homes: [linden], names: { [linden]: 'Linden Terrace' } });
+    await w.push(boxProblem);
+    expect(w.shown[0]?.title).toBe('Linden Terrace');
+  });
+
+  it('does not repopulate the cache if a Home update finishes after sign-out', async () => {
+    const old = new Response();
+    let finish!: () => void;
+    const started = new Promise<void>((ready) => {
+      vi.spyOn(old, 'json').mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve({ [office]: 'Office' });
+            ready();
+          }),
+      );
+    });
+    const saved = new Map([['/__whombat-whombats', old]]);
+    const w = worker('/sw.js', saved);
+    const updating = w.message({ type: 'homes', homes: [linden], names: { [linden]: 'Linden Lane' } });
+    await started;
+    await w.message({ type: 'whombats', names: {}, icons: {} });
+    await w.message({ type: 'homes', homes: [] });
+    finish();
+    await updating;
+    const fresh = worker('/sw.js', saved);
+    await fresh.push(boxProblem);
+    await fresh.push({ kind: 'message', ref: 'r52', title: 'Mara', from: office });
+    expect(fresh.shown.map(({ title }) => title)).toEqual(['Whombat', 'Mara']);
+  });
+
   it('keeps a home’s preview as it came, and forgets the homes when the page sends none', async () => {
     const w = worker();
     await w.message({ type: 'homes', homes: [linden, 'not a code', 7] });

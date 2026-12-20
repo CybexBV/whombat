@@ -274,6 +274,25 @@ describe('each Whombat’s mark on its notifications', () => {
     expect(maps.icons[home]).toBe(HOME_PUSH_ICON);
     expect(maps.names[pushFromCode(endpoint, 'office')]).toBe('Office');
   });
+
+  it('still identifies a subscribed home when Whombat notifications are off', () => {
+    const sent = controlled();
+    const home = {
+      device: 'dev_house',
+      name: 'Linden Lane',
+      home: true,
+      endpoint: 'https://push.example.com/home',
+    };
+    const code = pushFromCode(home.endpoint, home.device);
+    syncPushWhombatNames(undefined, [{ device: 'office', name: 'Office' }, home], {});
+    expect(sent).toHaveBeenLastCalledWith({
+      type: 'whombats',
+      names: { [code]: home.name },
+      icons: { [code]: HOME_PUSH_ICON },
+    });
+    syncPushWhombatNames(null, [home], {});
+    expect(sent).toHaveBeenLastCalledWith({ type: 'whombats', names: {}, icons: {} });
+  });
 });
 
 describe('signing out of either product', () => {
