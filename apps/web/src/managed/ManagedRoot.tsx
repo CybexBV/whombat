@@ -88,6 +88,7 @@ import {
   openedFromHome,
   withFromHome,
 } from '../features/homeBoxApp/homeOnlyPath';
+import { peekWebOwnHomeBoxes } from '../features/homeBoxApp/ownHomesPeek';
 import { controlAndroidDownload } from '../features/mobile/androidDownload';
 import { isAllPath } from '../features/unified/allContext';
 import { PASSKEY_COPY } from '../i18n/clientWords/managedBoot';
@@ -708,6 +709,11 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   );
 }
 
+/** Chat (also the default at /) needs the same live sessions as Home for a reviewed suggestion. */
+export function homeChatUsesPool(path: string, active?: Pick<KnownAppliance, 'enrolled'>): boolean {
+  return !!active?.enrolled && (path === '/' || /^\/chat\/?$/.test(path)) && peekWebOwnHomeBoxes().length > 0;
+}
+
 function SignedIn({
   env,
   cloud,
@@ -1286,10 +1292,11 @@ function SignedIn({
     return <AccountMobilePage control={env.control} onBack={() => navigate('/')} />;
   // No Whombat open here: the home, with this organization's Whombats beside the Link ones.
   if (!active && path === '/') return manage;
-  // Step 1 quiet rollout: organization accounts keep their own flow until they open `/all` or add a direct Whombat.
-  const hasDirectEnrolled = enrolledAll.some((a) => !a.orgId);
+  // Other organization pages keep their own flow unless the browser also has a direct Whombat.
+  const hasDirectAmongSeveral = enrolledAll.length > 1 && enrolledAll.some((a) => !a.orgId);
   const canOpenUnified =
-    enrolledAll.length > 0 && (isAllPath(path) || homePage || (enrolledAll.length > 1 && hasDirectEnrolled));
+    enrolledAll.length > 0 &&
+    (isAllPath(path) || homePage || hasDirectAmongSeveral || homeChatUsesPool(path, active));
   if (!active && !canOpenUnified) return <GoTo navigate={navigate} to="/" />;
   if (active && !active.enrolled && !homePage)
     return <GoTo navigate={navigate} to={`/appliances/${encodeURIComponent(active.device)}/pair`} />;
@@ -1320,6 +1327,11 @@ function SignedIn({
     },
     claim: () => navigate('/appliances/claim'),
   };
+  const setUpAgain = async (device: string, then: 'recover' | 'pair') => {
+    // The revoked key can't be let in again: a new one, then pairing or the recovery kit.
+    await freshKey();
+    navigate(then === 'recover' ? recoverPath(device) : at(device, 'pair'));
+  };
   if (canOpenUnified) {
     return (
       <OrgUnifiedEntry
@@ -1341,12 +1353,7 @@ function SignedIn({
         onForget={(device) => forget(device)}
         onGone={(device, reason, name) => leave(device, reason, name)}
         whombats={whombatsApi}
-        onSetUpAgain={async (device, then) => {
-          await freshKey();
-          navigate(
-            then === 'recover' ? recoverPath(device) : `/appliances/${encodeURIComponent(device)}/pair`,
-          );
-        }}
+        onSetUpAgain={setUpAgain}
       />
     );
   }
@@ -1380,15 +1387,7 @@ function SignedIn({
         const k = registry.get(active.device);
         if (k && k.accountId !== accountId) registry.put({ ...k, accountId });
       }}
-      onSetUpAgain={async (then) => {
-        // The revoked key can't be let in again: a new one, then pairing or the recovery kit.
-        await freshKey();
-        navigate(
-          then === 'recover'
-            ? recoverPath(active.device)
-            : `/appliances/${encodeURIComponent(active.device)}/pair`,
-        );
-      }}
+      onSetUpAgain={(then) => setUpAgain(active.device, then)}
     />
   );
 }

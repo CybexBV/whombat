@@ -9,6 +9,7 @@
  * read the choice again (`askFromHome`, `reviewHomeOffer`).
  */
 import { useNavigate } from '@tanstack/react-router';
+import { HOME_BOX_STATUS_KEY } from '@whombat/client/home-box/react';
 import { type HaWhombatSource, mayAskWhombat } from '@whombat/client/home-box/v2';
 import {
   dismissHomeOffer,
@@ -50,6 +51,7 @@ import s from './HomeQuestion.module.css';
 import type { HomeBoxHub } from './hub';
 import { ensureHomeBoxHubReady, getReadyHomeBoxHub } from './lazyHub';
 import { useHomeAssistantSources } from './useHomeAssistantSources';
+import { useWarmWebHomeQueryClient } from './warmPool';
 
 /** One of a Home question's choices as a labelled select. */
 export function HomeQuestionPicker({ picker, disabled }: { picker: HomePicker; disabled?: boolean }) {
@@ -500,6 +502,14 @@ function ReviewBody({
   const box = entry?.box ?? null;
   const connection = useMemo(() => (hub && box ? hub.connection(box) : null), [hub, box]);
   const { review, w, result, busy, confirm } = useHomeReview(offer, client.session, connection, tag);
+  const homeCache = useWarmWebHomeQueryClient(offer.box, hub);
+  async function apply() {
+    const outcome = await confirm();
+    if (!outcome || outcome === 'refused' || outcome === 'changed') return;
+    // Home's live listener is off while Chat is open. A sent command (even with a lost reply) can
+    // change a routine or a reading. Let this home's pages read again, without fetching from Chat.
+    void homeCache.invalidateQueries({ queryKey: [HOME_BOX_STATUS_KEY[0], 'homeBox'], refetchType: 'none' });
+  }
   useEffect(() => {
     onBusy(busy);
     return () => onBusy(false);
@@ -540,7 +550,7 @@ function ReviewBody({
             className={home.dialogButton}
             variant="primary"
             disabled={busy}
-            onClick={() => void confirm()}
+            onClick={() => void apply()}
           >
             {busy ? w.loading : review.confirmLabel}
           </Button>

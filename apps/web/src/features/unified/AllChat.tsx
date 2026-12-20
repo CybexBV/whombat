@@ -102,8 +102,8 @@ export function BoxChatRows({
   const rooms = useChatRooms(burrow);
   const ref = rooms.chat;
   const conversationId = ref?.id ?? null;
-  const { words, agent } = useTheAgent(burrow);
   const { tag: uiLocale } = useWebI18n();
+  const { words, agent } = useTheAgent(burrow, uiLocale);
   const threads = useChatThreads(burrow, 'chat', {
     conversationId: conversationId ?? undefined,
     enabled: !!ref,
@@ -530,7 +530,7 @@ function NewChatHere({
 }) {
   const { tag: uiLocale } = useWebI18n();
   const w = unifiedWords(uiLocale).switcher;
-  const { words, agent } = useTheAgent(box.burrow);
+  const { words, agent } = useTheAgent(box.burrow, uiLocale);
   const top = useTopRuntime(box.burrow, true);
   const reset = top.reset;
   const composer = useInboxComposer({

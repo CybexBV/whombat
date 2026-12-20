@@ -511,8 +511,10 @@ export function useHomeReview(
     if (!review || submitted.current || outcome) return;
     submitted.current = true;
     working(true);
-    done(await review.confirm());
+    const result = await review.confirm();
+    done(result);
     working(false);
+    return result;
   }
   return {
     w,
