@@ -8,7 +8,9 @@ import { unifiedWords } from '@whombat/client/unified';
 import type { SearchAnswer, SearchResult } from '@whombat/core';
 import type { ComponentProps, ReactNode } from 'react';
 import { useEffect } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { Linking } from 'react-native';
+import { act } from 'react-test-renderer';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { searchCopy } from '../data/search';
 import { renderOnPhone } from '../test/render';
 import type { BoxSearch, ReportSearch } from './searchReader';
@@ -45,6 +47,29 @@ vi.mock('../ui/places', () => ({
 }));
 vi.mock('../data/role', () => ({ useIsOwner: () => true }));
 vi.mock('../managed/context', () => ({ useManaged: () => ({ applianceId: 'box-a' }) }));
+
+const LINDEN = '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH';
+const BEACH = '12D3KooWB4YDRsnEyE1AfeV5fbDEVYP4zcRcTfwhdnxydWRvdMur';
+const env = {
+  passkeys: { get: vi.fn() },
+  openRoute: vi.fn(),
+  uiOrigin: 'https://app.example.com',
+  choice: { subscribe: () => () => {}, on: vi.fn(() => false) },
+  list: {
+    get: () => ({
+      record: { userHandle: 'mara', appliances: [LINDEN, BEACH] },
+      homeBoxes: [LINDEN, BEACH],
+      places: [
+        { appliance: LINDEN, host: 'linden.example.com' },
+        { appliance: BEACH, host: 'beach.example.com' },
+      ],
+    }),
+    unlinked: () => [],
+  },
+};
+vi.mock('./homeInboxEnv', () => ({ homeInboxEnv: () => env }));
+const openHome = vi.fn();
+vi.mock('../managed/homeProductLink', () => ({ openHomeProduct: openHome }));
 
 const hops: { device: string; href: string }[] = [];
 vi.mock('./scope', () => ({
@@ -101,6 +126,7 @@ function result(id: string, snippet: string, createdAt: string): SearchResult {
   } as SearchResult;
 }
 
+const searches: { device: string; q: string }[] = [];
 const asks: { device: string; q: string }[] = [];
 const READS: Record<string, Pick<BoxSearch, 'agent' | 'results'>> = {
   'box-a': { agent: 'Dusty', results: [result('msg_a', 'Backup of the photos', '2026-12-10T09:00:00Z')] },
@@ -109,6 +135,7 @@ const READS: Record<string, Pick<BoxSearch, 'agent' | 'results'>> = {
 vi.mock('./searchReader', () => ({
   BoxSearchReader: ({ device, q, report }: { device: string; q: string; report: ReportSearch }) => {
     useEffect(() => {
+      searches.push({ device, q });
       const read = READS[device];
       if (!read) return;
       const answer: SearchAnswer = {
@@ -121,6 +148,7 @@ vi.mock('./searchReader', () => ({
       } as unknown as SearchAnswer;
       report(device, {
         device,
+        q,
         results: q ? read.results : [],
         things: [],
         loading: false,
@@ -137,6 +165,7 @@ vi.mock('./searchReader', () => ({
         retry: () => {},
       });
     }, [device, q, report]);
+    useEffect(() => () => report(device, null), [device, report]);
     return null;
   },
 }));
@@ -145,6 +174,21 @@ const { AllSearchScreen } = await import('./AllSearch');
 
 const copy = searchCopy('en');
 const w = unifiedWords('en').switcher;
+
+beforeEach(() => {
+  searches.length = 0;
+  asks.length = 0;
+  env.choice.on.mockReturnValue(false);
+});
+
+function search(q = '') {
+  return renderOnPhone(
+    <AllSearchScreen
+      route={{ key: 's', name: 'Search', params: { q } }}
+      navigation={{} as ComponentProps<typeof AllSearchScreen>['navigation']}
+    />,
+  );
+}
 
 describe('Search across All Whombats on the phone', () => {
   it('shows both Whombats’ chats tagged by Whombat, opens each on its own, and asks the picked one', async () => {
@@ -197,5 +241,69 @@ describe('Search across All Whombats on the phone', () => {
       ?.press();
     await phone.settle();
     expect(asks).toEqual([{ device: 'box-b', q: 'backup' }]);
+    await phone.unmount();
+  });
+
+  it('only searches and asks the selected Whombat and clears its answer on a switch', async () => {
+    const phone = await search();
+    const press = async (label: string) => {
+      const button = phone.buttons().find((b) => b.label === label);
+      expect(button).toBeDefined();
+      await button?.press();
+    };
+    expect(phone.buttons().some((b) => b.label.startsWith('Whombat Home'))).toBe(false);
+    await press(w.searchWhombat('Work'));
+    searches.length = 0;
+    await act(async () => phone.all('TextInput')[0]?.props.onChangeText('backup'));
+    expect(searches).toEqual([{ device: 'box-b', q: 'backup' }]);
+    expect(phone.texts()).toContain('Backup failed on the NAS');
+    expect(phone.texts()).not.toContain('Backup of the photos');
+    await press(w.allSearchAsk('Penny', 'Work'));
+    expect(asks).toEqual([{ device: 'box-b', q: 'backup' }]);
+    const answer = () => phone.all('View').some((v) => v.props.testID === 'all-search-answer');
+    expect(answer()).toBe(true);
+    await press(w.searchWhombat('Home'));
+    expect(answer()).toBe(false);
+    expect(phone.texts()).toContain('Backup of the photos');
+    await press(w.searchAll);
+    expect(phone.texts()).toContain('Backup failed on the NAS');
+    await phone.unmount();
+  });
+
+  it('offers just the enabled Home links, keeps edits local and hands off only the selected destination', async () => {
+    env.choice.on.mockReturnValue(true);
+    const openURL = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const phone = await search();
+    const homes = phone.buttons().filter((b) => b.label.startsWith(w.searchHome('')));
+    expect(homes).toHaveLength(2);
+    expect(homes[0]?.label).not.toBe(homes[1]?.label);
+    await homes[1]?.press();
+    expect(phone.texts()).toContain(w.searchHomeIntro);
+    searches.length = 0;
+    const type = async (value: string) =>
+      act(async () => phone.all('TextInput')[0]?.props.onChangeText(value));
+    await type('energy');
+    expect(phone.texts()).toContain(w.searchHomes);
+    expect(phone.buttons().some((b) => b.label.startsWith('Ask '))).toBe(false);
+    const energy = phone.buttons().filter((b) => b.label.startsWith('Energy,'));
+    expect(energy).toHaveLength(1);
+    await energy[0]?.press();
+    expect(openURL).toHaveBeenCalledWith(`https://app.example.com/homebox/${BEACH}/energy`);
+    await type('home');
+    await phone
+      .buttons()
+      .find((b) => b.label.endsWith(', Whombat Home'))
+      ?.press();
+    expect(openHome).toHaveBeenCalledWith({ screen: 'box', box: BEACH });
+    expect(searches).toEqual([]);
+    await phone
+      .buttons()
+      .find((b) => b.label === w.searchAll)
+      ?.press();
+    expect(searches.filter((s) => s.q)).toEqual([]);
+    expect(env.passkeys.get).not.toHaveBeenCalled();
+    expect(env.openRoute).not.toHaveBeenCalled();
+    openURL.mockRestore();
+    await phone.unmount();
   });
 });
