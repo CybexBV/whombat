@@ -514,60 +514,93 @@ function windowOf(client, product) {
   }
 }
 
-/** A page acknowledges as soon as it has put the tap in history. A sleeping or older page keeps its
- * place and a new window opens instead. The deadline also stops a late delivery opening a second copy. */
-function offerTap(client, product, path) {
-  const wait = 1000;
-  return new Promise((resolve) => {
-    const { port1, port2 } = new MessageChannel();
-    const finish = (answer) => {
-      clearTimeout(timer);
-      port1.close();
-      resolve(answer);
-    };
-    const timer = setTimeout(() => finish('timeout'), wait);
-    port1.onmessage = (event) => finish(event.data);
-    client.postMessage({ type: 'notification-tap', product, path, until: Date.now() + wait }, [port2]);
-  });
+// Firefox allows about a second after the click to open a window. Share one short wait across
+// the cache read, listing tabs, focus and replies. Leave time for an acceptance already in transit.
+const TAP_WAIT_MS = 400;
+const TAP_REPLY_MS = 50;
+
+/** A live page acknowledges once the tap is in history. A sleeping page ignores an expired offer. */
+async function offerTap(client, tap, timeout) {
+  const { port1, port2 } = new MessageChannel();
+  try {
+    const reply = new Promise((resolve) => {
+      port1.onmessage = ({ data }) => {
+        if (data === 'accepted' || data === 'declined') resolve(data);
+      };
+    });
+    client.postMessage(tap, [port2]);
+    return await Promise.race([reply, timeout]);
+  } finally {
+    port1.close();
+  }
 }
 
-/**
- * Opens a tap in its product: the most recently used window on that product's pages, brought forward and moved to the
- * tap; a window of the other product is never taken over. Without one (or when it can't be moved), a new window, which
- * an installed app of that product opens where the browser does that.
- */
-async function openTap(data) {
+/** Bring the most recent matching tab forward promptly. Only a decline frees the tap for another page. */
+async function tryOpenTabs(tap, timeout) {
+  const windows = await Promise.race([
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }),
+    timeout,
+  ]);
+  for (const client of windows ?? []) {
+    if (Date.now() >= tap.until) break;
+    if (!windowOf(client, tap.product) || !('focus' in client)) continue;
+    try {
+      const focused = await Promise.race([client.focus(), timeout]);
+      if (Date.now() >= tap.until) break;
+      if (!windowOf(focused, tap.product)) continue;
+      const answer = await offerTap(focused, tap, timeout);
+      if (answer !== 'declined') return answer === 'accepted';
+    } catch {
+      // Gone, or a page this worker doesn't control yet. Try the next window.
+    }
+  }
+  return false;
+}
+
+async function openTap(notification) {
+  const until = Date.now() + TAP_WAIT_MS - TAP_REPLY_MS;
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), TAP_WAIT_MS);
+  });
+  const data = notification.data;
   let url;
   try {
     url = new URL(typeof data?.path === 'string' ? data.path : '/', self.location.origin);
   } catch {
     url = new URL('/', self.location.origin);
   }
-  const product = await tapProduct(data, url);
-  const path = tapPath(product, url);
-  if (typeof MessageChannel === 'undefined' || !url.searchParams.has('push')) {
-    await self.clients.openWindow(path);
-    return;
+  // If the saved Home codes take too long to read, the start page can recognise the code too.
+  const product = await Promise.race([tapProduct(data, url), timeout]);
+  const path = tapPath(product ?? 'whombat', url);
+  let accepted = false;
+  try {
+    if (
+      product &&
+      typeof MessageChannel !== 'undefined' &&
+      new URL(path, self.location.origin).searchParams.has('push')
+    ) {
+      accepted = await tryOpenTabs({ type: 'notification-tap', product, path, until }, timeout);
+    }
+  } catch {
+    // The browser couldn't list its windows.
+  } finally {
+    clearTimeout(timer);
   }
-  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-  for (const client of windows) {
-    if (!windowOf(client, product) || !('focus' in client)) continue;
+  if (!accepted) {
     try {
-      const focused = (await client.focus()) || client;
-      const answer = await offerTap(focused, product, path);
-      if (answer === 'accepted') return;
-      // A pairing or sign-in page can decline immediately. Don't wait out more sleeping tabs.
-      if (answer !== 'declined') break;
+      await self.clients.openWindow(path);
     } catch {
-      // Gone, or a page this worker doesn't control yet: the next window, else a new one.
+      // Leave the notification for a retry where possible. A tab's last URL can't tell us
+      // whether reloading it would lose a draft or interrupt sign-in or pairing.
+      return;
     }
   }
-  await self.clients.openWindow(path);
+  notification.close();
 }
 
 self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-  event.waitUntil(openTap(event.notification.data));
+  event.waitUntil(openTap(event.notification));
 });
 
 /**

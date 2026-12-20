@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm';
 import { MessageChannel, type MessagePort } from 'node:worker_threads';
 import { homePushText, pushText } from '@whombat/client/managed';
 import { APP_LINK_PATHS } from '@whombat/protocol';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HOME_WEB_PAGES, webProductOfPath } from '../install/webProduct';
 
 /** An open window of this origin (or another), as `clients.matchAll` gives it. */
@@ -60,6 +60,7 @@ function worker(url = '/sw.js', saved?: Map<string, Response>) {
   const source = readFileSync(resolve(import.meta.dirname, '../../public/sw.js'), 'utf8');
   runInNewContext(source, {
     self,
+    Date,
     Object,
     Response,
     caches: saved && {
@@ -505,6 +506,133 @@ describe('a home’s push without a preview', () => {
   });
 });
 
+describe('the browser’s time limit after a notification click', () => {
+  const path = `/?push=message&ref=${'r'.repeat(22)}&from=ABCDEFGHIJKLMNOPQRSTUV`;
+  const delayed = <T>(value: T, ms: number) => new Promise<T>((done) => setTimeout(() => done(value), ms));
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shares one deadline across a slow focus, a decline and a tab that never replies', async () => {
+    const w = worker();
+    const pairing = page('/appliances/claim');
+    pairing.focus?.mockImplementation(() => delayed(pairing, 80));
+    pairing.postMessage.mockImplementation(() => {});
+    const sleeping = page('/chat');
+    const offered = new Promise<void>((ready) => {
+      sleeping.postMessage.mockImplementation(() => ready());
+    });
+    const other = page('/inbox');
+    w.pages.push(pairing, sleeping, other);
+
+    const start = Date.now();
+    const click = w.click({ path: `${path}&next=/login#token=secret` });
+    await vi.advanceTimersByTimeAsync(120);
+    const [first, [reply]] = pairing.postMessage.mock.calls[0] ?? [];
+    reply.postMessage('declined');
+    reply.close();
+    await offered;
+    const until = sleeping.postMessage.mock.calls[0]?.[0].until;
+    expect(until).toBe(first.until);
+    expect(until).toBeGreaterThan(Date.now());
+    expect(until).toBeLessThan(start + 400);
+    await vi.advanceTimersByTimeAsync(279);
+    expect(w.opened).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(w.opened).toEqual([path]);
+    expect(await click).toHaveBeenCalledOnce();
+    expect(sleeping.navigate).not.toHaveBeenCalled();
+    expect(other.focus).not.toHaveBeenCalled();
+  });
+
+  it('lets the start page resolve an old sender if reading the Home codes stalls', async () => {
+    const homes = new Response();
+    vi.spyOn(homes, 'json').mockImplementation(() => delayed(['ABCDEFGHIJKLMNOPQRSTUV'], 800));
+    const w = worker('/sw.js', new Map([['/__whombat-homes', homes]]));
+    const lookup = vi.spyOn(w.self.clients, 'matchAll');
+    const click = w.click({ path });
+    await vi.advanceTimersByTimeAsync(400);
+    expect(w.opened).toEqual([path]);
+    await click;
+    await vi.advanceTimersByTimeAsync(400);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(w.opened).toEqual([path]);
+  });
+
+  it.each(['window lookup', 'focus'])('opens once, on time, when %s stalls', async (step) => {
+    const w = worker();
+    const tab = page('/homebox/k1');
+    w.pages.push(tab);
+    if (step === 'window lookup') {
+      vi.spyOn(w.self.clients, 'matchAll').mockImplementation(() => delayed(w.pages, 800));
+    } else {
+      tab.focus?.mockImplementation(() => delayed(tab, 800));
+    }
+
+    const home = `/homebox${path.slice(1)}`;
+    const click = w.click({ product: 'home', path: home });
+    await vi.advanceTimersByTimeAsync(400);
+    expect(w.opened).toEqual([home]);
+    await click;
+    await vi.advanceTimersByTimeAsync(800);
+    expect(tab.focus).toHaveBeenCalledTimes(step === 'focus' ? 1 : 0);
+    expect(tab.postMessage).not.toHaveBeenCalled();
+    expect(tab.navigate).not.toHaveBeenCalled();
+    expect(w.opened).toEqual([home]);
+  });
+
+  it('waits for an acceptance already in transit when the offer expires', async () => {
+    const w = worker();
+    const tab = page('/chat');
+    w.pages.push(tab);
+    tab.postMessage.mockImplementation(() => {});
+    const click = w.click({ path });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(tab.focus).toHaveBeenCalledOnce();
+    const [{ until }, [reply]] = tab.postMessage.mock.calls[0] ?? [];
+    await vi.advanceTimersByTimeAsync(until - Date.now() + 1);
+    reply.postMessage('accepted');
+    reply.close();
+    await click;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(w.opened).toEqual([]);
+  });
+
+  it('leaves the notification and the old page alone when a new tab is blocked', async () => {
+    const w = worker();
+    const old = page('/chat');
+    old.postMessage.mockImplementation(() => {});
+    w.pages.push(old);
+    const open = vi.spyOn(w.self.clients, 'openWindow').mockRejectedValue(new Error('blocked'));
+    const click = w.click({ path: `${path}&next=/login#token=secret` });
+    await vi.advanceTimersByTimeAsync(400);
+    expect(open).toHaveBeenCalledExactlyOnceWith(path);
+    expect(await click).not.toHaveBeenCalled();
+    expect(old.navigate).not.toHaveBeenCalled();
+    expect(old.postMessage).toHaveBeenCalledOnce();
+  });
+
+  it('rechecks the product after focus and respects a sign-in page’s refusal even if opening fails', async () => {
+    const w = worker();
+    const changed = page('/chat');
+    const home = page('/homebox/k1');
+    changed.focus?.mockResolvedValue(home);
+    const signIn = page('/auth/verify#token=secret', 'https://app.example', false);
+    w.pages.push(changed, signIn);
+    const open = vi.spyOn(w.self.clients, 'openWindow').mockRejectedValue(new Error('blocked'));
+    await w.click({ path });
+    expect(open).toHaveBeenCalledExactlyOnceWith(path);
+    expect(changed.postMessage).not.toHaveBeenCalled();
+    expect(home.postMessage).not.toHaveBeenCalled();
+    expect(signIn.postMessage).toHaveBeenCalledOnce();
+    for (const tab of [changed, home, signIn]) expect(tab.navigate).not.toHaveBeenCalled();
+  });
+});
+
 describe('a tap on one origin with two products', () => {
   const linden = 'ABCDEFGHIJKLMNOPQRSTUV';
   const office = 'BCDEFGHIJKLMNOPQRSTUVW';
@@ -638,10 +766,14 @@ describe('a tap on one origin with two products', () => {
 
   it('opens a box’s own address on this origin only', async () => {
     const w = worker();
+    const tab = page('/chat');
+    w.pages.push(tab);
     await w.click({ path: '/c/general' });
     await w.click({ path: 'https://elsewhere.example/phish' });
+    await w.click({ path: 'https://elsewhere.example/phish?push=message&ref=secret' });
     await w.click(undefined);
-    expect(w.opened).toEqual(['/c/general', '/', '/']);
+    expect(w.opened).toEqual(['/c/general', '/', '/', '/']);
+    expect(tab.focus).not.toHaveBeenCalled();
   });
 
   it('does not open a credentialed URL, sign-in or encoded path from old notification data', async () => {
