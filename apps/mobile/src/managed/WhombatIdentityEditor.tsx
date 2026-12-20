@@ -21,6 +21,7 @@ import { whombatIdentities } from '../ui/whombatIdentity';
 interface IdentityTarget {
   peerId: string;
   name: string;
+  displayName?: string;
   accent: BurrowAccent;
 }
 
@@ -49,7 +50,7 @@ function Editor({ box, onClose }: { box: IdentityTarget; onClose: () => void }) 
         <WhombatMark name={box.name} choice={draft} accent={box.accent} size={44} />
         <View style={{ flex: 1, gap: 2 }}>
           <Text size={17} weight={600}>
-            {box.name}
+            {box.displayName ?? box.name}
           </Text>
           <Text size={14} color={theme.colors.mut} lh={1.4}>
             {words.here}

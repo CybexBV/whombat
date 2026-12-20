@@ -400,6 +400,7 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
             ? {
                 peerId: identityRow.known.peerId,
                 name: identityRow.name,
+                displayName: labelOf(identityRow),
                 accent: burrowAccentOf(identityRow.known),
               }
             : null
