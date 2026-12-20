@@ -112,6 +112,24 @@ export function useElsewhere(device: string | null, home: string | null = null):
 }
 
 let homesSent: string | null = null;
+const resets = store({ pending: 0 });
+
+/** Android clears all three sender maps asynchronously. Refill them only after the last clear finishes. */
+export async function resetPushSenders(ending: Promise<void>, signedOut: boolean): Promise<void> {
+  resets.set({ pending: resets.get().pending + 1 });
+  if (signedOut) pushAddress.set(null);
+  marked.set([]);
+  try {
+    await ending;
+  } finally {
+    homesSent = null;
+    resets.set({ pending: resets.get().pending - 1 });
+  }
+}
+
+export function usePushReset() {
+  return useSyncExternalStore(resets.subscribe, resets.get, resets.get);
+}
 
 /**
  * Tells Android which codes are the homes' that send to this phone, so a home's push without a preview (its own
@@ -120,15 +138,16 @@ let homesSent: string | null = null;
  * reading as a Whombat's. Mounted with the shade's reader, which every root has.
  */
 export function usePushHomes(): void {
+  const reset = usePushReset();
   const address = useSyncExternalStore(pushAddress.subscribe, pushAddress.get, pushAddress.get);
   const shade = useSyncExternalStore(marked.subscribe, marked.get, marked.get);
   const senders = useHomeSenders(shade);
   useEffect(() => {
-    if (Platform.OS !== 'android' || !address || !senders) return;
+    if (Platform.OS !== 'android' || reset.pending || !address || !senders) return;
     const codes = homePushCodesOf(address, senders);
     const key = JSON.stringify(codes);
     if (key === homesSent) return;
     homesSent = key;
     WhombatLive.setPushHomes(codes);
-  }, [address, senders]);
+  }, [address, senders, reset]);
 }

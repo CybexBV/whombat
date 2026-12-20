@@ -20,12 +20,15 @@ import { ApprovalScreen } from '../screens/ApprovalScreen';
 import { deferred } from '../test/deferred';
 import { renderOnPhone } from '../test/render';
 import { WhombatButton } from '../ui/whombatButton';
-import { pushAddress } from './elsewhereStore';
+import { pushAddress, resetPushSenders } from './elsewhereStore';
 import { PreviewSendersContext } from './previewSenders';
 import { senderScope } from './visit';
 
 const native = vi.hoisted(() => ({
   wipe: new Set<() => void>(),
+  reset() {
+    for (const wipe of [...native.wipe]) wipe();
+  },
   load: vi.fn(),
   remove: vi.fn(async () => {}),
   onWipe(cb: () => void) {
@@ -58,6 +61,7 @@ vi.mock('../ui/whombatIdentity', () => {
   return {
     whombatIdentities: {
       get: (peer: string) => (peer === 'peer-joined' ? saved : undefined),
+      set: vi.fn(),
       subscribe: () => () => {},
     },
   };
@@ -91,7 +95,7 @@ const saved = { endpoint: 'phone', device: 'dev-school', code: school };
 const send = vi.mocked(WhombatLive.setPushNames);
 
 afterEach(() => {
-  for (const wipe of native.wipe) wipe();
+  native.reset();
   pushAddress.set(null);
   vi.clearAllMocks();
 });
@@ -136,7 +140,8 @@ function install() {
       community,
       knownWhombats: registry.list,
       nameSeen: (name: string) => {
-        if (community && name !== registry.get(active.device)?.name) registry.put({ ...active, name });
+        const known = registry.get(active.device);
+        if (community && known && name !== known.name) registry.put({ ...known, name });
       },
       whombats: community ? local : hosted,
       visit,
@@ -219,7 +224,7 @@ it('uses only the current account and its allowed organisations even while a joi
     await phone.rerender(<App inJoined cloud={{ ...session, orgs: [] }} />);
     expect(send).toHaveBeenLastCalledWith({}, {});
     await act(async () => {
-      for (const wipe of native.wipe) wipe();
+      native.reset();
     });
     await phone.rerender(<App inJoined cloud={next} />);
     expect(send.mock.lastCall?.[0]).toEqual({ [office]: 'Other office', [school]: 'Lumio' });
@@ -247,7 +252,98 @@ it('refreshes the saved sender id after a joined registration without opening th
   }
 });
 
-it.each(['forget', 'sign out', 'wipe'] as const)('discards the pending sender read on %s', async (action) => {
+it('rebuilds the sender list on a wipe and ignores earlier reads with the same account and registries', async () => {
+  const { App, notifications, account } = install();
+  const late = deferred<typeof saved>();
+  native.load.mockReturnValueOnce(late.promise);
+  const phone = await renderOnPhone(<App />, { inner: createFixtureFetch() });
+  try {
+    const before = notifications().previews;
+    expect(native.load).toHaveBeenCalled();
+    const other = { ...saved, device: 'dev-new-school' };
+    native.load.mockResolvedValue(other);
+    await act(async () => native.reset());
+    expect(before.records()).toEqual([]);
+    expect(notifications().previews.records()).toEqual([work, member]);
+    const newSchool = pushFromCode(token, other.device);
+    expect(send.mock.lastCall?.[0]).toEqual({ [office]: 'Office', [newSchool]: 'School' });
+    send.mockClear();
+    await act(async () => late.resolve(saved));
+    expect(send).not.toHaveBeenCalled();
+    await act(async () => account.put({ ...work, name: 'Lab' }));
+    expect(send.mock.lastCall?.[0]).toEqual({ [office]: 'Lab', [newSchool]: 'School' });
+  } finally {
+    await phone.unmount();
+  }
+});
+
+it('names re-enrolled joined boxes after a wipe without a cloud account', async () => {
+  const { App, notifications, joined } = install();
+  const phone = await renderOnPhone(<App cloud={null} inJoined />, { inner: createFixtureFetch() });
+  try {
+    await phone.settle();
+    await act(async () => {
+      joined.clear();
+      native.reset();
+    });
+    expect(notifications().previews.records()).toEqual([]);
+    await act(async () => {
+      joined.put({ ...member, name: 'Lumio' });
+      joined.put({ ...work, orgId: COMMUNITY_ORG });
+    });
+    expect(notifications().previews.records()).toHaveLength(2);
+    expect(send.mock.lastCall?.[0]).toEqual({ [office]: 'Office', [school]: 'Lumio' });
+  } finally {
+    await phone.unmount();
+  }
+});
+
+it('waits for Android to finish clearing before rewriting the surviving senders', async () => {
+  const { App, account } = install();
+  const phone = await renderOnPhone(<App />, { inner: createFixtureFetch() });
+  const ending = deferred();
+  try {
+    await phone.settle();
+    send.mockClear();
+    await act(async () => {
+      void resetPushSenders(ending.promise, false);
+      native.reset();
+    });
+    await act(async () => account.put({ ...work, name: 'Lab' }));
+    expect(send).not.toHaveBeenCalled();
+    await act(async () => ending.resolve());
+    expect(send.mock.lastCall?.[0]).toEqual({ [office]: 'Lab', [school]: 'School' });
+  } finally {
+    ending.resolve();
+    await phone.unmount();
+  }
+});
+
+it('keeps joined pins private on sign-out until someone opens a joined box again', async () => {
+  const { App, joined, notifications } = install();
+  joined.put({ ...work, orgId: COMMUNITY_ORG });
+  const phone = await renderOnPhone(<App cloud={null} inJoined />, { inner: createFixtureFetch() });
+  try {
+    await phone.settle();
+    expect(notifications().previews.records()).toHaveLength(2);
+    await act(async () => {
+      notifications().previews.close();
+    });
+    await phone.rerender(<App cloud={null} />);
+    await act(async () => native.reset());
+    await act(async () => pushAddress.set('late-token'));
+    expect(joined.list()).toHaveLength(2);
+    expect(notifications().previews.records()).toEqual([]);
+    expect(send).toHaveBeenLastCalledWith({}, {});
+    await phone.rerender(<App cloud={null} inJoined />);
+    expect(notifications().previews.records()).toHaveLength(2);
+    expect(send.mock.lastCall?.[0]?.[pushFromCode('late-token', work.device)]).toBe('Office');
+  } finally {
+    await phone.unmount();
+  }
+});
+
+it.each(['forget', 'sign out'] as const)('discards the pending sender read on %s', async (action) => {
   const { App, joined, notifications } = install();
   const late = deferred<typeof saved>();
   native.load.mockReturnValue(late.promise);
@@ -256,11 +352,13 @@ it.each(['forget', 'sign out', 'wipe'] as const)('discards the pending sender re
     expect(native.load).toHaveBeenCalled();
     await act(async () => {
       if (action === 'forget') joined.remove(member.device);
-      else if (action === 'sign out') notifications().previews.close();
-      else for (const wipe of native.wipe) wipe();
+      else notifications().previews.close();
     });
-    if (action !== 'wipe') expect(send).toHaveBeenLastCalledWith({}, {});
-    if (action !== 'forget') expect(notifications().previews.records()).toEqual([]);
+    expect(send).toHaveBeenLastCalledWith({}, {});
+    if (action === 'sign out') {
+      await act(async () => native.reset());
+      expect(notifications().previews.records()).toEqual([]);
+    }
     send.mockClear();
     await act(async () => late.resolve(saved));
     expect(send).not.toHaveBeenCalled();

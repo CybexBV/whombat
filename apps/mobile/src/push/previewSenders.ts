@@ -6,7 +6,7 @@ type Registry = Pick<ApplianceRegistry, 'list' | 'get'>;
 
 /** Display metadata only. Switching Whombats or visiting a notification keeps the same two
  * lists as a tap. Neither app root gets the other's registry or a way to open a session. */
-export function previewSenders(endpoint: string | null, cloud: Registry | null, joined: Registry) {
+export function previewSenders(endpoint: string | null, cloud: Registry | null, joined: Registry | null) {
   const names = new Map<string, { saved: KnownAppliance; name: string }>();
   const listeners = new Set<() => void>();
   let version = 0;
@@ -24,7 +24,7 @@ export function previewSenders(endpoint: string | null, cloud: Registry | null, 
         if (!fresh || !sameEnrolment(fresh.saved, record) || fresh.saved.name !== record.name) return record;
         return { ...record, name: fresh.name };
       });
-      return [...account, ...joined.list()].filter((record) => record.enrolled);
+      return [...account, ...(joined?.list() ?? [])].filter((record) => record.enrolled);
     },
     // The sheet already asked the directory. It can name a matching pin but can't add a sender.
     directory(rows: readonly SwitcherRow[]) {
@@ -43,10 +43,11 @@ export function previewSenders(endpoint: string | null, cloud: Registry | null, 
     },
     refresh,
     close() {
-      if (closed) return;
+      if (closed) return false;
       closed = true;
       names.clear();
       refresh();
+      return true;
     },
     subscribe(listener: () => void) {
       listeners.add(listener);

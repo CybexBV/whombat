@@ -16,6 +16,7 @@ object PushNames {
   private const val KEY = "pushNames"
 
   private const val MARKS_KEY = "pushMarks"
+  private const val HOMES_KEY = "pushHomes"
 
   fun save(context: Context, namesJson: String, marksJson: String = "{}") {
     fun clean(value: String) = runCatching { JSONObject(value).toString() }.getOrDefault("{}")
@@ -26,7 +27,15 @@ object PushNames {
   }
 
   fun clear(context: Context) {
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).remove(MARKS_KEY).apply()
+    val edit = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+    clearSenders(edit::remove)
+    edit.apply()
+  }
+
+  internal fun clearSenders(remove: (String) -> Unit) {
+    remove(KEY)
+    remove(MARKS_KEY)
+    remove(HOMES_KEY)
   }
 
   internal fun mark(context: Context, push: ManagedPush, homeIcon: Boolean): PushMark? =
@@ -47,8 +56,6 @@ object PushNames {
       json.keys().asSequence().mapNotNull { key -> json.optString(key).ifBlank { null }?.let { key to it } }.toMap()
     }.getOrDefault(emptyMap())
   }
-
-  private const val HOMES_KEY = "pushHomes"
 
   /** Which codes are homes' (a JSON array): a home's push without a preview reads as a home's, with one box too. */
   fun saveHomes(context: Context, codesJson: String) {

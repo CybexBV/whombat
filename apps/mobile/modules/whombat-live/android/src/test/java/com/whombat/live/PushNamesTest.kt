@@ -15,6 +15,13 @@ class PushNamesTest {
   private fun saved() = JSONObject().put(sender, mark).toString()
 
   @Test
+  fun signOutRemovesNamesMarksAndHouseholdSenderCodes() {
+    val saved = mutableSetOf("pushNames", "pushMarks", "pushHomes", "theme")
+    PushNames.clearSenders(saved::remove)
+    assertEquals(setOf("theme"), saved)
+  }
+
+  @Test
   fun aMarkIsPrivateToItsOwnWhombatPreview() {
     val noRead = { error("should not read private marks") }
     assertNull(PushNames.privateMark(push, true, noRead))

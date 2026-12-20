@@ -3,7 +3,15 @@ import { act, create } from 'react-test-renderer';
 import { expect, it, vi } from 'vitest';
 import { WhombatLive } from '../../modules/whombat-live';
 import { secretHomePhonePushStore } from '../homeBoxApp/notify';
-import { loadLegacyHomeSenders, marked, pushAddress, useElsewhere, usePushHomes } from './elsewhereStore';
+import { deferred } from '../test/deferred';
+import {
+  loadLegacyHomeSenders,
+  marked,
+  pushAddress,
+  resetPushSenders,
+  useElsewhere,
+  usePushHomes,
+} from './elsewhereStore';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -56,5 +64,25 @@ it('filters old household alerts without a Home provider and preserves native se
   expect(store.get).toHaveBeenCalledExactlyOnceWith('whombat.home-push.v1');
   expect(store.set).not.toHaveBeenCalled();
   expect(store.remove).not.toHaveBeenCalled();
+  const cleared = deferred<void>();
+  const send = vi.mocked(WhombatLive.setPushHomes);
+  send.mockClear();
+  let resetting!: Promise<void>;
+  await act(async () => {
+    resetting = resetPushSenders(cleared.promise, false);
+  });
+  expect(send).not.toHaveBeenCalled();
+  await act(async () => {
+    cleared.resolve();
+    await resetting;
+  });
+  expect(send).toHaveBeenCalledExactlyOnceWith([home]);
+  send.mockClear();
+  await act(async () => resetPushSenders(Promise.resolve(), true));
+  expect(pushAddress.get()).toBeNull();
+  expect(send).not.toHaveBeenCalled();
+  await act(async () => pushAddress.set(token));
+  expect(send).toHaveBeenCalledExactlyOnceWith([home]);
   await act(async () => reader.unmount());
+  pushAddress.set(null);
 });

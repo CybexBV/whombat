@@ -21,7 +21,7 @@ import { useAllCounts } from './dataContext';
 import { channelHop } from './model';
 
 const env = vi.hoisted(() => ({
-  saved: new Map<string, string>(),
+  saved: new Map<string, Record<string, string>>(),
   setParams: vi.fn(),
   room: undefined as string | undefined,
   mode: { hop: vi.fn(), scopeOf: vi.fn() },
@@ -48,7 +48,11 @@ vi.mock('@react-navigation/native', async () => {
 vi.mock('../data/secureBoxNative', () => ({
   deviceBox: () => ({
     load: async (key: string) => env.saved.get(key) ?? null,
-    save: async (key: string, _name: string, value: string) => env.saved.set(key, value),
+    update: async (
+      scope: string,
+      _name: string,
+      change: (saved: Record<string, string> | null) => Record<string, string>,
+    ) => env.saved.set(scope, change(env.saved.get(scope) ?? null)),
     onWipe: () => () => {},
   }),
 }));
@@ -116,6 +120,7 @@ const me: MeResponse = {
   preferences: DEFAULT_PREFERENCES,
 };
 const clock = () => SEED_NOW;
+const peers = { a: 'peer-studio', b: '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH' };
 const positions = scrollPositions();
 function List() {
   const counts = useAllCounts();
@@ -136,6 +141,7 @@ function Member({ account = DEMO_ACCOUNT.id }) {
     session,
     connection: { ...state, info: { ...state.info, account: { id: account } } },
     applianceId: 'a',
+    appliancePeerId: peers.a,
     orgId: 'org_1',
     whombats: { known: () => undefined },
   } as unknown as ManagedContextValue;
@@ -189,7 +195,7 @@ it('keeps duplicate channels, folded totals, favourites and taps on their own me
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   env.mode.scopeOf.mockReturnValue({
     device: 'b',
-    appliance: { peerId: '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH' },
+    appliance: { peerId: peers.b },
     session: client.session,
     client,
     queryClient,
@@ -230,8 +236,11 @@ it('keeps duplicate channels, folded totals, favourites and taps on their own me
     expect(phone.texts().filter((t) => t === '#general')).toHaveLength(2);
     expect(phone.texts()).not.toContain('general');
     expect(phone.texts().at(-1)).toBe('2');
-    const key = (device: string) => channelPrefsKey(device, me.account.id) ?? '';
-    expect(parseChannelPrefs(env.saved.get(key('b')))).toEqual({
+    const saved = (device: keyof typeof peers) => {
+      const key = channelPrefsKey(peers[device], me.account.id) ?? '';
+      return parseChannelPrefs([...env.saved.values()].find((byViewer) => key in byViewer)?.[key]);
+    };
+    expect(saved('b')).toEqual({
       collapsed: true,
       favouriteIds: ['cnv_ch_general'],
     });
@@ -269,8 +278,8 @@ it('keeps duplicate channels, folded totals, favourites and taps on their own me
     await phone.settle();
     expect(phone.texts().filter((t) => t === '#general')).toHaveLength(2);
     await press(words.favouriteLabel('general', 'Workshop', true));
-    expect(parseChannelPrefs(env.saved.get(key('b'))).favouriteIds).toEqual([]);
-    expect(parseChannelPrefs(env.saved.get(key('a'))).favouriteIds).toEqual(['cnv_ch_general']);
+    expect(saved('b').favouriteIds).toEqual([]);
+    expect(saved('a').favouriteIds).toEqual(['cnv_ch_general']);
     await phone.rerender(<Member account="acc_sam" />);
     await phone.settle();
     expect(phone.texts()).not.toContain('#general');

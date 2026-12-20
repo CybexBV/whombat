@@ -20,7 +20,7 @@ import {
   whombatNameError,
 } from '@whombat/client/managed';
 import type { ApplianceSession } from '@whombat/client/session';
-import { DEFAULT_WHOMBAT_IDENTITY, unifiedWords } from '@whombat/client/unified';
+import { unifiedWords } from '@whombat/client/unified';
 import { type BurrowAccent, burrowAccentOf } from '@whombat/core';
 import Settings2 from 'lucide-react-native/icons/settings-2';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -39,7 +39,6 @@ import { Sheet } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
 import { WhombatLogo } from '../ui/WhombatLogo';
 import { WhombatMark as Mark, whombatAccentColor, whombatAccentText } from '../ui/WhombatMark';
-import { whombatIdentities } from '../ui/whombatIdentity';
 import { managedCopy } from './copy';
 import { HomeAppCard } from './HomeAppLink';
 import { AddBoxRow, HealthLine, MoreButton, NameEdit, squareButton, toneColor } from './ManageWhombatsParts';
@@ -402,7 +401,6 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
         onForget={(row) => {
           if (!row.known) return;
           props.onForget(row.known);
-          whombatIdentities.set(row.known.peerId, DEFAULT_WHOMBAT_IDENTITY);
         }}
         {...(props.onRemove && { onRemove: props.onRemove })}
       />
