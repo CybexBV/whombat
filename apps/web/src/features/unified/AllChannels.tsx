@@ -259,31 +259,41 @@ function Group({ group, rooms, active, filter = 'all' }: SidebarProps & { group:
       : box.name
     : w.groupLabel(box.name, collapsed);
   const count = collapsed && unread > 0;
+  const heading = (
+    <>
+      <WhombatMark
+        device={device}
+        name={box.name}
+        accent={box.accent}
+        small
+        online={offline ? false : undefined}
+      />
+      <span className={cx(sidebar.channelName, styles.boxName)}>{box.name}</span>
+    </>
+  );
+  const className = cx(sidebar.channelRow, styles.heading);
   return (
     <section data-channel-group={device} aria-label={box.name}>
-      <button
-        type="button"
-        className={cx(sidebar.channelRow, styles.heading)}
-        aria-expanded={empty ? undefined : !collapsed}
-        aria-controls={empty ? undefined : id}
-        disabled={empty || !source?.key}
-        title={label}
-        aria-label={count ? `${label}, ${unread} ${t('sidebar.unread')}` : label}
-        onClick={() => rooms.toggle(device)}
-      >
-        <WhombatMark
-          device={device}
-          name={box.name}
-          accent={box.accent}
-          small
-          online={offline ? false : undefined}
-        />
-        <span className={cx(sidebar.channelName, styles.boxName)}>{box.name}</span>
-        {count && <span className={sidebar.unread}>{shortCount(unread)}</span>}
-        {!empty && (
+      {empty ? (
+        <h3 className={className} title={label} aria-label={label}>
+          {heading}
+        </h3>
+      ) : (
+        <button
+          type="button"
+          className={className}
+          aria-expanded={!collapsed}
+          aria-controls={id}
+          disabled={!source?.key}
+          title={label}
+          aria-label={count ? `${label}, ${unread} ${t('sidebar.unread')}` : label}
+          onClick={() => rooms.toggle(device)}
+        >
+          {heading}
+          {count && <span className={sidebar.unread}>{shortCount(unread)}</span>}
           <Icon icon={collapsed ? ChevronRight : ChevronDown} size={14} className={sidebar.brandChevron} />
-        )}
-      </button>
+        </button>
+      )}
       <div id={id} hidden={collapsed}>
         {!collapsed && privateRow && (
           <ChannelRow row={privateRow} rooms={rooms} active={active} filter={filter} />

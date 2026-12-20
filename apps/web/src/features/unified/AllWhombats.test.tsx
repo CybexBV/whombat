@@ -272,10 +272,12 @@ describe('the destination in All Whombats', () => {
     update({ ...studio.box, status: 'offline' });
     expect(find('[data-favourites]')).toBeNull();
     expect(find('[data-pane="thread"]')).toBeNull();
-    expect(heading('Studio')?.textContent).toContain('Studio');
-    expect(heading('Studio')?.hasAttribute('disabled')).toBe(true);
-    expect(heading('Studio')?.hasAttribute('aria-expanded')).toBe(false);
-    expect(heading('Studio')?.hasAttribute('aria-controls')).toBe(false);
+    const offline = find('[data-channel-group="Studio"] > h3');
+    expect(offline?.textContent).toContain('Studio');
+    expect(offline?.getAttribute('aria-label')).toContain('Offline');
+    expect(offline?.hasAttribute('aria-expanded')).toBe(false);
+    expect(offline?.hasAttribute('aria-controls')).toBe(false);
+    expect(heading('Studio')).toBeNull();
     expect(find('[data-channel-group="Studio"] [data-channel]')).toBeNull();
     update(whombat('Studio', 'member').box);
     await waitFor(() => expect(find('[data-approval-waiting]')).toBeTruthy());
