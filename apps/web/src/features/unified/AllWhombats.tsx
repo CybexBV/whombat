@@ -18,7 +18,6 @@ import {
   boxMenu,
   type GroupedChannel,
   type MenuPlace,
-  replyOnPlaceholder,
   shortCount,
   unifiedWords,
   type WhombatPoolSnapshot,
@@ -604,7 +603,7 @@ function AllThread({
       chatRoom="chat"
       back={{ label: CHAT_WORDS.chat, href: ALL_CHAT_PATH, onBack: close }}
       renderSubject={(subject) => <SubjectChip burrow={box.burrow} subject={subject} />}
-      destination={replyOnPlaceholder(words.name, box.name, uiLocale)}
+      destination={unifiedWords(uiLocale).switcher.agentOn(words.name, box.name)}
       whombat={
         <WhombatTag
           device={box.device}

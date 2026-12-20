@@ -1,8 +1,8 @@
 /**
- * What was typed and not sent, per conversation and per thread (MX-02): kept while the person goes elsewhere, and on the
- * device between launches — sealed in the `SecureBox` with the outbox (AP-717), so a wipe (sign-out, another account,
- * revocation) takes it too. Sending clears it. Saves wait until the typing rests (`DRAFT_SAVE_MS`) and are written all
- * at once; at most `DRAFTS_MAX` conversations keep one, the newest, and one older than `DRAFT_TTL_MS` is dropped.
+ * Each conversation and thread keeps its own draft between visits and launches. The `SecureBox` seals drafts
+ * alongside the outbox, so a wipe on sign-out, account change or revocation clears them too. Sending clears
+ * the draft. Saves wait for a pause in typing (`DRAFT_SAVE_MS`) and write the newest `DRAFTS_MAX` drafts
+ * together, dropping any older than `DRAFT_TTL_MS`.
  *
  * Pure apart from the injected box and timers (`OutboxProvider` wires the phone's box).
  */
