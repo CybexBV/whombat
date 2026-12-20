@@ -1,13 +1,4 @@
-/**
- * The top of a Home box's Settings on the phone, for a Home box at Home API 2.13 (docs/design-handoff/home-everywhere/,
- * `?view=settings` at 390 px): the person's own privacy first (Share whether I'm home, with Stop sharing, which only
- * withdraws), then Set up this home only for an account Home lets set up or diagnose it (Devices and rooms, what a
- * device's replacement would touch, and the energy diagnostics, each for review only: nothing here swaps, adds or
- * changes equipment), then what this phone's home-screen widgets keep, and for the owner of a Home box the app was handed
- * a handover rehearsal for (the demo world's; Home API 2.13 has no call for one), Owner tools with Control handover.
- * Everything comes from the shared view (`householdSettingsView`, `householdImpactView`, `householdDiagnosticsView`)
- * and Home's permissions for this session.
- */
+/** The privacy, setup and widget cards on their respective pages in Home Settings. */
 import {
   type HouseholdRow,
   homeHandoverWords,
@@ -61,10 +52,12 @@ type SettingsSheet = 'impact' | 'diagnostics' | 'widgets';
 
 export function HouseholdSettingsPart({
   here,
+  part,
   onDevices,
   onHandover,
 }: {
   here: HomeBoxHere;
+  part?: 'setup' | 'privacy' | 'widgets';
   onDevices: () => void;
   /** Opens Control handover; the row shows only for the owner where the app has a rehearsal. */
   onHandover?: () => void;
@@ -76,8 +69,8 @@ export function HouseholdSettingsPart({
   const pilotHere = useRoomPilotHere();
   const spoken = householdSpoken(pilotHere.minor);
   const open = here.state.phase === 'open';
-  const house = useHouseTargets(pilotHere, spoken);
-  const presence = useHomePresence(here.app, spoken && open);
+  const house = useHouseTargets(pilotHere, spoken && (!part || part === 'setup'));
+  const presence = useHomePresence(here.app, spoken && open && (!part || part === 'privacy'));
   const change = useHomePresenceChanges(here.app);
   const [said, setSaid] = useState<string | null>(null);
   const [sheet, setSheet] = useState<SettingsSheet | null>(null);
@@ -143,24 +136,26 @@ export function HouseholdSettingsPart({
 
   return (
     <View style={{ gap: 14 }}>
-      <HouseholdCard title={w.settings.privacy}>
-        <HouseholdRowView
-          row={{ glyph: 'users', tone: null, title: view.share.title, detail: view.share.detail, to: null }}
-          first
-          end={
-            view.share.canStop ? (
-              <HouseholdButton
-                label={w.act.stopSharing}
-                busy={change.share.isPending}
-                disabled={change.share.isPending}
-                onPress={stop}
-              />
-            ) : undefined
-          }
-        />
-        {said ? <HouseholdQuiet text={said} /> : null}
-      </HouseholdCard>
-      {setup ? (
+      {!part || part === 'privacy' ? (
+        <HouseholdCard title={w.settings.privacy}>
+          <HouseholdRowView
+            row={{ glyph: 'users', tone: null, title: view.share.title, detail: view.share.detail, to: null }}
+            first
+            end={
+              view.share.canStop ? (
+                <HouseholdButton
+                  label={w.act.stopSharing}
+                  busy={change.share.isPending}
+                  disabled={change.share.isPending}
+                  onPress={stop}
+                />
+              ) : undefined
+            }
+          />
+          {said ? <HouseholdQuiet text={said} /> : null}
+        </HouseholdCard>
+      ) : null}
+      {setup && (!part || part === 'setup') ? (
         <HouseholdCard title={w.settings.setup}>
           {setup.devices
             ? link(
@@ -198,16 +193,18 @@ export function HouseholdSettingsPart({
             : null}
         </HouseholdCard>
       ) : null}
-      <HouseholdCard title={w.settings.thisDevice}>
-        {link(
-          { id: 'widgets', glyph: 'settings', title: w.settings.widgets, detail: w.settings.widgetsDetail },
-          () => setSheet('widgets'),
-          true,
-          Monitor,
-        )}
-      </HouseholdCard>
+      {!part || part === 'widgets' ? (
+        <HouseholdCard title={w.settings.thisDevice}>
+          {link(
+            { id: 'widgets', glyph: 'settings', title: w.settings.widgets, detail: w.settings.widgetsDetail },
+            () => setSheet('widgets'),
+            true,
+            Monitor,
+          )}
+        </HouseholdCard>
+      ) : null}
       {/* Only where the app was handed a rehearsal (the demo world), and only for the owner. */}
-      {handover && onHandover && here.role === 'owner' ? (
+      {(!part || part === 'setup') && handover && onHandover && here.role === 'owner' ? (
         <HouseholdCard title={hw.ownerTools}>
           {link(
             {

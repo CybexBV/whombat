@@ -1,51 +1,42 @@
-/**
- * A Home box's own settings on the phone (docs/decisions/home.md): how the phone reaches it now, from Home API 2.13 the
- * person's own privacy and, for whoever Home lets set it up, Set up this home and this phone's widgets, from 2.27 their
- * own phone battery sharing (`AppSensorsPart.tsx`), from 2.31 the owner's camera access (`CameraAccessPart.tsx`), and the
- * owner's
- * Control handover where the app has a rehearsal (`HouseholdSettings.tsx`), for its owner the
- * Control switch that pauses all control at once and the switch for its own Link, its updates (the owner chooses
- * Production or Beta; an admin reads which), for owners and admins where Migrate from Home Assistant stands
- * (`moveOutside.tsx`), People (who may come in, and how), for owners and admins their assistant for the home
- * (`AssistantPage.tsx`), from Home API 2.8 the person's own phone
- * messages (this phone, their phones and browsers, what they hear about), for the owner of a Home box at Home API 2.7
- * remote help (Whombat support let in for a while, once its own Link is on), from 2.8 voice assistants, this Home box (its version and its key,
- * the whole key a tap away), the person's role here and, in the Home app, the app's own version and What’s new.
- */
+/** Home settings by scope. Only the selected, permitted page mounts its controls. */
 import { homeMaintenanceSpoken, homeRulesSpoken } from '@whombat/client/home-box';
 import {
   fillWords,
   homeBoxAppWords,
   homeBoxName,
+  homeCamerasSpoken,
+  homeMayAsk,
   homeNotifySpoken,
   homeRemoteHelpApi,
   homeRemoteHelpSpoken,
   homeRoleView,
+  householdSpoken,
 } from '@whombat/client/home-box-app';
 import { HOSTED_APP_RP_ID } from '@whombat/protocol/session';
 import { useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { useI18n, useMobileT } from '../i18n';
+import { homeWidgetWritable } from '../live/homeWidget';
 import { RemoteHelpSection } from '../managed/RemoteHelpSection';
 import { Card, LinkRow, Row } from '../managed/ui';
 import { homeBoxMe } from '../managed/useHomeBox';
 import type { RemoteHelpHere } from '../managed/useRemoteHelpHere';
 import { useAppNavigation } from '../navigation/appNavigation';
+import type { HomeSettingsSection } from '../navigation/homeBoxPlaces';
 import { PlaceSettingsCard } from '../screens/homeBox/HomeManageModals';
 import { HomeLearningSettings } from '../screens/homeBox/HomeTeaching';
 import { HouseholdSettingsPart } from '../screens/homeBox/HouseholdSettings';
 import { ControlPart } from '../settings/HomeControlPart';
-import { SettingsPage } from '../settings/SettingsPageFrame';
 import { useSettingsScroll } from '../settings/settingsScroll';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
-import { Users } from '../ui/icons';
+import { House, LayoutGrid } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
 import { HomeAppSensorsPart, homeAppSensorsPartShown } from './AppSensorsPart';
 import { HomeAssistantSettingsCard } from './AssistantPage';
+import { homeVersionOf } from './appSensorsHere';
 import { BackupsPart } from './BackupsPart';
 import { HomeCameraAccessPart } from './CameraAccessPart';
-import { HomeConnectionLine } from './ConnectionLine';
 import { useHomeDevice } from './device';
 import { HomeAlarmSetupPart } from './HomeAlarmSetupPart';
 import { type HomeBoxHere, useHomeBoxScope } from './here';
@@ -54,6 +45,7 @@ import { HomeNotifyPart } from './NotifyPart';
 import { HomeOnlineAccountsPart, homeOnlineAccountsPartShown } from './OnlineAccountsPart';
 import { OwnLinkPart } from './OwnLinkPart';
 import { HomePresenceInputsPart, homePresenceInputsPartShown } from './PresenceInputsPart';
+import { HomeSettingsDirectory } from './SettingsDirectory';
 import { UpdatesPart } from './UpdatesPart';
 import { useKeepHomeName } from './useKeepHomeName';
 import { HomeVoicePart, homeVoiceShown } from './VoicePart';
@@ -65,7 +57,13 @@ const HomeAppAboutPart =
     ? (require('./HomeAppAboutPart') as typeof import('./HomeAppAboutPart')).HomeAppAboutPart
     : null;
 
-export function HomeBoxSettingsPage({ back }: { back?: string }) {
+export function HomeBoxSettingsPage({
+  back,
+  section,
+}: {
+  back?: string | undefined;
+  section?: HomeSettingsSection | undefined;
+}) {
   const here = useHomeBoxScope();
   useKeepHomeName(here);
   const theme = useTheme();
@@ -82,34 +80,106 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
   // The short form, as the name menu says a Home box nobody has named yet.
   const short = fingerprint ? homeBoxName({ name: null, fingerprint }) : '';
   const role = here.role ? homeRoleView(here.role, rawLocale) : null;
-  return (
-    <SettingsPage title={w.title} back={back ?? here.name} scroll={scroll}>
-      <HomeConnectionLine here={here} />
-      {/* From 2.13 the person's own privacy comes first, then the setup Home lets them do, then this phone's widgets. */}
-      <HouseholdSettingsPart
-        here={here}
-        onDevices={() =>
-          navigation.navigate({ name: 'HomeBox', params: { box: here.box, tab: 'devices' }, merge: true })
-        }
-        onHandover={() => navigation.navigate('HomeBoxHandover', { box: here.box, back: w.title })}
-      />
-      {/* From 2.27 the person's own phone battery sharing: theirs to start on this phone and stop anywhere. */}
-      {homeAppSensorsPartShown(here) ? (
-        <HomeAppSensorsPart key={`app-sensors-${here.box}`} here={here} />
-      ) : null}
-      {/* From 2.30 the person's own yes or no to the presence inputs bound to them. */}
-      {homePresenceInputsPartShown(here) ? (
-        <HomePresenceInputsPart key={`presence-${here.box}`} here={here} />
-      ) : null}
-      {/* From 2.31, for the owner: who may see pictures of which camera, and for how long. */}
-      <HomeCameraAccessPart key={`cameras-${here.box}`} here={here} />
-      {/* From 2.35, for the owner: the Home box's online accounts, what each may read, and switching them off. */}
-      {homeOnlineAccountsPartShown(here) ? (
-        <HomeOnlineAccountsPart key={`online-${here.box}`} here={here} />
-      ) : null}
-      {/* From 2.34, for the owner: the alarm rehearsal's setup, saved switched off and never connected. */}
-      <HomeAlarmSetupPart key={`alarm-${here.box}`} here={here} scroll={scroll} />
-      {here.powers.decide && here.state.phase === 'open' ? (
+  const version = homeVersionOf(here);
+  const online = here.state.phase === 'open';
+  const household = householdSpoken(version?.major === 2 ? version.minor : null);
+  const notify = online && homeNotifySpoken(version);
+  const widgets = household && homeWidgetWritable(Platform.OS);
+  const sensors = homeAppSensorsPartShown(here);
+  const owner = here.powers.decide;
+  const setup = here.powers.setUp;
+  const openTab = (tab: 'rooms' | 'devices') =>
+    navigation.navigate({ name: 'HomeBox', params: { box: here.box, tab }, merge: true });
+  const householdPart = (part: 'setup' | 'privacy' | 'widgets') => (
+    <HouseholdSettingsPart
+      here={here}
+      part={part}
+      onDevices={() => openTab('devices')}
+      onHandover={() =>
+        navigation.navigate('HomeBoxHandover', { box: here.box, back: t('homeSettings.rooms') })
+      }
+    />
+  );
+  const panels = {
+    details: (
+      <>
+        <PlaceSettingsCard here={here} />
+        <Card label={w.about}>
+          <Row first title={here.name} meta={null} />
+          {fingerprint ? (
+            <Touchable
+              onPress={() => setWholeKey((v) => !v)}
+              feedback="wash"
+              accessibilityRole="button"
+              accessibilityState={{ expanded: wholeKey }}
+              accessibilityLabel={`${t('homeBoxApp.key')}: ${wholeKey ? fingerprint : short}`}
+              style={{
+                minHeight: 56,
+                paddingVertical: 12,
+                paddingHorizontal: 16,
+                gap: 3,
+                borderTopWidth: 1,
+                borderTopColor: theme.colors.line,
+              }}
+            >
+              <Text size={15} weight={500}>
+                {t('homeBoxApp.key')}
+              </Text>
+              <Text size={12.5} mono lh={1.45} color={theme.colors.mut}>
+                {wholeKey ? fingerprint : short}
+              </Text>
+            </Touchable>
+          ) : null}
+        </Card>
+        {role && here.role ? (
+          <Card label={t('homeBoxApp.role')}>
+            <View style={{ padding: 16, gap: 2 }}>
+              <Text size={15} weight={500}>
+                {fillWords(w.you, { role: words.roles.asWord[here.role] })}
+              </Text>
+              <Text size={13} lh={1.4} color={theme.colors.mut}>
+                {role.line}
+              </Text>
+            </View>
+          </Card>
+        ) : null}
+      </>
+    ),
+    rooms:
+      household || setup ? (
+        <>
+          {household ? (
+            <Card>
+              <LinkRow
+                icon={House}
+                first
+                title={t('homeSettings.openRooms')}
+                label={t('homeSettings.openRooms')}
+                onPress={() => openTab('rooms')}
+              />
+              {!setup ? (
+                <LinkRow
+                  icon={LayoutGrid}
+                  title={t('homeSettings.openDevices')}
+                  label={t('homeSettings.openDevices')}
+                  onPress={() => openTab('devices')}
+                />
+              ) : null}
+            </Card>
+          ) : null}
+          {household && setup ? householdPart('setup') : null}
+          {setup ? <HomeLearningSettings here={here} /> : null}
+        </>
+      ) : null,
+    security:
+      owner && homeCamerasSpoken(version) ? (
+        <>
+          <HomeCameraAccessPart here={here} />
+          <HomeAlarmSetupPart here={here} scroll={scroll} />
+        </>
+      ) : null,
+    control:
+      owner && here.state.phase === 'open' ? (
         <Card>
           <ControlPart
             api={here.api}
@@ -118,84 +188,72 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
             first
             rules={homeRulesSpoken(here.state.api)}
           />
-          {/* Migrate from Home Assistant, after Control: where it stands. */}
-          <HomeMoveSettingsRow here={here} back={w.title} />
-          <OwnLinkPart here={here} />
         </Card>
-      ) : here.powers.setUp && here.state.phase === 'open' ? (
-        <HomeMoveSettingsRow here={here} back={w.title} card={(row) => <Card>{row}</Card>} />
-      ) : null}
-      <UpdatesPart here={here} />
-      {here.powers.decide && here.state.phase === 'open' && homeMaintenanceSpoken(here.state.api) ? (
-        <BackupsPart key={`backups-${here.box}`} here={here} />
-      ) : null}
-      <HomeLearningSettings key={`learning-${here.box}`} here={here} />
-      <PlaceSettingsCard here={here} />
-      <Card>
-        <LinkRow
-          icon={Users}
-          title={words.people.title}
-          body={fillWords(words.people.lead, { home: here.name })}
-          label={words.people.title}
-          first
-          onPress={() => navigation.navigate('HomeBoxPeople', { box: here.box, back: w.title })}
-        />
-      </Card>
-      {/* The person's assistant for this home: which of their Whombats answers, set up in the browser. */}
-      <HomeAssistantSettingsCard back={w.title} />
-      {/* Phone messages are everyone's own, from 2.8: this phone, their phones and browsers, what they hear about. */}
-      {here.state.phase === 'open' && homeNotifySpoken(here.state.api) ? (
-        <HomeNotifyPart here={here} />
-      ) : null}
-      {/* Voice assistants, from 2.8: the owner switches them; admins read what is shared. */}
-      {homeVoiceShown(here) ? <HomeVoicePart here={here} /> : null}
-      {/* Remote help is the owner's, from 2.7: support reaches the Home box through its own Link. */}
-      {here.powers.decide && here.state.phase === 'open' && homeRemoteHelpSpoken(here.state.api) ? (
+      ) : null,
+    connections:
+      setup && online ? (
+        <>
+          {owner ? (
+            <Card>
+              <OwnLinkPart here={here} first />
+            </Card>
+          ) : null}
+          <HomeMoveSettingsRow
+            here={here}
+            back={t('homeSettings.connections')}
+            card={(row) => <Card>{row}</Card>}
+          />
+          {homeOnlineAccountsPartShown(here) ? <HomeOnlineAccountsPart here={here} /> : null}
+          {homeVoiceShown(here) ? <HomeVoicePart here={here} /> : null}
+        </>
+      ) : null,
+    updates:
+      setup && online ? (
+        <>
+          <UpdatesPart here={here} />
+          {owner && here.state.phase === 'open' && homeMaintenanceSpoken(here.state.api) ? (
+            <BackupsPart here={here} />
+          ) : null}
+        </>
+      ) : null,
+    help:
+      owner && here.state.phase === 'open' && homeRemoteHelpSpoken(here.state.api) ? (
         <HomeRemoteHelpPart here={here} />
-      ) : null}
-      <HomeYouPart />
-      <Card label={w.about}>
-        <Row first title={here.name} meta={null} />
-        {fingerprint ? (
-          <Touchable
-            onPress={() => setWholeKey((v) => !v)}
-            feedback="wash"
-            accessibilityRole="button"
-            accessibilityState={{ expanded: wholeKey }}
-            accessibilityLabel={`${t('homeBoxApp.key')}: ${wholeKey ? fingerprint : short}`}
-            style={{
-              minHeight: 56,
-              paddingVertical: 12,
-              paddingHorizontal: 16,
-              gap: 3,
-              borderTopWidth: 1,
-              borderTopColor: theme.colors.line,
-            }}
-          >
-            <Text size={15} weight={500}>
-              {t('homeBoxApp.key')}
-            </Text>
-            <Text size={12.5} mono lh={1.45} color={theme.colors.mut}>
-              {wholeKey ? fingerprint : short}
-            </Text>
-          </Touchable>
-        ) : null}
-      </Card>
-      {role && here.role ? (
-        <Card label={t('homeBoxApp.role')}>
-          <View style={{ padding: 16, gap: 2 }}>
-            <Text size={15} weight={500}>
-              {fillWords(w.you, { role: words.roles.asWord[here.role] })}
-            </Text>
-            <Text size={13} lh={1.4} color={theme.colors.mut}>
-              {role.line}
-            </Text>
-          </View>
-        </Card>
-      ) : null}
-      {/* The Home app's own version, What’s new in Whombat Home and privacy: the Whombat app has its own About. */}
-      {HomeAppAboutPart ? <HomeAppAboutPart /> : null}
-    </SettingsPage>
+      ) : null,
+    alerts: notify ? <HomeNotifyPart here={here} part="alerts" /> : null,
+    privacy: household ? (
+      <>
+        {householdPart('privacy')}
+        {homePresenceInputsPartShown(here) ? <HomePresenceInputsPart here={here} /> : null}
+      </>
+    ) : null,
+    assistant:
+      online && homeMayAsk(here.role) ? (
+        <HomeAssistantSettingsCard back={t('homeSettings.assistant')} />
+      ) : null,
+    account: <HomeYouPart />,
+    phone:
+      notify || sensors || widgets ? (
+        <>
+          {notify ? <HomeNotifyPart here={here} part="phone" /> : null}
+          {sensors ? <HomeAppSensorsPart here={here} /> : null}
+          {widgets ? householdPart('widgets') : null}
+        </>
+      ) : null,
+    devices: notify ? <HomeNotifyPart here={here} part="devices" /> : null,
+    about: HomeAppAboutPart ? <HomeAppAboutPart /> : null,
+  };
+  return (
+    <HomeSettingsDirectory
+      key={here.box}
+      here={here}
+      back={back}
+      section={section}
+      panels={panels}
+      widgets={widgets}
+      sensors={sensors}
+      scroll={scroll}
+    />
   );
 }
 

@@ -66,6 +66,18 @@ export function homeOnlyRoutes(start: HomeOnlyStart): HomeOnlyRoute[] {
   if (page === 'people') return [home, { name: 'HomeBoxPeople', params: { box } }];
   const homeBox = box;
   switch (page.at) {
+    case 'settings': {
+      // A browser or another platform's registration is manageable from the list of devices.
+      const section =
+        page.section === 'web' || page.section === 'android' || page.section === 'ios'
+          ? 'devices'
+          : page.section;
+      return [
+        home,
+        { name: 'HomeBoxSettings', params: { box } },
+        { name: 'HomeBoxSettings', params: { box, section } },
+      ];
+    }
     case 'start':
       return [{ name: 'HomeBox', params: { box, page: page.page } }];
     case 'tab':

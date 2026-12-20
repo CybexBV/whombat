@@ -166,7 +166,12 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
             <HomePauseCard
               card={card}
               {...(inBox && {
-                onSettings: () => navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name }),
+                onSettings: () =>
+                  navigation.push('HomeBoxSettings', {
+                    section: 'control',
+                    box: inBox.box,
+                    back: inBox.name,
+                  }),
               })}
             />
             <HomeUnreachableLine box={box} o={o} />
@@ -179,7 +184,8 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
                 onCheckAgain={() => void device.refetch()}
                 onAgain={canDiscover ? () => setDiscoverOpen(true) : null}
                 onHelp={() =>
-                  inBox && navigation.push('HomeBoxSettings', { box: inBox.box, back: view.name })
+                  inBox &&
+                  navigation.push('HomeBoxSettings', { box: inBox.box, back: view.name, section: 'help' })
                 }
               />
             ) : null}

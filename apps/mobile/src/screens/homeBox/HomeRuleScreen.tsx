@@ -172,7 +172,8 @@ export function HomeRuleScreen({ navigation, route }: Props) {
                   ? (() => {
                       const box = route.params.homeBox;
                       return {
-                        onSettings: () => navigation.push('HomeBoxSettings', { box, back: rules.home }),
+                        onSettings: () =>
+                          navigation.push('HomeBoxSettings', { section: 'control', box, back: rules.home }),
                       };
                     })()
                   : {})}

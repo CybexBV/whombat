@@ -23,6 +23,14 @@ describe('a Whombat Home’s link', () => {
     }
   });
 
+  it('forwards just the recognised Home settings section', () => {
+    const path = `/homebox/${BOX}/settings`;
+    expect(homeForwardUrl(appUrlForPath(`${path}?section=updates&key=secret`), UI)).toBe(
+      `${UI[0]}${path}?section=updates`,
+    );
+    expect(homeForwardUrl(appUrlForPath(`${path}?section=unknown`), UI)).toBe(UI[0] + path);
+  });
+
   it('forwards a wall link from a message without its query', () => {
     const path = `/homebox/${BOX}/wall`;
     expect(homeForwardUrl(appUrlForPath(`${path}?key=secret`), UI)).toBe(UI[0] + path);

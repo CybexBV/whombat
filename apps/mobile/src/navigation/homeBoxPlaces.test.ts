@@ -15,6 +15,7 @@ const PAGES: readonly [string, string, HomeBoxPlace | null][] = [
   ['', '', null],
   ['', '?page=evening', { at: 'start', page: 'evening' }],
   ['/settings', '', 'settings'],
+  ['/settings', '?section=alerts', { at: 'settings', section: 'alerts' }],
   ['/people', '', 'people'],
   ['/rooms', '', { at: 'tab', tab: 'rooms' }],
   ['/routines', '', { at: 'tab', tab: 'routines' }],

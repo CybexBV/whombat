@@ -73,6 +73,22 @@ describe('links Whombat Home opens', () => {
     });
   });
 
+  it('opens a linked settings page over the list and drops unsupported sections', () => {
+    const url = `https://app.whombat.com/homebox/${BOX}/settings`;
+    const list = { name: 'HomeBoxSettings', params: { box: BOX } };
+    expect(opens(`${url}?section=updates&secret=ignored`)).toEqual([
+      { name: 'HomeBox', params: { box: BOX } },
+      list,
+      { name: 'HomeBoxSettings', params: { box: BOX, section: 'updates' } },
+    ]);
+    expect(opens(`${url}?section=android`)).toEqual([
+      { name: 'HomeBox', params: { box: BOX } },
+      list,
+      { name: 'HomeBoxSettings', params: { box: BOX, section: 'devices' } },
+    ]);
+    expect(opens(`${url}?section=__proto__`)).toEqual([{ name: 'HomeBox', params: { box: BOX } }, list]);
+  });
+
   it('opens Add a Whombat Home for an invite link, also one it can’t read', () => {
     expect(read('https://app.whombat.com/home/join')).toEqual({ kind: 'home', start: { screen: 'add' } });
     const invite = read('https://app.whombat.com/home/join#not-an-invite');

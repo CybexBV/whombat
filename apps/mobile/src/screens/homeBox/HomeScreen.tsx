@@ -267,7 +267,12 @@ export function HomeScreen({ navigation, route }: Props) {
             <HomePauseCard
               card={listening ? null : card}
               {...(inBox && {
-                onSettings: () => navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name }),
+                onSettings: () =>
+                  navigation.push('HomeBoxSettings', {
+                    section: 'control',
+                    box: inBox.box,
+                    back: inBox.name,
+                  }),
               })}
             />
             {inBox ? null : <HomeUnreachableLine box={box} o={o} />}
@@ -296,7 +301,9 @@ export function HomeScreen({ navigation, route }: Props) {
               <HomeModesCards
                 here={inBox}
                 o={o}
-                onSettings={() => navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name })}
+                onSettings={() =>
+                  navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name, section: 'details' })
+                }
               />
             ) : null}
             {tab === 'rooms' ? (

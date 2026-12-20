@@ -98,7 +98,8 @@ export function HomeRoomScreen({ navigation, route }: Props) {
         <HomePauseCard
           card={card}
           {...(inBox && {
-            onSettings: () => navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name }),
+            onSettings: () =>
+              navigation.push('HomeBoxSettings', { section: 'control', box: inBox.box, back: inBox.name }),
           })}
         />
         <HomeUnreachableLine box={box} o={o} />
