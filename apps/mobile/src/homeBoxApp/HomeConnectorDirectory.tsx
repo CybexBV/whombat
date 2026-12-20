@@ -274,9 +274,6 @@ function DirectoryVisit({
     },
   };
   const advanced = tools?.kind === 'discovery';
-  const knx =
-    d.families.find((f) => f.maker === 'knx')?.actions.find((a) => a.kind === 'knx') ??
-    d.shortcuts.find((a) => a.kind === 'knx');
   const title =
     panel || lesson
       ? w.title
@@ -325,12 +322,7 @@ function DirectoryVisit({
       ) : action?.kind === 'device' ? (
         <DeviceSetup here={here} action={action} o={o} close={close} />
       ) : action?.kind === 'sources' ? (
-        <HomeConnectorSources
-          here={here}
-          maker={action.maker}
-          close={close}
-          knx={knx ? () => choose(knx) : null}
-        />
+        <HomeConnectorSources here={here} maker={action.maker} close={close} />
       ) : action?.kind === 'push' ? (
         <PushSetup ctx={{ here, o, cw: homeChannelsWords(locale) }} family={action.family} />
       ) : action?.kind === 'discovery' && action.item ? (

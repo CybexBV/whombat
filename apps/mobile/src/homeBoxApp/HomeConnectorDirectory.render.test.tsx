@@ -688,6 +688,26 @@ it('scopes manual HomeWizard setup and tests only the entered address', async ()
   });
 });
 
+it('can turn off KNX from Device sources without forgetting the interface', async () => {
+  const box = fixture();
+  const api = box.fake.session;
+  const { settings } = await api.call('sources', {});
+  const address = '10.100.20.21';
+  await api.call('sources.set', { ...settings, knx: { on: true, interface: address } });
+  const { screen } = await draw(box);
+  const sw = homeSetupWords('en').sources;
+  await press(screen, w.action.sources);
+  await until(screen, () => screen.buttons().some((b) => b.label === sw.makers.knx));
+  await press(screen, sw.makers.knx);
+  const toggle = screen
+    .all('Pressable')
+    .find((n) => n.props.accessibilityRole === 'checkbox' && n.props.accessibilityLabel === sw.read);
+  expect(toggle?.props.accessibilityState.checked).toBe(true);
+  await act(async () => toggle?.props.onPress());
+  await press(screen, sw.save);
+  expect((await api.call('sources', {})).settings.knx).toEqual({ on: false, interface: address });
+});
+
 it('saves one source without overwriting a concurrently added USB adapter', async () => {
   const { screen, fake } = await draw();
   const api = fake.session;

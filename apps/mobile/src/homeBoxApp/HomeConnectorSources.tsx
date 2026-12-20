@@ -35,10 +35,9 @@ interface Props {
   here: HomeBoxHere;
   maker: Maker | null;
   close: () => void;
-  knx: (() => void) | null;
 }
 
-export function HomeConnectorSources({ here, maker, close, knx }: Props) {
+export function HomeConnectorSources({ here, maker, close }: Props) {
   const { rawLocale: locale } = useI18n();
   const { t } = useMobileT();
   const { colors } = useTheme();
@@ -56,7 +55,7 @@ export function HomeConnectorSources({ here, maker, close, knx }: Props) {
     );
   const view = homeSourcesView(sources.data, { locale });
   const selected = view.rows.find((r) => r.maker === picked);
-  if (selected && !(selected.maker === 'knx' && knx))
+  if (selected)
     return (
       <Editor
         here={here}
@@ -80,7 +79,7 @@ export function HomeConnectorSources({ here, maker, close, knx }: Props) {
               accessibilityLabel={r.name}
               accessibilityHint={detail}
               feedback="wash"
-              onPress={() => (r.maker === 'knx' && knx ? knx() : setPicked(r.maker))}
+              onPress={() => setPicked(r.maker)}
               style={{
                 minHeight: 64,
                 padding: 16,
