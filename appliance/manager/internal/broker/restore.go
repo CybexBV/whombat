@@ -4,6 +4,7 @@ package broker
 // helper starts the root unit.
 //
 //	POST /v1/backup/restore  {checkpointId}  runtime   starts whombat-backup-restore@<checkpointId> → 202 {started}
+//	POST /v1/backup/restart  {since}         runtime   request or follow a restart → 200 {restarted}
 //	POST /v1/backup/restored {}              runtime   once the person's answers ended the quarantine: restart the
 //	                                                    runtime and the hosts service → 202 {restarting}
 //
@@ -24,6 +25,7 @@ import (
 const (
 	PathBackupRestore  = "/v1/backup/restore"
 	PathBackupRestored = "/v1/backup/restored"
+	PathBackupRestart  = "/v1/backup/restart"
 )
 
 // Helper is what the backup routes need of the update helper.
@@ -51,13 +53,15 @@ const (
 	defaultRestorePoll = 30 * time.Second
 )
 
-// watchRestores gives the restore's maintenance lock back once the restore ended without the person's answers to
-// wait for: it failed (and was undone), it was released, or it never started. A lock left by a manager that
-// restarted meanwhile is checked the same way.
+// watchRestores follows the lock and the restart, including after a manager restart.
 func (s *Server) watchRestores(ctx context.Context) {
 	poll := s.RestorePoll
 	if poll <= 0 {
 		poll = defaultRestorePoll
+	}
+	var wake <-chan struct{}
+	if s.Restarts != nil {
+		wake = s.Restarts.wake
 	}
 	t := time.NewTicker(poll)
 	defer t.Stop()
@@ -66,8 +70,15 @@ func (s *Server) watchRestores(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.CheckRestoreLock(ctx)
+		case <-wake:
+			// Give the caller time to send its answer before the helper stops it.
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(500 * time.Millisecond):
+			}
 		}
+		s.CheckRestoreLock(ctx)
 	}
 }
 
@@ -77,22 +88,35 @@ func (s *Server) CheckRestoreLock(ctx context.Context) {
 		return
 	}
 	st, err := s.Engine.Load()
-	if err != nil || st.Lock == nil || st.Lock.Holder != restoreHolder {
+	if err != nil {
 		return
 	}
 	lock := st.Lock
+	held := lock != nil && lock.Holder == restoreHolder
+	if !held && !s.Restarts.pending() {
+		return
+	}
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	rs, err := s.RestoreState(cctx)
 	if err != nil {
 		return // the backup service doesn't answer: the lock's own limit still ends it
 	}
+	if held && rs.Since != nil && rs.Since.Before(lock.Since) {
+		return // an earlier restore’s outcome
+	}
+	if rs.Phase == "released" && rs.Since != nil && s.Restarts != nil {
+		// If the caller stopped between release and the request, the held lock still leads here.
+		if !s.advanceRestart(ctx, *rs.Since, held) {
+			return
+		}
+	}
+	if !held {
+		return
+	}
 	why := ""
 	switch rs.Phase {
 	case "failed", "released":
-		if rs.Since != nil && rs.Since.Before(lock.Since) {
-			return // an earlier restore's outcome: this one hasn't ended yet
-		}
 		why = "the restore " + rs.Phase
 	case "none":
 		if s.now().Sub(lock.Since) < restoreStartGrace {
@@ -140,27 +164,4 @@ func (s *Server) backupRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log().Info("broker: restore started", "checkpoint", req.CheckpointID)
 	writeJSON(w, http.StatusAccepted, map[string]bool{"started": true})
-}
-
-func (s *Server) backupRestored(w http.ResponseWriter, r *http.Request) {
-	if s.Helper == nil {
-		writeErr(w, http.StatusNotFound, "unavailable", "this manager can't restart after a restore")
-		return
-	}
-	if _, ok := readBody(w, r); !ok {
-		return
-	}
-	if s.Engine != nil {
-		_ = s.Engine.ReleaseLock(restoreHolder)
-	}
-	// Answer first: restarting the runtime ends the request's own caller.
-	writeJSON(w, http.StatusAccepted, map[string]bool{"restarting": true})
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
-		time.Sleep(500 * time.Millisecond)
-		if _, err := s.Helper.Do(ctx, proto.Request{V: proto.Version, Op: proto.OpBackupRestored}); err != nil {
-			s.log().Warn("broker: restart after the restore", "err", err)
-		}
-	}()
 }

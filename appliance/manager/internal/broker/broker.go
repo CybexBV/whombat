@@ -114,6 +114,8 @@ type Server struct {
 	RestoreState func(ctx context.Context) (RestoreState, error)
 	// RestorePoll is how often a held restore lock is checked (0: 30 s).
 	RestorePoll time.Duration
+	// Restarts keeps the last released restore's progress across manager starts.
+	Restarts *RestoreRestarts
 	// OwnAddress is the box's own address (ownaddress.go, MG-166); nil: none on this image or environment (state
 	// answers enabled false, the other routes 404 own_address.off).
 	OwnAddress OwnAddress
@@ -197,6 +199,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+local.ManagerPathTailscaleCert, s.onlyN(rt, tailscaleBodyMax, s.tailscaleCert))
 	mux.HandleFunc("POST "+local.ManagerPathTailscalePeers, s.onlyN(look, tailscaleBodyMax, s.tailscalePeers))
 	mux.HandleFunc("POST "+PathBackupRestore, s.onlyN(rt, 1024, s.backupRestore))
+	mux.HandleFunc("POST "+PathBackupRestart, s.onlyN(rt, 1024, s.backupRestored))
 	mux.HandleFunc("POST "+PathBackupRestored, s.onlyN(rt, 1024, s.backupRestored))
 	mux.HandleFunc("POST "+PathBackupKitEnvelopes, s.onlyN(rt, kitEnvelopesBodyMax, s.backupKitEnvelopes))
 	// Shared links (share.go): the runtime's sealed copies, signed and forwarded to control.

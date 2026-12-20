@@ -115,7 +115,7 @@
     },
     {
       "name": "server-int-all",
-      "about": "Every server unit and Postgres integration test (plus `@whombat/cli` and `@whombat/package` unit tests), when cross-cutting server code, the database, commit pipeline, migrations or test harness changed: on the build server in an ordinary 12-CPU container with a throwaway Postgres (scripts/ci/fast-test-postgres.sh), without dragging `@whombat/web`, `@whombat/mobile` or `appliance` into a full run. Its workers are as many as the container's memory holds at 3 GB each (scripts/ci/workers-for-memory.sh): each grows to about 2.5 GB, and 16 of them ran a 24 GB container out of memory.",
+      "about": "Every server unit and Postgres integration test (plus `@whombat/cli` and `@whombat/package` unit tests), when cross-cutting server code, the database, commit pipeline, migrations or test harness changed: on the build server in an ordinary 12-CPU container with a throwaway Postgres (scripts/ci/fast-test-postgres.sh), without dragging `@whombat/web`, `@whombat/mobile` or `appliance` into a full run. The server integration tests use the lower of the runner’s worker limit and what fits in memory at 3 GiB per worker (scripts/ci/workers-for-memory.sh).",
       "when": [
         "apps/server/src/{db,commit,auth,approvals,vault,managed,runtime,test,seed}/**",
         "apps/server/src/{app,index,host-api,services,config}.ts",
@@ -125,7 +125,7 @@
       "unless": ["**/*.test.ts", "**/*.int.test.ts", "**/*.md"],
       "timeout": 20,
       "where": "beast",
-      "run": "FAST_TEST_VITEST_CACHE=${FAST_TEST_CACHE_DIR:+$FAST_TEST_CACHE_DIR/vitest-server} sh -c 'pnpm --filter @whombat/server test && pnpm --filter @whombat/cli --filter @whombat/package --parallel test' && VITEST_MAX_WORKERS=${VITEST_MAX_WORKERS:-$(scripts/ci/workers-for-memory.sh 3)} scripts/ci/fast-test-postgres.sh pnpm test:server",
+      "run": "FAST_TEST_VITEST_CACHE=${FAST_TEST_CACHE_DIR:+$FAST_TEST_CACHE_DIR/vitest-server} sh -c 'pnpm --filter @whombat/server test && pnpm --filter @whombat/cli --filter @whombat/package --parallel test' && workers=$(scripts/ci/workers-for-memory.sh 3) && if [ \"${VITEST_MAX_WORKERS:-$workers}\" -lt \"$workers\" ]; then workers=$VITEST_MAX_WORKERS; fi && VITEST_MAX_WORKERS=$workers scripts/ci/fast-test-postgres.sh pnpm test:server",
       "retry": false
     },
     {

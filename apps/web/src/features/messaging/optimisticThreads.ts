@@ -71,6 +71,45 @@ function removeOptimisticThreadFromLists(qc: QueryClient, localId: string): void
   );
 }
 
+/** A local question's row in its room's Threads list. */
+export function localThreadRow(
+  message: Message,
+  room: ChatRoom,
+  conversationId: string,
+  runtime?: ChatRuntime,
+): ChatThread {
+  const text = message.text.slice(0, CHAT_THREAD_TEXT_MAX);
+  const titleText = text.trim()
+    ? text
+    : message.attachments.length === 1
+      ? 'A file'
+      : message.attachments.length > 1
+        ? `${message.attachments.length} files`
+        : '';
+  return {
+    conversationId,
+    room,
+    rootId: message.id,
+    authorId: message.authorId,
+    text: titleText,
+    subject: message.subject ?? null,
+    createdAt: message.createdAt,
+    replyCount: 0,
+    lastAt: message.createdAt,
+    working: false,
+    settled: null,
+    ...(runtime ? { runtime } : {}),
+  };
+}
+
+/**
+ * The question's delivery isn't settled (no answer came, or it went through without one): its thread stays as it is,
+ * and a reply typed there stops waiting for an answer that won't come.
+ */
+export function releaseOptimisticThread(localId: string): void {
+  finishOptimisticThread(localId, null);
+}
+
 /** Seed both `messages.thread` and `chats.threads` caches synchronously so the new thread opens immediately. */
 export function seedOptimisticChatThread(
   qc: QueryClient,
@@ -104,28 +143,7 @@ export function seedOptimisticChatThread(
     params: { burrow },
     query: { room, state: 'open' },
   }).queryKey;
-  const text = message.text.slice(0, CHAT_THREAD_TEXT_MAX);
-  const titleText = text.trim()
-    ? text
-    : message.attachments.length === 1
-      ? 'A file'
-      : message.attachments.length > 1
-        ? `${message.attachments.length} files`
-        : '';
-  const row: ChatThread = {
-    conversationId,
-    room,
-    rootId: message.id,
-    authorId: message.authorId,
-    text: titleText,
-    subject: message.subject ?? null,
-    createdAt: message.createdAt,
-    replyCount: 0,
-    lastAt: message.createdAt,
-    working: false,
-    settled: null,
-    ...(runtime ? { runtime } : {}),
-  };
+  const row = localThreadRow(message, room, conversationId, runtime);
   qc.setQueryData<InfiniteData<ChatThreadsResponse, string | undefined>>(threadsKey, (old) => {
     if (!old?.pages.length) return old;
     const first = old.pages[0];
@@ -213,15 +231,24 @@ export function confirmOptimisticChatThread(
   finishOptimisticThread(localId, realMessage.id);
 }
 
-/** Clean up an optimistic thread when sending fails or is refused. */
+/**
+ * Clean up an optimistic thread when sending fails or is refused. A reply typed in it goes to `keepDraftIn` (the new
+ * chat's box), after what is there.
+ */
 export function rollbackOptimisticChatThread(
   qc: QueryClient,
   queries: WhombatQueries,
-  input: { burrow: string; localId: string },
+  input: { burrow: string; localId: string; keepDraftIn?: string },
 ): void {
-  const { burrow, localId } = input;
+  const { burrow, localId, keepDraftIn } = input;
   removeOptimisticThreadFromLists(qc, localId);
-  writeDraft(draftKey(burrow, 'thread', localId), '');
+  const localDraftKey = draftKey(burrow, 'thread', localId);
+  const reply = readDraft(localDraftKey);
+  if (reply && keepDraftIn) {
+    const there = readDraft(keepDraftIn);
+    writeDraft(keepDraftIn, there ? `${there}\n\n${reply}` : reply);
+  }
+  writeDraft(localDraftKey, '');
   const localKey = queries.messages.thread({
     params: { burrow, messageId: localId },
     query: { limit: THREAD_PAGE },

@@ -13,7 +13,12 @@ import {
   threadStageWord,
   threadWorkLine,
 } from '@whombat/client';
-import { confirmOptimisticMessage, newClientId } from '@whombat/client/query';
+import {
+  confirmOptimisticMessage,
+  isOptimisticMessage,
+  newClientId,
+  optimisticMessage,
+} from '@whombat/client/query';
 import {
   sendRequestId,
   useChannelThreads,
@@ -30,6 +35,7 @@ import {
   useWhombat,
 } from '@whombat/client/react';
 import {
+  type Attachment,
   api,
   type ChatSubject,
   isDeletedMessage,
@@ -88,6 +94,7 @@ import { useSaveAsPrompt } from '../prompts/useSaveAsPrompt';
 import { ShareDialog } from '../shares/ShareDialog';
 import { Composer } from './Composer';
 import roomStyles from './ConversationRoom.module.css';
+import { DeliveryState } from './DeliveryState';
 import { draftKey, readDraft, useDraft, writeDraft } from './drafts';
 import { HandoffLines } from './Handoff';
 import { JobCard, JobDetails } from './JobView';
@@ -98,6 +105,14 @@ import { useMessageUrl } from './messageLink';
 import { foldMessages } from './model';
 import { awaitOptimisticThread, isPendingOptimisticThread } from './optimisticThreads';
 import { usePendingDeletes } from './pendingDeletes';
+import {
+  forgetSend,
+  pendingQuestion,
+  readSendAgain,
+  rememberSend,
+  sendFailure,
+  usePendingQuestion,
+} from './pendingSends';
 import { QuestionCard } from './QuestionCard';
 import { QuickReplies } from './QuickReplies';
 import { takeCardFocus, takeReplyFocus } from './replyFocus';
@@ -107,6 +122,7 @@ import viewStyles from './ThreadView.module.css';
 import { useMessageActions } from './useMessageActions';
 import { useReadOpenThread } from './useReadOpenThread';
 import { useNow, useSend, useTypingLines } from './useRoom';
+import { useMessagesWithPending, useSendActions, useStoredQuestions } from './useSendRecovery';
 import { useSkillCommands } from './useSkillCommands';
 import { useStableCallback } from './useStableCallback';
 import { PAGE_WORDS, THREAD_PAGE, useThreadPages } from './useThreadPages';
@@ -296,14 +312,33 @@ const ThreadReplyComposer = memo(function ThreadReplyComposer({
   const [draft, setDraft] = useDraft(key);
   const runtimeTool = useThreadRuntimeTool(burrow, threadId, replies, chatRoom === 'chat' && !optimistic);
 
+  // A reply waits in its box while the question it follows isn't confirmed.
+  const [waitNotice, setWaitNotice] = useState<string | null>(null);
+  // The files a send carries, shown with it while its delivery isn't settled.
+  const readyAttachments = (ids: readonly string[]): Attachment[] =>
+    uploads.attachments.flatMap((a) =>
+      a.state === 'ready' && a.attachment && ids.includes(a.attachment.id) ? [a.attachment] : [],
+    );
   const send = async (typed: string) => {
     const text = typed.trim();
     const files = uploads.readyIds;
     if (!text && !files.length) return;
+    if (optimistic && !isPendingOptimisticThread(threadId) && pendingQuestion(commands, threadId)) {
+      setWaitNotice(liveT('messages.waitForQuestion'));
+      return;
+    }
     setDraft('');
     if (optimistic) {
       // Wait for the optimistic root message to confirm before posting a follow-up reply.
       const realRootId = await awaitOptimisticThread(threadId);
+      if ((!realRootId || !conversationId) && pendingQuestion(commands, threadId)) {
+        // No answer came for the question: the reply goes back into this box (it follows the question to the box's
+        // thread once that is found) and waits there.
+        const there = readDraft(key);
+        if (text) writeDraft(key, there ? `${text}\n\n${there}` : text);
+        setWaitNotice(liveT('messages.waitForQuestion'));
+        return;
+      }
       if (!realRootId || !conversationId) {
         // The optimistic root failed and was rolled back; preserve the follow-up text in the
         // conversation draft (never orphaned under the dead local thread key).
@@ -329,6 +364,25 @@ const ThreadReplyComposer = memo(function ThreadReplyComposer({
         attachmentIds: files.length ? files : undefined,
         clientId,
       };
+      if (meId)
+        rememberSend(commands, {
+          requestId,
+          clientId,
+          burrow,
+          conversationId,
+          threadRootId: realRootId,
+          message: {
+            ...optimisticMessage({
+              conversationId,
+              authorId: meId,
+              text: body,
+              clientId,
+              threadRootId: realRootId,
+              mentions: sendBody.mentions,
+            }),
+            attachments: readyAttachments(files),
+          },
+        });
       commands?.begin({
         requestId,
         endpoint: api.messages.send,
@@ -343,6 +397,7 @@ const ThreadReplyComposer = memo(function ThreadReplyComposer({
           onProgress: (phase) => commands?.progress(requestId, phase),
         });
         commands?.settle(requestId, { ok: true });
+        forgetSend(commands, requestId);
         if (result.status === 'ok') {
           confirmOptimisticMessage(qc, clientId, result.data.message);
           uploads.clearSent(files);
@@ -353,22 +408,24 @@ const ThreadReplyComposer = memo(function ThreadReplyComposer({
         }
       } catch (err) {
         commands?.settle(requestId, { ok: false, error: err });
-        if (sendWasLost({ error: err })) {
-          if (!readDraft(realDraftKey)) writeDraft(realDraftKey, text);
-          toast?.show(
-            refusalText(err, liveT('actionText.sendFailed'), {
-              notFound: liveT('messages.notAvailable'),
-              forbidden: liveT('actionText.notInConversation'),
-            }),
-          );
-        } else {
+        if (sendFailure(err) !== 'lost') {
+          // It may have arrived: it shows in the question's thread with Check again until the box's copy is there.
           uploads.clearSent(files);
-          toast?.show(liveT('messages.notConfirmed'));
+          readSendAgain(qc, { conversationId, threadRootId: realRootId });
+          return;
         }
+        forgetSend(commands, requestId);
+        if (!readDraft(realDraftKey)) writeDraft(realDraftKey, text);
+        toast?.show(
+          refusalText(err, liveT('actionText.sendFailed'), {
+            notFound: liveT('messages.notAvailable'),
+            forbidden: liveT('actionText.notInConversation'),
+          }),
+        );
       }
       return;
     }
-    const outcome = await sender.submit(text, files);
+    const outcome = await sender.submit(text, files, { attachments: readyAttachments(files) });
     if (outcome !== 'lost') uploads.clearSent(files);
     else if (!readDraft(key)) setDraft(text);
   };
@@ -380,6 +437,7 @@ const ThreadReplyComposer = memo(function ThreadReplyComposer({
       value={draft}
       onValueChange={(value) => {
         setDraft(value);
+        if (waitNotice) setWaitNotice(null);
         if (sender.notice) sender.clearNotice();
         if (offer.notice) offer.clearNotice();
         if (externalNotice) onClearExternalNotice();
@@ -393,7 +451,7 @@ const ThreadReplyComposer = memo(function ThreadReplyComposer({
       attachments={uploads.attachments}
       onRemoveAttachment={uploads.remove}
       onRetryAttachment={uploads.retry}
-      notice={sender.notice ?? offer.notice ?? externalNotice}
+      notice={sender.notice ?? offer.notice ?? waitNotice ?? externalNotice}
       focusKey={replyFocusKey}
       burrow={burrow}
       voiceKey={`thread:${rootId ?? ''}`}
@@ -414,9 +472,13 @@ export function ThreadPane(props: ThreadPaneProps) {
   return <LiveThreadPane {...props} />;
 }
 
-/** Reads an optimistic new-chat thread directly from the seeded query cache without hitting the server. */
+/**
+ * Reads an optimistic new-chat thread directly from the seeded query cache without hitting the server. While its
+ * question's delivery isn't settled the question itself shows it, also once that cache is gone, and the box's copy
+ * opens in its place when it turns up.
+ */
 function OptimisticThreadPane(props: ThreadPaneProps) {
-  const { queries } = useWhombat();
+  const { queries, commands } = useWhombat();
   const q = useQuery<NonNullable<ThreadPagesResult['data']>, Error>({
     queryKey: queries.messages.thread({
       params: { burrow: props.burrow, messageId: props.threadId },
@@ -424,18 +486,33 @@ function OptimisticThreadPane(props: ThreadPaneProps) {
     }).queryKey,
     queryFn: skipToken,
   });
+  const question = usePendingQuestion(commands, props.threadId);
+  useStoredQuestions(props.burrow, question?.conversationId);
+  const data = useMemo<ThreadPagesResult['data']>(
+    () =>
+      q.data ??
+      (question && {
+        root: question.message,
+        replies: [],
+        conversationId: question.conversationId,
+        where: question.where ?? '',
+        topic: null,
+        more: null,
+      }),
+    [q.data, question],
+  );
   const pending = isPendingOptimisticThread(props.threadId);
   const pages = useMemo<ThreadPagesResult>(
     () => ({
-      data: q.data,
-      error: !q.data && !pending ? new Error('not found') : null,
+      data,
+      error: !data && !pending ? new Error('not found') : null,
       refetch: q.refetch,
-      replies: q.data?.replies ?? NO_MESSAGES,
+      replies: data?.replies ?? NO_MESSAGES,
       more: null,
       loadingEarlier: false,
       loadEarlier: NOOP,
     }),
-    [q.data, q.refetch, pending],
+    [data, q.refetch, pending],
   );
   return <ThreadPaneBody {...props} pages={pages} optimistic />;
 }
@@ -562,10 +639,12 @@ function ThreadPaneBody({
 
   // A reply deleted with Undo waiting is out already.
   const hidden = usePendingDeletes();
-  const messages = useMemo(
+  const read = useMemo(
     () => (data ? [data.root, ...pages.replies].filter((m) => !hidden.has(m.id)) : NO_MESSAGES),
     [data, pages.replies, hidden],
   );
+  const messages = useMessagesWithPending(read, conversationId, optimistic ? undefined : threadId);
+  const delivery = useSendActions();
   // What the agent handed to T3 Code from this thread, at its end until its answer came.
   const allHandoffs = useHandoffs(burrow, conversationId, !inChannel);
   const lastAt = messages.at(-1)?.createdAt ?? null;
@@ -714,9 +793,12 @@ function ThreadPaneBody({
     (m: Message) => {
       const showQuick = !!quick && m.id === quick.messageId && quick.messageId !== question?.messageId;
       const showJob = m.id === jobAfter && !!jobDetails;
-      if (!showQuick && !showJob) return null;
+      // Under what is still on its way: “Sending…”, or “Not confirmed yet” with Check again (and Send again).
+      const local = isOptimisticMessage(m);
+      if (!showQuick && !showJob && !local) return null;
       return (
         <>
+          {local && <DeliveryState message={m} {...delivery} />}
           {showQuick && (
             <QuickReplies
               suggestions={quick.suggestions}
@@ -729,7 +811,17 @@ function ThreadPaneBody({
         </>
       );
     },
-    [burrow, ignoreOffered, jobAfter, jobDetails, pick, question?.messageId, quick, quickSender.sending],
+    [
+      burrow,
+      ignoreOffered,
+      jobAfter,
+      jobDetails,
+      pick,
+      question?.messageId,
+      quick,
+      quickSender.sending,
+      delivery,
+    ],
   );
 
   const renderTyping = useCallback(

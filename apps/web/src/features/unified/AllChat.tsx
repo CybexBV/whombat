@@ -51,6 +51,7 @@ import { useSettle } from '../chats/useSettle';
 import { useThreadMarks } from '../chats/useThreadMarks';
 import { rowMenuState, useInboxRowMenu } from '../chats/useThreadMenu';
 import { useBurrowContext } from '../messaging/useRoom';
+import { useThreadsWithUnsettled } from '../messaging/useSendRecovery';
 import { useThreadWork } from '../messaging/useThreadWork';
 import { BOX_ATTR, type ReadyBox, useAllWhombats } from './allContext';
 import unifiedStyles from './unified.module.css';
@@ -113,7 +114,8 @@ export function BoxChatRows({
   const handoffs = useHandoffs(burrow, conversationId ?? undefined);
   const liveWork = useThreadWork(burrow, conversationId ?? undefined);
   const agentId = agent?.id ?? null;
-  const listed = threads.threads;
+  // A question whose delivery isn't settled keeps its row.
+  const listed = useThreadsWithUnsettled(burrow, 'chat', conversationId, threads.threads);
   const rows = useMemo(
     () =>
       inboxRows(listed, unread, {

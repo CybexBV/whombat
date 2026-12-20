@@ -40,6 +40,7 @@ import {
 import { useOnePasskeySetup } from '@whombat/client/managed/react';
 import { type ApplianceSession, OperationError, sessionOps } from '@whombat/client/session';
 import {
+  BACKUP_RESTART_FAILED,
   type BackupCheckpoint,
   type BackupLinkCopiesOutput,
   type BackupRestoreState,
@@ -624,10 +625,11 @@ export function BringBackFlow(props: BringBackProps) {
           onOpen={() => props.onDone(name)}
         />
       );
-    case 'failed':
+    case 'failed': {
+      const restartFailed = state?.reason === BACKUP_RESTART_FAILED;
       return (
-        <Frame title={B.failedTitle} sub={B.failedLead}>
-          {state?.error ? <Note text={state.error} /> : null}
+        <Frame title={B.failedTitle} sub={restartFailed ? state.error : B.failedLead}>
+          {!restartFailed && state?.error ? <Note text={state.error} /> : null}
           <ErrorLine text={error} />
           <Button label={B.tryAgain} size="lg" busy={busy} onPress={() => void tryAgain()} />
           <Button
@@ -643,6 +645,7 @@ export function BringBackFlow(props: BringBackProps) {
           />
         </Frame>
       );
+    }
   }
 }
 

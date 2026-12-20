@@ -129,7 +129,7 @@ func TestEveryRouteRefusesOtherCallers(t *testing.T) {
 		local.ManagerPathWifiScan, local.ManagerPathWifiJoin, local.ManagerPathWifiForget, local.ManagerPathNetworkCable,
 		local.ManagerPathClientsInstall, local.ManagerPathClientsRemove, local.ManagerPathTailscaleOn,
 		local.ManagerPathTailscaleOff, local.ManagerPathTailscaleSignIn, local.ManagerPathTailscaleCert,
-		broker.PathBackupRestore, broker.PathBackupRestored, broker.PathBackupKitEnvelopes,
+		broker.PathBackupRestore, broker.PathBackupRestored, broker.PathBackupRestart, broker.PathBackupKitEnvelopes,
 		local.ManagerPathLinkState, local.ManagerPathLinkOn, local.ManagerPathLinkOff, local.ManagerPathLinkClaim,
 		local.ManagerPathLinkWhombats, local.ManagerPathLinkMail, local.ManagerPathMailSend,
 		local.ManagerPathPushRegister, local.ManagerPathPushUnregister, local.ManagerPathOwnAddressState,

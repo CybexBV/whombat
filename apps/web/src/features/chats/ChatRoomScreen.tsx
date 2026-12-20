@@ -47,6 +47,7 @@ import roomStyles from '../messaging/ConversationRoom.module.css';
 import { requestCardFocus } from '../messaging/replyFocus';
 import { useFileDrop } from '../messaging/useFileDrop';
 import { useBurrowContext, useNow } from '../messaging/useRoom';
+import { useThreadsWithUnsettled } from '../messaging/useSendRecovery';
 import { useStableCallback } from '../messaging/useStableCallback';
 import { useThreadWork } from '../messaging/useThreadWork';
 import styles from './ChatRoomScreen.module.css';
@@ -169,8 +170,9 @@ export function ChatRoomScreen({ burrow, room }: ChatRoomScreenProps) {
     state: 'open',
   });
   const unread = useThreadUnread(burrow, room, !!ref);
-  // Clear chats settles what can settle on the server (Whombat chat-inbox.md CIB-13), so the open list is the inbox.
-  const listed = threads.threads;
+  // Clear chats settles what can settle on the server (Whombat chat-inbox.md CIB-13), so the open list is the inbox. A
+  // question whose delivery isn't settled keeps its row.
+  const listed = useThreadsWithUnsettled(burrow, room, conversationId, threads.threads);
   const search = useRouterState({ select: (s) => s.location.search }) as RoomSearch;
   const updateSearch = useSearchUpdate();
   const openId = search.thread ?? null;

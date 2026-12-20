@@ -3,7 +3,8 @@
  * and manager: what each op asks of them and what the person gets back. Needs Postgres for the receipts and the
  * session.
  */
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { BackupServiceStatus } from '@whombat/control-contracts/local';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { IDS } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
 import type { BackupPort } from './backup';
@@ -229,7 +230,7 @@ describe('bringing a Whombat back', () => {
       signInsChecked: true,
       devicesReviewed: true,
     });
-    expect(done).toMatchObject({ t: 'result', output: { phase: 'released' } });
+    expect(done).toMatchObject({ t: 'result', output: { phase: 'restoring', stage: 'start' } });
     expect(resolved).toEqual(expect.arrayContaining(['old-appliance', 'identity-repin', 'provider-logins']));
     const old = calls.find(
       (x) => x.path === '/v1/quarantine/resolve' && (x.body as { item: string }).item === 'old-appliance',
@@ -281,9 +282,11 @@ describe('backups v2 (backup-options.md BKO-S06…)', () => {
     const restarts: number[] = [];
     m.runtime.dispatcher.manager = {
       ...m.runtime.manager,
-      backupRestored: async () => {
+      backupRestart: async (key) => {
+        expect(key).toBe(since);
         restarts.push(Date.now());
         if (failRestart) throw new Error('manager busy');
+        return true;
       },
     };
     // The one question: no checks of sign-ins or devices any more.
@@ -310,6 +313,310 @@ describe('backups v2 (backup-options.md BKO-S06…)', () => {
     ).toBe(false);
     expect(await c.request('backup.finishRestore', { oldWhombat: 'gone' })).toMatchObject({ t: 'result' });
     expect(restarts).toHaveLength(2);
+  });
+
+  it('keeps an accepted restart in progress until the manager confirms it, including on a new runtime', async () => {
+    const { startRestoreRestart } = await import('./restore-restart');
+    const { loadBoxBackupNotes } = await import('../backup-places/notes');
+    const c = await m.client(owner);
+    const since = '2026-11-04T10:20:00Z';
+    let phase = 'checking';
+    answer = (_method, path) => {
+      if (path === '/v1/quarantine') return { status: 200, body: restoreState(phase, since, []) };
+      if (path === '/v1/quarantine/release') phase = 'released';
+      return { status: 200, body: {} };
+    };
+    const backupRestart = vi.fn(async (_key: string) => false);
+    const manager = { ...m.runtime.manager, backupRestart };
+    m.runtime.dispatcher.manager = manager;
+    const pending = { t: 'result', output: { phase: 'restoring', stage: 'start' } };
+    expect(await c.request('backup.finishRestore', { oldWhombat: 'gone' })).toMatchObject(pending);
+    expect(await c.request('backup.restoreState', {})).toMatchObject(pending);
+    expect(await c.request('backup.finishRestore', { oldWhombat: 'gone' })).toMatchObject(pending);
+    expect(calls.filter((x) => x.path === '/v1/quarantine/release')).toHaveLength(1);
+    expect(backupRestart.mock.calls).toEqual([[since], [since]]);
+    backupRestart.mockResolvedValue(true);
+    const stop = startRestoreRestart(m.t.services, fake, manager);
+    try {
+      await vi.waitFor(async () =>
+        expect((await loadBoxBackupNotes(m.t.services.db)).restartedFor).toBe(since),
+      );
+      expect(await c.request('backup.restoreState', {})).toMatchObject({
+        t: 'result',
+        output: { phase: 'released' },
+      });
+      expect(await c.request('backup.finishRestore', { oldWhombat: 'gone' })).toMatchObject({
+        t: 'result',
+        output: { phase: 'released' },
+      });
+      expect(backupRestart).toHaveBeenCalledTimes(3);
+    } finally {
+      stop();
+    }
+  });
+
+  it('keeps the apps following a released restore through a temporary manager failure', async () => {
+    const { startRestoreRestart } = await import('./restore-restart');
+    const c = await m.client(owner);
+    const since = '2026-11-04T10:21:00Z';
+    let phase = 'checking';
+    answer = (_method, path) => {
+      if (path === '/v1/quarantine') return { status: 200, body: restoreState(phase, since, []) };
+      if (path === '/v1/quarantine/release') phase = 'released';
+      return { status: 200, body: {} };
+    };
+    const backupRestart = vi.fn(async () => {
+      throw new Error('manager temporarily unavailable');
+    });
+    const manager = { ...m.runtime.manager, backupRestart };
+    m.runtime.dispatcher.manager = manager;
+    const stop = startRestoreRestart(m.t.services, fake, manager);
+    try {
+      const working = { t: 'result', output: { phase: 'restoring', stage: 'start' } };
+      expect(await c.request('backup.finishRestore', { oldWhombat: 'gone' })).toMatchObject(working);
+      expect(backupRestart).toHaveBeenCalledWith(since);
+      expect(await c.request('backup.restoreState', {})).toMatchObject(working);
+    } finally {
+      stop();
+    }
+  });
+
+  it('finishes the current release even when the restored notes name an older pending restart', async () => {
+    const { checkRestart, expectRestart } = await import('./restore-restart');
+    const { loadBoxBackupNotes } = await import('../backup-places/notes');
+    const c = await m.client(owner);
+    const old = '2026-11-02T10:00:00Z';
+    const since = '2026-11-04T10:00:00Z';
+    const services = m.t.services;
+    await expectRestart(services, old);
+    answer = () => ({ status: 200, body: restoreState('released', since, []) });
+    const backupRestart = vi.fn(async (_key: string) => false);
+    const mgr = { ...m.runtime.manager, backupRestart };
+    m.runtime.dispatcher.manager = mgr;
+    expect(await c.request('backup.finishRestore', { oldWhombat: 'gone' })).toMatchObject({
+      t: 'result',
+      output: { phase: 'restoring', stage: 'start' },
+    });
+    expect(await checkRestart(services, mgr, old)).toBe(false);
+    expect((await loadBoxBackupNotes(services.db)).restartPending?.key).toBe(since);
+    expect(backupRestart.mock.calls).toEqual([[since]]);
+  });
+
+  it('offers Try again after the manager stops and retries only the restart for this checkpoint', async () => {
+    const { restoreStoppedNeedsYou } = await import('../home/box-backup');
+    const { useBoxBackup } = await import('./box-backup');
+    const { checkRestart, expectRestart } = await import('./restore-restart');
+    const c = await m.client(owner);
+    const since = '2026-11-04T10:28:00Z';
+    const released = {
+      ...restoreState('released', since, []),
+      restored: restoreState('checking', since, []).restored,
+    };
+    answer = () => ({ status: 200, body: released });
+    const restore = vi.fn(async (_id: string) => {});
+    const restart = vi.fn(async (_key: string, retry?: boolean) => (retry ? true : ('stopped' as const)));
+    const mgr = { ...m.runtime.manager, backupRestart: restart, backupRestore: restore };
+    m.runtime.dispatcher.manager = mgr;
+    const services = m.t.services;
+    await expectRestart(services, since);
+    await checkRestart(services, mgr, since);
+    await checkRestart(services, mgr, since);
+    expect(restart).toHaveBeenCalledTimes(1);
+    expect(await c.request('backup.restoreState', {})).toMatchObject({
+      t: 'result',
+      output: { phase: 'failed', reason: 'restart_failed', restored: { checkpointId: 'ck-7' } },
+    });
+    const inbox = { ...services };
+    useBoxBackup(inbox, { port: fake, status: () => null });
+    const read = () =>
+      restoreStoppedNeedsYou({
+        db: services.db,
+        burrowId: 'b',
+        personId: IDS.mara,
+        now: services.clock(),
+        services: inbox,
+      });
+    expect(await read()).toMatchObject([{ severity: 'warn', actions: [{ id: 'again' }] }]);
+    expect(await c.request('backup.restore', { checkpointId: 'ck-7' })).toMatchObject({ t: 'result' });
+    expect(restart.mock.calls).toEqual([[since], [since, true]]);
+    expect(restore).not.toHaveBeenCalled();
+    expect(calls.every((call) => call.method === 'GET')).toBe(true);
+    expect(await read()).toEqual([]);
+    expect(await c.request('backup.restoreState', {})).toMatchObject({
+      t: 'result',
+      output: { phase: 'released' },
+    });
+  });
+
+  it.each([true, false])(
+    'keeps Try again safe across a manager outage (worker running: %s)',
+    async (worker) => {
+      const { checkRestart, expectRestart, startRestoreRestart } = await import('./restore-restart');
+      const c = await m.client(owner);
+      const services = m.t.services;
+      const since = '2026-11-04T10:29:00Z';
+      const released = {
+        ...restoreState('released', since, []),
+        restored: restoreState('checking', since, []).restored,
+      };
+      answer = () => ({ status: 200, body: released });
+      const backupRestore = vi.fn(async (_id: string) => {});
+      const backupRestart = vi.fn(async (_key: string, retry?: boolean) =>
+        retry ? true : ('stopped' as const),
+      );
+      const mgr = { ...m.runtime.manager, backupRestore, backupRestart };
+      m.runtime.dispatcher.manager = mgr;
+      await expectRestart(services, since);
+      await checkRestart(services, mgr, since);
+      const stop = worker ? startRestoreRestart(services, fake, mgr) : null;
+      try {
+        const again = () => c.request('backup.restore', { checkpointId: 'ck-7' });
+        backupRestart.mockRejectedValueOnce(new Error('manager temporarily down'));
+        if (worker) {
+          expect(await again()).toMatchObject({ t: 'result', output: { started: true } });
+          expect(await c.request('backup.restoreState', {})).toMatchObject({
+            t: 'result',
+            output: { phase: 'restoring', stage: 'start' },
+          });
+          expect(await checkRestart(services, mgr, since)).toBe(true);
+        } else {
+          expect(await again()).toMatchObject({ t: 'error', details: { code: 'backup_restart_failed' } });
+          expect(await c.request('backup.restoreState', {})).toMatchObject({
+            t: 'result',
+            output: { phase: 'failed', reason: 'restart_failed' },
+          });
+          expect(await again()).toMatchObject({ t: 'result', output: { started: true } });
+        }
+        expect(await c.request('backup.restoreState', {})).toMatchObject({
+          t: 'result',
+          output: { phase: 'released' },
+        });
+        expect(backupRestart.mock.calls).toEqual([[since], [since, true], [since, true]]);
+        expect(backupRestore).not.toHaveBeenCalled();
+        expect(calls.every((call) => call.method === 'GET')).toBe(true);
+      } finally {
+        stop?.();
+      }
+    },
+  );
+
+  it('tries an older manager again only if the caller is still here after the retry delay', async () => {
+    const { checkRestart, expectRestart } = await import('./restore-restart');
+    const { changeBoxBackupNotes } = await import('../backup-places/notes');
+    let now = Date.now();
+    const services = { ...m.t.services, clock: () => new Date(now) };
+    const legacy = {
+      ...m.runtime.manager,
+      backupRestart: async () => null,
+      backupRestored: vi.fn(async () => {}),
+    };
+    const key = '2026-11-04T10:30:00Z';
+    await expectRestart(services, key);
+    // A failed release can be tried again the next day. The restart still gets its full hour.
+    now += 24 * 60 * 60_000;
+    await expectRestart(services, key);
+    expect(await checkRestart(services, legacy, key)).toBe(false);
+    expect(await checkRestart(services, legacy, key)).toBe(false);
+    expect(legacy.backupRestored).toHaveBeenCalledTimes(1);
+    now += 120_000;
+    expect(await checkRestart(services, legacy, key)).toBe(false);
+    expect(legacy.backupRestored).toHaveBeenCalledTimes(2);
+    now += 58 * 60_000;
+    expect(await checkRestart(services, legacy, key)).toBe(false);
+    expect(legacy.backupRestored).toHaveBeenCalledTimes(2);
+    expect(await checkRestart(services, legacy, key, true)).toBe(false);
+    expect(legacy.backupRestored).toHaveBeenCalledTimes(3);
+    await changeBoxBackupNotes(services, (n) => ({
+      ...n,
+      restartPending: { key, legacyCaller: 'previous-process' },
+    }));
+    expect(await checkRestart(services, legacy, key)).toBe(true);
+    expect(legacy.backupRestored).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps a failing backup warning across a restart, clears it on success and waits on a new failure', async () => {
+    const { boxBackupNeedsYou } = await import('../home/box-backup');
+    const { useBoxBackup } = await import('./box-backup');
+    const { loadBoxBackupNotes } = await import('../backup-places/notes');
+    let now = Date.now();
+    let status: BackupServiceStatus = {
+      kind: 'whombat.backup-status/1',
+      state: 'failing',
+      protected: false,
+      destination: { configured: true, kind: 'rest' },
+      lastSuccess: null,
+      lastFailure: { id: 'ck-1', at: new Date(now).toISOString(), stage: 'upload', reason: 'Offline' },
+      lastAttemptOk: false,
+      failedAttempts: 2,
+      coverage: [],
+      recoverability: { lastDrill: null },
+      kitGeneration: 1,
+      running: null,
+      updatedAt: new Date(now).toISOString(),
+    };
+    answer = () => ({ status: 404, body: null });
+    const boot = () => {
+      const services = { ...m.t.services, clock: () => new Date(now) };
+      useBoxBackup(services, { port: fake, status: () => status });
+      return () =>
+        boxBackupNeedsYou({
+          db: services.db,
+          burrowId: 'b',
+          personId: IDS.mara,
+          now: services.clock(),
+          services,
+        });
+    };
+    const read = boot();
+    expect(await read()).toEqual([]);
+    now += 60 * 60_000;
+    status = {
+      ...status,
+      failedAttempts: 6,
+      lastFailure: {
+        id: 'ck-5',
+        at: new Date(now - 300_000).toISOString(),
+        stage: 'upload',
+        reason: 'Offline',
+      },
+      updatedAt: new Date(now).toISOString(),
+    };
+    const shown = await read();
+    expect(shown).toMatchObject([{ severity: 'bad' }]);
+    const after = boot();
+    expect(await Promise.all([after(), after()])).toEqual([shown, shown]);
+    status = {
+      ...status,
+      state: 'protected',
+      protected: true,
+      failedAttempts: 0,
+      lastAttemptOk: true,
+      lastSuccess: {
+        id: 'ck-6',
+        at: new Date(now).toISOString(),
+        ageSeconds: 0,
+        snapshotId: 'ss',
+        method: 'restic',
+        quiesceHeldMs: 0,
+        durationMs: 1000,
+        bytesAdded: 1,
+        totalBytes: 2,
+        files: 1,
+        schemaVersion: 120,
+      },
+    };
+    expect(await after()).toEqual([]);
+    expect((await loadBoxBackupNotes(m.t.services.db)).failing).toBeUndefined();
+    now += 60_000;
+    status = {
+      ...status,
+      state: 'failing',
+      protected: false,
+      failedAttempts: 1,
+      lastAttemptOk: false,
+      lastFailure: { id: 'ck-7', at: new Date(now).toISOString(), stage: 'upload', reason: 'Offline' },
+    };
+    expect(await boot()()).toEqual([]);
   });
 
   it('lost or stolen notes the new password the place needs (given once the box runs normally again)', async () => {

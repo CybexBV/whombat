@@ -1,18 +1,19 @@
 /**
  * The automations engine without a 1-second loop (docs/decisions/server-efficiency.md SV-03): a burrow is scanned only
  * while a live automation reads events (no cursor, no lock otherwise), publishing one starts at the latest event (no
- * history replays), and a started engine passes when something may have brought work — a nudge, a commit while it
- * has work — and otherwise on its safety tick.
+ * history replays, also while the cursor waits for another automation), and a started engine passes when something may
+ * have brought work — a nudge, a commit while it has work — and otherwise on its safety tick.
  */
 import type { AutomationDefinitionInput } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
 import { sendMessage } from '../commands/messages';
 import { runInCommandScope } from '../commit/scope';
-import { automationCursors, events } from '../db/schema/index';
+import { automationCursors, automationVersions, events } from '../db/schema/index';
 import { IDS, useAutomationWorld } from '../test/automations';
-import { setAutomationEnabled } from './commands';
+import { publishAutomationDraft, saveAutomationDraft, setAutomationEnabled } from './commands';
 import { AutomationEngine } from './engine';
+import { loadAutomationRow } from './store';
 import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
@@ -73,6 +74,87 @@ describe('scanning only what reads events (SV-03)', () => {
     expect(await cursor()).toBe((await head()) - 1);
     await w.settle();
     expect(await w.runs(watcher)).toHaveLength(1);
+
+    // This is the only listener. Turning it on again must leave its own unread messages in reach.
+    const unread = await w.ok(IDS.mara, sendMessage, {
+      conversationId: IDS.incidents,
+      text: 'watch-word again',
+    });
+    await w.ok(IDS.mara, setAutomationEnabled, { automationId: watcher, enabled: true });
+    await w.settle();
+    expect((await w.runs(watcher)).map((r) => r.trigger.messageId)).toContain(unread.id);
+  });
+
+  it('starts each automation from when it began listening, while another keeps the cursor behind', async () => {
+    const listener = (word: string, text = 'Tick.') =>
+      def({
+        triggers: [{ kind: 'message_posted', conversationId: IDS.incidents, contains: [word] }],
+        steps: [{ id: 'note', kind: 'post_message', text }],
+      });
+    const post = async (text: string) =>
+      (await w.ok(IDS.mara, sendMessage, { conversationId: IDS.incidents, text })).id;
+    const toggle = (automationId: string, enabled: boolean) =>
+      w.ok(IDS.mara, setAutomationEnabled, { automationId, enabled });
+    const runs = async (id: string) => (await w.runs(id)).map((r) => r.trigger.messageId);
+    // Everything at one instant: only the order of the events tells them apart.
+    const first = await w.publish(listener('beacon'), { name: 'First' });
+    await post('beacon and lantern before the second listens');
+    const second = await w.publish(listener('lantern'), { name: 'Second' });
+    await w.settle();
+    expect(await runs(first)).toHaveLength(1);
+    expect(await runs(second)).toEqual([]);
+
+    // Switched off and on again before the first has read what was said meanwhile: still nothing for the second.
+    await toggle(second, false);
+    await post('beacon and lantern while the second is off');
+    await toggle(second, true);
+    await w.settle();
+    expect(await runs(first)).toHaveLength(2);
+    expect(await runs(second)).toEqual([]);
+
+    // Switched on again by someone who didn't publish it (published again as theirs): the same.
+    await toggle(second, false);
+    await post('beacon and lantern while off again');
+    await w.services.db
+      .update(automationVersions)
+      .set({ publishedById: IDS.dusty })
+      .where(eq(automationVersions.automationId, second));
+    await toggle(second, true);
+    await w.settle();
+    expect((await loadAutomationRow(w.services.db, w.burrowId, second)).currentVersion).toBe(2);
+    expect(await runs(first)).toHaveLength(3);
+    expect(await runs(second)).toEqual([]);
+
+    // What came while it listened still counts after an edit of its words and a switch on while it is on.
+    const meanwhile = await post('lantern while the second listens');
+    await w.ok(IDS.mara, saveAutomationDraft, {
+      automationId: second,
+      definition: JSON.parse(JSON.stringify(listener('lantern', 'Tock.'))),
+    });
+    await w.ok(IDS.mara, publishAutomationDraft, {
+      automationId: second,
+      enable: true,
+      definitionHash: await w.draftHash(second),
+    });
+    await toggle(second, true);
+    await w.settle();
+    expect(await runs(second)).toEqual([meanwhile]);
+
+    // Another word is another listening: what was said before it starts nothing, what comes after does.
+    await post('lighthouse before the change');
+    await w.ok(IDS.mara, saveAutomationDraft, {
+      automationId: second,
+      definition: JSON.parse(JSON.stringify(listener('lighthouse'))),
+    });
+    await w.ok(IDS.mara, publishAutomationDraft, {
+      automationId: second,
+      enable: true,
+      definitionHash: await w.draftHash(second),
+    });
+    const after = await post('lighthouse after the change');
+    await w.settle();
+    expect(await runs(second)).toEqual([meanwhile, after]);
+    expect(await runs(first)).toHaveLength(3);
   });
 });
 

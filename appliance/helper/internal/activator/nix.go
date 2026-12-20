@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/CybexBV/whombat/appliance/helper/pkg/atomicfile"
 	"github.com/CybexBV/whombat/appliance/helper/pkg/narframe"
@@ -314,9 +315,28 @@ func (n *Nix) StartBackupRestore(ctx context.Context, checkpoint string) error {
 
 // RestartAfterRestore restarts the hosts service (when the box has one) and the runtime.
 func (n *Nix) RestartAfterRestore(ctx context.Context) error {
-	_, _ = n.R.Run(ctx, nil, n.C.Systemctl, "try-restart", "--", "whombat-hosts.service")
-	_, _ = n.R.Run(ctx, nil, n.C.Systemctl, "start", "--no-block", "--", "whombat-hosts.service")
-	return n.RestartRuntime(ctx)
+	// Hosts can be down independently. Keep time for the runtime even when hosts won't start.
+	hostsCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	hostsErr := n.restartHosts(hostsCtx)
+	return errors.Join(hostsErr, n.RestartRuntime(ctx))
+}
+
+func (n *Nix) restartHosts(ctx context.Context) error {
+	const unit = "whombat-hosts.service"
+	load, err := n.R.Run(ctx, nil, n.C.Systemctl, "show", "--property=LoadState", "--value", "--", unit)
+	if strings.TrimSpace(string(load)) != "not-found" {
+		if err != nil {
+			return err
+		}
+		if _, err := n.R.Run(ctx, nil, n.C.Systemctl, "restart", "--", unit); err != nil {
+			return err
+		}
+		if _, err := n.R.Run(ctx, nil, n.C.Systemctl, "is-active", "--quiet", "--", unit); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (n *Nix) SetBootSystem(ctx context.Context, host string) error {

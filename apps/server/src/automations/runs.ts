@@ -156,6 +156,22 @@ async function placeOf(
   return { conversationId: room, threadRootId: thread };
 }
 
+/** Event triggers and schedules share one hourly limit. */
+export async function burrowRunsLastHour(tx: Db, burrowId: string, now: Date) {
+  const [row] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(automationRuns)
+    .where(
+      and(
+        eq(automationRuns.burrowId, burrowId),
+        sql`${automationRuns.createdAt} > ${new Date(now.getTime() - 3_600_000).toISOString()}::timestamptz`,
+        // A skipped run (a report kept past a limit, a blocked one) started nothing, as `runsToday` counts too.
+        sql`${automationRuns.status} <> 'skipped'`,
+      ),
+    );
+  return row?.n ?? 0;
+}
+
 /** Runs of an automation created in the last day (its daily limit), not counting skipped ones. */
 export async function runsToday(session: TxSession, automationId: string, now: Date): Promise<number> {
   const [row] = await session.tx
