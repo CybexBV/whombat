@@ -251,18 +251,21 @@ it.each(['off', 'another Whombat'])(
   },
 );
 
-it('does not open a Home session when an expired card is clicked before its timer runs', async () => {
-  const h = await setup();
-  const thread = await h.ordinary();
-  h.draw(<HomeSuggestion thread={thread} />);
-  const open = await button(c.open);
-  const connect = vi.spyOn(h.hub, 'connection');
-  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + HOME_REVIEW_MS);
-  await h.user.click(open);
-  const dialog = within(await screen.findByRole('dialog'));
-  expect(connect).not.toHaveBeenCalled();
-  expect(dialog.getByRole('button', { name: c.open })).toBeTruthy();
-});
+it.each([HOME_REVIEW_MS, -HOME_REVIEW_MS])(
+  'does not open a Home session when the clock jumps by %i ms before the timer runs',
+  async (jump) => {
+    const h = await setup();
+    const thread = await h.ordinary();
+    h.draw(<HomeSuggestion thread={thread} />);
+    const open = await button(c.open);
+    const connect = vi.spyOn(h.hub, 'connection');
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + jump);
+    await h.user.click(open);
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(connect).not.toHaveBeenCalled();
+    expect(dialog.getByRole('button', { name: c.open })).toBeTruthy();
+  },
+);
 
 it.each(['pick', 'saving'])('keeps manual navigation if the review expires during %s', async (step) => {
   const { h, review, read } = await twoBridges();
@@ -279,8 +282,10 @@ it.each(['pick', 'saving'])('keeps manual navigation if the review expires durin
     });
     await h.user.click(review.getByRole('button', { name: c.confirm }));
   }
-  expect(await review.findByRole('button', { name: c.open })).toBeTruthy();
+  const manual = await review.findByRole('button', { name: c.open });
+  expect(review.getByText(c.manual)).toBeTruthy();
   expect(h.history.location.href).toBe(before);
+  await h.user.click(manual);
   h.directory();
   expect(readDraft()).toBeNull();
 });

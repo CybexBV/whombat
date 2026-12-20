@@ -5,6 +5,7 @@ import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
 import {
   fillWords,
   HOME_CONNECTOR_ASK_PATH,
+  HOME_REVIEW_MS,
   type HomeConnectorOffer,
   type HomeConnectorReview,
   HomeConsentRefused,
@@ -109,6 +110,12 @@ function Manual({ entry, note, close }: { entry?: HomeBoxEntry; note?: string; c
   );
 }
 
+// Match Home's review window even when a background tab delays timers or the clock moves back.
+function inReviewWindow(until: number) {
+  const now = Date.now();
+  return now >= until - HOME_REVIEW_MS && now < until;
+}
+
 function Check({
   entry,
   hub,
@@ -132,7 +139,7 @@ function Check({
     hub.assistantSources?.().find((source) => source.owner && source.session === session)?.device;
   // A background tab can leave the card visible after its deadline. Check before opening Home.
   const connection = useMemo(
-    () => (Date.now() < offer.until ? hub.connection(box) : null),
+    () => (inReviewWindow(offer.until) ? hub.connection(box) : null),
     [hub, box, offer.until],
   );
   const state = useHomeConnectionState(connection);
@@ -168,7 +175,7 @@ function Check({
       !!home &&
       home === connection.session() &&
       connection.state() === state &&
-      Date.now() < offer.until;
+      inReviewWindow(offer.until);
     const cancel = () => {
       live = false;
       fail('unavailable');
@@ -211,7 +218,7 @@ function Check({
     };
   }, [box, connection, device, failure, history, initial, name, offer, session, state, tag]);
 
-  if (Date.now() >= offer.until) return <Manual entry={entry} close={close} />;
+  if (!inReviewWindow(offer.until)) return <Manual entry={entry} close={close} />;
   if (failure || !device || !connection || (ready && !ready.active()))
     return (
       <Manual
