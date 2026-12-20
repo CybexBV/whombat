@@ -1,18 +1,32 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { createRegistry } from '@whombat/client/managed';
 import { queryKeys } from '@whombat/client/query';
+import { listedWhombat } from '@whombat/client/unified';
 import type { ApprovalResponse } from '@whombat/core';
 import { APPROVAL_CARD_WORDS } from '@whombat/core/approvals';
 import { approval as fixtureApproval } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { createWebFixtureFetch, type WebFixtureOptions } from '../../app/fixtureFetch';
-import { ASSISTANT_NAME } from '../../app/oneFixtures';
+import { ASSISTANT_NAME, RESTART_APPROVAL } from '../../app/oneFixtures';
+import { registryAgents } from '../../managed/knownAgents';
 import { pinMockDate } from '../../test/clock';
 import { mockedServices, renderApp } from '../../test/renderApp';
+import { whombatIdentities } from '../unified/whombatIdentity';
 
 const QUESTION = 'Deploy feat/invoice-pdf to staging?';
 const ROOM = '/pr/482';
 const MODAL = `${ROOM}?approval=12`;
+const lab = {
+  applianceId: 'lab',
+  appliancePeerId: 'peer-lab',
+  applianceName: 'Lab',
+  applianceFingerprint: 'ABCDE FGHIJ',
+  deviceFingerprint: '',
+  kitPending: false,
+  signOut() {},
+  switchAppliance() {},
+};
 
 /** The fixture world: deploy approval #12 in PR #482's room, asked by the agent. */
 function services(options: WebFixtureOptions = {}) {
@@ -39,8 +53,69 @@ function reopen(app: ReturnType<typeof renderApp>) {
 pinMockDate();
 
 describe('approval modal', () => {
+  it.each([
+    [MODAL, 'Decline'],
+    [`/inbox?approval=${RESTART_APPROVAL}`, 'No'],
+  ])(
+    'names the approval’s own Whombat in the dialog at %s even when another has focus',
+    async (url, answer) => {
+      const app = services({ resourceful: true });
+      const boxes = [
+        { ...listedWhombat({ device: 'work', name: 'Work', status: 'open' }), focused: true },
+        listedWhombat({ device: 'lab', name: 'Lab', status: 'open' }),
+      ];
+      app.managed = {
+        ...lab,
+        applianceName: 'Old name',
+        unified: { subscribe: () => () => {}, snapshots: () => boxes, openAll() {}, open() {} },
+      };
+      whombatIdentities.set('peer-lab', { icon: 'server', accent: 'teal' });
+      const { unmount } = renderApp(url, app);
+      try {
+        const dialog = await screen.findByRole('dialog', { name: /Lab/ });
+        await within(dialog).findByRole('button', { name: answer });
+        expect(within(dialog).getByText('Lab')).toBeTruthy();
+        expect(dialog.querySelector('[data-whombat-icon="server"][data-whombat-accent="teal"]')).toBeTruthy();
+      } finally {
+        unmount();
+        whombatIdentities.set('peer-lab', { icon: 'letter', accent: null });
+      }
+    },
+  );
+
+  it('distinguishes matching names when a notification opens the sender outside All Whombats', async () => {
+    const app = services();
+    const registry = createRegistry('approval', window.sessionStorage);
+    for (const device of ['work', 'lab']) {
+      registry.put({
+        orgId: 'org',
+        device,
+        name: 'Lab',
+        peerId: `peer-${device}`,
+        pinSource: 'legacy',
+        enrolled: true,
+        kitPending: false,
+      });
+    }
+    registry.setLastUsed('work');
+    app.managed = {
+      ...lab,
+      agents: registryAgents(registry),
+      whombats: { known: registry.get, list: async () => [], open() {}, claim() {} },
+    };
+    const { unmount } = renderApp(MODAL, app);
+    try {
+      const dialog = await screen.findByRole('dialog', { name: /Deploy.*Lab \(ABCDE FGHIJ\)/ });
+      expect(within(dialog).getByText('Lab (ABCDE FGHIJ)')).toBeTruthy();
+    } finally {
+      unmount();
+      registry.clear();
+    }
+  });
+
   it('shows who is asking, what happens, the live conditions and the explainer', async () => {
     const { dialog } = await openModal();
+    expect(dialog.querySelector('[data-whombat-tag]')).toBeNull();
     expect(within(dialog).getByText(`${ASSISTANT_NAME.toUpperCase()} IS ASKING`)).toBeTruthy();
     expect(within(dialog).getByRole('img', { name: ASSISTANT_NAME })).toBeTruthy();
     const [steps, conditions] = within(dialog).getAllByRole('list');
