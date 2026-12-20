@@ -1,4 +1,5 @@
 export * from './boxMenu';
+export * from './channelGroups';
 export * from './homeDoors';
 export * from './merge';
 export * from './purpose';

@@ -14,6 +14,7 @@ import { BACKUP_OFFSITE_WORDS } from './backupOffsite';
 import { BACKUP_OPTIONS_WORDS } from './backupOptions';
 import { BACKUP_PLACES_WORDS } from './backupPlaces';
 import { BACKUP_SETUP_WORDS } from './backupSetup';
+import { CHANNEL_GROUPS_WORDS } from './channelGroups';
 import { CHAT_WORK_AREAS } from './chatWork';
 import { CONNECTIONS_HOSTS_AREAS } from './connectionsHosts';
 import { DASH_CHARTS_WORDS } from './dashCharts';
@@ -124,6 +125,7 @@ const AREAS = [
   HOST_OPTION_WORDS,
   VAULT_ROW_WORDS,
   UNIFIED_WORDS,
+  CHANNEL_GROUPS_WORDS,
   ALL_WHOMBATS_WORDS,
   HOME_BOX_WORDS,
   HOME_BOX_APP_WORDS,
