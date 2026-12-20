@@ -1,1 +1,0 @@
-- [Home] Search Settings on Android and iPhone. Open This phone for notification permissions and battery sharing, or Phones & browsers to hide alert previews on individual devices.
