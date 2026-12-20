@@ -386,7 +386,7 @@ function MemberEmpty() {
   return (
     <View style={{ alignItems: 'center', paddingHorizontal: 24, gap: 12 }}>
       <Text size={15} lh={1.45} color={colors.mut} style={{ textAlign: 'center' }}>
-        {t('data.emptyPage.needsYou')}
+        {t('rooms.pickChannel')}
       </Text>
       {drawer?.show ? (
         <Button
