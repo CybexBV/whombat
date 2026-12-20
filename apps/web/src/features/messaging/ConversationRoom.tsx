@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { composerMentionTargets, type ThreadWork, type WorkLine } from '@whombat/client';
 import { isOptimisticMessage } from '@whombat/client/query';
 import { useIgnoreQuestionOffered, useMyRole, useTheAgent } from '@whombat/client/react';
@@ -17,6 +18,7 @@ import {
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useOptionalAppServices } from '../../app/providers';
 import { useSearchUpdate } from '../../app/routing/navigation';
+import { conversationPosition } from '../../app/routing/readingPosition';
 import { Button } from '../../components/Button';
 import { SkeletonRows } from '../../components/ListState';
 import { liveT } from '../../i18n/live';
@@ -31,7 +33,7 @@ import { useSaveAsPrompt } from '../prompts/useSaveAsPrompt';
 import { Composer } from './Composer';
 import styles from './ConversationRoom.module.css';
 import { DeliveryState } from './DeliveryState';
-import { draftKey, readDraft, useDraft } from './drafts';
+import { draftKeyFor, readDraft, useDraft } from './drafts';
 import { MessageList } from './MessageList';
 import { MessageEditor } from './MessageParts';
 import { MoreDetail } from './MoreDetail';
@@ -344,7 +346,8 @@ export function ConversationRoom({
   });
 
   // The draft is kept per burrow and conversation, across reloads (WX-05).
-  const key = draftKey(burrow, conversationId);
+  const qc = useQueryClient();
+  const key = draftKeyFor(qc, burrow, conversationId);
   const [draft, setDraft] = useDraft(key);
 
   const topLevel = useMemo(() => messages.filter((m) => !m.threadRootId), [messages]);
@@ -389,7 +392,11 @@ export function ConversationRoom({
       positioned.current = true;
       const target = window.location.hash ? document.getElementById(window.location.hash.slice(1)) : null;
       const divider = el.querySelector<HTMLElement>('[data-unread-divider]');
-      if (target && el.contains(target)) {
+      const saved = conversationPosition();
+      if (saved !== undefined) {
+        el.scrollTop = saved;
+        atBottom.current = false;
+      } else if (target && el.contains(target)) {
         // A message's link (WX-06, AP-445): there, highlighted for a moment.
         target.scrollIntoView({ block: 'center' });
         flash(target);

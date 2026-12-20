@@ -3,7 +3,7 @@
  * Kept free of `@whombat/client/home-box-app` so the switcher menu and Work-side push sync do not
  * statically import the Home client bundle.
  */
-import { pushFromCode } from '@whombat/client/managed';
+import { pushFromCode } from '@whombat/client/managed/boot';
 
 const KEY = 'whombat:home-push';
 

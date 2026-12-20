@@ -7,6 +7,7 @@
  * up they stay where they read. Further up than half a screen, or with something new below, “Scroll to the end” shows.
  */
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { threadPosition } from '../../app/routing/readingPosition';
 import { liveText } from '../../i18n/live';
 
 /** Closer to the end than this counts as at the end, as in the room. */
@@ -61,6 +62,8 @@ export function useThreadScroll(
   // Whether the reader is at the end, so the list follows it. Only the reader's own scrolling changes it: rows settling
   // above move the list too (the browser keeps what is on screen in place), and so does following the end.
   const atEnd = useRef(true);
+  const seeking = useRef<string | null>(null);
+  const previousTarget = useRef<string | null>(null);
   // Until when a scroll is the reader's (Infinity while they hold the scrollbar or a touch).
   const readerUntil = useRef(0);
   const seen = useRef<Seen>({ rootId: null, count: 0, newest: null, typing: 0, height: 0 });
@@ -100,6 +103,7 @@ export function useThreadScroll(
     if (!el) return;
     el.scrollTop = el.scrollHeight;
     atEnd.current = true;
+    seeking.current = null;
     pinnedUntil.current = 0;
     readerUntil.current = 0;
     updateAway(false);
@@ -114,13 +118,34 @@ export function useThreadScroll(
     seen.current = { rootId, count, newest, typing: totalTyping, height: initialHeight };
     if (!el || count === 0) return;
     const opened = before.count === 0 || before.rootId !== rootId;
-    if (opened) updateNewBelow(false);
-    if (opened && target) {
-      const row = el.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(target)}"]`);
+    const saved = threadPosition();
+    if (target !== previousTarget.current) {
+      previousTarget.current = target;
+      seeking.current = target;
+    }
+    if (opened) {
+      updateNewBelow(false);
+      seeking.current = saved ? (saved.anchor ?? null) : target;
+      if (saved && !saved.anchor && !saved.atEnd) {
+        el.scrollTop = saved.top;
+        atEnd.current = false;
+        judgeFrom(initialHeight - el.scrollTop - el.clientHeight, el.clientHeight);
+        return;
+      }
+    }
+    // A linked reply may have arrived in an earlier page, after the list first appeared.
+    if (seeking.current) {
+      const row = el.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(seeking.current)}"]`);
       if (row) {
-        row.scrollIntoView?.({ block: 'center' });
-        row.setAttribute('data-flash', '');
-        window.setTimeout(() => row.removeAttribute('data-flash'), 1600);
+        seeking.current = null;
+        if (saved) {
+          el.scrollTop +=
+            row.getBoundingClientRect().top - el.getBoundingClientRect().top - (saved.offset ?? 0);
+        } else {
+          row.scrollIntoView?.({ block: 'center' });
+          row.setAttribute('data-flash', '');
+          window.setTimeout(() => row.removeAttribute('data-flash'), 1600);
+        }
         const clientHeight = el.clientHeight;
         const gap = el.scrollHeight - el.scrollTop - clientHeight;
         atEnd.current = gap < NEAR_END;
@@ -196,9 +221,11 @@ export function useThreadScroll(
     const el = listRef.current;
     if (!el) return;
     const reader = () => {
+      seeking.current = null;
       readerUntil.current = Math.max(readerUntil.current, performance.now() + READER_SCROLL_MS);
     };
     const hold = () => {
+      seeking.current = null;
       readerUntil.current = Number.POSITIVE_INFINITY;
     };
     const release = () => {

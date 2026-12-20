@@ -93,6 +93,8 @@ import { isAllPath } from '../features/unified/allContext';
 import { PASSKEY_COPY } from '../i18n/clientWords/managedBoot';
 import { COPY, connectingTitle, finishingText } from '../i18n/managed';
 import { useWebI18n, WebI18nProvider } from '../i18n/provider';
+import { signInNext, signingInForTap } from '../push/tap';
+import { UnknownSender } from '../push/UnknownSender';
 import { wipeAllBrowserCache } from './browserCacheWipe';
 import { ClaimFlow } from './ClaimFlow';
 import { type ManagedEnvironment, WEB_CLIENT } from './connect';
@@ -100,7 +102,6 @@ import { forgetOnThisBrowser } from './forgetHere';
 import { HomeOnlyFramed } from './HomeOnlyFramed';
 import { forgetHeld, held } from './held';
 import {
-  findEnrolledByBoxParam,
   findEnrolledForIntent,
   type HostedOpenIntent,
   knownLinkTarget,
@@ -161,6 +162,7 @@ import {
   SignedInDirectEnroll,
   signedOutDirectGate,
   useManagedLocation,
+  useManagedSelection,
 } from './UnifiedEntry';
 import {
   keepWebPersonalSignedIn,
@@ -397,7 +399,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
           return;
         }
         setPersonalResult(null);
-        return navigate(webStartPath(activeReg()));
+        return signingInForTap() ? undefined : navigate(webStartPath(activeReg()));
       }
       setPersonalResult(null);
       cloudSessionCache.write(outcome.session);
@@ -412,7 +414,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       }
       switch (outcome.kind) {
         case 'open':
-          return navigate('/');
+          return signingInForTap() ? undefined : navigate('/');
         case 'changed':
           return navigate(at(outcome.device, 'identity-changed'));
         case 'setup':
@@ -455,7 +457,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
         return;
       }
       setPersonalResult(null);
-      navigate(webStartPath(directReg));
+      if (!signingInForTap()) navigate(webStartPath(directReg));
     } catch (error) {
       preparedMemberPasskey.refresh();
       throw error;
@@ -653,11 +655,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
           <DemoWorld onLeave={() => setLookAround(false)} />
         </Suspense>
       );
-    // Back to where this page was after signing in (an app path; the control client sends it only when it passes
-    // the contract's `isSafeNext`, CT-48). From the start page: the home, the person's Whombats.
-    const next = ['/', '/login', '/auth/verify', '/signup', '/waitlist'].includes(url.pathname)
-      ? undefined
-      : url.pathname + url.search;
+    const next = signInNext(url);
     return (
       <SignInScreen
         onSend={(email) => env.control.requestSignInLink(email, next)}
@@ -819,12 +817,7 @@ function SignedIn({
   useEffect(() => {
     if (path !== WHOMBATS) setGone(null);
   }, [path]);
-  const enrolledAll = registry.list().filter((a) => a.enrolled);
-  const matchedBox = findEnrolledByBoxParam(enrolledAll, search);
-  const matchedBoxDevice = matchedBox?.device ?? null;
-  useEffect(() => {
-    if (matchedBoxDevice) registry.setLastUsed(matchedBoxDevice);
-  }, [matchedBoxDevice, registry]);
+  const { enrolledAll, tap, selected } = useManagedSelection(registry, search);
   // Once the list is there, by the directory's name (a Whombat claimed here has none in this browser's record).
   const notice =
     gone && (appliances || listError)
@@ -1259,7 +1252,8 @@ function SignedIn({
       />
     );
 
-  const last = matchedDirect?.device ?? matchedBox?.device ?? registry.lastUsed();
+  if (tap === null) return <UnknownSender onBack={() => navigate(WHOMBATS)} />;
+  const last = tap?.device ?? matchedDirect?.device ?? selected ?? registry.lastUsed();
   const active = last ? registry.get(last) : undefined;
   // A Whombat Home box's own pages (and its invites) never sit inside a Whombat's: with no Whombat in this browser they
   // open on their own; with one, the app holding the person's Whombats opens them, its Whombats the last way in.
@@ -1351,13 +1345,16 @@ function SignedIn({
     );
   }
   if (!active) return <GoTo navigate={navigate} to="/" />;
+  // A freshly claimed box may have no cached name yet. Only use the name on the same pin.
+  const listed = appliances?.find((a) => a.device === active.device && a.contentPeerId === active.peerId);
   return (
     <ApplianceApp
-      key={`${active.device}|${keyPair.peerId}`}
+      key={`${active.device}|${active.peerId}|${keyPair.peerId}`}
+      {...(tap && { pendingTap: tap })}
       env={env}
       orgId={active.orgId}
       orgName={org?.name ?? null}
-      appliance={active}
+      appliance={active.name || !listed?.name ? active : { ...active, name: listed.name }}
       keyPair={keyPair}
       takePrepared={preparing.take}
       onSignOut={signOut}

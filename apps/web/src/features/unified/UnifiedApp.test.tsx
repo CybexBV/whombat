@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { createRegistry, fingerprintOf, type KnownAppliance } from '@whombat/client/managed';
+import { createRegistry, fingerprintOf, type KnownAppliance, pushFromCode } from '@whombat/client/managed';
 import type { SessionPool } from '@whombat/client/session';
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
 import { generateIdentity } from '@whombat/secure-channel';
@@ -209,12 +209,12 @@ function renderUnified(scope: string, registry = createRegistry(scope)) {
   const helpdesk = makeAppliance('helpdesk', 'Helpdesk');
   registry.put(home);
   registry.put(helpdesk);
-  render(
+  const show = (appliances: KnownAppliance[]) => (
     <WebI18nProvider>
       <UnifiedApp
         env={{ connector: vi.fn() }}
         registry={registry}
-        appliances={[home, helpdesk]}
+        appliances={appliances}
         keyPair={{
           peerId: '12D3KooWClient',
           fingerprint: 'fp',
@@ -231,9 +231,10 @@ function renderUnified(scope: string, registry = createRegistry(scope)) {
         onGone={vi.fn()}
         onSetUpAgain={vi.fn(async () => {})}
       />
-    </WebI18nProvider>,
+    </WebI18nProvider>
   );
-  return registry;
+  const view = render(show([home, helpdesk]));
+  return (appliances: KnownAppliance[]) => view.rerender(show(appliances));
 }
 
 describe('a Whombat Home box in the app that holds the person’s Whombats', () => {
@@ -785,6 +786,56 @@ describe('UnifiedApp cross-Whombat navigation', () => {
     } finally {
       rx.close();
     }
+  });
+
+  it('opens the sender on a cold click and switches on another click without a page reload', async () => {
+    const endpoint = 'https://push.example.com/test';
+    localStorage.setItem('whombat:push', JSON.stringify({ address: endpoint }));
+    const path = (device: string) =>
+      `/?push=message&ref=${'r'.repeat(22)}&from=${pushFromCode(endpoint, device)}`;
+    window.history.replaceState(null, '', path('helpdesk'));
+    renderUnified('test-click-switch');
+    expect((await screen.findByTestId('mounted-appliance')).getAttribute('data-device')).toBe('helpdesk');
+    act(() => {
+      window.history.pushState(null, '', path('home'));
+      window.dispatchEvent(new Event('whombat:navigate'));
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId('mounted-appliance').getAttribute('data-device')).toBe('home'),
+    );
+  });
+
+  it('does not redirect a pending tap to the remaining box while the directory changes', async () => {
+    const endpoint = 'https://push.example.com/test';
+    localStorage.setItem('whombat:push', JSON.stringify({ address: endpoint }));
+    const from = pushFromCode(endpoint, 'helpdesk');
+    const search = `?push=message&ref=${'r'.repeat(22)}&from=${from}`;
+    window.history.replaceState(null, '', `/${search}`);
+    const sync = renderUnified('test-click-directory');
+    expect((await screen.findByTestId('mounted-appliance')).getAttribute('data-device')).toBe('helpdesk');
+    const home = makeAppliance('home', 'Home');
+    sync([home]);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(window.location.search).toBe(search);
+    sync([home, makeAppliance('helpdesk', 'Helpdesk')]);
+    expect((await screen.findByTestId('mounted-appliance')).getAttribute('data-device')).toBe('helpdesk');
+  });
+
+  it('never sends an unmatched tap to the last box and opens it when its registration arrives', async () => {
+    const endpoint = 'https://push.example.com/test';
+    localStorage.setItem('whombat:push', JSON.stringify({ address: endpoint }));
+    const registry = createRegistry('test-click-late');
+    registry.setLastUsed('home');
+    const from = pushFromCode(endpoint, 'wb-2');
+    window.history.replaceState(null, '', `/?push=message&ref=${'r'.repeat(22)}&from=${from}`);
+    renderUnified('test-click-late', registry);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.queryByTestId('mounted-appliance')).toBeNull();
+    act(() => {
+      localStorage.setItem('whombat:push-devices', JSON.stringify({ helpdesk: 'wb-2' }));
+      window.dispatchEvent(new Event('whombat:push-changed'));
+    });
+    expect((await screen.findByTestId('mounted-appliance')).getAttribute('data-device')).toBe('helpdesk');
   });
 
   it('opens the box named by ?box=<peerId> on any deep path and switches on whombat:navigate', async () => {

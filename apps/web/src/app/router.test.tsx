@@ -1,10 +1,16 @@
-import { screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { BURROW_ROUTES } from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
 import type { Membership } from '@whombat/core';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { bindPlaceScope } from '../managed/placeStorage';
+import { pushPath } from '../push/openTap';
 import { fixtureServices, renderApp } from '../test/renderApp';
+import { App } from './App';
+import { GENERAL_ID, LAUNCH_ID, LAUNCH_THREAD, SAM } from './channelsFixtures';
+import { PVE_THREAD } from './chatChannelFixtures';
 import { routeTree } from './router';
+import { rememberPlace } from './routing/lastPlace';
 
 /** The screen in <main> (queried from the DOM: an open modal hides the page from the a11y tree). */
 async function screenId(): Promise<string | null> {
@@ -43,6 +49,61 @@ describe('routing', () => {
     expect(await screen.findByRole('heading', { name: title, level: 1 })).toBeTruthy();
     expect(await screenId()).toBe(screenName);
     expect(app.location()).toBe(url);
+  });
+
+  it('resumes a member’s own channel thread and still refuses a private screen', async () => {
+    const member = fixtureServices({ channels: 'member' });
+    bindPlaceScope(member.queryClient, 'shared-box', () => ({
+      orgId: 'org',
+      applianceId: 'shared-box',
+      accountId: SAM.accountId,
+      authzGeneration: 1,
+    }));
+    const launch = `/channels/${LAUNCH_ID}?thread=${LAUNCH_THREAD}`;
+    rememberPlace(member.queryClient, launch);
+    const resumed = renderApp('/?box=shared-box', member);
+    await waitFor(() => expect(resumed.location()).toBe(launch));
+    resumed.unmount();
+    rememberPlace(member.queryClient, '/chat?thread=msg_private');
+    const blocked = renderApp('/', member);
+    await waitFor(() => expect(blocked.location()).toBe(`/channels/${GENERAL_ID}`));
+  });
+
+  it('keeps a late redirect from a closed box out of the next notification’s entry', async () => {
+    const path = `/?push=message&ref=${'r'.repeat(22)}`;
+    const previous = history.replaceState;
+    const app = render(<App services={fixtureServices()} />);
+    await screenId();
+    const old = window.__WHOMBAT__?.router;
+    expect(old).toBeDefined();
+    app.unmount();
+    expect(history.replaceState).toBe(previous);
+    history.replaceState(null, '', path);
+    try {
+      old?.history.replace('/connections');
+      await Promise.resolve();
+      expect(location.pathname + location.search).toBe(path);
+    } finally {
+      history.replaceState(null, '', '/');
+    }
+  });
+
+  it('preserves a notification’s approval or exact reply through the old chat redirect', async () => {
+    const room = { type: 'chat', id: 'cnv_chat-pve-02' } as const;
+    const approval = pushPath({ type: 'approval', number: 12, in: room }, HQ.burrowSlug);
+    const first = renderApp(approval as string);
+    await waitFor(() => expect(first.location()).toBe('/chat?approval=12'));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    first.unmount();
+    const messageId = 'msg_chat-pve-1';
+    const reply = pushPath({ type: 'message', threadRootId: PVE_THREAD, messageId, in: room }, HQ.burrowSlug);
+    const second = renderApp(reply as string);
+    await waitFor(() => expect(second.location()).toBe(`/chat?thread=${PVE_THREAD}`));
+    expect(second.history.location.hash).toBe(`#${messageId}`);
+    await waitFor(() =>
+      expect(document.querySelector(`[data-message-id="${messageId}"][data-flash]`)).toBeTruthy(),
+    );
+    expect(second.history.length).toBe(1);
   });
 
   it('opens Chat at / (chat-channel.md AP-2401; one shell, one-agent.md AP-4920)', async () => {

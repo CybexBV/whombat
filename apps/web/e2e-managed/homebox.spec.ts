@@ -5,6 +5,8 @@
  * Whombats' Inbox, Manage your boxes and People. Mara has one Whombat besides.
  */
 import { expect, type Page, test } from '@playwright/test';
+import { pushFromCode } from '@whombat/client/managed/boot';
+import { notificationClick } from './notification';
 import { claimFresh, claimHomeByLink, fake, fresh, homeBox, signIn } from './support';
 
 const switcher = (page: Page) => page.locator('[data-whombat-switcher]');
@@ -24,6 +26,29 @@ async function signedIn(page: Page, scenario: 'fresh' | 'shared', backupLate = f
   await page.reload();
   await expect(page.locator('[data-screen]').first()).toBeVisible({ timeout: 30_000 });
 }
+
+test('a Home notification opens that home in place and never substitutes another one', async ({ page }) => {
+  await signedIn(page, 'fresh');
+  const box = await claimHomeByLink(page);
+  await page.goto('/homebox/homes');
+  await expect(page.getByTestId('home-entry-list')).toBeVisible();
+  const endpoint = 'https://push.example.com/home';
+  const device = 'house';
+  await page.evaluate(
+    ({ box, endpoint, device }) => {
+      localStorage.setItem('whombat:home-push', JSON.stringify({ [box]: { endpoint, device } }));
+    },
+    { box, endpoint, device },
+  );
+  const click = (device: string) =>
+    `/homebox?push=backup&ref=${'r'.repeat(22)}&from=${pushFromCode(endpoint, device)}`;
+  await notificationClick(page, click(device));
+  await expect(page).toHaveURL(`/homebox/${box}/settings`, { timeout: 20_000 });
+  await page.goBack();
+  await expect(page).toHaveURL('/homebox/homes');
+  await page.goto(click('unknown'));
+  await expect(page).toHaveURL('/homebox/homes');
+});
 
 test('a new home: added with its Link code, claimed at its own address, listed once, forgotten and removed', async ({
   page,

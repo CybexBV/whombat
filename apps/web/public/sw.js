@@ -4,9 +4,8 @@
  * This file only needs to exist at `/sw.js` and handle two events: showing a push notification, and
  * focusing/opening its deep link on click.
  *
- * The payload is `PushPayload` (packages/core/src/contracts/notifications.ts) as JSON: `title`, `body`,
- * `path` (the app route to open), and `notificationId` (used as the notification tag so a re-push of the
- * same notification replaces rather than stacks).
+ * A direct push carries its burrow and Inbox row id. Its tag replaces a previous push for the same
+ * notification. Older pushes still showing may have only a path.
  *
  * A managed Whombat's push comes from control (MA-18, CL-120) as `{title, body, kind, ref, tag?, clear?}`. `title`
  * and `body` are the appliance's preview (who wrote and where, the start of the message; CT-286), or control's fixed
@@ -361,7 +360,9 @@ async function showManaged(payload) {
     const icons = await storedIcons();
     if (typeof icons[from] === 'string') icon = icons[from];
   }
-  const query = `push=${encodeURIComponent(kind)}&ref=${encodeURIComponent(payload.ref)}${from ? `&from=${encodeURIComponent(from)}` : ''}`;
+  // A malformed sender mustn't look like an older push without a sender.
+  const sender = from ? `&from=${from}` : payload.from === undefined ? '' : '&from=';
+  const query = `push=${encodeURIComponent(kind)}&ref=${encodeURIComponent(payload.ref)}${sender}`;
   // A home's tap opens Home's pages, which open the home by its code; a Whombat's opens Whombat's start.
   const product = home ? 'home' : 'whombat';
   await self.registration.showNotification(title, {
@@ -407,10 +408,19 @@ async function showRouted(payload) {
     title = 'Whombat';
     body = lines[kind];
   }
+  // A direct box knows the exact Inbox id. Its linkPath can omit the reply id or name another
+  // origin. Read that row in the signed-in session instead of replaying the notification's URL.
+  const path =
+    typeof payload.notificationId === 'string' &&
+    typeof payload.burrow === 'string' &&
+    /^ntf_[\w-]{1,64}$/.test(payload.notificationId) &&
+    /^[a-z0-9][a-z0-9-]{0,62}$/.test(payload.burrow)
+      ? `/?push=direct&ref=${payload.notificationId}&burrow=${payload.burrow}`
+      : payload.path || '/';
   await self.registration.showNotification(title, {
     body,
     tag: payload.notificationId || payload.path || undefined,
-    data: { path: payload.path || '/' },
+    data: { path },
     icon: '/icon-192.png',
     badge: BADGE,
   });
@@ -457,17 +467,40 @@ self.addEventListener('message', (event) => {
  * code it carries is a home's.
  */
 async function tapProduct(data, url) {
-  if (data?.product === 'home' || data?.product === 'whombat') return data.product;
-  if (productOfPath(url.pathname) === 'home') return 'home';
+  if (data?.product === 'home' || productOfPath(url.pathname) === 'home') return 'home';
   const from = url.searchParams.get('from');
   return from && (await storedHomes()).includes(from) ? 'home' : 'whombat';
 }
 
 /** Where a tap opens: a page of this origin only, and a home's on Home's pages. */
 function tapPath(product, url) {
-  if (url.origin !== self.location.origin) return '/';
-  if (product === 'home' && productOfPath(url.pathname) !== 'home') return `${HOME_START}${url.search}`;
-  return `${url.pathname}${url.search}${url.hash}`;
+  const start = product === 'home' ? HOME_START : '/';
+  if (url.origin !== self.location.origin || url.username || url.password || url.pathname.startsWith('//'))
+    return start;
+  const query = url.searchParams;
+  if (query.has('push')) {
+    for (const key of [...query.keys()])
+      if (!['push', 'ref', 'from'].includes(key) && !(key === 'burrow' && query.get('push') === 'direct'))
+        query.delete(key);
+    return `${start}?${query}`;
+  }
+  // Direct pushes carry linkPath(), sometimes with the burrow as the first segment. Only open
+  // content pages, never a sign-in callback, enrolment or a supplied destination.
+  if (
+    product === 'home' ||
+    /^\/(?:auth|join|add-device|connect|link|login|signup|claim|migrate)(?:\/|$)/.test(url.pathname) ||
+    /%(?!3a)/i.test(url.pathname) ||
+    !/^\/(?:[\w-]+\/)?(?:chat|feedback|chats|channels|c|pr|runs|automation-runs|reports|things|log|canvases|needs-you|inbox|settings|work|search)(?:\/[\w.:%-]+)?$/.test(
+      url.pathname,
+    )
+  )
+    return start;
+  for (const key of [...query.keys()]) {
+    if (!['approval', 'thread', 'repo', 'item', 'tab', 'section', 'plan', 'step', 'open'].includes(key))
+      query.delete(key);
+  }
+  const hash = /^#msg_[\w-]+$/.test(url.hash) ? url.hash : '';
+  return `${url.pathname}${url.search}${hash}`;
 }
 
 /** Whether an open window shows `product`'s pages on this origin. */
@@ -478,6 +511,23 @@ function windowOf(client, product) {
   } catch {
     return false;
   }
+}
+
+/** A page acknowledges as soon as it has put the tap in history. A sleeping or older page keeps its
+ * place and a new window opens instead. The deadline also stops a late delivery opening a second copy. */
+function offerTap(client, product, path) {
+  const wait = 1000;
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    const finish = (accepted) => {
+      clearTimeout(timer);
+      port1.close();
+      resolve(accepted);
+    };
+    const timer = setTimeout(() => finish(false), wait);
+    port1.onmessage = (event) => finish(event.data === 'accepted');
+    client.postMessage({ type: 'notification-tap', product, path, until: Date.now() + wait }, [port2]);
+  });
 }
 
 /**
@@ -494,13 +544,17 @@ async function openTap(data) {
   }
   const product = await tapProduct(data, url);
   const path = tapPath(product, url);
+  if (typeof MessageChannel === 'undefined' || !url.searchParams.has('push')) {
+    await self.clients.openWindow(path);
+    return;
+  }
   const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   for (const client of windows) {
-    if (!windowOf(client, product) || !('focus' in client) || !('navigate' in client)) continue;
+    if (!windowOf(client, product) || !('focus' in client)) continue;
     try {
       const focused = (await client.focus()) || client;
-      await focused.navigate(path);
-      return;
+      if (await offerTap(focused, product, path)) return;
+      break;
     } catch {
       // Gone, or a page this worker doesn't control yet: the next window, else a new one.
     }

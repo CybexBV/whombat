@@ -4,12 +4,13 @@
  * where the channel says so) — so its `@` list offers the people and the assistant; it has no skills or prompts after
  * `/`. Each message starts a thread. The draft is kept per channel.
  */
+import { useQueryClient } from '@tanstack/react-query';
 import { newClientId, OPTIMISTIC_PREFIX } from '@whombat/client/query';
 import { useWhombat } from '@whombat/client/react';
 import type { Message } from '@whombat/core';
 import { type ReactNode, useMemo } from 'react';
 import { Composer } from '../messaging/Composer';
-import { draftKey, readDraft, useDraft } from '../messaging/drafts';
+import { draftKeyFor, readDraft, useDraft } from '../messaging/drafts';
 import { channelMentionables } from '../messaging/mentionList';
 import { pendingQuestion } from '../messaging/pendingSends';
 import { useSend } from '../messaging/useRoom';
@@ -46,7 +47,8 @@ export function useChannelComposer({
     onSent,
   });
   const uploads = useUploads(burrow, conversationId ?? '');
-  const key = draftKey(burrow, conversationId ?? '-');
+  const qc = useQueryClient();
+  const key = draftKeyFor(qc, burrow, conversationId ?? '-');
   const [draft, setDraft] = useDraft(key);
 
   const submit = async (text: string) => {

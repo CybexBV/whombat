@@ -14,7 +14,7 @@ import {
   type Message,
 } from '@whombat/core';
 import type { ThreadView } from '@whombat/core/contracts';
-import { draftKey, readDraft, writeDraft } from './drafts';
+import { draftKeyFor, readDraft, writeDraft } from './drafts';
 import { THREAD_PAGE } from './useThreadPages';
 
 interface PendingRoot {
@@ -201,10 +201,10 @@ export function confirmOptimisticChatThread(
       return changed ? { ...old, pages } : old;
     },
   );
-  const localDraftKey = draftKey(burrow, 'thread', localId);
+  const localDraftKey = draftKeyFor(qc, burrow, 'thread', localId);
   const localDraft = readDraft(localDraftKey);
   if (localDraft) {
-    const realDraftKey = draftKey(burrow, 'thread', realMessage.id);
+    const realDraftKey = draftKeyFor(qc, burrow, 'thread', realMessage.id);
     if (!readDraft(realDraftKey)) writeDraft(realDraftKey, localDraft);
     writeDraft(localDraftKey, '');
   }
@@ -242,7 +242,7 @@ export function rollbackOptimisticChatThread(
 ): void {
   const { burrow, localId, keepDraftIn } = input;
   removeOptimisticThreadFromLists(qc, localId);
-  const localDraftKey = draftKey(burrow, 'thread', localId);
+  const localDraftKey = draftKeyFor(qc, burrow, 'thread', localId);
   const reply = readDraft(localDraftKey);
   if (reply && keepDraftIn) {
     const there = readDraft(keepDraftIn);

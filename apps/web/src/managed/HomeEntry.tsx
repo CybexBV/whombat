@@ -118,25 +118,27 @@ function Replace({ to }: { to: string }) {
  */
 function HomeFrontDoor({ signedIn, search }: { signedIn: boolean; search: string }) {
   const tapped = /[?&]push=/.test(search);
-  const [ready, setReady] = useState(!tapped);
+  const [unmatched, setUnmatched] = useState<string | null>(null);
   useEffect(() => {
     if (!tapped) return;
     let live = true;
     void import('../features/homeBoxApp/homeNotify')
       .then(
-        (n) => n.openHomePushTap(),
+        (n) => live && window.location.search === search && n.openHomePushTap(),
         () => false,
       )
       .then((opened) => {
         if (!live) return;
         if (opened) window.dispatchEvent(new Event('whombat:navigate'));
-        else setReady(true);
+        else setUnmatched(search);
       });
     return () => {
       live = false;
     };
-  }, [tapped]);
-  return ready ? <Replace to={homeAfterSignIn(signedIn, search)} /> : null;
+  }, [tapped, search]);
+  // The last home may be someone else's. A tap never picks a home by recency.
+  if (tapped) return unmatched === search ? <Replace to={HOME_LIST_PATH} /> : null;
+  return <Replace to={homeAfterSignIn(signedIn, search)} />;
 }
 
 /** The registry of the Whombats this browser is let in to: the account's, or this browser's own without one. */

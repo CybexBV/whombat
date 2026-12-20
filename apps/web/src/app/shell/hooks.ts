@@ -5,7 +5,6 @@ import type { Bootstrap, ThemePreference } from '@whombat/core';
 import { needsYouToast } from '@whombat/core/text';
 import { useCallback, useEffect, useRef } from 'react';
 import { useToast } from '../../components/Toast';
-import { clearDrafts } from '../../features/messaging/drafts';
 import { isPushSupported, registerServiceWorker } from '../../push/webPush';
 import { useAppServices, useManaged } from '../providers';
 import { useNavigateHref, useSearchUpdate } from '../routing/navigation';
@@ -54,16 +53,12 @@ export function useShellThemeSync(burrow: string, preference: ThemePreference | 
   useThemePreferenceSync(preference ?? null, save);
 }
 
-/**
- * Signs out of this browser: the session's root ends the box's session and clears what it cached (`managed.signOut`).
- * Drafts are kept in this browser (WX-05): they go too. Fixture mode has nothing to leave.
- */
+/** The session's root asks for confirmation where needed, then disconnects and wipes drafts. */
 export function useSignOut() {
   const services = useAppServices();
   return useCallback(async () => {
-    services.realtime?.disconnect();
-    clearDrafts();
-    services.managed?.signOut();
+    if (services.managed) services.managed.signOut();
+    else services.realtime?.disconnect();
   }, [services]);
 }
 

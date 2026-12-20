@@ -7,6 +7,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PVE_THREAD } from '../../app/chatChannelFixtures';
+import { saveReadingPosition } from '../../app/routing/readingPosition';
 import { renderApp } from '../../test/renderApp';
 import { SCROLL_WORDS, useThreadScroll, waitingCardTop } from './useThreadScroll';
 
@@ -68,6 +69,47 @@ async function openThread() {
 }
 
 describe('opening a thread', () => {
+  it('restores a reader’s position on Back and does not jump to the end as rows settle', () => {
+    function Thread() {
+      const listRef = useRef<HTMLDivElement>(null);
+      useThreadScroll(listRef, { rootId: 'msg_1', count: 10, newest: 'msg_10', typing: 0, target: null });
+      return (
+        <main>
+          <div ref={listRef} data-thread-scroll="" data-testid="saved" />
+        </main>
+      );
+    }
+    const before = history.state;
+    try {
+      const shown = render(<Thread />);
+      screen.getByTestId('saved').scrollTop = 500;
+      saveReadingPosition();
+      shown.unmount();
+      render(<Thread />);
+      settle(8000);
+      expect(screen.getByTestId('saved').scrollTop).toBe(500);
+    } finally {
+      history.replaceState(before, '');
+    }
+  });
+
+  it('finds and highlights a linked reply when an earlier page supplies it', () => {
+    function Thread({ loaded }: { loaded: boolean }) {
+      const listRef = useRef<HTMLDivElement>(null);
+      useThreadScroll(listRef, {
+        rootId: 'msg_1',
+        count: loaded ? 3 : 2,
+        newest: 'msg_10',
+        typing: 0,
+        target: 'msg_4',
+      });
+      return <div ref={listRef}>{loaded && <div data-message-id="msg_4" data-testid="linked" />}</div>;
+    }
+    const view = render(<Thread loaded={false} />);
+    view.rerender(<Thread loaded />);
+    expect(screen.getByTestId('linked').hasAttribute('data-flash')).toBe(true);
+  });
+
   it('stays at the end while the replies settle', async () => {
     const { list } = await openThread();
     settle(9000);

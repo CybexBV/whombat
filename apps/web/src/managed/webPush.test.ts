@@ -247,6 +247,27 @@ describe('each Whombat’s agent on its notifications', () => {
     expect(postMessage).toHaveBeenLastCalledWith({ type: 'whombats', names: {}, icons: {} });
   });
 
+  it('shows the same sender that a tap opens while a direct pin migrates to a Control id', () => {
+    const endpoint = 'https://push.example/test';
+    const boxes = [
+      { device: 'box-a', name: 'Office' },
+      { device: 'peer-b', name: 'Kitchen' },
+    ];
+    const map = { 'peer-b': 'box-a' };
+    const sender = pushFromCode(endpoint, 'box-a');
+    expect(pushBoxNames(endpoint, boxes, map).names[sender]).toBe('Office');
+    expect(
+      resolvePushFromDevice(
+        endpoint,
+        sender,
+        boxes.map((b) => b.device),
+        map,
+      ),
+    ).toBe('box-a');
+    const ambiguous = { 'peer-b': 'old', 'box-a': 'old' };
+    expect(pushBoxNames(endpoint, boxes, ambiguous).names[pushFromCode(endpoint, 'old')]).toBeUndefined();
+  });
+
   it('names a home by its own push address with the house, and counts it as a second box', () => {
     const endpoint = 'https://push.example/sub';
     const homeEndpoint = 'https://push.example/home-sub';

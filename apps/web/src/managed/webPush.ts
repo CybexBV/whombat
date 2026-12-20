@@ -114,14 +114,27 @@ export function createManagedWebPush(input: {
 }
 
 /** The tap the service worker opened (`/?push=<kind>&ref=<ref>[&from=<from>]`), if this page is one. */
-export function readPushTap(search: string): { kind: string; ref: string; from?: string } | null {
+export function readPushTap(
+  search: string,
+): { kind: string; ref: string; from?: string; burrow?: string } | null {
   const params = new URLSearchParams(search);
   const kind = params.get('push');
   const ref = params.get('ref');
-  if (!kind || !/^[a-z]{1,20}$/.test(kind) || !ref || !/^[A-Za-z0-9_-]{22,43}$/.test(ref)) return null;
+  if (!kind || !/^[a-z]{1,20}$/.test(kind) || !ref) return null;
+  if (['push', 'ref', 'from', 'burrow'].some((key) => params.getAll(key).length > 1)) return null;
   const rawFrom = params.get('from');
-  const from = rawFrom && /^[A-Za-z0-9_-]{16,43}$/.test(rawFrom) ? rawFrom : undefined;
-  return from ? { kind, ref, from } : { kind, ref };
+  const burrow = params.get('burrow');
+  if (burrow !== null) {
+    return kind === 'direct' &&
+      rawFrom === null &&
+      /^ntf_[\w-]{1,64}$/.test(ref) &&
+      /^[a-z0-9][a-z0-9-]{0,62}$/.test(burrow)
+      ? { kind, ref, burrow }
+      : null;
+  }
+  if (!/^[A-Za-z0-9_-]{22,43}$/.test(ref)) return null;
+  if (rawFrom === null) return { kind, ref };
+  return /^[A-Za-z0-9_-]{16,43}$/.test(rawFrom) ? { kind, ref, from: rawFrom } : null;
 }
 
 export function readPushDeviceMapSync(
@@ -268,6 +281,19 @@ export function createBoxLinkWebPush(input: {
   };
 }
 
+/** Only a unique local pin may stand for a Control id. A real id takes precedence over any
+ * stale alias while Link reconciles the directory. Use the same rule for the preview and click. */
+function pushAliases(devices: readonly string[], deviceMap: Record<string, string>) {
+  const known = new Set(devices);
+  const owners = new Map<string, string | null>();
+  for (const device of known) {
+    const mapped = deviceMap[device];
+    if (typeof mapped !== 'string' || !mapped || known.has(mapped)) continue;
+    owners.set(mapped, owners.has(mapped) ? null : device);
+  }
+  return owners;
+}
+
 /** Matches a push notification's opaque `from` code back to a known Whombat device id. */
 export function resolvePushFromDevice(
   subscriptionEndpoint: string | null | undefined,
@@ -276,10 +302,9 @@ export function resolvePushFromDevice(
   deviceMap: Record<string, string> = readPushDeviceMapSync(),
 ): string | null {
   if (!subscriptionEndpoint || !from) return null;
-  for (const device of devices) {
-    if (pushFromCode(subscriptionEndpoint, device) === from) return device;
-    const mapped = deviceMap[device];
-    if (mapped && pushFromCode(subscriptionEndpoint, mapped) === from) return device;
+  for (const device of devices) if (pushFromCode(subscriptionEndpoint, device) === from) return device;
+  for (const [mapped, device] of pushAliases(devices, deviceMap)) {
+    if (device && pushFromCode(subscriptionEndpoint, mapped) === from) return device;
   }
   return null;
 }
@@ -349,12 +374,16 @@ export function pushBoxNames(
   const names: Record<string, string> = {};
   const icons: Record<string, string> = {};
   if (boxes.length > 1) {
+    const aliases = pushAliases(
+      boxes.map((box) => box.device),
+      deviceMap,
+    );
     for (const box of boxes) {
       const icon = box.home ? HOME_PUSH_ICON : iconOf(box.look);
       const endpoint = box.endpoint ?? subscriptionEndpoint;
       const codes = [pushFromCode(endpoint, box.device)];
       const mapped = box.home ? undefined : deviceMap[box.device];
-      if (mapped && mapped !== box.device) codes.push(pushFromCode(endpoint, mapped));
+      if (mapped && aliases.get(mapped) === box.device) codes.push(pushFromCode(endpoint, mapped));
       for (const code of codes) {
         names[code] = box.name;
         if (icon) icons[code] = icon;

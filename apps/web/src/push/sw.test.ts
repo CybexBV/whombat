@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
+import { MessageChannel, type MessagePort } from 'node:worker_threads';
 import { homePushText, pushText } from '@whombat/client/managed';
 import { APP_LINK_PATHS } from '@whombat/protocol';
 import { describe, expect, it, vi } from 'vitest';
@@ -14,14 +15,19 @@ interface Page {
   navigate?: ReturnType<typeof vi.fn>;
 }
 
-/** A window the worker can bring forward and move: `navigate` fails for one it doesn't control. */
+/** A live page acknowledges a tap. A stale page declines it. */
 function page(path: string, origin = 'https://app.example', controlled = true): Page {
-  const self: Page = { url: `${origin}${path}`, postMessage: vi.fn() };
+  const self: Page = {
+    url: `${origin}${path}`,
+    postMessage: vi.fn((_message, ports?: MessagePort[]) => {
+      const port = ports?.[0];
+      if (!port) return;
+      port.postMessage(controlled ? 'accepted' : 'declined');
+      port.close();
+    }),
+    navigate: vi.fn(),
+  };
   self.focus = vi.fn(async () => self);
-  self.navigate = vi.fn(async (to: string) => {
-    if (!controlled) throw new TypeError('not controlled');
-    return { ...self, url: new URL(to, origin).href };
-  });
   return self;
 }
 
@@ -52,7 +58,15 @@ function worker(url = '/sw.js') {
     skipWaiting: vi.fn(async () => {}),
   };
   const source = readFileSync(resolve(import.meta.dirname, '../../public/sw.js'), 'utf8');
-  runInNewContext(source, { self, Object, URL, encodeURIComponent });
+  runInNewContext(source, {
+    self,
+    Object,
+    URL,
+    encodeURIComponent,
+    MessageChannel,
+    setTimeout,
+    clearTimeout,
+  });
   const push = async (payload: unknown) => {
     let done: Promise<unknown> = Promise.resolve();
     listeners.get('push')?.({
@@ -441,6 +455,29 @@ describe('a tap on one origin with two products', () => {
     expect(webProductOfPath('/homebox/k1/rooms')).toBe('home');
   });
 
+  it('delivers a click to a live tab without reloading it, or opens a new tab if declined', async () => {
+    const w = worker();
+    const tab = page('/chat');
+    w.pages.push(tab);
+    const path = `/?push=message&ref=${'r'.repeat(22)}&from=${office}`;
+    const accept =
+      (answer: string) =>
+      (_message: unknown, [reply]: [MessagePort]) => {
+        reply.postMessage(answer);
+        reply.close();
+      };
+    tab.postMessage.mockImplementationOnce(accept('accepted')).mockImplementationOnce(accept('declined'));
+    await w.click({ path: `${path}&box=elsewhere&next=/login` });
+    expect(tab.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'notification-tap', product: 'whombat', path }),
+      expect.objectContaining({ 0: expect.anything() }),
+    );
+    expect(w.opened).toEqual([]);
+    await w.click({ path });
+    expect(tab.navigate).not.toHaveBeenCalled();
+    expect(w.opened).toEqual([path]);
+  });
+
   it('opens a home’s message in the Home tab, never in the Whombat tab beside it', async () => {
     const w = worker();
     const whombat = page('/chat');
@@ -452,7 +489,11 @@ describe('a tap on one origin with two products', () => {
     expect(close).toHaveBeenCalledOnce();
     expect(whombat.focus).not.toHaveBeenCalled();
     expect(home.focus).toHaveBeenCalledOnce();
-    expect(home.navigate).toHaveBeenCalledWith(`/homebox?push=backup&ref=r50&from=${linden}`);
+    expect(home.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ product: 'home', path: `/homebox?push=backup&ref=r50&from=${linden}` }),
+      expect.anything(),
+    );
+    expect(home.navigate).not.toHaveBeenCalled();
     expect(w.opened).toEqual([]);
   });
 
@@ -465,7 +506,11 @@ describe('a tap on one origin with two products', () => {
     await w.push({ title: 'Penny', body: 'Filed.', kind: 'message', ref: 'r51', from: office });
     await w.click(w.shown[0]?.options.data);
     expect(home.focus).not.toHaveBeenCalled();
-    expect(whombat.navigate).toHaveBeenCalledWith(`/?push=message&ref=r51&from=${office}`);
+    expect(whombat.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ product: 'whombat', path: `/?push=message&ref=r51&from=${office}` }),
+      expect.anything(),
+    );
+    expect(whombat.navigate).not.toHaveBeenCalled();
   });
 
   it('opens a new window of the product when only the other product is open', async () => {
@@ -500,12 +545,33 @@ describe('a tap on one origin with two products', () => {
     ]);
   });
 
+  it('uses the id and burrow from a direct notification instead of following its URL', async () => {
+    const w = worker();
+    await w.push({ path: '/auth/verify#token=secret', notificationId: 'ntf_3', burrow: 'hq', kind: 'reply' });
+    await w.click(w.shown[0]?.options.data);
+    expect(w.opened).toEqual(['/?push=direct&ref=ntf_3&burrow=hq']);
+  });
+
   it('opens a box’s own address on this origin only', async () => {
     const w = worker();
     await w.click({ path: '/c/general' });
     await w.click({ path: 'https://elsewhere.example/phish' });
     await w.click(undefined);
     expect(w.opened).toEqual(['/c/general', '/', '/']);
+  });
+
+  it('does not open a credentialed URL, sign-in or encoded path from old notification data', async () => {
+    const w = worker();
+    for (const path of [
+      'https://user@app.example/chat',
+      '/auth/verify#token=secret',
+      '/connect/chat',
+      '/things/%2Flogin',
+      '/chat?box=another&code=secret#token=secret',
+    ]) {
+      await w.click({ path });
+    }
+    expect(w.opened).toEqual(['/', '/', '/', '/', '/chat']);
   });
 
   it('takes over at once and becomes the open pages’ worker, so their messages reach it', async () => {
