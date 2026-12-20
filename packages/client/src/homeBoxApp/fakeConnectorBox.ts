@@ -98,6 +98,20 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
       menerga: { ...settings.menerga, on: false, address: null },
       shelly: { on: false, devices: [] },
     });
+  } else {
+    // The setup example uses different appliances. Use the same addresses as this home's readings.
+    const devices = state.devices.flatMap(({ name, source }) =>
+      source.via === 'shelly'
+        ? [{ name, address: source.address, generation: 2 as const, sleeps: false }]
+        : [],
+    );
+    inventory.sources.settings.shelly = { on: !!devices.length, devices };
+    const status = inventory.sources.state.find((s) => s.maker === 'shelly');
+    if (status) {
+      status.devices = devices.length;
+      status.state = devices.length ? 'reading' : 'off';
+      status.lastAt = devices.length ? state.now().toISOString() : null;
+    }
   }
   const settings = () => inventory.sources.settings;
   const knx = createFakeKnx(state, () => settings().knx, emit, config);
@@ -121,6 +135,8 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
     },
     configured(item) {
       const current = settings();
+      if (item.maker === 'victron') return current.victron.address === item.address;
+      if (item.maker === 'shelly') return current.shelly.devices.some((d) => d.address === item.address);
       if (item.maker === 'knx') return current.knx.on && current.knx.interface === item.address;
       if (item.maker === 'hue') return !!current.hue?.bridges.some((b) => b.bridgeId === item.hardwareId);
       if (item.maker === 'p1' || item.maker === 'zigbee') return !!current[item.maker]?.on;

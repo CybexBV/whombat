@@ -75,6 +75,26 @@ describe('the Home app fixtures speak the connector contract', () => {
     expect(await hasPush('admin')).toBe(false);
   });
 
+  it('shows each configured Shelly once and keeps configured addresses out of nearby offers', async () => {
+    const { session: api } = createFakeHomeApp();
+    const { families, connections } = await api.call(directory, {});
+    const shelly = connections.filter((c) => c.family === 'c-shelly');
+    expect(shelly).toHaveLength(4);
+    expect(shelly.flatMap((c) => c.deviceIds).sort()).toEqual([
+      'kitchen-dishwasher',
+      'kitchen-fridge',
+      'study-workstation',
+      'utility-room-heat-pump',
+    ]);
+    const { items } = await api.call('discovery', {});
+    for (const item of items.filter((d) => d.state === 'new' || d.state === 'needs_step')) {
+      const family = families.find((f) => f.maker === item.maker)?.id;
+      expect(connections.some((c) => c.family === family && !!c.address && c.address === item.address)).toBe(
+        false,
+      );
+    }
+  });
+
   it('honours the role, negotiated minor and optional per-call advertisement', async () => {
     const member = createFakeHomeApp({ as: 'member' }).session;
     const denied = { error: { code: 'not_allowed', need: 'admin' } };
