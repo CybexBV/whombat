@@ -31,7 +31,7 @@ interface Rooms {
   prefs: ChannelPrefs;
   toggle(id?: string): void;
   channels: readonly Channel[] | undefined;
-  failed: boolean;
+  failed: 'membership' | 'channels' | null;
   retry(): void;
 }
 
@@ -61,7 +61,7 @@ export function BoxRooms({ box, onRead }: { box: ReadyBox; onRead: BoxReadListen
   const key = viewer ? choicesFor(box, session) : null;
   const channels = viewer && !list.error ? list.data?.channels : undefined;
   const { prefs, toggle } = useChannelChoices(key, channels);
-  const failed = !!list.error || !!me.error || (!!me.data && !viewer);
+  const failed = me.error || (me.data && !viewer) ? 'membership' : list.error ? 'channels' : null;
   useLayoutEffect(() => {
     const role = myRoleIn(viewer, burrow);
     const owner = !!viewer && role.role === 'owner';

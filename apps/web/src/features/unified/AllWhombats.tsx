@@ -239,13 +239,16 @@ function preferredChatBox(
 ) {
   const box = all.boxes.find((b) => b.device === all.newChatBox);
   if (!box || box.status === 'revoked' || box.status === 'unenrolled') return;
-  if (box.status === 'connecting') return box;
+  if (box.status === 'connecting') return { box, unavailable: false };
   if (box.status === 'open') {
     const source = rooms.sources.get(box.device);
     // Both the channel list and the viewer's key wait for a live membership. Until then owner is also false.
     if (source && !source.owner && (source.channels || source.key)) return;
-  } else if (snapshots.some((s) => s.device === box.device && s.viewerRole === 'member')) return;
-  return box;
+    // A failed membership read leaves no private Chat to wait for. An owner can still chat without channels.
+    return { box, unavailable: source?.failed === 'membership' };
+  }
+  if (snapshots.some((s) => s.device === box.device && s.viewerRole === 'member')) return;
+  return { box, unavailable: true };
 }
 
 /** The frame: the sidebar, the page, and the open thread beside Chat's list. */

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { queryKeys } from '@whombat/client/query';
 import { scopeFromInfo } from '@whombat/client/session';
+import { unifiedWords } from '@whombat/client/unified';
 import { burrow } from '@whombat/fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppServices } from '../../app/services';
@@ -54,10 +55,12 @@ function setup(href: string, role: 'owner' | 'member' = 'owner', officeRole: 'ow
   return { office, studio, unified, update: (box: AllBox | null) => view.rerender(page(box)) };
 }
 
+const w = unifiedWords('en').switcher;
 const general = 'cnv_ch-general';
 const approval = 'msg_ch-search';
 const thread = allChatHref('Studio', general, approval);
 const find = (selector: string) => document.querySelector<HTMLElement>(selector);
+const newChatStatus = () => find('[data-new-chat] [role="status"]')?.textContent;
 const composer = (device: string) =>
   document.querySelector<HTMLTextAreaElement>(`[data-new-chat] [data-box="${device}"] textarea`);
 const choiceKeys = () => Object.keys(localStorage).filter((key) => key.startsWith('whombat:channel-groups:'));
@@ -112,7 +115,7 @@ describe('the destination in All Whombats', () => {
     },
   );
 
-  it('keeps the chosen owner and its draft while offline and through a slow reconnect', async () => {
+  it('keeps the chosen owner and draft through a slow reconnect even when channels fail', async () => {
     const { office, studio, update } = setup('/all?new=1');
     await waitFor(() => expect(find('[data-who-answers]')).toBeTruthy());
     fireEvent.click(find('[data-who-answers]') as HTMLElement);
@@ -120,7 +123,7 @@ describe('the destination in All Whombats', () => {
     expect(localStorage.getItem(NEW_CHAT_KEY)).toBe('Studio');
     fireEvent.change(composer('Studio') as HTMLElement, { target: { value: 'Studio question' } });
     update({ ...studio.box, status: 'offline', services: null });
-    expect(find('[data-new-chat] [role="status"]')?.textContent).toContain('Studio');
+    expect(newChatStatus()).toBe(w.unreachable(['Studio']));
     expect(find('[data-new-chat] textarea')).toBeNull();
     expect(find('[data-who-answers]')).toBeTruthy();
 
@@ -137,20 +140,60 @@ describe('the destination in All Whombats', () => {
     });
     const calls = vi.spyOn(session, 'call').mockImplementation(async (ep, input, options) => {
       if (ep.id === 'me.get') await role;
+      if (ep.id === 'channels.list') throw new Error('Channels unavailable');
       if (ep.id === 'chats.list') await rooms;
       return call(ep, input, options);
     });
     const asked = (op: string) => calls.mock.calls.some(([ep]) => ep.id === op);
     update(reconnect.box);
     await waitFor(() => expect(asked('me.get')).toBe(true));
+    const channelList = queryKeys.channels.list({ params: { burrow: burrow.slug }, query: {} });
+    await waitFor(() =>
+      expect(reconnect.box.services.queryClient.getQueryState(channelList)?.status).toBe('error'),
+    );
+    expect(newChatStatus()).toBe(w.connecting);
     expect(find('[data-new-chat] textarea')).toBeNull();
     expect(asked('chats.list')).toBe(false);
     showRole();
     await waitFor(() => expect(asked('chats.list')).toBe(true));
+    expect(newChatStatus()).toBe(w.connecting);
     expect(find('[data-new-chat] textarea')).toBeNull();
     showRooms();
     await waitFor(() => expect(composer('Studio')?.value).toBe('Studio question'));
     expect(office.sends).not.toHaveBeenCalled();
+  });
+
+  it('names the chosen Whombat when its membership read fails and offers the other owner', async () => {
+    localStorage.setItem(NEW_CHAT_KEY, 'Studio');
+    const { update } = setup('/all?new=1');
+    await waitFor(() => expect(find('[data-who-answers]')).toBeTruthy());
+    fireEvent.change(composer('Studio') as HTMLElement, { target: { value: 'Studio question' } });
+
+    const { box } = whombat('Studio');
+    const { session, queryClient } = box.services;
+    queryClient.setQueryDefaults(queryKeys.me.get(), { retry: false });
+    const call = session.call.bind(session);
+    const calls = vi.spyOn(session, 'call').mockImplementation(async (ep, input, options) => {
+      if (ep.id === 'me.get') throw new Error('Membership unavailable');
+      return call(ep, input, options);
+    });
+    update(box);
+    await waitFor(() => expect(newChatStatus()).toBe(w.unreachable(['Studio'])));
+    expect(find('[data-new-chat] textarea')).toBeNull();
+    expect(localStorage.getItem(NEW_CHAT_KEY)).toBe('Studio');
+    expect(calls.mock.calls.some(([ep]) => ep.id === 'chats.list')).toBe(false);
+    fireEvent.click(find('[data-who-answers]') as HTMLElement);
+    expect(find('[data-who="Studio"]')).toBeNull();
+    fireEvent.click(find('[data-who="Office"]') as HTMLElement);
+    expect(composer('Office')?.value).toBe('');
+    expect(localStorage.getItem(NEW_CHAT_KEY)).toBe('Office');
+
+    calls.mockRestore();
+    await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.me.get() }));
+    await waitFor(() => expect(find('[data-who-answers]')?.textContent).toContain('Office'));
+    fireEvent.click(find('[data-who-answers]') as HTMLElement);
+    fireEvent.click(find('[data-who="Studio"]') as HTMLElement);
+    expect(composer('Studio')?.value).toBe('Studio question');
   });
 
   it('reads and answers a channel approval only on the named Whombat', async () => {
