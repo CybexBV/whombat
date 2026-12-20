@@ -14,6 +14,7 @@ import {
 } from '@whombat/client/managed/boot';
 import { unifiedWords } from '@whombat/client/unified/boot';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { saveReadingPosition } from '../app/routing/readingPosition';
 import { webHomeAgentDirectory, webHomeAgentWhombats } from '../features/homeBoxApp/agentConnect';
 import { HomeFrameAccountProvider } from '../features/homeBoxApp/frameAccount';
 import {
@@ -28,6 +29,7 @@ import {
 import { isAllPath } from '../features/unified/allContext';
 import { COPY } from '../i18n/managed';
 import { useWebI18n } from '../i18n/provider';
+import { listenForPushTaps, usePendingTap } from '../push/tap';
 import { initialManagedLocation } from './billingReturn';
 import { wipeAllBrowserCache } from './browserCacheWipe';
 import type { DirectEnvironment, ManagedEnvironment } from './connect';
@@ -36,6 +38,7 @@ import { HomeOnlyFramed, siteHomeAccount } from './HomeOnlyFramed';
 import { forgetHeld } from './held';
 import {
   applianceLinkRedirect,
+  findEnrolledByBoxParam,
   findEnrolledForIntent,
   type HostedOpenIntent,
   knownLinkTarget,
@@ -91,9 +94,11 @@ const ACCOUNT_PATHS = new Set([
 
 /** `location.pathname + location.search` that follows pushState and popstate for ManagedRoot. */
 export function useManagedLocation(): [string, (path: string) => void] {
-  const [path, setPath] = useState(initialManagedLocation);
+  useEffect(listenForPushTaps, []);
+  const [{ path }, setPath] = useState(() => ({ path: initialManagedLocation() }));
   useEffect(() => {
-    const on = () => setPath(window.location.pathname + window.location.search);
+    // Two entries can have identical addresses and belong to different Whombats.
+    const on = () => setPath({ path: window.location.pathname + window.location.search });
     window.addEventListener('popstate', on);
     window.addEventListener('whombat:navigate', on);
     return () => {
@@ -102,10 +107,28 @@ export function useManagedLocation(): [string, (path: string) => void] {
     };
   }, []);
   const navigate = useCallback((to: string) => {
+    saveReadingPosition();
     window.history.pushState(null, '', to);
     window.dispatchEvent(new Event('whombat:navigate'));
   }, []);
   return [path, navigate];
+}
+
+/** An organization can open an enrolled Whombat without the unified shell. Its entries also
+ * belong to the box named by the tap, an explicit link, or the page reached with Back. */
+export function useManagedSelection(registry: ApplianceRegistry, search: string) {
+  const enrolledAll = registry.list().filter((a) => a.enrolled);
+  const tap = usePendingTap(enrolledAll);
+  const entry = window.history.state?.whombatSelection;
+  const back = entry?.kind === 'box' ? enrolledAll.find((a) => a.device === entry.device) : null;
+  const selected =
+    tap === null
+      ? null
+      : (tap?.device ?? findEnrolledByBoxParam(enrolledAll, search)?.device ?? back?.device);
+  useEffect(() => {
+    if (selected) registry.setLastUsed(selected);
+  }, [registry, selected]);
+  return { enrolledAll, tap, selected };
 }
 
 export function isAccountOnlyPath(path: string): boolean {
@@ -349,11 +372,12 @@ export function LinkUnifiedEntry({
     const loadLink = env.control.linkAccount;
     if (!loadLink || enrolled.length === 0) return;
     if (lastReconciledKey.current === enrolledSyncKey) return;
-    lastReconciledKey.current = enrolledSyncKey;
     let live = true;
     void loadLink()
       .then((account) => {
         if (!live) return;
+        // A cancelled load never checked the pins. Strict Mode or another render can start a fresh one.
+        lastReconciledKey.current = enrolledSyncKey;
         if (reconcileLinkBoxes(registry, enrolled, account.boxes, moveHeldBackupKey)) {
           notifyChanged();
         }

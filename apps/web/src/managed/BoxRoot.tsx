@@ -77,6 +77,7 @@ import {
 import { liveT, liveText } from '../i18n/live';
 import { COPY } from '../i18n/managed';
 import { useWebI18n, WebI18nProvider } from '../i18n/provider';
+import { listenForPushTaps, usePendingTap } from '../push/tap';
 import type { BoxEnvironment } from './boxEnv';
 import {
   browserStorageScope,
@@ -253,8 +254,13 @@ function isMigrateHandoffPath(): boolean {
 /** The box's page: `env` is where the box comes from (`loadBoxEnvironment`, once per page). */
 export function BoxRoot({ env }: { env: BoxEnvironment }) {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
+  const tap = usePendingTap(phase.kind === 'open' ? [phase.known] : [], true);
+  useEffect(listenForPushTaps, []);
   const [stayDirect, setStayDirect] = useState(
-    () => wantsDirectBoxPage() || Boolean(connectReturnOnThisPage()),
+    () =>
+      wantsDirectBoxPage() ||
+      Boolean(connectReturnOnThisPage()) ||
+      new URLSearchParams(location.search).get('push') === 'direct',
   );
   const applianceEnv = useMemo(
     () => ({
@@ -533,7 +539,7 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
   }
   const { key, known, box } = phase;
   const edition = box?.edition ?? readBoxEdition(known.peerId);
-  if (ownHost && !connectReturn && !stayDirect) {
+  if (ownHost && !connectReturn && !stayDirect && !tap) {
     return (
       <BoxAppMovedInterstitial
         host={ownHost}
@@ -572,6 +578,7 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
         orgId={BOX_ORG}
         orgName={null}
         appliance={known}
+        {...(tap && { pendingTap: tap })}
         keyPair={key}
         onSignOut={() => void signOut()}
         onSwitch={() => {

@@ -1,4 +1,5 @@
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouterState } from '@tanstack/react-router';
 import {
   canSettle,
   composerMentionTargets,
@@ -65,6 +66,7 @@ import {
 } from 'react';
 import { useAppServices } from '../../app/providers';
 import { useHereHref, useNavigateHref, useSearchUpdate } from '../../app/routing/navigation';
+import { threadPosition } from '../../app/routing/readingPosition';
 import { IconButton } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { ErrorNote, SkeletonRows } from '../../components/ListState';
@@ -95,7 +97,7 @@ import { ShareDialog } from '../shares/ShareDialog';
 import { Composer } from './Composer';
 import roomStyles from './ConversationRoom.module.css';
 import { DeliveryState } from './DeliveryState';
-import { draftKey, readDraft, useDraft, writeDraft } from './drafts';
+import { draftKeyFor, readDraft, useDraft, writeDraft } from './drafts';
 import { HandoffLines } from './Handoff';
 import { JobCard, JobDetails } from './JobView';
 import { TypingIndicator } from './MessageList';
@@ -308,7 +310,7 @@ const ThreadReplyComposer = memo(function ThreadReplyComposer({
     };
   }, [pickFilesRef, conversationId, uploads.pick]);
   // The reply's draft is kept per thread, across reloads, under its root (known before the thread loads).
-  const key = draftKey(burrow, 'thread', threadId);
+  const key = draftKeyFor(qc, burrow, 'thread', threadId);
   const [draft, setDraft] = useDraft(key);
   const runtimeTool = useThreadRuntimeTool(burrow, threadId, replies, chatRoom === 'chat' && !optimistic);
 
@@ -343,14 +345,14 @@ const ThreadReplyComposer = memo(function ThreadReplyComposer({
         // The optimistic root failed and was rolled back; preserve the follow-up text in the
         // conversation draft (never orphaned under the dead local thread key).
         if (conversationId && text) {
-          const convKey = draftKey(burrow, conversationId);
+          const convKey = draftKeyFor(qc, burrow, conversationId);
           const existing = readDraft(convKey);
           writeDraft(convKey, existing ? `${existing}\n\n${text}` : text);
         }
         toast?.show(liveT('actionText.sendFailed'));
         return;
       }
-      const realDraftKey = draftKey(burrow, 'thread', realRootId);
+      const realDraftKey = draftKeyFor(qc, burrow, 'thread', realRootId);
       const targets = composerMentionTargets(principals, meId);
       const formatted = composerText(text, targets);
       const body = formatted.startsWith('//') ? formatted.slice(1) : formatted;
@@ -742,11 +744,22 @@ function ThreadPaneBody({
   const workLine = threaded ? threadWorkLine(handoffs, now.valueOf(), tag) : null;
   const replies = useMemo(() => messages.slice(1), [messages]);
   // A copied reply link (`?thread=<root>#msg_…`) opens the thread at that reply.
-  const [target] = useState(() =>
-    typeof window !== 'undefined' && window.location.hash.startsWith('#msg_')
-      ? window.location.hash.slice(1)
-      : null,
-  );
+  const hash = useRouterState({ select: (state) => state.location.hash });
+  const target = /^msg_[\w-]{1,64}$/.test(hash) ? hash : null;
+  const saved = threadPosition();
+  const seek = saved ? saved.anchor : target;
+  const { more, loadingEarlier, loadEarlier } = pages;
+  useEffect(() => {
+    if (
+      !seek ||
+      !more ||
+      loadingEarlier ||
+      seek === data?.root.id ||
+      pages.replies.some((m) => m.id === seek)
+    )
+      return;
+    loadEarlier();
+  }, [seek, more, loadingEarlier, loadEarlier, data, pages.replies]);
 
   // Quick replies on the thread's newest message; in the person's own rooms without a mention.
   const quick = useMemo(

@@ -7,6 +7,7 @@ import {
   homeNotificationCounts,
   homePushCodes,
   homePushTapOf,
+  openHomePushTap,
   readHomePushes,
   syncHomePushCodes,
   takeHomePushTap,
@@ -42,6 +43,29 @@ describe('browser messages from a Home box', () => {
     const whombat = pushFromCode(ENDPOINT, 'dev_whombat');
     expect(homePushTapOf(`?push=message&ref=${REF}&from=${whombat}`, storage)).toBeNull();
     expect(homePushTapOf(`?push=run&ref=${REF}`, storage)).toBeNull();
+  });
+
+  it('chooses the exact home, rejects duplicate senders and drops a cancelled tap', () => {
+    const from = pushFromCode(ENDPOINT, 'dev_home_b');
+    const saved = { endpoint: ENDPOINT, device: 'dev_home_b' };
+    const storage = memory({ 'whombat:home-push': JSON.stringify({ 'box-a': saved, 'box-b': saved }) });
+    const search = `?push=run&ref=${REF}&from=${from}`;
+    expect(homePushTapOf(search, storage)).toBeNull();
+    localStorage.setItem(
+      'whombat:home-push',
+      JSON.stringify({
+        'box-a': { ...saved, device: 'dev_home_a' },
+        'box-b': saved,
+      }),
+    );
+    window.history.replaceState({}, '', `/homebox${search}`);
+    expect(openHomePushTap()).toBe(true);
+    expect(location.pathname).toBe('/homebox/box-b');
+    window.history.replaceState({}, '', '/homebox/box-a');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect(takeHomePushTap('box-b')).toBeNull();
+    localStorage.removeItem('whombat:home-push');
+    history.replaceState({}, '', '/');
   });
 
   it('hands a tap with its ref only to the Home box it came from, once', () => {

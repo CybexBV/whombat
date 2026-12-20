@@ -51,6 +51,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { saveReadingPosition } from '../../app/routing/readingPosition';
 import { type AppServices, createAppServices } from '../../app/services';
 import { currentLocale } from '../../i18n/provider';
 import { ApplianceApp, type PooledApplianceSetup } from '../../managed/ApplianceApp';
@@ -77,16 +78,17 @@ import type { EndpointKey } from '../../managed/keys';
 import { registryAgents } from '../../managed/knownAgents';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
 import { startPendingSendPersistence } from '../../managed/pendingSendStorage';
+import { bindPlaceScope } from '../../managed/placeStorage';
 import {
   BOX_LINK_PUSH_HANDLE,
   localPushStore,
   type PushBoxName,
-  readPushTap,
   readSavedPushSync,
   registerBoxLinkWebPush,
-  resolvePushFromDevice,
   syncPushWhombatNames,
 } from '../../managed/webPush';
+import { usePendingTap } from '../../push/tap';
+import { UnknownSender } from '../../push/UnknownSender';
 import { homeBoxKeyOfPath, homeBoxUrl } from '../homeBoxApp/homeOnlyPath';
 import { readHomePushes } from '../homeBoxApp/homePushPeek';
 import type { HomeBoxHub } from '../homeBoxApp/hub';
@@ -97,7 +99,6 @@ import {
   type LazyHomeBoxHub,
 } from '../homeBoxApp/lazyHub';
 import { clearSvgCache } from '../messaging/attachmentSource';
-import { clearDrafts } from '../messaging/drafts';
 import { resetUploads } from '../messaging/useUploads';
 import { AllWhombats } from './AllWhombats';
 import { type AllBox, isAllPath } from './allContext';
@@ -211,23 +212,12 @@ function initialSelectionFromUrl(
   fallback?: RailSelection,
 ): RailSelection {
   if (typeof window !== 'undefined') {
-    // 1. Desktop Web Push click (`/?push=<kind>&ref=<ref>&from=<from>`): match synchronously so no wrong box mounts.
-    const tap = readPushTap(window.location.search);
-    if (tap?.from) {
-      const savedPush = readSavedPushSync();
-      const matched = resolvePushFromDevice(
-        savedPush?.address,
-        tap.from,
-        appliances.map((a) => a.device),
-      );
-      if (matched) return { kind: 'box', device: matched };
-    }
-    // 2. Explicit `?box=<device|peerId>` selection on any path (including deep links to threads, runs, settings).
+    // Explicit `?box=<device|peerId>` selection on any path (including deep links to threads, runs, settings).
     const boxMatch = findEnrolledByBoxParam(appliances, window.location.search);
     if (boxMatch) {
       return { kind: 'box', device: boxMatch.device };
     }
-    // 3. Box-page handoff (`/?open=<host>#peer=<peerId>`): pin-checked via findEnrolledForIntent.
+    // Box-page handoff (`/?open=<host>#peer=<peerId>`): pin-checked via findEnrolledForIntent.
     const openIntent = parseHostedOpenIntent(
       window.location.pathname,
       window.location.search,
@@ -237,15 +227,15 @@ function initialSelectionFromUrl(
       const hit = findEnrolledForIntent(appliances, openIntent);
       if (hit) return { kind: 'box', device: hit.device };
     }
-    // 4. All Whombats' pages, and a Home box's own pages.
+    // All Whombats' pages, and a Home box's own pages.
     if (isAllPath(window.location.pathname)) return { kind: 'all' };
     if (homeBoxKeyOfPath(window.location.pathname)) return { kind: 'home' };
-    // 5. History state written by rail switches (preserves selected box across reloads and Back).
+    // History state written by rail switches (preserves selected box across reloads and Back).
     const state = window.history.state as { whombatSelection?: unknown } | null;
     if (isValidSelection(state?.whombatSelection, appliances)) {
       return state.whombatSelection;
     }
-    // 6. Deep route inside a Whombat (e.g. `/chats/...`, `/settings` after inner navigation cleared `?box=`).
+    // Deep route inside a Whombat (e.g. `/chats/...`, `/settings` after inner navigation cleared `?box=`).
     if (window.location.pathname !== '/' && lastUsed && appliances.some((a) => a.device === lastUsed)) {
       return { kind: 'box', device: lastUsed };
     }
@@ -274,7 +264,10 @@ function pushSelectionUrl(next: RailSelection, targetPath?: string): void {
   const state = { whombatSelection: next };
   if (targetPath) {
     // A page of a Whombat that All Whombats' router has put in the address already: that entry becomes the Whombat's.
-    if (window.location.pathname + window.location.search === targetPath)
+    if (
+      window.history.state?.whombatSelection?.kind === 'all' &&
+      window.location.pathname + window.location.search + window.location.hash === targetPath
+    )
       window.history.replaceState(state, '', targetPath);
     else window.history.pushState(state, '', targetPath);
     window.dispatchEvent(new PopStateEvent('popstate', { state }));
@@ -323,9 +316,17 @@ export function UnifiedApp({
   // biome-ignore lint/correctness/useExhaustiveDependencies: `appliancesKey` captures every field the pool tracks.
   const stableAppliances = useMemo(() => appliances, [appliancesKey]);
 
+  const tap = usePendingTap(stableAppliances);
+  const unknownSender = tap === null;
   const [selection, setSelection] = useState<RailSelection>(() =>
-    initialSelectionFromUrl(stableAppliances, registry.lastUsed(), initialSelection),
+    tap
+      ? { kind: 'box', device: tap.device }
+      : initialSelectionFromUrl(stableAppliances, registry.lastUsed(), initialSelection),
   );
+  // A tap can arrive with this tab already open, or become identifiable when Link reconciles the local pin.
+  if (tap && (selection.kind !== 'box' || selection.device !== tap.device)) {
+    setSelection({ kind: 'box', device: tap.device });
+  }
 
   const registryRef = useRef(registry);
   registryRef.current = registry;
@@ -614,6 +615,8 @@ export function UnifiedApp({
   // Reconcile selection when appliances change: follow peerId seamlessly if a device key migrated to
   // Control's ID, or fall back cleanly when the active Whombat was forgotten/removed.
   useEffect(() => {
+    // A directory refresh can briefly remove the sender. Keep its tap until we can identify it again.
+    if (unknownSender) return;
     if (selection.kind !== 'box') {
       selectedPeerIdRef.current = null;
       return;
@@ -652,7 +655,7 @@ export function UnifiedApp({
           : '/all';
       window.history.replaceState({ whombatSelection: next }, '', url);
     }
-  }, [stableAppliances, selection]);
+  }, [stableAppliances, selection, unknownSender]);
 
   // Tag every inner history navigation (such as TanStack Router redirects/pushes inside ApplianceApp) with the
   // active Whombat so browser Back/Forward and multi-tab reloads always restore the right Whombat.
@@ -678,6 +681,7 @@ export function UnifiedApp({
   // Focus tracking: focused box warms bulk; demoted boxes drop bulk and keep `viewing.set(null)`.
   useEffect(() => {
     pool?.focus(selection.kind === 'box' ? selection.device : null);
+    if (unknownSender) return;
     if (selection.kind === 'box') {
       registryRef.current.setLastUsed(selection.device);
     }
@@ -692,7 +696,7 @@ export function UnifiedApp({
         window.history.replaceState({ ...cur, whombatSelection: selection }, '', window.location.href);
       }
     }
-  }, [pool, selection]);
+  }, [pool, selection, unknownSender]);
 
   // Follow browser Back / Forward for rail selection.
   useEffect(() => {
@@ -846,6 +850,7 @@ export function UnifiedApp({
   }, [pushKey, env.control, pool]);
 
   const selectAndPush = useCallback((next: RailSelection, targetPath?: string) => {
+    saveReadingPosition();
     if (next.kind === 'box') {
       registryRef.current.setLastUsed(next.device);
       const hit = appliancesRef.current.find((a) => a.device === next.device);
@@ -1200,6 +1205,7 @@ export function UnifiedApp({
       let disposed = false;
       let wiped = false;
       const offGuard = guard.watch(session, orgId);
+      bindPlaceScope(services.queryClient, storageScope, activeScope);
       if (initial.status === 'open') {
         const liveScope = scopeFromInfo(orgId, initial.info);
         guard.enter(liveScope);
@@ -1230,7 +1236,6 @@ export function UnifiedApp({
           services.resources.dispose();
           services.commands.clear();
           resetUploads();
-          clearDrafts();
           clearSvgCache();
           return;
         }
@@ -1243,7 +1248,6 @@ export function UnifiedApp({
           services.commands.clear();
           if (selectionRef.current.kind === 'box' && selectionRef.current.device === device) {
             resetUploads();
-            clearDrafts();
             clearSvgCache();
           }
         }
@@ -1411,6 +1415,8 @@ export function UnifiedApp({
     return control ? () => control.pushVapidKey() : undefined;
   }, [env]);
 
+  if (unknownSender) return <UnknownSender onBack={onSwitchToList} />;
+
   return (
     <div className={styles.shell}>
       <div className={styles.main}>
@@ -1424,7 +1430,8 @@ export function UnifiedApp({
         ) : selection.kind === 'box' && selectedAppliance ? (
           pool && !waitingForPooledHandle ? (
             <ApplianceApp
-              key={`${selectedAppliance.device}|${keyPair.peerId}`}
+              key={`${selectedAppliance.device}|${selectedAppliance.peerId}|${keyPair.peerId}`}
+              {...(tap && { pendingTap: tap })}
               {...(focusedBundle && { pooled: focusedBundle })}
               env={env}
               orgId={selectedAppliance.orgId}

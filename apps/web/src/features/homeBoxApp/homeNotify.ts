@@ -53,26 +53,41 @@ const local = (): Storage | null => {
 export function homePushTapOf(search: string, storage: Storage | null = local()): HomeAlertTap | null {
   const tap = readPushTap(search);
   if (!tap?.from) return null;
+  let matched: HomeAlertTap | null = null;
   for (const [box, saved] of Object.entries(readHomePushes(storage))) {
-    if (!saved.device) continue;
-    if (homeBoxOfPushFrom(saved.endpoint, tap.from, [{ box, device: saved.device }]))
-      return { box, kind: tap.kind, ref: tap.ref };
+    if (!saved.device || !homeBoxOfPushFrom(saved.endpoint, tap.from, [{ box, device: saved.device }]))
+      continue;
+    if (matched) return null;
+    matched = { box, kind: tap.kind, ref: tap.ref };
   }
-  return null;
+  return matched;
 }
 
 /** A tapped message waiting for its Home box's pages to open it. */
-let pendingTap: HomeAlertTap | null = null;
+let pendingTap: (HomeAlertTap & { address: string }) | null = null;
+
+function cancelHomeTap() {
+  pendingTap = null;
+  window.removeEventListener('popstate', cancelHomeTap);
+  window.removeEventListener('whombat:navigate', checkHomeTap);
+}
+
+function checkHomeTap() {
+  if (pendingTap?.address !== window.location.href) cancelHomeTap();
+}
 
 export function holdHomePushTap(tap: HomeAlertTap): void {
-  pendingTap = tap;
+  pendingTap = { ...tap, address: window.location.href };
+  window.addEventListener('whombat:navigate', checkHomeTap);
+  window.addEventListener('popstate', cancelHomeTap);
 }
 
 /** The tap waiting for this Home box, taken once: another Home box's pages never take it. */
 export function takeHomePushTap(box: string): { kind: string; ref: string | null } | null {
+  checkHomeTap();
   if (pendingTap?.box !== box) return null;
   const { kind, ref } = pendingTap;
-  pendingTap = null;
+  cancelHomeTap();
   return { kind, ref };
 }
 
@@ -81,10 +96,11 @@ export function takeHomePushTap(box: string): { kind: string; ref: string | null
  * and they open the message once the session is up. False when the page isn't one.
  */
 export function openHomePushTap(): boolean {
+  if (!['/', '/homebox'].includes(window.location.pathname)) return false;
   const tap = homePushTapOf(window.location.search);
   if (!tap) return false;
-  holdHomePushTap(tap);
   window.history.replaceState(null, '', homeBoxPath(tap.box));
+  holdHomePushTap(tap);
   return true;
 }
 
@@ -146,6 +162,7 @@ export async function refreshHomeWebPush(app: HomeAppApi, box: string): Promise<
 
 /** Takes this browser off the Home box's messages; the subscription stays for the Whombats that use it. */
 export async function disableHomeWebPush(app: HomeAppApi | null, box: string): Promise<void> {
+  if (pendingTap?.box === box) cancelHomeTap();
   if (app) await unregisterHomeNotify(app);
   writeHomePush(box, null);
 }
@@ -155,6 +172,7 @@ export async function disableHomeWebPush(app: HomeAppApi | null, box: string): P
  * again (control tells each Home box the endpoint is gone at its next message). Nothing to do when none was on.
  */
 export async function forgetHomeWebPushes(storage: Storage | null = local()): Promise<void> {
+  if (pendingTap) cancelHomeTap();
   if (Object.keys(readHomePushes(storage)).length === 0) return;
   try {
     storage?.removeItem(KEY);
