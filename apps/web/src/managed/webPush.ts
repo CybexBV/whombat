@@ -19,6 +19,7 @@ import {
 import { type ApplianceSession, sessionOps } from '@whombat/client/session/boot';
 import { BOX_WEBPUSH_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { announceSignOut } from '../app/boot/signedOutElsewhere';
+import { stopHomePushCodes, watchedHomePushNames } from '../features/homeBoxApp/homePushPeek';
 
 const KEY = 'whombat:push';
 const DEVICE_MAP_KEY = 'whombat:push-devices';
@@ -359,17 +360,17 @@ export function syncPushWhombatNames(
   worker?: ServiceWorker,
 ): void {
   if (typeof navigator === 'undefined') return;
+  const homes = watchedHomePushNames();
+  const current = homes ? [...boxes.filter((box) => !box.home), ...homes] : boxes;
   (worker ?? navigator.serviceWorker?.controller)?.postMessage({
     type: 'whombats',
-    ...(subscriptionEndpoint
-      ? pushBoxNames(subscriptionEndpoint, boxes, deviceMap)
-      : { names: {}, icons: {} }),
+    ...pushBoxNames(subscriptionEndpoint, current, deviceMap),
   });
 }
 
 /** Use the same sender codes as a tap. With one box there's nothing to tell apart. */
 export function pushBoxNames(
-  subscriptionEndpoint: string,
+  subscriptionEndpoint: string | null | undefined,
   boxes: readonly PushBoxName[],
   deviceMap: Record<string, string>,
 ): { names: Record<string, string>; icons: Record<string, string> } {
@@ -381,8 +382,9 @@ export function pushBoxNames(
       deviceMap,
     );
     for (const box of boxes) {
-      const icon = box.home ? HOME_PUSH_ICON : box.icon;
       const endpoint = box.endpoint ?? subscriptionEndpoint;
+      if (!endpoint) continue;
+      const icon = box.home ? HOME_PUSH_ICON : box.icon;
       const codes = [pushFromCode(endpoint, box.device)];
       const mapped = box.home ? undefined : deviceMap[box.device];
       if (mapped && aliases.get(mapped) === box.device) codes.push(pushFromCode(endpoint, mapped));
@@ -426,6 +428,7 @@ async function forgetWorkerCopies(): Promise<void> {
 export function clearPushWhombatNames(): void {
   stopWatching?.();
   stopWatching = undefined;
+  stopHomePushCodes();
   clearPushDeviceMap();
   announceSignOut();
   void forgetWorkerCopies().catch(() => {

@@ -18,8 +18,8 @@
  * recognised by control's fixed text. The lines without a preview are in the person's language: the page registers the
  * worker as `/sw.js?lang=nl` and sends `{type: 'locale', lang}` when it changes, which the worker keeps in its own
  * cache (a worker has no `localStorage`). The page also sends `{type: 'whombats', names, icons}`, each box's name and
- * picture by the code its pushes carry (with more than one box), and `{type: 'homes', homes}`, which codes are the homes'
- * this browser takes messages from, whose pushes without a preview read as a home's.
+ * picture by the code its pushes carry (with more than one box), and `{type: 'homes', homes, names?}`, which codes are
+ * homes'. Home's own pages can refresh just their names, without opening any Whombat.
  *
  * One origin holds two products, Whombat and Whombat Home, each installable as its own app, and this one worker (scope
  * `/`) with this browser's one subscription serves both. A home's push shows the house and Home's badge, and its tap
@@ -135,6 +135,7 @@ let knownLanguage = null;
 let knownWhombats = null;
 let knownIcons = null;
 let knownHomes = null;
+let labelRevision = 0;
 
 const MAX_WHOMBAT_LABELS = 64;
 const MAX_WHOMBAT_LABEL_LEN = 120;
@@ -217,7 +218,7 @@ function cleanHomes(value) {
   return out;
 }
 
-async function storedHomes() {
+async function storedHomes(beforeUpdate = false) {
   if (knownHomes) return knownHomes;
   try {
     if (typeof caches === 'undefined') return [];
@@ -225,6 +226,7 @@ async function storedHomes() {
     const hit = await cache.match(HOMES_ENTRY);
     if (!hit) return [];
     const saved = cleanHomes(await hit.json());
+    if (beforeUpdate) return saved;
     knownHomes ??= saved;
     return knownHomes;
   } catch {
@@ -232,8 +234,33 @@ async function storedHomes() {
   }
 }
 
-async function rememberHomes(codes) {
+async function rememberHomes(codes, labels) {
+  const previous = labels && storedHomes(true);
   knownHomes = cleanHomes(codes);
+  const revision = ++labelRevision;
+  if (labels) {
+    // Load the other product's part of the shared cache even after a worker restart. A newer
+    // list or sign-out wins over a slow read. Older caches can have names without icons.
+    const [before, names, icons] = await Promise.all([previous, storedWhombats(), storedIcons()]);
+    if (revision === labelRevision) {
+      const homes = cleanWhombats(labels);
+      const keep = ([code]) =>
+        !before.includes(code) && !knownHomes.includes(code) && icons[code] !== HOME_ICON;
+      const nextNames = Object.fromEntries(Object.entries(names).filter(keep));
+      const nextIcons = Object.fromEntries(Object.entries(icons).filter(keep));
+      const named = knownHomes.filter((code) => homes[code]);
+      // Only a mixed list with Whombat push off can have sent a single named home.
+      // A refresh from that home alone doesn't change how many Whombats the person has.
+      const mixed = before.length === 1 && names[before[0]];
+      if (named.length + Object.keys(nextNames).length > 1 || mixed) {
+        for (const code of named) {
+          nextNames[code] = homes[code];
+          nextIcons[code] = HOME_ICON;
+        }
+      }
+      await Promise.all([rememberWhombats(nextNames), rememberIcons(nextIcons)]);
+    }
+  }
   try {
     if (typeof caches === 'undefined') return;
     const cache = await caches.open(LOCALE_CACHE);
@@ -452,12 +479,13 @@ self.addEventListener('message', (event) => {
     return;
   }
   if (data?.type === 'homes') {
-    const done = rememberHomes(data.homes);
+    const done = rememberHomes(data.homes, data.names);
     if (typeof event.waitUntil === 'function') event.waitUntil(done);
     return;
   }
   if (data?.type === 'whombats' && data.names && typeof data.names === 'object') {
     // A page from before the pictures sends none: the app's own icon then.
+    labelRevision++;
     const done = Promise.all([rememberWhombats(data.names), rememberIcons(data.icons)]);
     if (typeof event.waitUntil === 'function') event.waitUntil(done);
   }
