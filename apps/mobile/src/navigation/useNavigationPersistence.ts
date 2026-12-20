@@ -51,7 +51,7 @@ export function useNavigationPersistence(
   const { slug, currentBootstrap } = useBurrowBase();
   const { rawLocale } = useI18n();
   const qc = useQueryClient();
-  const [positions] = useState(scrollPositions);
+  const [positions] = useState(() => scrollPositions({ boxOnly: true }));
   const [restore, setRestore] = useState<{ ready: boolean; state?: SavedState }>(() => ({ ready: !scope }));
   const world = useRef({ currentBootstrap, managed, rawLocale, tabs });
   world.current = { currentBootstrap, managed, rawLocale, tabs };
