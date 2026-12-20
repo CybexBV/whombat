@@ -1,13 +1,15 @@
-import type { KnownAppliance } from '@whombat/client/managed/boot';
+import { fingerprintOf, type KnownAppliance } from '@whombat/client/managed/boot';
 import { useSyncExternalStore } from 'react';
 import { saveReadingPosition } from '../app/routing/readingPosition';
 import { homePushCodes } from '../features/homeBoxApp/homePushPeek';
 import { webProductOfPath } from '../install/webProduct';
+import { normalizedHostOf } from '../managed/reconcileLinkBoxes';
 import { hasSavedBoxPush, readPushTap, readSavedPushSync, resolvePushFromDevice } from '../managed/webPush';
 
 /** A click belongs to its own browser history entry until the sender answers. */
 export interface PendingTap {
   device: string;
+  senderLabel?: string;
   ref: string;
   burrow?: string;
   search: string;
@@ -83,7 +85,26 @@ export function usePendingTap(
   );
   if (!search) return;
   const tap = readPushTap(search);
-  return device && tap ? { device, ref: tap.ref, ...(tap.burrow && { burrow: tap.burrow }), search } : null;
+  if (!device || !tap) return null;
+  // An alert can leave All Whombats for a single session. Keep the same distinguishing
+  // label on its retry page, even when the shared menu is no longer mounted.
+  const sender = appliances.find((a) => a.enrolled && a.device === device);
+  const name = sender?.name?.trim();
+  const duplicate =
+    sender &&
+    name &&
+    appliances.some(
+      (a) => a.enrolled && a.peerId !== sender.peerId && a.name?.trim().toLowerCase() === name.toLowerCase(),
+    );
+  const senderLabel =
+    duplicate && `${name} (${normalizedHostOf(sender.ownAddress) || fingerprintOf(sender.peerId)})`;
+  return {
+    device,
+    ref: tap.ref,
+    search,
+    ...(senderLabel && { senderLabel }),
+    ...(tap.burrow && { burrow: tap.burrow }),
+  };
 }
 
 export function stillAtTap(search: string): boolean {

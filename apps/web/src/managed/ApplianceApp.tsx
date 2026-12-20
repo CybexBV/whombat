@@ -660,7 +660,7 @@ export function ApplianceApp({
     const offline = push.failed || (state.status === 'reconnecting' && state.reason !== 'rekey');
     return (
       <OpeningTap
-        name={displayName}
+        name={tap.senderLabel ?? displayName}
         offline={state.status === 'reconnecting' && state.reason === 'appliance_offline'}
         {...(offline && { retry: push.retry })}
       />
