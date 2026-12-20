@@ -737,7 +737,13 @@ The Whombat phone app offers links for homes enabled in the Inbox. The apps keep
 Home search separate from queries sent to a Whombat. Home entries open Home for any action.
 
 The apps match the sender before asking a Whombat what a notification opens. A tap takes priority over
-the remembered page. Each phone app counts its own notifications by sender. An iPhone gets a fixed Home alert title from Link when a Home alert has no preview.
+the remembered page. The web worker offers a tap to a window of the matching product or opens a new one.
+The page keeps the tap in browser history while the sender reconnects, then replaces it with the destination.
+The sender resolves the reference in the person’s session. A direct notification identifies its Inbox row.
+The browser stores drafts and remembered screens separately for each browser key, Whombat, account and
+permission generation. Back restores the reading position from the previous history entry.
+
+Each phone app counts its own notifications by sender. An iPhone gets a fixed Home alert title from Link when a Home alert has no preview.
 The box name stays on the device. A Home box at 2.44 names each known app in the person's own list of
 notification destinations. It sends neither tokens nor provider handles in the list. An installation of the
 combined app can still receive alerts until that person stops delivery to it in Phone messages. This leaves

@@ -410,6 +410,9 @@ device so the next approval needs a fresh look-up. The shared helpers and words 
 
 ## AP-38 Notification taps resolve their ref
 
+*Superseded in part by MBX-160 and MBX-164 in [multi-box.md](../../decisions/multi-box.md) for choosing
+the sender, handling a failed lookup and returning to the previous screen.*
+
 A tap (web: the service worker opens `/?push=<kind>&ref=<ref>`, unchanged; phone: FCM tray, `WhombatPush`, iOS)
 calls `push.resolve {ref}` through the open appliance's session (`resolvePushRef`):
 
