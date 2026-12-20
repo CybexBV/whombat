@@ -734,7 +734,9 @@ the mark uses the first letter and the Whombat’s own colour. Home keeps its ho
 All Whombats groups the channels a person can read under their Whombat’s mark and name. The shared
 client builds Favourites from those same channels. It keeps only the choices needed to identify favourite
 channels and folded groups on this device. A channel’s Whombat supplies its session and permissions even
-when two boxes have identical channel names. Replies and approvals name their destination. Search limits both
+when two boxes have identical channel names. On the web, `/all` keeps the Whombat in `source` alongside
+the channel and thread IDs. The page checks the current channel list and the thread’s conversation before
+offering a reply. Replies and approvals name their destination. Search limits both
 the query and the assistant to the chosen Whombat. If that source disappears, the person picks another.
 A Home filter searches local page links and, in a browser with an open session, room and floor names.
 The Whombat phone app offers links for homes enabled in the Inbox. The apps keep words typed in a
