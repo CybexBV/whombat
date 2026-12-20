@@ -170,7 +170,7 @@ it('asks which home in ordinary private Chat and carries only a search into one 
   expect(readDraft()).toBeNull();
 });
 
-it('previews Home facts without equipment names, then requires a bridge and a second check before opening setup', async () => {
+async function twoBridges() {
   const h = await setup();
   const facts: ConnectorQuestionFacts = {
     familyId: 'hue',
@@ -197,6 +197,11 @@ it('previews Home facts without equipment names, then requires a bridge and a se
   await waitFor(() => expect(h.opened).toHaveBeenCalledOnce());
   expect(h.ask.controls.threads()[0]?.text).not.toMatch(/Upstairs|Downstairs|local-step/);
   const review = await h.open(await h.thread());
+  return { h, review, read };
+}
+
+it('previews Home facts without equipment names, then requires a bridge and a second check before opening setup', async () => {
+  const { h, review, read } = await twoBridges();
   const confirm = (await review.findByRole('button', { name: c.confirm })) as HTMLButtonElement;
   expect(confirm.disabled).toBe(true);
   await h.user.click(review.getByRole('radio', { name: 'Downstairs' }));
@@ -245,6 +250,40 @@ it.each(['off', 'another Whombat'])(
     expect(readDraft()).toBeNull();
   },
 );
+
+it('does not open a Home session when an expired card is clicked before its timer runs', async () => {
+  const h = await setup();
+  const thread = await h.ordinary();
+  h.draw(<HomeSuggestion thread={thread} />);
+  const open = await button(c.open);
+  const connect = vi.spyOn(h.hub, 'connection');
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + HOME_REVIEW_MS);
+  await h.user.click(open);
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(connect).not.toHaveBeenCalled();
+  expect(dialog.getByRole('button', { name: c.open })).toBeTruthy();
+});
+
+it.each(['pick', 'saving'])('keeps manual navigation if the review expires during %s', async (step) => {
+  const { h, review, read } = await twoBridges();
+  const pick = await review.findByRole('radio', { name: 'Downstairs' });
+  const expire = () => vi.spyOn(Date, 'now').mockReturnValue(Date.now() + HOME_REVIEW_MS);
+  const before = h.history.location.href;
+  if (step === 'pick') expire();
+  await h.user.click(pick);
+  if (step === 'saving') {
+    const snapshot = await read();
+    read.mockImplementationOnce(async () => {
+      expire();
+      return snapshot;
+    });
+    await h.user.click(review.getByRole('button', { name: c.confirm }));
+  }
+  expect(await review.findByRole('button', { name: c.open })).toBeTruthy();
+  expect(h.history.location.href).toBe(before);
+  h.directory();
+  expect(readDraft()).toBeNull();
+});
 
 it('falls back to manual navigation if confirm beats a delayed expiry timer', async () => {
   const h = await setup();

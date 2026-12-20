@@ -130,7 +130,11 @@ function Check({
   const device =
     managed?.applianceId ??
     hub.assistantSources?.().find((source) => source.owner && source.session === session)?.device;
-  const connection = useMemo(() => hub.connection(box), [hub, box]);
+  // A background tab can leave the card visible after its deadline. Check before opening Home.
+  const connection = useMemo(
+    () => (Date.now() < offer.until ? hub.connection(box) : null),
+    [hub, box, offer.until],
+  );
   const state = useHomeConnectionState(connection);
   const [initial] = useState(() => ({ session, device, connection, chat: connectorChatIdentity(session) }));
   const [ready, setReady] = useState<{ review: HomeConnectorReview; active: () => boolean } | null>(null);
@@ -207,7 +211,8 @@ function Check({
     };
   }, [box, connection, device, failure, history, initial, name, offer, session, state, tag]);
 
-  if (failure || !device || !connection)
+  if (Date.now() >= offer.until) return <Manual entry={entry} close={close} />;
+  if (failure || !device || !connection || (ready && !ready.active()))
     return (
       <Manual
         entry={entry}
@@ -215,7 +220,7 @@ function Check({
         note={failure === 'refused' ? homeAskGateWords(tag).review.refused : w.connector.checkFailed}
       />
     );
-  if (!ready?.active())
+  if (!ready)
     return (
       <div className={s.stack}>
         <div role="status">{w.checking}</div>
@@ -247,7 +252,7 @@ function Check({
         }),
       );
     } catch (error) {
-      if (active()) fail(error instanceof HomeConsentRefused ? 'refused' : 'unavailable');
+      fail(error instanceof HomeConsentRefused ? 'refused' : 'unavailable');
     }
   };
 
