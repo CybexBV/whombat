@@ -4,14 +4,14 @@ import { runInNewContext } from 'node:vm';
 import { MessageChannel, type MessagePort } from 'node:worker_threads';
 import { homePushText, pushText } from '@whombat/client/managed';
 import { APP_LINK_PATHS } from '@whombat/protocol';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { HOME_WEB_PAGES, webProductOfPath } from '../install/webProduct';
 
 /** An open window of this origin (or another), as `clients.matchAll` gives it. */
 interface Page {
   url: string;
   postMessage: ReturnType<typeof vi.fn>;
-  focus?: ReturnType<typeof vi.fn>;
+  focus?: Mock<() => Promise<Page>>;
   navigate?: ReturnType<typeof vi.fn>;
 }
 
@@ -38,6 +38,12 @@ function worker(url = '/sw.js', saved?: Map<string, Response>) {
   const pages: Page[] = [];
   const opened: string[] = [];
   const open = [{ tag: 't:thread', close: vi.fn() }];
+  // Chromium grants a notification click one window interaction, spent even if focus fails.
+  let canInteract = false;
+  function useInteraction() {
+    if (!canInteract) throw new DOMException('Window interaction denied', 'InvalidAccessError');
+    canInteract = false;
+  }
   const self = {
     addEventListener: (type: string, fn: (event: unknown) => void) => listeners.set(type, fn),
     registration: {
@@ -48,8 +54,20 @@ function worker(url = '/sw.js', saved?: Map<string, Response>) {
     },
     location: { origin: 'https://app.example', href: `https://app.example${url}` },
     clients: {
-      matchAll: async () => pages,
+      matchAll: async () =>
+        pages.map((page) => {
+          const focus = page.focus;
+          if (!focus) return page;
+          return {
+            ...page,
+            focus: async () => {
+              useInteraction();
+              return focus();
+            },
+          };
+        }),
       openWindow: async (url: string) => {
+        useInteraction();
         opened.push(url);
         return null;
       },
@@ -99,6 +117,7 @@ function worker(url = '/sw.js', saved?: Map<string, Response>) {
   const click = async (data: unknown) => {
     let done: Promise<unknown> = Promise.resolve();
     const close = vi.fn();
+    canInteract = true;
     listeners.get('notificationclick')?.({
       notification: { data, close },
       waitUntil: (p: Promise<unknown>) => {
@@ -106,6 +125,7 @@ function worker(url = '/sw.js', saved?: Map<string, Response>) {
       },
     });
     await done;
+    canInteract = false;
     return close;
   };
   /** Starts the lifecycle event `type` (`install`, `activate`). */
@@ -620,10 +640,11 @@ describe('the browser’s time limit after a notification click', () => {
     vi.useRealTimers();
   });
 
-  it('shares one deadline across a slow focus, a decline and a tab that never replies', async () => {
+  it('shares one deadline across a slow lookup, a decline and a tab that never replies', async () => {
     const w = worker();
+    const lookup = w.self.clients.matchAll;
+    vi.spyOn(w.self.clients, 'matchAll').mockImplementation(async () => delayed(await lookup(), 80));
     const pairing = page('/appliances/claim');
-    pairing.focus?.mockImplementation(() => delayed(pairing, 80));
     pairing.postMessage.mockImplementation(() => {});
     const sleeping = page('/chat');
     const offered = new Promise<void>((ready) => {
@@ -635,21 +656,25 @@ describe('the browser’s time limit after a notification click', () => {
     const start = Date.now();
     const click = w.click({ path: `${path}&next=/login#token=secret` });
     await vi.advanceTimersByTimeAsync(120);
+    expect(pairing.focus).not.toHaveBeenCalled();
     const [first, [reply]] = pairing.postMessage.mock.calls[0] ?? [];
     reply.postMessage('declined');
     reply.close();
-    await offered;
+    await Promise.race([offered, click]);
+    expect(sleeping.postMessage).toHaveBeenCalledOnce();
     const until = sleeping.postMessage.mock.calls[0]?.[0].until;
     expect(until).toBe(first.until);
-    expect(until).toBeGreaterThan(Date.now());
-    expect(until).toBeLessThan(start + 400);
+    expect(until).toBe(start + 350);
     await vi.advanceTimersByTimeAsync(279);
     expect(w.opened).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(w.opened).toEqual([path]);
     expect(await click).toHaveBeenCalledOnce();
-    expect(sleeping.navigate).not.toHaveBeenCalled();
-    expect(other.focus).not.toHaveBeenCalled();
+    expect(other.postMessage).not.toHaveBeenCalled();
+    for (const tab of [pairing, sleeping, other]) {
+      expect(tab.focus).not.toHaveBeenCalled();
+      expect(tab.navigate).not.toHaveBeenCalled();
+    }
   });
 
   it('lets the start page resolve an old sender if reading the Home codes stalls', async () => {
@@ -666,15 +691,11 @@ describe('the browser’s time limit after a notification click', () => {
     expect(w.opened).toEqual([path]);
   });
 
-  it.each(['window lookup', 'focus'])('opens once, on time, when %s stalls', async (step) => {
+  it('opens once, on time, when window lookup stalls', async () => {
     const w = worker();
     const tab = page('/homebox/k1');
     w.pages.push(tab);
-    if (step === 'window lookup') {
-      vi.spyOn(w.self.clients, 'matchAll').mockImplementation(() => delayed(w.pages, 800));
-    } else {
-      tab.focus?.mockImplementation(() => delayed(tab, 800));
-    }
+    vi.spyOn(w.self.clients, 'matchAll').mockImplementation(() => delayed(w.pages, 800));
 
     const home = `/homebox${path.slice(1)}`;
     const click = w.click({ product: 'home', path: home });
@@ -682,27 +703,57 @@ describe('the browser’s time limit after a notification click', () => {
     expect(w.opened).toEqual([home]);
     await click;
     await vi.advanceTimersByTimeAsync(800);
-    expect(tab.focus).toHaveBeenCalledTimes(step === 'focus' ? 1 : 0);
+    expect(tab.focus).not.toHaveBeenCalled();
     expect(tab.postMessage).not.toHaveBeenCalled();
     expect(tab.navigate).not.toHaveBeenCalled();
     expect(w.opened).toEqual([home]);
   });
 
-  it('waits for an acceptance already in transit when the offer expires', async () => {
+  it('honours an acceptance already in transit and stops waiting for focus at the same deadline', async () => {
     const w = worker();
     const tab = page('/chat');
     w.pages.push(tab);
     tab.postMessage.mockImplementation(() => {});
+    const focusing = new Promise<void>((ready) => {
+      tab.focus?.mockImplementation(() => {
+        ready();
+        return delayed(tab, 800);
+      });
+    });
+    const open = vi.spyOn(w.self.clients, 'openWindow');
+    const start = Date.now();
     const click = w.click({ path });
     await vi.advanceTimersByTimeAsync(0);
-    expect(tab.focus).toHaveBeenCalledOnce();
+    expect(tab.focus).not.toHaveBeenCalled();
     const [{ until }, [reply]] = tab.postMessage.mock.calls[0] ?? [];
     await vi.advanceTimersByTimeAsync(until - Date.now() + 1);
+    expect(tab.focus).not.toHaveBeenCalled();
     reply.postMessage('accepted');
     reply.close();
-    await click;
+    await Promise.race([focusing, click]);
+    await vi.advanceTimersByTimeAsync(start + 400 - Date.now());
+    expect(await click).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(1000);
-    expect(w.opened).toEqual([]);
+    expect(tab.focus).toHaveBeenCalledOnce();
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('opens a new window instead of offering an expired tap after a late decline', async () => {
+    const w = worker();
+    const first = page('/chat');
+    const next = page('/inbox');
+    w.pages.push(first, next);
+    first.postMessage.mockImplementation(() => {});
+    const click = w.click({ path });
+    await vi.advanceTimersByTimeAsync(0);
+    const [{ until }, [reply]] = first.postMessage.mock.calls[0] ?? [];
+    await vi.advanceTimersByTimeAsync(until - Date.now());
+    reply.postMessage('declined');
+    reply.close();
+    expect(await click).toHaveBeenCalledOnce();
+    expect(first.focus).not.toHaveBeenCalled();
+    expect(next.postMessage).not.toHaveBeenCalled();
+    expect(w.opened).toEqual([path]);
   });
 
   it('leaves the notification and the old page alone when a new tab is blocked', async () => {
@@ -715,24 +766,22 @@ describe('the browser’s time limit after a notification click', () => {
     await vi.advanceTimersByTimeAsync(400);
     expect(open).toHaveBeenCalledExactlyOnceWith(path);
     expect(await click).not.toHaveBeenCalled();
+    expect(old.focus).not.toHaveBeenCalled();
     expect(old.navigate).not.toHaveBeenCalled();
     expect(old.postMessage).toHaveBeenCalledOnce();
   });
 
-  it('rechecks the product after focus and respects a sign-in page’s refusal even if opening fails', async () => {
+  it('respects a sign-in page’s refusal even if opening fails', async () => {
     const w = worker();
-    const changed = page('/chat');
-    const home = page('/homebox/k1');
-    changed.focus?.mockResolvedValue(home);
     const signIn = page('/auth/verify#token=secret', 'https://app.example', false);
-    w.pages.push(changed, signIn);
+    w.pages.push(signIn);
     const open = vi.spyOn(w.self.clients, 'openWindow').mockRejectedValue(new Error('blocked'));
-    await w.click({ path });
+    const close = await w.click({ path });
     expect(open).toHaveBeenCalledExactlyOnceWith(path);
-    expect(changed.postMessage).not.toHaveBeenCalled();
-    expect(home.postMessage).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
     expect(signIn.postMessage).toHaveBeenCalledOnce();
-    for (const tab of [changed, home, signIn]) expect(tab.navigate).not.toHaveBeenCalled();
+    expect(signIn.focus).not.toHaveBeenCalled();
+    expect(signIn.navigate).not.toHaveBeenCalled();
   });
 });
 
@@ -773,6 +822,7 @@ describe('a tap on one origin with two products', () => {
     );
     expect(w.opened).toEqual([]);
     await w.click({ path });
+    expect(tab.focus).toHaveBeenCalledOnce();
     expect(tab.navigate).not.toHaveBeenCalled();
     expect(w.opened).toEqual([path]);
   });
@@ -787,11 +837,37 @@ describe('a tap on one origin with two products', () => {
     const path = `/?push=message&ref=${'r'.repeat(22)}&from=${office}`;
     await w.click({ path });
     expect(pairing.postMessage).toHaveBeenCalledOnce();
+    expect(pairing.focus).not.toHaveBeenCalled();
+    expect(pairing.navigate).not.toHaveBeenCalled();
+    expect(home.postMessage).not.toHaveBeenCalled();
     expect(home.focus).not.toHaveBeenCalled();
     expect(all.postMessage).toHaveBeenCalledWith(expect.objectContaining({ path }), expect.anything());
+    expect(all.focus).toHaveBeenCalledOnce();
+    expect(other.postMessage).not.toHaveBeenCalled();
     expect(other.focus).not.toHaveBeenCalled();
     expect(w.opened).toEqual([]);
   });
+
+  it.each(['rejects', 'returns another product'])(
+    'never repeats an accepted tap if focus %s',
+    async (outcome) => {
+      const w = worker();
+      const tab = page('/chat');
+      const home = page('/homebox/k1');
+      const other = page('/inbox');
+      w.pages.push(tab, home, other);
+      const open = vi.spyOn(w.self.clients, 'openWindow');
+      if (outcome === 'rejects') tab.focus?.mockRejectedValue(new Error('closed'));
+      else tab.focus?.mockResolvedValue(home);
+      const close = await w.click({ path: `/?push=message&ref=${'r'.repeat(22)}&from=${office}` });
+      expect(close).toHaveBeenCalledOnce();
+      expect(tab.postMessage).toHaveBeenCalledOnce();
+      expect(tab.focus).toHaveBeenCalledOnce();
+      expect(home.postMessage).not.toHaveBeenCalled();
+      expect(other.postMessage).not.toHaveBeenCalled();
+      expect(open).not.toHaveBeenCalled();
+    },
+  );
 
   it('opens a home’s message in the Home tab, never in the Whombat tab beside it', async () => {
     const w = worker();
@@ -839,14 +915,18 @@ describe('a tap on one origin with two products', () => {
     expect(w.opened).toEqual([`/homebox?push=security&ref=r52&from=${linden}`]);
   });
 
-  it('opens a new window when the product’s window can’t be moved, and ignores other origins', async () => {
+  it('opens a new Home window when its tab declines, and ignores other origins', async () => {
     const w = worker();
     const elsewhere = page('/homebox/k1', 'https://elsewhere.example');
     const stale = page('/homebox/k1', 'https://app.example', false);
     w.pages.push(elsewhere, stale);
-    await w.click({ path: '/homebox?push=run&ref=r53', product: 'home' });
+    const close = await w.click({ path: '/homebox?push=run&ref=r53', product: 'home' });
+    expect(elsewhere.postMessage).not.toHaveBeenCalled();
     expect(elsewhere.focus).not.toHaveBeenCalled();
+    expect(stale.postMessage).toHaveBeenCalledOnce();
+    expect(stale.focus).not.toHaveBeenCalled();
     expect(w.opened).toEqual(['/homebox?push=run&ref=r53']);
+    expect(close).toHaveBeenCalledOnce();
   });
 
   it('sends a home’s message shown before products to Home’s pages, by the code it carries', async () => {
