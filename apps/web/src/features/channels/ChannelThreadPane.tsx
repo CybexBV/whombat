@@ -41,7 +41,9 @@ export function ChannelThreadPane({
       back={{ label, href: channelHref(channelId, undefined, source?.device), onBack: onClose }}
       whombat={source && <WhombatTag device={source.device} name={source.name} accent={source.accent} />}
       replyPlaceholder={t('mc.channels.reply')}
-      destination={source && channel ? channelGroupWords(tag).channelOn(channel.name, source.name) : undefined}
+      destination={
+        source && channel ? channelGroupWords(tag).channelOn(channel.name, source.name) : undefined
+      }
       channel={{
         id: channelId,
         listens,
