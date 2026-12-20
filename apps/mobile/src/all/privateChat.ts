@@ -52,7 +52,7 @@ export function liveChat(managed: ManagedContextValue | null, device: string, ba
 }
 
 /** Once a local alert opens it sits above the person's own Chat. A visit to another Whombat lasts until Back. */
-function canUseChat(visit: ManagedContextValue['visit'] | undefined) {
+function canNavigateChat(visit: ManagedContextValue['visit'] | undefined) {
   return !visit || (visit.phase === 'opened' && !visit.switchBackKey);
 }
 
@@ -76,7 +76,8 @@ export function usePrivateChatSelection() {
       if (session?.state().status === 'closed') all?.forgetPrivateChat(choice);
     };
   }, [all, choice, lost, session]);
-  const active = canUseChat(managed?.visit);
+  // Looking up an alert on this Whombat leaves its list and draft in place. Only a switch suspends them.
+  const active = !managed?.visit?.switchBackKey;
   const verified = !!access && access !== 'waiting' && active;
   return {
     verified,
@@ -99,7 +100,8 @@ export function usePrivateChat() {
   const resting = useContext(RestingPageContext);
   const beside = usePaneRole() === 'list' ? resting : null;
   const { selected: choice, pending, verified } = usePrivateChatSelection();
-  const active = all?.on && managed && canUseChat(managed.visit) && data?.mounted === managed.applianceId;
+  const active =
+    all?.on && managed && canNavigateChat(managed.visit) && data?.mounted === managed.applianceId;
 
   const select = (device: string | null) => {
     if (!active) return;

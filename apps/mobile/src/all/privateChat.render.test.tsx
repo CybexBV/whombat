@@ -691,42 +691,46 @@ it.each(['permissions', 'newer tap'])(
   },
 );
 
-it.each([false, true])('keeps Private usable under an opened local notification (wide %s)', async (split) => {
-  wide = split;
-  await draw('Studio');
-  await select('Studio');
-  await start();
-  await act(async () => field()?.onChangeText('only for Studio'));
+it.each([false, true])(
+  'keeps Private and its draft while a local notification opens (wide %s)',
+  async (split) => {
+    wide = split;
+    await draw('Studio');
+    await select('Studio');
+    await start();
+    await act(async () => field()?.onChangeText('only for Studio'));
 
-  visit = { phase: 'pending' };
-  await draw('Studio');
-  expect(chat.device).toBeNull();
-  expect(chat.canStart).toBe(false);
-  await select('Lab');
-  expect(open).not.toHaveBeenCalled();
+    visit = { phase: 'pending' };
+    await draw('Studio');
+    expect(chat.device).toBe('Studio');
+    expect(field()).toMatchObject({ accessibilityLabel: 'Studio', value: 'only for Studio' });
+    expect(chat.canStart).toBe(false);
+    await select('Lab');
+    expect(open).not.toHaveBeenCalled();
 
-  // A local notification puts its own route above the existing stack until Back or a new selection.
-  const state = navigationRef.getRootState();
-  if (!state) throw Error('missing navigation state');
-  const routes = [...state.routes, { name: 'Thread', key: 'push-1', params: { messageId: 'msg_alert' } }];
-  await act(async () => navigationRef.resetRoot({ ...state, index: routes.length - 1, routes }));
-  visit = { phase: 'opened' };
-  await draw('Studio');
-  expect(navigationRef.getCurrentRoute()?.key).toBe('push-1');
-  expect(chat.device).toBe('Studio');
-  expect(chat.canStart).toBe(true);
-  if (split) await start();
-  else {
-    expect(field()?.value).toBe('only for Studio');
-    await act(async () => navigationRef.goBack());
-  }
-  visit = null;
-  await draw('Studio');
-  expect(navigationRef.getCurrentRoute()?.name).toBe(split ? 'ChatRoom' : 'NewChat');
-  expect(chat.device).toBe('Studio');
-  expect(field()).toMatchObject({ accessibilityLabel: 'Studio', value: 'only for Studio' });
-  expect(phone.buttons()).toHaveLength(0);
-});
+    // A local notification puts its own route above the existing stack until Back or a new selection.
+    const state = navigationRef.getRootState();
+    if (!state) throw Error('missing navigation state');
+    const routes = [...state.routes, { name: 'Thread', key: 'push-1', params: { messageId: 'msg_alert' } }];
+    await act(async () => navigationRef.resetRoot({ ...state, index: routes.length - 1, routes }));
+    visit = { phase: 'opened' };
+    await draw('Studio');
+    expect(navigationRef.getCurrentRoute()?.key).toBe('push-1');
+    expect(chat.device).toBe('Studio');
+    expect(chat.canStart).toBe(true);
+    if (split) await start();
+    else {
+      expect(field()?.value).toBe('only for Studio');
+      await act(async () => navigationRef.goBack());
+    }
+    visit = null;
+    await draw('Studio');
+    expect(navigationRef.getCurrentRoute()?.name).toBe(split ? 'ChatRoom' : 'NewChat');
+    expect(chat.device).toBe('Studio');
+    expect(field()).toMatchObject({ accessibilityLabel: 'Studio', value: 'only for Studio' });
+    expect(phone.buttons()).toHaveLength(0);
+  },
+);
 
 it('lets a visit take precedence over a hop and restores only a previously opened Private on Back', async () => {
   await draw('Guest');
