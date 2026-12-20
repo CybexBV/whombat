@@ -30,10 +30,10 @@ export const NAME_BUTTON_TARGET_STYLE = {
 } as const;
 
 /** Whether the mark stands alone here: a narrow page, or large text. */
-export function useCompactName(): boolean {
+export function useCompactName(reserved = 0): boolean {
   const page = usePageFrame();
   const { fontScale } = useWindowDimensions();
-  return page.right - page.left < NARROW_PAGE || fontScale > LARGE_TEXT;
+  return page.right - page.left - reserved < NARROW_PAGE || fontScale > LARGE_TEXT;
 }
 
 /**

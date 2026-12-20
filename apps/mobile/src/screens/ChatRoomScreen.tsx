@@ -47,6 +47,7 @@ import {
 } from 'react';
 import { BackHandler, View } from 'react-native';
 import { type ChatBox, ChatDestination, useChatBox } from '../all/ChatDestination';
+import { ChannelButton, ChatNavigation } from '../all/ChatNavigation';
 import { useAllWhombats } from '../all/host';
 import type { PrivateChat } from '../all/model';
 import { usePrivateChatSelection } from '../all/privateChat';
@@ -169,9 +170,11 @@ export function ChatRoomScreen({ allList }: { allList?: ReactNode }) {
   // Over the list a room has a way back to it: the header's back, Android's back and the Chat tab pressed again.
   const inRoom = listed && (open !== null || missing);
   const toList = useCallback(() => {
-    if (privateChat) all?.selectPrivateChat(null);
-    else setChosen(null);
-  }, [all, privateChat, setChosen]);
+    if (privateChat) return all?.selectPrivateChat(null);
+    // The channel's Back button can be pressed with one of its threads still open on the right.
+    if (allList && inRoom && beside) navigation.dispatch(StackActions.popToTop());
+    setChosen(null);
+  }, [all, privateChat, allList, inRoom, beside, navigation, setChosen]);
   useFocusEffect(
     useCallback(() => {
       if (!inRoom && !privateChat) return undefined;
@@ -248,6 +251,7 @@ export function ChatRoomScreen({ allList }: { allList?: ReactNode }) {
         title={chatWordsHere.chat}
         box={box}
         back={{ label: chatWordsHere.chat, onPress: toList }}
+        right={<ChannelButton />}
       />
       {channelsRead.error ? (
         <ErrorState text={tMobile('rooms.failed')} onRetry={() => void channelsRead.refetch()} />
@@ -264,7 +268,12 @@ export function ChatRoomScreen({ allList }: { allList?: ReactNode }) {
           title={open.label}
           box={box}
           back={{ label: chatWordsHere.chat, onPress: toList }}
-          right={settingsButton}
+          right={
+            <>
+              {allList ? <ChannelButton /> : null}
+              {settingsButton}
+            </>
+          }
         />
       ) : null}
       {channel ? (
@@ -283,8 +292,8 @@ export function ChatRoomScreen({ allList }: { allList?: ReactNode }) {
       )}
     </>
   );
-  return (
-    <Screen>
+  const contents = (
+    <>
       {listed ? (
         // With a channel, a room slides in over the list as a pushed page does, and goes back the same way.
         <SlideOver
@@ -361,6 +370,17 @@ export function ChatRoomScreen({ allList }: { allList?: ReactNode }) {
           }}
         />
       ) : null}
+    </>
+  );
+  return (
+    <Screen>
+      {allList ? (
+        <ChatNavigation box={box} channel={inRoom ? chosen : null}>
+          {contents}
+        </ChatNavigation>
+      ) : (
+        contents
+      )}
     </Screen>
   );
 }

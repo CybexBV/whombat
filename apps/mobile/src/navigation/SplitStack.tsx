@@ -52,9 +52,17 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Reanimated, { type SharedValue, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
+import { useAllOn } from '../all/host';
 import { listHiding, parseFullWidthTabs, withFullWidth, writeFullWidthTabs } from '../data/fullWidth';
 import { listPlaceOfScreen } from '../data/places';
-import { dividerAt, listWidthFor, parseShare, type ScreenShape, shareOf } from '../data/screenShape';
+import {
+  chatPageShape,
+  dividerAt,
+  listWidthFor,
+  parseShare,
+  type ScreenShape,
+  shareOf,
+} from '../data/screenShape';
 import { HOME_TAB, type Tab } from '../data/shell';
 import { useMobileT } from '../i18n';
 import { STORAGE_KEYS } from '../lib/kv';
@@ -321,7 +329,6 @@ function TwoPages({
   const insets = useSafeAreaInsets();
   const headerLine = useHeaderLine();
   const composerLine = useHeaderLine();
-  const listWidth = listWidthFor(shape, share);
   // A list page right above the tabs is the list; the tabs stay mounted under it, out of sight.
   const at = listIndex(state.routes);
   const listPlace = at === 1 ? listPlaceOfScreen(state.routes[1]?.name) : null;
@@ -337,17 +344,22 @@ function TwoPages({
   const listHid = listHiding({ chat, kept, open });
   const hideList = at === 0 && listHid.hidden;
   const offered = at === 0 && listHid.offered;
+  const all = useAllOn();
+  const pages = useMemo(() => (chat && all ? chatPageShape(shape) : shape), [chat, all, shape]);
+  // The channels live inside the tab with its own navigation and permissions. Only the two pages resize.
+  const sidebar = pages.content.left - shape.content.left;
+  const listWidth = listWidthFor(pages, share);
   // A drag moves the line through this value on the UI thread without drawing the pages again; the window and the
   // kept share set it before the frame is drawn.
   const width = useSharedValue(listWidth);
   useLayoutEffect(() => {
     width.value = listWidth;
-    pageLine.set(hideList ? 0 : listWidth);
-  }, [width, listWidth, hideList]);
+    pageLine.set(hideList ? 0 : sidebar + listWidth);
+  }, [width, listWidth, hideList, sidebar]);
   useEffect(() => () => pageLine.set(null), []);
-  const listStyle = useAnimatedStyle(() => ({ width: width.value }));
-  const moved = useCallback((at: number) => onShare(shareOf(shape, at)), [onShare, shape]);
-  const pan = useDividerPan(shape, width, moved, !hideList);
+  const listStyle = useAnimatedStyle(() => ({ width: sidebar + width.value }));
+  const moved = useCallback((at: number) => onShare(shareOf(pages, at)), [onShare, pages]);
+  const pan = useDividerPan(pages, width, moved, !hideList, sidebar);
   const listToggle = useMemo(
     () =>
       offered
@@ -424,7 +436,7 @@ function TwoPages({
                       </Reanimated.View>
                       {hideList ? null : (
                         <Divider
-                          shape={shape}
+                          shape={pages}
                           at={listWidth}
                           dragging={pan.dragging}
                           onMoved={moved}
@@ -497,6 +509,7 @@ function useDividerPan(
   width: SharedValue<number>,
   onMoved: (at: number) => void,
   enabled: boolean,
+  sidebar: number,
 ): { gesture: ReturnType<typeof Gesture.Pan>; dragging: SharedValue<boolean> } {
   const dragging = useSharedValue(false);
   const from = useSharedValue(0);
@@ -509,7 +522,7 @@ function useDividerPan(
         .failOffsetY([-10, 10])
         .onTouchesDown((e, manager) => {
           const touch = e.allTouches[0];
-          if (!touch || Math.abs(touch.x - width.value) > DIVIDER_TOUCH / 2) manager.fail();
+          if (!touch || Math.abs(touch.x - sidebar - width.value) > DIVIDER_TOUCH / 2) manager.fail();
         })
         .onStart(() => {
           from.value = width.value;
@@ -524,7 +537,7 @@ function useDividerPan(
           if (success && width.value !== from.value) scheduleOnRN(onMoved, width.value);
           else width.value = from.value;
         }),
-    [shape, width, onMoved, dragging, from, enabled],
+    [shape, width, onMoved, dragging, from, enabled, sidebar],
   );
   return { gesture, dragging };
 }

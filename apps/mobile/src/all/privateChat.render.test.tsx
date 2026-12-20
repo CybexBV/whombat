@@ -13,7 +13,7 @@ import {
 import type { ApplianceRegistry, KnownAppliance } from '@whombat/client/managed';
 import { listedWhombat, unifiedWords } from '@whombat/client/unified';
 import { type ComponentProps, type ReactNode, useState } from 'react';
-import { Alert, TextInput, View } from 'react-native';
+import { Alert, View } from 'react-native';
 import { act } from 'react-test-renderer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { watchUnsent } from '../data/leaveUnsent';
@@ -31,6 +31,7 @@ import { ChatRoomScreen, NewChatScreen } from '../screens/ChatRoomScreen';
 import type { ChatView } from '../screens/ChatView';
 import { renderOnPhone } from '../test/render';
 import { Text } from '../theme/Text';
+import { TextInput } from '../theme/TextInput';
 import { type AllData, DataContext } from './dataContext';
 import { AllWhombatsHost, runHop, useAllWhombats } from './host';
 import type { HopTarget } from './model';

@@ -29,8 +29,8 @@ import { NEW_CHAT_BUTTON, NEW_CHAT_BUTTON_EDGE, NewChatButton } from '../ui/newC
 import { Button, ErrorState, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { closeSwipeRows } from '../ui/swipeRow';
-import { TabTop } from '../ui/topRow';
 import { useWhombatName, whombatAccentColor } from '../ui/whombatButton';
+import { AllChatHeader } from './ChatNavigation';
 import { type AllData, type ChatList, DrawerContext, useAllData } from './dataContext';
 import { useAllOn } from './host';
 import { type MergedChatRow, mergeChatRows, threadHop, unreachableLine } from './model';
@@ -95,8 +95,6 @@ export function UnreachableLine({ text }: { text: string | null }) {
 }
 
 function AllChatScreen() {
-  const { rawLocale } = useI18n();
-  const chatWordsHere = chatWords(rawLocale);
   const { device, canStart, newChat } = usePrivateChat();
   const { slug } = useBurrowBase();
   const managed = useManaged();
@@ -113,8 +111,7 @@ function AllChatScreen() {
   };
   return (
     <>
-      {/* Replace with AllChatHeader when the channel drawer is integrated. */}
-      <TabTop title={chatWordsHere.chat} lined />
+      <AllChatHeader />
       <ConversationList
         key={place}
         place={place}
