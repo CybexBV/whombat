@@ -1,5 +1,5 @@
 import { agentWords } from '@whombat/client';
-import { replyOnPlaceholder, type WhombatPoolSnapshot } from '@whombat/client/unified';
+import { channelGroups, replyOnPlaceholder, type WhombatPoolSnapshot } from '@whombat/client/unified';
 import type { NeedsYouItem } from '@whombat/core';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -138,6 +138,8 @@ function page(lists: InboxList[], tab = <InboxTab />) {
         devices: ['work', 'lab'],
         boxes,
         mounted: 'work',
+        channels: new Map(),
+        groups: channelGroups([]),
         chats: new Map(),
         inboxes: new Map(lists.map((l) => [l.device, l])),
       }}
