@@ -9,7 +9,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { DashboardView, LightsOffOutput } from '@whombat/home-api/v2';
 import { createElement, type ReactNode } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FAKE_DASHBOARD_IDS } from '../homeBox/fakeDashboards';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { homeAppApi } from './api';
@@ -18,6 +18,7 @@ import {
   type DashSceneMissed,
   dashResolves,
   dashSceneNote,
+  dashSections,
   dashValueNames,
 } from './dashboards';
 import { patchDashboardReadings } from './dashboardsCache';
@@ -29,7 +30,9 @@ import {
   useHomeDashboardEditing,
   useHomeDashboardPrefetch,
 } from './dashboardsReact';
+import { dashGroupDimmer } from './dashDimmers';
 import { createFakeHomeApp } from './fake';
+import { FAKE_TWO_CHANNEL_DASHBOARD } from './fakeDashboardChannels';
 import { homeAppQueryKey, makeHomeBoxQueryClient } from './react';
 
 const ID = FAKE_DASHBOARD_IDS.family;
@@ -332,5 +335,129 @@ describe('the names a dashboard gives its values', () => {
     expect(nameOf('porch.level-2')).toBe('Porch light');
     expect(nameOf('garage-door.position')).toBe('Garage door');
     expect(nameOf('porch.on-1')).toBeNull();
+  });
+});
+
+describe('brightness while the dashboard waits for a light', () => {
+  const view = FAKE_TWO_CHANNEL_DASHBOARD;
+  const left = { device: 'hall-dimmer', control: 'level', value: 'hall-dimmer.level' };
+  const right = { device: 'hall-dimmer', control: 'level-2', value: 'hall-dimmer.level-2' };
+  const key = homeAppQueryKey('dashboard', { id: view.dashboard.id });
+  function dimmers() {
+    const { qc, wrapper } = setup();
+    qc.setQueryData(key, view);
+    const answers: Array<{ accept: () => void; refuse: () => void }> = [];
+    const call = vi.fn(
+      (_name: string, input: { control: string; value: number }) =>
+        new Promise((resolve, reject) => {
+          answers.push({
+            accept: () =>
+              resolve({
+                value: `hall-dimmer.${input.control}`,
+                reading: { kind: 'number', unit: '%', value: input.value },
+              }),
+            refuse: () => reject(new Error('lost')),
+          });
+        }),
+    );
+    const app = { call: call as unknown as ReturnType<typeof setup>['app']['call'] };
+    const hook = renderHook(
+      (data: DashboardView) => {
+        const page = data.dashboard.pages[0];
+        if (!page) throw new Error('no page');
+        const sections = dashSections({ view: data, page, homeLights: null, o: { locale: 'en' } });
+        return useHomeDashboardAct(app, undefined, undefined, sections);
+      },
+      { wrapper, initialProps: view },
+    );
+    function report(level: number) {
+      hook.rerender({
+        ...view,
+        lights: view.lights.map((l) =>
+          l.level?.value === left.value ? { ...l, level: { ...l.level, percent: level } } : l,
+        ),
+      });
+    }
+    const set = (value: number) =>
+      act(() => {
+        void hook.result.current.act('left', { kind: 'control', target: left, value });
+      });
+    const pending = () => hook.result.current.dimmers;
+    return { answers, hook, qc, report, set, pending, call };
+  }
+
+  it('keeps the newest adjustment through a fade, then follows the device and ignores an older reply', async () => {
+    const h = dimmers();
+    h.set(30);
+    h.set(80);
+    h.report(45);
+    expect(h.pending().get(left.value)).toMatchObject({ level: 80, waiting: false });
+    await act(async () => h.answers[1]?.accept());
+    expect(h.pending().get(left.value)?.level).toBe(80);
+    h.report(79);
+    expect(h.pending().size).toBe(0);
+    h.report(60);
+    await act(async () => h.answers[0]?.accept());
+    expect(h.pending().size).toBe(0);
+    expect(h.qc.getQueryData<DashboardView>(key)?.lights[0]?.level?.percent).toBe(80);
+    expect(h.call).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets a second drag return to the starting level and drops it on refusal', async () => {
+    const h = dimmers();
+    h.set(20);
+    h.set(60);
+    await act(async () => h.answers[0]?.refuse());
+    expect(h.pending().get(left.value)?.level).toBe(60);
+    await act(async () => h.answers[1]?.refuse());
+    expect(h.pending().size).toBe(0);
+    expect(h.hook.result.current.press?.state).toBe('failed');
+  });
+
+  it('holds All lights through partial replies and releases failed members independently', async () => {
+    const h = dimmers();
+    const targets = [left, right];
+    act(() => {
+      void h.hook.result.current.act('all', {
+        kind: 'controls',
+        targets: targets.map((target) => ({ target, value: 35 })),
+      });
+    });
+    expect(h.pending().size).toBe(2);
+    h.report(35);
+    expect(h.pending().has(left.value)).toBe(false);
+    expect(dashGroupDimmer(h.pending(), 'all', targets)?.level).toBe(35);
+    await act(async () => {
+      h.answers[0]?.accept();
+      h.answers[1]?.refuse();
+    });
+    expect(h.pending().size).toBe(0);
+    expect(h.hook.result.current.press?.state).toBe('failed');
+  });
+
+  it('shows waiting only after a delay and reads back once on timeout without repeating the write', () => {
+    vi.useFakeTimers();
+    try {
+      const h = dimmers();
+      h.set(80);
+      act(() => {
+        vi.advanceTimersByTime(349);
+      });
+      expect(h.pending().get(left.value)?.waiting).toBe(false);
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(h.pending().get(left.value)?.waiting).toBe(true);
+      act(() => {
+        vi.advanceTimersByTime(5650);
+      });
+      expect(h.pending().size).toBe(0);
+      expect(h.hook.result.current.press?.state).toBe('not_confirmed');
+      expect(h.qc.getQueryState(key)?.isInvalidated).toBe(true);
+      expect(h.call).toHaveBeenCalledTimes(1);
+      h.hook.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

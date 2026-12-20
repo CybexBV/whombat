@@ -705,6 +705,47 @@ describe('the phone editor’s Find', () => {
 });
 
 describe('a device with two channels on the phone', () => {
+  it('moves All lights and its dimmers together while the phone waits for replies', async () => {
+    const here = hereFor('owner', 'family');
+    const original = here.app.call;
+    const writes: unknown[] = [];
+    here.app.call = (name, input) => {
+      if (name !== 'control') return original(name, input);
+      writes.push(input);
+      return new Promise<never>(() => {});
+    };
+    const screen = await drawIn(
+      here,
+      <DashboardScreen
+        here={here}
+        id={FAKE_DASHBOARD_IDS.family}
+        pageKey="kitchen"
+        asStart={false}
+        back={undefined}
+        navigation={navigationStub() as unknown as Nav}
+      />,
+    );
+    const sliders = () => screen.all('View').filter((n) => n.props.testID === 'dash-slider');
+    const all = () =>
+      sliders().find((n) => n.props.accessibilityLabel === W.room.brightness.replace('{name}', W.room.all));
+    await until(screen, () => all()?.props.accessibilityState.disabled === false);
+    const next = all()?.props.accessibilityValue.now - 10;
+    await act(async () => {
+      all()?.props.onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } });
+    });
+    expect(writes).toHaveLength(2);
+    expect(
+      sliders()
+        .slice(0, 3)
+        .map((n) => n.props.accessibilityValue.now),
+    ).toEqual([next, next, next]);
+    await act(async () => {
+      all()?.props.onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } });
+    });
+    expect(all()?.props.accessibilityValue.now).toBe(next - 10);
+    expect(writes).toHaveLength(4);
+  });
+
   it('draws each light and blind on its own, and each control sets its own channel', async () => {
     const view = FAKE_TWO_CHANNEL_DASHBOARD;
     const page = dashPage(view, 'hall');

@@ -627,6 +627,11 @@ export function homeWriteBegins(
   return { ...write, session: api.reviewSession?.() };
 }
 
+/** A late reply must not overwrite a newer control's reading in the dashboard cache. */
+export function homeWriteIsLatest(qc: QueryClient, write: HomeWrite): boolean {
+  return heldStore(qc).isNewest(write.value, write.request);
+}
+
 /** What came of Home's `held` answer to a write: its review offered, or only said under the value. */
 export type HomeHeldAnswer = 'review' | 'said';
 
