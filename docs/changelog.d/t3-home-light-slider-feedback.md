@@ -1,1 +1,0 @@
-- [Home] Brightness sliders on your dashboard stay where you let go while the lights respond.
