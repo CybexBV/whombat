@@ -4,8 +4,10 @@ import { memoryStore, STORAGE_KEYS } from '../lib/kv';
 import { renderOnPhone } from '../test/render';
 import { ThemeProvider, useTheme } from '../theme/theme';
 import { NotificationStatus } from './NotificationStatus';
+import { PreviewSendersContext, previewSenders } from './previewSenders';
 import type { PushVisit } from './visit';
 
+vi.mock('../managed/expoStores', () => ({ documentTextFile: () => ({ read: () => null }) }));
 vi.mock('../ui/keyboard', () => ({
   KeyboardAvoidingView: ({ children }: { children?: unknown }) => children,
 }));
@@ -16,9 +18,9 @@ vi.mock('../managed/productFrame', () => ({ FrameBrand: () => null, HomeTip: () 
 
 describe('opening a notification that cannot load', () => {
   it.each([
-    ['en', 'light'],
-    ['nl', 'dark'],
-  ])('names the target and offers Back and retry in %s, %s', async (locale, theme) => {
+    ['en', 'light', false],
+    ['nl', 'dark', true],
+  ] as const)('names the target and offers Back and retry in %s, %s', async (locale, theme, duplicate) => {
     const { t } = mobileTranslator(locale);
     const store = memoryStore({ [STORAGE_KEYS.theme]: theme });
     const back = vi.fn();
@@ -30,7 +32,7 @@ describe('opening a notification that cannot load', () => {
       attempt: 0,
       target: {
         device: 'studio',
-        peerId: 'studio-peer',
+        peerId: '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH',
         orgId: 'test',
         name: 'Studio',
         enrolled: true,
@@ -42,6 +44,16 @@ describe('opening a notification that cannot load', () => {
       close: vi.fn(),
       show: vi.fn(),
     };
+    const other = {
+      ...visit.target,
+      device: 'second',
+      peerId: '12D3KooWB4YDRsnEyE1AfeV5fbDEVYP4zcRcTfwhdnxydWRvdMur',
+    };
+    const records = duplicate ? [other, visit.target] : [visit.target];
+    const previews = previewSenders('phone', null, {
+      list: () => records,
+      get: (device) => records.find((r) => r.device === device),
+    });
     let dark: boolean | null = null;
     function Status({ visit }: { visit: PushVisit }) {
       dark = useTheme().dark;
@@ -51,13 +63,15 @@ describe('opening a notification that cannot load', () => {
     }
     const node = (v: PushVisit) => (
       <ThemeProvider store={store}>
-        <Status visit={v} />
+        <PreviewSendersContext.Provider value={previews}>
+          <Status visit={v} />
+        </PreviewSendersContext.Provider>
       </ThemeProvider>
     );
     const screen = await renderOnPhone(node(visit), { locale });
     try {
       expect(dark).toBe(theme === 'dark');
-      expect(screen.texts()).toContain('Studio');
+      expect(screen.texts()).toContain(duplicate ? 'UWY56 · Studio' : 'Studio');
       expect(screen.texts()).toContain(t('navigation.notificationOffline'));
       const again = t('copy.copy.phone.tryAgain');
       await screen
