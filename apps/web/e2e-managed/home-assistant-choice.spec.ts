@@ -111,9 +111,15 @@ const told = (page: Page) => page.locator('[data-home-assistant-told]');
 /** The name a ready Whombat's row gives it, as its Use button names it (“Use Neo · <name>”). */
 async function nameOf(row: Locator): Promise<string> {
   await expect(row).toHaveAttribute('data-availability', 'ready', { timeout: 30_000 });
-  return (
-    (await row.getByRole('button', { name: /^Use / }).getAttribute('aria-label'))?.split(' · ').at(-1) ?? ''
-  );
+  // The Whombat name can itself include “ · ” when two boxes share a name.
+  const button = row.getByRole('button', { name: /^Use / });
+  const prefix = `${await button.textContent()} · `;
+  const label = (await button.getAttribute('aria-label')) ?? '';
+  expect(label.startsWith(prefix)).toBe(true);
+  const name = label.slice(prefix.length);
+  expect(name).not.toBe('');
+  await expect(row).toContainText(name);
+  return name;
 }
 
 /** Picks the Whombat of `device`'s row: it answers for this home from now on. */
