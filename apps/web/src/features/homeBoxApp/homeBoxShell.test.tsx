@@ -87,6 +87,7 @@ describe('a shared Home box', () => {
     ).toEqual([
       'details',
       'rooms',
+      'connectors',
       'people',
       'security',
       'control',

@@ -4,10 +4,14 @@ import { WhombatLogo } from '@whombat/brand/logo';
 import { BrandMark } from '@whombat/brand/react';
 import { useHomePause } from '@whombat/client/home-box/react';
 import {
+  connectorDirectoryWords,
   type HomeNotifyDevice,
   homeBoxAppWords,
   homeBoxName,
   homeNotifySpoken,
+  homeOnlineSpoken,
+  homePowers,
+  homeVoiceSpoken,
 } from '@whombat/client/home-box-app';
 import { useHomeNotifyDevices, useHomeNotifySettings } from '@whombat/client/home-box-app/react';
 import {
@@ -22,6 +26,7 @@ import {
   MessagesSquare,
   Monitor,
   Network,
+  Plug,
   Search,
   ShieldCheck,
   ShieldUser,
@@ -35,16 +40,17 @@ import type { HomeBoxHere } from './context';
 import s from './HomeSettingsDirectory.module.css';
 
 const groups = {
-  home: ['details', 'rooms', 'people', 'security'],
+  home: ['details', 'rooms', 'connectors', 'people', 'security'],
   box: ['control', 'connections', 'updates', 'help'],
   personal: ['alerts', 'privacy', 'assistant'],
   devices: ['web', 'android', 'ios'],
 } as const;
 type Page = (typeof groups)[keyof typeof groups][number];
-type Panels = Record<Exclude<Page, 'people'>, ReactNode>;
+type Panels = Record<Exclude<Page, 'people' | 'connectors'>, ReactNode>;
 const icons: Record<Exclude<Page, 'android' | 'ios'>, LucideIcon> = {
   details: House,
   rooms: LayoutGrid,
+  connectors: Plug,
   people: UsersRound,
   security: ShieldCheck,
   control: ToggleRight,
@@ -79,6 +85,7 @@ export function HomeSettingsDirectory({
 }) {
   const { t, tag } = useWebI18n();
   const w = homeBoxAppWords(tag);
+  const directory = connectorDirectoryWords(tag);
   const [query, setQuery] = useState('');
   const search = useSearch({ strict: false }) as { section?: unknown };
   const active =
@@ -119,17 +126,26 @@ export function HomeSettingsDirectory({
     rooms: here.role === 'member' ? t('homeSettings.roomsBasic') : undefined,
     details: here.role === 'member' ? t('homeSettings.aboutHint') : undefined,
     control: pause ? t(pause.paused ? 'homeSettings.paused' : 'homeSettings.active') : undefined,
-    connections: here.role === 'owner' ? undefined : t('homeSettings.sources'),
+    connections: !homeVoiceSpoken(here.version)
+      ? t(here.role === 'owner' ? 'homeSettings.linkMove' : 'homeSettings.move')
+      : here.role !== 'owner'
+        ? t('homeSettings.connectionsAdmin')
+        : homeOnlineSpoken(here.version)
+          ? undefined
+          : t('homeSettings.linkVoiceMove'),
     alerts: quiet ? t('homeSettings.quiet', { from: quiet.from, to: quiet.to }) : undefined,
     updates: here.role === 'member' ? t('homeSettings.newsHint') : updateHint,
     android: deviceName('fcm'),
     ios: deviceName('apns'),
   };
-  const title = (key: Page) => labels[key] ?? t(`homeSettings.${key}`);
-  const hint = (key: Page) => subtitles[key] || t(`homeSettings.${key}Hint`);
+  const title = (key: Page) =>
+    key === 'connectors' ? directory.title : (labels[key] ?? t(`homeSettings.${key}`));
+  const hint = (key: Page) =>
+    key === 'connectors' ? directory.subtitle : subtitles[key] || t(`homeSettings.${key}Hint`);
   const extra: Partial<Record<Page, string>> = {
     details: t('homeSettings.detailsFind'),
     rooms: t('homeSettings.roomsFind'),
+    connectors: t('homeSettings.connectorsFind'),
     connections: t('homeSettings.connectionsFind'),
     updates: t('homeSettings.updatesFind'),
     alerts: t('homeSettings.alertsFind'),
@@ -141,8 +157,16 @@ export function HomeSettingsDirectory({
   const parts = Object.entries(groups).map(([group, pages]) => {
     const label = t(`homeSettings.${group as keyof typeof groups}`);
     const matches = pages.filter((key) => {
-      if (key !== 'people' && !panels[key]) return false;
-      const text = [label, title(key), hint(key), t(`homeSettings.${key}Hint`), extra[key]]
+      if (key === 'connectors') {
+        if (!online || !homePowers(here.role ?? 'member').setUp) return false;
+      } else if (key !== 'people' && !panels[key]) return false;
+      const text = [
+        label,
+        title(key),
+        hint(key),
+        key === 'connectors' ? '' : t(`homeSettings.${key}Hint`),
+        extra[key],
+      ]
         .join(' ')
         .toLocaleLowerCase();
       return terms.every((term) => text.includes(term));
@@ -157,8 +181,8 @@ export function HomeSettingsDirectory({
               key={key}
               className={s.row}
               data-setting={key}
-              {...(key === 'people'
-                ? { to: `${here.base}/people` as never }
+              {...(key === 'people' || key === 'connectors'
+                ? { to: `${here.base}/${key}` as never }
                 : { to: '.' as const, search: { section: key } as never })}
             >
               <Tile page={key} />

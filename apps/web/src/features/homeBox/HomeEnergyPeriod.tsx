@@ -253,7 +253,7 @@ export function EnergyEmpty({ here, o }: { here: HomeBoxHere; o: HomeViewOptions
       <h2>{ew.title}</h2>
       <p>{ew.body}</p>
       {canAdd ? (
-        <Link to={`${base}/discover` as never} className={cx(styles.btn, styles.small, en.emptyAdd)}>
+        <Link to={`${base}/connectors` as never} className={cx(styles.btn, styles.small, en.emptyAdd)}>
           <Icon icon={Radar} size={15} />
           {ew.add}
         </Link>

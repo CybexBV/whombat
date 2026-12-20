@@ -6,6 +6,7 @@
  */
 import { formatHomeKind, type HomeViewOptions } from '@whombat/client/home-box';
 import {
+  type ConnectorDirectoryAction,
   formatCountdown,
   homeAppErrorText,
   homeDeviceSetupWords,
@@ -36,21 +37,17 @@ import { HomeBrandMark } from './HomeBrandMark';
 import ds from './HomeDiscovery.module.css';
 
 type Room = { id: string; name: string };
-type Flow = { kind: 'zigbee' } | { kind: 'hue'; address?: string; bridgeId?: string } | { kind: 'matter' };
+type Device = Extract<ConnectorDirectoryAction, { kind: 'device' }>;
 
-/** The Discovery page's “Add a device” card and the flow it opens; a Hue bridge found on the network opens Hue's. */
+// The advanced list uses the same device routes as Connectors, including the guided Hue path.
 export function AddDeviceCard({
-  here,
-  rooms,
   o,
-  flow,
-  onFlow,
+  choices,
+  choose,
 }: {
-  here: HomeBoxHere;
-  rooms: readonly Room[];
   o: HomeViewOptions;
-  flow: Flow | null;
-  onFlow: (flow: Flow | null) => void;
+  choices: Partial<Record<Device['maker'], ConnectorDirectoryAction>>;
+  choose: (action: ConnectorDirectoryAction) => void;
 }) {
   const w = homeDeviceSetupWords(o.locale);
   const tiles = [
@@ -58,8 +55,6 @@ export function AddDeviceCard({
     { kind: 'hue', brand: 'philips-hue', title: w.add.hue, sub: w.add.hueSub },
     { kind: 'matter', brand: 'matter', title: w.add.matter, sub: w.add.matterSub },
   ] as const;
-  const title =
-    flow?.kind === 'zigbee' ? w.zigbee.title : flow?.kind === 'hue' ? w.hue.title : w.matter.title;
   return (
     <section className={ds.card} data-home-add-device="">
       <div className={ds.groupHead}>
@@ -72,49 +67,74 @@ export function AddDeviceCard({
         </div>
       </div>
       <div className={a.tiles}>
-        {tiles.map((t) => (
-          <button
-            key={t.kind}
-            type="button"
-            className={a.tile}
-            onClick={() => onFlow({ kind: t.kind })}
-            data-home-add={t.kind}
-          >
-            <HomeBrandMark brand={t.brand} size={20} tile />
-            <span className={ds.itemInfo}>
-              <span className={ds.itemName}>{t.title}</span>
-              <span className={a.tileSub}>{t.sub}</span>
-            </span>
-            <Icon icon={ChevronRight} size={16} />
-          </button>
-        ))}
-      </div>
-      <Modal open={flow !== null} onOpenChange={(open) => !open && onFlow(null)} title={title} padded={false}>
-        <div className={a.flow}>
-          <div className={a.flowHead}>
-            <HomeBrandMark
-              brand={flow?.kind === 'hue' ? 'philips-hue' : (flow?.kind ?? 'zigbee')}
-              size={20}
-              tile
-            />
-            <h2 className={a.flowTitle}>{title}</h2>
-            <button type="button" className={a.close} aria-label={w.add.close} onClick={() => onFlow(null)}>
-              <Icon icon={X} size={18} />
+        {tiles.map((t) => {
+          const action = choices[t.kind];
+          return action ? (
+            <button
+              key={t.kind}
+              type="button"
+              className={a.tile}
+              onClick={() => choose(action)}
+              data-home-add={t.kind}
+            >
+              <HomeBrandMark brand={t.brand} size={20} tile />
+              <span className={ds.itemInfo}>
+                <span className={ds.itemName}>{t.title}</span>
+                <span className={a.tileSub}>{t.sub}</span>
+              </span>
+              <Icon icon={ChevronRight} size={16} />
             </button>
-          </div>
-          {flow?.kind === 'zigbee' ? <ZigbeeFlow here={here} rooms={rooms} o={o} /> : null}
-          {flow?.kind === 'hue' ? (
-            <HueFlow
-              here={here}
-              o={o}
-              address={flow.address ?? ''}
-              {...(flow.bridgeId ? { bridgeId: flow.bridgeId } : {})}
-            />
-          ) : null}
-          {flow?.kind === 'matter' ? <MatterFlow here={here} rooms={rooms} o={o} /> : null}
-        </div>
-      </Modal>
+          ) : null;
+        })}
+      </div>
     </section>
+  );
+}
+
+export function DeviceSetupDialog({
+  here,
+  rooms,
+  o,
+  action,
+  close,
+}: {
+  here: HomeBoxHere;
+  rooms: readonly Room[];
+  o: HomeViewOptions;
+  action: Device;
+  close: () => void;
+}) {
+  const w = homeDeviceSetupWords(o.locale);
+  const { maker, item } = action;
+  const title = w[maker].title;
+  const bridgeId = item?.hardwareId;
+  return (
+    <Modal open onOpenChange={(open) => !open && close()} title={title} padded={false}>
+      <div className={a.flow}>
+        <div className={a.flowHead}>
+          <HomeBrandMark brand={maker === 'hue' ? 'philips-hue' : maker} size={20} tile />
+          <h2 className={a.flowTitle}>{title}</h2>
+          <button type="button" className={a.close} aria-label={w.add.close} onClick={close}>
+            <Icon icon={X} size={18} />
+          </button>
+        </div>
+        {item && (
+          <p className={ds.muted}>
+            {item.name} · {item.address}
+          </p>
+        )}
+        {maker === 'zigbee' ? <ZigbeeFlow here={here} rooms={rooms} o={o} /> : null}
+        {maker === 'hue' ? (
+          <HueFlow
+            here={here}
+            o={o}
+            address={item?.address ?? ''}
+            {...(bridgeId && /^[A-Fa-f0-9]{12,16}$/.test(bridgeId) ? { bridgeId } : {})}
+          />
+        ) : null}
+        {maker === 'matter' ? <MatterFlow here={here} rooms={rooms} o={o} /> : null}
+      </div>
+    </Modal>
   );
 }
 
@@ -343,14 +363,7 @@ function HueFlow({
     if (!address.trim()) return;
     void pair.start({ address: address.trim(), ...(bridgeId ? { bridgeId } : {}) });
   };
-  // A bridge found on the network starts at once: its address is known.
-  const [started, setStarted] = useState(false);
-  useEffect(() => {
-    if (started || !initialAddress) return;
-    setStarted(true);
-    void pair.start({ address: initialAddress, ...(bridgeId ? { bridgeId } : {}) });
-  }, [started, initialAddress, bridgeId, pair]);
-
+  // Opening a discovered bridge is a review. Only submitting the form may ask it to pair.
   if (st.phase === 'paired') {
     const out = st.out;
     return (
@@ -405,6 +418,8 @@ function HueFlow({
             <input
               className={cx(ds.input, ds.inputMono)}
               value={address}
+              readOnly={!!initialAddress}
+              autoComplete="off"
               placeholder="10.100.20.40"
               onChange={(e) => setAddress(e.target.value)}
               required
@@ -451,6 +466,7 @@ function MatterFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Roo
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const checked = matterCodeCheck(code);
+    setCode('');
     if (!checked.ok) {
       setInvalid(true);
       return;
@@ -506,6 +522,9 @@ function MatterFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Roo
               <input
                 className={cx(ds.input, ds.inputMono)}
                 value={code}
+                type="password"
+                autoCapitalize="none"
+                spellCheck={false}
                 inputMode="text"
                 autoComplete="off"
                 placeholder="3497-011-2332"

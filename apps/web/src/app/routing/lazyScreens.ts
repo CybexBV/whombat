@@ -186,6 +186,10 @@ export const HomePeopleScreen = lazyRouteComponent(
   () => import('../../features/homeBoxApp/HomePeoplePage'),
   'HomePeoplePage',
 );
+export const HomeConnectorsScreen = lazyRouteComponent(
+  () => import('../../features/homeBoxApp/HomeConnectorsPage'),
+  'HomeConnectorsPage',
+);
 export const HomeBoxSettingsScreen = lazyRouteComponent(
   () => import('../../features/homeBoxApp/HomeBoxSettingsPage'),
   'HomeBoxSettingsPage',

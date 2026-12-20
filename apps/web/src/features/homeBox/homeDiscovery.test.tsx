@@ -21,11 +21,18 @@ const waitForEl = (selector: string) =>
   });
 
 describe('Home API 2.5 discovery, vendor marks, and direct home management', () => {
-  it('scans passively on Discovery, shows Home Assistant banner, groups by vendor with marks, and adds batch', async () => {
+  it('scans only on request in Discovery, shows Home Assistant banner, groups by vendor with marks, and adds batch', async () => {
     const user = userEvent.setup();
-    renderApp(`${BASE}/discover`, fixtureServices({ homeBoxes: 'owner' }));
-
+    const services = fixtureServices({ homeBoxes: 'owner' });
+    const { session } = (services.homeBoxes as ReturnType<typeof fixtureHomeBoxHub>).app;
+    const calls = vi.spyOn(session, 'call');
+    renderApp(`${BASE}/discover`, services);
     await waitForEl('[data-home-discovery-ha]');
+    expect(calls.mock.calls.some(([name]) => name === 'discovery.scan')).toBe(false);
+    await user.click(await waitForEl('[data-home-discovery-scan]'));
+    await waitFor(() =>
+      expect(calls.mock.calls.filter(([name]) => name === 'discovery.scan')).toHaveLength(1),
+    );
     expect(screen.getByText(DW.haBannerTitle)).toBeTruthy();
     // Its button opens Migrate from Home Assistant.
     expect(screen.getByText(DW.haBannerAction).closest('a')?.getAttribute('href')).toBe(`${BASE}/migrate`);
@@ -41,9 +48,18 @@ describe('Home API 2.5 discovery, vendor marks, and direct home management', () 
     await user.click(within(unsupportedSection).getByRole('button'));
     expect(await screen.findByText('Philips Hue Bridge')).toBeTruthy();
 
-    // Batch Add adds the selected items.
+    // Only the two deliberately chosen items go into the batch.
+    expect(document.querySelector('[data-home-discovery-add-all]')).toBeNull();
+    const boxes = screen.getAllByRole('checkbox').filter((box) => box.closest('[data-home-discovered]'));
+    expect(boxes.length).toBeGreaterThanOrEqual(2);
+    const chosen = boxes.slice(0, 2);
+    const items = chosen.map((box) => ({
+      id: box.closest('[data-home-discovered]')?.getAttribute('data-home-discovered'),
+    }));
+    for (const box of chosen) await user.click(box);
     const addBtn = await waitForEl('[data-home-discovery-add-all]');
     await user.click(addBtn);
+    await waitFor(() => expect(calls).toHaveBeenCalledWith('discovery.add', { items }));
     await waitFor(() => {
       expect(document.querySelector('[data-home-discovery-add-all]')).toBeNull();
     });
@@ -54,7 +70,7 @@ describe('Home API 2.5 discovery, vendor marks, and direct home management', () 
     const shelly = await waitForEl('[data-home-discovered="shelly:a8032abe1234"]');
     const hue = await waitForEl('[data-home-discovered="hue:001788fffe654321"]');
     const matter = await waitForEl('[data-home-discovered="matter:4a7d2c19e0b3"]');
-    expect((within(shelly).getByRole('checkbox') as HTMLInputElement).checked).toBe(true);
+    expect((within(shelly).getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
     expect(within(hue).queryByRole('checkbox')).toBeNull();
     expect(within(matter).queryByRole('checkbox')).toBeNull();
     await waitFor(() => expect(hue.querySelector('[data-home-hue-pair]')).toBeTruthy());
@@ -95,9 +111,10 @@ describe('Home API 2.5 discovery, vendor marks, and direct home management', () 
     });
   });
 
-  it('shows vendor marks on device filter chips and lets an owner reach Find devices from Rooms', async () => {
+  it('shows vendor marks on device filter chips and takes an owner to Connectors from Rooms', async () => {
     renderApp(`${BASE}/devices`, fixtureServices({ homeBoxes: 'owner' }));
     const discoverLink = await waitForEl('[data-home-devices-discover]');
+    expect(discoverLink.getAttribute('href')).toBe(`${BASE}/connectors`);
     expect(discoverLink.textContent).toContain(DW.addDevices);
     const shellyMark = await waitForEl('[data-home-brand="shelly"]');
     expect(shellyMark.querySelector('svg')).toBeTruthy();
@@ -157,11 +174,14 @@ describe('Teach Home on a shared Home box', () => {
       const user = userEvent.setup();
       const { calls } = openAs(role, 'devices');
       await user.click(await waitForEl('[data-home-devices-discover]'));
-      const row = await waitForEl('[data-home-teaching] [data-home-discovered]');
+      const row = await waitForEl('[data-home-connector-found]');
       expect(row.textContent).toContain('AirGradient ONE');
       expect(document.querySelector('[data-home-discovery-unsupported]')).toBeNull();
       expect(document.querySelector('[data-home-discovery-add-all]')).toBeNull();
-      await user.click(within(row).getByRole('button'));
+      expect(
+        calls.mock.calls.some(([name]) => name === 'connectors.build.start' || name === 'discovery.scan'),
+      ).toBe(false);
+      await user.click(within(row).getByRole('button', { name: /Teach Home/ }));
       const question = within(await screen.findByRole('dialog'));
       expect(await question.findByText('Let Home learn devices')).toBeTruthy();
       expect(question.getByRole('button', { name: 'Teach Home' }).hasAttribute('disabled')).toBe(true);
@@ -172,7 +192,7 @@ describe('Teach Home on a shared Home box', () => {
 
   it('lets an owner turn on learning and choose either sign-in method without starting a build', async () => {
     const user = userEvent.setup();
-    const { calls } = openAs('owner', 'settings?section=rooms');
+    const { calls } = openAs('owner', 'connectors');
     await user.click(await screen.findByRole('button', { name: 'Learning devices' }));
     const signIn = await screen.findByRole('button', { name: 'Sign in to Claude' });
     expect(signIn.hasAttribute('disabled')).toBe(true);
@@ -188,7 +208,7 @@ describe('Teach Home on a shared Home box', () => {
 
   it('lets an admin read the owner’s learning settings with no sign-in controls', async () => {
     const user = userEvent.setup();
-    openAs('admin', 'settings?section=rooms');
+    openAs('admin', 'connectors');
     await user.click(await screen.findByRole('button', { name: 'Learning devices' }));
     const settings = within(await waitForEl('[data-home-teaching-panel="settings"]'));
     expect(await settings.findByText('Let Home learn devices')).toBeTruthy();
