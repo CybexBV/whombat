@@ -59,6 +59,13 @@ async function place(page: Page, id: 'home' | 'rooms') {
   else await page.locator(`a[data-nav="${id}"]`).click();
 }
 
+async function chooseConnector(page: Page, maker: 'matter' | 'zigbee') {
+  await page.locator(`[data-home-connector-family="${maker}"]`).click();
+  await page
+    .locator(`[data-home-connector-detail="${maker}"] header [data-home-connector-action="device"]`)
+    .click();
+}
+
 /** Nothing on the page is wider than the screen. */
 async function fits(page: Page, where: string) {
   const over = await page.evaluate(() => {
@@ -363,8 +370,8 @@ for (const v of VARIANTS) {
 
     await test.step('Add a device: a Bluetooth-only Matter code is refused and adds nothing', async () => {
       await keys(page, card(page).locator('[data-home-everyday-act="discover"]'), 'Enter');
-      await expect(page).toHaveURL(new RegExp(`${base}/discover$`));
-      await page.locator('[data-home-add="matter"]').click();
+      await expect(page).toHaveURL(new RegExp(`${base}/connectors$`));
+      await chooseConnector(page, 'matter');
       const guide = page.locator('[data-home-everyday-matter]');
       await expect(guide).toHaveAttribute('data-home-everyday-matter', 'closed');
       await page.locator('[data-home-matter-code]').fill('11111111111');
@@ -377,7 +384,8 @@ for (const v of VARIANTS) {
     });
 
     await test.step('Zigbee finds a colour bulb, a door sensor and a plug, each only once; the plug goes in the study', async () => {
-      await page.locator('[data-home-add="zigbee"]').click();
+      await page.locator('[data-home-connector-back]').click();
+      await chooseConnector(page, 'zigbee');
       await page.locator('[data-home-zigbee-join]').click();
       await expect(page.locator('[data-home-zigbee-open]')).toBeVisible();
       for (const device of [BULB, SENSOR, PLUG])
@@ -517,7 +525,8 @@ for (const v of VARIANTS) {
     await test.step('later a bedside lamp joins, alone, and goes in the bedroom', async () => {
       await place(page, 'rooms');
       await page.locator('[data-home-rooms-discover]').click();
-      await page.locator('[data-home-add="zigbee"]').click();
+      await expect(page).toHaveURL(new RegExp(`${base}/connectors$`));
+      await chooseConnector(page, 'zigbee');
       await page.locator('[data-home-zigbee-join]').click();
       const lamp = page.locator(`[data-home-joined="${BEDSIDE}"]`);
       await expect(lamp).toBeVisible({ timeout: 30_000 });
