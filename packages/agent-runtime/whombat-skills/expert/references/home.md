@@ -198,7 +198,7 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   room. Philips Hue pairs a found bridge (Pair) or one at an address: press the round button on the bridge and its
   lights come in. Matter takes the code printed on the device or its box, or on the phone its QR code through the
   camera, and shows each step. A HomeWizard meter first needs its local API switched on in the HomeWizard app.
-- Voice assistants (from Home 2.8): the web has a Voice assistants card in Settings → Connections. The owner switches it on and
+- Voice assistants (from Home 2.8): the web has a Voice assistants card in Settings → Link & accounts. The owner switches it on and
   presses “Add to Apple Home, Google Home or Alexa”, which shows a pairing code and its QR code for 15 minutes to scan
   in that app; the card says how many assistants and devices are shared and which kinds are shared by default
   (lights, blinds, heating, plugs). Owners and admins share or stop sharing one device with its Voice assistants

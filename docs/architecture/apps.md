@@ -322,11 +322,19 @@ A Home without an assistant uses its usual controls and automation editor.
 
 **Settings → Connectors** groups the equipment already configured, discoveries and supported families.
 The family describes what can work. A connection identifies the specific equipment, so a second bridge
-can appear in discovery while the first has devices in rooms. The app checks the Home API version
-before offering a setup step. Home owns pairing and checks who may resume it. For Philips Hue the person
+can appear in discovery while the first has devices in rooms. On Home API 2.47 and later the app checks
+the optional `setup` flags returned by `connectors` before using the directory, Hue guide or KNX mapping.
+A box without those flags keeps its existing setup paths.
+
+Home owns pairing and checks who may resume it. For Philips Hue the person
 confirms pairing before pressing the bridge button. The bridge and devices are then saved. Naming and
 placing the lights is a separate step. A suggestion in private Chat can open setup, but only the
 person's Home session can apply changes. Device credentials and project files stay out of Chat.
+
+For KNX the app can read supported light groups locally from an unprotected ETS project. It cannot
+verify the project's signature. The person reviews the addresses before Home adds a light. Home
+starts with feedback only. Enabling control requires a change on the feedback address and a separate
+confirmation of the command address.
 
 Home API 2.9 adds connectors. The negotiated minor controls device visibility, including individual reads and deletes.
 From Home API 2.11, **Found on your network** offers **Teach Home** for learnable devices. The web and phone
