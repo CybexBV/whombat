@@ -264,6 +264,20 @@ describe('equipment and discoveries', () => {
     ]);
   });
 
+  it('matches a family plus a custom name even when the name omits the maker', () => {
+    const data = home([{ ...first, name: 'Downstairs' }]);
+    data.directory.connections = [{ ...saved, name: 'Upstairs' }];
+    const upper = connectorDirectoryView(data, { query: 'Phillips Hue upstairs' });
+    expect(upper.connected.map((c) => c.id)).toEqual([saved.id]);
+    expect(upper.found).toEqual([]);
+    expect(upper.browse[0]?.evidence).toBe('family');
+    const lower = connectorDirectoryView(data, { query: 'Hue downstairs' });
+    expect(lower.found.map((f) => f.item.id)).toEqual([first.id]);
+    expect(lower.connected).toEqual([]);
+    expect(lower.browse[0]?.evidence).toBe('family');
+    expect(connectorDirectoryView(data, { query: 'Hue BSB999' }).browse[0]?.evidence).toBe('unverified');
+  });
+
   it('uses the bridge ID before its network address and hides repeats, ignored and added rows', () => {
     const data = home([
       first,

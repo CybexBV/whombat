@@ -19,7 +19,7 @@ import type { HomeConnection, HomeConnectionState } from './connection';
 import { ETS_PROJECT_MAX_BYTES } from './etsProject';
 import { type KnxSetupStatus, knxFeedbackText, knxSetupSupported, knxSetupWords } from './knxSetup';
 import { type KnxSetupHome, useKnxSetup } from './knxSetupReact';
-import { makeHomeBoxQueryClient } from './reactBase';
+import { homeAppQueryKey, makeHomeBoxQueryClient } from './reactBase';
 
 const gateway = { id: 'knx:hall', name: 'Hall', address: '10.100.0.5', maker: 'knx', state: 'needs_step' };
 const lamp = { name: 'Desk lamp', room: 'study', dpt: '1.001', command: '2/0/1', feedback: '2/1/1' } as const;
@@ -242,10 +242,13 @@ describe('KNX access, tunnel and mappings', () => {
     await act(() => h.form.previewInterface());
     await act(old);
     expect(h.calls('discovery.addManual')).toHaveLength(2);
+    const directory = homeAppQueryKey('connectors.directory', { session: 'test', role: 'owner' });
+    h.client.setQueryData(directory, { connections: [] });
     const save = h.form.confirm;
     await act(async () => {
       await Promise.all([save(), save()]);
     });
+    expect(h.client.getQueryState(directory)?.isInvalidated).toBe(true);
     expect(h.calls('discovery.addManual').slice(2)).toEqual([
       { maker: 'knx', address: '10.100.0.8', testOnly: false },
     ]);

@@ -161,9 +161,7 @@ export function directoryMatches(query: string, ...fields: (string | null | unde
   );
 }
 
-/** A search result can name a different model of a known family. Only a whole model match inherits
- * the box’s evidence. In particular a simulated device has never passed a hardware check. */
-export function directoryMatch(entry: DirectoryEntry, query: string, groups: Category[]) {
+export function directoryNames(entry: DirectoryEntry) {
   const { maker, brand, title, family } = entry;
   const names = [
     title,
@@ -172,6 +170,14 @@ export function directoryMatch(entry: DirectoryEntry, query: string, groups: Cat
     ...(family?.aliases ?? []),
   ];
   if (maker === 'hue') names.push('Phillips Hue', 'Phillips', 'Philips');
+  return names;
+}
+
+/** A search result can name a different model of a known family. Only a whole model match inherits
+ * the box’s evidence. In particular a simulated device has never passed a hardware check. */
+export function directoryMatch(entry: DirectoryEntry, query: string, groups: Category[]) {
+  const { maker, family } = entry;
+  const names = directoryNames(entry);
   const models = family?.models ?? [];
   const base: ConnectorDirectoryEvidence = family ? 'family' : 'unknown';
   const empty = { matches: !query.trim(), evidence: base, model: null };

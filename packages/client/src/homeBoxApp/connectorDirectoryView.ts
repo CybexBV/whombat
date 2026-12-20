@@ -18,6 +18,7 @@ import {
   directoryEntry,
   directoryMatch,
   directoryMatches,
+  directoryNames,
 } from './connectorDirectorySearch';
 import { groupDiscoveredForTeaching, homeBrandLabel } from './discovery';
 
@@ -176,6 +177,7 @@ export function connectorDirectoryView(
     });
   }
   const matching = new Set<string>();
+  const namedFamilies = new Map<string, string[]>();
   const inCategory = new Set<string>();
   const available = new Set<ConnectorDirectoryCategory>();
   if (equipment.some((f) => !f.family)) available.add('other');
@@ -189,12 +191,19 @@ export function connectorDirectoryView(
     // A discovery can identify a model the catalogue hasn't tested, even without a maker in the query.
     const discoveredModel =
       entry.family && !match.matches && found.some((f) => directoryMatches(query, f.item.model));
-    // “Hue upstairs” can be the name of a specific bridge, not an unknown model.
+    // Match “Hue upstairs” against the family and the equipment name together. An
+    // unrecognized model must still show the family with its unverified warning.
+    const names = directoryNames(entry);
     const namedEquipment =
       match.evidence === 'unverified' &&
-      (connections.some((c) => c.family === entry.id && directoryMatches(query, c.name)) ||
-        setups.some((p) => p.family === entry.id && directoryMatches(query, p.name)) ||
-        found.some((f) => directoryMatches(query, f.item.name) && !directoryMatches(query, f.item.model)));
+      (connections.some((c) => c.family === entry.id && directoryMatches(query, c.name, ...names)) ||
+        setups.some((p) => p.family === entry.id && directoryMatches(query, p.name, ...names)) ||
+        found.some(
+          (f) =>
+            directoryMatches(query, f.item.name, ...names) &&
+            !directoryMatches(query, f.item.model, ...names),
+        ));
+    if (namedEquipment) namedFamilies.set(entry.id, names);
     if (selected && match.matches && !namedEquipment) matching.add(entry.id);
     const family: ConnectorDirectoryFamily = {
       ...entry,
@@ -212,9 +221,11 @@ export function connectorDirectoryView(
   }
   for (const key of Object.keys(w.category) as ConnectorDirectoryCategory[])
     if (available.has(key)) categories.push(key);
-  const fits = (id: string | null, ...terms: (string | null)[]) => {
+  const fits = (id: string | null, name: string | null, ...terms: (string | null)[]) => {
     if (id ? !inCategory.has(id) : category !== 'all' && category !== 'other') return false;
-    return (id && matching.has(id)) || directoryMatches(query, ...terms);
+    if (id && matching.has(id)) return true;
+    const names = id && namedFamilies.get(id);
+    return directoryMatches(query, name, ...(names || terms));
   };
   for (const c of connections) if (fits(c.family, c.name, c.address)) connected.push(c);
   for (const p of setups) if (fits(p.family, p.name, p.address)) pending.push(p);

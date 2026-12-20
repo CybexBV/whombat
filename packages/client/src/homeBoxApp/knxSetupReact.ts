@@ -246,6 +246,7 @@ function setupForm(
           for (const call of [
             'discovery',
             'connectors',
+            'connectors.directory',
             'overview',
             'devices',
             'device',
