@@ -1,13 +1,12 @@
 /**
  * The sheet of the person's Whombats (docs/decisions/multi-box.md, docs/app/decisions/whombat-switcher.md), opened from
  * the name button in a tab's top row and from Settings. Under YOUR WHOMBATS: All Whombats first (Chat and Inbox of every
- * Whombat in the app's own tabs), then each Whombat with its letter mark, where it stands and what waits there, the open
+ * Whombat in the app's own tabs), then each Whombat with its mark, where it stands and what waits there, the open
  * one ticked; then Add a Whombat, Manage your Whombats, and the quiet way to Whombat Home, which is its own app
  * (docs/decisions/product-apps.md): the sheet lists no home and counts nothing of theirs. Rows run edge to edge between
  * hairlines, 60dp with 36dp marks, on the raised surface. While All Whombats is on its pool says each Whombat's state
  * and count; otherwise the directory's words do, the open Whombat's Inbox and the phone's shade count what waits (no
- * session is opened just for a count). One model decides the rows and the counts (`boxMenu`, through `sheetView`). Each
- * mark wears its agent's small head, as the phone last saw that agent, so the person sees whose it is.
+ * session is opened just for a count). One model decides the rows and the counts (`boxMenu`, through `sheetView`).
  */
 import { useQuery } from '@tanstack/react-query';
 import { type SwitcherRow, switcherRows } from '@whombat/client/managed';
@@ -216,11 +215,10 @@ function SheetBody({ visible, onClose }: WhombatsSheetProps) {
               >
                 <Mark
                   name={r.name}
+                  device={r.device}
                   accent={r.tint}
                   size={36}
-                  soft
                   online={r.setUp ? null : r.online}
-                  agent={r.agent}
                   ring={theme.colors.sf}
                 />
                 <RowWords title={r.name} line={r.line} />
@@ -286,7 +284,7 @@ function DemoSheetBody({ visible, onClose }: { visible: boolean; onClose: () => 
           accessibilityLabel={`${name}, ${w.thisWhombat}`}
           style={sheetRow(theme)}
         >
-          <Mark name={name} accent={null} size={36} soft online={null} agent={null} ring={theme.colors.sf} />
+          <Mark name={name} size={36} />
           <RowWords title={name} line={w.thisWhombat} />
           <RowEnd here waiting={0} />
         </Touchable>

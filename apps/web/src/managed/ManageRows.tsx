@@ -16,7 +16,7 @@ import {
   whombatNameError,
   whombatUrl,
 } from '@whombat/client/managed';
-import { unifiedWords } from '@whombat/client/unified';
+import { DEFAULT_WHOMBAT_IDENTITY, unifiedWords, whombatIdentityWords } from '@whombat/client/unified';
 import { burrowAccentOf } from '@whombat/core';
 import {
   ExternalLink,
@@ -26,16 +26,20 @@ import {
   Palette,
   Pencil,
   Settings2,
+  Shapes,
   Trash2,
 } from 'lucide-react';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useId, useRef, useState } from 'react';
 import { Button, IconButton } from '../components/Button';
 import { cx } from '../components/cx';
 import { Icon } from '../components/Icon';
 import { Input } from '../components/Input';
 import { StatusDot } from '../components/StatusDot';
 import unifiedStyles from '../features/unified/unified.module.css';
-import { markAgentOf, WhombatMark, WhombatTag } from '../features/unified/WhombatMark';
+import { WhombatIdentityEditor } from '../features/unified/WhombatIdentityEditor';
+import { WhombatMark } from '../features/unified/WhombatMark';
+import { accentClassName } from '../features/unified/WhombatPill';
+import { whombatIdentities } from '../features/unified/whombatIdentity';
 import { HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
 import { currentLocale } from '../i18n/provider';
 import type { HomeScreenProps } from './Home';
@@ -73,25 +77,29 @@ export function rowView(row: HomeRow, props: HomeScreenProps) {
 
 export type RowProps = { row: HomeRow; editing: boolean; onEdit: (on: boolean) => void } & HomeScreenProps;
 
-/** The Whombat's letter on its colour (as the name menu draws it), its state at the corner, its agent's head. */
+function forget(row: HomeRow, onForget: HomeScreenProps['onForget']) {
+  if (!onForget) return;
+  onForget(row);
+  if (row.known) whombatIdentities.set(row.known.peerId, DEFAULT_WHOMBAT_IDENTITY);
+}
+
+/** The Whombat's own mark as the name menu draws it, with its state at the corner. */
 export function RowMark({ row, tone }: { row: HomeRow; tone: HomeRow['tone'] }) {
   // A Whombat Home box: the house on Home's wood tone, as Your homes and the name menu draw it.
   if (row.kind === 'homebox') return <WhombatMark large home name={row.name} online={tone !== 'mut'} />;
   const k = row.known;
-  const accent =
-    k?.purpose || k?.accent ? burrowAccentOf({ purpose: k.purpose ?? null, accent: k.accent ?? null }) : null;
+  const accent = burrowAccentOf(k);
   return (
     <WhombatMark
       large
       name={row.name}
+      device={row.device}
+      peerId={k?.peerId}
       accent={accent}
       {...(!row.retired && {
         online: tone !== 'mut',
         health: tone === 'warn' ? ('warn' as const) : tone === 'bad' ? ('bad' as const) : ('ok' as const),
       })}
-      agent={markAgentOf(
-        k && { assistantName: k.assistantName ?? null, assistantLook: k.assistantLook ?? null },
-      )}
     />
   );
 }
@@ -127,7 +135,10 @@ function Purpose({ known }: { known: KnownAppliance | null }) {
   const accent = burrowAccentOf({ purpose: known.purpose, accent: known.accent ?? null });
   return (
     <div className={unifiedStyles.fleetFacts} data-fleet-facts={known.device}>
-      <WhombatTag name={unifiedWords(currentLocale()).purposes[known.purpose].label} accent={accent} />
+      <span className={cx(unifiedStyles.tag, accentClassName(accent))}>
+        <span className={unifiedStyles.chipDot} aria-hidden="true" />
+        {unifiedWords(currentLocale()).purposes[known.purpose].label}
+      </span>
     </div>
   );
 }
@@ -268,7 +279,7 @@ export function WhombatRow(props: RowProps & { lead: boolean }) {
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => onForget(row)}
+                  onClick={() => forget(row, onForget)}
                   aria-label={HOME_TEXT.forgetName(row.name)}
                 >
                   {HOME_TEXT.forget}
@@ -374,8 +385,8 @@ export function NameEditor({
 }
 
 /**
- * ⋯ beside a Whombat: renaming it and its purpose and colour (its owner), forgetting it on this browser, and taking it
- * out of Whombat Link. Forgetting and removing ask first.
+ * The ⋯ menu offers a personal icon and colour on this browser. Only the owner can change the name or shared
+ * defaults. Forgetting and removing ask first.
  */
 function MoreMenu({
   row,
@@ -386,13 +397,18 @@ function MoreMenu({
   onRemove,
 }: RowProps & { actions: HomeRowActions }) {
   const [open, setOpen] = useState(false);
+  const [identityOpen, setIdentityOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const [asking, setAsking] = useState<'remove' | 'forget' | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const menuId = useId();
   const words = HOME_TEXT.device('browser');
+  const identity = whombatIdentityWords(currentLocale());
   const directUrl = row.kind === 'whombat' && row.link && row.host ? whombatUrl(row.host) : null;
-  const has = actions.rename || actions.look || actions.forget || actions.remove || directUrl !== null;
+  const peerId = row.kind === 'whombat' && row.known?.enrolled && !row.retired ? row.known.peerId : null;
+  const has =
+    peerId || actions.rename || actions.look || actions.forget || actions.remove || directUrl !== null;
   if (!has) return null;
   const close = () => {
     setOpen(false);
@@ -426,6 +442,7 @@ function MoreMenu({
       }}
     >
       <IconButton
+        ref={trigger}
         className={styles.moreButton}
         label={HOME_TEXT.more(row.name)}
         aria-expanded={open || asking !== null}
@@ -444,6 +461,25 @@ function MoreMenu({
             <button type="button" className={styles.menuItem} onClick={pick(() => onEdit(true))}>
               <Icon icon={Pencil} size={15} />
               {HOME_TEXT.actions.rename}
+            </button>
+          )}
+          {peerId && (
+            <button
+              type="button"
+              className={styles.menuItem}
+              aria-label={identity.title}
+              aria-describedby={`${menuId}-scope`}
+              onClick={pick(() => {
+                // The menu item goes away. Give the dialog a button it can return focus to.
+                trigger.current?.focus();
+                setIdentityOpen(true);
+              })}
+            >
+              <Icon icon={Shapes} size={15} />
+              <span className={styles.menuItemText}>
+                {identity.title}
+                <small id={`${menuId}-scope`}>{identity.local}</small>
+              </span>
             </button>
           )}
           {actions.look && device && onOpenBox && (
@@ -468,7 +504,7 @@ function MoreMenu({
               {unifiedWords(currentLocale()).signIn.openDirectPage}
             </a>
           )}
-          {(actions.rename || actions.look) && (actions.forget || actions.remove) && (
+          {(actions.rename || actions.look || peerId) && (actions.forget || actions.remove) && (
             <hr className={styles.menuDivider} />
           )}
           {actions.forget && (
@@ -495,6 +531,15 @@ function MoreMenu({
           )}
         </div>
       )}
+      {identityOpen && peerId && (
+        <WhombatIdentityEditor
+          key={peerId}
+          peerId={peerId}
+          name={row.name}
+          accent={burrowAccentOf(row.known)}
+          onClose={() => setIdentityOpen(false)}
+        />
+      )}
       {asking === 'remove' && (
         <div id={menuId} className={cx(styles.menu, styles.moreMenu, styles.confirm)} role="dialog">
           <p className={styles.confirmText}>{T.removeConfirm(row.name)}</p>
@@ -518,7 +563,7 @@ function MoreMenu({
               size="sm"
               onClick={() => {
                 setAsking(null);
-                onForget?.(row);
+                forget(row, onForget);
               }}
             >
               {HOME_TEXT.forgetIt}

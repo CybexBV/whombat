@@ -12,7 +12,7 @@ import {
   type LinkAccount,
   type LinkedBox,
 } from '@whombat/client/managed';
-import { unifiedWords } from '@whombat/client/unified';
+import { unifiedWords, whombatIdentityWords } from '@whombat/client/unified';
 import { Pressable } from 'react-native';
 import { describe, expect, it, vi } from 'vitest';
 import { PRODUCT_NAV_EN } from '../i18n/messages/productNav';
@@ -26,9 +26,6 @@ vi.mock('../ui/headers', () => ({
 vi.mock('../avatars/Avatars', () => ({
   HumanAvatar: () => null,
   WhombatAvatar: () => null,
-}));
-vi.mock('../all/model', () => ({
-  sheetAgentOf: () => null,
 }));
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('../ui/keyboard', () => ({
@@ -66,10 +63,16 @@ vi.mock('../ui/nativeMenu', () => ({
       : null,
 }));
 vi.mock('../ui/WhombatLogo', () => ({ WhombatLogo: () => null }));
-vi.mock('../ui/whombatButton', () => ({
-  Mark: () => null,
-  whombatAccentColor: () => '#888888',
-}));
+vi.mock('./expoStores', () => {
+  const files = new Map<string, string>();
+  return {
+    documentTextFile: (name: string) => ({
+      read: () => files.get(name) ?? null,
+      write: (value: string) => files.set(name, value),
+      remove: () => files.delete(name),
+    }),
+  };
+});
 vi.mock('../ui/screenBottom', () => ({ useBottomRoom: () => 0 }));
 vi.mock('../navigation/hooks', () => ({ useAppNavigation: () => ({ navigate: vi.fn() }) }));
 
@@ -235,6 +238,32 @@ describe('ManageWhombatsScreen unified passkey experience', () => {
     await startBtn?.press();
     expect(onMigrate).toHaveBeenCalledTimes(1);
 
+    await screen.unmount();
+  });
+
+  it('changes the icon on this phone without opening a session and can follow the Whombat’s colour again', async () => {
+    const words = whombatIdentityWords('nl');
+    const props = baseProps({ known: [{ ...enrolledWork, accent: 'teal' }] });
+    const screen = await renderOnPhone(<ManageWhombatsScreen {...props} />, { locale: 'nl' });
+    const edit = async () => {
+      await button(screen, homeText('nl').more(enrolledWork.name ?? '')).press();
+      await button(screen, words.title).press();
+    };
+    const hasMark = (id: string) => screen.all('View').some((node) => node.props.testID === id);
+    await edit();
+    await button(screen, words.icons.briefcase).press();
+    await button(screen, words.cancel).press();
+    expect(hasMark('whombat-mark-letter-teal')).toBe(true);
+    await edit();
+    await button(screen, words.icons.star).press();
+    await button(screen, unifiedWords('nl').accents.amber).press();
+    await button(screen, words.save).press();
+    expect(hasMark('whombat-mark-star-amber')).toBe(true);
+    await edit();
+    await button(screen, words.reset).press();
+    await button(screen, words.save).press();
+    expect(hasMark('whombat-mark-letter-teal')).toBe(true);
+    expect(props.onOpen).not.toHaveBeenCalled();
     await screen.unmount();
   });
 

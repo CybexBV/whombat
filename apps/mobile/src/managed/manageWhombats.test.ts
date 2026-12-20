@@ -160,6 +160,7 @@ describe('how a row opens on this phone', () => {
       unlock: false,
       settings: false,
       rename: false,
+      identity: false,
       look: false,
       forget: true,
       remove: false,
@@ -195,10 +196,11 @@ describe('what a row says and offers', () => {
     // A Whombat that said nothing shows nothing.
     expect(phoneRowView(row, reach(), joined).health).toEqual([]);
   });
-  it('a member sees neither Rename nor Purpose and colour', () => {
+  it('a member may change the personal icon and colour but sees neither Rename nor Purpose and colour', () => {
     const row = only({ account: account([box()]), known: [rec()] });
     expect(phoneRowView(row, reach({ owner: false }), joined).actions).toMatchObject({
       rename: false,
+      identity: true,
       look: false,
     });
   });
@@ -237,19 +239,22 @@ describe('where a new name goes', () => {
 describe('the menus', () => {
   const ids = (spec: ReturnType<typeof rowMenuSpec>) => spec?.sections.map((g) => g.map((i) => i.id));
   it('a row’s ⋯ holds only what it offers, Remove last and red', () => {
-    const all = rowMenuSpec('Home', { rename: true, look: true, forget: true, remove: true });
+    const all = rowMenuSpec('Home', { rename: true, identity: true, look: true, forget: true, remove: true });
     expect(ids(all)).toEqual([
-      ['rename', 'look'],
+      ['rename', 'identity', 'look'],
       ['forget', 'remove'],
     ]);
     expect(all?.sections[1]?.[1]?.destructive).toBe(true);
     // Remove says what it ends.
     expect(all?.sections[1]?.[1]?.subtitle).toBe(homeText('en').removeMeta);
     expect(all?.title).toBe('Home');
-    expect(ids(rowMenuSpec('Home', { rename: false, look: false, forget: false, remove: true }))).toEqual([
-      ['remove'],
-    ]);
-    expect(rowMenuSpec('Home', { rename: false, look: false, forget: false, remove: false })).toBeNull();
+    expect(
+      ids(rowMenuSpec('Home', { rename: false, identity: false, look: false, forget: false, remove: true })),
+    ).toEqual([['remove']]);
+    expect(
+      rowMenuSpec('Home', { rename: false, identity: false, look: false, forget: false, remove: false }),
+    ).toBeNull();
+    expect(rowPickOf('identity')).toBe('identity');
     expect(rowPickOf('look')).toBe('look');
     expect(rowPickOf('open')).toBeNull();
   });
