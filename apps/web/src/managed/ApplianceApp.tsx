@@ -662,6 +662,7 @@ export function ApplianceApp({
       <OpeningTap
         name={tap.senderLabel ?? displayName}
         offline={state.status === 'reconnecting' && state.reason === 'appliance_offline'}
+        {...(!page && { onBack: onSwitch })}
         {...(offline && { retry: push.retry })}
       />
     );

@@ -39,6 +39,23 @@ export async function fake<T>(page: Page, fn: string, ...args: unknown[]): Promi
   );
 }
 
+/** The fake keeps outages in memory. Apply one before the next page can open a session. */
+export async function offlineAtLoad(page: Page, appliance: string) {
+  await page.addInitScript((device) => {
+    Object.defineProperty(window, '__WHOMBAT_FAKE__', {
+      configurable: true,
+      set(faults: { applianceOffline: (id: string, offline: boolean) => void }) {
+        Object.defineProperty(window, '__WHOMBAT_FAKE__', {
+          configurable: true,
+          writable: true,
+          value: faults,
+        });
+        faults.applianceOffline(device, true);
+      },
+    });
+  }, appliance);
+}
+
 export async function fresh(page: Page): Promise<void> {
   await page.goto('/');
   await page.waitForFunction(() => 'IndexedDB' in window || true);

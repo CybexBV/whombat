@@ -152,10 +152,12 @@ export function useOpenTap(
 export function OpeningTap({
   name,
   retry,
+  onBack,
   offline,
 }: {
   name: string | null;
   retry?: () => void;
+  onBack?: () => void;
   offline: boolean;
 }) {
   const { t } = useWebI18n();
@@ -165,7 +167,16 @@ export function OpeningTap({
       text={
         offline ? COPY.connection.applianceOffline : retry ? t('copy.push.offline') : t('messages.opening')
       }
-      actions={retry ? <Button onClick={retry}>{COPY.connection.retry}</Button> : null}
+      actions={
+        <>
+          {retry && <Button onClick={retry}>{COPY.connection.retry}</Button>}
+          {onBack && (
+            <Button variant="secondary" onClick={onBack}>
+              {COPY.connection.back}
+            </Button>
+          )}
+        </>
+      }
     />
   );
 }

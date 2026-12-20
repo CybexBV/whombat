@@ -10,8 +10,9 @@ and emails.
 - Pushes go to every device of the person that has notifications on: the Whombat app, and each browser where they
   turned on “Notifications in this browser”. A home's alerts come from the Whombat Home app instead, and the Whombat
   app's icon counts only what waits on Whombats. Removing a device from pushes stops them there only.
-- Tap a notification to open the item on the Whombat that sent it. If that Whombat is offline, try again
-  when it’s reachable. A home’s alert opens that home in Whombat Home. When the app can’t tell which
+- Tap a notification to open the item on the Whombat that sent it. If that Whombat is offline, you can
+  retry or choose “Back to your Whombats” in the browser to open another one.
+  A home’s alert opens that home in Whombat Home. When the app can’t tell which
   box sent an alert, open the name menu and check the box you expect it came from.
 - With several Whombats, a browser or Android can show the Whombat’s own icon on a notification
   preview. Pick it in Manage → ⋯ → Icon and colour on that device. An iPhone shows the app icon.

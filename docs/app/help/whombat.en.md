@@ -31,7 +31,8 @@ you’re reading stays visible. Add channels from different Whombats to Favourit
 You can stay in All Whombats while you read and reply. Check the name above your reply when two
 Whombats have a channel with the same name.
 
-Tap a notification to open the Whombat that sent it. If it’s offline, try again once it’s back online.
+Tap a notification to open the Whombat that sent it. If it’s offline, you can retry or choose
+Back to your Whombats in the browser to open another one.
 You can also narrow Search to one Whombat or home. Household controls open in Whombat Home.
 
 ## Your homes are in Whombat Home now

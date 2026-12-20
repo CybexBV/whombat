@@ -35,7 +35,8 @@ Alle Whombats terwijl je leest en antwoordt. Hebben twee kanalen dezelfde naam? 
 antwoord naar de naam van de Whombat.
 
 Tik op een melding om de Whombat te openen die de melding stuurde. Is die offline? Probeer het dan
-opnieuw zodra hij weer online is. Je kunt ook in één Whombat of huis zoeken. Je bedient je huis in Whombat Home.
+opnieuw of kies in de browser Terug naar je Whombats om een andere te openen.
+Je kunt ook in één Whombat of huis zoeken. Je bedient je huis in Whombat Home.
 
 ## Je huizen staan nu in Whombat Home
 

@@ -762,7 +762,8 @@ Home search separate from queries sent to a Whombat. Home entries open Home for 
 
 The apps match the sender before asking a Whombat what a notification opens. A tap takes priority over
 the remembered page. The web worker offers a tap to a window of the matching product. If the window
-declines, it tries another. It can open a new window when none accepts.
+declines, it tries another. It waits up to 400 ms in total before opening a new window when none accepts.
+The hosted app lets the person leave an offline sender for the list of Whombats even in a fresh tab.
 The page keeps the tap in browser history while the sender reconnects, then replaces it with the destination.
 The sender resolves the reference in the person’s session. A direct notification identifies its Inbox row.
 The browser stores drafts and remembered screens separately for each browser key, Whombat, account and

@@ -5,7 +5,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { pairingFingerprint, SESSION_PROTOCOL } from '@whombat/protocol/session';
 import { notificationClick } from './notification';
-import { claimAndSaveKit, fake, fresh, saveKitAsFile, signIn } from './support';
+import { claimAndSaveKit, fake, fresh, offlineAtLoad, saveKitAsFile, signIn } from './support';
 
 /** Burrow screens are burrow-less (AP-360); the open appliance's burrow is the one they show. */
 const B = '';
@@ -134,6 +134,22 @@ test('a notification opens the reply, remembers its draft, and an issue opens it
   await expect(page).toHaveURL('/inbox?item=wch_pve-01-backup');
   await page.goBack();
   await expect(composer).toHaveValue('Draft for this conversation');
+});
+
+test('a notification in a new tab lets you leave an offline Whombat without browser history', async ({
+  page,
+  context,
+}) => {
+  const box = await setup(page);
+  const ref = await fake<string>(page, 'pushRef', box.device, { type: 'pr', number: 482 });
+  const tab = await context.newPage();
+  await offlineAtLoad(tab, box.device);
+  await tab.goto(`/?push=message&ref=${ref}`);
+  const gate = tab.getByRole('alert');
+  await expect(gate.getByRole('button', { name: 'Try now' })).toBeVisible();
+  await gate.getByRole('button', { name: 'Back to your Whombats' }).click();
+  await expect(tab).toHaveURL('/whombats');
+  await expect(tab.locator(`[data-whombat="${box.device}"]`)).toBeVisible();
 });
 
 test('a live notification keeps the previous screen through an offline retry and Back', async ({ page }) => {
