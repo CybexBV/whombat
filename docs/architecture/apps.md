@@ -734,6 +734,8 @@ When names match, both apps put a distinct group from the pinned fingerprint fir
 visible when the name is cut short. The mark and name editor use the original name.
 When there are several boxes, the browser and Android can show the sender’s mark on a notification
 preview. Both Manage and the open app can supply the browser’s service worker with a local PNG.
+Home uses each home’s own saved push registration to refresh its name and house icon in the
+same worker, even when Whombat notifications are off. Home leaves Whombat marks intact.
 Android draws the tile from the saved icon and colours. For a joined Whombat the phone refreshes
 the preview after saving the sender ID from Link. A hidden preview or Android’s public lock
 screen omits the personal mark.
