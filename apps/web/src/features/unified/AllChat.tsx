@@ -192,7 +192,7 @@ export function useMergedChat(
   ready: readonly ReadyBox[],
   parts: ReadonlyMap<string, BoxChat>,
   open: ThreadAddress | null,
-  preferred: AllBox | undefined,
+  preferred: { box: AllBox; unavailable: boolean } | undefined,
 ) {
   const split = useInboxSplit();
   const updateSearch = useSearchUpdate();
@@ -504,16 +504,15 @@ function AllNewChat({
   const w = unifiedWords(tag).switcher;
   // Only a Whombat with a Chat room can start one (a member's Whombat has its channels instead).
   const choices = ready.filter((b) => !!parts.get(b.device)?.conversationId);
-  const box = preferred ? choices.find((b) => b.device === preferred.device) : choices[0];
+  const box = preferred ? choices.find((b) => b.device === preferred.box.device) : choices[0];
   // Keep the first available owner steady as other Whombats finish loading.
   useLayoutEffect(() => {
     if (box && !preferred) setNewChatBox(box.device, false);
   }, [box, preferred, setNewChatBox]);
   if (!box) {
-    const waiting = preferred ?? ready[0];
+    const waiting = preferred?.box ?? ready[0];
     const part = waiting && parts.get(waiting.device);
-    const unavailable =
-      waiting && waiting.status !== 'connecting' && (waiting.status !== 'open' || (part && !part.loading));
+    const unavailable = waiting && (preferred?.unavailable || (part && !part.loading));
     return (
       <div className={styles.freshBody}>
         <p role="status">{unavailable ? w.unreachable([waiting.name]) : w.connecting}</p>
