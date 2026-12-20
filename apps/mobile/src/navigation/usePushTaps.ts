@@ -1,4 +1,4 @@
-import { getStateFromPath } from '@react-navigation/native';
+import { getStateFromPath, usePreventRemove } from '@react-navigation/native';
 import { type PushOpen, resolvePushRef } from '@whombat/client/managed';
 import { useCallback, useEffect, useRef } from 'react';
 import { useBurrowBase } from '../data/BurrowProvider';
@@ -20,6 +20,16 @@ function parse(url: string): PushPage | null {
   return state?.routes.at(-1) ?? null;
 }
 
+/**
+ * Keep the page in place while the person decides about unsent messages. Confirming closes the
+ * visit and unmounts this Whombat's navigator, so the original pop needn't be replayed.
+ */
+export function PushVisitBack({ routeKey }: { routeKey: string }) {
+  const visit = useManaged()?.visit;
+  usePreventRemove(visit?.switchBackKey === routeKey, () => visit?.back());
+  return null;
+}
+
 /** Resolve only after the right person's encrypted session and its navigator are both ready. */
 export function usePushTaps(ready: boolean) {
   const managed = useManaged();
@@ -33,7 +43,7 @@ export function usePushTaps(ready: boolean) {
   const { t } = useMobileT();
   const back = t('managed.back');
   const active = useAppActive();
-  const page = useRef<{ key: string; back(): void } | null>(null);
+  const localPage = useRef<{ key: string; back(): void } | null>(null);
   useEffect(() => {
     if (visit?.phase !== 'pending' || !ready || !active || !info || !open || !session || !scope) return;
     if (
@@ -82,10 +92,11 @@ export function usePushTaps(ready: boolean) {
       if (!state?.routeNames.includes(destination.name)) return visit.show('missing');
       // Keep every existing route key. Even a second tap into this same thread gets its own scroll position,
       // and the wide-screen router must not replace the previous right-hand page.
-      const key = `push-${++number}`;
+      const key = visit.switchBackKey ?? `push-${++number}`;
       const routes = [...state.routes, { ...destination, key }];
       navigationRef.resetRoot({ ...state, index: routes.length - 1, routes });
-      page.current = { key, back: visit.back };
+      // Only a visit on the selected Whombat ends after an ordinary pop.
+      localPage.current = visit.switchBackKey ? null : { key, back: visit.back };
       visit.show('opened');
     };
     void resolve().catch(() => {
@@ -97,9 +108,9 @@ export function usePushTaps(ready: boolean) {
   }, [visit, ready, active, info, open, session, scope, slug, owner, back, currentBootstrap]);
 
   return useCallback(() => {
-    const shown = page.current;
+    const shown = localPage.current;
     if (shown && !navigationRef.getRootState()?.routes.some((r) => r.key === shown.key)) {
-      page.current = null;
+      localPage.current = null;
       shown.back();
     }
   }, []);
