@@ -1,1 +1,0 @@
-- [Whombat and Home] Whombat uses about half as much memory and starts faster.

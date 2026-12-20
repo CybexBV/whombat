@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 20 December 2026
 
+- [Whombat and Home] Whombat uses about half as much memory and starts faster.
 - When you reload the web app, unconfirmed messages stay in their threads so you can check delivery.
 - Automations you turn on only act on new events, even when another automation is already listening.
 - Scheduled automations respect the wait between runs and keep the current run going when a limit blocks its replacement.
