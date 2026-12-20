@@ -1,3 +1,0 @@
-- [Whombat and Home] Tap a notification to open the Whombat or home that sent it, even when you’re looking at another one.
-- In All Whombats you can give each Whombat its own icon and colour, fold its channels away and keep your favourites together.
-- You can open a channel in All Whombats, return to where you left off and narrow a search to one Whombat or home.
