@@ -323,7 +323,10 @@ it('opens Channels for a member without offering private filters or a composer',
 it('waits for a known owner’s list when the open Whombat is shared with the viewer', async () => {
   const { phone, show, boxes, rows } = await start();
   try {
-    Object.assign(boxes[1], { viewerRole: 'owner', status: 'connecting' });
+    const lab = boxes.find((box) => box.device === 'lab');
+    if (!lab) throw Error('missing Lab fixture');
+    lab.viewerRole = 'owner';
+    lab.status = 'connecting';
     await show(null, [], true);
     const { t } = mobileTranslator('en');
     expect(
