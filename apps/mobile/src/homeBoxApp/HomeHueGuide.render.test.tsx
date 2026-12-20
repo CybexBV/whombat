@@ -307,6 +307,21 @@ it.each(['en', 'nl'])(
   },
 );
 
+it('offers Refresh in Dutch while the connected bridge has no lights to review', async () => {
+  const { w, screen, guide, press, find } = await phone(resume, { locale: 'nl' });
+  guide
+    .mockResolvedValueOnce({ ...connected, devices: [] })
+    .mockResolvedValueOnce({ ...connected, revision: 4 });
+  await press(`${w.resume} · ${target.name} · ${target.address}`);
+  expect(screen.texts()).toEqual(expect.arrayContaining([w.connected, w.review, w.empty, w.skip]));
+  expect(find(w.finish)).toBeUndefined();
+  await press(w.refresh);
+  expect(guide.mock.calls).toEqual([[{ action: 'resume', setup }], [{ action: 'resume', setup }]]);
+  expect(find(w.refresh)).toBeUndefined();
+  expect(screen.all('TextInput').map((field) => field.props.value)).toEqual(['Hall lamp', 'Desk lamp']);
+  expect(find(w.finish)?.disabled).toBe(true);
+});
+
 it('reconnects the identified row, retries a failed review and skips unsaved edits', async () => {
   const { w, screen, guide, press, enter } = await phone(reconnect, { failReview: true });
   guide

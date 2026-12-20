@@ -369,6 +369,9 @@ function hueForm(
     const changes = review ? hueChanges(review) : null;
     const canFinish = phase === 'connected' && !busy && !!changes?.length;
     const canSkip = phase === 'connected' && !busy;
+    // The bridge may report its lights after pairing. Never replace a review the person can edit.
+    const showReviewRefresh =
+      phase === 'connected' && (notice === 'review_failed' || review?.devices.length === 0);
     const canCancel =
       (!busy || busy === 'check') &&
       (phase === 'confirm' || phase === 'press_button' || phase === 'wait' || recovery === 'retry');
@@ -406,6 +409,7 @@ function hueForm(
                 : null,
       canFinish,
       canSkip,
+      showReviewRefresh,
       canCancel,
       question: !busy && !review?.suggested && changes?.length === 0 ? shown.question : null,
       refresh() {
@@ -426,7 +430,7 @@ function hueForm(
       resume: (row: HueGuidePending) => resume(row),
       prefill: (row: HueGuidePending) => resume(row, true),
       recover() {
-        if (!idle() || (recovery !== 'resume' && notice !== 'review_failed')) return;
+        if (!idle() || (recovery !== 'resume' && !showReviewRefresh)) return;
         if (guide) return run(followHue(guide, { action: 'resume', setup: guide.setup }));
         if (pending) return run(resumeHue(pending));
       },

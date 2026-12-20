@@ -315,7 +315,7 @@ function Review({ g, w }: GuideProps) {
         <DeviceFields key={row.id} g={g} w={w} row={row} rooms={review.rooms} />
       ))}
       <div className={cx(s.actions, s.footer)}>
-        {g.notice === 'review_failed' && (
+        {g.showReviewRefresh && (
           <Button icon={RefreshCw} disabled={!!g.busy} onClick={() => void g.recover()}>
             {w.refresh}
           </Button>

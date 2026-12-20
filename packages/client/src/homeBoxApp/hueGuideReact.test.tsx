@@ -325,6 +325,82 @@ describe('Hue setup in the signed-in Home session', () => {
     expect(h.calls).not.toContain('connectors.directory');
   });
 
+  it('only resumes an empty review on request and keeps edits once the lights arrive', async () => {
+    const h = await mount();
+    await h.pair();
+    const empty = { ...connected, devices: [] };
+    h.reply(empty, empty, { ...connected, revision: 4 }, { ...done, revision: 5 });
+    await tick(2_000);
+    expect(h.form).toMatchObject({ phase: 'connected', canSkip: true, review: { devices: [] } });
+    await tick(10_000);
+    expect(h.actions()).toEqual(['start', 'approve', 'check']);
+    await act(async () => {
+      await h.form.recover();
+    });
+    const waiting = h.form;
+    expect(waiting.review?.devices).toEqual([]);
+    h.home.rooms[1] = { id: 'study', name: 'Office' };
+    await act(async () => {
+      await Promise.all([waiting.recover(), waiting.recover()]);
+    });
+    expect(h.sent.slice(3)).toEqual([
+      { action: 'resume', setup },
+      { action: 'resume', setup },
+    ]);
+    expect(h.form.review?.rooms[1]?.name).toBe('Office');
+    expect(h.form.review?.devices[1]).toMatchObject({ id: 'desk', name: 'Desk lamp', room: 'study' });
+    expect(h.form.canFinish).toBe(false);
+    act(() => h.form.edit('desk', { name: 'Reading light' }));
+    await waiting.recover();
+    await h.form.recover();
+    expect(h.sent).toHaveLength(5);
+    await act(async () => {
+      await h.form.finish();
+    });
+    expect(h.sent.at(-1)).toEqual({
+      action: 'finish',
+      setup,
+      revision: 4,
+      changes: [{ device: 'desk', name: 'Reading light' }],
+    });
+  });
+
+  it('clears the empty review when Home refuses permission to refresh it', async () => {
+    const h = await mount();
+    h.reply({ ...connected, devices: [] }, new HomeBoxV2Error({ code: 'not_allowed', need: 'admin' }));
+    await act(async () => {
+      await h.form.resume(pending);
+    });
+    const waiting = h.form;
+    await act(async () => {
+      await waiting.recover();
+    });
+    expect(h.form).toMatchObject({ access: 'forbidden', review: null, target: null });
+    await waiting.skip();
+    expect(h.actions()).toEqual(['resume', 'resume']);
+    expect(h.calls).not.toContain('devices');
+  });
+
+  it('rejects a refresh that expires before Home replies with the lights', async () => {
+    const h = await mount();
+    const reply = delayed();
+    h.reply({ ...connected, devices: [] }, reply.promise);
+    await act(async () => {
+      await h.form.resume(pending);
+    });
+    await act(async () => {
+      void h.form.recover();
+    });
+    expect(h.form.busy).toBe('resume');
+    await tick(900_000);
+    await act(async () => {
+      reply.finish({ ...connected, revision: 4 });
+    });
+    expect(h.form).toMatchObject({ notice: 'expired', recovery: 'start', review: null, canSkip: false });
+    expect(h.calls).not.toContain('devices');
+    expect(h.actions()).toEqual(['resume', 'resume']);
+  });
+
   it('rejects public addresses and URLs and recovers a lost start through the pending list', async () => {
     const h = await mount();
     h.reply(lost, confirm, cancelled);

@@ -310,13 +310,8 @@ function BridgeStep({ g, w, close }: Form & Pick<Props, 'close'>) {
       {recovery === 'retry' ? (
         <Button wrap label={w.retry} disabled={!!busy} onPress={() => void g.retry()} />
       ) : null}
-      {recovery === 'resume' || notice === 'review_failed' ? (
-        <Button
-          wrap
-          label={notice === 'review_failed' ? w.refresh : w.resume}
-          disabled={!!busy}
-          onPress={() => void g.recover()}
-        />
+      {recovery === 'resume' ? (
+        <Button wrap label={w.resume} disabled={!!busy} onPress={() => void g.recover()} />
       ) : null}
       {g.canCancel ? (
         <Button wrap variant="secondary" label={w.cancel} onPress={() => void g.cancel()} />
@@ -339,6 +334,9 @@ function BridgeStep({ g, w, close }: Form & Pick<Props, 'close'>) {
             <Button wrap variant="secondary" label={w.skip} onPress={() => void g.skip()} />
           ) : null}
           {g.review ? <Review g={g} w={w} review={g.review} /> : null}
+          {g.showReviewRefresh ? (
+            <Button wrap label={w.refresh} disabled={!!busy} onPress={() => void g.recover()} />
+          ) : null}
         </>
       ) : null}
     </>

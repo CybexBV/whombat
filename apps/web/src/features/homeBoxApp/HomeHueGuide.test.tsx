@@ -323,11 +323,12 @@ it('keeps the selected bridge and Cancel available during a button check', async
   expect(h.guide).toHaveBeenLastCalledWith({ action: 'cancel', setup, revision: 2 });
 });
 
-it('waits for a setup already in progress, then shows the saved bridge even without lights', async () => {
+it('shows the saved bridge while waiting for lights and refreshes the empty review on request', async () => {
   const h = mount(resume);
   h.guide
     .mockResolvedValueOnce({ ...h.press, index: 3, step: { kind: 'wait', label: w.wait } })
-    .mockResolvedValueOnce({ ...h.connected, devices: [] });
+    .mockResolvedValueOnce({ ...h.connected, devices: [] })
+    .mockResolvedValueOnce({ ...h.connected, revision: 4 });
   const start = await screen.findByRole('button', { name: w.resume });
   vi.useFakeTimers();
   await act(async () => start.click());
@@ -340,6 +341,12 @@ it('waits for a setup already in progress, then shows the saved bridge even with
   expect(button(w.skip)).toHaveProperty('disabled', false);
   expect(screen.queryByText(w.finish)).toBeNull();
   expect(h.guide.mock.calls).toEqual([[{ action: 'resume', setup }], [{ action: 'resume', setup }]]);
+  await act(async () => button(w.refresh).click());
+  expect(h.guide).toHaveBeenLastCalledWith({ action: 'resume', setup });
+  expect(screen.queryByText(w.empty)).toBeNull();
+  expect(screen.queryByRole('button', { name: w.refresh })).toBeNull();
+  expect(screen.getByDisplayValue(lamp.name)).toBeTruthy();
+  expect(button(w.finish)).toHaveProperty('disabled', true);
 });
 
 it.each(['en', 'nl'])(
