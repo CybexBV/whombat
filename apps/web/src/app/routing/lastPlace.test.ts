@@ -1,14 +1,21 @@
 import { QueryClient } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { draftKeyFor, flushDrafts, readDraft, useDraft, writeDraft } from '../../features/messaging/drafts';
 import {
   browserStorageScope,
   clearBoxBrowserCache,
   wipeAllBrowserCache,
 } from '../../managed/browserCacheWipe';
-import { bindPlaceScope, PLACE_PREFIX, placeScope } from '../../managed/placeStorage';
+import { bindPlaceScope, forgetPlaces, PLACE_PREFIX, placeScope } from '../../managed/placeStorage';
 import { lastPlace, rememberPlace, safePlace } from './lastPlace';
+import {
+  bindReadingPosition,
+  conversationPosition,
+  resumeReading,
+  saveReadingPosition,
+  showReadingPlace,
+} from './readingPosition';
 
 function viewer(box: string, person: string, browser = 'device-a') {
   const cache = new QueryClient();
@@ -16,6 +23,35 @@ function viewer(box: string, person: string, browser = 'device-a') {
   const scope = { orgId: 'org', applianceId: box, accountId: person, authzGeneration: 1 };
   bindPlaceScope(cache, storage, () => scope);
   return { cache, storage, scope, key: draftKeyFor(cache, 'hq', 'cnv_1', 'msg_root') };
+}
+
+/** Leave a conversation partway through and close its browser router. */
+function savedConversation() {
+  const { cache } = viewer('box-a', 'alex');
+  const original = { state: history.state, url: location.href };
+  const place = '/pr/482?thread=msg_200';
+  const main = document.createElement('main');
+  const room = document.createElement('div');
+  room.dataset.conversationScroll = '';
+  Object.defineProperty(room, 'scrollHeight', { value: 1000 });
+  main.append(room);
+  document.body.append(main);
+  onTestFinished(() => {
+    main.remove();
+    history.replaceState(original.state, '', original.url);
+    forgetPlaces();
+  });
+  const stop = bindReadingPosition(cache);
+  history.replaceState({ __TSR_key: 'first' }, '', place);
+  showReadingPlace(cache, 'first', rememberPlace(cache, place));
+  room.scrollTop = 42;
+  saveReadingPosition();
+  stop();
+  const reopen = (next: QueryClient, path = place) => {
+    history.replaceState({ __TSR_key: 'second', ...resumeReading(next, path) }, '', path);
+    return conversationPosition();
+  };
+  return { back: history.state, room, reopen, place };
 }
 
 afterEach(() => localStorage.clear());
@@ -59,6 +95,68 @@ describe('reopening a Whombat', () => {
     const { cache } = viewer('one', 'alex');
     localStorage.setItem(PLACE_PREFIX + placeScope(cache), 'https://example.com');
     expect(lastPlace(cache, '', '')).toBeNull();
+  });
+
+  it('keeps the screen without carrying a different selection’s scroll onto it', () => {
+    const { cache } = viewer('box-a', 'alex');
+    expect(rememberPlace(cache, '/pr/482?tab=files&file=notes')).toBeUndefined();
+    expect(lastPlace(cache, '', '')).toBe('/pr/482');
+    expect(rememberPlace(cache, '/search?q=private')).toBeUndefined();
+    expect(lastPlace(cache, '', '')).toBe('/search');
+    expect(rememberPlace(cache, '/chat?thread=msg_200&box=box-a#msg_210')).toBe('/chat?thread=msg_200');
+  });
+
+  it('only resumes a matching bookmark and leaves Back its own position', () => {
+    const { back, room, reopen, place } = savedConversation();
+    const next = viewer('box-a', 'alex');
+    onTestFinished(bindReadingPosition(next.cache));
+    expect(reopen(next.cache, '/pr/482?thread=msg_201')).toBeUndefined();
+    expect(reopen(next.cache, '/pr/483?thread=msg_200')).toBeUndefined();
+    // An explicit link has its own entry, even for the same conversation.
+    history.replaceState({ __TSR_key: 'link' }, '', place);
+    expect(conversationPosition()).toBeUndefined();
+    expect(reopen(next.cache)).toBe(42);
+    showReadingPlace(next.cache, 'second', place);
+    room.scrollTop = 124;
+    saveReadingPosition();
+    history.replaceState(back, '', place);
+    expect(conversationPosition()).toBe(42);
+    expect(reopen(next.cache)).toBe(124);
+  });
+
+  it('checks browser, box, viewer and permissions for both the menu and Back', () => {
+    const { back, reopen } = savedConversation();
+    const changed = viewer('box-a', 'alex');
+    changed.scope.authzGeneration++;
+    for (const { cache } of [
+      viewer('box-b', 'alex'),
+      viewer('box-a', 'bea'),
+      viewer('box-a', 'alex', 'device-b'),
+      changed,
+    ]) {
+      const stop = bindReadingPosition(cache);
+      onTestFinished(stop);
+      expect(reopen(cache)).toBeUndefined();
+      history.replaceState(back, '');
+      expect(conversationPosition()).toBeUndefined();
+      stop();
+    }
+  });
+
+  it.each(['forget', 'sign out'])('discards the bookmark and old history entries on %s', (action) => {
+    const { back, reopen, place } = savedConversation();
+    const { cache, storage } = viewer('box-a', 'alex');
+    onTestFinished(bindReadingPosition(cache));
+    expect(reopen(cache)).toBe(42);
+    showReadingPlace(cache, 'second', place);
+    forgetPlaces(action === 'forget' ? storage : undefined);
+    expect(conversationPosition()).toBeUndefined();
+    // Leaving the forgotten box can still request a save, before the screen unmounts.
+    saveReadingPosition();
+    expect(reopen(cache)).toBeUndefined();
+    history.replaceState(back, '');
+    showReadingPlace(cache, 'first', place);
+    expect(conversationPosition()).toBeUndefined();
   });
 
   it('keeps unsent text across switches but clears even debounced writes on forget and sign-out', async () => {
