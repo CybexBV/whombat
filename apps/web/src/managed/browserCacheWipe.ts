@@ -8,6 +8,7 @@
  */
 
 import { wipeAllWebHomeStartSnapshots } from '../features/homeBoxApp/startCacheWipe';
+import { forgetAllWhombatIdentities } from './identityStorage';
 import { forgetPlaces } from './placeStorage';
 
 export const KEY_DB = 'whombat-cache-keys';
@@ -317,6 +318,7 @@ export async function wipeAllBrowserCache(): Promise<void> {
   wipeAllEpoch += 1;
   cachedKeyPromise = null;
   clearTabSends();
+  forgetAllWhombatIdentities();
   forgetPlaces();
   clearAllBrowserCacheMemory();
   for (const fn of [...localWipeAllListeners]) {

@@ -9,6 +9,7 @@ import { WebI18nProvider } from '../../i18n/provider';
 import { browserStorageScope } from '../../managed/browserCache';
 import type { HomeBoxHub } from '../homeBoxApp/hub';
 import type { UnifiedSwitch } from './unifiedSwitch';
+import { whombatIdentities } from './whombatIdentity';
 
 /** The name's menu the open Whombat was given, for the tests to choose from. */
 const captured = vi.hoisted(() => ({
@@ -685,6 +686,8 @@ describe('UnifiedApp cross-Whombat navigation', () => {
     const helpdesk: KnownAppliance = { ...makeAppliance('helpdesk', 'Helpdesk'), orgId: 'org_1' };
     registry.put(home);
     registry.put(helpdesk);
+    whombatIdentities.set(helpdesk.peerId, { icon: 'headset', accent: 'teal' });
+    whombatIdentities.set(home.peerId, { icon: 'star', accent: 'blue' });
 
     const stateListeners = new Set<(s: unknown) => void>();
     const noticeListeners = new Set<(n: unknown) => void>();
@@ -774,6 +777,7 @@ describe('UnifiedApp cross-Whombat navigation', () => {
         ).toHaveLength(2),
       );
       expect(cachedGetter?.()).toEqual({ accountId: 'acc_mara', authzGeneration: 5 });
+      expect(whombatIdentities.get(helpdesk.peerId).icon).toBe('headset');
 
       // 3. Background box is revoked → wipes box cache and clears cached scope completely.
       for (const fn of stateListeners) fn({ status: 'closed', reason: 'revoked' });
@@ -783,6 +787,8 @@ describe('UnifiedApp cross-Whombat navigation', () => {
         ).toHaveLength(3),
       );
       expect(cachedGetter?.()).toBeUndefined();
+      expect(whombatIdentities.get(helpdesk.peerId)).toEqual({ icon: 'letter', accent: null });
+      expect(whombatIdentities.get(home.peerId).icon).toBe('star');
     } finally {
       rx.close();
     }

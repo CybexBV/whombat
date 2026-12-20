@@ -322,9 +322,31 @@ export interface PushBoxName {
   endpoint?: string;
 }
 
+/** Manage reads the saved pins directly. In the app, the pool supplies changes to that list. */
+export function watchPushRegistration(refresh: () => void, registryAccount?: string): () => void {
+  const onStorage = ({ key }: StorageEvent) => {
+    if (
+      key === KEY ||
+      key === DEVICE_MAP_KEY ||
+      key === 'whombat:home-push' ||
+      (registryAccount && key === `whombat:appliances:${registryAccount}`)
+    )
+      refresh();
+  };
+  window.addEventListener('storage', onStorage);
+  window.addEventListener('whombat:push-changed', refresh);
+  const workers = navigator.serviceWorker;
+  workers?.addEventListener?.('controllerchange', refresh);
+  return () => {
+    window.removeEventListener('storage', onStorage);
+    window.removeEventListener('whombat:push-changed', refresh);
+    workers?.removeEventListener?.('controllerchange', refresh);
+  };
+}
+
 let stopWatching: (() => void) | undefined;
 
-/** Keep listening while the person opens Manage, where they can edit or forget a box. */
+/** The latest list from Manage or the open app replaces any unfinished drawings for the old list. */
 export function watchPushNames(start: () => (() => void) | undefined): void {
   stopWatching?.();
   stopWatching = start();
@@ -334,9 +356,10 @@ export function syncPushWhombatNames(
   subscriptionEndpoint: string | null | undefined,
   boxes: readonly PushBoxName[],
   deviceMap: Record<string, string> = readPushDeviceMapSync(),
+  worker?: ServiceWorker,
 ): void {
   if (typeof navigator === 'undefined') return;
-  navigator.serviceWorker?.controller?.postMessage({
+  (worker ?? navigator.serviceWorker?.controller)?.postMessage({
     type: 'whombats',
     ...(subscriptionEndpoint
       ? pushBoxNames(subscriptionEndpoint, boxes, deviceMap)

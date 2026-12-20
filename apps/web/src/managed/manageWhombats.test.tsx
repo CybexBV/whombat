@@ -14,6 +14,7 @@ import type {
   KnownAppliance,
   LinkAccount,
 } from '@whombat/client/managed';
+import { createRegistry, type HomeRow } from '@whombat/client/managed';
 import { whombatIdentityWords } from '@whombat/client/unified';
 import { HOSTED_APP_RP_ID, passkeyEnrollChallengeBase64url } from '@whombat/protocol/session';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -22,6 +23,7 @@ import { MOBILE_TEXT } from '../features/mobile/copy';
 import { whombatIdentities } from '../features/unified/whombatIdentity';
 import { HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
 import type { ManagedEnvironment } from './connect';
+import { forgetOnThisBrowser } from './forgetHere';
 import { HomeFlow, HomeScreen } from './Home';
 import type { EndpointKey } from './keys';
 import type { HomeReach } from './manageHomeReach';
@@ -173,13 +175,16 @@ describe('⋯ beside a Whombat', () => {
     const onOpenBox = vi.fn();
     const reach = (): WhombatReach => ({ open: true, owner: true, burrow: 'bur_home' });
     whombatIdentities.set('remembered', { icon: 'star', accent: null });
+    const registry = createRegistry('manage-forget');
+    registry.put(known('dev_new', { peerId: 'remembered' }));
     const { onForget } = page({
       hosted: two,
-      known: [known('dev_new', { peerId: 'remembered' }), known('dev_two')],
+      known: [...registry.list(), known('dev_two')],
       reach,
       onOpenBox,
       onRename: vi.fn(async () => null),
     });
+    onForget.mockImplementation((row: HomeRow) => forgetOnThisBrowser(registry, row.device, 'browser'));
     const menu = await more(user, 'New Whombat');
     expect(within(menu).getByRole('button', { name: HOME_TEXT.actions.rename })).toBeTruthy();
     await user.click(within(menu).getByRole('button', { name: HOME_TEXT.actions.look }));
