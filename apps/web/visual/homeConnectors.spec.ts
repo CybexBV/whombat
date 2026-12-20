@@ -1,4 +1,4 @@
-import { homeBoxPath } from '@whombat/client/home-box-app';
+import { connectorDirectoryWords, homeBoxPath, homeDeviceSetupWords } from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
 import { expect, openApp, settle, THEMES, test } from './support/harness';
 
@@ -68,4 +68,27 @@ for (const theme of THEMES) {
       await capture('interface');
     });
   }
+}
+
+for (const lang of ['en', 'nl'] as const) {
+  test(`Connectors on a box without guided setup · ${lang}`, async ({ page }, info) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('whombat:fixture-homeboxes', 'admin');
+      localStorage.setItem('whombat:fixture-home-connectors', 'legacy');
+    });
+    await openApp(page, {
+      path: `${path}/connectors?lang=${lang}`,
+      theme: lang === 'nl' ? 'dark' : 'light',
+      width: 390,
+      height: 844,
+    });
+    const directory = page.locator('[data-home-connectors]');
+    await expect(directory.getByText(connectorDirectoryWords(lang).older)).toBeVisible({ timeout: 20_000 });
+    await settle(page);
+    await page.screenshot({ path: info.outputPath(`older-${lang}.png`) });
+    await directory.locator('[data-home-connector-shortcut="hue"]').click();
+    await expect(page.getByRole('dialog')).toContainText(homeDeviceSetupWords(lang).hue.title);
+    await expect(page.getByRole('dialog').getByLabel(homeDeviceSetupWords(lang).hue.address)).toBeEditable();
+    await expect(directory.locator('[data-home-connector-form="hue"]')).toHaveCount(0);
+  });
 }
