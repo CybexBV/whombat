@@ -420,7 +420,7 @@ function ChannelRoom({
       burrow={burrow}
       conversationId={conversationId}
       placeholder={placeholder}
-      destination={source && channelGroupWords(locale).messageIn(channel.name, source.name)}
+      destination={source && channelGroupWords(locale).channelOn(channel.name, source.name)}
       hint={hint}
       onStarted={onStarted}
       pickFilesRef={pickFilesRef}

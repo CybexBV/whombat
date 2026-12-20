@@ -108,7 +108,7 @@ function homeResults(
           key: `${key}:room:${room.id}`,
           box,
           title: room.name,
-          line: `${name} · ${room.floor}`,
+          line: [name, room.floor.trim()].filter(Boolean).join(' · '),
           page: 'rooms',
           room: room.id,
         });

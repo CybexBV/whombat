@@ -60,6 +60,17 @@ describe('unified search filters', () => {
     ]);
   });
 
+  it('uses the home name alone when a room has no floor', () => {
+    const result = allSearchView({
+      q: 'garden',
+      order: [],
+      reads,
+      keyOf: String,
+      homes: [{ box: 'linden', name: 'Linden Lane', rooms: [{ id: 'outside', name: 'Garden', floor: '' }] }],
+    });
+    expect(result.homes).toMatchObject([{ room: 'outside', line: 'Linden Lane' }]);
+  });
+
   it('offers the home’s pages in Dutch before typing and matches their translated names', () => {
     expect(search('home:linden', '', 'nl').result.homes.map((r) => r.page)).toEqual([
       'rooms',
