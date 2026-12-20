@@ -165,3 +165,20 @@ export class RelayDuplex extends Duplex {
     callback(err);
   }
 }
+
+/**
+ * Ensures `release` runs at most once when either `stream` or `ws` closes (or immediately if `ws` is already closed).
+ * Returns the idempotent releaser so callers can invoke it on synchronous handler errors.
+ */
+export function bindStreamRelease(ws: WebSocket, release: () => void, stream?: RelayDuplex): () => void {
+  let done = false;
+  const once = () => {
+    if (done) return;
+    done = true;
+    release();
+  };
+  stream?.once('close', once);
+  if (ws.readyState === WebSocket.CLOSED) once();
+  else ws.once('close', once);
+  return once;
+}
