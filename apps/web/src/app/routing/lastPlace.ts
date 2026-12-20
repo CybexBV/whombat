@@ -7,7 +7,7 @@ const THREAD = /^msg_[\w-]{1,160}$/;
 
 /** Store only screens and their selection. Never keep a URL's credentials, free text, fragments,
  * approval dialogs or commands. Validate on read too, since local storage isn't trusted. */
-export function safePlace(path: string): string | null {
+function selectedPlace(path: string) {
   if (!path.startsWith('/') || path.length > 1024) return null;
   const [page] = path.split(/[?#]/);
   if (!page || !/^\/(?:[\w/:-]|%3A)+$/i.test(page) || page.includes('//') || !isBurrowRoutePath(page))
@@ -40,19 +40,28 @@ export function safePlace(path: string): string | null {
   } else if (page === '/connections' && params.get('connection') !== 'add') {
     id('connection');
   }
-  return keep.size ? `${page}?${keep}` : page;
+  // When the selection itself can't be reopened (a search, a file in a PR, a local thread),
+  // its scroll position would land on a different list or conversation. The box is already scoped.
+  const sameView = [...params].every(([key, value]) => key === 'box' || keep.get(key) === value);
+  return { place: keep.size ? `${page}?${keep}` : page, sameView };
 }
 
+export function safePlace(path: string): string | null {
+  return selectedPlace(path)?.place ?? null;
+}
+
+/** Remember the screen and return it for scroll restoration only if its selection survives. */
 export function rememberPlace(cache: QueryClient, path: string) {
   const scope = placeScope(cache);
   if (!scope) return;
-  const place = safePlace(path);
-  if (!place) return;
+  const selected = selectedPlace(path);
+  if (!selected) return;
   try {
-    localStorage.setItem(PLACE_PREFIX + scope, place);
+    localStorage.setItem(PLACE_PREFIX + scope, selected.place);
   } catch {
     // The browser may refuse storage.
   }
+  return selected.sameView ? selected.place : undefined;
 }
 
 /** Only an unqualified start or a switch from the name menu resumes a place. */

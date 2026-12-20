@@ -164,6 +164,7 @@ import {
 } from './routing/lazyScreens';
 import { useSearchUpdate } from './routing/navigation';
 import { useOpenBurrow } from './routing/openBurrow';
+import { resumeReading } from './routing/readingPosition';
 import {
   currentSettingsPage,
   isUsageAddress,
@@ -355,7 +356,7 @@ const burrowRoute = createRoute({
   id: '_burrow',
   validateSearch: validateBurrowSearch,
   beforeLoad: async ({ context, location }) => {
-    const { burrowMemory } = context.services;
+    const { burrowMemory, queryClient } = context.services;
     const asked = burrowParam(location.search as Record<string, unknown>);
     if (asked !== null) {
       if (!(await sessionWithMember(context, location.href, asked))) throw notFound();
@@ -387,9 +388,9 @@ const burrowRoute = createRoute({
     // channels, so no screen asks for what their session doesn't have.
     const member = myRoleIn(session, burrow).role === 'member';
     if (location.pathname === '/') {
-      const place = lastPlace(context.services.queryClient, location.searchStr, location.hash);
+      const place = lastPlace(queryClient, location.searchStr, location.hash);
       if (place && (!member || memberPath(place.split('?')[0] ?? '')))
-        throw redirect({ href: place, replace: true });
+        throw redirect({ href: place, replace: true, state: resumeReading(queryClient, place) });
     }
     if (member && !memberPath(location.pathname))
       throw redirect({ href: `/channels${location.searchStr}`, replace: true });

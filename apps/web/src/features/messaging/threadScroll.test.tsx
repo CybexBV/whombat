@@ -69,25 +69,33 @@ async function openThread() {
 }
 
 describe('opening a thread', () => {
-  it('restores a reader’s position on Back and does not jump to the end as rows settle', () => {
+  it.each([false, true])('keeps the restored position as rows settle (with a reply anchor: %s)', (anchor) => {
+    // A reply just above the end is still the reader's chosen spot.
+    const top = anchor ? height - 50 : 500;
     function Thread() {
       const listRef = useRef<HTMLDivElement>(null);
+      function layOutReply(row: HTMLDivElement | null) {
+        if (!row) return;
+        row.getBoundingClientRect = () => new DOMRect(0, top - (listRef.current?.scrollTop ?? 0), 100, 50);
+      }
       useThreadScroll(listRef, { rootId: 'msg_1', count: 10, newest: 'msg_10', typing: 0, target: null });
       return (
         <main>
-          <div ref={listRef} data-thread-scroll="" data-testid="saved" />
+          <div ref={listRef} data-thread-scroll="" data-testid="saved">
+            {anchor && <div data-message-id="msg_10" ref={layOutReply} />}
+          </div>
         </main>
       );
     }
     const before = history.state;
     try {
       const shown = render(<Thread />);
-      screen.getByTestId('saved').scrollTop = 500;
+      screen.getByTestId('saved').scrollTop = top;
       saveReadingPosition();
       shown.unmount();
       render(<Thread />);
       settle(8000);
-      expect(screen.getByTestId('saved').scrollTop).toBe(500);
+      expect(screen.getByTestId('saved').scrollTop).toBe(top);
     } finally {
       history.replaceState(before, '');
     }

@@ -148,7 +148,8 @@ export function useThreadScroll(
         }
         const clientHeight = el.clientHeight;
         const gap = el.scrollHeight - el.scrollTop - clientHeight;
-        atEnd.current = gap < NEAR_END;
+        // A saved reply can be close to the end. Keep it there when the rows settle.
+        atEnd.current = saved ? saved.atEnd : gap < NEAR_END;
         judgeFrom(gap, clientHeight);
         return;
       }

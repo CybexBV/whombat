@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useState } from 'react';
 import { Providers } from './providers';
 import { type AppRouter, createAppRouter } from './router';
 import { rememberPlace } from './routing/lastPlace';
+import { bindReadingPosition, showReadingPlace } from './routing/readingPosition';
 import { type AppServices, createAppServices } from './services';
 
 export interface AppProps {
@@ -29,8 +30,10 @@ export function App({ services: given, history }: AppProps) {
   useLayoutEffect(() => {
     if (history) return;
     const active = createAppRouter({ services });
+    const stopReading = services.managed && bindReadingPosition(services.queryClient);
     setRouter(active);
     return () => {
+      stopReading?.();
       active.history.flush();
       active.history.destroy();
       // A loader can still redirect after unmount. It must not move the next box's page.
@@ -48,8 +51,8 @@ export function App({ services: given, history }: AppProps) {
       if (!router.state.matches.every((match) => match.status === 'success')) return;
       // The session that just left can finish loading after a switch. Only tag the entry we still show.
       const current = window.history.state;
-      if (current?.__TSR_key !== toLocation.state.__TSR_key) return;
-      if (!current?.whombatSelection) {
+      if (!current?.__TSR_key || current.__TSR_key !== toLocation.state.__TSR_key) return;
+      if (!current.whombatSelection) {
         History.prototype.replaceState.call(
           window.history,
           {
@@ -59,7 +62,8 @@ export function App({ services: given, history }: AppProps) {
           '',
         );
       }
-      rememberPlace(services.queryClient, toLocation.href);
+      const place = rememberPlace(services.queryClient, toLocation.href);
+      showReadingPlace(services.queryClient, current.__TSR_key, place);
     });
   }, [router, services, history]);
 
