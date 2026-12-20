@@ -68,3 +68,20 @@ export const ALL_SEARCH_PATH = '/all/search';
 export function isAllPath(pathname: string): boolean {
   return pathname === ALL_CHAT_PATH || pathname.startsWith(`${ALL_CHAT_PATH}/`);
 }
+
+export type WhombatSource = Pick<AllBox, 'device' | 'name' | 'accent'>;
+
+/** The outer app reserves ?box= for switching away from All, including on reload and in a new tab. */
+export function allChatHref(device: string, channel?: string, thread?: string): string {
+  const search = new URLSearchParams({ source: device });
+  if (channel) search.set('channel', channel);
+  if (thread) search.set('thread', thread);
+  return `${ALL_CHAT_PATH}?${search}`;
+}
+
+/** Keep older in-app ?box= links working. Conflicting or repeated destinations identify no Whombat. */
+export function chatSource({ source, box }: Record<string, unknown>): string | null {
+  if (source !== undefined && box !== undefined && source !== box) return null;
+  const device = source === undefined ? box : source;
+  return typeof device === 'string' && device ? device : null;
+}

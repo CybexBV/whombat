@@ -610,15 +610,20 @@
   margin-right: var(--space-4);
 }
 
-/* A channel's Whombat after its name under Chat. */
-.roomWhombat {
-  flex: none;
-  max-width: 40%;
+.tag.singleWho {
+  margin-bottom: var(--space-8);
+}
+
+.boxName,
+.whoName {
   overflow: hidden;
-  color: var(--mut);
-  font: 400 12.5px var(--font-sans);
-  white-space: nowrap;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.channelChoices {
+  max-width: 420px;
+  overflow: auto;
 }
 
 .allMe {
@@ -634,6 +639,7 @@
 
 .whoButton {
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   gap: 7px;
   height: 32px;
@@ -661,12 +667,21 @@
   bottom: calc(100% + 8px);
   left: 0;
   z-index: var(--z-pane);
-  width: 290px;
+  width: min(290px, 100%);
+  max-height: 48dvh;
+  overflow: auto;
   padding: 8px;
   border: 1px solid var(--line2);
   border-radius: var(--radius-button-large);
   background: var(--sf);
   box-shadow: var(--shadow-modal);
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .whoButton,
+  .privateRow.privateRow {
+    min-height: 44px;
+  }
 }
 
 /* Before any Whombat answers: the name's menu and one quiet line. */

@@ -5,19 +5,24 @@
  */
 import { channelLabel } from '@whombat/client';
 import { useChannels, useMyRole, useTheAgent } from '@whombat/client/react';
+import { channelGroupWords } from '@whombat/client/unified';
 import { useWebI18n } from '../../i18n/provider';
 import { ThreadPane } from '../messaging/ThreadPane';
+import type { WhombatSource } from '../unified/allContext';
+import { WhombatTag } from '../unified/WhombatMark';
 import { channelHint, channelHref } from './ChannelRoomScreen';
 
 export function ChannelThreadPane({
   burrow,
   threadId,
   channel: channelId,
+  source,
   onClose,
 }: {
   burrow: string;
   threadId: string;
   channel: string;
+  source?: WhombatSource;
   onClose: () => void;
 }) {
   const { t, tag } = useWebI18n();
@@ -33,8 +38,10 @@ export function ChannelThreadPane({
       threadId={threadId}
       onClose={onClose}
       focus
-      back={{ label, href: channelHref(channelId), onBack: onClose }}
+      back={{ label, href: channelHref(channelId, undefined, source?.device), onBack: onClose }}
+      whombat={source && <WhombatTag device={source.device} name={source.name} accent={source.accent} />}
       replyPlaceholder={t('mc.channels.reply')}
+      destination={source && channel ? channelGroupWords(tag).replyIn(channel.name, source.name) : undefined}
       channel={{
         id: channelId,
         listens,

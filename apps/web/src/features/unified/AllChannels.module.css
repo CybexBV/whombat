@@ -1,0 +1,113 @@
+/* Group headings sit on the same rail as Private. Only the shortcuts repeat the source. */
+.heading.heading,
+.heading.heading:hover {
+  margin-top: 3px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.favourites {
+  padding: 14px 10px 6px;
+  color: var(--mut);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-button);
+}
+
+.row:hover,
+.selected {
+  background: var(--sel);
+}
+
+.row .link,
+.row .link:hover {
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 2px;
+  padding-left: 16px;
+  padding-right: 4px;
+  background: transparent;
+}
+
+.selected .link,
+.selected .link:hover {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.heading .boxName,
+.shortcut .shortcutSource > span:last-child {
+  display: -webkit-box;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.shortcut .shortcutSource {
+  align-items: flex-start;
+}
+
+.star {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--mut);
+  cursor: pointer;
+}
+
+.star[aria-pressed="true"] {
+  color: var(--brand);
+}
+
+.star[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+
+.star:hover {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+.star:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  .row:not(:hover, :focus-within) .star[aria-pressed="false"] {
+    width: 6px;
+    opacity: 0;
+  }
+}
+
+@media (max-width: 1023.98px), (pointer: coarse) {
+  .star,
+  .heading.heading,
+  .row .link {
+    min-height: 44px;
+  }
+
+  .star {
+    width: 44px;
+  }
+}

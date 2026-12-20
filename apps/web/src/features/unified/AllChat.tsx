@@ -28,8 +28,8 @@ import {
   type ReactNode,
   useCallback,
   useContext,
-  useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useState,
 } from 'react';
@@ -43,7 +43,7 @@ import { useWebI18n } from '../../i18n/provider';
 import { CHAT_WORDS, INBOX_WORDS } from '../../i18n/shared';
 import styles from '../chats/ChatRoomScreen.module.css';
 import { InboxRow } from '../chats/InboxRow';
-import { setInboxOrder, useInboxSplit } from '../chats/inboxNav';
+import { useInboxSplit } from '../chats/inboxNav';
 import { NewChatGreeting } from '../chats/NewChatGreeting';
 import { useTopRuntime } from '../chats/runtime/useChatRuntimeTool';
 import { useInboxComposer } from '../chats/useInboxComposer';
@@ -53,13 +53,13 @@ import { rowMenuState, useInboxRowMenu } from '../chats/useThreadMenu';
 import { useBurrowContext } from '../messaging/useRoom';
 import { useThreadsWithUnsettled } from '../messaging/useSendRecovery';
 import { useThreadWork } from '../messaging/useThreadWork';
-import { BOX_ATTR, type ReadyBox, useAllWhombats } from './allContext';
+import { allChatHref, BOX_ATTR, type ReadyBox, useAllWhombats } from './allContext';
 import unifiedStyles from './unified.module.css';
 import { markAgentOf, WhombatMark, WhombatTag } from './WhombatMark';
 
 /** What one Whombat's Chat gives the list of All Whombats. */
 export interface BoxChat {
-  device: string;
+  services: ReadyBox['services'];
   /** Its Chat room; null where it has none (a member's Whombat). */
   conversationId: string | null;
   rows: readonly Row[];
@@ -70,18 +70,32 @@ export interface BoxChat {
   /** Its list read fine: Settle may show. */
   known: boolean;
   assistant: string;
-  /** “Hi John!”, over the new chat's figure. */
-  says: string;
   retry(): void;
 }
 
-interface AllChatValue {
-  parts: ReadonlyMap<string, BoxChat>;
-  /** The open thread and its Whombat. */
-  open: { rootId: string; device: string } | null;
+interface ThreadAddress {
+  rootId: string;
+  device: string;
 }
 
-export const AllChatContext = createContext<AllChatValue>({ parts: new Map(), open: null });
+/** Settling advances in the merged, filtered list. A thread id alone isn't an address in All. */
+export function nextChat(
+  shown: readonly { device: string; row: Pick<Row, 'rootId'> }[],
+  open: ThreadAddress,
+) {
+  const at = shown.findIndex(({ device, row }) => device === open.device && row.rootId === open.rootId);
+  if (at < 0) return null;
+  const next = shown[at + 1] ?? shown[at - 1];
+  return next ? { device: next.device, rootId: next.row.rootId } : null;
+}
+
+export const AllChatContext = createContext<ReturnType<typeof useMergedChat> | null>(null);
+
+function useAllChat() {
+  const chat = useContext(AllChatContext);
+  if (!chat) throw new Error('All Chat needs the merged thread list');
+  return chat;
+}
 
 /**
  * Reads one Whombat's Chat list (inside its `BoxProviders`) the way its own Chat does, and hands it up. Draws nothing.
@@ -96,11 +110,11 @@ export function BoxChatRows({
   /** The thread open on screen, read as it shows. */
   openId: string | null;
   now: number;
-  onPart: (part: BoxChat) => void;
+  onPart: (device: string, part: BoxChat | null) => void;
 }) {
   const burrow = box.burrow;
   const rooms = useChatRooms(burrow);
-  const ref = rooms.chat;
+  const ref = rooms.error ? null : rooms.chat;
   const conversationId = ref?.id ?? null;
   const { words, agent } = useTheAgent(burrow);
   const { tag: uiLocale } = useWebI18n();
@@ -155,40 +169,35 @@ export function BoxChatRows({
   const loading = rooms.known ? !!ref && threads.isLoading : !rooms.error;
   const failed = !!rooms.error || (!!threads.error && !threads.threads.length);
   const known = !threads.isLoading && !threads.error;
-  const retry = threads.refetch;
-  useEffect(
-    () =>
-      onPart({
-        device: box.device,
-        conversationId,
-        rows,
-        at,
-        loading,
-        failed,
-        known,
-        assistant: words.name,
-        says: words.chatEmptySays,
-        retry: () => void retry(),
-      }),
-    [box.device, conversationId, rows, at, loading, failed, known, words, retry, onPart],
-  );
+  // The infinite query's refetch is stable. Its convenience wrapper changes every render and
+  // would feed an unchanged list back up to the shell forever.
+  const retry = threads.read.refetch;
+  useLayoutEffect(() => {
+    onPart(box.device, {
+      services: box.services,
+      conversationId,
+      rows,
+      at,
+      loading,
+      failed,
+      known,
+      assistant: words.name,
+      retry: () => void retry(),
+    });
+    return () => onPart(box.device, null);
+  }, [box.device, box.services, conversationId, rows, at, loading, failed, known, words.name, retry, onPart]);
   return null;
 }
 
-/** All Whombats' Chat: the list, and the new chat beside it (or in its place) while no thread is open. */
-export function AllChatScreen() {
-  const all = useAllWhombats();
-  const { parts, open } = useContext(AllChatContext);
-  const { t, tag: uiLocale } = useWebI18n();
-  const w = unifiedWords(uiLocale).switcher;
+/** The list and the thread pane share this order, including each row's Whombat. */
+export function useMergedChat(
+  ready: readonly ReadyBox[],
+  parts: ReadonlyMap<string, BoxChat>,
+  open: ThreadAddress | null,
+) {
   const split = useInboxSplit();
   const updateSearch = useSearchUpdate();
   const [filter, setFilter] = useState<InboxFilter>('all');
-  const ready = useMemo(
-    () => all.boxes.filter((b): b is ReadyBox => b.services !== null && b.burrow !== null),
-    [all.boxes],
-  );
-  const byDevice = useMemo(() => new Map(ready.map((b) => [b.device, b])), [ready]);
   const shown = useMemo(() => {
     const lists = ready.flatMap((b) => {
       const part = parts.get(b.device);
@@ -199,6 +208,32 @@ export function AllChatScreen() {
       (i) => i.at.get(i.row.rootId) ?? null,
     ).map(({ device, item }) => ({ device, row: item.row }));
   }, [ready, parts, filter]);
+  const openThread = useCallback(
+    (address: ThreadAddress | null) =>
+      void updateSearch((s) => ({
+        ...s,
+        thread: address?.rootId,
+        source: address?.device,
+        box: undefined,
+        new: undefined,
+        focus: undefined,
+      })),
+    [updateSearch],
+  );
+  const settled = (address: ThreadAddress) => {
+    if (address.device === open?.device && address.rootId === open.rootId)
+      openThread(split ? nextChat(shown, address) : null);
+  };
+  return { ready, parts, open, shown, filter, setFilter, openThread, settled, split };
+}
+
+/** All Whombats' Chat: the list, and the new chat beside it (or in its place) while no thread is open. */
+export function AllChatScreen() {
+  const { ready, parts, open, shown, filter, setFilter, openThread, settled, split } = useAllChat();
+  const { t, tag: uiLocale } = useWebI18n();
+  const w = unifiedWords(uiLocale).switcher;
+  const updateSearch = useSearchUpdate();
+  const byDevice = useMemo(() => new Map(ready.map((b) => [b.device, b])), [ready]);
   const counts = useMemo(() => {
     const sum = { unread: 0, waiting: 0, working: 0, done: 0 };
     for (const part of parts.values()) {
@@ -210,41 +245,19 @@ export function AllChatScreen() {
     }
     return sum;
   }, [parts]);
-  // The open thread's own Settle opens the one under it in this list.
-  useEffect(
-    () =>
-      setInboxOrder(
-        'chat',
-        shown.map((r) => r.row.rootId),
-      ),
-    [shown],
-  );
   const fresh = useRouterState({ select: (s) => !!(s.location.search as Record<string, unknown>).new });
-  const openThread = useCallback(
-    (rootId: string | null, device?: string) =>
-      void updateSearch((s) => ({
-        ...s,
-        thread: rootId ?? undefined,
-        box: rootId ? device : undefined,
-        new: undefined,
-        focus: undefined,
-      })),
-    [updateSearch],
-  );
   const [asked, setAsked] = useState(0);
   const startNew = useCallback(() => {
     setAsked((n) => n + 1);
-    void updateSearch((s) => ({ ...s, new: 1, thread: undefined, box: undefined, focus: undefined }));
+    void updateSearch((s) => ({
+      ...s,
+      new: 1,
+      thread: undefined,
+      box: undefined,
+      source: undefined,
+      focus: undefined,
+    }));
   }, [updateSearch]);
-  const settled = useCallback(
-    (row: Row) => {
-      if (row.rootId !== open?.rootId) return;
-      const at = shown.findIndex((r) => r.row.rootId === row.rootId);
-      const next = shown[at + 1] ?? shown[at - 1] ?? null;
-      openThread(split && next ? next.row.rootId : null, next?.device);
-    },
-    [open?.rootId, shown, split, openThread],
-  );
 
   const loading =
     ready.length > 0 && ready.some((b) => parts.get(b.device)?.loading ?? true) && !shown.length;
@@ -341,8 +354,8 @@ export function AllChatScreen() {
                       selected={open?.rootId === row.rootId && open.device === device}
                       canSettle={part.known && row.settleable}
                       nowMs={now}
-                      onOpen={() => openThread(row.rootId, device)}
-                      onSettled={settled}
+                      onOpen={() => openThread({ rootId: row.rootId, device })}
+                      onSettled={() => settled({ rootId: row.rootId, device })}
                       onUnreadOpen={() => openThread(null)}
                     />
                   </BoxProviders>
@@ -385,7 +398,7 @@ export function AllChatScreen() {
               <a
                 href="/all"
                 className={styles.backLink}
-                aria-label={`Back to ${title}`}
+                aria-label={t('actionText.backTo', { where: title })}
                 onClick={(event) => {
                   if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
                   event.preventDefault();
@@ -401,7 +414,7 @@ export function AllChatScreen() {
           </div>
           <AllNewChat
             focusKey={fresh ? asked : undefined}
-            onStarted={(rootId, device) => openThread(rootId, device)}
+            onStarted={(rootId, device) => openThread({ rootId, device })}
           />
         </div>
       ) : null}
@@ -428,7 +441,7 @@ function AllChatRow({
   canSettle: boolean;
   nowMs: number;
   onOpen: () => void;
-  onSettled: (row: Row) => void;
+  onSettled: () => void;
   /** Marked unread while open: it closes, so the mark stays. */
   onUnreadOpen: () => void;
 }) {
@@ -436,7 +449,7 @@ function AllChatRow({
   const marks = useThreadMarks(box.burrow);
   const onSettle = () => {
     settle('chat', row.rootId);
-    onSettled(row);
+    onSettled();
   };
   const onMarkUnread = () => {
     if (!conversationId) return;
@@ -456,7 +469,7 @@ function AllChatRow({
     <>
       <InboxRow
         burrow={box.burrow}
-        row={row}
+        row={{ ...row, href: allChatHref(box.device, undefined, row.rootId) }}
         selected={selected}
         canSettle={canSettle}
         onOpen={onOpen}
@@ -465,7 +478,8 @@ function AllChatRow({
         onMarkRead={onMarkRead}
         nowMs={nowMs}
         box={box.device}
-        whombat={<WhombatTag name={box.name} accent={box.accent} />}
+        boxName={box.name}
+        whombat={<WhombatTag device={box.device} name={box.name} accent={box.accent} />}
         menu={threadMenu.rows}
         {...rowMenuState(threadMenu, row.rootId)}
       />
@@ -486,13 +500,31 @@ function AllNewChat({
   onStarted: (rootId: string, device: string) => void;
 }) {
   const all = useAllWhombats();
-  const { parts } = useContext(AllChatContext);
+  const { parts, ready } = useAllChat();
+  const { tag } = useWebI18n();
+  const w = unifiedWords(tag).switcher;
   // Only a Whombat with a Chat room can start one (a member's Whombat has its channels instead).
-  const choices = all.boxes.filter(
-    (b): b is ReadyBox => b.services !== null && b.burrow !== null && !!parts.get(b.device)?.conversationId,
-  );
-  const box = choices.find((b) => b.device === all.newChatBox) ?? choices[0] ?? null;
-  if (!box) return <div className={styles.freshBody} />;
+  const choices = ready.filter((b) => !!parts.get(b.device)?.conversationId);
+  const box = choices.find((b) => b.device === all.newChatBox);
+  if (!box) {
+    // Don't silently move a draft to another Whombat if the chosen one loses its session.
+    const unavailable = all.boxes.find((b) => b.device === all.newChatBox);
+    return (
+      <div className={styles.freshBody}>
+        {unavailable && unavailable.status !== 'open' && (
+          <p role="status">{w.unreachable([unavailable.name])}</p>
+        )}
+        {choices.length > 0 && (
+          <WhoAnswers
+            choices={choices}
+            chosen={null}
+            assistantOf={(b) => parts.get(b.device)?.assistant ?? b.assistant}
+            onChoose={all.setNewChatBox}
+          />
+        )}
+      </div>
+    );
+  }
   return (
     <BoxProviders key={box.device} services={box.services} look={box.look} pipe={false}>
       <NewChatHere
@@ -553,7 +585,14 @@ function NewChatHere({
         {agent ? <NewChatGreeting says={words.chatEmptySays} line={line} /> : <p>{line}</p>}
       </div>
       <div className={styles.ask} {...{ [BOX_ATTR]: box.device }}>
-        {picker}
+        {picker ?? (
+          <WhombatTag
+            name={box.name}
+            device={box.device}
+            accent={box.accent}
+            className={unifiedStyles.singleWho}
+          />
+        )}
         {composer.element}
       </div>
     </>
@@ -568,7 +607,7 @@ function WhoAnswers({
   onChoose,
 }: {
   choices: readonly ReadyBox[];
-  chosen: string;
+  chosen: string | null;
   assistantOf: (box: ReadyBox) => string;
   onChoose: (device: string) => void;
 }) {
@@ -576,8 +615,8 @@ function WhoAnswers({
   const w = unifiedWords(uiLocale).switcher;
   const [open, setOpen] = useState(false);
   const menuId = useId();
-  const current = choices.find((b) => b.device === chosen) ?? choices[0];
-  if (!current) return null;
+  const current = choices.find((b) => b.device === chosen);
+  const label = current ? w.agentOn(assistantOf(current), current.name) : w.whoAnswers;
   // Each Whombat's agent with its own look, so “Penny on Finance” shows Penny.
   const agentOf = (b: ReadyBox) => markAgentOf({ assistantName: assistantOf(b), assistantLook: b.look });
   const onKeyDown = (event: KeyboardEvent) => {
@@ -601,12 +640,21 @@ function WhoAnswers({
         className={unifiedStyles.whoButton}
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={`${w.whoAnswers}: ${w.agentOn(assistantOf(current), current.name)}`}
+        aria-label={current ? `${w.whoAnswers}: ${label}` : label}
+        title={label}
         onClick={() => setOpen((v) => !v)}
         data-who-answers=""
       >
-        <WhombatMark name={current.name} accent={current.accent} agent={agentOf(current)} small />
-        {w.agentOn(assistantOf(current), current.name)}
+        {current && (
+          <WhombatMark
+            device={current.device}
+            name={current.name}
+            accent={current.accent}
+            agent={agentOf(current)}
+            small
+          />
+        )}
+        <span className={unifiedStyles.whoName}>{label}</span>
         <Icon icon={ChevronDown} size={14} className={sidebarStyles.brandChevron} />
       </button>
       {open ? (
@@ -614,7 +662,7 @@ function WhoAnswers({
           <h2 className={sidebarStyles.whombatsKicker}>{w.whoAnswers}</h2>
           <ul className={sidebarStyles.whombatsList}>
             {choices.map((b) => {
-              const here = b.device === current.device;
+              const here = b.device === current?.device;
               return (
                 <li key={b.device}>
                   <button
@@ -628,6 +676,7 @@ function WhoAnswers({
                     }}
                   >
                     <WhombatMark
+                      device={b.device}
                       name={b.name}
                       accent={b.accent}
                       online={b.status === 'open'}

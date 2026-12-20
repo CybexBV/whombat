@@ -17,17 +17,21 @@ import { SettledRow } from '../chats/SettledRow';
 import { useThreadMenu } from '../chats/useThreadMenu';
 import { PrincipalAvatar } from '../messaging/PrincipalAvatar';
 import { useNow } from '../messaging/useRoom';
+import type { WhombatSource } from '../unified/allContext';
+import { WhombatTag } from '../unified/WhombatMark';
 import { channelHref } from './ChannelRoomScreen';
 import { useChannelPeopleHere } from './useChannelPeopleHere';
 
 export function ChannelSettledPane({
   burrow,
   channel: channelId,
+  source,
   onOpen,
   onClose,
 }: {
   burrow: string;
   channel: string;
+  source?: WhombatSource;
   onOpen: (rootId: string) => void;
   onClose: () => void;
 }) {
@@ -53,7 +57,7 @@ export function ChannelSettledPane({
       key={r.rootId}
       target={{
         rootId: r.rootId,
-        href: channelHref(channelId, r.rootId),
+        href: channelHref(channelId, r.rootId, source?.device),
         title: r.text || 'A thread',
         renamed: renamed.has(r.rootId),
         openAgain: () => settle.mutate({ conversationId: channelId, rootId: r.rootId, settled: false }),
@@ -71,6 +75,7 @@ export function ChannelSettledPane({
         <div className={styles.heading}>
           <h2 className={styles.title}>{SETTLE_WORDS.settled}</h2>
           <span className={styles.context}>{name}</span>
+          {source && <WhombatTag device={source.device} name={source.name} accent={source.accent} />}
         </div>
         <IconButton label={t('chat.closeSettled')} onClick={onClose}>
           <Icon name="close" size={16} />

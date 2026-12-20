@@ -22,11 +22,13 @@ export function useChannelComposer({
   burrow,
   conversationId,
   placeholder,
+  destination,
   onStarted,
 }: {
   burrow: string;
   conversationId: string | null;
   placeholder: string;
+  destination?: string | undefined;
   /** A new message went through: its thread opens. */
   onStarted: (rootId: string) => void;
 }): { element: ReactNode; pickFiles: ((files: File[]) => void) | null } {
@@ -74,6 +76,7 @@ export function useChannelComposer({
   const element = (
     <Composer
       placeholder={placeholder}
+      destination={destination}
       value={draft}
       onValueChange={(v) => {
         setDraft(v);

@@ -418,6 +418,16 @@ a.receipt:hover .receiptSource {
   background: var(--sel);
 }
 
+.approvalSource {
+  display: flex;
+  padding-bottom: 6px;
+}
+
+.approvalSource [data-whombat-tag] > span:last-child {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 .replyHint {
   margin: 8px 2px 0;
   color: var(--mut);
@@ -459,6 +469,22 @@ a.receipt:hover .receiptSource {
   text-decoration: none;
 }
 
+/* Let the channel name and the Whombat share the head with the actions at phone width. */
+.roomHead:has([data-whombat-tag]) .backLink {
+  min-width: 0;
+  max-width: 32%;
+}
+
+.roomHead:has([data-whombat-tag]) .backLink span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.roomHead > [data-whombat-tag] {
+  max-width: 34%;
+}
+
 .backLink:hover {
   background: var(--sel);
   color: var(--ink);
@@ -498,6 +524,13 @@ a.receipt:hover .receiptSource {
   white-space: nowrap;
 }
 
+@media (max-width: 640px), (pointer: coarse) {
+  .roomHead:has([data-whombat-tag]) > button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 @media (max-width: 640px) {
   .header.roomHead {
     gap: 8px;
@@ -508,6 +541,23 @@ a.receipt:hover .receiptSource {
   .backLink {
     height: 44px;
     padding: 0 10px 0 6px;
+  }
+
+  .roomHead:has([data-whombat-tag]) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .roomHead:has([data-whombat-tag]) .backLink {
+    max-width: 45%;
+  }
+
+  .roomHead > [data-whombat-tag] {
+    flex-basis: 100%;
+    order: 1;
+    max-width: 100%;
+    margin-bottom: 4px;
+    padding-left: 6px;
   }
 
   .count {
