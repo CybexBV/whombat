@@ -1,5 +1,10 @@
-import { fingerprintOf } from '@whombat/client/managed/boot';
-import { createWhombatIdentityStore, type WhombatPoolSnapshot } from '@whombat/client/unified';
+import {
+  createWhombatIdentityStore,
+  type NamedWhombat,
+  type WhombatName,
+  whombatNames,
+} from '@whombat/client/unified';
+import { createContext, useMemo } from 'react';
 import { onIdentityForgotten } from '../../managed/identityStorage';
 
 export const whombatIdentities = createWhombatIdentityStore(
@@ -15,19 +20,22 @@ export const whombatIdentities = createWhombatIdentityStore(
   },
 );
 
-/** Match the name on a notification to the switcher, even without an address or a running pool. */
-export function distinguishWhombats<
-  T extends Pick<WhombatPoolSnapshot, 'name' | 'device' | 'host' | 'appliance'>,
->(boxes: readonly T[]): T[] {
-  const counts = new Map<string, number>();
-  for (const box of boxes) {
-    const key = box.name.trim().toLowerCase();
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
+/** A mark needs the original initial even when the row beside it shows a code first. */
+export const WhombatNames = createContext<ReadonlyMap<string, WhombatName>>(new Map());
+
+export function useWhombatNames(boxes: readonly NamedWhombat[]) {
+  const key = JSON.stringify(boxes.map(({ device, name, peerId }) => [device, name, peerId]));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: unread counts and health changes shouldn't redraw every mark.
+  return useMemo(() => whombatNames(boxes), [key]);
+}
+
+/** Give only the views a label. The session, settings and action payloads keep the original name. */
+export function distinguishWhombats<T extends { device: string; name: string }>(
+  boxes: readonly T[],
+  names: ReadonlyMap<string, WhombatName>,
+): T[] {
   return boxes.map((box) => {
-    if ((counts.get(box.name.trim().toLowerCase()) ?? 0) < 2) return box;
-    const peer = box.appliance?.peerId;
-    const label = box.host || (peer ? fingerprintOf(peer) : box.device);
-    return { ...box, name: `${box.name} (${label})` };
+    const display = names.get(box.device);
+    return display && display.label !== display.name ? { ...box, name: display.label } : box;
   });
 }

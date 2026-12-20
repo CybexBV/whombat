@@ -735,6 +735,12 @@
   letter-spacing: -0.01em;
 }
 
+.duplicateName .rowTitle,
+.duplicateName .confirmText,
+.unlockTitle.duplicateName {
+  overflow-wrap: anywhere;
+}
+
 .unlockSub {
   margin: 4px 0 0;
   color: var(--ink2);

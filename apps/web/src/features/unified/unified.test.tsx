@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createRegistry, type KnownAppliance } from '@whombat/client/managed';
-import { type WhombatPoolSnapshot, whyMultipleWhombats } from '@whombat/client/unified';
+import { type WhombatPoolSnapshot, whombatNames, whyMultipleWhombats } from '@whombat/client/unified';
 import { describe, expect, it, vi } from 'vitest';
 import { UnifiedSwitcher } from '../../app/shell/WhombatSwitcher';
 import { WebI18nProvider } from '../../i18n/provider';
@@ -14,7 +14,7 @@ import {
   WhyMultipleWhombats,
 } from './PurposePicker';
 import type { UnifiedSwitch } from './unifiedSwitch';
-import { whombatIdentities } from './whombatIdentity';
+import { distinguishWhombats, WhombatNames, whombatIdentities } from './whombatIdentity';
 
 function makeBox(device: string, over: Partial<WhombatPoolSnapshot> = {}): WhombatPoolSnapshot {
   return {
@@ -52,6 +52,35 @@ function makeSwitch(boxes: readonly WhombatPoolSnapshot[], over: Partial<Unified
 }
 
 describe('Unified web shell components', () => {
+  it('keeps the distinguishing code on the switcher button and both rows, with the original initial', () => {
+    const name = 'Studio '.repeat(11).trim();
+    const boxes = [
+      { device: 'a', name, peerId: '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH' },
+      { device: 'b', name, peerId: '12D3KooWB4YDRsnEyE1AfeV5fbDEVYP4zcRcTfwhdnxydWRvdMur' },
+    ];
+    const names = whombatNames(boxes);
+    const snapshots = boxes.map((box) => makeBox(box.device, { name, appliance: box as KnownAppliance }));
+    const unified = makeSwitch(distinguishWhombats(snapshots, names));
+    render(
+      <WebI18nProvider>
+        <WhombatNames.Provider value={names}>
+          <UnifiedSwitcher unified={unified} place={{ kind: 'whombat', device: 'a' }} burrowName={name} />
+        </WhombatNames.Provider>
+      </WebI18nProvider>,
+    );
+    const button = screen.getByRole('button', { name: /^UWY56 · Studio/ });
+    expect(button.querySelector('[data-whombat-icon="letter"]')?.textContent).toBe('S');
+    fireEvent.click(button);
+    const menu = within(screen.getByRole('list', { name: 'Your Whombats' }));
+    const selected = menu.getByRole('button', { name: /^UWY56 · Studio/, current: true });
+    const other = menu.getByRole('button', { name: /^M4E4H · Studio/ });
+    for (const row of [selected, other]) {
+      expect(row.querySelector('[data-whombat-icon="letter"]')?.textContent).toBe('S');
+    }
+    fireEvent.click(other);
+    expect(unified.open).toHaveBeenCalledWith('b');
+  });
+
   it('opens the name menu with All Whombats first, each Whombat with what waits there, and the open one ticked', () => {
     const boxes = [
       makeBox('home', { name: 'Home', waitingCount: 1 }),

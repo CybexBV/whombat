@@ -20,7 +20,6 @@ import {
   type HomeRow,
   homePlanLine,
   homeRows,
-  hostOfAddress,
   type KnownAppliance,
   knownFor,
   type LinkAccount,
@@ -36,7 +35,7 @@ import {
   type YourKeyHint,
 } from '@whombat/client/managed';
 import { useManageHomeReach } from '@whombat/client/managed/react';
-import { unifiedWords } from '@whombat/client/unified';
+import { unifiedWords, whombatNames } from '@whombat/client/unified';
 import { burrowAccentOf } from '@whombat/core';
 import { ArrowRight, ChevronDown, KeyRound, LogOut, Plus, Smartphone, Sparkles, User, X } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -47,7 +46,6 @@ import { StatusDot } from '../components/StatusDot';
 import { disableHomeWebPush } from '../features/homeBoxApp/homeNotify';
 import { HOME_LIST_PATH } from '../features/homeBoxApp/homeOnlyPath';
 import unifiedStyles from '../features/unified/unified.module.css';
-import { distinguishWhombats } from '../features/unified/whombatIdentity';
 import { HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
 import { liveT } from '../i18n/live';
 import { currentLocale } from '../i18n/provider';
@@ -293,6 +291,10 @@ export interface HomeScreenProps extends Omit<AccountFrameProps, 'children' | 'o
   now?: number;
 }
 
+function namesForRows(rows: readonly HomeRow[]) {
+  return whombatNames(rows.map(({ device, name, known }) => ({ device, name, peerId: known?.peerId })));
+}
+
 export function HomeScreen(props: HomeScreenProps) {
   const { account, hosted, known, lastOpened, onHome, onRetry, onAdd, onAccount, now, notice } = props;
   const [editing, setEditing] = useState<string | null>(null);
@@ -387,6 +389,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const plan = props.session ? homePlanLine(account, undefined, locale) : null;
   // One Whombat and nothing else leads with one big Open.
   const only = rows.length === 1 && homes.length === 0 && rows[0] && !rows[0].retired ? rows[0] : null;
+  const names = namesForRows(rows);
   const editingOf = (row: HomeRow) => ({
     editing: editing === row.device,
     onEdit: (on: boolean) => setEditing(on ? row.device : null),
@@ -396,7 +399,14 @@ export function HomeScreen(props: HomeScreenProps) {
   ) : rows.length > 0 ? (
     <ul className={cx(m.card, styles.list)} aria-label={HOME_TEXT.title(rows.length)}>
       {rows.map((row, i) => (
-        <WhombatRow key={row.device} row={row} lead={i === 0} {...props} {...editingOf(row)} />
+        <WhombatRow
+          key={row.device}
+          row={row}
+          display={names.get(row.device)}
+          lead={i === 0}
+          {...props}
+          {...editingOf(row)}
+        />
       ))}
     </ul>
   ) : null;
@@ -667,25 +677,30 @@ export function HomeFlow({
   const linkBoxes = account && account !== 'error' ? account.boxes : [];
 
   const { list: ownList, store: ownStore } = own;
-  // A direct visit to Manage has no session pool. Use the same names as its rows, but only
-  // the browser's own enrolled pins may identify a sender, never a directory entry alone.
+  const rows = useMemo(
+    () =>
+      homeOnly
+        ? []
+        : homeRows({
+            account: account === 'error' ? null : account,
+            hosted: hosted ?? null,
+            known,
+            lastOpened: null,
+            locale: currentLocale(),
+          }),
+    [homeOnly, account, hosted, known],
+  );
+  // A direct visit to Manage has no session pool. Only the browser's own enrolled pins
+  // may identify a sender, never a directory entry alone.
   useEffect(() => {
     if (homeOnly || !registry) return;
-    const rows = homeRows({
-      account: account === 'error' ? null : account,
-      hosted: hosted ?? null,
-      known,
-      lastOpened: null,
-      locale: currentLocale(),
-    });
     const boxes = rows.flatMap(({ known: appliance, retired, name }) => {
       if (!appliance?.enrolled || retired) return [];
       const accent = burrowAccentOf(appliance);
-      const host = hostOfAddress(appliance.ownAddress);
-      return [{ device: appliance.device, appliance, name, accent, host }];
+      return [{ device: appliance.device, appliance, name, accent }];
     });
-    syncPreviewMarks(distinguishWhombats(boxes), registry, pushHomeNames(ownList));
-  }, [homeOnly, registry, known, ownList, account, hosted]);
+    syncPreviewMarks(boxes, registry, pushHomeNames(ownList));
+  }, [homeOnly, registry, ownList, rows]);
 
   const registryAccount = session?.account.accountId ?? 'direct';
   useEffect(() => {
@@ -924,6 +939,7 @@ export function HomeFlow({
   }
 
   const signInWords = unifiedWords(currentLocale()).signIn;
+  const unlockLabel = unlockRow?.kind === 'whombat' ? namesForRows(rows).get(unlockRow.device)?.label : null;
   return (
     <>
       <HomeScreen
@@ -1033,8 +1049,14 @@ export function HomeFlow({
               <div className={styles.unlockHeadMain}>
                 <RowMark row={unlockRow} tone={unlockRow.tone} />
                 <div>
-                  <h2 id="unlock-whombat-title" className={styles.unlockTitle}>
-                    {signInWords.unlockSheetTitle(unlockRow.name)}
+                  <h2
+                    id="unlock-whombat-title"
+                    className={cx(
+                      styles.unlockTitle,
+                      unlockLabel && unlockLabel !== unlockRow.name && styles.duplicateName,
+                    )}
+                  >
+                    {signInWords.unlockSheetTitle(unlockLabel ?? unlockRow.name)}
                   </h2>
                   <p className={styles.unlockSub}>{signInWords.unlockSheetSub}</p>
                 </div>

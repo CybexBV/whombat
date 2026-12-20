@@ -14,7 +14,7 @@ import type {
   KnownAppliance,
   LinkAccount,
 } from '@whombat/client/managed';
-import { createRegistry, type HomeRow } from '@whombat/client/managed';
+import { createRegistry, fingerprintOf, type HomeRow, WHOMBAT_NAME_MAX } from '@whombat/client/managed';
 import { whombatIdentityWords } from '@whombat/client/unified';
 import { HOSTED_APP_RP_ID, passkeyEnrollChallengeBase64url } from '@whombat/protocol/session';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -169,6 +169,38 @@ describe('opening, and letting this browser in', () => {
 
 describe('⋯ beside a Whombat', () => {
   const two = [live, whombat('dev_two', 'Studio', 'claimed')];
+
+  it('distinguishes the longest matching names in actions while keeping inputs and payloads unlabelled', async () => {
+    const user = userEvent.setup({ delay: null });
+    const name = 'Studio'.padEnd(WHOMBAT_NAME_MAX, 's');
+    const a = known('dev_new', { name, peerId: '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH' });
+    const b = known('dev_two', { name, peerId: '12D3KooWB4YDRsnEyE1AfeV5fbDEVYP4zcRcTfwhdnxydWRvdMur' });
+    const onRename = vi.fn(async () => null);
+    const onOpenBox = vi.fn();
+    const { onOpen, onForget } = page({ hosted: two, known: [a, b], onOpenBox, onRename });
+    const label = `UWY56 · ${name}`;
+    const otherLabel = `M4E4H · ${name}`;
+    const row = rowOf(a.device);
+    expect(row.getAttribute('aria-description')).toBe(fingerprintOf(a.peerId));
+    expect(row.querySelector('[data-whombat-icon="letter"]')?.textContent).toBe('S');
+    expect(within(row).getByText(label)).toBeTruthy();
+    expect(within(rowOf(b.device)).getByText(otherLabel)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: HOME_TEXT.openName(label) }));
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ device: a.device, name }));
+    await user.click(screen.getByRole('button', { name: HOME_TEXT.settingsName(otherLabel) }));
+    expect(onOpenBox).toHaveBeenCalledWith(b.device, '/settings');
+    await user.click(within(await more(user, label)).getByRole('button', { name: HOME_TEXT.actions.rename }));
+    const field = screen.getByRole('textbox', { name: HOME_TEXT.rename.labelFor(label) }) as HTMLInputElement;
+    expect(field.value).toBe(name);
+    await user.clear(field);
+    await user.type(field, 'North');
+    await user.click(screen.getByRole('button', { name: HOME_TEXT.rename.save }));
+    expect(onRename).toHaveBeenCalledWith(expect.objectContaining({ device: a.device, name }), 'North');
+    await user.click(within(await more(user, otherLabel)).getByRole('button', { name: forgetHere }));
+    expect(screen.getByRole('dialog').textContent).toContain(otherLabel);
+    await user.click(screen.getByRole('button', { name: HOME_TEXT.forgetIt }));
+    expect(onForget).toHaveBeenCalledWith(expect.objectContaining({ device: b.device, name }));
+  });
 
   it('its owner renames it and opens its purpose and colour; forgetting asks first', async () => {
     const user = userEvent.setup({ delay: null });

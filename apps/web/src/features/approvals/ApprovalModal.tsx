@@ -9,6 +9,7 @@ import {
   SCREEN_NEEDS_NEWER_APP,
 } from '@whombat/client';
 import { useApproval, useDecideApproval, useUndoApproval } from '@whombat/client/react';
+import { whombatNames } from '@whombat/client/unified';
 import {
   type ApprovalResponse,
   approvalView,
@@ -19,7 +20,7 @@ import {
   type Decider,
 } from '@whombat/core';
 import { type ApprovalAnswerKey, isEverydayAsk } from '@whombat/core/approvals';
-import { useMemo, useSyncExternalStore } from 'react';
+import { useContext, useMemo, useSyncExternalStore } from 'react';
 import { useManaged } from '../../app/appServicesContext';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { Modal } from '../../components/Modal';
@@ -28,6 +29,7 @@ import { liveT } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 import { useBurrowViewer } from '../runs/useBurrowViewer';
 import { WhombatTag } from '../unified/WhombatMark';
+import { WhombatNames } from '../unified/whombatIdentity';
 import { ApprovalDetails } from './ApprovalDetails';
 import styles from './ApprovalModal.module.css';
 import { AskSheet, AskSheetState } from './AskSheet';
@@ -55,6 +57,7 @@ const noPool = () => null;
 /** A notification can open the sender directly, without going through All Whombats. */
 function useApprovalWhombat(burrow: Bootstrap['burrow'] | undefined) {
   const managed = useManaged();
+  const pooledNames = useContext(WhombatNames);
   const pool = managed?.unified;
   const boxes = useSyncExternalStore(
     pool?.subscribe ?? noSubscribe,
@@ -64,26 +67,31 @@ function useApprovalWhombat(burrow: Bootstrap['burrow'] | undefined) {
   if (!managed) return null;
   const { applianceId: device, appliancePeerId: peerId } = managed;
   const others = boxes
-    ? boxes.filter((b) => b.device !== device && b.status !== 'unenrolled' && b.status !== 'revoked')
-    : managed.agents
-        ?.list()
-        .filter((b) => b.device !== device && managed.whombats?.known(b.device)?.enrolled);
+    ? boxes
+        .filter((b) => b.device !== device && b.status !== 'unenrolled' && b.status !== 'revoked')
+        .map((b) => ({ device: b.device, name: b.name, peerId: b.appliance?.peerId }))
+    : managed.agents?.list().flatMap((b) => {
+        if (b.device === device) return [];
+        const known = managed.whombats?.known(b.device);
+        return known?.enrolled ? [known] : [];
+      });
   if (!others?.length) return null;
   const here = boxes?.find((b) => b.device === device);
   const name = here?.name.trim() || managed.applianceName?.trim() || burrow?.name.trim() || device;
-  // All Whombats already distinguishes matching names. A directly opened box gets the plain name.
-  const duplicate = others.some((b) => b.name?.trim().toLowerCase() === name.toLowerCase());
-  const label = duplicate ? `${name} (${managed.applianceFingerprint})` : name;
+  const names = pooledNames.has(device) ? pooledNames : whombatNames([...others, { device, peerId, name }]);
+  const label = names.get(device)?.label ?? name;
   return {
     name: label,
     tag: (
-      <WhombatTag
-        className={styles.destination}
-        device={device}
-        peerId={peerId}
-        name={label}
-        accent={here?.accent ?? burrowAccentOf(burrow)}
-      />
+      <WhombatNames.Provider value={names}>
+        <WhombatTag
+          className={styles.destination}
+          device={device}
+          peerId={peerId}
+          name={label}
+          accent={here?.accent ?? burrowAccentOf(burrow)}
+        />
+      </WhombatNames.Provider>
     ),
   };
 }

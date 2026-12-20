@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createRegistry } from '@whombat/client/managed';
+import { createRegistry, fingerprintOf } from '@whombat/client/managed';
 import { queryKeys } from '@whombat/client/query';
 import { listedWhombat } from '@whombat/client/unified';
 import type { ApprovalResponse } from '@whombat/core';
@@ -86,12 +86,14 @@ describe('approval modal', () => {
   it('distinguishes matching names when a notification opens the sender outside All Whombats', async () => {
     const app = services();
     const registry = createRegistry('approval', window.sessionStorage);
+    const peer = '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH';
+    const name = 'Lab '.repeat(14).trim();
     for (const device of ['work', 'lab']) {
       registry.put({
         orgId: 'org',
         device,
-        name: 'Lab',
-        peerId: `peer-${device}`,
+        name,
+        peerId: device === 'lab' ? peer : '12D3KooWB4YDRsnEyE1AfeV5fbDEVYP4zcRcTfwhdnxydWRvdMur',
         pinSource: 'legacy',
         enrolled: true,
         kitPending: false,
@@ -100,13 +102,20 @@ describe('approval modal', () => {
     registry.setLastUsed('work');
     app.managed = {
       ...lab,
+      applianceName: name,
+      appliancePeerId: peer,
+      applianceFingerprint: fingerprintOf(peer),
       agents: registryAgents(registry),
       whombats: { known: registry.get, list: async () => [], open() {}, claim() {} },
     };
     const { unmount } = renderApp(MODAL, app);
     try {
-      const dialog = await screen.findByRole('dialog', { name: /Deploy.*Lab \(ABCDE FGHIJ\)/ });
-      expect(within(dialog).getByText('Lab (ABCDE FGHIJ)')).toBeTruthy();
+      const dialog = await screen.findByRole('dialog', { name: /Deploy.*UWY56 · Lab/ });
+      expect(within(dialog).getByText(`UWY56 · ${name}`)).toBeTruthy();
+      expect(dialog.querySelector('[data-whombat-tag]')?.getAttribute('title')).toContain(
+        fingerprintOf(peer),
+      );
+      expect(dialog.querySelector('[data-whombat-icon="letter"]')?.textContent).toBe('L');
     } finally {
       unmount();
       registry.clear();
