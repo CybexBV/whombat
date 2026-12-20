@@ -13,7 +13,7 @@ import { type SwitcherRow, switcherRows } from '@whombat/client/managed';
 import { useWhombat } from '@whombat/client/react';
 import { unifiedWords } from '@whombat/client/unified';
 import { agentLookOf, api, type HomeOverview } from '@whombat/core';
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
 import { useAllSnapshots, useAllWhombats } from '../all/host';
 import { type SheetRow, sheetView } from '../all/model';
@@ -26,7 +26,7 @@ import { useManaged } from '../managed/context';
 import { HomeAppSheetRow } from '../managed/HomeAppLink';
 import { openHomeProduct } from '../managed/homeProductLink';
 import { useElsewhere } from '../push/elsewhereStore';
-import { syncPreviewMarks } from '../push/previewMarks';
+import { PreviewSendersContext } from '../push/previewSenders';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Check, LayoutGrid, Plus } from '../ui/icons';
@@ -83,6 +83,8 @@ function SheetBody({ visible, onClose }: WhombatsSheetProps) {
   const agent = useBurrowAgent();
   const agentName = agent?.name ?? null;
   const agentLook = agent ? agentLookOf(agent) : null;
+  const previews = useContext(PreviewSendersContext);
+  const rememberNames = useEffectEvent((rows: SwitcherRow[]) => previews?.directory(rows));
   const [rows, setRows] = useState<SwitcherRow[] | null>(null);
   // The list didn't come: said so with Try again, rather than an empty list.
   const [failed, setFailed] = useState(false);
@@ -94,16 +96,17 @@ function SheetBody({ visible, onClose }: WhombatsSheetProps) {
     void asks;
     setFailed(false);
     whombats.list().then(
-      (list) =>
-        live &&
-        setRows(
-          switcherRows(list, {
-            current,
-            known: (d) => whombats.known(d),
-            ...(whombats.local && { local: true }),
-            locale: rawLocale,
-          }),
-        ),
+      (list) => {
+        if (!live) return;
+        const next = switcherRows(list, {
+          current,
+          known: (d) => whombats.known(d),
+          ...(whombats.local && { local: true }),
+          locale: rawLocale,
+        });
+        setRows(next);
+        if (!whombats.local) rememberNames(next);
+      },
       () => {
         if (live) setFailed(true);
       },
@@ -130,20 +133,6 @@ function SheetBody({ visible, onClose }: WhombatsSheetProps) {
         : null,
     [rows, whombats, on, pool, waitingHere, elsewhere, rawLocale, current, agentName, agentLook],
   );
-  // The directory may have fresher names than the phone's saved list.
-  const endpoint = managed?.devicePeerId;
-  useEffect(() => {
-    if (!visible || !endpoint || !rows || !whombats) return;
-    syncPreviewMarks({
-      endpoint,
-      theme,
-      records: () =>
-        rows.flatMap(({ device, name }) => {
-          const record = whombats.known(device);
-          return record ? [{ ...record, name }] : [];
-        }),
-    });
-  }, [endpoint, rows, whombats, theme, visible]);
   if (!managed || !whombats) return null;
 
   // What a row opens (another Whombat, Manage, Whombat Home) waits until the sheet is down: iOS shows nothing new under a

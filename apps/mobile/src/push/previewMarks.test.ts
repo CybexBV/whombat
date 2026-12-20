@@ -97,6 +97,11 @@ it('ignores a sender saved for another phone, ambiguous codes and unenrolled box
   expect(await previewMarks({ ...source, records }, token, box)).toEqual({ names: {}, marks: {} });
 });
 
+it('treats the same pinned Whombat enrolled both ways as one', async () => {
+  const records = () => [office, { ...joined, peerId: office.peerId, device: office.peerId }];
+  expect(await previewMarks({ ...source, records }, token, box)).toEqual({ names: {}, marks: {} });
+});
+
 it('replaces names and marks after edits, reset, token rotation and removal', async () => {
   let records = source.records();
   box.load.mockResolvedValue(saved);
