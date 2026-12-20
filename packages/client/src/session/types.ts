@@ -117,8 +117,7 @@ export interface SessionInfo {
    */
   direct: DirectAddresses | null;
   /**
-   * The box's edition (`welcome.edition`, CT-1300; HE-58), `commercial` when it says none: a `community` box has no
-   * relay, control, remote help, licence or phone push, so the apps leave those out (`editionHas`; AP-5400).
+   * The box's origin (`welcome.edition`), `commercial` when omitted. A `community` box can use Whombat Link.
    */
   edition: Edition;
 }

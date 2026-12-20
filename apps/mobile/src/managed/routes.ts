@@ -15,7 +15,7 @@ export const MOBILE_DIRECT_STAGGER_MS = 150;
 export function mobileDirectRoutes(input: {
   direct?: DirectAddresses | null | undefined;
   own?: string | null | undefined;
-  /** The relay the box named in its last welcome; the default relay without one; false for a community box. */
+  /** The relay the box named in its last welcome; the default relay without one; false for a local-only box. */
   openRelay?: string | false | null | undefined;
   network?: NetSnapshot | null | undefined;
 }): ConnectRoute[] {

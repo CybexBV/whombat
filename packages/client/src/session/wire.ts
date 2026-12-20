@@ -51,7 +51,7 @@ export interface ConnectorWelcome {
    * the welcome names none (the box doesn't take them, or it is older).
    */
   openRelay: string | null;
-  /** The box's edition (`welcome.edition`): a community box has no relay, so the open route isn't tried for it. */
+  /** The box's origin. A community box can have Whombat Link and name an open relay. */
   edition: 'commercial' | 'community';
 }
 

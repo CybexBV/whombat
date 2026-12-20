@@ -11,6 +11,7 @@ import {
   clientBuildNumber,
   controlTickets,
   createHttpControl,
+  rememberedBoxRelay,
   storageTokenStore,
 } from '@whombat/client/managed/boot';
 import { secureChannelPort } from '@whombat/client/secure-channel';
@@ -94,13 +95,15 @@ export function realEnvironment(controlUrl: string): ManagedEnvironment {
     connector: (t) => {
       // The box's own ways, read on every dial: Tailscale, the open route by its PeerId, then its door.
       const own = createDirectConnector({
-        routes: () =>
-          boxRoutes({
+        routes: () => {
+          const address = t.ownAddress?.();
+          return boxRoutes({
             direct: t.direct?.(),
-            own: t.ownAddress?.(),
-            openRelay: openRelays.get(t.peerId),
+            own: address,
+            openRelay: rememberedBoxRelay(openRelays, t.peerId, address),
             secureOnly: window.isSecureContext,
-          }),
+          });
+        },
         secure,
         identity: async () => t.key.identity,
         appliance: { peerId: t.peerId },

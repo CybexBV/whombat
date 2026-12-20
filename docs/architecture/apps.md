@@ -161,8 +161,10 @@ older relay), or the box closing the stream after the relay's `ready` (busy, an 
 next way while the others go on; another identity behind the relay is the identity stop, as on the ticketed relay.
 The apps keep each box's `openRelay` with its PeerId (`openRelayMemory`, `rememberingOpenRelay` in
 `@whombat/client/session`) only when it is on Whombat's own relay hosts (`openRelayUrlOf`: the default relay's host or one
-under it, on the standard port; anything else means the default relay), and a box whose welcome says it is a community
-box isn't asked for at Whombat's relay again.
+under it, on the standard port). A locally provisioned box (`community`) can name a relay while Link runs.
+Without a trusted relay its PeerId stays local unless the app knows a valid Whombat Link address. In that case
+`rememberedBoxRelay` retries the default relay even with a stored `false`, including when the old address is closed.
+The next authenticated welcome supplies the worker for later connections.
 Links and the hosted claim reach a box by its PeerId the same way: `/add` takes it from control's `LinkedBox.peerId`
 (`linkedBoxIdentity`, the box's own `GET /v1/direct` only for an older control); after linking, a Whombat control names
 by its PeerId is claimed as soon as control has its claim link, whose six letters are all the claim takes from it
