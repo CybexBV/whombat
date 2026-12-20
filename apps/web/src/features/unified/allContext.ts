@@ -37,9 +37,9 @@ export interface AllWhombatsValue {
   active: { current: string | null };
   /** The Whombat whose language, theme and account menu the page uses. */
   lead: ReadyBox;
-  /** Where a new chat goes: the Whombat the person chose last, else the one used last. */
+  /** Where a new chat goes this visit. Only the person's own choices are saved for next time. */
   newChatBox: string;
-  setNewChatBox(device: string): void;
+  setNewChatBox(device: string, remember?: boolean): void;
 }
 
 export const AllWhombatsContext = createContext<AllWhombatsValue | null>(null);

@@ -6,6 +6,7 @@ import { adminSessionOp, memberSessionOp } from '@whombat/protocol/session';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
 import { createAppServices } from '../../app/services';
+import { NEW_CHAT_KEY } from '../../managed/placeStorage';
 import type { HomeBoxHub } from '../homeBoxApp/hub';
 import { AllWhombats } from './AllWhombats';
 import type { AllBox, ReadyBox } from './allContext';
@@ -60,6 +61,47 @@ describe('owner access in All Whombats', () => {
     localStorage.clear();
     window.history.replaceState({}, '', '/');
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('starts a new chat on an owned Whombat after visiting a shared one', async () => {
+    vi.stubGlobal('matchMedia', (media: string) => ({
+      matches: media === '(min-width: 1240px)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    const shared = session('Shared', 'member');
+    const team = session('Team', 'admin');
+    const work = session('Work', 'owner');
+    setup('/all', [shared.box, team.box, work.box]);
+    await waitFor(() => expect(find('[data-new-chat] [data-box="Work"] textarea')).toBeTruthy());
+    await waitFor(() => expect(find('[data-new-chat-greeting]')).toBeTruthy());
+    expect(find('[data-new-chat] [data-whombat-tag]')?.textContent).toContain('Work');
+    expect(find('[data-who-answers]')).toBeNull();
+    fireEvent.change(find('[data-new-chat] textarea') as HTMLElement, {
+      target: { value: 'Check the backup' },
+    });
+    fireEvent.click(find('[data-new-chat] button[data-ready]') as HTMLElement);
+    await waitFor(() => expect(work.ops()).toContain('messages.send'));
+    await waitFor(() => expect(find('[data-pane="thread"]')?.dataset.box).toBe('Work'));
+    expect(shared.forbidden()).toEqual([]);
+    expect(team.forbidden()).toEqual([]);
+  });
+
+  it('keeps the first available chat when an earlier owner in the list connects later', async () => {
+    const shared = session('Shared', 'member');
+    const lab = session('Lab', 'owner');
+    const work = session('Work', 'owner');
+    const update = setup('/all?new=1', [
+      shared.box,
+      { ...lab.box, status: 'connecting', services: null },
+      work.box,
+    ]);
+    await waitFor(() => expect(find('[data-new-chat] [data-box="Work"] textarea')).toBeTruthy());
+    update(shared.box, lab.box, work.box);
+    await waitFor(() => expect(find('[data-who-answers]')?.textContent).toContain('Work'));
+    expect(localStorage.getItem(NEW_CHAT_KEY)).toBeNull();
+    expect(shared.forbidden()).toEqual([]);
   });
 
   it('searches and asks only an owner session even when the lead is a member', async () => {

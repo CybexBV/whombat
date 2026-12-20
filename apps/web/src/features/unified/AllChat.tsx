@@ -53,7 +53,7 @@ import { rowMenuState, useInboxRowMenu } from '../chats/useThreadMenu';
 import { useBurrowContext } from '../messaging/useRoom';
 import { useThreadsWithUnsettled } from '../messaging/useSendRecovery';
 import { useThreadWork } from '../messaging/useThreadWork';
-import { allChatHref, BOX_ATTR, type ReadyBox, useAllWhombats, useOwnerBoxes } from './allContext';
+import { type AllBox, allChatHref, BOX_ATTR, type ReadyBox, useAllWhombats } from './allContext';
 import unifiedStyles from './unified.module.css';
 import type { BoxReadListener } from './useBoxReads';
 import { markAgentOf, WhombatMark, WhombatTag } from './WhombatMark';
@@ -192,6 +192,7 @@ export function useMergedChat(
   ready: readonly ReadyBox[],
   parts: ReadonlyMap<string, BoxChat>,
   open: ThreadAddress | null,
+  preferred: AllBox | undefined,
 ) {
   const split = useInboxSplit();
   const updateSearch = useSearchUpdate();
@@ -222,7 +223,7 @@ export function useMergedChat(
     if (address.device === open?.device && address.rootId === open.rootId)
       openThread(split ? nextChat(shown, address) : null);
   };
-  return { ready, parts, open, shown, filter, setFilter, openThread, settled, split };
+  return { ready, parts, preferred, open, shown, filter, setFilter, openThread, settled, split };
 }
 
 /** All Whombats' Chat: the list, and the new chat beside it (or in its place) while no thread is open. */
@@ -497,26 +498,31 @@ function AllNewChat({
   focusKey: number | undefined;
   onStarted: (rootId: string, device: string) => void;
 }) {
-  const all = useAllWhombats();
-  const { parts, ready } = useAllChat();
-  const { offline } = useOwnerBoxes();
+  const { setNewChatBox } = useAllWhombats();
+  const { parts, ready, preferred } = useAllChat();
   const { tag } = useWebI18n();
   const w = unifiedWords(tag).switcher;
   // Only a Whombat with a Chat room can start one (a member's Whombat has its channels instead).
   const choices = ready.filter((b) => !!parts.get(b.device)?.conversationId);
-  const box = choices.find((b) => b.device === all.newChatBox);
+  const box = preferred ? choices.find((b) => b.device === preferred.device) : choices[0];
+  // Keep the first available owner steady as other Whombats finish loading.
+  useLayoutEffect(() => {
+    if (box && !preferred) setNewChatBox(box.device, false);
+  }, [box, preferred, setNewChatBox]);
   if (!box) {
-    // Don't silently move a draft to another Whombat if the chosen one loses its session.
-    const unavailable = offline.find((b) => b.device === all.newChatBox);
+    const waiting = preferred ?? ready[0];
+    const part = waiting && parts.get(waiting.device);
+    const unavailable =
+      waiting && waiting.status !== 'connecting' && (waiting.status !== 'open' || (part && !part.loading));
     return (
       <div className={styles.freshBody}>
-        {unavailable && <p role="status">{w.unreachable([unavailable.name])}</p>}
+        <p role="status">{unavailable ? w.unreachable([waiting.name]) : w.connecting}</p>
         {choices.length > 0 && (
           <WhoAnswers
             choices={choices}
             chosen={null}
             assistantOf={(b) => parts.get(b.device)?.assistant ?? b.assistant}
-            onChoose={all.setNewChatBox}
+            onChoose={setNewChatBox}
           />
         )}
       </div>
@@ -535,7 +541,7 @@ function AllNewChat({
               choices={choices}
               chosen={box.device}
               assistantOf={(b) => parts.get(b.device)?.assistant ?? b.assistant}
-              onChoose={all.setNewChatBox}
+              onChoose={setNewChatBox}
             />
           ) : null
         }
