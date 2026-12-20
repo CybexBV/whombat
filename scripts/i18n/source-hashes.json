@@ -7566,6 +7566,7 @@
   "client:homeHousehold.energy.charging": "a3208a0fbffa7952",
   "client:homeHousehold.energy.comfort": "0e899d1457e4b35b",
   "client:homeHousehold.energy.cost": "b34bd8adc04e1ff8",
+  "client:homeHousehold.energy.costAsking": "cf8963e1d23e60fc",
   "client:homeHousehold.energy.costFixed": "0f8b3e485973e088",
   "client:homeHousehold.energy.costLow": "e761a312bad42733",
   "client:homeHousehold.energy.costMissing": "5f00158c0c7211d6",

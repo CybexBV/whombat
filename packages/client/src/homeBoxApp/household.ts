@@ -256,6 +256,8 @@ export interface HouseholdInput {
   battery?: { percent: number; freshness?: SourceFreshness } | null;
   /** The person's tariff when Home answered `energy.tariff`; undefined while unknown. */
   tariff?: EnergyTariff | null;
+  /** Home is being asked for the tariff now (a refresh waits for the session): the price says so, not “isn't set”. */
+  tariffAsking?: boolean;
 }
 
 interface Ctx {
@@ -1073,17 +1075,22 @@ export function householdEnergyView(input: HouseholdInput): HouseholdEnergyView 
     comfort: c.targets.filter((t) => t.kind === 'climate').map((t) => climateRow(c, t)),
     headroom,
     reserve,
-    cost: householdPrice(input.tariff, input.o),
+    cost: householdPrice(input.tariff, input.o, input.tariffAsking === true),
     blocked,
   };
 }
 
-/** The price Home uses: the person's own tariff, or unknown. Never a guess at a live price. */
+/**
+ * The price Home uses: the person's own tariff, or unknown. Never a guess at a live price. `asking`: Home is being asked
+ * for it now, so an unanswered tariff says that rather than that the price isn't set.
+ */
 export function householdPrice(
   tariff: EnergyTariff | null | undefined,
   o: HomeViewOptions,
+  asking = false,
 ): { headline: string; detail: string } {
   const w = homeHouseholdWords(o.locale);
+  if (tariff === undefined && asking) return { headline: '…', detail: w.energy.costAsking };
   if (!tariff) return { headline: w.energy.costUnknown, detail: w.energy.costMissing };
   const euro = (n: number) =>
     new Intl.NumberFormat(o.locale ?? undefined, {

@@ -37,6 +37,7 @@ export function HouseholdEnergyPart({ base, api }: { base: HouseholdBase; api: H
     ? householdEnergyView({
         ...input,
         tariff: tariff.data ? tariff.data.tariff : undefined,
+        tariffAsking: tariff.data === undefined && tariff.fetchStatus === 'fetching',
         battery: battery ? { percent: battery.percent } : null,
       })
     : null;

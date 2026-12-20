@@ -276,6 +276,13 @@ describe('Energy', () => {
     expect(energy.cost.headline).toContain('0.31');
     expect(householdPrice(null, O).headline).toBe(w.energy.costUnknown);
   });
+
+  it('says the price is being asked for while Home connects, not that it isn’t set', () => {
+    expect(householdPrice(undefined, O, true).detail).toBe(w.energy.costAsking);
+    // A tariff Home said it doesn't have stays not set, also while asking again.
+    expect(householdPrice(null, O, true).detail).toBe(w.energy.costMissing);
+    expect(householdPrice(undefined, O).detail).toBe(w.energy.costMissing);
+  });
 });
 
 describe('Activity', () => {
