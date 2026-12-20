@@ -27,6 +27,29 @@ export const HOME_BOX_TABS = [
 ] as const;
 export type HomeBoxTab = (typeof HOME_BOX_TABS)[number];
 
+// Shared web settings links name a page, never a setting to change.
+const SETTINGS = [
+  'details',
+  'rooms',
+  'security',
+  'control',
+  'connections',
+  'updates',
+  'help',
+  'alerts',
+  'privacy',
+  'assistant',
+  'web',
+  'android',
+  'ios',
+] as const;
+export type HomeSettingsSection =
+  | Exclude<(typeof SETTINGS)[number], 'android' | 'ios' | 'web'>
+  | 'phone'
+  | 'devices'
+  | 'account'
+  | 'about';
+
 const FAMILIES = ['climate', 'water', 'charging'] as const;
 const MOVE_STEPS = ['connect', 'bring_in', 'brought_in'] as const;
 
@@ -36,6 +59,7 @@ const MOVE_STEPS = ['connect', 'bring_in', 'brought_in'] as const;
  */
 export type HomeBoxPlace =
   | 'settings'
+  | { at: 'settings'; section: (typeof SETTINGS)[number] }
   | 'people'
   | { at: 'start'; page: string }
   | { at: 'tab'; tab: HomeBoxTab }
@@ -104,7 +128,11 @@ function placeOf(parts: readonly string[], query: URLSearchParams): HomeBoxPlace
       return page ? { at: 'start', page } : null;
     }
     case 1:
-      if (first === 'settings' || first === 'people') return first;
+      if (first === 'settings') {
+        const section = searchWord(query, 'section', SETTINGS);
+        return section ? { at: 'settings', section } : 'settings';
+      }
+      if (first === 'people') return first;
       if ((HOME_BOX_TABS as readonly string[]).includes(first ?? ''))
         return { at: 'tab', tab: first as HomeBoxTab };
       if (first === 'dashboards') return { at: 'dashboards' };
@@ -204,6 +232,8 @@ export function homeBoxPlacePath(place: HomeBoxPlace | null): string {
   if (place === 'settings' || place === 'people') return `/${place}`;
   const id = encodeURIComponent;
   switch (place.at) {
+    case 'settings':
+      return `/settings?section=${place.section}`;
     case 'start':
       return query([['page', place.page]]);
     case 'tab':

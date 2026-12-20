@@ -1053,7 +1053,9 @@ describe('Rooms and Settings on the phone', () => {
       const { here, device } = hereFor(as, 'shadow');
       const screen = await renderOnPhone(
         <HomeDeviceContext.Provider value={device}>
-          <HomeBoxHereProvider value={here}>{inWhombat(<HomeBoxSettingsPage />)}</HomeBoxHereProvider>
+          <HomeBoxHereProvider value={here}>
+            {inWhombat(<HomeBoxSettingsPage section="connections" />)}
+          </HomeBoxHereProvider>
         </HomeDeviceContext.Provider>,
         { inner: createFixtureFetch() },
       );
@@ -1068,7 +1070,9 @@ describe('Rooms and Settings on the phone', () => {
     const { here, device } = hereFor('member', 'shadow');
     const member = await renderOnPhone(
       <HomeDeviceContext.Provider value={device}>
-        <HomeBoxHereProvider value={here}>{inWhombat(<HomeBoxSettingsPage />)}</HomeBoxHereProvider>
+        <HomeBoxHereProvider value={here}>
+          {inWhombat(<HomeBoxSettingsPage section="connections" />)}
+        </HomeBoxHereProvider>
       </HomeDeviceContext.Provider>,
       { inner: createFixtureFetch() },
     );

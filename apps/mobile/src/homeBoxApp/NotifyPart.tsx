@@ -1,11 +1,5 @@
-/**
- * Phone messages in a Home box's Settings on the phone (Home API 2.8; docs/decisions/home.md), the person's own: this
- * phone on or off (Turn on asks the phone's question; Open settings when the phone said no), their phones and browsers
- * on the Home box with Remove, and what they want to hear about. While the Home box's own Link is off the card says
- * plainly that messages need it; the owner finds its switch on the same page. From 2.30 the person keeps their own
- * quiet hours here too. Each phone or browser says which app gets the messages when the Home box says so, and removing
- * one other than this app asks first, naming it and what stays.
- */
+/** Personal alerts, this phone and registered devices have separate pages. An older box omits preview controls. */
+import { StackActions } from '@react-navigation/native';
 import {
   fillWords,
   HOME_QUIET_START,
@@ -32,11 +26,13 @@ import {
   useHomeNotifyRemove,
   useHomeNotifySettings,
   useHomeNotifySettingsSet,
+  useHomePreviewChange,
 } from '@whombat/client/home-box-app/react';
 import { useEffect, useMemo, useState } from 'react';
-import { Switch, View } from 'react-native';
-import { useI18n } from '../i18n';
+import { Platform, Switch, View } from 'react-native';
+import { useI18n, useMobileT } from '../i18n';
 import { Card, ErrorLine } from '../managed/ui';
+import { useAppNavigation } from '../navigation/appNavigation';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { ClockField } from '../ui/ClockField';
@@ -45,11 +41,14 @@ import { Sheet } from '../ui/sheet';
 import { switchColors } from '../ui/switchColors';
 import type { HomeBoxHere } from './here';
 
-export function HomeNotifyPart({ here }: { here: HomeBoxHere }) {
+export function HomeNotifyPart({ here, part }: { here: HomeBoxHere; part: 'alerts' | 'phone' | 'devices' }) {
+  const { t } = useMobileT();
+  const navigation = useAppNavigation();
+  const preview = useHomePreviewChange(here.app);
   const theme = useTheme();
   const { rawLocale } = useI18n();
   const words = homeNotifyWords(rawLocale);
-  const devices = useHomeNotifyDevices(here.app);
+  const devices = useHomeNotifyDevices(here.app, part !== 'alerts');
   const settings = useHomeNotifySettings(here.app);
   const setSettings = useHomeNotifySettingsSet(here.app);
   const remove = useHomeNotifyRemove(here.app);
@@ -61,6 +60,11 @@ export function HomeNotifyPart({ here }: { here: HomeBoxHere }) {
     ? homeNotifyHereView(phone.state, { device: 'phone', home: here.name }, words)
     : homeNotifyHereView({ status: 'unavailable' }, { device: 'phone', home: here.name }, words);
   const rows: readonly HomeNotifyDevice[] = devices.data?.devices ?? [];
+  const current = rows.find((device) => device.thisOne);
+  const changePreview = (way: string, enabled: boolean) => {
+    setProblem(null);
+    preview.mutate({ way, enabled }, { onError: () => setProblem(words.setFailed) });
+  };
   const busy = phone?.state.status === 'registering';
   const twice = homeNotifyTwiceLine(rows, words);
   // Another of the person's own listed rows, asked about before it stops; gone from the list, the question goes too and
@@ -77,79 +81,153 @@ export function HomeNotifyPart({ here }: { here: HomeBoxHere }) {
   };
 
   return (
-    <Card label={words.title}>
-      <View style={{ padding: 16, gap: 4 }}>
-        <Text size={13} lh={1.4} color={theme.colors.mut}>
-          {fillWords(words.lead, { home: here.name })}
-        </Text>
-        {linkLine ? (
-          <Text size={14} lh={1.45} color={theme.colors.ink2} testID="homebox-notify-link-off">
-            {linkLine}
-          </Text>
-        ) : null}
-      </View>
-      <SwitchLine
-        title={view.label}
-        line={view.line}
-        on={view.on}
-        disabled={!phone || busy || phone.state.status === 'denied' || phone.state.status === 'unavailable'}
-        onChange={(next) => {
-          setProblem(null);
-          if (!phone) return;
-          if (next) phone.enable();
-          else void phone.disable().catch(() => setProblem(words.setFailed));
-        }}
-        testID="homebox-notify-here"
-      />
-      {view.openSettings && phone ? (
-        <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
-          <Button label={words.openSettings} variant="secondary" onPress={phone.openSettings} />
+    <Card>
+      {part === 'alerts' || linkLine ? (
+        <View style={{ padding: 16, gap: 8 }}>
+          {part === 'alerts' ? (
+            <Text size={13} lh={1.4} color={theme.colors.mut}>
+              {t('homeSettings.alertsHint')}
+            </Text>
+          ) : null}
+          {linkLine ? (
+            <Text size={14} lh={1.45} color={theme.colors.ink2} testID="homebox-notify-link-off">
+              {here.role === 'owner' ? t('homeSettings.linkOff') : linkLine}
+            </Text>
+          ) : null}
+          {linkLine && here.role === 'owner' ? (
+            <Button
+              variant="secondary"
+              label={t('homeSettings.linked')}
+              onPress={() =>
+                navigation.dispatch(
+                  StackActions.push('HomeBoxSettings', {
+                    box: here.box,
+                    section: 'connections',
+                    back: t(`homeSettings.${part}`),
+                  }),
+                )
+              }
+            />
+          ) : null}
         </View>
       ) : null}
-      <View
-        style={{ borderTopWidth: 1, borderTopColor: theme.colors.line, padding: 16, gap: 10 }}
-        testID="homebox-notify-devices"
-      >
-        <Text size={14} weight={600} accessibilityRole="header">
-          {words.devices}
-        </Text>
-        {rows.length === 0 ? (
-          <Text size={14} color={theme.colors.mut}>
-            {words.devicesNone}
-          </Text>
-        ) : (
-          rows.map((d) => (
-            <DeviceLine
-              key={d.way}
-              device={d}
-              home={here.name}
-              locale={rawLocale}
-              busy={remove.isPending}
-              onRemove={() => {
-                setProblem(null);
-                if (!d.thisOne) {
-                  setAskProblem(null);
-                  setAsking(d.way);
-                  return;
-                }
-                remove.mutate(
-                  {},
-                  {
-                    onSuccess: () => void phone?.disable().catch(() => {}),
-                    onError: () => setProblem(words.removeFailed),
-                  },
-                );
-              }}
+      {part === 'phone' ? (
+        <>
+          <SwitchLine
+            title={t('homeSettings.alerts')}
+            line={view.line}
+            on={view.on}
+            disabled={
+              !phone || busy || phone.state.status === 'denied' || phone.state.status === 'unavailable'
+            }
+            onChange={(next) => {
+              setProblem(null);
+              if (!phone) return;
+              if (next) phone.enable();
+              else void phone.disable().catch(() => setProblem(words.setFailed));
+            }}
+            testID="homebox-notify-here"
+          />
+          {current?.previews !== undefined ? (
+            <SwitchLine
+              title={t('homeSettings.preview')}
+              line={t('homeSettings.previewHint')}
+              on={current.previews}
+              disabled={busy || preview.isPending}
+              onChange={(on) => changePreview(current.way, on)}
+              testID="homebox-notify-preview-here"
             />
-          ))
-        )}
-        {twice ? (
-          <Text size={13} lh={1.4} color={theme.colors.mut} testID="homebox-notify-twice">
-            {twice}
+          ) : null}
+          {phone ? (
+            <View style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 10 }}>
+              <Text size={13} lh={1.4} color={theme.colors.mut}>
+                {t(Platform.OS === 'ios' ? 'homeSettings.iosNote' : 'homeSettings.androidNote')}
+              </Text>
+              <Button
+                label={
+                  view.openSettings
+                    ? words.openSettings
+                    : t(Platform.OS === 'ios' ? 'homeSettings.iosSystem' : 'homeSettings.androidSystem')
+                }
+                variant="secondary"
+                onPress={phone.openSettings}
+              />
+            </View>
+          ) : null}
+        </>
+      ) : null}
+      {part === 'devices' ? (
+        <View
+          style={{ borderTopWidth: 1, borderTopColor: theme.colors.line, padding: 16, gap: 10 }}
+          testID="homebox-notify-devices"
+        >
+          <Text size={14} weight={600} accessibilityRole="header">
+            {words.devices}
           </Text>
-        ) : null}
-      </View>
-      {settings.data
+          {rows.length === 0 ? (
+            <Text size={14} color={theme.colors.mut}>
+              {devices.isError ? words.line.failed : devices.data ? words.devicesNone : null}
+            </Text>
+          ) : (
+            rows.map((d) => (
+              <View key={d.way} style={{ gap: 6 }}>
+                <DeviceLine
+                  device={d}
+                  home={here.name}
+                  locale={rawLocale}
+                  busy={remove.isPending || preview.isPending}
+                  onRemove={() => {
+                    setProblem(null);
+                    if (!d.thisOne) {
+                      setAskProblem(null);
+                      setAsking(d.way);
+                      return;
+                    }
+                    remove.mutate(
+                      {},
+                      {
+                        onSuccess: () => void phone?.disable().catch(() => {}),
+                        onError: () => setProblem(words.removeFailed),
+                      },
+                    );
+                  }}
+                />
+                {d.previews !== undefined ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                    <Text size={14} style={{ flex: 1 }}>
+                      {t('homeSettings.preview')}
+                    </Text>
+                    <Switch
+                      value={d.previews}
+                      accessibilityLabel={t('homeSettings.devicePreview', {
+                        device: d.app ? `${d.name}, ${words.apps[d.app]}` : d.name,
+                      })}
+                      accessibilityRole="switch"
+                      disabled={remove.isPending || preview.isPending}
+                      onValueChange={(on) => changePreview(d.way, on)}
+                      testID={`homebox-notify-preview-${d.way}`}
+                      {...switchColors(theme, d.previews)}
+                      style={{ minHeight: 44 }}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            ))
+          )}
+          {rows.some((d) => d.previews !== undefined) ? (
+            <Text size={13} lh={1.4} color={theme.colors.mut}>
+              {t('homeSettings.previewHint')}
+            </Text>
+          ) : null}
+          {twice ? (
+            <Text size={13} lh={1.4} color={theme.colors.mut} testID="homebox-notify-twice">
+              {twice}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+      {part === 'alerts' && settings.isError ? <ErrorLine text={words.line.failed} /> : null}
+      {part === 'alerts' && settings.data
         ? homeNotifyKinds(here.name, words).map((kind) => (
             <SwitchLine
               key={kind.key}
@@ -165,7 +243,8 @@ export function HomeNotifyPart({ here }: { here: HomeBoxHere }) {
           ))
         : null}
       {/* Quiet hours, from 2.30: the person's own window, in their own time zone. */}
-      {settings.data &&
+      {part === 'alerts' &&
+      settings.data &&
       homeQuietShown(here.state.phase === 'open' ? here.state.api : here.version, settings.data) ? (
         <QuietHoursLines here={here} quiet={settings.data.quiet ?? null} onProblem={setProblem} />
       ) : null}
@@ -176,7 +255,7 @@ export function HomeNotifyPart({ here }: { here: HomeBoxHere }) {
       ) : null}
       <StopSheet
         ask={asked ? homeNotifyStopAsk(asked, here.name, words) : null}
-        busy={remove.isPending}
+        busy={remove.isPending || preview.isPending}
         error={askProblem}
         onClose={closeAsk}
         onConfirm={() => {

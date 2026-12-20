@@ -48,7 +48,7 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
 - In Whombat Home, on the phone and on the web, the Home box is a “home”: its own row with a house under Your homes in
   the name menu and on Manage your boxes. Opening it shows Home (rooms, devices, energy, Compare), People and Settings; at the bottom is the person as
   the Home box knows them, their name and role there, which opens a menu with People, theme, language, the account and
-  Sign out (on the phone: the home's Settings → You). Owners and admins rename it in its Settings or on Manage your
+  Sign out (on the phone: the home's Settings → Account & appearance). Owners and admins rename it in its Settings or on Manage your
   boxes. On the web its problems (devices that need a look, joins waiting, control paused) also show in All Whombats' Inbox; the Whombat phone app shows a summary only when the owner turns that on. The owner sees a red count on People while someone
   waits to join.
 - On the web, open **Your homes** in the sidebar or Inbox of one or all Whombats. The Inbox shows the last
@@ -397,7 +397,7 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   needs is proven on Home alone, and needs 95 % rounded up. A list that wasn't read whole has no percentage. What Home
   can't support is kept apart: hardware, accounts, kinds of value, Home Assistant alone. Only the owner, on the home
   network or the Home box's own Link, opens each entry and takes changed entries into the fixed list, after a preview.
-- From Home 2.27 a person can let their phone share its battery level and whether it's charging, in Settings under
+- From Home 2.27 a person can let their phone share its battery level and whether it's charging, in Settings → This phone →
   **Phone battery**, only from the Home app on that phone. They choose what, who sees it (only them or everyone in the
   home) and for 1, 7, 30 or 90 days; nothing is picked for them, and Stop ends it at once. The phone measures only while
   the app is open, never in the background, and never shares where it is or its network.
@@ -492,7 +492,7 @@ new key of its own; the apps never pass keys or sign-ins to each other.
    arrives or leaves, turn on “Use this phone's location” in Whombat Home (location “Always”). Turn Phone battery on
    again if they used it. The home widget is Whombat Home's now: add it again on Android; there is no iPhone widget yet.
 6. Until it is removed, the Whombat app's old entry keeps getting the home's alerts. First check that an alert arrives
-   in Whombat Home. Then, in Settings → Phone messages → Your phones and browsers, remove only the entry that shows
+   in Whombat Home. Then, in Settings → Phones & browsers, remove only the entry that shows
    Whombat app and this phone's name (Remove, then Stop messages). That stops only its alerts: ways in, other phones
    and the Whombat app's own notifications stay. Never remove every Whombat entry: two phones can have the same name,
    and another phone may get its only alerts there. An older Home box may not show the app: leave the entries until

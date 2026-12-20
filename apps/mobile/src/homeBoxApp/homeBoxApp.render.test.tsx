@@ -69,11 +69,15 @@ vi.mock('../ui/place', () => ({ PlaceState: () => null }));
 vi.mock('../ui/clipboard', () => ({ copyToClipboard: vi.fn(async () => true) }));
 // The Whombat mark on a way in's tile is drawn with react-native-svg, which a test doesn't load.
 vi.mock('../ui/WhombatLogo', () => ({ WhombatLogo: () => null }));
+const dispatch = vi.hoisted(() => vi.fn());
 vi.mock('../navigation/appNavigation', () => ({
-  useAppNavigation: () => ({ navigate: () => {}, goBack: () => {}, canGoBack: () => true }),
+  useAppNavigation: () => ({ dispatch, navigate: () => {}, goBack: () => {}, canGoBack: () => true }),
 }));
 // Remote help asks only while its screen is in front: here it always is. A command line's files are the phone's own.
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
+vi.mock('@react-navigation/native', () => ({
+  useIsFocused: () => true,
+  StackActions: { push: (name: string, params: unknown) => ({ name, params }) },
+}));
 vi.mock('../managed/remoteHelpFiles', () => ({ transcriptFiles: {} }));
 // The pages' frame (back bar and scrolling) is every settings page's; drawn here as its title, lead and parts alone.
 vi.mock('../settings/SettingsPageFrame', async () => {
@@ -93,13 +97,18 @@ vi.mock('../settings/SettingsPageFrame', async () => {
 // The cards' parts draw the avatars, which a test can't load; plain stand-ins with the same words and fields.
 vi.mock('../managed/ui', async () => {
   const { createElement } = await import('react');
-  const { Text, TextInput, View } = await import('react-native');
+  const { Pressable, Text, TextInput, View } = await import('react-native');
   return {
     Card: ({ children }: { children: ReactNode }) => createElement(View, null, children),
     ErrorLine: ({ text }: { text?: string | null }) => (text ? createElement(Text, null, text) : null),
     Note: ({ text }: { text?: string | null }) => (text ? createElement(Text, null, text) : null),
     IconTile: () => null,
-    LinkRow: ({ title }: { title: string }) => createElement(Text, null, title),
+    LinkRow: ({ title, onPress }: { title: string; onPress: () => void }) =>
+      createElement(
+        Pressable,
+        { accessibilityRole: 'button', accessibilityLabel: title, onPress },
+        createElement(Text, null, title),
+      ),
     Row: ({ title }: { title: string }) => createElement(Text, null, title),
     Field: ({
       label,
@@ -394,6 +403,57 @@ describe('Whombat Home on the phone', () => {
     expect(member.texts()).not.toContain(W.people.waiting.toUpperCase());
   });
 
+  it('finds this phone without opening controls, keeps setup owner-only and searches Dutch labels', async () => {
+    const draw = (here: HomeBoxHere, locale: string) =>
+      renderOnPhone(
+        <InWhombat>
+          <HomeBoxHereProvider value={here}>
+            <HomeBoxSettingsPage />
+          </HomeBoxHereProvider>
+        </InWhombat>,
+        { inner: createFixtureFetch(), locale },
+      );
+    const owner = hereFor('owner');
+    const page = await draw(owner, 'en');
+    try {
+      expect(page.texts()).toEqual(
+        expect.arrayContaining([
+          'Home details',
+          'Device control',
+          'Notifications',
+          'This phone',
+          'Phones & browsers',
+        ]),
+      );
+      expect(page.all('Switch')).toHaveLength(0);
+      const search = page.all('TextInput')[0];
+      await act(async () => search?.props.onChangeText('battery'));
+      expect(page.texts()).toContain('This phone');
+      expect(page.texts()).not.toContain('Home details');
+      await page
+        .buttons()
+        .find((b) => b.label === 'This phone')
+        ?.press();
+      expect(dispatch).toHaveBeenLastCalledWith({
+        name: 'HomeBoxSettings',
+        params: { box: owner.box, section: 'phone' },
+      });
+      await act(async () => search?.props.onChangeText('absent setting'));
+      expect(page.texts().some((line) => line.startsWith('No matching'))).toBe(true);
+    } finally {
+      await page.unmount();
+    }
+    const member = await draw(hereFor('member'), 'nl');
+    try {
+      expect(member.texts()).not.toContain('Apparaten bedienen');
+      expect(member.texts()).not.toContain('Hulp op afstand');
+      await act(async () => member.all('TextInput')[0]?.props.onChangeText('batterij'));
+      expect(member.texts()).toContain('Deze telefoon');
+    } finally {
+      await member.unmount();
+    }
+  });
+
   it('gives a Home box’s owner its Control switch in Settings, and a member none', async () => {
     const control = homeBoxWords('en').control.setting;
     const switches = (screen: Awaited<ReturnType<typeof renderOnPhone>>) =>
@@ -402,7 +462,7 @@ describe('Whombat Home on the phone', () => {
     const owner = await renderOnPhone(
       <InWhombat>
         <HomeBoxHereProvider value={hereFor('owner')}>
-          <HomeBoxSettingsPage />
+          <HomeBoxSettingsPage section="control" />
         </HomeBoxHereProvider>
       </InWhombat>,
       { inner: createFixtureFetch() },
@@ -415,7 +475,7 @@ describe('Whombat Home on the phone', () => {
     const member = await renderOnPhone(
       <InWhombat>
         <HomeBoxHereProvider value={hereFor('member')}>
-          <HomeBoxSettingsPage />
+          <HomeBoxSettingsPage section="control" />
         </HomeBoxHereProvider>
       </InWhombat>,
       { inner: createFixtureFetch() },
@@ -441,7 +501,7 @@ describe('Whombat Home on the phone', () => {
         <HomeDeviceContext.Provider value={device}>
           <InWhombat>
             <HomeBoxHereProvider value={here}>
-              <HomeBoxSettingsPage />
+              <HomeBoxSettingsPage section="updates" />
             </HomeBoxHereProvider>
           </InWhombat>
         </HomeDeviceContext.Provider>,
@@ -515,7 +575,7 @@ describe('Whombat Home on the phone', () => {
       const screen = await renderOnPhone(
         <InWhombat>
           <HomeBoxHereProvider value={here}>
-            <HomeBoxSettingsPage />
+            <HomeBoxSettingsPage section="updates" />
           </HomeBoxHereProvider>
         </InWhombat>,
         { inner: createFixtureFetch() },
@@ -542,7 +602,7 @@ describe('Whombat Home on the phone', () => {
       <HomeDeviceContext.Provider value={device}>
         <InWhombat>
           <HomeBoxHereProvider value={here}>
-            <HomeBoxSettingsPage />
+            <HomeBoxSettingsPage section="connections" />
           </HomeBoxHereProvider>
         </InWhombat>
       </HomeDeviceContext.Provider>,
@@ -566,7 +626,7 @@ describe('Whombat Home on the phone', () => {
     const member = await renderOnPhone(
       <InWhombat>
         <HomeBoxHereProvider value={hereFor('member')}>
-          <HomeBoxSettingsPage />
+          <HomeBoxSettingsPage section="connections" />
         </HomeBoxHereProvider>
       </InWhombat>,
       { inner: createFixtureFetch() },
@@ -582,7 +642,7 @@ describe('Whombat Home on the phone', () => {
       renderOnPhone(
         <InWhombat>
           <HomeBoxHereProvider value={here}>
-            <HomeBoxSettingsPage />
+            <HomeBoxSettingsPage section="help" />
           </HomeBoxHereProvider>
         </InWhombat>,
         { inner: createFixtureFetch() },
@@ -623,7 +683,7 @@ describe('Whombat Home on the phone', () => {
     const owner = await renderOnPhone(
       <InWhombat>
         <HomeBoxHereProvider value={hereFor('owner')}>
-          <HomeBoxSettingsPage />
+          <HomeBoxSettingsPage section="updates" />
         </HomeBoxHereProvider>
       </InWhombat>,
       { inner: createFixtureFetch() },
@@ -646,7 +706,7 @@ describe('Whombat Home on the phone', () => {
     const admin = await renderOnPhone(
       <InWhombat>
         <HomeBoxHereProvider value={hereFor('admin')}>
-          <HomeBoxSettingsPage />
+          <HomeBoxSettingsPage section="updates" />
         </HomeBoxHereProvider>
       </InWhombat>,
       { inner: createFixtureFetch() },
@@ -663,7 +723,7 @@ describe('Whombat Home on the phone', () => {
         <PhoneFrameContext.Provider value={frame}>
           <InWhombat>
             <HomeBoxHereProvider value={hereFor('member')}>
-              <HomeBoxSettingsPage />
+              <HomeBoxSettingsPage section="account" />
             </HomeBoxHereProvider>
           </InWhombat>
         </PhoneFrameContext.Provider>,

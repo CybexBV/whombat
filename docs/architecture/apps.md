@@ -489,12 +489,14 @@ owner's own) with a page of 96 lights.
 A Home box that speaks Home API 2.13 opens on the household places on every screen
 ([design](../design-handoff/home-everywhere/NOTES.md)): Home (what needs the person and what happens next), Rooms,
 Routines (the household's goals before the advanced rules), Energy (why comfort, charging and cost came out as they
-did) and Activity (what Home decided, its original reason and what replied later); the web Settings index groups home, box,
+did) and Activity (what Home decided, its original reason and what replied later); the web and phone Settings indexes group home, box,
 personal and device pages. The `section` query selects an available page. Rooms & devices offers replacement
 impact and energy diagnostics only where `targets` allows them. Privacy & presence holds personal sharing.
 This browser saves its start page locally by home and person. An explicit link takes priority. Android, iOS
 and browser registrations are grouped by transport. A registration that reports `previews` lets the person
-change that preference through `notify.settings.set`. On the web the sidebar holds them and below 1024 px
+change that preference through `notify.settings.set`. On the phone, **This phone** holds notification permission,
+battery sharing and widgets where supported. **Phones & browsers** lists the person’s registrations, and
+**Notifications** holds alert types and quiet hours. A settings link opens over the searchable list. On the web the sidebar holds them and below 1024 px
 they are bottom tabs (`features/homeBoxApp/HomeBoxShell.tsx`, routes `/homebox/<key>`, `/rooms`, `/routines`, `/energy`,
 `/activity`; screens `features/homeBox/Household*.tsx`); on the phone they lead the Home box's tab row
 (`screens/homeBox/PlannerHomeTab.tsx`, `RoutinesTab.tsx`, `PlannerEnergyCard.tsx`, `ActivityTab.tsx`,

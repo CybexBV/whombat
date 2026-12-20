@@ -20,6 +20,7 @@ import {
 } from '@whombat/client/home-box-app';
 import { makeHomeBoxQueryClient, seedHomeAlert } from '@whombat/client/home-box-app/react';
 import { type ReactNode, StrictMode } from 'react';
+import { Platform } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryStore, STORAGE_KEYS } from '../lib/kv';
@@ -491,7 +492,7 @@ describe('quiet hours on the phone', () => {
       'notify.settings.set': (input) => ({ ...settings, quiet: input.quiet }),
     });
     const here = hereOf(box.app);
-    const screen = await draw('light', <HomeNotifyPart here={here} />, here);
+    const screen = await draw('light', <HomeNotifyPart here={here} part="alerts" />, here);
     try {
       await until(screen, () => hasId(screen, 'homebox-notify-quiet'));
       const toggle = screen.all('Switch').find((n) => n.props.testID === 'homebox-notify-quiet');
@@ -545,10 +546,81 @@ describe.each<Theme>(['light', 'dark'])('your phones and browsers on the phone, 
       'notify.unregister': () => ({ removed: true }),
     });
     const here = hereOf(box.app);
-    const screen = await draw(theme, <HomeNotifyPart here={here} />, here);
+    const screen = await draw(theme, <HomeNotifyPart here={here} part="devices" />, here);
     await until(screen, () => hasId(screen, 'homebox-notify-device-way_old'));
     return { box, screen };
   };
+
+  it('keeps the phone switch separate and changes only the preview on its registered way', async () => {
+    const devices = mine(true).map((d) => ({ ...d, previews: true }));
+    const box = homeBox({
+      'notify.devices': () => ({ devices, link: true }),
+      'notify.settings': () => settings,
+      'notify.settings.set': (input) => {
+        const patch = input.devicePreview as { way: string; enabled: boolean };
+        const row = devices.find((d) => d.way === patch.way);
+        if (row) row.previews = patch.enabled;
+        return settings;
+      },
+    });
+    const here = hereOf(box.app, { minor: 47 });
+    const phone = {
+      state: { status: 'on' as const, registered: true },
+      enable: vi.fn(),
+      disable: vi.fn(),
+      openSettings: vi.fn(),
+    };
+    const screen = await draw(theme, <HomeNotifyPart part="phone" here={{ ...here, notify: phone }} />, here);
+    try {
+      const current = () =>
+        screen.all('Switch').find((n) => n.props.testID === 'homebox-notify-preview-here');
+      await until(screen, () => !!current());
+      expect(hasId(screen, 'homebox-notify-here')).toBe(true);
+      expect(hasId(screen, 'homebox-notify-quiet')).toBe(false);
+      expect(hasId(screen, 'homebox-notify-devices')).toBe(false);
+      await act(async () => current()?.props.onValueChange(false));
+      await until(screen, () => current()?.props.value === false);
+      expect(box.of('notify.settings.set').map((s) => s.input)).toEqual([
+        { devicePreview: { way: 'way_here', enabled: false } },
+      ]);
+      expect(devices[1]?.previews).toBe(true);
+      expect(phone.disable).not.toHaveBeenCalled();
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it.each(['ios', 'android'])(
+    'opens %s system settings without changing notification preferences',
+    async (os) => {
+      const original = Platform.OS;
+      const box = homeBox({
+        'notify.devices': () => ({ devices: [], link: true }),
+        'notify.settings': () => settings,
+      });
+      const phone = {
+        state: { status: 'off' as const },
+        enable: vi.fn(),
+        disable: vi.fn(),
+        openSettings: vi.fn(),
+      };
+      const here = { ...hereOf(box.app), notify: phone };
+      try {
+        Object.assign(Platform, { OS: os });
+        const screen = await draw(theme, <HomeNotifyPart part="phone" here={here} />, here);
+        try {
+          await press(screen, os === 'ios' ? 'homeSettings.iosSystem' : 'homeSettings.androidSystem');
+          expect(phone.openSettings).toHaveBeenCalledOnce();
+          expect(phone.enable).not.toHaveBeenCalled();
+          expect(box.of('notify.settings.set')).toHaveLength(0);
+        } finally {
+          await screen.unmount();
+        }
+      } finally {
+        Object.assign(Platform, { OS: original });
+      }
+    },
+  );
 
   it('names the app of each, marks this app, and says why messages may come twice', async () => {
     const { screen } = await drawList(mine(true));
@@ -601,6 +673,7 @@ describe.each<Theme>(['light', 'dark'])('your phones and browsers on the phone, 
     try {
       const texts = screen.texts().join(' | ');
       expect(texts).toContain(NW.thisOne);
+      expect(screen.all('Switch')).toHaveLength(0);
       expect(texts).not.toContain(NW.apps.whombat);
       expect(hasId(screen, 'homebox-notify-twice')).toBe(false);
       // Both are named Pixel 9 on Android: only the Home box's own mark tells which is this one.

@@ -650,4 +650,4 @@ whole.
 
 | Id | Decision | Reason |
 | --- | --- | --- |
-| HOM-313 | Web Settings opens on the home and its box. Personal preferences apply across devices. Browser, Android and iOS settings group registrations by Web Push, FCM and APNs. A 2.47 device row with `previews` accepts a single `devicePreview` change to the caller’s own registration. The most restrictive choice wins on a shared handle. | Web Push cannot reliably identify the phone OS. No app needs to guess, expose a token or ask an older box to change a preference it cannot store. |
+| HOM-313 | Web and phone Settings open on the home and its box. This phone shows local controls and only offers widgets on supported builds. Personal preferences apply across devices. Browser, Android and iOS settings group registrations by Web Push, FCM and APNs. A 2.47 device row with `previews` accepts a single `devicePreview` change to the caller’s own registration. The most restrictive choice wins on a shared handle. | Web Push cannot reliably identify the phone OS. No app needs to guess, expose a token or ask an older box to change a preference it cannot store. |

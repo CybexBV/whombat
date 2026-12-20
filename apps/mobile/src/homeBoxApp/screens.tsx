@@ -51,7 +51,7 @@ export function HomeBoxScreen(props: ScreenProps<'HomeBox'>) {
 export function HomeBoxSettingsScreen({ route }: ScreenProps<'HomeBoxSettings'>) {
   return (
     <HomeBoxScope box={route.params.box}>
-      <HomeBoxSettingsPage {...(route.params.back !== undefined && { back: route.params.back })} />
+      <HomeBoxSettingsPage back={route.params.back} section={route.params.section} />
     </HomeBoxScope>
   );
 }

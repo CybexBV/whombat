@@ -313,7 +313,7 @@ export type RootStackParamList = DashParams & {
    * sealed session (`tab` and `back` as Home's), its settings, and People.
    */
   HomeBox: { box: string; tab?: string; back?: string; page?: string };
-  HomeBoxSettings: { box: string; back?: string };
+  HomeBoxSettings: { box: string; back?: string; section?: import('./homeBoxPlaces').HomeSettingsSection };
   HomeAlert: { box: string; ref: string }; // an incident alert, opened by its push's ref
   HomeBoxPeople: { box: string; back?: string };
   /**
