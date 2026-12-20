@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CALL_EXAMPLES, KNX_MAPPING_EXAMPLES, KNX_MAPPING_REFUSED } from '../src/v2/examples.js';
 import {
+  answerForMinor,
   askerRefusal,
   HOME_API,
   HOME_CALLS,
@@ -11,13 +12,13 @@ import {
   readCall,
 } from '../src/v2/index.js';
 
-describe('KNX mapping on Home API 2.48', () => {
+describe('KNX mapping on Home API 2.47', () => {
   const call = 'knx.mapping';
   it('is an administrator’s call for a home that knows it', () => {
-    expect(HOME_KNX_MAPPING_MINOR).toBe(48);
-    expect(HOME_API.minor).toBeGreaterThanOrEqual(48);
+    expect(HOME_KNX_MAPPING_MINOR).toBe(47);
+    expect(HOME_API.minor).toBeGreaterThanOrEqual(47);
     expect(HOME_CALLS[call]).toMatchObject({
-      since: 48,
+      since: 47,
       need: 'admin',
       changes: 'home_records',
       agents: false,
@@ -32,13 +33,22 @@ describe('KNX mapping on Home API 2.48', () => {
     expect(CALL_EXAMPLES[call]).toBe(KNX_MAPPING_EXAMPLES.status);
   });
 
-  it('reads each example only at the new minor', () => {
+  it('only advertises KNX setup to compatible clients and accepts a box without it', () => {
+    const legacy = { connectors: [], code: { used: 0, max: 4 } };
+    const current = { ...legacy, setup: { knx: true as const } };
+    expect(homeAnswerOutput('connectors', legacy)).toEqual(legacy);
+    expect(homeAnswerOutput('connectors', current)).toEqual(current);
+    expect(answerForMinor('connectors', current, 47)).toEqual(current);
+    expect(answerForMinor('connectors', current, 46)).toEqual(legacy);
+  });
+
+  it('reads each example only when both sides support the minimum minor', () => {
     for (const { input, output } of Object.values(KNX_MAPPING_EXAMPLES)) {
-      expect(readCall('home_box', call, input, 48, 48)).toMatchObject({ ok: true, input });
+      expect(readCall('home_box', call, input, 47, 47)).toMatchObject({ ok: true, input });
       expect(homeAnswerOutput(call, output)).toEqual(output);
       for (const [app, box] of [
-        [47, 48],
-        [48, 47],
+        [46, 47],
+        [47, 46],
       ] as const) {
         expect(readCall('home_box', call, input, app, box)).toMatchObject({
           ok: false,

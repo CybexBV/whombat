@@ -1,5 +1,5 @@
 /**
- * Home API 2.48. Connect one interface through discovery.add, discovery.addManual or sources.set.
+ * Home API 2.47 with connectors.setup.knx. Connect one interface through discovery.add, discovery.addManual or sources.set.
  * A quiet, listening tunnel is connected even before Home has any group addresses to read.
  *
  * Add one light point per row. An ETS row is reviewed like a manual row. No file crosses this call.
@@ -13,7 +13,7 @@ import { KnxDatapointType, KnxGroupAddress } from '../model.js';
 import { HomeNetworkAddress } from '../setup.js';
 import { type HomeCallSpec, read } from './call-spec.js';
 
-export const HOME_KNX_MAPPING_MINOR = 48;
+export const HOME_KNX_MAPPING_MINOR = 47;
 export const KNX_MAPPING_BATCH = 32;
 export const KNX_MAPPING_SECONDS = 300;
 
