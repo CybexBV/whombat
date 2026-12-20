@@ -546,6 +546,22 @@ describe('a tap on one origin with two products', () => {
     expect(w.opened).toEqual([path]);
   });
 
+  it('tries another Whombat tab when the first is pairing and declines the tap', async () => {
+    const w = worker();
+    const pairing = page('/appliances/claim', 'https://app.example', false);
+    const home = page('/homebox/k1');
+    const all = page('/all');
+    const other = page('/inbox');
+    w.pages.push(pairing, home, all, other);
+    const path = `/?push=message&ref=${'r'.repeat(22)}&from=${office}`;
+    await w.click({ path });
+    expect(pairing.postMessage).toHaveBeenCalledOnce();
+    expect(home.focus).not.toHaveBeenCalled();
+    expect(all.postMessage).toHaveBeenCalledWith(expect.objectContaining({ path }), expect.anything());
+    expect(other.focus).not.toHaveBeenCalled();
+    expect(w.opened).toEqual([]);
+  });
+
   it('opens a home’s message in the Home tab, never in the Whombat tab beside it', async () => {
     const w = worker();
     const whombat = page('/chat');

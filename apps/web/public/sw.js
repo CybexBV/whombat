@@ -520,13 +520,13 @@ function offerTap(client, product, path) {
   const wait = 1000;
   return new Promise((resolve) => {
     const { port1, port2 } = new MessageChannel();
-    const finish = (accepted) => {
+    const finish = (answer) => {
       clearTimeout(timer);
       port1.close();
-      resolve(accepted);
+      resolve(answer);
     };
-    const timer = setTimeout(() => finish(false), wait);
-    port1.onmessage = (event) => finish(event.data === 'accepted');
+    const timer = setTimeout(() => finish('timeout'), wait);
+    port1.onmessage = (event) => finish(event.data);
     client.postMessage({ type: 'notification-tap', product, path, until: Date.now() + wait }, [port2]);
   });
 }
@@ -554,8 +554,10 @@ async function openTap(data) {
     if (!windowOf(client, product) || !('focus' in client)) continue;
     try {
       const focused = (await client.focus()) || client;
-      if (await offerTap(focused, product, path)) return;
-      break;
+      const answer = await offerTap(focused, product, path);
+      if (answer === 'accepted') return;
+      // A pairing or sign-in page can decline immediately. Don't wait out more sleeping tabs.
+      if (answer !== 'declined') break;
     } catch {
       // Gone, or a page this worker doesn't control yet: the next window, else a new one.
     }
