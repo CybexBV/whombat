@@ -1,5 +1,6 @@
 import { bootstrap } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
+import { TABS } from '../data/shell';
 import {
   isGoneError,
   NAV_MAX_AGE_MS,
@@ -293,12 +294,28 @@ describe('resuming a Whombat on this phone', () => {
   };
   const person = 'endpoint/peer/person/1';
   const restore = (saved: SavedNavigation | null, viewer = person, available = world) =>
-    restorableNavigation(saved, { person: viewer, burrow: BURROW, world: available, now: NOW });
+    restorableNavigation(saved, {
+      person: viewer,
+      burrow: BURROW,
+      world: available,
+      now: NOW,
+      restoreTab: true,
+    });
   const capture = (routes: Parameters<typeof snapshotNavigation>[0] & object) => {
     const saved = snapshotNavigation(routes, BURROW, NOW);
     if (!saved) throw Error('missing snapshot');
     return { ...saved, person };
   };
+
+  it.each(TABS)('starts on Chat after closing on %s and keeps the open channel', (selected) => {
+    const state = {
+      index: TABS.indexOf(selected),
+      routes: TABS.map((name) => (name === 'ChatRoom' ? { name, params: { room: 'channel-a' } } : { name })),
+    };
+    const current = capture({ routes: [{ name: 'Tabs', state }] });
+    const cold = restorableNavigation(current, { person, burrow: BURROW, world, now: NOW });
+    expect(cold?.routes[0]?.state).toEqual({ ...state, index: 0 });
+  });
 
   it('remembers the selected tab, channel and thread beneath a notification and its follow-up pages', () => {
     const current = capture({
@@ -311,6 +328,7 @@ describe('resuming a Whombat on this phone', () => {
     });
     const restored = restore(current);
     expect(restored?.routes).toHaveLength(2);
+    expect(restored?.routes[0]?.state?.index).toBe(1);
     expect(restored?.routes[0]?.state?.routes[1]?.name).toBe('NeedsYou');
     expect(restored?.routes[0]?.state?.routes[0]?.params).toEqual({ room: 'channel-a' });
     expect(restored?.routes[1]).toEqual({

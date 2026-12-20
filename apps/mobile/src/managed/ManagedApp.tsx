@@ -57,7 +57,7 @@ import {
   switchActiveAppliance,
 } from '../live/statusWidget';
 import { forwardHomeLink } from '../navigation/homeForward';
-import { launchNotification } from '../navigation/launch';
+import { launchUrl } from '../navigation/launch';
 import { prefetchNavigation } from '../navigation/useNavigationPersistence';
 import { loadLegacyHomeSenders } from '../push/elsewhereStore';
 import { secretHomePhonePushStore } from '../push/homePushStore';
@@ -483,9 +483,7 @@ export function ManagedApp() {
   );
   useEffect(() => {
     phoneNotifications.showWhileOpen();
-    void Linking.getInitialURL().then(onUrl);
-    onUrl(WhombatLive.launchPushTap());
-    void launchNotification().then(onUrl);
+    void launchUrl(WhombatLive.launchPushTap).then(onUrl);
     const sub = Linking.addEventListener('url', ({ url }) => {
       // Both native callbacks can report the same notification on launch. The router deduplicates them.
       onUrl(url);
