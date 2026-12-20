@@ -223,8 +223,8 @@ function Ready({
 
   const action = choice?.action;
   const inDialog = action?.kind === 'device';
-  // A background tab must not keep checking for a physical button press. Leaving a guide is local,
-  // so its pending step stays available for a deliberate Resume on this or another device.
+  // Looking up a bridge address in another window can leave this page visible. Stop checking for
+  // the button when the page hides and leave the pending step available for an explicit Resume.
   useEffect(() => {
     if (
       action?.kind !== 'hue' &&
@@ -239,11 +239,9 @@ function Ready({
     const visibility = () => {
       if (document.hidden) leave();
     };
-    window.addEventListener('blur', leave);
     window.addEventListener('pagehide', leave);
     document.addEventListener('visibilitychange', visibility);
     return () => {
-      window.removeEventListener('blur', leave);
       window.removeEventListener('pagehide', leave);
       document.removeEventListener('visibilitychange', visibility);
     };

@@ -5,6 +5,7 @@ import { homeBoxWords } from '@whombat/client/home-box';
 import {
   connectorDirectoryWords,
   connectorManageWords,
+  HUE_ASK_EVERY_MS,
   homeBoxPath,
   homeDeviceSetupWords,
   homeDiscoveryWords,
@@ -30,6 +31,7 @@ afterEach(() => {
   sessionStorage.removeItem(LOCALE_OVERRIDE_KEY);
   localStorage.removeItem(api);
   localStorage.removeItem(scenario);
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -498,19 +500,91 @@ it('keeps health and device links separate for two connected bridges', async () 
   await waitFor(() => expect(view.location()).toBe(href));
 });
 
-it('stops a guide on window blur and leaves its pending setup for an explicit resume', async () => {
+it('keeps a manual Hue address on blur and leaves approval for an explicit resume on pagehide', async () => {
+  const { services, calls } = home();
+  renderApp(path + connector, services);
+  await action('hue', await get('header', await family('hue')));
+  const address = await screen.findByLabelText(hue.address);
+  fireEvent.change(address, { target: { value: '10.100.20.81' } });
+  fireEvent(window, new Event('blur'));
+  fireEvent(document, new Event('visibilitychange'));
+  expect(screen.getByLabelText(hue.address)).toHaveProperty('value', '10.100.20.81');
+  fireEvent.click(screen.getByRole('button', { name: hue.start }));
+  await screen.findByText(hue.confirm);
+  fireEvent(window, new Event('pagehide'));
+  await get('[data-home-connector-action="resume"]');
+  expect(document.querySelector('[data-home-hue]')).toBeNull();
+  expect(calls.mock.calls.filter(([name]) => name === 'connectors.guide')).toHaveLength(1);
+});
+
+async function waitForHueButton() {
   const { services, calls } = home();
   renderApp(path + connector, services);
   await search('Hue');
   await action('hue', selected(await get(nearby), 'Hue Bridge downstairs'));
   fireEvent.click(await screen.findByRole('button', { name: /Hue Bridge downstairs/ }));
-  await screen.findByText(hue.confirm);
-  act(() => {
-    window.dispatchEvent(new Event('blur'));
+  const approve = await screen.findByRole('button', { name: hue.approve });
+  vi.useFakeTimers();
+  await act(async () => approve.click());
+  expect(screen.getByText(/link button/i)).toBeTruthy();
+  return () => calls.mock.calls.filter(([name]) => name === 'connectors.guide').map(([, input]) => input);
+}
+
+async function editHueLamp() {
+  await act(async () => vi.advanceTimersByTimeAsync(HUE_ASK_EVERY_MS));
+  vi.useRealTimers();
+  const lamp = await screen.findByRole('group', { name: 'Hall lamp' });
+  fireEvent.change(within(lamp).getByLabelText(hue.name), { target: { value: 'Reading light' } });
+  fireEvent.change(within(lamp).getByLabelText(hue.room), { target: { value: 'study' } });
+  return lamp;
+}
+
+it('keeps checking the Hue button and preserves unsaved light names and rooms on window blur', async () => {
+  const steps = await waitForHueButton();
+  fireEvent(window, new Event('blur'));
+  const lamp = await editHueLamp();
+  expect(steps()).toMatchObject([{ action: 'start' }, { action: 'approve' }, { action: 'check' }]);
+  fireEvent(window, new Event('blur'));
+  expect(screen.getByRole('group', { name: 'Hall lamp' })).toBe(lamp);
+  expect(within(lamp).getByLabelText(hue.name)).toHaveProperty('value', 'Reading light');
+  expect(within(lamp).getByLabelText(hue.room)).toHaveProperty('value', 'study');
+  expect(steps()).toHaveLength(3);
+  fireEvent.click(screen.getByRole('button', { name: hue.finish }));
+  await screen.findByText(hue.done);
+  expect(steps().at(-1)).toMatchObject({
+    action: 'finish',
+    changes: [{ name: 'Reading light', room: 'study' }],
   });
-  await get('[data-home-connector-action="resume"]');
+});
+
+it('resumes with only saved names and rooms after leaving the Hue review', async () => {
+  const steps = await waitForHueButton();
+  await editHueLamp();
+  expect(screen.getByRole('button', { name: hue.finish })).toHaveProperty('disabled', false);
+  fireEvent(window, new Event('pagehide'));
   expect(document.querySelector('[data-home-hue]')).toBeNull();
-  expect(calls.mock.calls.filter(([name]) => name === 'connectors.guide')).toHaveLength(1);
+  await action('resume');
+  const resume = await screen.findByRole('button', { name: hue.resume });
+  expect(steps()).toHaveLength(3);
+  fireEvent.click(resume);
+  const lamp = within(await screen.findByRole('group', { name: 'Hall lamp' }));
+  expect(lamp.getByLabelText(hue.name)).toHaveProperty('value', 'Hall lamp');
+  expect(lamp.getByLabelText(hue.room)).toHaveProperty('value', '');
+  expect(screen.getByRole('button', { name: hue.finish })).toHaveProperty('disabled', true);
+  expect(steps().at(-1)).toMatchObject({ action: 'resume' });
+});
+
+it('stops polling when the tab is hidden and waits for an explicit resume when visible again', async () => {
+  const steps = await waitForHueButton();
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  fireEvent(document, new Event('visibilitychange'));
+  expect(document.querySelector('[data-home-hue]')).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(HUE_ASK_EVERY_MS));
+  hidden.mockRestore();
+  fireEvent(document, new Event('visibilitychange'));
+  vi.useRealTimers();
+  await get('[data-home-connector-action="resume"]');
+  expect(steps()).toMatchObject([{ action: 'start' }, { action: 'approve' }]);
 });
 
 it('uses Dutch Settings copy, task names, prerequisites and guide actions', async () => {

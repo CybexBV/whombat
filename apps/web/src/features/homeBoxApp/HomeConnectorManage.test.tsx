@@ -139,10 +139,17 @@ it('reviews the exact discovery and submits only the current fields, preserving 
   expect(screen.getByText('Mini')).toBeTruthy();
   expect(screen.getByText(w.ready)).toBeTruthy();
   expect(screen.getByText(w.link)).toBeTruthy();
-  await user.type(screen.getByLabelText(w.name), ' Sconce {Enter}');
-  await user.selectOptions(screen.getByLabelText(w.room), 'Study · Upstairs');
+  const name = screen.getByLabelText(w.name);
+  const room = screen.getByLabelText(w.room);
+  await user.type(name, ' Sconce {Enter}');
+  await user.selectOptions(room, 'Study · Upstairs');
+  fireEvent(window, new Event('blur'));
+  expect(name).toHaveProperty('value', ' Sconce ');
+  expect(room).toHaveProperty('value', 'study');
   expect(h.inputs(installCall)).toEqual([]);
   await user.click(button(w.add));
+  expect(name).toHaveProperty('value', '');
+  expect(room).toHaveProperty('value', '');
   expect(h.inputs(installCall)).toEqual([{ name: 'Sconce', room: 'study', discovery: item.id }]);
   expect(screen.getByText('Check the lamp')).toBeTruthy();
   expect(h.inputs(stepCall)).toEqual([]);
@@ -160,12 +167,14 @@ it('reviews the exact discovery and submits only the current fields, preserving 
   expect(secret.getAttribute('autocapitalize')).toBe('none');
   expect(secret.getAttribute('autocorrect')).toBe('off');
   expect(secret.getAttribute('spellcheck')).toBe('false');
-  await user.type(secret, 'first');
-  fireEvent(window, new Event('blur'));
-  expect(secret).toHaveProperty('value', '');
   await user.type(answer, '2');
   await user.type(secret, ' next ');
+  fireEvent(window, new Event('blur'));
+  expect(answer).toHaveProperty('value', '2');
+  expect(secret).toHaveProperty('value', ' next ');
+  expect(h.inputs(stepCall)).toHaveLength(2);
   await user.click(button(w.next));
+  expect(answer).toHaveProperty('value', '');
   expect(secret).toHaveProperty('value', '');
   expect(screen.queryByLabelText(choice)).toBeNull();
 
@@ -192,6 +201,29 @@ it('reviews the exact discovery and submits only the current fields, preserving 
   expect(h.openDevice).toHaveBeenCalledWith('desk');
   expect(button(item.name)).toBeTruthy();
 });
+
+it.each(['pagehide', 'visibilitychange'])(
+  'clears unsubmitted answers on %s when leaving the page',
+  async (event) => {
+    const h = setup();
+    for (const name of [item.name, w.add, w.confirm, w.pressed]) await h.user.click(button(name));
+    const answer = screen.getByLabelText(choice);
+    const secret = screen.getByLabelText(password);
+    await h.user.type(answer, '1');
+    await h.user.type(secret, 'private');
+    fireEvent(document, new Event('visibilitychange'));
+    expect(secret).toHaveProperty('value', 'private');
+    if (event === 'pagehide') fireEvent(window, new Event(event));
+    else {
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      fireEvent(document, new Event(event));
+      hidden.mockRestore();
+    }
+    expect(answer).toHaveProperty('value', '');
+    expect(secret).toHaveProperty('value', '');
+    expect(h.inputs(stepCall)).toHaveLength(2);
+  },
+);
 
 it('forgets unsubmitted answers when access is revoked', async () => {
   const h = setup();

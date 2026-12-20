@@ -211,6 +211,7 @@ function Placement({ panel: p, w }: { panel: Panel<'install'>; w: Words }) {
 }
 
 function clearInputs(form: HTMLFormElement) {
+  // A field may itself be named "reset".
   for (const control of form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')) {
     control.value = '';
   }
@@ -229,7 +230,8 @@ function SetupForm({
   const form = useRef<HTMLFormElement>(null);
   const primary = p.kind === 'install' ? w.add : p.primary;
 
-  // Keep answers only in the current inputs. A field may itself be named "reset".
+  // A password manager can take focus while the page stays visible. Keep answers only in the
+  // current inputs and clear them when the page hides or this step ends.
   useLayoutEffect(() => {
     const node = form.current;
     if (!node) return;
@@ -237,12 +239,10 @@ function SetupForm({
     const visibility = () => {
       if (document.hidden) clear();
     };
-    window.addEventListener('blur', clear);
     window.addEventListener('pagehide', clear);
     document.addEventListener('visibilitychange', visibility);
     return () => {
       clear();
-      window.removeEventListener('blur', clear);
       window.removeEventListener('pagehide', clear);
       document.removeEventListener('visibilitychange', visibility);
     };

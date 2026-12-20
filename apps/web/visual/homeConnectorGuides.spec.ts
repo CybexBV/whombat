@@ -104,12 +104,16 @@ function guides(lang: 'en' | 'nl', theme: Theme, width: number) {
       await button(guide, w.approve).click();
       await expect(guide).toContainText(lang === 'nl' ? 'Druk op de knop' : 'Press the link button');
       await expect(guide).toContainText(chosen.address);
+      await expect(guide.getByRole('timer')).toContainText(
+        lang === 'nl' ? /Nog \d+ seconden/ : /\d+ seconds left/,
+      );
       await shot(info, 'hue-button', guide);
 
       // The fixture reports the press on the first automatic check.
       await expect(heading(guide, w.connected)).toBeVisible();
       await expect(guide).toContainText(chosen.name);
       await expect(heading(guide, w.review)).toBeVisible();
+      await expect(guide.getByRole('timer')).toHaveCount(0);
       await expect(guide.locator('fieldset')).toHaveCount(2);
       await expect(button(guide, w.skip)).toBeEnabled();
       await expect(button(guide, w.finish)).toBeDisabled();
@@ -127,6 +131,13 @@ function guides(lang: 'en' | 'nl', theme: Theme, width: number) {
         await name.fill(lamp.name);
         await room.selectOption(lamp.room);
       }
+      // A second window can take focus while this tab and the unsaved review stay visible.
+      await page.evaluate(() => {
+        if (document.hidden) throw new Error('Expected a visible placement review');
+        window.dispatchEvent(new Event('blur'));
+        window.dispatchEvent(new Event('focus'));
+      });
+      await expect(button(guide, w.finish)).toBeEnabled();
       await shot(info, 'hue-placements', button(guide, w.finish));
       await button(guide, w.finish).click();
       await expect(heading(guide, w.done)).toBeVisible();
