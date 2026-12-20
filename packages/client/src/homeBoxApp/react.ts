@@ -13,6 +13,7 @@ export * from './dashboardsReact';
 export * from './dashboardVisibilityReact';
 export * from './dashChartWidgetsReact';
 export * from './dashComfortReact';
+export { type DashDimmers, type DashDimming, dashGroupDimmer } from './dashDimmers';
 export * from './dashHouseholdReact';
 export * from './dashInsightsReact';
 export * from './dashOutdoorReact';

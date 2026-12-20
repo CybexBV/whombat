@@ -35,7 +35,9 @@ import {
 } from '@whombat/client/home-box-app';
 import {
   type DashAct,
+  type DashDimmers,
   type DashPress,
+  dashGroupDimmer,
   useHomeDashboardSparks,
   useHomeMode,
   useHomeModeSet,
@@ -102,6 +104,7 @@ export interface DashCtx {
   api: HomeBoxApi;
   act: (key: string, what: DashAct) => void;
   press: DashPress | null;
+  dimmers?: DashDimmers;
   /** Opens one of the dashboard's pages. */
   open: (page: string) => void;
   /** Reads a page ahead, before it opens (from Home API 2.15). */
@@ -931,6 +934,7 @@ function LightRow({
         l.dimmable && l.dim ? (
           <DashSlider
             value={l.on ? (l.level ?? 0) : 0}
+            dimming={ctx.dimmers?.get(l.dim.value)}
             label={ctx.w.room.brightness.replace('{name}', label)}
             valueText={percentText}
             disabled={ctx.still}
@@ -984,6 +988,7 @@ function LightsTop({ section, ctx }: { section: LightsSection; ctx: DashCtx }) {
             dims.length > 0 ? (
               <DashSlider
                 value={on ? (all.level ?? 0) : 0}
+                dimming={dashGroupDimmer(ctx.dimmers, key, dims)}
                 label={w.brightness.replace('{name}', w.all)}
                 valueText={percentText}
                 disabled={ctx.still}

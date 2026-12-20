@@ -719,6 +719,12 @@ a.lr:hover {
   box-shadow: var(--shadow-segment-lift);
 }
 
+.slider[aria-busy="true"] .knob {
+  border-style: dashed;
+  background: var(--bg);
+  box-shadow: none;
+}
+
 .sliderPlain .track i {
   background: var(--ink2);
 }
