@@ -16,6 +16,7 @@ const PAGES: readonly [string, string, HomeBoxPlace | null][] = [
   ['', '?page=evening', { at: 'start', page: 'evening' }],
   ['/settings', '', 'settings'],
   ['/settings', '?section=alerts', { at: 'settings', section: 'alerts' }],
+  ['/connectors', '', { at: 'settings', section: 'connectors' }],
   ['/people', '', 'people'],
   ['/rooms', '', { at: 'tab', tab: 'rooms' }],
   ['/routines', '', { at: 'tab', tab: 'routines' }],
@@ -62,12 +63,24 @@ describe('a home’s address', () => {
     });
   });
 
-  it('keeps the wall screen, Discover and newer pages on the hosted app, carrying nothing', () => {
+  it('takes Discover and Settings links to the picker without carrying choices', () => {
+    for (const [path, search] of [
+      ['discover', ''],
+      ['connectors', 'setup=1'],
+      ['connectors/hue/choice', 'setup=1'],
+      ['settings', 'section=connectors&maker=hue'],
+    ] as const)
+      expect(homeBoxAddressOf(`${BOX}/${path}`, search)).toEqual({
+        box: BOX,
+        place: { at: 'settings', section: 'connectors' },
+      });
+  });
+
+  it('keeps the wall screen and newer pages on the hosted app, carrying nothing', () => {
     expect(homeBoxAddressOf(`${BOX}/wall`, 'widget=lights&key=secret')).toEqual({
       box: BOX,
       web: `/homebox/${BOX}/wall`,
     });
-    expect(homeBoxAddressOf(`${BOX}/discover`, '')).toEqual({ box: BOX, web: `/homebox/${BOX}/discover` });
     expect(homeBoxAddressOf(`${BOX}/energy/plans/2027`, '')).toEqual({
       box: BOX,
       web: `/homebox/${BOX}/energy/plans/2027`,

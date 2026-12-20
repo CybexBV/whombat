@@ -8,6 +8,7 @@
 import { homeBoxChannelChoice, homeBoxWords, homeSetupWords, homeSince } from '@whombat/client/home-box';
 import { FAKE_RECOVERY_CODE } from '@whombat/client/home-box/fake';
 import {
+  connectorDirectoryWords,
   fillWords,
   type HomeSwitchRow,
   homeAppApi,
@@ -57,6 +58,7 @@ import { HomeBoxSwitchRows, phoneHomesSeen } from './SwitchRows';
 import { memoryHomeIdentityStore } from './stores';
 
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
+vi.mock('expo-document-picker', () => ({ getDocumentAsync: vi.fn() }));
 const kits = vi.hoisted(() => ({
   saveHomeKit: vi.fn(async (_name: string, _text: string) => true),
   pickHomeKit: vi.fn<() => Promise<string | null>>(),
@@ -76,6 +78,7 @@ vi.mock('../navigation/appNavigation', () => ({
 // Remote help asks only while its screen is in front: here it always is. A command line's files are the phone's own.
 vi.mock('@react-navigation/native', () => ({
   useIsFocused: () => true,
+  usePreventRemove: vi.fn(),
   StackActions: { push: (name: string, params: unknown) => ({ name, params }) },
 }));
 vi.mock('../managed/remoteHelpFiles', () => ({ transcriptFiles: {} }));
@@ -403,7 +406,7 @@ describe('Whombat Home on the phone', () => {
     expect(member.texts()).not.toContain(W.people.waiting.toUpperCase());
   });
 
-  it('finds this phone without opening controls, keeps setup owner-only and searches Dutch labels', async () => {
+  it('finds this phone without opening controls, keeps connector setup with owners and admins and searches Dutch labels', async () => {
     // The directory reads the Home session directly. No separate Whombat needs to finish loading first.
     const draw = (here: HomeBoxHere, locale: string) =>
       renderOnPhone(
@@ -418,6 +421,9 @@ describe('Whombat Home on the phone', () => {
       expect(page.texts()).toEqual(
         expect.arrayContaining([
           'Home details',
+          'Rooms & devices',
+          'Connectors',
+          'Link & accounts',
           'Device control',
           'Notifications',
           'This phone',
@@ -426,6 +432,19 @@ describe('Whombat Home on the phone', () => {
       );
       expect(page.all('Switch')).toHaveLength(0);
       const search = page.all('TextInput')[0];
+      const rows = page.buttons().map((button) => button.label);
+      expect(rows.indexOf('Connectors')).toBe(rows.indexOf('Rooms & devices') + 1);
+      await act(async () => search?.props.onChangeText('Learning devices'));
+      expect(page.texts()).toContain('Connectors');
+      expect(page.texts()).not.toContain('Rooms & devices');
+      await page
+        .buttons()
+        .find((b) => b.label === 'Connectors')
+        ?.press();
+      expect(dispatch).toHaveBeenLastCalledWith({
+        name: 'HomeBoxSettings',
+        params: { box: owner.box, section: 'connectors' },
+      });
       await act(async () => search?.props.onChangeText('battery'));
       expect(page.texts()).toContain('This phone');
       expect(page.texts()).not.toContain('Home details');
@@ -442,11 +461,22 @@ describe('Whombat Home on the phone', () => {
     } finally {
       await page.unmount();
     }
+    const admin = await draw(hereFor('admin'), 'nl');
+    try {
+      expect(admin.texts()).toContain('Link en accounts');
+      await act(async () => admin.all('TextInput')[0]?.props.onChangeText('apparaat toevoegen'));
+      expect(admin.texts()).toContain('Connectors');
+      expect(admin.texts()).not.toContain('Kamers en apparaten');
+    } finally {
+      await admin.unmount();
+    }
     const member = await draw(hereFor('member'), 'nl');
     try {
       expect(member.texts()).toContain('Gegevens van je huis');
       expect(member.texts()).not.toContain('Apparaten bedienen');
       expect(member.texts()).not.toContain('Hulp op afstand');
+      expect(member.texts()).not.toContain('Connectors');
+      expect(member.texts()).not.toContain('Link en accounts');
       await act(async () => member.all('TextInput')[0]?.props.onChangeText('batterij'));
       expect(member.texts()).toContain('Deze telefoon');
       expect(member.texts()).not.toContain('Gegevens van je huis');
@@ -454,6 +484,29 @@ describe('Whombat Home on the phone', () => {
       await member.unmount();
     }
   });
+
+  it.each(['owner', 'admin', 'member'] as const)(
+    'opens a Connectors Settings link with the permissions of a %s',
+    async (as) => {
+      const words = connectorDirectoryWords('en');
+      const page = await renderOnPhone(
+        <HomeBoxHereProvider value={hereFor(as)}>
+          <HomeBoxSettingsPage section="connectors" />
+        </HomeBoxHereProvider>,
+      );
+      try {
+        await page.settle();
+        await page.settle();
+        expect(page.texts()).toContain(words.title);
+        expect(page.texts()).toContain(as === 'member' ? words.access.forbidden : words.subtitle);
+        expect(page.all('TextInput').some((field) => field.props.accessibilityLabel === words.search)).toBe(
+          as !== 'member',
+        );
+      } finally {
+        await page.unmount();
+      }
+    },
+  );
 
   it('gives a Home box’s owner its Control switch in Settings, and a member none', async () => {
     const control = homeBoxWords('en').control.setting;

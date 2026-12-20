@@ -1,6 +1,6 @@
 /** Home and box controls first. A stack push keeps the search and scroll position when the person goes back. */
 import { StackActions } from '@react-navigation/native';
-import { homeBoxAppWords } from '@whombat/client/home-box-app';
+import { connectorDirectoryWords, homeBoxAppWords } from '@whombat/client/home-box-app';
 import { type ReactNode, useState } from 'react';
 import { Image, Platform, View } from 'react-native';
 import { useI18n, useMobileT } from '../i18n';
@@ -10,9 +10,7 @@ import type { HomeSettingsSection } from '../navigation/homeBoxPlaces';
 import { SettingsPage } from '../settings/SettingsPageFrame';
 import type { SettingsScroll } from '../settings/settingsScroll';
 import { Text } from '../theme/Text';
-import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
-import { textMetrics } from '../theme/type';
 import {
   Bell,
   Download,
@@ -25,20 +23,19 @@ import {
   MessageCircle,
   Monitor,
   Network,
-  Search,
+  Plug,
   ShieldCheck,
   Smartphone,
   ToggleRight,
   User,
   Users,
-  X,
 } from '../ui/icons';
-import { Touchable } from '../ui/Touchable';
 import { HomeConnectionLine } from './ConnectionLine';
+import { HomeSettingsSearch } from './HomeSettingsSearch';
 import type { HomeBoxHere } from './here';
 
 const groups = {
-  home: ['details', 'rooms', 'people', 'security'],
+  home: ['details', 'rooms', 'connectors', 'people', 'security'],
   box: ['control', 'connections', 'updates', 'help'],
   personal: ['alerts', 'privacy', 'assistant', 'account'],
   yourDevices: ['phone', 'devices', 'about'],
@@ -48,6 +45,7 @@ type Panels = Record<HomeSettingsSection, ReactNode>;
 const icons: Record<Page, LucideIcon> = {
   details: House,
   rooms: LayoutGrid,
+  connectors: Plug,
   people: Users,
   security: ShieldCheck,
   control: ToggleRight,
@@ -86,9 +84,15 @@ export function HomeSettingsDirectory({
   const theme = useTheme();
   const w = homeBoxAppWords(rawLocale);
   const [query, setQuery] = useState('');
+  const connectors = connectorDirectoryWords(rawLocale);
   const title = (key: Page) =>
-    key === 'updates' && !here.powers.decide ? t('homeSettings.software') : t(`homeSettings.${key}`);
+    key === 'connectors'
+      ? connectors.title
+      : key === 'updates' && !here.powers.decide
+        ? t('homeSettings.software')
+        : t(`homeSettings.${key}`);
   const active = section && Object.hasOwn(panels, section) && panels[section] ? section : null;
+  if (section === 'connectors') return panels.connectors;
   if (active)
     return (
       <SettingsPage title={title(active)} back={back ?? w.settings.title} scroll={scroll}>
@@ -110,6 +114,7 @@ export function HomeSettingsDirectory({
   const keywords: Partial<Record<Page, string>> = {
     details: t('homeSettings.detailsFind'),
     rooms: t('homeSettings.roomsFind'),
+    connectors: t('homeSettings.connectorsFind'),
     connections: t('homeSettings.connectionsFind'),
     updates: t('homeSettings.updatesFind'),
     alerts: t('homeSettings.alertsFind'),
@@ -122,9 +127,10 @@ export function HomeSettingsDirectory({
   const parts = Object.entries(groups).map(([group, pages]) => {
     const label = t(`homeSettings.${group as keyof typeof groups}`);
     const rows = pages.flatMap((key) => {
+      if (key === 'connectors' && !here.powers.setUp) return [];
       if (key !== 'people' && !panels[key]) return [];
       const name = title(key);
-      const body = hints[key] ?? t(`homeSettings.${key}Hint`);
+      const body = key === 'connectors' ? connectors.subtitle : (hints[key] ?? t(`homeSettings.${key}Hint`));
       const match = [label, name, body, keywords[key]].join(' ').toLocaleLowerCase();
       if (!terms.every((term) => match.includes(term))) return [];
       return [{ key, name, body }];
@@ -150,54 +156,9 @@ export function HomeSettingsDirectory({
       </Card>
     );
   });
-  const field = textMetrics({ size: 16, family: 'sans', lineHeight: 1.3 });
   return (
     <SettingsPage title={w.settings.title} titleSize={32} back={back ?? here.name} scroll={scroll}>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 10,
-          paddingLeft: 14,
-          paddingRight: 4,
-          borderRadius: 14,
-          borderWidth: 1,
-          borderColor: theme.colors.line2,
-          backgroundColor: theme.colors.sf,
-        }}
-      >
-        <Search size={19} color={theme.colors.mut} />
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          accessibilityLabel={t('homeSettings.search')}
-          placeholder={t('homeSettings.search')}
-          placeholderTextColor={theme.colors.placeholder}
-          autoCapitalize="none"
-          autoCorrect={false}
-          returnKeyType="search"
-          style={{
-            flex: 1,
-            minHeight: 48,
-            paddingVertical: 10,
-            color: theme.colors.ink,
-            fontFamily: field.fontFamily,
-            fontSize: field.fontSize,
-            includeFontPadding: false,
-          }}
-        />
-        {query ? (
-          <Touchable
-            accessibilityRole="button"
-            accessibilityLabel={t('search.searchCopy.clear')}
-            onPress={() => setQuery('')}
-            feedback="wash"
-            style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
-          >
-            <X size={18} color={theme.colors.mut} />
-          </Touchable>
-        ) : null}
-      </View>
+      <HomeSettingsSearch query={query} setQuery={setQuery} label={t('homeSettings.search')} />
       {!query.trim() ? (
         <Card>
           <Image

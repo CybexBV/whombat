@@ -7,13 +7,17 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { formatHomeMaker } from '@whombat/client/home-box';
 import {
+  connectorDirectoryWords,
   homeAppApi,
-  homeDeviceSetupWords,
   homeDiscoveryWords,
   homePowers,
 } from '@whombat/client/home-box-app';
 import { createFakeHomeApp } from '@whombat/client/home-box-app/fake';
-import { makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
+import {
+  makeHomeBoxQueryClient,
+  useConnectorDirectory,
+  useHomeTeaching,
+} from '@whombat/client/home-box-app/react';
 import { AccessibilityInfo, Platform } from 'react-native';
 import { act, type ReactTestInstance } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -46,10 +50,26 @@ function hereOf(): HomeBoxHere {
   } as unknown as HomeBoxHere;
 }
 
-async function draw(locale = 'en') {
+function Advanced({ here, locale }: { here: HomeBoxHere; locale: string }) {
+  const d = useConnectorDirectory(here, locale);
+  const teaching = useHomeTeaching(here.app, here.state, locale, true);
+  if (d.access !== 'ready') return null;
+  return (
+    <HomeDiscoverySheet
+      visible
+      onClose={() => {}}
+      here={here}
+      o={{ locale }}
+      teaching={teaching}
+      directory={{ d, w: connectorDirectoryWords(locale), choose: vi.fn() }}
+    />
+  );
+}
+
+async function draw(locale = 'en', here = hereOf()) {
   const screen = await renderOnPhone(
     <QueryClientProvider client={makeHomeBoxQueryClient()}>
-      <HomeDiscoverySheet visible onClose={() => {}} here={hereOf()} o={{ locale }} />
+      <Advanced here={here} locale={locale} />
     </QueryClientProvider>,
     { locale },
   );
@@ -64,7 +84,7 @@ async function until(screen: Drawn, check: () => boolean, ms = 4000) {
     });
     await screen.settle();
   }
-  if (!check()) throw new Error(`still waiting: ${screen.texts().join(' | ')}`);
+  if (!check()) throw new Error('still waiting for discovery controls');
 }
 
 const pressables = (screen: Drawn) => screen.all('Pressable');
@@ -86,7 +106,7 @@ function styleOf(node: ReactTestInstance): Record<string, unknown> {
 }
 
 async function press(node: ReactTestInstance | undefined, screen: Drawn) {
-  if (!node) throw new Error(`nothing to press: ${screen.texts().join(' | ')}`);
+  if (!node) throw new Error('missing discovery control');
   await act(async () => {
     node.props.onPress?.({});
   });
@@ -115,7 +135,7 @@ describe('finding devices on the phone with a screen reader', () => {
     expect(screen.buttons().some((b) => b.label === dw.ignore)).toBe(false);
     for (const name of names) expect(ignore.some((b) => b.label === `${dw.ignore}: ${name}`)).toBe(true);
     // A Hue Bridge's Pair says which bridge.
-    const pair = homeDeviceSetupWords('en').hue.pair;
+    const pair = connectorDirectoryWords('en').action.pair;
     expect(screen.buttons().some((b) => b.label.startsWith(`${pair}: `))).toBe(true);
     expect(screen.buttons().some((b) => b.label === pair)).toBe(false);
     // A group's count is said as a count, not a bare number.
@@ -126,6 +146,56 @@ describe('finding devices on the phone with a screen reader', () => {
     for (const count of counts) expect(labelOf(count)).toBe(dw.groupCount(Number(count.children.join(''))));
     // The switch at the foot is named.
     expect(screen.all('Switch').map(labelOf)).toContain(dw.showIgnored);
+  });
+
+  it('starts unchecked, looks only on request, and clears a previous selection after a scan', async () => {
+    const here = hereOf();
+    const calls = vi.spyOn(here.app, 'call');
+    const screen = await draw('en', here);
+    const w = homeDiscoveryWords('en');
+    expect(calls.mock.calls.some(([name]) => name === 'discovery.scan')).toBe(false);
+    expect(checkboxes(screen).every((n) => !n.props.accessibilityState.checked)).toBe(true);
+    await press(checkboxes(screen)[0], screen);
+    expect(screen.buttons().some((b) => b.label === w.addSelected(1))).toBe(true);
+    await press(showing(screen, w.scanAgain), screen);
+    expect(calls.mock.calls.filter(([name]) => name === 'discovery.scan')).toHaveLength(1);
+    expect(checkboxes(screen).every((n) => !n.props.accessibilityState.checked)).toBe(true);
+    expect(calls.mock.calls.some(([name]) => name === 'discovery.add')).toBe(false);
+    await screen.unmount();
+  });
+
+  it('drops a password when changing maker or submitting a probe', async () => {
+    const screen = await draw();
+    const w = homeDiscoveryWords('en');
+    await press(showing(screen, w.manualToggle), screen);
+    const select = (maker: 'shelly' | 'homewizard') =>
+      press(
+        pressables(screen).find(
+          (n) => labelOf(n) === formatHomeMaker(maker, 'en') && n.props.accessibilityRole === 'radio',
+        ),
+        screen,
+      );
+    const password = () => screen.all('TextInput').find((n) => labelOf(n) === w.passwordPlaceholder);
+    await select('shelly');
+    expect(password()?.props.secureTextEntry).toBe(true);
+    await act(async () => password()?.props.onChangeText('test'));
+    await select('homewizard');
+    expect(password()).toBeUndefined();
+    await select('shelly');
+    expect(password()?.props.value).toBe('');
+    await act(async () => {
+      password()?.props.onChangeText('test');
+      screen
+        .all('TextInput')
+        .find((n) => labelOf(n) === w.manualAddress)
+        ?.props.onChangeText('10.100.20.42');
+    });
+    expect(password()?.props.value).toBe('');
+    await act(async () => password()?.props.onChangeText('test'));
+    expect(password()?.props.value).toBe('test');
+    await press(showing(screen, w.manualTest), screen);
+    expect(password()?.props.value).toBe('');
+    await screen.unmount();
   });
 
   it('says what the look on the network found once it is there', async () => {

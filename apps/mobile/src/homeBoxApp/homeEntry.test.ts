@@ -86,6 +86,15 @@ describe('links Whombat Home opens', () => {
       list,
       { name: 'HomeBoxSettings', params: { box: BOX, section: 'devices' } },
     ]);
+    for (const path of ['connectors?setup=1#secret', 'discover?key=secret', 'settings?section=connectors']) {
+      const expected = [
+        { name: 'HomeBox', params: { box: BOX } },
+        list,
+        { name: 'HomeBoxSettings', params: { box: BOX, section: 'connectors' } },
+      ];
+      expect(opens(`https://app.whombat.com/homebox/${BOX}/${path}`)).toEqual(expected);
+      expect(opens(`whombat-home://homebox/${BOX}/${path}`)).toEqual(expected);
+    }
     expect(opens(`${url}?section=__proto__`)).toEqual([{ name: 'HomeBox', params: { box: BOX } }, list]);
   });
 
@@ -171,9 +180,9 @@ describe('links Whombat Home opens', () => {
       kind: 'web',
       url: `https://app.whombat.com/homebox/${BOX}/wall`,
     });
-    expect(read(`whombat-home://homebox/${BOX}/discover?key=secret`)).toEqual({
+    expect(read(`whombat-home://homebox/${BOX}/future?key=secret`)).toEqual({
       kind: 'web',
-      url: `https://app.whombat.com/homebox/${BOX}/discover`,
+      url: `https://app.whombat.com/homebox/${BOX}/future`,
     });
   });
 
