@@ -749,7 +749,8 @@ describe('a home’s assistant page', () => {
     const office = whombat('dev_office', OFFICE, 'Office');
     const { services, hub } = homeServices([office.source], 'member');
     renderApp(`${homeBoxPath(hub.app.box)}/settings`, services);
-    await shown('[data-home-box-row]');
+    await shown('[data-setting="web"]');
+    expect(document.querySelector('[data-setting="assistant"]')).toBeNull();
     expect(document.querySelector('[data-home-box-row="assistant"], [data-home-assistant-open]')).toBeNull();
     expect(office.calls).toEqual([]);
   });
@@ -770,6 +771,7 @@ describe('a home’s assistant page', () => {
   it('shows the choice in Settings with the way to the page', async () => {
     const { services, hub } = homeServices([]);
     renderApp(`${homeBoxPath(hub.app.box)}/settings`, services);
+    await userEvent.setup().click(await shown('[data-setting="assistant"]'));
     const change = await screen.findByRole('link', { name: p.settings.changeLabel });
     expect(change.getAttribute('href')).toBe(page(hub.app.box));
     await waitFor(() =>

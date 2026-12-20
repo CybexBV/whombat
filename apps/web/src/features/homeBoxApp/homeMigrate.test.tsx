@@ -943,6 +943,7 @@ describe('Rooms and Settings', () => {
         <HomeBoxSettingsPage />
       </InHomeBox>,
     );
+    await userEvent.setup().click(await found('[data-setting="connections"]'));
     const row = await found('[data-home-box-row="migrate"]');
     expect(row.textContent).toContain(homeMoveFill(W.settings.brought, {}));
     expect(row.querySelector('[data-home-migrate-row="shadow"]')?.textContent).toBe(W.open);
@@ -956,6 +957,9 @@ describe('Rooms and Settings', () => {
         <HomeBoxSettingsPage />
       </InHomeBox>,
     );
+    await found('[data-setting="web"]');
+    expect(document.querySelector('[data-setting="connections"]')).toBeNull();
+    await userEvent.setup().click(await found('[data-setting="details"]'));
     await found('[data-home-box-row="you"]');
     expect(document.querySelector('[data-home-box-row="migrate"]')).toBeNull();
   });

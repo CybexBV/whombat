@@ -246,7 +246,7 @@ test('the person’s own Whombats are the choices after claiming a home: the one
   });
 
   await test.step('the Home box keeps the choice: Settings names it after a fresh load, and Change opens the page', async () => {
-    await page.goto(`/homebox/${key}/settings`);
+    await page.goto(`/homebox/${key}/settings?section=assistant`);
     const row = page.locator('[data-home-assistant-choice]');
     await expect(row).toHaveAttribute('data-home-assistant-choice', 'chosen', { timeout: 30_000 });
     await expect(row).toContainText(names.hq);
@@ -336,7 +336,7 @@ test('the person’s own Whombats are the choices after claiming a home: the one
     await expect(told(page)).toContainText('off for this home');
     await shots(page, info, 'off');
     // Settings reads the choice the same way a page does before it offers Ask: once it says off, this tab knows.
-    await inTab(page, `/homebox/${key}/settings`);
+    await inTab(page, `/homebox/${key}/settings?section=assistant`);
     await expect(page.locator('[data-home-assistant-choice]')).toHaveAttribute(
       'data-home-assistant-choice',
       'off',

@@ -8,7 +8,7 @@
  * messages when the Home box says so, and removing one other than this browser asks first, naming it and what stays.
  */
 import { useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import {
   fillWords,
   type HomeNotifyDevice,
@@ -33,6 +33,7 @@ import {
   useHomeNotifyRemove,
   useHomeNotifySettings,
   useHomeNotifySettingsSet,
+  useHomePreviewChange,
 } from '@whombat/client/home-box-app/react';
 import { Bell } from 'lucide-react';
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -78,8 +79,16 @@ function useVapidKey(): string | null | undefined {
 }
 
 /** The person's own Phone messages section. */
-export function HomeNotifySection({ here, home }: { here: HomeBoxHere; home: string }) {
-  const { tag } = useWebI18n();
+export function HomeNotifySection({
+  here,
+  home,
+  scope = 'alerts',
+}: {
+  here: HomeBoxHere;
+  home: string;
+  scope?: 'alerts' | 'web' | 'ios' | 'android';
+}) {
+  const { t, tag } = useWebI18n();
   const words = useMemo(() => homeNotifyWords(tag), [tag]);
   const toast = useToast();
   const ids = useId();
@@ -91,7 +100,10 @@ export function HomeNotifySection({ here, home }: { here: HomeBoxHere; home: str
   const link = settings.data?.link ?? devices.data?.link ?? true;
   const linkLine = homeNotifyLinkLine(link, { home, owner: here.role === 'owner' }, words);
   const view = homeNotifyHereView(browser.state, { device: 'browser', home }, words);
-  const rows: readonly HomeNotifyDevice[] = devices.data?.devices ?? [];
+  const all = devices.data?.devices ?? [];
+  const platform = { android: 'fcm', ios: 'apns', web: 'webpush', alerts: null }[scope];
+  const rows = platform ? all.filter((device) => device.platform === platform) : all;
+  const setPreview = useHomePreviewChange(here.app);
   const twice = homeNotifyTwiceLine(rows, words);
   // Another of the person's own listed rows, asked about before it stops; gone from the list, the question goes too and
   // never comes back by itself.
@@ -114,39 +126,58 @@ export function HomeNotifySection({ here, home }: { here: HomeBoxHere; home: str
         </span>
         <span className={hb.headText}>
           <h2 id={`${ids}-title`} className={hb.headTitle}>
-            {words.title}
+            {t('homeSettings.delivery')}
           </h2>
-          <small className={hb.headMeta}>{fillWords(words.lead, { home })}</small>
+          {scope === 'alerts' ? (
+            <small className={hb.headMeta}>{fillWords(words.lead, { home })}</small>
+          ) : null}
         </span>
       </div>
       {linkLine ? (
         <p className={n.linkOff} data-home-notify-link-off="">
-          {linkLine}
+          {here.role === 'owner' ? (
+            <>
+              {t('homeSettings.linkOff')}{' '}
+              <Link to="." search={{ section: 'connections' } as never}>
+                {t('homeSettings.linked')}
+              </Link>
+            </>
+          ) : (
+            linkLine
+          )}
         </p>
       ) : null}
       <dl className={hb.rows}>
-        <div className={cx(hb.row, hb.switchRow)} data-home-notify-row="here">
-          <dt id={`${ids}-here`} className={hb.rowLabel}>
-            {view.label}
-          </dt>
-          <dd className={hb.rowText} aria-live="polite">
-            {view.line}
-          </dd>
-          <Toggle
-            checked={view.on}
-            disabled={browser.busy || browser.blocked !== null}
-            aria-labelledby={`${ids}-here`}
-            onCheckedChange={(next) => void browser.set(next).catch(() => toast.show(words.line.failed))}
-            data-home-notify-here=""
-          />
-        </div>
+        {scope === 'web' ? (
+          <div className={cx(hb.row, hb.switchRow)} data-home-notify-row="here">
+            <dt id={`${ids}-here`} className={hb.rowLabel}>
+              {view.label}
+            </dt>
+            <dd className={hb.rowText} aria-live="polite">
+              {view.line}
+            </dd>
+            <Toggle
+              checked={view.on}
+              disabled={browser.busy || browser.blocked !== null}
+              aria-labelledby={`${ids}-here`}
+              onCheckedChange={(next) => void browser.set(next).catch(() => toast.show(words.line.failed))}
+              data-home-notify-here=""
+            />
+          </div>
+        ) : null}
         <div className={hb.row} data-home-notify-row="devices">
           <dt className={hb.rowLabel} id={`${ids}-devices`}>
-            {words.devices}
+            {platform ? t('homeSettings.devicesLabel') : words.devices}
           </dt>
           <dd className={hb.rowText}>
             {rows.length === 0 ? (
-              words.devicesNone
+              devices.isError ? (
+                words.line.failed
+              ) : !devices.data ? null : platform ? (
+                t('homeSettings.empty')
+              ) : (
+                words.devicesNone
+              )
             ) : (
               <ul className={n.devices} aria-labelledby={`${ids}-devices`}>
                 {rows.map((d) => (
@@ -156,7 +187,13 @@ export function HomeNotifySection({ here, home }: { here: HomeBoxHere; home: str
                     home={home}
                     tag={tag}
                     words={words}
-                    busy={remove.isPending}
+                    busy={remove.isPending || setPreview.isPending}
+                    onPreview={(enabled) =>
+                      setPreview.mutate(
+                        { way: d.way, enabled },
+                        { onError: () => toast.show(words.setFailed) },
+                      )
+                    }
                     onRemove={() => {
                       if (!d.thisOne) {
                         setAskFailed(false);
@@ -175,6 +212,9 @@ export function HomeNotifySection({ here, home }: { here: HomeBoxHere; home: str
                 ))}
               </ul>
             )}
+            {rows.some((d) => d.previews !== undefined) ? (
+              <p className={n.twice}>{t('homeSettings.previewHint')}</p>
+            ) : null}
             {twice ? (
               <p className={n.twice} data-home-notify-twice="">
                 {twice}
@@ -182,7 +222,7 @@ export function HomeNotifySection({ here, home }: { here: HomeBoxHere; home: str
             ) : null}
           </dd>
         </div>
-        {settings.data
+        {scope === 'alerts' && settings.data
           ? homeNotifyKinds(home, words).map((kind) => (
               <SettingRow
                 key={kind.key}
@@ -198,7 +238,7 @@ export function HomeNotifySection({ here, home }: { here: HomeBoxHere; home: str
             ))
           : null}
         {/* Quiet hours, from 2.30: the person's own window, in their own time zone. */}
-        {settings.data && homeQuietShown(here.version, settings.data) ? (
+        {scope === 'alerts' && settings.data && homeQuietShown(here.version, settings.data) ? (
           <HomeQuietHoursRows here={here} home={home} quiet={settings.data.quiet ?? null} />
         ) : null}
       </dl>
@@ -277,6 +317,7 @@ function DeviceRow({
   words,
   busy,
   onRemove,
+  onPreview,
 }: {
   device: HomeNotifyDevice;
   home: string;
@@ -284,7 +325,9 @@ function DeviceRow({
   words: ReturnType<typeof homeNotifyWords>;
   busy: boolean;
   onRemove: () => void;
+  onPreview: (enabled: boolean) => void;
 }) {
+  const { t } = useWebI18n();
   const nameId = useId();
   const date = new Date(device.since).toLocaleDateString(tag, {
     day: 'numeric',
@@ -304,6 +347,17 @@ function DeviceRow({
           {view.here ? <span className={hb.chip}>{view.here}</span> : null}
         </span>
         <span className={n.deviceMeta}>{view.meta}</span>
+        {device.previews !== undefined ? (
+          <span className={n.preview}>
+            <Toggle
+              aria-labelledby={`${nameId} ${nameId}-preview`}
+              checked={device.previews}
+              disabled={busy}
+              onCheckedChange={onPreview}
+            />
+            <span id={`${nameId}-preview`}>{t('homeSettings.preview')}</span>
+          </span>
+        ) : null}
       </span>
       <Button
         size="sm"

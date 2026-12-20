@@ -64,13 +64,19 @@ export function createFakeHomeNotify(options: {
   const now = options.now ?? Date.now;
   const alert = windowAlert(now, options.onAnswer);
   const devices = new Map<string, Kept>();
+  const hidden = new Set<string>();
   const settings = new Map<string, Own>();
   const changed = (person: string) => options.onChange?.(person);
   const ok = (output: unknown): FakeHomeNotifyAnswer => ({ ok: true, output });
   const list = (caller: FakeHomeNotifyCaller) => ({
     devices: [...devices.values()]
       .filter((d) => d.person === caller.person)
-      .map(({ person: _, ...d }) => ({ ...d, thisOne: d.way === caller.way, registered: options.link() })),
+      .map(({ person: _, ...d }) => ({
+        ...d,
+        previews: !hidden.has(d.way),
+        thisOne: d.way === caller.way,
+        registered: options.link(),
+      })),
     link: options.link(),
   });
   return {
@@ -161,6 +167,17 @@ export function createFakeHomeNotify(options: {
           );
         case 'notify.settings.set': {
           const update = NotifySettingsSetInput.parse(input);
+          if (update.devicePreview) {
+            const { way, enabled } = update.devicePreview;
+            if (devices.get(way)?.person !== caller.person)
+              return { ok: false, error: { code: 'invalid_input', paths: ['devicePreview.way'] } };
+            if (enabled) hidden.delete(way);
+            else hidden.add(way);
+            changed(caller.person);
+            return ok(
+              NotifySettings.parse({ ...(settings.get(caller.person) ?? DEFAULTS), link: options.link() }),
+            );
+          }
           if (update.quiet) {
             try {
               new Intl.DateTimeFormat('en', { timeZone: update.quiet.timeZone });

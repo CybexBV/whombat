@@ -570,6 +570,28 @@ describe('your phones and browsers on the web', () => {
   const removeOf = (way: string) =>
     found(`[data-home-notify-device="${way}"] [data-home-notify-remove]`) as Promise<HTMLButtonElement>;
 
+  it('isolates Android registrations and confirms a preview change by reading the list again', async () => {
+    const box = homeBox({
+      'notify.devices': (_input, n) => ({
+        devices: [browser, { ...phone, previews: n === 1 }, { ...phone, platform: 'apns', way: 'ios' }],
+        link: true,
+      }),
+      'notify.settings': () => settings,
+      'notify.settings.set': () => settings,
+    });
+    show(<HomeNotifySection scope="android" here={hereOf(box.app)} home="Alder Court" />);
+    const device = await found('[data-home-notify-device="way_phone"]');
+    expect(document.querySelectorAll('[data-home-notify-device]')).toHaveLength(1);
+    expect(document.querySelector('[data-home-notify-here]')).toBeNull();
+    const toggle = within(device).getByRole('switch');
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+    expect(box.of('notify.settings.set').map((s) => s.input)).toEqual([
+      { devicePreview: { way: phone.way, enabled: false } },
+    ]);
+  });
+
   it('names the app of each, marks this browser, and says why messages may come twice', async () => {
     section({ devices: [browser, phone] });
     const row = await found('[data-home-notify-device="way_phone"]');

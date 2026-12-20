@@ -145,12 +145,18 @@ const KIND_ICONS = { devices: TriangleAlert, joins: UserPlus, backup: HardDrive,
 /** A home's row in the Inbox's look: its tile, its words, the home first on its line; its title opens the home's page. */
 export function HomeInboxRowView({ row }: { row: HomeInboxRow }) {
   const hub = useHomeHub();
-  const href = homeBoxUrl(row.box, row.path);
+  const path =
+    row.kind === 'backup'
+      ? '/settings?section=updates'
+      : row.kind === 'paused'
+        ? '/settings?section=control'
+        : row.path;
+  const href = homeBoxUrl(row.box, path);
   const headId = `need-${row.key}`;
   const open = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!hub || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
     event.preventDefault();
-    hub.open(row.box, row.path);
+    hub.open(row.box, path);
   };
   return (
     <article

@@ -25,7 +25,7 @@ const LANGS = ['en', 'nl'] as const;
 const STATES = {
   page: { path: `/homebox/${BOX}/assistant`, scope: '[data-home-assistant-page]' },
   setup: { path: `/homebox/${BOX}/assistant?setup=true`, scope: '[data-home-assistant-page]' },
-  settings: { path: `/homebox/${BOX}/settings`, scope: '[data-home-box-row="assistant"]' },
+  settings: { path: `/homebox/${BOX}/settings?section=assistant`, scope: '[data-home-box-row="assistant"]' },
 } as const;
 
 async function open(
@@ -303,7 +303,8 @@ test.describe('a home’s assistant page', () => {
 
   test('a member’s Settings has no Assistant row', async ({ page }) => {
     await open(page, STATES.settings.path, 'light', 1440, 'en', 'member');
-    await expect(page.locator('[data-home-box-row]').first()).toBeVisible();
+    await expect(page.locator('[data-setting="web"]')).toBeVisible();
+    await expect(page.locator('[data-setting="assistant"]')).toHaveCount(0);
     await expect(page.locator('[data-home-box-row="assistant"], [data-home-assistant-open]')).toHaveCount(0);
   });
 

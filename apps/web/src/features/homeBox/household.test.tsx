@@ -223,7 +223,7 @@ describe('Whombat Home on a Home box at 2.13', () => {
 
   it('shows the setup only to the owner, and Stop sharing tells Home at once', async () => {
     const user = userEvent.setup();
-    const member = open('ready', `${BASE}/settings`);
+    const member = open('ready', `${BASE}/settings?section=privacy`);
     const share = await waitForEl('[data-household-row="share"]');
     await waitFor(() => expect(within(share).getByRole('button', { name: w.act.stopSharing })).toBeTruthy());
     expect(document.querySelector('[data-household-card="setup"]')).toBeNull();
@@ -234,9 +234,13 @@ describe('Whombat Home on a Home box at 2.13', () => {
       { sharing: false },
     ]);
     await waitFor(() => expect(share.textContent).toContain(w.settings.shareOff));
+    await user.click(screen.getByRole('link', { name: 'All settings' }));
+    await user.click(await waitForEl('[data-setting="rooms"]'));
+    await waitForEl('div[data-household-settings]');
+    expect(document.querySelector('[data-household-card="setup"]')).toBeNull();
     member.unmount();
 
-    open('ready', `${BASE}/settings`, 'owner');
+    open('ready', `${BASE}/settings?section=rooms`, 'owner');
     const setup = await waitForEl('[data-household-card="setup"]');
     expect(
       within(setup)

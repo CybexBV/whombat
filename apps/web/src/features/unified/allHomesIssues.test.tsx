@@ -114,7 +114,7 @@ describe('what needs you at home, in the Inbox', () => {
     const joins = document.querySelector<HTMLAnchorElement>('[data-home-issue="joins"] a');
     const backup = document.querySelector<HTMLAnchorElement>('[data-home-issue="backup_late"] a');
     expect(joins?.getAttribute('href')).toBe(`/homebox/${BEACH}/people`);
-    expect(backup?.getAttribute('href')).toBe(`/homebox/${BEACH}/settings`);
+    expect(backup?.getAttribute('href')).toBe(`/homebox/${BEACH}/settings?section=updates`);
     if (joins) fireEvent.click(joins);
     expect(onOpen).toHaveBeenCalledWith(BEACH, '/people');
     // Nothing in the summary is a button that acts on the house.

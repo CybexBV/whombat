@@ -10,6 +10,10 @@
   color: var(--ink2);
 }
 
+.linkOff a {
+  color: inherit;
+  text-decoration: underline;
+}
 .devices {
   display: flex;
   flex-direction: column;
@@ -95,4 +99,13 @@
 .dangerFill {
   border-color: var(--bad);
   background: var(--bad);
+}
+
+.preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font: var(--type-meta);
+  margin-top: 8px;
 }

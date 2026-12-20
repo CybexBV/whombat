@@ -313,7 +313,7 @@ for (const theme of THEMES) {
       const sw = homeAppSensorsWords(localeOf(lang));
       for (const width of [1440, PHONE]) {
         await asOwner(page);
-        await openApp(page, { path: `${SETTINGS}?lang=${lang}`, theme, width });
+        await openApp(page, { path: `${SETTINGS}?section=android&lang=${lang}`, theme, width });
         const card = page.locator('[data-household-card="app-sensors"]');
         await card.waitFor();
         await settle(page);

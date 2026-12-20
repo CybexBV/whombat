@@ -75,7 +75,7 @@ describe('Home API 2.5 discovery, vendor marks, and direct home management', () 
 
   it('shows Home & place row in Settings and updates home name, time zone, and coordinates', async () => {
     const user = userEvent.setup();
-    renderApp(`${BASE}/settings`, fixtureServices({ homeBoxes: 'owner' }));
+    renderApp(`${BASE}/settings?section=details`, fixtureServices({ homeBoxes: 'owner' }));
 
     const placeRow = await waitForEl('[data-home-box-row="place"]');
     await waitFor(() => expect(placeRow.textContent).toContain('Europe/Amsterdam'));
@@ -172,7 +172,7 @@ describe('Teach Home on a shared Home box', () => {
 
   it('lets an owner turn on learning and choose either sign-in method without starting a build', async () => {
     const user = userEvent.setup();
-    const { calls } = openAs('owner', 'settings');
+    const { calls } = openAs('owner', 'settings?section=rooms');
     await user.click(await screen.findByRole('button', { name: 'Learning devices' }));
     const signIn = await screen.findByRole('button', { name: 'Sign in to Claude' });
     expect(signIn.hasAttribute('disabled')).toBe(true);
@@ -188,7 +188,7 @@ describe('Teach Home on a shared Home box', () => {
 
   it('lets an admin read the owner’s learning settings with no sign-in controls', async () => {
     const user = userEvent.setup();
-    openAs('admin', 'settings');
+    openAs('admin', 'settings?section=rooms');
     await user.click(await screen.findByRole('button', { name: 'Learning devices' }));
     const settings = within(await waitForEl('[data-home-teaching-panel="settings"]'));
     expect(await settings.findByText('Let Home learn devices')).toBeTruthy();
@@ -204,7 +204,7 @@ describe('Teach Home on a shared Home box', () => {
   });
 
   it('neither offers a member learning settings nor reads builder status for them', async () => {
-    const { calls } = openAs('member', 'settings');
+    const { calls } = openAs('member', 'settings?section=details');
     await waitForEl('[data-home-box-row="you"]');
     expect(screen.queryByRole('button', { name: 'Learning devices' })).toBeNull();
     expect(calls.mock.calls.some(([name]) => name === 'builder.status')).toBe(false);

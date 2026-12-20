@@ -9,7 +9,7 @@
  * Whombat's pages: a Whombat's router that lands here hands the address to the app, which opens the Home box's own.
  */
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Link, Outlet, useParams, useRouterState } from '@tanstack/react-router';
+import { Link, Outlet, useNavigate, useParams, useRouterState } from '@tanstack/react-router';
 import { WhombatLogo } from '@whombat/brand/logo';
 import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
 import {
@@ -53,6 +53,7 @@ import { Icon } from '../../components/Icon';
 import { StatusDot } from '../../components/StatusDot';
 import { useWebI18n } from '../../i18n/provider';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
+import { browserStart, startKey } from './browserStart';
 import {
   HomeBoxProvider,
   homeBoxOpener,
@@ -186,6 +187,7 @@ export function HomeBoxShell() {
           onHydrated={handleHydrated}
         >
           <HomeBoxPage key={entry.box} entry={entry} hub={readyHub} w={w} />
+          <BrowserStartHere />
           <HomeNotifyHere />
           <HomeNameKept />
           <HomeMoveAiDoneHere />
@@ -583,4 +585,25 @@ function Notice({
       </div>
     </div>
   );
+}
+
+// A browser may have different landing pages for different people on the same Home box.
+function BrowserStartHere() {
+  const here = useHomeBoxHere();
+  const { pathname, searchStr, hash } = useRouterState({ select: (s) => s.location });
+  const navigate = useNavigate();
+  const initial = useRef(true);
+  useEffect(() => {
+    if (!initial.current || !here) return;
+    if (pathname !== here.base || searchStr || hash) {
+      initial.current = false;
+      return;
+    }
+    if (here.state.phase !== 'open') return;
+    initial.current = false;
+    if (!householdSpoken(here.state.api.minor)) return;
+    const page = browserStart(startKey(here.box, here.state.you.person));
+    if (page !== 'home') void navigate({ to: `${here.base}/${page}` as never, replace: true });
+  }, [here, pathname, searchStr, hash, navigate]);
+  return null;
 }

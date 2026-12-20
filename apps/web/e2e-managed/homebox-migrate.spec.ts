@@ -153,7 +153,7 @@ test('the owner moves from Home Assistant: Connect once asked, Bring in, Take ov
   });
 
   await test.step('Settings says where the move stands and leads back into it', async () => {
-    await page.goto(`/homebox/${key}/settings`);
+    await page.goto(`/homebox/${key}/settings?section=connections`);
     const row = page.locator('[data-home-box-row="migrate"]');
     await expect(row).toBeVisible({ timeout: 30_000 });
     const open = row.locator('[data-home-migrate-row]');

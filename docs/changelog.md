@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 20 December 2026
 
+- [Home] Search Settings on the web, find your Home box controls together and manage browser, Android and iOS alerts separately.
+  On a supported Home box you can hide message previews on individual devices.
 - [Home] Reloading a Home page in the browser, or opening the app on one, no longer flashes another page, an error or
   “offline” while Home connects: your start dashboard and the saved view stay put until the live one is ready.
 - [Whombat and Home] Whombat uses about half as much memory and starts faster.
