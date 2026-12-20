@@ -45,6 +45,13 @@ test('All Whombats: one Chat and one Inbox of every Whombat, and the name switch
   // Each row says its Whombat.
   await expect(page.locator('[data-screen="chat"] [data-whombat-tag]').first()).toBeVisible();
 
+  // Both owners have a Private entry even before either has a shared channel.
+  for (const device of [hq.device, spare]) {
+    const group = sidebar.locator(`[data-channel-group="${device}"]`);
+    await expect(group.locator('[data-channel="private"]')).toBeVisible();
+    await expect(group.locator('[data-channel^="cnv_"]')).toHaveCount(0);
+  }
+
   // A row opens its thread beside the list, on its Whombat.
   await rows.first().click();
   await expect(page.getByRole('complementary', { name: 'Thread' })).toBeVisible({ timeout: 20_000 });
@@ -199,9 +206,11 @@ test('two favourite #general channels keep their Whombat, draft and place throug
   await reply.fill('Spare room draft');
   await page.setViewportSize({ width: 1440, height: 540 });
   const list = pane.locator('[data-thread-scroll]');
-  await list.evaluate((element) => {
-    element.scrollTop = 42;
-  });
+  // Scroll as a reader would. A bare scrollTop assignment leaves the thread following its end on resize.
+  await list.hover();
+  await page.mouse.wheel(0, -(await list.evaluate((element) => element.scrollHeight)));
+  await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(0);
+  await page.mouse.wheel(0, 42);
   await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(42);
   const endpoint = 'https://push.example.com/test';
   await page.evaluate(
@@ -223,4 +232,57 @@ test('two favourite #general channels keep their Whombat, draft and place throug
   await expect(sidebar).toBeVisible();
   await pinned.locator('[data-favourite]').first().click();
   await expect(pinned.locator('a')).toHaveCount(1);
+});
+
+test('Private keeps the list, assistant and draft on the chosen Whombat', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { hq, spare, sidebar, group } = await openGroupedChannels(page);
+  const all = sidebar.locator('[data-channel="all-private"]');
+  const row = (device: string) => group(device).locator('[data-channel="private"]');
+  const star = (device: string) => group(device).locator('[data-favourite="private"]');
+  const chats = (device: string) =>
+    page.locator(`[data-screen="chat"] [data-box="${device}"] [data-inbox-row]`);
+  const composer = (device: string) => page.locator(`[data-new-chat] [data-box="${device}"] textarea`);
+
+  await expect(all).toHaveAttribute('aria-current', 'page');
+  await expect(chats(hq.device).first()).toBeVisible();
+  await expect(chats(spare).first()).toBeVisible();
+  await star(spare).click();
+  await expect(star(hq.device)).toHaveAttribute('aria-pressed', 'false');
+  await group(spare).locator('[aria-expanded]').click();
+  await page.reload();
+  const shortcut = sidebar.locator(`[data-favourites] a[data-box="${spare}"]`);
+  await expect(shortcut).toBeVisible({ timeout: 30_000 });
+  await expect(shortcut).toContainText('Private');
+  const name = await group(spare).getAttribute('aria-label');
+  if (!name) throw new Error('Missing Whombat name');
+  await expect(shortcut).toContainText(name);
+  await shortcut.click();
+  await expect(shortcut).toHaveAttribute('aria-current', 'page');
+  await expect(chats(spare).first()).toBeVisible();
+  await expect(chats(hq.device)).toHaveCount(0);
+  await page.locator('[data-new-chat-button]').click();
+  await composer(spare).fill('For the second assistant');
+  await row(hq.device).click();
+  await expect(chats(hq.device).first()).toBeVisible();
+  await expect(chats(spare)).toHaveCount(0);
+  await page.locator('[data-new-chat-button]').click();
+  await expect(composer(hq.device)).toHaveValue('');
+  await composer(hq.device).fill('For the first assistant');
+  await shortcut.click();
+  await expect(composer(spare)).toHaveValue('For the second assistant');
+  await chats(spare).first().click();
+  await expect(page.locator('[data-pane="thread"]')).toHaveAttribute('data-box', spare);
+  await page.goBack();
+  await expect(shortcut).toHaveAttribute('aria-current', 'page');
+  await expect(chats(hq.device)).toHaveCount(0);
+  await expect(composer(spare)).toHaveValue('For the second assistant');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Places', exact: true }).click();
+  await all.click();
+  await expect(chats(hq.device).first()).toBeVisible();
+  await expect(chats(spare).first()).toBeVisible();
+  await page.locator('[data-new-chat-button]').click();
+  await expect(page.locator('[data-who-answers]')).toBeVisible();
 });

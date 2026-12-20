@@ -757,16 +757,19 @@ its choices. Signing out clears them all. A folded group counts unread private a
 once, including favourites.
 The browser keeps the selected channel visible in the group or in Favourites.
 A channel’s Whombat supplies its session and permissions even when two boxes have identical
-channel names. On the web, `/all` keeps the Whombat in `source` alongside
-the channel and thread IDs. The page checks the current channel list and the thread’s conversation before
-offering a reply. The phone opens channel navigation in a drawer from the Chat header. Where
+channel names. On the web, `/all` uses `private` to select one owner’s Chat and `filter` for the
+list filter. A thread or channel has its own `source`, so opening a thread in the combined list
+keeps that list open. The page checks the active membership, the current channel list and the
+thread’s conversation before offering a reply.
+The phone opens channel navigation in a drawer from the Chat header. Where
 there is room it stays beside the conversation list. Each scrolls independently.
 Opening another Whombat’s channel keeps All Whombats selected. The phone checks the account and
 permissions again before opening it. Back from the channel returns to the list.
 Replies and approvals name their destination. Only verified owner sessions supply private Chat,
 Inbox, Automations and Search. Members and channel admins keep access to their channels.
-If the browser cannot verify membership on the selected Whombat, New Chat names it and lets
-the person choose another Whombat they own. The original draft stays with its Whombat.
+In All private chats the person can choose who answers. A new chat in Private uses the selected
+Whombat’s session, including when the composer sits beside the list. If the browser loses access
+to that Whombat it keeps its address and shows the problem. The draft stays with its Whombat.
 Search limits both the query and the assistant to the chosen Whombat. If that source disappears,
 the person picks another.
 A Home filter searches local page links and, in a browser with an open session, room and floor names.
