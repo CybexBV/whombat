@@ -3,12 +3,16 @@ import { useWhombat } from '@whombat/client/react';
 import { channelGroupWords } from '@whombat/client/unified';
 import { DEFAULT_PREFERENCES, type Membership, type ThreadView } from '@whombat/core';
 import { msg_dm_dusty_mara_0912, SEED_NOW } from '@whombat/fixtures';
+import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ComponentProps } from 'react';
-import { Pressable, View } from 'react-native';
-import { expect, it, vi } from 'vitest';
+import { Pressable, Text, View } from 'react-native';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { BurrowProvider } from '../data/BurrowProvider';
 import { MemberBurrow } from '../data/MemberBurrow';
+import { roleOfMe } from '../data/memberApp';
 import { RoleContext } from '../data/role';
 import { DEMO_ACCOUNT } from '../demo/session';
+import { mobileTranslator } from '../i18n/translate';
 import { ManagedContext, type ManagedContextValue } from '../managed/context';
 import { ScrollPositions, scrollPositions } from '../navigation/scrollPlace';
 import { renderOnPhone } from '../test/render';
@@ -48,7 +52,15 @@ vi.mock('../ui/threadSettle', () => ({
 }));
 vi.mock('../ui/job', () => ({ JobPanel: () => null }));
 vi.mock('../ui/subjectChip', () => ({ SubjectChip: () => null }));
-vi.mock('../ui/primitives', () => ({ ErrorState: () => null, SkeletonRows: () => null }));
+vi.mock('../ui/primitives', () => ({
+  ErrorState: ({ text, onRetry }: { text: string; onRetry?: () => void }) =>
+    onRetry ? (
+      <Pressable accessibilityRole="button" accessibilityLabel={text} onPress={onRetry} />
+    ) : (
+      <Text>{text}</Text>
+    ),
+  SkeletonRows: () => null,
+}));
 vi.mock('../ui/keyboard', () => ({
   KeyboardAvoidingView: View,
   useKeyboardRoom: () => ({ keyboardOpen: false, available: 700 }),
@@ -78,6 +90,15 @@ vi.mock('./EditMessageSheet', () => ({ EditMessageSheet: () => null }));
 vi.mock('./chatAttach', () => ({ useAttachPicker: vi.fn() }));
 
 const clock = () => SEED_NOW;
+const { t } = mobileTranslator('en');
+beforeEach(() => {
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 const membership: Membership = {
   burrowId: 'bur_hq',
   burrowName: 'HQ',
@@ -88,26 +109,37 @@ const membership: Membership = {
 };
 const me = {
   account: { ...DEMO_ACCOUNT, email: 'mara@example.com', title: '', createdAt: SEED_NOW.toISOString() },
-  memberships: [membership],
   preferences: DEFAULT_PREFERENCES,
 };
-const channel = 'cnv_ch_general';
-const root = { ...msg_dm_dusty_mara_0912, conversationId: channel };
-const linkedReply = { ...root, id: 'msg_a_reply', threadRootId: root.id };
-const view: ThreadView = {
-  root,
-  conversationId: channel,
-  replies: [linkedReply],
-  where: '#general',
-  topic: null,
-  more: null,
-};
+const rootId = msg_dm_dusty_mara_0912.id;
+const replyId = 'msg_a_reply';
+function thread(name: string): ThreadView {
+  const conversationId = `cnv_ch_${name}`;
+  const root = { ...msg_dm_dusty_mara_0912, conversationId };
+  return {
+    root,
+    conversationId,
+    replies: [{ ...root, id: replyId, threadRootId: rootId }],
+    where: `#${name}`,
+    topic: null,
+    more: null,
+  };
+}
 const navigation = {
   canGoBack: () => true,
   goBack: vi.fn(),
   setParams: vi.fn(),
 } as unknown as ComponentProps<typeof ThreadScreen>['navigation'];
-function Open({ notification, expected }: { notification: boolean; expected?: string }) {
+type Viewer = 'owner' | 'admin' | 'member';
+function Open({
+  viewer,
+  notification,
+  expected,
+}: {
+  viewer: Viewer;
+  notification: boolean;
+  expected?: string;
+}) {
   const { client } = useWhombat();
   const managed = {
     session: client.session,
@@ -115,55 +147,75 @@ function Open({ notification, expected }: { notification: boolean; expected?: st
     applianceId: 'b',
     whombats: { known: () => undefined },
   } as unknown as ManagedContextValue;
+  const screen = (
+    <ThreadScreen
+      route={{
+        key: notification ? 'push-1' : 'thread',
+        name: 'Thread',
+        params: {
+          messageId: notification ? replyId : rootId,
+          ...(expected && { channel: expected }),
+        },
+      }}
+      navigation={navigation}
+    />
+  );
+  const member = viewer === 'admin' ? { ...membership, principalId: 'prn_noor', admin: true } : membership;
+  const account = { ...me, memberships: [member] };
   return (
     <ManagedContext.Provider value={managed}>
-      <RoleContext.Provider value={{ role: 'member', access: 'talk', admin: false }}>
-        <MemberBurrow me={me} membership={membership} clock={clock} renderState={() => null}>
-          <ThreadScreen
-            route={{
-              key: notification ? 'push-1' : 'thread',
-              name: 'Thread',
-              params: {
-                messageId: notification ? linkedReply.id : root.id,
-                ...(expected && { channel: expected }),
-              },
-            }}
-            navigation={navigation}
-          />
-        </MemberBurrow>
-      </RoleContext.Provider>
+      {viewer === 'owner' ? (
+        <BurrowProvider slug={membership.burrowSlug} mode="managed" clock={clock} renderState={() => null}>
+          {screen}
+        </BurrowProvider>
+      ) : (
+        <RoleContext.Provider value={roleOfMe(account)}>
+          <MemberBurrow me={account} membership={member} clock={clock} renderState={() => null}>
+            {screen}
+          </MemberBurrow>
+        </RoleContext.Provider>
+      )}
     </ManagedContext.Provider>
   );
 }
 
-it.each([false, true])(
-  'replies in the selected channel without owner reads (notification %s)',
-  async (notification) => {
+it.each([
+  { viewer: 'member', name: 'general', notification: false },
+  { viewer: 'member', name: 'general', notification: true },
+  { viewer: 'admin', name: 'ops', notification: true },
+  { viewer: 'owner', name: 'general', notification: false },
+  { viewer: 'admin', name: 'old-shop', notification: false },
+  { viewer: 'admin', name: 'old-shop', notification: true },
+  { viewer: 'owner', name: 'old-shop', notification: false },
+  { viewer: 'owner', name: 'old-shop', notification: true },
+] as const)(
+  '$viewer replies in #$name on its own Whombat (notification $notification)',
+  async ({ viewer, name, notification }) => {
     world.all = !notification;
+    const view = thread(name);
+    const channel = view.conversationId;
     const calls: string[] = [];
     const sends: unknown[] = [];
     const positions = scrollPositions();
-    const key = `thread/${root.id}`;
+    const key = `thread/${rootId}`;
     positions.record(key, 124);
     const screen = (expected?: string) => (
       <ScrollPositions.Provider value={positions}>
-        <Open notification={notification} {...(expected && { expected })} />
+        <Open viewer={viewer} notification={notification} {...(expected && { expected })} />
       </ScrollPositions.Provider>
     );
-    vi.stubGlobal('requestAnimationFrame', () => 1);
-    vi.stubGlobal('cancelAnimationFrame', vi.fn());
     const phone = await renderOnPhone(null, {
       open: true,
+      inner: createFixtureFetch(),
       reply(url, answer, init) {
         const path = new URL(url).pathname;
-        calls.push(path);
-        if (path.endsWith(`/messages/${notification ? linkedReply.id : root.id}/thread`))
-          return Response.json(view);
+        calls.push(url);
+        if (path.endsWith(`/messages/${notification ? replyId : rootId}/thread`)) return Response.json(view);
         if (path.endsWith('/messages') && init?.method === 'POST') {
           const body = JSON.parse(String(init.body));
           sends.push({ path, body });
           return Response.json(
-            { message: { ...root, ...body, id: 'msg_reply' }, dispatches: [] },
+            { message: { ...view.root, ...body, id: 'msg_reply' }, dispatches: [] },
             { status: 201 },
           );
         }
@@ -171,7 +223,7 @@ it.each([false, true])(
       },
     });
     const reply = () =>
-      phone.buttons().find((b) => b.label === channelGroupWords('en').replyIn('general', world.name));
+      phone.buttons().find((b) => b.label === channelGroupWords('en').replyIn(name, world.name));
     try {
       await phone.rerender(screen(notification ? undefined : channel));
       await phone.settle();
@@ -182,16 +234,96 @@ it.each([false, true])(
       expect(sends).toMatchObject([
         {
           path: `/api/v1/burrows/workshop/conversations/${channel}/messages`,
-          body: { text: 'A reply', threadRootId: root.id },
+          body: { text: 'A reply', threadRootId: rootId },
         },
       ]);
       expect(positions.read(key)).toBe(notification ? 124 : undefined);
-      expect(calls.filter((path) => !path.includes('/channels') && !path.includes('/messages'))).toEqual([]);
+      expect(calls.some((url) => url.includes('archived=true'))).toBe(name === 'old-shop');
+      if (viewer !== 'owner') {
+        const other = calls.filter((url) => !url.includes('/channels') && !url.includes('/messages'));
+        expect(other).toEqual([]);
+      }
       await phone.rerender(screen('cnv_ch_shop'));
-      expect(reply()).toBeUndefined();
+      expect(phone.texts()).toContain(t('channel.gone'));
+      expect(phone.buttons()).toEqual([]);
     } finally {
       await phone.unmount();
-      vi.unstubAllGlobals();
     }
   },
 );
+
+it.each([
+  { viewer: 'member', name: 'old-shop', notification: true },
+  { viewer: 'member', name: 'removed', notification: false },
+  { viewer: 'admin', name: 'removed', notification: true },
+  { viewer: 'owner', name: 'removed', notification: false },
+] as const)(
+  'keeps #$name closed when absent from the $viewer’s lists',
+  async ({ viewer, name, notification }) => {
+    world.all = !notification;
+    const view = thread(name);
+    const calls: string[] = [];
+    const phone = await renderOnPhone(
+      <Open
+        viewer={viewer}
+        notification={notification}
+        {...(!notification && { expected: view.conversationId })}
+      />,
+      {
+        open: true,
+        inner: createFixtureFetch(),
+        reply(url, answer) {
+          calls.push(url);
+          return new URL(url).pathname.endsWith(`/messages/${notification ? replyId : rootId}/thread`)
+            ? Response.json(view)
+            : answer;
+        },
+      },
+    );
+    try {
+      await phone.settle();
+      await vi.waitFor(() => expect(phone.texts()).toContain(t('channel.gone')));
+      expect(phone.buttons()).toEqual([]);
+      if (viewer === 'member') expect(calls.some((url) => url.includes('archived=true'))).toBe(false);
+      if (viewer !== 'owner') expect(calls.some((url) => /\/(chats|conversations)\b/.test(url))).toBe(false);
+    } finally {
+      await phone.unmount();
+    }
+  },
+);
+
+it('retries the archive on the sender before opening an owner’s notification', async () => {
+  world.all = false;
+  const view = thread('old-shop');
+  let attempts = 0;
+  const phone = await renderOnPhone(<Open viewer="owner" notification />, {
+    open: true,
+    inner: createFixtureFetch(),
+    reply(url, answer) {
+      const { pathname, searchParams } = new URL(url);
+      if (pathname.endsWith(`/messages/${replyId}/thread`)) return Response.json(view);
+      if (pathname.endsWith('/workshop/channels') && searchParams.get('archived') === 'true') {
+        attempts++;
+        if (attempts === 1)
+          return Response.json({ error: { code: 'server_error', message: 'Unavailable' } }, { status: 500 });
+      }
+      return answer;
+    },
+  });
+  try {
+    await phone.settle();
+    await vi.waitFor(() =>
+      expect(phone.buttons().map((button) => button.label)).toEqual([t('rooms.failed')]),
+    );
+    await phone.buttons()[0]?.press();
+    await phone.settle();
+    await vi.waitFor(() =>
+      expect(phone.buttons().map((button) => button.label)).toContain(
+        channelGroupWords('en').replyIn('old-shop', world.name),
+      ),
+    );
+    expect(attempts).toBe(2);
+  } finally {
+    await phone.unmount();
+  }
+});

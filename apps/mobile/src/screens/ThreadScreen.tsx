@@ -42,7 +42,7 @@ import { type ChatBox, ChatDestination, useChatBox } from '../all/ChatDestinatio
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
 import { jobParts, threadJob } from '../data/job';
 import { conversationLoadError, threadHeader } from '../data/messages';
-import { useRole } from '../data/role';
+import { useManagesChannels, useRole } from '../data/role';
 import { channelHint } from '../data/rooms';
 import { threadQuery } from '../data/threadPages';
 import { settleCopy, settledWhen, settleOffer } from '../data/threadSettle';
@@ -90,42 +90,48 @@ export function ThreadScreen({ route, navigation }: Props) {
   const rootId = query.data?.root.id ?? messageId;
   const role = useRole();
   const owner = role.role === 'owner';
-  const rooms = useChatRooms(owner ? slug : null);
   const conversationId = query.data?.conversationId ?? null;
   // A thread of a channel (members-channels.md): shared, settled and read as the channel's.
   const notification = route.key.startsWith('push-');
   const box = useChatBox(notification);
-  const channelRead = useChannels(slug);
-  const channels = channelRead.error ? undefined : channelRead.data?.channels;
+  const manages = useManagesChannels();
   const expected = route.params.channel;
-  const channel = channels?.find(
-    (c) => !c.archived && c.id === conversationId && (!expected || c.id === expected),
-  );
-  const room = channel || expected || !owner ? null : roomOfConversation(rooms, conversationId);
-  // A notification can name a channel before channels.list answers. An owner's older task chat can also
-  // be absent from the list of rooms. Check its kind on this Whombat before enabling a reply.
-  const unknown = !!(
-    box &&
-    owner &&
-    conversationId &&
-    !expected &&
-    !room &&
-    !channel &&
-    !currentBootstrap().sidebar.branchRooms.some((r) => r.id === conversationId)
-  );
+  const channelOnly = !owner || expected !== undefined;
+  const rooms = useChatRooms(channelOnly ? null : slug);
+  const room = channelOnly ? null : roomOfConversation(rooms, conversationId);
+  const ownerRoom =
+    !!room || (!channelOnly && currentBootstrap().sidebar.branchRooms.some((r) => r.id === conversationId));
+  const roomsReady = channelOnly || rooms.known || !!rooms.error;
+  const channelId =
+    ownerRoom || (expected !== undefined && expected !== conversationId) ? null : conversationId;
+  const activeRead = useChannels(slug);
+  const active = activeRead.isSuccess
+    ? activeRead.data.channels.find((c) => !c.archived && c.id === channelId)
+    : undefined;
+  // The normal list omits archived channels. Only the owner and admins can still open their threads.
+  const checkArchive = manages && !!channelId && roomsReady && activeRead.isSuccess && !active;
+  const archivedRead = useChannels(checkArchive ? slug : null, { archived: true });
+  const channelRead = checkArchive ? archivedRead : activeRead;
+  const channel =
+    checkArchive && archivedRead.isSuccess
+      ? archivedRead.data.channels.find((c) => c.archived && c.id === channelId)
+      : active;
+  // An owner's older task chat can also be absent from the list of rooms. Check its kind on this
+  // Whombat before enabling a reply. Older boxes can lack channels entirely, but a failed archive
+  // lookup needs a retry on the same box.
+  const unknown = !channelOnly && !!channelId && !channel;
   const detail = useConversation(
-    unknown && conversationId && (rooms.known || rooms.error) && (channels || channelRead.error)
+    unknown && conversationId && roomsReady && (channelRead.isSuccess || activeRead.error)
       ? { params: { burrow: slug, conversationId } }
       : null,
   );
-  const needsChannel = !owner || !!expected || (unknown && detail.data?.conversation.kind === 'channel');
+  const needsChannel = channelOnly || (unknown && detail.data?.conversation.kind === 'channel');
   const takenAway = !!conversationId && needsChannel && !channel;
   const checking = unknown && !detail.data;
+  const failed = query.error ? query : unknown && detail.error ? detail : null;
+  const blocked = checking || takenAway || (!!failed && (!!box || !ownerRoom));
   // The thread open here, for the Whombat's pushes: one in a channel or in the person's own room counts.
-  useShowsConversation(
-    takenAway || checking ? null : conversationId,
-    channel ? 'channel' : room ? 'room' : 'other',
-  );
+  useShowsConversation(blocked ? null : conversationId, channel ? 'channel' : room ? 'room' : 'other');
   // Whether it can settle now: the room's threads (the list Chat already reads) say whether the agent works on it or it
   // waits for the person; a turn going on in it now says the first.
   const chatThreads = useChatThreads(slug, room ?? 'chat', { conversationId, enabled: !!room });
@@ -200,8 +206,7 @@ export function ThreadScreen({ route, navigation }: Props) {
     goBack();
   };
 
-  const failed = query.error ? query : unknown && detail.error ? detail : null;
-  if (!query.data || (failed && (box || needsChannel)) || checking || takenAway) {
+  if (!query.data || blocked) {
     const failure = failed ? conversationLoadError(failed.error, rawLocale) : null;
     return (
       <Screen>
@@ -211,9 +216,9 @@ export function ThreadScreen({ route, navigation }: Props) {
             text={failure.text}
             {...(failure.retry ? { onRetry: () => void failed?.refetch() } : {})}
           />
-        ) : takenAway && channelRead.error ? (
+        ) : (takenAway || checking) && channelRead.error ? (
           <ErrorState text={tMobile('rooms.failed')} onRetry={() => void channelRead.refetch()} />
-        ) : takenAway && channels ? (
+        ) : takenAway && channelRead.data ? (
           <ErrorState text={tMobile('channel.gone')} />
         ) : (
           <SkeletonRows count={4} avatarSize={24} lines={1} label={tMobile('screens.loading-the-thread')} />
