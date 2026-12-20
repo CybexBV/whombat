@@ -108,25 +108,28 @@ const lowerFirst = (s: string) => (s ? s[0]?.toLocaleLowerCase() + s.slice(1) : 
 /* Header and tabs ---------------------------------------------------------------------------------------------- */
 
 export interface HomeHeaderView {
-  tone: 'ok' | 'warn';
-  /** “Home box connected”, or “Can’t reach the Home box”. */
+  /** `wait` while the session is still being set up: nothing is known to be wrong yet. */
+  tone: 'ok' | 'wait' | 'warn';
+  /** “Home box connected”, “Connecting to the Home box…”, or “Can’t reach the Home box”. */
   state: string;
-  /** “Live”, or “as of 14:20” while it can't be reached. */
+  /** “Live”, or “as of 14:20” while what shows was read earlier. */
   live: string;
   /** “145 devices · 312 values”; null until the overview is read. */
   counts: string | null;
 }
 
+/** `connecting`: the session is being set up (an app start, a page refresh), so not reaching it isn't news yet. */
 export function homeHeaderView(
   box: PairedBox,
   overview: Pick<Overview, 'devices' | 'values'> | null | undefined,
   o: HomeViewOptions = {},
+  connecting = false,
 ): HomeHeaderView {
   const w = words(o).section;
   const reachable = box.link.state === 'connected';
   return {
-    tone: reachable ? 'ok' : 'warn',
-    state: reachable ? w.connected : w.unreachableState,
+    tone: reachable ? 'ok' : connecting ? 'wait' : 'warn',
+    state: reachable ? w.connected : connecting ? w.connectingState : w.unreachableState,
     live: reachable ? w.live : fill(w.asOf, { when: homeSince(box.link.since, o) }),
     counts: overview ? fill(w.counts, { devices: overview.devices, values: overview.values }) : null,
   };

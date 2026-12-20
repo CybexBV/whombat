@@ -124,6 +124,8 @@ export interface HouseholdRead {
   active: boolean;
   /** The page shows a saved read (the session dropped or the read went old): no actions, the time it was read. */
   cached: boolean;
+  /** The session is still being set up (an app start, a page refresh): a saved read isn't a lost connection yet. */
+  connecting: boolean;
   /** “As of 12 Dec, 22:01”: when Home read what the page shows. */
   asOf: string | null;
   pause: 'paused' | 'restore' | null;
@@ -223,6 +225,7 @@ export function useHouseholdRead(
     input,
     active: open && current,
     cached,
+    connecting: box?.state.phase === 'connecting',
     asOf: snapAt !== null ? householdAsOf(snapAt, o) : null,
     pause: householdPause(house.data ?? null),
     retry,
@@ -599,17 +602,20 @@ export function StateNotice({
   return null;
 }
 
-/** Under the title: a saved read with Try again, or the pause that holds the home. */
+/**
+ * Under the title: a saved read with Try again, or the pause that holds the home. While the session is still being set
+ * up the frame says it is connecting, and the saved read's stamp says when it was read.
+ */
 export function Banner({
   read,
   w,
   onRetry,
 }: {
-  read: Pick<HouseholdRead, 'cached' | 'asOf' | 'pause'>;
+  read: Pick<HouseholdRead, 'cached' | 'asOf' | 'pause'> & Partial<Pick<HouseholdRead, 'connecting'>>;
   w: HouseholdWords;
   onRetry: () => void;
 }) {
-  if (read.cached && read.asOf)
+  if (read.cached && read.asOf && !read.connecting)
     return (
       <Notice icon={WifiOff} data="offline" action={<Button onClick={onRetry}>{w.act.retry}</Button>}>
         {w.state.offline.replace('{stamp}', read.asOf)}

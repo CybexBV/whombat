@@ -196,10 +196,12 @@ export function DiscoveryPage({
   };
 
   if (!owner || !appApi) {
+    // Whether the person may add devices is known once the session opens: until then the page waits, not refuses.
+    const waiting = here?.state.phase === 'connecting';
     return (
       <>
         <BackLink target={{ kind: 'tab', tab: 'devices' }} label={w.section.backToDevices} />
-        <p className={ds.muted}>{w.page.loadError}</p>
+        {waiting ? null : <p className={ds.muted}>{w.page.loadError}</p>}
       </>
     );
   }

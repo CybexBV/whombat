@@ -10,6 +10,7 @@ import {
   type History,
   HomeBoxError,
   type HomeChartScale,
+  type HomeHeaderView,
   type HomeTab,
   type HomeTarget,
   type HomeTileView,
@@ -263,11 +264,21 @@ export function Tiles({
   );
 }
 
+/** Whether the open Home box's session is still being set up (an app start, a page refresh). */
+export function useHomeConnecting(): boolean {
+  return useHomeBoxHere()?.state.phase === 'connecting';
+}
+
+/** The status dot of a header's tone: green, an empty ring while connecting, amber. */
+export function headDot(tone: HomeHeaderView['tone']): string | undefined {
+  return tone === 'ok' ? styles.stOk : tone === 'wait' ? styles.stOff : styles.stWarn;
+}
+
 export function LiveMark({ box, w, o }: { box: PairedBox; w: Words; o: HomeViewOptions }) {
-  const head = homeHeaderView(box, null, o);
+  const head = homeHeaderView(box, null, o, useHomeConnecting());
   return (
     <span className={styles.live}>
-      <span className={cx(styles.st, head.tone === 'ok' ? styles.stOk : styles.stWarn)} aria-hidden="true" />
+      <span className={cx(styles.st, headDot(head.tone))} aria-hidden="true" />
       {head.tone === 'ok' ? w.section.live : head.live}
     </span>
   );

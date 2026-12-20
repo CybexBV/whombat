@@ -71,6 +71,7 @@ import {
   type HomeDevicesSearch,
   HomeLink,
   type HomeView,
+  headDot,
   Problem,
   problemText,
   type Words,
@@ -377,8 +378,8 @@ function HomeHead({
   const dashWords = useLocaleWords(homeDashboardWords);
   // From Home API 2.14, Manage dashboards: the way into them for someone without a start dashboard.
   const dashboards = useDashboardsHere() !== null;
-  const head = homeHeaderView(box, overview, o);
   const here = useHomeBoxHere();
+  const head = homeHeaderView(box, overview, o, here?.state.phase === 'connecting');
   const compare = !here || !homeMoveSpoken(here.version);
   const tabs = homeTabsView(overview, { ...o, rules }).filter((t) => compare || t.id !== 'compare');
   const quick = useHomeQuickHere();
@@ -438,10 +439,7 @@ function HomeHead({
       </div>
       <p className={styles.sub}>
         <span className={styles.live} data-home-link={box.link.state}>
-          <span
-            className={cx(styles.st, head.tone === 'ok' ? styles.stOk : styles.stWarn)}
-            aria-hidden="true"
-          />
+          <span className={cx(styles.st, headDot(head.tone))} aria-hidden="true" />
           {head.state}
         </span>
         <span>{head.live}</span>

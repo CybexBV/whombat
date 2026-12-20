@@ -207,18 +207,23 @@ function HomeNotifyHere() {
 
 /**
  * Whether the Home box spoke Home API 2.13 or later in its last open session (the frame sits outside the page's
- * provider, so it keeps its own note of it): its places are then the household's.
+ * provider, so it keeps its own note of it): its places are then the household's. Null while that isn't known yet: the
+ * session is being set up and the saved start (which says the Home API the Home box spoke) isn't read, or there is none.
  */
-function useHouseholdFrame(connection: HomeConnection | null, hydratedApi: HomeApiVersion | null): boolean {
+function useHouseholdFrame(
+  connection: HomeConnection | null,
+  hydratedApi: HomeApiVersion | null,
+): boolean | null {
   const state = useHomeConnectionState(connection);
-  const spoke = useRef<{ connection: HomeConnection | null; minor: number | null }>({
+  const spoke = useRef<{ connection: HomeConnection | null; api: HomeApiVersion | null }>({
     connection,
-    minor: null,
+    api: null,
   });
-  if (spoke.current.connection !== connection) spoke.current = { connection, minor: null };
-  if (state.phase === 'open') spoke.current.minor = state.api.major === 2 ? state.api.minor : null;
-  const fallbackMinor = hydratedApi?.major === 2 ? hydratedApi.minor : null;
-  return householdSpoken(spoke.current.minor ?? fallbackMinor);
+  if (spoke.current.connection !== connection) spoke.current = { connection, api: null };
+  if (state.phase === 'open') spoke.current.api = state.api;
+  const api = spoke.current.api ?? hydratedApi;
+  if (!api && connection && state.phase === 'connecting') return null;
+  return householdSpoken(api?.major === 2 ? api.minor : null);
 }
 
 type HouseholdPlace = 'home' | 'rooms' | 'routines' | 'energy' | 'activity';
@@ -283,7 +288,8 @@ function HomeBoxSidebar({
   box: string;
   name: string;
   w: HomeBoxAppWords;
-  household: boolean;
+  /** Null while it isn't known yet which Home API the Home box speaks: then no places, rather than the wrong ones. */
+  household: boolean | null;
   here: FootProps['here'] | null;
 }) {
   const { tag } = useWebI18n();
@@ -296,9 +302,12 @@ function HomeBoxSidebar({
   const elsewhere =
     places.some((p) => under(pathname, p.href)) || settingsAt(pathname, base) || placeless(pathname, base);
   const current = household ? householdPlaceOf(pathname, base) : null;
-  const rows: Place[] = household
-    ? [...householdPlaces(base, tag), ...places]
-    : [{ id: 'home', href: base, label: w.nav.home, icon: House }, ...places];
+  const rows: Place[] =
+    household === null
+      ? []
+      : household
+        ? [...householdPlaces(base, tag), ...places]
+        : [{ id: 'home', href: base, label: w.nav.home, icon: House }, ...places];
   return (
     <aside className={side.side} aria-label={w.nav.label}>
       <WhombatSwitcher burrowName={name} homeBox={box} />
