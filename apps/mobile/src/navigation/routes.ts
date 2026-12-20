@@ -387,7 +387,9 @@ export type RootStackParamList = DashParams & {
    * A room's new chat, from its list's New chat button: Chat's by default, `room: 'feedback'` the Feedback room's,
    * `channel` a channel's new thread. A pushed Private composer can open only for its selected owner.
    */
-  NewChat: { room?: 'chat' | 'feedback'; channel?: string; privateChat?: PrivateChat } | undefined;
+  NewChat:
+    | { room?: 'chat' | 'feedback'; channel?: string; privateChat?: PrivateChat | 'restore' }
+    | undefined;
   /** A room's settled threads, the latest first: Chat's by default, `room: 'feedback'` Feedback's, `channel` a channel's. */
   Settled: { room?: 'chat' | 'feedback'; channel?: string } | undefined;
   /** Everything I did (home-redesign-mobile.md AP-2261): every change the assistant made, `whombat://done`. */

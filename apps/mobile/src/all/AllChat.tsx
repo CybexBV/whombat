@@ -95,7 +95,8 @@ export function UnreachableLine({ text }: { text: string | null }) {
 }
 
 function AllChatScreen() {
-  const { device, canStart, newChat } = usePrivateChat();
+  const { device, waiting, canStart, newChat } = usePrivateChat();
+  const { t } = useMobileT();
   const { slug } = useBurrowBase();
   const managed = useManaged();
   const place =
@@ -112,15 +113,19 @@ function AllChatScreen() {
   return (
     <>
       <AllChatHeader />
-      <ConversationList
-        key={place}
-        place={place}
-        device={device}
-        filter={filters?.get(place) ?? 'all'}
-        setFilter={setFilter}
-        canStart={canStart}
-        newChat={newChat}
-      />
+      {waiting ? (
+        <SkeletonRows count={6} lines={2} label={t('screens.loading-the-threads')} />
+      ) : (
+        <ConversationList
+          key={place}
+          place={place}
+          device={device}
+          filter={filters?.get(place) ?? 'all'}
+          setFilter={setFilter}
+          canStart={canStart}
+          newChat={newChat}
+        />
+      )}
     </>
   );
 }
@@ -291,13 +296,11 @@ function ConversationList({
     if (device !== null && size.scroll.pending()) loadMore();
   };
   const memberOnly = device === null && !owner && !lists.length;
-  const loading =
-    lists.some((l) => l.loading) ||
-    (!lists.length && !memberOnly && (device !== null || managed?.connection?.status === 'open'));
+  const loading = lists.some((l) => l.loading) || (!lists.length && !memberOnly);
   const empty = loading ? (
     <SkeletonRows count={6} lines={2} label={tMobile('screens.loading-the-threads')} />
-  ) : !memberOnly && lists.every((l) => l.failed) ? (
-    <ErrorState text={tMobile('chatRoom.chatCopy.failed')} {...(lists.length > 0 && { onRetry: refresh })} />
+  ) : lists.length > 0 && lists.every((l) => l.failed) ? (
+    <ErrorState text={tMobile('chatRoom.chatCopy.failed')} onRetry={refresh} />
   ) : memberOnly && channels.length > 0 && channels.every((l) => l.failed) ? (
     <ErrorState text={tMobile('rooms.failed')} onRetry={refresh} />
   ) : memberOnly ? (

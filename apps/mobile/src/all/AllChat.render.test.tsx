@@ -16,6 +16,7 @@ import type { ScopeValue } from './scope';
 
 const env = vi.hoisted(() => ({
   device: null as string | null,
+  waiting: false,
   canStart: true,
   newChat: vi.fn(),
   navigate: vi.fn(),
@@ -102,9 +103,10 @@ async function start(locale = 'en') {
     locale,
     nodeMock: ({ type }) => (type === 'FlatList' ? { scrollToOffset: move } : null),
   });
-  const show = async (device: string | null, lists = [studio, lab], member = false) => {
+  const show = async (device: string | null, lists = [studio, lab], member = false, waiting = false) => {
     env.device = device;
-    env.canStart = !member;
+    env.waiting = waiting;
+    env.canStart = !member && !waiting;
     const data: AllData = {
       mounted,
       boxes,
@@ -250,6 +252,9 @@ it('waits for the selected source and retries just that Chat even while channels
   const loading = () =>
     phone.all('View').some((v) => v.props.accessibilityLabel === t('screens.loading-the-threads'));
   try {
+    await show(null, []);
+    expect(loading()).toBe(true);
+    expect(phone.texts()).not.toContain(t('chatRoom.chatCopy.failed'));
     channel.loading = true;
     await show(mounted, [lab]);
     expect(loading()).toBe(true);
@@ -268,6 +273,31 @@ it('waits for the selected source and retries just that Chat even while channels
       { ...lab, loading: true },
     ]);
     expect(phone.all('InboxEmpty')).toHaveLength(1);
+  } finally {
+    await phone.unmount();
+  }
+});
+
+it('holds the Private list’s place without showing other chats or acting on old rows while reconnecting', async () => {
+  const { phone, show, list, filters, rows, studio, lab, move } = await start();
+  try {
+    await show(mounted);
+    await act(async () => filters()?.onChange('unread'));
+    list()?.onScroll({ nativeEvent: { contentOffset: { y: 240 } } });
+    const old = rows()[0];
+    const oldList = list();
+    await show(null, [lab], false, true);
+    expect(rows()).toHaveLength(0);
+    expect(phone.buttons().map((button) => button.label)).not.toContain(chatWords('en').newChat);
+    old?.onAct(root, 'settle');
+    oldList?.onEndReached();
+    expect(studio.act).not.toHaveBeenCalled();
+    expect(studio.loadMore).not.toHaveBeenCalled();
+    await show(mounted);
+    expect(filters()?.filter).toBe('unread');
+    list()?.onLayout({ nativeEvent: { layout: { height: 600 } } });
+    list()?.onContentSizeChange(400, 900);
+    expect(move).toHaveBeenCalledWith({ offset: 240, animated: false });
   } finally {
     await phone.unmount();
   }

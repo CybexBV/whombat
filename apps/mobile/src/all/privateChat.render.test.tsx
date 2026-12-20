@@ -11,6 +11,7 @@ import {
   useNavigationBuilder,
 } from '@react-navigation/native';
 import type { ApplianceRegistry, KnownAppliance } from '@whombat/client/managed';
+import type { ConnectionState } from '@whombat/client/session';
 import { listedWhombat, unifiedWords } from '@whombat/client/unified';
 import { type ComponentProps, type ReactNode, useState } from 'react';
 import { Alert, View } from 'react-native';
@@ -20,10 +21,12 @@ import { watchUnsent } from '../data/leaveUnsent';
 import { OutboxProvider, useDraft } from '../data/OutboxProvider';
 import { RoleContext } from '../data/role';
 import { type BoxCrypto, createSecureBox, memoryBoxDeps } from '../data/secureBox';
+import { mobileTranslator } from '../i18n/translate';
 import { ManagedContext, type ManagedContextValue, useManaged } from '../managed/context';
 import { navigationRef } from '../navigation/appNavigation';
 import { EmptyPage } from '../navigation/EmptyPage';
 import { BesideContext, PaneRoleContext, RestingPageContext } from '../navigation/panes';
+import { restorableNavigation, type SavedState, snapshotNavigation } from '../navigation/persist';
 import type { TabParamList } from '../navigation/routes';
 import { splitRouter } from '../navigation/splitRouter';
 import { tabPressedAgain } from '../navigation/tabAgain';
@@ -71,6 +74,7 @@ vi.mock('@whombat/client/react', async (original) => ({
 vi.mock('../data/BurrowProvider', () => ({
   useBurrowBase: () => ({
     slug: 'hq',
+    me: { accountId: viewer },
     people: { agent: { name: `${useManaged()?.applianceId} assistant` } },
   }),
 }));
@@ -109,7 +113,10 @@ vi.mock('../ui/clipboard', () => ({}));
 vi.mock('../ui/roomList', () => ({}));
 vi.mock('../ui/topRow', () => ({}));
 vi.mock('../ui/slideOver', () => ({ SlideOver: ({ under }: { under: ReactNode }) => under }));
-vi.mock('../ui/primitives', () => ({ ErrorState: ({ text }: { text: string }) => <Text>{text}</Text> }));
+vi.mock('../ui/primitives', () => ({
+  ErrorState: ({ text }: { text: string }) => <Text>{text}</Text>,
+  SkeletonRows: ({ label }: { label: string }) => <Text>{label}</Text>,
+}));
 vi.mock('react-native', async (original) => ({
   ...(await original<object>()),
   BackHandler: { addEventListener: () => ({ remove: () => {} }) },
@@ -132,10 +139,11 @@ const boxes = records.map(({ device }) => ({
 const open = vi.fn();
 let box: ReturnType<typeof createSecureBox>;
 let wide: boolean;
-let offline: string | null;
+let interrupted: { device: string; state: Exclude<ConnectionState, { status: 'open' }> } | null;
 let generation: number;
 let endpoint: string;
 let viewer: string;
+let authenticated: boolean;
 let visitor: boolean;
 let phone: Awaited<ReturnType<typeof renderOnPhone>>;
 let chat: ReturnType<typeof usePrivateChat>;
@@ -146,15 +154,18 @@ const select = async (device: string | null) => act(async () => chat.select(devi
 const start = async () => act(async () => chat.newChat());
 const who = (device: string) => unifiedWords('en').switcher.agentOn(`${device} assistant`, device);
 const session = (device: string) => ({
-  state: () => ({
-    status: offline === device ? 'offline' : 'open',
-    info: {
-      appliance: { id: known(device)?.peerId },
-      account: { id: viewer },
-      authzGeneration: generation,
-      endpointId: endpoint,
-    },
-  }),
+  state: () =>
+    interrupted?.device === device
+      ? interrupted.state
+      : {
+          status: 'open',
+          info: {
+            appliance: { id: known(device)?.peerId },
+            account: authenticated ? { id: viewer } : null,
+            authzGeneration: generation,
+            endpointId: endpoint,
+          },
+        },
 });
 function managed(device: string) {
   const raw = session(device);
@@ -237,7 +248,7 @@ const Stack = createNavigatorFactory(function Stack({ children }: { children: Re
   );
 })();
 
-function Navigator({ device }: { device: string }) {
+function Navigator({ device, restored }: { device: string; restored: SavedState | undefined }) {
   const all = useAllWhombats();
   if (!all) throw Error('missing host');
   mode = all;
@@ -279,9 +290,9 @@ function Navigator({ device }: { device: string }) {
             : { role: 'member', admin: true, access: 'ask' }
         }
       >
-        <OutboxProvider scope={device} person={here.cacheScope} connected={!offline}>
+        <OutboxProvider scope={device} person={here.cacheScope} connected={here.connection.status === 'open'}>
           <DataContext.Provider value={data}>
-            <BaseNavigationContainer ref={navigationRef} onReady={ready}>
+            <BaseNavigationContainer ref={navigationRef} onReady={ready} initialState={restored}>
               <Stack.Navigator>
                 <Stack.Screen name="Tabs" component={Tabs} />
                 <Stack.Screen name="Thread" component={Thread} />
@@ -295,7 +306,7 @@ function Navigator({ device }: { device: string }) {
   );
 }
 
-const draw = (device: string) =>
+const draw = (device: string, { restored, gated }: { restored?: SavedState; gated?: boolean } = {}) =>
   phone.rerender(
     <AllWhombatsHost
       registry={registry}
@@ -304,17 +315,18 @@ const draw = (device: string) =>
       open={open}
       connect={vi.fn()}
     >
-      <Navigator key={device} device={device} />
+      {gated ? null : <Navigator key={device} device={device} restored={restored} />}
     </AllWhombatsHost>,
   );
 beforeEach(async () => {
   open.mockClear();
   wide = false;
   visitor = false;
-  offline = null;
+  interrupted = null;
   generation = 1;
   endpoint = 'phone';
   viewer = 'viewer';
+  authenticated = true;
   for (const record of records) record.enrolled = true;
   for (const b of boxes) b.viewerRole = b.device === 'Guest' ? 'member' : 'owner';
   box = createSecureBox(memoryBoxDeps(defaultCrypto as unknown as BoxCrypto));
@@ -426,30 +438,168 @@ it('keeps Who answers in All private chats and carries text only when asked to c
   await draw('Lab');
   expect(chat.device).toBeNull();
   expect(field()).toMatchObject({ accessibilityLabel: 'Lab', value: 'aggregate draft' });
+  await act(async () => field()?.onChangeText('edited on Lab'));
+  interrupted = { device: 'Lab', state: { status: 'idle' } };
+  await draw('Lab');
+  expect(field()).toBeUndefined();
+  expect(chat.canStart).toBe(false);
+  interrupted = null;
+  await draw('Lab');
+  expect(field()).toMatchObject({ accessibilityLabel: 'Lab', value: 'edited on Lab' });
+  expect(phone.buttons().some((button) => button.label.includes(who('Lab')))).toBe(true);
 });
 
-it.each(['offline', 'member', 'viewer', 'endpoint', 'permissions', 'mode', 'wipe'])(
+it('waits for the chosen owner when the navigator takes a hop before the session has opened', async () => {
+  wide = true;
+  await draw('Guest');
+  await select('Lab');
+  expect(open).toHaveBeenCalledWith('Lab');
+  interrupted = { device: 'Lab', state: { status: 'connecting', attempt: 0 } };
+  await draw('Lab');
+  expect(chat.canStart).toBe(false);
+  expect(chat.waiting).toBe(true);
+  expect(mode.privateChat?.device).toBe('Lab');
+  await start();
+  expect(field()).toBeUndefined();
+  expect(phone.texts()).toContain(mobileTranslator('en').t('screens.loading-messages'));
+  interrupted = null;
+  await draw('Lab');
+  expect(chat.device).toBe('Lab');
+  expect(chat.waiting).toBe(false);
+  expect(chat.canStart).toBe(true);
+  expect(phone.texts()).toContain(who('Lab'));
+  expect(phone.buttons()).toHaveLength(0);
+});
+
+it.each([false, true])('keeps the draft and target through suspension and rekey (wide %s)', async (split) => {
+  wide = split;
+  await draw('Studio');
+  await select('Studio');
+  await start();
+  await act(async () => field()?.onChangeText('studio draft'));
+  const choice = mode.privateChat;
+  for (const state of [
+    { status: 'idle' },
+    { status: 'connecting', attempt: 0 },
+    { status: 'reconnecting', reason: 'offline', attempt: 1, retryAt: 1234 },
+    { status: 'reconnecting', reason: 'rekey', attempt: 1, retryAt: 1234 },
+  ] as const) {
+    interrupted = { device: 'Studio', state };
+    await draw('Studio');
+    expect(mode.privateChat).toBe(choice);
+    expect(chat.waiting).toBe(true);
+    expect(chat.canStart).toBe(false);
+    expect(field()).toBeUndefined();
+    expect(phone.texts()).toContain(mobileTranslator('en').t('screens.loading-messages'));
+  }
+  interrupted = null;
+  await draw('Studio');
+  expect(chat.device).toBe('Studio');
+  expect(field()).toMatchObject({ accessibilityLabel: 'Studio', value: 'studio draft' });
+  expect(phone.texts()).toContain(who('Studio'));
+  expect(phone.buttons()).toHaveLength(0);
+});
+
+it('rejects a late New chat press when the live session drops before the screen catches up', async () => {
+  await draw('Studio');
+  await select('Studio');
+  expect(chat.canStart).toBe(true);
+  interrupted = { device: 'Studio', state: { status: 'idle' } };
+  await start();
+  expect(navigationRef.getCurrentRoute()?.name).toBe('ChatRoom');
+  expect(open).not.toHaveBeenCalled();
+});
+
+it('drops a terminal session even when the appliance gate replaces the navigator immediately', async () => {
+  await draw('Studio');
+  await select('Studio');
+  interrupted = { device: 'Studio', state: { status: 'closed', reason: 'ticket_denied' } };
+  await draw('Studio', { gated: true });
+  interrupted = null;
+  await draw('Studio');
+  expect(mode.privateChat).toBeNull();
+  expect(chat.device).toBeNull();
+});
+
+it.each(['same owner', 'different endpoint', 'lost choice'])(
+  'restores a pushed draft after a notification visit only for the verified destination (%s)',
+  async (change) => {
+    await draw('Studio');
+    await select('Studio');
+    await start();
+    await act(async () => field()?.onChangeText('only for Studio'));
+    const now = Date.now();
+    const saved = snapshotNavigation(navigationRef.getRootState(), 'hq', now);
+    expect(saved?.state.routes.at(-1)).toEqual({
+      name: 'NewChat',
+      params: { room: 'chat', privateChat: 'restore' },
+    });
+    visitor = true;
+    await draw('Lab');
+    expect(chat.device).toBeNull();
+    expect(field()).toBeUndefined();
+    if (change === 'lost choice') {
+      await act(async () => mode.leave());
+      await act(async () => mode.enter());
+    }
+    visitor = false;
+    const restored = restorableNavigation(saved, {
+      now,
+      burrow: 'hq',
+      world: { sidebar: { dms: [], branchRooms: [] }, managed: true, tabs: ['ChatRoom'] },
+      restoreTab: true,
+    });
+    interrupted = { device: 'Studio', state: { status: 'connecting', attempt: 0 } };
+    await draw('Studio', { restored });
+    expect(navigationRef.getCurrentRoute()?.name).toBe('NewChat');
+    expect(field()).toBeUndefined();
+    expect(chat.canStart).toBe(false);
+    if (change === 'different endpoint') endpoint = 'another-phone';
+    interrupted = null;
+    await draw('Studio');
+    if (change === 'same owner') {
+      expect(field()).toMatchObject({ accessibilityLabel: 'Studio', value: 'only for Studio' });
+      expect(phone.texts()).toContain(who('Studio'));
+      expect(phone.buttons()).toHaveLength(0);
+      await act(async () => navigationRef.goBack());
+      expect(chat.device).toBe('Studio');
+    } else {
+      expect(chat.device).toBeNull();
+      expect(field()).toBeUndefined();
+      expect(phone.buttons()).toHaveLength(0);
+      endpoint = 'phone';
+      await draw('Studio');
+      expect(field()).toBeUndefined();
+    }
+  },
+);
+
+it.each(['revoked', 'member', 'viewer', 'unknown viewer', 'endpoint', 'permissions', 'mode', 'wipe'])(
   'retires the selection and never retargets a pushed draft on a change of %s',
   async (change) => {
     await draw('Studio');
     await select('Studio');
     await start();
     await act(async () => field()?.onChangeText('only for Studio'));
-    if (change === 'offline') offline = 'Studio';
+    if (change === 'revoked')
+      interrupted = { device: 'Studio', state: { status: 'closed', reason: 'revoked' } };
     if (change === 'member') {
       const current = boxes.find((b) => b.device === 'Studio');
       if (current) current.viewerRole = 'member';
     }
     if (change === 'viewer') viewer = 'someone-else';
+    if (change === 'unknown viewer') authenticated = false;
     if (change === 'endpoint') endpoint = 'other-phone';
     if (change === 'permissions') generation++;
     if (change === 'mode') await act(async () => mode.leave());
     if (change === 'wipe') await act(async () => box.wipe());
     await draw('Studio');
     expect(chat.device).toBeNull();
+    if (!authenticated || interrupted) expect(chat.canStart).toBe(false);
     expect(field()).toBeUndefined();
     expect(open).not.toHaveBeenCalled();
-    offline = null;
+    interrupted = null;
+    authenticated = true;
     await act(async () => mode.enter());
     await draw('Studio');
     expect(chat.device).toBeNull();
@@ -483,10 +633,10 @@ it.each(['permissions', 'newer tap'])(
   'cancels a switch after the unsent-message question on %s',
   async (change) => {
     await draw('Guest');
-    offline = 'Lab';
+    interrupted = { device: 'Lab', state: { status: 'closed', reason: 'not_enrolled' } };
     await select('Lab');
     expect(open).not.toHaveBeenCalled();
-    offline = null;
+    interrupted = null;
     const alert = vi.spyOn(Alert, 'alert');
     const stop = watchUnsent({ count: () => 1, locale: () => 'en' });
     try {

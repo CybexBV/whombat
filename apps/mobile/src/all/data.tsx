@@ -8,7 +8,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@whombat/client/query';
 import { useChannels, useChatRooms, useHomeOverview } from '@whombat/client/react';
-import { scopeFromInfo, scopeKey } from '@whombat/client/session';
 import { channelGroups, type WhombatPoolSnapshot } from '@whombat/client/unified';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
@@ -25,6 +24,7 @@ import { useChannelChoices } from './channelChoices';
 import { type AllData, type ChannelList, type ChatList, DataContext, type InboxList } from './dataContext';
 import { useAllOn, useAllSnapshots } from './host';
 import { readableOthers } from './model';
+import { liveChat } from './privateChat';
 import { ForeignScope, type ScopeValue, sessionStillOpen, useScopeValue } from './scope';
 
 type Report<T> = (device: string, value: T | null) => void;
@@ -80,17 +80,12 @@ function useMapState<T extends { scope: ScopeValue | null }>(
 function useMountedViewer(device: string) {
   const managed = useManaged();
   const owner = useIsOwner();
-  const { slug, me } = useBurrowBase();
-  if (managed?.connection?.status !== 'open' || !sessionStillOpen(managed, device)) return null;
+  const base = useBurrowBase();
+  if (managed?.connection?.status !== 'open') return null;
   const { info } = managed.connection;
-  if (!info.account || (me?.accountId && me.accountId !== info.account.id)) return null;
-  if (owner) {
-    const known = managed.whombats.known(device);
-    if (!known?.enrolled || known.peerId !== info.appliance.id) return null;
-    const scope = scopeFromInfo(known.orgId, info);
-    if (!scope || scopeKey(scope) !== managed.cacheScope) return null;
-  }
-  return JSON.stringify([device, slug, owner, managed.cacheScope, info.account.id, info.endpointId]);
+  if (!info.account || (base.me?.accountId && base.me.accountId !== info.account.id)) return null;
+  if (owner ? !liveChat(managed, device, base) : !sessionStillOpen(managed, device)) return null;
+  return JSON.stringify([device, base.slug, owner, managed.cacheScope, info.account.id, info.endpointId]);
 }
 
 /**
