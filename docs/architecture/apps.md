@@ -724,8 +724,11 @@ The web can show health over the person’s own sessions, including joins, backu
 All Whombats groups the channels a person can read under their Whombat’s mark and name. The shared
 client builds Favourites from those same channels. It keeps only the choices needed to identify favourite
 channels and folded groups on this device. A channel’s Whombat supplies its session and permissions even
-when two boxes have identical channel names. Replies and approvals name their destination. Search can
-narrow the list to a single source. Home entries open Home for any action.
+when two boxes have identical channel names. Replies and approvals name their destination. Search limits both
+the query and the assistant to the chosen Whombat. If that source disappears, the person picks another.
+A Home filter searches local page links and, in a browser with an open session, room and floor names.
+The Whombat phone app offers links for homes enabled in the Inbox. The apps keep words typed in a
+Home search separate from queries sent to a Whombat. Home entries open Home for any action.
 
 The apps match the sender before asking a Whombat what a notification opens. A tap takes priority over
 the remembered page. Each phone app counts its own notifications by sender. An iPhone gets a fixed Home alert title from Link when a Home alert has no preview.
