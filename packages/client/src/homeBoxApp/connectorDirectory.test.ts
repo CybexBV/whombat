@@ -290,12 +290,14 @@ describe('equipment and discoveries', () => {
       [second, dhcp],
     ]) {
       const data = home([...sightings, first]);
-      expect(connectorDirectoryView(data).found).toHaveLength(2);
+      expect(connectorDirectoryView(data).found.map((f) => f.item.id)).toEqual([second.id, first.id]);
       for (const bridgeId of [dhcp.hardwareId, second.hardwareId]) {
         data.directory.connections = [{ ...saved, bridgeId }];
         expect(connectorDirectoryView(data).found.map((f) => f.item.id)).toEqual([first.id]);
       }
     }
+    const moved = { ...dhcp, address: '10.100.20.99' };
+    expect(connectorDirectoryView(home([moved, second])).found.map((f) => f.item)).toEqual([moved]);
   });
 
   it('uses the bridge ID before its network address and hides repeats, ignored and added rows', () => {

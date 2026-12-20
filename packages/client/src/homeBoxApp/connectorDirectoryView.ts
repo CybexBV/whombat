@@ -91,8 +91,15 @@ function discoveries(
     ...known.map((c) => c.address),
     ...all.filter((i) => i.maker === 'hue' && bridgeId(i.hardwareId)).map((i) => i.address),
   ]);
-  const result: ConnectorDirectoryFound[] = [];
+  // Keep the newest address. At that address prefer the full ID for legacy pairing and a stable Chat review.
+  const full = new Map<string, DiscoveredDevice>();
   for (const item of all) {
+    if (item.maker !== 'hue' || item.hardwareId?.length !== 16) continue;
+    const key = `${item.hardwareId.toLowerCase()}@${item.address}`;
+    if (!full.has(key)) full.set(key, item);
+  }
+  const result: ConnectorDirectoryFound[] = [];
+  for (let item of all) {
     if (item.maker === 'hue') {
       const id = bridgeId(item.hardwareId);
       if (
@@ -100,7 +107,10 @@ function discoveries(
         pending.some((p) => p.address === item.address)
       )
         continue;
-      if (id) bridges.add(id);
+      if (id) {
+        bridges.add(id);
+        item = full.get(`${id}@${item.address}`) ?? item;
+      }
       addresses.add(item.address);
     }
     const identity =
