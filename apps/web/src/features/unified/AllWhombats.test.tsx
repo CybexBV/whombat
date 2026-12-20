@@ -1,14 +1,26 @@
-import { fireEvent, render, waitFor } from '@testing-library/react';
-import { channelPrefsKey } from '@whombat/client/unified';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
+import { scopeFromInfo } from '@whombat/client/session';
 import { burrow } from '@whombat/fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppServices } from '../../app/services';
+import {
+  browserStorageScope,
+  clearBoxBrowserCache,
+  watchBrowserCacheWipe,
+  wipeAllBrowserCache,
+} from '../../managed/browserCacheWipe';
+import { bindPlaceScope } from '../../managed/placeStorage';
 import { nextChat } from './AllChat';
 import { AllWhombats } from './AllWhombats';
 import { allChatHref, chatSource, type ReadyBox } from './allContext';
 
 function whombat(device: string, channels: 'owner' | 'member' = 'owner') {
   const services = createAppServices({ fixtures: { channels } });
+  const storage = browserStorageScope('org', `peer-${device}`, 'browser-key');
+  bindPlaceScope(services.queryClient, storage, () => {
+    const state = services.session.state();
+    return state.status === 'open' ? scopeFromInfo('org', state.info) : null;
+  });
   const box: ReadyBox = {
     device,
     name: device,
@@ -24,7 +36,7 @@ function whombat(device: string, channels: 'owner' | 'member' = 'owner') {
   const sends = vi.spyOn(services.client.messages, 'send');
   const threads = () => requests.mock.calls.filter(([ep]) => ep.id === 'messages.thread');
   const settlements = () => requests.mock.calls.filter(([ep]) => ep.id === 'chats.settle');
-  return { box, decisions, sends, threads, settlements };
+  return { box, storage, decisions, sends, threads, settlements };
 }
 
 function setup(href: string, role: 'owner' | 'member' = 'owner', officeRole: 'owner' | 'member' = 'owner') {
@@ -45,6 +57,25 @@ const general = 'cnv_ch-general';
 const approval = 'msg_ch-search';
 const thread = allChatHref('Studio', general, approval);
 const find = (selector: string) => document.querySelector<HTMLElement>(selector);
+const choiceKeys = () => Object.keys(localStorage).filter((key) => key.startsWith('whombat:channel-groups:'));
+const starFor = (device: string) => find(`[data-channel-group="${device}"] [data-favourite="${general}"]`);
+const heading = (device: string) => find(`[data-channel-group="${device}"] [aria-expanded]`);
+const shortcut = (device: string) => find(`[data-favourites] [data-box="${device}"]`);
+
+async function wipeFromAnotherTab(storageScope?: string) {
+  const other = new BroadcastChannel('whombat:browser-cache');
+  try {
+    await new Promise<void>((resolve) => {
+      const stop = watchBrowserCacheWipe(() => {
+        stop();
+        resolve();
+      });
+      other.postMessage(storageScope ? { type: 'clear_box', storageScope } : { type: 'wipe_all' });
+    });
+  } finally {
+    other.close();
+  }
+}
 
 describe('the destination in All Whombats', () => {
   afterEach(() => {
@@ -90,10 +121,11 @@ describe('the destination in All Whombats', () => {
 
   it('loses the shortcut and reply form when a session closes and checks the next viewer afresh', async () => {
     const { studio, update } = setup(thread);
-    const star = '[data-channel-group="Studio"] [data-favourite="cnv_ch-general"]';
     await waitFor(() => expect(find('[data-pane="thread"] textarea')).toBeTruthy());
-    fireEvent.click(find(star) as HTMLElement);
-    expect(localStorage.getItem(channelPrefsKey('Studio', 'acc_mara') as string)).toContain(general);
+    fireEvent.click(starFor('Studio') as HTMLElement);
+    expect(shortcut('Studio')).toBeTruthy();
+    const [ownerKey] = choiceKeys();
+    expect(ownerKey).toBeTruthy();
     update({ ...studio.box, status: 'offline' });
     expect(find('[data-favourites]')).toBeNull();
     expect(find('[data-pane="thread"]')).toBeNull();
@@ -102,11 +134,75 @@ describe('the destination in All Whombats', () => {
     await waitFor(() => expect(find('[data-approval-waiting]')).toBeTruthy());
     expect(find('[data-answer="now"]')).toBeNull();
     expect(find('[data-favourites]')).toBeNull();
-    expect(find(star)?.getAttribute('aria-pressed')).toBe('false');
-    fireEvent.click(find(star) as HTMLElement);
-    expect(localStorage.getItem(channelPrefsKey('Studio', 'acc_sam-rivera') as string)).toContain(general);
+    expect(starFor('Studio')?.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(starFor('Studio') as HTMLElement);
+    expect(choiceKeys()).toHaveLength(2);
+    expect(choiceKeys()).toContain(ownerKey);
+    expect(shortcut('Studio')).toBeTruthy();
     expect(find('[data-channel-group="Studio"] [data-channel="cnv_ch-money"]')).toBeNull();
     expect(find('[data-channel-group="Office"] [data-channel="cnv_ch-money"]')).toBeTruthy();
+  });
+
+  it('ignores a stale click after the authenticated scope is gone, even while the channel is visible', async () => {
+    const { studio, update } = setup('/all');
+    await waitFor(() => expect(starFor('Studio')).toBeTruthy());
+    bindPlaceScope(studio.box.services.queryClient, studio.storage, () => null);
+    fireEvent.click(starFor('Studio') as HTMLElement);
+    expect(choiceKeys()).toHaveLength(0);
+    update({ ...studio.box });
+    expect(starFor('Studio')).toBeNull();
+    expect(shortcut('Studio')).toBeNull();
+  });
+
+  it('keeps choices on rename and forgets only the named box in a tab with saved and new choices', async () => {
+    const { office, studio, update } = setup('/all');
+    await waitFor(() => expect(starFor('Studio') && starFor('Office')).toBeTruthy());
+    fireEvent.click(starFor('Studio') as HTMLElement);
+    fireEvent.click(heading('Studio') as HTMLElement);
+    fireEvent.click(starFor('Office') as HTMLElement);
+    expect(choiceKeys()).toHaveLength(2);
+    for (const key of choiceKeys()) {
+      expect(key).toMatch(/^whombat:channel-groups:[a-f0-9]{64}:[a-f0-9]{64}$/);
+      expect(localStorage.getItem(key)).not.toContain(general);
+    }
+
+    // A fresh session with a different directory entry still has the same pinned peer and viewer.
+    update({ ...whombat('Studio').box, device: 'new-entry', name: 'Lab' });
+    await waitFor(() => expect(shortcut('new-entry')?.textContent).toContain('Lab'));
+    expect(heading('new-entry')?.getAttribute('aria-expanded')).toBe('false');
+    await act(() => wipeFromAnotherTab(studio.storage));
+    expect(shortcut('new-entry')).toBeNull();
+    expect(heading('new-entry')?.getAttribute('aria-expanded')).toBe('true');
+    expect(shortcut(office.box.device)).toBeTruthy();
+    expect(choiceKeys()).toHaveLength(1);
+    await act(() => wipeFromAnotherTab());
+    expect(find('[data-favourites]')).toBeNull();
+    expect(choiceKeys()).toHaveLength(0);
+  });
+
+  it('clears in-memory choices on forget and sign-out even when the browser blocks storage', async () => {
+    const get = Storage.prototype.getItem;
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key) {
+      if (key.startsWith('whombat:channel-groups:')) throw new DOMException('Blocked', 'SecurityError');
+      return get.call(this, key);
+    });
+    const { studio } = setup('/all');
+    await waitFor(() => expect(starFor('Studio') && starFor('Office')).toBeTruthy());
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Blocked', 'SecurityError');
+    });
+    fireEvent.click(starFor('Office') as HTMLElement);
+    fireEvent.click(starFor('Studio') as HTMLElement);
+    fireEvent.click(heading('Studio') as HTMLElement);
+    expect(shortcut('Studio')).toBeTruthy();
+    expect(heading('Studio')?.getAttribute('aria-expanded')).toBe('false');
+    expect(choiceKeys()).toHaveLength(0);
+    await act(() => clearBoxBrowserCache(studio.storage));
+    expect(shortcut('Studio')).toBeNull();
+    expect(heading('Studio')?.getAttribute('aria-expanded')).toBe('true');
+    expect(shortcut('Office')).toBeTruthy();
+    await act(() => wipeAllBrowserCache());
+    expect(find('[data-favourites]')).toBeNull();
   });
 
   it('keeps a channel thread out of a different channel even on the right device', async () => {

@@ -7,7 +7,13 @@ import {
   clearBoxBrowserCache,
   wipeAllBrowserCache,
 } from '../../managed/browserCacheWipe';
-import { bindPlaceScope, forgetPlaces, PLACE_PREFIX, placeScope } from '../../managed/placeStorage';
+import {
+  bindPlaceScope,
+  channelChoiceKey,
+  forgetPlaces,
+  PLACE_PREFIX,
+  placeScope,
+} from '../../managed/placeStorage';
 import { lastPlace, rememberPlace, safePlace } from './lastPlace';
 import {
   bindReadingPosition,
@@ -57,6 +63,34 @@ function savedConversation() {
 afterEach(() => localStorage.clear());
 
 describe('reopening a Whombat', () => {
+  it('only gives the signed-in viewer a channel key, even with cached account details', () => {
+    const a = viewer('box-a', 'acc_alex');
+    const key = channelChoiceKey(a.cache, 'acc_alex');
+    expect(key).toBeTruthy();
+    expect(channelChoiceKey(a.cache, 'acc_bea')).toBeNull();
+    expect(channelChoiceKey(a.cache, undefined)).toBeNull();
+    expect(channelChoiceKey(new QueryClient(), 'acc_alex')).toBeNull();
+    a.scope.authzGeneration++;
+    expect(channelChoiceKey(a.cache, 'acc_alex')).not.toBe(key);
+    bindPlaceScope(a.cache, a.storage, () => null);
+    expect(channelChoiceKey(a.cache, 'acc_alex', 'fixture')).toBeNull();
+  });
+
+  it('forgets every viewer of one box without needing its channel list to be open', async () => {
+    const a = viewer('box-a', 'acc_alex');
+    const b = viewer('box-b', 'acc_alex');
+    const keys = [a, viewer('box-a', 'acc_bea'), b, viewer('box-a', 'acc_alex', 'device-b')].map(
+      ({ cache, scope }) => channelChoiceKey(cache, scope.accountId) as string,
+    );
+    expect(new Set(keys).size).toBe(4);
+    for (const key of keys) localStorage.setItem(key, 'saved');
+    localStorage.setItem('unrelated', 'kept');
+    await clearBoxBrowserCache(a.storage);
+    expect(keys.map((key) => localStorage.getItem(key))).toEqual([null, null, 'saved', 'saved']);
+    await wipeAllBrowserCache();
+    expect(Object.keys(localStorage)).toEqual(['unrelated']);
+  });
+
   it('resumes its own screen and conversation only for this browser, person and permission generation', () => {
     const a = viewer('box-a', 'alex');
     rememberPlace(a.cache, '/chat?thread=msg_200&focus=1&box=box-a#msg_210');

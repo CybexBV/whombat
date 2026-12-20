@@ -5,22 +5,19 @@ import {
   type ChannelPrefs,
   channelGroups,
   channelGroupWords,
-  channelPrefsKey,
   type GroupedChannel,
-  parseChannelPrefs,
-  serializeChannelPrefs,
   shortCount,
-  toggleChannelFavourite,
-  toggleChannelGroup,
 } from '@whombat/client/unified';
 import type { Channel } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { ChevronDown, ChevronRight, Lock, Star } from 'lucide-react';
-import { useCallback, useId, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import sidebar from '../../app/shell/AssistantSidebar.module.css';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
+import { useChannelChoices } from '../../managed/channelChoices';
+import { channelChoiceKey } from '../../managed/placeStorage';
 import { AppLink } from '../files/AppLink';
 import styles from './AllChannels.module.css';
 import { allChatHref, type ReadyBox } from './allContext';
@@ -32,24 +29,26 @@ interface Rooms {
   manage: boolean;
   key: string | null;
   prefs: ChannelPrefs;
+  toggle(id?: string): void;
   channels: readonly Channel[] | undefined;
   failed: boolean;
   retry(): void;
 }
 
-function savedChoices(key: string | null) {
-  try {
-    return parseChannelPrefs(key ? localStorage.getItem(key) : null);
-  } catch {
-    return parseChannelPrefs();
-  }
+function choicesFor({ services, device }: ReadyBox, session = services.session.state()) {
+  if (session.status !== 'open') return null;
+  return channelChoiceKey(
+    services.queryClient,
+    session.info.account?.id,
+    services.fixtures ? device : undefined,
+  );
 }
 
-/** One read per session for both the sidebar and the route. An id in local storage never opens a channel. */
+/** One read per session for both the sidebar and the route. A favourite never grants channel access. */
 export function BoxRooms({ box, onRead }: { box: ReadyBox; onRead: BoxReadListener<Rooms> }) {
   const me = useMe({});
   const list = useChannels(box.burrow);
-  const { device, burrow, services } = box;
+  const { burrow, services } = box;
   const { refetch: readMe } = me;
   const { refetch: readChannels } = list;
   const session = useSyncExternalStore(
@@ -59,10 +58,9 @@ export function BoxRooms({ box, onRead }: { box: ReadyBox; onRead: BoxReadListen
   const member = me.data?.memberships.some((m) => m.burrowSlug === burrow || m.burrowId === burrow);
   const viewer = session.status === 'open' && member && !me.error ? me.data : undefined;
   // The session knows the signed-in person even when an older /me names the owner.
-  const account = session.status === 'open' ? session.info.account?.id : null;
-  const key = channelPrefsKey(device, viewer && (account ?? viewer.account.id));
-  const prefs = useMemo(() => savedChoices(key), [key]);
+  const key = viewer ? choicesFor(box, session) : null;
   const channels = viewer && !list.error ? list.data?.channels : undefined;
+  const { prefs, toggle } = useChannelChoices(key, channels);
   const failed = !!list.error || !!me.error || (!!me.data && !viewer);
   useLayoutEffect(() => {
     const role = myRoleIn(viewer, burrow);
@@ -72,6 +70,7 @@ export function BoxRooms({ box, onRead }: { box: ReadyBox; onRead: BoxReadListen
       manage: owner || role.admin,
       key,
       prefs,
+      toggle,
       channels,
       failed,
       retry: () => {
@@ -79,23 +78,21 @@ export function BoxRooms({ box, onRead }: { box: ReadyBox; onRead: BoxReadListen
         void readChannels();
       },
     });
-  }, [box, burrow, viewer, key, prefs, channels, failed, readMe, readChannels, onRead]);
+  }, [box, burrow, viewer, key, prefs, toggle, channels, failed, readMe, readChannels, onRead]);
   return null;
 }
 
 export function useAllChannels(ready: readonly ReadyBox[]) {
   const { reads: rooms, onRead } = useBoxReads<Rooms>(ready);
-  const [choices, setChoices] = useState(new Map<string, ChannelPrefs>());
   const sources = useMemo(() => {
     const available = new Map<string, Rooms & { box: ReadyBox }>();
     for (const box of ready) {
       const read = rooms.get(box.device);
       if (box.status !== 'open' || !read) continue;
-      const prefs = (read.key && choices.get(read.key)) || read.prefs;
-      available.set(box.device, { ...read, box, prefs });
+      available.set(box.device, { ...read, box });
     }
     return available;
-  }, [ready, rooms, choices]);
+  }, [ready, rooms]);
   const groups = useMemo(
     () =>
       channelGroups(
@@ -105,15 +102,7 @@ export function useAllChannels(ready: readonly ReadyBox[]) {
   );
   const toggle = (device: string, id?: string) => {
     const read = sources.get(device);
-    if (!read?.key) return;
-    const prefs = id ? toggleChannelFavourite(read.prefs, id) : toggleChannelGroup(read.prefs);
-    const key = read.key;
-    setChoices((current) => new Map(current).set(key, prefs));
-    try {
-      localStorage.setItem(key, serializeChannelPrefs(prefs));
-    } catch {
-      // A browser that refuses storage still keeps the choices while All Whombats is open.
-    }
+    if (read?.key && choicesFor(read.box) === read.key) read.toggle(id);
   };
   return { sources, ...groups, toggle, onRead };
 }
