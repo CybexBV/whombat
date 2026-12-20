@@ -3,7 +3,9 @@
  * with its count, a card's head with the kind's icon, the switch, the slider, today's line and the Stop
  * of a blind. A light that is on shows only in the chart orange; there is no per-page colour.
  */
+
 import type { DashSpark } from '@whombat/client/home-box-app';
+import type { DashDimming } from '@whombat/client/home-box-app/react';
 import type { LucideIcon } from 'lucide-react';
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -90,6 +92,7 @@ export function DashSwitch({
  */
 export function DashSlider({
   value,
+  dimming,
   min = 0,
   max = 100,
   step = 1,
@@ -100,6 +103,7 @@ export function DashSlider({
   onSet,
 }: {
   value: number;
+  dimming?: DashDimming;
   min?: number;
   max?: number;
   step?: number;
@@ -114,7 +118,9 @@ export function DashSlider({
   const [drag, setDrag] = useState<number | null>(null);
   const span = Math.max(step, max - min);
   const snap = (v: number) => Math.min(max, Math.max(min, Math.round((v - min) / step) * step + min));
-  const shown = drag ?? snap(value);
+  const waiting = drag === null && !!dimming?.waiting && !disabled;
+  const level = snap(disabled ? value : (dimming?.level ?? value));
+  const shown = drag ?? level;
   const pct = ((shown - min) / span) * 100;
   // An arrow moves about a twentieth of the way (5 % of a light), Page Up and Down twice that.
   const keyStep = Math.max(step, Math.round(span / 20 / step) * step);
@@ -150,6 +156,7 @@ export function DashSlider({
         aria-label={label}
         aria-valuemin={min}
         aria-valuemax={max}
+        aria-busy={waiting || undefined}
         aria-valuenow={shown}
         aria-valuetext={valueText(shown)}
         aria-disabled={disabled || undefined}
@@ -169,12 +176,12 @@ export function DashSlider({
           if (drag === null) return;
           const v = at(e);
           setDrag(null);
-          if (v !== snap(value)) onSet(v);
+          if (!disabled && v !== level) onSet(v);
         }}
         onPointerCancel={() => setDrag(null)}
       >
         <div ref={track} className={s.track}>
-          <i style={{ width: `${pct}%` }} />
+          <i style={{ width: `${waiting ? ((snap(value) - min) / span) * 100 : pct}%` }} />
         </div>
         <b className={s.knob} style={{ left: `${pct}%` }} />
       </div>

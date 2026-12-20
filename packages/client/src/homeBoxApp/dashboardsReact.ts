@@ -32,6 +32,7 @@ import {
   homeBoxQueryKey,
   homeTileAnswer,
   homeWriteBegins,
+  homeWriteIsLatest,
   useHomeTileNotice,
 } from '../homeBox/react';
 import type { HomeRoomCardView } from '../homeBox/roomCards';
@@ -46,12 +47,14 @@ import { dashboardEverydayLayout, dashboardWidgetLayout } from './dashboardLayou
 import {
   DASH_SCENE_NOTE_NAMES,
   type DashSceneMissed,
+  type DashSectionView,
   type DashSpark,
   type DashTarget,
   dashSpark,
 } from './dashboards';
 import { patchDashboardReadings } from './dashboardsCache';
 import { dashboardClockText } from './dashboardWidgets';
+import { useDashDimmers } from './dashDimmers';
 import {
   type HomeSceneAnswer,
   type HomeScenePressOptions,
@@ -362,6 +365,7 @@ export function useHomeDashboardAct(
   api: HomeAppApi | null,
   names?: (value: string) => string | null,
   options?: HomeScenePressOptions,
+  sections?: readonly DashSectionView[],
 ) {
   const qc = useQueryClient();
   const minorRef = useRef(options?.minor);
@@ -376,6 +380,14 @@ export function useHomeDashboardAct(
   const mounted = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const runs = useRef(0);
+  const timedOut = useCallback(
+    (key: string, run: number) => {
+      readAgain(qc, 'dashboard');
+      if (runs.current === run) setPress({ key, state: 'not_confirmed' });
+    },
+    [qc],
+  );
+  const { dimmers, begin: beginDimming, finish: finishDimming } = useDashDimmers(sections, timedOut);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -392,6 +404,7 @@ export function useHomeDashboardAct(
       const newest = () => mounted.current && runs.current === mine;
       if (timer.current) clearTimeout(timer.current);
       setPress({ key, state: 'sending' });
+      beginDimming(key, what, mine);
       // One value may open Home's review when Home's engine held it; several at once never do.
       const watches: HomeWrite[] = [];
       const control = async (
@@ -399,8 +412,11 @@ export function useHomeDashboardAct(
         value: ControlValue,
         review: boolean,
       ): Promise<ControlWent> => {
-        if (!current) throw unreachable();
-        if (isMoveDashboardValue(target.value)) return { readOnly: namesRef.current?.(target.value) || '' };
+        if (!current || isMoveDashboardValue(target.value)) {
+          finishDimming(target.value, mine, false);
+          if (!current) throw unreachable();
+          return { readOnly: namesRef.current?.(target.value) || '' };
+        }
         const request = newControlRequest();
         const write = homeWriteBegins(qc, current, { value: target.value, request, set: value });
         let out: { value: string; reading: Reading | null };
@@ -412,6 +428,7 @@ export function useHomeDashboardAct(
             request,
           })) as typeof out;
         } catch (e) {
+          finishDimming(target.value, mine, false);
           if (write.session && !write.session()) return 'silent';
           if (homeTileAnswer(qc, homeAppError(e), write, review)) {
             watches.push(write);
@@ -419,7 +436,10 @@ export function useHomeDashboardAct(
           }
           throw e;
         }
-        if (write.session && !write.session()) return 'silent';
+        const active = !write.session || write.session();
+        const latest = homeWriteIsLatest(qc, write);
+        finishDimming(target.value, mine, active && latest);
+        if (!active || !latest) return 'silent';
         if (out.reading) patchDashboardReadings(qc, [{ value: out.value, reading: out.reading }]);
         return 'done';
       };
@@ -501,7 +521,7 @@ export function useHomeDashboardAct(
         else setPress({ key, state: 'failed', error });
       }
     },
-    [qc],
+    [qc, beginDimming, finishDimming],
   );
   const begin = asking.begin;
   const act = useCallback(
@@ -515,6 +535,7 @@ export function useHomeDashboardAct(
   );
   const clear = useCallback(() => setPress(null), []);
   return {
+    dimmers,
     press: press?.state === 'watching' ? notice : press,
     act,
     clear,

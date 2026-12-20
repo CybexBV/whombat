@@ -282,10 +282,11 @@ export function Dashboard({
   );
   // A preview in the editor never presses, so it never asks about a scene's player steps either.
   const pressOptions = useHomeScenePressOptions();
-  const { press, act, ask, answer } = useHomeDashboardAct(
+  const { press, act, ask, answer, dimmers } = useHomeDashboardAct(
     here.app,
     names,
     preview ? undefined : pressOptions,
+    sections,
   );
   const askNames = useSceneMediaNames(ask !== null);
   const first = view.dashboard.pages[0];
@@ -335,6 +336,7 @@ export function Dashboard({
     api,
     act: preview ? () => {} : act,
     press,
+    dimmers,
     link,
     homeLights,
     prefetch,

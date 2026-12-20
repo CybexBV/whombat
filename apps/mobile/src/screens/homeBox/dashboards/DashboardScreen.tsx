@@ -245,7 +245,7 @@ function Dashboard({
     here.state,
   );
   const place = useHomeScenePlace();
-  const { press, act, ask, answer } = useHomeDashboardAct(here.app, names, place.options);
+  const { press, act, ask, answer, dimmers } = useHomeDashboardAct(here.app, names, place.options, sections);
   // From 2.40 the scenes' rows say which buttons also use players and screens, and hold what a press asks about.
   const sceneButtons = place.spoken && sections.some((s) => s.kind === 'scenes');
   const scenes = useHomeScenes(here.app, undefined, sceneButtons);
@@ -292,6 +292,7 @@ function Dashboard({
     api: here.api,
     act: (key, what) => void act(key, what),
     press,
+    dimmers,
     open,
     prefetch,
     still:
