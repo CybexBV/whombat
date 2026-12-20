@@ -1,0 +1,238 @@
+/** Connections, discoveries and families stay separate even when every row has the same brand. */
+import {
+  type ConnectorConnection,
+  type DiscoveredDevice,
+  HUE_FAMILY,
+  HueBridgeId,
+  roleMay,
+} from '@whombat/home-api/v2';
+import { type ConnectorDirectoryAction, directoryActions } from './connectorDirectoryActions';
+import type { ConnectorDirectoryData, ConnectorDirectoryPending } from './connectorDirectoryRead';
+import {
+  type ConnectorDirectoryCategory,
+  type ConnectorDirectoryEvidence,
+  connectorDirectoryWords,
+  type DirectoryEntry,
+  directoryCategories,
+  directoryDetails,
+  directoryEntry,
+  directoryMatch,
+  directoryMatches,
+} from './connectorDirectorySearch';
+import { groupDiscoveredForTeaching, homeBrandLabel } from './discovery';
+
+export interface ConnectorDirectoryFound {
+  item: DiscoveredDevice;
+  family: string | null;
+  action: ConnectorDirectoryAction | null;
+  note: string | null;
+}
+
+export type ConnectorDirectoryConnection = ConnectorConnection & {
+  status: string;
+  attention: boolean;
+  action: ConnectorDirectoryAction | null;
+};
+export type ConnectorDirectorySetup = ConnectorDirectoryPending & {
+  action: Extract<ConnectorDirectoryAction, { kind: 'resume' }>;
+};
+
+export interface ConnectorDirectoryFamily extends DirectoryEntry, ReturnType<typeof directoryDetails> {
+  categories: ReturnType<typeof directoryCategories>;
+  evidence: ConnectorDirectoryEvidence;
+  model: string | null;
+  connections: ConnectorDirectoryConnection[];
+  found: ConnectorDirectoryFound[];
+  pending: ConnectorDirectorySetup[];
+  actions: ConnectorDirectoryAction[];
+  note: string | null;
+  /** Older boxes have only aggregate counts. Never treat a stopped driver as a saved connection. */
+  legacyDevices: number | null;
+}
+
+function entries(data: ConnectorDirectoryData) {
+  const rows = new Map(data.connectors?.connectors.map((row) => [row.id, row]));
+  return data.directory
+    ? data.directory.families.map((f) => directoryEntry(f, rows.get(f.id) ?? null))
+    : [...rows.values()].map((row) => directoryEntry(row, row));
+}
+
+function bridgeId(item: DiscoveredDevice) {
+  return HueBridgeId.safeParse(item.hardwareId).data?.toLowerCase() ?? null;
+}
+
+/** A DHCP address is only a fallback. A second bridge can use an old address or have the same name. */
+function discoveries(
+  data: ConnectorDirectoryData,
+  entries: DirectoryEntry[],
+  routes: ReturnType<typeof directoryActions>,
+  pending: ConnectorDirectorySetup[],
+): ConnectorDirectoryFound[] {
+  const raw = data.discovery?.items ?? [];
+  const connections = data.directory?.connections ?? [];
+  const seen = new Set<string>();
+  const byMaker = new Map(entries.filter((e) => e.origin === 'built_in').map((e) => [e.maker, e]));
+  const all = raw.filter(
+    (item) =>
+      item.category !== 'home_assistant' &&
+      item.brand !== 'home-assistant' &&
+      item.support !== 'none' &&
+      (item.state === 'new' || item.state === 'needs_step') &&
+      !item.existingDevice,
+  );
+  const teach = new Set(groupDiscoveredForTeaching(all, routes.canTeach).learnable);
+  const known = connections.filter((c) => c.family === HUE_FAMILY);
+  const bridges = new Set(known.map((c) => c.bridgeId?.toLowerCase()).filter(Boolean));
+  const addresses = new Set([
+    ...known.map((c) => c.address),
+    ...all.filter((i) => i.maker === 'hue' && bridgeId(i)).map((i) => i.address),
+  ]);
+  const result: ConnectorDirectoryFound[] = [];
+  for (const item of all) {
+    if (item.maker === 'hue') {
+      const id = bridgeId(item);
+      if (
+        (id ? bridges.has(id) : addresses.has(item.address)) ||
+        pending.some((p) => p.address === item.address)
+      )
+        continue;
+      if (id) bridges.add(id);
+      addresses.add(item.address);
+    }
+    const identity =
+      item.hardwareId && item.via !== 'usb'
+        ? [item.maker, item.brand, item.hardwareId.toLowerCase()].join(':')
+        : item.id;
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    const entry =
+      item.maker && (!item.support || item.support === 'built_in') ? byMaker.get(item.maker) : undefined;
+    result.push({ item, family: entry?.id ?? null, ...routes.found(item, entry, teach.has(item)) });
+  }
+  return result;
+}
+
+export interface ConnectorDirectoryFilter {
+  query?: string;
+  category?: ConnectorDirectoryCategory;
+  locale?: string | null;
+  now?: number;
+}
+
+export function connectorDirectoryView(
+  data: ConnectorDirectoryData | null,
+  options: ConnectorDirectoryFilter = {},
+) {
+  const { locale, query = '', category = 'all', now = Date.now() } = options;
+  const w = connectorDirectoryWords(locale);
+  const families: ConnectorDirectoryFamily[] = [];
+  const browse: ConnectorDirectoryFamily[] = [];
+  const connected: ConnectorDirectoryConnection[] = [];
+  const pending: ConnectorDirectorySetup[] = [];
+  const found: ConnectorDirectoryFound[] = [];
+  const shortcuts: ConnectorDirectoryAction[] = [];
+  const categories: ConnectorDirectoryCategory[] = ['all'];
+  const empty = {
+    families,
+    browse,
+    connected,
+    pending,
+    found,
+    shortcuts,
+    categories,
+    legacy: false,
+    lastScanAt: null,
+    canScan: false,
+    scanning: false,
+    discoveryFailed: false,
+  };
+  if (!data || !roleMay(data.role, 'admin') || data.api.major !== 2) return empty;
+
+  const routes = directoryActions(data, locale);
+  const list = entries(data);
+  const active = new Map(list.map((f) => [f.id, f]));
+  const setups: ConnectorDirectorySetup[] = [];
+  if (routes.hue && active.get(HUE_FAMILY)?.family?.setup.includes('connectors.guide')) {
+    for (const p of data.directory?.pending ?? []) {
+      if (Date.parse(p.expires) > now)
+        setups.push({ ...p, action: { kind: 'resume', setup: p.setup, label: w.action.resume } });
+    }
+  }
+  const equipment = discoveries(data, list, routes, setups);
+  const connections: ConnectorDirectoryConnection[] = [];
+  for (const c of data.directory?.connections ?? []) {
+    const entry = active.get(c.family);
+    if (
+      !entry ||
+      ((entry.maker === 'mqtt' || entry.maker === 'esphome') && !routes.family(entry).actions.length)
+    )
+      continue;
+    const state = c.problem ?? (c.readiness !== 'ready' ? c.readiness : c.state);
+    connections.push({
+      ...c,
+      status: w.status[state],
+      attention: state !== 'reading',
+      action: routes.connected(entry, c),
+    });
+  }
+  const matching = new Set<string>();
+  const inCategory = new Set<string>();
+  const available = new Set<ConnectorDirectoryCategory>();
+  if (equipment.some((f) => !f.family)) available.add('other');
+  for (const entry of list) {
+    const groups = directoryCategories(entry);
+    for (const group of groups) available.add(group);
+    const selected = category === 'all' || groups.includes(category);
+    if (selected) inCategory.add(entry.id);
+    const match = directoryMatch(entry, query, groups);
+    const found = equipment.filter((f) => f.family === entry.id);
+    // A discovery can identify a model the catalogue hasn't tested, even without a maker in the query.
+    const discoveredModel =
+      entry.family && !match.matches && found.some((f) => directoryMatches(query, f.item.model));
+    // “Hue upstairs” can be the name of a specific bridge, not an unknown model.
+    const namedEquipment =
+      match.evidence === 'unverified' &&
+      (connections.some((c) => c.family === entry.id && directoryMatches(query, c.name)) ||
+        setups.some((p) => p.family === entry.id && directoryMatches(query, p.name)) ||
+        found.some((f) => directoryMatches(query, f.item.name) && !directoryMatches(query, f.item.model)));
+    if (selected && match.matches && !namedEquipment) matching.add(entry.id);
+    const family: ConnectorDirectoryFamily = {
+      ...entry,
+      ...directoryDetails(entry, w),
+      ...routes.family(entry),
+      categories: groups,
+      connections: connections.filter((c) => c.family === entry.id),
+      pending: setups.filter((p) => p.family === entry.id),
+      found,
+      evidence: discoveredModel ? 'unverified' : namedEquipment ? 'family' : match.evidence,
+      model: match.model,
+      legacyDevices: !data.directory ? (entry.row?.devices ?? null) : null,
+    };
+    families.push(family);
+  }
+  for (const key of Object.keys(w.category) as ConnectorDirectoryCategory[])
+    if (available.has(key)) categories.push(key);
+  const fits = (id: string | null, ...terms: (string | null)[]) => {
+    if (id ? !inCategory.has(id) : category !== 'all' && category !== 'other') return false;
+    return (id && matching.has(id)) || directoryMatches(query, ...terms);
+  };
+  for (const c of connections) if (fits(c.family, c.name, c.address)) connected.push(c);
+  for (const p of setups) if (fits(p.family, p.name, p.address)) pending.push(p);
+  for (const f of equipment) {
+    const { name, model, brand, address } = f.item;
+    if (fits(f.family, name, model, homeBrandLabel(brand), address)) found.push(f);
+  }
+  const related = new Set([...connected, ...pending, ...found].map((item) => item.family));
+  for (const family of families) if (matching.has(family.id) || related.has(family.id)) browse.push(family);
+  return {
+    ...empty,
+    shortcuts: routes.shortcuts(),
+    legacy: !data.directory,
+    lastScanAt: data.discovery?.lastScanAt ?? null,
+    canScan: routes.discover,
+    scanning: data.discovery?.scanning ?? false,
+    discoveryFailed: routes.discover && !data.discovery,
+  };
+}
+
+export type ConnectorDirectoryView = ReturnType<typeof connectorDirectoryView>;

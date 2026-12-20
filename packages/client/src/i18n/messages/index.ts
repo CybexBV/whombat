@@ -43,6 +43,8 @@ import { HOME_BOX_APP_WORDS } from './homeBoxApp';
 import { HOME_RULES_WORDS } from './homeBoxRules';
 import { HOME_CAMERAS_WORDS } from './homeCameras';
 import { HOME_CHANNELS_WORDS } from './homeChannels';
+import { HOME_CONNECTOR_DIRECTORY_WORDS } from './homeConnectorDirectory';
+import { HOME_CONNECTOR_MANAGE_WORDS } from './homeConnectorManage';
 import { HOME_DASHBOARDS_WORDS } from './homeDashboards';
 import { HOME_DEVICE_SETUP_WORDS } from './homeDeviceSetup';
 import { HOME_DISCOVERY_WORDS } from './homeDiscovery';
@@ -57,6 +59,7 @@ import { HOME_HANDOFF_WORDS } from './homeHandoff';
 import { HOME_HANDOVER_WORDS } from './homeHandover';
 import { HOME_HEALTH_WORDS } from './homeHealth';
 import { HOME_HOUSEHOLD_WORDS } from './homeHousehold';
+import { HOME_HUE_GUIDE_WORDS } from './homeHueGuide';
 import { HOME_KNX_SETUP_WORDS } from './homeKnxSetup';
 import { HOME_LEDGER_WORDS } from './homeLedger';
 import { HOME_LIGHTING_REPAIR_WORDS } from './homeLightingRepair';
@@ -153,6 +156,9 @@ const AREAS = [
   HOME_DASHBOARDS_WORDS,
   HOME_ROOM_WORDS,
   HOME_HOUSEHOLD_WORDS,
+  HOME_CONNECTOR_DIRECTORY_WORDS,
+  HOME_CONNECTOR_MANAGE_WORDS,
+  HOME_HUE_GUIDE_WORDS,
   HOME_KNX_SETUP_WORDS,
   HOME_HANDOVER_WORDS,
   HOME_ASSISTANCE_WORDS,
