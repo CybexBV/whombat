@@ -741,7 +741,10 @@ the remembered page. The web worker offers a tap to a window of the matching pro
 The page keeps the tap in browser history while the sender reconnects, then replaces it with the destination.
 The sender resolves the reference in the person’s session. A direct notification identifies its Inbox row.
 The browser stores drafts and remembered screens separately for each browser key, Whombat, account and
-permission generation. Back restores the reading position from the previous history entry.
+permission generation. Back restores the reading position from the previous history entry. When the
+person switches back through the name menu, the tab restores the position in lists, conversations
+and threads for that person and Whombat. These positions stay in memory until the tab reloads.
+An explicit link or notification opens its own target.
 
 On the phone, a notification opens the sender temporarily. The app checks the enrolment and account before
 opening the item. Back returns to the previous selection. A switch keeps drafts and the safe parts of the
