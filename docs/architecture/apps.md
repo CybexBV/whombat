@@ -787,7 +787,10 @@ Replies and approvals name their destination. Only verified owner sessions suppl
 Inbox, Automations and Search. Members and channel admins keep access to their channels.
 In All private chats the person can choose who answers. A new chat in Private uses the selected
 Whombat’s session, including when the composer sits beside the list. While the phone reconnects,
-it keeps the selected Whombat and waits for access checks before allowing a send. If the browser loses access
+it keeps the selected Whombat and waits for access checks before allowing a send. A notification from
+the selected Whombat keeps that list in place. Back from another Whombat’s notification can reopen a
+Private composer while the app remembers that choice. After a restart, opening a new chat in the same
+Whombat’s Private brings the draft back. If the browser loses access
 to that Whombat it keeps its address and shows the problem. The draft stays with its Whombat.
 Search limits both the query and the assistant to the chosen Whombat. If that source disappears,
 the person picks another.

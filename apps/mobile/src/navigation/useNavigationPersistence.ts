@@ -46,6 +46,7 @@ export function useNavigationPersistence(
   person: string | undefined,
   tabs: readonly Tab[],
   sameSavedAccount = false,
+  canResumePrivateChat = false,
 ): NavigationPersistence {
   // The bootstrap is read when the saved place is checked, not followed: every new message changes it.
   const { slug, currentBootstrap } = useBurrowBase();
@@ -53,8 +54,8 @@ export function useNavigationPersistence(
   const qc = useQueryClient();
   const [positions] = useState(() => scrollPositions({ boxOnly: true }));
   const [restore, setRestore] = useState<{ ready: boolean; state?: SavedState }>(() => ({ ready: !scope }));
-  const world = useRef({ currentBootstrap, managed, rawLocale, tabs });
-  world.current = { currentBootstrap, managed, rawLocale, tabs };
+  const world = useRef({ currentBootstrap, managed, rawLocale, tabs, canResumePrivateChat });
+  world.current = { currentBootstrap, managed, rawLocale, tabs, canResumePrivateChat };
 
   useEffect(() => {
     if (restore.ready || !scope) return;
@@ -65,11 +66,11 @@ export function useNavigationPersistence(
         deviceBox().load<SavedNavigation>(scope, NAV_STATE_NAME),
       ]);
       if (launch.url || !saved) return undefined;
-      const { currentBootstrap: bootstrap, managed: m, rawLocale: locale, tabs: allowed } = world.current;
+      const { currentBootstrap: bootstrap, rawLocale: locale, ...available } = world.current;
       const state = restorableNavigation(saved, {
         now: Date.now(),
         burrow: slug,
-        world: { sidebar: bootstrap().sidebar, managed: m, tabs: allowed },
+        world: { sidebar: bootstrap().sidebar, ...available },
         restoreTab: launch.restoreTab,
         locale,
         // The previous app kept the account on the sealed cache beside this file.

@@ -51,7 +51,12 @@ export function liveChat(managed: ManagedContextValue | null, device: string, ba
   return access === 'waiting' ? null : access;
 }
 
-/** Only a verified owner sees Private. A notification temporarily visits its own destination. */
+/** Once a local alert opens it sits above the person's own Chat. A visit to another Whombat lasts until Back. */
+function canUseChat(visit: ManagedContextValue['visit'] | undefined) {
+  return !visit || (visit.phase === 'opened' && !visit.switchBackKey);
+}
+
+/** Only a verified owner sees Private. */
 export function usePrivateChatSelection() {
   const all = useAllWhombats();
   const managed = useManaged();
@@ -71,13 +76,12 @@ export function usePrivateChatSelection() {
       if (session?.state().status === 'closed') all?.forgetPrivateChat(choice);
     };
   }, [all, choice, lost, session]);
-  // A local alert just pushes a detail. Only a visit to a different Whombat suspends the list beside it.
-  const visitingAnother = !!managed?.visit?.switchBackKey;
-  const verified = !!access && access !== 'waiting' && !visitingAnother;
+  const active = canUseChat(managed?.visit);
+  const verified = !!access && access !== 'waiting' && active;
   return {
     verified,
     selected: verified ? choice : null,
-    pending: access === 'waiting' && !visitingAnother ? choice : null,
+    pending: access === 'waiting' && active ? choice : null,
   };
 }
 
@@ -95,7 +99,7 @@ export function usePrivateChat() {
   const resting = useContext(RestingPageContext);
   const beside = usePaneRole() === 'list' ? resting : null;
   const { selected: choice, pending, verified } = usePrivateChatSelection();
-  const active = all?.on && managed && !managed.visit?.switchBackKey && data?.mounted === managed.applianceId;
+  const active = all?.on && managed && canUseChat(managed.visit) && data?.mounted === managed.applianceId;
 
   const select = (device: string | null) => {
     if (!active) return;

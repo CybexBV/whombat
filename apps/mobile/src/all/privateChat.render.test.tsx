@@ -30,6 +30,7 @@ import { restorableNavigation, type SavedState, snapshotNavigation } from '../na
 import type { TabParamList } from '../navigation/routes';
 import { splitRouter } from '../navigation/splitRouter';
 import { tabPressedAgain } from '../navigation/tabAgain';
+import type { PushVisit } from '../push/visit';
 import { ChatRoomScreen, NewChatScreen } from '../screens/ChatRoomScreen';
 import type { ChatView } from '../screens/ChatView';
 import { renderOnPhone } from '../test/render';
@@ -144,7 +145,8 @@ let generation: number;
 let endpoint: string;
 let viewer: string;
 let authenticated: boolean;
-let visitor: false | 'local' | 'other';
+const temporaryVisit = { phase: 'opened', switchBackKey: 'push-visit-1' } as const;
+let visit: Pick<PushVisit, 'phase' | 'switchBackKey'> | null;
 let phone: Awaited<ReturnType<typeof renderOnPhone>>;
 let chat: ReturnType<typeof usePrivateChat>;
 let tab: NavigationProp<TabParamList, 'ChatRoom'>;
@@ -177,13 +179,7 @@ function managed(device: string) {
     appliancePeerId: known(device)?.peerId,
     whombats: { known },
     cacheScope: `org/peer-${device}/${viewer}/${generation}`,
-    visit: visitor
-      ? {
-          phase: 'opened',
-          target: known(device),
-          switchBackKey: visitor === 'other' ? 'push-visit-1' : undefined,
-        }
-      : null,
+    visit,
   } as unknown as ManagedContextValue;
 }
 
@@ -327,7 +323,7 @@ const draw = (device: string, { restored, gated }: { restored?: SavedState; gate
 beforeEach(async () => {
   open.mockClear();
   wide = false;
-  visitor = false;
+  visit = null;
   interrupted = null;
   generation = 1;
   endpoint = 'phone';
@@ -529,6 +525,34 @@ it('drops a terminal session even when the appliance gate replaces the navigator
   expect(chat.device).toBeNull();
 });
 
+it('opens Chat after a restart and recovers the draft when the owner reopens the same Private', async () => {
+  await draw('Studio');
+  await select('Studio');
+  await start();
+  await act(async () => field()?.onChangeText('only for Studio'));
+  const now = Date.now();
+  const saved = snapshotNavigation(navigationRef.getRootState(), 'hq', now);
+  expect(saved?.state.routes.at(-1)?.params?.privateChat).toBe('restore');
+
+  // A new process keeps the sealed drafts but has a new All Whombats host.
+  await phone.rerender(null);
+  const restored = restorableNavigation(saved, {
+    now,
+    burrow: 'hq',
+    world: { sidebar: { dms: [], branchRooms: [] }, managed: true, tabs: ['ChatRoom'] },
+    restoreTab: false,
+  });
+  await draw('Studio', { restored });
+  expect(navigationRef.getCurrentRoute()?.name).toBe('ChatRoom');
+  expect(mode.on).toBe(true);
+  expect(chat.device).toBeNull();
+  expect(field()).toBeUndefined();
+  await select('Studio');
+  await start();
+  expect(field()).toMatchObject({ accessibilityLabel: 'Studio', value: 'only for Studio' });
+  expect(phone.buttons()).toHaveLength(0);
+});
+
 it.each(['same owner', 'different endpoint', 'lost choice'])(
   'restores a pushed draft after a notification visit only for the verified destination (%s)',
   async (change) => {
@@ -542,21 +566,27 @@ it.each(['same owner', 'different endpoint', 'lost choice'])(
       name: 'NewChat',
       params: { room: 'chat', privateChat: 'restore' },
     });
-    visitor = 'other';
+    visit = temporaryVisit;
     await draw('Lab');
     expect(chat.device).toBeNull();
     expect(field()).toBeUndefined();
+    visit = null;
+    const restored = restorableNavigation(saved, {
+      now,
+      burrow: 'hq',
+      world: {
+        sidebar: { dms: [], branchRooms: [] },
+        managed: true,
+        tabs: ['ChatRoom'],
+        canResumePrivateChat: true,
+      },
+      restoreTab: true,
+    });
+    // The choice can still disappear between reading the saved place and mounting the screen.
     if (change === 'lost choice') {
       await act(async () => mode.leave());
       await act(async () => mode.enter());
     }
-    visitor = false;
-    const restored = restorableNavigation(saved, {
-      now,
-      burrow: 'hq',
-      world: { sidebar: { dms: [], branchRooms: [] }, managed: true, tabs: ['ChatRoom'] },
-      restoreTab: true,
-    });
     interrupted = { device: 'Studio', state: { status: 'connecting', attempt: 0 } };
     await draw('Studio', { restored });
     expect(navigationRef.getCurrentRoute()?.name).toBe('NewChat');
@@ -627,12 +657,12 @@ it('discards a pending tap and a visited selection if that Whombat leaves the ph
   expect(chat.device).toBeNull();
   await select('Lab');
   expect(chat.device).toBe('Lab');
-  visitor = 'other';
+  visit = temporaryVisit;
   await draw('Studio');
   lab.enrolled = false;
   await draw('Studio');
   lab.enrolled = true;
-  visitor = false;
+  visit = null;
   await draw('Lab');
   expect(chat.device).toBeNull();
 });
@@ -661,41 +691,62 @@ it.each(['permissions', 'newer tap'])(
   },
 );
 
-it('lets a visit take precedence over a hop and restores only a previously opened Private on Back', async () => {
-  await draw('Guest');
-  await select('Studio');
-  visitor = 'other';
+it.each([false, true])('keeps Private usable under an opened local notification (wide %s)', async (split) => {
+  wide = split;
   await draw('Studio');
-  visitor = false;
-  await draw('Studio');
-  expect(chat.device).toBeNull();
   await select('Studio');
-  expect(chat.device).toBe('Studio');
-  visitor = 'other';
+  await start();
+  await act(async () => field()?.onChangeText('only for Studio'));
+
+  visit = { phase: 'pending' };
   await draw('Studio');
   expect(chat.device).toBeNull();
   expect(chat.canStart).toBe(false);
-  await draw('Lab');
-  expect(chat.device).toBeNull();
-  visitor = false;
-  await draw('Studio');
-  expect(chat.device).toBe('Studio');
-});
+  await select('Lab');
+  expect(open).not.toHaveBeenCalled();
 
-it('keeps the selected list usable beside an alert from the same Whombat', async () => {
-  wide = true;
+  // A local notification puts its own route above the existing stack until Back or a new selection.
+  const state = navigationRef.getRootState();
+  if (!state) throw Error('missing navigation state');
+  const routes = [...state.routes, { name: 'Thread', key: 'push-1', params: { messageId: 'msg_alert' } }];
+  await act(async () => navigationRef.resetRoot({ ...state, index: routes.length - 1, routes }));
+  visit = { phase: 'opened' };
   await draw('Studio');
-  await select('Studio');
-  visitor = 'local';
-  await draw('Studio');
-  await act(async () => navigationRef.navigate('Thread', { messageId: 'msg_alert' }));
-  expect(navigationRef.getCurrentRoute()?.name).toBe('Thread');
+  expect(navigationRef.getCurrentRoute()?.key).toBe('push-1');
   expect(chat.device).toBe('Studio');
   expect(chat.canStart).toBe(true);
-  await select(null);
-  expect(navigationRef.getCurrentRoute()?.name).toBe('ChatRoom');
+  if (split) await start();
+  else {
+    expect(field()?.value).toBe('only for Studio');
+    await act(async () => navigationRef.goBack());
+  }
+  visit = null;
+  await draw('Studio');
+  expect(navigationRef.getCurrentRoute()?.name).toBe(split ? 'ChatRoom' : 'NewChat');
+  expect(chat.device).toBe('Studio');
+  expect(field()).toMatchObject({ accessibilityLabel: 'Studio', value: 'only for Studio' });
+  expect(phone.buttons()).toHaveLength(0);
+});
+
+it('lets a visit take precedence over a hop and restores only a previously opened Private on Back', async () => {
+  await draw('Guest');
+  await select('Studio');
+  visit = temporaryVisit;
+  await draw('Studio');
+  visit = null;
+  await draw('Studio');
   expect(chat.device).toBeNull();
   await select('Studio');
   expect(chat.device).toBe('Studio');
-  expect(open).not.toHaveBeenCalled();
+  visit = temporaryVisit;
+  await draw('Studio');
+  expect(chat.device).toBeNull();
+  expect(chat.canStart).toBe(false);
+  await select('Lab');
+  expect(open).toHaveBeenCalledTimes(1);
+  await draw('Lab');
+  expect(chat.device).toBeNull();
+  visit = null;
+  await draw('Studio');
+  expect(chat.device).toBe('Studio');
 });
