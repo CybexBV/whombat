@@ -54,6 +54,7 @@ import {
   useStopWatchingNeedsYou,
   useUpdateLooksAhead,
 } from '@whombat/client/react';
+import { replyOnPlaceholder } from '@whombat/client/unified';
 import {
   type AheadNamedSource,
   aheadWords,
@@ -69,6 +70,9 @@ import { formatClock } from '@whombat/core/text';
 import { isBackupPasskeyHref } from '@whombat/protocol/session';
 import { useCallback, useRef, useState } from 'react';
 import { Alert, Linking, View } from 'react-native';
+import { useAllData } from '../all/dataContext';
+import { useInboxSources, type WhombatSource } from '../all/inboxSources';
+import { rowOn } from '../all/model';
 import { openHrefOn, useForeignHop } from '../all/scope';
 import { DustyCard } from '../avatars/DustyCard';
 import { useThingCard } from '../avatars/useThingCard';
@@ -101,6 +105,7 @@ import { useAfterSheet } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
 import { hitSlopFor } from '../ui/touchTarget';
 import { showFailure, showLookFix, showNotice, useDecisionFeedback } from './feedback';
+import { WhombatTag } from './inbox/WhombatTag';
 
 /** Takes an item out of the list at once; the function it returns puts Home back as it was (a refusal). */
 function useLeaveHome(): (ref: HomeRef) => () => void {
@@ -541,11 +546,20 @@ export function useNeedsYouPress(
  * The item's sheet over the list. A thread or page a button opens waits until the sheet is down (and at most a moment):
  * iOS shows no new screen under a sheet it still shows, and the person would land back on the Inbox.
  */
-export function NeedsYouSheet({ item, onClose }: { item: NeedsYouItem | null; onClose: () => void }) {
+export function NeedsYouSheet({
+  item,
+  onClose,
+  tag = null,
+}: {
+  item: NeedsYouItem | null;
+  onClose: () => void;
+  tag?: WhombatSource | null;
+}) {
   const navigation = useAppNavigation();
   const after = useAfterSheet();
   const card = useNeedsYouCard(
     item,
+    tag,
     (route) => {
       onClose();
       after.later(() => navigateTo(navigation, route));
@@ -586,8 +600,11 @@ export function NeedsYouItemScreen({ route, navigation }: ItemProps) {
   else if (kept.current && kept.current.id !== route.params.itemId) kept.current = null;
   const close = () =>
     navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs', { screen: 'NeedsYou' });
+  const all = useAllData();
+  const sources = useInboxSources(all);
   const card = useNeedsYouCard(
     kept.current,
+    all ? (sources.get(all.mounted)?.tag ?? null) : null,
     (next) => (navigation.replace as (name: string, params: unknown) => void)(next.name, next.params),
     // A button that goes to a thread or a page has replaced this page with it; only the others close it (BPL-15).
     (b) => {
@@ -615,6 +632,7 @@ export function NeedsYouItemScreen({ route, navigation }: ItemProps) {
  */
 function useNeedsYouCard(
   item: NeedsYouItem | null,
+  tag: WhombatSource | null,
   open: ((route: Route) => void) | undefined,
   onDone: (button: PhoneSheetButton) => void,
   openAfter?: (run: () => void) => void,
@@ -673,6 +691,9 @@ function useNeedsYouCard(
     home.data ? needsYouListItems(home.data) : undefined,
     busy !== null,
   );
+  const placeholder = tag
+    ? replyOnPlaceholder(words.name, tag.name, rawLocale)
+    : aheadWordsHere.replyPlaceholder(words.name);
   const sendAheadReply = async () => {
     const checkId = item.ahead?.checkId;
     const text = replyDraft.trim();
@@ -694,6 +715,11 @@ function useNeedsYouCard(
       setBusy(null);
     }
   };
+  const source = tag ? (
+    <View style={{ marginTop: 12 }}>
+      <WhombatTag source={tag} />
+    </View>
+  ) : null;
   return {
     picture: picture ? <DustyCard card={picture} small /> : null,
     badge: view.badge,
@@ -706,21 +732,23 @@ function useNeedsYouCard(
       <View style={{ gap: 14, marginTop: 12 }}>
         <ApprovalFact label={approvalCardWordsHere.permission}>{view.approval.permission}</ApprovalFact>
         {view.approval.tonight ? <TonightBox tonight={view.approval.tonight} /> : null}
+        {source}
       </View>
     ) : item.kind === 'ahead' && item.ahead ? (
       <View style={{ gap: 12, marginTop: 10 }}>
         {item.ahead.sources.length ? <AheadSourcesList sources={item.ahead.sources} /> : null}
+        {source}
         {offers && row.group === 'you' ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <TextInput
               value={replyDraft}
               onChangeText={setReplyDraft}
-              placeholder={aheadWordsHere.replyPlaceholder(words.name)}
+              placeholder={placeholder}
               placeholderTextColor={theme.colors.mut}
               editable={busy === null}
               returnKeyType="send"
               onSubmitEditing={() => void sendAheadReply()}
-              accessibilityLabel={aheadWordsHere.replyPlaceholder(words.name)}
+              accessibilityLabel={placeholder}
               style={{
                 flex: 1,
                 minHeight: 44,
@@ -740,7 +768,9 @@ function useNeedsYouCard(
               feedback="wash"
               ringRadius={theme.radii.button}
               accessibilityRole="button"
-              accessibilityLabel={aheadWordsHere.sendReply}
+              accessibilityLabel={
+                tag ? rowOn(aheadWordsHere.sendReply, tag.name, rawLocale) : aheadWordsHere.sendReply
+              }
               style={{
                 width: 44,
                 height: 44,
@@ -774,8 +804,11 @@ function useNeedsYouCard(
         <View style={{ marginTop: 12 }}>
           <LookSays view={view.says} size={24} textSize={15.5} />
         </View>
+        {source}
       </>
-    ) : null,
+    ) : (
+      source
+    ),
     busy,
     note: !offers ? needsYouWordsHere.gone : passkeyHere && passkey?.note ? passkey.note : view.note,
     linksInRow: view.linksInRow,

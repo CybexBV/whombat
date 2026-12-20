@@ -13,6 +13,7 @@ import type { AutomationSource } from '@whombat/core';
 import { scheduleStatusLabels } from '@whombat/core';
 import { useState } from 'react';
 import { Image, Platform, View } from 'react-native';
+import type { WhombatSource } from '../all/inboxSources';
 import {
   type AutomationTileView,
   automationListText,
@@ -43,7 +44,7 @@ import { StatusDot, toneColor } from '../ui/primitives';
 import { GitHubMark } from '../ui/sourceMarks';
 import { Touchable } from '../ui/Touchable';
 import { ScheduleButtons } from './agent/scheduleActions';
-import type { RowWhombat } from './ChatInbox';
+import { WhombatTag } from './inbox/WhombatTag';
 
 /** A GitHub owner's picture is asked for again after six hours, and never retried: the mark stands in. */
 const AVATAR_STALE_MS = 6 * 60 * 60 * 1000;
@@ -127,8 +128,8 @@ export function AutomationListRowView({
   /** The card's last row: no line under it. */
   last: boolean;
   onPress: () => void;
-  /** All Whombats: the Whombat this automation belongs to, dot + name above its status line. */
-  tag?: RowWhombat | null;
+  /** All Whombats: the Whombat this automation belongs to, mark and name above its status line. */
+  tag?: WhombatSource | null;
 }) {
   const theme = useTheme();
   return (
@@ -156,14 +157,7 @@ export function AutomationListRowView({
             {row.name}
           </Text>
         </View>
-        {tag ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tag.color }} />
-            <Text size={12.5} color={theme.colors.mut} numberOfLines={1}>
-              {tag.name}
-            </Text>
-          </View>
-        ) : null}
+        {tag ? <WhombatTag source={tag} /> : null}
         <Text size={13} lh={1.45} color={theme.colors.ink2}>
           {row.line.map((part, i) => (
             <Text
@@ -413,7 +407,7 @@ export function OnlyTellsYouRowView({
   busy: boolean;
   onPress: (action: ScheduleAction, row: ScheduleRow) => void;
   /** All Whombats: the Whombat this schedule belongs to. */
-  tag?: RowWhombat | null;
+  tag?: WhombatSource | null;
 }) {
   const { rawLocale } = useI18n();
   const scheduleStatusLabelsHere = scheduleStatusLabels(rawLocale);
@@ -454,14 +448,7 @@ export function OnlyTellsYouRowView({
               {row.what}
             </Text>
           </View>
-          {tag ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-              <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tag.color }} />
-              <Text size={12.5} color={theme.colors.mut} numberOfLines={1}>
-                {tag.name}
-              </Text>
-            </View>
-          ) : null}
+          {tag ? <WhombatTag source={tag} /> : null}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <StatusDot color={toneColor(theme, row.tone)} label={scheduleStatusLabelsHere[row.status]} />
             <Text size={13} lh={1.4} color={theme.colors.ink2} style={{ flex: 1 }}>
@@ -472,7 +459,12 @@ export function OnlyTellsYouRowView({
         </View>
       </View>
       <View style={{ marginLeft: 52 }}>
-        <ScheduleButtons row={row} agentName={agentName} busy={busy} onPress={onPress} />
+        <ScheduleButtons
+          row={tag ? { ...row, what: `${row.what}, ${tag.name}` } : row}
+          agentName={agentName}
+          busy={busy}
+          onPress={onPress}
+        />
       </View>
     </View>
   );

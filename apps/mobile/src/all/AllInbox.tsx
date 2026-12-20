@@ -1,7 +1,7 @@
 /**
  * The Inbox tab, and with All Whombats on, every Whombat's Inbox as one: each Whombat's own Inbox view
  * (`phoneInboxList`), put together group by group (`mergeInboxViews`), drawn by the Inbox's own groups and rows with
- * the Whombat's dot and name first on each row's meta line. A row sits in its Whombat's providers, so its buttons,
+ * the Whombat's mark and name first on each row's meta line. A row sits in its Whombat's providers, so its buttons,
  * swipes and sheet act there; what it opens opens on that Whombat. Under the groups the person's homes have their own
  * section, checked only when they ask (`homes.tsx`). Over the groups one calm line names a Whombat that can't be
  * reached, and one says when a part of a list couldn't be read.
@@ -11,7 +11,7 @@ import type { NeedsYouButton, NeedsYouListRow } from '@whombat/client';
 import { needsYouWords } from '@whombat/client';
 import { type MergedInboxEntry, mergeInboxViews } from '@whombat/client/unified';
 import type { NeedsYouItem } from '@whombat/core';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { inboxMoreMenu } from '../data/nativeMenu';
 import { needsYouTab, phoneRowOpens } from '../data/needsYou';
@@ -27,14 +27,16 @@ import { Screen } from '../ui/headers';
 import { hasNativeMenu, MenuSheet } from '../ui/nativeMenu';
 import { Button, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { TARGET } from '../ui/readState';
+import { focusRowSoon, rowAfter } from '../ui/rowFocus';
 import { useBottomRoom } from '../ui/screenBottom';
 import { closeSwipeRows } from '../ui/swipeRow';
 import { TabTop } from '../ui/topRow';
-import { UnreachableLine, useRowWhombats } from './AllChat';
+import { UnreachableLine } from './AllChat';
 import { type InboxList, useAllData } from './dataContext';
 import { HomeInboxSection } from './homes';
 import { useAllOn } from './host';
-import { unreachableLine } from './model';
+import { useInboxSources } from './inboxSources';
+import { rowKey, rowOn, unreachableLine } from './model';
 import { openHrefOn, RowScope } from './scope';
 
 type BoxEntry = Extract<MergedInboxEntry, { kind: 'box' }>;
@@ -53,17 +55,8 @@ function AllInboxScreen() {
   const pageList = usePaneRole() === 'list';
   const bottomRoom = useBottomRoom();
   const data = useAllData();
-  const tags = useRowWhombats(data);
-  const lists = useMemo(
-    () =>
-      data
-        ? data.devices.flatMap((d) => {
-            const list = data.inboxes.get(d);
-            return list ? [list] : [];
-          })
-        : [],
-    [data],
-  );
+  const sources = useInboxSources(data);
+  const lists = useMemo(() => Array.from(sources.values(), ({ list }) => list), [sources]);
   // The homes are checked only while the Inbox is the screen in front.
   const showing = useIsFocused();
   const merged = useMemo(
@@ -87,26 +80,24 @@ function AllInboxScreen() {
     });
     return { entries: out, groups: shown };
   }, [merged]);
-  const deviceOf = (row: NeedsYouListRow): string | null => entries.get(row)?.device ?? null;
-  const listOf = (row: NeedsYouListRow): InboxList | null => {
-    const device = deviceOf(row);
-    return (device && data?.inboxes.get(device)) || null;
-  };
-  const each = useMemo<InboxRowEach>(
-    () => ({
+  const each = useMemo<InboxRowEach>(() => {
+    const sourceOf = (row: NeedsYouListRow) => {
+      const entry = entries.get(row);
+      return entry && sources.get(entry.device);
+    };
+    return {
       key: (row) => entries.get(row)?.key ?? row.id,
-      tag: (row) => {
-        const entry = entries.get(row);
-        return entry ? (tags.get(entry.device) ?? null) : null;
-      },
+      tag: (row) => sourceOf(row)?.tag ?? null,
       wrap: (row, node) => {
-        const entry = entries.get(row);
-        const scope = entry ? (data?.inboxes.get(entry.device)?.scope ?? null) : null;
-        return <RowScope scope={scope}>{node}</RowScope>;
+        const source = sourceOf(row);
+        return source ? <RowScope scope={source.list.scope}>{node}</RowScope> : null;
       },
-    }),
-    [entries, tags, data],
-  );
+    };
+  }, [entries, sources]);
+  const listOf = (row: NeedsYouListRow) => {
+    const entry = entries.get(row);
+    return entry && sources.get(entry.device)?.list;
+  };
 
   // The sheet keeps its Whombat while it closes, so it slides away in the same place.
   const [open, setOpen] = useState<{ device: string; item: NeedsYouItem | null } | null>(null);
@@ -115,7 +106,11 @@ function AllInboxScreen() {
     const list = listOf(row);
     const button = row.buttons.find((b) => b.id === id);
     if (!list || !button) return Promise.resolve();
-    return list.run(row.item, button).then(() => {});
+    return list.run(row.item, button).then((done) => {
+      if (!done || (button.kind !== 'settle' && button.kind !== 'back')) return;
+      const order = groups.flatMap((group) => group.rows.map((r) => `inbox:${each.key(r)}`));
+      focusRowSoon(rowAfter(order, `inbox:${each.key(row)}`));
+    });
   };
   const press = (row: NeedsYouListRow) => {
     const opens = phoneRowOpens(row);
@@ -129,7 +124,13 @@ function AllInboxScreen() {
     else if (!list.scope && pageList) navigation.navigate('NeedsYouItem', { itemId: row.id });
     else setOpen({ device: list.device, item: row.item });
   };
-  const sheetScope = open ? (data?.inboxes.get(open.device)?.scope ?? null) : null;
+  // Never give an open sheet the mounted Whombat's client when its own Whombat drops out.
+  const sheet = open && sources.get(open.device);
+  const menuTag = menuFor && each.tag(menuFor.row);
+  useEffect(() => {
+    if (open && !sheet) setOpen(null);
+    if (menuFor && !menuTag) setMenuFor(null);
+  }, [open, sheet, menuFor, menuTag]);
 
   const [pulling, setPulling] = useState(false);
   const refresh = (only: readonly InboxList[] = lists) => {
@@ -223,16 +224,26 @@ function AllInboxScreen() {
           <SettledBar group={settled} onPress={press} onAct={act} onMenu={onMenu} each={each} />
         </View>
       ) : null}
-      <RowScope scope={sheetScope}>
-        <NeedsYouSheet
-          item={open?.item ?? null}
-          onClose={() => setOpen((cur) => (cur ? { ...cur, item: null } : null))}
-        />
-      </RowScope>
+      {sheet && open ? (
+        <RowScope key={open.device} scope={sheet.list.scope}>
+          <NeedsYouSheet
+            item={open.item}
+            tag={sheet.tag}
+            onClose={() => {
+              if (open.item) focusRowSoon(`inbox:${rowKey(open.device, open.item.id)}`);
+              setOpen((cur) => (cur?.device === open.device ? { ...cur, item: null } : cur));
+            }}
+          />
+        </RowScope>
+      ) : null}
       {hasNativeMenu ? null : (
         <MenuSheet
-          spec={menuFor ? inboxMoreMenu(menuFor.buttons, menuFor.row.title) : null}
-          visible={menuFor !== null}
+          spec={
+            menuFor && menuTag
+              ? inboxMoreMenu(menuFor.buttons, rowOn(menuFor.row.title, menuTag.name, rawLocale))
+              : null
+          }
+          visible={!!menuTag}
           label={needsYouTabHere.moreLabel}
           onClose={() => setMenuFor(null)}
           onPick={(id) => void (menuFor && act(menuFor.row, id))}
