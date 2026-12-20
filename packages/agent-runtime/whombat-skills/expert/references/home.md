@@ -94,7 +94,9 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   a Home box at 2.14 or an app at 2.14 keeps 32 pages and 2.14's smaller totals. A device with two lights or two blinds (a two-channel dimmer, a double blind)
   shows each on its own, and each switch, dimmer and Stop works its own one; a blind that only moves up and down has ▲
   and ▼. Edit offers each of them on its own, by its own name. A light that is off stays off on the dashboard even
-  when it remembers a brightness.
+  when it remembers a brightness. A dashboard brightness slider stays where you let go, including All lights.
+  A dashed circle means the light is still answering. You can adjust it again straight away. If the light
+  doesn't confirm, the slider returns to the last brightness the light reported.
   From Home API 2.16 a Home box keeps 16 shared dashboards and 8 personal ones for each person, and the list and the
   start picker show them all (up to 24); when one kind is full, Home says which. A lights section holds up to 96 lights,
   each with its brightness, and a page that long still scrolls smoothly. An “All off” chip, for the whole home, a floor

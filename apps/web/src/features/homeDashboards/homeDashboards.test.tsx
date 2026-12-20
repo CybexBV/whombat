@@ -4,13 +4,17 @@
  * dashboards and the editor's save, against the fixture world's made-up Home box (`@whombat/client/home-box-app/fake`)
  * speaking Home API 2.16, which answers a dashboard one page at a time.
  */
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
-import { render, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { dashPage, dashSections, homeDashboardWords } from '@whombat/client/home-box-app';
 import { FAKE_DASHBOARD_IDS, FAKE_TWO_CHANNEL_DASHBOARD } from '@whombat/client/home-box-app/fake';
-import { useHomeBoxQueryClient, useHomeDashboard } from '@whombat/client/home-box-app/react';
+import {
+  useHomeBoxQueryClient,
+  useHomeDashboard,
+  useHomeDashboardAct,
+} from '@whombat/client/home-box-app/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HOME_DASHBOARDS_FIXTURE_KEY } from '../../app/homeBoxAppFixtures';
@@ -282,6 +286,60 @@ describe('All off and a page of many lights', () => {
 });
 
 describe('a device with two channels', () => {
+  it('keeps the handle where the pointer lifted and takes the next key from there', () => {
+    const view = FAKE_TWO_CHANNEL_DASHBOARD;
+    const page = dashPage(view, 'hall');
+    if (!page) throw new Error('no hall page');
+    const sections = dashSections({ view, page, homeLights: null, o: O });
+    const call = vi.fn(() => new Promise<never>(() => {}));
+    const app = { call };
+    function Hall() {
+      const { act, press, dimmers } = useHomeDashboardAct(app, undefined, undefined, sections);
+      return (
+        <DashSections
+          sections={sections}
+          ctx={{
+            view,
+            o: O,
+            w: W,
+            app,
+            api: null as never,
+            act,
+            press,
+            dimmers,
+            link: () => ({ to: '/', search: {} }),
+            homeLights: null,
+          }}
+        />
+      );
+    }
+    const screen = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Hall />
+      </QueryClientProvider>,
+    );
+    const slider = screen.getByRole('slider', { name: /Hall left/ });
+    const track = slider.firstElementChild;
+    if (!track) throw new Error('no track');
+    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 6));
+    fireEvent.pointerDown(slider, { button: 0, clientX: 60 });
+    fireEvent.pointerMove(slider, { clientX: 80 });
+    expect(slider.getAttribute('aria-valuenow')).toBe('80');
+    fireEvent.pointerUp(slider, { clientX: 80 });
+    expect(slider.getAttribute('aria-valuenow')).toBe('80');
+    expect(call).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    expect(slider.getAttribute('aria-valuenow')).toBe('85');
+    expect(call).toHaveBeenLastCalledWith(
+      'control',
+      expect.objectContaining({ control: 'level', value: 85 }),
+    );
+    fireEvent.pointerDown(slider, { button: 0, clientX: 10 });
+    fireEvent.pointerCancel(slider);
+    expect(slider.getAttribute('aria-valuenow')).toBe('85');
+    expect(call).toHaveBeenCalledTimes(2);
+  });
+
   it('draws each light and blind on its own, and each control sets its own channel', async () => {
     const user = userEvent.setup();
     const view = FAKE_TWO_CHANNEL_DASHBOARD;

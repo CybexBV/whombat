@@ -6,6 +6,7 @@
  */
 import type { HomeFactView } from '@whombat/client/home-box';
 import type { DashSpark, DashTileView } from '@whombat/client/home-box-app';
+import type { DashDimming } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { PanResponder, type StyleProp, View, type ViewStyle } from 'react-native';
 import Svg, { Line, Path } from 'react-native-svg';
@@ -200,6 +201,7 @@ const SLIDER_KNOB = 26;
  */
 export function DashSlider({
   value,
+  dimming,
   min = 0,
   max = 100,
   step = 1,
@@ -210,6 +212,7 @@ export function DashSlider({
   onSet,
 }: {
   value: number;
+  dimming?: DashDimming;
   min?: number;
   max?: number;
   step?: number;
@@ -247,13 +250,15 @@ export function DashSlider({
         onPanResponderMove: (_e, g) => setDrag(at(start.current + g.dx)),
         onPanResponderRelease: (_e, g) => {
           setDrag(null);
-          latest.current.onSet(at(start.current + g.dx));
+          if (!latest.current.disabled) latest.current.onSet(at(start.current + g.dx));
         },
         onPanResponderTerminate: () => setDrag(null),
       }),
     [],
   );
-  const shown = drag ?? snap(value);
+  const waiting = drag === null && !!dimming?.waiting && !disabled;
+  const level = snap(disabled ? value : (dimming?.level ?? value));
+  const shown = drag ?? level;
   const pct = ((shown - min) / span) * 100;
   const color = lit ? theme.chart.chart2 : theme.colors.ink2;
   const tenth = Math.max(step, Math.round(span / 10 / step) * step);
@@ -264,7 +269,7 @@ export function DashSlider({
       accessibilityRole="adjustable"
       accessibilityLabel={label}
       accessibilityValue={{ min, max, now: shown, text: valueText(shown) }}
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled, busy: waiting }}
       accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
       onAccessibilityAction={(e) => {
         if (disabled) return;
@@ -284,7 +289,7 @@ export function DashSlider({
             left: 0,
             top: 0,
             bottom: 0,
-            width: `${pct}%`,
+            width: `${waiting ? ((snap(value) - min) / span) * 100 : pct}%`,
             backgroundColor: color,
           }}
         />
@@ -300,6 +305,7 @@ export function DashSlider({
           borderRadius: SLIDER_KNOB / 2,
           borderWidth: 2,
           borderColor: color,
+          borderStyle: waiting ? 'dashed' : 'solid',
           backgroundColor: theme.colors.sf,
         }}
       />

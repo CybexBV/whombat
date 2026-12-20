@@ -453,6 +453,9 @@ page's readings and names in as it is opened (`useDashboardEditor`). Below 2.15 
 leaves a note naming what the Home box refused and what didn't report back (`dashSceneNote`, the room's `homeSceneLine`
 words; names from the page, else each device's page); readings, room tiles and All lights follow the live `values` messages
 (`dashboardsCache.ts`, from the page's own `lights` on a 2.15 answer, and a light's level and its floor's count from 2.16) and the small charts read `history` (`useHomeDashboardSparks`).
+The dashboard keeps the requested brightness on each slider handle until its light reports back
+(`dashDimmers.ts`). All lights waits for each dimmer. A slow reply gives the handle a dashed edge, and a
+refusal or timeout releases it to the reported level. A late reply cannot replace a newer write to that value.
 From Home API 2.16 a light a `lights` section names is drawn from its own row (`control`, `level`), a page holds up to
 96 of them, and a page of many lights draws only what is near the screen: on the phone the page is a `FlatList` with
 one row a light card (`dashRows` in `sections.tsx`), on the web a light card off screen is skipped
