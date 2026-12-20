@@ -95,6 +95,8 @@ export interface BoxMenuInput {
 
 export interface MenuWhombatRow {
   device: string;
+  /** The pin is stable when Link assigns a new directory id to a directly joined box. */
+  peerId?: string;
   name: string;
   letter: string;
   accent: WhombatPoolSnapshot['accent'];
@@ -248,6 +250,7 @@ function whombatRow(
     online && health === 'bad' ? `, ${w.healthBad}` : online && health === 'warn' ? `, ${w.healthWarn}` : '';
   return {
     device: box.device,
+    ...(box.appliance && { peerId: box.appliance.peerId }),
     name: box.name,
     letter: whombatLetter(box.name),
     accent: box.accent,

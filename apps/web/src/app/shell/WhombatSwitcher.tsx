@@ -19,6 +19,7 @@ import {
   unifiedWords,
   type WhombatPoolSnapshot,
 } from '@whombat/client/unified';
+import type { BurrowAccent } from '@whombat/core';
 import { LayoutGrid, Plus } from 'lucide-react';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import { useHomeFrameAccount } from '../../features/homeBoxApp/frameAccount';
@@ -52,9 +53,11 @@ const WHOMBATS_FRESH_MS = 60_000;
 export function WhombatSwitcher({
   burrowName,
   homeBox = null,
+  accent,
 }: {
   /** The open Whombat's name, or the open home's. */
   burrowName: string;
+  accent?: BurrowAccent | undefined;
   /** The home open now (its pages have the same menu); null on a Whombat's pages. */
   homeBox?: string | null;
 }) {
@@ -81,14 +84,8 @@ export function WhombatSwitcher({
   if (hub && (homeBox !== null || !managed))
     return <OneWhombatMenu burrowName={burrowName} homeBox={homeBox} />;
   // The box's own page has no organization behind it: its menu is the account's Whombats, through the box.
-  if (managed?.page?.kind === 'box') return <BoxPageMenu burrowName={burrowName} />;
-  return <OrgMenu burrowName={burrowName} />;
-}
-
-/** The mark on the name button: the house in a home, the layers in All Whombats, else the Whombat logo. */
-function ButtonMark({ kind, name }: { kind: MenuPlace['kind']; name: string }) {
-  if (kind === 'home') return <WhombatMark name={name} home small />;
-  return <WhombatLogo height={24} className={styles.logo} />;
+  if (managed?.page?.kind === 'box') return <BoxPageMenu burrowName={burrowName} accent={accent} />;
+  return <OrgMenu burrowName={burrowName} accent={accent} />;
 }
 
 /**
@@ -192,10 +189,9 @@ export function UnifiedSwitcher({
   return (
     <NameMenu
       menu={menu}
-      mark={<ButtonMark kind={menu.button.kind} name={menu.button.name} />}
       onOpen={homes.look}
       whombat={(r) => ({
-        // Each Whombat's agent on its mark, so several Whombats' agents can be told apart.
+        // Name the assistant in the row's spoken label.
         agent: markAgentOf(boxes.find((b) => b.device === r.device)),
         // From a home back to the Whombat under it: its first page, which its own router then hears.
         open: () => (r.device === under ? unified.open(r.device, '/') : unified.open(r.device)),
@@ -253,7 +249,6 @@ function OneWhombatMenu({ burrowName, homeBox }: { burrowName: string; homeBox: 
   return (
     <NameMenu
       menu={menu}
-      mark={<ButtonMark kind={menu.button.kind} name={menu.button.name} />}
       onOpen={homes.look}
       whombat={() => ({ open: () => void navigate({ to: '/' }) })}
       onHome={openHomeBox}
@@ -289,7 +284,7 @@ function OneWhombatMenu({ burrowName, homeBox }: { burrowName: string; homeBox: 
  * mounts and each time the menu opens, with this browser's homes after them; the list and Claim at its foot. Alone,
  * with no other Whombat and no home, the name is just the name.
  */
-function OrgMenu({ burrowName }: { burrowName: string }) {
+function OrgMenu({ burrowName, accent }: { burrowName: string; accent: BurrowAccent | undefined }) {
   const managed = useManaged();
   const whombats = managed?.whombats ?? null;
   const { tag: locale } = useWebI18n();
@@ -323,15 +318,19 @@ function OrgMenu({ burrowName }: { burrowName: string }) {
           status: r.setUp ? 'unenrolled' : r.online || r.here ? 'open' : 'offline',
           line: r.meta,
           purpose: known?.purpose ?? null,
-          accent: known?.accent ?? null,
+          accent: (r.here && accent) || known?.accent || null,
         });
       }),
-    [rows, whombats],
+    [rows, whombats, accent],
   );
   if (!whombats || !managed || (!rows.some((r) => !r.here) && homes.homes.length === 0))
     return (
       <div className={styles.brand}>
-        <WhombatLogo height={24} className={styles.logo} />
+        {managed ? (
+          <WhombatMark small device={managed.applianceId} name={burrowName} accent={accent} />
+        ) : (
+          <WhombatLogo height={24} className={styles.logo} />
+        )}
         <span className={styles.burrow}>{burrowName}</span>
       </div>
     );
@@ -343,14 +342,14 @@ function OrgMenu({ burrowName }: { burrowName: string }) {
     seen: homes.seen,
     homeWaiting: homes.homeWaiting,
     can: { add: true, addHome: hub !== null },
-    name: burrowName,
+    // Two Whombats in one organization can share a burrow name. Use the same name and initial as the ticked row.
+    name: rows.find((row) => row.here)?.name ?? burrowName,
     locale,
   });
   const byDevice = new Map(rows.map((r) => [r.device, r]));
   return (
     <NameMenu
       menu={menu}
-      mark={<ButtonMark kind="whombat" name={burrowName} />}
       onOpen={() => {
         void directory.refetch();
         homes.look();
@@ -385,8 +384,9 @@ const BOX_MENU_FRESH_MS = 60_000;
  * WHOMBATS, this one ticked, the account's other Whombats (each opens at its own address, in this tab), “All Whombats”
  * and “Add a Whombat” on the account site. Without Link it is the name as before: there is no account to go back to.
  */
-function BoxPageMenu({ burrowName }: { burrowName: string }) {
-  const { session } = useAppServices();
+function BoxPageMenu({ burrowName, accent }: { burrowName: string; accent: BurrowAccent | undefined }) {
+  const { session, managed } = useAppServices();
+  const device = managed?.applianceId ?? 'this';
   const { tag: locale } = useWebI18n();
   const reach = useQuery({
     queryKey: ['box-menu', 'reach'],
@@ -409,11 +409,17 @@ function BoxPageMenu({ burrowName }: { burrowName: string }) {
   if (!linked)
     return (
       <div className={styles.brand}>
-        <WhombatLogo height={24} className={styles.logo} />
+        <WhombatMark small device={device} name={burrowName} accent={accent} />
         <span className={styles.burrow}>{burrowName}</span>
       </div>
     );
-  const here = listedWhombat({ device: 'this', name: burrowName, status: 'open', line: BOX_MENU_TEXT.here });
+  const here = listedWhombat({
+    device,
+    name: burrowName,
+    accent: accent ?? null,
+    status: 'open',
+    line: BOX_MENU_TEXT.here,
+  });
   const menu = boxMenu({
     whombats: [
       here,
@@ -427,7 +433,7 @@ function BoxPageMenu({ burrowName }: { burrowName: string }) {
       ),
     ],
     homes: [],
-    place: { kind: 'whombat', device: 'this' },
+    place: { kind: 'whombat', device },
     app: 'web',
     name: burrowName,
     locale,
@@ -437,7 +443,6 @@ function BoxPageMenu({ burrowName }: { burrowName: string }) {
   return (
     <NameMenu
       menu={menu}
-      mark={<ButtonMark kind="whombat" name={burrowName} />}
       onOpen={() => void others.refetch()}
       whombat={(r) => {
         const url = urls.get(r.device);

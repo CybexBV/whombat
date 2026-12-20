@@ -1,7 +1,7 @@
 /**
  * Manage your Whombats on the phone: the page “Manage your Whombats” opens, the same page the account site shows at
  * `/whombats` (docs/app/decisions/account-home.md), drawn natively. Every Whombat the person has (their Whombat Link
- * boxes, an older organization's, the ones this phone is let in to) as the name menu draws it: its letter on its colour
+ * boxes, an older organization's, the ones this phone is let in to) as the name menu draws it: its icon on its colour
  * with a dot for its state, its name, its line and address, what it said of its backups and updates, its purpose. Under
  * each, its buttons: Settings, Open (or Let this phone in) and ⋯ with the rest (Rename in the row, Purpose and colour,
  * Forget on this phone, Remove from Whombat Link, each asked first where it can't be undone here). Then Add a Whombat,
@@ -20,12 +20,11 @@ import {
   whombatNameError,
 } from '@whombat/client/managed';
 import type { ApplianceSession } from '@whombat/client/session';
-import { unifiedWords } from '@whombat/client/unified';
-import { burrowAccentOf } from '@whombat/core';
+import { DEFAULT_WHOMBAT_IDENTITY, unifiedWords } from '@whombat/client/unified';
+import { type BurrowAccent, burrowAccentOf } from '@whombat/core';
 import Settings2 from 'lucide-react-native/icons/settings-2';
 import { type ReactNode, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
-import { sheetAgentOf } from '../all/model';
 import { HumanAvatar } from '../avatars/Avatars';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
@@ -39,7 +38,8 @@ import { useBottomRoom } from '../ui/screenBottom';
 import { Sheet } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
 import { WhombatLogo } from '../ui/WhombatLogo';
-import { Mark, whombatAccentColor } from '../ui/whombatButton';
+import { WhombatMark as Mark, whombatAccentColor, whombatAccentText } from '../ui/WhombatMark';
+import { whombatIdentities } from '../ui/whombatIdentity';
 import { managedCopy } from './copy';
 import { HomeAppCard } from './HomeAppLink';
 import { AddBoxRow, HealthLine, MoreButton, NameEdit, squareButton, toneColor } from './ManageWhombatsParts';
@@ -62,6 +62,7 @@ import {
   SETTINGS_PATH,
 } from './manageWhombats';
 import { ErrorLine } from './ui';
+import { WhombatIdentityEditor } from './WhombatIdentityEditor';
 
 export interface ManageWhombatsProps {
   /** Null while it loads; `error` when Whombat Link couldn't be read (the rest still shows). */
@@ -129,6 +130,7 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
   const bottomRoom = useBottomRoom();
   const { reach } = props;
   const [editing, setEditing] = useState<string | null>(null);
+  const [identity, setIdentity] = useState<string | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
   const [unlocking, setUnlocking] = useState<HomeRow | null>(null);
   const loading = props.account === null || props.hosted === null;
@@ -149,6 +151,9 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
   const plan = linked ? homePlanLine(linked, undefined, rawLocale) : null;
   const viewOf = (row: HomeRow) =>
     phoneRowView(row, row.known ? reach.reach(row.known.device) : undefined, props.joined, rawLocale);
+  const identityRow = identity
+    ? rows.find((r) => r.known?.peerId === identity && r.known.enrolled && !r.retired)
+    : null;
   // The Unlock sheet closes by itself once its Whombat is let in (or gone from the list).
   const unlockingRow = unlocking ? (rows.find((r) => r.device === unlocking.device) ?? null) : null;
   const stillLocked = unlockingRow ? viewOf(unlockingRow).actions.unlock : false;
@@ -189,6 +194,7 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
   const pick = (row: HomeRow, view: PhoneRowView, id: string) => {
     const picked = rowPickOf(id);
     if (picked === 'rename') setEditing(row.device);
+    else if (picked === 'identity' && view.actions.identity && row.known) setIdentity(row.known.peerId);
     else if (picked === 'look' && view.way) props.onOpen(view.way, LOOK_PATH);
     else if (picked === 'forget' || picked === 'remove') setAsking({ kind: picked, row });
   };
@@ -378,10 +384,26 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
         </View>
       ) : null}
       {apart}
+      <WhombatIdentityEditor
+        box={
+          identityRow?.known
+            ? {
+                peerId: identityRow.known.peerId,
+                name: identityRow.name,
+                accent: burrowAccentOf(identityRow.known),
+              }
+            : null
+        }
+        onClose={() => setIdentity(null)}
+      />
       <AskSheet
         asking={asking}
         onClose={() => setAsking(null)}
-        onForget={(row) => row.known && props.onForget(row.known)}
+        onForget={(row) => {
+          if (!row.known) return;
+          props.onForget(row.known);
+          whombatIdentities.set(row.known.peerId, DEFAULT_WHOMBAT_IDENTITY);
+        }}
         {...(props.onRemove && { onRemove: props.onRemove })}
       />
       <UnlockSheet
@@ -411,24 +433,18 @@ function Intro({ title, sub }: { title: string; sub: string }) {
   );
 }
 
-function accentOf(k: KnownAppliance | null) {
-  return k?.purpose || k?.accent
-    ? burrowAccentOf({ purpose: k.purpose ?? null, accent: k.accent ?? null })
-    : null;
-}
-
-/** The Whombat's mark as the name menu draws it, larger: its letter on its colour, the dot for its state, its agent. */
+/** The Whombat's mark as the name menu draws it, larger: its icon on its colour and the dot for its state. */
 function RowMark({ row, view }: { row: HomeRow; view: PhoneRowView }) {
   const theme = useTheme();
   const k = row.known;
   return (
     <Mark
       name={row.name}
-      accent={accentOf(k)}
+      device={row.device}
+      peerId={k?.peerId}
+      accent={burrowAccentOf(k)}
       size={44}
-      soft
       online={view.online}
-      agent={k ? sheetAgentOf(k.assistantName, k.assistantLook) : null}
       ring={theme.colors.sf}
     />
   );
@@ -440,7 +456,7 @@ function RowFace({ row, view }: { row: HomeRow; view: PhoneRowView }) {
   const { rawLocale } = useI18n();
   const w = homeText(rawLocale);
   const k = row.known;
-  const accent = accentOf(k);
+  const accent = burrowAccentOf(k);
   const purpose = k?.purpose ? unifiedWords(rawLocale).purposes[k.purpose].label : null;
   const spoken = [row.name, row.openedLast ? w.openedLast : null, view.line.text].filter(Boolean).join(', ');
   return (
@@ -494,7 +510,7 @@ function RowFace({ row, view }: { row: HomeRow; view: PhoneRowView }) {
         <HealthLine words={view.health} />
         {purpose && !row.retired ? (
           <View style={{ flexDirection: 'row', marginTop: 3 }}>
-            <PurposePill label={purpose} color={whombatAccentColor(accent, theme)} />
+            <PurposePill label={purpose} accent={accent} />
           </View>
         ) : null}
       </View>
@@ -503,19 +519,21 @@ function RowFace({ row, view }: { row: HomeRow; view: PhoneRowView }) {
 }
 
 /** Its purpose on a wash of its colour. */
-function PurposePill({ label, color }: { label: string; color: string }) {
+function PurposePill({ label, accent }: { label: string; accent: BurrowAccent }) {
+  const theme = useTheme();
+  const color = whombatAccentColor(accent, theme);
   return (
     <View
       style={{
         paddingVertical: 2,
         paddingHorizontal: 8,
-        borderRadius: 999,
+        borderRadius: theme.radii.pill,
         borderWidth: 1,
         borderColor: tint(color, 0.3),
         backgroundColor: tint(color, 0.14),
       }}
     >
-      <Text size={12} weight={500} color={color}>
+      <Text size={12} weight={500} color={whombatAccentText(accent, theme)}>
         {label}
       </Text>
     </View>

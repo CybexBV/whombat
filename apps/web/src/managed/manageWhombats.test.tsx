@@ -14,10 +14,12 @@ import type {
   KnownAppliance,
   LinkAccount,
 } from '@whombat/client/managed';
+import { whombatIdentityWords } from '@whombat/client/unified';
 import { HOSTED_APP_RP_ID, passkeyEnrollChallengeBase64url } from '@whombat/protocol/session';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OWN_HOME_BOXES_KEY } from '../features/homeBoxApp/stores';
 import { MOBILE_TEXT } from '../features/mobile/copy';
+import { whombatIdentities } from '../features/unified/whombatIdentity';
 import { HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
 import type { ManagedEnvironment } from './connect';
 import { HomeFlow, HomeScreen } from './Home';
@@ -170,9 +172,10 @@ describe('⋯ beside a Whombat', () => {
     const user = userEvent.setup({ delay: null });
     const onOpenBox = vi.fn();
     const reach = (): WhombatReach => ({ open: true, owner: true, burrow: 'bur_home' });
+    whombatIdentities.set('remembered', { icon: 'star', accent: null });
     const { onForget } = page({
       hosted: two,
-      known: [known('dev_new'), known('dev_two')],
+      known: [known('dev_new', { peerId: 'remembered' }), known('dev_two')],
       reach,
       onOpenBox,
       onRename: vi.fn(async () => null),
@@ -185,8 +188,52 @@ describe('⋯ beside a Whombat', () => {
     const again = await more(user, 'New Whombat');
     await user.click(within(again).getByRole('button', { name: forgetHere }));
     expect(onForget).not.toHaveBeenCalled();
+    expect(whombatIdentities.get('remembered').icon).toBe('star');
     await user.click(screen.getByRole('button', { name: HOME_TEXT.forgetIt }));
     expect(onForget).toHaveBeenCalledWith(expect.objectContaining({ device: 'dev_new' }));
+    expect(whombatIdentities.get('remembered').icon).toBe('letter');
+  });
+
+  it('lets a member preview, cancel, save and reset a local icon and colour without opening the box', async () => {
+    const user = userEvent.setup({ delay: null });
+    const w = whombatIdentityWords('en');
+    const { onOpen } = page({
+      hosted: two,
+      known: [
+        known('dev_new', { peerId: 'peer-new', accent: 'blue' }),
+        known('dev_two', { peerId: 'peer-two' }),
+      ],
+      reach: () => ({ open: false, owner: false, burrow: null }),
+    });
+    const edit = async () => {
+      await user.click(within(await more(user, 'New Whombat')).getByRole('button', { name: w.title }));
+      return within(screen.getByRole('dialog', { name: w.title }));
+    };
+    const mark = () => rowOf('dev_new').querySelector('[data-whombat-icon]') as HTMLElement;
+    const first = await edit();
+    await user.click(first.getByRole('button', { name: w.icons.house }));
+    await user.click(first.getByRole('button', { name: w.cancel }));
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: HOME_TEXT.more('New Whombat') }),
+      );
+    });
+    expect(mark().dataset.whombatIcon).toBe('letter');
+    const second = await edit();
+    await user.click(second.getByRole('button', { name: w.icons.server }));
+    await user.click(second.getByRole('button', { name: 'Purple' }));
+    expect(second.getByRole('button', { name: w.icons.server, pressed: true })).toBeTruthy();
+    expect(mark().dataset.whombatAccent).toBe('blue');
+    await user.click(second.getByRole('button', { name: w.save }));
+    expect(mark().dataset.whombatIcon).toBe('server');
+    expect(mark().dataset.whombatAccent).toBe('purple');
+    expect(rowOf('dev_two').querySelector('[data-whombat-icon="letter"]')).toBeTruthy();
+    const third = await edit();
+    await user.click(third.getByRole('button', { name: w.reset }));
+    await user.click(third.getByRole('button', { name: w.save }));
+    expect(mark().dataset.whombatIcon).toBe('letter');
+    expect(mark().dataset.whombatAccent).toBe('blue');
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   it('someone who doesn’t own it: no purpose and colour', async () => {

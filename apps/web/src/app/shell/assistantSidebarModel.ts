@@ -33,6 +33,8 @@ import {
 } from '@whombat/client';
 import {
   type Bootstrap,
+  type BurrowAccent,
+  burrowAccentOf,
   type ChatSummary,
   CONNECTIONS_HREF,
   type HomeSeverity,
@@ -87,6 +89,7 @@ export interface AssistantNavRow {
 
 export interface AssistantSidebarModel {
   burrowName: string;
+  accent?: BurrowAccent;
   burrowSlug: string;
   /** The new-chat button: “Ask Neo” (AN-01); null in the Chat shell, where Chat's box asks (AP-2401). */
   ask: string | null;
@@ -227,6 +230,7 @@ export function buildAssistantSidebarModel(
   ];
   return {
     burrowName: bootstrap.burrow.name,
+    accent: burrowAccentOf(bootstrap.burrow),
     burrowSlug: bootstrap.burrow.slug,
     ask: rooms ? null : agentWords(agent, currentLocale()).ask,
     nav,
