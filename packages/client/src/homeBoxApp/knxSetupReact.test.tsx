@@ -21,7 +21,14 @@ import { type KnxSetupStatus, knxFeedbackText, knxSetupSupported, knxSetupWords 
 import { type KnxSetupHome, useKnxSetup } from './knxSetupReact';
 import { homeAppQueryKey, makeHomeBoxQueryClient } from './reactBase';
 
-const gateway = { id: 'knx:hall', name: 'Hall', address: '10.100.0.5', maker: 'knx', state: 'needs_step' };
+const gateway = {
+  id: 'knx:hall',
+  name: 'Hall',
+  address: '10.100.0.5',
+  maker: 'knx',
+  state: 'needs_step',
+  hardwareId: 'hall',
+};
 const lamp = { name: 'Desk lamp', room: 'study', dpt: '1.001', command: '2/0/1', feedback: '2/1/1' } as const;
 const saved: KnxMappedLight = { ...lamp, device: 'desk', source: 'manual', control: 'waiting' };
 const imported: KnxMappedLight = {
@@ -98,6 +105,7 @@ async function setup(
   const live = new Set<(event: HomeLiveEvent) => void>();
   const sent: { call: string; input: Input }[] = [];
   const home = {
+    role,
     advertised: options.advertised ?? true,
     status: options.status ?? status(imported),
     gateway: { ...gateway },
@@ -132,7 +140,13 @@ async function setup(
     ({
       box,
       call,
-      state: () => ({ state: 'open', api, you, route: open.route, way: 'phone' }),
+      state: () => ({
+        state: 'open',
+        api,
+        you: { ...you, role: home.role },
+        route: open.route,
+        way: 'phone',
+      }),
     }) as unknown as HomeAppSession;
   let session: HomeAppSession | null = makeSession();
   const connection = {
@@ -177,10 +191,14 @@ async function setup(
       sent
         .filter(({ call, input }) => call === 'knx.mapping' && input.action === action)
         .map(({ input }) => input),
-    changed() {
+    changed(what: 'devices' | 'settings' | 'rooms' | 'you' | 'gap' = 'devices') {
       act(() => {
         for (const receive of live)
-          receive({ type: 'message', seq: 1, message: { kind: 'changed', what: ['devices'] } });
+          receive(
+            what === 'gap'
+              ? { type: 'read_again', why: 'gap' }
+              : { type: 'message', seq: 1, message: { kind: 'changed', what: [what] } },
+          );
       });
     },
     disconnect() {
@@ -473,6 +491,372 @@ function pending<T>() {
   return { promise, finish };
 }
 
+describe('KNX live changes during setup', () => {
+  const verified = { ...saved, control: 'verified' } as const;
+  const enable = { kind: 'enable', device: 'desk' } as const;
+
+  async function observed() {
+    const page = device(verified);
+    const h = await setup({
+      status: status(verified),
+      answer: (call, input) => {
+        if (call === 'device') return page;
+        if (input.action === 'preview') return { ...preview(enable), enable: verified };
+        if (input.action === 'apply') {
+          const light = { ...saved, control: 'enabled' } as const;
+          h.home.status = { ...status(light), revision: changed };
+          return { status: 'applied', revision: changed, lights: [light] };
+        }
+      },
+    });
+    await act(() => h.form.refreshFeedback('desk'));
+    expect(h.form.canEnable('desk')).toBe(true);
+    return { h, page };
+  }
+
+  it('keeps the observed group and the same one-use review through unrelated live changes', async () => {
+    const { h } = await observed();
+    const feedback = h.form.feedback;
+    h.changed('settings');
+    await h.settled();
+    expect(h.form.feedback).toBe(feedback);
+    expect(h.form.canEnable('desk')).toBe(true);
+    await act(() => h.form.previewEnable('desk'));
+    const { review, confirm } = h.form;
+    expect(review?.kind).toBe('enable');
+    for (const kind of ['devices', 'rooms'] as const) {
+      h.changed(kind);
+      expect(h.form.review).toBe(review);
+      await h.settled();
+      expect(h.form.review).toBe(review);
+      expect(h.form.feedback).toBe(feedback);
+    }
+    expect(h.calls('connectors')).toHaveLength(4);
+    expect(h.calls('overview')).toHaveLength(4);
+    expect(h.mapping('preview')).toHaveLength(1);
+    await act(confirm);
+    await act(confirm);
+    expect(h.mapping('apply')).toEqual([{ action: 'apply', revision, confirm: token }]);
+    expect(h.form.notice).toBe('enabled');
+  });
+
+  it.each([
+    ['new revision', { ...status(verified), revision: changed }],
+    ['lost tunnel', { ...status(verified), tunnel: 'waiting' }],
+    ['different interface', { ...status(verified), interface: gateway.address }],
+    ['expired verification', status(saved)],
+    ['changed command', status({ ...verified, command: '2/0/2' })],
+    ['different light', status({ ...verified, device: 'other' })],
+  ] as const)('discards feedback and refuses the old button on a %s', async (_, next) => {
+    const { h } = await observed();
+    await act(() => h.form.previewEnable('desk'));
+    const approve = h.form.confirm;
+    h.home.status = next;
+    h.changed();
+    await h.settled();
+    expect(h.form.feedback).toBeNull();
+    expect(h.form.review).toBeNull();
+    await act(approve);
+    expect(h.mapping('apply')).toEqual([]);
+  });
+
+  it('requires a new observation when the wall reading changed under the same revision', async () => {
+    const { h, page } = await observed();
+    await act(() => h.form.previewEnable('desk'));
+    const approve = h.form.confirm;
+    page.values = device(verified, { kind: 'on', on: false }).values;
+    h.changed();
+    await h.settled();
+    expect(h.form.feedback).toBeNull();
+    expect(h.form.review).toBeNull();
+    await act(approve);
+    expect(h.mapping('apply')).toEqual([]);
+  });
+
+  it('never promotes an old reading when Home later verifies the group', async () => {
+    const page = device();
+    const h = await setup({
+      status: status(saved),
+      answer: (call) => (call === 'device' ? page : undefined),
+    });
+    await act(() => h.form.refreshFeedback('desk'));
+    expect(h.form.feedback?.value).toBeTruthy();
+    h.home.status = status(verified);
+    h.changed();
+    await h.settled();
+    expect(h.form.canEnable('desk')).toBe(false);
+    await act(() => h.form.previewEnable('desk'));
+    expect(h.mapping('preview')).toEqual([]);
+  });
+
+  it('keeps a batch only while its room still has one matching name and floor', async () => {
+    const study = { id: 'study', name: 'Study' };
+    const floor = { name: 'First floor', rooms: [study] };
+    const h = await setup({ answer: (call) => (call === 'overview' ? { floors: [floor] } : undefined) });
+    h.draft();
+    await act(() => h.form.previewAdd());
+    const { review, confirm } = h.form;
+    floor.rooms.push({ id: 'hall', name: 'Hall' });
+    h.changed('rooms');
+    await h.settled();
+    expect(h.form.rooms).toHaveLength(2);
+    expect(h.form.review).toBe(review);
+    floor.name = 'Second floor';
+    h.changed('rooms');
+    await h.settled();
+    expect(h.form.review).toBeNull();
+    await act(confirm);
+    expect(h.mapping('apply')).toEqual([]);
+    await act(() => h.form.previewAdd());
+    expect(h.form.review?.kind).toBe('add');
+    floor.rooms.push(study);
+    h.changed('rooms');
+    await h.settled();
+    expect(h.form.review).toBeNull();
+  });
+
+  it('keeps a discovered interface review only for the same equipment', async () => {
+    const h = await setup();
+    await act(() => h.form.previewInterface(gateway.id));
+    const { review, confirm } = h.form;
+    h.changed();
+    await h.settled();
+    expect(h.form.review).toBe(review);
+    h.home.gateway = { ...gateway, hardwareId: 'other' };
+    h.changed();
+    await h.settled();
+    expect(h.form.review).toBeNull();
+    await act(confirm);
+    expect(h.calls('discovery.add')).toEqual([]);
+  });
+
+  it.each(['you', 'gap'] as const)('forgets the review immediately on %s', async (kind) => {
+    const { h } = await observed();
+    await act(() => h.form.previewEnable('desk'));
+    const approve = h.form.confirm;
+    h.changed(kind);
+    expect(h.form.review).toBeNull();
+    await h.settled();
+    expect(h.form.feedback).toBeNull();
+    await act(approve);
+    expect(h.mapping('apply')).toEqual([]);
+  });
+
+  it('cannot revive an old approval after losing and regaining the role', async () => {
+    const { h } = await observed();
+    await act(() => h.form.previewEnable('desk'));
+    const approve = h.form.confirm;
+    const calls = h.sent.length;
+    h.home.role = 'member';
+    h.changed('you');
+    expect(h.form).toMatchObject({ feedback: null, review: null, status: null });
+    expect(h.sent).toHaveLength(calls);
+    h.home.role = 'admin';
+    await act(approve);
+    expect(h.mapping('apply')).toEqual([]);
+  });
+
+  it('ignores a late successful check after a newer event withdraws KNX support', async () => {
+    const first = pending<KnxSetupStatus>();
+    let checking = false;
+    const h = await setup({
+      answer: (_, input) => (checking && input.action === 'status' ? first.promise : undefined),
+    });
+    h.draft();
+    await act(() => h.form.previewAdd());
+    const approve = h.form.confirm;
+    checking = true;
+    await act(async () => h.changed());
+    expect(h.mapping('status')).toHaveLength(2);
+    h.home.advertised = false;
+    h.changed('settings');
+    await h.settled();
+    await act(async () => first.finish(status(imported)));
+    expect(h.form).toMatchObject({ access: 'unsupported', review: null, draft: null, status: null });
+    await act(approve);
+    expect(h.mapping('status')).toHaveLength(2);
+    expect(h.mapping('apply')).toEqual([]);
+  });
+
+  it('drops all setup data when a live read is refused', async () => {
+    let revoked = false;
+    const h = await setup({
+      answer: (call) => {
+        if (revoked && call === 'discovery') throw new HomeBoxV2Error({ code: 'not_allowed', need: 'admin' });
+      },
+    });
+    h.draft();
+    await act(() => h.form.previewAdd());
+    const approve = h.form.confirm;
+    revoked = true;
+    h.changed();
+    await h.settled();
+    expect(h.form).toMatchObject({ access: 'forbidden', review: null, draft: null, status: null });
+    await act(approve);
+    expect(h.mapping('apply')).toEqual([]);
+  });
+
+  it('does not save an interface using a final check overtaken by a live change', async () => {
+    const check = pending<KnxSetupStatus>();
+    let reads = 0;
+    const h = await setup({
+      answer: (_, input) => (input.action === 'status' && ++reads === 2 ? check.promise : undefined),
+    });
+    await act(() => h.form.previewInterface(gateway.id));
+    const approve = h.form.confirm;
+    let saving: Promise<void> | undefined;
+    act(() => {
+      saving = approve();
+    });
+    h.home.status = { ...status(imported), revision: changed, interface: '10.100.0.4' };
+    h.changed('settings');
+    await act(async () => {
+      check.finish(status(imported));
+      await saving;
+    });
+    await h.settled();
+    await act(approve);
+    expect(h.calls('discovery.add')).toEqual([]);
+    expect(h.form.status).toEqual(h.home.status);
+    expect(h.form.review).toBeNull();
+  });
+
+  it('repeats only the read if Home changes again while reading back a save', async () => {
+    const first = pending<KnxSetupStatus>();
+    let reads = 0;
+    const h = await setup({
+      answer: (_, input) => {
+        if (input.action === 'status' && ++reads === 2) return first.promise;
+        if (input.action === 'apply') {
+          h.changed();
+          return { status: 'applied', revision: changed, lights: [saved] };
+        }
+      },
+    });
+    h.draft();
+    await act(() => h.form.previewAdd());
+    const approve = h.form.confirm;
+    let saving: Promise<void> | undefined;
+    await act(async () => {
+      saving = approve();
+    });
+    expect(reads).toBe(2);
+    h.home.status = { ...status(imported, saved), revision: changed, tunnel: 'waiting' };
+    h.changed('settings');
+    await act(async () => {
+      first.finish({ ...status(imported, saved), revision: changed });
+      await saving;
+      await approve();
+    });
+    expect(h.form.status).toEqual(h.home.status);
+    expect(h.form.notice).toBe('added');
+    expect(h.mapping('apply')).toHaveLength(1);
+  });
+
+  it('rechecks a preview overtaken by a live change before offering it', async () => {
+    const first = pending<ReturnType<typeof preview>>();
+    const h = await setup({
+      answer: (_, input) => (input.action === 'preview' ? first.promise : undefined),
+    });
+    h.draft();
+    let result: Promise<void> | undefined;
+    act(() => {
+      result = h.form.previewAdd();
+    });
+    h.changed();
+    expect(h.form.review).toBeNull();
+    await act(async () => {
+      first.finish(preview());
+      await result;
+    });
+    await h.settled();
+    expect(h.mapping('status')).toHaveLength(2);
+    expect(h.mapping('preview')).toHaveLength(1);
+    expect(h.form.review).toEqual(add);
+    expect(h.mapping('apply')).toEqual([]);
+  });
+
+  it('still checks access when editing interrupts an outstanding preview and its follow-up read', async () => {
+    const first = pending<ReturnType<typeof preview>>();
+    const next = pending<KnxSetupStatus>();
+    let reads = 0;
+    const h = await setup({
+      answer: (_, input) => {
+        if (input.action === 'preview') return first.promise;
+        if (input.action === 'status' && ++reads === 2) return next.promise;
+      },
+    });
+    h.draft();
+    let previewing: Promise<void> | undefined;
+    act(() => {
+      previewing = h.form.previewAdd();
+    });
+    h.changed();
+    await act(async () => first.finish(preview()));
+    expect(reads).toBe(2);
+    h.home.advertised = false;
+    act(() => h.form.editRow(0, { name: 'Other lamp' }));
+    await act(async () => {
+      next.finish(status(imported));
+      await previewing;
+    });
+    await h.settled();
+    expect(h.form).toMatchObject({ access: 'unsupported', review: null, draft: null, status: null });
+    expect(h.mapping('apply')).toEqual([]);
+  });
+
+  it('blocks confirm during revalidation and never restores a cancelled or edited review', async () => {
+    const next = pending<KnxSetupStatus>();
+    let checking = false;
+    const h = await setup({
+      answer: (_, input) => (checking && input.action === 'status' ? next.promise : undefined),
+    });
+    h.draft();
+    await act(() => h.form.previewAdd());
+    const { review, confirm, cancelReview } = h.form;
+    checking = true;
+    h.changed();
+    expect(h.form.review).toBe(review);
+    await act(confirm);
+    expect(h.mapping('apply')).toEqual([]);
+    act(cancelReview);
+    act(() => h.form.editRow(0, { name: 'Other lamp' }));
+    next.finish(status(imported));
+    await h.settled();
+    expect(h.form.review).toBeNull();
+    expect(h.form.draft?.rows[0]?.name).toBe('Other lamp');
+    await act(confirm);
+    expect(h.mapping('apply')).toEqual([]);
+  });
+
+  it('never extends the approval deadline, even when the live read is still pending', async () => {
+    const check = pending<KnxSetupStatus>();
+    let slow = false;
+    const h = await setup({
+      answer: (_, input) => (slow && input.action === 'status' ? check.promise : undefined),
+    });
+    vi.useFakeTimers();
+    h.draft();
+    await act(() => h.form.previewAdd());
+    const { review, confirm } = h.form;
+    act(() => {
+      vi.advanceTimersByTime(299_000);
+    });
+    await act(async () => h.changed());
+    expect(h.form.review).toBe(review);
+    slow = true;
+    await act(async () => h.changed());
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(h.form).toMatchObject({ review: null, notice: 'expired' });
+    await act(async () => check.finish(status(imported)));
+    expect(h.form.review).toBeNull();
+    await act(confirm);
+    expect(h.mapping('apply')).toEqual([]);
+  });
+});
+
 describe('one approval in one open Home session', () => {
   it('discards late previews after an edit and never accepts a different room in a reply', async () => {
     const first = pending<ReturnType<typeof preview>>();
@@ -516,7 +900,7 @@ describe('one approval in one open Home session', () => {
     expect(h.mapping('status')).toHaveLength(1);
   });
 
-  it('drops the current approval on a live change and clears the form when access is revoked', async () => {
+  it('drops the current approval on a changed revision and clears the form when access is revoked', async () => {
     let revoked = false;
     const h = await setup({
       answer: (_, input) => {
@@ -527,8 +911,11 @@ describe('one approval in one open Home session', () => {
     h.draft();
     await act(() => h.form.previewAdd());
     const approve = h.form.confirm;
+    h.home.status = { ...h.home.status, revision: changed };
     h.changed();
     await h.settled();
+    expect(h.form.review).toBeNull();
+    expect(h.form.status?.revision).toBe(changed);
     await act(approve);
     expect(h.mapping('apply')).toEqual([]);
     revoked = true;

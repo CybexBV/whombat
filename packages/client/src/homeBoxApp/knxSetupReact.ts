@@ -1,5 +1,5 @@
 /** One form per open Home session on web and phone. No mutation retries or persisted drafts. */
-import { type QueryClient, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, replaceEqualDeep, useQueryClient } from '@tanstack/react-query';
 import { HOME_KNX_MAPPING_MINOR, type HomeRole, KNX_MAPPING_BATCH } from '@whombat/home-api/v2';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { QUERY_ROOT } from '../query/keys';
@@ -58,6 +58,73 @@ function empty(access: KnxSetupState['access']): KnxSetupState {
   };
 }
 
+/** Compare the reviewed fields independently of the order in which Home returned them. */
+function unchanged(previous: unknown, fresh: unknown) {
+  return replaceEqualDeep(previous, fresh) === previous;
+}
+
+function sameRoom(before: KnxSetupState, after: KnxSetupState, id: string | null) {
+  if (id === null) return true;
+  const previous = before.rooms.filter((room) => room.id === id);
+  const fresh = after.rooms.filter((room) => room.id === id);
+  return previous.length === 1 && unchanged(previous, fresh);
+}
+
+function sameGateway(before: KnxSetupState, after: KnxSetupState, address: string, name: string | null) {
+  if (name === null) return after.address.trim() === address;
+  const original = before.found.filter((item) => item.address === address);
+  const picked = original[0];
+  if (!picked || original.length !== 1 || picked.name !== name) return false;
+  const matches = after.found.filter((item) => item.id === picked.id || item.address === address);
+  const fresh = matches[0];
+  return (
+    matches.length === 1 &&
+    fresh?.id === picked.id &&
+    fresh.address === address &&
+    fresh.name === name &&
+    fresh.hardwareId === picked.hardwareId &&
+    fresh.port === picked.port &&
+    fresh.model === picked.model &&
+    fresh.state === picked.state
+  );
+}
+
+/** The revision covers saved bindings, but not tunnel health, verification or the reading itself.
+ * A live read can preserve what the person saw. It must never supply new evidence for a review. */
+function revalidate(before: KnxSetupState, after: KnxSetupState) {
+  const { status, review, feedback } = before;
+  const fresh = after.status;
+  if (
+    !status ||
+    !fresh ||
+    fresh.revision !== status.revision ||
+    fresh.interface !== status.interface ||
+    fresh.tunnel !== status.tunnel
+  )
+    return { feedback: null, review: null };
+  const light = status.lights.find((row) => row.device === feedback?.device);
+  const point = fresh.lights.find((row) => row.device === feedback?.device);
+  const observed =
+    feedback &&
+    connected(fresh) &&
+    canCheckFeedback(light) &&
+    sameRoom(before, after, light.room) &&
+    unchanged(light, point) &&
+    unchanged(feedback, after.feedback)
+      ? feedback
+      : null;
+  let keep = false;
+  if (review?.kind === 'interface') {
+    keep = review.previous === fresh.interface && sameGateway(before, after, review.address, review.name);
+  } else if (review?.kind === 'add' && connected(fresh) && after.draft) {
+    const { change } = checkLights(after.draft, after.rooms, fresh);
+    keep = unchanged(review, change) && review.lights.every((row) => sameRoom(before, after, row.room));
+  } else if (review?.kind === 'enable') {
+    keep = review.feedback === observed && unchanged(review.light, verifiedLight(after, review.light.device));
+  }
+  return { feedback: observed, review: keep ? review : null };
+}
+
 function setupForm(
   box: string | undefined,
   connection: HomeConnection | null,
@@ -84,10 +151,12 @@ function setupForm(
           ? 'unsupported'
           : 'checking';
   let state = empty(access);
-  let approval: KnxApproval | null = null;
+  let approval: (KnxApproval & { shown: KnxSetupState }) | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let active = false;
   let run = 0;
+  // Keep the change pending until a complete read covers it, even if an edit cancels a preview.
+  let pendingChanges = 0;
   const listeners = new Set<() => void>();
 
   function current() {
@@ -117,74 +186,118 @@ function setupForm(
     for (const listener of listeners) listener();
   }
 
-  function invalidate() {
-    run++;
+  function clearApproval() {
     clearTimeout(timer);
     approval = null;
   }
 
+  function finishLiveRead(patch: Partial<KnxSetupState>) {
+    const { feedback, review } = revalidate(state, { ...state, ...patch });
+    const expired = approval && Date.now() >= approval.expires;
+    if (expired || approval?.review !== review) clearApproval();
+    const notice =
+      expired || state.notice === 'expired' ? 'expired' : state.review && !approval ? 'stale' : null;
+    publish({
+      ...patch,
+      busy: null,
+      feedback,
+      review: approval?.review ?? null,
+      notice: patch.access === 'ready' ? (patch.notice ?? notice) : null,
+    });
+  }
+
   function edit(patch: Partial<KnxSetupState>) {
+    const refreshing = state.busy === 'refresh';
     if (
       !current() ||
       state.access !== 'ready' ||
-      (state.busy && state.busy !== 'preview' && state.busy !== 'file')
+      (state.busy && !refreshing && state.busy !== 'preview' && state.busy !== 'file')
     )
       return;
-    invalidate();
-    publish({ review: null, notice: null, busy: null, issues: [], projectProblem: null, ...patch });
+    // Keep checking permissions and status even when a late keystroke or cancellation reaches us.
+    if (!refreshing) run++;
+    clearApproval();
+    publish({
+      review: null,
+      notice: null,
+      busy: refreshing ? 'refresh' : null,
+      issues: [],
+      projectProblem: null,
+      ...patch,
+    });
+    if (pendingChanges) void refreshLive();
   }
 
-  async function load(api: HomeAppApi): Promise<KnxResult> {
+  async function load(api: HomeAppApi, device?: string): Promise<KnxResult> {
     if (start?.state !== 'open') return empty('offline');
     const connectors = await api.call('connectors', {});
     if (!knxSetupSupported(start.api, connectors, role)) return empty('unsupported');
-    const [status, overview, discovery] = await Promise.all([
-      readKnxStatus(api),
+    const [setup, overview, discovery] = await Promise.all([
+      device
+        ? readKnxFeedback(api, device)
+        : readKnxStatus(api).then((status) => ({ status, feedback: null })),
       api.call('overview', {}),
-      findKnxInterfaces(api).catch(() => null),
+      findKnxInterfaces(api).catch((error) => {
+        const code = homeAppError(error)?.code;
+        if (code === 'not_allowed' || code === 'unknown_call') throw error;
+        return null;
+      }),
     ]);
+    const status = setup.status ?? (await readKnxStatus(api));
     const rooms = overview.floors.flatMap((floor) =>
       floor.rooms.map(({ id, name }) => ({ id, name, floor: floor.name })),
     );
     const changed = state.status && state.status.revision !== status.revision;
-    const reset = changed && (state.status?.interface !== status.interface || state.draft?.source === 'ets');
+    const reset =
+      state.status &&
+      (state.status.interface !== status.interface || (changed && state.draft?.source === 'ets'));
     return {
       access: 'ready',
       status,
       rooms,
-      draft: reset ? null : state.draft,
-      feedback: null,
+      ...(reset && { draft: null }),
+      feedback: setup.feedback ?? null,
       notice: !discovery ? 'scan_failed' : reset && state.draft ? 'stale' : null,
       found: discovery?.found ?? [],
       lastScanAt: discovery?.lastScanAt ?? null,
     };
   }
 
-  /** Changing a field, refreshing, or leaving invalidates pending work. Check again at each page and
-   * just before a send. A late reply cannot open a review, trigger another call or restore old rows. */
+  /** Only a live refresh can retain a review. Keep it visible but block confirmation until all
+   * checks finish. Check the session and operation again at each page and just before a send. */
   async function perform(
     busy: NonNullable<KnxSetupState['busy']>,
     work: (api: HomeAppApi, still: () => boolean) => Promise<KnxResult>,
+    live = false,
   ) {
     if (!current() || !session || state.busy === 'apply') return;
     if (busy !== 'refresh' && (state.access !== 'ready' || state.busy)) return;
-    invalidate();
-    const mine = run;
+    if (!live) clearApproval();
+    pendingChanges = 0;
+    const mine = ++run;
     const still = () => mine === run && current();
+    let interrupted = false;
+    let applying = busy === 'apply';
     const home: HomeAppApi = {
       async call(name, input) {
         if (!still()) throw new Error('Closed KNX form');
+        if (applying && pendingChanges) {
+          interrupted = true;
+          throw new Error('KNX setup changed before saving');
+        }
         return session.call(name, input);
       },
     };
-    publish({
-      busy,
-      review: null,
-      issues: [],
-      notice: null,
-      projectProblem: null,
-      ...(busy === 'feedback' && { feedback: null }),
-    });
+    if (live) publish({ busy });
+    else
+      publish({
+        busy,
+        review: null,
+        issues: [],
+        notice: null,
+        projectProblem: null,
+        ...((busy === 'feedback' || busy === 'refresh' || busy === 'apply') && { feedback: null }),
+      });
     let result: KnxResult;
     try {
       result = await work(home, still);
@@ -194,45 +307,71 @@ function setupForm(
       if (code === 'not_allowed') result = empty('forbidden');
       else if (code === 'unknown_call') result = empty('unsupported');
       else if (busy === 'refresh') result = empty('failed');
-      else if (busy === 'apply') result = { notice: 'lost', reload: true };
+      else if (busy === 'apply') result = { notice: interrupted ? 'stale' : 'lost', reload: true };
       else if (busy === 'file') result = { projectProblem: 'unreadable' };
       else result = { notice: busy === 'scan' ? 'scan_failed' : 'failed' };
     }
     if (!still()) return;
-    const { approval: offered, reload, ...patch } = result;
-    if (reload) {
-      const fresh = await load(home).catch(() => empty('failed'));
-      if (!still()) return;
-      publish({
+    let { approval: offered, reload, ...patch } = result;
+    if (live) return finishLiveRead(patch);
+    if (reload || (pendingChanges && !patch.access)) {
+      // An event can overtake a preview, a feedback read or the read after saving. Only repeat
+      // reads. Never repeat the preview or send the change again.
+      applying = false;
+      const before = { ...state, ...patch, review: offered?.review ?? null };
+      let fresh: KnxResult;
+      let reading: number;
+      do {
+        reading = pendingChanges;
+        fresh = await load(home, reload ? undefined : before.feedback?.device).catch((error) =>
+          empty(homeAppError(error)?.code === 'not_allowed' ? 'forbidden' : 'failed'),
+        );
+        if (!still()) return;
+      } while (reading !== pendingChanges && fresh.access === 'ready');
+      pendingChanges = 0;
+      if (reload) {
+        publish({
+          ...fresh,
+          busy: null,
+          notice:
+            patch.notice === 'saved' && fresh.status && fresh.status.interface !== patch.address
+              ? 'stale'
+              : (patch.notice ?? fresh.notice ?? null),
+          ...(patch.notice === 'added' || patch.notice === 'lost' ? { draft: null } : {}),
+          ...(patch.notice === 'saved' ? { address: '' } : {}),
+        });
+        return;
+      }
+      const { feedback, review } = revalidate(before, { ...before, ...fresh });
+      if (!review) offered = undefined;
+      patch = {
+        ...patch,
         ...fresh,
-        busy: null,
-        notice:
-          patch.notice === 'saved' && fresh.status && fresh.status.interface !== patch.address
-            ? 'stale'
-            : (patch.notice ?? fresh.notice ?? null),
-        ...(patch.notice === 'added' || patch.notice === 'lost' ? { draft: null } : {}),
-        ...(patch.notice === 'saved' ? { address: '' } : {}),
-      });
-      return;
+        feedback,
+        notice: fresh.notice ?? (before.review && !review ? 'stale' : patch.notice),
+      };
     }
     if (offered) {
       const wait = offered.expires - Date.now();
-      if (!(wait > 0)) return publish({ busy: null, notice: 'expired' });
-      approval = offered;
+      if (!(wait > 0)) return publish({ ...patch, busy: null, notice: 'expired' });
+      const held = { ...offered, shown: { ...state, ...patch, review: offered.review } };
+      approval = held;
       timer = setTimeout(() => {
-        if (still() && approval === offered) edit({ notice: 'expired' });
+        if (current() && approval === held) edit({ notice: 'expired' });
       }, wait);
     }
     publish({ ...patch, busy: null, review: offered?.review ?? null });
   }
 
-  const refresh = () => perform('refresh', load);
+  const refresh = () => perform('refresh', (home) => load(home));
+  const refreshLive = () => perform('refresh', (home) => load(home, state.feedback?.device), true);
 
   /** Capture the review from the render that owned this button. Consume it before the first await. */
   async function confirm(review: KnxSetupReview | null) {
     const held = approval;
     if (!held || held.review !== review || !current() || state.busy) return;
     if (Date.now() >= held.expires) return edit({ notice: 'expired' });
+    if (revalidate(held.shown, state).review !== review) return edit({ notice: 'stale' });
     await perform('apply', async (home, still) => {
       try {
         const notice = await held.apply(home);
@@ -353,18 +492,27 @@ function setupForm(
       if (!current()) return;
       void refresh();
       const off = connection?.onLive((event) => {
-        if (
-          event.type === 'read_again' ||
-          (event.message.kind === 'changed' &&
-            event.message.what.some(
-              (kind) => kind === 'devices' || kind === 'settings' || kind === 'rooms' || kind === 'you',
-            ))
-        )
-          void refresh();
+        const what = event.type === 'message' && event.message.kind === 'changed' ? event.message.what : [];
+        const reset = event.type === 'read_again' || what.includes('you');
+        if (!reset && !what.some((kind) => kind === 'devices' || kind === 'settings' || kind === 'rooms'))
+          return;
+        if (!current()) {
+          // A role or session change can arrive before React replaces this form.
+          run++;
+          clearApproval();
+          const now = session?.state();
+          publish(empty(now?.state === 'open' && now.you.role !== role ? 'forbidden' : 'offline'));
+          return;
+        }
+        if (state.busy === 'apply' || (!reset && (state.busy === 'preview' || state.busy === 'feedback'))) {
+          pendingChanges++;
+        } else if (reset) void refresh();
+        else void refreshLive();
       });
       return () => {
         active = false;
-        invalidate();
+        run++;
+        clearApproval();
         off?.();
       };
     },
