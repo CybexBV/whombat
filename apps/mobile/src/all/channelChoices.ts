@@ -6,50 +6,83 @@ import {
   toggleChannelFavourite,
   toggleChannelGroup,
 } from '@whombat/client/unified';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { deviceBox } from '../data/secureBoxNative';
+import { useManaged } from '../managed/context';
+
+// A pooled session can know the viewer before the registry does. Keep the viewers' choices in one
+// sealed file per pin, so Forget can remove them even without an account id or after a directory change.
+type ByViewer = Readonly<Record<string, string>>;
+const scopeOf = (peer: string) => JSON.stringify(['channel-groups', peer]);
+const forgotten = new Set<(peer: string) => void>();
+
+export function forgetChannelChoices(peer: string) {
+  void deviceBox()
+    .remove(scopeOf(peer), 'choices')
+    .catch(() => {});
+  for (const forget of [...forgotten]) forget(peer);
+}
 
 /** Only the fold and channel ids go in the encrypted store. The session, never the directory, names the viewer. */
 export function useChannelChoices(device: string, accountId: string | undefined) {
-  const key = channelPrefsKey(device, accountId);
-  const [saved, setSaved] = useState<{ key: string; prefs: ChannelPrefs } | null>(null);
+  const managed = useManaged();
+  const peer = managed?.applianceId === device ? managed.appliancePeerId : '';
+  const [epoch, restart] = useReducer((n: number) => n + 1, 0);
+  // A disconnect may hide a wipe. Even the same viewer must wait for a fresh read on reconnect.
+  const reader = useMemo(
+    () => ({ key: channelPrefsKey(peer, accountId), peer, epoch }),
+    [peer, accountId, epoch],
+  );
+  const [saved, setSaved] = useState<{ reader: typeof reader; prefs: ChannelPrefs } | null>(null);
   const current = useRef<typeof saved>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const { key, peer } = reader;
     if (!key) return;
     let live = true;
     const store = deviceBox();
-    const stop = store.onWipe(() => {
+    const clear = () => {
       live = false;
       current.current = null;
       setSaved(null);
-    });
+      restart();
+    };
+    const forget = (removed: string) => {
+      if (removed === peer) clear();
+    };
+    forgotten.add(forget);
+    const stop = store.onWipe(clear);
     void store
-      .load<string>(key, 'choices')
+      .load<ByViewer>(scopeOf(peer), 'choices')
       .catch(() => null)
       .then((raw) => {
         if (!live) return;
-        current.current = { key, prefs: parseChannelPrefs(raw) };
+        current.current = { reader, prefs: parseChannelPrefs(raw?.[key]) };
         setSaved(current.current);
       });
     return () => {
       live = false;
+      forgotten.delete(forget);
       stop();
       current.current = null;
     };
-  }, [key]);
+  }, [reader]);
   const toggle = useCallback(
     (channelId?: string) => {
-      if (!key || current.current?.key !== key) return;
+      const { key, peer } = reader;
+      if (!key || current.current?.reader !== reader) return;
       const before = current.current.prefs;
       const prefs = channelId ? toggleChannelFavourite(before, channelId) : toggleChannelGroup(before);
-      current.current = { key, prefs };
+      current.current = { reader, prefs };
       setSaved(current.current);
       // SecureBox serializes successive presses. Keep this session's choice even if the device can't save it.
       void deviceBox()
-        .save(key, 'choices', serializeChannelPrefs(prefs))
+        .update<ByViewer>(scopeOf(peer), 'choices', (held) => ({
+          ...held,
+          [key]: serializeChannelPrefs(prefs),
+        }))
         .catch(() => {});
     },
-    [key],
+    [reader],
   );
-  return { prefs: saved?.key === key ? saved.prefs : undefined, toggle };
+  return { prefs: saved?.reader === reader ? saved.prefs : undefined, toggle };
 }

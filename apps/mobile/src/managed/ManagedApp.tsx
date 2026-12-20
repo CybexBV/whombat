@@ -42,7 +42,6 @@ import {
 import { useDirectoryEntry, useLeaveWhenGone, useOpenWhenLetIn } from '@whombat/client/managed/react';
 import { type ApplianceSession, createSecureSession, sessionOps } from '@whombat/client/session';
 import { File, Paths } from 'expo-file-system';
-import * as Notifications from 'expo-notifications';
 import * as Sharing from 'expo-sharing';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, BackHandler, Linking } from 'react-native';
@@ -396,7 +395,7 @@ export function ManagedApp() {
       noAnswer.current = false;
       void start.cached.then((saved) => {
         if (epoch !== cloudEpoch.current) return;
-        if (accountHere.seen(session?.account.accountId ?? null, saved?.account.accountId) === 'another') {
+        if (accountHere.seen(session?.account.accountId ?? null, saved?.account.accountId)) {
           void clearCloudStatusWidget(WhombatLive);
           void wipeForAnotherAccount();
         }
@@ -541,33 +540,35 @@ export function ManagedApp() {
   }, [redeeming, env, acceptCloud]);
 
   const signOut = useCallback(async () => {
-    cancel();
     previews.close();
     const capped = (work: Promise<void>) =>
       Promise.race([work.catch(() => {}), new Promise<void>((ok) => setTimeout(ok, 3000))]);
-    // Persist local sign-out (your passkey's list, kept session and bearer token) before remote cleanup so a process
-    // kill mid-sign-out never reopens signed in or with the list; finish remote push removal and session revocation
-    // with the captured credentials.
+    // Drop the local sign-in without waiting for a network reply. Detach the token for remote cleanup.
     cloudEpoch.current++;
     accountHere.signingOut();
-    await capped(start.kept.clear());
+    if (communityRegistry.lastUsed()) communityRegistry.setLastUsed(null);
+    const clearing = capped(start.kept.clear());
+    // Cancelling a notification visit can unmount the box. Start its cleanup while the session is still open.
+    const tasks = [...signOutTasks.current].map((t) => capped(t(null)));
+    cancel();
+    await clearing;
     const detached = env.detachControl
       ? await Promise.race([
           env.detachControl().catch(() => env.control),
           new Promise<ControlApi>((ok) => setTimeout(() => ok(env.control), 3000)),
         ])
       : env.control;
-    await Promise.all([...signOutTasks.current].map((t) => capped(t(null))));
-    // From the list there is no mounted appliance whose scope guard would erase the saved places.
-    if (!signOutTasks.current.size) await capped(wipeForAnotherAccount());
+    await Promise.all(tasks);
+    // An open box's scope guard wipes the phone and ends notifications on unmount. The list has no guard.
+    if (!tasks.length) await capped(wipeForAnotherAccount());
     // Also from the appliance list (no session at hand): control forgets this install's push handle.
     if (detached) await capped(clearPush(detached, pushStore));
-    await capped(phoneNotifications.endAll());
-    await capped(Notifications.setBadgeCountAsync(0).then(() => {}));
     await capped(clearCloudStatusWidget(WhombatLive));
     if (detached) await capped(detached.signOut());
+    setCommunity(null);
+    setManageJoined(false);
     setCloud(null);
-  }, [env, start, accountHere, cancel, previews]);
+  }, [env, start, accountHere, cancel, previews, communityRegistry]);
 
   // What is the person's, for the Account screen and Settings, wherever they open.
   const account = cloud && typeof cloud === 'object' ? cloud.account : null;
@@ -716,6 +717,7 @@ export function ManagedApp() {
         keyPair={key}
         registry={communityRegistry}
         start={communityStart}
+        onSignOut={() => void signOut()}
         onLeave={() => {
           cancel();
           setCommunity(null);

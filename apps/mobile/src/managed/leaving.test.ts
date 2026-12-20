@@ -3,7 +3,9 @@ import { defaultCrypto } from '@libp2p/noise/crypto';
 import { createScopeGuard } from '@whombat/client/session';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type BoxCrypto, createSecureBox, memoryBoxDeps } from '../data/secureBox';
+import { pushAddress } from '../push/elsewhereStore';
 import { CappedRefs } from '../push/knownRefs';
+import { clearWhombatIdentities } from '../ui/whombatIdentity';
 
 const notificationsMock = vi.hoisted(() => ({
   setBadgeCountAsync: vi.fn(async () => true),
@@ -12,6 +14,7 @@ const notificationsMock = vi.hoisted(() => ({
 vi.mock('expo-notifications', () => ({
   setBadgeCountAsync: notificationsMock.setBadgeCountAsync,
 }));
+vi.mock('../ui/whombatIdentity', () => ({ clearWhombatIdentities: vi.fn() }));
 
 const { BOX_SCOPE_NAMES, phoneCache } = await import('./leaving');
 
@@ -48,6 +51,8 @@ async function phone() {
 describe('leaving a Whombat', () => {
   beforeEach(() => {
     notificationsMock.setBadgeCountAsync.mockClear();
+    vi.mocked(clearWhombatIdentities).mockClear();
+    pushAddress.set('this-phone');
   });
 
   it('keeps only drafts and navigation when switching away from a still-enrolled box', async () => {
@@ -71,6 +76,7 @@ describe('leaving a Whombat', () => {
       expect(await box.load(OTHER, name)).toEqual([OTHER]);
     }
     expect(parts.notifications.endAll).not.toHaveBeenCalled();
+    expect(clearWhombatIdentities).not.toHaveBeenCalled();
     expect(notificationsMock.setBadgeCountAsync).not.toHaveBeenCalled();
     expect(parts.activities.end).toHaveBeenCalledTimes(1);
     expect(parts.activities.end).toHaveBeenCalledWith('run_1', 'acme');
@@ -86,6 +92,8 @@ describe('leaving a Whombat', () => {
       expect(await box.load(OTHER, name)).toBeNull();
     }
     expect(parts.notifications.endAll).toHaveBeenCalledTimes(1);
+    expect(clearWhombatIdentities).toHaveBeenCalledOnce();
+    expect(pushAddress.get()).toBeNull();
     expect(notificationsMock.setBadgeCountAsync).toHaveBeenCalledWith(0);
     expect(parts.wipeShares).toHaveBeenCalledTimes(1);
     expect(parts.pushRefs.size).toBe(0);
@@ -97,6 +105,7 @@ describe('leaving a Whombat', () => {
     await guard.clearAll('revoked');
     expect(await box.load(OTHER, BOX_SCOPE_NAMES[0])).toBeNull();
     expect(parts.notifications.endAll).toHaveBeenCalledTimes(1);
+    expect(pushAddress.get()).toBe('this-phone');
     expect(notificationsMock.setBadgeCountAsync).toHaveBeenCalledWith(0);
     expect(parts.pushRefs.size).toBe(0);
   });

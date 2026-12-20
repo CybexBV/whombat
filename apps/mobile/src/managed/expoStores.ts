@@ -2,6 +2,23 @@
 import { File, Paths } from 'expo-file-system';
 import type { TextFile } from './stores';
 
+/** Sign-out includes choices never opened in this run and interrupted writes beside them. */
+export function removeIdentityFiles(): void {
+  try {
+    for (const entry of Paths.document.list()) {
+      if (!(entry instanceof File)) continue;
+      try {
+        const name = decodeURIComponent(entry.name);
+        if (/^whombat:identity:[a-f0-9]{64}\.json(?:\.(?:tmp|commit))?$/.test(name)) entry.delete();
+      } catch {
+        // A bad name or a locked file shouldn't keep the remaining choices.
+      }
+    }
+  } catch {
+    // The documents directory may be unavailable while the phone is locked.
+  }
+}
+
 export function documentTextFile(name: string): TextFile {
   const file = () => new File(Paths.document, name);
   const temp = () => new File(Paths.document, `${name}.tmp`);

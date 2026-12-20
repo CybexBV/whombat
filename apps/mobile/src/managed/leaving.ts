@@ -14,6 +14,8 @@ import { QUERY_CACHE_NAME } from '../data/queryPersist';
 import type { SecureBox } from '../data/secureBox';
 import { SYNC_LOG_NAME } from '../data/syncLog';
 import { NAV_STATE_NAME } from '../navigation/persist';
+import { resetPushSenders } from '../push/elsewhereStore';
+import { clearWhombatIdentities } from '../ui/whombatIdentity';
 
 /** The storage scope of a Whombat's data on the device: the account isn't known before the session opens. */
 export function storageScopeOf(orgId: string, device: string): string {
@@ -49,11 +51,12 @@ export interface PhoneParts {
 }
 
 /** Everything of every Whombat on this phone: sign-out, a removed phone, another account. */
-export async function wipePhone(parts: PhoneParts): Promise<void> {
+export async function wipePhone(parts: PhoneParts, reason: ClearReason = 'signed_out'): Promise<void> {
   parts.wipeShares();
   parts.pushRefs.clear();
+  clearWhombatIdentities();
   await Promise.all([
-    parts.notifications.endAll().catch(() => {}),
+    resetPushSenders(parts.notifications.endAll(), reason === 'signed_out').catch(() => {}),
     Notifications.setBadgeCountAsync(0).catch(() => {}),
     parts.box.wipe().catch(() => {}),
     Promise.resolve(parts.sweepUploads()).catch(() => {}),
@@ -95,7 +98,7 @@ export function phoneCache(
 ): ScopedCache {
   return {
     clear(reason) {
-      if (!leavesOthers(reason)) return wipePhone(parts);
+      if (!leavesOthers(reason)) return wipePhone(parts, reason);
       return leaveBox(parts, {
         scope: box.scope,
         burrows: box.burrows(),

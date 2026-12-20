@@ -14,6 +14,9 @@ vi.mock('expo-file-system', () => {
     constructor(_dir: string, name: string) {
       this.path = name;
     }
+    get name(): string {
+      return this.path;
+    }
     get exists(): boolean {
       return fs.files.has(this.path);
     }
@@ -47,10 +50,12 @@ vi.mock('expo-file-system', () => {
       fs.files.delete(this.path);
     }
   }
-  return { File: MockFile, Paths: { document: '/doc' } };
+  const document = { list: () => [...fs.files.keys()].map((name) => new MockFile('/doc', name)) };
+  return { File: MockFile, Paths: { document } };
 });
 
 const { documentTextFile } = await import('./expoStores');
+const { clearWhombatIdentities, whombatIdentities } = await import('../ui/whombatIdentity');
 
 describe('documentTextFile atomic writes', () => {
   beforeEach(() => {
@@ -115,5 +120,28 @@ describe('documentTextFile atomic writes', () => {
     store.remove();
     expect(store.read()).toBeNull();
     expect(fs.files.size).toBe(0);
+  });
+
+  it('wipes cached and unopened icon choices and their journals without deleting the registry', () => {
+    const choice = { icon: 'music', accent: 'teal' } as const;
+    expect(whombatIdentities.set('peer-here', choice)).toBe(true);
+    expect(whombatIdentities.get('peer-here')).toEqual(choice);
+    const unread = `whombat:identity:${'a'.repeat(64)}.json`;
+    fs.files.set(unread, JSON.stringify(choice));
+    fs.files.set(`${unread}.tmp`, 'partial');
+    fs.files.set(`${unread}.commit`, JSON.stringify(choice));
+    fs.files.set('whombat-appliances.json', 'registry');
+    const changed = vi.fn();
+    const stop = whombatIdentities.subscribe(changed);
+    try {
+      clearWhombatIdentities();
+      expect(changed).toHaveBeenCalledOnce();
+      expect([...fs.files.keys()]).toEqual(['whombat-appliances.json']);
+      expect(whombatIdentities.get('peer-here')).toEqual({ icon: 'letter', accent: null });
+      expect(whombatIdentities.set('peer-here', choice)).toBe(true);
+      expect(whombatIdentities.get('peer-here')).toEqual(choice);
+    } finally {
+      stop();
+    }
   });
 });

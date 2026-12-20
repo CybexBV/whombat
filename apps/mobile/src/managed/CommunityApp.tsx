@@ -80,6 +80,8 @@ export interface CommunityAppProps {
   start: CommunityRoute;
   /** Back to the first screen (signed out of this box here; it stays known). */
   onLeave: () => void;
+  /** Explicit sign-out also runs the open box's push cleanup before leaving. */
+  onSignOut?: () => void;
   /** “Manage your Whombats”: Your Whombats, with this box still the one opened last. Absent: the first screen. */
   onManage?: () => void;
   /** This phone's key was removed there: a new key (the box is joined again with a new link, AP-39). */
@@ -213,10 +215,10 @@ export function CommunityApp(props: CommunityAppProps) {
   const last = opened;
   const active = last ? registry.get(last) : undefined;
   if (!active?.enrolled) return <GoJoin go={() => join()} />;
-  const leave = () => {
+  const leave = (exit = onLeave) => {
     registry.setLastUsed(null);
     void clearDepartingStatusWidget(WhombatLive, active.device);
-    onLeave();
+    exit();
   };
   return (
     // All Whombats outlives the Whombat shown: a tap on another Whombat's row opens that one in its place.
@@ -258,7 +260,7 @@ export function CommunityApp(props: CommunityAppProps) {
         visit={props.visit}
         links={props.links}
         addSignOutTask={props.addSignOutTask}
-        onSignOut={leave}
+        onSignOut={() => leave(props.onSignOut)}
         onSwitch={
           props.onManage
             ? () => {
