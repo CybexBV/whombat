@@ -212,6 +212,29 @@ describe('matching Whombat names in Manage', () => {
     await screen.unmount();
   });
 
+  it('shows the selected Whombat’s pin in the icon editor and keeps its initial on both marks', async () => {
+    const second = {
+      ...work,
+      device: other.device,
+      peerId: appliance.contentPeerId,
+      ownAddress: `https://${other.host}/`,
+    };
+    const label = `M4E4H · ${name}`;
+    const props = baseProps({
+      account: { ...NO_LINK_ACCOUNT, boxes: [workBox, other] },
+      known: [work, second],
+      lastOpened: work.device,
+    });
+    const screen = await renderOnPhone(<ManageWhombatsScreen {...props} />);
+    const pageLength = screen.texts().length;
+    await button(screen, homeText('en').more(label)).press();
+    await button(screen, whombatIdentityWords('en').title).press();
+    const editor = screen.texts().slice(pageLength);
+    expect(editor).toContain(label);
+    expect(editor.filter((text) => text === 'S')).toHaveLength(2);
+    await screen.unmount();
+  });
+
   it('labels Unlock and passes the original locked row to the chosen way in', async () => {
     const s = unifiedWords('nl').signIn;
     const props = baseProps({
