@@ -22,7 +22,8 @@ import {
   resetFinishBootForTests,
   useFinishOverridesForTests,
 } from './finish';
-import { EMPTY_PROGRESS, type T3Progress } from './progress';
+import { followT3Thread } from './follow';
+import { EMPTY_PROGRESS, progressOf, type T3Progress } from './progress';
 import { T3Watcher } from './watch';
 
 const w = useAutomationWorld();
@@ -65,6 +66,7 @@ async function seedEndedWatch(opts: {
   repo?: string;
   branch?: string;
   pr?: { number: number; repo: string; url: string; state: 'open' | 'merged' | 'closed' | 'draft' };
+  answer?: string;
   wakes?: boolean;
   goAheadSince?: Date | null;
   finish?: T3WatchFinish | null;
@@ -102,7 +104,7 @@ async function seedEndedWatch(opts: {
       title: `Dusty - ${opts.threadId}`,
       event: 'finished',
       status: 'completed',
-      answer: null,
+      answer: opts.answer ?? null,
       requestId: null,
       questions: [],
       approval: null,
@@ -145,6 +147,7 @@ describe('finish-line follower and wakes', () => {
       threadId: 'mcp:beta-flow',
       finishLine: 'beta',
       branch: 't3/beta-feature',
+      answer: 'Idle memory fell by 64%.',
     });
 
     // Initial pass before the merge lands: records not_landed, wakes nobody.
@@ -207,6 +210,7 @@ describe('finish-line follower and wakes', () => {
       expect.objectContaining({
         threadId: 'mcp:beta-flow',
         event: 'finish',
+        answer: expect.stringContaining('64%'),
         finish: { line: 'beta', state: 'in_beta', commit: mergeSha, until: null },
       }),
     ]);
@@ -216,6 +220,84 @@ describe('finish-line follower and wakes', () => {
     w.advance(FINISH_CHECK_EVERY_MS * 2);
     await followFinishLines(w.services);
     expect(await finishWakes()).toHaveLength(2);
+  });
+
+  it('rechecks the same job’s merge after a follow-up, without crediting it to a new request', async () => {
+    const threadId = 'mcp:verify';
+    const branch = 't3/verify';
+    const number = await fake().simulateOpenPullRequest({
+      repo: OWN_REPOSITORY,
+      head: branch,
+      login: 'mara',
+      title: 'Compress images',
+      files: [{ path: 'apps/web/src/images.ts', add: 1, del: 1 }],
+    });
+    const pr = {
+      repo: OWN_REPOSITORY,
+      url: `https://github.com/${OWN_REPOSITORY}/pull/${number}`,
+      number,
+      state: 'merged' as const,
+    };
+    await seedEndedWatch({ threadId, branch, pr, finishLine: 'beta' });
+    w.advance(1000);
+    await fake().simulateClose({
+      repo: OWN_REPOSITORY,
+      number,
+      login: 'mara',
+      merged: true,
+      at: w.now().toISOString(),
+    });
+    const merged = await fake().getPullRequest(OWN_REPOSITORY, number);
+    const build = await fake().simulateCommitOn({
+      repo: OWN_REPOSITORY,
+      branch: 'main',
+      message: 'Build update',
+    });
+    const [wake] = await w.services.db
+      .update(t3Watches)
+      .set({
+        dispatchId: 'dsp_check',
+        finish: { state: 'unverified', checkedAt: w.now().toISOString() },
+      })
+      .where(eq(t3Watches.threadId, threadId))
+      .returning();
+    if (!wake) throw new Error('expected job');
+    const check = async (originDispatchId: string) => {
+      w.advance(5000);
+      await w.services.pipeline.commit(
+        followT3Thread,
+        {
+          how: 'arm',
+          connectionId: CONNECTION,
+          threadId,
+          title: null,
+          conversationId: IDS.dmDusty,
+          threadRootId: null,
+          personId: IDS.mara,
+          wakes: true,
+          finishLine: 'beta',
+          originDispatchId,
+        },
+        { burrowId: w.burrowId, actorId: IDS.dusty },
+      );
+      const row = await watchOf(threadId);
+      if (!row) throw new Error('missing watch');
+      return finishAtEnd(
+        w.services,
+        row,
+        { ...progressOf(row.progress), branch, pullRequest: pr },
+        {
+          channel: async () => 'development',
+          buildSha: () => build,
+        },
+      );
+    };
+    expect(await check('dsp_check')).toMatchObject({ state: 'in_beta', commit: merged.mergeCommitSha });
+    await w.services.db
+      .update(t3Watches)
+      .set({ state: 'idle', finish: wake.finish })
+      .where(eq(t3Watches.threadId, threadId));
+    expect(await check('dsp_new')).toMatchObject({ state: 'not_landed', commit: null });
   });
 
   it('holds a finish wake while a turn is busy and delivers it once that turn ends', async () => {

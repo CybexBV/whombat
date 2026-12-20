@@ -115,6 +115,13 @@ export const T3ThreadUpdate = z.object({
    * t3code.md T3-55), which the apps show folded: the agent tells the person what came of it in its own words.
    */
   reported: z.boolean().default(false),
+  /** The prompt's own merge check has settled. Its result supersedes the earlier PR status in the report. */
+  promptMerge: z
+    .object({
+      outcome: z.enum(['merged', 'checks_failed', 'left']),
+      reason: z.string().max(1000).nullable(),
+    })
+    .optional(),
   /**
    * What the person wrote to the thread in T3 Code itself since the agent was last told of its end, oldest first, each
    * as the watcher read it (cut with “…” when longer). The agent doesn't see these otherwise, and its next message to the

@@ -208,6 +208,18 @@ export const followT3Thread = defineCommand({
     const root = sql`${input.threadRootId}::text`;
     const here = (conversationOf: AnyPgColumn, rootOf: AnyPgColumn) =>
       sql`${conversationOf} = ${conversation.id} and ${rootOf} is not distinct from ${root}`;
+    // A check sent back by this job’s own wake must still be able to see the merge it is checking.
+    // Keep only its identity and time window. A different request, even in this thread, starts fresh.
+    const recheck =
+      input.originDispatchId &&
+      !input.title &&
+      !input.report &&
+      (input.finishLine === 'beta' || input.finishLine === 'landed')
+        ? sql`${t3Watches.dispatchId} = ${input.originDispatchId}
+          and ${t3Watches.agentId} = ${ctx.actor.id} and ${here(t3Watches.conversationId, t3Watches.threadRootId)}
+          and ${t3Watches.finishLine} = ${input.finishLine} and ${t3Watches.finish}->>'state' in ('changed','unverified','not_landed')
+          and ${t3Watches.progress}->'pullRequest'->>'url' is not null`
+        : sql`false`;
     const staysReports = sql`((${here(t3Watches.reportConversationId, t3Watches.reportThreadRootId)}) or (${t3Watches.reportConversationId} is null and ${t3Watches.personId} is null and ${t3Watches.wakes} = false and ${here(t3Watches.conversationId, t3Watches.threadRootId)}))`;
     const keptReports = input.report
       ? {
@@ -260,7 +272,12 @@ export const followT3Thread = defineCommand({
             input.finishLine ??
             sql`case when ${t3Watches.state} = 'watching' or ${t3Watches.goAheadSince} is not null then ${t3Watches.finishLine} else null end`,
           // The job's track goes on through answers and messages; work on a thread whose job was over starts it anew.
-          progress: sql`case when ${t3Watches.state} = 'idle' then null else ${t3Watches.progress} end`,
+          progress: sql`case when ${t3Watches.state} <> 'idle' then ${t3Watches.progress}
+            when ${recheck} then jsonb_build_object(
+              'verifying', jsonb_build_object('url', ${t3Watches.progress}->'pullRequest'->>'url', 'since', ${t3Watches.armedAt},
+                'head', ${t3Watches.progress}->'github'->>'head', 'branch', ${t3Watches.progress}->>'branch'),
+              'pullRequest', ${t3Watches.progress}->'pullRequest', 'branch', ${t3Watches.progress}->'branch')
+            else null end`,
         },
       });
     // If the earlier receipt commit failed, the exact launch still has its answer
@@ -311,7 +328,7 @@ export const waitsForTurn = busyThere;
  * and for the same person, with room for one more, takes it; else a new one. Null when it can't be woken there (the
  * person left, or a room of the person's they can't read any more).
  */
-async function wakeFor(ctx: ApplyContext, row: T3WatchRow): Promise<string | null> {
+export async function wakeFor(ctx: ApplyContext, row: T3WatchRow): Promise<string | null> {
   const personRow = row.personId ? await loadPrincipalRow(ctx.tx, row.personId) : null;
   const person = personRow?.accountId ?? null;
   const room = await loadConversationRow(ctx.tx, row.conversationId);
@@ -403,6 +420,8 @@ function noticeResult(
 export interface T3Moved {
   /** The turn that tells it; null when nobody was woken. */
   dispatchId: string | null;
+  /** The report is ready and its wake is waiting on the prompt merge. */
+  summaryPending?: boolean;
   /** A turn of the agent is at work there: the next pass decides again. */
   later: boolean;
 }
@@ -507,16 +526,26 @@ export const t3ThreadMoved = defineCommand({
     // The report goes in the thread before the wake, so the turn that is told finds it there.
     const resultMessageId =
       input.result && input.update.event === 'finished' ? await postJobResult(ctx, row, input.result) : null;
-    const dispatchId = await wakeFor(ctx, row);
+    // The automatic merge has the last word on checks. Keep the report available while it waits.
+    const waitForMerge =
+      input.ends &&
+      input.update.event === 'finished' &&
+      !input.update.plan &&
+      row.merge?.state === 'wanted' &&
+      row.finishLine === 'pr' &&
+      !!row.runEndedAt &&
+      (row.status === 'completed' || row.status === 'idle');
+    const dispatchId = waitForMerge ? null : await wakeFor(ctx, row);
     if (resultMessageId) await resultTiming(ctx, row);
     // The agent tells the person what came of the job, so the report itself is quiet; when nobody could be woken the
     // person still hears of the report.
-    if (resultMessageId && !dispatchId)
+    if (resultMessageId && !dispatchId && !waitForMerge)
       noticeResult(ctx, resultMessageId, input.result?.jobResult.endedAt, input.update.title);
     await tx
       .update(t3Watches)
       .set({
         seenKey: input.key,
+        ...(waitForMerge ? { merge: { state: 'wanted' as const, summaryPending: true } } : {}),
         told: { ...input.update, reported: resultMessageId !== null },
         title: input.update.title,
         dispatchId,
@@ -524,7 +553,7 @@ export const t3ThreadMoved = defineCommand({
         ...(resultMessageId ? { resultMessageId } : {}),
       })
       .where(theWatch(ctx.burrow.id, row.connectionId, row.threadId));
-    return { dispatchId, later: false };
+    return { dispatchId, later: false, ...(waitForMerge ? { summaryPending: true } : {}) };
   },
 });
 

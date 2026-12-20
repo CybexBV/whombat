@@ -85,6 +85,25 @@ describe('the evidence for a job’s pull request', () => {
     expect((await verify()).state).toBe('unverified');
   });
 
+  it('does not use a previous time window for another pull or a changed revision', async () => {
+    const { gh, verify, number, progress, pr } = await fixture();
+    await gh.simulateClose({ repo, number, login: 'mara', merged: true, at: '2026-09-24T07:59:00Z' });
+    const prior = {
+      url: progress.pullRequest?.url ?? '',
+      since: '2026-09-24T07:00:00Z',
+      head: pr.headSha,
+      branch,
+    };
+    progress.verifying = { ...prior, url: prior.url + '1' };
+    expect(await verify()).toMatchObject({ state: 'changed', earlierJob: true });
+    progress.verifying = { ...prior, head: 'c'.repeat(40) };
+    expect((await verify()).state).toBe('changed');
+    progress.verifying = { ...prior, branch: 'other' };
+    expect((await verify()).state).toBe('changed');
+    progress.verifying = prior;
+    expect((await verify()).state).toBe('landed');
+  });
+
   it('requires the project’s default branch on both reads, even with a passing check', async () => {
     const { gh, verify, pr, sha } = await fixture();
     await gh.simulateCheckRun({ repo, sha, name: 'ci', conclusion: 'success' });

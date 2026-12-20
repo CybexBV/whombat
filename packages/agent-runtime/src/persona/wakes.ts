@@ -295,7 +295,10 @@ function t3ThreadEventLines(
     ];
   if (t.event === 'finish') {
     const status = t.finish ? finishStateWords(t.finish, ctx) : 'its finish line moved';
-    return [`${head}${t.finish ? ` (finish line ${t.finish.line})` : ''}: ${status}.`];
+    return [
+      `${head}${t.finish ? ` (finish line ${t.finish.line})` : ''}: ${status}.`,
+      ...(t.answer ? [`  Earlier result, for what improved only: ${defuseDelimiters(t.answer)}`] : []),
+    ];
   }
   const answer = t.answer?.trim();
   // Whombat put the thread's report in the chat itself, folded: the person reads the agent's words, not the report.
@@ -305,6 +308,11 @@ function t3ThreadEventLines(
   return [
     `${head} ${T3_END_WORDS[t.status] ?? `ended (${t.status})`}.${posted}${answer ? ' Its last answer:' : t.reported ? '' : ' Whombat read no answer: read it with t3_thread_read.'}`,
     ...(answer ? [defuseDelimiters(answer)] : []),
+    ...(t.promptMerge
+      ? [
+          `  Whombat’s subsequent merge check: ${t.promptMerge.outcome}.${t.promptMerge.reason ? ' ' + defuseDelimiters(t.promptMerge.reason) : ''}`,
+        ]
+      : []),
     ...(t.watching.length
       ? [
           `  T3 Code still watches ${t.watching.map(defuseDelimiters).join(', ')} for it: the thread runs again when its checks or reviews move, and Whombat wakes you here then.`,
@@ -348,20 +356,27 @@ export function t3ThreadTurnLines(ctx: DispatchContext, noReply: string): string
     '[[/t3 code]]',
     ...(threads.some((t) => t.event === 'finished' && t.goOn && !endedBadly(t.status))
       ? [
-          'For a thread the person let go on with its recommendations: when it stopped to ask whether to go ahead or which option to take, send it on yourself now (t3_thread_send: go ahead, with its recommended option for each choice), and tell the person in one to three plain sentences what it will do and what you chose for them. No question and no quick replies. Ask them only for what nobody but them can give: a login or a secret, a payment, or a step outside the repository that can’t be undone.',
+          'For a thread the person let go on with its recommendations: when it stopped to ask whether to go ahead or which option to take, send it on yourself now (t3_thread_send: go ahead, with its recommended option for each choice), and include what you chose for them in the final summary. No question and no quick replies. Ask them only for what nobody but them can give: a login or a secret, a payment, or a step outside the repository that can’t be undone.',
         ]
       : []),
-    ...(threads.some((t) => t.event === 'finished' && !t.reported && !t.plan)
+    ...(threads.some(
+      (t) => (t.event === 'finished' && !t.plan && !endedBadly(t.status)) || t.event === 'finish',
+    )
       ? [
-          'For a thread that ended: tell the person what came of it in one to three plain sentences, in your own words: what was done or found, and what is theirs to do next (a pull request to look at, a question). Read more with t3_thread_read only when its answer doesn’t say enough. For one that failed or was stopped, say so and offer the next step.',
+          'When the requested work is complete, give one summary in one to three plain sentences, in your own words and the person’s language. Lead with what improved for them or what you found on the original task, even after a follow-up fix or deployment. Include the most useful measured gains with their scope (for example, memory when idle). Never invent numbers or imply a test measured everyday use. End with where it’s available or the decision they need to make.',
+          'Use the earlier results in this conversation too. Read more with t3_thread_read if needed. Leave technical details, checks and review history in the report. When they need to choose, give your advice and end with a short question and 2 or 3 concrete `REPLIES: … | …` options.',
+          'If the request needs more work, take the next step now within the permission given. Quietly fix what you can. Never repeat a result already told or announce a handoff while you’re still working.',
         ]
       : []),
-    ...(threads.some((t) => t.event === 'finished' && t.reported && !endedBadly(t.status) && !t.plan)
+    ...(threads.some((t) => t.promptMerge)
       ? [
-          `For a thread whose report Whombat put in the chat: the report is folded, so what the person needs comes from you. Read its answer above (the rest with t3_thread_read when it stops short) and tell them in one to three plain sentences, in the language they write to you in: what came of it (done, found, live or not yet), and what is theirs to decide or do, with your advice (when they need to choose, end with a short question and 2 or 3 concrete \`REPLIES: … | …\` options). Don’t paste the report, its headings or its technical detail.`,
-          ctx.unlandedFix
-            ? `This thread still has an unlanded report fix (runId ${ctx.unlandedFix.runId}, next step "${ctx.unlandedFix.nextStepId}"): do not end with ${noReply} while steps remain. If T3 Code pushed the fix and finished its review, call automation_continue_run now with a short note of what changed so Whombat opens${ctx.unlandedFix.merges ? ' and merges' : ''} the pull request; if T3 Code still has work to do, send that follow-up now; if it needs the person, say what blocks it in one plain sentence.`
-            : 'Then carry on by yourself: when what the person asked for isn’t finished by this (they asked to put it live and it isn’t, a step they asked for is left, it failed a check you can fix), take the next step now, or send the thread its next piece of work, and say so in the same message. Ask only for what the person must decide.',
+          'Whombat’s subsequent merge check takes precedence over the earlier report. For checks_failed, send a safe fix to the same thread once with finishLine "pr" if it can fix the cause. Never weaken a check, bypass a review or assume another merge is authorized. If blocked or a fix failed again, say what needs the person.',
+        ]
+      : []),
+    ...(ctx.unlandedFix &&
+    threads.some((t) => t.event === 'finished' && t.reported && !endedBadly(t.status) && !t.plan)
+      ? [
+          `This thread still has an unlanded report fix (runId ${ctx.unlandedFix.runId}, next step "${ctx.unlandedFix.nextStepId}"): do not end with ${noReply} while steps remain. If T3 Code pushed the fix and finished its review, call automation_continue_run now with a short note of what changed so Whombat opens${ctx.unlandedFix.merges ? ' and merges' : ''} the pull request; if T3 Code still has work to do, send that follow-up now; if it needs the person, say what blocks it in one plain sentence.`,
         ]
       : []),
     ...(threads.some((t) => t.event === 'finished' && t.plan && !t.goOn)
@@ -371,20 +386,27 @@ export function t3ThreadTurnLines(ctx: DispatchContext, noReply: string): string
       : []),
     ...(threads.some((t) => t.finish)
       ? [
-          'Use Whombat’s finish check when reporting readiness, landing or Beta, even if the thread claims more. Say what still needs checking.',
+          'Use Whombat’s finish check for readiness, landing and Beta, even if the report claims more. A newer build can contain the merge. Never send new work just to recheck a merge or release. Whombat follows it here. If you have evidence of a real problem, investigate it.',
         ]
       : []),
     ...(has('finish')
-      ? ['For a finish-line update: tell the person where it stands in one or two plain sentences.']
+      ? [
+          'For a finish-line update, include the original improvements in one or two plain sentences if the goal is now reached.',
+        ]
       : []),
     ...(ctx.unlandedFix && threads.some((t) => t.event === 'finished' && !t.reported && !endedBadly(t.status))
       ? [
           `This thread still has an unlanded report fix (runId ${ctx.unlandedFix.runId}, next step "${ctx.unlandedFix.nextStepId}"): if T3 Code pushed the fix and finished its review, call automation_continue_run now with a short note of what changed so Whombat finishes landing it.`,
         ]
       : []),
-    ...(threads.some((t) => t.event === 'finished' && t.reported && endedBadly(t.status))
+    ...(!ctx.unlandedFix && threads.some((t) => t.finish || t.promptMerge || t.watching.length)
       ? [
-          'For a thread that failed or was stopped and whose report Whombat put in the chat: say in a line or two what went wrong, in plain words, and offer the next step (or take it, when the person’s request already decides it). Don’t paste its report.',
+          `If all that’s new is routine progress, a duplicate, a fix you sent back, pending checks or a merge still waiting for Beta, end with only ${noReply}. Do this only when no decision is needed and the work is done or a follow-up is covered. For a missed deadline, a real blocker or a check that won’t be retried, tell them once what is still missing.`,
+        ]
+      : []),
+    ...(threads.some((t) => t.event === 'finished' && endedBadly(t.status))
+      ? [
+          'For a thread that failed or was stopped: say in a line or two what went wrong, in plain words, and offer the next step (or take it, when the person’s request already decides it). Don’t paste its report.',
         ]
       : []),
     ...(threads.some((t) => t.event === 'finished' && t.watching.length)
@@ -401,10 +423,10 @@ export function t3ThreadTurnLines(ctx: DispatchContext, noReply: string): string
       ? [
           ...(threads.some((t) => t.event === 'asks' && t.goOn)
             ? [
-                'For a thread the person let go on with its recommendations that asks which option to take: answer it yourself with the option it recommends (or the one that keeps to what the person asked), then tell the person in a line what you chose.',
+                'For a thread the person let go on with its recommendations that asks which option to take: answer it yourself with the option it recommends (or the one that keeps to what the person asked), then include what you chose in the final summary.',
               ]
             : []),
-          'For a thread that asks: when what the person asked you already decides it, answer it yourself (t3_pending_request with action respond, the threadId and requestId, answers keyed by each question’s id, whole, with a choice’s label as the value) and tell the person in a line.',
+          'For a thread that asks: when what the person asked you already decides it, answer it yourself (t3_pending_request with action respond, the threadId and requestId, answers keyed by each question’s id, whole, with a choice’s label as the value) and include the decision in the final summary.',
           'Otherwise tell the person in a line or two what it asks and why it matters. When its card in this thread shows the question, they pick there: don’t list its choices again or offer them as your own suggestions. Otherwise ask in plain words, with the choices as a last line `REPLIES: … | …`.',
           'When the person answers you here instead, answer T3 Code’s question with t3_pending_request respond, never with t3_thread_send: T3 Code holds a message until its question is answered.',
         ]
@@ -424,6 +446,11 @@ export function t3ThreadTurnLines(ctx: DispatchContext, noReply: string): string
     ...(threads.some((t) => t.event === 'finished' && !endedBadly(t.status) && !t.watching.length && !t.plan)
       ? [
           'When a thread’s job is finished (the work is done, nothing it started still runs, and you send it no more work), settle it before you end the turn: t3_thread_organize {threadId, action "settle"} (Whombat follows the finish line itself, not the thread). Leave one that still waits for something, and the person’s own threads.',
+        ]
+      : []),
+    ...(threads.some((t) => t.event === 'asks' || (t.plan && t.goOn))
+      ? [
+          `When you handled every question yourself and there’s nothing else to tell, end with only ${noReply}.`,
         ]
       : []),
     'When you send the thread more work, end your turn after: Whombat wakes you here again when it finishes or asks something. No thread, request or run ids in what you post.',

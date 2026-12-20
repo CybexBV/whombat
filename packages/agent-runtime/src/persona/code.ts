@@ -51,7 +51,9 @@ export function codeLines(ctx: Connections): string[] {
   const onIt =
     ctx.outside || ctx.dispatch?.trigger === 'automation'
       ? 'Say in a line that T3 Code is on it (the thread by its title), and wait with t3_thread_wait.'
-      : 'Say in one line only that T3 Code is on it (the thread by its title) and that you’ll tell them here what came of it when it is done; promise no updates in between. Then wait with t3_thread_wait.';
+      : ctx.dispatch?.trigger === 't3_thread'
+        ? 'Continue the same job quietly. When you send it more work, end with NO_REPLY unless the person needs to act.'
+        : 'Say in one line only that T3 Code is on it (the thread by its title) and that you’ll tell them here what came of it when it is done; promise no updates in between. Then wait with t3_thread_wait. If it finishes during this turn, give one short summary of what improved, any measured gains and the verified status.';
   // Whombat settles a step's and an outside turn's threads itself once the turn is over; in the person's turns only the
   // agent knows when the job is finished, so it settles the thread then.
   const settle =

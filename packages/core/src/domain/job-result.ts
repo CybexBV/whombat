@@ -86,7 +86,7 @@ export const JOB_REPORT_MARK = 'How to write your last message';
 export const JOB_REPORT_LINES: readonly string[] = [
   `${JOB_REPORT_MARK}: when all the work is done, your last message is shown to the person in their chat exactly as you write it, as the result of this job. Write it for them, not for another agent, in plain words someone who doesn’t read code understands: no file paths, function names or commands outside “Technical detail”. A short answer needs no headings. For a job that changed things use this shape, leaving out any section with nothing in it:`,
   '',
-  '<First, without a heading, one or two sentences: what is done and where it runs now, whether anything works differently, and how the tests went.>',
+  '<Start with what improved for the person, in plain words. Include the most useful measured gains and what they measure, such as memory when idle. Say where the change is available or what blocks it. Keep this to two short sentences. Even after a fix or deployment, cover the original task. Keep build and test details below.>',
   '',
   '## What changed',
   '- **<Area>:** <what changed there>',

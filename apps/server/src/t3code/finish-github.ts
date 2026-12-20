@@ -138,9 +138,14 @@ export async function inspectJobPull(
   )
     return { state: 'unverified' };
   if (actual.repo.toLowerCase() !== repo.toLowerCase() || pr.fork !== null) return { state: 'wrong_target' };
-  if (earlierJob(pr, watch.armedAt)) return { state: 'changed', earlierJob: true };
+  // Only recheck the same pull. Keep the original branch and revision checks even after a fresh GitHub read.
+  const prior = progress.verifying?.url === link.url ? progress.verifying : null;
+  if (earlierJob(pr, prior ? new Date(prior.since) : watch.armedAt))
+    return { state: 'changed', earlierJob: true };
   if (pr.baseRef !== base) return { state: 'wrong_target' };
   if (
+    (prior?.branch && pr.headRef !== prior.branch) ||
+    (prior?.head && pr.headSha !== prior.head) ||
     (progress.branch && pr.headRef !== progress.branch) ||
     (progress.github?.head && progress.github.head !== pr.headSha)
   )
