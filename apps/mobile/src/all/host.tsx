@@ -35,11 +35,13 @@ import {
 } from 'react';
 import { AppState } from 'react-native';
 import { leaveChecked } from '../data/leaveUnsent';
+import { deviceBox } from '../data/secureBoxNative';
 import { withAgentSeen } from '../managed/agentRecord';
 import { createFreshness, type Freshness, networkKey, WAKE_CHECK_AFTER_MS } from '../managed/background';
 import { pauseInBackground } from '../managed/backgroundPause';
 import { secureStore } from '../managed/secureStore';
 import { navigationRef, openAppUrl } from '../navigation/hooks';
+import { AllScrollPositions, scrollPositions } from '../navigation/scrollPlace';
 import { createHops, type HopTarget } from './model';
 
 /** Another Whombat's reads in All Whombats: its pooled session and client, its live updates and its own cache. */
@@ -170,6 +172,8 @@ export function AllWhombatsHost({
   latest.current = { registry, connect, open, mounted };
 
   const [pool, setPool] = useState<SessionPool | null>(null);
+  // The host survives a hop between Whombats. A fresh store also leaves late scroll events with the old session.
+  const [listPositions, setListPositions] = useState(scrollPositions);
   const scopes = useRef(new Map<string, ScopeParts>());
   const freshnesses = useRef(new Map<string, Freshness>());
   const dropScope = useCallback((device: string) => {
@@ -206,6 +210,8 @@ export function AllWhombatsHost({
     instance.focus(latest.current.mounted);
     instance.sync(latest.current.registry.list().filter((a) => a.enrolled));
     setPool(instance);
+    const resetLists = () => setListPositions(scrollPositions());
+    const stopWipe = deviceBox().onWipe(resetLists);
     // The other Whombats' sessions rest in the background after the open one's grace, and come back with the app.
     const stopPause = pauseInBackground({
       pause: () => instance.setConnectBackground(false),
@@ -241,6 +247,8 @@ export function AllWhombatsHost({
       offApp.remove();
       offNet();
       stopPause();
+      stopWipe();
+      resetLists();
       instance.close();
       // Nothing another Whombat sent stays once the mode is off.
       for (const f of keptFreshness.values()) f.dispose();
@@ -347,7 +355,9 @@ export function AllWhombatsHost({
 
   return (
     <ModeContext.Provider value={mode}>
-      <SnapshotsContext.Provider value={on ? snapshots : EMPTY}>{children}</SnapshotsContext.Provider>
+      <AllScrollPositions.Provider value={on ? listPositions : null}>
+        <SnapshotsContext.Provider value={on ? snapshots : EMPTY}>{children}</SnapshotsContext.Provider>
+      </AllScrollPositions.Provider>
     </ModeContext.Provider>
   );
 }

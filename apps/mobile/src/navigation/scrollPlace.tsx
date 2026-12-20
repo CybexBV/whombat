@@ -1,10 +1,14 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef } from 'react';
 import type { ScrollView, ScrollViewProps } from 'react-native';
 
-/** A small set of offsets for this navigator alone. Keys are local to the person's encrypted saved place. */
-export function scrollPositions() {
+const isAllList = (key: string) => key.startsWith('all/');
+
+/** A bounded set of offsets for one navigator or one All Whombats session. */
+export function scrollPositions({ boxOnly = false } = {}) {
   const values = new Map<string, number>();
   const record = (key: string, offset: number | null) => {
+    // Older saved places may also contain mixed lists. Those belong only to the current All session.
+    if (boxOnly && isAllList(key)) return;
     values.delete(key);
     if (offset === null || !Number.isFinite(offset) || offset < 0 || offset > 10_000_000) return;
     if (values.size >= 24) values.delete(values.keys().next().value ?? '');
@@ -22,10 +26,13 @@ export function scrollPositions() {
 }
 
 export const ScrollPositions = createContext<ReturnType<typeof scrollPositions> | null>(null);
+export const AllScrollPositions = createContext<ReturnType<typeof scrollPositions> | null>(null);
 
 /** Wait for the list to have enough content. A drag or an explicit link always wins. */
 export function useScrollPlace(key: string | null, linked = false) {
-  const positions = useContext(ScrollPositions);
+  const local = useContext(ScrollPositions);
+  const all = useContext(AllScrollPositions);
+  const positions = all && key && isAllList(key) ? all : local;
   const place = useMemo(() => {
     let pending = key && positions ? positions.read(key) : undefined;
     return {
@@ -56,10 +63,26 @@ export function useScrollPlace(key: string | null, linked = false) {
 export function useListScrollPlace(key: string, ready: boolean, onDrag?: () => void) {
   const ref = useRef<ScrollView>(null);
   const place = useScrollPlace(key);
+  // Mixed lists fill one Whombat at a time. An early scroll would stop at the end of the first batch.
+  const mixed = isAllList(key);
+  const size = useRef({ viewport: 0, content: 0 });
+  const restore = () => {
+    const { viewport, content } = size.current;
+    if (!ready || (mixed && !viewport)) return;
+    const available = mixed ? Math.ceil(content - viewport) : content;
+    place.sized(available, (y) => ref.current?.scrollTo({ y, animated: false }));
+  };
   return {
     ref,
+    onLayout: mixed
+      ? ({ nativeEvent }) => {
+          size.current.viewport = nativeEvent.layout.height;
+          restore();
+        }
+      : undefined,
     onContentSizeChange: (_, height) => {
-      if (ready) place.sized(height, (y) => ref.current?.scrollTo({ y, animated: false }));
+      size.current.content = height;
+      restore();
     },
     onScroll: ({ nativeEvent }) => {
       if (ready) place.record(Math.max(0, nativeEvent.contentOffset.y));

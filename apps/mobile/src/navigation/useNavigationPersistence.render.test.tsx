@@ -135,6 +135,21 @@ describe('where the phone was before opening another Whombat', () => {
     expect(view.initialState).toBeUndefined();
     expect(list.pending()).toBe(false);
   });
+  it('discards mixed list offsets from an older box record and keeps its thread position', async () => {
+    phone.writes.set('A', {
+      v: 1,
+      savedAt: Date.now(),
+      burrow: 'hq',
+      person: 'viewer',
+      state: original,
+      scroll: { 'all/chat/all': 90, 'all/inbox': 120, 'thread/msg_a': 225 },
+    });
+    await show('A');
+    expect(view.positions.snapshot()).toEqual({ 'thread/msg_a': 225 });
+    view.onReady();
+    await show('B');
+    expect(phone.writes.get('A')?.scroll).toEqual({ 'thread/msg_a': 225 });
+  });
   it('keeps a deliberate message jump or drag ahead of the old scroll position', async () => {
     await show('A');
     view.onReady();
