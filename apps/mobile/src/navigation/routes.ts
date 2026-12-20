@@ -22,6 +22,7 @@ import {
   thingId,
 } from '@whombat/core';
 import type { FinanceArchiveFolder } from '@whombat/core/contracts';
+import type { PrivateChat } from '../all/model';
 import type { ConversationFilesTarget } from '../data/files';
 import { INBOX_TAB } from '../data/shell';
 import { movedPartPath, pageAppPath } from '../settings/pages';
@@ -384,9 +385,9 @@ export type RootStackParamList = DashParams & {
   Feedback: { back?: string } | undefined;
   /**
    * A room's new chat, from its list's New chat button: Chat's by default, `room: 'feedback'` the Feedback room's,
-   * `channel` a channel's new thread (its conversation, members-channels.md).
+   * `channel` a channel's new thread. A pushed Private composer can open only for its selected owner.
    */
-  NewChat: { room?: 'chat' | 'feedback'; channel?: string } | undefined;
+  NewChat: { room?: 'chat' | 'feedback'; channel?: string; privateChat?: PrivateChat } | undefined;
   /** A room's settled threads, the latest first: Chat's by default, `room: 'feedback'` Feedback's, `channel` a channel's. */
   Settled: { room?: 'chat' | 'feedback'; channel?: string } | undefined;
   /** Everything I did (home-redesign-mobile.md AP-2261): every change the assistant made, `whombat://done`. */
