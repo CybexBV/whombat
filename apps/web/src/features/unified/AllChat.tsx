@@ -55,11 +55,11 @@ import { useThreadsWithUnsettled } from '../messaging/useSendRecovery';
 import { useThreadWork } from '../messaging/useThreadWork';
 import { allChatHref, BOX_ATTR, type ReadyBox, useAllWhombats } from './allContext';
 import unifiedStyles from './unified.module.css';
+import type { BoxReadListener } from './useBoxReads';
 import { markAgentOf, WhombatMark, WhombatTag } from './WhombatMark';
 
 /** What one Whombat's Chat gives the list of All Whombats. */
 export interface BoxChat {
-  services: ReadyBox['services'];
   /** Its Chat room; null where it has none (a member's Whombat). */
   conversationId: string | null;
   rows: readonly Row[];
@@ -110,7 +110,7 @@ export function BoxChatRows({
   /** The thread open on screen, read as it shows. */
   openId: string | null;
   now: number;
-  onPart: (device: string, part: BoxChat | null) => void;
+  onPart: BoxReadListener<BoxChat>;
 }) {
   const burrow = box.burrow;
   const rooms = useChatRooms(burrow);
@@ -173,8 +173,7 @@ export function BoxChatRows({
   // would feed an unchanged list back up to the shell forever.
   const retry = threads.read.refetch;
   useLayoutEffect(() => {
-    onPart(box.device, {
-      services: box.services,
+    return onPart(box, {
       conversationId,
       rows,
       at,
@@ -184,8 +183,7 @@ export function BoxChatRows({
       assistant: words.name,
       retry: () => void retry(),
     });
-    return () => onPart(box.device, null);
-  }, [box.device, box.services, conversationId, rows, at, loading, failed, known, words.name, retry, onPart]);
+  }, [box, conversationId, rows, at, loading, failed, known, words.name, retry, onPart]);
   return null;
 }
 

@@ -24,10 +24,10 @@ import { useWebI18n } from '../../i18n/provider';
 import { AppLink } from '../files/AppLink';
 import styles from './AllChannels.module.css';
 import { allChatHref, type ReadyBox } from './allContext';
+import { type BoxReadListener, useBoxReads } from './useBoxReads';
 import { WhombatMark, WhombatTag } from './WhombatMark';
 
 interface Rooms {
-  services: ReadyBox['services'];
   owner: boolean;
   manage: boolean;
   key: string | null;
@@ -46,13 +46,7 @@ function savedChoices(key: string | null) {
 }
 
 /** One read per session for both the sidebar and the route. An id in local storage never opens a channel. */
-export function BoxRooms({
-  box,
-  onRead,
-}: {
-  box: ReadyBox;
-  onRead: (device: string, rooms: Rooms | null) => void;
-}) {
+export function BoxRooms({ box, onRead }: { box: ReadyBox; onRead: BoxReadListener<Rooms> }) {
   const me = useMe({});
   const list = useChannels(box.burrow);
   const { device, burrow, services } = box;
@@ -73,8 +67,7 @@ export function BoxRooms({
   useLayoutEffect(() => {
     const role = myRoleIn(viewer, burrow);
     const owner = !!viewer && role.role === 'owner';
-    onRead(device, {
-      services,
+    return onRead(box, {
       owner,
       manage: owner || role.admin,
       key,
@@ -86,27 +79,18 @@ export function BoxRooms({
         void readChannels();
       },
     });
-    return () => onRead(device, null);
-  }, [device, burrow, services, viewer, key, prefs, channels, failed, readMe, readChannels, onRead]);
+  }, [box, burrow, viewer, key, prefs, channels, failed, readMe, readChannels, onRead]);
   return null;
 }
 
 export function useAllChannels(ready: readonly ReadyBox[]) {
-  const [rooms, setRooms] = useState(new Map<string, Rooms>());
+  const { reads: rooms, onRead } = useBoxReads<Rooms>(ready);
   const [choices, setChoices] = useState(new Map<string, ChannelPrefs>());
-  const onRead = useCallback((device: string, read: Rooms | null) => {
-    setRooms((previous) => {
-      const next = new Map(previous);
-      if (read) next.set(device, read);
-      else next.delete(device);
-      return next;
-    });
-  }, []);
   const sources = useMemo(() => {
     const available = new Map<string, Rooms & { box: ReadyBox }>();
     for (const box of ready) {
       const read = rooms.get(box.device);
-      if (box.status !== 'open' || !read || read.services !== box.services) continue;
+      if (box.status !== 'open' || !read) continue;
       const prefs = (read.key && choices.get(read.key)) || read.prefs;
       available.set(box.device, { ...read, box, prefs });
     }

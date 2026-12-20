@@ -86,6 +86,7 @@ import { useAllHomeInboxCount } from './allHomes';
 import { HomeBoxesSection } from './homeSidebar';
 import unifiedStyles from './unified.module.css';
 import type { UnifiedSwitch } from './unifiedSwitch';
+import { useBoxReads } from './useBoxReads';
 import { labelWithAgent, markAgentOf, WhombatMark, WhombatTag } from './WhombatMark';
 
 export interface AllWhombatsProps {
@@ -271,23 +272,7 @@ function AllShell() {
     () => ready.filter((b) => rooms.sources.get(b.device)?.owner),
     [ready, rooms.sources],
   );
-  const [reads, setParts] = useState<ReadonlyMap<string, BoxChat>>(new Map());
-  const onPart = useCallback((device: string, part: BoxChat | null) => {
-    setParts((prev) => {
-      const next = new Map(prev);
-      if (part) next.set(device, part);
-      else next.delete(device);
-      return next;
-    });
-  }, []);
-  const parts = useMemo(() => {
-    const current = new Map<string, BoxChat>();
-    for (const box of owners) {
-      const part = reads.get(box.device);
-      if (part?.services === box.services) current.set(box.device, part);
-    }
-    return current;
-  }, [owners, reads]);
+  const { reads: parts, onRead: onPart } = useBoxReads<BoxChat>(owners);
   const threadId = place === 'chat' && typeof search.thread === 'string' ? search.thread : null;
   // Even an exact thread id can occur on two Whombats. Never infer its device from list order.
   const direct = privatePage && device ? parts.get(device) : undefined;
