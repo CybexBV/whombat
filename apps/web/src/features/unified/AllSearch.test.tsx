@@ -17,7 +17,7 @@ import * as passkey from '../../managed/personalPasskeyStore';
 import { HomeHubProvider } from '../homeBoxApp/homeHubContext';
 import type { HomeBoxHub } from '../homeBoxApp/hub';
 import { AllSearchScreen } from './AllSearch';
-import { ALL_SEARCH_PATH, AllWhombatsContext, type ReadyBox } from './allContext';
+import { ALL_SEARCH_PATH, AllWhombatsContext, OwnerBoxesContext, type ReadyBox } from './allContext';
 import { HOME_ISSUES_CHOICE } from './allHomesIssues';
 
 import { whombatIdentities } from './whombatIdentity';
@@ -97,7 +97,9 @@ function setup(search = '') {
     <Providers services={work.box.services}>
       <AllWhombatsContext.Provider value={all}>
         <HomeHubProvider value={hub}>
-          <RouterProvider router={router} />
+          <OwnerBoxesContext.Provider value={{ ready: all.boxes, offline: [] }}>
+            <RouterProvider router={router} />
+          </OwnerBoxesContext.Provider>
         </HomeHubProvider>
       </AllWhombatsContext.Provider>
     </Providers>,

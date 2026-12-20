@@ -42,7 +42,7 @@ import styles from '../search/SearchScreen.module.css';
 import { type CatalogEntry, matchCatalog, searchCatalog } from '../search/searchCatalog';
 import { THING_ICONS } from '../things/thingIcons';
 import own from './AllSearch.module.css';
-import { ALL_SEARCH_PATH, BOX_ATTR, isReady, type ReadyBox, useAllWhombats } from './allContext';
+import { ALL_SEARCH_PATH, BOX_ATTR, type ReadyBox, useAllWhombats, useOwnerBoxes } from './allContext';
 import { HomeSearchRow, useSearchHomes } from './searchHomes';
 import unifiedStyles from './unified.module.css';
 import { type BoxReadListener, useBoxReads } from './useBoxReads';
@@ -129,7 +129,7 @@ function AllSearch({ search }: { search: { q?: unknown; source?: unknown } }) {
   const q = typeof rawQuery === 'string' ? rawQuery : '';
   const source = rawSource === undefined ? null : typeof rawSource === 'string' ? rawSource : '';
   const homes = useSearchHomes(source);
-  const available = useMemo(() => all.boxes.filter(isReady), [all.boxes]);
+  const { ready: available, offline } = useOwnerBoxes();
   const scope = useMemo(
     () => allSearchScope({ source, whombats: available, homes, locale: uiLocale }),
     [available, homes, source, uiLocale],
@@ -254,9 +254,7 @@ function AllSearch({ search }: { search: { q?: unknown; source?: unknown } }) {
   const anyLoading = !!typed && (found.loading || ready.some((b) => !reads.has(b.device)));
   const unreachable = found.failed
     .flatMap((device) => byDevice.get(device)?.name ?? [])
-    .concat(
-      all.boxes.filter((b) => source === null && !isReady(b) && b.status !== 'connecting').map((b) => b.name),
-    );
+    .concat(source === null ? offline.map((b) => b.name) : []);
   const note = w.unreachable(unreachable);
   const total = found.total;
   const activeAnswer =

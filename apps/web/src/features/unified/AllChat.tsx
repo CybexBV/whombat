@@ -53,7 +53,7 @@ import { rowMenuState, useInboxRowMenu } from '../chats/useThreadMenu';
 import { useBurrowContext } from '../messaging/useRoom';
 import { useThreadsWithUnsettled } from '../messaging/useSendRecovery';
 import { useThreadWork } from '../messaging/useThreadWork';
-import { allChatHref, BOX_ATTR, type ReadyBox, useAllWhombats } from './allContext';
+import { allChatHref, BOX_ATTR, type ReadyBox, useAllWhombats, useOwnerBoxes } from './allContext';
 import unifiedStyles from './unified.module.css';
 import type { BoxReadListener } from './useBoxReads';
 import { markAgentOf, WhombatMark, WhombatTag } from './WhombatMark';
@@ -499,6 +499,7 @@ function AllNewChat({
 }) {
   const all = useAllWhombats();
   const { parts, ready } = useAllChat();
+  const { offline } = useOwnerBoxes();
   const { tag } = useWebI18n();
   const w = unifiedWords(tag).switcher;
   // Only a Whombat with a Chat room can start one (a member's Whombat has its channels instead).
@@ -506,12 +507,10 @@ function AllNewChat({
   const box = choices.find((b) => b.device === all.newChatBox);
   if (!box) {
     // Don't silently move a draft to another Whombat if the chosen one loses its session.
-    const unavailable = all.boxes.find((b) => b.device === all.newChatBox);
+    const unavailable = offline.find((b) => b.device === all.newChatBox);
     return (
       <div className={styles.freshBody}>
-        {unavailable && unavailable.status !== 'open' && (
-          <p role="status">{w.unreachable([unavailable.name])}</p>
-        )}
+        {unavailable && <p role="status">{w.unreachable([unavailable.name])}</p>}
         {choices.length > 0 && (
           <WhoAnswers
             choices={choices}

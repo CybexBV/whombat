@@ -44,6 +44,16 @@ export interface AllWhombatsValue {
 
 export const AllWhombatsContext = createContext<AllWhombatsValue | null>(null);
 
+/** Only live owner sessions can supply private pages. A disconnected owner's name is for notices only. */
+export const OwnerBoxesContext = createContext<{
+  ready: readonly ReadyBox[];
+  offline: readonly Pick<AllBox, 'device' | 'name'>[];
+}>({ ready: [], offline: [] });
+
+export function useOwnerBoxes() {
+  return useContext(OwnerBoxesContext);
+}
+
 export function useAllWhombats(): AllWhombatsValue {
   const value = useContext(AllWhombatsContext);
   if (!value) throw new Error('useAllWhombats must be used inside All Whombats');

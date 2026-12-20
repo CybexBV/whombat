@@ -15,6 +15,7 @@ import {
 } from '@whombat/client';
 import { useFixLook, useHomeOverview, useTheAgent } from '@whombat/client/react';
 import { homeStandIn, type MergedInboxEntry, mergeInboxViews, unifiedWords } from '@whombat/client/unified';
+import { DEFAULT_AGENT_NAME } from '@whombat/core';
 import { useEffect, useMemo } from 'react';
 import { BoxProviders } from '../../app/providers';
 import { cx } from '../../components/cx';
@@ -32,7 +33,7 @@ import {
   useNeedsYouListActions,
 } from '../needsYou/NeedsYouScreen';
 import styles from '../needsYou/NeedsYouScreen.module.css';
-import { BOX_ATTR, isReady, type ReadyBox, useAllWhombats } from './allContext';
+import { BOX_ATTR, type ReadyBox, useAllWhombats, useOwnerBoxes } from './allContext';
 import { HomeInboxRowView, useAllHomeRowBoxes, useAllHomeRows } from './allHomes';
 import { HomeIssues } from './allHomesIssues';
 import { HomesNow } from './homesNow';
@@ -82,7 +83,7 @@ export function AllInboxScreen() {
   const { tag: uiLocale } = useWebI18n();
   const w = unifiedWords(uiLocale).switcher;
   const now = useNow(60_000);
-  const ready = useMemo(() => all.boxes.filter(isReady), [all.boxes]);
+  const { ready, offline } = useOwnerBoxes();
   const byDevice = useMemo(() => new Map(ready.map((b) => [b.device, b])), [ready]);
   const { reads, onRead } = useBoxReads<BoxInbox>(ready);
   const views = useMemo(
@@ -123,13 +124,13 @@ export function AllInboxScreen() {
   const unreachable = ready
     .filter((b) => reads.get(b.device)?.failed)
     .map((b) => b.name)
-    .concat(all.boxes.filter((b) => !isReady(b) && b.status !== 'connecting').map((b) => b.name));
+    .concat(offline.map((b) => b.name));
   const loading = ready.length > 0 && views.length === 0 && !ready.every((b) => reads.get(b.device)?.failed);
   const youEmpty = !merged.groups.some((g) => g.key === 'you');
   const settled = merged.groups.find((g) => g.key === 'settled') ?? null;
   const listed = merged.groups.filter((g) => g.key !== 'settled');
-  const lead = reads.get(all.lead.device);
-  const name = lead?.words.name ?? all.lead.assistant;
+  const lead = ready.find((b) => b.device === all.lead.device) ?? ready[0];
+  const name = lead ? (reads.get(lead.device)?.words.name ?? lead.assistant) : DEFAULT_AGENT_NAME;
   const noop = () => {};
   const note = w.unreachable(unreachable);
 

@@ -16,7 +16,13 @@ import { Providers } from '../../app/providers';
 import { createAppServices } from '../../app/services';
 import { AllAutomationsScreen } from './AllAutomations';
 import { AllInboxScreen } from './AllInbox';
-import { ALL_AUTOMATIONS_PATH, ALL_INBOX_PATH, AllWhombatsContext, type ReadyBox } from './allContext';
+import {
+  ALL_AUTOMATIONS_PATH,
+  ALL_INBOX_PATH,
+  AllWhombatsContext,
+  OwnerBoxesContext,
+  type ReadyBox,
+} from './allContext';
 import { useBoxReads } from './useBoxReads';
 import { whombatIdentities } from './whombatIdentity';
 
@@ -83,7 +89,9 @@ function setup(path: string) {
   render(
     <Providers services={work.box.services}>
       <AllWhombatsContext.Provider value={all}>
-        <RouterProvider router={router} />
+        <OwnerBoxesContext.Provider value={{ ready: all.boxes, offline: [] }}>
+          <RouterProvider router={router} />
+        </OwnerBoxesContext.Provider>
       </AllWhombatsContext.Provider>
     </Providers>,
   );
