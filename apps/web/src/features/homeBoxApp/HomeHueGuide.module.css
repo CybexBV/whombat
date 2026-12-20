@@ -1,0 +1,188 @@
+.guide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+
+.guide .confirm {
+  border-color: var(--warn);
+}
+
+.title,
+.identity,
+.bridge,
+.entry,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 10px 12px;
+  min-width: 0;
+}
+
+.title {
+  scroll-margin-block: 4rem;
+}
+
+.success {
+  color: var(--ok-text);
+}
+
+.guide button {
+  max-width: 100%;
+}
+
+.guide [data-home-ask] {
+  min-height: 44px;
+  white-space: normal;
+}
+
+.guide svg {
+  flex: none;
+}
+
+.guide p {
+  max-width: 68ch;
+}
+
+.status > div {
+  margin: 10px 0;
+}
+
+.status > span {
+  display: block;
+  padding-bottom: 8px;
+}
+
+/* Leave space for the periodic check so Cancel stays under the pointer. */
+.checking {
+  min-height: 2rem;
+}
+
+.guide .hint,
+.guide .error,
+.address {
+  font: var(--type-small);
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--mut);
+}
+
+.guide .error {
+  color: var(--bad);
+}
+
+.address {
+  font-family: var(--font-mono);
+}
+
+.label,
+.identity strong,
+.device legend {
+  font: var(--type-name);
+}
+
+.bridge,
+.actions,
+.entry {
+  flex-wrap: wrap;
+}
+
+.bridge {
+  justify-content: space-between;
+  padding: 10px 0;
+}
+
+.actions {
+  gap: 8px;
+}
+
+.guide section > .actions,
+.manual {
+  padding: 10px 0;
+}
+
+.bridge + .bridge,
+.bridge + .manual {
+  border-top: 1px solid var(--line);
+}
+
+.identity {
+  flex: 1 1 14rem;
+}
+
+.entry {
+  align-items: end;
+  max-width: 34rem;
+  margin-bottom: 6px;
+}
+
+.label + .entry {
+  margin-top: 12px;
+}
+
+.device {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 0 18px;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.device legend {
+  max-width: 100%;
+  padding: 0 12px 0 0;
+}
+
+.field {
+  display: grid;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  min-width: 0;
+  font: var(--type-small);
+  font-weight: 600;
+}
+
+.entry .field {
+  flex: 1 1 14rem;
+}
+
+.field select,
+.field input {
+  min-height: 44px;
+  min-width: 0;
+  font: 400 1rem / 1.3 var(--font-sans);
+}
+
+.field select {
+  padding: 9px 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button-large);
+  background: var(--sf);
+  color: var(--ink);
+  text-overflow: ellipsis;
+}
+
+.field select:focus-visible,
+.title:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.footer {
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+}
+
+@container household (max-width: 520px) {
+  .actions button,
+  .entry button,
+  .bridge > button,
+  .bridge > .actions {
+    flex-grow: 1;
+  }
+}
