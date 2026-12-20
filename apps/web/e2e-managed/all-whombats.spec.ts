@@ -139,6 +139,17 @@ test('an offline sender keeps its distinguishing label through retry and Back', 
   await expect(selected).toHaveCount(1, { timeout: 30_000 });
 });
 
+async function openReviewAlert(page: Page, sender: string) {
+  const endpoint = 'https://push.example.com/test';
+  await page.evaluate(
+    (address) => localStorage.setItem('whombat:push', JSON.stringify({ address })),
+    endpoint,
+  );
+  const ref = await fake<string>(page, 'pushRef', sender, { type: 'pr', number: 482 });
+  await notificationClick(page, `/?push=message&ref=${ref}&from=${pushFromCode(endpoint, sender)}`);
+  await expect(page.getByRole('textbox', { name: 'Comment on PR #482' })).toBeVisible();
+}
+
 test('two favourite #general channels keep their Whombat, draft and place through an alert', async ({
   page,
 }) => {
@@ -212,14 +223,7 @@ test('two favourite #general channels keep their Whombat, draft and place throug
   await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(0);
   await page.mouse.wheel(0, 42);
   await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(42);
-  const endpoint = 'https://push.example.com/test';
-  await page.evaluate(
-    (address) => localStorage.setItem('whombat:push', JSON.stringify({ address })),
-    endpoint,
-  );
-  const ref = await fake<string>(page, 'pushRef', hq.device, { type: 'pr', number: 482 });
-  await notificationClick(page, `/?push=message&ref=${ref}&from=${pushFromCode(endpoint, hq.device)}`);
-  await expect(page.getByRole('textbox', { name: 'Comment on PR #482' })).toBeVisible();
+  await openReviewAlert(page, hq.device);
   await page.goBack();
   await expect(pane).toHaveAttribute('data-box', spare);
   await expect(reply).toHaveValue('Spare room draft');
@@ -277,6 +281,13 @@ test('Private keeps the list, assistant and draft on the chosen Whombat', async 
   await expect(shortcut).toHaveAttribute('aria-current', 'page');
   await expect(chats(hq.device)).toHaveCount(0);
   await expect(composer(spare)).toHaveValue('For the second assistant');
+
+  // An alert visits a different Whombat. Back still belongs to the selected assistant.
+  await openReviewAlert(page, hq.device);
+  await page.goBack();
+  await expect(shortcut).toHaveAttribute('aria-current', 'page');
+  await expect(composer(spare)).toHaveValue('For the second assistant');
+  await expect(chats(hq.device)).toHaveCount(0);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Places', exact: true }).click();
