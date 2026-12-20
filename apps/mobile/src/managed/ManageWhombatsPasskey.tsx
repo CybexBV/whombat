@@ -258,7 +258,7 @@ export function UnlockSheet({
     after.later(then);
   };
   const current = shown.current;
-  const title = current ? s.unlockSheetTitle(current.row.name) : '';
+  const title = current ? s.unlockSheetTitle(current.view.label) : '';
   const ways: { id: 'screen' | 'pair' | 'recover'; label: string; icon: LucideIcon; testID: string }[] = [
     { id: 'screen', label: s.unlockWithScreen, icon: Monitor, testID: 'unlock-screen-btn' },
     { id: 'pair', label: s.unlockWithPair, icon: Smartphone, testID: 'unlock-pair-btn' },

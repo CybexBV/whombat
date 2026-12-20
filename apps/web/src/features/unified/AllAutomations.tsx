@@ -9,7 +9,7 @@ import { useAgentSchedules, useScheduleAction, useTheAgent } from '@whombat/clie
 import { unifiedWords } from '@whombat/client/unified';
 import { type AgentScheduleView, scheduleCopy } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BoxProviders } from '../../app/providers';
 import { cx } from '../../components/cx';
 import { SkeletonRows } from '../../components/ListState';
@@ -21,12 +21,12 @@ import styles from '../automations/Automations.module.css';
 import { listedSchedules } from '../automations/automationModel';
 import { useAutomationNames, useAutomations } from '../automations/hooks';
 import { useBurrowViewer } from '../runs/useBurrowViewer';
-import { BOX_ATTR, isReady, type ReadyBox, useAllWhombats } from './allContext';
+import { type ReadyBox, useAllWhombats, useOwnerBoxes } from './allContext';
+import { rowWhombat } from './rowWhombat';
 import unifiedStyles from './unified.module.css';
-import { WhombatTag } from './WhombatMark';
+import { type BoxReadListener, useBoxReads } from './useBoxReads';
 
 interface BoxAutomationsRead {
-  device: string;
   timeZone: string;
   agentName: string;
   rows: readonly AutomationListRow[];
@@ -43,7 +43,7 @@ function BoxAutomationsReader({
 }: {
   box: ReadyBox;
   now: Date;
-  onRead: (next: BoxAutomationsRead) => void;
+  onRead: BoxReadListener<BoxAutomationsRead>;
 }) {
   const { tag: uiLocale } = useWebI18n();
   const { data, error, isPending } = useAutomations({
@@ -66,8 +66,7 @@ function BoxAutomationsReader({
   const failed = Boolean(error && !data);
 
   useEffect(() => {
-    onRead({
-      device: box.device,
+    return onRead(box, {
       timeZone: viewer.timeZone,
       agentName: words.name,
       rows,
@@ -75,7 +74,7 @@ function BoxAutomationsReader({
       pending: isPending && !data,
       failed,
     });
-  }, [box.device, viewer.timeZone, words.name, rows, schedules, isPending, data, failed, onRead]);
+  }, [box, viewer.timeZone, words.name, rows, schedules, isPending, data, failed, onRead]);
 
   return null;
 }
@@ -107,7 +106,8 @@ function AllScheduleItem({
   const resume = useScheduleAction(api.schedules.resume);
   const remove = useScheduleAction(api.schedules.remove);
   const [busy, setBusy] = useState(false);
-  const copy = scheduleCopy(agentName);
+  const { tag: locale } = useWebI18n();
+  const copy = scheduleCopy(unifiedWords(locale).switcher.agentOn(agentName, box.name), locale);
 
   const onSwitch = (on: boolean) => {
     setBusy(true);
@@ -137,20 +137,18 @@ function AllScheduleItem({
 
   const threadId = schedule.threadRootId;
   return (
-    <div className={unifiedStyles.boxRow} {...{ [BOX_ATTR]: box.device }}>
-      <ScheduleRow
-        schedule={schedule}
-        timeZone={timeZone}
-        now={now}
-        busy={busy}
-        onSwitch={onSwitch}
-        onRemove={onRemove}
-        {...(threadId && {
-          onTalk: () => all.unified.open(box.device, `/chat?thread=${encodeURIComponent(threadId)}`),
-        })}
-        whombat={<WhombatTag name={box.name} accent={box.accent} />}
-      />
-    </div>
+    <ScheduleRow
+      schedule={schedule}
+      timeZone={timeZone}
+      now={now}
+      busy={busy}
+      onSwitch={onSwitch}
+      onRemove={onRemove}
+      {...(threadId && {
+        onTalk: () => all.unified.open(box.device, `/chat?thread=${encodeURIComponent(threadId)}`),
+      })}
+      whombat={rowWhombat(box, all)}
+    />
   );
 }
 
@@ -159,17 +157,8 @@ export function AllAutomationsScreen() {
   const { tag: uiLocale } = useWebI18n();
   const w = unifiedWords(uiLocale).switcher;
   const [now] = useState(() => new Date());
-  const ready = useMemo(() => all.boxes.filter(isReady), [all.boxes]);
-  const [reads, setReads] = useState<ReadonlyMap<string, BoxAutomationsRead>>(new Map());
-  const onRead = useCallback((next: BoxAutomationsRead) => {
-    setReads((prev) => {
-      if (prev.get(next.device) === next) return prev;
-      const copy = new Map(prev);
-      copy.set(next.device, next);
-      return copy;
-    });
-  }, []);
-
+  const { ready, offline } = useOwnerBoxes();
+  const { reads, onRead } = useBoxReads<BoxAutomationsRead>(ready);
   const mergedRows = useMemo(() => {
     const list: { box: ReadyBox; row: AutomationListRow }[] = [];
     for (const box of ready) {
@@ -200,7 +189,7 @@ export function AllAutomationsScreen() {
   const unreachable = ready
     .filter((b) => reads.get(b.device)?.failed)
     .map((b) => b.name)
-    .concat(all.boxes.filter((b) => !isReady(b) && b.status !== 'connecting').map((b) => b.name));
+    .concat(offline.map((b) => b.name));
   const note = w.unreachable(unreachable);
   const loading =
     ready.length > 0 &&
@@ -209,7 +198,7 @@ export function AllAutomationsScreen() {
     ready.some((b) => !reads.has(b.device) || reads.get(b.device)?.pending);
 
   return (
-    <div className={styles.scroll} data-screen="all-automations" data-all-whombats="">
+    <div className={styles.scroll} data-reading-list="" data-screen="all-automations" data-all-whombats="">
       {ready.map((b) => (
         <BoxProviders key={b.device} services={b.services} look={b.look} pipe={false}>
           <BoxAutomationsReader box={b} now={now} onRead={onRead} />
@@ -243,14 +232,12 @@ export function AllAutomationsScreen() {
                       look={box.look}
                       pipe={false}
                     >
-                      <div className={unifiedStyles.boxRow} {...{ [BOX_ATTR]: box.device }}>
-                        <AutomationRow
-                          burrow={box.burrow}
-                          row={row}
-                          whombat={<WhombatTag name={box.name} accent={box.accent} />}
-                          onOpen={(href) => all.unified.open(box.device, href)}
-                        />
-                      </div>
+                      <AutomationRow
+                        burrow={box.burrow}
+                        row={row}
+                        whombat={rowWhombat(box, all)}
+                        onOpen={(href) => all.unified.open(box.device, href)}
+                      />
                     </BoxProviders>
                   ))}
                 </div>

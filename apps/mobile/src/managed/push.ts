@@ -9,6 +9,7 @@ import {
   ensurePushHandle,
   type PushState,
   type PushStore,
+  pushFromCode,
   tellAppliance,
 } from '@whombat/client/managed';
 import { type ApplianceSession, OperationError, sessionOps } from '@whombat/client/session';
@@ -71,6 +72,7 @@ export async function registerManagedPush(input: {
  * (`unknown_op`) sends none to phones.
  */
 export async function registerBoxPush(input: {
+  onSender?: (id: string, code: string) => void;
   native: NativePush;
   session: ApplianceSession;
   ask: PushAsk;
@@ -91,6 +93,7 @@ export async function registerBoxPush(input: {
       token,
       appId: native.appId,
     });
+    if (out.device) input.onSender?.(out.device, pushFromCode(token, out.device));
     return out.registered
       ? { status: 'registered', handle: BOX_PUSH_HANDLE }
       : { status: 'unavailable', reason: 'link_off' };
@@ -104,10 +107,11 @@ export async function registerBoxPush(input: {
 /** The handle a box-registered phone shows (the real one is the box's, at control). */
 export const BOX_PUSH_HANDLE = 'box';
 
-/** Signed out: the box stops sending this phone's pushes. Nothing to do when the session isn't open. */
-export async function clearBoxPush(session: ApplianceSession | null): Promise<void> {
-  if (!session) return;
-  await sessionOps.pushTokenClear(session).catch(() => {});
+/** Tell the open box immediately. The account unregisters the saved handle separately, with its own token. */
+export async function clearBoxPush(session: ApplianceSession, via: 'box' | 'control'): Promise<void> {
+  if (session.state().status !== 'open') return;
+  const clear = via === 'box' ? sessionOps.pushTokenClear : sessionOps.pushHandlesClear;
+  await clear(session, { deadlineMs: 3000 }).catch(() => {});
 }
 
 /** What this install had set up for `device` (shown before the first registration of this run finishes). */

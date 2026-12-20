@@ -1,20 +1,19 @@
 /**
  * The sheet of the person's Whombats (docs/decisions/multi-box.md, docs/app/decisions/whombat-switcher.md), opened from
  * the name button in a tab's top row and from Settings. Under YOUR WHOMBATS: All Whombats first (Chat and Inbox of every
- * Whombat in the app's own tabs), then each Whombat with its letter mark, where it stands and what waits there, the open
+ * Whombat in the app's own tabs), then each Whombat with its mark, where it stands and what waits there, the open
  * one ticked; then Add a Whombat, Manage your Whombats, and the quiet way to Whombat Home, which is its own app
  * (docs/decisions/product-apps.md): the sheet lists no home and counts nothing of theirs. Rows run edge to edge between
  * hairlines, 60dp with 36dp marks, on the raised surface. While All Whombats is on its pool says each Whombat's state
  * and count; otherwise the directory's words do, the open Whombat's Inbox and the phone's shade count what waits (no
- * session is opened just for a count). One model decides the rows and the counts (`boxMenu`, through `sheetView`). Each
- * mark wears its agent's small head, as the phone last saw that agent, so the person sees whose it is.
+ * session is opened just for a count). One model decides the rows and the counts (`boxMenu`, through `sheetView`).
  */
 import { useQuery } from '@tanstack/react-query';
 import { type SwitcherRow, switcherRows } from '@whombat/client/managed';
 import { useWhombat } from '@whombat/client/react';
 import { unifiedWords } from '@whombat/client/unified';
 import { agentLookOf, api, type HomeOverview } from '@whombat/core';
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
 import { useAllSnapshots, useAllWhombats } from '../all/host';
 import { type SheetRow, sheetView } from '../all/model';
@@ -26,14 +25,17 @@ import { useI18n, useMobileT } from '../i18n';
 import { useManaged } from '../managed/context';
 import { HomeAppSheetRow } from '../managed/HomeAppLink';
 import { openHomeProduct } from '../managed/homeProductLink';
-import { sendPushNames, useElsewhere } from '../push/elsewhereStore';
+import { useElsewhere } from '../push/elsewhereStore';
+import { PreviewSendersContext } from '../push/previewSenders';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Check, LayoutGrid, Plus } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Sheet, useAfterSheet } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
+import { WhombatNames } from '../ui/useWhombatNames';
 import { AllMark, Mark } from '../ui/whombatButton';
+import { type NamedWhombat, whombatNames } from '../ui/whombatNames';
 
 /** What the Inbox badge needs of Home's overview: the same read as the Inbox's, its count only. */
 const waitingOf = (overview: HomeOverview) => needsYouTabBadge(overview).count;
@@ -83,6 +85,8 @@ function SheetBody({ visible, onClose }: WhombatsSheetProps) {
   const agent = useBurrowAgent();
   const agentName = agent?.name ?? null;
   const agentLook = agent ? agentLookOf(agent) : null;
+  const previews = useContext(PreviewSendersContext);
+  const rememberNames = useEffectEvent((rows: SwitcherRow[]) => previews?.directory(rows));
   const [rows, setRows] = useState<SwitcherRow[] | null>(null);
   // The list didn't come: said so with Try again, rather than an empty list.
   const [failed, setFailed] = useState(false);
@@ -94,16 +98,17 @@ function SheetBody({ visible, onClose }: WhombatsSheetProps) {
     void asks;
     setFailed(false);
     whombats.list().then(
-      (list) =>
-        live &&
-        setRows(
-          switcherRows(list, {
-            current,
-            known: (d) => whombats.known(d),
-            ...(whombats.local && { local: true }),
-            locale: rawLocale,
-          }),
-        ),
+      (list) => {
+        if (!live) return;
+        const next = switcherRows(list, {
+          current,
+          known: (d) => whombats.known(d),
+          ...(whombats.local && { local: true }),
+          locale: rawLocale,
+        });
+        setRows(next);
+        if (!whombats.local) rememberNames(next);
+      },
       () => {
         if (live) setFailed(true);
       },
@@ -113,11 +118,26 @@ function SheetBody({ visible, onClose }: WhombatsSheetProps) {
     };
   }, [visible, current, whombats, rawLocale, asks]);
   const on = all?.on === true;
+  const enrolled = useContext(WhombatNames);
+  const names = useMemo(() => {
+    if (!rows || !whombats) return enrolled;
+    // Include rows still to set up. The directory can supply a name, never a new pin.
+    const boxes = new Map<string, NamedWhombat>(enrolled);
+    for (const { device, name, appliance } of rows) {
+      const known = whombats.known(device);
+      const peerId =
+        known && known.peerId === appliance.contentPeerId && known.orgId === appliance.orgId
+          ? known.peerId
+          : undefined;
+      boxes.set(device, { device, name, peerId });
+    }
+    return whombatNames([...boxes.values()]);
+  }, [enrolled, rows, whombats]);
   const view = useMemo(
     () =>
       rows && whombats
         ? sheetView({
-            rows,
+            rows: rows.map((row) => ({ ...row, name: names.get(row.device)?.label ?? row.name })),
             all: on,
             // The open Whombat's own reads say how it is; the pool leaves it to them.
             pool: on && pool.length ? pool.filter((p) => p.device !== current) : null,
@@ -128,16 +148,8 @@ function SheetBody({ visible, onClose }: WhombatsSheetProps) {
             locale: rawLocale,
           })
         : null,
-    [rows, whombats, on, pool, waitingHere, elsewhere, rawLocale, current, agentName, agentLook],
+    [rows, names, whombats, on, pool, waitingHere, elsewhere, rawLocale, current, agentName, agentLook],
   );
-  // Android names the Whombat a notification came from when there is more than one: the list it just read says them.
-  useEffect(() => {
-    if (!view) return;
-    sendPushNames(
-      view.rows.filter((r) => !r.setUp).map((r) => ({ device: r.device, name: r.name })),
-      [],
-    );
-  }, [view]);
   if (!managed || !whombats) return null;
 
   // What a row opens (another Whombat, Manage, Whombat Home) waits until the sheet is down: iOS shows nothing new under a
@@ -215,12 +227,11 @@ function SheetBody({ visible, onClose }: WhombatsSheetProps) {
                 style={row}
               >
                 <Mark
-                  name={r.name}
+                  name={names.get(r.device)?.name ?? r.name}
+                  device={r.device}
                   accent={r.tint}
                   size={36}
-                  soft
                   online={r.setUp ? null : r.online}
-                  agent={r.agent}
                   ring={theme.colors.sf}
                 />
                 <RowWords title={r.name} line={r.line} />
@@ -286,7 +297,7 @@ function DemoSheetBody({ visible, onClose }: { visible: boolean; onClose: () => 
           accessibilityLabel={`${name}, ${w.thisWhombat}`}
           style={sheetRow(theme)}
         >
-          <Mark name={name} accent={null} size={36} soft online={null} agent={null} ring={theme.colors.sf} />
+          <Mark name={name} size={36} />
           <RowWords title={name} line={w.thisWhombat} />
           <RowEnd here waiting={0} />
         </Touchable>

@@ -4,6 +4,7 @@ import {
   type SplitNudgeTarget,
   splitNudgeFor,
   unifiedWords,
+  whombatIdentityWords,
   whyMultipleWhombats,
 } from '@whombat/client/unified';
 import { BURROW_ACCENTS, type BurrowAccent, type BurrowPurpose, purposePreset } from '@whombat/core/domain';
@@ -89,7 +90,9 @@ export function PurposePicker({
       </div>
 
       <div className={styles.purposeAccentWrap}>
-        <span className={styles.chatMeta}>{w.purpose.accentLabel}</span>
+        <span className={styles.chatMeta}>
+          {onApplyDefaultsChange ? whombatIdentityWords(locale).defaultColour : w.purpose.accentLabel}
+        </span>
         <div className={styles.swatchRow}>
           {BURROW_ACCENTS.map((c) => {
             const selected = effectiveAccent === c;

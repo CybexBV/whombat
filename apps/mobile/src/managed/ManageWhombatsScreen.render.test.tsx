@@ -11,12 +11,15 @@ import {
   type KnownAppliance,
   type LinkAccount,
   type LinkedBox,
+  whombatLinkText,
 } from '@whombat/client/managed';
-import { unifiedWords } from '@whombat/client/unified';
+import { unifiedWords, whombatIdentityWords } from '@whombat/client/unified';
 import { Pressable } from 'react-native';
+import { act } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { PRODUCT_NAV_EN } from '../i18n/messages/productNav';
 import { renderOnPhone } from '../test/render';
+import { Text } from '../theme/Text';
 import { type ManageWhombatsProps, ManageWhombatsScreen } from './ManageWhombatsScreen';
 import { NO_LINK_ACCOUNT } from './manageWhombats';
 
@@ -26,9 +29,6 @@ vi.mock('../ui/headers', () => ({
 vi.mock('../avatars/Avatars', () => ({
   HumanAvatar: () => null,
   WhombatAvatar: () => null,
-}));
-vi.mock('../all/model', () => ({
-  sheetAgentOf: () => null,
 }));
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('../ui/keyboard', () => ({
@@ -47,12 +47,14 @@ vi.mock('../ui/nativeMenu', () => ({
     onPick,
     onClose,
   }: {
-    spec: { sections: { id: string; title: string }[][] } | null;
+    spec: { title: string | null; sections: { id: string; title: string }[][] } | null;
     onPick: (id: string) => void;
     onClose: () => void;
   }) =>
-    spec
-      ? spec.sections.flat().map((item) => (
+    spec ? (
+      <>
+        <Text>{spec.title}</Text>
+        {spec.sections.flat().map((item) => (
           <Pressable
             key={item.id}
             accessibilityRole="button"
@@ -62,14 +64,21 @@ vi.mock('../ui/nativeMenu', () => ({
               onPick(item.id);
             }}
           />
-        ))
-      : null,
+        ))}
+      </>
+    ) : null,
 }));
 vi.mock('../ui/WhombatLogo', () => ({ WhombatLogo: () => null }));
-vi.mock('../ui/whombatButton', () => ({
-  Mark: () => null,
-  whombatAccentColor: () => '#888888',
-}));
+vi.mock('./expoStores', () => {
+  const files = new Map<string, string>();
+  return {
+    documentTextFile: (name: string) => ({
+      read: () => files.get(name) ?? null,
+      write: (value: string) => files.set(name, value),
+      remove: () => files.delete(name),
+    }),
+  };
+});
 vi.mock('../ui/screenBottom', () => ({ useBottomRoom: () => 0 }));
 vi.mock('../navigation/hooks', () => ({ useAppNavigation: () => ({ navigate: vi.fn() }) }));
 
@@ -148,6 +157,143 @@ function baseProps(overrides: Partial<ManageWhombatsProps> = {}): ManageWhombats
     ...overrides,
   };
 }
+
+describe('matching Whombat names in Manage', () => {
+  const name = 'Studio '.repeat(11).trim();
+  const work = {
+    ...enrolledWork,
+    name,
+    peerId: '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH',
+  };
+  const workLabel = `UWY56 · ${name}`;
+  const other = { ...workBox, device: 'wb-123456', host: 'other.whombat.app', name };
+  const otherLabel = `123456 · ${name}`;
+  const appliance = {
+    device: other.device,
+    orgId: work.orgId,
+    name,
+    state: 'claimed' as const,
+    contentPeerId: '12D3KooWB4YDRsnEyE1AfeV5fbDEVYP4zcRcTfwhdnxydWRvdMur',
+    lastSeenAt: now,
+    revocationsPending: 0,
+  };
+
+  it('keeps the pin on spoken actions and confirmations, and acts on the selected record or Link device', async () => {
+    const w = homeText('en');
+    const phone = w.device('phone');
+    const link = whombatLinkText('en');
+    // This phone joined through the address, before it knew the Link device id.
+    const joined = { ...work, device: work.peerId };
+    const props = baseProps({
+      account: { ...NO_LINK_ACCOUNT, boxes: [other, workBox] },
+      known: [joined],
+      onRemove: vi.fn(async () => null),
+    });
+    const screen = await renderOnPhone(<ManageWhombatsScreen {...props} />);
+    expect(screen.texts()).toContain(workLabel);
+    expect(screen.texts()).toContain(otherLabel);
+    expect(screen.texts().filter((text) => text === 'S')).toHaveLength(2);
+    expect(screen.all('View').some((v) => v.props.accessibilityLabel?.startsWith(workLabel))).toBe(true);
+    await button(screen, w.settingsName(workLabel)).press();
+    expect(props.onOpen).toHaveBeenCalledWith({ kind: 'known', known: joined }, '/settings');
+    await button(screen, w.openName(workLabel)).press();
+    expect(props.onOpen).toHaveBeenLastCalledWith({ kind: 'known', known: joined }, undefined);
+    await button(screen, w.more(workLabel)).press();
+    expect(screen.texts().filter((text) => text === workLabel)).toHaveLength(2);
+    await button(screen, phone.forget).press();
+    expect(screen.texts()).toContain(phone.forgetConfirm(workLabel));
+    await button(screen, w.forgetIt).press();
+    expect(props.onForget).toHaveBeenCalledWith(joined);
+    await button(screen, w.more(workLabel)).press();
+    await button(screen, w.remove).press();
+    expect(screen.texts()).toContain(link.removeConfirm(workLabel));
+    await button(screen, link.removeIt).press();
+    expect(props.onRemove).toHaveBeenCalledWith(workBox.device);
+    await screen.unmount();
+  });
+
+  it('shows the selected Whombat’s pin in the icon editor and keeps its initial on both marks', async () => {
+    const second = {
+      ...work,
+      device: other.device,
+      peerId: appliance.contentPeerId,
+      ownAddress: `https://${other.host}/`,
+    };
+    const label = `M4E4H · ${name}`;
+    const props = baseProps({
+      account: { ...NO_LINK_ACCOUNT, boxes: [workBox, other] },
+      known: [work, second],
+      lastOpened: work.device,
+    });
+    const screen = await renderOnPhone(<ManageWhombatsScreen {...props} />);
+    const pageLength = screen.texts().length;
+    await button(screen, homeText('en').more(label)).press();
+    await button(screen, whombatIdentityWords('en').title).press();
+    const editor = screen.texts().slice(pageLength);
+    expect(editor).toContain(label);
+    expect(editor.filter((text) => text === 'S')).toHaveLength(2);
+    await screen.unmount();
+  });
+
+  it('labels Unlock and passes the original locked row to the chosen way in', async () => {
+    const s = unifiedWords('nl').signIn;
+    const props = baseProps({
+      account: { ...NO_LINK_ACCOUNT, boxes: [other, workBox] },
+      known: [work],
+      onUnlockBox: vi.fn(),
+    });
+    const screen = await renderOnPhone(<ManageWhombatsScreen {...props} />, { locale: 'nl' });
+    await button(screen, s.unlockName(otherLabel)).press();
+    expect(screen.texts()).toContain(s.unlockSheetTitle(otherLabel));
+    await button(screen, s.unlockWithPair).press();
+    expect(props.onUnlockBox).toHaveBeenCalledWith(
+      expect.objectContaining({ device: other.device, name, host: other.host }),
+      'pair',
+    );
+    await screen.unmount();
+  });
+
+  it('uses the directory device until pinned and edits only the actual name', async () => {
+    const w = homeText('en');
+    const props = baseProps({
+      hosted: [appliance],
+      known: [work],
+      onRenameDirectory: vi.fn(async () => null),
+    });
+    const screen = await renderOnPhone(<ManageWhombatsScreen {...props} />);
+    await button(screen, w.device('phone').letInName(otherLabel)).press();
+    expect(props.onOpen).toHaveBeenCalledWith({ kind: 'directory', appliance }, undefined);
+    await button(screen, w.more(otherLabel)).press();
+    await button(screen, w.actions.rename).press();
+    const field = screen.all('TextInput')[0];
+    expect(field?.props.accessibilityLabel).toBe(w.rename.labelFor(otherLabel));
+    expect(field?.props.value).toBe(name);
+    await act(async () => field?.props.onChangeText('Office'));
+    await button(screen, w.rename.save).press();
+    expect(props.onRenameDirectory).toHaveBeenCalledWith(appliance, 'Office');
+    await screen.rerender(<ManageWhombatsScreen {...props} hosted={[{ ...appliance, name: 'Office' }]} />);
+    expect(screen.texts()).toContain(name);
+    expect(screen.texts()).not.toContain(workLabel);
+    await screen.unmount();
+  });
+
+  it('names the retired Whombat on its own Forget button and confirmation', async () => {
+    const w = homeText('en');
+    const retired = { ...work, device: appliance.device, peerId: appliance.contentPeerId };
+    const label = `M4E4H · ${name}`;
+    const props = baseProps({
+      hosted: [{ ...appliance, state: 'retired' }],
+      known: [work, retired],
+    });
+    const screen = await renderOnPhone(<ManageWhombatsScreen {...props} />);
+    expect(screen.texts()).toContain(workLabel);
+    await button(screen, w.forgetName(label)).press();
+    expect(screen.texts()).toContain(w.device('phone').forgetConfirm(label));
+    await button(screen, w.forgetIt).press();
+    expect(props.onForget).toHaveBeenCalledWith(retired);
+    await screen.unmount();
+  });
+});
 
 describe('ManageWhombatsScreen unified passkey experience', () => {
   it('shows the Open-all bar and Unlock for a locked Whombat (never for a home), and opens UnlockSheet', async () => {
@@ -235,6 +381,32 @@ describe('ManageWhombatsScreen unified passkey experience', () => {
     await startBtn?.press();
     expect(onMigrate).toHaveBeenCalledTimes(1);
 
+    await screen.unmount();
+  });
+
+  it('changes the icon on this phone without opening a session and can follow the Whombat’s colour again', async () => {
+    const words = whombatIdentityWords('nl');
+    const props = baseProps({ known: [{ ...enrolledWork, accent: 'teal' }] });
+    const screen = await renderOnPhone(<ManageWhombatsScreen {...props} />, { locale: 'nl' });
+    const edit = async () => {
+      await button(screen, homeText('nl').more(enrolledWork.name ?? '')).press();
+      await button(screen, words.title).press();
+    };
+    const hasMark = (id: string) => screen.all('View').some((node) => node.props.testID === id);
+    await edit();
+    await button(screen, words.icons.briefcase).press();
+    await button(screen, words.cancel).press();
+    expect(hasMark('whombat-mark-letter-teal')).toBe(true);
+    await edit();
+    await button(screen, words.icons.star).press();
+    await button(screen, unifiedWords('nl').accents.amber).press();
+    await button(screen, words.save).press();
+    expect(hasMark('whombat-mark-star-amber')).toBe(true);
+    await edit();
+    await button(screen, words.reset).press();
+    await button(screen, words.save).press();
+    expect(hasMark('whombat-mark-letter-teal')).toBe(true);
+    expect(props.onOpen).not.toHaveBeenCalled();
     await screen.unmount();
   });
 

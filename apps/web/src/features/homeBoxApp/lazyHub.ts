@@ -11,7 +11,7 @@ import type { HaWhombatSource, HomeBoxEntry, HomeBoxReach } from '@whombat/clien
 import type { HomeSeen } from '@whombat/client/home-box-app';
 import type { ApplianceSession } from '@whombat/client/session';
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
-import { readHomePushes, syncHomePushCodes } from './homePushPeek';
+import { readHomePushes, watchHomePushCodes } from './homePushPeek';
 import type { HomeBoxHub, HomeBoxHubOptions } from './hub';
 import {
   OWN_HOME_BOXES_KEY,
@@ -91,19 +91,9 @@ function peekToEntries(list: readonly OwnHomeBoxPeek[]): readonly HomeBoxEntry[]
   });
 }
 
-let pushCodesSynced = false;
-
-function ensureHomePushCodesSynced(): void {
-  if (pushCodesSynced || typeof navigator === 'undefined') return;
-  if (Object.keys(readHomePushes()).length === 0) return;
-  pushCodesSynced = true;
-  syncHomePushCodes();
-  navigator.serviceWorker?.addEventListener?.('controllerchange', () => syncHomePushCodes());
-}
-
 /** Creates a lazy `HomeBoxHub` that loads `./hub` and `./webHub` only when Home boxes are used. */
 export function createLazyHomeBoxHub(options: LazyHomeBoxHubOptions): LazyHomeBoxHub {
-  ensureHomePushCodesSynced();
+  if (Object.keys(readHomePushes()).length) watchHomePushCodes();
   let real: HomeBoxHub | null = null;
   let loading: Promise<HomeBoxHub> | null = null;
   const listeners = new Set<() => void>();

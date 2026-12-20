@@ -9,6 +9,7 @@ import { currentLocale } from '../i18n/provider';
 
 export function HomeOpenButton({
   row,
+  displayName = row.name,
   size,
   variant,
   label,
@@ -20,6 +21,7 @@ export function HomeOpenButton({
   className,
 }: {
   row: HomeRow;
+  displayName?: string;
   size: 'sm' | 'xl';
   variant: 'primary' | 'secondary';
   label: string;
@@ -86,7 +88,7 @@ export function HomeOpenButton({
         size={size}
         iconEnd={end}
         className={className}
-        aria-label={HOME_TEXT.openName(row.name)}
+        aria-label={HOME_TEXT.openName(displayName)}
         onClick={() => {
           onOpen(row);
           onOpenBox(known.device);
@@ -104,11 +106,11 @@ export function HomeOpenButton({
         size={size}
         iconStart={<Icon icon={KeyRound} size={size === 'xl' ? 16 : 15} />}
         className={className}
-        aria-label={signInWords.unlockName(row.name)}
+        aria-label={signInWords.unlockName(displayName)}
         onClick={() => onOpen(row)}
         data-testid="home-unlock"
       >
-        {size === 'xl' ? signInWords.unlockName(row.name) : signInWords.unlock}
+        {size === 'xl' ? signInWords.unlockName(displayName) : signInWords.unlock}
       </Button>
     );
   if (row.open.kind === 'url')
@@ -119,7 +121,7 @@ export function HomeOpenButton({
         href={row.open.url}
         iconEnd={end}
         className={className}
-        aria-label={HOME_TEXT.openName(row.name)}
+        aria-label={HOME_TEXT.openName(displayName)}
         onClick={() => onOpen(row)}
         data-testid="home-open"
       >
@@ -132,7 +134,7 @@ export function HomeOpenButton({
       size={size}
       iconEnd={end}
       className={className}
-      aria-label={HOME_TEXT.openName(row.name)}
+      aria-label={HOME_TEXT.openName(displayName)}
       onPointerEnter={() => onPrepare?.(row)}
       onFocus={() => onPrepare?.(row)}
       onClick={() => onOpen(row)}

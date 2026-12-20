@@ -44,6 +44,10 @@ class WhombatLiveModule : Module() {
       PushNames.save(context, namesJson)
     }
 
+    Function("setPushPreviews") { namesJson: String, marksJson: String ->
+      PushNames.save(context, namesJson, marksJson)
+    }
+
     /** Which codes are the person's homes', so a home's push without a preview says a home's words. */
     Function("setPushHomes") { codesJson: String ->
       PushNames.saveHomes(context, codesJson)
@@ -167,7 +171,7 @@ class WhombatLiveModule : Module() {
       val kind = extras.getString("kind") ?: return null
       val ref = extras.getString("ref") ?: return null
       // `from` in these extras is Firebase's own sender id; which Whombat sent it is `sentBy`.
-      val from = extras.getString("sentBy")?.ifBlank { null }
+      val from = extras.getString("sentBy")
       extras.keySet().toList().forEach { intent.removeExtra(it) }
       return LiveNotifications.pushTapUrl(scheme, kind, ref, from)
     }

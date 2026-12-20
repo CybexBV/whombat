@@ -167,6 +167,7 @@ object LiveNotifications {
 
   /** Every Whombat notification (sign-out), and what was shown lately. */
   fun endAll(context: Context) {
+    PushNames.clear(context)
     context.getSharedPreferences(RECENT_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
     for (n in manager.activeNotifications) {
@@ -323,17 +324,18 @@ object LiveNotifications {
     )
     val publicTitle =
       words.getString(if (home) R.string.whombat_home_push_title else R.string.whombat_notification_title)
-    val defaultTitle =
-      if (home) PushNames.homeTitle(PushNames.read(context), push.from, publicTitle) else publicTitle
+    val names = if (home || push.title != null) PushNames.read(context) else emptyMap()
+    val defaultTitle = if (home) PushNames.homeTitle(names, push.from, publicTitle) else publicTitle
     // A preview names its box when the person has more than one; without one, only a home's says which it is.
-    val title = push.title?.let { PushNames.titled(PushNames.read(context), push.from, it) } ?: defaultTitle
+    val title = push.title?.let { PushNames.titled(names, push.from, it) } ?: defaultTitle
     val text = push.body ?: generic
     val needsYou = kind == "approval" || kind == "security"
     val channel = channelFor(product, needsYou)
     val color = LiveColors.forTone(context, if (needsYou) "warn" else "neutral")
     val category = if (needsYou) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_MESSAGE
     val priority = if (needsYou) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT
-    val smallIcon = if (PushNames.homeIcon(product == LiveProduct.HOME, homes, push.from)) {
+    val homeIcon = PushNames.homeIcon(product == LiveProduct.HOME, homes, push.from)
+    val smallIcon = if (homeIcon) {
       R.drawable.whombat_home_small
     } else {
       R.drawable.whombat_live_small
@@ -364,6 +366,8 @@ object LiveNotifications {
           if (push.from != null) putString(EXTRA_FROM, push.from)
         },
       )
+    // A personal icon belongs only on the private preview, never on the public lock screen.
+    if (push.from in names) PushNames.mark(context, push, homeIcon)?.bitmap()?.let { builder.setLargeIcon(it) }
     if (push.body != null) builder.setStyle(NotificationCompat.BigTextStyle().bigText(push.body))
     context.getSystemService(NotificationManager::class.java)
       ?.notify(GENERIC_TAG + push.tag, INBOX_ID, builder.build())

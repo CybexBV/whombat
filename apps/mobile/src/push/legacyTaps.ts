@@ -1,4 +1,4 @@
-import { homeBoxOfPushFrom } from '@whombat/client/home-box-app';
+import { pushFromCode } from '@whombat/client/managed';
 import type { PushTap } from '../navigation/routes';
 import type { HomeSender } from './elsewhere';
 
@@ -19,6 +19,14 @@ export async function tapAddress(read: () => Promise<string | null>): Promise<st
   }
 }
 
+export function homeSendersForTap<T extends HomeSender & { code?: string }>(
+  senders: readonly T[],
+  from: string | undefined,
+  address: string | null,
+): T[] {
+  return from ? senders.filter((s) => (address ? pushFromCode(address, s.device) : s.code) === from) : [];
+}
+
 /**
  * An upgraded Whombat install may still receive a home's alerts. Only that install's saved sender code can
  * identify one. Serialise the lookup with unmarked taps too, so a slow token read can't reorder them.
@@ -26,6 +34,9 @@ export async function tapAddress(read: () => Promise<string | null>): Promise<st
 export function createTapRouter(input: {
   senders: Promise<readonly HomeSender[]>;
   address(): Promise<string | null>;
+  /** A sign-out, wiped key or newer link cancels work still waiting on native storage. */
+  generation?(): number;
+  allowed?(): Promise<boolean>;
   home(box: string): void;
   whombat(tap: PushTap): void;
 }) {
@@ -36,16 +47,21 @@ export function createTapRouter(input: {
     // The launch URL and a native listener can report the same tap. Keep it through the lookup and briefly after.
     const key = `${tap.from ?? ''}:${tap.ref}`;
     const now = Date.now();
+    const generation = input.generation?.();
     for (const [id, until] of recent) if (until <= now) recent.delete(id);
     if (recent.has(key)) return queue;
     recent.set(key, Infinity);
     queue = queue
       .then(async () => {
-        const senders = tap.from ? await saved : [];
-        const box = senders.length
-          ? homeBoxOfPushFrom(await tapAddress(input.address), tap.from, senders)
-          : null;
-        if (box) input.home(box);
+        if (input.allowed && !(await input.allowed())) return;
+        const senders = await saved;
+        // An older install that had both products cannot assign an unmarked tap to either of them.
+        if (!tap.from && senders.length) return;
+        const matches = senders.length
+          ? homeSendersForTap(senders, tap.from, await tapAddress(input.address))
+          : [];
+        if (matches.length > 1 || generation !== input.generation?.()) return;
+        if (matches[0]) input.home(matches[0].box);
         else input.whombat(tap);
       })
       .catch(() => {})

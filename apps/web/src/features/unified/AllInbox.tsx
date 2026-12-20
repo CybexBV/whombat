@@ -6,13 +6,21 @@
  * At home card after it, when the person turned it on and checks them (`HomeIssues`).
  */
 
-import { type NeedsYouListRow, type NeedsYouListView, needsYouListView } from '@whombat/client';
-import { useHomeOverview, useTheAgent } from '@whombat/client/react';
+import {
+  lookFixOutcomeText,
+  type NeedsYouListRow,
+  type NeedsYouListView,
+  needsYouListView,
+  threadToOpen,
+} from '@whombat/client';
+import { useFixLook, useHomeOverview, useTheAgent } from '@whombat/client/react';
 import { homeStandIn, type MergedInboxEntry, mergeInboxViews, unifiedWords } from '@whombat/client/unified';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { DEFAULT_AGENT_NAME } from '@whombat/core';
+import { useEffect, useMemo } from 'react';
 import { BoxProviders } from '../../app/providers';
 import { cx } from '../../components/cx';
 import { SkeletonRows } from '../../components/ListState';
+import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
 import { useNeedsYouWords } from '../../i18n/words';
 import home from '../home/Home.module.css';
@@ -25,16 +33,16 @@ import {
   useNeedsYouListActions,
 } from '../needsYou/NeedsYouScreen';
 import styles from '../needsYou/NeedsYouScreen.module.css';
-import { BOX_ATTR, isReady, type ReadyBox, useAllWhombats } from './allContext';
+import { BOX_ATTR, type ReadyBox, useAllWhombats, useOwnerBoxes } from './allContext';
 import { HomeInboxRowView, useAllHomeRowBoxes, useAllHomeRows } from './allHomes';
 import { HomeIssues } from './allHomesIssues';
 import { HomesNow } from './homesNow';
+import { rowWhombat } from './rowWhombat';
 import unifiedStyles from './unified.module.css';
-import { WhombatTag } from './WhombatMark';
+import { type BoxReadListener, useBoxReads } from './useBoxReads';
 
 /** One Whombat's Inbox as read for All Whombats. */
 interface BoxInbox {
-  device: string;
   assistant: string;
   words: { name: string; Name: string };
   timeZone: string;
@@ -50,7 +58,7 @@ function BoxInboxRead({
 }: {
   box: ReadyBox;
   now: number;
-  onRead: (read: BoxInbox) => void;
+  onRead: BoxReadListener<BoxInbox>;
 }) {
   const { tag: uiLocale } = useWebI18n();
   const { timeZone } = useBurrowContext(box.burrow);
@@ -62,8 +70,8 @@ function BoxInboxRead({
   );
   const failed = !!error && !data;
   useEffect(
-    () => onRead({ device: box.device, assistant: words.name, words, timeZone, view, failed }),
-    [box.device, words, timeZone, view, failed, onRead],
+    () => onRead(box, { assistant: words.name, words, timeZone, view, failed }),
+    [box, words, timeZone, view, failed, onRead],
   );
   return null;
 }
@@ -75,19 +83,9 @@ export function AllInboxScreen() {
   const { tag: uiLocale } = useWebI18n();
   const w = unifiedWords(uiLocale).switcher;
   const now = useNow(60_000);
-  const ready = useMemo(() => all.boxes.filter(isReady), [all.boxes]);
+  const { ready, offline } = useOwnerBoxes();
   const byDevice = useMemo(() => new Map(ready.map((b) => [b.device, b])), [ready]);
-  const [reads, setReads] = useState<ReadonlyMap<string, BoxInbox>>(new Map());
-  const onRead = useCallback(
-    (read: BoxInbox) =>
-      setReads((prev) => {
-        if (prev.get(read.device) === read) return prev;
-        const next = new Map(prev);
-        next.set(read.device, read);
-        return next;
-      }),
-    [],
-  );
+  const { reads, onRead } = useBoxReads<BoxInbox>(ready);
   const views = useMemo(
     () =>
       ready.flatMap((b) => {
@@ -126,13 +124,13 @@ export function AllInboxScreen() {
   const unreachable = ready
     .filter((b) => reads.get(b.device)?.failed)
     .map((b) => b.name)
-    .concat(all.boxes.filter((b) => !isReady(b) && b.status !== 'connecting').map((b) => b.name));
+    .concat(offline.map((b) => b.name));
   const loading = ready.length > 0 && views.length === 0 && !ready.every((b) => reads.get(b.device)?.failed);
   const youEmpty = !merged.groups.some((g) => g.key === 'you');
   const settled = merged.groups.find((g) => g.key === 'settled') ?? null;
   const listed = merged.groups.filter((g) => g.key !== 'settled');
-  const lead = reads.get(all.lead.device);
-  const name = lead?.words.name ?? all.lead.assistant;
+  const lead = ready.find((b) => b.device === all.lead.device) ?? ready[0];
+  const name = lead ? (reads.get(lead.device)?.words.name ?? lead.assistant) : DEFAULT_AGENT_NAME;
   const noop = () => {};
   const note = w.unreachable(unreachable);
 
@@ -143,7 +141,7 @@ export function AllInboxScreen() {
           <BoxInboxRead box={b} now={now} onRead={onRead} />
         </BoxProviders>
       ))}
-      <div className={home.scroll}>
+      <div className={home.scroll} data-reading-list="">
         <div className={cx(home.main, styles.page)}>
           <div className={styles.titleText}>
             <h1>{NEEDS_YOU_WORDS.title}</h1>
@@ -208,7 +206,16 @@ export function AllInboxScreen() {
 
 /** One Inbox row on its Whombat: its buttons act there, and its line starts with that Whombat. */
 function AllInboxRow({ box, row, read }: { box: ReadyBox; row: NeedsYouListRow; read: BoxInbox }) {
-  const act = useNeedsYouListActions(box.burrow, read.timeZone, read.words);
+  const whombat = rowWhombat(box, useAllWhombats());
+  const act = useNeedsYouListActions(box.burrow, read.timeZone, read.words, whombat);
+  const toast = useToast();
+  // A fix can finish after the person has moved to another Whombat.
+  const fix = useFixLook(box.burrow, (outcome, thread) => {
+    const text = lookFixOutcomeText(outcome);
+    if (text) toast.show(text);
+    const path = threadToOpen(thread);
+    if (path) whombat.open(path);
+  });
   return (
     <div className={unifiedStyles.boxRow} {...{ [BOX_ATTR]: box.device }}>
       <NeedsYouRow
@@ -217,10 +224,13 @@ function AllInboxRow({ box, row, read }: { box: ReadyBox; row: NeedsYouListRow; 
         timeZone={read.timeZone}
         name={read.words.name}
         focused={false}
-        busy={act.busy === row.id}
-        onPress={(b) => act.press(row, b)}
+        busy={act.busy === row.id || fix.isPending}
+        onPress={(b) => {
+          if (b.kind === 'fix' && row.item.research) fix.mutate(row.item.research);
+          else act.press(row, b);
+        }}
         onReply={(text) => act.replyAhead(row, text)}
-        whombat={<WhombatTag name={box.name} accent={box.accent} />}
+        whombat={whombat}
       />
     </div>
   );

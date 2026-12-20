@@ -692,6 +692,9 @@ export const EN_BOOT = {
   'copy.connection.weakKey':
     'This browser kept an older device key that isn’t safe on this page. Forget it here and set this browser up again with a safer one. Your Whombat and your other devices stay as they are.',
   'copy.connection.weakKeyForget': 'Forget this browser',
+  'copy.push.offline': 'We couldn’t open this notification. Check your connection and try again.',
+  'copy.push.unknown': 'Which Whombat sent this?',
+  'copy.push.check': 'Check that you’re signed in to the Whombat that sent this notification.',
   'copy.push.notFound': 'Couldn’t find what that notification was about. Here’s your inbox.',
   // Chat, Settings, servers and dates
   'chat.message.actionsOwn': 'Actions for your message',

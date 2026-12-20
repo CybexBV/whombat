@@ -1,7 +1,7 @@
 /**
  * Compact All Automations tab on mobile when All Whombats is active: mounted only while this tab is open so it adds
  * zero background traffic on Chat and Inbox. Gathers automations and agent schedules from every reachable owned
- * Whombat via `RowScope`, tags each row with its Whombat's coloured dot and name, and routes taps and schedule actions
+ * Whombat via `RowScope`, tags each row with its Whombat's mark and name, and routes taps and schedule actions
  * to that Whombat.
  */
 
@@ -17,6 +17,7 @@ import { useAutomationNames } from '../data/useAutomationNames';
 import { useI18n } from '../i18n';
 import { useAppNavigation } from '../navigation/hooks';
 import { isBeside, useBeside } from '../navigation/panes';
+import { useListScrollPlace } from '../navigation/scrollPlace';
 import { AutomationListRowView, OnlyTellsYouRowView } from '../screens/AutomationRow';
 import { AutomationsScreen } from '../screens/AutomationsScreen';
 import { useScheduleActions } from '../screens/agent/scheduleActions';
@@ -26,11 +27,12 @@ import { Screen } from '../ui/headers';
 import { SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { TabTop } from '../ui/topRow';
-import { UnreachableLine, useRowWhombats } from './AllChat';
+import { UnreachableLine } from './AllChat';
 import { useAllData } from './dataContext';
 import { useAllOn } from './host';
+import { useInboxSources, type WhombatSource } from './inboxSources';
 import { rowKey, unreachableLine } from './model';
-import { RowScope, type ScopeValue } from './scope';
+import { RowScope, type ScopeValue, useForeignHop } from './scope';
 
 /** The Automations tab: every Whombat's Automations with All Whombats on, the open Whombat's own otherwise. */
 export function AutomationsTab() {
@@ -113,15 +115,16 @@ function ScopedAutomationRow({
 }: {
   row: AutomationListRow;
   last: boolean;
-  tag: { name: string; color: string } | null;
+  tag: WhombatSource;
 }) {
   const navigation = useAppNavigation();
   // On a wide screen the open automation shows beside the list: its row reads as selected.
   const beside = useBeside();
+  const foreign = useForeignHop();
   return (
     <AutomationListRowView
       row={row}
-      selected={isBeside(beside, 'Automation', 'id', row.id)}
+      selected={!foreign && isBeside(beside, 'Automation', 'id', row.id)}
       last={last}
       tag={tag}
       onPress={() => navigation.navigate('Automation', { id: row.id })}
@@ -136,9 +139,10 @@ function ScopedScheduleRow({
 }: {
   row: OnlyTellsYouRow;
   agentName: string;
-  tag: { name: string; color: string } | null;
+  tag: WhombatSource;
 }) {
-  const actions = useScheduleActions(agentName);
+  const { rawLocale } = useI18n();
+  const actions = useScheduleActions(unifiedWords(rawLocale).switcher.agentOn(agentName, tag.name));
   return (
     <OnlyTellsYouRowView
       row={row}
@@ -156,7 +160,7 @@ function AllAutomationsScreen() {
   const theme = useTheme();
   const bottomRoom = useBottomRoom();
   const data = useAllData();
-  const tags = useRowWhombats(data);
+  const sources = useInboxSources(data);
   const [byDevice, setByDevice] = useState<ReadonlyMap<string, BoxAutomations>>(() => new Map());
 
   const report = useCallback((device: string, value: BoxAutomations | null) => {
@@ -169,31 +173,19 @@ function AllAutomationsScreen() {
     });
   }, []);
 
-  // Reuses the mounted box and every foreign scope already held by `AllData.inboxes` (owners only).
-  const sources = useMemo(
-    () =>
-      data
-        ? data.devices.flatMap((d) => {
-            const inbox = data.inboxes.get(d);
-            return inbox ? [{ device: d, scope: inbox.scope }] : [];
-          })
-        : [],
-    [data],
-  );
-
   const lists = useMemo(
     () =>
-      sources.flatMap((s) => {
-        const entry = byDevice.get(s.device);
-        return entry ? [entry] : [];
+      Array.from(sources.values()).flatMap(({ list, tag }) => {
+        const entry = byDevice.get(list.device);
+        return entry && entry.scope?.client === list.scope?.client ? [{ ...entry, tag }] : [];
       }),
     [sources, byDevice],
   );
 
   const mergedRows = useMemo(() => {
-    const out: { device: string; row: AutomationListRow; scope: ScopeValue | null }[] = [];
+    const out: { tag: WhombatSource; row: AutomationListRow; scope: ScopeValue | null }[] = [];
     for (const l of lists) {
-      for (const row of l.rows) out.push({ device: l.device, row, scope: l.scope });
+      for (const row of l.rows) out.push({ tag: l.tag, row, scope: l.scope });
     }
     out.sort(
       (a, b) =>
@@ -204,10 +196,11 @@ function AllAutomationsScreen() {
   }, [lists]);
 
   const mergedSchedules = useMemo(() => {
-    const out: { device: string; row: OnlyTellsYouRow; agentName: string; scope: ScopeValue | null }[] = [];
+    const out: { tag: WhombatSource; row: OnlyTellsYouRow; agentName: string; scope: ScopeValue | null }[] =
+      [];
     for (const l of lists) {
       for (const row of l.schedules) {
-        out.push({ device: l.device, row, agentName: l.agentName, scope: l.scope });
+        out.push({ tag: l.tag, row, agentName: l.agentName, scope: l.scope });
       }
     }
     return out;
@@ -220,7 +213,7 @@ function AllAutomationsScreen() {
   };
 
   const loading =
-    sources.length > 0 &&
+    sources.size > 0 &&
     mergedRows.length === 0 &&
     mergedSchedules.length === 0 &&
     (lists.length === 0 || lists.some((l) => l.loading));
@@ -233,15 +226,17 @@ function AllAutomationsScreen() {
     rawLocale,
   );
 
+  const scroll = useListScrollPlace('all/automations', !loading && lists.length > 0);
   return (
     <Screen>
       <TabTop title={w.allAutomationsTitle} />
-      {sources.map((s) => (
+      {Array.from(sources.values(), ({ list: s }) => (
         <RowScope key={s.device} scope={s.scope}>
           <BoxAutomationsCollect device={s.device} scope={s.scope} onReport={report} />
         </RowScope>
       ))}
       <ScrollView
+        {...scroll}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 18 + bottomRoom }}
         refreshControl={<ThemedRefreshControl refreshing={pulling} onRefresh={refresh} />}
@@ -266,13 +261,9 @@ function AllAutomationsScreen() {
                     overflow: 'hidden',
                   }}
                 >
-                  {mergedRows.map(({ device, row, scope }, i) => (
-                    <RowScope key={rowKey(device, row.id)} scope={scope}>
-                      <ScopedAutomationRow
-                        row={row}
-                        last={i === mergedRows.length - 1}
-                        tag={tags.get(device) ?? null}
-                      />
+                  {mergedRows.map(({ tag, row, scope }, i) => (
+                    <RowScope key={rowKey(tag.device, row.id)} scope={scope}>
+                      <ScopedAutomationRow row={row} last={i === mergedRows.length - 1} tag={tag} />
                     </RowScope>
                   ))}
                 </View>
@@ -297,9 +288,9 @@ function AllAutomationsScreen() {
                       overflow: 'hidden',
                     }}
                   >
-                    {mergedSchedules.map(({ device, row, agentName, scope }) => (
-                      <RowScope key={rowKey(device, row.id)} scope={scope}>
-                        <ScopedScheduleRow row={row} agentName={agentName} tag={tags.get(device) ?? null} />
+                    {mergedSchedules.map(({ tag, row, agentName, scope }) => (
+                      <RowScope key={rowKey(tag.device, row.id)} scope={scope}>
+                        <ScopedScheduleRow row={row} agentName={agentName} tag={tag} />
                       </RowScope>
                     ))}
                   </View>

@@ -68,13 +68,26 @@ describe('pickApplianceForPushTap', () => {
     expect(picked?.device).toBe('box-b');
   });
 
-  it('falls back to lastUsed when tapFrom is absent, unknown, or unenrolled', async () => {
+  it('does not open the last Whombat for another sender, a stale token or an ambiguous older tap', async () => {
     const token = 'device-push-token-1';
-    expect((await pickApplianceForPushTap(registry, null, async () => token))?.device).toBe('box-a');
+    const from = pushFromCode(token, 'box-b');
+    expect(await pickApplianceForPushTap(registry, null, async () => token)).toBeNull();
     expect(
-      (await pickApplianceForPushTap(registry, pushFromCode(token, 'box-c'), async () => token))?.device,
-    ).toBe('box-a');
-    expect((await pickApplianceForPushTap(registry, 'unknown-code', async () => null))?.device).toBe('box-a');
+      await pickApplianceForPushTap(registry, pushFromCode(token, 'box-c'), async () => token),
+    ).toBeNull();
+    expect(await pickApplianceForPushTap(registry, from, async () => 'new-token')).toBeNull();
+    expect(await pickApplianceForPushTap(registry, from, async () => null)).toBeNull();
+    expect(
+      await pickApplianceForPushTap(registry, from, async () => {
+        throw new Error('offline');
+      }),
+    ).toBeNull();
+  });
+
+  it('accepts a legacy unmarked tap only with one enrolled sender and never downgrades a marked tap', async () => {
+    const one = { ...registry, list: () => [boxB, boxUnenrolled] };
+    expect(await pickApplianceForPushTap(one, undefined, async () => null)).toBe(boxB);
+    expect(await pickApplianceForPushTap(one, HERE, async () => 'unknown')).toBeNull();
   });
 });
 

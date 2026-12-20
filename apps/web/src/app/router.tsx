@@ -6,7 +6,7 @@
  *   /mobile  /brand (logo package, unlinked)
  *   /onboarding                     ?burrow=&step= (resume)
  *   /connect-ai                     the claim's last step, Connect your AI (Whombat first-day.md), then /
- *   /                               → /chat (chat-channel.md AP-2401)
+ *   /                               → the last screen of this Whombat, or /chat
  *   /chat  /feedback                Chat and the Feedback room (AP-2401) ?thread=<msgId> (beside it) ?settled=1 (the
  *                                   settled threads, AP-6252)
  *   /channels  /channels/:id        the channels (members-channels.md): the first one, a channel's threads ?thread=
@@ -120,6 +120,7 @@ import {
 } from '../features/teamReports/search';
 import { chooseBurrow } from './routing/currentBurrow';
 import { ErrorPage, NotFoundPage } from './routing/fallbacks';
+import { lastPlace } from './routing/lastPlace';
 import {
   AuditLogScreen,
   AutomationRunScreen,
@@ -163,6 +164,7 @@ import {
 } from './routing/lazyScreens';
 import { useSearchUpdate } from './routing/navigation';
 import { useOpenBurrow } from './routing/openBurrow';
+import { resumeReading } from './routing/readingPosition';
 import {
   currentSettingsPage,
   isUsageAddress,
@@ -354,7 +356,7 @@ const burrowRoute = createRoute({
   id: '_burrow',
   validateSearch: validateBurrowSearch,
   beforeLoad: async ({ context, location }) => {
-    const { burrowMemory } = context.services;
+    const { burrowMemory, queryClient } = context.services;
     const asked = burrowParam(location.search as Record<string, unknown>);
     if (asked !== null) {
       if (!(await sessionWithMember(context, location.href, asked))) throw notFound();
@@ -385,6 +387,11 @@ const burrowRoute = createRoute({
     // A member has the channels and their own settings only (members-channels.md): any other address opens the
     // channels, so no screen asks for what their session doesn't have.
     const member = myRoleIn(session, burrow).role === 'member';
+    if (location.pathname === '/') {
+      const place = lastPlace(queryClient, location.searchStr, location.hash);
+      if (place && (!member || memberPath(place.split('?')[0] ?? '')))
+        throw redirect({ href: place, replace: true, state: resumeReading(queryClient, place) });
+    }
     if (member && !memberPath(location.pathname))
       throw redirect({ href: `/channels${location.searchStr}`, replace: true });
     warmBurrow(context.services, burrow, location.pathname);
@@ -473,7 +480,7 @@ const channelRoute = createRoute({
   }),
 });
 
-/** `/`: Chat (Whombat chat-channel.md CHT-21; AP-2401), what opens first. A burrow-wide `?approval=` stays. */
+/** Without a remembered place, start in Chat. Keep a burrow-wide `?approval=`. */
 const burrowIndexRoute = createRoute({
   getParentRoute: () => burrowRoute,
   path: '/',
@@ -596,6 +603,7 @@ async function chatsRedirect(
   id: string | null,
   thread: unknown,
   hash: string,
+  approval?: number,
 ): Promise<void> {
   await loadBootstrap(context, context.burrow);
   const { services } = context;
@@ -622,7 +630,8 @@ async function chatsRedirect(
     thread: typeof thread === 'string' && thread ? thread : null,
     message: message.startsWith('msg_') ? message : null,
   });
-  throw redirect({ href: chatLinkPath(target), replace: true });
+  const href = chatLinkPath(target);
+  throw redirect({ href: approval ? `${href.split(/[?#]/)[0]}?approval=${approval}` : href, replace: true });
 }
 
 const validateInboxSearch = (raw: Record<string, unknown>): { item?: string } =>
@@ -705,7 +714,13 @@ const chatRoute = createRoute({
   },
   validateSearch: validateConversationSearch,
   beforeLoad: ({ context, params, search, location }) =>
-    chatsRedirect(context, params.id === 'new' ? null : params.id, search.thread, location.hash),
+    chatsRedirect(
+      context,
+      params.id === 'new' ? null : params.id,
+      search.thread,
+      location.hash,
+      search.approval,
+    ),
   component: () => null,
 });
 

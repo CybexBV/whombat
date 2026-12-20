@@ -5,11 +5,11 @@
  * conversation or Files place must still be in the sidebar; a run, approval,
  * thread, plan, pull request, Vault entry or connection is restored and then watched: if its read answers that it is gone
  * (`RESTORE_WATCH`, `isGoneError`), the app falls back to the tabs. The stack is cut at the first screen that fails, so a
- * screen is never restored above one that couldn't be. Screens not on the list (sharing, new message, and any
- * added later until they are listed) aren't restored. The app always opens on Chat (Whombat chat-channel.md CHT-22;
- * chat-channel.md AP-2451, one-layout-android.md AP-2645): a saved tab is never restored, the screens above it are.
+ * screen is never restored above one that couldn't be. Only known screens and the tabs available to this viewer
+ * can be restored. A cold start opens Chat under those screens. Switching Whombats or opening a notification
+ * keeps the selected tab. An action, a link's anchor and temporary notification screens are never saved.
  */
-import { tabWords } from '../data/shell';
+import { HOME_TAB, TABS, type Tab, tabWords } from '../data/shell';
 import { branchRoomFor, type SidebarLookup, stripLinkedActionParams } from './routes';
 
 /** The file's name in the secure box (per storage scope). */
@@ -36,38 +36,76 @@ export interface SavedNavigation {
   /** The burrow (slug) the place belongs to. */
   burrow: string;
   state: SavedState;
+  person?: string;
+  scroll?: Record<string, number>;
 }
 
 /** As much of React Navigation's state as this reads. */
 export interface NavigationStateLike {
   index?: number;
-  routes: readonly { name: string; params?: object; state?: NavigationStateLike | object }[];
+  routes: readonly { key?: string; name: string; params?: object; state?: NavigationStateLike | object }[];
 }
 
-/** Plain JSON params, or nothing (functions, cycles and the like are not kept). */
+/** Only inert page addresses. Never persist an invite, provider callback, action or message jump. */
+const PLACE_PARAMS = new Set([
+  'back',
+  'title',
+  'room',
+  'channel',
+  'conversationId',
+  'messageId',
+  'thread',
+  'itemId',
+  'number',
+  'id',
+  'planId',
+  'stepId',
+  'prNumber',
+  'repo',
+  'path',
+  'folder',
+  'entryId',
+  'connectionId',
+  'slug',
+  'checkpointId',
+  'name',
+  'screen',
+  'part',
+  'thingId',
+  'serverId',
+  'guestId',
+  'q',
+  'tab',
+  'who',
+  'section',
+]);
+
 function plainParams(params: object | undefined): Record<string, unknown> | undefined {
-  if (!params) return undefined;
-  try {
-    const copy = JSON.parse(JSON.stringify(params)) as unknown;
-    return copy && typeof copy === 'object' && !Array.isArray(copy) && Object.keys(copy).length
-      ? (copy as Record<string, unknown>)
-      : undefined;
-  } catch {
-    return undefined;
-  }
+  if (!params || typeof params !== 'object' || Array.isArray(params)) return undefined;
+  const entries = Object.entries(params).filter(
+    ([key, value]) =>
+      PLACE_PARAMS.has(key) &&
+      (typeof value === 'string'
+        ? value.length <= 2048
+        : typeof value === 'number' && Number.isSafeInteger(value)),
+  );
+  return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
 function snapshotState(state: NavigationStateLike): SavedState {
   const index = Math.min(Math.max(state.index ?? state.routes.length - 1, 0), state.routes.length - 1);
   // Only the routes up to the focused one: what is above it is gone already (a stack) or isn't where the person was.
-  const routes = state.routes.slice(0, index + 1).map((r) => {
-    const out: SavedRoute = { name: r.name };
-    const params = plainParams(r.params);
-    if (params) out.params = params;
-    const nested = r.state as NavigationStateLike | undefined;
-    if (nested && Array.isArray(nested.routes) && nested.routes.length) out.state = snapshotState(nested);
-    return out;
-  });
+  const temporary = state.routes.findIndex((r) => r.key?.startsWith('push-'));
+  const routes = state.routes
+    .slice(0, temporary < 0 ? index + 1 : Math.min(index + 1, temporary))
+    .map((r) => {
+      const out: SavedRoute = { name: r.name };
+      const params = plainParams(r.params);
+      if (params) out.params = params;
+      const nested = r.state as NavigationStateLike | undefined;
+      if (nested && Array.isArray(nested.routes) && nested.routes.length) out.state = snapshotState(nested);
+      return out;
+    });
   return { index: routes.length - 1, routes };
 }
 
@@ -87,6 +125,7 @@ export interface RestoreWorld {
   sidebar: SidebarLookup;
   /** Managed builds have This Whombat's screens (the Overview, Backups, Devices, About) and Backup file. */
   managed: boolean;
+  tabs?: readonly Tab[];
 }
 
 const str = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200;
@@ -209,37 +248,73 @@ export function restorableRoute(route: SavedRoute, world: RestoreWorld): boolean
       return str(p.serverId) && str(p.guestId);
     case 'ServerUpdates':
       return str(p.serverId);
+    case 'NeedsYouItem':
+      return str(p.itemId);
+    case 'NewChat':
     case 'Settled':
+      if (p.channel !== undefined) return str(p.channel);
       return p.room === undefined || p.room === 'chat' || p.room === 'feedback';
     default: {
       if (LISTS.has(route.name)) return true;
       const entity = ENTITY_PARAMS[route.name];
-      return !!entity && entity(p);
+      return Object.hasOwn(ENTITY_PARAMS, route.name) && !!entity && entity(p);
     }
   }
 }
 
 /**
  * The initial state to restore, or undefined (nothing usable: none saved, too old, another burrow or format, or
- * nothing above the tabs). Always the tabs at the bottom, on Chat; the screens above them as far as each may be
- * restored.
+ * nothing to restore). Only tabs the person can open may be selected.
  */
 export function restorableNavigation(
   saved: SavedNavigation | null | undefined,
-  input: { now: number; burrow: string; world: RestoreWorld; locale?: string },
+  input: {
+    now: number;
+    burrow: string;
+    world: RestoreWorld;
+    locale?: string;
+    person?: string;
+    restoreTab?: boolean;
+  },
 ): SavedState | undefined {
-  if (saved?.v !== 1 || saved.burrow !== input.burrow || !saved.state || !Array.isArray(saved.state.routes))
+  if (
+    saved?.v !== 1 ||
+    saved.person !== input.person ||
+    saved.burrow !== input.burrow ||
+    !saved.state ||
+    !Array.isArray(saved.state.routes)
+  )
     return undefined;
   if (!(input.now - saved.savedAt < NAV_MAX_AGE_MS) || saved.savedAt > input.now + 60_000) return undefined;
   const [first, ...rest] = saved.state.routes;
   const above: SavedRoute[] = [];
   for (const route of first?.name === 'Tabs' ? rest : saved.state.routes) {
-    if (typeof route?.name !== 'string' || !restorableRoute(route, input.world)) break;
-    const params = chatParams(route, input.locale);
+    if (typeof route?.name !== 'string') break;
+    const clean = plainParams(route.params);
+    const safe = clean ? { name: route.name, params: clean } : { name: route.name };
+    if (!restorableRoute(safe, input.world)) break;
+    const params = chatParams(safe, input.locale);
     above.push(params ? { name: route.name, params } : { name: route.name });
   }
-  if (above.length === 0) return undefined;
-  const routes: SavedRoute[] = [{ name: 'Tabs' }, ...above.slice(-(NAV_MAX_DEPTH - 1))];
+  const tabs: SavedRoute = { name: 'Tabs' };
+  const state = first?.name === 'Tabs' ? first.state : null;
+  if (state && Array.isArray(state.routes)) {
+    const allowed: readonly string[] = input.world.tabs ?? TABS;
+    const chat = state.routes.find((tab) => tab?.name === HOME_TAB);
+    const selected = input.restoreTab ? state.routes[state.index] : chat;
+    const index = allowed.indexOf(selected?.name ?? '');
+    const room = chat?.params?.room;
+    if (index >= 0) {
+      tabs.state = {
+        index,
+        routes: allowed.map((name) =>
+          name === HOME_TAB && str(room) ? { name, params: { room } } : { name },
+        ),
+      };
+    }
+  }
+  if (!above.length && !tabs.state) return undefined;
+  const routes: SavedRoute[] = [tabs, ...above.slice(-(NAV_MAX_DEPTH - 1))];
   return stripLinkedActionParams({ index: routes.length - 1, routes });
 }
 

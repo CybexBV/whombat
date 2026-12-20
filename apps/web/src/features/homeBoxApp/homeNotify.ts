@@ -24,10 +24,12 @@ import {
   subscribePush,
 } from '../../push/webPush';
 import {
+  beginHomePushRegistration,
   homeNotificationCounts,
   homePushCodes,
   readHomePushes,
   type SavedHomePush,
+  stopHomePushCodes,
   syncHomePushCodes,
   writeHomePush,
 } from './homePushPeek';
@@ -53,26 +55,41 @@ const local = (): Storage | null => {
 export function homePushTapOf(search: string, storage: Storage | null = local()): HomeAlertTap | null {
   const tap = readPushTap(search);
   if (!tap?.from) return null;
+  let matched: HomeAlertTap | null = null;
   for (const [box, saved] of Object.entries(readHomePushes(storage))) {
-    if (!saved.device) continue;
-    if (homeBoxOfPushFrom(saved.endpoint, tap.from, [{ box, device: saved.device }]))
-      return { box, kind: tap.kind, ref: tap.ref };
+    if (!saved.device || !homeBoxOfPushFrom(saved.endpoint, tap.from, [{ box, device: saved.device }]))
+      continue;
+    if (matched) return null;
+    matched = { box, kind: tap.kind, ref: tap.ref };
   }
-  return null;
+  return matched;
 }
 
 /** A tapped message waiting for its Home box's pages to open it. */
-let pendingTap: HomeAlertTap | null = null;
+let pendingTap: (HomeAlertTap & { address: string }) | null = null;
+
+function cancelHomeTap() {
+  pendingTap = null;
+  window.removeEventListener('popstate', cancelHomeTap);
+  window.removeEventListener('whombat:navigate', checkHomeTap);
+}
+
+function checkHomeTap() {
+  if (pendingTap?.address !== window.location.href) cancelHomeTap();
+}
 
 export function holdHomePushTap(tap: HomeAlertTap): void {
-  pendingTap = tap;
+  pendingTap = { ...tap, address: window.location.href };
+  window.addEventListener('whombat:navigate', checkHomeTap);
+  window.addEventListener('popstate', cancelHomeTap);
 }
 
 /** The tap waiting for this Home box, taken once: another Home box's pages never take it. */
 export function takeHomePushTap(box: string): { kind: string; ref: string | null } | null {
+  checkHomeTap();
   if (pendingTap?.box !== box) return null;
   const { kind, ref } = pendingTap;
-  pendingTap = null;
+  cancelHomeTap();
   return { kind, ref };
 }
 
@@ -81,10 +98,11 @@ export function takeHomePushTap(box: string): { kind: string; ref: string | null
  * and they open the message once the session is up. False when the page isn't one.
  */
 export function openHomePushTap(): boolean {
+  if (!['/', '/homebox'].includes(window.location.pathname)) return false;
   const tap = homePushTapOf(window.location.search);
   if (!tap) return false;
-  holdHomePushTap(tap);
   window.history.replaceState(null, '', homeBoxPath(tap.box));
+  holdHomePushTap(tap);
   return true;
 }
 
@@ -113,10 +131,12 @@ export async function enableHomeWebPush(input: {
   box: string;
   vapidKey: string;
 }): Promise<NotifyRegisterOutput> {
+  const current = beginHomePushRegistration(input.box);
   const registration = await registerServiceWorker();
   const sub =
     (await registration.pushManager.getSubscription()) ?? (await subscribePush(registration, input.vapidKey));
-  return registerHomeSubscription(input.app, input.box, sub.toJSON());
+  if (!current()) throw new DOMException('Registration cancelled', 'AbortError');
+  return registerHomeSubscription(input.app, input.box, sub.toJSON(), current);
 }
 
 /** Gives the Home box this browser's subscription again (a new session, a new endpoint) and keeps its answer. */
@@ -124,30 +144,34 @@ export async function registerHomeSubscription(
   app: HomeAppApi,
   box: string,
   sub: PushSubscriptionJSON,
+  current = beginHomePushRegistration(box),
 ): Promise<NotifyRegisterOutput> {
   const token = homeWebPushToken(sub);
   if (!token) throw new Error('incomplete subscription');
   const out = await registerHomeNotify(app, token);
-  writeHomePush(box, { endpoint: token.token, ...(out.device && { device: out.device }) });
+  if (current()) writeHomePush(box, { endpoint: token.token, ...(out.device && { device: out.device }) });
   return out;
 }
 
 /** While the Home box's pages are open and this browser is on: the current subscription, given again. */
 export async function refreshHomeWebPush(app: HomeAppApi, box: string): Promise<NotifyRegisterOutput | null> {
   if (!readHomePushes()[box]) return null;
+  const current = beginHomePushRegistration(box);
   const sub = await getExistingSubscription().catch(() => null);
+  if (!current()) return null;
   if (!sub) {
     // The browser dropped it (permission taken back): this Home box sends here no more.
     await disableHomeWebPush(app, box);
     return null;
   }
-  return registerHomeSubscription(app, box, sub.toJSON());
+  return registerHomeSubscription(app, box, sub.toJSON(), current);
 }
 
 /** Takes this browser off the Home box's messages; the subscription stays for the Whombats that use it. */
 export async function disableHomeWebPush(app: HomeAppApi | null, box: string): Promise<void> {
-  if (app) await unregisterHomeNotify(app);
+  if (pendingTap?.box === box) cancelHomeTap();
   writeHomePush(box, null);
+  if (app) await unregisterHomeNotify(app);
 }
 
 /**
@@ -155,13 +179,15 @@ export async function disableHomeWebPush(app: HomeAppApi | null, box: string): P
  * again (control tells each Home box the endpoint is gone at its next message). Nothing to do when none was on.
  */
 export async function forgetHomeWebPushes(storage: Storage | null = local()): Promise<void> {
+  if (pendingTap) cancelHomeTap();
+  stopHomePushCodes();
   if (Object.keys(readHomePushes(storage)).length === 0) return;
   try {
     storage?.removeItem(KEY);
   } catch {
     // nothing kept
   }
-  syncHomePushCodes(storage);
+  syncHomePushCodes(null);
   const sub = await getExistingSubscription().catch(() => null);
   await sub?.unsubscribe().catch(() => false);
 }

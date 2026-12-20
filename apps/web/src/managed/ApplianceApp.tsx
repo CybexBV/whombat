@@ -6,13 +6,11 @@
  */
 
 import {
-  appPath,
   itemsNeedNewerApp,
   leftOut,
   PART_NEEDS_NEWER_APP,
   theAgentOf,
   type WhombatClient,
-  withBurrow,
 } from '@whombat/client';
 import {
   fingerprintOf,
@@ -26,9 +24,6 @@ import {
   isOtherPage,
   type KnownAppliance,
   type ManagedWhombats,
-  pushKindOf,
-  pushTarget,
-  resolvePushRef,
   withConnectError,
 } from '@whombat/client/managed';
 import {
@@ -52,7 +47,6 @@ import {
   burrowIsolationRisk,
   type ConversationSummary,
   type HomeChat,
-  type LinkRef,
   type NeedsYouItem,
 } from '@whombat/core';
 import type { DirectAddresses, Edition } from '@whombat/protocol/session';
@@ -63,11 +57,13 @@ import { Button } from '../components/Button';
 import type { HomeBoxHub } from '../features/homeBoxApp/hub';
 import { lazySingleWhombatHomeBoxHub } from '../features/homeBoxApp/lazyHub';
 import { clearSvgCache } from '../features/messaging/attachmentSource';
-import { clearDrafts } from '../features/messaging/drafts';
+import { flushDrafts } from '../features/messaging/drafts';
 import { resetUploads } from '../features/messaging/useUploads';
 import type { UnifiedSwitch } from '../features/unified/unifiedSwitch';
 import { COPY, connectingTitle, finishingText } from '../i18n/managed';
 import { currentLocale, useWebI18n } from '../i18n/provider';
+import { OpeningTap, useOpenTap } from '../push/openTap';
+import type { PendingTap } from '../push/tap';
 import {
   browserCacheAvailable,
   browserStorageScope,
@@ -85,6 +81,7 @@ import type { ManagedAgents } from './knownAgents';
 import styles from './managed.module.css';
 import { PASSKEYS, webAuthnExists } from './passkeyEnv';
 import { startPendingSendPersistence } from './pendingSendStorage';
+import { bindPlaceScope } from './placeStorage';
 import { createOpening, type Opening } from './prepareOpening';
 import { ConnectionGate, IdentityStopScreen } from './screens';
 import {
@@ -93,9 +90,6 @@ import {
   createManagedWebPush,
   hasSavedBoxPush,
   type ManagedWebPush,
-  readPushTap,
-  readSavedPushSync,
-  resolvePushFromDevice,
 } from './webPush';
 
 /** Pool-owned session and warm per-box services passed by `UnifiedApp` for instant Whombat switching. */
@@ -118,6 +112,7 @@ export interface ApplianceAppProps {
   /** The organization's name: a new burrow starts with it (AP-75). */
   orgName: string | null;
   appliance: KnownAppliance;
+  pendingTap?: PendingTap;
   keyPair: EndpointKey;
   onSignOut: () => void;
   onSwitch: () => void;
@@ -139,6 +134,8 @@ export interface ApplianceAppProps {
   onGone: (reason: GoneReason) => void;
   /** The account this device acts as there (remembered for recovery, AP-41). */
   onAccount: (accountId: string) => void;
+  /** Keep a rename made while the standalone organization's Whombat is open. */
+  onNameChanged?: (name: string) => void;
   /** The box's direct ways changed (`welcome.direct`): remember them for the next connection (HE-50). */
   onDirect?: (direct: DirectAddresses | null) => void;
   /** Other Whombats this device knows (they'll ask to let it in again too). */
@@ -179,6 +176,7 @@ export interface ApplianceAppProps {
 export function ApplianceApp({
   takePrepared,
   pooled,
+  pendingTap,
   env,
   orgId,
   orgName,
@@ -194,6 +192,7 @@ export function ApplianceApp({
   onForget,
   onGone,
   onAccount,
+  onNameChanged,
   onDirect,
   hasOthers,
   whombats,
@@ -219,6 +218,7 @@ export function ApplianceApp({
     onBringBack,
     onMigrate,
     whombats,
+    onNameChanged,
     onPurposeChanged,
   });
   callbacks.current = {
@@ -228,6 +228,7 @@ export function ApplianceApp({
     onBringBack,
     onMigrate,
     whombats,
+    onNameChanged,
     onPurposeChanged,
   };
   const current = useRef(appliance);
@@ -256,7 +257,6 @@ export function ApplianceApp({
       setState(s.raw.state());
       const offGuardClear = s.guard.onClear(() => {
         resetUploads();
-        clearDrafts();
         clearSvgCache();
       });
       void withHydrationTimeout(pooled.hydrated, 750).finally(() => {
@@ -273,8 +273,8 @@ export function ApplianceApp({
         offState();
         // Global view-local singletons never cross between Whombats; pooled session and isolated per-box
         // QueryClient stay warm under UnifiedApp's pool + ScopeGuard until revocation, Forget, sign-out or close.
+        flushDrafts();
         resetUploads();
-        clearDrafts();
         clearSvgCache();
         setSetup((current) => (current === s ? null : current));
       };
@@ -344,7 +344,6 @@ export function ApplianceApp({
         s.services.resources.dispose();
         s.services.commands.clear();
         resetUploads();
-        clearDrafts();
         clearSvgCache();
         return;
       }
@@ -355,7 +354,6 @@ export function ApplianceApp({
         s.services.resources.dispose();
         s.services.commands.clear();
         resetUploads();
-        clearDrafts();
         clearSvgCache();
       }
     });
@@ -439,7 +437,7 @@ export function ApplianceApp({
       s.services.resources.dispose();
       s.services.commands.clear();
       resetUploads();
-      clearDrafts();
+      flushDrafts();
       clearSvgCache();
       setSetup((current) => (current === s ? null : current));
     };
@@ -555,7 +553,14 @@ export function ApplianceApp({
   useEffect(() => {
     if (!setup) return;
     const cache = setup.services.queryClient.getQueryCache();
+    let previousName: string | undefined;
     const take = (data: unknown) => {
+      // The first read may come from an older cache. Only a change here is a rename.
+      const name = (data as { burrow?: { name?: unknown } } | undefined)?.burrow?.name;
+      if (typeof name === 'string' && name.trim()) {
+        if (previousName && name !== previousName) callbacks.current.onNameChanged?.(name);
+        previousName = name;
+      }
       const agent = agentOfBootstrap(data);
       if (!agent) return;
       agentsRef.current?.remember(device, agent);
@@ -598,41 +603,8 @@ export function ApplianceApp({
     if (accountId) accountCb.current(accountId);
   }, [accountId]);
 
-  // A browser notification was clicked (`/?push=<kind>&ref=<ref>[&from=<from>]`): once connected, verify `from`
-  // matches this Whombat (when present) before asking the appliance what its ref is about (`push.resolve`).
-  const opened = state.status === 'open';
-  const tapHandled = useRef(false);
-  const [pushNote, setPushNote] = useState<string | null>(null);
-  useEffect(() => {
-    if (!opened || !setup || tapHandled.current) return;
-    const tap = readPushTap(window.location.search);
-    if (!tap) return;
-    if (tap.from) {
-      const saved = readSavedPushSync();
-      if (saved?.address) {
-        const matched = resolvePushFromDevice(saved.address, tap.from, [appliance.device]);
-        if (matched !== appliance.device) return;
-      } else if (unified && hasOthers) {
-        return;
-      }
-    }
-    tapHandled.current = true;
-    let live = true;
-    void resolvePushTap(setup, tap).then(({ path, note }) => {
-      if (!live) return;
-      window.history.replaceState(window.history.state, '', path);
-      window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
-      if (note) setPushNote(note);
-    });
-    return () => {
-      live = false;
-    };
-  }, [opened, setup, appliance.device, unified, hasOthers]);
-  useEffect(() => {
-    if (!pushNote) return;
-    const t = setTimeout(() => setPushNote(null), 8000);
-    return () => clearTimeout(t);
-  }, [pushNote]);
+  const tap = pendingTap?.device === device ? pendingTap : undefined;
+  const push = useOpenTap(tap, setup?.raw, state, setup?.services.client);
 
   // A sign-in that came back here: its code is single use, so it is sent once, whatever StrictMode or a reconnect does.
   const returnSent = useRef(false);
@@ -685,6 +657,28 @@ export function ApplianceApp({
         hasOthers={hasOthers}
       />
     );
+  const displayName =
+    unified?.snapshots().find((box) => box.device === device)?.name ??
+    appliance.name ??
+    (tap || state.status === 'reconnecting'
+      ? setup?.services.queryClient
+          .getQueriesData<{ burrow?: { name?: string } }>({
+            queryKey: ['whombat', 'conversations.bootstrap'],
+          })
+          .find(([, data]) => data?.burrow?.name)?.[1]?.burrow?.name
+      : null) ??
+    null;
+  if (tap) {
+    const offline = push.failed || (state.status === 'reconnecting' && state.reason !== 'rekey');
+    return (
+      <OpeningTap
+        name={tap.senderLabel ?? displayName}
+        offline={state.status === 'reconnecting' && state.reason === 'appliance_offline'}
+        {...(!page && { onBack: onSwitch })}
+        {...(offline && { retry: push.retry })}
+      />
+    );
+  }
   if (!setup) return null;
   if (connectReturn)
     return (
@@ -697,11 +691,11 @@ export function ApplianceApp({
   return (
     <>
       <div className={styles.strips}>
-        <ConnectionStrip state={state} onRetry={() => setup.raw.reconnectNow()} />
+        <ConnectionStrip name={displayName} state={state} onRetry={() => setup.raw.reconnectNow()} />
         <LeftOutStrip />
-        {pushNote && (
+        {push.missing && (
           <div className={styles.banner} role="status" aria-live="polite">
-            <span>{pushNote}</span>
+            <span>{COPY.push.notFound}</span>
           </div>
         )}
       </div>
@@ -742,54 +736,6 @@ export function agentOfBootstrap(data: unknown): { assistantName: string; assist
   const agent = theAgentOf(principals as readonly { kind: string; name?: unknown; look?: AgentLook }[]);
   const name = typeof agent?.name === 'string' ? agent.name.trim() : '';
   return agent && name ? { assistantName: name, assistantLook: agentLookOf(agent) } : null;
-}
-
-/**
- * Where a clicked browser notification leads: the link its ref resolves to; the inbox with a quiet note when the
- * appliance doesn't find it (gone, or no longer visible to this person); by its kind over the inbox only when the
- * appliance predates `push.resolve`. Burrow-less paths naming their burrow (`?burrow=`, AP-365): a push may be about
- * another burrow than the open one.
- */
-async function resolvePushTap(
-  setup: Setup,
-  tap: { kind: string; ref: string },
-): Promise<{ path: string; note?: string }> {
-  const open = await resolvePushRef(setup.raw, tap.ref);
-  if (open.to === 'link') return { path: withBurrow(appPath(open.link), open.burrow) };
-  if (open.to === 'by_kind') return { path: await resolveByKind(setup.services, tap) };
-  const burrow = await setup.services.client.me
-    .get({})
-    .then((me) => me.memberships[0]?.burrowSlug ?? null)
-    .catch(() => null);
-  // The web's inbox is Needs you (the burrow's asks).
-  return {
-    path: burrow ? withBurrow('/log?kind=asks', burrow) : '/',
-    ...(open.missing && { note: COPY.push.notFound }),
-  };
-}
-
-/** The fallback for an appliance without `push.resolve`: the newest unread inbox row of the push's kind. */
-async function resolveByKind(services: AppServices, tap: { kind: string; ref: string }): Promise<string> {
-  try {
-    const me = await services.client.me.get({});
-    const burrow = me.memberships[0]?.burrowSlug;
-    if (!burrow) return '/';
-    const inbox = await services.client.notifications.inbox({ params: { burrow }, query: { filter: 'all' } });
-    const target = pushTarget(
-      pushKindOf(tap.kind),
-      burrow,
-      inbox.sections.flatMap((s) => s.items),
-    );
-    if (target.to === 'item') {
-      void services.client.notifications
-        .markRead({ params: { burrow }, body: { ids: [target.item.id] } })
-        .catch(() => {});
-      return withBurrow(appPath(target.item.link as LinkRef), burrow);
-    }
-    return withBurrow(target.to === 'appliance' ? '/settings?tab=status' : '/', burrow);
-  } catch {
-    return '/';
-  }
 }
 
 interface Setup {
@@ -920,6 +866,7 @@ function createSetup(input: {
     },
   });
   servicesRef = services;
+  bindPlaceScope(services.queryClient, storageScope, activeScope);
   services.openTiming = timing;
   // Everything cached from this appliance: queries, encrypted snapshots/blobs, decrypted files and SVGs, commands, drafts.
   const guard = createScopeGuard([
@@ -928,7 +875,6 @@ function createSetup(input: {
     persistedSnapshotCache(storageScope),
     clearable(services.commands),
     { clear: () => resetUploads() },
-    { clear: () => clearDrafts() },
     { clear: () => clearSvgCache() },
   ]);
   guardRef = guard;
@@ -963,7 +909,15 @@ export function hostedBoxPush(input: {
 }
 
 /** Quiet one-line strip while not connected; nothing when open (and nothing for invisible rekeys). */
-export function ConnectionStrip({ state, onRetry }: { state: ConnectionState; onRetry: () => void }) {
+export function ConnectionStrip({
+  state,
+  name,
+  onRetry,
+}: {
+  state: ConnectionState;
+  name?: string | null;
+  onRetry: () => void;
+}) {
   const [shown, setShown] = useState(false);
   const trouble = state.status === 'reconnecting' && state.reason !== 'rekey';
   useEffect(() => {
@@ -988,7 +942,7 @@ export function ConnectionStrip({ state, onRetry }: { state: ConnectionState; on
             : COPY.connection.reconnecting;
   return (
     <div className={styles.banner} role="status" aria-live="polite">
-      <span>{text}</span>
+      <span>{name ? `${name} · ${text}` : text}</span>
       <Button variant="ghost" size="xs" onClick={onRetry}>
         {COPY.connection.retry}
       </Button>

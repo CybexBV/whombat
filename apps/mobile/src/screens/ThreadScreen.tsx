@@ -29,17 +29,17 @@ import {
   useChannelThreads,
   useChatRooms,
   useChatThreads,
+  useConversation,
   useHandoffs,
   useThread,
   useTyping,
 } from '@whombat/client/react';
-import { replyOnPlaceholder } from '@whombat/client/unified';
+import { channelGroupWords, replyOnPlaceholder } from '@whombat/client/unified';
 import { type ChatSubject, threadName } from '@whombat/core';
 import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 import { Platform, View } from 'react-native';
-import { useAllOn } from '../all/host';
+import { type ChatBox, ChatDestination, useChatBox } from '../all/ChatDestination';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
-import { channelTakenAway } from '../data/channelAccess';
 import { jobParts, threadJob } from '../data/job';
 import { conversationLoadError, threadHeader } from '../data/messages';
 import { useManagesChannels, useRole } from '../data/role';
@@ -67,7 +67,7 @@ import { JobPanel } from '../ui/job';
 import { ErrorState, SkeletonRows } from '../ui/primitives';
 import { SubjectChip } from '../ui/subjectChip';
 import { SettleButton, SettledThreadLine, ShareThreadButton } from '../ui/threadSettle';
-import { useWhombatName } from '../ui/whombatButton';
+import { WhombatMark } from '../ui/WhombatMark';
 import { ChatView } from './ChatView';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Thread'>;
@@ -80,7 +80,7 @@ export function ThreadScreen({ route, navigation }: Props) {
   const { rawLocale } = useI18n();
   const chatWordsHere = chatWords(rawLocale);
   const { t: tMobile } = useMobileT();
-  const { slug, timeZone } = useBurrowBase();
+  const { slug, timeZone, currentBootstrap } = useBurrowBase();
   const now = useNow();
   const { messageId } = route.params;
   // The same page `ChatView` shows (one request): the newest replies where threads are paged (MX-09).
@@ -90,16 +90,48 @@ export function ThreadScreen({ route, navigation }: Props) {
   const rootId = query.data?.root.id ?? messageId;
   const role = useRole();
   const owner = role.role === 'owner';
-  const rooms = useChatRooms(owner ? slug : null);
   const conversationId = query.data?.conversationId ?? null;
   // A thread of a channel (members-channels.md): shared, settled and read as the channel's.
-  const channels = useChannels(slug).data?.channels;
-  const channel = channels?.find((c) => c.id === conversationId) ?? null;
-  // A member taken out of the channel loses it at once, also while one of its threads is open here.
-  const takenAway = channelTakenAway({ manages: useManagesChannels(), channels, conversationId });
-  const room = channel ? null : roomOfConversation(rooms, query.data?.conversationId);
+  const notification = route.key.startsWith('push-');
+  const box = useChatBox(notification);
+  const manages = useManagesChannels();
+  const expected = route.params.channel;
+  const channelOnly = !owner || expected !== undefined;
+  const rooms = useChatRooms(channelOnly ? null : slug);
+  const room = channelOnly ? null : roomOfConversation(rooms, conversationId);
+  const ownerRoom =
+    !!room || (!channelOnly && currentBootstrap().sidebar.branchRooms.some((r) => r.id === conversationId));
+  const roomsReady = channelOnly || rooms.known || !!rooms.error;
+  const channelId =
+    ownerRoom || (expected !== undefined && expected !== conversationId) ? null : conversationId;
+  const activeRead = useChannels(slug);
+  const active = activeRead.isSuccess
+    ? activeRead.data.channels.find((c) => !c.archived && c.id === channelId)
+    : undefined;
+  // The normal list omits archived channels. Only the owner and admins can still open their threads.
+  const checkArchive = manages && !!channelId && roomsReady && activeRead.isSuccess && !active;
+  const archivedRead = useChannels(checkArchive ? slug : null, { archived: true });
+  const channelRead = checkArchive ? archivedRead : activeRead;
+  const channel =
+    checkArchive && archivedRead.isSuccess
+      ? archivedRead.data.channels.find((c) => c.archived && c.id === channelId)
+      : active;
+  // An owner's older task chat can also be absent from the list of rooms. Check its kind on this
+  // Whombat before enabling a reply. Older boxes can lack channels entirely, but a failed archive
+  // lookup needs a retry on the same box.
+  const unknown = !channelOnly && !!channelId && !channel;
+  const detail = useConversation(
+    unknown && conversationId && roomsReady && (channelRead.isSuccess || activeRead.error)
+      ? { params: { burrow: slug, conversationId } }
+      : null,
+  );
+  const needsChannel = channelOnly || (unknown && detail.data?.conversation.kind === 'channel');
+  const takenAway = !!conversationId && needsChannel && !channel;
+  const checking = unknown && !detail.data;
+  const failed = query.error ? query : unknown && detail.error ? detail : null;
+  const blocked = checking || takenAway || (!!failed && (!!box || !ownerRoom));
   // The thread open here, for the Whombat's pushes: one in a channel or in the person's own room counts.
-  useShowsConversation(takenAway ? null : conversationId, channel ? 'channel' : room ? 'room' : 'other');
+  useShowsConversation(blocked ? null : conversationId, channel ? 'channel' : room ? 'room' : 'other');
   // Whether it can settle now: the room's threads (the list Chat already reads) say whether the agent works on it or it
   // waits for the person; a turn going on in it now says the first.
   const chatThreads = useChatThreads(slug, room ?? 'chat', { conversationId, enabled: !!room });
@@ -113,9 +145,6 @@ export function ThreadScreen({ route, navigation }: Props) {
     channel ? settleChannel(target.rootId, settled) : settleChat(target, settled);
   const agent = useTheAgentHere();
   const managed = useManaged();
-  // With All Whombats on, the box says which Whombat's assistant the reply goes to.
-  const allOn = useAllOn();
-  const whombatName = useWhombatName();
   const settled = query.data?.root.settled ?? null;
   // Nor while T3 Code still works on what the agent handed it from here (t3code-handoff.md AP-6615).
   const handoffs = useHandoffs(slug, room ? conversationId : null);
@@ -177,24 +206,20 @@ export function ThreadScreen({ route, navigation }: Props) {
     goBack();
   };
 
-  if (takenAway)
-    return (
-      <Screen>
-        <ChatHeader onBack={goBack} backLabel={back} title={header.title} />
-        <ErrorState text={tMobile('channel.gone')} />
-      </Screen>
-    );
-
-  if (!query.data) {
-    const failure = query.error ? conversationLoadError(query.error, rawLocale) : null;
+  if (!query.data || blocked) {
+    const failure = failed ? conversationLoadError(failed.error, rawLocale) : null;
     return (
       <Screen>
         <ChatHeader onBack={goBack} backLabel={back} title={header.title} />
         {failure ? (
           <ErrorState
             text={failure.text}
-            {...(failure.retry ? { onRetry: () => void query.refetch() } : {})}
+            {...(failure.retry ? { onRetry: () => void failed?.refetch() } : {})}
           />
+        ) : (takenAway || checking) && channelRead.error ? (
+          <ErrorState text={tMobile('rooms.failed')} onRetry={() => void channelRead.refetch()} />
+        ) : takenAway && channelRead.data ? (
+          <ErrorState text={tMobile('channel.gone')} />
         ) : (
           <SkeletonRows count={4} avatarSize={24} lines={1} label={tMobile('screens.loading-the-thread')} />
         )}
@@ -206,6 +231,7 @@ export function ThreadScreen({ route, navigation }: Props) {
     <Screen>
       {roomLike ? (
         <RoomThreadHeader
+          box={box}
           back={back}
           onBack={goBack}
           // Its title where the room's list has one (made by Whombat or given by a person), else its first line.
@@ -233,12 +259,17 @@ export function ThreadScreen({ route, navigation }: Props) {
         threadRootId={messageId}
         authors
         placeholder={
-          allOn && room === 'chat' && whombatName
-            ? replyOnPlaceholder(agent?.name ?? agentWords(null, rawLocale).Name, whombatName, rawLocale)
-            : roomLike
-              ? chatWordsHere.reply
-              : tMobile('screens.reply-in-thread')
+          box && channel
+            ? channelGroupWords(rawLocale).replyIn(channel.name, box.name)
+            : box && room === 'chat'
+              ? replyOnPlaceholder(agent?.name ?? agentWords(null, rawLocale).Name, box.name, rawLocale)
+              : roomLike
+                ? chatWordsHere.reply
+                : tMobile('screens.reply-in-thread')
         }
+        composerTop={box ? () => <ChatDestination box={box} channel={channel?.name} /> : null}
+        destination={box?.name}
+        temporary={notification}
         backLabel={threadWord}
         ownRoom={!!room}
         chatRoom={room}
@@ -286,6 +317,7 @@ export function ThreadScreen({ route, navigation }: Props) {
  * chip at the right, then ✓ Settle where the thread can settle now.
  */
 function RoomThreadHeader({
+  box,
   back,
   onBack,
   question,
@@ -294,6 +326,7 @@ function RoomThreadHeader({
   onSettle,
   onShare,
 }: {
+  box: ChatBox | null;
   back: string;
   onBack: () => void;
   /** The thread's title, else its question (its first message's first line); empty without one. */
@@ -320,16 +353,26 @@ function RoomThreadHeader({
       }}
     >
       <ListToggleButton />
-      <BackButton label={back} onPress={onBack} compact={shown} />
+      <BackButton label={back} onPress={onBack} compact={shown || !!box} />
+      {box ? <WhombatMark device={box.device} name={box.name} accent={box.accent} size={22} /> : null}
       <View
         accessible
         accessibilityRole="header"
-        accessibilityLabel={question || tMobile('screens2.thread.thread')}
+        accessibilityLabel={[box?.name, question || tMobile('screens2.thread.thread')]
+          .filter(Boolean)
+          .join(', ')}
         style={{ flex: 1, minHeight: 44, justifyContent: 'center' }}
       >
-        <Text size={16} weight={600} numberOfLines={1} style={{ opacity: shown ? 1 : 0 }}>
-          {question}
-        </Text>
+        {box ? (
+          <Text size={shown ? 12 : 15} weight={600} numberOfLines={1}>
+            {box.name}
+          </Text>
+        ) : null}
+        {shown || !box ? (
+          <Text size={16} weight={600} numberOfLines={1} style={{ opacity: shown ? 1 : 0 }}>
+            {question}
+          </Text>
+        ) : null}
       </View>
       {subject ? (
         <SubjectChip

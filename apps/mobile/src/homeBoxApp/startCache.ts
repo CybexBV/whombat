@@ -15,6 +15,8 @@ import {
   serializeHomeStartSnapshot,
 } from '@whombat/client/home-box-app';
 import type { SecureBox } from '../data/secureBox';
+import type { HomeOnlyRoute } from './homeOnly';
+import { homePlace } from './places';
 
 const SNAPSHOT_NAME = 'start';
 const scopeOf = (box: string) => `home:${box}`;
@@ -119,8 +121,28 @@ export async function clearHomeStartSnapshot(box: string): Promise<void> {
   const secure = getBox();
   if (!secure) return;
   try {
-    await secure.remove(scopeOf(box), SNAPSHOT_NAME);
+    await Promise.all([secure.remove(scopeOf(box), SNAPSHOT_NAME), secure.remove(scopeOf(box), PLACE_NAME)]);
   } catch {
     // Already absent or keystore unavailable.
   }
+}
+
+/** In a separate encrypted file so Home's start snapshot stays limited to its allowed reads. */
+const PLACE_NAME = 'place';
+
+export async function saveHomePlace(box: string, viewer: string, route: HomeOnlyRoute): Promise<void> {
+  const safe = homePlace(box, route);
+  if (!safe) return;
+  await getBox()
+    ?.save(scopeOf(box), PLACE_NAME, { viewer, savedAt: Date.now(), route: safe })
+    .catch(() => {});
+}
+
+export async function loadHomePlace(box: string, viewer: string): Promise<HomeOnlyRoute | null> {
+  const saved = await getBox()
+    ?.load<{ viewer: string; savedAt: number; route: HomeOnlyRoute }>(scopeOf(box), PLACE_NAME)
+    .catch(() => null);
+  if (!saved?.route || saved.viewer !== viewer || !Number.isFinite(saved.savedAt)) return null;
+  const age = Date.now() - saved.savedAt;
+  return age >= -60_000 && age < 24 * 3600_000 ? homePlace(box, saved.route) : null;
 }

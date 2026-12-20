@@ -11,6 +11,7 @@
  *
  * Without the native module (tests, web, an old build) every call is a no-op and `supported()` is false.
  */
+import type { WhombatIcon } from '@whombat/client/unified';
 import type { LiveActivityAttributes, LiveActivityDisplay, PushPayload } from '@whombat/core';
 import { requireOptionalNativeModule } from 'expo';
 import type {
@@ -34,6 +35,14 @@ export type {
   StatusWidgetClearListener,
   StatusWidgetPayload,
 } from './src/statusWidget';
+
+/** Only a local glyph or an initial, and the same two token colours as the switcher. */
+export interface PushMark {
+  icon: WhombatIcon;
+  letter: string;
+  ink: string;
+  fill: string;
+}
 
 /** The native module's surface (`WhombatLiveModule` on Android and iOS). */
 interface NativeWhombatLive {
@@ -72,6 +81,7 @@ interface NativeWhombatLive {
   lastGenericPushAt?(): number | null;
   /** Android: which box sent a push, by its code, for the box's name before the title (`{ code: name }` as JSON). */
   setPushNames?(namesJson: string): void;
+  setPushPreviews?(namesJson: string, marksJson: string): void;
   /** Android: which codes are the person's homes' (a JSON array), so a home's push without a preview says a home's words. */
   setPushHomes?(codesJson: string): void;
   /** Android: what holds notifications back beyond the app-wide permission. */
@@ -275,9 +285,10 @@ export const WhombatLive = {
    * name when there is more than one (`{}` when there is one). Kept on the phone for pushes that come while the app is
    * closed; never sent anywhere.
    */
-  setPushNames(names: Record<string, string>): void {
+  setPushNames(names: Record<string, string>, marks: Record<string, PushMark> = {}): void {
     try {
-      native?.setPushNames?.(JSON.stringify(names));
+      if (native?.setPushPreviews) native.setPushPreviews(JSON.stringify(names), JSON.stringify(marks));
+      else native?.setPushNames?.(JSON.stringify(names));
     } catch {
       // An older build without it: the titles stay as they come.
     }

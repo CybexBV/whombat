@@ -9,23 +9,16 @@ import type { Identity } from '@whombat/secure-channel';
 import { currentLocale } from '../../i18n/provider';
 import { browserLabel } from '../../managed/keys';
 import { webOpenRelays } from '../../managed/openRelays';
-import { syncHomePushCodes } from './homeNotify';
+import { watchHomePushCodes } from './homePushPeek';
 import { createHomeBoxHub, type HomeBoxHub, type HomeBoxHubOptions } from './hub';
 import { webHomeIdentity, webOwnHomeBoxes } from './stores';
-
-let homesTold = false;
 
 /** What every web app's hub shares: this browser's key and list, its name, the app's version and language. */
 export function webHubBasics(): Pick<
   HomeBoxHubOptions,
   'identity' | 'own' | 'appVersion' | 'deviceName' | 'lang' | 'openRelays'
 > {
-  // A new worker may take over after this page opens, including the first time someone enables push.
-  if (!homesTold) {
-    homesTold = true;
-    syncHomePushCodes();
-    navigator.serviceWorker?.addEventListener?.('controllerchange', () => syncHomePushCodes());
-  }
+  watchHomePushCodes();
   return {
     identity: webHomeIdentity(),
     own: webOwnHomeBoxes(),

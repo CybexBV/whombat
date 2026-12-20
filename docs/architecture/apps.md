@@ -62,7 +62,11 @@ local console consumes a code and runs a step. See [moving an assistant](backups
 
 The web app (hosted at app.whombat.com, and served by the box on its direct listener) and the
 Android app speak only the encrypted session, through `@whombat/client`, whose reducers apply realtime frames to the
-query cache. On `app.whombat.com`, multiple Whombats connect in parallel to each box by its PeerId through Whombat's relay (the open route), racing its Tailscale name first and its encrypted door (`wss://<name>.whombat.app/v1/direct`) after it inside a shared `SessionPool` coordinated across browser tabs (`createTabCoordinator`), keeping background sessions interactive-only with `viewing.set(null)` so phone pushes stay active; the name at the top of the sidebar opens the name menu (Several boxes, below), with a count beside the name for what waits on the other boxes (in Chat's unread colours: red means broken) and a corner health dot derived from `home.overview.things`. All Whombats is the one-Whombat app with every Whombat's Chat, Inbox, Search (`⌘K` / `Ctrl+K`), and compact Automations rows in it, each naming its Whombat: it has its own router (`/all`, `/all/inbox`, `/all/automations`, `/all/search`), draws each row inside its own Whombat's providers (`BoxProviders` over that Whombat's pool session, piping realtime events once), merges the lists (`mergeNewestFirst`, `mergeInboxViews`), labels Profile and Settings explicitly per Whombat in the account menu, and opens any other page in that Whombat. Each Whombat's agent is drawn in its own look (an `AgentLookProvider` at the root of a Whombat's screens and around each box's rows; the name menu and the rows badge the Whombat's mark with its agent's head), the app keeps every Whombat's agent name and look in its registry, and when two share a name it asks once on that Whombat's main screen, Pick a name or Keep both ([agent-looks.md](../decisions/agent-looks.md)). One-touch passkey unlock on `app.whombat.com` (and mobile, falling back to `whombat.app`) uses a single `app.whombat.com` personal passkey across all Whombats, Whombat Home boxes, and encrypted backups: account sign-in on `app.whombat.com` uses email magic link (with a quiet “Invited to a Whombat? Unlock with your passkey” link for account-free invited members), Control's non-authoritative `GET/PUT/DELETE /v1/auth/your-key` hint scopes `allowCredentials` / `excludeCredentials` to avoid picker clutter and duplicate keys, and existing owners move off scattered subdomain or legacy passkeys through the visual `/migrate` guided wizard (including a strict-origin `<host>/migrate-handoff` popup bridge, backup verification before `personalPasskey.retireLegacy`, and strictly guarded password-manager cleanup) surfaced from `/whombats` and from a calm in-app notice strip (`PasskeyMigrationBanner`) in the shell's notice slot on both legacy subdomains and `app.whombat.com`; an invited member gets only their own part in that strip: on a legacy subdomain, without a passkey for `app.whombat.com`, a one-time device link of their own opens the Whombat there, and there, while their passkeys are all older ones, the strip makes their own passkey in place (or links one they already have), arming nothing; a member's setup (`usePersonalPasskeySetup` with `member`, in the strip, “Use your passkey here too” and Settings) never touches the account signed in at control and uses or replaces the browser's kept passkey list only when the box names its passkey as theirs ([one-passkey.md](../decisions/one-passkey.md) OPK-19). Desktop Web Push works with or without a Link login (using `push.token.set` over each box's encrypted session when signed in without a Control cookie) and carries `from` so clicking a notification switches straight to that Whombat and thread ([unified-app.md](../decisions/unified-app.md)). Visiting a claimed `<name>.whombat.app` page shows a redirect interstitial to `app.whombat.com` (passing a one-time device handoff when enrolled, with an emergency direct fallback) and no longer creates new per-box or `whombat.app` passkeys, while `app.whombat.com` also opens enrolled or invited Whombats without a Link billing account. An index per query cache follows endpoint entries as they are added and removed, so realtime patches
+query cache. On `app.whombat.com`, multiple Whombats connect in parallel to each box by its PeerId through Whombat's relay (the open route), racing its Tailscale name first and its encrypted door (`wss://<name>.whombat.app/v1/direct`) after it inside a shared `SessionPool` coordinated across browser tabs (`createTabCoordinator`), keeping background sessions interactive-only with `viewing.set(null)` so phone pushes stay active; the name at the top of the sidebar opens the name menu (Several boxes, below), with a count beside the name for what waits on the other boxes (in Chat's unread colours: red means broken) and a corner health dot derived from `home.overview.things`. All Whombats has its own router for Chat, channels, Inbox, Search (`⌘K` / `Ctrl+K`) and Automations.
+It draws each row with its Whombat’s providers (`BoxProviders` over the pooled session, piping realtime events once).
+The app merges lists with `mergeNewestFirst` and `mergeInboxViews`. The account menu labels Profile and Settings
+by Whombat. Pages specific to one Whombat open there.
+Each Whombat's agent is drawn in its own look (an `AgentLookProvider` at the root of a Whombat's screens and around each box's rows; the assistant’s picture is independent of the Whombat’s mark), the app keeps every Whombat's agent name and look in its registry, and when two share a name it asks once on that Whombat's main screen, Pick a name or Keep both ([agent-looks.md](../decisions/agent-looks.md)). One-touch passkey unlock on `app.whombat.com` (and mobile, falling back to `whombat.app`) uses a single `app.whombat.com` personal passkey across all Whombats, Whombat Home boxes, and encrypted backups: account sign-in on `app.whombat.com` uses email magic link (with a quiet “Invited to a Whombat? Unlock with your passkey” link for account-free invited members), Control's non-authoritative `GET/PUT/DELETE /v1/auth/your-key` hint scopes `allowCredentials` / `excludeCredentials` to avoid picker clutter and duplicate keys, and existing owners move off scattered subdomain or legacy passkeys through the visual `/migrate` guided wizard (including a strict-origin `<host>/migrate-handoff` popup bridge, backup verification before `personalPasskey.retireLegacy`, and strictly guarded password-manager cleanup) surfaced from `/whombats` and from a calm in-app notice strip (`PasskeyMigrationBanner`) in the shell's notice slot on both legacy subdomains and `app.whombat.com`; an invited member gets only their own part in that strip: on a legacy subdomain, without a passkey for `app.whombat.com`, a one-time device link of their own opens the Whombat there, and there, while their passkeys are all older ones, the strip makes their own passkey in place (or links one they already have), arming nothing; a member's setup (`usePersonalPasskeySetup` with `member`, in the strip, “Use your passkey here too” and Settings) never touches the account signed in at control and uses or replaces the browser's kept passkey list only when the box names its passkey as theirs ([one-passkey.md](../decisions/one-passkey.md) OPK-19). Desktop Web Push works with or without a Link login (using `push.token.set` over each box's encrypted session when signed in without a Control cookie) and carries `from` so clicking a notification switches straight to that Whombat and thread ([unified-app.md](../decisions/unified-app.md)). Visiting a claimed `<name>.whombat.app` page shows a redirect interstitial to `app.whombat.com` (passing a one-time device handoff when enrolled, with an emergency direct fallback) and no longer creates new per-box or `whombat.app` passkeys, while `app.whombat.com` also opens enrolled or invited Whombats without a Link billing account. An index per query cache follows endpoint entries as they are added and removed, so realtime patches
 visit the affected endpoint's queries. Thread-list events retain unchanged pages and response wrappers. Edits and
 deletions that can change a thread's preview or count refresh the affected lists. A command receipt that disagrees
 with the title in a list refreshes that list. A page already loading can finish
@@ -276,7 +280,7 @@ your passkey here too”, and Settings → Devices shows it as one row
 ([one-passkey.md](../app/decisions/one-passkey.md)). The Whombat is made by itself as “Mara’s Whombat” with Dusty as its agent, both changed in Settings; onboarding
 elsewhere keeps Name your Whombat and Meet your agent (its name and look, with ideas that skip what the person's other
 Whombats use). Empty first screens show one step, not empty sections
-([first-day.md](../decisions/first-day.md)). The hosted app is also the account site for Whombat Link: open sign-up and sign-in by email magic link; Manage your Whombats (`/whombats`, which `/appliances` opens, and `/` when signed in with no open Whombat) lists the Link boxes, an organization's made before Link, and the ones this device is let in to, each with how it is doing and never its address, staying inside `app.whombat.com` (with **Open** when enrolled, in-app **Unlock** when locked, **Settings**, and ⋯ for Rename, Purpose and colour, Open box’s own page, Forget on this browser, and Remove from Whombat Link), plus a banner linking to `/migrate` while older passkeys remain, **Add a Whombat** (`/add`, claiming new Whombats in-tab inside `app.whombat.com` with single-passkey setup), and **Your homes** for Whombat Home boxes (`manageHomeRows`, `removeManageHome`). The account page (`/account`, `/billing`) holds the Link subscription (Stripe Checkout and portal through control), its price per account (`LinkAccount.offer` / `earlierPrice`), Link Backup (`GET|POST /v1/link/backup`), the email, the phone app, and signing out. While `/whombats` shows, it holds a session to each enrolled Whombat (`manageReach.ts`) for live online state, ownership, and linked Home boxes; a rename goes to the box, which passes it on ([link-account-site.md](../app/decisions/link-account-site.md), [account-home.md](../app/decisions/account-home.md), [unified-app.md](../decisions/unified-app.md)).
+([first-day.md](../decisions/first-day.md)). The hosted app is also the account site for Whombat Link: open sign-up and sign-in by email magic link; Manage your Whombats (`/whombats`, which `/appliances` opens, and `/` when signed in with no open Whombat) lists the Link boxes, an organization's made before Link, and the ones this device is let in to, each with how it is doing and never its address, staying inside `app.whombat.com` (with **Open** when enrolled, in-app **Unlock** when locked, **Settings**, and ⋯ for Rename, Icon and colour, Purpose and colour, Open box’s own page, Forget on this browser, and Remove from Whombat Link), plus a banner linking to `/migrate` while older passkeys remain, **Add a Whombat** (`/add`, claiming new Whombats in-tab inside `app.whombat.com` with single-passkey setup), and **Your homes** for Whombat Home boxes (`manageHomeRows`, `removeManageHome`). The account page (`/account`, `/billing`) holds the Link subscription (Stripe Checkout and portal through control), its price per account (`LinkAccount.offer` / `earlierPrice`), Link Backup (`GET|POST /v1/link/backup`), the email, the phone app, and signing out. While `/whombats` shows, it holds a session to each enrolled Whombat (`manageReach.ts`) for live online state, ownership, and linked Home boxes; a rename goes to the box, which passes it on ([link-account-site.md](../app/decisions/link-account-site.md), [account-home.md](../app/decisions/account-home.md), [unified-app.md](../decisions/unified-app.md)).
 On a box's own page with Link, the name at the top of the sidebar opens the account's other Whombats (`link.whombats`,
 through the manager and control, each saying how it is doing, never its address) and the way back to the account site. The apps never show the address's name or offer
 to choose or change it, and the switcher's rows of the Whombats this device knows say only whether it opens them here
@@ -723,8 +727,71 @@ screens (`held.ts`, `scope.tsx`), whose routes are `HomeBox`, `HomeBoxPeople`, `
 Several boxes ([multi-box.md](../decisions/multi-box.md)). The web name menu and Manage show the
 person’s authorized boxes. The shared model in `packages/client/src/unified/boxMenu.ts` supplies the menu.
 The web can show health over the person’s own sessions, including joins, backups and a pause at home.
-The web service worker routes taps to the box that sent the notification. Each phone app counts its own
-notifications by sender. An iPhone gets a fixed Home alert title from Link when a Home alert has no preview.
+The icon and colour editor in Manage and Settings saves a personal choice on this device. The client
+keys it by the pinned peer so a new name or directory entry keeps the same mark. With no override,
+the mark uses the first letter and the Whombat’s own colour. Home keeps its house symbol.
+When names match, both apps put a distinct group from the pinned fingerprint first so it stays
+visible when the name is cut short. The mark and name editor use the original name.
+When there are several boxes, the browser and Android can show the sender’s mark on a notification
+preview. Both Manage and the open app can supply the browser’s service worker with a local PNG.
+Home uses each home’s own saved push registration to refresh its name and house icon in the
+same worker, even when Whombat notifications are off. Home leaves Whombat marks intact.
+Android draws the tile from the saved icon and colours. For a joined Whombat the phone refreshes
+the preview after saving the sender ID from Link. A hidden preview or Android’s public lock
+screen omits the personal mark.
+An iPhone uses the app icon. No icon choice goes to Link. Forget removes that Whombat’s choice.
+Sign-out clears all personal marks. Android also clears the saved sender names and Home codes.
+After a cache wipe, the phone waits for that cleanup before supplying the current registrations again.
+
+All Whombats groups the channels a person can read under their Whombat’s mark and name. The shared
+client builds Favourites from those same channels. The browser keys channel choices by a hash of the
+pinned Whombat, browser key, signed-in viewer and permission generation. The phone keeps viewers’
+choices separately in an encrypted file for each pinned Whombat. Forgetting a Whombat removes
+its choices. Signing out clears them all. A folded group counts unread threads in hidden channels.
+The browser keeps the selected channel visible in the group or in Favourites.
+A channel’s Whombat supplies its session and permissions even when two boxes have identical
+channel names. On the web, `/all` keeps the Whombat in `source` alongside
+the channel and thread IDs. The page checks the current channel list and the thread’s conversation before
+offering a reply. On the phone, Chat puts the groups and Favourites above the combined thread list.
+Opening another Whombat’s channel keeps All Whombats selected. The phone checks the account and
+permissions again before opening it. Back from the channel returns to the list.
+Replies and approvals name their destination. Only verified owner sessions supply private Chat,
+Inbox, Automations and Search. Members and channel admins keep access to their channels.
+If the browser cannot verify membership on the selected Whombat, New Chat names it and lets
+the person choose another Whombat they own. The original draft stays with its Whombat.
+Search limits both the query and the assistant to the chosen Whombat. If that source disappears,
+the person picks another.
+A Home filter searches local page links and, in a browser with an open session, room and floor names.
+The Whombat phone app offers links for homes enabled in the Inbox. The apps keep words typed in a
+Home search separate from queries sent to a Whombat. Home entries open Home for any action.
+
+The apps match the sender before asking a Whombat what a notification opens. A tap takes priority over
+the remembered page. The web worker offers a tap to a window of the matching product. If the window
+declines, it tries another. The worker brings only the accepting tab forward. This saves the click’s
+permission to open a new window if no tab accepts within 400 ms.
+The hosted app lets the person leave an offline sender for the list of Whombats even in a fresh tab.
+The page keeps the tap in browser history while the sender reconnects, then replaces it with the destination.
+The sender resolves the reference in the person’s session. A direct notification identifies its Inbox row.
+The browser stores drafts and remembered screens separately for each browser key, Whombat, account and
+permission generation. A change of access clears that Whombat’s local drafts, channel choices and
+saved places. Back restores the reading position from the previous history entry. When the person
+switches back through the name menu, the tab restores the position in lists, conversations and
+threads for that person and Whombat. These positions stay in memory until the tab reloads.
+An explicit link or notification opens its own target.
+
+On the phone, a notification opens the sender temporarily. The app uses the same list of enrolled
+Whombats for taps, Android previews and approval labels. It includes both the signed-in person’s
+Whombats and those joined by invitation on this phone. The app checks the enrolment and account before
+opening the item. Back returns to the previous selection once the current screen allows leaving.
+Choosing to stay with an unsent message keeps the return path. Signing out closes the visit and
+discards pending taps. The previous Whombat stays closed while the phone clears its data and
+unregisters notifications. All Whombats keeps its list positions
+while the phone switches sessions. A switch keeps drafts and the safe parts of the
+navigation stack, including the selected tab and scroll offsets, in the Whombat’s encrypted device storage.
+An ordinary cold start opens Chat under any restored screens. A notification keeps the previous tab for
+Back. The notification page itself doesn’t become the saved starting page. Home remembers a page for
+the current person and membership, excluding editors and alert references. Each phone app counts its own notifications by sender. An iPhone
+gets a fixed Home alert title from Link when a Home alert has no preview.
 The box name stays on the device. A Home box at 2.44 names each known app in the person's own list of
 notification destinations. It sends neither tokens nor provider handles in the list. An installation of the
 combined app can still receive alerts until that person stops delivery to it in Phone messages. This leaves

@@ -33,6 +33,10 @@ export function unifiedWords(locale?: string | null) {
       profileOn: (name: string) => interpolate(w.switcher.profileOn, { name }),
       allSearchAsk: (agent: string, whombat: string) =>
         interpolate(w.switcher.allSearchAsk, { agent, whombat }),
+      searchHere: (name: string) => interpolate(w.switcher.searchHere, { name }),
+      searchWhombat: (name: string) => interpolate(w.switcher.searchWhombat, { name }),
+      searchHome: (name: string) => interpolate(w.switcher.searchHome, { name }),
+      searchOne: (name: string) => interpolate(w.switcher.searchOne, { name }),
     },
     purpose: {
       ...w.purpose,

@@ -19,7 +19,6 @@ import {
 import {
   type ApplianceSummary,
   type ControlApi,
-  clearPush,
   fingerprintOf,
   forgetAppliance,
   type GoneReason,
@@ -91,6 +90,9 @@ import { LiveActivityBridge } from '../live/LiveActivityBridge';
 import { StatusWidgetBridge } from '../live/StatusWidgetBridge';
 import { RootNavigator } from '../navigation/RootNavigator';
 import { prefetchNavigation } from '../navigation/useNavigationPersistence';
+import { NotificationStatus } from '../push/NotificationStatus';
+import { useSaveJoinedSender } from '../push/previewSenders';
+import { type PushVisit, sameEnrolment } from '../push/visit';
 import { AccountThemeProvider } from '../settings/accountTheme';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -113,21 +115,19 @@ import {
   type LinkBus,
   ManagedContext,
   type ManagedContextValue,
-  type PushTaps,
   useManaged,
 } from './context';
 import { managedCopy } from './copy';
 import { type EndpointKey, type ManagedEnvironment, phoneClient, phoneLabel } from './env';
 import { expoFileApi } from './expoFiles';
 import { clearResourceFiles } from './files';
-import { phoneCache } from './leaving';
+import { phoneCache, storageScopeOf, watchSignOut } from './leaving';
 import { type RoleGate, withMemberGate } from './memberGate';
 import { checkedNativeSha256 } from './nativeCrypto';
 import { MobilePasskeyMigrationBanner, useMobilePasskeyMigrationBanner } from './PasskeyMigrationBanner';
 import { MobilePurposePicker } from './PurposePicker';
 import { PASSKEY_NUDGE, PASSKEYS, PERSONAL_LIST } from './passkeyEnv';
 import { phoneParts } from './phoneParts';
-import { clearBoxPush } from './push';
 import { readBackCopy } from './readBackCopy';
 import { ErrorLine, Field, Frame } from './ui';
 import { useAppUpdate } from './useAppUpdate';
@@ -168,14 +168,10 @@ interface Setup {
   storageScope: string;
   freshness: Freshness;
   /** Messages wait in the outbox: the connection is kept in the background to send them (AP-925). */
-  holds: { outbox: boolean };
+  holds: { outbox: boolean; keepPlace: boolean };
+  restoredScope?: string;
   /** A member's phone asks for nothing of the owner's (members-channels.md): set once `me.get` says who. */
   gate: RoleGate;
-}
-
-/** The storage scope of a Whombat's data on the device: the account isn't known before the session opens. */
-export function storageScopeOf(orgId: string, device: string): string {
-  return `managed:${orgId}/${device}`;
 }
 
 function nativeHash(): { sha256?: () => Sha256 } {
@@ -242,8 +238,13 @@ function createSetup(input: {
   // kept on the device (the last-seen burrow, drafts and the outbox, AP-717). Switching Whombats drops only this one's;
   // sign-out, revocation and a permission change drop every Whombat's, their notifications and the key (`leaving.ts`).
   // The phone's part comes first: it reads this Whombat's burrows from its reads before they are cleared.
+  const holds = { outbox: false, keepPlace: false };
   const guard = createScopeGuard([
-    phoneCache(phoneParts, { scope: storageScope, burrows: () => burrowsIn(queryClient) }),
+    phoneCache(phoneParts, {
+      scope: storageScope,
+      burrows: () => burrowsIn(queryClient),
+      keepPlace: () => holds.keepPlace,
+    }),
     clearable(queryClient),
     { clear: () => clearResourceFiles(expoFileApi) },
     { clear: () => sharedFiles.clear() },
@@ -274,7 +275,7 @@ function createSetup(input: {
     persister,
     storageScope,
     freshness,
-    holds: { outbox: false },
+    holds,
     gate,
   };
 }
@@ -295,7 +296,7 @@ export interface ApplianceRootProps {
   onKit?: () => void;
   /** Bringing a Whombat back (`ManagedContextValue.onBringBack`); absent: hidden. */
   onBringBack?: (later: boolean) => void;
-  taps: PushTaps;
+  visit: PushVisit | null;
   links: LinkBus;
   /** Work sign-out does while this session still works (the appliance forgets the push handle). */
   addSignOutTask: (task: (session: ApplianceSession | null) => Promise<void>) => () => void;
@@ -448,6 +449,7 @@ export function ApplianceRoot(props: ApplianceRootProps) {
         },
         ready() {
           dropForeign();
+          if (restored) s.restoredScope = restored;
           stopPersist = s.persister.start();
           setSetup(s);
         },
@@ -472,14 +474,12 @@ export function ApplianceRoot(props: ApplianceRootProps) {
       }
     });
     const offNet = NetInfo.addEventListener((n) => reach.net(n));
-    // Sign-out runs its tasks before this tree goes: what it leaves behind is then everything, not just this Whombat.
-    let signingOut = false;
-    const offSignOut = callbacks.current.addSignOutTask(async () => {
-      signingOut = true;
-      // A phone that joined without a cloud account handed its token to the box: the box forgets it (LNK-36).
-      if (callbacks.current.community) return clearBoxPush(s.raw.state().status === 'open' ? s.raw : null);
-      await clearPush(env.control, pushStore, s.raw.state().status === 'open' ? s.raw : null);
-    });
+    const leave = watchSignOut(
+      callbacks.current.addSignOutTask,
+      s.raw,
+      callbacks.current.community ? 'box' : 'control',
+      s.guard,
+    );
     return () => {
       live = false;
       stopReadBack();
@@ -496,11 +496,10 @@ export function ApplianceRoot(props: ApplianceRootProps) {
       s.freshness.dispose();
       offNet();
       reach.dispose();
-      offSignOut();
-      s.raw.close();
-      // Leaving this appliance: nothing of it stays on the phone. Signing out takes every Whombat's with it; a switch
-      // (or forgetting this one) leaves the others' saved copies and notifications where they are.
-      void s.guard.clearAll(signingOut ? 'signed_out' : 'scope_changed');
+      // A regular switch can keep this person's place and drafts. Forgetting the pin cannot.
+      const here = callbacks.current;
+      s.holds.keepPlace = sameEnrolment(here.appliance, here.whombats.known(device));
+      leave();
       setSetup((c) => (c === s ? null : c));
     };
   }, [env, orgId, device, peerId, keyPair]);
@@ -614,19 +613,30 @@ function Shell({
   // A box this phone joined without a cloud account (its record says so): no control behind it here. The edition in
   // the welcome no longer decides it: every box is the same image now (whombat-link.md LNK-01).
   const community = props.community === true;
+  const onSender = useSaveJoinedSender(deviceBox(), props.appliance.peerId, props.keyPair.peerId);
   const push = useManagedPush({
     control: props.env.control,
     session: setup.raw,
     device: props.appliance.device,
     connection: state,
     via: community ? 'box' : 'control',
+    onSender,
   });
-  const lastScope = useRef(`${props.orgId}/${props.appliance.device}`);
+  const lastScope = useRef(setup.restoredScope ?? `${props.orgId}/${props.appliance.device}`);
   if (state.status === 'open') {
     const scope = scopeFromInfo(props.orgId, state.info);
     if (scope) lastScope.current = scopeKey(scope);
   }
   const cacheScope = lastScope.current;
+  const person = JSON.stringify([props.keyPair.peerId, props.appliance.peerId, cacheScope]);
+  // Older drafts and navigation had no owner field. Trust them only alongside the same account's sealed cache.
+  const sameSavedAccount =
+    setup.restoredScope === cacheScope &&
+    !!props.appliance.accountId &&
+    cacheScope.startsWith(
+      [props.orgId, props.appliance.peerId, props.appliance.accountId].map(encodeURIComponent).join('/') +
+        '/',
+    );
   // The journeys out read the latest callbacks (they are new functions on every render of the root).
   const cb = useRef(props);
   cb.current = props;
@@ -667,7 +677,7 @@ function Shell({
     }),
     [hasKit, hasBringBack, keepOwnAddress],
   );
-  const { appliance, keyPair, email, taps } = props;
+  const { appliance, keyPair, email, visit } = props;
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
     if (!note) return;
@@ -687,7 +697,7 @@ function Shell({
       email,
       cacheScope,
       push,
-      taps,
+      visit,
       showNote: setNote,
       links: props.links,
       ...(!community && { control: props.env.control }),
@@ -705,7 +715,7 @@ function Shell({
       email,
       cacheScope,
       push,
-      taps,
+      visit,
       actions,
       props.links,
       props.env,
@@ -835,16 +845,35 @@ function Shell({
         <OutboxProvider
           key={setup.storageScope}
           scope={setup.storageScope}
+          person={person}
+          sameSavedAccount={sameSavedAccount}
           connected={state.status === 'open'}
         >
           <OutboxHold holds={setup.holds} />
           <ManagedBurrow orgName={props.orgName} gate={setup.gate} onRole={setViewerRole}>
             <AccountThemeProvider>
-              <RootNavigator persistScope={setup.storageScope} />
+              <RootNavigator
+                key={person}
+                persistScope={setup.storageScope}
+                person={person}
+                sameSavedAccount={sameSavedAccount}
+              />
             </AccountThemeProvider>
           </ManagedBurrow>
         </OutboxProvider>
       </ScreenStripContext.Provider>
+      {visit && visit.phase !== 'opened' ? (
+        <NotificationStatus
+          key={`${visit.tap.ref}/${visit.attempt}`}
+          visit={visit}
+          name={appliance.name?.trim() || appliance.device}
+          state={state}
+          onRetry={() => {
+            if (state.status !== 'open') setup.raw.reconnectNow();
+            else void refetchOwedReads(setup.queryClient);
+          }}
+        />
+      ) : null}
     </ManagedContext.Provider>
   );
 }

@@ -710,6 +710,9 @@ export const NL = {
   'copy.connection.weakKey':
     'Deze browser bewaarde een oudere apparaatsleutel die op deze pagina niet veilig is. Vergeet hem hier en stel deze browser opnieuw in met een veiligere. Je Whombat en je andere apparaten blijven zoals ze zijn.',
   'copy.connection.weakKeyForget': 'Deze browser vergeten',
+  'copy.push.offline': 'We konden deze melding niet openen. Controleer je verbinding en probeer het opnieuw.',
+  'copy.push.unknown': 'Welke Whombat heeft dit gestuurd?',
+  'copy.push.check': 'Controleer of je bent ingelogd bij de Whombat die deze melding heeft gestuurd.',
   'copy.push.notFound': 'We konden niet vinden waar die melding over ging. Hier is je inbox.',
   // Chat, Settings, servers and dates
   'chat.message.actionsOwn': 'Acties voor je bericht',

@@ -4,9 +4,8 @@
  * This file only needs to exist at `/sw.js` and handle two events: showing a push notification, and
  * focusing/opening its deep link on click.
  *
- * The payload is `PushPayload` (packages/core/src/contracts/notifications.ts) as JSON: `title`, `body`,
- * `path` (the app route to open), and `notificationId` (used as the notification tag so a re-push of the
- * same notification replaces rather than stacks).
+ * A direct push carries its burrow and Inbox row id. Its tag replaces a previous push for the same
+ * notification. Older pushes still showing may have only a path.
  *
  * A managed Whombat's push comes from control (MA-18, CL-120) as `{title, body, kind, ref, tag?, clear?}`. `title`
  * and `body` are the appliance's preview (who wrote and where, the start of the message; CT-286), or control's fixed
@@ -19,8 +18,8 @@
  * recognised by control's fixed text. The lines without a preview are in the person's language: the page registers the
  * worker as `/sw.js?lang=nl` and sends `{type: 'locale', lang}` when it changes, which the worker keeps in its own
  * cache (a worker has no `localStorage`). The page also sends `{type: 'whombats', names, icons}`, each box's name and
- * picture by the code its pushes carry (with more than one box), and `{type: 'homes', homes}`, which codes are the homes'
- * this browser takes messages from, whose pushes without a preview read as a home's.
+ * picture by the code its pushes carry (with more than one box), and `{type: 'homes', homes, names?}`, which codes are
+ * homes'. Home's own pages can refresh just their names, without opening any Whombat.
  *
  * One origin holds two products, Whombat and Whombat Home, each installable as its own app, and this one worker (scope
  * `/`) with this browser's one subscription serves both. A home's push shows the house and Home's badge, and its tap
@@ -136,6 +135,10 @@ let knownLanguage = null;
 let knownWhombats = null;
 let knownIcons = null;
 let knownHomes = null;
+// Route on the latest codes immediately. Until their names are ready, the previous codes
+// still identify which names in the shared list belong to Home.
+let pendingHomes = null;
+let labelWrites = Promise.resolve();
 
 const MAX_WHOMBAT_LABELS = 64;
 const MAX_WHOMBAT_LABEL_LEN = 120;
@@ -158,12 +161,9 @@ function cleanWhombats(value) {
   return out;
 }
 
-/**
- * Each Whombat's agent's picture for its notifications (`{ [from]: path }`), so someone with several Whombats sees whose
- * a notification is: only a picture of this page's own (one path on this origin, a `.webp` or `.png`).
- */
-const MAX_ICON_PATH_LEN = 300;
-const ICON_PATH_RE = /^\/[A-Za-z0-9._~/@-]+\.(?:webp|png)$/;
+// A personal mark is a small, locally drawn PNG. Never fetch a path supplied by a page or
+// a push, including old assistant pictures in the cache. Home keeps its fixed product icon.
+const MARK_PNG = /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/;
 
 function cleanIcons(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
@@ -174,8 +174,7 @@ function cleanIcons(value) {
   for (const [key, path] of Object.entries(value)) {
     if (count >= MAX_WHOMBAT_LABELS) break;
     if (!FROM_CODE_RE.test(key) || typeof path !== 'string') continue;
-    if (path.length > MAX_ICON_PATH_LEN || !ICON_PATH_RE.test(path)) continue;
-    if (path.includes('..') || path.includes('//')) continue;
+    if (path !== HOME_ICON && (path.length > 32768 || !MARK_PNG.test(path))) continue;
     out[key] = path;
     count++;
   }
@@ -189,21 +188,11 @@ async function storedIcons() {
     const cache = await caches.open(LOCALE_CACHE);
     const hit = await cache.match(ICONS_ENTRY);
     if (!hit) return {};
-    knownIcons = cleanIcons(await hit.json());
+    const saved = cleanIcons(await hit.json());
+    knownIcons ??= saved;
     return knownIcons;
   } catch {
     return {};
-  }
-}
-
-async function rememberIcons(icons) {
-  knownIcons = cleanIcons(icons);
-  try {
-    if (typeof caches === 'undefined') return;
-    const cache = await caches.open(LOCALE_CACHE);
-    await cache.put(ICONS_ENTRY, new Response(JSON.stringify(knownIcons)));
-  } catch {
-    // Non-fatal: the app's own icon shows instead.
   }
 }
 
@@ -221,29 +210,51 @@ function cleanHomes(value) {
   return out;
 }
 
-async function storedHomes() {
+async function committedHomes() {
   if (knownHomes) return knownHomes;
   try {
     if (typeof caches === 'undefined') return [];
     const cache = await caches.open(LOCALE_CACHE);
     const hit = await cache.match(HOMES_ENTRY);
     if (!hit) return [];
-    knownHomes = cleanHomes(await hit.json());
+    const saved = cleanHomes(await hit.json());
+    knownHomes ??= saved;
     return knownHomes;
   } catch {
     return [];
   }
 }
 
-async function rememberHomes(codes) {
-  knownHomes = cleanHomes(codes);
-  try {
-    if (typeof caches === 'undefined') return;
-    const cache = await caches.open(LOCALE_CACHE);
-    await cache.put(HOMES_ENTRY, new Response(JSON.stringify(knownHomes)));
-  } catch {
-    // Non-fatal: a home's push without a preview then reads as a Whombat's.
+async function storedHomes() {
+  if (!pendingHomes && !knownHomes) await committedHomes();
+  return pendingHomes ?? knownHomes ?? [];
+}
+
+async function rememberHomes(codes, labels) {
+  const next = cleanHomes(codes);
+  pendingHomes = next;
+  if (!labels) return commitLabels();
+
+  // Each tab can finish its own reads. Another Home update replaces this list, and a
+  // complete list or sign-out commits the codes itself. Neither waits for these reads.
+  const [before, names, icons] = await Promise.all([committedHomes(), storedWhombats(), storedIcons()]);
+  if (pendingHomes !== next) return;
+  const homes = cleanWhombats(labels);
+  // Older caches can have names without icons.
+  const keep = ([code]) => !before.includes(code) && !next.includes(code) && icons[code] !== HOME_ICON;
+  const nextNames = Object.fromEntries(Object.entries(names).filter(keep));
+  const nextIcons = Object.fromEntries(Object.entries(icons).filter(keep));
+  const named = next.filter((code) => homes[code]);
+  // Only a mixed list with Whombat push off can have sent a single named home.
+  // A refresh from that home alone doesn't change how many Whombats the person has.
+  const mixed = before.length === 1 && names[before[0]];
+  if (named.length + Object.keys(nextNames).length > 1 || mixed) {
+    for (const code of named) {
+      nextNames[code] = homes[code];
+      nextIcons[code] = HOME_ICON;
+    }
   }
+  return commitLabels(nextNames, nextIcons);
 }
 
 async function storedWhombats() {
@@ -253,22 +264,39 @@ async function storedWhombats() {
     const cache = await caches.open(LOCALE_CACHE);
     const hit = await cache.match(WHOMBATS_ENTRY);
     if (!hit) return {};
-    knownWhombats = cleanWhombats(await hit.json());
+    const saved = cleanWhombats(await hit.json());
+    knownWhombats ??= saved;
     return knownWhombats;
   } catch {
     return {};
   }
 }
 
-async function rememberWhombats(names) {
-  knownWhombats = cleanWhombats(names);
-  try {
-    if (typeof caches === 'undefined') return;
-    const cache = await caches.open(LOCALE_CACHE);
-    await cache.put(WHOMBATS_ENTRY, new Response(JSON.stringify(knownWhombats)));
-  } catch {
-    // Non-fatal: notifications still route via `from`.
+function commitLabels(names, icons) {
+  const entries = [];
+  if (pendingHomes) {
+    knownHomes = pendingHomes;
+    pendingHomes = null;
+    entries.push([HOMES_ENTRY, knownHomes]);
   }
+  if (names) {
+    knownWhombats = cleanWhombats(names);
+    knownIcons = cleanIcons(icons);
+    entries.push([WHOMBATS_ENTRY, knownWhombats], [ICONS_ENTRY, knownIcons]);
+  }
+  // Only writes wait their turn, so an older write can't finish over a newer list or sign-out.
+  labelWrites = labelWrites.then(async () => {
+    try {
+      if (typeof caches === 'undefined') return;
+      const cache = await caches.open(LOCALE_CACHE);
+      await Promise.allSettled(
+        entries.map(([key, value]) => cache.put(key, new Response(JSON.stringify(value)))),
+      );
+    } catch {
+      // The worker still has the current list in memory.
+    }
+  });
+  return labelWrites;
 }
 
 async function storedLanguage() {
@@ -322,6 +350,14 @@ function managedText(payload, kind, language) {
   return { title, body: body || lines[kind] };
 }
 
+/** A refresh already has the routing codes. Don't wait for its reads or show the old labels. */
+async function loadSender(from, preview) {
+  const home = (await storedHomes()).includes(from);
+  if (pendingHomes || (!home && !preview)) return;
+  const names = await storedWhombats();
+  if (!pendingHomes && !home && typeof names[from] === 'string') await storedIcons();
+}
+
 async function showManaged(payload) {
   const tag = typeof payload.tag === 'string' && payload.tag ? payload.tag : payload.ref;
   if (payload.clear === true || payload.clear === '1' || payload.clear === 'true') {
@@ -338,30 +374,28 @@ async function showManaged(payload) {
   const rawTitle = typeof payload.title === 'string' ? payload.title : '';
   const rawBody = typeof payload.body === 'string' ? payload.body : '';
   const preview = !withoutPreview(payload, rawTitle, rawBody);
-  const home = from !== null && (await storedHomes()).includes(from);
+  if (from) await loadSender(from, preview);
+  // Read the current list together. A sign-out or a new list can arrive during an icon lookup.
+  const home = from !== null && (pendingHomes ?? knownHomes ?? []).includes(from);
+  const name = from && !pendingHomes ? knownWhombats?.[from] : '';
+  const boxName = typeof name === 'string' ? name.trim() : '';
   // A home's push is Home's, with its house; everything else is Whombat's, with its face.
   let icon = home ? HOME_ICON : '/icon-192.png';
   if (home && !preview) {
     // A home's own backups, updates and box problems come without a preview and hold nothing private: its name (with
     // more than one box) or “Whombat Home”, a home's line for the kind, and the house.
     const lines = homeLinesFor(language);
-    const names = await storedWhombats();
-    const boxName = typeof names[from] === 'string' ? names[from].trim() : '';
     title = boxName || lines.title;
     body = kind !== 'title' && Object.hasOwn(lines, kind) ? lines[kind] : lines.generic;
-    icon = HOME_ICON;
   }
-  // Only a preview may show the Whombat name and agent picture alongside the sender.
-  if (from && preview) {
-    const names = await storedWhombats();
-    const boxName = typeof names[from] === 'string' ? names[from].trim() : '';
-    if (boxName && !title.startsWith(`${boxName} · `)) {
-      title = `${boxName} · ${title}`;
-    }
-    const icons = await storedIcons();
-    if (typeof icons[from] === 'string') icon = icons[from];
+  // Only a preview may show the Whombat name and personal mark.
+  if (preview && boxName) {
+    if (!title.startsWith(`${boxName} · `)) title = `${boxName} · ${title}`;
+    if (!home && typeof knownIcons?.[from] === 'string') icon = knownIcons[from];
   }
-  const query = `push=${encodeURIComponent(kind)}&ref=${encodeURIComponent(payload.ref)}${from ? `&from=${encodeURIComponent(from)}` : ''}`;
+  // A malformed sender mustn't look like an older push without a sender.
+  const sender = from ? `&from=${from}` : payload.from === undefined ? '' : '&from=';
+  const query = `push=${encodeURIComponent(kind)}&ref=${encodeURIComponent(payload.ref)}${sender}`;
   // A home's tap opens Home's pages, which open the home by its code; a Whombat's opens Whombat's start.
   const product = home ? 'home' : 'whombat';
   await self.registration.showNotification(title, {
@@ -407,10 +441,19 @@ async function showRouted(payload) {
     title = 'Whombat';
     body = lines[kind];
   }
+  // A direct box knows the exact Inbox id. Its linkPath can omit the reply id or name another
+  // origin. Read that row in the signed-in session instead of replaying the notification's URL.
+  const path =
+    typeof payload.notificationId === 'string' &&
+    typeof payload.burrow === 'string' &&
+    /^ntf_[\w-]{1,64}$/.test(payload.notificationId) &&
+    /^[a-z0-9][a-z0-9-]{0,62}$/.test(payload.burrow)
+      ? `/?push=direct&ref=${payload.notificationId}&burrow=${payload.burrow}`
+      : payload.path || '/';
   await self.registration.showNotification(title, {
     body,
     tag: payload.notificationId || payload.path || undefined,
-    data: { path: payload.path || '/' },
+    data: { path },
     icon: '/icon-192.png',
     badge: BADGE,
   });
@@ -441,13 +484,13 @@ self.addEventListener('message', (event) => {
     return;
   }
   if (data?.type === 'homes') {
-    const done = rememberHomes(data.homes);
+    const done = rememberHomes(data.homes, data.names);
     if (typeof event.waitUntil === 'function') event.waitUntil(done);
     return;
   }
   if (data?.type === 'whombats' && data.names && typeof data.names === 'object') {
     // A page from before the pictures sends none: the app's own icon then.
-    const done = Promise.all([rememberWhombats(data.names), rememberIcons(data.icons)]);
+    const done = commitLabels(data.names, data.icons);
     if (typeof event.waitUntil === 'function') event.waitUntil(done);
   }
 });
@@ -457,17 +500,40 @@ self.addEventListener('message', (event) => {
  * code it carries is a home's.
  */
 async function tapProduct(data, url) {
-  if (data?.product === 'home' || data?.product === 'whombat') return data.product;
-  if (productOfPath(url.pathname) === 'home') return 'home';
+  if (data?.product === 'home' || productOfPath(url.pathname) === 'home') return 'home';
   const from = url.searchParams.get('from');
   return from && (await storedHomes()).includes(from) ? 'home' : 'whombat';
 }
 
 /** Where a tap opens: a page of this origin only, and a home's on Home's pages. */
 function tapPath(product, url) {
-  if (url.origin !== self.location.origin) return '/';
-  if (product === 'home' && productOfPath(url.pathname) !== 'home') return `${HOME_START}${url.search}`;
-  return `${url.pathname}${url.search}${url.hash}`;
+  const start = product === 'home' ? HOME_START : '/';
+  if (url.origin !== self.location.origin || url.username || url.password || url.pathname.startsWith('//'))
+    return start;
+  const query = url.searchParams;
+  if (query.has('push')) {
+    for (const key of [...query.keys()])
+      if (!['push', 'ref', 'from'].includes(key) && !(key === 'burrow' && query.get('push') === 'direct'))
+        query.delete(key);
+    return `${start}?${query}`;
+  }
+  // Direct pushes carry linkPath(), sometimes with the burrow as the first segment. Only open
+  // content pages, never a sign-in callback, enrolment or a supplied destination.
+  if (
+    product === 'home' ||
+    /^\/(?:auth|join|add-device|connect|link|login|signup|claim|migrate)(?:\/|$)/.test(url.pathname) ||
+    /%(?!3a)/i.test(url.pathname) ||
+    !/^\/(?:[\w-]+\/)?(?:chat|feedback|chats|channels|c|pr|runs|automation-runs|reports|things|log|canvases|needs-you|inbox|settings|work|search)(?:\/[\w.:%-]+)?$/.test(
+      url.pathname,
+    )
+  )
+    return start;
+  for (const key of [...query.keys()]) {
+    if (!['approval', 'thread', 'repo', 'item', 'tab', 'section', 'plan', 'step', 'open'].includes(key))
+      query.delete(key);
+  }
+  const hash = /^#msg_[\w-]+$/.test(url.hash) ? url.hash : '';
+  return `${url.pathname}${url.search}${hash}`;
 }
 
 /** Whether an open window shows `product`'s pages on this origin. */
@@ -480,37 +546,98 @@ function windowOf(client, product) {
   }
 }
 
-/**
- * Opens a tap in its product: the most recently used window on that product's pages, brought forward and moved to the
- * tap; a window of the other product is never taken over. Without one (or when it can't be moved), a new window, which
- * an installed app of that product opens where the browser does that.
- */
-async function openTap(data) {
+// Firefox allows about a second after the click to open a window. Share one short wait across
+// the cache read, listing tabs, replies and focus. Leave time for an acceptance already in transit.
+const TAP_WAIT_MS = 400;
+const TAP_REPLY_MS = 50;
+
+/** A live page acknowledges once the tap is in history. A sleeping page ignores an expired offer. */
+async function offerTap(client, tap, timeout) {
+  const { port1, port2 } = new MessageChannel();
+  try {
+    const reply = new Promise((resolve) => {
+      port1.onmessage = ({ data }) => {
+        if (data === 'accepted' || data === 'declined') resolve(data);
+      };
+    });
+    client.postMessage(tap, [port2]);
+    return await Promise.race([reply, timeout]);
+  } finally {
+    port1.close();
+  }
+}
+
+/** Chromium lets one click focus a tab or open a window. Save that choice until a page accepts. */
+async function tryOpenTabs(tap, timeout) {
+  const windows = await Promise.race([
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }),
+    timeout,
+  ]);
+  for (const client of windows ?? []) {
+    if (Date.now() >= tap.until) break;
+    if (!windowOf(client, tap.product) || typeof client.focus !== 'function') continue;
+    try {
+      const answer = await offerTap(client, tap, timeout);
+      if (answer === 'declined') continue;
+      if (answer !== 'accepted') return false;
+    } catch {
+      // Gone, or a page this worker doesn't control yet. Try the next window.
+      continue;
+    }
+    try {
+      await Promise.race([client.focus(), timeout]);
+    } catch {
+      // The tap is already in this page's history. Opening it again would deliver it twice.
+    }
+    return true;
+  }
+  return false;
+}
+
+async function openTap(notification) {
+  const until = Date.now() + TAP_WAIT_MS - TAP_REPLY_MS;
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), TAP_WAIT_MS);
+  });
+  const data = notification.data;
   let url;
   try {
     url = new URL(typeof data?.path === 'string' ? data.path : '/', self.location.origin);
   } catch {
     url = new URL('/', self.location.origin);
   }
-  const product = await tapProduct(data, url);
-  const path = tapPath(product, url);
-  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-  for (const client of windows) {
-    if (!windowOf(client, product) || !('focus' in client) || !('navigate' in client)) continue;
+  // If the saved Home codes take too long to read, the start page can recognise the code too.
+  const product = await Promise.race([tapProduct(data, url), timeout]);
+  const path = tapPath(product ?? 'whombat', url);
+  let accepted = false;
+  try {
+    if (
+      product &&
+      typeof MessageChannel !== 'undefined' &&
+      new URL(path, self.location.origin).searchParams.has('push')
+    ) {
+      accepted = await tryOpenTabs({ type: 'notification-tap', product, path, until }, timeout);
+    }
+  } catch {
+    // The browser couldn't list its windows.
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!accepted) {
     try {
-      const focused = (await client.focus()) || client;
-      await focused.navigate(path);
-      return;
+      await self.clients.openWindow(path);
     } catch {
-      // Gone, or a page this worker doesn't control yet: the next window, else a new one.
+      // Leave the notification for a retry where possible. A tab's last URL can't tell us
+      // whether reloading it would lose a draft or interrupt sign-in or pairing.
+      return;
     }
   }
-  await self.clients.openWindow(path);
+  notification.close();
 }
 
 self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-  event.waitUntil(openTap(event.notification.data));
+  event.waitUntil(openTap(event.notification));
 });
 
 /**

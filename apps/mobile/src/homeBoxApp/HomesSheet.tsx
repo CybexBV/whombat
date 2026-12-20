@@ -45,7 +45,9 @@ export function HomesSheet({ visible, onClose, home }: HomesSheetProps) {
     onClose();
     later(() => {
       const first = homeOnlyFirstRoute(start);
-      (navigation.navigate as (name: string, params: unknown) => void)(first.name, first.params);
+      if (first.name === 'HomeBox' && !device?.demo)
+        navigation.navigate('HomeBox', { ...first.params, resume: true });
+      else (navigation.navigate as (name: string, params: unknown) => void)(first.name, first.params);
     });
   };
   const openHome = (box: string) => {

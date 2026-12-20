@@ -22,7 +22,7 @@ import { liveT } from '../../i18n/live';
 import { CHAT_WORDS } from '../../i18n/shared';
 import { outcomeText, refusalText } from '../conversations/refusal';
 import { Composer } from '../messaging/Composer';
-import { draftKey, readDraft, useDraft, writeDraft } from '../messaging/drafts';
+import { draftKeyFor, readDraft, useDraft, writeDraft } from '../messaging/drafts';
 import { skillAddressNotice } from '../messaging/model';
 import {
   confirmOptimisticChatThread,
@@ -112,7 +112,7 @@ export function useInboxComposer({
     conversationId: promptsHere ? conversationId : null,
     onPosted,
   });
-  const key = draftKey(burrow, conversationId ?? '-');
+  const key = draftKeyFor(qc, burrow, conversationId ?? '-');
   const [draft, setDraft] = useDraft(key);
 
   const submit = async (typed: string) => {

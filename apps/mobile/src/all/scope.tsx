@@ -11,7 +11,7 @@ import { NavigationContext, useNavigation } from '@react-navigation/native';
 import { type QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import type { WhombatClient } from '@whombat/client';
 import { fingerprintOf, WHATS_NEW_PATH } from '@whombat/client/managed';
-import { useWhombat, WhombatClientProvider } from '@whombat/client/react';
+import { useMe, useWhombat, WhombatClientProvider } from '@whombat/client/react';
 import { createContext, type ReactNode, useCallback, useContext, useMemo } from 'react';
 import {
   type BurrowContexts,
@@ -19,6 +19,8 @@ import {
   BurrowProvider,
   useBurrowContexts,
 } from '../data/BurrowProvider';
+import { MemberBurrow } from '../data/MemberBurrow';
+import { roleOfMe } from '../data/memberApp';
 import { RoleContext, type RoleView, useRole } from '../data/role';
 import { UI_ORIGINS } from '../managed/config';
 import { ManagedContext, type ManagedContextValue, useManaged } from '../managed/context';
@@ -28,7 +30,6 @@ import { type ScopeParts, useAllWhombats } from './host';
 import { type HopRoute, type HopTarget, hopOf, routeOfAction, routeOfCall } from './model';
 
 const REAL_CLOCK = () => new Date();
-const OWNER: RoleView = { role: 'owner', access: null, admin: false };
 const NOTHING = () => null;
 
 type Hop = (target: HopTarget) => void;
@@ -38,6 +39,21 @@ const HopContext = createContext<Hop | null>(null);
 
 export function useForeignHop(): Hop | null {
   return useContext(HopContext);
+}
+
+/** A menu or tap can outlive the session that drew its row. Never use a new viewer's permissions for it. */
+export function sessionStillOpen(managed: ManagedContextValue | null, device: string) {
+  if (managed?.applianceId !== device || managed.connection.status !== 'open') return false;
+  const { info } = managed.connection;
+  const now = managed.session.state();
+  return (
+    now.status === 'open' &&
+    !!info.account &&
+    now.info.account?.id === info.account.id &&
+    now.info.appliance.id === info.appliance.id &&
+    now.info.endpointId === info.endpointId &&
+    now.info.authzGeneration === info.authzGeneration
+  );
 }
 
 /**
@@ -52,7 +68,13 @@ export function openHrefOn(hop: Hop | null, href: string): boolean {
 }
 
 /** The managed context of another Whombat: its session and name; the phone's own parts (push, taps, links) stay. */
-function foreignManaged(base: ManagedContextValue, parts: ScopeParts, name: string): ManagedContextValue {
+function foreignManaged(
+  base: ManagedContextValue,
+  parts: ScopeParts,
+  name: string,
+): ManagedContextValue | null {
+  const connection = parts.session.state();
+  if (connection.status !== 'open') return null;
   // What would change the open Whombat's record (its address, name, purpose, its agent, a kit) has no place here.
   const {
     onKit: _kit,
@@ -67,12 +89,13 @@ function foreignManaged(base: ManagedContextValue, parts: ScopeParts, name: stri
   return {
     ...rest,
     session: parts.session,
-    connection: parts.session.state(),
+    connection,
     applianceId: parts.device,
+    visit: null,
     applianceName: name,
     applianceFingerprint: fingerprintOf(parts.appliance.peerId),
     appliancePeerId: parts.appliance.peerId,
-    cacheScope: `${base.orgId}/${parts.device}`,
+    cacheScope: parts.cacheScope,
   };
 }
 
@@ -122,11 +145,13 @@ export function ForeignScope({
   device,
   slug,
   name,
+  member = false,
   children,
 }: {
   device: string;
   slug: string;
   name: string;
+  member?: boolean;
   children: ReactNode;
 }) {
   const all = useAllWhombats();
@@ -136,22 +161,55 @@ export function ForeignScope({
     () => (base && parts ? foreignManaged(base, parts, name) : null),
     [base, parts, name],
   );
-  const hop = useCallback<Hop>((target) => all?.hop(device, target), [all, device]);
+  const hop = useCallback<Hop>(
+    (target) => {
+      if (sessionStillOpen(managed, device)) all?.hop(device, target);
+    },
+    [all, device, managed],
+  );
   if (!parts || !managed) return null;
   return (
-    <QueryClientProvider client={parts.queryClient}>
+    <QueryClientProvider key={parts.cacheScope} client={parts.queryClient}>
       <WhombatClientProvider client={parts.client} realtime={parts.realtime}>
         <ManagedContext.Provider value={managed}>
-          <RoleContext.Provider value={OWNER}>
-            <BurrowProvider slug={slug} mode="managed" clock={REAL_CLOCK} renderState={NOTHING}>
-              <HopContext.Provider value={hop}>
-                <ForeignNavigation hop={hop}>{children}</ForeignNavigation>
-              </HopContext.Provider>
-            </BurrowProvider>
-          </RoleContext.Provider>
+          <ForeignBurrow slug={slug} member={member}>
+            <HopContext.Provider value={hop}>
+              <ForeignNavigation hop={hop}>{children}</ForeignNavigation>
+            </HopContext.Provider>
+          </ForeignBurrow>
         </ManagedContext.Provider>
       </WhombatClientProvider>
     </QueryClientProvider>
+  );
+}
+
+/** Recheck the pool's role on this session before mounting any owner reads. A member only needs channel data. */
+function ForeignBurrow({ slug, member, children }: { slug: string; member: boolean; children: ReactNode }) {
+  const me = useMe({});
+  const membership = me.data?.memberships.find((m) => m.burrowSlug === slug);
+  const role = useMemo(() => roleOfMe(me.data, slug), [me.data, slug]);
+  const connection = useManaged()?.connection;
+  if (
+    !membership ||
+    !me.data ||
+    me.error ||
+    connection?.status !== 'open' ||
+    connection.info.account?.id !== me.data.account.id ||
+    (role.role === 'member') !== member
+  )
+    return null;
+  return (
+    <RoleContext.Provider value={role}>
+      {member ? (
+        <MemberBurrow me={me.data} membership={membership} clock={REAL_CLOCK} renderState={NOTHING}>
+          {children}
+        </MemberBurrow>
+      ) : (
+        <BurrowProvider slug={slug} mode="managed" clock={REAL_CLOCK} renderState={NOTHING}>
+          {children}
+        </BurrowProvider>
+      )}
+    </RoleContext.Provider>
   );
 }
 

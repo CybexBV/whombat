@@ -42,9 +42,17 @@ import {
   useThreadUnread,
   useWhombat,
 } from '@whombat/client/react';
-import { api, type ChatRoom, type ChatThread, type ConversationLink, type ThreadView } from '@whombat/core';
+import {
+  api,
+  type BurrowAccent,
+  type ChatRoom,
+  type ChatThread,
+  type ConversationLink,
+  type ThreadView,
+} from '@whombat/core';
 import { memo, type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, FlatList, Platform, ScrollView, View } from 'react-native';
+import { useChatBox } from '../all/ChatDestination';
 import { rowOn } from '../all/model';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
 import {
@@ -74,6 +82,7 @@ import { useI18n, useMobileT } from '../i18n';
 import { useManaged } from '../managed/context';
 import { useAppNavigation } from '../navigation/hooks';
 import { isBesideThread, useBeside } from '../navigation/panes';
+import { useScrollPlace } from '../navigation/scrollPlace';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { copyToClipboard } from '../ui/clipboard';
@@ -87,6 +96,7 @@ import { Touchable } from '../ui/Touchable';
 import { THREAD_ICON, ThreadIcon } from '../ui/threadIcon';
 import { hitSlopFor } from '../ui/touchTarget';
 import { ReadStatePill } from '../ui/updatingPill';
+import { WhombatMark } from '../ui/WhombatMark';
 import { errorText, showFailure } from './feedback';
 import { useThreadTitleActions } from './threadTitle';
 
@@ -145,7 +155,9 @@ export function ChatInbox({
   const { rows, threads, listed } = useInboxRows({ room, conversationId, channel, openRootId });
   const mark = useInboxMarks({ room, conversationId, channel });
   // Rename and Refresh title, where the Whombat gives threads titles; a channel's for everyone in it.
-  const titling = useThreadTitleActions(channel ? conversationId : null);
+  const box = useChatBox();
+  const destination = box ? `${box.name} · ${back}` : undefined;
+  const titling = useThreadTitleActions(channel ? conversationId : null, destination);
   // The title a thread has now, read when its menu is picked: the rows' handlers stay the same as the list changes.
   const listedNow = useRef(listed);
   listedNow.current = listed;
@@ -153,6 +165,8 @@ export function ChatInbox({
   const [filter, setFilter] = useState<InboxFilter>('all');
   const counts = inboxCounts(rows);
   const shown = inboxFiltered(rows, filter);
+  const list = useRef<FlatList<InboxRow>>(null);
+  const scroll = useScrollPlace(`inbox/${conversationId}/${filter}`);
 
   // Copy link where the thread has a web address (not in the demo world); Share for Chat on a box.
   const webUrl = useWebUrl();
@@ -164,8 +178,9 @@ export function ChatInbox({
   );
 
   const open = useCallback(
-    (rootId: string) => navigation.navigate('Thread', { messageId: rootId, back }),
-    [navigation, back],
+    (rootId: string) =>
+      navigation.navigate('Thread', { messageId: rootId, back, ...(channel && { channel: conversationId }) }),
+    [navigation, back, channel, conversationId],
   );
   const titleAct = titling.act;
   const act = useCallback(
@@ -222,6 +237,7 @@ export function ChatInbox({
         onPressIn={prefetch}
         onAct={act}
         onMenu={(rootId, spec) => setMenuFor({ rootId, spec })}
+        destination={destination}
         nowMs={now.getTime()}
       />
     );
@@ -257,6 +273,12 @@ export function ChatInbox({
       />
       <View style={{ flex: 1 }}>
         <FlatList
+          ref={list}
+          onContentSizeChange={(_, height) => {
+            if (shown.length)
+              scroll.sized(height, (offset) => list.current?.scrollToOffset({ offset, animated: false }));
+          }}
+          onScroll={({ nativeEvent }) => scroll.record(Math.max(0, nativeEvent.contentOffset.y))}
           data={shown as InboxRow[]}
           keyExtractor={(r) => r.rootId}
           renderItem={renderItem}
@@ -268,7 +290,10 @@ export function ChatInbox({
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           showsVerticalScrollIndicator={false}
-          onScrollBeginDrag={closeSwipeRows}
+          onScrollBeginDrag={() => {
+            scroll.drag();
+            closeSwipeRows();
+          }}
           onEndReachedThreshold={0.5}
           onEndReached={() => {
             if (threads.hasMore && !threads.loadingMore) threads.loadMore();
@@ -342,9 +367,9 @@ export function useInboxRows({
   const unread = channel ? channelUnread : chatUnread;
   // What the assistant handed to T3 Code from each thread, and its own work as it happens: each row says where it stands.
   const handoffs = useHandoffs(slug, channel ? null : conversationId);
-  const liveWork = useThreadWork(slug, conversationId, true, people);
-  // What waits in a channel waits for the owner, who alone answers its cards: a member's rows say so.
   const owner = useIsOwner();
+  const liveWork = useThreadWork(slug, conversationId, owner, people);
+  // What waits in a channel waits for the owner, who alone answers its cards: a member's rows say so.
   const ownerName = useOwnerName();
   const rows = useMemo(() => {
     const all = inboxRows(listed, unread, {
@@ -575,8 +600,10 @@ export function FilterBar({
   );
 }
 
-/** Which Whombat a row is from, in All Whombats: its name and the colour of its dot. */
+/** Which Whombat a row is from. Keep the resolved colour for other mixed lists. */
 export interface RowWhombat {
+  device?: string;
+  accent?: BurrowAccent | null;
   name: string;
   color: string;
 }
@@ -595,8 +622,10 @@ interface InboxRowProps {
   onMenu: (rootId: string, spec: NativeMenuSpec) => void;
   /** The clock for a T3 Code job's minutes. */
   nowMs: number;
-  /** In All Whombats: the Whombat it is from, a dot and its name in grey before the time. */
+  /** In All Whombats: the Whombat it is from, on its own line so the thread title keeps its space. */
   whombat?: RowWhombat | null;
+  /** A single room names its Whombat on the menu only. */
+  destination?: string | undefined;
 }
 
 /**
@@ -620,6 +649,7 @@ export const InboxRowView = memo(function InboxRowView({
   onMenu,
   nowMs,
   whombat = null,
+  destination,
 }: InboxRowProps) {
   const { rawLocale } = useI18n();
   const inboxWordsHere = inboxWords(rawLocale);
@@ -669,11 +699,14 @@ export const InboxRowView = memo(function InboxRowView({
   // Rename and Refresh title in a group of their own, a line under them.
   const spec = useMemo(() => {
     const item = (a: (typeof actions)[number]) => ({ id: a.id, title: a.title, icon: ACTION_SYMBOLS[a.id] });
-    return plainMenu([
-      actions.filter((a) => isThreadTitleAction(a.id)).map(item),
-      actions.filter((a) => !isThreadTitleAction(a.id)).map(item),
-    ]);
-  }, [actions]);
+    return plainMenu(
+      [
+        actions.filter((a) => isThreadTitleAction(a.id)).map(item),
+        actions.filter((a) => !isThreadTitleAction(a.id)).map(item),
+      ],
+      whombat?.name ?? destination,
+    );
+  }, [actions, whombat?.name, destination]);
   const pick = (id: string) => {
     const action = parseInboxAction(id);
     if (action) onAct(row.rootId, action);
@@ -714,6 +747,7 @@ export const InboxRowView = memo(function InboxRowView({
           borderBottomColor: theme.colors.line,
         }}
       >
+        {whombat ? <WhombatTag whombat={whombat} /> : null}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <Text
             size={14}
@@ -729,7 +763,6 @@ export const InboxRowView = memo(function InboxRowView({
               </Text>
             ) : null}
           </Text>
-          {whombat ? <WhombatTag whombat={whombat} /> : null}
           <Text
             size={11.5}
             mono
@@ -796,7 +829,10 @@ function sameRow(a: InboxRowProps, b: InboxRowProps): boolean {
     a.onOpen === b.onOpen &&
     a.onPressIn === b.onPressIn &&
     a.onAct === b.onAct &&
+    a.destination === b.destination &&
     a.whombat?.name === b.whombat?.name &&
+    a.whombat?.device === b.whombat?.device &&
+    a.whombat?.accent === b.whombat?.accent &&
     a.whombat?.color === b.whombat?.color &&
     // Only a T3 Code job's clock follows the time.
     (a.row.status?.since == null || a.nowMs === b.nowMs)
@@ -837,16 +873,16 @@ function StatusChip({ status, nowMs }: { status: RowStatus; nowMs: number }) {
   );
 }
 
-/** A row's Whombat in All Whombats: a 6dp dot in its colour and its name in grey. The row's label says it. */
+/** A row's Whombat in All Whombats: its mark and name. The row's label says it. */
 function WhombatTag({ whombat }: { whombat: RowWhombat }) {
   const theme = useTheme();
   return (
     <View
       importantForAccessibility="no-hide-descendants"
       accessibilityElementsHidden
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0, maxWidth: '40%' }}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}
     >
-      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: whombat.color }} />
+      <WhombatMark device={whombat.device} name={whombat.name} accent={whombat.accent} size={22} />
       <Text size={12} color={theme.colors.mut} numberOfLines={1} style={{ flexShrink: 1 }}>
         {whombat.name}
       </Text>

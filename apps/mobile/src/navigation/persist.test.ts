@@ -1,5 +1,6 @@
 import { bootstrap } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
+import { TABS } from '../data/shell';
 import {
   isGoneError,
   NAV_MAX_AGE_MS,
@@ -276,5 +277,112 @@ describe('Whombat Home is an app of its own (docs/decisions/product-apps.md)', (
         world,
       }),
     ).toEqual({ index: 1, routes: [{ name: 'Tabs' }, { name: 'Vault' }] });
+  });
+});
+
+describe('resuming a Whombat on this phone', () => {
+  const tabs = {
+    name: 'Tabs',
+    state: {
+      index: 1,
+      routes: [
+        { name: 'ChatRoom', params: { room: 'channel-a' } },
+        { name: 'NeedsYou' },
+        { name: 'Settings' },
+      ],
+    },
+  };
+  const person = 'endpoint/peer/person/1';
+  const restore = (saved: SavedNavigation | null, viewer = person, available = world) =>
+    restorableNavigation(saved, {
+      person: viewer,
+      burrow: BURROW,
+      world: available,
+      now: NOW,
+      restoreTab: true,
+    });
+  const capture = (routes: Parameters<typeof snapshotNavigation>[0] & object) => {
+    const saved = snapshotNavigation(routes, BURROW, NOW);
+    if (!saved) throw Error('missing snapshot');
+    return { ...saved, person };
+  };
+
+  it.each(TABS)('starts on Chat after closing on %s and keeps the open channel', (selected) => {
+    const state = {
+      index: TABS.indexOf(selected),
+      routes: TABS.map((name) => (name === 'ChatRoom' ? { name, params: { room: 'channel-a' } } : { name })),
+    };
+    const current = capture({ routes: [{ name: 'Tabs', state }] });
+    const cold = restorableNavigation(current, { person, burrow: BURROW, world, now: NOW });
+    expect(cold?.routes[0]?.state).toEqual({ ...state, index: 0 });
+  });
+
+  it('remembers the selected tab, channel and thread beneath a notification and its follow-up pages', () => {
+    const current = capture({
+      routes: [
+        tabs,
+        { name: 'Thread', key: 'original', params: { messageId: 'msg_a', channel: 'channel-a' } },
+        { name: 'Approval', key: 'push-3', params: { number: 45 } },
+        { name: 'Run', params: { number: 17 } },
+      ],
+    });
+    const restored = restore(current);
+    expect(restored?.routes).toHaveLength(2);
+    expect(restored?.routes[0]?.state?.index).toBe(1);
+    expect(restored?.routes[0]?.state?.routes[1]?.name).toBe('NeedsYou');
+    expect(restored?.routes[0]?.state?.routes[0]?.params).toEqual({ room: 'channel-a' });
+    expect(restored?.routes[1]).toEqual({
+      name: 'Thread',
+      params: { messageId: 'msg_a', channel: 'channel-a' },
+    });
+    expect(restore(current, 'another-phone/person/1')).toBeUndefined();
+    expect(restore(current, 'endpoint/peer/person/2')).toBeUndefined();
+    expect(restore(current, person, { ...world, tabs: ['ChatRoom', 'Settings'] })?.routes[0]).toEqual({
+      name: 'Tabs',
+    });
+  });
+
+  it('restores a member’s tab and unsent conversation without restoring an action, callback or old anchor', () => {
+    const member: RestoreWorld = { ...world, tabs: ['ChatRoom', 'Settings'] };
+    const current = capture({
+      routes: [
+        { ...tabs, state: { ...tabs.state, index: 0 } },
+        {
+          name: 'NewChat',
+          params: { channel: 'channel-a', url: 'https://example.com', decide: 'approve', token: 'secret' },
+        },
+      ],
+    });
+    expect(restore(current, person, member)?.routes).toEqual([
+      {
+        name: 'Tabs',
+        state: {
+          index: 0,
+          routes: [{ name: 'ChatRoom', params: { room: 'channel-a' } }, { name: 'Settings' }],
+        },
+      },
+      { name: 'NewChat', params: { channel: 'channel-a' } },
+    ]);
+    const result = restore(
+      capture({
+        routes: [
+          { name: 'Tabs' },
+          { name: 'NeedsYouItem', params: { itemId: 'hosts.alert:al_a', decide: 'approve' } },
+          { name: 'Thread', params: { messageId: 'msg_q', anchor: 'msg_answer', url: 'whombat://push' } },
+        ],
+      }),
+    );
+    expect(result?.routes.at(-1)?.params).toEqual({ messageId: 'msg_q' });
+    expect(result?.routes[1]?.params).toEqual({ itemId: 'hosts.alert:al_a' });
+  });
+
+  it('does not let a malformed saved address become executable', () => {
+    const corrupted = saved();
+    corrupted.state.routes = [
+      { name: 'Tabs' },
+      { name: 'constructor' },
+      { name: 'Approval', params: { number: 1 } },
+    ];
+    expect(restore({ ...corrupted, person })).toBeUndefined();
   });
 });

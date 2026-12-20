@@ -8,6 +8,7 @@
  * Changes are a draft until *Save*; *Try on the screen* shows the draft there for a minute; *Undo* goes back a step.
  */
 
+import { useQueryClient } from '@tanstack/react-query';
 import { toggleDay, weekdayLabels } from '@whombat/client';
 import {
   DESK_SIZES,
@@ -73,7 +74,7 @@ import { DESK_SCREENS_TEXT } from '../../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useLocaleWords } from '../../../i18n/words';
 import { useDeskHere } from '../../desk/useDeskHere';
-import { draftKey, writeDraft } from '../../messaging/drafts';
+import { draftKeyFor, writeDraft } from '../../messaging/drafts';
 import { COUNCIL_ART, NO_ATTENTION, useScreenImages } from '../drawing';
 import s from '../Screens.module.css';
 import e from './Editor.module.css';
@@ -449,6 +450,7 @@ function Editor({
     else to();
   };
   // *Ask {assistant}* next to *+ Page*: Chat opens with a request to finish, as Automations' “Talk about it” does.
+  const qc = useQueryClient();
   const rooms = useChatRooms(burrow);
   const navigate = useNavigateHref();
   const askPage = rooms.chat
@@ -456,7 +458,10 @@ function Editor({
         const chat = rooms.chat;
         leave(() => {
           if (chat)
-            writeDraft(draftKey(burrow, chat.id), fillDeskWords(E.askPageDraft, { screen: screen.name }));
+            writeDraft(
+              draftKeyFor(qc, burrow, chat.id),
+              fillDeskWords(E.askPageDraft, { screen: screen.name }),
+            );
           navigate('/chat?new=1');
         });
       }

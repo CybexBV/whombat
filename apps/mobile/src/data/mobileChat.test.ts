@@ -195,6 +195,52 @@ describe('opening at a message (MX-03)', () => {
 });
 
 describe('drafts (MX-02)', () => {
+  it('binds drafts from an older app only with the same account’s encrypted cache', async () => {
+    const box = createSecureBox(memoryBoxDeps(defaultCrypto as unknown as BoxCrypto));
+    const input = { box, scope: 'office', person: 'endpoint/account' };
+    await box.save('office', 'drafts', { cnv_a: { text: 'still writing', at: Date.now() } });
+    const unverified = createDraftStore(input);
+    await unverified.load();
+    expect(unverified.get('cnv_a')).toBe('');
+    const original = createDraftStore({ ...input, sameSavedAccount: true });
+    await original.load();
+    expect(original.get('cnv_a')).toBe('still writing');
+    original.dispose();
+    const back = createDraftStore(input);
+    await back.load();
+    expect(back.get('cnv_a')).toBe('still writing');
+    const changed = createDraftStore({ ...input, person: 'someone else', sameSavedAccount: true });
+    await changed.load();
+    expect(changed.get('cnv_a')).toBe('');
+  });
+
+  it('keeps unsent text across rapid switches only for the same endpoint, person and permission generation', async () => {
+    const box = createSecureBox(memoryBoxDeps(defaultCrypto as unknown as BoxCrypto));
+    const read = async (scope = 'a', person = 'phone/person/1') => {
+      const store = createDraftStore({ box, scope, person });
+      await store.load();
+      return store;
+    };
+    const first = await read();
+    first.set('channel', 'first draft');
+    void first.flush();
+    first.dispose();
+    const beforeLoad = createDraftStore({ box, scope: 'a', person: 'phone/person/1' });
+    beforeLoad.set('channel/thread', 'reply');
+    void beforeLoad.flush();
+    beforeLoad.dispose();
+    expect((await read('b')).get('channel')).toBe('');
+    expect((await read('a', 'other/person/1')).get('channel')).toBe('');
+    expect((await read('a', 'phone/person/2')).get('channel/thread')).toBe('');
+    const back = await read();
+    expect(back.get('channel')).toBe('first draft');
+    expect(back.get('channel/thread')).toBe('reply');
+    back.set('channel', 'new text');
+    await box.wipe();
+    await back.flush();
+    expect((await read()).get('channel')).toBe('');
+  });
+
   it('keeps a draft per conversation and per thread, saved once the typing rests, cleared by sending', async () => {
     const box = createSecureBox(memoryBoxDeps(defaultCrypto as unknown as BoxCrypto));
     const saves = vi.spyOn(box, 'save');

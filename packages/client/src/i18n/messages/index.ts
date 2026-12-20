@@ -14,6 +14,7 @@ import { BACKUP_OFFSITE_WORDS } from './backupOffsite';
 import { BACKUP_OPTIONS_WORDS } from './backupOptions';
 import { BACKUP_PLACES_WORDS } from './backupPlaces';
 import { BACKUP_SETUP_WORDS } from './backupSetup';
+import { CHANNEL_GROUPS_WORDS } from './channelGroups';
 import { CHAT_WORK_AREAS } from './chatWork';
 import { CONNECTIONS_HOSTS_AREAS } from './connectionsHosts';
 import { DASH_CHARTS_WORDS } from './dashCharts';
@@ -94,6 +95,7 @@ import { HERMES_WORDS_TREE, THIS_WHOMBAT_WORDS, WHOMBAT_NAME_WORDS } from './thi
 import { UNIFIED_WORDS } from './unified';
 import { VAULT_ROW_WORDS } from './vaultRow';
 import { WHATS_NEW_APPS_WORDS } from './whatsNewApps';
+import { WHOMBAT_IDENTITY_WORDS } from './whombatIdentity';
 
 const AREAS = [
   ASSISTANT_HOST_WORDS,
@@ -124,6 +126,8 @@ const AREAS = [
   HOST_OPTION_WORDS,
   VAULT_ROW_WORDS,
   UNIFIED_WORDS,
+  CHANNEL_GROUPS_WORDS,
+  WHOMBAT_IDENTITY_WORDS,
   ALL_WHOMBATS_WORDS,
   HOME_BOX_WORDS,
   HOME_BOX_APP_WORDS,

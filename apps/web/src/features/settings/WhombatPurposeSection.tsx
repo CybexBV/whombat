@@ -1,6 +1,6 @@
 import { useBootstrap, useMyRole, useSessionProtocol, useSetBurrowPurpose } from '@whombat/client/react';
-import { unifiedWords } from '@whombat/client/unified';
-import { type BurrowAccent, type BurrowPurpose, burrowAccentOf } from '@whombat/core';
+import { unifiedWords, whombatIdentityWords } from '@whombat/client/unified';
+import { type Bootstrap, type BurrowAccent, type BurrowPurpose, burrowAccentOf } from '@whombat/core';
 import { protocolAtLeast, UNIFIED_APP_MINOR } from '@whombat/protocol/session';
 import { useEffect, useId, useState } from 'react';
 import { useAppServices } from '../../app/providers';
@@ -10,11 +10,59 @@ import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
 import { PurposePicker } from '../unified/PurposePicker';
 import unifiedStyles from '../unified/unified.module.css';
+import { WhombatIdentityEditor } from '../unified/WhombatIdentityEditor';
+import { WhombatMark } from '../unified/WhombatMark';
 import { WhombatPill } from '../unified/WhombatPill';
 import styles from './SettingsScreen.module.css';
 
-/** Settings → Help and about → Purpose and colour (owners, protocol minor >= 88). */
+/** The icon on this device is personal. Only the owner can edit the Whombat's shared defaults. */
 export function WhombatPurposeSection({ burrow }: { burrow: string }) {
+  const { managed } = useAppServices();
+  const { data } = useBootstrap({ params: { burrow } });
+  const { tag } = useWebI18n();
+  const words = whombatIdentityWords(tag);
+  const id = useId();
+  const [editing, setEditing] = useState(false);
+  if (!data?.burrow) return null;
+  const peerId = managed?.appliancePeerId;
+  const name = data.burrow.name;
+  const accent = burrowAccentOf(data.burrow);
+  return (
+    <>
+      {peerId ? (
+        <section className={styles.section} aria-labelledby={id}>
+          <SectionLabel as="h2" id={id}>
+            {words.title}
+          </SectionLabel>
+          <div className={styles.card}>
+            <div className={styles.row}>
+              <WhombatMark name={name} peerId={peerId} accent={accent} />
+              <span className={styles.rowMain}>
+                <span className={styles.rowTitle}>{name}</span>
+                <span className={styles.rowMeta}>{words.here}</span>
+              </span>
+              <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
+                {words.change}
+              </Button>
+            </div>
+          </div>
+          {editing ? (
+            <WhombatIdentityEditor
+              key={peerId}
+              peerId={peerId}
+              name={name}
+              accent={accent}
+              onClose={() => setEditing(false)}
+            />
+          ) : null}
+        </section>
+      ) : null}
+      <PurposeDefaults burrow={burrow} box={data.burrow} />
+    </>
+  );
+}
+
+function PurposeDefaults({ burrow, box }: { burrow: string; box: Bootstrap['burrow'] }) {
   const ids = useId();
   const { locale } = useWebI18n();
   const w = unifiedWords(locale);
@@ -22,12 +70,10 @@ export function WhombatPurposeSection({ burrow }: { burrow: string }) {
   const { managed } = useAppServices();
   const myRole = useMyRole(burrow);
   const protocol = useSessionProtocol();
-  const { data: bootstrap } = useBootstrap({ params: { burrow } });
   const setPurposeMut = useSetBurrowPurpose(burrow);
 
-  const currentPurpose = bootstrap?.burrow.purpose ?? null;
-  const currentAccent = burrowAccentOf(bootstrap?.burrow);
-  const burrowName = bootstrap?.burrow.name ?? '';
+  const currentPurpose = box.purpose ?? null;
+  const currentAccent = burrowAccentOf(box);
 
   const [editing, setEditing] = useState(false);
   const [purpose, setPurpose] = useState<BurrowPurpose | null>(currentPurpose);
@@ -42,7 +88,7 @@ export function WhombatPurposeSection({ burrow }: { burrow: string }) {
 
   const isOwner = !myRole.known || myRole.role === 'owner';
   const supported = !managed || protocolAtLeast(protocol, UNIFIED_APP_MINOR);
-  if (!bootstrap?.burrow || !isOwner || !supported) return null;
+  if (!isOwner || !supported) return null;
 
   const save = async () => {
     setSaveError(null);
@@ -71,7 +117,7 @@ export function WhombatPurposeSection({ burrow }: { burrow: string }) {
           <span className={styles.rowMain}>
             <span className={styles.rowTitle}>
               <WhombatPill
-                name={currentPurpose ? w.purposes[currentPurpose].label : burrowName}
+                name={currentPurpose ? w.purposes[currentPurpose].label : box.name}
                 purpose={currentPurpose}
                 accent={currentAccent}
               />

@@ -16,7 +16,7 @@ import {
   whombatNameError,
   whombatUrl,
 } from '@whombat/client/managed';
-import { unifiedWords } from '@whombat/client/unified';
+import { unifiedWords, type WhombatName, whombatIdentityWords } from '@whombat/client/unified';
 import { burrowAccentOf } from '@whombat/core';
 import {
   ExternalLink,
@@ -26,16 +26,19 @@ import {
   Palette,
   Pencil,
   Settings2,
+  Shapes,
   Trash2,
 } from 'lucide-react';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useId, useRef, useState } from 'react';
 import { Button, IconButton } from '../components/Button';
 import { cx } from '../components/cx';
 import { Icon } from '../components/Icon';
 import { Input } from '../components/Input';
 import { StatusDot } from '../components/StatusDot';
 import unifiedStyles from '../features/unified/unified.module.css';
-import { markAgentOf, WhombatMark, WhombatTag } from '../features/unified/WhombatMark';
+import { WhombatIdentityEditor } from '../features/unified/WhombatIdentityEditor';
+import { WhombatMark } from '../features/unified/WhombatMark';
+import { accentClassName } from '../features/unified/WhombatPill';
 import { HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
 import { currentLocale } from '../i18n/provider';
 import type { HomeScreenProps } from './Home';
@@ -71,27 +74,30 @@ export function rowView(row: HomeRow, props: HomeScreenProps) {
   };
 }
 
-export type RowProps = { row: HomeRow; editing: boolean; onEdit: (on: boolean) => void } & HomeScreenProps;
+export type RowProps = {
+  row: HomeRow;
+  display?: WhombatName | undefined;
+  editing: boolean;
+  onEdit: (on: boolean) => void;
+} & HomeScreenProps;
 
-/** The Whombat's letter on its colour (as the name menu draws it), its state at the corner, its agent's head. */
+/** The Whombat's own mark as the name menu draws it, with its state at the corner. */
 export function RowMark({ row, tone }: { row: HomeRow; tone: HomeRow['tone'] }) {
   // A Whombat Home box: the house on Home's wood tone, as Your homes and the name menu draw it.
   if (row.kind === 'homebox') return <WhombatMark large home name={row.name} online={tone !== 'mut'} />;
   const k = row.known;
-  const accent =
-    k?.purpose || k?.accent ? burrowAccentOf({ purpose: k.purpose ?? null, accent: k.accent ?? null }) : null;
+  const accent = burrowAccentOf(k);
   return (
     <WhombatMark
       large
       name={row.name}
+      device={row.device}
+      peerId={k?.peerId}
       accent={accent}
       {...(!row.retired && {
         online: tone !== 'mut',
         health: tone === 'warn' ? ('warn' as const) : tone === 'bad' ? ('bad' as const) : ('ok' as const),
       })}
-      agent={markAgentOf(
-        k && { assistantName: k.assistantName ?? null, assistantLook: k.assistantLook ?? null },
-      )}
     />
   );
 }
@@ -127,7 +133,10 @@ function Purpose({ known }: { known: KnownAppliance | null }) {
   const accent = burrowAccentOf({ purpose: known.purpose, accent: known.accent ?? null });
   return (
     <div className={unifiedStyles.fleetFacts} data-fleet-facts={known.device}>
-      <WhombatTag name={unifiedWords(currentLocale()).purposes[known.purpose].label} accent={accent} />
+      <span className={cx(unifiedStyles.tag, accentClassName(accent))}>
+        <span className={unifiedStyles.chipDot} aria-hidden="true" />
+        {unifiedWords(currentLocale()).purposes[known.purpose].label}
+      </span>
     </div>
   );
 }
@@ -135,10 +144,12 @@ function Purpose({ known }: { known: KnownAppliance | null }) {
 /** “Let this browser in”, in Open's place: opening an older organization's Whombat here lets this browser in first. */
 function LetInButton({
   row,
+  displayName = row.name,
   size,
   onOpen,
 }: {
   row: HomeRow;
+  displayName?: string;
   size: 'sm' | 'xl';
   onOpen: (row: HomeRow) => void;
 }) {
@@ -148,7 +159,7 @@ function LetInButton({
       variant={size === 'xl' ? 'primary' : 'secondary'}
       size={size}
       iconStart={<Icon icon={KeyRound} size={size === 'xl' ? 16 : 15} />}
-      aria-label={words.letInName(row.name)}
+      aria-label={words.letInName(displayName)}
       onClick={() => onOpen(row)}
       data-testid="home-let-in"
     >
@@ -159,10 +170,12 @@ function LetInButton({
 
 function SettingsButton({
   row,
+  displayName = row.name,
   variant,
   onOpenBox,
 }: {
   row: HomeRow;
+  displayName?: string;
   variant: 'ghost' | 'secondary';
   onOpenBox?: HomeScreenProps['onOpenBox'];
 }) {
@@ -174,7 +187,7 @@ function SettingsButton({
       size="sm"
       iconStart={<Icon icon={Settings2} size={15} />}
       onClick={() => onOpenBox(device, '/settings')}
-      aria-label={HOME_TEXT.settingsName(row.name)}
+      aria-label={HOME_TEXT.settingsName(displayName)}
     >
       {unifiedWords(currentLocale()).switcher.fleetSettings}
     </Button>
@@ -234,28 +247,34 @@ export function OnlyWhombat(props: RowProps) {
 }
 
 export function WhombatRow(props: RowProps & { lead: boolean }) {
-  const { row, lead, editing, onEdit, onOpen, onOpenBox, onForget } = props;
+  const { row, display, lead, editing, onEdit, onOpen, onOpenBox, onForget } = props;
+  const label = display?.label ?? row.name;
   const view = rowView(row, props);
   return (
     <li
-      className={cx(styles.row, row.retired && styles.rowRetired)}
+      className={cx(styles.row, row.retired && styles.rowRetired, label !== row.name && styles.duplicateName)}
       data-whombat={row.device}
       data-kind={row.kind}
       data-link-state={row.link?.state}
       data-state={row.retired ? 'retired' : undefined}
+      aria-description={display?.fingerprint}
     >
       <RowMark row={row} tone={view.tone} />
       {editing && props.onRename ? (
         <NameEditor
           name={row.name}
+          displayName={label}
           onSave={(name) => props.onRename?.(row, name) ?? Promise.resolve(null)}
           onDone={() => onEdit(false)}
         />
       ) : (
         <>
           <div className={styles.rowMain}>
-            <span className={styles.rowTitle}>
-              {row.name}
+            <span
+              className={styles.rowTitle}
+              title={display?.fingerprint && `${label} (${display.fingerprint})`}
+            >
+              {label}
               {row.openedLast && <span className={styles.tag}>{HOME_TEXT.openedLast}</span>}
             </span>
             <Line text={view.text} />
@@ -269,7 +288,7 @@ export function WhombatRow(props: RowProps & { lead: boolean }) {
                   variant="secondary"
                   size="sm"
                   onClick={() => onForget(row)}
-                  aria-label={HOME_TEXT.forgetName(row.name)}
+                  aria-label={HOME_TEXT.forgetName(label)}
                 >
                   {HOME_TEXT.forget}
                 </Button>
@@ -277,13 +296,14 @@ export function WhombatRow(props: RowProps & { lead: boolean }) {
             ) : (
               <>
                 {view.actions.settings ? (
-                  <SettingsButton row={row} variant="ghost" onOpenBox={onOpenBox} />
+                  <SettingsButton row={row} displayName={label} variant="ghost" onOpenBox={onOpenBox} />
                 ) : null}
                 {view.actions.letIn ? (
-                  <LetInButton row={row} size="sm" onOpen={onOpen} />
+                  <LetInButton row={row} displayName={label} size="sm" onOpen={onOpen} />
                 ) : view.actions.open ? (
                   <OpenButton
                     row={row}
+                    displayName={label}
                     size="sm"
                     variant={lead ? 'primary' : 'secondary'}
                     label={HOME_TEXT.open}
@@ -305,10 +325,12 @@ export function WhombatRow(props: RowProps & { lead: boolean }) {
 /** The name in the row's place, a Whombat's or a home's: Enter saves, Esc and Cancel leave it as it was. */
 export function NameEditor({
   name,
+  displayName = name,
   onSave,
   onDone,
 }: {
   name: string;
+  displayName?: string;
   onSave: (name: string) => Promise<string | null>;
   onDone: () => void;
 }) {
@@ -354,7 +376,7 @@ export function NameEditor({
           placeholder={R.placeholder}
           maxLength={WHOMBAT_NAME_MAX}
           autoFocus
-          aria-label={R.labelFor(name)}
+          aria-label={R.labelFor(displayName)}
           invalid={error !== null}
           onChange={(e) => {
             setTyped(e.target.value);
@@ -374,11 +396,12 @@ export function NameEditor({
 }
 
 /**
- * ⋯ beside a Whombat: renaming it and its purpose and colour (its owner), forgetting it on this browser, and taking it
- * out of Whombat Link. Forgetting and removing ask first.
+ * The ⋯ menu offers a personal icon and colour on this browser. Only the owner can change the name or shared
+ * defaults. Forgetting and removing ask first.
  */
 function MoreMenu({
   row,
+  display,
   actions,
   onEdit,
   onOpenBox,
@@ -386,13 +409,19 @@ function MoreMenu({
   onRemove,
 }: RowProps & { actions: HomeRowActions }) {
   const [open, setOpen] = useState(false);
+  const [identityOpen, setIdentityOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const [asking, setAsking] = useState<'remove' | 'forget' | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const menuId = useId();
   const words = HOME_TEXT.device('browser');
+  const label = display?.label ?? row.name;
+  const identity = whombatIdentityWords(currentLocale());
   const directUrl = row.kind === 'whombat' && row.link && row.host ? whombatUrl(row.host) : null;
-  const has = actions.rename || actions.look || actions.forget || actions.remove || directUrl !== null;
+  const peerId = row.kind === 'whombat' && row.known?.enrolled && !row.retired ? row.known.peerId : null;
+  const has =
+    peerId || actions.rename || actions.look || actions.forget || actions.remove || directUrl !== null;
   if (!has) return null;
   const close = () => {
     setOpen(false);
@@ -426,8 +455,9 @@ function MoreMenu({
       }}
     >
       <IconButton
+        ref={trigger}
         className={styles.moreButton}
-        label={HOME_TEXT.more(row.name)}
+        label={HOME_TEXT.more(label)}
         aria-expanded={open || asking !== null}
         aria-controls={open || asking ? menuId : undefined}
         onClick={() => {
@@ -444,6 +474,25 @@ function MoreMenu({
             <button type="button" className={styles.menuItem} onClick={pick(() => onEdit(true))}>
               <Icon icon={Pencil} size={15} />
               {HOME_TEXT.actions.rename}
+            </button>
+          )}
+          {peerId && (
+            <button
+              type="button"
+              className={styles.menuItem}
+              aria-label={identity.title}
+              aria-describedby={`${menuId}-scope`}
+              onClick={pick(() => {
+                // The menu item goes away. Give the dialog a button it can return focus to.
+                trigger.current?.focus();
+                setIdentityOpen(true);
+              })}
+            >
+              <Icon icon={Shapes} size={15} />
+              <span className={styles.menuItemText}>
+                {identity.title}
+                <small id={`${menuId}-scope`}>{identity.local}</small>
+              </span>
             </button>
           )}
           {actions.look && device && onOpenBox && (
@@ -468,7 +517,7 @@ function MoreMenu({
               {unifiedWords(currentLocale()).signIn.openDirectPage}
             </a>
           )}
-          {(actions.rename || actions.look) && (actions.forget || actions.remove) && (
+          {(actions.rename || actions.look || peerId) && (actions.forget || actions.remove) && (
             <hr className={styles.menuDivider} />
           )}
           {actions.forget && (
@@ -495,9 +544,19 @@ function MoreMenu({
           )}
         </div>
       )}
+      {identityOpen && peerId && (
+        <WhombatIdentityEditor
+          key={peerId}
+          peerId={peerId}
+          name={row.name}
+          displayName={label}
+          accent={burrowAccentOf(row.known)}
+          onClose={() => setIdentityOpen(false)}
+        />
+      )}
       {asking === 'remove' && (
         <div id={menuId} className={cx(styles.menu, styles.moreMenu, styles.confirm)} role="dialog">
-          <p className={styles.confirmText}>{T.removeConfirm(row.name)}</p>
+          <p className={styles.confirmText}>{T.removeConfirm(label)}</p>
           <ErrorLine text={error} />
           <div className={m.actions}>
             <Button variant="primary" size="sm" disabled={busy} onClick={() => void remove()}>
@@ -511,7 +570,7 @@ function MoreMenu({
       )}
       {asking === 'forget' && (
         <div id={menuId} className={cx(styles.menu, styles.moreMenu, styles.confirm)} role="dialog">
-          <p className={styles.confirmText}>{words.forgetConfirm(row.name)}</p>
+          <p className={styles.confirmText}>{words.forgetConfirm(label)}</p>
           <div className={m.actions}>
             <Button
               variant="primary"

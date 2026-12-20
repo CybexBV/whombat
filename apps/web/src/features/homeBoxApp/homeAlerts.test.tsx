@@ -721,7 +721,9 @@ describe('a tapped alert on the web', () => {
     redraw(box.here());
     redraw(box.here());
     box.release();
-    await waitFor(() => expect(routed).toEqual([{ to: homeBoxPath('box-a', `/alerts/${REF}`) }]));
+    await waitFor(() =>
+      expect(routed).toEqual([{ to: homeBoxPath('box-a', `/alerts/${REF}`), replace: true }]),
+    );
     await settle();
     redraw(box.here());
     expect(routed).toHaveLength(1);

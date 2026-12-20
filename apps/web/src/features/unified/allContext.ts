@@ -37,12 +37,22 @@ export interface AllWhombatsValue {
   active: { current: string | null };
   /** The Whombat whose language, theme and account menu the page uses. */
   lead: ReadyBox;
-  /** Where a new chat goes: the Whombat the person chose last, else the one used last. */
+  /** Where a new chat goes this visit. Only the person's own choices are saved for next time. */
   newChatBox: string;
-  setNewChatBox(device: string): void;
+  setNewChatBox(device: string, remember?: boolean): void;
 }
 
 export const AllWhombatsContext = createContext<AllWhombatsValue | null>(null);
+
+/** Only live owner sessions can supply private pages. A disconnected owner's name is for notices only. */
+export const OwnerBoxesContext = createContext<{
+  ready: readonly ReadyBox[];
+  offline: readonly Pick<AllBox, 'device' | 'name'>[];
+}>({ ready: [], offline: [] });
+
+export function useOwnerBoxes() {
+  return useContext(OwnerBoxesContext);
+}
 
 export function useAllWhombats(): AllWhombatsValue {
   const value = useContext(AllWhombatsContext);
@@ -67,4 +77,21 @@ export const ALL_SEARCH_PATH = '/all/search';
 /** Whether a path is one of All Whombats' (`/all`, `/all/inbox`, `/all/automations`, `/all/search`). */
 export function isAllPath(pathname: string): boolean {
   return pathname === ALL_CHAT_PATH || pathname.startsWith(`${ALL_CHAT_PATH}/`);
+}
+
+export type WhombatSource = Pick<AllBox, 'device' | 'name' | 'accent'>;
+
+/** The outer app reserves ?box= for switching away from All, including on reload and in a new tab. */
+export function allChatHref(device: string, channel?: string, thread?: string): string {
+  const search = new URLSearchParams({ source: device });
+  if (channel) search.set('channel', channel);
+  if (thread) search.set('thread', thread);
+  return `${ALL_CHAT_PATH}?${search}`;
+}
+
+/** Keep older in-app ?box= links working. Conflicting or repeated destinations identify no Whombat. */
+export function chatSource({ source, box }: Record<string, unknown>): string | null {
+  if (source !== undefined && box !== undefined && source !== box) return null;
+  const device = source === undefined ? box : source;
+  return typeof device === 'string' && device ? device : null;
 }

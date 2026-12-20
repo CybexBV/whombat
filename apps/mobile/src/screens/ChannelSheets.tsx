@@ -26,6 +26,7 @@ import {
 } from '@whombat/core';
 import { useEffect, useState } from 'react';
 import { Alert, Switch, View } from 'react-native';
+import { ChatDestination, useChatBox } from '../all/ChatDestination';
 import { PersonAvatar } from '../avatars/Avatars';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { channelPeopleRows, pickedFromEveryone, withMemberPicked } from '../data/channelAccess';
@@ -255,6 +256,7 @@ export function ChannelMenuSheet({
   const { slug } = useBurrowBase();
   const feedback = useDecisionFeedback();
   const setNotify = useSetChannelNotify(slug);
+  const box = useChatBox();
   // The settings wait until this sheet is down: iOS shows no new sheet under one it still shows.
   const after = useAfterSheet();
   const pick = (level: NotifyLevel) => {
@@ -271,6 +273,7 @@ export function ChannelMenuSheet({
       onDismissed={after.onDismissed}
       label={t('channel.menu')}
     >
+      {channel && box ? <ChatDestination box={box} channel={channel.name} /> : null}
       {channel && notify ? (
         <NotifyChoices
           options={notifyOptions({ kind: 'channel', notify: channel.notify }, rawLocale)}
@@ -331,6 +334,7 @@ function ChannelSettingsForm({
   const theme = useTheme();
   const { slug } = useBurrowBase();
   const assistant = useTheAgentHere()?.name ?? '';
+  const box = useChatBox();
   const update = useUpdateChannel(slug);
   const access = useChannelAccess();
   const people = useChannelPeople(access ? slug : null).data?.people ?? [];
@@ -373,18 +377,22 @@ function ChannelSettingsForm({
     if (await send({ name: name.trim(), topic: topic.trim() })) onClose();
   };
   const archive = () =>
-    Alert.alert(t('channel.archiveAsk', { name: channel.name }), t('channel.archiveBody'), [
-      { text: t('screens2.common.cancel'), style: 'cancel' },
-      {
-        text: t('channel.archive'),
-        style: 'destructive',
-        onPress: async () => {
-          if (!(await send({ archived: true }))) return;
-          showToast(t('channel.archived'));
-          onArchived();
+    Alert.alert(
+      t('channel.archiveAsk', { name: channel.name }),
+      [box?.name, t('channel.archiveBody')].filter(Boolean).join(' · '),
+      [
+        { text: t('screens2.common.cancel'), style: 'cancel' },
+        {
+          text: t('channel.archive'),
+          style: 'destructive',
+          onPress: async () => {
+            if (!(await send({ archived: true }))) return;
+            showToast(t('channel.archived'));
+            onArchived();
+          },
         },
-      },
-    ]);
+      ],
+    );
   // Who sees it changes at once, as the switch beside it: what is being sent shows until the box answers.
   const sentAccess = update.isPending && update.variables?.visibility ? update.variables : null;
   const visibility = sentAccess?.visibility ?? channel.visibility;
@@ -405,6 +413,7 @@ function ChannelSettingsForm({
   const listensHint = t('channel.listensAllHint', { assistant });
   return (
     <SheetScrollView contentContainerStyle={{ gap: 14, paddingHorizontal: 16, paddingBottom: 12 }}>
+      {box ? <ChatDestination box={box} channel={channel.name} /> : null}
       <Field label={t('channel.name')} value={name} onChangeText={setName} maxLength={CHANNEL_NAME_MAX} />
       <Field
         label={t('channel.topic')}

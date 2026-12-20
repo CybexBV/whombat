@@ -33,6 +33,7 @@ import { DustyMoment } from '../avatars/DustyMoment';
 import { isInviteLink } from '../data/invite';
 import { useI18n } from '../i18n';
 import { clearDepartingStatusWidget, switchActiveAppliance } from '../live/statusWidget';
+import type { PushVisit } from '../push/visit';
 import { UpdateRow } from '../settings/UpdateCard';
 import { Button, Loading } from '../ui/primitives';
 import { ApplianceRoot } from './ApplianceRoot';
@@ -50,7 +51,7 @@ import {
   scannedLocalLink,
 } from './community';
 import { APP_BUILD } from './config';
-import type { createLinkBus, createPushTaps } from './context';
+import type { createLinkBus } from './context';
 import { type EndpointKey, type ManagedEnvironment, PHONE_PLATFORM, phoneClient, phoneLabel } from './env';
 import { HomeAppButton } from './HomeAppLink';
 import { InviteJoinScreen } from './InviteJoin';
@@ -79,11 +80,13 @@ export interface CommunityAppProps {
   start: CommunityRoute;
   /** Back to the first screen (signed out of this box here; it stays known). */
   onLeave: () => void;
+  /** Explicit sign-out also runs the open box's push cleanup before leaving. */
+  onSignOut?: () => void;
   /** “Manage your Whombats”: Your Whombats, with this box still the one opened last. Absent: the first screen. */
   onManage?: () => void;
   /** This phone's key was removed there: a new key (the box is joined again with a new link, AP-39). */
   rekey: () => Promise<void>;
-  taps: ReturnType<typeof createPushTaps>;
+  visit: PushVisit | null;
   links: ReturnType<typeof createLinkBus>;
   addSignOutTask: (task: (session: ApplianceSession | null) => Promise<void>) => () => void;
 }
@@ -91,9 +94,21 @@ export interface CommunityAppProps {
 export function CommunityApp(props: CommunityAppProps) {
   const { env, keyPair, registry, onLeave } = props;
   const { rawLocale } = useI18n();
-  const [route, setRoute] = useState<CommunityRoute>(props.start);
+  const [selected, select] = useState<CommunityRoute>(props.start);
+  const closeVisit = props.visit?.close;
+  const route: CommunityRoute = props.visit ? { name: 'open' } : selected;
+  const setRoute = useCallback(
+    (next: CommunityRoute) => {
+      closeVisit?.();
+      select(next);
+    },
+    [closeVisit],
+  );
   const [, bump] = useState(0);
-  const join = useCallback((note?: string | null) => setRoute({ name: 'join', note: note ?? null }), []);
+  const join = useCallback(
+    (note?: string | null) => setRoute({ name: 'join', note: note ?? null }),
+    [setRoute],
+  );
   // Another Whombat this phone joined, on its own ways only: your passkey links them all with one touch.
   const connectTo = useCallback(
     (device: string): ApplianceSession | null => {
@@ -118,7 +133,7 @@ export function CommunityApp(props: CommunityAppProps) {
   );
   // Whombats kept without their name (a sign-in with your passkey keeps them all at once) are asked for it, so the
   // switcher names them before they are opened.
-  const opened = route.name === 'open' ? registry.lastUsed() : null;
+  const opened = route.name === 'open' ? (props.visit?.target.device ?? registry.lastUsed()) : null;
   useEffect(() => {
     if (!opened) return;
     let live = true;
@@ -197,13 +212,13 @@ export function CommunityApp(props: CommunityAppProps) {
       />
     );
 
-  const last = registry.lastUsed();
+  const last = opened;
   const active = last ? registry.get(last) : undefined;
   if (!active?.enrolled) return <GoJoin go={() => join()} />;
-  const leave = () => {
+  const leave = (exit = onLeave) => {
     registry.setLastUsed(null);
     void clearDepartingStatusWidget(WhombatLive, active.device);
-    onLeave();
+    exit();
   };
   return (
     // All Whombats outlives the Whombat shown: a tap on another Whombat's row opens that one in its place.
@@ -228,6 +243,7 @@ export function CommunityApp(props: CommunityAppProps) {
         })
       }
       open={(device) => {
+        closeVisit?.();
         switchActiveAppliance(registry, WhombatLive, device);
         bump((n) => n + 1);
       }}
@@ -241,10 +257,10 @@ export function CommunityApp(props: CommunityAppProps) {
         appliance={active}
         keyPair={keyPair}
         email=""
-        taps={props.taps}
+        visit={props.visit}
         links={props.links}
         addSignOutTask={props.addSignOutTask}
-        onSignOut={leave}
+        onSignOut={() => leave(props.onSignOut)}
         onSwitch={
           props.onManage
             ? () => {
@@ -281,6 +297,7 @@ export function CommunityApp(props: CommunityAppProps) {
           known: (device) => registry.get(device),
           connect: connectTo,
           open: (a) => {
+            closeVisit?.();
             switchActiveAppliance(registry, WhombatLive, a.device);
             bump((n) => n + 1);
           },

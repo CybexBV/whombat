@@ -5,6 +5,16 @@
   gap: 22px;
 }
 
+/* The answers can be well below the question. Keep the destination at the top as the dialog scrolls. */
+.destination {
+  position: sticky;
+  top: -28px;
+  z-index: 1;
+  margin-block: -14px;
+  padding-block: 14px;
+  background: var(--bg);
+}
+
 .head {
   display: flex;
   align-items: center;

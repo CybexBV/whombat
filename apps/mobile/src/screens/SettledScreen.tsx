@@ -23,10 +23,12 @@ import { useChannels, useChannelThreads, useChatRooms, useChatThreads } from '@w
 import type { ChatThread, ConversationLink } from '@whombat/core';
 import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
+import { ChatDestination, useChatBox } from '../all/ChatDestination';
 import { useBurrow, useNow } from '../data/BurrowProvider';
 import { chatCopy, phoneThreadRows } from '../data/chatRoom';
 import { copiedText, messageLinkPath } from '../data/messageActions';
 import { type NativeMenuSpec, parseSettledPick, settledThreadMenu } from '../data/nativeMenu';
+import { useIsOwner } from '../data/role';
 import { chatPreferencesOf, settleCopy, settledRowLine, settledShelf } from '../data/threadSettle';
 import { useAgentWords } from '../data/useAgent';
 import { useChannelSettle } from '../data/useChannelSettle';
@@ -73,17 +75,23 @@ export function SettledScreen({ route, navigation }: Props) {
   const { slug, people, timeZone, bootstrap, mode } = useBurrow();
   const now = useNow();
   const words = useAgentWords();
-  const rooms = useChatRooms(channelId ? null : slug);
+  const owner = useIsOwner();
+  const box = useChatBox();
+  const rooms = useChatRooms(!channelId && owner ? slug : null);
   const conversationId = rooms[room]?.id ?? null;
   // Live on the room's conversation: a thread settled on another device comes in at the top.
   const chatShelf = useChatThreads(slug, room, {
     state: 'settled',
     limit: SETTLED_PAGE,
     conversationId,
-    enabled: !channelId,
+    enabled: !channelId && owner,
   });
-  const channelShelf = useChannelThreads(slug, channelId, { state: 'settled', limit: SETTLED_PAGE });
-  const channel = useChannels(channelId ? slug : null).data?.channels.find((c) => c.id === channelId) ?? null;
+  const read = useChannels(channelId ? slug : null);
+  const channel = read.error ? null : read.data?.channels.find((c) => !c.archived && c.id === channelId);
+  const channelShelf = useChannelThreads(slug, channel?.id ?? null, {
+    state: 'settled',
+    limit: SETTLED_PAGE,
+  });
   // A channel's thread is a Chat thread without a room: its rows are made the same way.
   const channelThreads = useMemo(
     () => channelShelf.threads.map((t) => ({ ...t, room: 'chat' }) as unknown as ChatThread),
@@ -120,7 +128,11 @@ export function SettledScreen({ route, navigation }: Props) {
   const goBack = () =>
     navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs', { screen: 'ChatRoom' });
   const openThread = (rootId: string) =>
-    navigation.navigate('Thread', { messageId: rootId, back: settleWordsHere.settled });
+    navigation.navigate('Thread', {
+      messageId: rootId,
+      back: settleWordsHere.settled,
+      ...(channelId && { channel: channelId }),
+    });
   const openAgain = (t: ChatThread): SwipeAction => ({
     label: settleCopyHere.openAgain,
     icon: Undo2,
@@ -133,10 +145,12 @@ export function SettledScreen({ route, navigation }: Props) {
   const linkOf = (t: ChatThread) =>
     webUrl(messageLinkPath({ id: t.rootId, threadRootId: null }, where, slug));
   // Rename and Refresh title, where the Whombat gives threads titles; a channel's for everyone in it.
-  const titling = useThreadTitleActions(channelId);
+  const destination = box ? `${box.name} · ${back}` : undefined;
+  const titling = useThreadTitleActions(channelId, destination);
   const menu = settledThreadMenu(!channelId && mode !== 'fixtures' && webUrl('/') !== null, rawLocale, {
     titles: titling.titles,
   });
+  if (destination) menu.title = destination;
   const pick = (t: ChatThread, id: string) => {
     const action = parseSettledPick(id);
     switch (action) {
@@ -165,9 +179,23 @@ export function SettledScreen({ route, navigation }: Props) {
     menu: { spec: menu, onPick: (id) => pick(t, id) },
   });
 
+  if ((!owner || channelId) && !channel)
+    return (
+      <Screen>
+        <ChatHeader onBack={goBack} backLabel={chatWordsHere.chat} title={settleWordsHere.settled} />
+        {read.isLoading ? (
+          <SkeletonRows count={4} lines={1} label={tMobile('screens.loading-the-settled-threads')} />
+        ) : read.error ? (
+          <ErrorState text={tMobile('rooms.failed')} onRetry={() => void read.refetch()} />
+        ) : (
+          <ErrorState text={tMobile('channel.gone')} />
+        )}
+      </Screen>
+    );
   return (
     <Screen>
       <ChatHeader onBack={goBack} backLabel={back} title={settleWordsHere.settled} subtitle={back} />
+      {box ? <ChatDestination box={box} channel={channel?.name} /> : null}
       <ScrollView
         onScrollBeginDrag={closeSwipeRows}
         contentContainerStyle={{ paddingTop: 2, paddingBottom: 24 + bottomRoom }}

@@ -612,6 +612,10 @@
   .headButton {
     min-height: 36px;
   }
+
+  .room:is([data-box], [data-all-whombats]) :is(.filter, .settled, .headButton) {
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 640px) {
