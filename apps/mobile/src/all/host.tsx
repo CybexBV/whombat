@@ -18,6 +18,8 @@ import {
   createSessionPool,
   createSessionRealtime,
   type SessionPool,
+  scopeFromInfo,
+  scopeKey,
 } from '@whombat/client/session';
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
 import {
@@ -36,7 +38,6 @@ import { leaveChecked } from '../data/leaveUnsent';
 import { withAgentSeen } from '../managed/agentRecord';
 import { createFreshness, type Freshness, networkKey, WAKE_CHECK_AFTER_MS } from '../managed/background';
 import { pauseInBackground } from '../managed/backgroundPause';
-import { useManaged } from '../managed/context';
 import { secureStore } from '../managed/secureStore';
 import { navigationRef, openAppUrl } from '../navigation/hooks';
 import { createHops, type HopTarget } from './model';
@@ -45,6 +46,7 @@ import { createHops, type HopTarget } from './model';
 export interface ScopeParts {
   device: string;
   appliance: KnownAppliance;
+  cacheScope: string;
   session: ApplianceSession;
   client: WhombatClient;
   realtime: Realtime;
@@ -63,10 +65,12 @@ export interface AllWhombatsMode {
    * there. `draft` is what was typed in a new chat, for that Whombat's new chat.
    */
   hop(device: string, target: HopTarget | null, draft?: string | null): void;
+  /** An explicit tap takes precedence over this Whombat's saved screen. */
+  hasHop(device: string, cacheScope: string): boolean;
   /** Where the navigator of `device`, just opened, goes (once). */
-  takeHop(device: string): HopTarget | null;
+  takeHop(device: string, cacheScope: string): HopTarget | null;
   /** A new chat's carried words for `device` (once). */
-  takeDraft(device: string): string | null;
+  takeDraft(device: string, cacheScope: string): string | null;
   /** Another Whombat's reads while All Whombats is on; null while it isn't, or when the phone isn't let in there. */
   scopeOf(device: string): ScopeParts | null;
 }
@@ -96,6 +100,15 @@ const EMPTY: readonly WhombatPoolSnapshot[] = [];
 
 /** What was last read or chosen, by store key: a host that mounts again (another Whombat opened) starts in it. */
 const remembered = new Map<string, boolean>();
+
+/** The same identity the Whombat's own app uses for its cache, checked again when a tap goes through. */
+function sessionScope(appliance: KnownAppliance | undefined, session: ApplianceSession | undefined) {
+  const state = session?.state();
+  if (!appliance?.enrolled || state?.status !== 'open' || state.info.appliance.id !== appliance.peerId)
+    return null;
+  const scope = scopeFromInfo(appliance.orgId, state.info);
+  return scope ? scopeKey(scope) : null;
+}
 
 /** Goes to a hop's screens in the navigator showing now; false while it isn't ready. */
 export function runHop(target: HopTarget): boolean {
@@ -269,27 +282,37 @@ export function AllWhombatsHost({
       available,
       on,
       enter: () => choose(true),
-      leave: () => choose(false),
+      leave() {
+        hops.current.clear();
+        choose(false);
+      },
       hop(device, target, draft = null) {
         if (device === latest.current.mounted) {
           if (target) runHop(target);
           return;
         }
-        // Messages the open Whombat hasn't sent yet are asked about before another one takes its place.
+        const source = () => sessionScope(latest.current.registry.get(device), pool?.handle(device)?.session);
+        const cacheScope = source();
+        if (!cacheScope) return;
+        // A permission or account can change while the question about unsent messages is up.
         leaveChecked(() => {
-          hops.current.put({ device, target, draft });
+          if (source() !== cacheScope) return;
+          hops.current.put({ device, cacheScope, target, draft });
           latest.current.open(device);
         });
       },
-      takeHop: (device) => hops.current.take(device),
-      takeDraft: (device) => hops.current.takeDraft(device),
+      hasHop: (device, scope) => hops.current.has(device, scope),
+      takeHop: (device, scope) => hops.current.take(device, scope),
+      takeDraft: (device, scope) => hops.current.takeDraft(device, scope),
       scopeOf(device) {
         if (!pool) return null;
         const handle = pool.ensureHandle(device);
         if (!handle) return null;
         const cached = scopes.current.get(device);
-        if (cached && cached.session === handle.session) return cached;
+        const cacheScope = sessionScope(latest.current.registry.get(device), handle.session);
+        if (cached && cached.session === handle.session && cached.cacheScope === cacheScope) return cached;
         dropScope(device);
+        if (!cacheScope) return null;
         const realtime = createSessionRealtime(handle.session);
         const freshness = createFreshness(handle.session, realtime);
         const pooledQueryClient = new QueryClient({
@@ -309,6 +332,7 @@ export function AllWhombatsHost({
         const parts: ScopeParts = {
           device,
           appliance: handle.appliance,
+          cacheScope,
           session: handle.session,
           client: handle.client,
           realtime,
@@ -326,34 +350,4 @@ export function AllWhombatsHost({
       <SnapshotsContext.Provider value={on ? snapshots : EMPTY}>{children}</SnapshotsContext.Provider>
     </ModeContext.Provider>
   );
-}
-
-/**
- * Inside the open Whombat's navigator: a tap that made this Whombat the open one goes where it was meant to, once the
- * navigator can take it.
- */
-export function AllHops() {
-  const all = useAllWhombats();
-  const device = useManaged()?.applianceId ?? null;
-  // Taken once: the wait for the navigator outlives a new mode object (the pool starting), not this component.
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
-  useEffect(() => {
-    if (!all || !device) return;
-    const target = all.takeHop(device);
-    if (!target) return;
-    let tries = 0;
-    const go = () => {
-      timer.current = null;
-      if (runHop(target) || tries++ > 60) return;
-      timer.current = setTimeout(go, 50);
-    };
-    go();
-  }, [all, device]);
-  return null;
 }

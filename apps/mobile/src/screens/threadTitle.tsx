@@ -37,7 +37,7 @@ export interface ThreadTitleActions {
 }
 
 /** A list's title actions, for the threads of the person's Chat or Feedback, or of a channel (`channel`). */
-export function useThreadTitleActions(channel: string | null): ThreadTitleActions {
+export function useThreadTitleActions(channel: string | null, destination?: string): ThreadTitleActions {
   const { rawLocale } = useI18n();
   const { slug } = useBurrowBase();
   const assistant = useAgentWords().Name;
@@ -75,7 +75,7 @@ export function useThreadTitleActions(channel: string | null): ThreadTitleAction
       if (Platform.OS === 'ios' && Alert.prompt)
         Alert.prompt(
           words.rename,
-          words.renameHint(assistant),
+          [destination, words.renameHint(assistant)].filter(Boolean).join('\n'),
           [
             { text: words.cancel, style: 'cancel' },
             { text: words.save, onPress: (typed?: string) => save(rootId, current, typed ?? '') },
@@ -85,13 +85,14 @@ export function useThreadTitleActions(channel: string | null): ThreadTitleAction
         );
       else setEditing({ rootId, current });
     },
-    [words, assistant, retitle, channel, save],
+    [words, assistant, retitle, channel, save, destination],
   );
 
   const sheet = (
     <RenameThreadSheet
       current={editing?.current ?? null}
       assistant={assistant}
+      destination={destination}
       onClose={() => setEditing(null)}
       onSave={(typed) => {
         const target = editing;
@@ -110,6 +111,7 @@ export function useThreadTitleActions(channel: string | null): ThreadTitleAction
 export function RenameThreadSheet({
   current,
   assistant,
+  destination,
   onSave,
   onClose,
 }: {
@@ -117,6 +119,7 @@ export function RenameThreadSheet({
   current: RenameCurrent | null;
   /** The assistant's name, which names the thread when the field is left empty. */
   assistant: string;
+  destination?: string | undefined;
   onSave: (typed: string) => void;
   onClose: () => void;
 }) {
@@ -138,7 +141,7 @@ export function RenameThreadSheet({
       <View style={{ paddingHorizontal: 18, gap: 10 }}>
         <FormField
           label={words.renameLabel}
-          hint={words.renameHint(assistant)}
+          hint={[destination, words.renameHint(assistant)].filter(Boolean).join('\n')}
           value={draft}
           onChangeText={setDraft}
           maxLength={THREAD_TITLE_MAX}

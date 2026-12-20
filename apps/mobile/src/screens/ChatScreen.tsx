@@ -68,6 +68,7 @@ export function ChatScreen({ route, navigation }: Props) {
     if (target.place !== 'channels' && target.thread)
       navigation.navigate('Thread', {
         messageId: target.thread,
+        ...(target.place === 'channel' ? { channel: target.id } : {}),
         ...(back ? { back } : {}),
         ...anchorParam(target.message),
       });

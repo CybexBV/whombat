@@ -7,7 +7,8 @@
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@whombat/client/query';
-import { useChatRooms, useHomeOverview } from '@whombat/client/react';
+import { useChannels, useChatRooms, useHomeOverview } from '@whombat/client/react';
+import { channelGroups, type WhombatPoolSnapshot } from '@whombat/client/unified';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
 import { chatTabCount } from '../data/chatRoom';
@@ -18,10 +19,11 @@ import { usePrefetchThread } from '../data/useThreadOpening';
 import { useI18n } from '../i18n';
 import { useManaged } from '../managed/context';
 import { useInboxMarks, useInboxRows } from '../screens/ChatInbox';
-import { type AllData, type ChatList, DataContext, type InboxList } from './dataContext';
+import { useChannelChoices } from './channelChoices';
+import { type AllData, type ChannelList, type ChatList, DataContext, type InboxList } from './dataContext';
 import { useAllOn, useAllSnapshots } from './host';
 import { readableOthers } from './model';
-import { ForeignScope, type ScopeValue, useScopeValue } from './scope';
+import { ForeignScope, type ScopeValue, sessionStillOpen, useScopeValue } from './scope';
 
 type Report<T> = (device: string, value: T | null) => void;
 
@@ -30,7 +32,10 @@ function useReport<T>(device: string, report: Report<T>, value: T) {
   useEffect(() => () => report(device, null), [device, report]);
 }
 
-function useMapState<T>(): [ReadonlyMap<string, T>, Report<T>] {
+function useMapState<T extends { scope: ScopeValue | null }>(
+  mounted: string,
+  boxes: readonly WhombatPoolSnapshot[],
+): [ReadonlyMap<string, T>, Report<T>] {
   const [map, setMap] = useState<ReadonlyMap<string, T>>(() => new Map());
   const report = useCallback<Report<T>>((device, value) => {
     setMap((cur) => {
@@ -41,7 +46,27 @@ function useMapState<T>(): [ReadonlyMap<string, T>, Report<T>] {
       return next;
     });
   }, []);
-  return [map, report];
+  // Hide a lost session at once, before its collector's cleanup runs. Only the open Whombat can have no scope.
+  const live = useMemo(() => {
+    const lists = new Map<string, T>();
+    for (const [device, list] of map) {
+      if (device === mounted) {
+        if (!list.scope) lists.set(device, list);
+        continue;
+      }
+      const { scope } = list;
+      if (scope?.device !== device || !sessionStillOpen(scope.managed, device)) continue;
+      const box = boxes.find((b) => b.device === device);
+      if (
+        box?.status === 'open' &&
+        box.viewerRole === scope.role.role &&
+        box.burrowSlug === scope.burrow.base.slug
+      )
+        lists.set(device, list);
+    }
+    return lists;
+  }, [boxes, map, mounted]);
+  return [live, report];
 }
 
 /**
@@ -55,27 +80,43 @@ export function AllDataProvider({ children }: { children: ReactNode }) {
 function Gather({ children }: { children: ReactNode }) {
   const boxes = useAllSnapshots();
   const mounted = useManaged()?.applianceId ?? '';
-  // A member has no Chat of their own there and no Inbox: their Whombat's lists stay in its own tabs.
-  const owner = useIsOwner();
-  const [chats, reportChat] = useMapState<ChatList>();
-  const [inboxes, reportInbox] = useMapState<InboxList>();
+  const [channels, reportChannels] = useMapState<ChannelList>(mounted, boxes);
+  const [chats, reportChat] = useMapState<ChatList>(mounted, boxes);
+  const [inboxes, reportInbox] = useMapState<InboxList>(mounted, boxes);
   const others = readableOthers(boxes, mounted);
+  const members = boxes.filter(
+    (b) => b.device !== mounted && b.status === 'open' && b.viewerRole === 'member' && b.burrowSlug,
+  );
+  const reports = { reportChannels, reportChat, reportInbox };
   const devices = useMemo(() => {
     const order = boxes.map((b) => b.device);
     return order.includes(mounted) ? order : [mounted, ...order];
   }, [boxes, mounted]);
+  const groups = useMemo(
+    () => channelGroups(devices.flatMap((id) => channels.get(id) ?? [])),
+    [channels, devices],
+  );
   const value = useMemo<AllData>(
-    () => ({ devices, boxes, mounted, chats, inboxes }),
-    [devices, boxes, mounted, chats, inboxes],
+    () => ({ devices, boxes, mounted, channels, groups, chats, inboxes }),
+    [devices, boxes, mounted, channels, groups, chats, inboxes],
   );
   return (
     <DataContext.Provider value={value}>
-      {owner ? <Collect device={mounted} reportChat={reportChat} reportInbox={reportInbox} /> : null}
-      {others.map((b) => (
-        <ForeignScope key={b.device} device={b.device} slug={b.burrowSlug} name={b.name}>
-          <Collect device={b.device} reportChat={reportChat} reportInbox={reportInbox} />
-        </ForeignScope>
-      ))}
+      <Collect device={mounted} {...reports} />
+      {[...others, ...members].map(
+        (b) =>
+          b.burrowSlug && (
+            <ForeignScope
+              key={b.device}
+              device={b.device}
+              slug={b.burrowSlug}
+              name={b.name}
+              member={b.viewerRole === 'member'}
+            >
+              <Collect device={b.device} {...reports} />
+            </ForeignScope>
+          ),
+      )}
       {children}
     </DataContext.Provider>
   );
@@ -83,20 +124,39 @@ function Gather({ children }: { children: ReactNode }) {
 
 function Collect({
   device,
+  reportChannels,
   reportChat,
   reportInbox,
 }: {
   device: string;
+  reportChannels: Report<ChannelList>;
   reportChat: Report<ChatList>;
   reportInbox: Report<InboxList>;
 }) {
   const scope = useScopeValue(device);
-  return (
+  const owner = useIsOwner();
+  const { slug } = useBurrowBase();
+  const managed = useManaged();
+  const connection = managed?.connection;
+  const account = connection?.status === 'open' ? connection.info.account?.id : undefined;
+  const read = useChannels(account ? slug : null);
+  const { prefs, toggle } = useChannelChoices(device, account);
+  const channels = account && !read.error ? read.data?.channels : undefined;
+  const failed = !!read.error;
+  const loading = !!account && read.isLoading;
+  const refetch = read.refetch;
+  const list = useMemo<ChannelList>(
+    () => ({ device, scope, channels, ...(prefs && { prefs }), toggle, failed, loading, refetch }),
+    [device, scope, channels, prefs, toggle, failed, loading, refetch],
+  );
+  useReport(device, reportChannels, list);
+  // A member's session has channels only, including when that member is an admin.
+  return owner ? (
     <>
       <ChatCollect device={device} scope={scope} report={reportChat} />
       <InboxCollect device={device} scope={scope} report={reportInbox} />
     </>
-  );
+  ) : null;
 }
 
 const NO_ROWS: ChatList['rows'] = [];

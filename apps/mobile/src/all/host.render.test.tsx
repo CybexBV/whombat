@@ -5,6 +5,7 @@ import type { ApplianceSession, SessionPool } from '@whombat/client/session';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WAKE_CHECK_AFTER_MS } from '../managed/background';
+import { channelHop } from './model';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -127,9 +128,12 @@ describe('AllWhombatsHost pooling and calm query defaults', () => {
 
   it('probes pooled connections on foreground return and NetInfo change, and uses calm pooled query defaults', async () => {
     const boxA = { device: 'box-a', peerId: 'peer-a', enrolled: true } as KnownAppliance;
-    const boxB = { device: 'box-b', peerId: 'peer-b', enrolled: true } as KnownAppliance;
+    const boxB = { device: 'box-b', peerId: 'peer-b', enrolled: true, orgId: 'org' } as KnownAppliance;
     const sessionB = {
-      state: () => ({ status: 'open' }),
+      state: () => ({
+        status: 'open',
+        info: { appliance: { id: boxB.peerId }, account: { id: 'acc_mara' }, authzGeneration: 1 },
+      }),
       onState: () => () => {},
     } as unknown as ApplianceSession;
     env.poolHandle = { device: 'box-b', appliance: boxB, session: sessionB, client: {} };
@@ -199,6 +203,77 @@ describe('AllWhombatsHost pooling and calm query defaults', () => {
     expect(env.probeCalls).toEqual([{ fast: true }]);
 
     await act(async () => renderer.unmount());
+  });
+
+  it('keeps All on through a channel switch and drops unavailable or changed sessions', async () => {
+    const boxes = ['a', 'b'].map((device) => ({
+      device,
+      peerId: `peer-${device}`,
+      orgId: 'org',
+      enrolled: true,
+    })) as KnownAppliance[];
+    const get = (device: string) => boxes.find((b) => b.device === device);
+    const registry = { list: () => boxes, get } as ApplianceRegistry;
+    let generation = 1;
+    let peer = 'peer-b';
+    const session = {
+      state: () => ({
+        status: 'open',
+        info: { appliance: { id: peer }, account: { id: 'acc_mara' }, authzGeneration: generation },
+      }),
+      onState: () => () => {},
+    } as unknown as ApplianceSession;
+    const appliance = get('b');
+    if (!appliance) throw Error('missing fixture');
+    env.poolHandle = { device: 'b', appliance, session, client: {} };
+    const open = vi.fn();
+    const mode: { current: ReturnType<typeof useAllWhombats> } = { current: null };
+    function Reader() {
+      mode.current = useAllWhombats();
+      return null;
+    }
+    const draw = (mounted: string) => (
+      <AllWhombatsHost
+        registry={registry}
+        mounted={mounted}
+        storeKey="test.room-hop"
+        connect={() => session}
+        open={open}
+      >
+        <Reader />
+      </AllWhombatsHost>
+    );
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => {
+      renderer = create(draw('a'));
+    });
+    try {
+      const first = mode.current?.scopeOf('b');
+      first?.queryClient.setQueryData(['item'], 'private');
+      generation++;
+      const second = mode.current?.scopeOf('b');
+      expect(second?.queryClient).not.toBe(first?.queryClient);
+      expect(first?.queryClient.getQueryData(['item'])).toBeUndefined();
+      const target = channelHop('cnv_ch_general');
+      peer = 'wrong';
+      mode.current?.hop('b', target);
+      expect(mode.current?.scopeOf('b')).toBeNull();
+      peer = 'peer-b';
+      appliance.enrolled = false;
+      mode.current?.hop('b', target);
+      expect(open).not.toHaveBeenCalled();
+      appliance.enrolled = true;
+      mode.current?.hop('b', target);
+      expect(open).toHaveBeenCalledWith('b');
+      await act(async () => renderer.update(draw('b')));
+      expect(mode.current?.on).toBe(true);
+      const scope = 'org/peer-b/acc_mara/2';
+      expect(mode.current?.hasHop('b', scope)).toBe(true);
+      expect(mode.current?.takeHop('b', scope)).toEqual(target);
+      expect(mode.current?.takeHop('b', scope)).toBeNull();
+    } finally {
+      await act(async () => renderer.unmount());
+    }
   });
 
   it('QueryClient refetches chats.list scope cleanly when triggered for a failed room load', async () => {

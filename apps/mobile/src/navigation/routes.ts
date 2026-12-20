@@ -120,7 +120,7 @@ export type RootStackParamList = DashParams & {
   /** What is live where and every recorded deploy (MQ-07, work-removal-android.md AP-858). */
   Deploys: { back?: string } | undefined;
   /** A thread: its root and replies, answered in the thread; `anchor` a reply to open it at (MX-03). */
-  Thread: { messageId: string; back?: string } & Anchored;
+  Thread: { messageId: string; back?: string; channel?: string } & Anchored;
   /** A conversation's pinned messages, newest pin first (essentials CT-174, AP-509). */
   Pins: { conversationId: string; title: string };
   /** Share to Whombat (AP-715): pick a conversation for what another app shared (held in `data/shareInbox`). */

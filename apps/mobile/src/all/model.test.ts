@@ -6,6 +6,7 @@ import { DEFAULT_AGENT_NAME } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
   answerers,
+  channelHop,
   createHops,
   hopOf,
   mergeChatRows,
@@ -268,6 +269,7 @@ describe('readableOthers', () => {
       box('lab', 'Lab', { status: 'connecting' }),
       box('old', 'Old', { status: 'offline' }),
       box('club', 'Club', { viewerRole: 'member' }),
+      box('waiting', 'Waiting', { viewerRole: null }),
       box('new', 'New', { burrowSlug: null }),
     ];
     expect(readableOthers(boxes, 'home').map((b) => b.device)).toEqual(['support', 'lab']);
@@ -321,6 +323,7 @@ describe('answerers', () => {
       boxes: [
         box('home', 'Home'),
         box('club', 'Club', { viewerRole: 'member' }),
+        box('waiting', 'Waiting', { viewerRole: null }),
         box('gone', 'Gone', { status: 'revoked' }),
         box('new', 'New', { status: 'unenrolled' }),
       ],
@@ -403,20 +406,39 @@ describe('reaching another Whombat', () => {
 
   it('gives a tap to that Whombat’s navigator once, and its draft to its new chat once', () => {
     const hops = createHops();
-    hops.put({ device: 'lab', target: newChatHop(), draft: 'Is the backup done?' });
-    expect(hops.take('home')).toBeNull();
-    expect(hops.take('lab')).toEqual(newChatHop());
-    expect(hops.take('lab')).toBeNull();
-    expect(hops.takeDraft('home')).toBeNull();
-    expect(hops.takeDraft('lab')).toBe('Is the backup done?');
-    expect(hops.takeDraft('lab')).toBeNull();
+    hops.put({ cacheScope: 'scope', device: 'lab', target: newChatHop(), draft: 'Is the backup done?' });
+    expect(hops.take('home', 'scope')).toBeNull();
+    expect(hops.takeDraft('lab', 'scope')).toBeNull();
+    expect(hops.take('lab', 'scope')).toEqual(newChatHop());
+    expect(hops.take('lab', 'scope')).toBeNull();
+    expect(hops.takeDraft('home', 'scope')).toBeNull();
+    expect(hops.takeDraft('lab', 'scope')).toBe('Is the backup done?');
+    expect(hops.takeDraft('lab', 'scope')).toBeNull();
+  });
+
+  it('opens the selected room once and never gives a tap or draft to another viewer', () => {
+    const hops = createHops();
+    const target = channelHop('cnv_ch_general');
+    expect(target).toEqual({
+      routes: [{ name: 'Tabs', params: { screen: 'ChatRoom', params: { room: 'cnv_ch_general' } } }],
+    });
+    hops.put({ device: 'lab', cacheScope: 'scope', target, draft: null });
+    expect(hops.has('home', 'scope')).toBe(false);
+    expect(hops.has('lab', 'scope')).toBe(true);
+    expect(hops.take('lab', 'scope')).toEqual(target);
+    expect(hops.has('lab', 'scope')).toBe(false);
+    hops.put({ device: 'lab', cacheScope: 'scope', target: newChatHop(), draft: 'Private' });
+    expect(hops.has('lab', 'changed')).toBe(false);
+    expect(hops.takeDraft('lab', 'changed')).toBeNull();
+    expect(hops.take('lab', 'changed')).toBeNull();
+    expect(hops.takeDraft('lab', 'scope')).toBeNull();
   });
 
   it('lets a newer tap replace one still waiting', () => {
     const hops = createHops();
-    hops.put({ device: 'lab', target: threadHop('m1', 'Chat'), draft: null });
-    hops.put({ device: 'support', target: threadHop('m2', 'Chat'), draft: null });
-    expect(hops.take('lab')).toBeNull();
-    expect(hops.take('support')).toEqual(threadHop('m2', 'Chat'));
+    hops.put({ cacheScope: 'scope', device: 'lab', target: threadHop('m1', 'Chat'), draft: null });
+    hops.put({ cacheScope: 'scope', device: 'support', target: threadHop('m2', 'Chat'), draft: null });
+    expect(hops.take('lab', 'scope')).toBeNull();
+    expect(hops.take('support', 'scope')).toEqual(threadHop('m2', 'Chat'));
   });
 });

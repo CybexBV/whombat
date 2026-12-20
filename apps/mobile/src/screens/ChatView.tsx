@@ -122,11 +122,13 @@ import { useDraft, useOutboxSend } from '../data/OutboxProvider';
 import { pullRequestTarget } from '../data/pullRequest';
 import { quickReactions } from '../data/reactions';
 import { readHere } from '../data/readHere';
+import { useIsOwner } from '../data/role';
 import { createRowMenus } from '../data/rowMenus';
 import { earlierPagesOf, threadMessages, threadQuery } from '../data/threadPages';
 import { settleOffer, withoutSettledItems } from '../data/threadSettle';
 import { isFinalRetryRefusal, retriedNotice, retryFailureText, stopConfirm } from '../data/turns';
 import { draftAfterSend, type SendEnd } from '../data/unsentDraft';
+import { useChannelSettle } from '../data/useChannelSettle';
 import { useChatBootstrap } from '../data/useChatBootstrap';
 import { useComposerUploads } from '../data/useComposerUploads';
 import { useMessageFiles } from '../data/useFiles';
@@ -211,6 +213,10 @@ export interface ChatViewProps {
   /** Author lines above the first of each author's messages, the viewer's too: rows are flat (AP-706). */
   authors: boolean;
   placeholder: string;
+  /** A notification has its own reading position, even when it opens the thread already underneath it. */
+  temporary?: boolean;
+  /** Name the Whombat in menus that cover the thread. */
+  destination?: string | undefined;
   /** Shown when the conversation has no messages yet. */
   emptyText?: string;
   /** "‹ …" label on screens opened from here. */
@@ -282,6 +288,8 @@ export function ChatView({
   conversationId,
   authors,
   placeholder,
+  temporary = false,
+  destination,
   emptyText,
   backLabel,
   ownRoom = false,
@@ -306,6 +314,11 @@ export function ChatView({
 
   const { t: tMobile } = useMobileT();
   const { slug, people, mode, me, clock, viewer: decider, timeZone } = useBurrowBase();
+  const owner = useIsOwner();
+  const actionDetail = useCallback(
+    (detail?: string | null) => [destination, detail].filter(Boolean).join(' · '),
+    [destination],
+  );
   const { principals, branchRooms } = useChatBootstrap(slug);
   // The list's time labels change with the day (Today, Yesterday, the dividers); “just now” and “Last reply 12 min ago”
   // follow the clock in their rows, so the 15-second clock doesn't rebuild the whole history here.
@@ -358,7 +371,7 @@ export function ChatView({
   useSubscription(conversationId ? `conv:${conversationId}` : null);
   const clockMs = useMemo(() => () => clock().getTime(), [clock]);
   // What was typed here and not sent, kept per conversation and thread.
-  const draft = useDraft(conversationId, threadRootId);
+  const draft = useDraft(conversationId, threadRoot);
   // With two pages, the thread shown beside this conversation (iphone-duo.md): its first message is marked.
   const beside = useBeside();
   // The room's threads with something new (thread-unread.md): read in the thread, a “New” line where it opened.
@@ -380,7 +393,7 @@ export function ChatView({
   const mentionTargets = useMemo(() => composerMentionTargets(principals, me.id), [principals, me.id]);
   // The conversation itself (the screen's own query, cached): its link for Copy link, its link previews, where the
   // viewer had read.
-  const room = useConversation(conversationId ? { params: { burrow: slug, conversationId } } : null);
+  const room = useConversation(owner && conversationId ? { params: { burrow: slug, conversationId } } : null);
   const roomConversation = room.data?.conversation;
   // Where the viewer had read when this opened (MX-05): the “New” line goes above the first message after it. Taken
   // from a fresh answer (not a cached one from before the last visit), once; a thread has none.
@@ -397,7 +410,7 @@ export function ChatView({
     else if (room.isError) setReadPoint({ id: null });
   }, [readPoint, conversationId, room.data, room.isStale, room.isError]);
   // Save to Files on the messages' files (files-space.md AP-840): In Files opens this conversation's Files.
-  const messageFiles = useMessageFiles(conversationId, {
+  const messageFiles = useMessageFiles(owner ? conversationId : null, {
     onOpen: (id) => navigation.navigate('ConversationFiles', { conversationId: id }),
     notice: showNotice,
   });
@@ -408,6 +421,13 @@ export function ChatView({
   const retry = useRetryTurn(slug);
   // Settle thread and Open again from the long press (AP-6157): changed at once, Undo in the toast.
   const settleThread = useSettleThread();
+  const settleChannel = useChannelSettle(slug, channel ? conversationId : null);
+  const openThread = (messageId: string) =>
+    navigation.navigate('Thread', {
+      messageId,
+      back: backLabel,
+      ...(channel && conversationId && { channel: conversationId }),
+    });
   const [menuFor, setMenuFor] = useState<Message | null>(null);
   const [emojiFor, setEmojiFor] = useState<Message | null>(null);
   const [editing, setEditing] = useState<EditTarget | null>(null);
@@ -529,10 +549,11 @@ export function ChatView({
             ),
           );
         else focusRowSoon(m.id);
-        settleThread({ rootId: m.id, room: chatRoom }, action.kind === 'settle');
+        if (channel) settleChannel(m.id, action.kind === 'settle');
+        else settleThread({ rootId: m.id, room: chatRoom }, action.kind === 'settle');
         return;
       case 'reply_thread':
-        navigation.navigate('Thread', { messageId: m.id, back: backLabel });
+        openThread(m.id);
         return;
       case 'copy_text':
         void copyToClipboard(m.text, copiedText(rawLocale).text, rawLocale);
@@ -562,7 +583,7 @@ export function ChatView({
         return;
       case 'delete': {
         const confirm = deleteConfirm(m, viewer.id, people.name(m.authorId), rawLocale);
-        Alert.alert(confirm.title, confirm.body, [
+        Alert.alert(confirm.title, actionDetail(confirm.body), [
           { text: tMobile('screens2.common.cancel'), style: 'cancel' },
           {
             text: confirm.cta,
@@ -611,12 +632,12 @@ export function ChatView({
   const menuOptions = useMemo(
     () => ({
       inThread: !!threadRootId,
-      features: { edit: true, pins: true, link: canLink },
+      features: { edit: true, pins: owner, link: canLink },
       share: shareable,
       savePrompt,
       locale: rawLocale,
     }),
-    [threadRootId, canLink, shareable, savePrompt, rawLocale],
+    [threadRootId, canLink, shareable, savePrompt, rawLocale, owner],
   );
   // The assessor's decision (Whombat FB-32): a pick runs its action as the viewer; the card follows by `message.updated`.
   const decideReport = useApiMutation(api.feedback.decide, {
@@ -675,7 +696,7 @@ export function ChatView({
         const result = await guideAct.mutateAsync({ messageId, ...input });
         if (result.status !== 'ok') feedback.onResult(result);
         // A card at the top of Chat answers into its own thread: open it so the next step is in view.
-        else if (threaded && !threadRootId) navigation.navigate('Thread', { messageId, back: backLabel });
+        else if (threaded && !threadRootId) openThread(messageId);
         return { ok: result.status === 'ok' };
       } catch (error) {
         const fields = guideRefusalOf(error, rawLocale)?.fields;
@@ -783,7 +804,7 @@ export function ChatView({
   const threadWork = useThreadWork(
     slug,
     conversationId,
-    !threadRootId && !inbox && (!!threaded || items.some((i) => i.replies !== null)),
+    owner && !threadRootId && !inbox && (!!threaded || items.some((i) => i.replies !== null)),
     people,
   );
   // In a room the agent's thinking reads “Looking into it”, also where only the server knows it works (AP-2458).
@@ -807,7 +828,7 @@ export function ChatView({
   }, [inRoom, threadWork, workingRoots, roomAgent, roomWords, rawLocale]);
   // Who is at work from each thread and how far along (a council, a checklist, T3 Code), under its replies.
   const roomThreads = roomTop ? (threaded?.threadsById ?? null) : null;
-  const handoffsHere = useHandoffs(slug, conversationId, !!roomThreads);
+  const handoffsHere = useHandoffs(slug, conversationId, owner && !!roomThreads);
   const jobShown = useRef(new Map<string, WorkLine | null>());
   const jobLineFor = useMemo(() => {
     if (!roomThreads) return (_rootId: string): WorkLine | null => null;
@@ -883,7 +904,7 @@ export function ChatView({
   const readThreadRef = useRef(readThread);
   readThreadRef.current = readThread;
   // Something new in the thread on screen: read once the app shows it (Chat and Feedback, thread-unread.md).
-  const newHere = threadRootId && (chatRoom || channel) && shows ? (threadUnread.get(threadRootId) ?? 0) : 0;
+  const newHere = threadRoot && (chatRoom || channel) && shows ? (threadUnread.get(threadRoot) ?? 0) : 0;
   // Where the thread had been read when something new showed in it: the “New” line goes above the first new message,
   // and stays there while the thread is open. Taken before the read below clears the count.
   const readable = threadReadable({ rootOnly, fetching: !!threadRootId && thread.isFetching });
@@ -899,20 +920,18 @@ export function ChatView({
       rootOnly,
       hasConversation: !!conversationId,
       hasLast: !!lastId,
-      thread: !!threadRootId,
+      thread: !!threadRoot,
       newInThread: newHere,
       threadReadable: readable,
       readKnown,
       demo: mode === 'fixtures',
     });
     if (!read || !conversationId || !lastId) return;
-    // A thread's replies don't move the conversation's read marker (its top level does); they read the thread's
-    // inbox rows (AP-704), and in Chat and Feedback the thread's own marker, which reads them too (the demo world's
-    // too: its Chat lists what is new).
-    if (read === 'thread' && threadRootId)
-      readThreadRef.current({ conversationId, rootId: threadRootId, messageId: lastId });
-    else if (read === 'inbox' && threadRootId) readInboxRef.current(conversationId, threadRootId);
-    else if (read === 'conversation') {
+    // A reply reads its thread without moving the conversation's main read marker.
+    if (read === 'thread' && threadRoot)
+      readThreadRef.current({ conversationId, rootId: threadRoot, messageId: lastId });
+    else if (read === 'inbox' && owner && threadRoot) readInboxRef.current(conversationId, threadRoot);
+    else if (read === 'conversation' && owner) {
       // Only once where the viewer had read is known (MX-05): the answer must not already say “read up to here”.
       markReadRef.current({ conversationId, messageId: lastId });
       // The cached conversation says so too, so the next visit's “New” line starts here.
@@ -921,7 +940,7 @@ export function ChatView({
         (d) => (d?.conversation.id === conversationId ? { ...d, lastReadMessageId: lastId } : d),
       );
     }
-  }, [shows, mode, fresh, rootOnly, readable, conversationId, lastId, threadRootId, readKnown, newHere]);
+  }, [shows, mode, fresh, rootOnly, readable, conversationId, lastId, threadRoot, readKnown, newHere, owner]);
 
   const list = useRef<FlatList<ChatItem>>(null);
   // A thread showing only its root from the room gets a new list when its replies come.
@@ -953,10 +972,8 @@ export function ChatView({
   const lastRef = useRef(last);
   lastRef.current = last;
   const seen = useRef('');
-  const scroll = useScrollPlace(
-    threadRootId ? `thread/${threadRootId}` : conversationId ? `chat/${conversationId}` : null,
-    anchor !== null,
-  );
+  const place = threadRoot ? `thread/${threadRoot}` : conversationId ? `chat/${conversationId}` : null;
+  const scroll = useScrollPlace(temporary ? null : place, anchor !== null);
   const atEnd = useRef(!scroll.pending());
   const [newBelow, setNewBelow] = useState(false);
   // An anchor owns the scroll while it is looked for and shown (MX-03).
@@ -1167,7 +1184,7 @@ export function ChatView({
         if (!next.delete(id)) next.add(id);
         return next;
       }),
-    openThread: (messageId) => navigation.navigate('Thread', { messageId, back: backLabel }),
+    openThread,
     prefetchThread,
     openReceipt: (r) => {
       if (r.link) openLink(r.link, backLabel);
@@ -1280,7 +1297,7 @@ export function ChatView({
                   handedOver: handedOverRoots.has(message.id),
                 })
               : null,
-            ranOn: item.ranOn?.text ?? null,
+            ranOn: actionDetail(item.ranOn?.text),
             roomTop,
           })
         : null;
@@ -1348,6 +1365,7 @@ export function ChatView({
       decider,
       viewer,
       menuOptions,
+      actionDetail,
       rowMenus,
       waitingRoots,
       workingRoots,
@@ -1519,7 +1537,7 @@ export function ChatView({
         above={
           <>
             <OutboxRows conversationId={conversationId} threadRootId={threadRoot} />
-            {threadRootId ? (
+            {owner && threadRootId ? (
               // What the agent handed to T3 Code from this thread, in sight above the reply box (t3code-handoff.md AP-6614).
               <ThreadHandoffBar
                 slug={slug}
@@ -1630,7 +1648,7 @@ export function ChatView({
         onClose={closeMenu}
         onDismissed={afterMenu.onDismissed}
         preview={menuFor?.deletedAt ? '' : (menuFor?.text ?? '')}
-        detail={menuFor ? (items.find((i) => i.id === menuFor.id)?.ranOn?.text ?? null) : null}
+        detail={menuFor ? actionDetail(items.find((i) => i.id === menuFor.id)?.ranOn?.text) : null}
         quick={menuFor && menuModel?.react ? quickReactions(menuFor.reactions) : null}
         onReact={(value, on) => {
           if (menuFor) reactTo(menuFor, value, on);
