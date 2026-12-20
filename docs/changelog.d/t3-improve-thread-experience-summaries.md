@@ -1,0 +1,1 @@
+- When a coding job finishes, your assistant sums up what improved and where you can try it, with the full report available if you want it.

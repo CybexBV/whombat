@@ -19,6 +19,8 @@ export interface T3WatchMerge {
   state: 'wanted' | 'merged' | 'left';
   /** A waiting job gives other jobs a turn until this time. */
   nextCheck?: string;
+  /** The completed job and this merge will be reported together, even across a restart. */
+  summaryPending?: boolean;
   /** When it was merged or left. */
   at?: string;
 }

@@ -42,13 +42,16 @@ project separately from its words, and the words alone (`words`: without the mer
 With Merge off, changes wait on a branch. With Merge on, T3 Code stops at a
 pull request. Only the matching launch with the merge instructions arms `t3_watches.merge`. After a successful
 end, including one the assistant saw directly, `t3code/merge.ts` checks the watched repository, current default
-branch, pull request head, draft, reviews and checks on GitHub. It merges at that head and reports the outcome
-in Chat. A job waiting on evidence gets a later check time so others get a turn. A new job on the same thread
+branch, pull request head, draft, reviews and checks on GitHub. It merges at that head. For a completed job,
+the folded report is available immediately. The watch keeps `merge.summaryPending` until the merge check
+finishes, then queues one private wake with the report and the merge outcome together. If no assistant can
+receive the outcome, the merge check posts its own line. A job waiting on evidence gets a later check time
+so others get a turn. A new job on the same thread
 needs its own permission. A run
 with “Go on with its recommendations” tells the thread to take what it recommends instead of stopping to ask; when the
 launch carries `PROMPT_GO_ON_MARK` and so does the brief on the person's message, its finish brief has no plan stop and
 its watch is marked (`t3_watches.go_on`), so the plan stop below lets the agent send it on and its wake tells the agent
-to answer a plan or a question itself and say what it chose. A run with “Helpers use the same AI” tells the thread to
+to answer a plan or a question itself and include what it chose in the summary. A run with “Helpers use the same AI” tells the thread to
 start every subagent and delegate on its own provider and model (a council the words ask for excepted); when the launch
 carries `PROMPT_SAME_AI_MARK`, `withLaunchRules` gives it helper rules that name no other models. Reasons: [prompts.md](../decisions/prompts.md).
 
@@ -95,7 +98,11 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   `t3_watches.finish`, and wakes the agent once per new state (event `finish`); the `finished` wake already carries the
   state it found at the end (`finishAtEnd`). `finish-github.ts` distinguishes drafts, open pull requests without
   passing checks, pending, failing and ready checks, and wrong or unverified targets. Landing requires evidence on
-  the default branch. The watcher logs durations from the requesting turn to the run, during checks, waiting on
+  the default branch. A verification requested from the same job’s wake can check the original pull request
+  back to the start of that job, keeping its known branch and revision. A new request starts a new window.
+  A later finish wake carries the earlier result so the assistant can summarise the original gains and where
+  the change is available. Routine progress and repairs stay quiet. A prompt with automatic merge uses the
+  merge outcome instead of a separate finish wake. The watcher logs durations from the requesting turn to the run, during checks, waiting on
   a reply and from the run’s end to the Chat result (`timing.ts`).
 - **Who started a thread** (`t3code/origins.ts`): every thread Whombat starts is recorded `whombat` in
   `code_project_threads` when T3 Code answers its launch, at both places a launch goes out (`callT3` for the server's

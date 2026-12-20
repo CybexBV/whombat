@@ -661,7 +661,13 @@ async function wakeFinish(
     title: watch.title.slice(0, 160),
     event: 'finish',
     status: watch.status ?? 'completed',
-    answer: null,
+    // The final confirmation may come after a restart. Keep the job's gains with it, never another job's.
+    answer:
+      watch.told &&
+      Date.parse(watch.told.at) >= watch.armedAt.getTime() &&
+      (watch.told.event === 'finished' || watch.told.event === 'finish')
+        ? watch.told.answer
+        : null,
     requestId: null,
     questions: [],
     approval: null,
@@ -764,6 +770,8 @@ export async function followFinishLines(services: Services, options?: FinishChec
     .where(
       and(
         isNotNull(t3Watches.finishLine),
+        // A prompt with automatic merge gets its final verdict from the merge check itself.
+        sql`(${t3Watches.finishLine} <> 'pr' or ${t3Watches.merge} is null)`,
         isNull(t3Watches.goAheadSince),
         isNotNull(t3Watches.runEndedAt),
         sql`${t3Watches.progress}->>'held' is null`,

@@ -3,8 +3,8 @@
  * into the default branch and get its checks passing; once its job is done Whombat merges that pull request itself, so
  * a main branch that takes no direct pushes works the same. Each watcher pass looks at the jobs that want it
  * (`t3_watches.merge` `wanted`): it waits for the checks as an automation's merge step does (`mergeReadiness`), merges
- * on GitHub with the head the checks passed on (outside any transaction), and records it in its own commit, which says
- * in the person's thread, in one line, that it merged or why it left the pull request for them.
+ * on GitHub with the head the checks passed on (outside any transaction), and records the outcome with the assistant's
+ * wake so the person gets one answer. A job without a waiting summary gets a single status line instead.
  */
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -22,6 +22,7 @@ import { loadMessageRow } from '../read/messages';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
 import { inspectJobPull } from './finish-github';
+import { wakeFor } from './follow';
 import { publishHandoffs } from './handoffs';
 import { progressOf } from './progress';
 import { sameProgress } from './pull-requests';
@@ -41,7 +42,7 @@ export type PromptMergeOutcome =
   | { kind: 'wait' }
   | { kind: 'merge'; repo: string; number: number; headSha: string; title: string; base: string }
   | { kind: 'merged'; text: string | null }
-  | { kind: 'left'; text: string | null };
+  | { kind: 'left'; text: string | null; checksFailed?: boolean };
 
 /** The T3 Code statuses of a run that ended without finishing its work: nothing is merged, and its report says why. */
 const UNFINISHED = new Set(['interrupted', 'failed', 'cancelled', 'rolled_back']);
@@ -124,7 +125,8 @@ export async function promptMergeStep(
   if (latest.state === 'landed') return { kind: 'merged', text: null };
   if (latest.state === 'pr_closed') return left(MERGE_WORDS.closed(pr.number));
   if (latest.state === 'pr_draft') return reason('draft');
-  if (latest.state === 'pr_failed') return left(MERGE_WORDS.checksFailed(pr.number));
+  if (latest.state === 'pr_failed')
+    return { kind: 'left', text: MERGE_WORDS.checksFailed(pr.number), checksFailed: true };
   if (
     latest.pr.headSha !== target.row.headSha ||
     latest.pr.baseRef !== target.row.baseBranch ||
@@ -153,7 +155,7 @@ export async function promptMergeStep(
       // Someone merged it already: the job shows it, nothing to add.
       return { kind: 'merged', text: null };
     case 'rerun':
-      return { kind: 'left', text: MERGE_WORDS.checksFailed(pr.number) };
+      return { kind: 'left', text: MERGE_WORDS.checksFailed(pr.number), checksFailed: true };
     case 'fail':
       return { kind: 'left', text: ready.error };
     case 'merge': {
@@ -220,7 +222,7 @@ export async function mergePromptJobs(services: Services): Promise<void> {
       const claimed = await dbWrite(db, (w) =>
         w
           .update(t3Watches)
-          .set({ merge: { state: 'wanted', nextCheck } })
+          .set({ merge: { ...watch.merge, state: 'wanted', nextCheck } })
           .where(
             and(
               currentJob(watch),
@@ -261,7 +263,16 @@ async function mergeOne(services: Services, watch: T3WatchRow): Promise<void> {
   };
   const opts = { burrowId: watch.burrowId, actorId: watch.agentId };
   if (step.kind !== 'merge') {
-    await services.pipeline.commit(promptMerged, { ...key, outcome: step.kind, text: step.text }, opts);
+    await services.pipeline.commit(
+      promptMerged,
+      {
+        ...key,
+        outcome: step.kind,
+        text: step.text,
+        checksFailed: step.kind === 'left' && step.checksFailed === true,
+      },
+      opts,
+    );
     await publishHandoffs(services, watch.burrowId, watch.conversationId);
     return;
   }
@@ -291,8 +302,8 @@ async function mergeOne(services: Services, watch: T3WatchRow): Promise<void> {
 }
 
 /**
- * A prompt's merge settled: the watch says so, a merge is recorded in Whombat's copy of GitHub, and its line goes in
- * the person's thread in the agent's name. Only once: a watch no longer wanting it is left alone.
+ * Record the merge and wake the assistant with the outcome in one transaction. When there’s no summary
+ * waiting, keep the direct notice. A repeated commit sees that the merge is already settled.
  */
 export const promptMerged = defineCommand({
   name: 't3code.prompt_merged',
@@ -301,6 +312,7 @@ export const promptMerged = defineCommand({
     threadId: z.string().min(1).max(300),
     armedAt: z.string(),
     outcome: z.enum(['merged', 'left']),
+    checksFailed: z.boolean().optional(),
     text: z.string().min(1).max(1000).nullable(),
     record: z.object({ method: z.enum(['merge', 'squash']), sha: z.string().max(100).nullable() }).optional(),
   }),
@@ -335,6 +347,27 @@ export const promptMerged = defineCommand({
           github: { sha: input.record.sha },
           onOrigin: null,
         });
+    }
+    if (watch.merge.summaryPending && watch.wakes && watch.told?.event === 'finished') {
+      const dispatchId = await wakeFor(ctx, watch);
+      if (dispatchId) {
+        await tx
+          .update(t3Watches)
+          .set({
+            dispatchId,
+            told: {
+              ...watch.told,
+              at: ctx.at,
+              finish: null,
+              promptMerge: {
+                outcome: input.checksFailed ? 'checks_failed' : input.outcome,
+                reason: input.outcome === 'left' && !input.checksFailed ? input.text : null,
+              },
+            },
+          })
+          .where(and(eq(t3Watches.connectionId, watch.connectionId), eq(t3Watches.threadId, watch.threadId)));
+        return { posted: null };
+      }
     }
     if (!input.text) return { posted: null };
     const conversation = await loadConversationRow(tx, watch.conversationId);
