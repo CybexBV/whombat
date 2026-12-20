@@ -6,8 +6,6 @@
  * click opens `/?push=<kind>&ref=<ref>`, which the app resolves through the session.
  */
 
-import type { AvatarLook } from '@whombat/avatars';
-import { avatarUrl } from '@whombat/avatars/urls';
 import type { WhombatClient } from '@whombat/client';
 import {
   type ControlApi,
@@ -109,7 +107,10 @@ export function createManagedWebPush(input: {
         window.dispatchEvent(new Event('whombat:push-changed'));
       }
     },
-    disable: () => clearPush(input.control, store, input.session),
+    async disable() {
+      await clearPush(input.control, store, input.session);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('whombat:push-changed'));
+    },
   };
 }
 
@@ -309,67 +310,45 @@ export function resolvePushFromDevice(
   return null;
 }
 
-/**
- * The agent's picture a notification from its Whombat shows: its bust, as a path on this page's origin (the service
- * worker takes nothing else). Null when the picture isn't served from here.
- */
-export function pushIconPath(
-  look: AvatarLook | null | undefined,
-  origin: string | undefined = typeof location === 'undefined' ? undefined : location.origin,
-): string | null {
-  if (!origin) return null;
-  try {
-    const url = new URL(avatarUrl('idle', PUSH_ICON_SIZE, 'bust', look), origin);
-    return url.origin === origin ? url.pathname : null;
-  } catch {
-    return null;
-  }
-}
-
-/** The notification picture's size: the bust's smaller file, which notifications scale down. */
-const PUSH_ICON_SIZE = 48;
-
-/** A home's pushes carry a house in place of an agent's picture (a path on this page's origin). */
+/** Homes keep their own product icon. Whombat marks are PNGs drawn on this device. */
 export const HOME_PUSH_ICON = '/home-icon-192.png';
 
-/** A box whose pushes the service worker names: a Whombat (its agent's picture) or a home (the house). */
 export interface PushBoxName {
-  /** The id control knows the box by. */
   device: string;
   name: string;
-  look?: AvatarLook | null;
+  icon?: string | null;
   home?: boolean;
-  /** The push address the box sends to, when it isn't this browser's own subscription (a home's, saved apart). */
+  /** A home may have a separate push address. */
   endpoint?: string;
 }
 
-/**
- * Shares the local `{ [fromCode]: boxName }` map with the service worker so a person with more than one box (Whombats
- * and homes together) sees on each notification which box sent it, whenever previews are enabled, without sending
- * names to control; and `{ [fromCode]: path }` of each Whombat's agent's picture, or the house for a home, as its
- * notifications' icon (agent-looks.md).
- */
+let stopWatching: (() => void) | undefined;
+
+/** Keep listening while the person opens Manage, where they can edit or forget a box. */
+export function watchPushNames(start: () => (() => void) | undefined): void {
+  stopWatching?.();
+  stopWatching = start();
+}
+
 export function syncPushWhombatNames(
   subscriptionEndpoint: string | null | undefined,
   boxes: readonly PushBoxName[],
   deviceMap: Record<string, string> = readPushDeviceMapSync(),
-  iconOf: (look: AvatarLook | null | undefined) => string | null = pushIconPath,
 ): void {
-  if (!subscriptionEndpoint || typeof navigator === 'undefined') return;
-  const controller = navigator.serviceWorker?.controller;
-  if (!controller) return;
-  controller.postMessage({
+  if (typeof navigator === 'undefined') return;
+  navigator.serviceWorker?.controller?.postMessage({
     type: 'whombats',
-    ...pushBoxNames(subscriptionEndpoint, boxes, deviceMap, iconOf),
+    ...(subscriptionEndpoint
+      ? pushBoxNames(subscriptionEndpoint, boxes, deviceMap)
+      : { names: {}, icons: {} }),
   });
 }
 
-/** The service worker's name and picture maps, by each box's code: empty with one box (nothing to tell apart). */
+/** Use the same sender codes as a tap. With one box there's nothing to tell apart. */
 export function pushBoxNames(
   subscriptionEndpoint: string,
   boxes: readonly PushBoxName[],
   deviceMap: Record<string, string>,
-  iconOf: (look: AvatarLook | null | undefined) => string | null = pushIconPath,
 ): { names: Record<string, string>; icons: Record<string, string> } {
   const names: Record<string, string> = {};
   const icons: Record<string, string> = {};
@@ -379,7 +358,7 @@ export function pushBoxNames(
       deviceMap,
     );
     for (const box of boxes) {
-      const icon = box.home ? HOME_PUSH_ICON : iconOf(box.look);
+      const icon = box.home ? HOME_PUSH_ICON : box.icon;
       const endpoint = box.endpoint ?? subscriptionEndpoint;
       const codes = [pushFromCode(endpoint, box.device)];
       const mapped = box.home ? undefined : deviceMap[box.device];
@@ -422,6 +401,8 @@ async function forgetWorkerCopies(): Promise<void> {
  * and windows of either product start again signed out from here as well.
  */
 export function clearPushWhombatNames(): void {
+  stopWatching?.();
+  stopWatching = undefined;
   clearPushDeviceMap();
   announceSignOut();
   void forgetWorkerCopies().catch(() => {

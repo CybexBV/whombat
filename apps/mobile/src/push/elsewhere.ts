@@ -127,17 +127,21 @@ export function elsewhereCounts(input: {
 /**
  * Which box sent a notification, by its code, for the phone to put the box's name before the title when the person has
  * more than one box (Android draws them itself, `WhombatLive.setPushNames`). Empty with one box, or before the phone
- * knows its push address. Names only: nothing leaves the phone.
+ * knows its push address. Like a tap, an ambiguous sender cannot name a box.
  */
 export function pushNamesOf(
   address: string | null,
-  boxes: readonly { device: string; name: string }[],
+  boxes: readonly { device: string; name: string | null }[],
 ): Record<string, string> {
   const names: Record<string, string> = {};
   if (!address || boxes.length < 2) return names;
+  const seen = new Set<string>();
   for (const box of boxes) {
-    const name = box.name.trim();
-    if (name) names[pushFromCode(address, box.device)] = name;
+    const code = pushFromCode(address, box.device);
+    const name = box.name?.trim();
+    if (seen.has(code)) delete names[code];
+    else if (name) names[code] = name;
+    seen.add(code);
   }
   return names;
 }

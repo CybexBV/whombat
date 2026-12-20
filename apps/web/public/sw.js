@@ -157,12 +157,9 @@ function cleanWhombats(value) {
   return out;
 }
 
-/**
- * Each Whombat's agent's picture for its notifications (`{ [from]: path }`), so someone with several Whombats sees whose
- * a notification is: only a picture of this page's own (one path on this origin, a `.webp` or `.png`).
- */
-const MAX_ICON_PATH_LEN = 300;
-const ICON_PATH_RE = /^\/[A-Za-z0-9._~/@-]+\.(?:webp|png)$/;
+// A personal mark is a small, locally drawn PNG. Never fetch a path supplied by a page or
+// a push, including old assistant pictures in the cache. Home keeps its fixed product icon.
+const MARK_PNG = /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/;
 
 function cleanIcons(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
@@ -173,8 +170,7 @@ function cleanIcons(value) {
   for (const [key, path] of Object.entries(value)) {
     if (count >= MAX_WHOMBAT_LABELS) break;
     if (!FROM_CODE_RE.test(key) || typeof path !== 'string') continue;
-    if (path.length > MAX_ICON_PATH_LEN || !ICON_PATH_RE.test(path)) continue;
-    if (path.includes('..') || path.includes('//')) continue;
+    if (path !== HOME_ICON && (path.length > 32768 || !MARK_PNG.test(path))) continue;
     out[key] = path;
     count++;
   }
@@ -188,7 +184,8 @@ async function storedIcons() {
     const cache = await caches.open(LOCALE_CACHE);
     const hit = await cache.match(ICONS_ENTRY);
     if (!hit) return {};
-    knownIcons = cleanIcons(await hit.json());
+    const saved = cleanIcons(await hit.json());
+    knownIcons ??= saved;
     return knownIcons;
   } catch {
     return {};
@@ -227,7 +224,8 @@ async function storedHomes() {
     const cache = await caches.open(LOCALE_CACHE);
     const hit = await cache.match(HOMES_ENTRY);
     if (!hit) return [];
-    knownHomes = cleanHomes(await hit.json());
+    const saved = cleanHomes(await hit.json());
+    knownHomes ??= saved;
     return knownHomes;
   } catch {
     return [];
@@ -252,7 +250,8 @@ async function storedWhombats() {
     const cache = await caches.open(LOCALE_CACHE);
     const hit = await cache.match(WHOMBATS_ENTRY);
     if (!hit) return {};
-    knownWhombats = cleanWhombats(await hit.json());
+    const saved = cleanWhombats(await hit.json());
+    knownWhombats ??= saved;
     return knownWhombats;
   } catch {
     return {};
@@ -350,15 +349,17 @@ async function showManaged(payload) {
     body = kind !== 'title' && Object.hasOwn(lines, kind) ? lines[kind] : lines.generic;
     icon = HOME_ICON;
   }
-  // Only a preview may show the Whombat name and agent picture alongside the sender.
+  // Only a preview may show the Whombat name and personal mark.
   if (from && preview) {
     const names = await storedWhombats();
     const boxName = typeof names[from] === 'string' ? names[from].trim() : '';
     if (boxName && !title.startsWith(`${boxName} · `)) {
       title = `${boxName} · ${title}`;
     }
-    const icons = await storedIcons();
-    if (typeof icons[from] === 'string') icon = icons[from];
+    if (boxName && !home) {
+      const icons = await storedIcons();
+      if (typeof icons[from] === 'string') icon = icons[from];
+    }
   }
   // A malformed sender mustn't look like an older push without a sender.
   const sender = from ? `&from=${from}` : payload.from === undefined ? '' : '&from=';

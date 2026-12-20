@@ -85,8 +85,8 @@ import {
   type PushBoxName,
   readSavedPushSync,
   registerBoxLinkWebPush,
-  syncPushWhombatNames,
 } from '../../managed/webPush';
+import { syncPreviewMarks } from '../../push/previewMarks';
 import { usePendingTap } from '../../push/tap';
 import { UnknownSender } from '../../push/UnknownSender';
 import { homeBoxKeyOfPath, homeBoxUrl } from '../homeBoxApp/homeOnlyPath';
@@ -778,7 +778,7 @@ export function UnifiedApp({
   const pushKey = useMemo(
     () =>
       JSON.stringify(
-        displaySnapshots.map((b) => [b.device, b.name, b.assistantLook ?? null, b.status === 'open']),
+        displaySnapshots.map((b) => [b.device, b.appliance?.peerId, b.name, b.accent, b.status]),
       ),
     [displaySnapshots],
   );
@@ -788,16 +788,11 @@ export function UnifiedApp({
   const homeBoxesRef = useRef<HomeBoxHub | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `pushKey` stands for the snapshots' parts read here.
   useEffect(() => {
-    if (pushSnapshotsRef.current.length === 0) return;
     const syncPush = () => {
-      const saved = readSavedPushSync();
-      if (!saved?.address) return;
       const boxes = pushSnapshotsRef.current;
-      syncPushWhombatNames(saved.address, [
-        ...boxes.map((b) => ({ device: b.device, name: b.name, look: b.assistantLook ?? null })),
-        ...pushHomeNames(homeBoxesRef.current),
-      ]);
-      if (!pool || !saved.handle) return;
+      if (pool) syncPreviewMarks(boxes, registryRef.current, pushHomeNames(homeBoxesRef.current));
+      const saved = readSavedPushSync();
+      if (!pool || !saved?.address || !saved.handle) return;
       const boxLink = !env.control && saved.handle === BOX_LINK_PUSH_HANDLE;
       if (!env.control && !boxLink) return;
       const store = localPushStore();
@@ -835,7 +830,7 @@ export function UnifiedApp({
       }
     };
     const onStorage = (ev: StorageEvent) => {
-      if (ev.key === 'whombat:push') syncPush();
+      if (ev.key === 'whombat:push' || ev.key === 'whombat:push-devices') syncPush();
     };
     syncPush();
     window.addEventListener('whombat:push-changed', syncPush);
@@ -1041,16 +1036,7 @@ export function UnifiedApp({
       const key = JSON.stringify(homes);
       if (key === told) return;
       told = key;
-      const saved = readSavedPushSync();
-      if (!saved?.address) return;
-      syncPushWhombatNames(saved.address, [
-        ...pushSnapshotsRef.current.map((b) => ({
-          device: b.device,
-          name: b.name,
-          look: b.assistantLook ?? null,
-        })),
-        ...homes,
-      ]);
+      syncPreviewMarks(pushSnapshotsRef.current, registryRef.current, homes);
     });
   }, [homeBoxes]);
 

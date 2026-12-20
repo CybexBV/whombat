@@ -12,7 +12,7 @@ import { marked, usePushHomes } from './elsewhereStore';
 import { phoneNotifications } from './phoneNotifications';
 
 // What the reader keeps is read from `elsewhereStore`, which pages import without the notification plumbing.
-export { codeFor, type Elsewhere, pushAddress, sendPushNames, useElsewhere } from './elsewhereStore';
+export { codeFor, type Elsewhere, pushAddress, useElsewhere } from './elsewhereStore';
 
 /** How often the shade is read again while the app is in front. */
 const EVERY_MS = 20_000;
