@@ -26,8 +26,9 @@ real.
 
 Open the name menu and choose All Whombats. To choose an icon and colour on this device, open
 Manage your Whombats and choose ⋯ → Icon and colour. Each Whombat’s channels sit under
-its name. Fold a group to see its unread count, or add channels from different Whombats to Favourites on this
-device. You can stay in All Whombats while you read and reply. Check the name above your reply when two
+its name. Fold a group to see how much is unread in the hidden channels. In a browser, the channel
+you’re reading stays visible. Add channels from different Whombats to Favourites on this device.
+You can stay in All Whombats while you read and reply. Check the name above your reply when two
 Whombats have a channel with the same name.
 
 Tap a notification to open the Whombat that sent it. If it’s offline, try again once it’s back online.
