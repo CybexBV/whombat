@@ -138,7 +138,9 @@ function Group({ group, rooms, active }: SidebarProps & { group: ChannelGroup })
   const { t, tag } = useWebI18n();
   const id = useId();
   const w = channelGroupWords(tag);
-  const { device, collapsed, unread } = group;
+  const { device, collapsed } = group;
+  const selected = active?.device === device ? active : null;
+  const unread = group.unread - (selected?.channel.unread ?? 0);
   const source = rooms.sources.get(device);
   if (!source) return null;
   const label = w.groupLabel(source.box.name, collapsed);
@@ -164,6 +166,10 @@ function Group({ group, rooms, active }: SidebarProps & { group: ChannelGroup })
         {!collapsed &&
           group.rows.map((row) => <ChannelRow key={row.key} row={row} rooms={rooms} active={active} />)}
       </div>
+      {/* Keep the current channel in sight without changing the saved fold or duplicating a shortcut. */}
+      {collapsed && selected && !selected.favourite && (
+        <ChannelRow row={selected} rooms={rooms} active={selected} />
+      )}
     </section>
   );
 }

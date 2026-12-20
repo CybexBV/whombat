@@ -143,6 +143,20 @@ describe('the destination in All Whombats', () => {
     expect(find('[data-channel-group="Office"] [data-channel="cnv_ch-money"]')).toBeTruthy();
   });
 
+  it('keeps the active channel visible once when its group is folded', async () => {
+    setup(thread);
+    await waitFor(() => expect(starFor('Studio')).toBeTruthy());
+    fireEvent.click(heading('Studio') as HTMLElement);
+    const selected = '[data-channel][aria-current="page"][data-box="Studio"]';
+    expect(heading('Studio')?.getAttribute('aria-expanded')).toBe('false');
+    expect(find(`[data-channel-group="Studio"] ${selected}`)?.dataset.channel).toBe(general);
+    expect(find('[data-channel-group="Studio"] [data-channel="cnv_ch-launch"]')).toBeNull();
+    fireEvent.click(starFor('Studio') as HTMLElement);
+    expect(find(`[data-favourites] ${selected}`)?.dataset.channel).toBe(general);
+    expect(find(`[data-channel-group="Studio"] ${selected}`)).toBeNull();
+    expect(heading('Studio')?.getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('ignores a stale click after the authenticated scope is gone, even while the channel is visible', async () => {
     const { studio, update } = setup('/all');
     await waitFor(() => expect(starFor('Studio')).toBeTruthy());
