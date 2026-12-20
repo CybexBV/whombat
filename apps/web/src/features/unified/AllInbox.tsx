@@ -15,7 +15,7 @@ import {
 } from '@whombat/client';
 import { useFixLook, useHomeOverview, useTheAgent } from '@whombat/client/react';
 import { homeStandIn, type MergedInboxEntry, mergeInboxViews, unifiedWords } from '@whombat/client/unified';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { BoxProviders } from '../../app/providers';
 import { cx } from '../../components/cx';
 import { SkeletonRows } from '../../components/ListState';
@@ -38,10 +38,10 @@ import { HomeIssues } from './allHomesIssues';
 import { HomesNow } from './homesNow';
 import { rowWhombat } from './rowWhombat';
 import unifiedStyles from './unified.module.css';
+import { type BoxReadListener, useBoxReads } from './useBoxReads';
 
 /** One Whombat's Inbox as read for All Whombats. */
 interface BoxInbox {
-  device: string;
   assistant: string;
   words: { name: string; Name: string };
   timeZone: string;
@@ -57,7 +57,7 @@ function BoxInboxRead({
 }: {
   box: ReadyBox;
   now: number;
-  onRead: (read: BoxInbox) => void;
+  onRead: BoxReadListener<BoxInbox>;
 }) {
   const { tag: uiLocale } = useWebI18n();
   const { timeZone } = useBurrowContext(box.burrow);
@@ -69,8 +69,8 @@ function BoxInboxRead({
   );
   const failed = !!error && !data;
   useEffect(
-    () => onRead({ device: box.device, assistant: words.name, words, timeZone, view, failed }),
-    [box.device, words, timeZone, view, failed, onRead],
+    () => onRead(box, { assistant: words.name, words, timeZone, view, failed }),
+    [box, words, timeZone, view, failed, onRead],
   );
   return null;
 }
@@ -84,17 +84,7 @@ export function AllInboxScreen() {
   const now = useNow(60_000);
   const ready = useMemo(() => all.boxes.filter(isReady), [all.boxes]);
   const byDevice = useMemo(() => new Map(ready.map((b) => [b.device, b])), [ready]);
-  const [reads, setReads] = useState<ReadonlyMap<string, BoxInbox>>(new Map());
-  const onRead = useCallback(
-    (read: BoxInbox) =>
-      setReads((prev) => {
-        if (prev.get(read.device) === read) return prev;
-        const next = new Map(prev);
-        next.set(read.device, read);
-        return next;
-      }),
-    [],
-  );
+  const { reads, onRead } = useBoxReads<BoxInbox>(ready);
   const views = useMemo(
     () =>
       ready.flatMap((b) => {
@@ -150,7 +140,7 @@ export function AllInboxScreen() {
           <BoxInboxRead box={b} now={now} onRead={onRead} />
         </BoxProviders>
       ))}
-      <div className={home.scroll}>
+      <div className={home.scroll} data-reading-list="">
         <div className={cx(home.main, styles.page)}>
           <div className={styles.titleText}>
             <h1>{NEEDS_YOU_WORDS.title}</h1>

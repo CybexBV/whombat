@@ -18,6 +18,7 @@ import { needsYouTab, phoneRowOpens } from '../data/needsYou';
 import { useI18n } from '../i18n';
 import { openHref, useAppNavigation } from '../navigation/hooks';
 import { usePaneRole } from '../navigation/panes';
+import { useListScrollPlace } from '../navigation/scrollPlace';
 import { DayOff } from '../screens/inbox/DayOff';
 import { Group, type InboxRowEach, NeedsYouScreen, SettledBar } from '../screens/NeedsYouScreen';
 import { NeedsYouSheet } from '../screens/NeedsYouSheet';
@@ -170,11 +171,12 @@ function AllInboxScreen() {
   const listed = groups.filter((g) => g.key !== 'settled');
   const onMenu = (row: NeedsYouListRow, buttons: NeedsYouButton[]) => setMenuFor({ row, buttons });
 
+  const scroll = useListScrollPlace('all/inbox', !loading, closeSwipeRows);
   return (
     <Screen>
       <TabTop title={needsYouTabHere.title} />
       <ScrollView
-        onScrollBeginDrag={closeSwipeRows}
+        {...scroll}
         contentContainerStyle={{ paddingBottom: settled ? 18 : 18 + bottomRoom }}
         showsVerticalScrollIndicator={false}
         refreshControl={<ThemedRefreshControl refreshing={pulling} onRefresh={() => refresh()} />}

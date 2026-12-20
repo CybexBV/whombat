@@ -45,6 +45,7 @@ import own from './AllSearch.module.css';
 import { ALL_SEARCH_PATH, BOX_ATTR, isReady, type ReadyBox, useAllWhombats } from './allContext';
 import { HomeSearchRow, useSearchHomes } from './searchHomes';
 import unifiedStyles from './unified.module.css';
+import { type BoxReadListener, useBoxReads } from './useBoxReads';
 import { WhombatMark, WhombatTag } from './WhombatMark';
 
 interface BoxSearchState extends BoxSearchRead<CatalogEntry> {
@@ -63,7 +64,7 @@ function BoxSearchReader({
 }: {
   box: ReadyBox;
   q: string;
-  onState: (device: string, next: BoxSearchState | null) => void;
+  onState: BoxReadListener<BoxSearchState>;
 }) {
   const { data: bootstrap } = useBootstrap({ params: { burrow: box.burrow } });
   const { data: home } = useHomeOverview({ params: { burrow: box.burrow } }, { retry: false });
@@ -91,7 +92,7 @@ function BoxSearchReader({
   });
   const { data, isPending, isError } = query;
   useEffect(() => {
-    onState(box.device, {
+    return onState(box, {
       device: box.device,
       agentName: words.name,
       look,
@@ -103,8 +104,7 @@ function BoxSearchReader({
       loading: !!q && isPending,
       failed: !!q && isError && !data,
     });
-  }, [box.device, words.name, look, principals, q, data, matchedThings, isPending, isError, onState]);
-  useEffect(() => () => onState(box.device, null), [box.device, onState]);
+  }, [box, words.name, look, principals, q, data, matchedThings, isPending, isError, onState]);
 
   return null;
 }
@@ -171,17 +171,7 @@ function AllSearch({ search }: { search: { q?: unknown; source?: unknown } }) {
     }));
   };
 
-  const [reads, setReads] = useState<ReadonlyMap<string, BoxSearchState>>(new Map());
-  const onBoxState = useCallback((device: string, next: BoxSearchState | null) => {
-    setReads((prev) => {
-      if ((prev.get(device) ?? null) === next) return prev;
-      const copy = new Map(prev);
-      if (next) copy.set(device, next);
-      else copy.delete(device);
-      return copy;
-    });
-  }, []);
-
+  const { reads, onRead: onBoxState } = useBoxReads<BoxSearchState>(ready);
   const [askDevice, setAskDevice] = useState<string | null>(null);
   const askAt = askDeviceOf(scope.devices, askDevice, all.newChatBox);
   const askBox = (askAt && byDevice.get(askAt)) || null;
@@ -194,17 +184,18 @@ function AllSearch({ search }: { search: { q?: unknown; source?: unknown } }) {
   const [askedAnswer, setAskedAnswer] = useState<{
     q: string;
     device: string;
+    services: ReadyBox['services'];
     agentName: string;
     answer: SearchAnswer;
   } | null>(null);
 
   // Changing the words or target dismisses the previous answer, including a late reply.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: these two values identify the question.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: these values identify the question and its session.
   useEffect(() => {
     request.current++;
     setAsking(false);
     setAskedAnswer(null);
-  }, [askAt, typed]);
+  }, [askAt, askBox?.services, typed]);
 
   const runAsk = useCallback(
     async (raw: string) => {
@@ -222,6 +213,7 @@ function AllSearch({ search }: { search: { q?: unknown; source?: unknown } }) {
           setAskedAnswer({
             q: trimmed,
             device: askBox.device,
+            services: askBox.services,
             agentName: askAgentName,
             answer: res.data.answer,
           });
@@ -268,7 +260,12 @@ function AllSearch({ search }: { search: { q?: unknown; source?: unknown } }) {
   const note = w.unreachable(unreachable);
   const total = found.total;
   const activeAnswer =
-    askedAnswer && askedAnswer.device === askAt && askedAnswer.q === typed ? askedAnswer : null;
+    askedAnswer &&
+    askedAnswer.device === askAt &&
+    askedAnswer.services === askBox?.services &&
+    askedAnswer.q === typed
+      ? askedAnswer
+      : null;
   const live = activeAnswer && reads.get(activeAnswer.device)?.answer;
   const answer =
     live && live.id === activeAnswer?.answer.id && live.status !== 'none' ? live : activeAnswer?.answer;
@@ -293,7 +290,12 @@ function AllSearch({ search }: { search: { q?: unknown; source?: unknown } }) {
   };
 
   return (
-    <div className={cx(styles.scroll, own.search)} data-screen="all-search" data-all-whombats="">
+    <div
+      className={cx(styles.scroll, own.search)}
+      data-reading-list=""
+      data-screen="all-search"
+      data-all-whombats=""
+    >
       {ready.map((b) => (
         <BoxProviders key={b.device} services={b.services} look={b.look} pipe={false}>
           <BoxSearchReader box={b} q={q.trim()} onState={onBoxState} />

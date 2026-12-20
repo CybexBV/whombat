@@ -9,7 +9,7 @@ import { useAgentSchedules, useScheduleAction, useTheAgent } from '@whombat/clie
 import { unifiedWords } from '@whombat/client/unified';
 import { type AgentScheduleView, scheduleCopy } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BoxProviders } from '../../app/providers';
 import { cx } from '../../components/cx';
 import { SkeletonRows } from '../../components/ListState';
@@ -24,9 +24,9 @@ import { useBurrowViewer } from '../runs/useBurrowViewer';
 import { isReady, type ReadyBox, useAllWhombats } from './allContext';
 import { rowWhombat } from './rowWhombat';
 import unifiedStyles from './unified.module.css';
+import { type BoxReadListener, useBoxReads } from './useBoxReads';
 
 interface BoxAutomationsRead {
-  device: string;
   timeZone: string;
   agentName: string;
   rows: readonly AutomationListRow[];
@@ -43,7 +43,7 @@ function BoxAutomationsReader({
 }: {
   box: ReadyBox;
   now: Date;
-  onRead: (next: BoxAutomationsRead) => void;
+  onRead: BoxReadListener<BoxAutomationsRead>;
 }) {
   const { tag: uiLocale } = useWebI18n();
   const { data, error, isPending } = useAutomations({
@@ -66,8 +66,7 @@ function BoxAutomationsReader({
   const failed = Boolean(error && !data);
 
   useEffect(() => {
-    onRead({
-      device: box.device,
+    return onRead(box, {
       timeZone: viewer.timeZone,
       agentName: words.name,
       rows,
@@ -75,7 +74,7 @@ function BoxAutomationsReader({
       pending: isPending && !data,
       failed,
     });
-  }, [box.device, viewer.timeZone, words.name, rows, schedules, isPending, data, failed, onRead]);
+  }, [box, viewer.timeZone, words.name, rows, schedules, isPending, data, failed, onRead]);
 
   return null;
 }
@@ -159,16 +158,7 @@ export function AllAutomationsScreen() {
   const w = unifiedWords(uiLocale).switcher;
   const [now] = useState(() => new Date());
   const ready = useMemo(() => all.boxes.filter(isReady), [all.boxes]);
-  const [reads, setReads] = useState<ReadonlyMap<string, BoxAutomationsRead>>(new Map());
-  const onRead = useCallback((next: BoxAutomationsRead) => {
-    setReads((prev) => {
-      if (prev.get(next.device) === next) return prev;
-      const copy = new Map(prev);
-      copy.set(next.device, next);
-      return copy;
-    });
-  }, []);
-
+  const { reads, onRead } = useBoxReads<BoxAutomationsRead>(ready);
   const mergedRows = useMemo(() => {
     const list: { box: ReadyBox; row: AutomationListRow }[] = [];
     for (const box of ready) {
@@ -208,7 +198,7 @@ export function AllAutomationsScreen() {
     ready.some((b) => !reads.has(b.device) || reads.get(b.device)?.pending);
 
   return (
-    <div className={styles.scroll} data-screen="all-automations" data-all-whombats="">
+    <div className={styles.scroll} data-reading-list="" data-screen="all-automations" data-all-whombats="">
       {ready.map((b) => (
         <BoxProviders key={b.device} services={b.services} look={b.look} pipe={false}>
           <BoxAutomationsReader box={b} now={now} onRead={onRead} />

@@ -17,6 +17,7 @@ import { useAutomationNames } from '../data/useAutomationNames';
 import { useI18n } from '../i18n';
 import { useAppNavigation } from '../navigation/hooks';
 import { isBeside, useBeside } from '../navigation/panes';
+import { useListScrollPlace } from '../navigation/scrollPlace';
 import { AutomationListRowView, OnlyTellsYouRowView } from '../screens/AutomationRow';
 import { AutomationsScreen } from '../screens/AutomationsScreen';
 import { useScheduleActions } from '../screens/agent/scheduleActions';
@@ -225,6 +226,7 @@ function AllAutomationsScreen() {
     rawLocale,
   );
 
+  const scroll = useListScrollPlace('all/automations', !loading && lists.length > 0);
   return (
     <Screen>
       <TabTop title={w.allAutomationsTitle} />
@@ -234,6 +236,7 @@ function AllAutomationsScreen() {
         </RowScope>
       ))}
       <ScrollView
+        {...scroll}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 18 + bottomRoom }}
         refreshControl={<ThemedRefreshControl refreshing={pulling} onRefresh={refresh} />}

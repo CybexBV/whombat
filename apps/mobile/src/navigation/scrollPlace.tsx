@@ -1,4 +1,5 @@
-import { createContext, useContext, useLayoutEffect, useMemo } from 'react';
+import { createContext, useContext, useLayoutEffect, useMemo, useRef } from 'react';
+import type { ScrollView, ScrollViewProps } from 'react-native';
 
 /** A small set of offsets for this navigator alone. Keys are local to the person's encrypted saved place. */
 export function scrollPositions() {
@@ -49,4 +50,23 @@ export function useScrollPlace(key: string | null, linked = false) {
     if (linked) place.drag();
   }, [place, linked]);
   return place;
+}
+
+/** Keep list offsets separate from a single Whombat’s list and wait for its rows before scrolling. */
+export function useListScrollPlace(key: string, ready: boolean, onDrag?: () => void) {
+  const ref = useRef<ScrollView>(null);
+  const place = useScrollPlace(key);
+  return {
+    ref,
+    onContentSizeChange: (_, height) => {
+      if (ready) place.sized(height, (y) => ref.current?.scrollTo({ y, animated: false }));
+    },
+    onScroll: ({ nativeEvent }) => {
+      if (ready) place.record(Math.max(0, nativeEvent.contentOffset.y));
+    },
+    onScrollBeginDrag: () => {
+      place.drag();
+      onDrag?.();
+    },
+  } satisfies ScrollViewProps & { ref: typeof ref };
 }

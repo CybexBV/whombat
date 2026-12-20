@@ -52,7 +52,7 @@ import { useAgentWords } from '../data/useAgent';
 import { useI18n, useMobileT } from '../i18n';
 import { navigateTo, openHref, useAppNavigation } from '../navigation/hooks';
 import { isBeside, useBeside, usePaneRole } from '../navigation/panes';
-import { useScrollPlace } from '../navigation/scrollPlace';
+import { useListScrollPlace } from '../navigation/scrollPlace';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { ApprovalFact, TonightBox } from '../ui/approvalFacts';
@@ -106,8 +106,6 @@ const GLYPHS: Record<NeedsYouGlyph, LucideIcon> = {
 };
 
 export function NeedsYouScreen() {
-  const scrollList = useRef<ScrollView>(null);
-  const scroll = useScrollPlace('needs-you');
   const { rawLocale } = useI18n();
   const needsYouTabHere = needsYouTab(rawLocale);
 
@@ -194,19 +192,12 @@ export function NeedsYouScreen() {
   // Settled is pinned to the bottom of the screen, above the tab bar (inbox.md IBX-09); the list ends above it.
   const settled = view?.groups.find((g) => g.key === 'settled') ?? null;
   const listed = view?.groups.filter((g) => g.key !== 'settled') ?? [];
+  const scroll = useListScrollPlace('needs-you', !!view, closeSwipeRows);
   return (
     <Screen>
       <TabTop title={needsYouTabHere.title} />
       <ScrollView
-        ref={scrollList}
-        onContentSizeChange={(_, height) => {
-          if (view) scroll.sized(height, (y) => scrollList.current?.scrollTo({ y, animated: false }));
-        }}
-        onScroll={({ nativeEvent }) => scroll.record(Math.max(0, nativeEvent.contentOffset.y))}
-        onScrollBeginDrag={() => {
-          scroll.drag();
-          closeSwipeRows();
-        }}
+        {...scroll}
         contentContainerStyle={{ paddingBottom: settled ? 18 : 18 + bottomRoom }}
         showsVerticalScrollIndicator={false}
         refreshControl={
