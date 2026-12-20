@@ -1,5 +1,8 @@
+import { defaultStringifySearch } from '@tanstack/react-router';
+import type { InboxFilter } from '@whombat/client';
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
 import type { AgentLook, BurrowAccent } from '@whombat/core';
+import { ConversationId, MessageId } from '@whombat/core/ids';
 import { createContext, useContext } from 'react';
 import type { AppServices } from '../../app/services';
 import type { UnifiedSwitch } from './unifiedSwitch';
@@ -81,12 +84,27 @@ export function isAllPath(pathname: string): boolean {
 
 export type WhombatSource = Pick<AllBox, 'device' | 'name' | 'accent'>;
 
-/** The outer app reserves ?box= for switching away from All, including on reload and in a new tab. */
+/** A source names the Whombat serving this thread or shared channel, not the scope of the list. */
 export function allChatHref(device: string, channel?: string, thread?: string): string {
-  const search = new URLSearchParams({ source: device });
-  if (channel) search.set('channel', channel);
-  if (thread) search.set('thread', thread);
-  return `${ALL_CHAT_PATH}?${search}`;
+  return ALL_CHAT_PATH + defaultStringifySearch({ source: device, channel, thread });
+}
+
+export interface ThreadAddress {
+  device: string;
+  rootId: string;
+}
+
+/** A scoped list stays on its Whombat even after closing the thread or starting a new chat. */
+export function privateChatHref(scope: string | null, filter: InboxFilter = 'all', thread?: ThreadAddress) {
+  return (
+    ALL_CHAT_PATH +
+    defaultStringifySearch({
+      private: scope ?? undefined,
+      filter: filter === 'all' ? undefined : filter,
+      source: thread?.device,
+      thread: thread?.rootId,
+    })
+  );
 }
 
 /** Keep older in-app ?box= links working. Conflicting or repeated destinations identify no Whombat. */
@@ -94,4 +112,40 @@ export function chatSource({ source, box }: Record<string, unknown>): string | n
   if (source !== undefined && box !== undefined && source !== box) return null;
   const device = source === undefined ? box : source;
   return typeof device === 'string' && device ? device : null;
+}
+
+export interface ChatDestination {
+  scope: string | null;
+  device: string | null;
+  channel: string | null;
+  thread: string | null;
+  fresh: boolean;
+  settled: boolean;
+  filter: InboxFilter;
+}
+
+/** An invalid address must never quietly become the aggregate list and its default composer. */
+export function chatDestination(search: Record<string, unknown>): ChatDestination | null {
+  const { private: scope, channel, thread, new: fresh, settled, filter } = search;
+  const source = chatSource(search);
+  if ((search.source !== undefined || search.box !== undefined) && !source) return null;
+  if (scope !== undefined && (typeof scope !== 'string' || !scope)) return null;
+  if (scope && (channel !== undefined || (source && source !== scope))) return null;
+  if (channel !== undefined && (!source || !ConversationId.safeParse(channel).success)) return null;
+  if (thread !== undefined && (!source || !MessageId.safeParse(thread).success)) return null;
+  if (source && !scope && !channel && !thread) return null;
+  if (fresh !== undefined && (fresh !== 1 || channel || thread)) return null;
+  if (settled !== undefined && (settled !== 1 || !channel || thread)) return null;
+  return {
+    scope: scope ?? null,
+    device: scope ?? source,
+    channel: typeof channel === 'string' ? channel : null,
+    thread: typeof thread === 'string' ? thread : null,
+    fresh: fresh === 1,
+    settled: settled === 1,
+    filter:
+      filter === 'waiting' || filter === 'working' || filter === 'done' || filter === 'unread'
+        ? filter
+        : 'all',
+  };
 }

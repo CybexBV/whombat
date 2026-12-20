@@ -2427,6 +2427,7 @@ export const EN_BOOT = {
   'chats.didntStart': 'That chat didn’t start. Try again in a moment.',
   'chats.couldntOpen': 'This couldn’t be opened. Try again.',
   'chats.chatCouldntOpen': 'Chat couldn’t be opened. Try again.',
+  'chats.privateUnavailable': 'These private chats aren’t available.',
   'chats.threadsFailed': 'The threads couldn’t be loaded. Try again.',
   'chats.threads': 'Threads',
   'chats.settledFailed': 'Couldn’t load the settled threads. Try again.',

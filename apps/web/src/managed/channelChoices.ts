@@ -5,7 +5,7 @@ import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { z } from 'zod';
 import { onForgetPlace } from './placeStorage';
 
-// Keep only hashes on disk. A matching channel in this viewer's live list supplies the actual id.
+// Keep only hashes on disk. Private uses the same viewer-bound list as channels, whose ids all start with cnv_.
 const Saved = z.object({ collapsed: z.boolean(), favouriteIds: z.array(z.hash('sha256')) });
 const empty: ChannelPrefs = { collapsed: false, favouriteIds: [] };
 
@@ -46,7 +46,11 @@ export function useChannelChoices(key: string | null, channels: readonly Channel
     if (key && channels && favourites.size) {
       for (const { id } of channels) if (favourites.has(sha256Hex(`${key}:${id}`))) favouriteIds.push(id);
     }
-    return { collapsed: choices.collapsed, favouriteIds };
+    return {
+      collapsed: choices.collapsed,
+      favouriteIds,
+      privateFavourite: !!key && favourites.has(sha256Hex(`${key}:private`)),
+    };
   }, [key, choices, channels]);
 
   const toggle = useCallback(

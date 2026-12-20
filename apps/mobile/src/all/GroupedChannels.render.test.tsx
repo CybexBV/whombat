@@ -4,7 +4,7 @@ import { channelGroupWords, channelPrefsKey, parseChannelPrefs } from '@whombat/
 import { DEFAULT_PREFERENCES, type Membership, type MeResponse } from '@whombat/core';
 import { SEED_NOW } from '@whombat/fixtures';
 import type { ReactNode } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { expect, it, vi } from 'vitest';
 import { MemberBurrow } from '../data/MemberBurrow';
 import { RoleContext } from '../data/role';
@@ -12,10 +12,12 @@ import { DEMO_ACCOUNT, demoClient } from '../demo/session';
 import { createChannelFixtures } from '../fixtures/channels';
 import { mobileTranslator } from '../i18n/translate';
 import { ManagedContext, type ManagedContextValue } from '../managed/context';
+import { BesideContext } from '../navigation/panes';
 import { ScrollPositions, scrollPositions } from '../navigation/scrollPlace';
 import { FeedbackScreen, NewChatScreen } from '../screens/ChatRoomScreen';
 import { renderOnPhone } from '../test/render';
 import { Text } from '../theme/Text';
+import { AppFrame } from '../ui/screenShape';
 import { ChatTab } from './AllChat';
 import { AllDataProvider } from './data';
 import { useAllCounts } from './dataContext';
@@ -24,12 +26,18 @@ import { channelHop } from './model';
 const env = vi.hoisted(() => ({
   saved: new Map<string, Record<string, string>>(),
   setParams: vi.fn(),
+  dispatch: vi.fn(),
+  width: 669,
   room: undefined as string | undefined,
-  mode: { hop: vi.fn(), scopeOf: vi.fn() },
+  mode: { on: true, hop: vi.fn(), scopeOf: vi.fn() },
   boxes: [
     { device: 'a', name: 'Studio', status: 'open', viewerRole: 'member', burrowSlug: 'hq' },
     { device: 'b', name: 'Workshop', status: 'open', viewerRole: 'member', burrowSlug: 'hq' },
   ],
+}));
+vi.mock('react-native', async (original) => ({
+  ...(await original<object>()),
+  useWindowDimensions: () => ({ width: env.width, height: 951, scale: 3, fontScale: 1 }),
 }));
 vi.mock('./host', () => ({
   useAllOn: () => true,
@@ -41,6 +49,7 @@ vi.mock('@react-navigation/native', async () => {
   const NavigationContext = createContext({ setParams: env.setParams });
   return {
     NavigationContext,
+    StackActions: { popToTop: () => ({ type: 'POP_TO_TOP' }) },
     useNavigation: () => useContext(NavigationContext),
     useRoute: () => ({ params: { room: env.room } }),
     useFocusEffect: vi.fn(),
@@ -60,7 +69,7 @@ vi.mock('../data/secureBoxNative', () => ({
 vi.mock('../managed/config', () => ({ UI_ORIGINS: [] }));
 vi.mock('../navigation/hooks', () => ({
   openHref: vi.fn(),
-  useAppNavigation: () => ({ setParams: env.setParams }),
+  useAppNavigation: () => ({ setParams: env.setParams, dispatch: env.dispatch, addListener: vi.fn() }),
 }));
 vi.mock('../navigation/tabAgain', () => ({ useTabPressedAgain: vi.fn() }));
 vi.mock('../navigation/ViewingReport', () => ({ useShowsConversation: vi.fn() }));
@@ -77,7 +86,10 @@ vi.mock('../avatars/DustyFigure', () => ({}));
 vi.mock('../ui/headers', () => ({
   LARGE_TITLE_LEFT: 16,
   Screen: View,
-  BackButton: () => null,
+  LinedHeader: View,
+  BackButton: ({ onPress }: { onPress: () => void }) => (
+    <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={onPress} />
+  ),
   ListToggleButton: () => null,
   useScreenReach: () => 0,
 }));
@@ -89,7 +101,8 @@ vi.mock('../ui/roomList', () => ({}));
 vi.mock('../ui/nativeMenu', () => ({ hasNativeMenu: true }));
 vi.mock('../ui/screenBottom', () => ({ useBottomRoom: () => 0 }));
 vi.mock('../ui/newChatButton', () => ({ NEW_CHAT_BUTTON: 44, NEW_CHAT_BUTTON_EDGE: 8 }));
-vi.mock('../ui/topRow', () => ({ TabTop: () => null }));
+vi.mock('../ui/topRow', () => ({ TAB_TOP_HEIGHT: 52, TabTop: () => null }));
+vi.mock('../ui/chat', () => ({ useReducedMotion: () => true }));
 vi.mock('../ui/slideOver', () => ({
   SlideOver: ({ under, over }: { under: ReactNode; over: ReactNode }) => (
     <>
@@ -127,7 +140,11 @@ function List() {
   const counts = useAllCounts();
   return (
     <ScrollPositions.Provider value={positions}>
-      <ChatTab />
+      <AppFrame>
+        <BesideContext.Provider value={env.room ? { name: 'Thread', params: { channel: env.room } } : null}>
+          <ChatTab />
+        </BesideContext.Provider>
+      </AppFrame>
       <Text>{counts?.chat}</Text>
     </ScrollPositions.Provider>
   );
@@ -138,18 +155,20 @@ function Member({ account = DEMO_ACCOUNT.id }) {
   const session = client.session;
   const state = session.state();
   if (state.status !== 'open') throw new Error('test session did not open');
+  const connection = { ...state, info: { ...state.info, account: { id: account } } };
   const managed = {
-    session,
-    connection: { ...state, info: { ...state.info, account: { id: account } } },
+    session: account === state.info.account?.id ? session : { ...session, state: () => connection },
+    connection,
     applianceId: 'a',
     appliancePeerId: peers.a,
     orgId: 'org_1',
     whombats: { known: () => undefined },
   } as unknown as ManagedContextValue;
+  const viewer = account === me.account.id ? me : { ...me, account: { ...me.account, id: account } };
   return (
     <ManagedContext.Provider value={managed}>
       <RoleContext.Provider value={{ role: 'member', access: 'talk', admin: false }}>
-        <MemberBurrow me={me} membership={membership} clock={clock} renderState={() => null}>
+        <MemberBurrow me={viewer} membership={membership} clock={clock} renderState={() => null}>
           <AllDataProvider>
             <List />
           </AllDataProvider>
@@ -225,7 +244,12 @@ it('keeps duplicate channels, folded totals, favourites and taps on their own me
     list?.onContentSizeChange(400, 690);
     expect(scrollToOffset).not.toHaveBeenCalled();
     list?.onContentSizeChange(400, 860);
-    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 220, animated: false });
+    // The channels scroll beside the empty member list. They cannot restore a conversation offset.
+    expect(scrollToOffset).not.toHaveBeenCalled();
+    expect(list?.ListHeaderComponent).toBeUndefined();
+    expect(phone.all('ScrollView')).toHaveLength(1);
+    expect(phone.texts()).not.toContain(words.allPrivateChats);
+    expect(phone.texts()).not.toContain(words.private);
     expect(phone.texts()).not.toContain('old-shop');
     expect(phone.texts().filter((t) => t === 'Studio')).toHaveLength(1);
     expect(phone.texts().filter((t) => t === 'Workshop')).toHaveLength(1);
@@ -256,9 +280,13 @@ it('keeps duplicate channels, folded totals, favourites and taps on their own me
     await press(words.channelOn('general', 'Studio'));
     expect(env.setParams).toHaveBeenCalledWith({ room: 'cnv_ch_general' });
     env.room = env.setParams.mock.calls[0]?.[0].room;
+    env.width = 950;
     await phone.rerender(<Member />);
     expect(phone.texts()).toContain('cnv_ch_general');
     expect(button(words.channelOn('general', 'Workshop'))).toBeDefined();
+    await press('Back');
+    expect(env.dispatch).toHaveBeenCalledWith({ type: 'POP_TO_TOP' });
+    expect(env.setParams).toHaveBeenLastCalledWith({ room: undefined });
     env.room = 'cnv_gone';
     await phone.rerender(<Member />);
     expect(phone.texts()).not.toContain('cnv_ch_general');
@@ -271,6 +299,8 @@ it('keeps duplicate channels, folded totals, favourites and taps on their own me
       await phone.rerender(<Member />);
       await phone.settle();
       expect(button(words.channelOn('general', 'Workshop'))).toBeUndefined();
+      expect(phone.texts()).toContain('Workshop');
+      expect(button(words.privateOn('Workshop'))).toBeUndefined();
       expect(phone.texts().at(-1)).toBe('1');
       expect(button(words.channelOn('general', 'Studio'))).toBeDefined();
     }

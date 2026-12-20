@@ -1,11 +1,19 @@
-import { type NavigationProp, useNavigation } from '@react-navigation/native';
-import { channelGroupWords, type GroupedChannel } from '@whombat/client/unified';
+import { type NavigationProp, StackActions, useNavigation } from '@react-navigation/native';
+import {
+  channelFavourites,
+  channelGroupWords,
+  type GroupedChannel,
+  type GroupedPrivate,
+  unifiedWords,
+  type WhombatPoolStatus,
+} from '@whombat/client/unified';
 import { View } from 'react-native';
 import { useManagesChannels } from '../data/role';
 import { roomLabel } from '../data/rooms';
 import { useTheAgentHere } from '../data/useAgent';
 import { useI18n, useMobileT } from '../i18n';
 import { useManaged } from '../managed/context';
+import { useBeside } from '../navigation/panes';
 import type { TabParamList } from '../navigation/routes';
 import type { RowWhombat } from '../screens/ChatInbox';
 import { Text } from '../theme/Text';
@@ -20,51 +28,158 @@ import { channelHop } from './model';
 import { RowScope, sessionStillOpen, useForeignHop } from './scope';
 
 const TARGET = 48;
+type Box = Pick<RowWhombat, 'name' | 'accent'> & { status?: WhombatPoolStatus };
+type Row = GroupedPrivate | GroupedChannel;
 
-/** Favourites keep their source in view even when its group is closed. */
-export function GroupedChannels({ data, boxes }: { data: AllData; boxes: ReadonlyMap<string, RowWhombat> }) {
+export interface ChannelSelection {
+  device: string | null;
+  channel: string | null;
+  selectPrivate(device: string | null): void;
+  opened(): void;
+}
+
+/** All private chats, shortcuts, then one heading per Whombat, even while its session is unavailable. */
+export function GroupedChannels({
+  data,
+  boxes,
+  selection,
+}: {
+  data: AllData;
+  boxes: ReadonlyMap<string, Box>;
+  selection?: ChannelSelection;
+}) {
   const { rawLocale } = useI18n();
   const { t } = useMobileT();
   const { colors, radii } = useTheme();
   const words = channelGroupWords(rawLocale);
-  const { groups, favourites } = data.groups;
-  if (!groups.length) return null;
+  const connection = useManaged()?.connection?.status;
+  const offlineLabel = unifiedWords(rawLocale).switcher.offline;
+  const { groups } = data.groups;
+  const favourites = channelFavourites(groups);
+  const privateRows = groups.flatMap((group) => group.privateRow ?? []);
+  const privateUnread = privateRows.reduce((total, row) => total + row.unread, 0);
+  const all = !selection?.device && !selection?.channel;
   const sourceOf = (device: string) => {
     const source = data.channels.get(device);
-    if (!source || (device !== data.mounted && source.scope?.device !== device)) return null;
+    if (!source || (device === data.mounted ? source.scope : source.scope?.device !== device)) return null;
     return source;
   };
+  const entry = (row: Row, box: Box, source: ChannelList, shortcut = false) => {
+    const selected =
+      'channel' in row
+        ? data.mounted === row.device && selection?.channel === row.channel.id
+        : !selection?.channel && selection?.device === row.device;
+    return (
+      <ChannelRow
+        key={row.key}
+        row={row}
+        box={box}
+        source={source}
+        selected={selected}
+        selection={selection}
+        shortcut={shortcut}
+      />
+    );
+  };
   return (
-    <View
-      style={{
-        paddingHorizontal: 10,
-        paddingVertical: 8,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.line,
-      }}
-    >
+    <View style={{ paddingHorizontal: 8, paddingVertical: 8 }}>
+      {privateRows.length ? (
+        <Touchable
+          feedback="wash"
+          ringRadius={radii.button}
+          accessibilityLabel={
+            privateUnread
+              ? t('rooms.unread', { label: words.allPrivateChats, count: privateUnread })
+              : words.allPrivateChats
+          }
+          accessibilityState={{ selected: all }}
+          onPress={() => selection?.selectPrivate(null)}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            minHeight: TARGET,
+            gap: 8,
+            paddingHorizontal: 8,
+            borderRadius: radii.button,
+            backgroundColor: all ? colors.sel : undefined,
+          }}
+        >
+          <Lock size={17} color={colors.ink2} strokeWidth={1.9} />
+          <Text size={15} weight={all || privateUnread ? 600 : 500} style={{ flex: 1 }}>
+            {words.allPrivateChats}
+          </Text>
+          {privateUnread > 0 ? <Count unread={privateUnread} /> : null}
+        </Touchable>
+      ) : null}
       {favourites.length ? (
-        <>
-          <SectionLabel>{words.favourites.toUpperCase()}</SectionLabel>
+        <View
+          style={{ marginTop: 6, paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: colors.line }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 8 }}>
+            <Star size={14} color={colors.mut} fill={colors.mut} />
+            <SectionLabel>{words.favourites.toUpperCase()}</SectionLabel>
+          </View>
           {favourites.map((row) => {
             const box = boxes.get(row.device);
             const source = sourceOf(row.device);
             if (!box || !source) return null;
             return (
               <RowScope key={row.key} scope={source.scope}>
-                <ChannelRow row={row} box={box} source={source} shortcut />
+                {entry(row, box, source, true)}
               </RowScope>
             );
           })}
-        </>
+        </View>
       ) : null}
-      <SectionLabel>{words.channels.toUpperCase()}</SectionLabel>
-      {groups.map(({ device, rows, unread, collapsed }) => {
+      {groups.map(({ device, privateRow, rows, unread, collapsed }) => {
         const box = boxes.get(device);
+        if (!box) return null;
         const source = sourceOf(device);
-        if (!box || !source) return null;
+        const expandable = source && (!!privateRow || rows.length > 0);
+        // The mounted Whombat has its own live session outside the pool.
+        const offline =
+          !expandable &&
+          (device === data.mounted
+            ? connection === 'closed' || connection === 'reconnecting'
+            : !!box.status && box.status !== 'open' && box.status !== 'connecting');
         const label = words.groupLabel(box.name, collapsed);
         const Chevron = collapsed ? ChevronRight : ChevronDown;
+        const heading = (
+          <>
+            <WhombatMark
+              device={device}
+              name={box.name}
+              accent={box.accent}
+              size={22}
+              online={offline ? false : null}
+            />
+            <Text weight={600} size={15.5} numberOfLines={2} style={{ flex: 1 }}>
+              {box.name}
+            </Text>
+            {expandable && collapsed && unread > 0 ? <Count unread={unread} /> : null}
+            {expandable ? <Chevron size={17} color={colors.mut} strokeWidth={2} /> : null}
+          </>
+        );
+        const style = {
+          flexDirection: 'row',
+          alignItems: 'center',
+          minHeight: TARGET,
+          gap: 8,
+          paddingLeft: 6,
+          paddingRight: 15,
+        } as const;
+        if (!source || !expandable)
+          return (
+            <View
+              key={device}
+              accessible
+              accessibilityRole="header"
+              accessibilityLabel={offline ? `${box.name}, ${offlineLabel}` : box.name}
+              style={style}
+            >
+              {heading}
+            </View>
+          );
         return (
           <RowScope key={device} scope={source.scope}>
             <Touchable
@@ -74,27 +189,16 @@ export function GroupedChannels({ data, boxes }: { data: AllData; boxes: Readonl
               accessibilityLabel={collapsed && unread ? t('rooms.unread', { label, count: unread }) : label}
               accessibilityState={{ expanded: !collapsed }}
               onPress={() => source.toggle()}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                minHeight: TARGET,
-                gap: 9,
-                paddingLeft: 6,
-                paddingRight: 15,
-              }}
+              style={style}
             >
-              <WhombatMark device={device} name={box.name} accent={box.accent} size={22} />
-              <Text weight={600} size={15.5} numberOfLines={1} style={{ flex: 1 }}>
-                {box.name}
-              </Text>
-              {collapsed && unread > 0 ? <Count unread={unread} /> : null}
-              <Chevron size={17} color={colors.mut} strokeWidth={2} />
+              {heading}
             </Touchable>
             {!collapsed ? (
-              <View style={{ marginLeft: 17, borderLeftWidth: 1, borderLeftColor: colors.line2 }}>
-                {rows.map((row) => (
-                  <ChannelRow key={row.key} row={row} box={box} source={source} />
-                ))}
+              <View
+                style={{ marginLeft: 16, paddingLeft: 5, borderLeftWidth: 1, borderLeftColor: colors.line2 }}
+              >
+                {privateRow ? entry(privateRow, box, source) : null}
+                {rows.map((row) => entry(row, box, source))}
               </View>
             ) : null}
           </RowScope>
@@ -108,87 +212,148 @@ function ChannelRow({
   row,
   source,
   box,
-  shortcut = false,
+  shortcut,
+  selected,
+  selection,
 }: {
-  row: GroupedChannel;
+  row: Row;
   source: ChannelList;
-  box: RowWhombat;
-  shortcut?: boolean;
+  box: Box;
+  shortcut: boolean;
+  selected: boolean;
+  selection: ChannelSelection | undefined;
 }) {
   const { rawLocale } = useI18n();
+  const { t } = useMobileT();
   const { colors, radii } = useTheme();
   const words = channelGroupWords(rawLocale);
   const managed = useManaged();
   const hop = useForeignHop();
   const navigation = useNavigation<NavigationProp<TabParamList, 'ChatRoom'>>();
-  const { channel, device, favourite } = row;
-  const { id, name, unread, mentions, working } = channel;
-  const locked = useManagesChannels() && channel.visibility === 'picked';
+  const beside = useBeside();
+  const { device, favourite } = row;
+  const channel = 'channel' in row ? row.channel : null;
+  const unread = 'channel' in row ? row.channel.unread : row.unread;
+  const mentions = channel?.mentions ?? 0;
+  const working = channel?.working ?? false;
+  const locked = useManagesChannels() && channel?.visibility === 'picked';
   const assistant = useTheAgentHere()?.name;
-  const label = roomLabel(
-    {
-      kind: 'channel',
-      key: id,
-      channel,
-      label: words.channelOn(name, box.name),
-      unread,
-      mentions,
-      working,
-      locked,
-    },
-    rawLocale,
-    assistant,
-  );
+  const label = channel
+    ? roomLabel(
+        {
+          kind: 'channel',
+          key: channel.id,
+          channel,
+          label: words.channelOn(channel.name, box.name),
+          unread,
+          mentions,
+          working,
+          locked,
+        },
+        rawLocale,
+        assistant,
+      )
+    : unread
+      ? t('rooms.unread', { label: words.privateOn(box.name), count: unread })
+      : words.privateOn(box.name);
   const open = () => {
     if (!sessionStillOpen(managed, device)) return;
-    if (hop) hop(channelHop(id));
-    else if (!source.scope) navigation.setParams({ room: id });
+    if (!channel) return selection?.selectPrivate(device);
+    if (hop) hop(channelHop(channel.id));
+    else if (!source.scope) {
+      // Changing the list in place must not leave the previous conversation open beside it.
+      if (beside && selection?.channel !== channel.id) navigation.dispatch(StackActions.popToTop());
+      navigation.setParams({ room: channel.id });
+    }
+    selection?.opened();
   };
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: selected ? colors.sel : undefined,
+        borderRadius: radii.button,
+      }}
+    >
       <Touchable
         feedback="wash"
         ringRadius={radii.button}
         accessibilityLabel={label}
+        accessibilityState={{ selected }}
         onPress={open}
         style={{
           flex: 1,
           minHeight: TARGET,
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 9,
-          paddingLeft: shortcut ? 6 : 16,
-          paddingRight: 4,
+          gap: 7,
+          paddingLeft: 6,
+          paddingVertical: 4,
         }}
       >
         {shortcut ? (
           <WhombatMark device={device} name={box.name} accent={box.accent} size={22} />
         ) : (
-          <Text mono size={15} color={colors.mut}>
-            #
-          </Text>
+          <View style={{ alignItems: 'center', width: 15 }}>
+            {channel ? (
+              <Text mono size={15} color={colors.mut}>
+                #
+              </Text>
+            ) : (
+              <Lock size={15} color={colors.mut} strokeWidth={1.9} />
+            )}
+          </View>
         )}
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text size={15} weight={unread || mentions ? 600 : 400} color={colors.ink2} numberOfLines={1}>
-            {shortcut ? `#${name}` : name}
-          </Text>
-          {shortcut ? (
-            <Text size={12.5} color={colors.mut} numberOfLines={1}>
-              {box.name}
-            </Text>
+        <View
+          style={{
+            flex: 1,
+            flexDirection: 'row',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            columnGap: 5,
+            rowGap: 2,
+          }}
+        >
+          <View style={{ flexGrow: 1, flexBasis: 64, flexShrink: 1 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              {shortcut && !channel ? <Lock size={13} color={colors.mut} strokeWidth={1.9} /> : null}
+              <Text
+                size={15}
+                weight={selected || unread || mentions ? 600 : 400}
+                color={selected ? colors.ink : colors.ink2}
+                numberOfLines={2}
+                style={{ flexShrink: 1 }}
+              >
+                {channel ? (shortcut ? `#${channel.name}` : channel.name) : words.private}
+              </Text>
+            </View>
+            {shortcut ? (
+              <Text size={12.5} color={colors.mut} numberOfLines={2}>
+                {box.name}
+              </Text>
+            ) : null}
+          </View>
+          {locked || working || unread || mentions ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              {locked ? <Lock size={13} color={colors.mut} strokeWidth={1.9} /> : null}
+              {working ? <WorkingDot /> : null}
+              {unread || mentions ? <Count unread={unread} mentions={mentions} /> : null}
+            </View>
           ) : null}
         </View>
-        {locked ? <Lock size={13} color={colors.mut} strokeWidth={1.9} /> : null}
-        {working ? <WorkingDot /> : null}
-        {unread || mentions ? <Count unread={unread} mentions={mentions} /> : null}
       </Touchable>
       <Touchable
         feedback="wash"
         ringRadius={radii.button}
         disabled={!source.prefs}
-        accessibilityLabel={words.favouriteLabel(name, box.name, favourite)}
+        accessibilityLabel={
+          channel
+            ? words.favouriteLabel(channel.name, box.name, favourite)
+            : words.privateFavouriteLabel(box.name, favourite)
+        }
         accessibilityState={{ selected: favourite }}
-        onPress={() => source.toggle(id)}
+        onPress={() => source.toggle(channel?.id ?? null)}
         style={{ width: TARGET, height: TARGET, alignItems: 'center', justifyContent: 'center' }}
       >
         <Star
@@ -216,7 +381,7 @@ function Count({ unread, mentions = 0 }: { unread: number; mentions?: number }) 
       }}
     >
       <Text size={11} mono weight={500} color={colors.btnfg}>
-        {mentions ? `@${mentions}` : unread > 99 ? '99+' : String(unread)}
+        {mentions ? `@${mentions > 99 ? '99+' : mentions}` : unread > 99 ? '99+' : String(unread)}
       </Text>
     </View>
   );

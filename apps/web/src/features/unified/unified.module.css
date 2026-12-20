@@ -678,15 +678,13 @@
 }
 
 @media (max-width: 640px), (pointer: coarse) {
-  .whoButton,
-  .privateRow.privateRow {
+  .whoButton {
     min-height: 44px;
   }
 }
 
 /* Before any Whombat answers: the name's menu and one quiet line. */
 .allWaiting {
-  display: flex;
   height: 100%;
   background: var(--bg);
 }
@@ -695,6 +693,7 @@
   display: grid;
   flex: 1;
   place-items: center;
+  padding: var(--space-16);
   color: var(--mut);
   font: 400 15px var(--font-sans);
 }

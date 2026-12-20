@@ -24,6 +24,7 @@ import { useChannelChoices } from './channelChoices';
 import { type AllData, type ChannelList, type ChatList, DataContext, type InboxList } from './dataContext';
 import { useAllOn, useAllSnapshots } from './host';
 import { readableOthers } from './model';
+import { liveChat } from './privateChat';
 import { ForeignScope, type ScopeValue, sessionStillOpen, useScopeValue } from './scope';
 
 type Report<T> = (device: string, value: T | null) => void;
@@ -36,23 +37,28 @@ function useReport<T>(device: string, report: Report<T>, value: T) {
 function useMapState<T extends { scope: ScopeValue | null }>(
   mounted: string,
   boxes: readonly WhombatPoolSnapshot[],
+  viewer: string | null = mounted,
 ): [ReadonlyMap<string, T>, Report<T>] {
-  const [map, setMap] = useState<ReadonlyMap<string, T>>(() => new Map());
-  const report = useCallback<Report<T>>((device, value) => {
-    setMap((cur) => {
-      if (value === null ? !cur.has(device) : cur.get(device) === value) return cur;
-      const next = new Map(cur);
-      if (value === null) next.delete(device);
-      else next.set(device, value);
-      return next;
-    });
-  }, []);
+  const [map, setMap] = useState<ReadonlyMap<string, { list: T; viewer: string | null }>>(() => new Map());
+  const report = useCallback<Report<T>>(
+    (device, value) => {
+      setMap((cur) => {
+        const old = cur.get(device);
+        if (value === null ? !old : old?.list === value && old.viewer === viewer) return cur;
+        const next = new Map(cur);
+        if (value === null) next.delete(device);
+        else next.set(device, { list: value, viewer });
+        return next;
+      });
+    },
+    [viewer],
+  );
   // Hide a lost session at once, before its collector's cleanup runs. Only the open Whombat can have no scope.
   const live = useMemo(() => {
     const lists = new Map<string, T>();
-    for (const [device, list] of map) {
+    for (const [device, { list, viewer: seen }] of map) {
       if (device === mounted) {
-        if (!list.scope) lists.set(device, list);
+        if (!list.scope && viewer !== null && seen === viewer) lists.set(device, list);
         continue;
       }
       const { scope } = list;
@@ -66,8 +72,20 @@ function useMapState<T extends { scope: ScopeValue | null }>(
         lists.set(device, list);
     }
     return lists;
-  }, [boxes, map, mounted]);
+  }, [boxes, map, mounted, viewer]);
   return [live, report];
+}
+
+// The pool yields the mounted session to the app. Its last summary can name a different viewer or role.
+function useMountedViewer(device: string) {
+  const managed = useManaged();
+  const owner = useIsOwner();
+  const base = useBurrowBase();
+  if (managed?.connection?.status !== 'open') return null;
+  const { info } = managed.connection;
+  if (!info.account || (base.me?.accountId && base.me.accountId !== info.account.id)) return null;
+  if (owner ? !liveChat(managed, device, base) : !sessionStillOpen(managed, device)) return null;
+  return JSON.stringify([device, base.slug, owner, managed.cacheScope, info.account.id, info.endpointId]);
 }
 
 /**
@@ -88,8 +106,9 @@ function Gather({ children }: { children: ReactNode }) {
   const boxes = useAllSnapshots();
   const display = useDisplayBoxes(boxes);
   const mounted = useManaged()?.applianceId ?? '';
-  const [channels, reportChannels] = useMapState<ChannelList>(mounted, boxes);
-  const [chats, reportChat] = useMapState<ChatList>(mounted, boxes);
+  const viewer = useMountedViewer(mounted);
+  const [channels, reportChannels] = useMapState<ChannelList>(mounted, boxes, viewer);
+  const [chats, reportChat] = useMapState<ChatList>(mounted, boxes, viewer);
   const [inboxes, reportInbox] = useMapState<InboxList>(mounted, boxes);
   const others = readableOthers(boxes, mounted);
   const members = boxes.filter(
@@ -101,8 +120,18 @@ function Gather({ children }: { children: ReactNode }) {
     return order.includes(mounted) ? order : [mounted, ...order];
   }, [boxes, mounted]);
   const groups = useMemo(
-    () => channelGroups(devices.flatMap((id) => channels.get(id) ?? [])),
-    [channels, devices],
+    () =>
+      channelGroups(
+        devices.map((device) => {
+          const chat = chats.get(device);
+          return {
+            ...(channels.get(device) ?? { device, channels: undefined }),
+            keepEmpty: true,
+            ...(chat && { privateUnread: chat.privateUnread }),
+          };
+        }),
+      ),
+    [channels, chats, devices],
   );
   const value = useMemo<AllData>(
     () => ({ devices, boxes: display, mounted, channels, groups, chats, inboxes }),
@@ -110,7 +139,8 @@ function Gather({ children }: { children: ReactNode }) {
   );
   return (
     <DataContext.Provider value={value}>
-      <Collect device={mounted} {...reports} />
+      {/* Changing viewer retires the previous reader's actions, including any late favourite press. */}
+      <Collect key={viewer} device={mounted} live={viewer !== null} {...reports} />
       {[...others, ...members].map(
         (b) =>
           b.burrowSlug && (
@@ -132,11 +162,13 @@ function Gather({ children }: { children: ReactNode }) {
 
 function Collect({
   device,
+  live = true,
   reportChannels,
   reportChat,
   reportInbox,
 }: {
   device: string;
+  live?: boolean;
   reportChannels: Report<ChannelList>;
   reportChat: Report<ChatList>;
   reportInbox: Report<InboxList>;
@@ -146,9 +178,15 @@ function Collect({
   const { slug } = useBurrowBase();
   const managed = useManaged();
   const connection = managed?.connection;
-  const account = connection?.status === 'open' ? connection.info.account?.id : undefined;
+  const account = live && connection?.status === 'open' ? connection.info.account?.id : undefined;
   const read = useChannels(account ? slug : null);
-  const { prefs, toggle } = useChannelChoices(device, account);
+  const { prefs, toggle: choose } = useChannelChoices(device, account);
+  const toggle = useCallback<ChannelList['toggle']>(
+    (id) => {
+      if ((id !== null || owner) && sessionStillOpen(managed, device)) choose(id);
+    },
+    [choose, device, managed, owner],
+  );
   const channels = account && !read.error ? read.data?.channels : undefined;
   const failed = !!read.error;
   const loading = !!account && read.isLoading;
@@ -161,7 +199,7 @@ function Collect({
   // A member's session has channels only, including when that member is an admin.
   return owner ? (
     <>
-      <ChatCollect device={device} scope={scope} report={reportChat} />
+      {account ? <ChatCollect device={device} scope={scope} report={reportChat} /> : null}
       <InboxCollect device={device} scope={scope} report={reportInbox} />
     </>
   ) : null;
@@ -186,9 +224,11 @@ export function ChatCollect({
   if (conversationId)
     return (
       <ChatRows
+        key={conversationId}
         device={device}
         conversationId={conversationId}
         unread={unread}
+        privateUnread={rooms.chat?.unread ?? 0}
         scope={scope}
         report={report}
       />
@@ -196,6 +236,7 @@ export function ChatCollect({
   return (
     <ChatWaiting
       device={device}
+      unread={unread}
       loading={!rooms.known && !rooms.error}
       failed={!!rooms.error && !rooms.known}
       scope={scope}
@@ -207,12 +248,14 @@ export function ChatCollect({
 /** A Whombat whose Chat isn't known yet (or has no room yet): no rows, its state for the list. */
 function ChatWaiting({
   device,
+  unread,
   loading,
   failed,
   scope,
   report,
 }: {
   device: string;
+  unread: number;
   loading: boolean;
   failed: boolean;
   scope: ScopeValue | null;
@@ -228,7 +271,8 @@ function ChatWaiting({
     () => ({
       device,
       rows: NO_ROWS,
-      unread: 0,
+      unread,
+      privateUnread: 0,
       loading,
       failed,
       hasMore: false,
@@ -238,7 +282,7 @@ function ChatWaiting({
       refetch,
       loadMore: nothing,
     }),
-    [device, loading, failed, scope, refetch],
+    [device, unread, loading, failed, scope, refetch],
   );
   useReport(device, report, value);
   return null;
@@ -248,12 +292,14 @@ function ChatRows({
   device,
   conversationId,
   unread,
+  privateUnread,
   scope,
   report,
 }: {
   device: string;
   conversationId: string;
   unread: number;
+  privateUnread: number;
   scope: ScopeValue | null;
   report: Report<ChatList>;
 }) {
@@ -283,6 +329,7 @@ function ChatRows({
       device,
       rows: dated,
       unread,
+      privateUnread,
       loading,
       failed,
       hasMore: threads.hasMore,
@@ -292,7 +339,20 @@ function ChatRows({
       refetch,
       loadMore,
     }),
-    [device, dated, unread, loading, failed, threads.hasMore, scope, act, pre, refetch, loadMore],
+    [
+      device,
+      dated,
+      unread,
+      privateUnread,
+      loading,
+      failed,
+      threads.hasMore,
+      scope,
+      act,
+      pre,
+      refetch,
+      loadMore,
+    ],
   );
   useReport(device, report, value);
   return null;

@@ -1,14 +1,29 @@
 /* Group headings sit on the same rail as Private. Only the shortcuts repeat the source. */
 .heading.heading,
 .heading.heading:hover {
-  margin-top: 3px;
+  margin: 3px 0 0;
   font-size: 14px;
   font-weight: 600;
 }
 
 .favourites {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   padding: 14px 10px 6px;
   color: var(--mut);
+}
+
+h3.heading.heading,
+.heading.heading:disabled {
+  cursor: default;
+  background: transparent;
+  color: var(--mut);
+}
+
+.aggregate .aggregateName {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .row {
@@ -103,6 +118,7 @@
 @media (max-width: 1023.98px), (pointer: coarse) {
   .star,
   .heading.heading,
+  .aggregate.aggregate,
   .row .link {
     min-height: 44px;
   }

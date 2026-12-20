@@ -763,22 +763,35 @@ An iPhone uses the app icon. No icon choice goes to Link. Forget removes that Wh
 Sign-out clears all personal marks. Android also clears the saved sender names and Home codes.
 After a cache wipe, the phone waits for that cleanup before supplying the current registrations again.
 
-All Whombats groups the channels a person can read under their Whombat’s mark and name. The shared
-client builds Favourites from those same channels. The browser keys channel choices by a hash of the
+In All Whombats, Chat lists All private chats, Favourites and a group for each Whombat, including one
+without shared channels. All private chats combines the owner’s conversations across Whombats.
+Private opens one Whombat’s existing Chat and targets its assistant for new conversations. Only the
+owner sees this row. It comes before the channels the current session can read. The shared client
+builds Favourites from these same rows. The browser keys channel choices by a hash of the
 pinned Whombat, browser key, signed-in viewer and permission generation. The phone keeps viewers’
 choices separately in an encrypted file for each pinned Whombat. Forgetting a Whombat removes
-its choices. Signing out clears them all. A folded group counts unread threads in hidden channels.
+its choices. Signing out clears them all. A folded group counts unread private and shared threads
+once, including favourites.
 The browser keeps the selected channel visible in the group or in Favourites.
 A channel’s Whombat supplies its session and permissions even when two boxes have identical
-channel names. On the web, `/all` keeps the Whombat in `source` alongside
-the channel and thread IDs. The page checks the current channel list and the thread’s conversation before
-offering a reply. On the phone, Chat puts the groups and Favourites above the combined thread list.
+channel names. On the web, `/all` uses `private` to select one owner’s Chat and `filter` for the
+list filter. A thread or channel has its own `source`, so opening a thread in the combined list
+keeps that list open. The page checks the active membership, the current channel list and the
+thread’s conversation before offering a reply.
+The phone opens channel navigation in a drawer from the Chat header. Where
+there is room it stays beside the conversation list. Each scrolls independently.
+With a shared channel open, the other pane asks the person to pick or start a thread.
 Opening another Whombat’s channel keeps All Whombats selected. The phone checks the account and
 permissions again before opening it. Back from the channel returns to the list.
 Replies and approvals name their destination. Only verified owner sessions supply private Chat,
 Inbox, Automations and Search. Members and channel admins keep access to their channels.
-If the browser cannot verify membership on the selected Whombat, New Chat names it and lets
-the person choose another Whombat they own. The original draft stays with its Whombat.
+In All private chats the person can choose who answers. A new chat in Private uses the selected
+Whombat’s session, including when the composer sits beside the list. While the phone reconnects,
+it keeps the selected Whombat and waits for access checks before allowing a send. A notification from
+the selected Whombat keeps that list in place. Back from another Whombat’s notification can reopen a
+Private composer while the app remembers that choice. After a restart, opening a new chat in the same
+Whombat’s Private brings the draft back. If the browser loses access
+to that Whombat it keeps its address and shows the problem. The draft stays with its Whombat.
 Search limits both the query and the assistant to the chosen Whombat. If that source disappears,
 the person picks another.
 A Home filter searches local page links and, in a browser with an open session, room and floor names.

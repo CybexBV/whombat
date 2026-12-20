@@ -42,7 +42,7 @@ import { pauseInBackground } from '../managed/backgroundPause';
 import { secureStore } from '../managed/secureStore';
 import { navigationRef, openAppUrl } from '../navigation/hooks';
 import { AllScrollPositions, scrollPositions } from '../navigation/scrollPlace';
-import { createHops, type HopTarget } from './model';
+import { createHops, type HopTarget, type PrivateChat } from './model';
 
 /** Another Whombat's reads in All Whombats: its pooled session and client, its live updates and its own cache. */
 export interface ScopeParts {
@@ -62,6 +62,10 @@ export interface AllWhombatsMode {
   on: boolean;
   enter(): void;
   leave(): void;
+  /** The Chat tab and the resting composer share this choice across folds. Use the live checks in privateChat.ts. */
+  privateChat: PrivateChat | null;
+  selectPrivateChat(choice: PrivateChat | null): void;
+  forgetPrivateChat(choice: PrivateChat): void;
   /**
    * Goes to `target` on `device`: at once when it is the open Whombat, else that Whombat opens and its navigator goes
    * there. `draft` is what was typed in a new chat, for that Whombat's new chat.
@@ -116,6 +120,12 @@ function sessionScope(appliance: KnownAppliance | undefined, session: ApplianceS
 export function runHop(target: HopTarget): boolean {
   if (!navigationRef.isReady()) return false;
   if ('url' in target) return openAppUrl(target.url);
+  if ('showPrivateChat' in target) {
+    // Replace the tab's parameters (including any shared room) and close the previous detail on either layout.
+    navigationRef.navigate('Tabs', { screen: 'ChatRoom', params: {} }, { pop: true });
+    target.showPrivateChat(target.privateChat);
+    return true;
+  }
   const go = navigationRef.navigate as (name: string, params?: object) => void;
   for (const route of target.routes) go(route.name, route.params);
   return true;
@@ -168,10 +178,18 @@ export function AllWhombatsHost({
   );
 
   // The latest of what the pool and the hops need, read when they run.
-  const latest = useRef({ registry, connect, open, mounted });
-  latest.current = { registry, connect, open, mounted };
+  const latest = useRef({ registry, connect, open, mounted, on });
+  latest.current = { registry, connect, open, mounted, on };
 
   const [pool, setPool] = useState<SessionPool | null>(null);
+  const [privateChat, setPrivateChat] = useState<PrivateChat | null>(null);
+  const hops = useRef(createHops());
+  const request = useRef(0);
+  const clearHops = useCallback(() => {
+    request.current++;
+    hops.current.clear();
+    setPrivateChat(null);
+  }, []);
   // The host survives a hop between Whombats. A fresh store also leaves late scroll events with the old session.
   const [listPositions, setListPositions] = useState(scrollPositions);
   const scopes = useRef(new Map<string, ScopeParts>());
@@ -210,7 +228,10 @@ export function AllWhombatsHost({
     instance.focus(latest.current.mounted);
     instance.sync(latest.current.registry.list().filter((a) => a.enrolled));
     setPool(instance);
-    const resetLists = () => setListPositions(scrollPositions());
+    const resetLists = () => {
+      clearHops();
+      setListPositions(scrollPositions());
+    };
     const stopWipe = deviceBox().onWipe(resetLists);
     // The other Whombats' sessions rest in the background after the open one's grace, and come back with the app.
     const stopPause = pauseInBackground({
@@ -257,15 +278,17 @@ export function AllWhombatsHost({
       kept.clear();
       setPool((cur) => (cur === instance ? null : cur));
     };
-  }, [on]);
+  }, [on, clearHops]);
 
   const enrolledKey = enrolled.map((a) => `${a.device}|${a.peerId}`).join(',');
   // `enrolledKey` stands for the list of enrolled Whombats: the effect runs again only when that list changes.
   useEffect(() => {
     if (!pool) return;
     pool.sync(latest.current.registry.list().filter((a) => a.enrolled));
-    // A Whombat that left the pool takes its reads with it.
-    const devices = new Set(enrolledKey.split(',').map((k) => k.split('|')[0]));
+    // A Whombat that left the pool takes its reads, choices and pending taps with it.
+    const devices = new Set(enrolledKey.split(',').map((k) => k.split('|')[0] ?? ''));
+    hops.current.retain(devices);
+    setPrivateChat((choice) => (choice && devices.has(choice.device) ? choice : null));
     for (const device of [...scopes.current.keys()]) {
       if (!devices.has(device)) dropScope(device);
     }
@@ -284,31 +307,64 @@ export function AllWhombatsHost({
     () => EMPTY,
   );
 
-  const hops = useRef(createHops());
+  const hop = useCallback(
+    (device: string, target: HopTarget | null, draft: string | null = null) => {
+      if (!latest.current.on) return;
+      const ticket = ++request.current;
+      const from = latest.current.mounted;
+      if (device === from) {
+        hops.current.clear();
+        if (target) runHop(target);
+        return;
+      }
+      const choice = target && 'privateChat' in target ? target.privateChat : null;
+      const source = () => {
+        const session = pool?.handle(device)?.session;
+        const scope = sessionScope(latest.current.registry.get(device), session);
+        if (choice) {
+          const box = pool?.snapshotOf(device);
+          const state = session?.state();
+          if (
+            scope !== choice.cacheScope ||
+            state?.status !== 'open' ||
+            state.info.endpointId !== choice.endpointId ||
+            box?.status !== 'open' ||
+            box.viewerRole !== 'owner' ||
+            box.burrowSlug !== choice.slug
+          )
+            return null;
+        }
+        return scope;
+      };
+      const cacheScope = source();
+      if (!cacheScope) return;
+      // The session, the selection or the current Whombat can change while the unsent-message alert is up.
+      leaveChecked(() => {
+        if (ticket !== request.current || latest.current.mounted !== from || source() !== cacheScope) return;
+        setPrivateChat(null);
+        hops.current.put({ device, cacheScope, target, draft });
+        latest.current.open(device);
+      });
+    },
+    [pool],
+  );
   const mode = useMemo<AllWhombatsMode>(
     () => ({
       available,
       on,
       enter: () => choose(true),
       leave() {
-        hops.current.clear();
+        clearHops();
         choose(false);
       },
-      hop(device, target, draft = null) {
-        if (device === latest.current.mounted) {
-          if (target) runHop(target);
-          return;
-        }
-        const source = () => sessionScope(latest.current.registry.get(device), pool?.handle(device)?.session);
-        const cacheScope = source();
-        if (!cacheScope) return;
-        // A permission or account can change while the question about unsent messages is up.
-        leaveChecked(() => {
-          if (source() !== cacheScope) return;
-          hops.current.put({ device, cacheScope, target, draft });
-          latest.current.open(device);
-        });
+      privateChat: on && privateChat?.device === mounted ? privateChat : null,
+      selectPrivateChat(choice) {
+        hop(choice?.device ?? mounted, { privateChat: choice, showPrivateChat: setPrivateChat });
       },
+      forgetPrivateChat(choice) {
+        setPrivateChat((current) => (current === choice ? null : current));
+      },
+      hop,
       hasHop: (device, scope) => hops.current.has(device, scope),
       takeHop: (device, scope) => hops.current.take(device, scope),
       takeDraft: (device, scope) => hops.current.takeDraft(device, scope),
@@ -350,7 +406,7 @@ export function AllWhombatsHost({
         return parts;
       },
     }),
-    [available, on, choose, pool, dropScope],
+    [available, on, choose, clearHops, privateChat, mounted, hop, pool, dropScope],
   );
 
   return (

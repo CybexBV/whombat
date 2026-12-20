@@ -11,8 +11,8 @@
  *
  * Because the state is one stack throughout, folding and unfolding keep the place: a thread open on the closed phone
  * shows beside Chat when it opens, and on top of Chat again when it closes. `splitRouter` decides what opening
- * something does with two pages; `EmptyPage` is the right page while nothing is open there (beside Chat a new chat,
- * which the list's New chat brings back, `RestingPageContext`). The person can hide the list so the right page takes
+ * something does with two pages; `EmptyPage` is the right page while nothing is open there. A private Chat's New chat
+ * brings its composer back (`RestingPageContext`). The person can hide the list so the right page takes
  * the whole width (`ListToggleContext`), beside Chat always and beside the other tabs while something is open there;
  * the side bar stays.
  */
@@ -21,6 +21,7 @@ import {
   CommonActions,
   createNavigatorFactory,
   type NavigationState,
+  type NavigatorScreenParams,
   type ParamListBase,
   type PartialState,
   type StackActionHelpers,
@@ -52,9 +53,17 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Reanimated, { type SharedValue, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
+import { useAllOn } from '../all/host';
 import { listHiding, parseFullWidthTabs, withFullWidth, writeFullWidthTabs } from '../data/fullWidth';
 import { listPlaceOfScreen } from '../data/places';
-import { dividerAt, listWidthFor, parseShare, type ScreenShape, shareOf } from '../data/screenShape';
+import {
+  chatPageShape,
+  dividerAt,
+  listWidthFor,
+  parseShare,
+  type ScreenShape,
+  shareOf,
+} from '../data/screenShape';
 import { HOME_TAB, type Tab } from '../data/shell';
 import { useMobileT } from '../i18n';
 import { STORAGE_KEYS } from '../lib/kv';
@@ -76,6 +85,7 @@ import {
   type RestingPage,
   RestingPageContext,
 } from './panes';
+import type { TabParamList } from './routes';
 import { besideOptions, LIST_ROUTE, listIndex, promotedList, splitRouter } from './splitRouter';
 import { SideBar } from './TabBar';
 import { tabPressedAgain } from './tabAgain';
@@ -86,18 +96,45 @@ type Descriptors = Parameters<typeof NativeStackView>[0]['descriptors'];
 type Describe = Parameters<typeof NativeStackView>[0]['describe'];
 
 /** The tab the tabs' own state shows; undefined while they have none (not mounted yet, or mounting anew). */
-function stateTab(list: State['routes'][number] | undefined): Tab | undefined {
-  const nested = list?.state as NavigationState | PartialState<NavigationState> | undefined;
-  return nested?.routes[nested.index ?? 0]?.name as Tab | undefined;
+function stateTab(nested: NavigationState | PartialState<NavigationState> | undefined) {
+  const route = nested?.routes?.[nested.index ?? 0];
+  if (!route) return undefined;
+  const room = route.name === 'ChatRoom' ? (route.params as TabParamList['ChatRoom'])?.room : undefined;
+  return { name: route.name as Tab, room };
 }
 
-/**
- * The tab the list shows: the tabs' own state once they have one, else the one they showed last (while they mount
- * anew, AP-6340), else the tab their route asks for.
- */
-function activeTab(list: State['routes'][number] | undefined, last: Tab | null): Tab {
-  const fromParams = (list?.params as { screen?: string } | undefined)?.screen;
-  return ((stateTab(list) ?? last ?? fromParams ?? HOME_TAB) as Tab) || HOME_TAB;
+function useListTab(
+  list: State['routes'][number] | undefined,
+  pages: ScreenShape['pages'],
+  navigation: Pick<Helpers, 'dispatch'>,
+) {
+  // The tab the list showed last outlives the tabs themselves: one page to two or back mounts them anew.
+  const lastTab = useRef<Tab | null>(null);
+  const shown = stateTab(list?.state);
+  if (shown) lastTab.current = shown.name;
+  const target = list?.params as NavigatorScreenParams<TabParamList> | undefined;
+  const all = useAllOn();
+  const linked = all ? stateTab(target?.state) : undefined;
+  const tab = lastTab.current || linked?.name || target?.screen || HOME_TAB;
+  const previous = useRef({ pages, target });
+  // A link reaches the stack one render before the tab. Hide Private immediately. After that the tab's
+  // own state wins, including an empty room after Back even when the link still names a channel.
+  const requested = linked?.room ?? (target?.screen === 'ChatRoom' ? target.params?.room : undefined);
+  const incoming = target !== previous.current.target;
+  const room = !shown || (incoming && requested) ? requested : shown.room;
+  useLayoutEffect(() => {
+    const folded = previous.current.pages !== pages;
+    previous.current = { pages, target };
+    if (!folded || !all || incoming || list?.name !== LIST_ROUTE || tab !== 'ChatRoom') return;
+    // The old navigator clears its child state on unmount. Give the new tabs the current room, including a
+    // channel cleared with Back, without popping a thread or composer above them.
+    if (room === requested && !target?.state) return;
+    navigation.dispatch({
+      ...CommonActions.replaceParams({ screen: 'ChatRoom', params: room ? { room } : {} }),
+      source: list.key,
+    });
+  }, [pages, all, list, tab, target, incoming, room, requested, navigation]);
+  return { lastTab, tab, allChat: all && tab === 'ChatRoom' ? { room } : undefined };
 }
 
 function SplitStackNavigator({
@@ -151,11 +188,7 @@ function SplitStackNavigator({
   const side = shape.tabs !== 'bottom';
   useSideBarHere(side);
   const list = state.routes[0];
-  // The tab the list showed last outlives the tabs themselves: one page to two or back mounts them anew.
-  const lastTab = useRef<Tab | null>(null);
-  const shown = stateTab(list);
-  if (shown) lastTab.current = shown;
-  const tab = activeTab(list, lastTab.current);
+  const { lastTab, tab, allChat } = useListTab(list, shape.pages, navigation);
   const select = (next: Tab) => {
     // A box left with the cursor in it would get it back when its tab shows again (the native screen restores what
     // had focus), raising the keyboard nobody asked for: the keyboard goes with the tab.
@@ -190,6 +223,7 @@ function SplitStackNavigator({
           descriptors={descriptors}
           describe={describe}
           tab={tab}
+          allChat={allChat}
         />
       )
     ) : (
@@ -300,6 +334,7 @@ function TwoPages({
   descriptors,
   describe,
   tab,
+  allChat,
 }: {
   shape: ScreenShape;
   share: number | null;
@@ -313,6 +348,7 @@ function TwoPages({
   descriptors: Descriptors;
   describe: Describe;
   tab: Tab;
+  allChat: TabParamList['ChatRoom'];
 }) {
   const theme = useTheme();
   // The strip (connection trouble, the passkey nudge, “Whombat updated”) is the app's, not a page's: drawn once across
@@ -321,7 +357,6 @@ function TwoPages({
   const insets = useSafeAreaInsets();
   const headerLine = useHeaderLine();
   const composerLine = useHeaderLine();
-  const listWidth = listWidthFor(shape, share);
   // A list page right above the tabs is the list; the tabs stay mounted under it, out of sight.
   const at = listIndex(state.routes);
   const listPlace = at === 1 ? listPlaceOfScreen(state.routes[1]?.name) : null;
@@ -337,17 +372,22 @@ function TwoPages({
   const listHid = listHiding({ chat, kept, open });
   const hideList = at === 0 && listHid.hidden;
   const offered = at === 0 && listHid.offered;
+  const all = !!allChat;
+  const pages = useMemo(() => (chat && all ? chatPageShape(shape) : shape), [chat, all, shape]);
+  // The channels live inside the tab with its own navigation and permissions. Only the two pages resize.
+  const sidebar = pages.content.left - shape.content.left;
+  const listWidth = listWidthFor(pages, share);
   // A drag moves the line through this value on the UI thread without drawing the pages again; the window and the
   // kept share set it before the frame is drawn.
   const width = useSharedValue(listWidth);
   useLayoutEffect(() => {
     width.value = listWidth;
-    pageLine.set(hideList ? 0 : listWidth);
-  }, [width, listWidth, hideList]);
+    pageLine.set(hideList ? 0 : sidebar + listWidth);
+  }, [width, listWidth, hideList, sidebar]);
   useEffect(() => () => pageLine.set(null), []);
-  const listStyle = useAnimatedStyle(() => ({ width: width.value }));
-  const moved = useCallback((at: number) => onShare(shareOf(shape, at)), [onShare, shape]);
-  const pan = useDividerPan(shape, width, moved, !hideList);
+  const listStyle = useAnimatedStyle(() => ({ width: sidebar + width.value }));
+  const moved = useCallback((at: number) => onShare(shareOf(pages, at)), [onShare, pages]);
+  const pan = useDividerPan(pages, width, moved, !hideList, sidebar);
   const listToggle = useMemo(
     () =>
       offered
@@ -424,7 +464,7 @@ function TwoPages({
                       </Reanimated.View>
                       {hideList ? null : (
                         <Divider
-                          shape={shape}
+                          shape={pages}
                           at={listWidth}
                           dragging={pan.dragging}
                           onMoved={moved}
@@ -443,7 +483,7 @@ function TwoPages({
                               describe={describe}
                             />
                           ) : (
-                            <EmptyPage tab={tab} place={listPlace} waiting={placeWaiting} />
+                            <EmptyPage tab={tab} place={listPlace} waiting={placeWaiting} allChat={allChat} />
                           )}
                         </PageSideContext.Provider>
                       </View>
@@ -497,6 +537,7 @@ function useDividerPan(
   width: SharedValue<number>,
   onMoved: (at: number) => void,
   enabled: boolean,
+  sidebar: number,
 ): { gesture: ReturnType<typeof Gesture.Pan>; dragging: SharedValue<boolean> } {
   const dragging = useSharedValue(false);
   const from = useSharedValue(0);
@@ -509,7 +550,7 @@ function useDividerPan(
         .failOffsetY([-10, 10])
         .onTouchesDown((e, manager) => {
           const touch = e.allTouches[0];
-          if (!touch || Math.abs(touch.x - width.value) > DIVIDER_TOUCH / 2) manager.fail();
+          if (!touch || Math.abs(touch.x - sidebar - width.value) > DIVIDER_TOUCH / 2) manager.fail();
         })
         .onStart(() => {
           from.value = width.value;
@@ -524,7 +565,7 @@ function useDividerPan(
           if (success && width.value !== from.value) scheduleOnRN(onMoved, width.value);
           else width.value = from.value;
         }),
-    [shape, width, onMoved, dragging, from, enabled],
+    [shape, width, onMoved, dragging, from, enabled, sidebar],
   );
   return { gesture, dragging };
 }

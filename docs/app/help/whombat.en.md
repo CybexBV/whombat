@@ -25,12 +25,17 @@ real.
 ## Using several Whombats
 
 Open the name menu and choose All Whombats. To choose an icon and colour on this device, open
-Manage your Whombats and choose ⋯ → Icon and colour. Each Whombat’s channels sit under
-its name. Fold a group to see how much is unread in the hidden channels. In a browser, the channel
-you’re reading stays visible. Add channels from different Whombats to Favourites on this device.
-You can stay in All Whombats while you read and reply. Check the name above your reply when two
-Whombats have a channel with the same name. If the Whombats also have the same name, a short code
-before the name tells them apart.
+Manage your Whombats and choose ⋯ → Icon and colour. On your phone, open the channel drawer from the
+Chat header. On wider screens, the channels sit beside your chats.
+
+Choose **All private chats** to see conversations from every Whombat you own. Choose **Private** under
+one Whombat to see just its conversations. A new chat there goes to that Whombat’s assistant.
+If someone invited you to their Whombat, you’ll see only the channels they shared with you.
+
+Use the star beside Private or a shared channel to keep it in Favourites on this device. Fold a group
+to see its unread count. You stay in All Whombats while you read and reply.
+Check the name above your reply when two Whombats have a channel with the same name.
+If the Whombats also have the same name, a short code before the name tells them apart.
 
 When you switch back to a Whombat, you can pick up where you left off, even halfway through a reply.
 If your access changes, the browser clears your drafts, favourites and saved places for that Whombat.

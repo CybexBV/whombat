@@ -208,7 +208,9 @@ function initialSelectionFromUrl(
   fallback?: RailSelection,
 ): RailSelection {
   if (typeof window !== 'undefined') {
-    // Explicit `?box=<device|peerId>` selection on any path (including deep links to threads, runs, settings).
+    // Let All validate the whole address, including legacy ?box= thread links and conflicting sources.
+    if (isAllPath(window.location.pathname)) return { kind: 'all' };
+    // Explicit `?box=<device|peerId>` selection on a Whombat's own pages.
     const boxMatch = findEnrolledByBoxParam(appliances, window.location.search);
     if (boxMatch) {
       return { kind: 'box', device: boxMatch.device };
@@ -223,8 +225,7 @@ function initialSelectionFromUrl(
       const hit = findEnrolledForIntent(appliances, openIntent);
       if (hit) return { kind: 'box', device: hit.device };
     }
-    // All Whombats' pages, and a Home box's own pages.
-    if (isAllPath(window.location.pathname)) return { kind: 'all' };
+    // A Home box's own pages.
     if (homeBoxKeyOfPath(window.location.pathname)) return { kind: 'home' };
     // History state written by rail switches (preserves selected box across reloads and Back).
     const state = window.history.state as { whombatSelection?: unknown } | null;
@@ -694,13 +695,13 @@ export function UnifiedApp({
       setSelection(next);
     };
     const onPop = (ev: PopStateEvent) => {
+      if (isAllPath(window.location.pathname)) {
+        applyPopSelection({ kind: 'all' });
+        return;
+      }
       const state = (ev.state ?? window.history.state) as { whombatSelection?: unknown } | null;
       if (isValidSelection(state?.whombatSelection, appliancesRef.current)) {
         applyPopSelection(state.whombatSelection);
-        return;
-      }
-      if (isAllPath(window.location.pathname)) {
-        applyPopSelection({ kind: 'all' });
         return;
       }
       if (homeBoxKeyOfPath(window.location.pathname)) {
@@ -718,6 +719,10 @@ export function UnifiedApp({
       }
     };
     const onNavigate = () => {
+      if (isAllPath(window.location.pathname)) {
+        if (selectionRef.current.kind !== 'all') applyPopSelection({ kind: 'all' });
+        return;
+      }
       const boxMatch = findEnrolledByBoxParam(appliancesRef.current, window.location.search);
       if (
         boxMatch &&

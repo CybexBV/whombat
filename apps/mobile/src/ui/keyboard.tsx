@@ -93,7 +93,9 @@ export function KeyboardAvoidingView({
   };
   const remeasure = (fallbackHeight = 0) => {
     'worklet';
-    const frame = measure(ref);
+    // Folding can deliver a keyboard event before the new view reaches the UI thread.
+    // Native measure rejects a null view, so use the layout fallback until it arrives.
+    const frame = ref() ? measure(ref) : null;
     if (frame && frame.height > 0) {
       containerHeight.value = frame.height;
       bottom.value = frame.pageY + frame.height;

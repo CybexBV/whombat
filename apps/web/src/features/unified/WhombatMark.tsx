@@ -72,12 +72,14 @@ export const WHOMBAT_GLYPHS = {
 export function useWhombatIdentity(device?: string, peerId?: string | null) {
   const managed = useManaged();
   const all = useContext(AllWhombatsContext);
+  const names = useContext(WhombatNames);
   const peer =
     peerId ||
     (device &&
       ((managed?.applianceId === device && managed.appliancePeerId) ||
         (all?.unified ?? managed?.unified)?.snapshots().find((b) => b.device === device)?.appliance?.peerId ||
         managed?.whombats?.known(device)?.peerId ||
+        names.get(device)?.peerId ||
         device));
   const read = () => whombatIdentities.get(peer);
   return useSyncExternalStore(whombatIdentities.subscribe, read, read);
