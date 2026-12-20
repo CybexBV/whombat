@@ -5,7 +5,7 @@
  * account drops everything: every notification and live activity, every saved copy and its key, the shares and the
  * push refs the app learned.
  */
-import type { ClearReason, ScopedCache } from '@whombat/client/session';
+import type { ApplianceSession, ClearReason, ScopedCache, ScopeGuard } from '@whombat/client/session';
 import * as Notifications from 'expo-notifications';
 import type { ActiveActivity } from '../../modules/whombat-live';
 import { DRAFTS_NAME } from '../data/drafts';
@@ -16,6 +16,31 @@ import { SYNC_LOG_NAME } from '../data/syncLog';
 import { NAV_STATE_NAME } from '../navigation/persist';
 import { resetPushSenders } from '../push/elsewhereStore';
 import { clearWhombatIdentities } from '../ui/whombatIdentity';
+import { clearBoxPush } from './push';
+
+/** Unmount the screens and wipe their data at once. Only the request to stop pushes needs the session. */
+export function watchSignOut(
+  register: (task: () => Promise<void>) => () => void,
+  session: ApplianceSession,
+  via: 'box' | 'control',
+  guard: Pick<ScopeGuard, 'clearAll'>,
+) {
+  let finishWipe: (() => void) | undefined;
+  const off = register(async () => {
+    const wiped = new Promise<void>((done) => {
+      finishWipe = done;
+    });
+    await Promise.all([wiped, clearBoxPush(session, via).finally(() => session.close())]);
+  });
+  return () => {
+    off();
+    if (finishWipe) void guard.clearAll('signed_out').then(finishWipe, finishWipe);
+    else {
+      session.close();
+      void guard.clearAll('scope_changed');
+    }
+  };
+}
 
 /** The storage scope of a Whombat's data on the device: the account isn't known before the session opens. */
 export function storageScopeOf(orgId: string, device: string): string {
