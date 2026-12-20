@@ -330,6 +330,11 @@
 }
 
 .destination {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   color: var(--mut);
   font: 400 12px / 1.4 var(--font-sans);
   overflow-wrap: anywhere;

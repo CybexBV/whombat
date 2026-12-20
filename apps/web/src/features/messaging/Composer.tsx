@@ -891,7 +891,7 @@ function ComposerView({
         {emojiPickerEl}
         <div className={styles.chatCard}>
           {destination && (
-            <div className={styles.destination} data-destination="">
+            <div className={styles.destination} data-destination="" title={destination}>
               {destination}
             </div>
           )}
