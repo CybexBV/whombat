@@ -29,7 +29,8 @@ Manage your Whombats and choose ⋯ → Icon and colour. Each Whombat’s channe
 its name. Fold a group to see how much is unread in the hidden channels. In a browser, the channel
 you’re reading stays visible. Add channels from different Whombats to Favourites on this device.
 You can stay in All Whombats while you read and reply. Check the name above your reply when two
-Whombats have a channel with the same name.
+Whombats have a channel with the same name. If the Whombats also have the same name, a short code
+before the name tells them apart.
 
 Tap a notification to open the Whombat that sent it. If it’s offline, you can retry or choose
 Back to your Whombats in the browser to open another one.

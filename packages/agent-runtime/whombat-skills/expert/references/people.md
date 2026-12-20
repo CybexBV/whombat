@@ -67,6 +67,7 @@ device is lost, and the person's own profile.
   box can be renamed by its owner (a home also by its admins). The Whombat’s icon and colour help tell it
   apart from other Whombats even if their assistants look alike. In Manage, open ⋯ → Icon and colour.
   It applies only on this device. Choose Use defaults and Save to return to the initial and shared colour.
+  When two Whombats have the same name, a short code before the name tells them apart.
 - In All Whombats, each Whombat’s channels sit under its name. Fold a group to see how much is unread
   in the hidden channels. In a browser the channel you’re reading stays visible.
   Add channels to Favourites to keep them together on this device. Opening a channel keeps you in All Whombats.

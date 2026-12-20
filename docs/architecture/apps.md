@@ -730,11 +730,12 @@ The web can show health over the person’s own sessions, including joins, backu
 The icon and colour editor in Manage and Settings saves a personal choice on this device. The client
 keys it by the pinned peer so a new name or directory entry keeps the same mark. With no override,
 the mark uses the first letter and the Whombat’s own colour. Home keeps its house symbol.
-When names match, the browser adds an address or fingerprint. The phone puts a short, distinct
-part of the fingerprint first so it stays visible even when the name is cut short.
+When names match, both apps put a distinct group from the pinned fingerprint first so it stays
+visible when the name is cut short. The mark and name editor use the original name.
 When there are several boxes, the browser and Android can show the sender’s mark on a notification
 preview. Both Manage and the open app can supply the browser’s service worker with a local PNG.
-Android draws the tile from the saved icon and colours. A hidden preview or Android’s public lock
+Android draws the tile from the saved icon and colours. For a joined Whombat the phone refreshes
+the preview after saving the sender ID from Link. A hidden preview or Android’s public lock
 screen omits the personal mark.
 An iPhone uses the app icon. No icon choice goes to Link. Forget removes that Whombat’s choice.
 Sign-out clears all personal marks. Android also clears the saved sender names and Home codes.

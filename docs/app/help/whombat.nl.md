@@ -32,7 +32,8 @@ De kanalen staan onder de naam. Klap een groep in om te zien hoeveel berichten j
 kanalen nog niet hebt gelezen. In de browser blijft het kanaal dat je leest zichtbaar.
 Je kunt kanalen van verschillende Whombats toevoegen aan Favorieten op dit apparaat. Je blijft in
 Alle Whombats terwijl je leest en antwoordt. Hebben twee kanalen dezelfde naam? Kijk dan bij je
-antwoord naar de naam van de Whombat.
+antwoord naar de naam van de Whombat. Hebben de Whombats ook dezelfde naam? Dan herken je ze
+aan de korte code voor de naam.
 
 Tik op een melding om de Whombat te openen die de melding stuurde. Is die offline? Probeer het dan
 opnieuw of kies in de browser Terug naar je Whombats om een andere te openen.
