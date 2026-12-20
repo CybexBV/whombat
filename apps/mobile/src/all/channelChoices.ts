@@ -5,6 +5,7 @@ import {
   serializeChannelPrefs,
   toggleChannelFavourite,
   toggleChannelGroup,
+  togglePrivateFavourite,
 } from '@whombat/client/unified';
 import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { deviceBox } from '../data/secureBoxNative';
@@ -23,7 +24,7 @@ export function forgetChannelChoices(peer: string) {
   for (const forget of [...forgotten]) forget(peer);
 }
 
-/** Only the fold and channel ids go in the encrypted store. The session, never the directory, names the viewer. */
+/** Only the fold and favourites go in the encrypted store. The session names the viewer. */
 export function useChannelChoices(device: string, accountId: string | undefined) {
   const managed = useManaged();
   const peer = managed?.applianceId === device ? managed.appliancePeerId : '';
@@ -67,11 +68,16 @@ export function useChannelChoices(device: string, accountId: string | undefined)
     };
   }, [reader]);
   const toggle = useCallback(
-    (channelId?: string) => {
+    (channelId?: string | null) => {
       const { key, peer } = reader;
       if (!key || current.current?.reader !== reader) return;
       const before = current.current.prefs;
-      const prefs = channelId ? toggleChannelFavourite(before, channelId) : toggleChannelGroup(before);
+      const prefs =
+        channelId === null
+          ? togglePrivateFavourite(before)
+          : channelId === undefined
+            ? toggleChannelGroup(before)
+            : toggleChannelFavourite(before, channelId);
       current.current = { reader, prefs };
       setSaved(current.current);
       // SecureBox serializes successive presses. Keep this session's choice even if the device can't save it.
