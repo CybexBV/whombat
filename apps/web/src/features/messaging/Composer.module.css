@@ -329,6 +329,12 @@
   background: var(--sf);
 }
 
+.destination {
+  color: var(--mut);
+  font: 400 12px / 1.4 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+
 .chatCard:focus-within {
   border-color: var(--brand);
 }
@@ -355,6 +361,22 @@
 .chatRow[data-stacked] .chatField {
   flex-basis: 100%;
   padding-right: 7px;
+}
+
+/* A linked reply carries a destination even before typing. Keep the whole field usable beside it. */
+@media (max-width: 440px) {
+  .destination ~ .chatRow,
+  [data-all-whombats] [data-new-chat] .chatRow {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 4px;
+  }
+
+  .destination ~ .chatRow .chatField,
+  [data-all-whombats] [data-new-chat] .chatField {
+    flex-basis: 100%;
+    padding-right: 7px;
+  }
 }
 
 .chatField[hidden] {

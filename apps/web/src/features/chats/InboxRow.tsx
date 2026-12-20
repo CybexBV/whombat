@@ -109,6 +109,7 @@ export interface InboxRowProps {
   whombat?: ReactNode;
   /** That Whombat's device, on the row (All Whombats). */
   box?: string;
+  boxName?: string;
   /** Its menu (right-click, ⋯, F2 for Rename): `useInboxRowMenu`'s `rows`. */
   menu?: InboxRowMenu;
   /** Its menu is open: the row keeps its hover look and its toolbar. */
@@ -141,6 +142,7 @@ export const InboxRow = memo(function InboxRow({
   icon,
   whombat,
   box,
+  boxName,
   menu,
   menuOpen = false,
   renaming = false,
@@ -150,14 +152,17 @@ export const InboxRow = memo(function InboxRow({
   const { tag } = useWebI18n();
   const words = threadTitleWords(tag);
   const item = useRef<HTMLLIElement>(null);
-  const lineId = `inbox-line-${row.rootId}`;
+  const lineId = `inbox-line-${box ? `${box}-` : ''}${row.rootId}`;
   // About to be opened (rested on, reached by the keyboard, pressed): its pane's code and its thread are fetched.
   const qc = useQueryClient();
   const { queries } = useWhombat();
   const rootId = row.rootId;
   const intent = useMemo(
-    () => intentHandlers(`thread:${burrow}:${rootId}`, () => readThread(qc, queries, burrow, rootId)),
-    [qc, queries, burrow, rootId],
+    () =>
+      intentHandlers(`thread:${box ?? ''}:${burrow}:${rootId}`, () =>
+        readThread(qc, queries, burrow, rootId),
+      ),
+    [qc, queries, box, burrow, rootId],
   );
   useEffect(preloadThreadPaneWhenIdle, []);
   const status = row.status;
@@ -199,9 +204,9 @@ export const InboxRow = memo(function InboxRow({
       <span className={styles.words}>
         <span className={styles.r1}>
           {title}
-          {whombat}
           <span className={styles.time}>{row.when}</span>
         </span>
+        {whombat}
         {status || line || unread ? (
           <span className={styles.r2}>
             <span className={styles.line} id={status || line ? lineId : undefined}>
@@ -251,7 +256,8 @@ export const InboxRow = memo(function InboxRow({
         <a
           href={row.href}
           className={styles.open}
-          aria-label={rowLabel(row)}
+          aria-label={boxName ? `${rowLabel(row)}, ${boxName}` : rowLabel(row)}
+          title={boxName}
           aria-describedby={status || line ? lineId : undefined}
           aria-current={selected ? 'true' : undefined}
           aria-busy={retitling || undefined}
@@ -286,7 +292,11 @@ export const InboxRow = memo(function InboxRow({
       )}
       {!editing && (canSettle || row.markable || menu) ? (
         // biome-ignore lint/a11y/useSemanticElements: a small group of buttons, not a form's fieldset
-        <div className={styles.acts} role="group" aria-label={words.actions(row.title)}>
+        <div
+          className={styles.acts}
+          role="group"
+          aria-label={words.actions(boxName ? `${row.title}, ${boxName}` : row.title)}
+        >
           {canSettle ? (
             <button
               type="button"

@@ -1,23 +1,22 @@
 /**
- * All Whombats on app.whombat.com (unified-app.md): one Whombat's app, with the Chat and Inbox of every Whombat. The
- * same sidebar, list, thread and Inbox as one Whombat's, each row on its own Whombat (its data, its buttons, its name
- * after a dot in its colour). Its own small router serves `/all` (Chat) and `/all/inbox`; any other page a link leads
- * to (a server, a run, Settings) opens in the Whombat the person was acting in.
+ * All Whombats uses one shell, with each room, thread and action in its own Whombat's providers.
+ * Pages outside All (a server, a run, Settings) open on the Whombat the person was acting in.
  */
 
 import {
+  createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
   Outlet,
   RouterProvider,
-  useNavigate,
   useRouterState,
 } from '@tanstack/react-router';
 import { membersWords } from '@whombat/client';
-import { useBootstrap, useChannels, useTheAgent } from '@whombat/client/react';
+import { useBootstrap, useTheAgent } from '@whombat/client/react';
 import {
   boxMenu,
+  type GroupedChannel,
   type MenuPlace,
   replyOnPlaceholder,
   shortCount,
@@ -31,13 +30,14 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
 import { BoxProviders, Providers } from '../../app/providers';
-import { useSearchUpdate } from '../../app/routing/navigation';
+import { useNavigateHref, useSearchUpdate } from '../../app/routing/navigation';
 import type { AppServices } from '../../app/services';
 import { Me } from '../../app/shell/AssistantSidebar';
 import sidebarStyles from '../../app/shell/AssistantSidebar.module.css';
@@ -53,14 +53,18 @@ import { isApplePlatform, Kbd } from '../../components/Kbd';
 import { SidePane } from '../../components/SidePane/SidePane';
 import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
-import { appPlaceWords, CHAT_WORDS, PLACES_WORDS, SEARCH_WORDS } from '../../i18n/shared';
-import { useInboxSplit } from '../chats/inboxNav';
+import { appPlaceWords, CHAT_WORDS, PLACES_WORDS, SEARCH_WORDS, SETTLE_WORDS } from '../../i18n/shared';
+import { ChannelRoomScreen } from '../channels/ChannelRoomScreen';
+import { ChannelSettledPane } from '../channels/ChannelSettledPane';
+import { ChannelThreadPane } from '../channels/ChannelThreadPane';
 import { SubjectChip } from '../chats/SubjectChip';
 import { AppLink } from '../files/AppLink';
+import { RoomStatus } from '../messaging/ConversationRoom';
 import { ThreadPane } from '../messaging/ThreadPane';
 import { useNow } from '../messaging/useRoom';
 import { AllAutomationsScreen } from './AllAutomations';
-import { AllChatContext, AllChatScreen, type BoxChat, BoxChatRows } from './AllChat';
+import { AllChannels, BoxRooms, useAllChannels } from './AllChannels';
+import { AllChatContext, AllChatScreen, type BoxChat, BoxChatRows, useMergedChat } from './AllChat';
 import { AllInboxScreen } from './AllInbox';
 import { AllSearchScreen } from './AllSearch';
 import {
@@ -73,6 +77,7 @@ import {
   type AllWhombatsValue,
   BOX_ATTR,
   boxOfEvent,
+  chatSource,
   isReady,
   type ReadyBox,
   useAllWhombats,
@@ -178,21 +183,39 @@ function createAllRouter() {
 }
 
 function AllRouter() {
-  const [router] = useState(createAllRouter);
-  return <RouterProvider router={router} />;
+  const [router, setRouter] = useState<ReturnType<typeof createAllRouter> | null>(null);
+  useLayoutEffect(() => {
+    const active = createAllRouter();
+    setRouter(active);
+    return () => {
+      // Only the visible app can listen to Back or change the browser address.
+      active.history.flush();
+      active.history.destroy();
+      active.update({ history: createMemoryHistory({ initialEntries: [active.history.location.href] }) });
+    };
+  }, []);
+  return router ? <RouterProvider router={router} /> : null;
 }
 
 /** A page of one Whombat (a server, a run, Settings): it opens there, in the Whombat the person was acting in. */
 function OpenElsewhere() {
   const all = useAllWhombats();
   const href = useRouterState({ select: (s) => s.location.href });
+  const { tag } = useWebI18n();
   const done = useRef(false);
+  const target = all.boxes.find((box) => box.device === all.active.current);
   useEffect(() => {
-    if (done.current) return;
+    if (done.current || !target) return;
     done.current = true;
-    all.unified.open(all.active.current ?? all.lead.device, href);
-  }, [all, href]);
-  return null;
+    all.unified.open(target.device, href);
+  }, [all, target, href]);
+  return target ? null : (
+    <RoomStatus
+      screen="chat"
+      title={CHAT_WORDS.chat}
+      action={<AppLink href={ALL_CHAT_PATH}>{unifiedWords(tag).switcher.allWhombats}</AppLink>}
+    />
+  );
 }
 
 /** Tells a services object apart from the next one of the same Whombat (a new session is a new scope). */
@@ -210,7 +233,7 @@ function servicesKey(services: AppServices): number {
 /** The frame: the sidebar, the page, and the open thread beside Chat's list. */
 function AllShell() {
   const all = useAllWhombats();
-  const navigate = useNavigate();
+  const navigate = useNavigateHref();
   const updateSearch = useSearchUpdate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const href = useRouterState({ select: (s) => s.location.href });
@@ -226,44 +249,59 @@ function AllShell() {
             ? 'chat'
             : null;
   const ready = useMemo(() => all.boxes.filter(isReady), [all.boxes]);
-  const split = useInboxSplit();
+  const { t, tag } = useWebI18n();
+  const rooms = useAllChannels(ready);
+  const channelPage = place === 'chat' && search.channel !== undefined;
+  const privatePage = place === 'chat' && !channelPage;
+  const device = place === 'chat' ? chatSource(search) : null;
+  const source = device ? rooms.sources.get(device) : undefined;
+  const channel = channelPage
+    ? (rooms.groups
+        .find((group) => group.device === device)
+        ?.rows.find((row) => row.channel.id === search.channel) ?? null)
+    : null;
   const now = useNow(60_000);
   const lastOutsideSearch = useRef<string>(ALL_CHAT_PATH);
   useEffect(() => {
     if (place !== 'search' && pathname.startsWith(ALL_CHAT_PATH)) lastOutsideSearch.current = href;
   }, [place, pathname, href]);
 
-  // Every Whombat's Chat list, read while Chat is open.
-  const [parts, setParts] = useState<ReadonlyMap<string, BoxChat>>(new Map());
-  const onPart = useCallback(
-    (part: BoxChat) =>
-      setParts((prev) => {
-        if (prev.get(part.device) === part) return prev;
-        const next = new Map(prev);
-        next.set(part.device, part);
-        return next;
-      }),
-    [],
+  // The merged Private list includes only live sessions with owner access.
+  const owners = useMemo(
+    () => ready.filter((b) => rooms.sources.get(b.device)?.owner),
+    [ready, rooms.sources],
   );
+  const [reads, setParts] = useState<ReadonlyMap<string, BoxChat>>(new Map());
+  const onPart = useCallback((device: string, part: BoxChat | null) => {
+    setParts((prev) => {
+      const next = new Map(prev);
+      if (part) next.set(device, part);
+      else next.delete(device);
+      return next;
+    });
+  }, []);
+  const parts = useMemo(() => {
+    const current = new Map<string, BoxChat>();
+    for (const box of owners) {
+      const part = reads.get(box.device);
+      if (part?.services === box.services) current.set(box.device, part);
+    }
+    return current;
+  }, [owners, reads]);
   const threadId = place === 'chat' && typeof search.thread === 'string' ? search.thread : null;
-  // The thread's Whombat: the row that holds it (Settle opens the next row, which may be on another Whombat), else
-  // the address's.
-  let threadBox: string | null = null;
-  if (threadId) {
-    for (const part of parts.values())
-      if (part.rows.some((r) => r.rootId === threadId)) {
-        threadBox = part.device;
-        break;
-      }
-    if (!threadBox && typeof search.box === 'string') threadBox = search.box;
-  }
-  const openBox = threadId && threadBox ? ready.find((b) => b.device === threadBox) : undefined;
-  const open = useMemo(
-    () => (threadId && openBox ? { rootId: threadId, device: openBox.device } : null),
-    [threadId, openBox],
-  );
-  const chat = useMemo(() => ({ parts, open }), [parts, open]);
-  const beside = split && !!open;
+  // Even an exact thread id can occur on two Whombats. Never infer its device from list order.
+  const direct = privatePage && device ? parts.get(device) : undefined;
+  const invalidThread = place === 'chat' && search.thread !== undefined && !threadId;
+  const openBox = !invalidThread && (channel || direct?.conversationId) ? source?.box : undefined;
+  const open = threadId && openBox ? { rootId: threadId, device: openBox.device } : null;
+  const chat = useMergedChat(owners, parts, privatePage ? open : null);
+  const settled = !!channel && !open && !!search.settled;
+  const beside = chat.split && !!open;
+  const closePane = useCallback(() => {
+    if (channelPage)
+      void updateSearch((s) => ({ ...s, thread: undefined, focus: undefined, settled: undefined }));
+    else chat.openThread(null);
+  }, [channelPage, chat.openThread, updateSearch]);
 
   // The Whombat the person acts in: a link that leaves All Whombats opens there.
   useEffect(() => {
@@ -272,16 +310,19 @@ function AllShell() {
       if (device) all.active.current = device;
     };
     document.addEventListener('pointerdown', track, true);
+    document.addEventListener('click', track, true);
     document.addEventListener('focusin', track, true);
     return () => {
       document.removeEventListener('pointerdown', track, true);
+      document.removeEventListener('click', track, true);
       document.removeEventListener('focusin', track, true);
     };
   }, [all.active]);
 
-  // An approval opened from an Inbox row (`?approval=`) is that Whombat's.
+  // A thread's address takes precedence over focus, including after Back and a reload.
   const modal = modalFor(search);
-  const modalBox = modal ? ready.find((b) => b.device === all.active.current) : undefined;
+  const modalSource = place === 'chat' ? source : rooms.sources.get(all.active.current ?? '');
+  const modalBox = modal && modalSource?.owner && (place !== 'chat' || openBox) ? modalSource.box : undefined;
 
   // Global shortcuts in All Whombats: ⌘K / Ctrl+K opens unified search; Esc closes modal → thread → search.
   useEffect(() => {
@@ -290,7 +331,7 @@ function AllShell() {
       const action = resolveKeyAction(event, {
         modalOpen: !!modal,
         dialogInDom,
-        paneOpen: !!open,
+        paneOpen: !!open || settled,
         searchOpen: place === 'search',
       });
       if (!action) return;
@@ -299,22 +340,98 @@ function AllShell() {
         if (place === 'search') {
           document.querySelector<HTMLInputElement>(SEARCH_INPUT_SELECTOR)?.focus();
         } else {
-          void navigate({ to: ALL_SEARCH_PATH as never });
+          navigate(ALL_SEARCH_PATH);
         }
       } else if (action === 'closeModal') {
         event.preventDefault();
         void updateSearch((s) => ({ ...s, approval: undefined, browse: undefined }));
       } else if (action === 'closePane') {
         event.preventDefault();
-        void updateSearch((s) => ({ ...s, thread: undefined, box: undefined, focus: undefined }));
+        closePane();
       } else if (action === 'closeSearch') {
         event.preventDefault();
-        void navigate({ to: (lastOutsideSearch.current || ALL_CHAT_PATH) as never });
+        navigate(lastOutsideSearch.current);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [modal, open, place, navigate, updateSearch]);
+  }, [modal, open, settled, place, navigate, updateSearch, closePane]);
+
+  let screen = <Outlet />;
+  if (channel && openBox) {
+    screen = (
+      <BoxProviders
+        key={`${servicesKey(openBox.services)}:${channel.key}`}
+        services={openBox.services}
+        look={openBox.look}
+        pipe={false}
+      >
+        <ChannelRoomScreen burrow={openBox.burrow} channelId={channel.channel.id} source={openBox} />
+      </BoxProviders>
+    );
+  } else if (channelPage || invalidThread || (threadId && !open)) {
+    const target = all.boxes.find((box) => box.device === device);
+    const disconnected = target && target.status !== 'open' && target.status !== 'connecting';
+    const loading =
+      target &&
+      !disconnected &&
+      (!source ||
+        (!source.failed && (channelPage ? !source.channels : source.owner && (!direct || direct.loading))));
+    const kind = channelPage ? 'channel' : 'chat';
+    screen = loading ? (
+      <RoomStatus screen={kind} />
+    ) : (
+      <RoomStatus
+        screen={kind}
+        title={target?.name ?? CHAT_WORDS.chat}
+        message={
+          (disconnected && unifiedWords(tag).switcher.unreachable([target.name])) ||
+          t(
+            channelPage && !invalidThread
+              ? source?.failed
+                ? 'mc.channels.couldntLoad'
+                : 'mc.channels.gone'
+              : 'messages.threadGone',
+          )
+        }
+        {...(source?.failed && { onRetry: source.retry })}
+        action={<AppLink href={ALL_CHAT_PATH}>{CHAT_WORDS.chat}</AppLink>}
+      />
+    );
+  } else if (privatePage && !owners.length) {
+    // When every Whombat is shared with this person, Chat offers only the channels they can read.
+    const unavailable = all.boxes.filter(
+      (box) =>
+        box.status !== 'connecting' && (box.status !== 'open' || rooms.sources.get(box.device)?.failed),
+    );
+    const pending = all.boxes.some(
+      (box) =>
+        box.status === 'connecting' ||
+        (box.status === 'open' &&
+          !rooms.sources.get(box.device)?.channels &&
+          !rooms.sources.get(box.device)?.failed),
+    );
+    const channels = membersWords(tag).channels;
+    screen = rooms.groups.length ? (
+      <RoomStatus
+        screen="chat"
+        title={channels}
+        action={
+          <nav className={unifiedStyles.channelChoices} aria-label={channels}>
+            <AllChannels rooms={rooms} active={null} />
+          </nav>
+        }
+      />
+    ) : pending ? (
+      <RoomStatus screen="chat" />
+    ) : (
+      <RoomStatus
+        screen="chat"
+        title={unavailable.length ? CHAT_WORDS.chat : t('mc.channels.none')}
+        message={unifiedWords(tag).switcher.unreachable(unavailable.map((box) => box.name)) ?? ''}
+      />
+    );
+  }
 
   return (
     <AllChatContext.Provider value={chat}>
@@ -327,7 +444,8 @@ function AllShell() {
           pipe={b.device !== all.lead.device}
         >
           <BoxLive burrow={b.burrow} />
-          {place === 'chat' ? (
+          {b.status === 'open' && <BoxRooms box={b} onRead={rooms.onRead} />}
+          {privatePage && rooms.sources.get(b.device)?.owner ? (
             <BoxChatRows
               box={b}
               openId={open?.device === b.device ? open.rootId : null}
@@ -338,7 +456,7 @@ function AllShell() {
         </BoxProviders>
       ))}
       <ShellLayout
-        sidebar={<AllSidebar place={place} />}
+        sidebar={<AllSidebar place={place} rooms={rooms} active={channel} privatePage={privatePage} />}
         pane={
           open && openBox ? (
             // A Chat thread is always full width: beside the list on a wide screen, in its place below that.
@@ -357,7 +475,43 @@ function AllShell() {
                 look={openBox.look}
                 pipe={false}
               >
-                <AllThread box={openBox} rootId={open.rootId} />
+                {channel ? (
+                  <ChannelThreadPane
+                    key={open.rootId}
+                    burrow={openBox.burrow}
+                    threadId={open.rootId}
+                    channel={channel.channel.id}
+                    source={openBox}
+                    onClose={closePane}
+                  />
+                ) : direct?.conversationId ? (
+                  <AllThread
+                    box={openBox}
+                    rootId={open.rootId}
+                    conversationId={direct.conversationId}
+                    close={closePane}
+                    onSettled={() => chat.settled(open)}
+                  />
+                ) : null}
+              </BoxProviders>
+            </SidePane>
+          ) : settled && channel && openBox ? (
+            <SidePane width="thread" aria-label={SETTLE_WORDS.settled} data-box={openBox.device}>
+              <BoxProviders
+                key={servicesKey(openBox.services)}
+                services={openBox.services}
+                look={openBox.look}
+                pipe={false}
+              >
+                <ChannelSettledPane
+                  burrow={openBox.burrow}
+                  channel={channel.channel.id}
+                  source={openBox}
+                  onOpen={(rootId) =>
+                    void updateSearch((s) => ({ ...s, settled: undefined, thread: rootId }))
+                  }
+                  onClose={closePane}
+                />
               </BoxProviders>
             </SidePane>
           ) : null
@@ -367,7 +521,12 @@ function AllShell() {
         navKey={href}
         modals={
           modal && modalBox ? (
-            <BoxProviders services={modalBox.services} look={modalBox.look} pipe={false}>
+            <BoxProviders
+              key={servicesKey(modalBox.services)}
+              services={modalBox.services}
+              look={modalBox.look}
+              pipe={false}
+            >
               <Suspense fallback={null}>
                 <ModalHost burrow={modalBox.burrow} modal={modal} />
               </Suspense>
@@ -375,7 +534,7 @@ function AllShell() {
           ) : null
         }
       >
-        <Outlet />
+        {screen}
       </ShellLayout>
     </AllChatContext.Provider>
   );
@@ -390,12 +549,21 @@ function BoxLive({ burrow }: { burrow: string }) {
 }
 
 /** The open thread: the same pane as one Whombat's Chat, its head naming the Whombat, its box saying who answers. */
-function AllThread({ box, rootId }: { box: ReadyBox; rootId: string }) {
+function AllThread({
+  box,
+  rootId,
+  conversationId,
+  close,
+  onSettled,
+}: {
+  box: ReadyBox;
+  rootId: string;
+  conversationId: string;
+  close: () => void;
+  onSettled: () => void;
+}) {
   const { tag: uiLocale } = useWebI18n();
-  const updateSearch = useSearchUpdate();
   const { words, agent } = useTheAgent(box.burrow);
-  const close = () =>
-    void updateSearch((s) => ({ ...s, thread: undefined, box: undefined, focus: undefined }));
   return (
     <ThreadPane
       key={rootId}
@@ -403,15 +571,18 @@ function AllThread({ box, rootId }: { box: ReadyBox; rootId: string }) {
       threadId={rootId}
       focus
       onClose={close}
+      onSettled={onSettled}
+      expectedConversationId={conversationId}
       onFocusChange={(focus) => {
         if (!focus) close();
       }}
       chatRoom="chat"
       back={{ label: CHAT_WORDS.chat, href: ALL_CHAT_PATH, onBack: close }}
       renderSubject={(subject) => <SubjectChip burrow={box.burrow} subject={subject} />}
-      replyPlaceholder={replyOnPlaceholder(words.name, box.name, uiLocale)}
+      destination={replyOnPlaceholder(words.name, box.name, uiLocale)}
       whombat={
         <WhombatTag
+          device={box.device}
           name={box.name}
           accent={box.accent}
           // Who answers here, with its own look: the thread's agent is that Whombat's.
@@ -423,17 +594,23 @@ function AllThread({ box, rootId }: { box: ReadyBox; rootId: string }) {
   );
 }
 
-/**
- * All Whombats' sidebar: the name's menu, Chat with Private and every Whombat's channels (each named with its
- * Whombat), the Inbox with what needs the person on all of them, and YOUR WHOMBATS, each opening that Whombat.
- */
 /** Search's shortcut as the person's keyboard writes it: “⌘ K” on a Mac, “Ctrl K” elsewhere. */
 function searchShortcut(): string {
   // i18n-ignore: keyboard shortcut label
   return isApplePlatform() ? '⌘ K' : 'Ctrl K';
 }
 
-function AllSidebar({ place }: { place: 'chat' | 'inbox' | 'automations' | 'search' | null }) {
+function AllSidebar({
+  place,
+  rooms,
+  active,
+  privatePage,
+}: {
+  place: 'chat' | 'inbox' | 'automations' | 'search' | null;
+  rooms: ReturnType<typeof useAllChannels>;
+  active: GroupedChannel | null;
+  privatePage: boolean;
+}) {
   const all = useAllWhombats();
   const { t, tag: uiLocale } = useWebI18n();
   const w = unifiedWords(uiLocale).switcher;
@@ -445,7 +622,7 @@ function AllSidebar({ place }: { place: 'chat' | 'inbox' | 'automations' | 'sear
   const unread = snapshots.reduce((sum, b) => sum + b.unreadChatCount, 0);
   // The homes' rows count while the Inbox shows them, so the badge says what Needs you lists.
   const waiting = waitingTotal(snapshots) + useAllHomeInboxCount();
-  const ready = all.boxes.filter(isReady);
+  const hasPrivate = Array.from(rooms.sources.values()).some((s) => s.owner);
   const places = appPlaceWords('');
   const signOut = useSignOut();
   const onSignOut = useCallback(() => void signOut(), [signOut]);
@@ -474,27 +651,24 @@ function AllSidebar({ place }: { place: 'chat' | 'inbox' | 'automations' | 'sear
             ) : null}
           </AppLink>
           <div className={sidebarStyles.rooms} data-channels="">
-            <AppLink
-              href={ALL_CHAT_PATH}
-              className={cx(sidebarStyles.channelRow, place === 'chat' && sidebarStyles.channelOn)}
-              aria-current={place === 'chat' ? 'page' : undefined}
-              data-channel="private"
-            >
-              <span className={sidebarStyles.channelGlyph} aria-hidden="true">
-                <Icon icon={Lock} size={14} />
-              </span>
-              <span className={sidebarStyles.channelName}>{membersWords(uiLocale).private}</span>
-            </AppLink>
-            {ready.map((b) => (
-              <BoxProviders
-                key={`${b.device}:${servicesKey(b.services)}`}
-                services={b.services}
-                look={b.look}
-                pipe={false}
+            {hasPrivate && (
+              <AppLink
+                href={ALL_CHAT_PATH}
+                className={cx(
+                  sidebarStyles.channelRow,
+                  unifiedStyles.privateRow,
+                  privatePage && sidebarStyles.channelOn,
+                )}
+                aria-current={privatePage ? 'page' : undefined}
+                data-channel="private"
               >
-                <BoxChannels box={b} />
-              </BoxProviders>
-            ))}
+                <span className={sidebarStyles.channelGlyph} aria-hidden="true">
+                  <Icon icon={Lock} size={14} />
+                </span>
+                <span className={sidebarStyles.channelName}>{membersWords(uiLocale).private}</span>
+              </AppLink>
+            )}
+            <AllChannels rooms={rooms} active={active} />
           </div>
           <AppLink
             href={ALL_INBOX_PATH}
@@ -550,6 +724,7 @@ function AllSidebar({ place }: { place: 'chat' | 'inbox' | 'automations' | 'sear
                 data-whombat-row={r.device}
               >
                 <WhombatMark
+                  device={r.device}
                   name={r.name}
                   accent={r.accent}
                   online={r.online}
@@ -557,7 +732,9 @@ function AllSidebar({ place }: { place: 'chat' | 'inbox' | 'automations' | 'sear
                   agent={agent}
                   small
                 />
-                <span className={sidebarStyles.navLabel}>{r.name}</span>
+                <span className={cx(sidebarStyles.navLabel, unifiedStyles.boxName)} title={r.name}>
+                  {r.name}
+                </span>
                 {r.waiting ? (
                   <span
                     className={cx(sidebarStyles.count, sidebarStyles.badge, sidebarStyles.badgeNews)}
@@ -575,44 +752,6 @@ function AllSidebar({ place }: { place: 'chat' | 'inbox' | 'automations' | 'sear
       <AllMe onSignOut={onSignOut} />
     </aside>
   );
-}
-
-/** One Whombat's channels under Chat, each with its Whombat's name; a channel opens in its Whombat. */
-function BoxChannels({ box }: { box: ReadyBox }) {
-  const all = useAllWhombats();
-  const { t } = useWebI18n();
-  const { data } = useChannels(box.burrow);
-  const channels = (data?.channels ?? []).filter((c) => !c.archived);
-  return channels.map((c) => (
-    <a
-      key={c.id}
-      href={`/?box=${encodeURIComponent(box.device)}`}
-      className={sidebarStyles.channelRow}
-      aria-label={[`# ${c.name}`, box.name, c.unread ? `${c.unread} ${t('sidebar.unread')}` : null]
-        .filter(Boolean)
-        .join(', ')}
-      onClick={(event) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-        event.preventDefault();
-        all.unified.open(box.device, `/channels/${c.id}`);
-      }}
-      data-channel={c.id}
-      {...{ [BOX_ATTR]: box.device }}
-    >
-      <span className={sidebarStyles.channelGlyph} aria-hidden="true">
-        #
-      </span>
-      <span className={sidebarStyles.channelName}>{c.name}</span>
-      <span className={unifiedStyles.roomWhombat} aria-hidden="true">
-        {box.name}
-      </span>
-      {c.unread ? (
-        <span className={sidebarStyles.channelTail} aria-hidden="true">
-          <span className={sidebarStyles.unread}>{c.unread}</span>
-        </span>
-      ) : null}
-    </a>
-  ));
 }
 
 /** The person at the bottom, naming the lead Whombat on Profile and offering explicit Settings per Whombat. */
