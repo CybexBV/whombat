@@ -64,7 +64,12 @@ device is lost, and the person's own profile.
   boxes of the same product.
   A home's line says what the app just saw: Online, On your home network, Only on your home network (its own Link is
   off, so a browser can't reach it), or Can't reach it · last seen. Each Whombat can have a purpose and a colour; any
-  box can be renamed by its owner (a home also by its admins).
+  box can be renamed by its owner (a home also by its admins). The Whombat’s icon and colour help tell it
+  apart from other Whombats even if their assistants look alike.
+- In All Whombats, each Whombat’s channels sit under its name. Fold a group to see just its unread count.
+  Add channels to Favourites to keep them together on this device. Opening a channel keeps you in All Whombats.
+  Check the Whombat’s name before replying or approving something. Search can narrow results to one Whombat
+  or home. A home opens in Home for any action.
 - All Whombats shows every Whombat's Chat, Inbox, Automations and Search together (Search on the phone too), each row
   naming its Whombat. On the web its Inbox also shows a home's problems, one row each: devices that need a look,
   people waiting to join (the owner's), control that's paused; a tap opens that home. In the Whombat phone app this

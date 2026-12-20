@@ -10,6 +10,9 @@ and emails.
 - Pushes go to every device of the person that has notifications on: the Whombat app, and each browser where they
   turned on “Notifications in this browser”. A home's alerts come from the Whombat Home app instead, and the Whombat
   app's icon counts only what waits on Whombats. Removing a device from pushes stops them there only.
+- Tap a notification to open the item on the Whombat that sent it. If that Whombat is offline, try again
+  when it’s reachable. A home’s alert opens that home in Whombat Home. When the app can’t tell which
+  box sent an alert, open the name menu and check the box you expect it came from.
 - What notifies, per chat and per channel, is the person's own choice. Channels offer All (“Every new message and
   reply”, the default), Mentions (“When someone mentions you, and replies in your threads”) and Nothing (“Nothing
   from this channel”). In the owner's Chat the choices read “Every new message”, “@you, @channel, @here and your
