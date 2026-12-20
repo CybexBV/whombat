@@ -8,6 +8,7 @@ import {
   alwaysAllowRow,
   type CommandScope,
 } from '@whombat/core';
+import type { ReactNode } from 'react';
 import { Button } from '../../components/Button';
 import { ModalClose, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
@@ -19,6 +20,7 @@ import { connectionCallView } from './connectionCall';
 import { LastingYes } from './LastingYes';
 
 export interface ApprovalDetailsProps {
+  whombat?: { name: string; tag: ReactNode } | null;
   approval: Approval;
   /** `approvalView()` for the viewer at this moment (labels, notes, CTA, who may decide). */
   view: ApprovalView;
@@ -48,6 +50,7 @@ export interface ApprovalDetailsProps {
  * message, with Undo until the action has run. Render inside `<Modal width="md">`.
  */
 export function ApprovalDetails({
+  whombat,
   approval,
   view,
   requester,
@@ -71,6 +74,11 @@ export function ApprovalDetails({
   const person = view.conditions.find((c) => c.kind === 'person_approves');
   return (
     <div className={styles.details} data-screen="approval" data-phase={view.phase}>
+      {whombat ? (
+        <div className={styles.destination} aria-hidden="true">
+          {whombat.tag}
+        </div>
+      ) : null}
       <div className={styles.head}>
         {asker ? (
           <AutomationAvatar size={64} label={asker.label} />
@@ -87,7 +95,12 @@ export function ApprovalDetails({
           <SectionLabel tone={pending ? 'warn' : view.tone === 'neutral' ? 'mut' : view.tone}>
             {pending ? (asker ? automationAskerWords(currentLocale()).asking : view.kicker) : view.label}
           </SectionLabel>
-          <ModalTitle className={styles.question}>{view.question}</ModalTitle>
+          <ModalTitle
+            className={styles.question}
+            aria-label={whombat ? `${view.question} ${whombat.name}` : undefined}
+          >
+            {view.question}
+          </ModalTitle>
         </div>
       </div>
 

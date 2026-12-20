@@ -9,3 +9,11 @@
   display: flex;
   flex-direction: column;
 }
+
+/* Keep the full name visible, including the part that tells similar names apart. */
+.destination[data-whombat-tag] {
+  display: flex;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

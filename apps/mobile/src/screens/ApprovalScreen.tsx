@@ -23,7 +23,7 @@ import {
   useStartChat,
   useUndoApproval,
 } from '@whombat/client/react';
-import { type ApprovalLastingWords, type CommandScope, formatClock } from '@whombat/core';
+import { type ApprovalLastingWords, burrowAccentOf, type CommandScope, formatClock } from '@whombat/core';
 import { approvalCardWords } from '@whombat/core/approvals';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
@@ -37,6 +37,7 @@ import { startedChatRoute } from '../data/chatRoom';
 import { whereOf } from '../data/people';
 import { useAgentWords } from '../data/useAgent';
 import { useI18n, useMobileT } from '../i18n';
+import { useManaged } from '../managed/context';
 import { backWordUnder } from '../navigation/backWord';
 import { navigateTo } from '../navigation/hooks';
 import type { RootStackParamList } from '../navigation/routes';
@@ -50,9 +51,44 @@ import { useLargeText } from '../ui/largeText';
 import { Button, Skeleton, SkeletonRows, ThemedRefreshControl, toneTextColor } from '../ui/primitives';
 import { ReadNotice, ReadState, readErrorText, TARGET } from '../ui/readState';
 import { Touchable } from '../ui/Touchable';
+import { WhombatMark } from '../ui/WhombatMark';
 import { showNotice, useDecisionFeedback } from './feedback';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Approval'>;
+
+// A notification visits its sender without changing the saved selection. Keep the sender above the scroller.
+function ApprovalWhombat() {
+  const managed = useManaged();
+  const { bootstrap } = useBurrow();
+  const { colors } = useTheme();
+  if (!managed) return null;
+  const { applianceId: device, appliancePeerId: peerId } = managed;
+  const others = managed.knownWhombats?.().filter((b) => b.enrolled && b.device !== device);
+  if (!others?.length) return null;
+  const own = bootstrap.burrow.name.trim();
+  const listed = managed.applianceName?.trim();
+  const name = (managed.community ? own || listed : listed || own) || device;
+  const duplicate = others.some((b) => b.name?.trim().toLowerCase() === name.toLowerCase());
+  const label = duplicate ? `${name} (${managed.applianceFingerprint})` : name;
+  return (
+    <View
+      accessible
+      accessibilityLabel={label}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 22, paddingBottom: 8 }}
+    >
+      <WhombatMark
+        name={name}
+        device={device}
+        peerId={peerId}
+        accent={burrowAccentOf(bootstrap.burrow)}
+        size={16}
+      />
+      <Text size={12.5} color={colors.mut} style={{ flexShrink: 1 }}>
+        {label}
+      </Text>
+    </View>
+  );
+}
 
 export function ApprovalScreen({ route, navigation }: Props) {
   const { rawLocale, tClient } = useI18n();
@@ -84,11 +120,18 @@ export function ApprovalScreen({ route, navigation }: Props) {
 
   const approval = query.data?.approval;
 
+  const header = (
+    <>
+      <BackBar label={back} onPress={goBack} />
+      <ApprovalWhombat />
+    </>
+  );
+
   if (!approval) {
     const notFound = query.error && 'status' in query.error && query.error.status === 404;
     return (
       <Screen>
-        <BackBar label={back} onPress={goBack} />
+        {header}
         {notFound ? (
           <ReadState
             title={approvalCopy.empty}
@@ -219,7 +262,7 @@ export function ApprovalScreen({ route, navigation }: Props) {
 
   return (
     <Screen>
-      <BackBar label={back} onPress={goBack} />
+      {header}
       <ScrollView
         style={{ flex: 1 }}
         accessibilityLabel={approvalCopy.contentLabel}

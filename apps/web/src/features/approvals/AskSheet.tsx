@@ -36,11 +36,14 @@ import styles from './AskSheet.module.css';
 import { useAskToCheck, useUnknownAnswer } from './unknownAnswer';
 
 /** The approval's dialog head: “Approval details” and Close. */
-function SheetHead() {
+function SheetHead({ whombat }: { whombat?: ReactNode }) {
   const { t } = useWebI18n();
   return (
     <header className={styles.head}>
-      <ModalTitle className={styles.title}>{t('approvals.detailsTitle')}</ModalTitle>
+      <ModalTitle className={styles.title}>
+        {t('approvals.detailsTitle')}
+        {whombat}
+      </ModalTitle>
       <ModalClose asChild>
         <Button
           variant="secondary"
@@ -61,6 +64,7 @@ function SheetHead() {
  * the answer may have gone through, *Ask {assistant} to check* instead of the answers.
  */
 export function AskSheet({
+  whombat,
   burrow,
   approval,
   view,
@@ -73,6 +77,7 @@ export function AskSheet({
   onAnswer,
   onLasting,
 }: {
+  whombat?: ReactNode;
   burrow: string;
   approval: Approval;
   view: ApprovalView;
@@ -107,7 +112,7 @@ export function AskSheet({
       : [];
   return (
     <div className={styles.sheet} data-screen="approval" data-phase={view.phase}>
-      <SheetHead />
+      <SheetHead whombat={whombat} />
       <div className={styles.body}>
         {/* The agent asking for an OK: Dusty with his notebook (an automation has its own mark in the card). */}
         {!asker && pending ? <DustyCard card={ASKING_CARD} className={styles.asking} /> : null}
@@ -166,11 +171,13 @@ function ReadProblem({ title, body, onRetry }: { title: string; body: string; on
 
 /** The approval's read states in its dialog: loading, nothing to show, a first read that failed. */
 export function AskSheetState({
+  whombat,
   state,
   onRetry,
   onOpenInbox,
   children,
 }: {
+  whombat?: ReactNode;
   state: 'loading' | 'empty' | 'failed';
   onRetry: () => void;
   onOpenInbox: () => void;
@@ -181,7 +188,7 @@ export function AskSheetState({
   const W = APPROVAL_CARD_WORDS;
   return (
     <div className={styles.sheet} data-screen="approval" aria-busy={state === 'loading' || undefined}>
-      <SheetHead />
+      <SheetHead whombat={whombat} />
       <div className={styles.body}>
         {children ? (
           children
