@@ -11,9 +11,14 @@ const phone = vi.hoisted(() => ({
   wiped: new Set<() => void>(),
   changes: new Set<(state: string) => void>(),
   state: { routes: [] } as NavigationStateLike,
-  url: null as string | null,
+  launch: { url: null as string | null, restoreTab: false },
 }));
-vi.mock('./launch', () => ({ initialNavigationUrl: async () => phone.url, navigationStarted: vi.fn() }));
+vi.mock('./launch', () => ({
+  initialNavigation: async () => phone.launch,
+  navigationStarted: () => {
+    phone.launch = { url: null, restoreTab: true };
+  },
+}));
 vi.mock('./hooks', () => ({
   navigationRef: {
     isReady: () => true,
@@ -80,7 +85,7 @@ describe('where the phone was before opening another Whombat', () => {
   beforeEach(() => {
     phone.state = original;
     phone.writes.clear();
-    phone.url = null;
+    phone.launch = { url: null, restoreTab: false };
   });
   afterEach(async () => {
     await act(async () => screen?.unmount());
@@ -123,19 +128,20 @@ describe('where the phone was before opening another Whombat', () => {
     await show('B');
     expect(phone.writes.has('A')).toBe(false);
   });
-  it('applies no old place for another person or over an explicit launch link', async () => {
+  it('applies no old place for another person', async () => {
     await show('A');
     view.onReady();
     list.record(67);
     await show('A', 'second-person');
     expect(view.initialState).toBeUndefined();
     expect(list.pending()).toBe(false);
-    phone.url = 'whombat://approvals/8';
-    await show('A');
-    expect(view.initialState).toBeUndefined();
-    expect(list.pending()).toBe(false);
   });
-  it('discards mixed list offsets from an older box record and keeps its thread position', async () => {
+  it.each([
+    { start: 'ordinary launch', url: null, restoreTab: false, tab: 0 },
+    { start: 'notification', url: null, restoreTab: true, tab: 1 },
+    { start: 'explicit link', url: 'whombat://approvals/8', restoreTab: false, tab: null },
+  ])('restores the right page and position on $start', async ({ url, restoreTab, tab }) => {
+    phone.launch = { url, restoreTab };
     phone.writes.set('A', {
       v: 1,
       savedAt: Date.now(),
@@ -145,9 +151,21 @@ describe('where the phone was before opening another Whombat', () => {
       scroll: { 'all/chat/all': 90, 'all/inbox': 120, 'thread/msg_a': 225 },
     });
     await show('A');
+    if (tab === null) {
+      expect(view.initialState).toBeUndefined();
+      expect(list.pending()).toBe(false);
+      return;
+    }
+    const restored = {
+      index: 1,
+      routes: [{ ...tabs, state: { ...tabs.state, index: tab } }, room],
+    };
+    expect(view.initialState).toEqual(restored);
     expect(view.positions.snapshot()).toEqual({ 'thread/msg_a': 225 });
+    phone.state = restored;
     view.onReady();
     await show('B');
+    expect(phone.writes.get('A')?.state.routes[0]?.state?.index).toBe(tab);
     expect(phone.writes.get('A')?.scroll).toEqual({ 'thread/msg_a': 225 });
   });
   it('keeps a deliberate message jump or drag ahead of the old scroll position', async () => {

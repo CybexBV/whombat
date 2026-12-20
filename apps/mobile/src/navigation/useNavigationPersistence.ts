@@ -9,7 +9,7 @@ import { deviceBox } from '../data/secureBoxNative';
 import type { Tab } from '../data/shell';
 import { useI18n } from '../i18n';
 import { navigationRef } from './hooks';
-import { initialNavigationUrl, navigationStarted } from './launch';
+import { initialNavigation, navigationStarted } from './launch';
 import {
   isGoneError,
   NAV_STATE_NAME,
@@ -60,16 +60,17 @@ export function useNavigationPersistence(
     if (restore.ready || !scope) return;
     let alive = true;
     const load = async () => {
-      const [link, saved] = await Promise.all([
-        initialNavigationUrl(),
+      const [launch, saved] = await Promise.all([
+        initialNavigation(),
         deviceBox().load<SavedNavigation>(scope, NAV_STATE_NAME),
       ]);
-      if (link || !saved) return undefined;
+      if (launch.url || !saved) return undefined;
       const { currentBootstrap: bootstrap, managed: m, rawLocale: locale, tabs: allowed } = world.current;
       const state = restorableNavigation(saved, {
         now: Date.now(),
         burrow: slug,
         world: { sidebar: bootstrap().sidebar, managed: m, tabs: allowed },
+        restoreTab: launch.restoreTab,
         locale,
         // The previous app kept the account on the sealed cache beside this file.
         ...(person && (saved.person !== undefined || !sameSavedAccount) && { person }),

@@ -6,9 +6,10 @@
  * thread, plan, pull request, Vault entry or connection is restored and then watched: if its read answers that it is gone
  * (`RESTORE_WATCH`, `isGoneError`), the app falls back to the tabs. The stack is cut at the first screen that fails, so a
  * screen is never restored above one that couldn't be. Only known screens and the tabs available to this viewer
- * can be restored. An action, a link's anchor and temporary notification screens are never saved.
+ * can be restored. A cold start opens Chat under those screens. Switching Whombats or opening a notification
+ * keeps the selected tab. An action, a link's anchor and temporary notification screens are never saved.
  */
-import { TABS, type Tab, tabWords } from '../data/shell';
+import { HOME_TAB, TABS, type Tab, tabWords } from '../data/shell';
 import { branchRoomFor, type SidebarLookup, stripLinkedActionParams } from './routes';
 
 /** The file's name in the secure box (per storage scope). */
@@ -267,7 +268,14 @@ export function restorableRoute(route: SavedRoute, world: RestoreWorld): boolean
  */
 export function restorableNavigation(
   saved: SavedNavigation | null | undefined,
-  input: { now: number; burrow: string; world: RestoreWorld; locale?: string; person?: string },
+  input: {
+    now: number;
+    burrow: string;
+    world: RestoreWorld;
+    locale?: string;
+    person?: string;
+    restoreTab?: boolean;
+  },
 ): SavedState | undefined {
   if (
     saved?.v !== 1 ||
@@ -291,15 +299,16 @@ export function restorableNavigation(
   const tabs: SavedRoute = { name: 'Tabs' };
   const state = first?.name === 'Tabs' ? first.state : null;
   if (state && Array.isArray(state.routes)) {
-    const allowed = input.world.tabs ?? TABS;
-    const selected = state.routes[state.index]?.name;
-    const index = (allowed as readonly string[]).indexOf(selected ?? '');
-    const room = state.routes.find((tab) => tab?.name === 'ChatRoom')?.params?.room;
+    const allowed: readonly string[] = input.world.tabs ?? TABS;
+    const chat = state.routes.find((tab) => tab?.name === HOME_TAB);
+    const selected = input.restoreTab ? state.routes[state.index] : chat;
+    const index = allowed.indexOf(selected?.name ?? '');
+    const room = chat?.params?.room;
     if (index >= 0) {
       tabs.state = {
         index,
         routes: allowed.map((name) =>
-          name === 'ChatRoom' && str(room) ? { name, params: { room } } : { name },
+          name === HOME_TAB && str(room) ? { name, params: { room } } : { name },
         ),
       };
     }
