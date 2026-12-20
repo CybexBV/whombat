@@ -111,6 +111,7 @@ export * from './discovery';
 export * from './energy';
 export * from './entityCoverage';
 export * from './equipmentReview';
+export * from './etsProject';
 export * from './everydayAccess';
 export * from './everydayMatter';
 export * from './everydayNow';
