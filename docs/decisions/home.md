@@ -662,4 +662,4 @@ whole.
 
 | Id | Decision | Reason |
 | --- | --- | --- |
-| HOM-315 | Home API 2.48 keeps a single voluntary check-in per sender in memory for 15 or 60 minutes. Only that person and the people they choose can read it. Everyone involved must share presence. The sender alone sees the audience. Removing someone or stopping presence revokes their access and their own check-in. Opening OpenStreetMap is an explicit choice after disclosure. | A resident can tell someone where they are without changing automatic Home or Away reports, sharing a trail or putting coordinates on a linked screen. |
+| HOM-315 | Home API 2.47 boxes that advertise location sharing keep a single voluntary check-in per sender in memory for 15 or 60 minutes. Only that person and the people they choose can read it. Everyone involved must share presence. The sender alone sees the audience. Removing someone or stopping presence revokes their access and their own check-in. Opening OpenStreetMap is an explicit choice after disclosure. | A resident can tell someone where they are without changing automatic Home or Away reports, sharing a trail or putting coordinates on a linked screen. |

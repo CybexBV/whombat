@@ -459,7 +459,7 @@ page's readings and names in as it is opened (`useDashboardEditor`). Below 2.15 
 leaves a note naming what the Home box refused and what didn't report back (`dashSceneNote`, the room's `homeSceneLine`
 words; names from the page, else each device's page); readings, room tiles and All lights follow the live `values` messages
 (`dashboardsCache.ts`, from the page's own `lights` on a 2.15 answer, and a light's level and its floor's count from 2.16) and the small charts read `history` (`useHomeDashboardSparks`).
-The People & locations card uses ordinary presence and fresh household battery readings. On Home API 2.48,
+The People & locations card uses ordinary presence and fresh household battery readings. On Home boxes advertising location sharing in Home API 2.47,
 residents sharing presence may also send one temporary place or pin to selected people through `presence.location`.
 A check-in stays out of automatic geofencing, dashboard data, persistent caches and the assistant. The app asks for
 a foreground position only when someone adds a pin. It opens a map only on request.

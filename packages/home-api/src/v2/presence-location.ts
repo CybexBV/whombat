@@ -10,7 +10,8 @@ import { z } from 'zod';
 import { Timestamp } from '../common.js';
 import { HOME_PEOPLE_MAX, PersonId } from './people.js';
 
-export const HOME_PRESENCE_LOCATION_MINOR = 48;
+/* Optional on 2.47. Ask only when the box advertises location: true on presence. */
+export const HOME_PRESENCE_LOCATION_MINOR = 47;
 
 /** One point in degrees with the reported horizontal accuracy in metres. */
 export const PresenceLocationPoint = z.strictObject({

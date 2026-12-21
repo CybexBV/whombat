@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CALL_EXAMPLES, PEOPLE } from '../src/v2/examples.js';
 import {
+  answerForMinor,
   askerRefusal,
   HOME_API,
   HOME_CALLS,
@@ -8,6 +9,7 @@ import {
   HOME_PRESENCE_LOCATION_MINOR,
   PresenceLocationInput,
   PresenceLocationOutput,
+  PresenceOutput,
   readCall,
 } from '../src/v2/index.js';
 
@@ -16,9 +18,9 @@ const { input, output } = CALL_EXAMPLES[call];
 const point = { latitude: 52.1, longitude: -4.25, accuracyM: 8.5 };
 
 describe('private location check-ins', () => {
-  it('requires an app session at 2.48 on both sides and never accepts a linked actor', () => {
+  it('requires an app session at 2.47 on both sides and never accepts a linked actor', () => {
     const minor = HOME_PRESENCE_LOCATION_MINOR;
-    expect(minor).toBe(48);
+    expect(minor).toBe(47);
     expect(HOME_API.minor).toBeGreaterThanOrEqual(minor);
     expect(HOME_CALLS[call]).toMatchObject({
       since: minor,
@@ -45,6 +47,15 @@ describe('private location check-ins', () => {
     expect(HOME_CALLS['presence.report'].input.safeParse({ at: 'home', via: 'manual', point }).success).toBe(
       false,
     );
+  });
+
+  it('advertises only the capability on ordinary presence and omits it below 2.47', () => {
+    const legacy = { sharing: false, people: [] };
+    const offered = { ...legacy, location: true } as const;
+    expect(PresenceOutput.parse(legacy)).toEqual(legacy);
+    expect(PresenceOutput.parse(offered)).toEqual(offered);
+    expect(answerForMinor('presence', offered, 46)).toEqual(legacy);
+    expect(answerForMinor('presence', offered, 47)).toEqual(offered);
   });
 
   it('takes a place, a point or both, with a bounded lifetime, ETA and audience', () => {
