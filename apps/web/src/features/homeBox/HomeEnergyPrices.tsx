@@ -268,20 +268,11 @@ function PriceChart({
   const { chart, selected, selectedIndex: index, quarters, currentIndex } = view;
   if (!selected) return null;
   const count = quarters.length;
-  // A gap can affect a whole hour, while a conditional credit can be missing on its own.
-  const priced = (key: 'import' | 'export') =>
-    quarters.filter((q) => q.rates.some((r) => r.key === key && r.value !== null)).length;
-  const imports = priced('import');
-  const exports = priced('export');
   const x = (i: number) => `${(i / count) * 100}%`;
   const y = (v: number) => ((chart.max - v) / (chart.max - chart.min)) * 100;
   return (
     <div className={s.chart}>
-      {view.settlement && (imports < view.count || exports < view.count) ? (
-        <small className={s.missing}>
-          {w.import} · {imports}/{count} · {w.export} · {exports}/{count}
-        </small>
-      ) : null}
+      {chart.coverage ? <small className={s.missing}>{chart.coverage}</small> : null}
       <div className={s.plot}>
         {chart.ticks.map((value) => (
           <div key={value} className={cx(s.grid, value === 0 && s.zero)} style={{ top: `${y(value)}%` }}>

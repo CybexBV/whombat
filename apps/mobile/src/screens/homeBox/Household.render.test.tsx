@@ -527,6 +527,22 @@ describe('Electricity prices on the Energy tab', () => {
     await screen.unmount();
   });
 
+  it('counts known import prices and conditional export credits separately', async () => {
+    const { here } = hereFor('ready', 'member', { prices: 'contract' });
+    const answer = await here.app.call('energy.prices', {});
+    const day = answer.days[0];
+    const quarter = day?.intervals[0];
+    if (!day || !quarter || here.state.phase !== 'open') throw new Error('Missing fixture day');
+    day.conditionalExport = true;
+    quarter.exportPerKwh = null;
+    const app: HomeAppApi = { call: (async () => answer) as HomeAppApi['call'] };
+    const scope = { ...here, app, version: here.state.api };
+    const screen = await renderOnPhone(<EnergyPricesPart scope={scope} o={{ locale: 'en' }} />);
+    await screen.settle();
+    expect(screen.texts()).toContain(`${P.import} · 96/96 · ${P.export} · 95/96`);
+    await screen.unmount();
+  });
+
   it('keeps a missing quarter selectable in Dutch, including offline, and labels an unpublished day', async () => {
     const { here } = hereFor('ready', 'member', { prices: 'market' });
     const answer = await here.app.call('energy.prices', {});
@@ -679,7 +695,7 @@ describe('suppliers in the Energy settings sheet on the phone', () => {
           throw new Error('Supplier list unavailable');
         }
         const answer = await send(call, input);
-        if (call === 'energy.provider.set') await holdSave;
+        if (call === 'energy.provider.set' || call === 'energy.contract.set') await holdSave;
         return answer;
       }) as HomeAppApi['call'];
     }
@@ -729,6 +745,21 @@ describe('suppliers in the Energy settings sheet on the phone', () => {
     scrollTo.mockClear();
     return { ...home, w, c, tap, input, type, toggle, pick, plan, writes, singleSheet, scrollTo };
   }
+
+  it('keeps the settings sheet open until the box acknowledges price downloads', async () => {
+    const gate = deferred();
+    const h = await settings('en', 'light', { holdSave: gate.promise });
+    await act(async () => h.toggle(h.c.downloads)?.props.onValueChange(true));
+    await h.tap(h.c.save);
+    expect(h.writes()).toHaveLength(1);
+    await act(async () => h.singleSheet()?.props.onRequestClose());
+    h.singleSheet();
+    await act(async () => gate.resolve());
+    await h.until(() => h.texts().includes(h.c.saved));
+    await act(async () => h.singleSheet()?.props.onRequestClose());
+    expect(h.screen.all('Modal')).toHaveLength(0);
+    await h.screen.unmount();
+  });
 
   it('previews Zonneplan in Dutch, saves only on confirmation and reopens the chosen rates', async () => {
     const gate = deferred();

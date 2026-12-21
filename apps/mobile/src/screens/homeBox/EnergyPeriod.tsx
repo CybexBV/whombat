@@ -505,7 +505,7 @@ export function EnergySettings({
       <Sheet
         visible={page !== null}
         onClose={dismiss}
-        dismissible={!p.saving}
+        dismissible={!contract.saving}
         label={p.open ? title : ew.settings.title}
         title={p.open ? undefined : ew.settings.title}
         maxHeight={p.open ? '90%' : '85%'}
