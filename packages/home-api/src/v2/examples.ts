@@ -43,6 +43,7 @@ import {
 } from './device-setup-examples.js';
 import { DISCOVERY_CALL_EXAMPLES } from './discovery-examples.js';
 import { ENERGY_CALL_EXAMPLES, ENERGY_REFUSED } from './energy-examples.js';
+import { ENERGY_PRICE_CALL_EXAMPLES, ENERGY_PRICE_REFUSED } from './energy-prices-examples.js';
 import { ENTITY_COVERAGE_CALL_EXAMPLES, ENTITY_COVERAGE_REFUSED } from './entity-coverage-examples.js';
 import { EQUIPMENT_CALL_EXAMPLES, EQUIPMENT_REVIEW_REFUSED } from './equipment-review-examples.js';
 import type { HomeErrorCode } from './errors.js';
@@ -188,6 +189,7 @@ export {
   ENERGY_SOURCES_EXAMPLE,
   ENERGY_TARIFF_EXAMPLE,
 } from './energy-examples.js';
+export * from './energy-prices-examples.js';
 export {
   ENTITY_BUCKETS,
   ENTITY_COVERAGE_CALL_EXAMPLES,
@@ -789,6 +791,7 @@ export const CALL_EXAMPLES = {
   ...DEVICE_SETUP_CALL_EXAMPLES,
   ...VOICE_CALL_EXAMPLES,
   ...ENERGY_CALL_EXAMPLES,
+  ...ENERGY_PRICE_CALL_EXAMPLES,
   ...PEOPLE_2_8_CALL_EXAMPLES,
   ...CONNECTOR_CALL_EXAMPLES,
   ...TARGET_CALL_EXAMPLES,
@@ -1411,6 +1414,7 @@ export const REFUSED = [
   ...DEVICE_SETUP_REFUSED,
   ...VOICE_REFUSED,
   ...ENERGY_REFUSED,
+  ...ENERGY_PRICE_REFUSED,
   ...PEOPLE_2_8_REFUSED,
   ...CONNECTOR_REFUSED,
   ...DASHBOARD_REFUSED,

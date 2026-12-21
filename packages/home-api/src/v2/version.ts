@@ -267,5 +267,9 @@ export {
  * A box reporting `setup.knx` in `connectors` offers KNX light mapping (`knx.mapping`). A new point listens first. Enabling commands takes
  * a second review after Home has seen independent feedback.
  * 2.47 boxes can report Wi-Fi diagnostics on a device for an owner or admin.
+ *
+ * 2.48 adds Dutch day-ahead electricity prices (`energy.prices`). Admins enable the feed without a Link subscription,
+ * choose separately whether to use it for control and keep contracts by effective day (`energy.contract`,
+ * `energy.contract.set`). Below 2.48 the three calls are unknown. Existing energy and fixed tariff calls still work.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 47 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 48 };
