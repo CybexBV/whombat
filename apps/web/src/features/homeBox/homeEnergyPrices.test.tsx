@@ -68,6 +68,7 @@ it('lets a member inspect both autumn hours and a short spring day without a met
   expect(selected?.querySelector('[data-home-price-rate="export"] dd')?.textContent).toMatch(/^−€/);
   expect(slider.getAttribute('aria-valuetext')).toContain(w.negativeExport);
   expect(slider.getAttribute('aria-valuetext')).not.toContain(w.negativeImport);
+  expect(slider.getAttribute('aria-valuetext')).toContain(w.positiveImport);
   fireEvent.click(prices.getByRole('radio', { name: w.tomorrow }));
   expect(prices.getByText(w.unpublished)).toBeTruthy();
   expect(prices.queryByRole('slider')).toBeNull();
@@ -150,7 +151,7 @@ it('validates a dated contract, keeps gas and saves an end date as its own chang
   });
   fireEvent.click(editor.getByRole('button', { name: contract.end }));
   expect(editor.getByText(contract.replace)).toBeTruthy();
-  change(contract.effectiveFrom, '2026-11-01');
+  change(contract.startDate, '2026-11-01');
   fireEvent.click(editor.getByRole('button', { name: contract.end }));
   await editor.findByText(contract.saved);
   expect(writes()[1]).toMatchObject({ version: { effectiveFrom: '2026-11-01', contract: null } });

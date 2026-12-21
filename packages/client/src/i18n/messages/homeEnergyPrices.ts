@@ -32,8 +32,8 @@ export const HOME_ENERGY_PRICES_WORDS = treeCatalogs(
     hour: 'Your contract uses the average of all four market prices in each hour.',
     quarterRate: 'Your contract uses the market price of each quarter.',
     incompleteHour: 'A market price is missing for this hour. Home can’t calculate your rates.',
-    negativeMarket:
-      'Even with a negative market price, tax and supplier fees can leave you paying for electricity.',
+    negativeMarket: 'The market price is below zero.',
+    positiveImport: 'You still pay for electricity at your contract rate, including tax and supplier fees.',
     negativeImport: 'You earn money when you take electricity from the grid.',
     negativeExport: 'You pay to send electricity to the grid.',
     disabled: 'Home isn’t downloading Dutch electricity prices.',
@@ -73,6 +73,7 @@ export const HOME_ENERGY_PRICES_WORDS = treeCatalogs(
       end: 'End dynamic pricing',
       cancel: 'Cancel',
       effectiveFrom: 'From date (YYYY-MM-DD)',
+      startDate: 'Start date',
       ending:
         'Home switches back to the fixed tariff from midnight in Amsterdam on this date. Later contract dates stay in place.',
       replace: 'Saving replaces the entry for this date. Other dates stay in place.',
@@ -137,8 +138,9 @@ export const HOME_ENERGY_PRICES_WORDS = treeCatalogs(
     hour: 'Je contract gebruikt het gemiddelde van de vier marktprijzen in elk uur.',
     quarterRate: 'Je contract gebruikt de marktprijs van elk kwartier.',
     incompleteHour: 'Er ontbreekt een marktprijs voor dit uur. Thuis kan je tarieven niet berekenen.',
-    negativeMarket:
-      'Ook bij een negatieve marktprijs kun je door belasting en opslagen nog betalen voor stroom.',
+    negativeMarket: 'De marktprijs is negatief.',
+    positiveImport:
+      'Je betaalt nog wel voor stroom tegen je contracttarief, inclusief belasting en opslagen.',
     negativeImport: 'Je krijgt geld als je stroom afneemt.',
     negativeExport: 'Je betaalt om stroom terug te leveren.',
     disabled: 'Thuis haalt geen Nederlandse stroomprijzen op.',
@@ -177,6 +179,7 @@ export const HOME_ENERGY_PRICES_WORDS = treeCatalogs(
       end: 'Dynamisch tarief beëindigen',
       cancel: 'Annuleren',
       effectiveFrom: 'Vanaf (JJJJ-MM-DD)',
+      startDate: 'Ingangsdatum',
       ending:
         'Vanaf middernacht in Amsterdam op deze datum geldt je vaste tarief weer. Latere ingangsdatums blijven staan.',
       replace: 'Bij opslaan vervang je de gegevens voor deze datum. Andere datums blijven staan.',

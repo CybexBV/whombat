@@ -55,7 +55,14 @@ for (const theme of THEMES) {
       await expect(chart).toHaveValue(/^5[23]$/);
       await expect(prices).toContainText(w.negativeMarket);
       const filename = `${width}-${theme}-${lang}.png`;
-      await prices.screenshot({ path: resolve(OUT, 'home-energy-prices', filename) });
+      if (width === 390) {
+        // The narrow card is taller than the scrolling area between the two navigation bars.
+        await page.screenshot({ path: resolve(OUT, 'home-energy-prices', `chart-${filename}`) });
+        await prices.evaluate((card) => card.scrollIntoView({ block: 'start', behavior: 'instant' }));
+        await page.screenshot({ path: resolve(OUT, 'home-energy-prices', filename) });
+      } else {
+        await prices.screenshot({ path: resolve(OUT, 'home-energy-prices', filename) });
+      }
       await prices.getByRole('button', { name: w.follow }).click();
       await expect(chart).toHaveValue('45');
       // Tomorrow is unpublished at the harness's 11:22 in Amsterdam.
@@ -68,9 +75,11 @@ for (const theme of THEMES) {
       await prices.getByRole('button', { name: homeEnergyWords(lang).settings.open }).click();
       const dialog = page.getByRole('dialog');
       await dialog.getByRole('button', { name: w.contract.add }).click();
-      await expect(dialog.getByLabel(w.contract.effectiveFrom)).toBeFocused();
+      await expect(dialog.getByLabel(w.contract.startDate)).toBeFocused();
       await checkLayout(dialog);
       await dialog.screenshot({ path: resolve(OUT, 'home-energy-prices', `settings-${filename}`) });
+      await dialog.getByRole('button', { name: w.contract.save }).scrollIntoViewIfNeeded();
+      await dialog.screenshot({ path: resolve(OUT, 'home-energy-prices', `export-${filename}`) });
       await page.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0);
     });

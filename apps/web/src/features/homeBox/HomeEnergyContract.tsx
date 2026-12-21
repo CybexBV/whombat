@@ -178,7 +178,7 @@ export function HomeEnergyContract({
           ) : (
             <>
               <label className={ds.field}>
-                {w.effectiveFrom}
+                {w.startDate}
                 <input
                   className={ds.input}
                   type="date"
