@@ -51,7 +51,7 @@ export type ChargerBlock = z.infer<typeof ChargerBlock>;
 
 /**
  * What keeps the current choice from showing at the charger yet. `starting`: the energy manager still checks the home
- * after a start. `confirming`: sent, not reported back. `held`: someone set the charger by hand for this charge.
+ * after a start. `confirming`: told to start or stop, not reported back. `held`: someone set the charger by hand.
  * `battery`: the home battery is below its reserve. `phases`: the connection has no room. `readings`: a reading the
  * energy manager needs is missing.
  */
@@ -78,7 +78,8 @@ export type ChargerFrom = z.infer<typeof ChargerFrom>;
 
 /**
  * One charge: from the first power into the car until it was unplugged or took no more. `from` is null without
- * a grid reading for all of it. `cost` is the grid's part at the home's own prices, null when any of it has no price.
+ * a grid reading for it. `cost` is the grid's part at the home's own prices, null without a price for it. Both allow
+ * a short gap in the readings. A home that measures neither sun nor battery counts all of it as grid power.
  */
 export const ChargerCharge = z.object({
   started: Timestamp,
@@ -125,7 +126,10 @@ export const ChargerPlan = z.object({
   /** The power the plan counts on. */
   watts: Watts,
   hours: z.array(ChargerHours).max(48),
-  /** False when the hours with a price don't fit the goal before `readyBy`: charging then starts as late as it can. */
+  /**
+   * False when the goal isn't in the car by `readyBy`, or too few hours have a price yet: `hours` then starts as late
+   * as the goal allows, or now. Together with `watts` and `done` they say how far it gets.
+   */
   fits: z.boolean(),
   cost: Money.nullable(),
   /** The same energy from this moment on, to compare. */
@@ -139,7 +143,10 @@ const AmpsSetting = z
 
 export const ChargerControl = z
   .object({
-    /** What this home can choose now, in `CHARGER_MODES` order. Empty when `blocked` says why not. */
+    /**
+     * What this home can choose now, in `CHARGER_MODES` order. `now` only while a car is there, `sun` and `cheapest`
+     * only with what they need. Empty when `blocked` says why not.
+     */
     modes: z.array(ChargerMode).max(CHARGER_MODES.length),
     /** The choice in force, whoever made it. Null only when blocked. */
     mode: ChargerMode.nullable(),
@@ -158,7 +165,7 @@ export const HomeCharger = z.object({
   device: DeviceId,
   name: Name,
   room: Name.nullable(),
-  /** When the box made this answer. */
+  /** When the charger last reported. Its readings are from then, also while `reachable` is false. */
   asOf: Timestamp,
   /** The charger's own word, and since when. */
   state: StateWord,
