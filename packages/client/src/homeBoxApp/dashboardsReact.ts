@@ -7,7 +7,7 @@
  * React Native. From 2.40 a scene's button whose player steps ask the person asks first, as every scene button does
  * (`mediaScenesReact.ts`). From 2.46 one value Home's engine held may open Home's review (`heldReviewReact.ts`).
  */
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { matchQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { DeviceRow, Reading } from '@whombat/home-api';
 import {
   type ControlValue,
@@ -42,6 +42,7 @@ import { homeDay } from '../homeBox/views';
 import type { HomeViewOptions } from '../homeBox/when';
 import { QUERY_ROOT } from '../query/keys';
 import { type HomeAppApi, homeAppError } from './api';
+import type { HomeConnectionState } from './connection';
 import { dashPickValues } from './dashboardEdit';
 import { dashboardEverydayLayout, dashboardWidgetLayout } from './dashboardLayout';
 import {
@@ -57,6 +58,7 @@ import {
 import { patchDashboardReadings } from './dashboardsCache';
 import {
   DASHBOARD_GC_MS,
+  DASHBOARD_READS,
   type DashPageAsk,
   dashboardQueryKey,
   dashboardRefreshMs,
@@ -140,6 +142,55 @@ export function useHomeDashboard(
     refetchInterval: (query) => dashboardRefreshMs(query.state.data),
     placeholderData: (before) => pickDashboardPlaceholder(qc, id, ask, before),
   });
+}
+
+/**
+ * A stale page first opened from cache waits for its own answer. Once confirmed on this visit,
+ * background refreshes keep controls and pending scene prompts in place until an error or disconnect.
+ * The connection publishes a new state object on every session, including a fast reconnect.
+ */
+export function useHomeDashboardLive(
+  read: ReturnType<typeof useHomeDashboard>,
+  connection: HomeConnectionState,
+  page: string | null,
+): boolean {
+  const id = read.data?.dashboard.id;
+  const qc = useQueryClient();
+  const cache = qc.getQueryCache();
+  // Invalidating a hidden page can defer its fetch. The fetch status alone won't tell us.
+  const subscribe = useCallback(
+    (notify: () => void) =>
+      cache.subscribe((event) => {
+        if (
+          (event.type === 'updated' || event.type === 'removed') &&
+          matchQuery({ queryKey: DASHBOARD_READS }, event.query)
+        )
+          notify();
+      }),
+    [cache],
+  );
+  const confirmed = useCallback(() => {
+    if (!id) return false;
+    const state = qc.getQueryState<DashboardView>(
+      dashboardQueryKey(id, read.data?.page === undefined ? null : { page }),
+    );
+    return !!state && dashboardStaleTime(qc, id, { state }) > 0;
+  }, [qc, id, page, read.data?.page]);
+  const current = useSyncExternalStore(subscribe, confirmed, confirmed);
+  const last = useRef<{ connection: HomeConnectionState; id: string; page: string | null } | null>(null);
+  const same =
+    last.current?.connection === connection && last.current.id === id && last.current.page === page;
+  const live =
+    connection.phase === 'open' &&
+    current &&
+    read.isSuccess &&
+    !read.isPlaceholderData &&
+    read.dataUpdatedAt > 1 &&
+    (read.fetchStatus === 'idle' || (read.fetchStatus === 'fetching' && same));
+  useEffect(() => {
+    last.current = live && id ? { connection, id, page } : null;
+  }, [live, connection, id, page]);
+  return live;
 }
 
 /**

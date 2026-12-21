@@ -62,7 +62,8 @@ export function roomPreviewSections(
   const labels = clientTree(o.locale, HOME_BOX_WORDS).room;
   const here = (item: { room: string | null }) => item.room === room || item.room === null;
   const value = (id: string) => view.values.find((v) => v.value === id && here(v));
-  const sections = page.sections.slice(0, PREVIEW_SECTIONS).map((s, i) => {
+  const body = page.sections.filter((s) => s.kind !== 'greeting' && s.kind !== 'heading');
+  const sections = body.slice(0, PREVIEW_SECTIONS).map((s, i) => {
     const key = `${i}-${s.kind}`;
     const rows: DashRoomPreviewSection['rows'] = [];
     const add = (label: string | undefined, text: string | null) => {

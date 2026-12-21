@@ -400,7 +400,8 @@
   margin: 14px 2px -4px;
 }
 
-.body > .hd:first-child {
+.body > .hd:first-child,
+.roomPreview > .hd:first-child {
   margin-top: 0;
 }
 

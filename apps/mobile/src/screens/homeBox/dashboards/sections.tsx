@@ -61,6 +61,7 @@ import {
   LightbulbOff,
   Minus,
   Plus,
+  Sparkles,
   Thermometer,
   Users,
 } from '../../../ui/icons';
@@ -110,6 +111,8 @@ export interface DashCtx {
   open: (page: string) => void;
   /** Reads a page ahead, before it opens (from Home API 2.15). */
   prefetch?: (page: string) => void;
+  /** Home/Away remains available when device control is paused or watching. */
+  canSetMode?: boolean;
   /** The page or overview is not confirmed, or control is paused or unavailable. */
   still: boolean;
   /**
@@ -173,6 +176,7 @@ export function dashPreviewRows(sections: readonly DashRoomPreviewSection[]): Da
 
 const previewIcons: Partial<Record<DashRoomPreviewSection['kind'], typeof List>> = {
   lights: Lightbulb,
+  scenes: Sparkles,
   climate: Thermometer,
   switches: DoorOpen,
   blinds: Blinds,
@@ -710,7 +714,7 @@ export function DashDateLine({
   ctx,
 }: {
   section: Extract<DashSectionView, { kind: 'greeting' }>;
-  ctx: Pick<DashCtx, 'app' | 'o' | 'w' | 'still'>;
+  ctx: Pick<DashCtx, 'app' | 'o' | 'w' | 'canSetMode'>;
 }) {
   const theme = useTheme();
   return (
@@ -730,7 +734,7 @@ export function DashDateLine({
 }
 
 /** “Mode: Home ⌄”: Home's mode as a quiet button that opens the mode menu; nothing on a Home box without modes. */
-function ModeButton({ ctx }: { ctx: Pick<DashCtx, 'app' | 'o' | 'w' | 'still'> }) {
+function ModeButton({ ctx }: { ctx: Pick<DashCtx, 'app' | 'o' | 'w' | 'canSetMode'> }) {
   const theme = useTheme();
   const spoken = homeModesSpoken({ major: 2, minor: 14 });
   const mode = useHomeMode(ctx.app, spoken);
@@ -742,7 +746,7 @@ function ModeButton({ ctx }: { ctx: Pick<DashCtx, 'app' | 'o' | 'w' | 'still'> }
       {ctx.w.greeting.mode.replace('{mode}', view.label)}
     </Text>
   );
-  if (ctx.still || mode.dataUpdatedAt <= 1 || mode.isError || mode.fetchStatus !== 'idle') return label;
+  if (!ctx.canSetMode || mode.dataUpdatedAt <= 1 || mode.isError) return label;
   return (
     <DashMenu
       label={ctx.w.greeting.modeLabel.replace('{mode}', view.label)}

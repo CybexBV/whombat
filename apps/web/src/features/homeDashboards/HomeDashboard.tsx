@@ -36,6 +36,7 @@ import {
 import {
   useHomeDashboard,
   useHomeDashboardAct,
+  useHomeDashboardLive,
   useHomeDashboardPrefetch,
   useHomeDashboards,
   useHomeRoomPageWarmup,
@@ -201,8 +202,7 @@ export function HomeDashboardPage({
     here.state.phase !== 'connecting',
     paged ? { page: pageKey } : null,
   );
-  const live =
-    here.state.phase === 'open' && read.dataUpdatedAt > 1 && !read.isError && !read.isPlaceholderData;
+  const live = useHomeDashboardLive(read, here.state, pageKey);
   const view = read.data && !live ? dashboardSnapshot(read.data) : read.data;
   if (!view)
     return (
@@ -228,15 +228,7 @@ export function HomeDashboardPage({
       </div>
     );
   return (
-    <Dashboard
-      here={here}
-      view={view}
-      pageKey={pageKey}
-      o={o}
-      asStart={asStart}
-      paged={paged}
-      live={live && read.fetchStatus === 'idle'}
-    />
+    <Dashboard here={here} view={view} pageKey={pageKey} o={o} asStart={asStart} paged={paged} live={live} />
   );
 }
 
@@ -342,6 +334,7 @@ export function Dashboard({
         }
       : {}),
     widgetRooms,
+    canSetMode: live && ready && !preview && !!here.role,
     canSwitch,
     startLights,
     view,

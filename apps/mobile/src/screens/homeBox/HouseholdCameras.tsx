@@ -41,11 +41,7 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { BellRing, Camera, Cctv, CircleAlert, RefreshCw, ShieldCheck, Video, WifiOff } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
-import {
-  type HouseholdCameraLiveOpen,
-  HouseholdCameraLiveSheet,
-  useHomeCameraInSight,
-} from './HouseholdCameraLive';
+import { type HouseholdCameraLiveOpen, HouseholdCameraLiveSheet } from './HouseholdCameraLive';
 import {
   HouseholdButton,
   HouseholdCard,
@@ -56,6 +52,7 @@ import {
   useShownSheet,
 } from './householdParts';
 import { PILOT_TARGET } from './roomPilotParts';
+import { useHomeScreenInSight } from './useHomeScreenInSight';
 
 type Open = {
   key: string;
@@ -80,7 +77,7 @@ export function HouseholdCameras({ place, o }: { place: HomeCamerasPlace; o: Hom
     connected: place.connected,
   });
   const snap = useHomeCameraSnapshot(place.app, { box: place.box, session: place.session, rows: cams.rows });
-  const inSight = useHomeCameraInSight();
+  const inSight = useHomeScreenInSight();
   const { access } = cams;
   const live = useHomeCameraLive(place.app, {
     box: place.box,

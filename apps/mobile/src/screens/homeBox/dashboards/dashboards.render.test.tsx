@@ -31,7 +31,7 @@ import {
 import { homeAppQueryKey, makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ComponentProps, ReactNode } from 'react';
-import { Alert } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import { act, type ReactTestInstance } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../../../data/BurrowProvider';
@@ -47,9 +47,14 @@ import { DashboardsManagePage } from './ManageScreen';
 import { type DashCtx, DashSections } from './sections';
 
 vi.mock('../../../ui/haptics', () => ({ haptic: vi.fn() }));
-vi.mock('../../../navigation/appNavigation', () => ({
-  useAppNavigation: () => ({ navigate: () => {}, goBack: () => {}, canGoBack: () => true }),
+const navigation = vi.hoisted(() => ({
+  navigate: () => {},
+  goBack: () => {},
+  canGoBack: () => true,
+  isFocused: () => true,
+  addListener: vi.fn((_event: string, _listener: () => void) => () => {}),
 }));
+vi.mock('../../../navigation/appNavigation', () => ({ useAppNavigation: () => navigation }));
 // The page's frame is every page's; drawn plainly here, its back row as a button named by its words.
 vi.mock('../../../ui/headers', async () => {
   const { createElement } = await import('react');
@@ -150,6 +155,44 @@ describe('the start dashboard on the phone', () => {
     expect(screen.texts()).toContain('Family');
     expect(screen.texts()).not.toContain(WAS_HOME);
     expect(hasButton(screen, W.top.menuLabel)).toBe(true);
+  });
+
+  it('only reads rooms ahead when both the app and start screen are visible', async () => {
+    const here = hereFor('owner', 'family');
+    const call = vi.spyOn(here.app, 'call');
+    const warmed = () =>
+      call.mock.calls.some(([name, arg]) => name === 'dashboard' && 'page' in arg && arg.page === 'kitchen');
+    const app = vi.spyOn(AppState, 'addEventListener');
+    const screen = await drawStart(here);
+    try {
+      await until(screen, () => hasButton(screen, W.top.edit));
+      const event = (name: string) =>
+        navigation.addListener.mock.calls.findLast(([type]) => type === name)?.[1]();
+      const change = app.mock.calls.findLast(([type]) => type === 'change')?.[1];
+      if (!change) throw new Error('Expected to observe app visibility');
+      await act(async () => {
+        event('blur');
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 750));
+      });
+      expect(warmed()).toBe(false);
+      await act(async () => {
+        change('background');
+        event('focus');
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 750));
+      });
+      expect(warmed()).toBe(false);
+      await act(async () => {
+        change('active');
+      });
+      await until(screen, warmed);
+    } finally {
+      app.mockRestore();
+      await screen.unmount();
+    }
   });
 
   it('draws the start page in Home’s own look: the date line, the tabs as a segmented row, the room cards', async () => {
@@ -283,12 +326,12 @@ describe('the start dashboard on the phone', () => {
 });
 
 describe('a room while its dashboard page is on the way', () => {
-  async function waitingForKitchen(cached: 'home' | 'kitchen') {
+  async function waitingForKitchen(cached: 'home' | 'kitchen' | 'confirmed') {
     const here = hereFor('owner', 'family');
     const id = FAKE_DASHBOARD_IDS.family;
     const qc = makeHomeBoxQueryClient();
-    const key = homeAppQueryKey('dashboard', { id, page: cached === 'home' ? '' : cached });
-    const view = await here.app.call('dashboard', { id, page: cached });
+    const key = homeAppQueryKey('dashboard', { id, page: cached === 'home' ? '' : 'kitchen' });
+    const view = await here.app.call('dashboard', { id, page: cached === 'home' ? 'home' : 'kitchen' });
     qc.setQueryData(key, view);
     if (cached === 'kitchen') await qc.invalidateQueries({ queryKey: key });
     qc.setQueryData(homeAppQueryKey('overview'), await here.api.call('overview', {}));
@@ -329,6 +372,49 @@ describe('a room while its dashboard page is on the way', () => {
     await until(screen, () => switches().some((n) => !n.props.disabled));
     expect(screen.texts()).not.toContain(W.page.loading);
     expect(screen.texts()).toContain('Blinds');
+    await screen.unmount();
+  });
+
+  it('keeps confirmed switches available while a background refresh is in flight', async () => {
+    const { screen, reply, switches, qc, key } = await waitingForKitchen('confirmed');
+    const active = () => switches().some((n) => !n.props.disabled);
+    await until(screen, active);
+    await act(async () => {
+      void qc.refetchQueries({ queryKey: key, exact: true });
+    });
+    await screen.settle();
+    expect(qc.getQueryState(key)?.fetchStatus).toBe('fetching');
+    expect(active()).toBe(true);
+    await act(async () => reply.resolve());
+    await until(screen, () => qc.getQueryState(key)?.fetchStatus === 'idle');
+    expect(active()).toBe(true);
+    await act(async () => {
+      await qc.invalidateQueries({ queryKey: key, exact: true, refetchType: 'none' });
+    });
+    await screen.settle();
+    expect(qc.getQueryState(key)?.fetchStatus).toBe('idle');
+    expect(active()).toBe(false);
+    await screen.unmount();
+  });
+
+  it('keeps Home/Away available to a member when the box is only watching', async () => {
+    const here = hereFor('member', 'family');
+    const qc = makeHomeBoxQueryClient();
+    const overview = await here.api.call('overview', {});
+    qc.setQueryData(homeAppQueryKey('overview'), { ...overview, mode: 'watching' });
+    const screen = await drawIn(
+      here,
+      <QueryClientProvider client={qc}>
+        <DashboardScreen
+          here={here}
+          id={FAKE_DASHBOARD_IDS.family}
+          pageKey={null}
+          asStart={false}
+          navigation={navigationStub() as unknown as Nav}
+        />
+      </QueryClientProvider>,
+    );
+    await until(screen, () => screen.buttons().some((b) => b.label.includes('Change the mode')));
     await screen.unmount();
   });
 

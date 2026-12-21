@@ -37,6 +37,7 @@ import {
 import {
   useHomeDashboard,
   useHomeDashboardAct,
+  useHomeDashboardLive,
   useHomeDashboardPrefetch,
   useHomeDashboards,
   useHomeRoomPageWarmup,
@@ -59,6 +60,7 @@ import { Touchable } from '../../../ui/Touchable';
 import { WhombatLogo } from '../../../ui/WhombatLogo';
 import { HomeSceneAskSheet, useHomeScenePlace, useHomeSceneRowsById } from '../HomeSceneMedia';
 import { useHomeOptions } from '../parts';
+import { useHomeScreenInSight } from '../useHomeScreenInSight';
 import { luminousColors } from './luminous';
 import { DASH_SIDE, DashMenu, DashQuiet } from './parts';
 import {
@@ -158,6 +160,7 @@ export function DashboardScreen({
   const apiVersion = here.state.phase === 'open' ? here.state.api : (here.version ?? null);
   const paged = Boolean(apiVersion && homeDashboardPagesSpoken(apiVersion));
   const read = useHomeDashboard(here.app, id, true, paged ? { page: pageKey } : null);
+  const live = useHomeDashboardLive(read, here.state, pageKey);
   if (!read.data) {
     if (read.isError && asStart && fallback) return <>{fallback}</>;
     return (
@@ -176,9 +179,6 @@ export function DashboardScreen({
       </Screen>
     );
   }
-  // A cached page may be waiting for its own refresh even after the overview is live.
-  const live =
-    here.state.phase === 'open' && read.dataUpdatedAt > 1 && !read.isError && read.fetchStatus === 'idle';
   return (
     <Dashboard
       here={here}
@@ -273,7 +273,8 @@ function Dashboard({
     (key: string) => readAhead(key === firstKey ? null : key),
     [readAhead, firstKey],
   );
-  useHomeRoomPageWarmup(view, pageKey, live && ready && paged && !!page, prefetch);
+  const visible = useHomeScreenInSight();
+  useHomeRoomPageWarmup(view, pageKey, visible && live && ready && paged && !!page, prefetch);
 
   // A page of this dashboard: the tabs change in place; the others open over this one, with Back to it.
   const setPage = (key: string) =>
@@ -313,6 +314,7 @@ function Dashboard({
     dimmers,
     open,
     prefetch,
+    canSetMode: live && ready && !!here.role,
     still,
     ...(sceneButtons && scenes.data ? { sceneRows } : {}),
     ...((onFirst || lifted) && rooms

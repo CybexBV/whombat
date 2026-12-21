@@ -1153,7 +1153,7 @@ export function dashGreeting(
 }
 
 /** Sections drawn as a card of their own; when two or more follow each other they flow in two columns (decision 15). */
-const CARD_KINDS: ReadonlySet<DashSectionView['kind']> = new Set([
+const CARD_KINDS: ReadonlySet<DashSectionView['kind'] | DashRoomPreviewSection['kind']> = new Set([
   'people',
   'pages',
   'lights',
@@ -1170,13 +1170,15 @@ const CARD_KINDS: ReadonlySet<DashSectionView['kind']> = new Set([
  * follow each other in two balanced columns, as Home's room page has its cards. A card alone spans the width. The date
  * line isn't among them: it is drawn under the title.
  */
-export type DashBlock =
-  | { kind: 'one'; key: string; section: DashSectionView }
-  | { kind: 'cards'; key: string; sections: DashSectionView[] };
+export type DashBlock<T = DashSectionView> =
+  | { kind: 'one'; key: string; section: T }
+  | { kind: 'cards'; key: string; sections: T[] };
 
-export function dashBlocks(sections: readonly DashSectionView[]): DashBlock[] {
-  const out: DashBlock[] = [];
-  let run: DashSectionView[] = [];
+export function dashBlocks<T extends DashSectionView | DashRoomPreviewSection>(
+  sections: readonly T[],
+): DashBlock<T>[] {
+  const out: DashBlock<T>[] = [];
+  let run: T[] = [];
   const flush = () => {
     const first = run[0];
     if (first && run.length === 1) out.push({ kind: 'one', key: first.key, section: first });

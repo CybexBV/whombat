@@ -1,7 +1,7 @@
 import { DashboardView } from '@whombat/home-api/v2';
 import { DASHBOARD_WHOLE_VIEW } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
-import { type DashPageInput, dashPage, dashRoomPreview } from './dashboards';
+import { type DashPageInput, dashBlocks, dashPage, dashRoomPreview } from './dashboards';
 
 function pending(key = 'kitchen'): DashPageInput {
   const view = DashboardView.parse({ ...DASHBOARD_WHOLE_VIEW, page: 'home' });
@@ -21,6 +21,24 @@ describe('a room awaiting its dashboard page', () => {
     input.view.page = 'home';
     input.view.dashboard.pages = input.view.dashboard.pages.filter((p) => p.key !== input.page.key);
     expect(dashRoomPreview(input)).toEqual([]);
+  });
+
+  it('keeps scenes and readings across the width without empty date or heading cards', () => {
+    const input = pending();
+    input.page.sections = [
+      { kind: 'greeting', mode: true },
+      { kind: 'heading', title: 'Kitchen' },
+      { kind: 'scenes', scenes: [] },
+      { kind: 'readings', items: [{ value: 'kitchen-thermostat.temperature', chart: false }] },
+      { kind: 'lights', lights: ['kitchen-ceiling.on'], all: true },
+      { kind: 'blinds', blinds: ['kitchen-shade.position'] },
+    ];
+    const blocks = dashBlocks(dashRoomPreview(input));
+    expect(blocks.map((b) => (b.kind === 'one' ? b.section.kind : 'cards'))).toEqual([
+      'scenes',
+      'readings',
+      'cards',
+    ]);
   });
 
   it('follows a room tile even from another page and keeps the destination’s labels and order', () => {
