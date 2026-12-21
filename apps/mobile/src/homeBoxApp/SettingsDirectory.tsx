@@ -1,6 +1,11 @@
 /** Home and box controls first. A stack push keeps the search and scroll position when the person goes back. */
 import { StackActions } from '@react-navigation/native';
-import { connectorDirectoryWords, homeBoxAppWords } from '@whombat/client/home-box-app';
+import {
+  connectorDirectoryWords,
+  homeBoxAppWords,
+  homeEnergyPricesSpoken,
+  homeEnergySpoken,
+} from '@whombat/client/home-box-app';
 import { type ReactNode, useState } from 'react';
 import { Image, Platform, View } from 'react-native';
 import { useI18n, useMobileT } from '../i18n';
@@ -29,7 +34,9 @@ import {
   ToggleRight,
   User,
   Users,
+  Zap,
 } from '../ui/icons';
+import { homeVersionOf } from './appSensorsHere';
 import { HomeConnectionLine } from './ConnectionLine';
 import { HomeNameButton } from './HomeNameButton';
 import { HomeSettingsSearch } from './HomeSettingsSearch';
@@ -37,7 +44,7 @@ import type { HomeBoxHere } from './here';
 import { LiveLocationStop } from './LiveLocationStop';
 
 const groups = {
-  home: ['switchHome', 'details', 'rooms', 'connectors', 'people', 'security'],
+  home: ['switchHome', 'details', 'rooms', 'connectors', 'energy', 'people', 'security'],
   box: ['control', 'connections', 'updates', 'help'],
   personal: ['alerts', 'privacy', 'assistant', 'account'],
   yourDevices: ['phone', 'devices', 'about'],
@@ -48,6 +55,7 @@ const icons: Record<Exclude<Page, 'switchHome'>, LucideIcon> = {
   details: House,
   rooms: LayoutGrid,
   connectors: Plug,
+  energy: Zap,
   people: Users,
   security: ShieldCheck,
   control: ToggleRight,
@@ -103,7 +111,10 @@ export function HomeSettingsDirectory({
       </SettingsPage>
     );
 
+  const version = homeVersionOf(here);
+  const prices = homeEnergyPricesSpoken(version);
   const hints: Partial<Record<Page, string>> = {
+    ...(!prices && { energy: t('homeSettings.energyMeters') }),
     ...(!here.powers.setUp && { details: t('homeSettings.aboutHome'), rooms: t('homeSettings.roomsBasic') }),
     ...(!here.powers.decide && {
       updates: t('homeSettings.softwareHint'),
@@ -116,6 +127,7 @@ export function HomeSettingsDirectory({
   const keywords: Partial<Record<Page, string>> = {
     details: t('homeSettings.detailsFind'),
     rooms: t('homeSettings.roomsFind'),
+    ...(prices && { energy: t('homeSettings.energyFind') }),
     connectors: t('homeSettings.connectorsFind'),
     connections: t('homeSettings.connectionsFind'),
     updates: t('homeSettings.updatesFind'),
@@ -130,7 +142,9 @@ export function HomeSettingsDirectory({
     const label = t(`homeSettings.${group as keyof typeof groups}`);
     const rows = pages.flatMap((key) => {
       if (key === 'connectors' && !here.powers.setUp) return [];
-      if (key !== 'people' && key !== 'switchHome' && !panels[key]) return [];
+      if (key === 'energy') {
+        if (!homeEnergySpoken(version)) return [];
+      } else if (key !== 'people' && key !== 'switchHome' && !panels[key]) return [];
       const name = title(key);
       const body = key === 'connectors' ? connectors.subtitle : (hints[key] ?? t(`homeSettings.${key}Hint`));
       const match = [label, name, body, keywords[key]].join(' ').toLocaleLowerCase();
@@ -151,11 +165,14 @@ export function HomeSettingsDirectory({
               title={name}
               body={body}
               label={name}
-              onPress={() =>
-                key === 'people'
-                  ? navigation.navigate('HomeBoxPeople', { box: here.box, back: w.settings.title })
-                  : navigation.dispatch(StackActions.push('HomeBoxSettings', { box: here.box, section: key }))
-              }
+              onPress={() => {
+                const params = { box: here.box, back: w.settings.title };
+                if (key === 'people') navigation.navigate('HomeBoxPeople', params);
+                else if (key === 'energy')
+                  navigation.dispatch(StackActions.push('HomeBox', { ...params, tab: 'energy' }));
+                else
+                  navigation.dispatch(StackActions.push('HomeBoxSettings', { box: here.box, section: key }));
+              }}
             />
           ),
         )}

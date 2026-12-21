@@ -8,6 +8,8 @@ import {
   type HomeNotifyDevice,
   homeBoxAppWords,
   homeBoxName,
+  homeEnergyPricesSpoken,
+  homeEnergySpoken,
   homeNotifySpoken,
   homeOnlineSpoken,
   homePowers,
@@ -32,6 +34,7 @@ import {
   ShieldUser,
   ToggleRight,
   UsersRound,
+  Zap,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
@@ -40,17 +43,18 @@ import type { HomeBoxHere } from './context';
 import s from './HomeSettingsDirectory.module.css';
 
 const groups = {
-  home: ['details', 'rooms', 'connectors', 'people', 'security'],
+  home: ['details', 'rooms', 'connectors', 'energy', 'people', 'security'],
   box: ['control', 'connections', 'updates', 'help'],
   personal: ['alerts', 'privacy', 'assistant'],
   devices: ['web', 'android', 'ios'],
 } as const;
 type Page = (typeof groups)[keyof typeof groups][number];
-type Panels = Record<Exclude<Page, 'people' | 'connectors'>, ReactNode>;
+type Panels = Record<Exclude<Page, 'people' | 'connectors' | 'energy'>, ReactNode>;
 const icons: Record<Exclude<Page, 'android' | 'ios'>, LucideIcon> = {
   details: House,
   rooms: LayoutGrid,
   connectors: Plug,
+  energy: Zap,
   people: UsersRound,
   security: ShieldCheck,
   control: ToggleRight,
@@ -122,7 +126,9 @@ export function HomeSettingsDirectory({
       : here.role === 'admin'
         ? { updates: t('homeSettings.software') }
         : {};
+  const prices = homeEnergyPricesSpoken(here.version);
   const subtitles: Partial<Record<Page, string | undefined>> = {
+    energy: prices ? undefined : t('homeSettings.energyMeters'),
     rooms: here.role === 'member' ? t('homeSettings.roomsBasic') : undefined,
     details: here.role === 'member' ? t('homeSettings.aboutHint') : undefined,
     control: pause ? t(pause.paused ? 'homeSettings.paused' : 'homeSettings.active') : undefined,
@@ -145,6 +151,7 @@ export function HomeSettingsDirectory({
   const extra: Partial<Record<Page, string>> = {
     details: t('homeSettings.detailsFind'),
     rooms: t('homeSettings.roomsFind'),
+    ...(prices && { energy: t('homeSettings.energyFind') }),
     connectors: t('homeSettings.connectorsFind'),
     connections: t('homeSettings.connectionsFind'),
     updates: t('homeSettings.updatesFind'),
@@ -159,12 +166,14 @@ export function HomeSettingsDirectory({
     const matches = pages.filter((key) => {
       if (key === 'connectors') {
         if (!online || !homePowers(here.role ?? 'member').setUp) return false;
+      } else if (key === 'energy') {
+        if (!homeEnergySpoken(here.version)) return false;
       } else if (key !== 'people' && !panels[key]) return false;
       const text = [
         label,
         title(key),
         hint(key),
-        key === 'connectors' ? '' : t(`homeSettings.${key}Hint`),
+        key === 'connectors' || key === 'energy' ? '' : t(`homeSettings.${key}Hint`),
         extra[key],
       ]
         .join(' ')
@@ -181,7 +190,7 @@ export function HomeSettingsDirectory({
               key={key}
               className={s.row}
               data-setting={key}
-              {...(key === 'people' || key === 'connectors'
+              {...(key === 'people' || key === 'connectors' || key === 'energy'
                 ? { to: `${here.base}/${key}` as never }
                 : { to: '.' as const, search: { section: key } as never })}
             >

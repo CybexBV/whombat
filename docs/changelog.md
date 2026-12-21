@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 21 December 2026
 
+- [Home] Open Energy straight from Settings to see electricity prices and manage your contract.
 - [Home] Turn on live location in People & locations on your phone to see its latest pin on your dashboard.
   Only you can see it until you choose who to share it with.
 - [Home] With a Dutch dynamic electricity contract, see what you pay and earn each quarter of an hour and find
