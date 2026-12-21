@@ -8,7 +8,12 @@ import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/reac
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { dashPage, dashSections, homeDashboardWords } from '@whombat/client/home-box-app';
+import {
+  dashPage,
+  dashSections,
+  homeDashboardWords,
+  refreshDashboardReadings,
+} from '@whombat/client/home-box-app';
 import { FAKE_DASHBOARD_IDS, FAKE_TWO_CHANNEL_DASHBOARD } from '@whombat/client/home-box-app/fake';
 import {
   homeAppQueryKey,
@@ -18,7 +23,7 @@ import {
 } from '@whombat/client/home-box-app/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HOME_DASHBOARDS_FIXTURE_KEY } from '../../app/homeBoxAppFixtures';
+import { type fixtureHomeBoxHub, HOME_DASHBOARDS_FIXTURE_KEY } from '../../app/homeBoxAppFixtures';
 import { Providers } from '../../app/providers';
 import { type AppServices, createAppServices } from '../../app/services';
 import { HomeBoxProvider, useHomeBoxEntries, useHomeBoxHere, useHomeHub } from '../homeBoxApp/context';
@@ -148,8 +153,9 @@ describe('the start', () => {
       client = useQueryClient();
       return <HomeDashboardStart o={O} fallback={null} />;
     }
+    const owner = services('owner', 'family');
     renderIn(
-      services('owner', 'family'),
+      owner,
       <InHomeBox>
         <Start />
       </InHomeBox>,
@@ -158,30 +164,35 @@ describe('the start', () => {
     const dialog = await found('[role="dialog"]');
     await waitFor(() => expect(dialog.querySelector('[role="switch"]')).toBeTruthy());
     const key = homeAppQueryKey('dashboard', { id: FAKE_DASHBOARD_IDS.family, page: '' });
-    const before = client.getQueryData(key);
-    expect(before).toBeDefined();
-    let done!: () => void;
-    const pending = new Promise<void>((resolve) => {
-      done = resolve;
-    });
-    await act(async () => {
-      void client.fetchQuery({
-        queryKey: key,
-        staleTime: 0,
-        queryFn: async () => {
-          await pending;
-          return before;
-        },
+    const session = (owner.homeBoxes as ReturnType<typeof fixtureHomeBoxHub>).app.session;
+    const call = session.call.bind(session);
+    // Hold the real page read through both a timer refresh and the recheck after a scene or contact change.
+    for (const refresh of [
+      () => client.refetchQueries({ queryKey: key, exact: true }),
+      () => refreshDashboardReadings(client, key),
+    ]) {
+      let done!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        done = resolve;
       });
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    });
-    expect(client.isFetching({ queryKey: key })).toBe(1);
-    expect(dialog.isConnected).toBe(true);
-    await act(async () => {
-      done();
-    });
-    await waitFor(() => expect(client.isFetching({ queryKey: key })).toBe(0));
-    expect(dialog.isConnected).toBe(true);
+      session.call = (async (name: string, input: Record<string, unknown>) => {
+        if (name === 'dashboard') await pending;
+        return call(name as never, input as never);
+      }) as typeof session.call;
+      await act(async () => {
+        void refresh();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+      expect(client.isFetching({ queryKey: key })).toBe(1);
+      expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+      expect(dialog.isConnected).toBe(true);
+      await act(async () => {
+        done();
+      });
+      await waitFor(() => expect(client.isFetching({ queryKey: key })).toBe(0));
+      expect(dialog.isConnected).toBe(true);
+    }
+    session.call = call;
     await act(async () => {
       await client.invalidateQueries({ queryKey: key, refetchType: 'none' });
     });

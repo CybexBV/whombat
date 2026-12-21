@@ -260,7 +260,7 @@ function Dashboard({
   const { press, act, ask, answer, dimmers } = useHomeDashboardAct(
     still ? null : here.app,
     names,
-    place.options,
+    still ? undefined : place.options,
     sections,
   );
   // From 2.40 the scenes' rows say which buttons also use players and screens, and hold what a press asks about.
@@ -360,9 +360,9 @@ function Dashboard({
   // The tabs' other pages, read ahead once this one is here, so a tap on a tab opens at once.
   const barKeys = bar.map((b) => b.key).join(' ');
   useEffect(() => {
-    if (!ready || !live) return;
+    if (!visible || !tabPage || !ready || !live) return;
     for (const key of barKeys.split(' ')) if (key && key !== current) prefetch(key);
-  }, [ready, live, barKeys, current, prefetch]);
+  }, [visible, tabPage, ready, live, barKeys, current, prefetch]);
 
   return (
     <Screen>

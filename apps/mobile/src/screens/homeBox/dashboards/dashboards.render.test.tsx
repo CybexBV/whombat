@@ -375,6 +375,20 @@ describe('a room while its dashboard page is on the way', () => {
     await screen.unmount();
   });
 
+  it('keeps kitchen switches and scenes available while checking a successful scene press', async () => {
+    const { screen, reply, switches, qc, key } = await waitingForKitchen('confirmed');
+    const scene = () => screen.all('Pressable').find((n) => n.props.testID?.startsWith('dash-scene-'));
+    await until(screen, () => !!scene() && switches().some((n) => !n.props.disabled));
+    await act(async () => scene()?.props.onPress({}));
+    await until(screen, () => qc.getQueryState(key)?.fetchStatus === 'fetching');
+    await screen.settle();
+    expect(switches().some((n) => !n.props.disabled)).toBe(true);
+    expect(scene()?.props.disabled).toBe(false);
+    await act(async () => reply.resolve());
+    await until(screen, () => qc.getQueryState(key)?.fetchStatus === 'idle');
+    await screen.unmount();
+  });
+
   it('keeps confirmed switches available while a background refresh is in flight', async () => {
     const { screen, reply, switches, qc, key } = await waitingForKitchen('confirmed');
     const active = () => switches().some((n) => !n.props.disabled);

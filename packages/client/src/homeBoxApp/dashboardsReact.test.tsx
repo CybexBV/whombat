@@ -862,6 +862,19 @@ describe('instant room loading, cache retention and placeholder priority', () =>
     qc.setQueryData(homeAppQueryKey('dashboard', { id: ID, page: '' }), homeRev3);
     qc.setQueryData(homeAppQueryKey('dashboard', { id: ID, page: 'living-room' }), livingRev3);
 
+    // An unpaged snapshot from before a backup restore must not override this session's layout.
+    qc.setQueryData(homeAppQueryKey('dashboard', { id: ID }), homeRev4, { updatedAt: 1 });
+    const connection = createFakeHomeApp({ as: 'owner', dashboards: 'family' }).connection.state();
+    const start = renderHook(
+      () => {
+        const read = useHomeDashboard(app, ID, true, { page: null });
+        return useHomeDashboardLive(read, connection, null);
+      },
+      { wrapper },
+    );
+    expect(start.result.current).toBe(true);
+    start.unmount();
+
     const hook = renderHook(({ ask }: { ask: DashPageAsk }) => useHomeDashboard(app, ID, true, ask), {
       wrapper,
       initialProps: { ask: { page: 'living-room' } as DashPageAsk },

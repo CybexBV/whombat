@@ -55,7 +55,7 @@ import {
   dashResolves,
   dashSpark,
 } from './dashboards';
-import { patchDashboardReadings } from './dashboardsCache';
+import { patchDashboardReadings, refreshDashboardReadings } from './dashboardsCache';
 import {
   DASHBOARD_GC_MS,
   DASHBOARD_READS,
@@ -572,7 +572,7 @@ export function useHomeDashboardAct(
   const runs = useRef(0);
   const timedOut = useCallback(
     (key: string, run: number) => {
-      readAgain(qc, 'dashboard');
+      refreshDashboardReadings(qc);
       if (runs.current === run) setPress({ key, state: 'not_confirmed' });
     },
     [qc],
@@ -674,7 +674,7 @@ export function useHomeDashboardAct(
         }
         // A scene or All lights off sets many values at once: read the dashboards again for all of them.
         if (what.kind === 'scene' || what.kind === 'lightsOff') {
-          readAgain(qc, 'dashboard');
+          refreshDashboardReadings(qc);
           // The total and room names come from the whole home, even when the page shows only a few lights.
           readAgain(qc, 'overview');
         }

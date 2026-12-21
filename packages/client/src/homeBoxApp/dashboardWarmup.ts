@@ -108,8 +108,11 @@ export function dashboardRefreshMs(view: DashboardView | undefined): number | fa
 
 function latestDashboardRevision(qc: QueryClient, id: string): number {
   let max = 0;
-  for (const [, view] of qc.getQueriesData<DashboardView>({ queryKey: DASHBOARD_READS })) {
-    if (view?.dashboard.id === id && view.dashboard.revision > max) max = view.dashboard.revision;
+  for (const query of qc.getQueryCache().findAll({ queryKey: DASHBOARD_READS })) {
+    // A snapshot can have a higher revision than the live box after a backup restore.
+    const state = query.state as DashboardStateLike;
+    if (isConfirmedDashboardState(state) && state.data.dashboard.id === id)
+      max = Math.max(max, state.data.dashboard.revision);
   }
   return max;
 }
@@ -187,10 +190,10 @@ function isStartDashboardView(view: DashboardView): boolean {
 
 /**
  * Chooses the best same-dashboard placeholder for a cold page:
- * 1. Highest `dashboard.revision` (latest layout).
+ * 1. Confirmed pages before snapshots, then highest layout revision.
  * 2. An entry that already resolves the requested page, when available at that revision.
  * 3. The start page (carries room summaries and latest start-screen context) over an unrelated previous page.
- * 4. Live data over a disk snapshot (`fetchedAt > 1`), then the previous page, then most recently updated.
+ * 4. The previous page, then most recently updated.
  */
 export function pickDashboardPlaceholder(
   qc: QueryClient,
@@ -215,13 +218,12 @@ export function pickDashboardPlaceholder(
     if (!view || view.dashboard.id !== id) continue;
     const isBefore = view === before;
     if (isBefore) sawBefore = true;
-    const fetchedAt = query.state.dataUpdatedAt;
     candidates.push({
       view,
       revision: view.dashboard.revision,
       resolves: dashResolves(view, ask.page),
       isStart: isStartDashboardView(view),
-      live: fetchedAt > 1,
+      live: isConfirmedDashboardState(query.state as DashboardStateLike),
       isBefore,
       updatedAt: query.state.dataUpdatedAt,
     });
@@ -232,7 +234,7 @@ export function pickDashboardPlaceholder(
       revision: before.dashboard.revision,
       resolves: dashResolves(before, ask.page),
       isStart: isStartDashboardView(before),
-      live: true,
+      live: false,
       isBefore: true,
       updatedAt: 0,
     });
@@ -240,10 +242,10 @@ export function pickDashboardPlaceholder(
   if (candidates.length === 0) return undefined;
   candidates.sort(
     (a, b) =>
+      Number(b.live) - Number(a.live) ||
       b.revision - a.revision ||
       Number(b.resolves) - Number(a.resolves) ||
       Number(b.isStart) - Number(a.isStart) ||
-      Number(b.live) - Number(a.live) ||
       Number(b.isBefore) - Number(a.isBefore) ||
       b.updatedAt - a.updatedAt,
   );
