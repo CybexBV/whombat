@@ -108,6 +108,33 @@ describe('supplier choices in a demo session', () => {
     expect(bill()).toMatchObject({ period: { totals: { cost: expect.any(Number) } } });
   });
 
+  it('keeps new supplier terms separate until the next start date is confirmed', async () => {
+    const { session } = createFakeHomeApp({ now, prices: 'market' });
+    const first = await session.call('energy.providers', {});
+    const nextDay = { day: '2027-01-01' };
+    const plan = first.plans.find((p) => p.id === 'havenstroom');
+    const successor = first.plans.find((p) => p.id === 'havenstroom-2027');
+    const tax = first.taxes.find((t) => t.from === nextDay.day);
+    if (!plan || !successor || !tax) throw new Error('Missing dated fixtures');
+    const overrides = {
+      exportMarketFactor: 0,
+      exportMarkupPerKwh: 0,
+      exportFeePerKwh: 0,
+      exportVat: 'none' as const,
+    };
+    await session.call('energy.provider.set', {
+      confirmed: true,
+      selection: { ...linear, plan, autoTax: true, overrides: { ...overrides, importMarkupPerKwh: 0.012 } },
+    });
+    expect((await session.call('energy.providers', nextDay)).appliedTax).toBeNull();
+    await session.call('energy.provider.set', {
+      confirmed: true,
+      selection: { ...linear, plan: successor, effectiveFrom: nextDay.day, tax, overrides },
+    });
+    expect((await session.call('energy.providers', nextDay)).selection?.plan).toEqual(successor);
+    expect((await session.call('energy.providers', {})).selection?.plan).toEqual(plan);
+  });
+
   it('requires explicit amounts on the manual listing and uses the confirmed changes', async () => {
     const { session } = createFakeHomeApp({ now, prices: 'market' });
     const page = await session.call('energy.providers', {});

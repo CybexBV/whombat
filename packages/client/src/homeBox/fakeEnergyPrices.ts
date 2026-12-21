@@ -61,7 +61,8 @@ const manual = {
 const catalogue = EnergyProviderCatalogue.parse({
   plans: [
     ...providers.plans,
-    manual,
+    { ...manual, until: '2026-12-31' },
+    { ...manual, id: 'havenstroom-2027', from: '2027-01-01', plan: 'Dynamisch 2027', importFee: 0.02 },
     {
       ...manual,
       id: 'zonneplan',
