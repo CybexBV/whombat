@@ -51,7 +51,7 @@ describe('the Home-only pages', () => {
     expect(homeOnlyRoutes({ screen: 'add' })).toEqual([{ name: 'HomeBoxAdd', params: undefined }]);
   });
 
-  it('resumes a selected home, gives a link priority and puts the list under a tap from the list', () => {
+  it('resumes a selected home, gives a link priority and keeps the tapped home’s dashboard under a notification', () => {
     const start = { screen: 'box', box: BOX } as const;
     expect(homeStartStack(start, true, null).routes).toEqual([
       { name: 'HomeBox', params: { box: BOX, resume: true } },
@@ -62,7 +62,10 @@ describe('the Home-only pages', () => {
     const tap = { box: BOX, joined: 'today', sender: 'registered', kind: 'run', ref: 'n'.repeat(22) };
     expect(homeStartStack(start, true, tap)).toEqual({
       index: 1,
-      routes: [{ name: 'Tabs' }, { name: 'HomeNotification', params: tap }],
+      routes: [
+        { name: 'HomeBox', params: { box: BOX } },
+        { name: 'HomeNotification', params: tap },
+      ],
     });
   });
 

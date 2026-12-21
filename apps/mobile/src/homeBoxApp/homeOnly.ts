@@ -47,13 +47,25 @@ export type HomeOnlyRoute = {
   [N in keyof StartScreens]: { name: N; params: StartScreens[N] };
 }[keyof StartScreens];
 
-/** A tap that opened these pages from the list goes straight back to it. Warm taps push above the live stack. */
+/** A tap that opens the app starts above its home’s dashboard. Warm taps push above the live stack. */
 export function homeStartStack(start: HomeOnlyStart, resume: boolean, tap: HomePhoneTap | null) {
-  if (tap) return { index: 1, routes: [{ name: 'Tabs' }, { name: 'HomeNotification', params: tap }] };
+  if (tap)
+    return {
+      index: 1,
+      routes: [
+        { name: 'HomeBox', params: { box: tap.box } },
+        { name: 'HomeNotification', params: tap },
+      ],
+    };
   const routes = homeOnlyRoutes(start);
   if (resume && start.screen === 'box' && !start.page && routes[0]?.name === 'HomeBox')
     routes[0].params.resume = true;
   return { index: routes.length - 1, routes };
+}
+
+/** Switching or joining a home leaves only its dashboard in the stack, even when opened from Settings. */
+export function homeDashboardStack(box: string) {
+  return { index: 0, routes: [homeOnlyFirstRoute({ screen: 'box', box })] };
 }
 
 /** The first page of the Home-only pages, as the navigator names it. */

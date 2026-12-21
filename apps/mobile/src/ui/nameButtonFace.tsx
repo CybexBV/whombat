@@ -1,8 +1,7 @@
 /**
  * The face of a name button at the top of a page (docs/app/decisions/whombat-switcher.md): on an `sf2` pill the mark,
  * the name, what waits elsewhere and a chevron; where the row is narrow or the text large, the mark alone with the
- * count at its top end. Whombat's button (`whombatButton.tsx`) and a home's (`homeBoxApp/HomeNameButton.tsx`) both draw
- * it, each with its own mark and sheet, so neither app loads the other's.
+ * count at its top end.
  */
 import type { ReactNode } from 'react';
 import { Platform, useWindowDimensions, View } from 'react-native';

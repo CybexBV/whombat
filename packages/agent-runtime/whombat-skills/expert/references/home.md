@@ -45,8 +45,9 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   the home network; elsewhere phones and browsers connect straight to the Home box's own address through Whombat Link.
   A Home box always opens on its own pages (`/homebox/<key>`), never inside a Whombat appliance's pages, and is never
   linked to or carried by a Whombat appliance.
-- In Whombat Home, on the phone and on the web, the Home box is a “home”: its own row with a house under Your homes in
-  the name menu and on Manage your boxes. Opening it shows Home (rooms, devices, energy, Compare), People and Settings; at the bottom is the person as
+- On the phone, open **Settings → Switch home** to choose or add a home. **Manage your homes** there opens the
+  full list, including homes linked to your account. Back stops at the current home’s dashboard.
+- On the web, each home has a row with a house under Your homes in the name menu and on Manage your boxes. Opening it shows Home (rooms, devices, energy, Compare), People and Settings; at the bottom is the person as
   the Home box knows them, their name and role there, which opens a menu with People, theme, language, the account and
   Sign out (on the phone: the home's Settings → Account & appearance). Owners and admins rename it in its Settings or on Manage your
   boxes. On the web its problems (devices that need a look, joins waiting, control paused) also show in All Whombats' Inbox; the Whombat phone app shows a summary only when the owner turns that on. The owner sees a red count on People while someone

@@ -33,7 +33,6 @@ import { type LayoutChangeEvent, ScrollView, View } from 'react-native';
 import { type HomeHouseholdTab, homeHouseholdTabOf, homeTabOf } from '../../data/homeSection';
 import { HomeConnectionLine } from '../../homeBoxApp/ConnectionLine';
 import { useHomeDevice } from '../../homeBoxApp/device';
-import { HomeNameButton } from '../../homeBoxApp/HomeNameButton';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { HomeMoveCard } from '../../homeBoxApp/moveOutside';
 import { HomePasskeySignInPart } from '../../homeBoxApp/PasskeyPart';
@@ -79,9 +78,9 @@ import { useHomeRulesHere, useHomeStillInHa } from './rulesHere';
 import { TabsFade } from './TabsFade';
 
 /** Home on this Whombat, or a Home box's own Home page (`HomeBox`, inside its `HomeBoxScope`). */
-type Props = NativeStackScreenProps<RootStackParamList, 'Home'>;
+type Props = NativeStackScreenProps<RootStackParamList, 'Home'> & { root?: boolean };
 
-export function HomeScreen({ navigation, route }: Props) {
+export function HomeScreen({ navigation, route, root }: Props) {
   const { rawLocale } = useI18n();
   const w = homeBoxWords(rawLocale);
   const { t } = useMobileT();
@@ -155,7 +154,10 @@ export function HomeScreen({ navigation, route }: Props) {
   const isHomeEmpty =
     Boolean(overview.data?.floors.every((f) => f.rooms.length === 0)) && overview.data?.noRoom.devices === 0;
 
-  const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs'));
+  const goBack = () => {
+    if (navigation.canGoBack()) navigation.goBack();
+    else if (!inBox) navigation.navigate('Tabs');
+  };
   // A room or a device opened from here says where it goes back to: the tab it was opened from.
   const back =
     tab === 'rooms'
@@ -207,24 +209,28 @@ export function HomeScreen({ navigation, route }: Props) {
     }
   };
 
+  const settings = inBox ? (
+    <HomeBoxSettingsButton
+      label={homeBoxAppWords(rawLocale).session.settings}
+      onPress={() => navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name })}
+    />
+  ) : undefined;
   return (
     <Screen>
-      <BackBar
-        label={route.params?.back ?? t('managed.back')}
-        onPress={goBack}
-        right={
-          inBox ? (
-            // The home's name opens the sheet of the person's boxes, as a Whombat's does; Settings stays at the right.
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
-              <HomeNameButton box={inBox.box} name={inBox.name} />
-              <HomeBoxSettingsButton
-                label={homeBoxAppWords(rawLocale).session.settings}
-                onPress={() => navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name })}
-              />
-            </View>
-          ) : undefined
-        }
-      />
+      {root ? (
+        <View
+          style={{
+            minHeight: 52,
+            justifyContent: 'center',
+            alignItems: 'flex-end',
+            paddingHorizontal: HOME_SIDE - 8,
+          }}
+        >
+          {settings}
+        </View>
+      ) : (
+        <BackBar label={route.params?.back ?? t('managed.back')} onPress={goBack} right={settings} />
+      )}
       <ScrollView
         ref={page}
         style={{ flex: 1 }}

@@ -1,0 +1,1 @@
+- [Home] On your phone, Back stops at the dashboard and you can switch homes in Settings → Switch home.

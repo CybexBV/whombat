@@ -70,6 +70,8 @@ vi.mock('@react-navigation/native', async () => {
     DarkTheme: { dark: true, colors: {} },
     DefaultTheme: { dark: false, colors: {} },
     createNavigationContainerRef: () => ({ isReady: () => true, canGoBack: () => false }),
+    useNavigationState: (select: (state: { routes: { key: string }[] }) => unknown) =>
+      select({ routes: nav.routes.map((route, index) => ({ key: `${route.name}-${index + 1}` })) }),
     useIsFocused: () => true,
     usePreventRemove: (active: boolean) => expect(active).toBe(false),
     useFocusEffect: () => {},
@@ -276,6 +278,18 @@ describe('Whombat Home’s demo build, its real pages without a Whombat', () => 
       await drawn.until(
         () => drawn.texts().includes(FAKE_HOME_BOX.name) && drawn.texts().includes('Kitchen'),
       );
+
+      expect(drawn.labels('button').some((label) => label.startsWith('Back'))).toBe(false);
+      await drawn.press((label) => label === 'Home box settings', 'button');
+      expect(top()?.name).toBe('HomeBoxSettings');
+      await drawn.press((label) => label === 'Switch home', 'button');
+      await drawn.until(() => drawn.texts().includes('Manage your homes'));
+      await drawn.back();
+      expect(top()?.name).toBe('HomeBox');
+
+      await drawn.go('HomeBox', { box, tab: 'rooms', back: 'Dashboard' });
+      expect(drawn.labels('button').some((label) => label.includes('Dashboard'))).toBe(true);
+      await drawn.back();
 
       // Rooms, then the kitchen's own page.
       await drawn.press((label) => label === 'Rooms', 'tab');
