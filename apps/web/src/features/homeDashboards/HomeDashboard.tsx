@@ -38,6 +38,7 @@ import {
   useHomeDashboardAct,
   useHomeDashboardPrefetch,
   useHomeDashboards,
+  useHomeRoomPageWarmup,
   useVisibleDashboardSections,
 } from '@whombat/client/home-box-app/react';
 import {
@@ -317,6 +318,7 @@ export function Dashboard({
     (key: string) => readAhead(key === firstKey ? null : key),
     [readAhead, firstKey],
   );
+  useHomeRoomPageWarmup(view, pageKey, warm, prefetch);
   const lifted = page && (page === first || page.bar) ? dashboardLightingBand(sections) : null;
   const clock = page && (page === first || page.bar) ? dashboardClockBand(sections) : null;
   const illustrated = clock ?? lifted;

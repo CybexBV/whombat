@@ -20,6 +20,7 @@ import {
   homeDashboardWords,
   homePowers,
   homeSessionApi,
+  patchDashboardReadings,
 } from '@whombat/client/home-box-app';
 import {
   createFakeHomeApp,
@@ -339,6 +340,18 @@ describe('a room while its dashboard page is on the way', () => {
       reply.reject(new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() })),
     );
     await screen.settle();
+    expect(qc.getQueryState(key)?.status).toBe('error');
+    expect(switches().length).toBeGreaterThan(0);
+    expect(switches().every((n) => n.props.disabled)).toBe(true);
+    // A sensor update is no proof of access to the rest of the room.
+    const before = qc.getQueryData<DashboardView>(key);
+    const sensor = before?.values.find((v) => v.reading?.kind === 'number');
+    if (!sensor) throw new Error('Expected a cached kitchen sensor');
+    await act(async () => {
+      patchDashboardReadings(qc, [{ value: sensor.value, reading: null }]);
+    });
+    await screen.settle();
+    expect(qc.getQueryData(key)).not.toBe(before);
     expect(qc.getQueryState(key)?.status).toBe('error');
     expect(switches().length).toBeGreaterThan(0);
     expect(switches().every((n) => n.props.disabled)).toBe(true);

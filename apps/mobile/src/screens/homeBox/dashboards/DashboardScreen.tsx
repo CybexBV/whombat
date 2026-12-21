@@ -39,6 +39,7 @@ import {
   useHomeDashboardAct,
   useHomeDashboardPrefetch,
   useHomeDashboards,
+  useHomeRoomPageWarmup,
   useHomeScenes,
   useVisibleDashboardSections,
 } from '@whombat/client/home-box-app/react';
@@ -272,6 +273,7 @@ function Dashboard({
     (key: string) => readAhead(key === firstKey ? null : key),
     [readAhead, firstKey],
   );
+  useHomeRoomPageWarmup(view, pageKey, live && ready && paged && !!page, prefetch);
 
   // A page of this dashboard: the tabs change in place; the others open over this one, with Back to it.
   const setPage = (key: string) =>

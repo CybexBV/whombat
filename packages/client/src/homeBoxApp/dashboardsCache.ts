@@ -7,6 +7,7 @@
 import type { QueryClient } from '@tanstack/query-core';
 import type { Reading } from '@whombat/home-api';
 import type { DashboardLight, DashboardView } from '@whombat/home-api/v2';
+import { putQueryData } from '../query/cache';
 import { QUERY_ROOT } from '../query/keys';
 import { dashLightPart } from './dashboards';
 
@@ -102,7 +103,8 @@ export function patchDashboardReadings(
     if (!old) continue;
     const next = dashboardWithReadings(old, changes);
     if (next === old) continue;
-    qc.setQueryData(key, next);
+    // A sensor update cannot confirm a page after a failed refresh or a change of access.
+    putQueryData(qc, key, next);
     if (next.values.some((v, i) => v !== old.values[i] && v.reading?.kind === 'open' && v.fresh === false))
       void qc.invalidateQueries({ queryKey: key, exact: true });
   }

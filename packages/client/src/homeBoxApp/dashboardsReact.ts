@@ -21,7 +21,7 @@ import {
   type LightsOffOutput,
   type LightsWhere,
 } from '@whombat/home-api/v2';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { HomeBoxApi } from '../homeBox/api';
 import { newControlRequest } from '../homeBox/control';
 import { homeSceneApplyInput, homeSceneMediaMissed, type SceneMediaStep } from '../homeBox/mediaScene';
@@ -50,9 +50,28 @@ import {
   type DashSectionView,
   type DashSpark,
   type DashTarget,
+  dashPage,
+  dashResolves,
   dashSpark,
 } from './dashboards';
 import { patchDashboardReadings } from './dashboardsCache';
+import {
+  DASHBOARD_GC_MS,
+  type DashPageAsk,
+  dashboardQueryKey,
+  dashboardRefreshMs,
+  dashboardStaleTime,
+  forgetDashboardVisits,
+  isDashboardPageWarm,
+  normalizePrefetchAsk,
+  pickDashboardPlaceholder,
+  pickHotRoomPages,
+  ROOM_WARMUP_IDLE_MS,
+  ROOM_WARMUP_MAX_PAGES,
+  ROOM_WARMUP_STAGGER_MS,
+  recordRoomPageVisit,
+  startLinkedRoomPages,
+} from './dashboardWarmup';
 import { dashboardClockText } from './dashboardWidgets';
 import { useDashDimmers } from './dashDimmers';
 import {
@@ -88,19 +107,7 @@ export function useHomeDashboards(api: HomeAppApi | null, enabled = true) {
   });
 }
 
-/**
- * Which page to read, from Home API 2.15 (`homeDashboardPagesSpoken`): `page` is its key, null for the first page.
- * Without it (below 2.15) the Home box answers every page at once.
- */
-export interface DashPageAsk {
-  page: string | null;
-}
-
-const DASHBOARD_READS = [QUERY_ROOT, 'homeBox', { call: 'dashboard' }] as const;
-
-function dashboardKey(id: string | null | undefined, ask: DashPageAsk | null) {
-  return homeAppQueryKey('dashboard', ask ? { id: id ?? '', page: ask.page ?? '' } : { id: id ?? '' });
-}
+export type { DashPageAsk };
 
 async function readDashboard(api: HomeAppApi, id: string, ask: DashPageAsk | null): Promise<DashboardView> {
   return (await api.call('dashboard', { id, ...(ask?.page ? { page: ask.page } : {}) })) as DashboardView;
@@ -108,9 +115,9 @@ async function readDashboard(api: HomeAppApi, id: string, ask: DashPageAsk | nul
 
 /**
  * One dashboard with what it names resolved: every page below 2.15, the page `ask` names from it. Each page is its own
- * entry in the cache, so a page read before opens at once and is read again behind it. While a page is read for the
- * first time, the answer of the page before, or of another page of the dashboard, stands in (its `page` names it,
- * `dashResolves` tells): the dashboard's frame stays and only the page's sections wait.
+ * entry in the cache, kept current by live readings and retained between visits so repeat opens and prefetched taps do
+ * not refetch needlessly. While a cold page is read for the first time, the latest same-dashboard layout stands in
+ * (preferring the start page over an unrelated previous page at the same revision): a room can show the readings already on hand.
  */
 export function useHomeDashboard(
   api: HomeAppApi | null,
@@ -120,61 +127,153 @@ export function useHomeDashboard(
 ) {
   const qc = useQueryClient();
   return useQuery<DashboardView>({
-    queryKey: dashboardKey(id, ask),
+    queryKey: dashboardQueryKey(id, ask),
     queryFn: async () => {
       if (!api || !id) throw unreachable();
       return readDashboard(api, id, ask);
     },
     enabled: api !== null && !!id && enabled,
     retry: retryReadOnce,
+    staleTime: (query) => dashboardStaleTime(qc, id, query),
+    gcTime: DASHBOARD_GC_MS,
     // Contact freshness can expire and a local forecast can change without a live value event.
-    refetchInterval: (query) => {
-      const current = query.state.data;
-      const page = current?.dashboard.pages.find((p) => p.key === current.page);
-      if (
-        page?.sections.some(
-          (s) =>
-            s.kind === 'open_now' ||
-            s.kind === 'alerts' ||
-            s.kind === 'power_filter' ||
-            s.kind === 'distribution' ||
-            s.kind === 'tile',
-        )
-      )
-        return 30_000;
-      if (page?.sections.some((s) => s.kind === 'weather')) return 300_000;
-      return false;
-    },
-    placeholderData: (before) => {
-      if (!ask) return undefined;
-      if (before?.dashboard.id === id) return before;
-      return qc
-        .getQueriesData<DashboardView>({ queryKey: DASHBOARD_READS })
-        .map(([, read]) => read)
-        .find((read) => read?.dashboard.id === id);
-    },
+    refetchInterval: (query) => dashboardRefreshMs(query.state.data),
+    placeholderData: (before) => pickDashboardPlaceholder(qc, id, ask, before),
   });
 }
 
 /**
- * Reads a page of a dashboard ahead (from 2.15), so it opens at once: the bar's pages when the dashboard shows, and a
- * page a finger or the pointer is on its way to. A page read in the last half minute isn't read again; below 2.15 every
- * page came with the first answer and this does nothing.
+ * Reads a page of a dashboard ahead (from 2.15), so it opens at once: the bar's pages when the dashboard shows, hot
+ * room pages while idle, and a page a finger or the pointer is on its way to. Already-fresh live pages are not read
+ * again until invalidated or their freshness window passes; below 2.15 every page came with the first answer and this
+ * does nothing.
  */
 export function useHomeDashboardPrefetch(api: HomeAppApi | null, id: string, paged: boolean) {
   const qc = useQueryClient();
   return useCallback(
     (page: string | null) => {
       if (!api || !paged) return;
-      void qc.prefetchQuery({
-        queryKey: dashboardKey(id, { page }),
-        queryFn: () => readDashboard(api, id, { page }),
-        staleTime: 30_000,
+      const ask = normalizePrefetchAsk(qc, id, page);
+      void qc.prefetchQuery<DashboardView>({
+        queryKey: dashboardQueryKey(id, ask),
+        queryFn: () => readDashboard(api, id, ask),
+        staleTime: (query) => dashboardStaleTime(qc, id, query),
+        gcTime: DASHBOARD_GC_MS,
         retry: retryReadOnce,
       });
     },
     [api, id, paged, qc],
   );
+}
+
+/**
+ * Conservatively warms a couple of hot linked room pages in the background once the start page is live, ready and
+ * idle. Tracks recent frequent room visits in memory per `QueryClient` so large homes never download every room, and
+ * ignores live sensor patches so readings never trigger redundant prefetches.
+ */
+export function useHomeRoomPageWarmup(
+  view: DashboardView,
+  pageKey: string | null,
+  enabled: boolean,
+  prefetch: (key: string) => void,
+): void {
+  const qc = useQueryClient();
+  const prefetchRef = useRef(prefetch);
+  prefetchRef.current = prefetch;
+
+  const dashboardId = view.dashboard.id;
+  const revision = view.dashboard.revision;
+  const pages = view.dashboard.pages;
+  const isPaged = view.page !== undefined;
+  const firstKey = pages[0]?.key ?? null;
+  const resolvedKey = dashPage(view, pageKey)?.key ?? null;
+  const resolvesCurrent = dashResolves(view, pageKey);
+  const isStartPage = firstKey !== null && resolvedKey === firstKey;
+
+  const linkedPages = useMemo(() => startLinkedRoomPages(pages), [pages]);
+  const linkedKey = linkedPages.join('\0');
+  const isLinkedRoom = resolvedKey !== null && linkedPages.includes(resolvedKey);
+
+  // Record a visit only when entering a resolved linked room page, not on re-renders from live value patches.
+  const lastVisitRef = useRef<string | null>(null);
+  const visitToken = enabled && resolvesCurrent && resolvedKey ? `${dashboardId}\0${resolvedKey}` : null;
+  useEffect(() => {
+    if (visitToken === lastVisitRef.current) return;
+    lastVisitRef.current = visitToken;
+    if (visitToken && isLinkedRoom && resolvedKey) {
+      recordRoomPageVisit(qc, dashboardId, resolvedKey);
+    }
+  }, [qc, visitToken, isLinkedRoom, dashboardId, resolvedKey]);
+
+  // Observe only the start page. A changed reading keeps its timestamp, so it won't restart the timer.
+  const cache = qc.getQueryCache();
+  const subscribe = useCallback((listener: () => void) => cache.subscribe(listener), [cache]);
+  const startState = useCallback(() => {
+    const state = qc.getQueryState(dashboardQueryKey(dashboardId, { page: pageKey }));
+    if (!state || state.isInvalidated || state.status !== 'success' || state.dataUpdatedAt <= 1) return null;
+    return state.dataUpdatedAt;
+  }, [qc, dashboardId, pageKey]);
+  const startAt = useSyncExternalStore(subscribe, startState, startState);
+  const warmupKey =
+    enabled && isPaged && isStartPage && resolvesCurrent && linkedKey
+      ? `${dashboardId}\0${revision}\0${linkedKey}`
+      : null;
+
+  useEffect(() => {
+    if (!warmupKey || startAt === null) return;
+    const candidates = linkedKey.split('\0');
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearTimer = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    const warmNext = (queue: readonly string[], index: number) => {
+      if (cancelled || index >= queue.length) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const key = queue[index];
+      if (key && !isDashboardPageWarm(qc, dashboardId, key)) {
+        prefetchRef.current(key);
+        if (index + 1 < queue.length) {
+          timer = setTimeout(() => warmNext(queue, index + 1), ROOM_WARMUP_STAGGER_MS);
+        }
+        return;
+      }
+      warmNext(queue, index + 1);
+    };
+
+    const schedule = () => {
+      clearTimer();
+      if (cancelled) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const hot = pickHotRoomPages(qc, dashboardId, candidates, ROOM_WARMUP_MAX_PAGES);
+      if (hot.length === 0) return;
+      timer = setTimeout(() => warmNext(hot, 0), ROOM_WARMUP_IDLE_MS);
+    };
+
+    const onVisibilityChange = () => {
+      if (typeof document === 'undefined') return;
+      if (document.visibilityState === 'hidden') clearTimer();
+      else schedule();
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    schedule();
+
+    return () => {
+      cancelled = true;
+      clearTimer();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    };
+  }, [qc, dashboardId, linkedKey, warmupKey, startAt]);
 }
 
 /**
@@ -286,6 +385,7 @@ export function useHomeDashboardDelete(api: HomeAppApi | null) {
       return api.call('dashboards.delete', { id });
     },
     onSettled: (_result, _error, id) => {
+      forgetDashboardVisits(qc, id);
       qc.removeQueries({ queryKey: homeAppQueryKey('dashboard.planner', { dashboard: id }) });
       readAgain(qc, 'dashboards');
     },
