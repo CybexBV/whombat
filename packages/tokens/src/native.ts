@@ -5,8 +5,10 @@
  */
 import {
   type AgentStatus,
+  type CarColors,
   type ChartColors,
   type CouncilRoomColors,
+  carColors,
   chartColors,
   codeColors,
   councilRoomColors,
@@ -73,6 +75,8 @@ export interface NativeTheme {
   colors: ThemeColors & typeof fixedColors & StatusTextColors;
   /** Chart series and their area wash (box-status.md). */
   chart: ChartColors;
+  /** The drawing on a car charger's card. */
+  car: CarColors;
   /** The council's room: its burrow, table and plaques. */
   room: CouncilRoomColors;
   code: typeof codeColors;
@@ -112,6 +116,7 @@ export function createNativeTheme(name: ThemeName): NativeTheme {
     dark: name === 'dark',
     colors: { ...themeColors[name], ...fixedColors, ...statusTextColors[name] },
     chart: chartColors[name],
+    car: carColors[name],
     room: councilRoomColors[name],
     code: codeColors,
     status: statusColors,

@@ -247,6 +247,69 @@ export const shadeColors: Record<ThemeName, ShadeColors> = {
   dark: { shade: 'rgba(0,0,0,.55)' },
 };
 
+/**
+ * The drawing on a car charger's card: a car, its cable and the box on the wall (home-dashboards NOTES.md). The car is
+ * sand, since Home knows no car. Marks only, never text; what the drawing shows is also said in words. Apart from
+ * `ThemeColors` like the charts', so the feedback widget's bundle doesn't carry them.
+ */
+export interface CarColors {
+  carPaint: string;
+  /** Its lower edge, doors and spokes. */
+  carPaintLo: string;
+  /** The light along its side. */
+  carPaintHi: string;
+  carGlass: string;
+  carGlassHi: string;
+  carTyre: string;
+  carRim: string;
+  /** What lies deeper: the battery's tray and the sockets. */
+  carWell: string;
+  /** The cable and its plug. */
+  carCable: string;
+  /** The box on the wall. */
+  carWall: string;
+  carLamp: string;
+  carTail: string;
+  /** A battery cell that is filled, and the stripes in the cable when nobody measures where the power comes from. */
+  carCell: string;
+  carCellOff: string;
+}
+
+export const carColors: Record<ThemeName, CarColors> = {
+  light: {
+    carPaint: '#cdbda9',
+    carPaintLo: '#b9a792',
+    carPaintHi: '#ddd0bf',
+    carGlass: '#4a4340',
+    carGlassHi: '#6a625e',
+    carTyre: '#2b2521',
+    carRim: '#e9e1d5',
+    carWell: '#2b2521',
+    carCable: '#453c35',
+    carWall: '#fffdf9',
+    carLamp: '#fff6e2',
+    carTail: '#b4553f',
+    carCell: '#6fcf97',
+    carCellOff: 'rgba(255,255,255,.13)',
+  },
+  dark: {
+    carPaint: '#8d7d6b',
+    carPaintLo: '#786957',
+    carPaintHi: '#a39381',
+    carGlass: '#191512',
+    carGlassHi: '#3a332d',
+    carTyre: '#0f0d0b',
+    carRim: '#8d8277',
+    carWell: '#14110e',
+    carCable: '#5a4c40',
+    carWall: '#37302a',
+    carLamp: '#e9dcc4',
+    carTail: '#c0634c',
+    carCell: '#6fcf97',
+    carCellOff: 'rgba(255,255,255,.13)',
+  },
+};
+
 /** Text colors inside code/log blocks (always on the dark `code` surface, same in both themes). */
 export const codeColors = {
   text: '#ece4d9',
