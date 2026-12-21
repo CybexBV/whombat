@@ -22,6 +22,8 @@ import {
   homeEnergyAmount,
   homeEnergyEmpty,
   homeEnergyPeriodView,
+  homeEnergyPricesSpoken,
+  homeEnergyPricesWords,
   homeEnergyRoleSetting,
   homeEnergySourceRows,
   homeEnergySpoken,
@@ -39,7 +41,7 @@ import {
   useHomeEnergyTariffSet,
   useHomeHistoryRange,
 } from '@whombat/client/home-box-app/react';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Switch, View } from 'react-native';
 import Svg, { G, Line, Rect, Text as SvgText } from 'react-native-svg';
 import { fitTicks } from '../../data/chartTicks';
@@ -60,6 +62,8 @@ import { Sheet, SheetScrollView } from '../../ui/sheet';
 import { swatchColor } from '../../ui/swatchColor';
 import { switchColors } from '../../ui/switchColors';
 import { Touchable } from '../../ui/Touchable';
+import { EnergyContractSettings } from './EnergyContractSettings';
+import { EnergyPlot } from './EnergyPlot';
 import { HomeDayChart } from './HomeChart';
 import { HomeCard, HomeCardHead, HomeIconTile, HomeSmallButton, HomeTiles } from './parts';
 
@@ -68,12 +72,11 @@ const MONO_CHAR = 6.6;
 const PAD = { top: 10, bottom: 24 };
 
 /** The Home box these pages are about while it speaks energy for any home (2.8); the version is kept on a drop. */
-export function useHomeEnergyScope(): { scope: HomeBoxHere; app: HomeAppApi; admin: boolean } | null {
+export function useHomeEnergyScope() {
   const scope = useHomeBoxScope();
-  const last = useRef<{ major: number; minor: number } | null>(null);
-  if (scope?.state.phase === 'open') last.current = scope.state.api;
-  if (!scope || !homeEnergySpoken(last.current)) return null;
-  return { scope, app: scope.app, admin: scope.powers.setUp };
+  const version = scope?.state.phase === 'open' ? scope.state.api : scope?.version;
+  if (!scope || !homeEnergySpoken(version)) return null;
+  return { scope, app: scope.app, admin: scope.powers.setUp, prices: homeEnergyPricesSpoken(version) };
 }
 
 /** Whether the first period read says the home has no meter at all (the calm card instead of the tab). */
@@ -90,7 +93,6 @@ export function EnergyPeriodPart({ app, admin, o }: { app: HomeAppApi; admin: bo
   const today = homeDay(o);
   const [period, setPeriod] = useState<EnergyPeriod>('day');
   const [day, setDay] = useState(today);
-  const [settings, setSettings] = useState(false);
   const q = useHomeEnergyPeriod(app, { period, day });
   const view = q.data ? homeEnergyPeriodView(q.data, today, o) : null;
   const step = (by: -1 | 1) => setDay((d) => homeEnergyStep(period, d, by));
@@ -124,36 +126,12 @@ export function EnergyPeriodPart({ app, admin, o }: { app: HomeAppApi; admin: bo
         <PeriodBody view={view} o={o} />
       ) : null}
       {view && !q.isPlaceholderData ? <HomeAsk start={{ kind: 'energy', period, day }} /> : null}
-      {admin ? (
-        <>
-          <Touchable
-            accessibilityRole="button"
-            accessibilityLabel={ew.settings.open}
-            feedback="wash"
-            ringRadius={10}
-            onPress={() => setSettings(true)}
-            style={{
-              minHeight: 44,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 8,
-              borderRadius: 10,
-            }}
-          >
-            <SlidersHorizontal size={16} color={theme.colors.brand} strokeWidth={1.75} />
-            <Text size={13.5} weight={600} color={theme.colors.brand}>
-              {ew.settings.open}
-            </Text>
-          </Touchable>
-          <EnergySettingsSheet app={app} open={settings} onClose={() => setSettings(false)} o={o} />
-        </>
-      ) : null}
+      {admin ? <EnergySettings app={app} o={o} /> : null}
     </>
   );
 }
 
-function StepButton({
+export function StepButton({
   icon,
   label,
   disabled = false,
@@ -173,12 +151,12 @@ function StepButton({
       accessibilityState={{ disabled }}
       disabled={disabled}
       feedback="wash"
-      ringRadius={10}
+      ringRadius={theme.radii.button}
       onPress={onPress}
       style={{
         width: 44,
         height: 44,
-        borderRadius: 10,
+        borderRadius: theme.radii.button,
         borderWidth: 1,
         borderColor: theme.colors.line2,
         alignItems: 'center',
@@ -194,13 +172,19 @@ function StepButton({
 function PeriodBody({ view, o }: { view: HomeEnergyPeriodWords; o: HomeViewOptions }) {
   const theme = useTheme();
   const ew = homeEnergyWords(o.locale);
+  const scope = useHomeEnergyScope();
   return (
     <>
       {view.tiles.length ? <HomeTiles tiles={view.tiles} /> : null}
+      {scope?.prices && view.electricity?.series.some((s) => s.key === 'gridImport') ? (
+        <Text size={13.5} lh={1.45} color={theme.colors.mut}>
+          {homeEnergyPricesWords(o.locale).cost}
+        </Text>
+      ) : null}
       {[view.electricity, view.car, view.gas]
         .filter((c): c is HomeEnergyChart => c !== null)
         .map((c, i) => (
-          <HomeCard key={c.title}>
+          <HomeCard key={`${view.title}:${c.title}`}>
             <HomeCardHead title={c.title} sub={c.note} />
             <View style={{ paddingHorizontal: 12, paddingBottom: 12, gap: 10 }}>
               {c.series.length > 1 ? <BarsLegend chart={c} /> : null}
@@ -247,7 +231,7 @@ function BarsLegend({ chart }: { chart: HomeEnergyChart }) {
 
 /**
  * The period's bars: what came in stacked up from the line, what left stacked down from it, the scale's figures on the
- * left and the time words under the bars that fit. Read by VoiceOver and TalkBack as one picture with its totals.
+ * left and the time words under the bars that fit. A tap or accessibility action reads a bar and its net cost.
  */
 export function HomeEnergyBars({
   chart,
@@ -263,109 +247,157 @@ export function HomeEnergyBars({
   const theme = useTheme();
   const [width, setWidth] = useState(0);
   const n = Math.max(0, ...chart.series.map((s) => s.values.length));
+  const [picked, setPicked] = useState<number | null>(null);
+  const index = Math.min(n - 1, picked ?? Math.max(0, view.now));
+  const ew = homeEnergyWords(o.locale);
+  const readings = chart.series.map((s) => {
+    const v = s.values[index];
+    return `${s.name} · ${v == null ? '—' : homeEnergyAmount(Math.abs(v), chart.unit, o.locale)}`;
+  });
+  // This is the period's net amount, including gas. Never attribute it to the car, sun or battery.
+  const grid = view.electricity?.series.some((s) => s.key === 'gridImport');
+  const priced = grid ? chart === view.electricity : chart === view.gas;
+  const cost = priced ? `${ew.totals.cost} · ${view.barCost(index) ?? ew.totals.noTariff}` : null;
+  const detail = n ? [view.barLabel(index), ...readings, cost].filter(Boolean).join(' · ') : ew.nothingYet;
   const tick = (v: number) =>
     new Intl.NumberFormat(o.locale ?? undefined, { maximumFractionDigits: 1, useGrouping: false }).format(
       Math.abs(v),
     );
   const totals = chart.series.map((s) => {
+    if (s.values.every((v) => v == null)) return `${s.name} —`;
     const sum = s.values.reduce<number>((a, v) => a + Math.abs(v ?? 0), 0);
     return `${s.name} ${homeEnergyAmount(sum, chart.unit, o.locale)}`;
   });
   const left = Math.max(26, Math.ceil(Math.max(...chart.ticks.map((t) => tick(t).length)) * MONO_CHAR + 8));
   return (
-    <View
-      onLayout={(e) => setWidth(Math.round(e.nativeEvent.layout.width))}
-      style={{ height }}
-      accessible
-      accessibilityRole="image"
-      accessibilityLabel={`${chart.label}: ${totals.join(', ')}`}
-    >
-      {width > 0 && n > 0
-        ? (() => {
-            const right = 4;
-            const band = (width - left - right) / n;
-            const barW = Math.max(1, band - Math.min(4, band * 0.25));
-            const span = chart.max - chart.min || 1;
-            const y = (v: number) =>
-              PAD.top +
-              (1 - (Math.max(chart.min, Math.min(v, chart.max)) - chart.min) / span) *
-                (height - PAD.top - PAD.bottom);
-            const x = (i: number) => left + (i + 0.5) * band;
-            const words = fitTicks(view.ticks, x);
-            return (
-              <Svg width={width} height={height} pointerEvents="none">
-                {chart.ticks.map((v) => (
-                  <Line
-                    key={`g${v}`}
-                    x1={left}
-                    x2={width - right}
-                    y1={y(v)}
-                    y2={y(v)}
-                    stroke={v === 0 ? theme.colors.line2 : theme.colors.line}
-                    strokeWidth={1}
+    <>
+      <EnergyPlot
+        label={`${chart.label}: ${totals.join(', ')}`}
+        value={detail}
+        height={height}
+        width={width}
+        left={left}
+        onWidth={setWidth}
+        index={index}
+        count={n}
+        onSelect={setPicked}
+      >
+        {width > left + 4 && n > 0
+          ? (() => {
+              const right = 4;
+              const band = (width - left - right) / n;
+              const barW = Math.max(1, band - Math.min(4, band * 0.25));
+              const span = chart.max - chart.min || 1;
+              const y = (v: number) =>
+                PAD.top +
+                (1 - (Math.max(chart.min, Math.min(v, chart.max)) - chart.min) / span) *
+                  (height - PAD.top - PAD.bottom);
+              const x = (i: number) => left + (i + 0.5) * band;
+              const words = fitTicks(view.ticks, x);
+              return (
+                <Svg width={width} height={height} pointerEvents="none">
+                  <Rect
+                    x={x(index) - band / 2}
+                    y={PAD.top}
+                    width={band}
+                    height={height - PAD.top - PAD.bottom}
+                    fill={theme.colors.sel}
                   />
-                ))}
-                {chart.ticks.map((v) => (
-                  <SvgText
-                    key={`t${v}`}
-                    x={left - 8}
-                    y={y(v) + 4}
-                    textAnchor="end"
-                    fontFamily={MONO}
-                    fontSize={11}
-                    fill={theme.colors.mut}
-                  >
-                    {tick(v)}
-                  </SvgText>
-                ))}
-                {words.map((t, k) => (
-                  <SvgText
-                    key={`x${t.index}`}
-                    x={x(t.index)}
-                    y={height - 6}
-                    textAnchor={k === 0 && t.index === 0 ? 'start' : 'middle'}
-                    fontFamily={MONO}
-                    fontSize={11}
-                    fill={view.now === t.index ? theme.colors.ink : theme.colors.mut}
-                  >
-                    {t.label}
-                  </SvgText>
-                ))}
-                {Array.from({ length: n }, (_, i) => {
-                  let up = 0;
-                  let down = 0;
-                  return (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: one stack per bar, in time order
-                    <G key={i}>
-                      {chart.series.map((s) => {
-                        const v = s.values[i];
-                        if (v == null || v === 0) return null;
-                        const from = v > 0 ? up : down;
-                        if (v > 0) up += v;
-                        else down += v;
-                        const top = y(Math.max(from, from + v));
-                        const bottom = y(Math.min(from, from + v));
-                        return (
-                          <Rect
-                            key={s.key}
-                            x={x(i) - barW / 2}
-                            y={top}
-                            width={barW}
-                            height={Math.max(0, bottom - top)}
-                            rx={Math.min(2, barW / 3)}
-                            fill={swatchColor(theme, s.swatch)}
-                            fillOpacity={s.faint ? 0.42 : 0.9}
-                          />
-                        );
-                      })}
-                    </G>
-                  );
-                })}
-              </Svg>
-            );
-          })()
-        : null}
-    </View>
+                  {chart.ticks.map((v) => (
+                    <Line
+                      key={`g${v}`}
+                      x1={left}
+                      x2={width - right}
+                      y1={y(v)}
+                      y2={y(v)}
+                      stroke={v === 0 ? theme.colors.line2 : theme.colors.line}
+                      strokeWidth={1}
+                    />
+                  ))}
+                  {chart.ticks.map((v) => (
+                    <SvgText
+                      key={`t${v}`}
+                      x={left - 8}
+                      y={y(v) + 4}
+                      textAnchor="end"
+                      fontFamily={MONO}
+                      fontSize={11}
+                      fill={theme.colors.mut}
+                    >
+                      {tick(v)}
+                    </SvgText>
+                  ))}
+                  {words.map((t, k) => (
+                    <SvgText
+                      key={`x${t.index}`}
+                      x={x(t.index)}
+                      y={height - 6}
+                      textAnchor={k === 0 && t.index === 0 ? 'start' : 'middle'}
+                      fontFamily={MONO}
+                      fontSize={11}
+                      fill={view.now === t.index ? theme.colors.ink : theme.colors.mut}
+                    >
+                      {t.label}
+                    </SvgText>
+                  ))}
+                  {Array.from({ length: n }, (_, i) => {
+                    let up = 0;
+                    let down = 0;
+                    return (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: one stack per bar, in time order
+                      <G key={i}>
+                        {chart.series.map((s) => {
+                          const v = s.values[i];
+                          if (v == null || v === 0) return null;
+                          const from = v > 0 ? up : down;
+                          if (v > 0) up += v;
+                          else down += v;
+                          const top = y(Math.max(from, from + v));
+                          const bottom = y(Math.min(from, from + v));
+                          return (
+                            <Rect
+                              key={s.key}
+                              x={x(i) - barW / 2}
+                              y={top}
+                              width={barW}
+                              height={Math.max(0, bottom - top)}
+                              rx={Math.min(2, barW / 3)}
+                              fill={swatchColor(theme, s.swatch)}
+                              fillOpacity={s.faint ? 0.42 : 0.9}
+                            />
+                          );
+                        })}
+                      </G>
+                    );
+                  })}
+                </Svg>
+              );
+            })()
+          : null}
+      </EnergyPlot>
+      {n > 0 ? (
+        <View
+          style={{ gap: 4, paddingHorizontal: 4 }}
+          accessible
+          accessibilityLiveRegion="polite"
+          accessibilityLabel={detail}
+        >
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6 }}>
+            <Text weight={600} size={14}>
+              {view.barLabel(index)}
+            </Text>
+            {cost ? (
+              <Text size={14} weight={600}>
+                {cost}
+              </Text>
+            ) : null}
+          </View>
+          <Text size={13} lh={1.45} color={theme.colors.mut}>
+            {readings.join(' · ')}
+          </Text>
+        </View>
+      ) : null}
+    </>
   );
 }
 
@@ -411,42 +443,89 @@ export function EnergyEmptyCard({
 
 /* Energy settings ------------------------------------------------------------------------------------------------- */
 
-function EnergySettingsSheet({
+/** On a box with prices the settings live beside them, including in a home with no meter. */
+export function EnergySettings({
   app,
-  open,
-  onClose,
   o,
+  prices,
 }: {
   app: HomeAppApi;
-  open: boolean;
-  onClose: () => void;
   o: HomeViewOptions;
+  prices?: { scope: HomeBoxHere; today: string };
 }) {
   const theme = useTheme();
-  const ew = homeEnergyWords(o.locale).settings;
-  const sources = useHomeEnergySources(app, open);
-  const tariff = useHomeEnergyTariff(app, open);
+  const ew = homeEnergyWords(o.locale);
+  const [page, setPage] = useState<'contract' | 'fixed' | null>(null);
+  const close = () => setPage(null);
   return (
-    <Sheet visible={open} onClose={onClose} label={ew.title} title={ew.title}>
-      <SheetScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 24 }}>
-        <Text size={13.5} lh={1.45} color={theme.colors.mut}>
-          {ew.sub}
+    <>
+      <Touchable
+        accessibilityRole="button"
+        accessibilityLabel={ew.settings.open}
+        feedback="wash"
+        ringRadius={theme.radii.button}
+        onPress={() => setPage(prices ? 'contract' : 'fixed')}
+        style={{
+          minHeight: 44,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 8,
+          borderRadius: theme.radii.button,
+        }}
+      >
+        <SlidersHorizontal size={16} color={theme.colors.brand} strokeWidth={1.75} />
+        <Text size={13.5} weight={600} color={theme.colors.brand}>
+          {ew.settings.open}
         </Text>
-        {sources.data && tariff.data ? (
-          <SettingsForm
-            app={app}
-            sources={sources.data.sources}
-            tariff={tariff.data.tariff}
-            onClose={onClose}
-            o={o}
-          />
-        ) : sources.isError || tariff.isError ? (
-          <Text size={13.5} color={theme.colors.warnText}>
-            {homeBoxErrorText(sources.error ?? tariff.error, o)}
-          </Text>
-        ) : null}
-      </SheetScrollView>
-    </Sheet>
+      </Touchable>
+      <Sheet visible={page !== null} onClose={close} label={ew.settings.title} title={ew.settings.title}>
+        <SheetScrollView key={page} contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 24 }}>
+          {page === 'contract' && prices ? (
+            <EnergyContractSettings {...prices} o={o} openFixed={() => setPage('fixed')} />
+          ) : page === 'fixed' ? (
+            <>
+              {prices ? (
+                <Button
+                  wrap
+                  variant="secondary"
+                  label={homeEnergyPricesWords(o.locale).contract.title}
+                  onPress={() => setPage('contract')}
+                />
+              ) : null}
+              <FixedSettings app={app} o={o} onClose={close} />
+            </>
+          ) : null}
+        </SheetScrollView>
+      </Sheet>
+    </>
+  );
+}
+
+function FixedSettings({ app, o, onClose }: { app: HomeAppApi; o: HomeViewOptions; onClose: () => void }) {
+  const theme = useTheme();
+  const ew = homeEnergyWords(o.locale).settings;
+  const sources = useHomeEnergySources(app);
+  const tariff = useHomeEnergyTariff(app);
+  return (
+    <>
+      <Text size={13.5} lh={1.45} color={theme.colors.mut}>
+        {ew.sub}
+      </Text>
+      {sources.data && tariff.data ? (
+        <SettingsForm
+          app={app}
+          sources={sources.data.sources}
+          tariff={tariff.data.tariff}
+          onClose={onClose}
+          o={o}
+        />
+      ) : sources.isError || tariff.isError ? (
+        <Text size={13.5} color={theme.colors.warnText}>
+          {homeBoxErrorText(sources.error ?? tariff.error, o)}
+        </Text>
+      ) : null}
+    </>
   );
 }
 
@@ -475,6 +554,7 @@ function SettingsForm({
 }) {
   const theme = useTheme();
   const ew = homeEnergyWords(o.locale).settings;
+  const scope = useHomeEnergyScope();
   const rows = homeEnergySourceRows(sources, o);
   const [picks, setPicks] = useState<Record<string, { chosen: string; back: string | null }>>(() =>
     Object.fromEntries(rows.map((r) => [r.role, { chosen: r.chosen, back: r.back?.chosen ?? null }])),
@@ -587,6 +667,11 @@ function SettingsForm({
       <Text size={13} lh={1.45} color={theme.colors.mut}>
         {tariff ? ew.tariffNote : ew.noTariff}
       </Text>
+      {scope?.prices ? (
+        <Text size={13} lh={1.45} color={theme.colors.mut}>
+          {homeEnergyPricesWords(o.locale).contract.fixed}
+        </Text>
+      ) : null}
       {TARIFF_FIELDS.filter((f) => !f.low).map(field)}
       <LabelledSwitch label={ew.low} value={form.low} onChange={(low) => setForm((x) => ({ ...x, low }))} />
       {form.low ? (

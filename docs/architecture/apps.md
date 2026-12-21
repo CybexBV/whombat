@@ -595,7 +595,11 @@ of any meter (`energy` with `period`), its totals and cost, and admins' Energy s
 `energy.tariff.set`); a device's chart reaches a week, a month or a year (`history` with `range`). The words and
 arithmetic are `homeBoxApp/energy.ts`, the hooks `energyReact.ts`, the screens web
 `features/homeBox/HomeEnergyPeriod.tsx` and phone `screens/homeBox/EnergyPeriod.tsx`; a box below 2.8 keeps the day
-view. Every word and figure on them comes from `homeBox/views.ts`, the reads are the Home request's hooks
+view. When the box supports `energy.prices`, Energy also shows the Dutch market and household prices for each
+quarter of the delivery day in Amsterdam. The box calculates the rates and cheapest windows so the phone and web
+agree even when the person travels. Owners and admins use `energy.contract` and `energy.contract.set` to manage
+the contract and choose whether Home may use it for control. Apps read prices from Home over the paired session.
+Every word and figure on the device controls comes from `homeBox/views.ts`, the reads are the Home request's hooks
 (`homeBox/react.ts`), kept only in the query cache and patched by live messages while Home is open (`query/homeBox.ts`,
 web `features/homeBox/HomeSection.tsx`, phone `screens/homeBox/HomeScreen.tsx`). In fixture mode and the phone's demo
 the made-up Home box's live messages go straight into the cache, since there is no socket. Home's widgets on Screens

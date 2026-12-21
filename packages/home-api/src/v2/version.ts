@@ -270,5 +270,9 @@ export {
  * A 2.47 box reporting `location: true` in `presence` offers `presence.location`, a private 15 or 60 minute
  * check-in to named people who share presence. Only the sender sees the audience. Check the flag before use.
  * A separate liveLocation flag offers presence.live for a phone's latest private or explicitly shared fix.
+ *
+ * 2.48 adds Dutch day-ahead electricity prices (`energy.prices`). Admins enable the feed without a Link subscription,
+ * choose separately whether to use it for control and keep contracts by effective day (`energy.contract`,
+ * `energy.contract.set`). Below 2.48 the three calls are unknown. Existing energy and fixed tariff calls still work.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 47 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 48 };

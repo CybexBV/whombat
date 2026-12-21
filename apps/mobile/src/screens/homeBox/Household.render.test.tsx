@@ -14,6 +14,8 @@ import {
   homeBoxStatus,
   homeConnectionView,
   homeDashboardWords,
+  homeEnergyPricesWords,
+  homeEnergyWords,
   homeHouseholdWords,
   homePowers,
   homeSessionApi,
@@ -25,13 +27,14 @@ import {
 } from '@whombat/client/home-box-app/fake';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ComponentProps, ReactNode } from 'react';
-import { Alert } from 'react-native';
+import { Alert, Linking } from 'react-native';
 import { act, type ReactTestInstance } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../../data/config';
 import { type HomeBoxHere, HomeBoxHereProvider } from '../../homeBoxApp/here';
 import { renderOnPhone } from '../../test/render';
+import { EnergyPricesPart } from './EnergyPrices';
 import { HomeScreen } from './HomeScreen';
 import { HouseholdSettingsPart } from './HouseholdSettings';
 import { householdState } from './householdHere';
@@ -69,6 +72,8 @@ vi.mock('./TabsFade', () => ({ TabsFade: () => null, TABS_FADE: 22 }));
 vi.mock('../../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));
 
 const H = homeHouseholdWords('en');
+const P = homeEnergyPricesWords('en');
+const E = homeEnergyWords('en');
 const D = homeDashboardWords('en');
 const W = homeBoxWords('en');
 const R = homeRulesWords('en');
@@ -81,9 +86,20 @@ const NOW = Date.parse('2026-12-12T21:01:30Z');
 function hereFor(
   scenario: FakeHouseholdScenario,
   as: FakeHomePerson = 'member',
-  options: { minor?: number; noTariff?: boolean } = {},
+  options: {
+    minor?: number;
+    noTariff?: boolean;
+    energy?: 'none';
+    prices?: 'off' | 'market' | 'contract';
+  } = {},
 ) {
-  const fake = createFakeHomeApp({ as, household: scenario, now: () => new Date(NOW) });
+  const fake = createFakeHomeApp({
+    as,
+    household: scenario,
+    energy: options.energy,
+    prices: options.prices,
+    now: () => new Date(NOW),
+  });
   const entry = fake.entry();
   const opened = fake.connection.state();
   const state =
@@ -123,10 +139,10 @@ function navigationStub() {
   return { canGoBack: () => true, goBack: vi.fn(), navigate: vi.fn(), push: vi.fn(), setParams: vi.fn() };
 }
 
-async function draw(here: HomeBoxHere, page: ReactNode) {
+async function draw(here: HomeBoxHere, page: ReactNode, clock = () => new Date()) {
   const screen = await renderOnPhone(
     <HomeBoxHereProvider value={here}>
-      <BurrowProvider slug={FIXTURE_BURROW} mode="fixtures" clock={() => new Date()} renderState={() => null}>
+      <BurrowProvider slug={FIXTURE_BURROW} mode="fixtures" clock={clock} renderState={() => null}>
         {page}
       </BurrowProvider>
     </HomeBoxHereProvider>,
@@ -163,7 +179,7 @@ async function draw(here: HomeBoxHere, page: ReactNode) {
   return { screen, until, pressables, labels, press, button, sheetButtons, texts: () => screen.texts() };
 }
 
-async function drawHome(here: HomeBoxHere, tab?: string) {
+async function drawHome(here: HomeBoxHere, tab?: string, clock?: () => Date) {
   const navigation = navigationStub();
   const drawn = await draw(
     here,
@@ -171,6 +187,7 @@ async function drawHome(here: HomeBoxHere, tab?: string) {
       navigation={navigation as unknown as ComponentProps<typeof HomeScreen>['navigation']}
       route={{ key: 'home', name: 'Home', params: { tab, back: 'Chat' } }}
     />,
+    clock,
   );
   return { ...drawn, navigation };
 }
@@ -230,14 +247,18 @@ describe('a Home box at 2.13 on the phone', () => {
     await home.screen.unmount();
   });
 
-  it('keeps a price Home doesn’t have unknown', async () => {
-    const { here } = hereFor('stale', 'member', { noTariff: true });
+  it('keeps a missing fixed price unknown on an earlier box', async () => {
+    const { here, calls } = hereFor('stale', 'member', { minor: 47, noTariff: true });
     const home = await drawHome(here, 'energy');
     // The heading appears while the tariff is still loading. Wait for Home’s answer.
     await home.until(() => home.texts().includes(H.energy.costMissing));
     expect(home.texts()).toContain(H.energy.cost);
     const texts = home.texts();
     expect(texts[texts.indexOf(H.energy.cost) + 1]).toBe(H.energy.costUnknown);
+    expect(home.texts()).not.toContain(P.title);
+    expect(calls.some(({ call }) => call === 'energy.prices' || call.startsWith('energy.contract'))).toBe(
+      false,
+    );
     await home.screen.unmount();
   });
 
@@ -429,5 +450,199 @@ describe('Settings at 2.13', () => {
     const expired = householdState(base, house, [query], expiredAt);
     expect(expired).toMatchObject({ problem: null, cached: true, active: false });
     expect(expired.asOf).toBeTruthy();
+  });
+});
+
+describe('Electricity prices on the Energy tab', () => {
+  it('lets a member inspect prices, history and measured costs without reading the private contract', async () => {
+    const { here, calls } = hereFor('ready', 'member', { prices: 'contract' });
+    const home = await drawHome(here, 'energy', () => new Date(NOW));
+    const { screen, texts, pressables, press, button, until } = home;
+    const plot = () =>
+      pressables('adjustable').find((n) => String(n.props.accessibilityLabel).startsWith(P.title));
+    const bars = () =>
+      pressables('adjustable').find((n) =>
+        String(n.props.accessibilityLabel).startsWith(`${E.charts.electricity},`),
+      );
+    const radio = (name: string) => pressables('radio').find((n) => n.props.accessibilityLabel === name);
+    await until(() => !!plot() && !!bars());
+    expect(texts().filter((t) => t === P.title)).toHaveLength(1);
+    expect(texts()).not.toContain(H.energy.cost);
+    expect(home.labels()).not.toContain(E.settings.open);
+    expect(texts()).toContain(P.hour);
+    expect(texts()).toContain(P.next);
+    expect(texts()).toContain(P.now);
+    expect(texts()).toContain(P.cost);
+    for (const hours of [1, 2, 4]) expect(texts()).toContain(P.duration(hours));
+    const current = plot()?.props.accessibilityValue.text;
+    expect(current).toContain('22:00');
+    await act(async () => plot()?.props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }));
+    expect(plot()?.props.accessibilityValue.text).toContain('22:15');
+    await press(button(P.follow));
+    expect(plot()?.props.accessibilityValue.text).toBe(current);
+    await act(async () => plot()?.props.onLayout({ nativeEvent: { layout: { width: 304 } } }));
+    await act(async () => plot()?.props.onPress({ nativeEvent: { locationX: 186 } }));
+    expect(texts()).toContain(P.negativeMarket);
+    expect(texts()).toContain(P.negativeExport);
+    await press(radio(P.tomorrow));
+    expect(plot()?.props.accessibilityValue.text).toContain('00:00');
+    expect(button(P.nextDay)?.props.disabled).toBe(true);
+    await press(radio(P.history));
+    await until(() =>
+      calls.some((c) => c.call === 'energy.prices' && (c.input as { day?: string }).day === '2026-12-11'),
+    );
+    const date = () => screen.all('TextInput').find((n) => n.props.accessibilityLabel === P.day);
+    await act(async () => date()?.props.onChangeText('2026-03-29'));
+    await press(button(H.act.done));
+    await until(() => texts().includes(P.marketOnly));
+    expect(plot()?.props.accessibilityValue.text).not.toContain(P.import);
+    expect(texts()).toContain(P.zone);
+    const open = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    for (const label of ['SMARD via Energy-Charts', 'CC BY 4.0']) {
+      await press(pressables('link').find((n) => n.props.accessibilityLabel === label));
+    }
+    expect(open).toHaveBeenCalledWith('https://api.energy-charts.info/');
+    expect(open).toHaveBeenCalledWith('https://creativecommons.org/licenses/by/4.0/');
+    open.mockRestore();
+    await act(async () => bars()?.props.onLayout({ nativeEvent: { layout: { width: 300 } } }));
+    await act(async () => bars()?.props.onPress({ nativeEvent: { locationX: 30 } }));
+    expect(bars()?.props.accessibilityValue.text).toContain(`${E.totals.cost} · €`);
+    await act(async () => bars()?.props.onPress({ nativeEvent: { locationX: 295 } }));
+    expect(bars()?.props.accessibilityValue.text).toContain(E.totals.noTariff);
+    expect(calls.some(({ call }) => call.startsWith('energy.contract') || call === 'energy.tariff')).toBe(
+      false,
+    );
+    await screen.unmount();
+  });
+
+  it('keeps a missing quarter selectable in Dutch, including offline, and labels an unpublished day', async () => {
+    const { here } = hereFor('ready', 'member', { prices: 'market' });
+    const answer = await here.app.call('energy.prices', {});
+    const [day, tomorrow] = answer.days;
+    if (!day || !tomorrow || !answer.current || here.state.phase !== 'open')
+      throw new Error('Missing fixture day');
+    day.status = 'partial';
+    day.intervals = day.intervals.filter((p) => p.start !== answer.current?.start);
+    answer.current = null;
+    tomorrow.status = 'unpublished';
+    tomorrow.intervals = [];
+    const app: HomeAppApi = { call: (async () => answer) as HomeAppApi['call'] };
+    const scope = { ...here, app, version: here.state.api };
+    const nl = homeEnergyPricesWords('nl');
+    const page = (props: HomeBoxHere) => <EnergyPricesPart scope={props} o={{ locale: 'nl' }} />;
+    const screen = await renderOnPhone(page(scope), { locale: 'nl' });
+    await screen.settle();
+    const plot = () => screen.all('Pressable').find((n) => n.props.accessibilityRole === 'adjustable');
+    expect(screen.texts()).toContain(nl.title);
+    expect(screen.texts().some((t) => t.includes('95') && t.includes('96'))).toBe(true);
+    expect(plot()?.props.accessibilityValue.text).toContain(nl.unknown);
+    expect(plot()?.props.accessibilityValue.text).not.toContain('€');
+    await screen
+      .buttons()
+      .find((b) => b.label === nl.nextQuarter)
+      ?.press();
+    expect(plot()?.props.accessibilityValue.text).toContain('€0,');
+    await screen.rerender(page({ ...scope, state: { phase: 'connecting' } }));
+    expect(screen.texts()).toContain(nl.offline);
+    expect(plot()?.props.accessibilityValue.text).toContain('22:15');
+    await screen
+      .buttons()
+      .find((b) => b.label === nl.nextDay)
+      ?.press();
+    expect(screen.texts()).toContain(nl.unpublished);
+    expect(plot()).toBeUndefined();
+    await screen.unmount();
+  });
+
+  it('keeps downloads and control opt-in without a meter and saves a dated contract separately from gas', async () => {
+    const { here, calls } = hereFor('ready', 'admin', { energy: 'none', prices: 'off' });
+    const home = await drawHome(here, 'energy');
+    const { screen, texts, press, button, until } = home;
+    const w = P.contract;
+    const writes = () => calls.filter((c) => c.call === 'energy.contract.set').map((c) => c.input);
+    const toggle = (name: string) => screen.all('Switch').find((n) => n.props.accessibilityLabel === name);
+    const change = async (name: string, value: string) => {
+      const input = screen.all('TextInput').find((n) => n.props.accessibilityLabel === name);
+      expect(input).toBeDefined();
+      await act(async () => input?.props.onChangeText(value));
+    };
+    await until(() => texts().includes(E.empty.title) && texts().includes(P.disabled));
+    expect(home.labels().filter((label) => label === E.settings.open)).toHaveLength(1);
+    expect(calls.some((c) => c.call === 'energy.contract')).toBe(false);
+    await press(button(E.settings.open));
+    await until(() => !!toggle(w.downloads));
+    expect(toggle(w.downloads)?.props.value).toBe(false);
+    expect(toggle(w.control)?.props.value).toBe(false);
+    expect(toggle(w.control)?.props.disabled).toBe(true);
+    await act(async () => toggle(w.downloads)?.props.onValueChange(true));
+    await press(button(w.save));
+    await until(() => texts().includes(w.saved) && texts().includes(P.marketOnly));
+    expect(writes()).toEqual([{ enabled: true, useForControl: false }]);
+    await press(button(w.add));
+    await change(w.effectiveFrom, '2026-02-31');
+    await press(button(w.save));
+    expect(texts()).toContain(w.badDate);
+    expect(writes()).toHaveLength(1);
+    await change(w.effectiveFrom, '2026-12-01');
+    await change(w.supplier, 'Linden Power');
+    await press(home.pressables('radio').find((n) => n.props.accessibilityLabel === w.hour));
+    await change(w.importMarkupPerKwh, '0,01');
+    await change(w.energyTaxPerKwh, '0.1');
+    await change(w.vatPercent, '21');
+    await change(w.exportMarketFactor, '0.8');
+    await change(w.exportMarkupPerKwh, '-0,02');
+    await change(w.exportFeePerKwh, '0.01');
+    await act(async () => toggle(w.exportVat)?.props.onValueChange(true));
+    await press(button(w.save));
+    await until(() => texts().includes(w.active) && texts().includes(P.hour));
+    expect(writes()[1]).toEqual({
+      enabled: true,
+      useForControl: false,
+      version: {
+        effectiveFrom: '2026-12-01',
+        contract: {
+          supplier: 'Linden Power',
+          settlement: 'hour',
+          importMarkupPerKwh: 0.01,
+          energyTaxPerKwh: 0.1,
+          vatPercent: 21,
+          exportMarketFactor: 0.8,
+          exportMarkupPerKwh: -0.02,
+          exportFeePerKwh: 0.01,
+          exportVat: 'apply',
+        },
+      },
+    });
+    await act(async () => toggle(w.control)?.props.onValueChange(true));
+    await press(button(w.save));
+    await until(() => texts().includes(w.saved));
+    expect(writes()[2]).toEqual({ enabled: true, useForControl: true });
+    await press(button(w.end));
+    await change(w.effectiveFrom, '2027-01-01');
+    await press(button(w.save));
+    await until(() => texts().includes(w.ended));
+    expect(writes()[3]).toMatchObject({ version: { effectiveFrom: '2027-01-01', contract: null } });
+    const saved = home.labels().find((l) => l.startsWith(w.change) && !l.includes(w.ended));
+    await press(button(saved ?? ''));
+    expect(texts()).toContain(w.replace);
+    expect(
+      screen.all('TextInput').find((n) => n.props.accessibilityLabel === w.exportMarkupPerKwh)?.props.value,
+    ).toBe('-0.02');
+    await press(button(w.cancel));
+    expect(writes()).toHaveLength(4);
+    await press(button(`${E.settings.meters} · ${E.settings.tariff}`));
+    await until(() => texts().includes(E.settings.gasPerM3));
+    expect(
+      screen.all('TextInput').find((n) => n.props.accessibilityLabel === E.settings.gasPerM3)?.props.value,
+    ).toBe('1.38');
+    await press(button(w.title));
+    await until(() => texts().includes(w.ended));
+    const ended = home.labels().find((l) => l.startsWith(w.change) && l.includes(w.ended));
+    await press(button(ended ?? ''));
+    expect(texts()).toContain(w.replace);
+    expect(screen.all('TextInput').some((n) => n.props.accessibilityLabel === w.supplier)).toBe(true);
+    expect(writes()).toHaveLength(4);
+    expect(calls.some((c) => c.call === 'energy.tariff.set' || c.call === 'energy.sources.set')).toBe(false);
+    await screen.unmount();
   });
 });

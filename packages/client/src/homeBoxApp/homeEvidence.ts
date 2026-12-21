@@ -3,11 +3,16 @@
  * Home's own states. Device, room and rule names, free-form reasons, ids and people stay in this app. Each source is
  * read only when this Home box has it and this person may read it; a missing one is left out, never guessed.
  */
+import { formatLocaleOf } from '@whombat/core/i18n';
 import type { DevicePage, Reading } from '@whombat/home-api';
 import {
   type EnergyDiagnostics,
+  type EnergyPriceInterval,
+  EnergyPricesOutput,
   type EnergyTariff,
+  energyPricesAnswer,
   HOME_ENERGY_MINOR,
+  HOME_ENERGY_PRICES_MINOR,
   HOME_TARGETS_MINOR,
   type HomeHistory,
   type RuleDecisions,
@@ -372,18 +377,75 @@ export function homeEnergySetupLines(
     const parts = [
       `${w.grid} ${w.health[c.grid.state]}${c.grid.watts !== null ? ` ${round(c.grid.watts)} W` : ''}${c.grid.fallback ? ` (${w.fallback})` : ''}`,
       `${w.phases} ${w.health[c.phases.state]} ${amps} A${c.phases.singlePhase ? ` (${w.singlePhase})` : ''}`,
-      `${w.price} ${w.health[c.tariff.state]}${cost && c.tariff.perKwh !== null ? ` €${c.tariff.perKwh.toFixed(2)}/kWh` : ''}${c.tariff.fallback ? ` (${w.fallback})` : ''}`,
+      `${w.controllerPrice} ${w.health[c.tariff.state]}${cost && c.tariff.perKwh !== null ? ` €${c.tariff.perKwh.toFixed(2)}/kWh` : ''}${c.tariff.fallback ? ` (${w.fallback})` : ''}`,
     ];
     lines.push(parts.join(' · '));
   }
   return lines.length ? [w.setup, ...lines] : [];
 }
 
-/** The tariff the person set, for advice about when to use energy. */
+/** Keep the box's time and offset, including both occurrences of a repeated hour in autumn. */
+function contractRates(prices: EnergyPricesOutput, locale?: string | null): string[] {
+  const tomorrow = prices.days[1];
+  if (!tomorrow) return [];
+  const w = words(locale).prices;
+  const loc = formatLocaleOf(locale);
+  const date = new Intl.DateTimeFormat(loc, {
+    timeZone: prices.timeZone,
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZoneName: 'shortOffset',
+  });
+  const stamp = (at: string) => date.format(Date.parse(at));
+  const range = (p: { start: string; end: string }) => `${stamp(p.start)} – ${stamp(p.end)}`;
+  const amount = new Intl.NumberFormat(loc, { minimumFractionDigits: 2, maximumFractionDigits: 8 });
+  const euro = (n: number) => `${n < 0 ? '−' : ''}€${amount.format(Math.abs(n))}`;
+  const quarter = (label: string, p: EnergyPriceInterval | null) => {
+    if (!p) return `${label} · ${w.unavailable}`;
+    const rates =
+      p.importPerKwh === null || p.exportPerKwh === null
+        ? w.unavailable
+        : fillWords(w.rates, { import: euro(p.importPerKwh), export: euro(p.exportPerKwh) });
+    return `${label} · ${range(p)} · ${rates}`;
+  };
+  // A published quarter can still lack a rate, e.g. when an hourly contract is missing one quarter.
+  const status =
+    tomorrow.status === 'unpublished'
+      ? w.unpublished
+      : tomorrow.status === 'missing'
+        ? w.unavailable
+        : fillWords(w.coverage, {
+            published: String(tomorrow.intervals.length),
+            priced: String(tomorrow.intervals.filter((p) => p.importPerKwh !== null).length),
+            expected: String(tomorrow.expected),
+          });
+  return [
+    fillWords(w.title, { time: stamp(prices.asOf) }),
+    quarter(w.now, prices.current),
+    quarter(w.next, prices.next),
+    ...prices.cheapest.map((p) =>
+      fillWords(w.cheapest, { hours: String(p.hours), range: range(p), rate: euro(p.averageImportPerKwh) }),
+    ),
+    fillWords(w.tomorrow, { day: tomorrow.day, status }),
+  ];
+}
+
+/** Turning off price downloads leaves dated contracts in force. Never quote a fixed rate over one. */
 export async function homeEnergyTariff(session: HomeAppSession, locale?: string | null): Promise<string[]> {
-  if (minor(session) < HOME_ENERGY_MINOR) return [];
+  const api = minor(session);
+  if (api < HOME_ENERGY_MINOR) return [];
   let tariff: EnergyTariff | null;
   try {
+    if (api >= HOME_ENERGY_PRICES_MINOR) {
+      const prices = EnergyPricesOutput.parse(await session.call('energy.prices', {}));
+      if (!energyPricesAnswer({}, prices)) return [];
+      if (prices.days.some((day) => day.settlement !== null))
+        return prices.days[0]?.status === 'disabled' ? [] : contractRates(prices, locale);
+    }
     tariff = (await session.call('energy.tariff', {})).tariff;
   } catch {
     return [];

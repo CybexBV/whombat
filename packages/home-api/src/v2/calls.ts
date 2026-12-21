@@ -150,6 +150,7 @@ import {
   HomeHistory,
   HomeHistoryInput,
 } from './energy.js';
+import { ENERGY_PRICE_CALL_SPECS } from './energy-prices.js';
 import {
   HOME_ENTITY_COVERAGE_MINOR,
   MigrationEntitiesInput,
@@ -592,7 +593,9 @@ export type UpdatesChannelSetInput = z.infer<typeof UpdatesChannelSetInput>;
 
 export { HomeOverview };
 
-export const HOME_CALLS = {
+// Name the two parts so the declaration file keeps every call's exact schema without expanding the whole
+// registry into one declaration, which exceeds TypeScript's size limit (TS7056).
+const earlierCalls = {
   /** From 2.46 every target Home controls is changed through `targets.review` and `targets.choose` (`native-control.ts`). */
   targets: { ...read(TargetsInput, TargetsPage), since: HOME_TARGETS_MINOR },
   'targets.shared': {
@@ -1325,6 +1328,9 @@ export const HOME_CALLS = {
     changes: 'people',
     since: HOME_PRESENCE_INPUTS_MINOR,
   },
+} as const satisfies Record<string, HomeCallSpec>;
+
+const callsFrom231 = {
   /** From 2.31, cameras (`cameras.ts`): event state for people and screens, media per person by the owner's grant. */
   ...CAMERA_CALL_SPECS,
   /** From 2.32, lighting routines (`lighting.ts`): options, reading, comparing and repairing them, for owners and admins. */
@@ -1371,8 +1377,11 @@ export const HOME_CALLS = {
   ...ASSISTANT_CHOICE_CALL_SPECS,
   ...KNX_MAPPING_CALL_SPECS,
   ...CONNECTOR_SETUP_CALL_SPECS,
+  /** 2.48. Dutch electricity prices for members and the dynamic contract for admins. */
+  ...ENERGY_PRICE_CALL_SPECS,
 } as const satisfies Record<string, HomeCallSpec>;
 
+export const HOME_CALLS: typeof earlierCalls & typeof callsFrom231 = { ...earlierCalls, ...callsFrom231 };
 export type HomeCallName = keyof typeof HOME_CALLS;
 export const HOME_CALL_NAMES = Object.keys(HOME_CALLS) as HomeCallName[];
 export type HomeCallInput<N extends HomeCallName> = z.input<(typeof HOME_CALLS)[N]['input']>;
