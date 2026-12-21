@@ -4,20 +4,26 @@
  * dashboards and the editor's save, against the fixture world's made-up Home box (`@whombat/client/home-box-app/fake`)
  * speaking Home API 2.16, which answers a dashboard one page at a time.
  */
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
-import { fireEvent, render, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { dashPage, dashSections, homeDashboardWords } from '@whombat/client/home-box-app';
+import {
+  dashPage,
+  dashSections,
+  homeDashboardWords,
+  refreshDashboardReadings,
+} from '@whombat/client/home-box-app';
 import { FAKE_DASHBOARD_IDS, FAKE_TWO_CHANNEL_DASHBOARD } from '@whombat/client/home-box-app/fake';
 import {
+  homeAppQueryKey,
   useHomeBoxQueryClient,
   useHomeDashboard,
   useHomeDashboardAct,
 } from '@whombat/client/home-box-app/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HOME_DASHBOARDS_FIXTURE_KEY } from '../../app/homeBoxAppFixtures';
+import { type fixtureHomeBoxHub, HOME_DASHBOARDS_FIXTURE_KEY } from '../../app/homeBoxAppFixtures';
 import { Providers } from '../../app/providers';
 import { type AppServices, createAppServices } from '../../app/services';
 import { HomeBoxProvider, useHomeBoxEntries, useHomeBoxHere, useHomeHub } from '../homeBoxApp/context';
@@ -138,6 +144,59 @@ describe('the start', () => {
     );
     // Rooms as Home's room cards.
     await waitFor(() => expect(document.querySelectorAll('[data-dash-room]').length).toBeGreaterThan(0));
+  });
+
+  it('keeps the room lights dialog open during routine refreshes and closes it on invalidation', async () => {
+    const user = userEvent.setup();
+    let client!: QueryClient;
+    function Start() {
+      client = useQueryClient();
+      return <HomeDashboardStart o={O} fallback={null} />;
+    }
+    const owner = services('owner', 'family');
+    renderIn(
+      owner,
+      <InHomeBox>
+        <Start />
+      </InHomeBox>,
+    );
+    await user.click(await found('[data-dash-room="kitchen"] button'));
+    const dialog = await found('[role="dialog"]');
+    await waitFor(() => expect(dialog.querySelector('[role="switch"]')).toBeTruthy());
+    const key = homeAppQueryKey('dashboard', { id: FAKE_DASHBOARD_IDS.family, page: '' });
+    const session = (owner.homeBoxes as ReturnType<typeof fixtureHomeBoxHub>).app.session;
+    const call = session.call.bind(session);
+    // Hold the real page read through both a timer refresh and the recheck after a scene or contact change.
+    for (const refresh of [
+      () => client.refetchQueries({ queryKey: key, exact: true }),
+      () => refreshDashboardReadings(client, key),
+    ]) {
+      let done!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        done = resolve;
+      });
+      session.call = (async (name: string, input: Record<string, unknown>) => {
+        if (name === 'dashboard') await pending;
+        return call(name as never, input as never);
+      }) as typeof session.call;
+      await act(async () => {
+        void refresh();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+      expect(client.isFetching({ queryKey: key })).toBe(1);
+      expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+      expect(dialog.isConnected).toBe(true);
+      await act(async () => {
+        done();
+      });
+      await waitFor(() => expect(client.isFetching({ queryKey: key })).toBe(0));
+      expect(dialog.isConnected).toBe(true);
+    }
+    session.call = call;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: key, refetchType: 'none' });
+    });
+    await waitFor(() => expect(dialog.isConnected).toBe(false));
   });
 
   it('keeps saved links, filters and folds rooms, and opens their lights separately', async () => {
