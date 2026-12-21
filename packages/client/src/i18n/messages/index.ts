@@ -94,6 +94,7 @@ import { MEMBERS_WORDS } from './members';
 import { ONE_PASSKEY_WORDS } from './onePasskey';
 import { OWN_NAME_WORDS } from './ownName';
 import { PASSKEY_SETUP_WORDS } from './passkeySetup';
+import { PEOPLE_CARD_WORDS } from './peopleCard';
 import { PEOPLE_MOBILE_WORDS } from './peopleMobile';
 import { PERSONAL_PASSKEY_WORDS } from './personalPasskey';
 import { KIT_BACKUP_WORDS } from './recovery';
@@ -165,6 +166,7 @@ const AREAS = [
   DASH_CHARTS_WORDS,
   DASH_MEDIA_WORDS,
   HOME_DASHBOARDS_WORDS,
+  PEOPLE_CARD_WORDS,
   PEOPLE_MOBILE_WORDS,
   HOME_ROOM_WORDS,
   HOME_HOUSEHOLD_WORDS,

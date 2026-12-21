@@ -469,10 +469,14 @@ After consent it monitors Home first, then other circles within the OS limit, ch
 The selected phone sends a place id and optionally a device name. The box derives Home or Away and evaluates arrivals
 and departures. Only the sender can see their optional visits. The app drops them on loss of access. Searching for
 an address sends that query to OpenStreetMap. A precise pin and fresh battery readings each have separate controls.
- On Home boxes advertising location sharing in Home API 2.47,
-residents sharing presence may also send one temporary place or pin to selected people through `presence.location`.
-A check-in stays out of automatic geofencing, dashboard data, persistent caches and the assistant. The app asks for
-a foreground position only when someone adds a pin. It opens a map only on request.
+The card answers first who's home (`dashPeopleCard.ts`, shared by web and phone): portraits for who's home, a row for
+everybody else with where they are.
+From Home API 2.51 “almost home” is a choice of its own (`settings.arrival`). When the phone leaves a saved place 1.5 to
+100 km from home it also watches a circle around home at half the distance (`homeBoxApp/geofenceTrip.ts`). Crossing it, the
+phone estimates the second half from the first and from up to five earlier trips it keeps to itself, and sends only
+the minutes (`presence.places`, action `arrival`). The box adds the place they left and drops both on any move, an
+hour after leaving or ten minutes past the time (HOM-321).
+The apps no longer offer a one-time check-in; `presence.location` stays in the API for older apps (HOM-315).
 The dashboard keeps the requested brightness on each slider handle until its light reports back
 (`dashDimmers.ts`). All lights waits for each dimmer. A slow reply gives the handle a dashed edge, and a
 refusal or timeout releases it to the reported level. A late reply cannot replace a newer write to that value.

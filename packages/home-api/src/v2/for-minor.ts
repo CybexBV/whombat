@@ -114,7 +114,7 @@ import { HOME_OPERATION_REVIEWS_MINOR } from './operation-reviews.js';
 import type { HomeRole } from './people.js';
 import { HOME_PERSONAL_DASHBOARDS_MINOR } from './personal-dashboards.js';
 import { HOME_PRESENCE_LOCATION_MINOR } from './presence-location.js';
-import { HOME_PLACES_MINOR } from './presence-places.js';
+import { HOME_ARRIVAL_MINOR, HOME_PLACES_MINOR, withoutArrival } from './presence-places.js';
 import { HOME_REMOTE_HELP_MINOR } from './remote-help.js';
 import { HOME_RULE_CHECKS_MINOR, RULE_ROW_2_14 } from './rule-checks.js';
 import {
@@ -1107,6 +1107,8 @@ export function answerForMinor<N extends HomeCallName>(
     const { places: _places, ...rest } = given as HomeCallOutput<'presence'>;
     given = rest as HomeCallOutput<N>;
   }
+  if (call === 'presence.places' && minor < HOME_ARRIVAL_MINOR)
+    return withoutArrival(given as HomeCallOutput<'presence.places'>) as HomeCallOutput<N>;
   if (call === 'rule' && minor < HOME_PLACES_MINOR) {
     const rule = given as HomeCallOutput<'rule'>;
     if (

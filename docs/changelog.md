@@ -5,6 +5,13 @@ them once they have been tried on Beta.
 
 ## 21 December 2026
 
+- [Home] The People card first says who’s home, with a portrait for everyone at home and a row with the place for
+  everyone else. A low phone battery shows on the card.
+- [Home] Turn on When I’m almost home and your household sees which saved place you left and, from halfway, about when
+  you’ll be home. Your phone works it out, so there is nothing to send, and your route stays on it. This replaces the
+  one-time check-in.
+- [Home] One settings button on the People card shows what your household sees of you and lets you choose your place,
+  only home or away, or nothing.
 - [Home] Choose a Dutch electricity supplier such as Zonneplan in Settings → Energy. Home fills in energy tax,
   VAT and known purchase fees. Most plans still need your own export rates.
 - Settings on the web and phone has a shorter menu. Search still finds the less common settings, and forms open when you choose to edit.

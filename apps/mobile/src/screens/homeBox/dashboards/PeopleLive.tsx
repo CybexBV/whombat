@@ -57,8 +57,7 @@ export function PeopleLiveRow({ data, w, enabled, open }: Props & { open: () => 
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 10,
-        paddingHorizontal: 16,
+        gap: 11,
         paddingVertical: 13,
         minHeight: 56,
         borderTopWidth: 1,

@@ -578,6 +578,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   });
   const modes = createFakeHomeModes({
     samplePin: options.dashboards === 'family',
+    samplePlaces: options.dashboards === 'family',
     minor: reportedApi.minor,
     now,
     emit,

@@ -2,22 +2,6 @@ export const EN_HOME_SETTINGS = {
   'homeSettings.sharing': 'Location sharing',
   'homeSettings.sharingHint': 'Places, phone details and who sees your pin',
   'peopleWeb.title': 'People',
-  'peopleWeb.count': '{n} home',
-  'peopleWeb.options': 'Location sharing settings',
-  'peopleWeb.settings': 'Sharing settings',
-  'peopleWeb.since': '{place} since {time}',
-  'peopleWeb.household': 'Share with my household',
-  'peopleWeb.modeHint':
-    'Places shares the name of the place you’re at. Leaving this mode clears your visits and stops place updates.',
-  'peopleWeb.places': 'Places',
-  'peopleWeb.presence': 'Home & away',
-  'peopleWeb.offHint':
-    'Off stops check-ins and sharing your pin with others. Your private pin and battery sharing have separate controls.',
-  'peopleWeb.area': 'Place area',
-  'peopleWeb.noPin': 'No precise pin shared',
-  'peopleWeb.updated': 'Updated {time}',
-  'peopleWeb.off': 'Off',
-  'peopleWeb.phoneSetup': 'Turn on place updates in the Home app on your phone.',
   'peopleWeb.history': 'Remember my visits',
   'peopleWeb.historyHint':
     'Only you can see these. Your Home box keeps them for up to 7 days or until it restarts.',

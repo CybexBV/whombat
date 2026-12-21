@@ -17,6 +17,8 @@ import { type Config, configured, enablePlaces, type Membership, syncPlaces } fr
 interface Props {
   here: HomeBoxHere;
   setup?: boolean;
+  /** “Almost home” as the sheet around this shows it: changing it there reaches this phone's watch at once. */
+  arrival?: boolean | undefined;
   onChanged?(): void;
 }
 
@@ -52,6 +54,7 @@ function Control({
   member,
   device,
   setup,
+  arrival,
   onChanged,
 }: Props & { member: Membership; device: HomeDevice }) {
   const { t } = useMobileT();
@@ -76,6 +79,7 @@ function Control({
       mounted.current = false;
     };
   }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies(arrival): a changed choice is read again.
   useEffect(() => {
     if (!active || busy) return;
     let generation = 0;
@@ -101,14 +105,14 @@ function Control({
         const location = homePhoneLocation(device);
         const target = await location.watched(box);
         if (!current()) return;
-        if (setup && target?.places) {
+        if (target?.places) {
           // A restarted Home has forgotten its latest readings. History or device information
           // just enabled needs a new reading too, even if the person hasn't moved.
           const mine = people.find((row) => row.person === person);
           const missing =
             !mine?.place || (settings.device && !mine.device) || (settings.history && !visits.length);
           await syncPlaces(await engine(), { box, joined, person }, next, current, {
-            renew: missing && !!target.places.sent,
+            renew: !!setup && missing && !!target.places.sent,
           });
         }
         if (setup && target && !target.places && (!presence.sharing || source === 'other'))
@@ -147,7 +151,7 @@ function Control({
       off?.();
       focus?.();
     };
-  }, [app, nav, box, joined, person, device, setup, active, busy]);
+  }, [app, nav, box, joined, person, device, setup, active, busy, arrival]);
 
   if (!config || (setup && !offer)) return null;
   const skip = () => {
@@ -198,7 +202,7 @@ function Control({
         </Text>
       ) : null}
       <Text size={15} lh={1.4}>
-        {t('phonePlaces.body', { home: name })}
+        {t(config.settings.arrival ? 'phonePlaces.bodyArrival' : 'phonePlaces.body', { home: name })}
       </Text>
       {!ready ? <Text size={14}>{t('phonePlaces.missing')}</Text> : null}
       {config.source === 'other' ? <Text size={14}>{t('phonePlaces.other')}</Text> : null}
