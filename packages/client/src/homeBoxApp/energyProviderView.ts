@@ -99,7 +99,11 @@ export function homeEnergyProviderExample(selection: EnergyProviderSelection, lo
       rows.push({ label: `${w.sellSun} · ${w.noVat}`, value: price(supply * 1.1) });
     }
   }
-  return { title: w.example, rows, note: w.estimate };
+  return {
+    title: w.example,
+    rows,
+    note: fillWords(w.estimate, { date: homeEnergyPriceDate(effectiveFrom, locale) }),
+  };
 }
 
 function rateDetails(
@@ -181,6 +185,7 @@ export function homeEnergyProviderView(
   draft: HomeEnergyProviderDraft,
   advanced: boolean,
   locale?: string | null,
+  reviewing = false,
 ) {
   const { plan, tax, form, effectiveFrom } = draft;
   const w = homeEnergyProviderWords(locale);
@@ -188,7 +193,16 @@ export function homeEnergyProviderView(
   const check = homeEnergyProviderCheck(draft, locale);
   const selection = check.ok ? check.selection : null;
   const preview = check.ok ? check.selection : check.preview;
-  const nextTax = draft.taxes.find((t) => t.from > tax.from);
+  // During editing, show the next tax amount before asking for consent. Confirm only applicable rates.
+  const nextTax =
+    reviewing && !form.autoTax
+      ? undefined
+      : draft.taxes.find(
+          (t) =>
+            t.from > tax.from &&
+            (!plan.until || plan.until >= t.from) &&
+            (!draft.scheduled || draft.scheduled > t.from),
+        );
   const { details, notes } = rateDetails(
     preview ?? { plan, tax, autoTax: form.autoTax },
     locale,

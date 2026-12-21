@@ -228,17 +228,24 @@ describe('reviewing a dated contract', () => {
     expect(nextRate?.value).toContain('€0,0987654321');
     expect(nextRate?.value).toContain('19% btw');
     expect(fixed.sources.find((s) => s.url === next.source)?.detail).toContain('31 dec 2027');
+    expect(homeEnergyProviderView(d, false, 'nl', true).sources.some((s) => s.url === next.source)).toBe(
+      false,
+    );
     d.form.autoTax = true;
     const automatic = homeEnergyProviderView(d, false);
     expect(automatic.summary).toContain('31 Dec 2027');
     expect(automatic.fields.find((f) => f.key === 'autoTax')?.note).toContain('31 Dec 2027');
     expect(automatic.selection).toEqual({ ...fixed.selection, autoTax: true });
+    expect(homeEnergyProviderView(d, false, 'en', true).sources.some((s) => s.url === next.source)).toBe(
+      true,
+    );
     d.taxes = [saved.tax, { ...next, from: '2027-01-02' }];
     expect(homeEnergyProviderView(d, false).summary).toContain('31 Dec 2026');
     d.taxes = [saved.tax, next];
     d.plan = { ...d.plan, until: '2026-12-31' };
     expect(homeEnergyProviderView(d, false).summary).toContain('31 Dec 2026');
     expect(homeEnergyProviderView(d, false).summary).toContain('confirm a plan');
+    expect(homeEnergyProviderView(d, false).sources.some((s) => s.url === next.source)).toBe(false);
     d.scheduled = '2026-12-28';
     expect(homeEnergyProviderView(d, false).summary).toContain('27 Dec 2026');
   });

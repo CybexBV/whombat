@@ -79,7 +79,8 @@ export const HOME_ENERGY_PROVIDER_WORDS = treeCatalogs(
     manualNote: 'The supplier’s export rate needs your input. Check every amount against your contract.',
     enterExport: 'Enter my export rates',
     noExport: 'I don’t export. Value any export at €0.',
-    exportBasis: 'Enter euros per kWh before VAT. A negative selling price means you pay to export.',
+    exportBasis:
+      'Yes adds VAT to the entire credit. If only the fee includes VAT, choose No and enter the full fee in euros per kWh. A negative price means you pay to export.',
     solar: 'Do you have solar panels?',
     battery: 'Can a Zonneplan home battery send electricity to the grid?',
     history: 'Electricity sent to the grid before this date (kWh)',
@@ -90,7 +91,7 @@ export const HOME_ENERGY_PROVIDER_WORDS = treeCatalogs(
       'Enter a physical limit for all electricity sent to the grid. It must hold at all times from {date}. Leave blank if unsure.',
     badExportLimit: 'Enter more than 0 and at most 1,000 kW, or leave blank.',
     daylight:
-      'To show future daytime selling prices below the bonus limit, Home usually needs this maximum, a complete export history and no battery exports. Near the limit the price may still be unknown.',
+      'This maximum helps Home check the bonus for future quarters. Without it, a gap in readings can hide daytime selling prices for the rest of the year. Prices may also be unknown near sunrise, sunset or the annual limit.',
     unknownHistory: 'Unknown',
     yes: 'Yes',
     no: 'No',
@@ -110,7 +111,7 @@ export const HOME_ENERGY_PROVIDER_WORDS = treeCatalogs(
     sellNight: 'Selling outside daylight hours',
     sellBase: 'Selling without a bonus, all day',
     estimate:
-      'The market price is an example. Actual prices vary. Fixed charges, grid fees, net metering and monthly adjustments are excluded.',
+      'This example uses the terms for {date}. Actual prices vary. Fixed charges, grid fees, net metering and monthly adjustments are excluded.',
     override: 'Your rate',
   },
   {
@@ -195,7 +196,8 @@ export const HOME_ENERGY_PROVIDER_WORDS = treeCatalogs(
       'Voor het teruglevertarief zijn je eigen gegevens nodig. Controleer elk bedrag in je contract.',
     enterExport: 'Mijn teruglevertarieven invullen',
     noExport: 'Ik lever niet terug. Reken voor teruglevering €0.',
-    exportBasis: 'Vul euro’s per kWh zonder btw in. Bij een negatieve prijs betaal je voor teruglevering.',
+    exportBasis:
+      'Bij Ja telt Thuis btw bij de hele vergoeding op. Geldt de btw alleen voor de kosten? Kies Nee en vul de kosten inclusief btw in euro’s per kWh in. Bij een negatieve prijs betaal je voor teruglevering.',
     solar: 'Heb je zonnepanelen?',
     battery: 'Kan een Zonneplan-thuisbatterij stroom terugleveren?',
     history: 'Teruggeleverd vóór deze datum (kWh)',
@@ -206,7 +208,7 @@ export const HOME_ENERGY_PROVIDER_WORDS = treeCatalogs(
       'Vul een fysieke bovengrens in voor alle teruglevering samen. Die moet vanaf {date} altijd gelden. Laat dit leeg bij twijfel.',
     badExportLimit: 'Vul meer dan 0 en maximaal 1.000 kW in of laat dit leeg.',
     daylight:
-      'Voor toekomstige terugleverprijzen overdag onder de bonusgrens heeft Thuis meestal dit maximum en alle eerdere meterstanden nodig. Er mag geen batterij terugleveren. Dicht bij de grens kan de prijs toch onbekend zijn.',
+      'Met dit maximum kan Thuis de bonus voor toekomstige kwartieren beoordelen. Zonder dit maximum kan de terugleverprijs overdag na een gemiste meting de rest van het jaar ontbreken. Ook rond zonsopkomst, zonsondergang en de grens van 7.500 kWh kan de prijs onzeker zijn.',
     unknownHistory: 'Onbekend',
     yes: 'Ja',
     no: 'Nee',
@@ -226,7 +228,7 @@ export const HOME_ENERGY_PROVIDER_WORDS = treeCatalogs(
     sellNight: 'Teruglevering buiten de zonuren',
     sellBase: 'Teruglevering zonder bonus, de hele dag',
     estimate:
-      'De marktprijs is een voorbeeld. Je werkelijke prijzen variëren. Vaste kosten, netbeheerkosten, saldering en maandelijkse correcties zijn niet meegerekend.',
+      'Dit voorbeeld geldt voor {date}. De werkelijke prijzen variëren. Vaste kosten, netbeheerkosten, saldering en maandelijkse correcties zijn niet meegerekend.',
     override: 'Eigen tarief',
   },
 );

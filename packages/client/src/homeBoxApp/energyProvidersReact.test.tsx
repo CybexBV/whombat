@@ -49,6 +49,7 @@ function draw(options = owner, offers = example.plans, selections: EnergyProvide
     selections,
     taxes: example.taxes,
     loseReply: false,
+    pauseList: null as Promise<void> | null,
   };
   const writes: EnergyProviderSetInput[] = [];
   const calls: string[] = [];
@@ -64,6 +65,7 @@ function draw(options = owner, offers = example.plans, selections: EnergyProvide
       if (call === 'energy.providers') {
         const read = input as EnergyProvidersInput;
         reads.push(read);
+        if (box.pauseList) await box.pauseList;
         const day = read.day ?? example.day;
         const selection = energyProviderForDay(day, box.contract.versions, box.selections);
         return {
@@ -376,6 +378,24 @@ describe('choosing a supplier through the contract editor', () => {
         },
       },
     ]);
+    h.unmount();
+  });
+
+  it('reopens a saved contract against the refreshed list when a read is already in flight', async () => {
+    const h = draw(owner, example.plans, [saved]);
+    await waitFor(() => expect(h.provider().current).toContain(saved.plan.supplier));
+    const gate = Promise.withResolvers<void>();
+    h.box.pauseList = gate.promise;
+    h.box.revision++;
+    act(() => h.provider().refresh());
+    await waitFor(() => expect(h.provider().loading).toBe(true));
+    act(() => h.provider().begin(saved.effectiveFrom));
+    expect(h.provider().open).toBe(true);
+    expect(h.provider().selected).toBeNull();
+    await act(async () => gate.resolve());
+    await waitFor(() => expect(h.provider().selected?.id).toBe(saved.plan.id));
+    expect(h.provider().error).toBeNull();
+    expect(h.provider().canReview).toBe(true);
     h.unmount();
   });
 

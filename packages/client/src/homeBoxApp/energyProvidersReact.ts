@@ -168,8 +168,11 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
   const stale =
     !!picked && (list !== picked.list || settings !== picked.settings || picked.draft.today !== today);
   const view = useMemo(
-    () => (picked && !stale ? homeEnergyProviderView(picked.draft, editor?.advanced ?? false, locale) : null),
-    [picked, stale, editor?.advanced, locale],
+    () =>
+      picked && !stale
+        ? homeEnergyProviderView(picked.draft, editor?.advanced ?? false, locale, !!editor?.review)
+        : null,
+    [picked, stale, editor?.advanced, locale, editor?.review],
   );
   const saving = open && result === 'saving';
   const reviewing = !!(view && editor?.review);
@@ -201,11 +204,12 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
 
   // Resolve only the requested historical entry. A null manual slot alone can't tell us whether it ended.
   useEffect(() => {
-    if (!editor?.restore || !list || !settings || latest.current !== editor) return;
+    if (!editor?.restore || !list || !settings || latest.current !== editor || read.isFetching || o.fetching)
+      return;
     const saved = homeEnergySavedPlan(list);
     const draft = saved && homeEnergyProviderDraft(list, saved.plan.id, locale, today, scheduled);
     replace({ ...editor, restore: false, picked: draft ? { draft, list, settings } : null });
-  }, [editor, list, settings, locale, today, scheduled, replace]);
+  }, [editor, list, settings, locale, today, scheduled, replace, read.isFetching, o.fetching]);
 
   function select(id: string) {
     if (!open || !editor || !list || !settings || reviewing || !unchanged()) return;
