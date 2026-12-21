@@ -94,6 +94,11 @@ import { seedRoomPilotMemory } from './roomPilotMemory';
 import { createFakeWorkshop } from './workshopFake';
 
 /** The made-up dashboards' ids, for tests that open one. */
+export {
+  FAKE_CHARGER_STORIES,
+  type FakeChargerSetup,
+  fakeChargerSetup,
+} from '../homeBox/fakeCharger';
 export { FAKE_DASHBOARD_IDS, FAKE_MANY_LIGHTS } from '../homeBox/fakeDashboards';
 export { fakeHaFolderZip } from '../homeBox/fakeMigration';
 /** The Home box's side of each person's assistant choice (2.47), and their devices' sessions with it, for tests. */

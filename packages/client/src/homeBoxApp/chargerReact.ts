@@ -124,6 +124,8 @@ export function useHomeCharger(place: HomeChargerPlace, device: string | null = 
     pressed,
     busy: set.isPending,
     error: set.isError ? homeAppErrorText(set.error, { locale: o.locale }) : null,
+    /** Why there is nothing to show. */
+    failed: read.isError && !charger ? homeAppErrorText(read.error, { locale: o.locale }) : null,
     forget: set.reset,
     /** Sends a choice. `done` runs once the Home box has taken it. */
     choose(choice: { mode?: ChargerMode; goal?: ChargerGoal; amps?: number }, done?: () => void) {

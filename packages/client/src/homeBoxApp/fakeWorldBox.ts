@@ -76,12 +76,12 @@ import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { boxId, randomBytes } from './fakeBoxIds';
 import { createDemoCameras, isCameraCall, isCameraLiveCall } from './fakeCameras';
-import { createFakeConnectorBox, type FakeConnectorOptions } from './fakeConnectorBox';
+import { createFakeConnectorBox } from './fakeConnectorBox';
 import { createDemoMedia, isMediaCall } from './fakeMedia';
 import { createFakeMoveAi } from './fakeMoveAi';
 import { createFakeMoveIn } from './fakeMoveIn';
 import { createFakeHomeNotify } from './fakeNotify';
-import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
+import { createFakeHomeRemoteHelp } from './fakeRemoteHelp';
 import { createDemoSetup, isDemoSetupCall } from './fakeSetupCalls';
 import { createDemoWorkflows, isWorkflowCall } from './fakeWorkflows';
 import {
@@ -97,6 +97,7 @@ import {
   fakeWorldHomePeople,
   fakeWorldHomeWayOf,
 } from './fakeWorld';
+import type { FakeWorldHomeBox, FakeWorldHomeBoxOptions } from './fakeWorldBoxTypes';
 import { fakeWorldInviteJoins, fakeWorldOtherJoins } from './fakeWorldJoiners';
 import { newHomeHouseholdAnswer } from './fakeWorldNewHousehold';
 import { fakeWorldStreamPipe } from './fakeWorldStreamPipe';
@@ -122,55 +123,7 @@ type JoinOutcome = { done: JoinDone } | { refused: Extract<JoinFrame, { t: 'join
 
 export { fakeWorldHomeIdentity, fakeWorldLetters } from './fakeWorldIdentity';
 
-export interface FakeWorldHomeBoxOptions {
-  connectors?: FakeConnectorOptions;
-  /** The record as the fake world keeps it. */
-  home: FakeWorldHome;
-  /** Its public key (hex), which its seed makes: the record names the key by its PeerId only. */
-  publicKey: string;
-  /** Keeps the record after each change (`localStorage` in the page). */
-  save: (home: FakeWorldHome) => void;
-  now?: () => Date;
-  /** The fake world's device id of a Whombat key, or null for a made-up person's Whombat. */
-  deviceOf?: (key: string) => string | null;
-  /** What the Whombats of these keys answer to `boxes` changed: they tell their person to read it again. */
-  onLinks?: (keys: readonly string[]) => void;
-  /** The Whombat a move from Home Assistant that starts from a scenario was picked through. */
-  through?: string;
-}
-
-export interface FakeWorldHomeBox {
-  readonly key: string;
-  /** The record now. */
-  home(): FakeWorldHome;
-  /**
-   * A channel reached it: the letters (through a Whombat on its network, at its own address, or a made-up person's
-   * phone), or a person's sealed app session. `from` says whose app: the app under test or a control's; `route` how it
-   * came (on the home network, through a Whombat, or at its own address), which the session's welcome says.
-   */
-  accept(channel: 'letters' | 'app', stream: ByteStream, from?: 'app' | 'other', route?: HomeRoute): void;
-  /** Whether it answers at its own address now: its own Link is on and it is in reach. */
-  answers(): boolean;
-  /** Its own Link goes on (Whombat's account service added its code): it answers at `FAKE_WORLD_HOME_HOST`. */
-  linkOn(): void;
-  /** See `FakeWorldHomeControls.invite`. */
-  invite(input: { name: string; role: GivenRole }): Promise<string>;
-  /** A Whombat that linked it leaves (`unlink`): its way in goes. */
-  unlink(whombatKey: string): HomeError | null;
-  /** A made-up person proves the letters from their own key and waits; returns the code their screen shows. */
-  otherJoins(input: { name: string; kind: 'phone' | 'browser' }): Promise<string>;
-  /** The owner answers the join of the app under test, from their own phone. */
-  ownerAnswers(answer: GivenRole | 'no'): void;
-  /** See `FakeWorldHomeControls.inviteJoins`. */
-  inviteJoins(input: { link: string; kind: 'phone' | 'browser'; device: string }): Promise<boolean>;
-  setReachable(on: boolean): void;
-  /** The move from Home Assistant (Home API 2.4), kept in the record after each step. */
-  readonly migration: FakeMigration;
-  /** Remote help (Home API 2.7), while this page lives: support connects, works and leaves. */
-  readonly remoteHelp: FakeHomeRemoteHelp['support'];
-  /** Stops keeping the record (a journey picked another scenario for the next load). */
-  stop(): void;
-}
+export type { FakeWorldHomeBox, FakeWorldHomeBoxOptions };
 
 interface AppSessionConn {
   setupSession: symbol;
