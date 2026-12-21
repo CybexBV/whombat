@@ -241,7 +241,8 @@ Whombat never controls your home, and its Inbox never sends you an alert.
 
 - What you see and do travels end-to-end encrypted between your phone and your Home box.
 - The app has no ads, no analytics and no tracking.
-- **People.** Tap a portrait for details. Open Location sharing to add a photo, select a phone or pause updates.
+- **People.** Tap a portrait for details. Go to Settings → People & access → You to add, change or remove your photo,
+  even when location sharing is off. Open Location sharing to select a phone or pause updates.
   Choose Off, Home & away, or Places. The setup offer needs your confirmation and location permission.
   You can separately share your phone name. Remember my visits keeps up to 168 visits in memory on your Home box,
   visible only to you, for up to seven days or a restart. Turning off Places clears them.

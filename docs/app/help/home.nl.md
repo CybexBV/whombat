@@ -255,7 +255,8 @@ Whombat bedient je huis nooit, en de Inbox van Whombat stuurt je nooit een meldi
 
 - Wat je ziet en doet, gaat end-to-end versleuteld tussen je telefoon en je Home-box.
 - De app heeft geen advertenties, geen analytics en volgt je niet.
-- **Mensen.** Tik op een foto voor meer informatie. Open Locatie delen om een foto toe te voegen, een telefoon
+- **Mensen.** Tik op een foto voor meer informatie. Ga naar Instellingen → Mensen en toegang om je foto toe te voegen,
+  te wijzigen of te verwijderen. Dit kan ook als je je locatie niet deelt. Open Locatie delen om een telefoon
   te kiezen of updates te pauzeren. Kies Uit, Thuis of weg of Plekken. Automatisch delen begint pas als je dit
   bevestigt en toestemming geeft. Je kunt apart de naam van je telefoon delen. Alleen jij ziet je bezoeken als
   je die laat onthouden. Je Home-box bewaart maximaal 168 bezoeken in het geheugen, tot zeven dagen of een herstart.

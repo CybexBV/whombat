@@ -807,8 +807,19 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     people: people.map((p) => (as === 'owner' ? p : { ...p, ways: null })),
   });
 
+  let portrait: string | null = null;
   const answerPeople = async (call: HomeCallName, input: Record<string, unknown>): Promise<unknown> => {
     switch (call) {
+      case 'presence.photo': {
+        const photo = input as HomeCallInput<'presence.photo'>;
+        if (photo.action === 'read' && photo.person !== youPerson)
+          return refuse({ code: 'not_allowed', need: 'member' });
+        if (photo.action === 'set') {
+          portrait = photo.jpeg;
+          emit({ kind: 'changed', what: ['presence'] });
+        }
+        return { jpeg: portrait };
+      }
       case 'me':
         return you();
       case 'me.rename': {

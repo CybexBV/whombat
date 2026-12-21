@@ -9,10 +9,10 @@ import {
   peopleMapPins,
   peopleMobileWords,
 } from '@whombat/client/home-box-app';
-import { useDashPeople } from '@whombat/client/home-box-app/react';
+import { useDashPeople, useHomePortrait } from '@whombat/client/home-box-app/react';
 import BatteryCharging from 'lucide-react-native/icons/battery-charging';
-import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { AppState, useWindowDimensions, View } from 'react-native';
+import { useCallback, useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import { useWindowDimensions, View } from 'react-native';
 
 import { DEMO } from '../../../data/config';
 import { useHomeAlarmPlace } from '../../../homeBoxApp/alarmHere';
@@ -30,6 +30,7 @@ import {
   BatteryFull,
   BatteryLow,
   BatteryMedium,
+  Camera,
   House,
   MapPin,
   Radio,
@@ -44,7 +45,7 @@ import { type Fix, LivePoint, liveAge, liveStatus, MapAction, usePeopleLiveForm 
 import { PeopleMap } from './PeopleMap';
 import { PlacesList } from './PeoplePlaces';
 import { type MobileWords, Portrait, placeIcons, portraitStatus } from './PeoplePortrait';
-import { PortraitPicker, Sharing } from './PeopleSharing';
+import { PortraitPicker, Sharing, usePortraitDraft } from './PeopleSharing';
 import { PeopleSheet, StopSharing } from './PeopleSheet';
 import type { DashCtx } from './sections';
 
@@ -121,35 +122,13 @@ function LivePeople({
   const [panel, setPanel] = useState<
     'share' | 'live' | 'settings' | 'places' | 'portrait' | { person: string } | null
   >(dismiss ? 'settings' : null);
-  const [draft, setDraft] = useState<string | null>(null);
-  const [photoError, setPhotoError] = useState(false);
-  const picking = useRef(false);
-  const clearPhoto = useCallback(() => {
-    picking.current = false;
-    setDraft(null);
-    setPhotoError(false);
-  }, []);
+  const [fromDetails, setFromDetails] = useState(false);
+  const { draft, clearPhoto, choose, photoError } = usePortraitDraft();
   const close = useCallback(() => {
     clearPhoto();
     setPanel(null);
     dismiss?.();
   }, [dismiss, clearPhoto]);
-  const choose = async () => {
-    if (picking.current || AppState.currentState !== 'active') return;
-    picking.current = true;
-    setPhotoError(false);
-    try {
-      const { pickPortrait } = await import('./peoplePhoto');
-      if (!picking.current) return;
-      const jpeg = await pickPortrait();
-      if (picking.current && jpeg) setDraft(jpeg);
-    } catch {
-      if (picking.current) setPhotoError(true);
-    } finally {
-      picking.current = false;
-    }
-  };
-
   const w = ctx.w.people;
   const theme = useTheme();
   const offline =
@@ -174,6 +153,8 @@ function LivePeople({
       }))
     : [];
   const places = personal ? data.places : null;
+  const self = rows.find((row) => row.you);
+  const ownPortrait = useHomePortrait(panel === 'portrait' && !data.sharing ? place : null);
   const selected = panel && typeof panel === 'object' ? rows.find((r) => r.person === panel.person) : null;
   const fixFor = (row: DashPeopleRow) =>
     row.you || data.sharing ? live?.locations.find((fix) => fix.person === row.person) : undefined;
@@ -370,7 +351,8 @@ function LivePeople({
                 ) : null}
                 {panel === 'portrait' && places ? (
                   <PortraitPicker
-                    data={data}
+                    data={ownPortrait ?? data}
+                    current={self?.photo ?? ownPortrait?.photo}
                     m={m}
                     w={w}
                     draft={draft}
@@ -378,7 +360,7 @@ function LivePeople({
                     failed={photoError}
                     back={() => {
                       clearPhoto();
-                      setPanel('settings');
+                      setPanel(fromDetails && self ? { person: self.person } : 'settings');
                     }}
                   />
                 ) : null}
@@ -392,7 +374,10 @@ function LivePeople({
                     enabled={enabled}
                     live={canLive ? () => setPanel('live') : undefined}
                     edit={() => setPanel('places')}
-                    portrait={() => setPanel('portrait')}
+                    portrait={() => {
+                      setFromDetails(false);
+                      setPanel('portrait');
+                    }}
                   />
                 ) : null}
                 {/* A permission prompt can background Home. Keep the controller, hide its contents and drop the location read. */}
@@ -416,6 +401,14 @@ function LivePeople({
                 row={selected}
                 m={m}
                 box={phone?.box}
+                portrait={
+                  places && selected.you && data.setPhoto
+                    ? () => {
+                        setFromDetails(true);
+                        setPanel('portrait');
+                      }
+                    : undefined
+                }
                 settings={places && selected.you ? () => setPanel('settings') : undefined}
                 fix={fixFor(selected)}
                 data={data}
@@ -449,6 +442,7 @@ function Details({
   m,
   box,
   settings,
+  portrait,
   row,
   fix,
   data,
@@ -463,6 +457,7 @@ function Details({
   m: MobileWords;
   box: string | undefined;
   settings: (() => void) | undefined;
+  portrait: (() => void) | undefined;
   close: () => void;
   edit?: () => void;
 }) {
@@ -660,6 +655,14 @@ function Details({
         <Text size={14} color={colors.ink2}>
           {w.liveLabel} · {audience}
         </Text>
+      ) : null}
+      {portrait ? (
+        <Button
+          label={row.photo ? m.changePhoto : m.addPhoto}
+          icon={Camera}
+          variant="secondary"
+          onPress={portrait}
+        />
       ) : null}
       {settings ? (
         <Button label={m.open} icon={SlidersHorizontal} variant="secondary" onPress={settings} />
