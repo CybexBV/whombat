@@ -145,6 +145,12 @@ async function olderPasskey(page: Page, device: string) {
   return peer;
 }
 
+/** Opening / can restore Settings, where the passkey notices are hidden. */
+async function openChatForNotices(page: Page) {
+  await page.goto('/chat');
+  await expect(page.locator('[data-screen="chat"]')).toBeVisible({ timeout: 20_000 });
+}
+
 /** A passkey notice is a line of its own under “You haven’t signed in to Claude…”, never drawn over it. */
 async function expectBelowSignInNotice(page: Page, notice: Locator) {
   const claude = page.getByRole('status').filter({ hasText: 'You haven’t signed in to' });
@@ -549,7 +555,7 @@ test('an owner without a passkey is offered one line for it, until it is set up 
 }) => {
   await setup(page);
   await authenticator(page);
-  await page.goto('/');
+  await openChatForNotices(page);
   const line = page.getByTestId('passkey-migration-banner');
   await expect(line).toHaveAttribute('data-mode', 'setup', { timeout: 20_000 });
   await expectBelowSignInNotice(page, line);
@@ -567,8 +573,7 @@ test('an owner without a passkey is offered one line for it, until it is set up 
   await section.getByRole('button', { name: 'Set up my passkey', exact: true }).click();
   await expect(section.getByText('Passkey ready', { exact: true })).toBeVisible();
   await page.evaluate(() => sessionStorage.clear());
-  await page.goto('/');
-  await expect(page.locator('[data-screen]').first()).toBeVisible({ timeout: 20_000 });
+  await openChatForNotices(page);
   await expect(line).toHaveCount(0);
 });
 
@@ -585,13 +590,13 @@ test('a device a passkey let in is told on the person’s other devices, under t
   await expect(page.getByText(/Your passkey (is ready|is saved)/).first()).toBeVisible();
   // Mara's phone signs in with the passkey: this browser is told.
   await fake(page, 'passkeySignInElsewhere', c.device);
-  await page.goto('/');
+  await openChatForNotices(page);
   const told = page.getByTestId('passkey-new-device');
   await expect(told).toContainText('Pixel 9 · Android app');
   await expectBelowSignInNotice(page, told);
   await told.getByRole('link', { name: 'Review' }).click();
   await expect(page.getByRole('region', { name: 'PASSKEYS' })).toBeVisible();
-  await page.goto('/');
-  await expect(page.locator('[data-screen]').first()).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId('passkey-new-device')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Remove Pixel 9 · Android app', exact: true })).toBeVisible();
+  await openChatForNotices(page);
+  await expect(told).toHaveCount(0);
 });
