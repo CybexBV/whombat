@@ -3,6 +3,7 @@
  * (`energy.ts`), in the made-up home (Linden Lane).
  */
 import { CALL_EXAMPLES as CALLS_1 } from '../examples.js';
+import { CHARGER_CALL_EXAMPLES, CHARGER_REFUSED } from './charger-examples.js';
 import { ENERGY_PRICE_CALL_EXAMPLES, ENERGY_PRICE_REFUSED } from './energy-prices-examples.js';
 import { ENERGY_PROVIDER_CALL_EXAMPLES, ENERGY_PROVIDER_REFUSED } from './energy-providers-examples.js';
 
@@ -258,9 +259,11 @@ export const ALL_ENERGY_CALLS = {
   ...ENERGY_CALL_EXAMPLES,
   ...ENERGY_PRICE_CALL_EXAMPLES,
   ...ENERGY_PROVIDER_CALL_EXAMPLES,
+  ...CHARGER_CALL_EXAMPLES,
 } as const;
 export const ALL_ENERGY_REFUSED = [
   ...ENERGY_REFUSED,
   ...ENERGY_PRICE_REFUSED,
   ...ENERGY_PROVIDER_REFUSED,
+  ...CHARGER_REFUSED,
 ] as const;

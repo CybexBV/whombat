@@ -129,6 +129,7 @@ export {
   PUSH_SUMMARY,
   SETUP_TOKENS,
 } from './channel-setup-examples.js';
+export * from './charger-examples.js';
 export * from './connector-directory-examples.js';
 export {
   CONNECTOR_REPAIR_CALL_EXAMPLES,

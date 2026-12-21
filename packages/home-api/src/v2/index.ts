@@ -81,6 +81,7 @@ export * from './builder.js';
 export * from './calls.js';
 export * from './camera-live.js';
 export * from './cameras.js';
+export * from './charger.js';
 export * from './clear-import.js';
 export * from './connector-directory.js';
 export * from './connector-guide.js';

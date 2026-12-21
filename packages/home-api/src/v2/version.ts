@@ -280,5 +280,9 @@ export {
  * 2.50 adds a Dutch supplier catalogue and dated tax periods (`energy.providers`). Owners and admins can
  * confirm a plan, individual changes and whether to apply future taxes (`energy.provider.set`). Below 2.50
  * both calls are unknown. Days with conditional export keep known import prices. Earlier apps see market rates on these days.
+ *
+ * 2.51 adds a car charger as one picture (`charger`), the cheapest hours for a goal (`charger.plan`), what past
+ * charges took (`charger.history`) and the household's choice of how Home charges the car (`charger.set`). Below 2.51
+ * the four calls are unknown and `energy` still tells the charger's state, power and last charge.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 50 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 51 };
