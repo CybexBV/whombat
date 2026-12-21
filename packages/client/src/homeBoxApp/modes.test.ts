@@ -97,7 +97,8 @@ describe('the made-up Home box', () => {
       now: () => new Date(ms),
       people: [mara, teo, ines].map((p) => ({ ...p, shares: 'home' })),
     });
-    const check = (who: typeof ines) => modes.answer('presence.location', { action: 'read' }, who);
+    const check = (who: { person: string; name: string }) =>
+      modes.answer('presence.location', { action: 'read' }, who);
     const send = () =>
       modes.answer(
         'presence.location',
