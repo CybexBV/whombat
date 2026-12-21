@@ -255,6 +255,8 @@ export interface FakeHomeApp {
   setOwnLinkPending(pending: { code: string; url: string; expiresAt: string } | null): void;
   /** A Home box message, as the Home box sends it in the session. */
   emit(message: HomeLiveMessage): void;
+  /** The car charger does something else from now on (Home API 2.51), and the apps are told. */
+  tellCharger(setup: FakeChargerSetup): void;
   /** Remote help (Home API 2.7): support connects, works and leaves. */
   readonly remoteHelp: FakeHomeRemoteHelp['support'];
 }
@@ -352,12 +354,14 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         ? 'off'
         : (options.prices ?? (options.empty ? 'off' : 'contract')),
   });
-  const charger = createFakeCharger({
-    now,
-    setup: options.charger,
-    here: options.energy !== 'none' && !options.empty,
-    prices: energy.quarters,
-  });
+  const makeCharger = (setup?: FakeChargerSetup) =>
+    createFakeCharger({
+      now,
+      setup,
+      here: options.energy !== 'none' && !options.empty,
+      prices: energy.quarters,
+    });
+  let charger = makeCharger(options.charger);
 
   // People, from the examples: Mara's own view, then everyone as the owner sees them.
   const examplePeople = CALL_EXAMPLES.people.output.people as unknown as PersonRow[];
@@ -1582,6 +1586,10 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       ownLinkPending = pending;
     },
     emit,
+    tellCharger(setup) {
+      charger = makeCharger(setup);
+      emit({ kind: 'changed', what: ['devices', 'settings'] });
+    },
     remoteHelp: remoteHelp.support,
   };
 }

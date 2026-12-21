@@ -312,7 +312,12 @@ export function createFakeCharger(options: {
                 : phase === 'unknown'
                   ? 'unknown'
                   : 'connected'),
-      since: car === 'unknown' ? null : iso(car === 'full' ? opened - 12 * 60_000 : opened - 20 * 60_000),
+      since:
+        car === 'unknown'
+          ? null
+          : phase === 'charging' && now
+            ? now.started
+            : iso(opened - (car === 'full' ? 12 : 20) * 60_000),
       phase,
       reachable: car !== 'away',
       program: blocked === 'own_program' ? 'schedule' : null,

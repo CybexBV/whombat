@@ -466,9 +466,10 @@
 .close {
   display: inline-grid;
   place-items: center;
+  position: relative;
   width: 44px;
   height: 44px;
-  margin: -4px -6px -4px 0;
+  margin: -4px -4px -4px -4px;
   padding: 0;
   border: 0;
   border-radius: 10px;
@@ -477,7 +478,16 @@
   cursor: pointer;
 }
 
-.close:hover {
+/* Drawn 36px, pressed 44px. */
+.close::before {
+  position: absolute;
+  inset: 4px;
+  border: 1px solid var(--line2);
+  border-radius: 9px;
+  content: "";
+}
+
+.close:hover::before {
   background: var(--sel);
 }
 
@@ -1045,6 +1055,13 @@
   max-width: 26rem;
 }
 
+/* The slider dashboards have, across the panel and easy to take hold of; its knob ends where the panel does. */
+.current [role="slider"] {
+  width: calc(100% - 20px);
+  height: 44px;
+  margin: 0 10px;
+}
+
 .ends {
   display: flex;
   justify-content: space-between;
@@ -1326,6 +1343,11 @@
 
   .grab {
     display: block;
+  }
+
+  .close::before {
+    inset: 0;
+    border-radius: 12px;
   }
 
   .modes button {
