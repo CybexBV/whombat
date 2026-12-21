@@ -68,8 +68,9 @@ device is lost, and the person's own profile.
   apart from other Whombats even if their assistants look alike. In Manage, open ⋯ → Icon and colour.
   It applies only on this device. Choose Use defaults and Save to return to the initial and shared colour.
   When two Whombats have the same name, a short code before the name tells them apart.
-- In All Whombats, open the channel drawer from the Chat header on a phone. On wider screens the
-  channels sit beside the list. All private chats shows conversations with the assistants of every
+- In All Whombats, tap the menu in the phone’s Chat header. The channels slide in over Chat unless
+  you’ve turned on reduced motion. Tap outside the drawer to close it. On wider screens the channels
+  sit beside the list. All private chats shows conversations with the assistants of every
   Whombat you own. Choose Private under one Whombat to read its chats or start one with its assistant.
   Only the owner sees Private, even when there are no shared channels. A member or invited admin sees
   only the channels they can read. Star Private or a channel to keep it in Favourites on this device.

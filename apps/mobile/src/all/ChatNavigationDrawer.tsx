@@ -1,21 +1,17 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Animated,
-  Easing,
-  I18nManager,
-  Modal,
-  Pressable,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from 'react-native';
-import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useTheme } from '../theme/theme';
-import { screenTopRoom } from '../ui/insets';
-import { usePageFrame } from '../ui/screenShape';
-import { useReducedMotion } from '../ui/useReducedMotion';
+import { NavigationContext } from '@react-navigation/native';
+import { createContext, type ReactNode, useContext, useLayoutEffect } from 'react';
+import { BesideContext } from '../navigation/panes';
+import { PageSideContext } from '../ui/screenShape';
 
-/** A native modal keeps the screen reader inside the drawer and takes Android Back before the room does. */
+export interface Drawer {
+  content: ReactNode;
+  onDismiss(): void;
+  onShown(): void;
+}
+
+export const DrawerHost = createContext<(drawer: Drawer | null) => void>(() => {});
+
+/** Draw above the tabs while keeping the Chat tab's navigation, selection and side of the fold. */
 export function ChannelDrawer({
   onDismiss,
   onShown,
@@ -25,90 +21,23 @@ export function ChannelDrawer({
   onShown(): void;
   children(close: () => void): ReactNode;
 }) {
-  const { colors, shadows } = useTheme();
-  const page = usePageFrame();
-  const window = useWindowDimensions();
-  const width = Math.min(360, page.right - page.left || window.width, window.width - 48);
-  const reduced = useReducedMotion();
-  const [progress] = useState(() => new Animated.Value(reduced ? 1 : 0));
-  // The modal and its contents can arrive in either order. Starting at mount spends the
-  // first frames drawing the rows offscreen, so the drawer first appears partway across.
-  const ready = useRef({ shown: false, laidOut: false, started: false, closing: false });
-  const reveal = (event: 'shown' | 'laidOut') => {
-    const state = ready.current;
-    state[event] = true;
-    if (!state.shown || !state.laidOut || state.started || state.closing) return;
-    state.started = true;
-    if (!reduced) {
-      Animated.timing(progress, {
-        toValue: 1,
-        duration: 240,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }).start();
-    }
-    onShown();
-  };
-  useEffect(() => {
-    if (reduced && !ready.current.closing) progress.setValue(1);
-  }, [progress, reduced]);
-  useEffect(() => () => progress.stopAnimation(), [progress]);
-  const close = () => {
-    if (ready.current.closing) return;
-    ready.current.closing = true;
-    if (reduced || !ready.current.started) return onDismiss();
-    Animated.timing(progress, {
-      toValue: 0,
-      duration: 170,
-      useNativeDriver: true,
-    }).start(({ finished }) => {
-      if (finished) onDismiss();
+  const present = useContext(DrawerHost);
+  const navigation = useContext(NavigationContext);
+  const beside = useContext(BesideContext);
+  const side = useContext(PageSideContext);
+  useLayoutEffect(() => {
+    present({
+      onDismiss,
+      onShown,
+      content: (
+        <NavigationContext.Provider value={navigation}>
+          <BesideContext.Provider value={beside}>
+            <PageSideContext.Provider value={side}>{children(onDismiss)}</PageSideContext.Provider>
+          </BesideContext.Provider>
+        </NavigationContext.Provider>
+      ),
     });
-  };
-  const travel = width + page.left;
-  const slide = useMemo(
-    () =>
-      progress.interpolate({
-        inputRange: [0, 1],
-        outputRange: [I18nManager.isRTL ? travel : -travel, 0],
-      }),
-    [progress, travel],
-  );
-  return (
-    <Modal
-      transparent
-      animationType="none"
-      hardwareAccelerated
-      onShow={() => reveal('shown')}
-      onRequestClose={close}
-      statusBarTranslucent
-      navigationBarTranslucent
-    >
-      <SafeAreaProvider style={{ flex: 1 }}>
-        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.ov, opacity: progress }]}>
-          <Pressable accessible={false} onPress={close} style={StyleSheet.absoluteFill} />
-        </Animated.View>
-        <Animated.View
-          onLayout={() => reveal('laidOut')}
-          accessibilityViewIsModal
-          onAccessibilityEscape={close}
-          style={{
-            width,
-            marginLeft: page.left,
-            flex: 1,
-            backgroundColor: colors.side,
-            boxShadow: shadows.pane.boxShadow,
-            transform: [{ translateX: slide }],
-          }}
-        >
-          <DrawerBody>{children(close)}</DrawerBody>
-        </Animated.View>
-      </SafeAreaProvider>
-    </Modal>
-  );
-}
-
-function DrawerBody({ children }: { children: ReactNode }) {
-  const insets = useSafeAreaInsets();
-  return <View style={{ flex: 1, paddingTop: screenTopRoom(insets.top) }}>{children}</View>;
+  }, [present, onDismiss, onShown, navigation, beside, side, children]);
+  useLayoutEffect(() => () => present(null), [present]);
+  return null;
 }
