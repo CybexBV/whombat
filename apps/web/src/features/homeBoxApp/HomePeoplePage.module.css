@@ -93,6 +93,12 @@
   border-top: 1px solid var(--line);
 }
 
+.portrait {
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+}
+
 .rowMain {
   flex: 1;
   display: flex;

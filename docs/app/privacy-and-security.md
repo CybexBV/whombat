@@ -577,9 +577,9 @@ build leaves out the other's native modules and permissions (`apps/mobile/plugin
 
 | | Whombat | Whombat Home |
 |---|---|---|
-| Camera | photos for messages, QR codes | QR codes only |
+| Camera | photos for messages, QR codes | profile photo, QR codes |
 | Microphone | voice typing: the recording goes to their Whombat, which turns it into text | never |
-| Photos | attaching one, Save Image | never |
+| Photos | attaching one, Save Image | the system picker provides one photo and only the crop you save goes to your Home box |
 | Local network | finding the person's Whombat | finding the Home box (`_whombat-homebox._tcp`), also without the internet |
 | Location | never | “Always” allows automatic Home or Away reports, which carry no coordinates. With Places, the chosen phone sends a matching place id and optionally its name. Saved circles and portraits are household data. Only the sender sees optional visits in Home box memory, up to 168 visits or seven days. Address search sends the typed query to OpenStreetMap. Separately, a person can send a place or a pin to their own Home box for selected residents. A check-in expires after 15 or 60 minutes, lives in memory and can be stopped early. A separate switch enables live location, including in the background. Only the latest fix stays in memory on the Home box, private unless the person chooses recipients. The pin and its audience expire together after an hour without updates or a box restart. Show map requests images of the visible area. Open map in the details sends the selected pin to the map provider. |
 | Battery | — | only after the person chooses Phone battery: its level and whether it charges, while the app is open, to their Home box, for the days they picked |

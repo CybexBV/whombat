@@ -23,6 +23,7 @@ import {
   homeSessionApi,
   homeSwitchRows,
   memoryOwnHomeBoxStore,
+  peopleMobileWords,
 } from '@whombat/client/home-box-app';
 import {
   createFakeHomeApp,
@@ -64,6 +65,15 @@ const updating = vi.hoisted(() => ({
   stopLive: vi.fn(async () => false),
 }));
 vi.mock('../homePresence/live', () => updating);
+vi.mock('../screens/homeBox/dashboards/peoplePhoto', () => ({
+  pickPortrait: async () => ({
+    uri: 'file:///preview.jpg',
+    width: 1200,
+    height: 800,
+    release: vi.fn(),
+    encode: async () => '/9j/AAAA',
+  }),
+}));
 vi.mock('../product', () => ({ IS_HOME: true, PRODUCT: 'home', APP_ID: 'com.whombat.home' }));
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('expo-document-picker', () => ({ getDocumentAsync: vi.fn() }));
@@ -300,6 +310,37 @@ describe('Whombat Home on the phone', () => {
       buttons[0]?.props.onPress?.({});
     });
     expect(onHome).toHaveBeenCalledOnce();
+  });
+
+  it('adds and removes a profile picture without enabling presence', async () => {
+    const here = hereFor('member');
+    const before = await here.app.call('presence', {});
+    const m = peopleMobileWords('en');
+    const phone = await renderOnPhone(
+      <HomeBoxHereProvider value={here}>
+        <HomeBoxPeoplePage />
+      </HomeBoxHereProvider>,
+    );
+    await phone.settle();
+    const button = (label: string) => {
+      const match = phone.buttons().find((item) => item.label === label);
+      if (!match) throw new Error('Missing button ' + label);
+      return match;
+    };
+    await button(m.addPhoto).press();
+    await button(m.choose).press();
+    await phone.settle();
+    await button(m.upload).press();
+    await phone.settle();
+    expect(
+      phone.all('ExpoImage').some((node) => node.props.source.uri === 'data:image/jpeg;base64,/9j/AAAA'),
+    ).toBe(true);
+    await button(m.changePhoto).press();
+    await button(m.clear).press();
+    await phone.settle();
+    expect(button(m.addPhoto)).toBeTruthy();
+    expect((await here.app.call('presence', {})).sharing).toBe(before.sharing);
+    await phone.unmount();
   });
 
   it('shows People in the mock’s order, with others’ ways in by kind only, to the owner', async () => {

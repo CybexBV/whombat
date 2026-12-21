@@ -1,20 +1,23 @@
 import type { PlacePreferences, PresencePlacesOutput } from '@whombat/client/home-box-app';
 import type { DashPeople } from '@whombat/client/home-box-app/react';
 import { Image } from 'expo-image';
-import { lazy, Suspense, useState } from 'react';
-import { AppState, Switch, View } from 'react-native';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Linking, Switch, View } from 'react-native';
 
 import type { HomeBoxHere } from '../../../homeBoxApp/here';
 
 import { Text } from '../../../theme/Text';
 import { useTheme } from '../../../theme/theme';
 import { FormMessage } from '../../../ui/formField';
-import { Camera, MapPin, Smartphone } from '../../../ui/icons';
+import { Camera, Folder, ImageIcon, MapPin, Smartphone } from '../../../ui/icons';
 import { Button } from '../../../ui/primitives';
 import { Segmented } from '../../../ui/Segmented';
 import { switchColors } from '../../../ui/switchColors';
 import { PeopleLiveRow } from './PeopleLive';
 import type { MobileWords } from './PeoplePortrait';
+import { PortraitFrame } from './PortraitFrame';
+import type { PortraitDraft, PortraitSource } from './peoplePhoto';
+import { centred } from './portraitCrop';
 import type { DashCtx } from './sections';
 
 const HomeAppSensorsPart = lazy(async () => ({
@@ -114,36 +117,102 @@ export function Sharing({ data, here, places, m, w, enabled, live, edit, portrai
         </Suspense>
       ) : null}
       <Button label={m.places} icon={MapPin} variant="secondary" onPress={edit} disabled={busy} />
-      {data.setPhoto && data.rows.some((row) => row.you) ? (
+      {data.setPhoto ? (
         <Button label={m.photo} icon={Camera} variant="secondary" onPress={portrait} disabled={busy} />
       ) : null}
     </>
   );
 }
 
+/** Keep the editor above the sheet contents. The system camera can briefly background the app. */
+export function usePortraitDraft() {
+  const [draft, setDraft] = useState<PortraitDraft | null>(null);
+  const [frame, setFrame] = useState(centred);
+  const [problem, setProblem] = useState<'camera' | 'photo' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const task = useRef<symbol | null>(null);
+  const file = useRef<PortraitDraft | null>(null);
+  const clearPhoto = useCallback(() => {
+    task.current = null;
+    file.current?.release();
+    file.current = null;
+    setDraft(null);
+    setProblem(null);
+    setBusy(false);
+    setFrame(centred);
+  }, []);
+  useEffect(
+    () => () => {
+      task.current = null;
+      file.current?.release();
+      file.current = null;
+    },
+    [],
+  );
+  const run = async (work: (active: () => boolean) => Promise<void>) => {
+    if (task.current || AppState.currentState !== 'active') return;
+    const id = Symbol();
+    task.current = id;
+    setBusy(true);
+    setProblem(null);
+    const active = () => task.current === id;
+    try {
+      await work(active);
+    } catch {
+      if (active()) setProblem('photo');
+    } finally {
+      if (active()) {
+        task.current = null;
+        setBusy(false);
+      }
+    }
+  };
+  const choose = (source: PortraitSource) =>
+    run(async (active) => {
+      const { pickPortrait } = await import('./peoplePhoto');
+      if (!active()) return;
+      const next = await pickPortrait(source, active);
+      if (!next) return;
+      if (next === 'denied') {
+        if (active()) setProblem('camera');
+        return;
+      }
+      if (!active()) {
+        next.release();
+        return;
+      }
+      file.current?.release();
+      file.current = next;
+      setDraft(next);
+      setFrame(centred);
+    });
+  return { draft, frame, setFrame, problem, busy, clearPhoto, choose, run };
+}
+
 export function PortraitPicker({
   data,
+  current,
   m,
   w,
-  draft,
-  choose,
-  failed,
+  editor,
   back,
 }: {
-  data: DashPeople;
+  data: Pick<DashPeople, 'pending' | 'setPhoto'> & { failure: DashPeople['failure'] | boolean };
+  current: string | undefined;
   m: MobileWords;
   w: DashCtx['w']['people'];
-  draft: string | null;
-  failed: boolean;
-  choose: () => void;
+  editor: ReturnType<typeof usePortraitDraft>;
   back: () => void;
 }) {
   const { colors } = useTheme();
-  const current = data.rows.find((row) => row.you)?.photo;
-  const photo = draft ? `data:image/jpeg;base64,${draft}` : current;
-  const save = async (jpeg: string | null) => {
-    if (AppState.currentState === 'active' && (await data.setPhoto?.(jpeg))) back();
-  };
+  const { draft, frame, setFrame, problem, choose, run } = editor;
+  const busy = data.pending || editor.busy;
+  const save = (remove: boolean) =>
+    run(async (active) => {
+      if (!remove && !draft) return;
+      const jpeg = remove || !draft ? null : await draft.encode(frame);
+      if (active() && AppState.currentState === 'active' && (await data.setPhoto?.(jpeg)) && active()) back();
+    });
   return (
     <>
       <Text size={22} weight={600} accessibilityRole="header">
@@ -152,21 +221,56 @@ export function PortraitPicker({
       <Text size={14} color={colors.ink2}>
         {m.photoHint}
       </Text>
-      {photo ? (
+      {draft ? (
+        <PortraitFrame draft={draft} frame={frame} change={setFrame} m={m} disabled={busy} />
+      ) : current ? (
         <Image
-          source={{ uri: photo }}
-          style={{ width: 176, height: 220, borderRadius: 15, alignSelf: 'center' }}
+          source={{ uri: current }}
+          style={{ width: 160, height: 200, borderRadius: 15, alignSelf: 'center' }}
           cachePolicy="none"
           contentFit="cover"
         />
       ) : null}
-      <Button label={m.choose} icon={Camera} variant="secondary" onPress={choose} disabled={data.pending} />
-      <FormMessage text={failed ? m.photoError : data.failure ? w.failed : null} />
-      {draft ? <Button label={m.upload} onPress={() => void save(draft)} disabled={data.pending} /> : null}
-      {current ? (
-        <Button variant="secondary" label={m.clear} onPress={() => void save(null)} disabled={data.pending} />
+      <FormMessage
+        text={problem === 'camera' ? m.cameraDenied : problem ? m.photoError : data.failure ? w.failed : null}
+      />
+      {problem === 'camera' ? (
+        <Button label={m.openSettings} variant="secondary" onPress={() => void Linking.openSettings()} />
       ) : null}
-      <Button variant="secondary" label={m.back} onPress={back} disabled={data.pending} />
+      {draft ? (
+        <>
+          <Button label={m.upload} onPress={() => void save(false)} disabled={busy} />
+          <Button label={m.chooseAgain} variant="secondary" onPress={editor.clearPhoto} disabled={busy} />
+        </>
+      ) : (
+        <>
+          <Button
+            label={m.takePhoto}
+            icon={Camera}
+            variant="secondary"
+            onPress={() => void choose('camera')}
+            disabled={busy}
+          />
+          <Button
+            label={m.choose}
+            icon={ImageIcon}
+            variant="secondary"
+            onPress={() => void choose('gallery')}
+            disabled={busy}
+          />
+          <Button
+            label={m.files}
+            icon={Folder}
+            variant="secondary"
+            onPress={() => void choose('files')}
+            disabled={busy}
+          />
+          {current ? (
+            <Button variant="quiet" label={m.clear} onPress={() => void save(true)} disabled={busy} />
+          ) : null}
+        </>
+      )}
+      <Button variant="quiet" label={m.back} onPress={back} disabled={data.pending} />
     </>
   );
 }

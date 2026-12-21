@@ -1,5 +1,5 @@
 import type { DashPeople } from '@whombat/client/home-box-app/react';
-import { Camera } from 'lucide-react';
+import { Camera, Image as ImageIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
@@ -8,22 +8,25 @@ import { useWebI18n } from '../../i18n/provider';
 import s from './DashboardPeople.module.css';
 import type { DashCtx } from './dashboardSections';
 
-type Props = { read: DashPeople; w: DashCtx['w']['people'] };
+type Props = {
+  read: Pick<DashPeople, 'pending' | 'setPhoto'>;
+  photo: string | undefined;
+  w: DashCtx['w']['people'];
+};
 export function PeoplePhoto(props: Props) {
   const { t } = useWebI18n();
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
   return (
     <>
-      <button
-        type="button"
-        className={s.round}
+      <Button
+        size="sm"
         aria-haspopup="dialog"
-        aria-label={t('peopleWeb.photo')}
+        iconStart={<Icon icon={Camera} size={16} />}
         onClick={() => setOpen(true)}
       >
-        <Icon icon={Camera} />
-      </button>
+        {t(props.photo ? 'peopleWeb.changePhoto' : 'peopleWeb.addPhoto')}
+      </Button>
       {open ? (
         <Modal open onOpenChange={setOpen} className={s.dialog}>
           <ModalTitle className={s.title}>{t('peopleWeb.photo')}</ModalTitle>
@@ -34,19 +37,27 @@ export function PeoplePhoto(props: Props) {
   );
 }
 
-function Crop({ read, w, close }: Props & { close: () => void }) {
+function Crop({ read, w, photo, close }: Props & { close: () => void }) {
   const { t } = useWebI18n();
   const [image, setImage] = useState<ImageBitmap | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [crop, setCrop] = useState({ zoom: 1, horizontal: 50, vertical: 50 });
   const preview = useRef<HTMLCanvasElement>(null);
-  const mine = read.places?.people.find((p) => p.person === read.person)?.photo;
+  const fileInput = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  const touch = navigator.maxTouchPoints > 0;
+  const pick = (input: HTMLInputElement) => {
+    const file = input.files?.[0];
+    if (file) void choose(file);
+    input.value = '';
+  };
   const current = () => preview.current?.isConnected && document.visibilityState === 'visible';
   useEffect(() => () => image?.close(), [image]);
   useEffect(() => {
+    if (!image) return;
     const ctx = preview.current?.getContext('2d');
-    if (!image || !ctx) return;
+    if (!ctx) return;
     const side = Math.min(image.width, image.height) / crop.zoom;
     ctx.fillStyle = 'white';
     ctx.fillRect(0, 0, 480, 480);
@@ -115,16 +126,44 @@ function Crop({ read, w, close }: Props & { close: () => void }) {
   return (
     <>
       <p>{t('peopleWeb.photoHint')}</p>
+      {!image && photo ? <img className={s.crop} src={photo} alt={t('peopleWeb.photo')} /> : null}
+      {touch ? (
+        <>
+          <Button
+            iconStart={<Icon icon={Camera} size={17} />}
+            disabled={busy || read.pending}
+            onClick={() => camera.current?.click()}
+          >
+            {t('peopleWeb.takePhoto')}
+          </Button>
+          <input
+            hidden
+            ref={camera}
+            type="file"
+            capture="user"
+            accept="image/*"
+            disabled={busy || read.pending}
+            aria-label={t('peopleWeb.takePhoto')}
+            onChange={(e) => pick(e.target)}
+          />
+        </>
+      ) : null}
+      <Button
+        variant={image ? 'secondary' : 'primary'}
+        iconStart={<Icon icon={ImageIcon} size={17} />}
+        disabled={busy || read.pending}
+        onClick={() => fileInput.current?.click()}
+      >
+        {t(touch ? 'peopleWeb.gallery' : 'peopleWeb.choosePhoto')}
+      </Button>
       <input
+        ref={fileInput}
+        hidden
         type="file"
-        accept="image/jpeg,image/png,image/webp"
+        accept="image/*"
         disabled={busy || read.pending}
         aria-label={t('peopleWeb.choosePhoto')}
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) void choose(file);
-          e.target.value = '';
-        }}
+        onChange={(e) => pick(e.target)}
       />
       <canvas className={s.crop} hidden={!image} ref={preview} width={480} height={480} />
       {image
@@ -145,14 +184,16 @@ function Crop({ read, w, close }: Props & { close: () => void }) {
       {error ? <p role="alert">{error}</p> : null}
       <div className={s.actions}>
         <Button onClick={close}>{w.cancel}</Button>
-        {mine ? (
+        {photo ? (
           <Button disabled={busy || read.pending} onClick={() => void save(true)}>
             {t('peopleWeb.removePhoto')}
           </Button>
         ) : null}
-        <Button variant="primary" disabled={!image || busy || read.pending} onClick={() => void save(false)}>
-          {t('peopleWeb.savePhoto')}
-        </Button>
+        {image ? (
+          <Button variant="primary" disabled={busy || read.pending} onClick={() => void save(false)}>
+            {t('peopleWeb.savePhoto')}
+          </Button>
+        ) : null}
       </div>
     </>
   );

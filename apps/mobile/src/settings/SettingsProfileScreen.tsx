@@ -1,9 +1,6 @@
 /**
- * Settings → Profile on the phone (docs/decisions/settings-pages.md): who you are, with Edit for your name and photo,
- * then PREFERENCES — the language and the theme, each a row you tap to change (Look and language's own address still
- * opens them as they were) — and how Chat settles finished threads. A module of its own because its photo row loads the
- * photo picker and its rows iOS's own menus, which only Whombat's build has: the settings modules Whombat Home shares
- * (`SettingsPages.tsx`, `SettingsPageFrame.tsx`) never reach it.
+ * Whombat’s Profile shows name and photo, theme and language, then how Chat settles finished threads.
+ * The editors use native menus. Whombat Home shares SettingsPages and SettingsPageFrame and has its own profile.
  */
 import { useVoice } from '@whombat/client/voice/react';
 import { resolveLanguage } from '@whombat/core/i18n';

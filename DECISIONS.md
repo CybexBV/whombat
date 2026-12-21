@@ -43,6 +43,7 @@ decision gets a row in the section it belongs to.
 | PAPP-17 | Until Home has a Production Android download, the website can offer a labelled Beta download. (`product-apps.md`) |
 | PAPP-18…PAPP-20 | People choose an assistant, Home checks each confirmed suggestion, and the web Inbox can show readings from open Home sessions. (`product-apps.md`) |
 | PAPP-21 | Back stops at the dashboard in the Home phone app. Settings → Switch home opens the picker. (`product-apps.md`) |
+| PAPP-22 | Home uses the system camera and photo picker and crops portraits locally. (`product-apps.md`) |
 | MBX-01…MBX-09 | Several boxes show together where the person looks and checks, and act one box at a time; a Whombat Home is a home, “box” only where both kinds are meant. (`multi-box.md`) |
 | MBX-20…MBX-31 | The name menu shows each box’s status and counts within its product. (`multi-box.md`, `product-apps.md`) |
 | MBX-40…MBX-69 | The account page manages passkeys across products, and each phone app remembers its own selection. (`multi-box.md`, `product-apps.md`) |

@@ -83,11 +83,13 @@ The app asks only when you use the feature. If you say no, you can still see and
 | Permission | What for |
 |---|---|
 | Notifications | Your home’s alerts on this phone. |
-| Camera | Only to scan a QR code: a Matter device’s code, or the sign-in code on your computer. |
+| Camera | To take your profile photo or scan a Matter or sign-in QR code. |
 | Local network | To find your Home box on your Wi-Fi and talk to it directly, also without the internet. |
 | Location | Add a pin to a one-time check-in if you choose. To report Home or Away automatically, turn on Use this phone’s location and choose Always. My live location has its own switch for background pins. |
 
-To add a portrait, choose an image in Files. Home opens only the image you select. It doesn’t use your microphone or read your motion or fitness activity.
+For your profile photo, choose Take photo, Choose from gallery or Browse files. Your phone gives Home only the
+photo you select. Drag to position it and pinch or use the zoom buttons to crop. Only the crop goes to your
+Home box when you tap Save photo. The app doesn’t use your microphone or read your motion or fitness activity.
 
 ## Alerts
 
@@ -214,7 +216,8 @@ Whombat never controls your home, and its Inbox never sends you an alert.
 
 - What you see and do travels end-to-end encrypted between your phone and your Home box.
 - The app has no ads, no analytics and no tracking.
-- **People.** Tap a portrait for details. Open Location sharing to add a photo, select a phone or pause updates.
+- **People.** Tap a portrait for details. Go to Settings → People & access → You to add, change or remove your photo,
+  even when location sharing is off. Open Location sharing to select a phone or pause updates.
   Choose Off, Home & away, or Places. The setup offer needs your confirmation and location permission.
   You can separately share your phone name. Remember my visits keeps up to 168 visits in memory on your Home box,
   visible only to you, for up to seven days or a restart. Turning off Places clears them.

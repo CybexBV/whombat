@@ -1,10 +1,11 @@
 {
   "ios": {
-    "NSCameraUsageDescription": "Whombat Home uses the camera only to scan QR codes: a Matter device’s code and the sign-in code on your computer.",
+    "NSCameraUsageDescription": "Whombat Home uses the camera to take a profile photo or scan a QR code when you choose.",
     "NSLocalNetworkUsageDescription": "Whombat Home looks for your Home box on your Wi-Fi, so you can add it and connect straight to it, also without the internet.",
     "NSLocationWhenInUseUsageDescription": "Whombat Home uses your location when you choose to share a pin, report Home, Away or a saved place, or see your live location on your Home box.",
     "NSLocationAlwaysAndWhenInUseUsageDescription": "Choose Always for background updates. Your phone checks saved places locally and reports Home, Away or a place. Live location sends your position to Home and stays private until you share it.",
     "NSLocationAlwaysUsageDescription": "Choose Always for background updates. Your phone checks saved places locally and reports Home, Away or a place. Live location sends your position to Home and stays private until you share it.",
-    "NSMotionUsageDescription": "Whombat Home uses your location without reading your motion or fitness activity."
+    "NSMotionUsageDescription": "Whombat Home uses your location without reading your motion or fitness activity.",
+    "NSPhotoLibraryUsageDescription": "Choose a profile picture from your photo library. Whombat Home receives only the photo you select."
   }
 }

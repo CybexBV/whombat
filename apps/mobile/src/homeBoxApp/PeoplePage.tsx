@@ -15,6 +15,7 @@ import {
   homeAppErrorText,
   homeBoxAppWords,
   homeBoxOwnHost,
+  homeDashboardWords,
   homeInviteLink,
   type InviteView,
   inviteChoices,
@@ -23,6 +24,7 @@ import {
   type JoinView,
   joinsView,
   type PersonView,
+  peopleMobileWords,
   peopleView,
   type WayRowView,
   youView,
@@ -35,20 +37,24 @@ import {
   useHomeMeChanges,
   useHomePeople,
   useHomePeopleChanges,
+  useHomePortrait,
 } from '@whombat/client/home-box-app/react';
+import { Image } from 'expo-image';
 import { useEffect, useMemo, useState } from 'react';
 import { Share, Switch, View } from 'react-native';
 import { useI18n, useMobileT } from '../i18n';
 import { ErrorLine, Field } from '../managed/ui';
 import { useAppNavigation } from '../navigation/appNavigation';
+import { PortraitPicker, usePortraitDraft } from '../screens/homeBox/dashboards/PeopleSharing';
 import { SettingsPage } from '../settings/SettingsPageFrame';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { copyToClipboard } from '../ui/clipboard';
-import { Copy, LinkIcon, Plus } from '../ui/icons';
+import { Camera, Copy, LinkIcon, Plus } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Sheet, SheetScrollView } from '../ui/sheet';
 import { switchColors } from '../ui/switchColors';
+import { useHomeAlarmPlace } from './alarmHere';
 import { HomeConnectionLine } from './ConnectionLine';
 import { type HomeBoxHere, useHomeBoxScope } from './here';
 import {
@@ -330,6 +336,44 @@ function rowStyle(theme: ReturnType<typeof useTheme>, first: boolean) {
   } as const;
 }
 
+function PhotoAction({ profile }: { profile: NonNullable<ReturnType<typeof useHomePortrait>> }) {
+  const { rawLocale } = useI18n();
+  const m = peopleMobileWords(rawLocale);
+  const [open, setOpen] = useState(false);
+  const editor = usePortraitDraft();
+  const { clearPhoto } = editor;
+  const close = () => {
+    clearPhoto();
+    setOpen(false);
+  };
+  return (
+    <>
+      <Button
+        label={profile.photo ? m.changePhoto : m.addPhoto}
+        icon={Camera}
+        variant="secondary"
+        onPress={() => setOpen(true)}
+      />
+      {open ? (
+        <Sheet visible label={m.photo} onClose={close} dismissible={!profile.pending}>
+          <SheetScrollView>
+            <View style={{ gap: 14, padding: 16 }}>
+              <PortraitPicker
+                data={profile}
+                current={profile.photo}
+                m={m}
+                w={homeDashboardWords(rawLocale).people}
+                editor={editor}
+                back={close}
+              />
+            </View>
+          </SheetScrollView>
+        </Sheet>
+      ) : null}
+    </>
+  );
+}
+
 function YouCard({
   you,
   home,
@@ -353,6 +397,9 @@ function YouCard({
   const { rawLocale } = useI18n();
   const w = homeBoxAppWords(rawLocale).people;
   const [name, setName] = useState<string | null>(null);
+  const here = useHomeBoxScope();
+  const place = useHomeAlarmPlace(here);
+  const portrait = useHomePortrait(!here?.view.notYours && place?.person === you.person ? place : null);
   const typed = name?.trim() ?? '';
   return (
     <Section label={w.you}>
@@ -360,7 +407,16 @@ function YouCard({
         <View style={rowStyle(theme, true)}>
           {name === null ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-              <Face name={you.name} />
+              {portrait?.photo ? (
+                <Image
+                  source={{ uri: portrait.photo }}
+                  cachePolicy="none"
+                  contentFit="cover"
+                  style={{ width: 36, height: 36, borderRadius: 18 }}
+                />
+              ) : (
+                <Face name={you.name} />
+              )}
               <RowWords title={you.name} meta={`${you.roleLabel} · ${you.roleLine}`} />
               <PlainButton
                 label={w.rename}
@@ -392,6 +448,9 @@ function YouCard({
               </View>
             </View>
           )}
+          {name === null && portrait ? (
+            <PhotoAction key={JSON.stringify([here?.box, you.person, place?.session])} profile={portrait} />
+          ) : null}
         </View>
         <View
           style={{
