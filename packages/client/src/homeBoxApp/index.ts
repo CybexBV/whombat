@@ -114,6 +114,7 @@ export {
   type DashPeopleRow,
   dashPeopleCanShare,
 } from './dashPeople';
+export * from './dashPeopleMap';
 export * from './dashRoutines';
 export * from './deviceChannels';
 export * from './deviceSetup';

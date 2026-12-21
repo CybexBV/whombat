@@ -33,6 +33,7 @@ import { Button } from '../../../ui/primitives';
 import { Touchable } from '../../../ui/Touchable';
 import { HomeCard, HomeCardHead, HomeDot } from '../parts';
 import { type Fix, LivePoint, liveAge, MapAction, PeopleLiveRow, PeopleLiveSheet } from './PeopleLive';
+import { PeopleMap } from './PeopleMap';
 import { PeopleSheet, StopSharing } from './PeopleSheet';
 import type { DashCtx } from './sections';
 
@@ -136,6 +137,7 @@ function LivePeople({ ctx, title, place }: Props & { place: ReturnType<typeof us
             title={title ?? w.label}
             sub={rows.length ? fillWords(w.count, { n: String(home), all: String(rows.length) }) : null}
           />
+          {phone && live?.locations.length ? <PeopleMap box={phone.box} data={data} w={w} /> : null}
           {rows.map((row) => (
             <Person
               key={row.person}

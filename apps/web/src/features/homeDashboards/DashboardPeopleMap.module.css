@@ -1,0 +1,181 @@
+.invite,
+.panel {
+  border-top: 1px solid var(--line);
+  font: 400 0.84375rem / 1.45 var(--font-sans);
+}
+.invite,
+.bar,
+.pins,
+.pins button,
+.controls button,
+.marker {
+  display: flex;
+  align-items: center;
+}
+.invite {
+  padding: 12px 18px;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--ink2);
+}
+.invite p {
+  flex: 1 1 190px;
+  margin: 0;
+}
+.invite > svg {
+  color: var(--brand);
+}
+.view {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--sf2);
+}
+.tile {
+  position: absolute;
+  max-width: none;
+  user-select: none;
+  pointer-events: none;
+}
+:global([data-theme="dark"]) .tile {
+  filter: brightness(0.76) saturate(0.8);
+}
+.panel button:where(.marker, .controls *, .bar *) {
+  appearance: none;
+  color: inherit;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+.panel button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.panel button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+.panel .marker {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -100%);
+  background: var(--sf);
+  box-shadow:
+    var(--shadow-segment-lift),
+    0 0 0 1px var(--line2);
+  justify-content: center;
+  border-radius: 50%;
+  z-index: 1;
+  margin-top: -6px;
+}
+.marker::after {
+  content: "";
+  position: absolute;
+  top: calc(100% - 3px);
+  border: 7px solid transparent;
+  border-top: 9px solid var(--sf);
+}
+.marker[aria-pressed="true"],
+.marker:hover {
+  background: var(--brand);
+}
+.marker[aria-pressed="true"]::after,
+.marker:hover::after {
+  border-top-color: var(--brand);
+}
+.marker b {
+  position: absolute;
+  top: -5px;
+  right: -9px;
+  padding: 2px 6px;
+  font-size: 0.75rem;
+  color: var(--sf);
+  background: var(--ink);
+  border-radius: var(--radius-pill);
+}
+.controls,
+.credit {
+  position: absolute;
+  z-index: 2;
+  background: var(--sf);
+  box-shadow: var(--shadow-segment-lift);
+}
+.controls {
+  top: 12px;
+  right: 12px;
+  border-radius: var(--radius-button);
+  overflow: hidden;
+}
+.controls button {
+  width: 44px;
+  height: 44px;
+  justify-content: center;
+}
+.controls button:hover,
+.pins button:hover,
+.pins [aria-pressed="true"] {
+  background: var(--sel);
+}
+.credit {
+  right: 0;
+  bottom: 0;
+  color: var(--ink2);
+  font-size: 0.6875rem;
+  padding: 3px 7px;
+  border-start-start-radius: var(--radius-small);
+}
+.bar {
+  gap: 10px;
+  justify-content: space-between;
+  padding: 4px 16px 4px 10px;
+}
+.pins {
+  overflow-x: auto;
+  gap: 4px;
+}
+.bar button {
+  white-space: nowrap;
+  min-height: 44px;
+  font-weight: 550;
+}
+.pins button {
+  gap: 7px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+}
+.pins span,
+.bar .hide {
+  font-size: 0.8125rem;
+  color: var(--mut);
+  font-weight: 450;
+}
+.controls button + button {
+  border-top: 1px solid var(--line);
+}
+.bar .hide:hover {
+  color: var(--brand);
+}
+.error {
+  display: grid;
+  place-items: center;
+  place-content: center;
+  gap: 10px;
+  padding: 20px;
+  text-align: center;
+  height: 100%;
+  box-sizing: border-box;
+}
+@container people (max-width: 430px) {
+  .invite > svg {
+    display: none;
+  }
+  .invite {
+    padding: 12px 14px;
+  }
+  .invite button {
+    min-height: 44px;
+  }
+}

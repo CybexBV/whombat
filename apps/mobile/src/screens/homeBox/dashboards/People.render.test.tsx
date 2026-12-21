@@ -13,6 +13,7 @@ import { People } from './People';
 import type { DashCtx } from './sections';
 
 const phone = vi.hoisted(() => ({
+  map: new Map<string, string>(),
   active: true,
   focused: true,
   enabled: vi.fn<() => boolean>(),
@@ -20,6 +21,14 @@ const phone = vi.hoisted(() => ({
   stop: vi.fn<() => Promise<boolean>>(),
   permission: vi.fn<() => Promise<{ status: string }>>(),
   fix: vi.fn(),
+}));
+vi.mock('../../../lib/storage', () => ({
+  secureStore: {
+    get: async (key: string) => phone.map.get(key) ?? null,
+    set: async (key: string, value: string) => {
+      phone.map.set(key, value);
+    },
+  },
 }));
 vi.mock('../../../product', () => ({ IS_HOME: true, PRODUCT: 'home', APP_ID: 'com.whombat.home' }));
 vi.mock('../../../homePresence/live', () => ({
@@ -421,6 +430,7 @@ describe('People & locations on the phone', () => {
 describe('Live location on a personal Home phone', () => {
   const fix = { person: me.person, at: location.at, point, ageMinutes: 2 };
   beforeEach(() => {
+    phone.map.clear();
     data.liveSupported = true;
     data.live = { locations: [], recipients: [] };
   });
@@ -561,6 +571,45 @@ describe('Live location on a personal Home phone', () => {
     expect(phone.stop).toHaveBeenCalledExactlyOnceWith('home', undefined);
     expect(screen.texts()).toContain(w.liveStopFailed);
     expect(screen.texts()).not.toContain(w.liveStop);
+    await screen.unmount();
+  });
+
+  it('draws the latest pins only after consent, remembers the choice and drops hidden maps', async () => {
+    data.live = { locations: [fix, { ...fix, person: other.person }], recipients: [] };
+    const screen = await renderOnPhone(page());
+    await screen.settle();
+    expect(screen.texts()).toContain(w.mapConsent);
+    expect(screen.all('ExpoImage')).toHaveLength(0);
+    await press(screen, w.mapShow);
+    const layout = async () => {
+      const viewport = screen.all('View').find((n) => n.props.testID === 'people-map');
+      expect(viewport).toBeTruthy();
+      await act(async () => viewport?.props.onLayout({ nativeEvent: { layout: { width: 340 } } }));
+    };
+    await layout();
+    expect(screen.all('ExpoImage').length).toBeGreaterThan(0);
+    const tile = screen.all('ExpoImage')[0]?.props;
+    expect(tile?.source.uri).toMatch(/^https:\/\/tile\.openstreetmap\.org\/15\//);
+    expect(tile?.source.headers['User-Agent']).toContain('WhombatHome');
+    expect([...phone.map.values()]).toEqual(['on']);
+    await press(screen, w.mapIn);
+    expect(screen.all('ExpoImage')[0]?.props.source.uri).toContain('/16/');
+    await press(screen, w.mapAll);
+    await act(async () => screen.all('ExpoImage')[0]?.props.onError());
+    expect(screen.texts()).toContain(w.mapFailed);
+    await press(screen, w.retry);
+    expect(screen.all('ExpoImage').length).toBeGreaterThan(0);
+    phone.active = false;
+    await screen.rerender(page());
+    expect(screen.all('ExpoImage')).toHaveLength(0);
+    phone.active = true;
+    await screen.rerender(page());
+    await screen.settle();
+    await layout();
+    await press(screen, w.mapHide);
+    expect(screen.all('ExpoImage')).toHaveLength(0);
+    expect([...phone.map.values()]).toEqual(['off']);
+    expect(phone.start).not.toHaveBeenCalled();
     await screen.unmount();
   });
 

@@ -138,7 +138,8 @@ export function contentSecurityPolicy(o: AppPagePolicyOptions, forHeader: boolea
     "script-src 'self'",
     "style-src 'self'",
     "font-src 'self'",
-    "img-src 'self' blob: data:",
+    // Only the app's opt-in Home map loads these raster tiles. Embedded HTML still has PAGE_POLICY.
+    "img-src 'self' blob: data: https://tile.openstreetmap.org",
     // Audio and video attachments play from decrypted object URLs (AP-326).
     'media-src blob:',
     // The box itself, first, on its Tailscale name (HE-50; `directRoutesFor` keeps only `wss://` on an https page), the

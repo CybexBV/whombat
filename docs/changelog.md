@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 21 December 2026
 
+- [Home] See live locations together on a map in People & locations. Choose Show map on your phone or the web,
+  then tap a name to follow that person.
 - [Home] Open Energy straight from Settings to see electricity prices and manage your contract.
 - [Home] Turn on live location in People & locations on your phone to see its latest pin on your dashboard.
   Only you can see it until you choose who to share it with.

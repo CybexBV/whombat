@@ -11,7 +11,10 @@ import { useHomeBoxHere } from '../homeBoxApp/context';
 import { People } from './DashboardPeople';
 import type { DashCtx } from './dashboardSections';
 
-vi.mock('@whombat/client/home-box-app/react', () => ({ useDashPeople: vi.fn() }));
+vi.mock('@whombat/client/home-box-app/react', async (load) => ({
+  ...(await load<typeof import('@whombat/client/home-box-app/react')>()),
+  useDashPeople: vi.fn(),
+}));
 vi.mock('../homeBox/HomeAlarm', () => ({ useHomeAlarmPlace: vi.fn() }));
 vi.mock('../homeBoxApp/context', () => ({ useHomeBoxHere: vi.fn() }));
 
@@ -82,6 +85,7 @@ function update(next: Partial<Read>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
   Object.defineProperty(navigator, 'geolocation', { value: { getCurrentPosition: fix }, configurable: true });
   vi.mocked(useHomeAlarmPlace).mockReturnValue(home);
   vi.mocked(useHomeBoxHere, { partial: true }).mockReturnValue({ hub: {} as never });
@@ -422,6 +426,41 @@ describe('People & locations', () => {
 
 describe('live phone location', () => {
   const liveFix = { person: me.person, at: pin.at, point, ageMinutes: 3 };
+  it('loads tiles only on request, fits the current people and forgets the map on loss of access', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(360);
+    const live = { locations: [liveFix, { ...liveFix, person: other.person }], recipients: [] };
+    update({ liveSupported: true, live });
+    const view = render(card);
+    const tiles = () => document.querySelectorAll<HTMLImageElement>('[data-people-map] img');
+    expect(await screen.findByText(w.mapConsent)).toBeTruthy();
+    expect(tiles()).toHaveLength(0);
+    await user.click(button(w.mapShow));
+    expect(tiles().length).toBeGreaterThan(0);
+    expect(tiles()[0]?.src).toMatch(/^https:\/\/tile\.openstreetmap\.org\/15\/\d+\/\d+\.png$/);
+    expect(document.body.innerHTML).not.toContain(String(point.latitude));
+    const map = within(screen.getByRole('region', { name: w.mapTitle }));
+    expect(map.getByText('+1')).toBeTruthy();
+    await user.click(map.getByRole('button', { name: /^Ines/ }));
+    expect(tiles()[0]?.src).toContain('/16/');
+    await user.click(button(w.mapAll));
+    fireEvent.error(tiles()[0] as HTMLImageElement);
+    expect(tiles()).toHaveLength(0);
+    expect(screen.getByText(w.mapFailed)).toBeTruthy();
+    await user.click(button(w.retry));
+    expect(tiles().length).toBeGreaterThan(0);
+    update({ liveError: true, live: null });
+    view.rerender(<People title="Family" ctx={ctx} />);
+    expect(tiles()).toHaveLength(0);
+    update({ liveError: false, live });
+    view.rerender(card);
+    await screen.findByText(w.mapHide);
+    expect(tiles().length).toBeGreaterThan(0);
+    await user.click(button(w.mapHide));
+    expect(tiles()).toHaveLength(0);
+    expect(fix).not.toHaveBeenCalled();
+  });
+
   it('shows a private pin without Home/Away or anyone to share with', async () => {
     const user = userEvent.setup();
     update({

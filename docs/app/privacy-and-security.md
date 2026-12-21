@@ -480,7 +480,7 @@ header (`default-src 'none'`; scripts, styles and fonts from the app's own origi
 the cloud service and the relay; no inline script or `eval`, no frames, objects or form posts; `frame-ancestors
 'none'`), `no-referrer`, HSTS and other security headers, and self-served fonts. The `hosted` Playwright project
 (`apps/web/e2e-managed/hosted.spec.ts`) runs claim, chat and canvas on that build and asserts there are no CSP
-violations and no third-party requests. The CSP limits what injected third-party code could do. It is no defence
+violations and no third-party requests. The app’s image policy also allows `https://tile.openstreetmap.org` for the optional Home map. That image request carries the web origin as referrer. Embedded previews retain their own restrictive image policy. The CSP limits what injected third-party code could do. It is no defence
 against the operator, who serves the policy too.
 
 **What a user can verify today, and what's missing**
@@ -517,6 +517,7 @@ No client package depends on an analytics, crash-reporting, session-replay or tr
 | Anthropic, OpenAI, or the AI gateway or other provider you connect | when your appliance runs the agent on them; when you open their sign-in page | what the appliance sends them. Sign-in pages open in your browser, directly with the provider. |
 | Brave Search | only if you give the agent a Brave Search key | the agent's search queries |
 | MET Norway (`api.met.no`) | while the weather widget is on a screen, and when the assistant or Looks ahead asks for a forecast | the appliance's IP address, its User-Agent (`Whombat/<version> (+https://whombat.com)`) and the place's latitude and longitude to two decimals (about 1 km): where the appliance is, or a town the assistant was asked about (`apps/server/src/weather/service.ts`) |
+| OpenStreetMap tiles | after Show map, while a personal People card has live pins, until Hide map | visible tile indices and zoom, IP address and web origin or app user agent. These can reveal an approximate location. The client draws names and pins separately. The device may cache map images. |
 | OpenStreetMap | when someone explicitly opens a private or shared location on the map from a dashboard | the pin’s latitude and longitude, sent by the viewer’s browser |
 | OpenStreetMap Nominatim | when you or the assistant look up a place (Settings → This Whombat → Place, *Use my location*, a forecast for another town) | the words looked up, or your device's location rounded to two decimals; at most one request a second, each answer kept a day (`apps/server/src/place/nominatim.ts`) |
 | The news sites you turn on, add or import | every 15 minutes while something shows or asks for the news, and once when you add or import one | a request for their feed from the appliance's IP address, with the same User-Agent; nothing is read from a site that isn't on (`apps/server/src/news/reader.ts`). YouTube, Reddit, a Mastodon server, Bluesky and GitHub are such sites, asked only once you add a channel, subreddit, account or project of theirs; adding a YouTube channel by its page reads that page once, with a cookie that skips YouTube's cookie question (`apps/server/src/news/discover.ts`) |
@@ -580,7 +581,7 @@ build leaves out the other's native modules and permissions (`apps/mobile/plugin
 | Microphone | voice typing: the recording goes to their Whombat, which turns it into text | never |
 | Photos | attaching one, Save Image | never |
 | Local network | finding the person's Whombat | finding the Home box (`_whombat-homebox._tcp`), also without the internet |
-| Location | never | “Always” allows automatic Home or Away reports, which carry no coordinates. Separately, a person can send a place or a pin to their own Home box for selected residents. A check-in expires after 15 or 60 minutes, lives in memory and can be stopped early. A separate switch enables live location, including in the background. Only the latest fix stays in memory on the Home box, private unless the person chooses recipients. The pin and its audience expire together after an hour without updates or a box restart. Opening a map sends that pin to the map provider at the viewer’s request. |
+| Location | never | “Always” allows automatic Home or Away reports, which carry no coordinates. Separately, a person can send a place or a pin to their own Home box for selected residents. A check-in expires after 15 or 60 minutes, lives in memory and can be stopped early. A separate switch enables live location, including in the background. Only the latest fix stays in memory on the Home box, private unless the person chooses recipients. The pin and its audience expire together after an hour without updates or a box restart. Show map requests images of the visible area. Open map in the details sends the selected pin to the map provider. |
 | Battery | — | only after the person chooses Phone battery: its level and whether it charges, while the app is open, to their Home box, for the days they picked |
 | Sharing into the app | Android's share sheet | never |
 

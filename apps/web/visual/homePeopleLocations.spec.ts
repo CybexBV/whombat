@@ -61,6 +61,33 @@ for (const theme of THEMES) {
       await dialog.getByRole('button', { name: 'Make private' }).click();
       await expect(live).toContainText('Only you');
       expect(maps).toEqual([]);
+      // The family fixture contains a synthetic pin. CI never contacts a map provider.
+      if (!process.env.WHOMBAT_VISUAL_TILES)
+        await page.route('https://tile.openstreetmap.org/**', (route) =>
+          route.fulfill({
+            contentType: 'image/svg+xml',
+            headers: { 'Access-Control-Allow-Origin': '*' },
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><path fill="linen" d="M0 0h256v256H0z"/><path stroke="white" stroke-width="8" d="M0 120L256 136M142 0L114 256"/></svg>',
+          }),
+        );
+      await page.getByRole('button', { name: 'Show map' }).click();
+      const map = page.getByRole('region', { name: 'Live map' });
+      await expect(map.getByRole('link', { name: /OpenStreetMap/ })).toBeVisible();
+      await expect
+        .poll(() =>
+          map
+            .locator('img')
+            .evaluateAll(
+              (imgs) => imgs.length > 0 && imgs.every((img) => (img as HTMLImageElement).naturalWidth > 0),
+            ),
+        )
+        .toBe(true);
+      await map.scrollIntoViewIfNeeded();
+      await settle(page);
+      await map.screenshot({ path: info.outputPath(`map-${theme}-${width}.png`) });
+      expect(await map.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await map.getByRole('button', { name: 'Hide map' }).click();
+      await expect(map).toHaveCount(0);
     });
   }
 }

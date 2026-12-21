@@ -46,6 +46,7 @@ import { useHomeAlarmPlace } from '../homeBox/HomeAlarm';
 import { useHomeBoxHere } from '../homeBoxApp/context';
 import { useDocumentVisible } from '../mobile/usePhoneSignIn';
 import s from './DashboardPeople.module.css';
+import { PeopleMap } from './DashboardPeopleMap';
 import type { DashCtx } from './dashboardSections';
 import { CardHead } from './dashParts';
 import d from './HomeDashboards.module.css';
@@ -97,6 +98,14 @@ function LivePeople({ ctx, title }: { ctx: DashCtx; title: string }) {
       {status === 'loading' ? <p className={s.note}>{w.loading}</p> : null}
       {offline ? <p className={s.note}>{w.unavailable}</p> : null}
       {ready && status === 'empty' ? <p className={s.note}>{w.empty}</p> : null}
+      {ready && read.liveSupported && !read.liveError && read.live?.locations.length ? (
+        <PeopleMap
+          key={JSON.stringify(['map', place.box, place.session, read.person])}
+          box={place.box}
+          data={read}
+          w={w}
+        />
+      ) : null}
       {ready && rows.length ? (
         <div className={s.rows}>
           {rows.map((row) => (

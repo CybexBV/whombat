@@ -10,6 +10,7 @@ const directives = (policy: string) =>
 describe('the hosted CSP (AP-23, AP-320, AP-326)', () => {
   it('allows only this origin’s frames and object URLs for media, nothing wider', () => {
     const app = directives(contentSecurityPolicy(OPTIONS, true));
+    expect(app['img-src']).toBe("'self' blob: data: https://tile.openstreetmap.org");
     expect(app['frame-src']).toBe("'self'");
     expect(app['media-src']).toBe('blob:');
     expect(app['object-src']).toBe("'none'");
