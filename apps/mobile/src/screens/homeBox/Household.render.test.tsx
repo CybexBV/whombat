@@ -755,6 +755,7 @@ describe('suppliers in the Energy settings sheet on the phone', () => {
     await pick(w.solar, w.yes);
     await pick(w.battery, w.no);
     await type(w.history, '125,5');
+    await type(w.maxExportKw, '4,5');
     await tap(w.advanced);
     await act(async () => toggle(w.customImport)?.props.onValueChange(true));
     await type(c.importMarkupPerKwh, '0,015');
@@ -815,7 +816,7 @@ describe('suppliers in the Energy settings sheet on the phone', () => {
             plan: { supplier: 'Zonneplan' },
             settlement: 'quarter',
             overrides: { importMarkupPerKwh: 0.015 },
-            zonneplan: { solar: true, battery: false, exportedKwhBeforeStart: 125.5 },
+            zonneplan: { solar: true, battery: false, exportedKwhBeforeStart: 125.5, maxExportKw: 4.5 },
           },
         },
       },
@@ -826,6 +827,7 @@ describe('suppliers in the Energy settings sheet on the phone', () => {
     await press(saved());
     await until(() => !!button(w.advanced));
     expect(texts()).toContain(c.replace);
+    expect(h.input(w.maxExportKw)?.props.value).toBe('4,5');
     await tap(w.advanced);
     expect(h.input(c.importMarkupPerKwh)?.props.value).toBe('0,015');
     await tap(w.cancel);
@@ -834,6 +836,40 @@ describe('suppliers in the Energy settings sheet on the phone', () => {
     await act(async () => h.singleSheet()?.props.onRequestClose());
     expect(screen.all('Modal')).toHaveLength(0);
     await screen.unmount();
+  });
+
+  it('opens the same supplier for January without carrying over the old terms', async () => {
+    const h = await settings('en', 'light');
+    const { w, c, tap, press, plan, until, pick, type, writes } = h;
+    await tap(w.choose);
+    await until(() => !!plan('Havenstroom'));
+    await press(plan('Havenstroom'));
+    await pick(c.settlement, c.hour);
+    await pick(w.manualExport, w.noExport);
+    await type(c.importMarkupPerKwh, '0.012');
+    await tap(w.review);
+    await tap(w.confirm);
+    const next = () =>
+      h.pressables('button').find((n) => n.props.accessibilityLabel?.startsWith('Review Havenstroom plans'));
+    await until(() => !!next() && !next()?.props.disabled);
+    await press(next());
+    await until(() => !!plan('Havenstroom'));
+    h.singleSheet();
+    expect(h.input(w.dateHint)?.props.value).toBe('2027-01-01');
+    expect(plan('Zonneplan')).toBeUndefined();
+    await press(plan('Havenstroom'));
+    await pick(c.settlement, c.quarter);
+    await pick(w.manualExport, w.noExport);
+    await tap(w.review);
+    expect(writes()).toHaveLength(1);
+    await tap(w.confirm);
+    await until(() => writes().length === 2 && h.texts().includes(w.saved));
+    expect(writes()[1]).toMatchObject({
+      input: {
+        selection: { effectiveFrom: '2027-01-01', plan: { id: 'havenstroom-2027', importFee: 0.02 } },
+      },
+    });
+    await h.screen.unmount();
   });
 
   it('keeps manual entry available when the list fails and can read it again', async () => {

@@ -85,6 +85,7 @@ for (const theme of THEMES) {
         await answer(w.solar, w.yes);
         await answer(w.battery, w.no);
         await dialog.getByRole('textbox', { name: w.history }).fill('125');
+        await dialog.getByRole('textbox', { name: w.maxExportKw }).fill('4,5');
         await expect(dialog.getByText(w.sellSun, { exact: false })).toBeVisible();
         await expect(button(w.review)).toBeEnabled();
         const preview = dialog.getByRole('heading', { name: w.example });

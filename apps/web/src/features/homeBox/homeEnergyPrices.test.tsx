@@ -266,6 +266,7 @@ it('previews Zonneplan and only saves the reviewed terms, leaving downloads and 
   answer(provider.battery, provider.no);
   expect(editor.queryByText(provider.sellSun, { exact: false })).toBeNull();
   change(provider.history, '7,5');
+  change(provider.maxExportKw, '4,5');
   expect(editor.getByText(provider.sellSun, { exact: false })).toBeTruthy();
   expect(editor.getByRole('heading', { name: provider.example })).toBeTruthy();
   fireEvent.click(button(provider.advanced));
@@ -294,7 +295,7 @@ it('previews Zonneplan and only saves the reviewed terms, leaving downloads and 
         effectiveFrom: '2026-12-21',
         plan: { id: 'zonneplan' },
         settlement: 'quarter',
-        zonneplan: { solar: true, battery: false, exportedKwhBeforeStart: 7.5 },
+        zonneplan: { solar: true, battery: false, exportedKwhBeforeStart: 7.5, maxExportKw: 4.5 },
         overrides: { importMarkupPerKwh: 0.015 },
       },
     },
@@ -310,6 +311,7 @@ it('previews Zonneplan and only saves the reviewed terms, leaving downloads and 
   expect((await editor.findByRole<HTMLInputElement>('textbox', { name: provider.history })).value).toBe(
     '7.5',
   );
+  expect(editor.getByRole<HTMLInputElement>('textbox', { name: provider.maxExportKw }).value).toBe('4.5');
   expect(editor.getByText(contract.replace)).toBeTruthy();
   fireEvent.click(button(provider.cancel));
   expect(saves()).toHaveLength(1);
@@ -390,6 +392,25 @@ it('requires missing rates and an explicit export choice before review', async (
       },
     },
   ]);
+  fireEvent.click(await editor.findByRole('button', { name: /Review Havenstroom plans/ }));
+  const next = await editor.findByRole('button', { name: /Havenstroom · Dynamisch 2027/ });
+  expect(editor.getByLabelText<HTMLInputElement>(provider.date).value).toBe('2027-01-01');
+  expect(editor.queryByRole('button', { name: /Zonneplan/ })).toBeNull();
+  fireEvent.click(next);
+  answer(contract.settlement, contract.quarter);
+  answer(provider.manualExport, provider.noExport);
+  fireEvent.click(button(provider.review));
+  expect(saves()).toHaveLength(1);
+  fireEvent.click(button(provider.confirm));
+  await editor.findByText(provider.saved);
+  expect(saves()[1]).toMatchObject({
+    selection: {
+      effectiveFrom: '2027-01-01',
+      plan: { id: 'havenstroom-2027', importFee: 0.02 },
+      tax: { from: '2027-01-01' },
+      settlement: 'quarter',
+    },
+  });
 });
 
 it('keeps the chosen date when a search has no matches and the owner switches to manual entry', async () => {
