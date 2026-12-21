@@ -47,6 +47,7 @@ import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { HOME_DASHBOARDS_WORDS } from '../i18n/messages/homeDashboards';
 import { DASH_LAYOUT_KINDS, type DashWidgetSection } from './dashboardWidgets';
+import { type DashRoomPreviewSection, roomPreviewSections } from './dashRoomPreview';
 
 /** Whether a Home box keeps dashboards: Home API 2.14 on. */
 export function homeDashboardsSpoken(
@@ -1338,11 +1339,24 @@ export function dashPage(view: DashboardView, key: string | null | undefined): D
 /**
  * Whether this answer resolves the page `key` (the first without one). A whole answer (below 2.15) resolves every page;
  * from 2.15 an answer resolves the page it names, and the Home box answers a key it doesn't have with the first page.
- * While another page's answer stands in, the apps draw the page's frame and wait with its sections.
+ * While another page's answer stands in, a room can show readings but has no controls.
  */
 export function dashResolves(view: DashboardView, key: string | null | undefined): boolean {
   if (view.page === undefined) return true;
   return view.page === (dashPage(view, key) ?? view.dashboard.pages[0])?.key;
+}
+
+export type { DashRoomPreviewSection };
+
+/** Draw the requested room from this dashboard’s layout while another page’s answer stands in. */
+export function dashRoomPreview(input: DashPageInput): DashRoomPreviewSection[] {
+  const { view, o } = input;
+  if (dashResolves(view, input.page.key)) return [];
+  return roomPreviewSections(input, {
+    figure: (r) => dashFigure(r, o.locale).text,
+    lightState: (row) => rowLight(view, row, o, false).state,
+    switchName: (id) => switchView(view, id, undefined, o)?.name,
+  });
 }
 
 /**
