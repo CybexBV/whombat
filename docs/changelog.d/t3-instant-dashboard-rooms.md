@@ -1,0 +1,1 @@
+- [Home] Open a room from your dashboard to see the readings Home already has while the rest load.
