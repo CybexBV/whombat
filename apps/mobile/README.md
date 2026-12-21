@@ -138,10 +138,10 @@ Whombat Home has a demo build too: set both `EXPO_PUBLIC_WHOMBAT_PRODUCT=home` a
 when starting Metro (`src/demo/HomeDemoRoot.tsx`). It works offline, on made-up homes kept in memory, and opens
 **Linden Lane** with its rooms, devices, routines and dashboards. It opens none of the phone's own homes, key or
 account, starts no Control session, notification reader, widget or who's-home task, and has nothing to sign in to.
-Back on Linden Lane's Home page shows Home's first screen with the demo homes. **Add a Whombat Home** there finds
+Back stops at the dashboard. Open **Settings → Switch home** to see the demo homes. **Add a Whombat Home** there finds
 only the made-up home and shows its letters.
 
-For a first-use rehearsal, also set `EXPO_PUBLIC_WHOMBAT_HOME=new`. Tap the home's name at the top of its Home page
+For a first-use rehearsal, also set `EXPO_PUBLIC_WHOMBAT_HOME=new`. Choose **Settings → Switch home**
 and open **Birch Row**. The demo phone claims this empty home with rooms and can find a lamp, a door sensor and a plug
 there. Restarting the app resets the rehearsal. **Linden Lane** stays in the same list and on Home's first screen.
 

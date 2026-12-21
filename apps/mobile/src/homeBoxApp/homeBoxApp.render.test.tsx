@@ -420,6 +420,7 @@ describe('Whombat Home on the phone', () => {
     try {
       expect(page.texts()).toEqual(
         expect.arrayContaining([
+          'Switch home',
           'Home details',
           'Rooms & devices',
           'Connectors',
@@ -472,6 +473,7 @@ describe('Whombat Home on the phone', () => {
     }
     const member = await draw(hereFor('member'), 'nl');
     try {
+      expect(member.texts()).toContain('Van huis wisselen');
       expect(member.texts()).toContain('Gegevens van je huis');
       expect(member.texts()).not.toContain('Apparaten bedienen');
       expect(member.texts()).not.toContain('Hulp op afstand');

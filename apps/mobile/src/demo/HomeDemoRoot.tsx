@@ -2,9 +2,8 @@
  * Whombat Home's demo build (`EXPO_PUBLIC_WHOMBAT_PRODUCT=home` with `EXPO_PUBLIC_WHOMBAT_MODE=fixtures`): the app as a
  * phone with homes has it, over the demo's made-up homes, offline and in memory. It opens Linden Lane, the made-up home
  * (`fixtures/homeBoxApp.ts`), as Home opens a phone's only home, with its rooms, devices, routines and dashboards; with
- * `EXPO_PUBLIC_WHOMBAT_HOME=new` the phone also claims Birch Row, a home nobody has set up yet. The home's name at the
- * top switches between them, as in the app, and Back on a home's first page goes to Home's first screen, which lists
- * both and adds one with the made-up letters.
+ * `EXPO_PUBLIC_WHOMBAT_HOME=new` the phone also claims Birch Row, a home nobody has set up yet. Settings opens the same
+ * switcher as the app. Manage your homes lists both and adds one with the made-up letters.
  *
  * A home's pages are the app's own navigator (`homeBoxApp/HomeOnlyRoot.tsx`) on the demo's device, so every page the
  * app has shows here too, and the navigator leaves out what it does with the phone itself for that device.

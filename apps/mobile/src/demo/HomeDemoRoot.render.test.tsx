@@ -1,7 +1,7 @@
 /**
  * Whombat Home's demo build, drawn: it opens Linden Lane, the made-up home, as Home opens a phone's only home; the home
- * switcher lists Linden Lane and Birch Row (the home nobody has set up yet) and opens either; Back on the first page
- * goes to Home's first screen, which lists both and opens each; Add a Whombat Home finds only the made-up home and
+ * switcher lists Linden Lane and Birch Row (the home nobody has set up yet) and opens either. Back stops at the dashboard.
+ * Manage your homes lists both and opens each. Add a Whombat Home finds only the made-up home and
  * shows its made-up letters. None of it reaches the phone's own key, homes, account or its page, Control, notification
  * shade, app icon count, home used last, website, home network, location or tasks. The pages are the app's own
  * navigator (`HomeOnlyRoot`), which still does all of that for the phone's own device.
@@ -122,11 +122,15 @@ interface StandInNavigation {
   navigate(name: string, params?: Record<string, unknown>): void;
   push(name: string, params?: Record<string, unknown>): void;
   replace(name: string, params?: Record<string, unknown>): void;
+  reset(state: { routes: StandInRoute[] }): void;
   goBack(): void;
   canGoBack(): boolean;
 }
 /** The stand-in navigator's routes and its navigation, as the open pages have them. */
-const nav = vi.hoisted(() => ({ current: null as StandInNavigation | null }));
+const nav = vi.hoisted(() => ({
+  current: null as StandInNavigation | null,
+  top: undefined as StandInRoute | undefined,
+}));
 vi.mock('@react-navigation/native', async () => {
   const { createContext, createElement, useState } = await import('react');
   const Routes = createContext<{ routes: StandInRoute[]; navigation: StandInNavigation } | null>(null);
@@ -143,10 +147,12 @@ vi.mock('@react-navigation/native', async () => {
       navigate: to,
       push: to,
       replace: (name, params) => setRoutes((r) => [...r.slice(0, -1), { name, params }]),
+      reset: (state) => setRoutes(state.routes),
       goBack: () => setRoutes((r) => r.slice(0, -1)),
       canGoBack: () => routes.length > 1,
     };
     nav.current = navigation;
+    nav.top = routes.at(-1);
     return createElement(Routes.Provider, { value: { routes, navigation } }, children);
   }
   return {
@@ -154,7 +160,11 @@ vi.mock('@react-navigation/native', async () => {
     NavigationContainer,
     DarkTheme: { dark: true, colors: {} },
     DefaultTheme: { dark: false, colors: {} },
-    createNavigationContainerRef: () => ({ isReady: () => true, canGoBack: () => false }),
+    createNavigationContainerRef: () => ({
+      isReady: () => true,
+      canGoBack: () => nav.current?.canGoBack(),
+      getCurrentRoute: () => nav.top,
+    }),
     useIsFocused: () => true,
   };
 });
@@ -185,7 +195,7 @@ vi.mock('@react-navigation/native-stack', async () => {
 });
 vi.mock('../navigation/appNavigation', () => ({ useAppNavigation: () => nav.current }));
 
-// A home's pages: stand-ins naming the page and the home. Its Home page has the home switcher open, and a way back;
+// A home's pages: stand-ins naming the page and the home. Settings has the home switcher open,
 // its Settings say whether a hand-off to the website (the move from Home Assistant's) would open one.
 vi.mock('../homeBoxApp/screens', async () => {
   const { HomeBoxAddPage } = await import('../homeBoxApp/AddPage');
@@ -196,6 +206,7 @@ vi.mock('../homeBoxApp/screens', async () => {
       'View',
       null,
       createElement(Text, null, `HomeBoxSettings ${route.params.box}`),
+      createElement(HomesSheet, { visible: true, onClose: () => {}, home: route.params.box }),
       createElement(Text, null, web.handoff ? 'website: offered' : 'website: none'),
     );
   }
@@ -215,11 +226,10 @@ vi.mock('../homeBoxApp/screens', async () => {
         'View',
         null,
         createElement(Text, null, `HomeBox ${route.params.box}`),
-        createElement(HomesSheet, { visible: true, onClose: () => {}, home: route.params.box }),
         createElement(Pressable, {
           accessibilityRole: 'button',
-          accessibilityLabel: 'Leave the pages',
-          onPress: () => navigation.navigate('Tabs'),
+          accessibilityLabel: 'Settings',
+          onPress: () => navigation.navigate('HomeBoxSettings', { box: route.params.box }),
         }),
       ),
     // The app's own Add page, as the real screen draws it.
@@ -326,6 +336,7 @@ describe('Whombat Home’s demo build', () => {
     expect(homePage(drawn.texts())).toBe(`HomeBox ${FAKE_HOME_BOX.key}`);
 
     // The home switcher lists both demo homes once the phone has claimed Birch Row, and opens it.
+    await button(drawn, 'Settings').press();
     await until(drawn, (t) => t.includes(DEMO_FRESH_HOME_NAME));
     expect(drawn.texts()).toEqual(expect.arrayContaining([FAKE_HOME_BOX.name, DEMO_FRESH_HOME_NAME]));
     await button(drawn, DEMO_FRESH_HOME_NAME).press();
@@ -333,21 +344,36 @@ describe('Whombat Home’s demo build', () => {
     expect(birch).toMatch(/^HomeBox 12D3KooW/);
     expect(birch).not.toBe(`HomeBox ${FAKE_HOME_BOX.key}`);
 
-    // Back on the first page: Home's first screen lists both homes, and opens each.
-    await button(drawn, 'Leave the pages').press();
+    // Switching discards the previous home and its settings. Android Back has no page left to pop.
+    expect(nav.current?.canGoBack()).toBe(false);
+    await act(async () => {
+      expect(back.listeners.at(-1)?.()).toBe(false);
+    });
+    expect(homePage(drawn.texts())).toBe(birch);
+    const manage = async () => {
+      await button(drawn, 'Settings').press();
+      await button(drawn, 'Manage your homes').press();
+    };
+    await manage();
     await until(drawn, (t) => homePage(t) === null);
     for (const name of [FAKE_HOME_BOX.name, DEMO_FRESH_HOME_NAME])
       expect(drawn.buttons().map((b) => b.label)).toContain(H.openName(name));
     await button(drawn, H.openName(DEMO_FRESH_HOME_NAME)).press();
     expect(homePage(drawn.texts())).toBe(birch);
-    await button(drawn, 'Leave the pages').press();
+    await manage();
     await button(drawn, H.openName(FAKE_HOME_BOX.name)).press();
     expect(homePage(drawn.texts())).toBe(`HomeBox ${FAKE_HOME_BOX.key}`);
 
     // Add a Whombat Home looks on the made-up home network only, and says the made-up letters.
-    await button(drawn, 'Leave the pages').press();
+    await manage();
     await button(drawn, S.addHome).press();
     await until(drawn, (t) => t.some((line) => line.includes(FAKE_HOME_LETTERS)));
+
+    await act(async () => {
+      expect(back.listeners.at(-1)?.()).toBe(true);
+    });
+    expect(drawn.buttons().map((b) => b.label)).toContain(H.openName(FAKE_HOME_BOX.name));
+    await button(drawn, H.openName(FAKE_HOME_BOX.name)).press();
 
     // A home's Settings offer no hand-off to the website, and there is no account page to go to.
     await go('HomeBoxSettings', { box: FAKE_HOME_BOX.key });
@@ -392,7 +418,18 @@ describe('Whombat Home’s own navigator on the phone’s own device', () => {
     await go('Account');
     expect(drawn.texts()).toContain('Account page');
 
-    // Leaving the pages: the next start is Home's first screen.
+    await act(async () => {
+      nav.current?.goBack();
+      nav.current?.goBack();
+    });
+    expect(nav.current?.canGoBack()).toBe(false);
+    await act(async () => {
+      expect(back.listeners.at(-1)?.()).toBe(false);
+    });
+    expect(real.lastBox).not.toHaveBeenCalledWith(null);
+    expect(onBack).not.toHaveBeenCalled();
+
+    // Explicitly leaving the pages: the next start is Home's first screen.
     await go('Tabs');
     await drawn.settle();
     expect(real.lastBox).toHaveBeenCalledWith(null);

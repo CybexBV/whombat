@@ -3,7 +3,7 @@
  * Home box's Home page with its rooms, devices and automations, its dashboards, its Settings and People. Each opens the
  * Home box by its own ways: on the home network, or through its own Link at its own address. No Whombat is under these
  * pages and none is asked: they stand on the Home box's own session (`HomeBoxScope`) and a burrow of the person alone
- * for their name, the clock and the time zone. Back from the first page goes to the Home app's first screen.
+ * for their name, the clock and the time zone. The dashboard is the root. Settings opens the list of homes.
  *
  * Whombat Home's demo build (`demo/HomeDemoRoot.tsx`) opens its made-up homes in this same navigator, on the demo's
  * device. What the navigator does with the phone itself is for the phone's own device alone: the demo's pages read no
@@ -138,10 +138,11 @@ export function HomeOnlyRoot({
     };
   }, [theme]);
 
-  // Android's back on the first page leaves; on any other page the navigator goes back itself.
+  // Only a standalone invite or Add flow returns to the welcome screen. Android handles Back at the dashboard.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (navRef.isReady() && navRef.canGoBack()) return false;
+      if (!navRef.isReady() || navRef.canGoBack() || navRef.getCurrentRoute()?.name !== 'HomeBoxAdd')
+        return false;
       leave();
       return true;
     });
@@ -235,7 +236,7 @@ function IconBadge(): null {
   return null;
 }
 
-/** Reached when a page goes back with nothing under it: the Home-only pages close. */
+/** Manage your homes, leaving a household or cancelling a standalone setup opens the welcome screen. */
 function Leave({ onBack }: { onBack: () => void }): ReactNode {
   const focused = useIsFocused();
   useEffect(() => {

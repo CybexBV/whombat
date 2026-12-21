@@ -31,18 +31,19 @@ import {
   Users,
 } from '../ui/icons';
 import { HomeConnectionLine } from './ConnectionLine';
+import { HomeNameButton } from './HomeNameButton';
 import { HomeSettingsSearch } from './HomeSettingsSearch';
 import type { HomeBoxHere } from './here';
 
 const groups = {
-  home: ['details', 'rooms', 'connectors', 'people', 'security'],
+  home: ['switchHome', 'details', 'rooms', 'connectors', 'people', 'security'],
   box: ['control', 'connections', 'updates', 'help'],
   personal: ['alerts', 'privacy', 'assistant', 'account'],
   yourDevices: ['phone', 'devices', 'about'],
 } as const;
 type Page = (typeof groups)[keyof typeof groups][number];
 type Panels = Record<HomeSettingsSection, ReactNode>;
-const icons: Record<Page, LucideIcon> = {
+const icons: Record<Exclude<Page, 'switchHome'>, LucideIcon> = {
   details: House,
   rooms: LayoutGrid,
   connectors: Plug,
@@ -128,7 +129,7 @@ export function HomeSettingsDirectory({
     const label = t(`homeSettings.${group as keyof typeof groups}`);
     const rows = pages.flatMap((key) => {
       if (key === 'connectors' && !here.powers.setUp) return [];
-      if (key !== 'people' && !panels[key]) return [];
+      if (key !== 'people' && key !== 'switchHome' && !panels[key]) return [];
       const name = title(key);
       const body = key === 'connectors' ? connectors.subtitle : (hints[key] ?? t(`homeSettings.${key}Hint`));
       const match = [label, name, body, keywords[key]].join(' ').toLocaleLowerCase();
@@ -138,21 +139,25 @@ export function HomeSettingsDirectory({
     if (!rows.length) return null;
     return (
       <Card key={group} label={label}>
-        {rows.map(({ key, name, body }, index) => (
-          <LinkRow
-            key={key}
-            first={index === 0}
-            icon={icons[key]}
-            title={name}
-            body={body}
-            label={name}
-            onPress={() =>
-              key === 'people'
-                ? navigation.navigate('HomeBoxPeople', { box: here.box, back: w.settings.title })
-                : navigation.dispatch(StackActions.push('HomeBoxSettings', { box: here.box, section: key }))
-            }
-          />
-        ))}
+        {rows.map(({ key, name, body }, index) =>
+          key === 'switchHome' ? (
+            <HomeNameButton key={key} box={here.box} first={index === 0} name={name} body={body} />
+          ) : (
+            <LinkRow
+              key={key}
+              first={index === 0}
+              icon={icons[key]}
+              title={name}
+              body={body}
+              label={name}
+              onPress={() =>
+                key === 'people'
+                  ? navigation.navigate('HomeBoxPeople', { box: here.box, back: w.settings.title })
+                  : navigation.dispatch(StackActions.push('HomeBoxSettings', { box: here.box, section: key }))
+              }
+            />
+          ),
+        )}
       </Card>
     );
   });

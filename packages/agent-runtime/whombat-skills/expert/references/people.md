@@ -56,8 +56,8 @@ device is lost, and the person's own profile.
 - Homes are no longer in the Whombat phone app: they open in the Whombat Home app. The person installs it and comes in
   as the same person there (their passkey, an invite made for them, or the owner's recovery code at home); nothing on
   the home changes and nothing moves between the apps (`references/home.md`, “Moving from the Whombat app”).
-- Several boxes (Whombats and Whombat Homes, “homes”): the name at the top of the sidebar (on the phone, the name
-  button at the top) opens the name menu of the product the person is in: in Whombat, “All Whombats” (with two or
+- In the Whombat Home phone app, **Settings → Switch home** lists the homes on this phone. Choose
+  **Manage your homes** for the full list. On the web and in the Whombat phone app the name at the top opens the menu: in Whombat, “All Whombats” (with two or
   more Whombats) and Your Whombats; in Whombat Home, Your homes; each with what waits there, then “Add a box”,
   “Manage your boxes” (“Manage your Whombats” with Whombats only) and Account & billing. On app.whombat.com someone
   with both kinds can switch between Whombat and Whombat Home. A count beside the name adds up what waits on the other

@@ -36,7 +36,7 @@ export function HomePlace({
       if (!current()) return;
       const viewer = JSON.stringify([endpoint.peerId, membership.joined, person]);
       const start = route.params as { resume?: boolean; page?: string; tab?: string } | undefined;
-      // Only a switch or a cold start asks to resume. A link or a tab chosen in the meantime already has a target.
+      // An explicit switch opens the dashboard. A link or a tab chosen in the meantime already has a target.
       if (route.name === 'HomeBox' && start?.resume && !start.tab && !start.page) {
         const previous = await loadHomePlace(box, viewer);
         if (!current()) return;

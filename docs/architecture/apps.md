@@ -679,8 +679,9 @@ settling on a merge show only where GitHub or website feedback is connected
 
 A shared Home box (Home API 2, [home.md](../decisions/home.md) HOM-73…HOM-78, HOM-89, HOM-94, HOM-95) is a box of its own in the apps
 (`@whombat/client` `homeBoxApp/`, kind `homebox`). The person's Home boxes come from control's list (`homeBoxes`) and the device's own list, merged once per key
-(`homeBox/v2/boxes.ts`). The web menu can show both products together. On the phone, Whombat Home lists
-homes in its own menu. Whombat offers a link to open Whombat Home. No Whombat links or carries a Home box ([home.md](../decisions/home.md) HOM-155). Each device has its own key for Home, apart from
+(`homeBox/v2/boxes.ts`). The web menu can show both products together. On the phone, **Settings → Switch home** lists
+homes. Switching or joining resets the stack to the selected home’s dashboard. Back at the dashboard
+leaves the selection intact and follows the phone’s normal behavior. Whombat offers a link to open Whombat Home. No Whombat links or carries a Home box ([home.md](../decisions/home.md) HOM-155). Each device has its own key for Home, apart from
 its Whombat keys (web `features/homeBoxApp/stores.ts`: WebCrypto in IndexedDB, its own list in the page's storage), and
 opens its own sealed session with each Home box (`homeBoxApp/connection.ts`), trying its ways in order: over the home
 network on the phone, then the Home box's own Link: Whombat's relay by its PeerId (the open route, at the relay worker
@@ -747,7 +748,7 @@ three people when asked (`homeBoxes`, `VITE_FIXTURE_HOMEBOXES`; `app/homeBoxAppF
 `homeBoxApp/fakeWorld.ts`, which its controls (`__WHOMBAT_FAKE__.homeBox`) and the browser journeys share. On the phone (`apps/mobile/src/homeBoxApp/`) the key and the list of joined Home boxes are in
 SecureStore (`stores.ts`); the sheet lists the Home boxes from the device's own list (`SwitchRows.tsx`, `entries.ts`); one connection and query cache per Home box are shared by its
 screens (`held.ts`, `scope.tsx`), whose routes are `HomeBox`, `HomeBoxPeople`, `HomeBoxSettings` and `HomeBoxAdd`
-(`homebox/:box`, `home/join`); today's Home screens read it through `managed/useHomeBox.ts`. The demo's made-up Home box opens from the name button
+(`homebox/:box`, `home/join`); today's Home screens read it through `managed/useHomeBox.ts`. The demo opens its made-up home with the same switcher in Settings
 (`fixtures/homeBoxApp.ts`).
 
 Several boxes ([multi-box.md](../decisions/multi-box.md)). The web name menu and Manage show the

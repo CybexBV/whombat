@@ -46,6 +46,7 @@ import { type HomeBoxHere, HomeBoxHereContext, type HomeRole } from './here';
 import { HomeMoveAiDoneHere } from './moveAiDone';
 import { currentHomeNetwork } from './network';
 import { useHomePhoneNotify } from './notify';
+import { noteHomeSeen } from './SwitchRows';
 
 /**
  * The person's connection to one Home box: the demo's made-up one, or a sealed session over the ways its entry lists
@@ -139,6 +140,11 @@ function Here({
   const { rawLocale } = useI18n();
   const state = useHomeConnectionState(held.connection);
   const Remember = useContext(HomePlaces);
+  useEffect(() => {
+    if (state.phase !== 'open') return;
+    noteHomeSeen(held.box);
+    return () => noteHomeSeen(held.box);
+  }, [held.box, state.phase]);
   // Re-render when async encrypted start snapshot hydration updates `hadOpen()` / `lastApi()`.
   const subscribeMeta = useMemo(() => held.subscribeMeta ?? (() => () => {}), [held]);
   useSyncExternalStore(
