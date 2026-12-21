@@ -125,7 +125,17 @@ describe('People & locations', () => {
   it('only opens a map on request, with a provider notice, and drops a pin while details are open', async () => {
     const user = userEvent.setup();
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    update({ rows: [me, { ...other, state: 'away', line: w.away, location: { ...pin, place: 'Office' } }] });
+    update({
+      rows: [
+        me,
+        {
+          ...other,
+          state: 'away',
+          line: w.away,
+          location: { ...pin, person: other.person, place: 'Office' },
+        },
+      ],
+    });
     const view = render(card);
     expect(button(/Ines/).textContent).toContain(fillWords(w.eta, { n: '7' }));
     await user.click(button(/Ines/));
@@ -222,7 +232,12 @@ describe('People & locations', () => {
         vi.mocked(useHomeBoxHere, { partial: true }).mockReturnValue({
           hub: { handover: () => null } as never,
         });
-      update({ rows: [me, { ...other, location: { ...pin, point: undefined, place: 'Garden' } }] });
+      update({
+        rows: [
+          me,
+          { ...other, location: { ...pin, person: other.person, point: undefined, place: 'Garden' } },
+        ],
+      });
       render(<AppServicesContext.Provider value={services}>{card}</AppServicesContext.Provider>);
       await user.click(button(/Ines/));
       expect(within(screen.getByRole('dialog')).getByText('Garden')).toBeTruthy();
@@ -244,7 +259,7 @@ describe('People & locations', () => {
 
   it('does not reselect past recipients on update and can end a share without submitting a draft', async () => {
     const user = userEvent.setup();
-    update({ rows: [{ ...me, location: { ...pin, recipients: [other.person] } }, other] });
+    update({ rows: [{ ...me, location: { ...pin, person: me.person, recipients: [other.person] } }, other] });
     render(card);
     await user.click(button(/Update/));
     expect(screen.getByText(fillWords(w.sharedWith, { names: other.name }))).toBeTruthy();

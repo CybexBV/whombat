@@ -6,18 +6,35 @@
   overflow-wrap: anywhere;
 }
 
+.rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  column-gap: 1px;
+  overflow: clip;
+}
+
+.place {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: bottom;
+  color: var(--brand);
+}
+
 button.row {
+  min-width: 0;
   border-inline: 0;
+  box-shadow: -1px 0 var(--line);
   border-bottom: 0;
   min-height: 68px;
   width: 100%;
   text-align: left;
-  background: none;
+  background: var(--sf);
   cursor: pointer;
 }
 
-.row:hover,
-.share:hover {
+button.row:hover,
+button.share:hover {
   background: var(--sel);
 }
 

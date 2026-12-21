@@ -86,11 +86,13 @@ function LivePeople({ ctx, title }: { ctx: DashCtx; title: string }) {
       {status === 'loading' ? <p className={s.note}>{w.loading}</p> : null}
       {offline ? <p className={s.note}>{w.unavailable}</p> : null}
       {ready && !rows.length && !older ? <p className={s.note}>{w.empty}</p> : null}
-      {ready
-        ? rows.map((row) => (
+      {ready && rows.length ? (
+        <div className={s.rows}>
+          {rows.map((row) => (
             <Person key={`${place.box}:${place.session}:${row.person}`} row={row} read={read} ctx={ctx} />
-          ))
-        : null}
+          ))}
+        </div>
+      ) : null}
       {older && !offline && status !== 'loading' ? <p className={s.note}>{w.older}</p> : null}
       {ready && read.locationError ? <p className={s.note}>{w.locationError}</p> : null}
       {ready && read.sensorError ? <p className={s.note}>{w.sensorError}</p> : null}
@@ -148,7 +150,7 @@ function Person({ row, read, ctx }: { row: DashPeopleRow; read: Read; ctx: DashC
       : null;
   const state = w[row.state];
   const line = row.state === 'unknown' ? w.unknown : row.line;
-  const eta = location?.etaRemainingMinutes;
+  const eta = location?.etaRemainingMinutes || null;
   return (
     <>
       <button
@@ -168,7 +170,11 @@ function Person({ row, read, ctx }: { row: DashPeopleRow; read: Read; ctx: DashC
           <small>
             {location ? (
               <>
-                {state} · <bdi>{location.place ?? w.point}</bdi>
+                <span className={s.place}>
+                  <Icon icon={MapPin} size={13} />
+                  <bdi>{location.place ?? w.point}</bdi>
+                </span>
+                {eta == null ? <> · {state}</> : <span className={d.sr}>{line}</span>}
               </>
             ) : (
               line
@@ -218,9 +224,7 @@ function Location({ location, ctx, read }: { location: CheckIn; ctx: DashCtx; re
         {' · '}
         {withNumber(w.left, location.remainingMinutes)}
       </p>
-      {location.etaRemainingMinutes !== null ? (
-        <p>{withNumber(w.eta, location.etaRemainingMinutes)}</p>
-      ) : null}
+      {location.etaRemainingMinutes ? <p>{withNumber(w.eta, location.etaRemainingMinutes)}</p> : null}
       {location.point ? <p>{withNumber(w.accuracy, Math.ceil(location.point.accuracyM))}</p> : null}
       {names.length ? <p>{fillWords(w.sharedWith, { names: names.join(', ') })}</p> : null}
     </div>

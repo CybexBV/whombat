@@ -17,6 +17,7 @@ for (const theme of THEMES) {
         localStorage.setItem('whombat:fixture-home-dashboards', 'family');
       }, theme);
       await page.goto(`/homebox/${box}`);
+      await page.locator('[data-dash]').waitFor();
       const rows = page.locator('[data-dash-person]');
       await expect(rows).toHaveCount(2);
       const mine = rows.filter({ hasText: 'Mara' });
