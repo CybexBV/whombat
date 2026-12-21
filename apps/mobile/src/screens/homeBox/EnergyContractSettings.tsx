@@ -7,8 +7,7 @@ import {
   homeEnergyPricesWords,
   homeEnergyWords,
 } from '@whombat/client/home-box-app';
-import { type HomeEnergyContractState, useHomeEnergyContract } from '@whombat/client/home-box-app/react';
-import type { HomeBoxHere } from '../../homeBoxApp/here';
+import type { HomeEnergyContractState } from '@whombat/client/home-box-app/react';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { FormField, FormMessage } from '../../ui/formField';
@@ -19,26 +18,16 @@ import { EnergyProviderEditor } from './EnergyProviderEditor';
 import { HomeCard } from './parts';
 
 export function EnergyContractSettings({
-  scope,
-  today,
+  state,
   o,
   openFixed,
 }: {
-  scope: HomeBoxHere;
-  today: string;
+  state: HomeEnergyContractState;
   o: HomeViewOptions;
   openFixed: () => void;
 }) {
   const theme = useTheme();
   const settings = homeEnergyWords(o.locale).settings;
-  const state = useHomeEnergyContract(scope.app, {
-    box: scope.box,
-    role: scope.role,
-    version: scope.state.phase === 'open' ? scope.state.api : scope.version,
-    connected: scope.state.phase === 'open',
-    today,
-    locale: o.locale,
-  });
   const { words: w, form, edit, saving, field, provider: p } = state;
   // The field may be a whole screen above Save. Name it beside the action as well.
   const problem =

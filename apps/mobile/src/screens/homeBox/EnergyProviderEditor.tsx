@@ -1,97 +1,82 @@
 /** Only the paired Home session sees the draft. The phone renders the terms and example Home shares with web. */
 import type { HomeEnergyProviderField } from '@whombat/client/home-box-app';
 import type { HomeEnergyProviderState } from '@whombat/client/home-box-app/react';
-import { useLayoutEffect, useRef } from 'react';
-import { Keyboard, Linking, type ScrollView, View } from 'react-native';
+import { Linking, View } from 'react-native';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { FormField, FormMessage } from '../../ui/formField';
 import { ExternalLink } from '../../ui/icons';
 import { Button } from '../../ui/primitives';
 import { RadioCards } from '../../ui/radioCards';
-import { Sheet, SheetScrollView } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { Choice, ContractRow, Note } from './EnergyContractParts';
 import { HomeCard, HomeCardHead } from './parts';
 
 type Props = { provider: HomeEnergyProviderState };
 
+export function EnergyProviderHeader({ provider: p, title }: Props & { title: string }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 }}>
+      <Text
+        size={18}
+        weight={700}
+        accessibilityRole="header"
+        accessibilityLiveRegion="polite"
+        style={{ flex: 1 }}
+      >
+        {title}
+      </Text>
+      <Button wrap variant="quiet" label={p.words.cancel} disabled={p.saving} onPress={p.cancel} />
+    </View>
+  );
+}
+
 export function EnergyProviderEditor({ provider: p, replace }: Props & { replace: string }) {
   const theme = useTheme();
   const w = p.words;
-  const title = p.reviewing ? w.reviewTitle : w.choose;
-  const scroll = useRef<ScrollView>(null);
-  const step = p.reviewing ? 'review' : p.selected ? 'rates' : 'search';
-  const shown = useRef(step);
-  // A plan may be far down the list. Start each step at its heading without remounting a date being typed.
-  useLayoutEffect(() => {
-    if (shown.current === step) return;
-    shown.current = step;
-    if (step !== 'search') Keyboard.dismiss();
-    scroll.current?.scrollTo({ y: 0, animated: false });
-  }, [step]);
-
   return (
-    <Sheet visible={p.open} label={title} onClose={p.cancel} dismissible={!p.saving} maxHeight="90%">
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 }}>
-        <Text
-          size={18}
-          weight={700}
-          accessibilityRole="header"
-          accessibilityLiveRegion="polite"
-          style={{ flex: 1 }}
-        >
-          {title}
+    <>
+      {p.current ? <Note text={p.current} /> : null}
+      {p.status ? <Note text={p.status} /> : null}
+      {p.loading ? (
+        <Text size={13.5} color={theme.colors.mut} accessibilityLiveRegion="polite">
+          {w.loading}
         </Text>
-        <Button wrap variant="quiet" label={w.cancel} disabled={p.saving} onPress={p.cancel} />
-      </View>
-      <SheetScrollView
-        ref={scroll}
-        keyboardDismissMode="on-drag"
-        contentContainerStyle={{ padding: 16, paddingBottom: 24, gap: 14 }}
-      >
-        {p.current ? <Note text={p.current} /> : null}
-        {p.status ? <Note text={p.status} /> : null}
-        {p.loading ? (
-          <Text size={13.5} color={theme.colors.mut} accessibilityLiveRegion="polite">
-            {w.loading}
+      ) : null}
+      {p.error ? (
+        <>
+          <Text accessibilityRole="alert" accessibilityLiveRegion="polite" color={theme.colors.bad}>
+            {p.error}
           </Text>
-        ) : null}
-        {p.error ? (
-          <>
-            <Text accessibilityRole="alert" accessibilityLiveRegion="polite" color={theme.colors.bad}>
-              {p.error}
-            </Text>
-            <Button
-              wrap
-              variant="secondary"
-              label={w.refresh}
-              disabled={p.saving || p.loading}
-              onPress={p.refresh}
-            />
-          </>
-        ) : null}
-        {!p.reviewing ? (
-          <FormField
-            label={w.dateHint}
-            mono
-            value={p.date}
-            keyboardType="numbers-and-punctuation"
-            autoCorrect={false}
-            editable={!p.saving}
-            selectTextOnFocus
-            onChangeText={p.setDate}
-            error={p.dateError}
+          <Button
+            wrap
+            variant="secondary"
+            label={w.refresh}
+            disabled={p.saving || p.loading}
+            onPress={p.refresh}
           />
-        ) : null}
-        {p.replaces ? (
-          <Text size={13.5} lh={1.45} color={theme.colors.warnText} accessibilityLiveRegion="polite">
-            {replace}
-          </Text>
-        ) : null}
-        {p.selected ? <Plan provider={p} /> : !p.reviewing ? <Suppliers provider={p} /> : null}
-      </SheetScrollView>
-    </Sheet>
+        </>
+      ) : null}
+      {!p.reviewing ? (
+        <FormField
+          label={w.dateHint}
+          mono
+          value={p.date}
+          keyboardType="numbers-and-punctuation"
+          autoCorrect={false}
+          editable={!p.saving}
+          selectTextOnFocus
+          onChangeText={p.setDate}
+          error={p.dateError}
+        />
+      ) : null}
+      {p.replaces ? (
+        <Text size={13.5} lh={1.45} color={theme.colors.warnText} accessibilityLiveRegion="polite">
+          {replace}
+        </Text>
+      ) : null}
+      {p.selected ? <Plan provider={p} /> : !p.reviewing ? <Suppliers provider={p} /> : null}
+    </>
   );
 }
 

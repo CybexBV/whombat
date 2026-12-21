@@ -34,6 +34,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../../data/config';
 import { type HomeBoxHere, HomeBoxHereProvider } from '../../homeBoxApp/here';
+import { mobileTranslator } from '../../i18n';
 import { memoryStore, STORAGE_KEYS } from '../../lib/kv';
 import { deferred } from '../../test/deferred';
 import { renderOnPhone } from '../../test/render';
@@ -144,14 +145,20 @@ function navigationStub() {
   return { canGoBack: () => true, goBack: vi.fn(), navigate: vi.fn(), push: vi.fn(), setParams: vi.fn() };
 }
 
-async function draw(here: HomeBoxHere, page: ReactNode, clock = () => new Date(), locale = 'en') {
+async function draw(
+  here: HomeBoxHere,
+  page: ReactNode,
+  clock = () => new Date(),
+  locale = 'en',
+  nodeMock?: (element: { type: unknown }) => unknown,
+) {
   const screen = await renderOnPhone(
     <HomeBoxHereProvider value={here}>
       <BurrowProvider slug={FIXTURE_BURROW} mode="fixtures" clock={clock} renderState={() => null}>
         {page}
       </BurrowProvider>
     </HomeBoxHereProvider>,
-    { inner: createFixtureFetch(), locale },
+    { inner: createFixtureFetch(), locale, nodeMock },
   );
   const until = async (check: () => boolean, ms = 4000) => {
     for (let waited = 0; waited < ms && !check(); waited += 25)
@@ -654,7 +661,7 @@ describe('Electricity prices on the Energy tab', () => {
   });
 });
 
-describe('the supplier sheet on the phone', () => {
+describe('suppliers in the Energy settings sheet on the phone', () => {
   async function settings(
     locale: 'en' | 'nl',
     theme: 'light' | 'dark',
@@ -676,6 +683,7 @@ describe('the supplier sheet on the phone', () => {
         return answer;
       }) as HomeAppApi['call'];
     }
+    const scrollTo = vi.fn();
     const home = await draw(
       here,
       <ThemeProvider store={memoryStore({ [STORAGE_KEYS.theme]: theme })}>
@@ -683,6 +691,7 @@ describe('the supplier sheet on the phone', () => {
       </ThemeProvider>,
       () => new Date(NOW),
       locale,
+      (element) => (element.type === 'ScrollView' ? { scrollTo } : null),
     );
     const { screen, button, press, until } = home;
     const tap = (label: string) => press(button(label));
@@ -709,7 +718,16 @@ describe('the supplier sheet on the phone', () => {
     await until(() => !!button(fixed.open));
     await tap(fixed.open);
     await until(() => !!button(w.choose) && !button(w.choose)?.props.disabled);
-    return { ...home, w, c, tap, input, type, toggle, pick, plan, writes };
+    const sheet = screen.all('Modal')[0];
+    const singleSheet = () => {
+      const modals = screen.all('Modal');
+      expect(modals).toHaveLength(1);
+      expect(modals[0]).toBe(sheet);
+      expect(screen.all('ScrollView')).toHaveLength(1);
+      return modals[0];
+    };
+    scrollTo.mockClear();
+    return { ...home, w, c, tap, input, type, toggle, pick, plan, writes, singleSheet, scrollTo };
   }
 
   it('previews Zonneplan in Dutch, saves only on confirmation and reopens the chosen rates', async () => {
@@ -720,6 +738,7 @@ describe('the supplier sheet on the phone', () => {
     expect(button(w.choose)?.props.disabled).toBe(true);
     await tap(c.cancel);
     await tap(w.choose);
+    h.singleSheet();
     expect(toggle(c.downloads)).toBeUndefined();
     expect(button(c.save)).toBeUndefined();
     await until(() => !!plan('Zonneplan'));
@@ -747,6 +766,7 @@ describe('the supplier sheet on the phone', () => {
     expect(texts().some((t) => t.includes(w.sellSun))).toBe(true);
     expect(button(w.confirm)).toBeUndefined();
     await tap(w.review);
+    h.singleSheet();
     expect(texts()).toContain(w.reviewTitle);
     expect(texts()).toContain(w.permission);
     expect(screen.all('TextInput')).toHaveLength(0);
@@ -765,10 +785,13 @@ describe('the supplier sheet on the phone', () => {
     expect(h.input(c.importMarkupPerKwh)?.props.value).toBe('0,015');
     await tap(w.review);
     expect(writes()).toHaveLength(0);
+    const close = mobileTranslator('nl').t('screens2.common.close');
+    expect(button(close)?.props.onPress).toBeTypeOf('function');
     await tap(w.confirm);
     expect(button(w.saving)?.props.disabled).toBe(true);
     expect(button(w.cancel)?.props.disabled).toBe(true);
-    await act(async () => screen.all('Modal').at(-1)?.props.onRequestClose());
+    expect(button(close)?.props.onPress).toBeUndefined();
+    await act(async () => h.singleSheet()?.props.onRequestClose());
     expect(texts()).toContain(w.reviewTitle);
     await act(async () => gate.resolve());
     const saved = () =>
@@ -780,6 +803,8 @@ describe('the supplier sheet on the phone', () => {
             n.props.accessibilityLabel.includes('Zonneplan'),
         );
     await until(() => texts().includes(w.saved) && !!saved() && !saved()?.props.disabled);
+    h.singleSheet();
+    expect(button(close)?.props.onPress).toBeTypeOf('function');
     expect(writes()).toMatchObject([
       {
         call: 'energy.provider.set',
@@ -804,7 +829,10 @@ describe('the supplier sheet on the phone', () => {
     await tap(w.advanced);
     expect(h.input(c.importMarkupPerKwh)?.props.value).toBe('0,015');
     await tap(w.cancel);
+    expect(button(w.choose)).toBeDefined();
     expect(writes()).toHaveLength(1);
+    await act(async () => h.singleSheet()?.props.onRequestClose());
+    expect(screen.all('Modal')).toHaveLength(0);
     await screen.unmount();
   });
 
@@ -825,9 +853,16 @@ describe('the supplier sheet on the phone', () => {
   it('requires missing rates, supports dismissal and carries the chosen date into manual entry', async () => {
     const h = await settings('en', 'light');
     const { w, c, button, press, tap, type, pick, screen, plan, texts, until } = h;
+    const atTop = () => {
+      h.singleSheet();
+      expect(h.scrollTo).toHaveBeenCalledWith({ y: 0, animated: false });
+      h.scrollTo.mockClear();
+    };
     await tap(w.choose);
     await until(() => !!plan('Havenstroom'));
+    atTop();
     await press(plan('Havenstroom'));
+    atTop();
     await pick(c.settlement, c.hour);
     expect(button(w.review)?.props.disabled).toBe(true);
     expect(
@@ -840,9 +875,12 @@ describe('the supplier sheet on the phone', () => {
     expect(h.input(c.exportMarkupPerKwh)).toBeUndefined();
     expect(button(w.review)?.props.disabled).toBe(true);
     await type(c.importMarkupPerKwh, '0.012');
+    expect(h.scrollTo).not.toHaveBeenCalled();
     await tap(w.review);
+    atTop();
     expect(texts()).toContain(w.noExport);
-    await act(async () => screen.all('Modal').at(-1)?.props.onRequestClose());
+    await act(async () => h.singleSheet()?.props.onRequestClose());
+    atTop();
     expect(button(w.confirm)).toBeUndefined();
     await tap(w.choose);
     await type(w.dateHint, '2026-02-31');
@@ -852,7 +890,9 @@ describe('the supplier sheet on the phone', () => {
     await until(() => !!plan('Havenstroom'));
     await type(w.search, 'not a supplier');
     expect(texts()).toContain(w.noResults);
+    h.scrollTo.mockClear();
     await tap(w.manual);
+    atTop();
     expect(h.input(c.effectiveFrom)?.props.value).toBe('2027-01-01');
     expect(h.input(c.supplier)).toBeDefined();
     await tap(c.cancel);
