@@ -33,7 +33,12 @@ import {
   homeWeekdays,
   NO_LIGHT_OPTIONS,
 } from '@whombat/client/home-box';
-import { useHomeMedia, useHomePeople, useHomeScenes } from '@whombat/client/home-box-app/react';
+import {
+  useHomeMedia,
+  useHomePeople,
+  useHomeScenes,
+  useRulePlaces,
+} from '@whombat/client/home-box-app/react';
 import type { X } from 'lucide-react';
 import {
   type ComponentProps,
@@ -92,6 +97,7 @@ export function useEditorChoices(): HomeEditorChoices | null {
   const here = useHomeBoxHere();
   const open = here?.state.phase === 'open' ? here.state : null;
   const scenes = useHomeScenes(r?.app ?? null, undefined, !!r);
+  const places = useRulePlaces(r?.app ?? null, r?.minor ?? 0);
   const people = useHomePeople(r?.app ?? null, !!r && homeRulesPeopleSpoken(r.minor));
   const media = useHomeMedia(r?.app ?? null, {
     version: r ? { major: 2, minor: r.minor } : null,
@@ -105,10 +111,11 @@ export function useEditorChoices(): HomeEditorChoices | null {
   return useMemo(() => {
     if (!devices || !rooms) return null;
     const base = homeEditorChoices(devices, rooms, scenes.data ?? [], people.data?.people ?? []);
+    if (places) base.places = places;
     if (!media.rows) return base;
     const roomName = (id: string) => rooms.find((it) => it.id === id)?.name ?? null;
     return { ...base, media: homeMediaChoices(media.rows, media.groups, roomName) };
-  }, [devices, rooms, scenes.data, people.data, media.rows, media.groups]);
+  }, [devices, rooms, scenes.data, people.data, places, media.rows, media.groups]);
 }
 
 /** The kinds each part offers on this Home box: 2.1's, and from 2.8 its mode, presence and messages. */

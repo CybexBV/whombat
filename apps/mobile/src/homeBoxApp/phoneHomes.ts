@@ -7,6 +7,7 @@ import { homeBoxEntries } from '@whombat/client/home-box/v2';
 import type { HomeAppApi, OwnHomeBox } from '@whombat/client/home-box-app';
 import type { HeldHomeSession } from '@whombat/client/managed/react';
 import { WhombatLive } from '../../modules/whombat-live';
+import { forgetPlaceChoice } from '../homePresence/file';
 import { forgetLive } from '../homePresence/live';
 import type { HomeDevice } from './device';
 import { dropHomeBox, holdHomeBox } from './held';
@@ -43,6 +44,7 @@ export async function tidyPhoneHome(
   api: HomeAppApi | null,
   device: HomeDevice = nativeHomeDevice(),
 ): Promise<void> {
+  forgetPlaceChoice(box);
   void WhombatLive.clearHomeWidget(box).catch(() => {});
   // Loaded only now: it brings in the phone's location.
   void (require('../homePresence/runtime') as typeof import('../homePresence/runtime'))

@@ -96,6 +96,7 @@ describe('a shared Home box', () => {
       'updates',
       'help',
       'alerts',
+      'sharing',
       'privacy',
       'assistant',
       'web',

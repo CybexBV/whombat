@@ -21,6 +21,7 @@ for (const theme of THEMES) {
       const rows = page.locator('[data-dash-person]');
       await expect(rows).toHaveCount(2);
       const mine = rows.filter({ hasText: 'Mara' });
+      await mine.click();
       await page.locator('[data-dash-share]').click();
       const send = page.locator('[data-dash-send]');
       await page.locator('[data-dash-place]').fill('Library');
@@ -42,9 +43,12 @@ for (const theme of THEMES) {
       await settle(page);
       await page.screenshot({ path: info.outputPath(`detail-${theme}-${width}.png`) });
       await page.keyboard.press('Escape');
+      await mine.click();
       await page.locator('[data-dash-share]').click();
       await page.locator('[data-dash-stop]').click();
       await expect(mine).not.toContainText('Library');
+      const settings = page.locator('[data-dash-settings]');
+      await settings.click();
       const live = page.locator('[data-dash-live]');
       await expect(live).toContainText('Only you');
       await live.click();
@@ -56,10 +60,14 @@ for (const theme of THEMES) {
       await page.screenshot({ path: info.outputPath(`live-${theme}-${width}.png`) });
       await recipient.check();
       await dialog.getByRole('button', { name: 'Share live location' }).click();
+      await settings.click();
       await expect(live).toContainText('Shared with');
       await live.click();
       await dialog.getByRole('button', { name: 'Make private' }).click();
+      await settings.click();
       await expect(live).toContainText('Only you');
+      await page.keyboard.press('Escape');
+      await mine.click();
       expect(maps).toEqual([]);
       // The family fixture contains a synthetic pin. CI never contacts a map provider.
       if (!process.env.WHOMBAT_VISUAL_TILES)

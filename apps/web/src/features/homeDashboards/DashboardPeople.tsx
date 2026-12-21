@@ -1,7 +1,7 @@
 /** A check-in belongs only to the open page and session. The details read the current row on every render. */
 import { initialsFor, toneFor } from '@whombat/avatars';
 import { HumanAvatar } from '@whombat/avatars/react';
-import { formatHomePercent } from '@whombat/client/home-box';
+import { formatHomePercent, homeSince } from '@whombat/client/home-box';
 import {
   type DashPeopleDraft,
   type DashPeopleRow,
@@ -15,17 +15,20 @@ import {
   BatteryFull,
   BatteryLow,
   BatteryMedium,
-  ChevronRight,
+  CircleHelp,
   ExternalLink,
+  House,
   LocateFixed,
   LockKeyhole,
   MapPin,
   MapPinOff,
   Navigation,
-  Radio,
   Send,
+  Settings2,
   Smartphone,
   Users,
+  UsersRound,
+  X,
 } from 'lucide-react';
 import {
   type Dispatch,
@@ -42,22 +45,28 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Input } from '../../components/Input';
 import { Modal, ModalTitle } from '../../components/Modal';
+import { ToggleRow } from '../../components/Toggle';
+import { useWebI18n } from '../../i18n/provider';
 import { useHomeAlarmPlace } from '../homeBox/HomeAlarm';
 import { useHomeBoxHere } from '../homeBoxApp/context';
 import { useDocumentVisible } from '../mobile/usePhoneSignIn';
 import s from './DashboardPeople.module.css';
-import { PeopleMap } from './DashboardPeopleMap';
+import { PeopleMap, PlaceMap } from './DashboardPeopleMap';
 import type { DashCtx } from './dashboardSections';
 import { CardHead } from './dashParts';
 import d from './HomeDashboards.module.css';
+import { PeoplePhoto } from './PeoplePhoto';
+import { PeoplePlaces, PlaceIcons, Visits } from './PeoplePlaces';
 
+type PeopleCtx = Pick<DashCtx, 'o' | 'w' | 'app'>;
 type Read = ReturnType<typeof useDashPeople>;
 type Words = DashCtx['w']['people'];
 type Point = NonNullable<DashPeopleDraft['point']>;
 type CheckIn = NonNullable<DashPeopleRow['location']>;
 
 export function People({ ctx, title }: { ctx: DashCtx; title: string | null }) {
-  const name = title ?? ctx.w.people.label;
+  const { t } = useWebI18n();
+  const name = title ?? t('peopleWeb.title');
   // The widget gallery and both editor previews use these same sections. Never mount a live read there.
   if (!ctx.peopleActive)
     return (
@@ -68,7 +77,16 @@ export function People({ ctx, title }: { ctx: DashCtx; title: string | null }) {
   return <LivePeople ctx={ctx} title={name} />;
 }
 
-function LivePeople({ ctx, title }: { ctx: DashCtx; title: string }) {
+export function LivePeople({
+  ctx,
+  title,
+  settings = false,
+}: {
+  ctx: PeopleCtx;
+  title: string;
+  settings?: boolean;
+}) {
+  const { t } = useWebI18n();
   const place = useHomeAlarmPlace();
   const foreground = useDocumentVisible();
   const read = useDashPeople(place, ctx.o, foreground, ctx.app);
@@ -85,36 +103,52 @@ function LivePeople({ ctx, title }: { ctx: DashCtx; title: string }) {
     place.person === read.person;
   const older = status === 'older' || !read.locationSupported;
   const count =
-    ready && rows.length
-      ? fillWords(w.count, {
-          n: String(rows.filter((r) => r.state === 'home').length),
-          all: String(rows.length),
-        })
-      : null;
+    ready && rows.length ? t('peopleWeb.count', { n: rows.filter((r) => r.state === 'home').length }) : null;
   const retry = status === 'error' || (ready && (read.locationError || read.sensorError || read.liveError));
   return (
     <section className={cx(d.card, s.card)} aria-label={title} aria-busy={status === 'loading'}>
-      <CardHead icon={Users} title={title} sub={count} />
+      <div className={s.head}>
+        <span className={s.badge}>
+          <Icon icon={UsersRound} size={18} />
+        </span>
+        <h3>{title}</h3>
+        {!settings && count ? <small>{count}</small> : null}
+        <span className={s.spacer} />
+        {ready && read.places ? (
+          <PeoplePlaces key={`places:${place.session}`} box={place.box} read={read} w={w} />
+        ) : null}
+        {ready && !settings && (read.liveSupported || read.places) ? (
+          <SettingsButton key={`settings:${place.session}`} read={read} box={place.box} ctx={ctx} />
+        ) : null}
+      </div>
       {status === 'loading' ? <p className={s.note}>{w.loading}</p> : null}
       {offline ? <p className={s.note}>{w.unavailable}</p> : null}
-      {ready && status === 'empty' ? <p className={s.note}>{w.empty}</p> : null}
-      {ready && read.liveSupported && !read.liveError && read.live?.locations.length ? (
-        <PeopleMap
-          key={JSON.stringify(['map', place.box, place.session, read.person])}
-          box={place.box}
-          data={read}
-          w={w}
-        />
+      {ready && status === 'empty' && !settings ? <p className={s.note}>{w.empty}</p> : null}
+      {ready && settings ? (
+        <div className={cx(s.dialog, s.inline)} key={place.session}>
+          <Preferences ctx={ctx} box={place.box} read={read} />
+        </div>
       ) : null}
-      {ready && rows.length ? (
+      {ready && rows.length && !settings ? (
         <div className={s.rows}>
           {rows.map((row) => (
-            <Person key={`${place.box}:${place.session}:${row.person}`} row={row} read={read} ctx={ctx} />
+            <Person
+              key={`${place.box}:${place.session}:${row.person}`}
+              box={place.box}
+              row={row}
+              read={read}
+              ctx={ctx}
+            />
           ))}
         </div>
       ) : null}
-      {ready && read.liveSupported ? (
-        <MyLiveLocation key={JSON.stringify([place.box, place.session, read.person])} read={read} ctx={ctx} />
+      {ready && read.changePlaces && !read.places && read.failure === 'not_allowed' ? (
+        <p className={s.note}>{w.notAllowed}</p>
+      ) : null}
+      {ready && read.liveError ? (
+        <p role="alert" className={s.note}>
+          {w.liveError}
+        </p>
       ) : null}
       {older && !offline && status !== 'loading' ? <p className={s.note}>{w.older}</p> : null}
       {ready && read.locationError ? <p className={s.note}>{w.locationError}</p> : null}
@@ -124,7 +158,10 @@ function LivePeople({ ctx, title }: { ctx: DashCtx; title: string }) {
           {w.retry}
         </Button>
       ) : null}
-      {place?.connected &&
+      {!settings &&
+      !read.liveSupported &&
+      !read.places &&
+      place?.connected &&
       place.session &&
       place.person &&
       place.person === read.person &&
@@ -135,16 +172,7 @@ function LivePeople({ ctx, title }: { ctx: DashCtx; title: string }) {
   );
 }
 
-function Face({ row }: { row: DashPeopleRow }) {
-  return (
-    <span className={s.face} aria-hidden="true">
-      <HumanAvatar initials={initialsFor(row.name)} tone={toneFor(row.person)} size={36} />
-      <i className={s.status} data-state={row.state} />
-    </span>
-  );
-}
-
-function Battery({ row, ctx }: { row: DashPeopleRow; ctx: DashCtx }) {
+function Battery({ row, ctx }: { row: DashPeopleRow; ctx: PeopleCtx }) {
   const n = row.battery;
   if (n === null && !row.charging) return null;
   const w = ctx.w.people;
@@ -165,10 +193,30 @@ function withNumber(text: string, n: number) {
   return fillWords(text, { n: String(n) });
 }
 
-function Person({ row, read, ctx }: { row: DashPeopleRow; read: Read; ctx: DashCtx }) {
-  const [open, setOpen] = useState(false);
+interface PeopleProps {
+  ctx: PeopleCtx;
+  read: Read;
+  box: string;
+}
+
+function Close({ w, close }: { w: Words; close: () => void }) {
+  return (
+    <button type="button" className={s.round} aria-label={w.close} onClick={close}>
+      <Icon icon={X} />
+    </button>
+  );
+}
+
+function privacy(read: Read, w: Words) {
+  const names = read.rows.filter((r) => read.live?.recipients.includes(r.person)).map((r) => r.name);
+  return names.length ? fillWords(w.sharedWith, { names: names.join(', ') }) : w.livePrivate;
+}
+
+function Person({ row, read, ctx, box }: PeopleProps & { row: DashPeopleRow }) {
+  const { t } = useWebI18n();
+  const [panel, setPanel] = useState<'detail' | 'share' | 'settings' | null>(null);
+  const close = () => setPanel(null);
   const w = ctx.w.people;
-  const [editing, setEditing] = useState(false);
   const first = row.name.trim().split(/\s+/)[0] || row.name;
   const location =
     read.sharing && read.locationSupported && read.status !== 'older' && !read.locationError
@@ -178,88 +226,157 @@ function Person({ row, read, ctx }: { row: DashPeopleRow; read: Read; ctx: DashC
     read.liveSupported && !read.liveError && (row.you || read.sharing)
       ? read.live?.locations.find((item) => item.person === row.person)
       : undefined;
-  const state = w[row.state];
-  const line = row.state === 'unknown' ? w.unknown : row.line;
-  const eta = location?.etaRemainingMinutes || null;
+  const name = row.place?.id === 'home' ? w.home : (row.place?.name ?? w[row.state]);
+  const icon = row.place
+    ? PlaceIcons[row.place.icon]
+    : row.state === 'home'
+      ? House
+      : row.state === 'away'
+        ? Navigation
+        : CircleHelp;
+  const line =
+    row.place && row.placeSince
+      ? t('peopleWeb.since', { place: name, time: homeSince(row.placeSince, ctx.o) })
+      : row.place
+        ? name
+        : row.state === 'unknown'
+          ? w.unknown
+          : row.line;
+  const visits = row.you && read.places?.settings.history && read.places.visits.length ? read.places : null;
+  const canShare =
+    row.you && read.locationSupported && read.sharing && (location || read.rows.some((r) => !r.you));
+  const canEdit = row.you && (read.liveSupported || read.places);
+  const battery = !read.sensorError && (row.battery !== null || row.charging);
   return (
     <>
       <button
         type="button"
-        className={cx(d.lr, s.row)}
+        className={s.row}
         data-dash-person={row.person}
         aria-haspopup="dialog"
-        onClick={() => {
-          setEditing(false);
-          setOpen(true);
-        }}
+        aria-expanded={!!panel}
+        onClick={() => setPanel('detail')}
       >
-        <Face row={row} />
-        <span className={d.tx}>
-          <span className={d.sr}>{row.name}</span>
-          <b>
-            <span aria-hidden="true">{first}</span>
-            {row.you ? <span className={s.you}> · {w.you}</span> : null}
-          </b>
-          <small>
-            {location ? (
-              <>
-                <span className={s.place}>
-                  <Icon icon={MapPin} size={13} />
-                  <bdi>{location.place ?? w.point}</bdi>
-                </span>
-                {eta == null ? <> · {state}</> : <span className={d.sr}>{line}</span>}
-              </>
-            ) : (
-              line
-            )}
-            {eta != null ? <span className={s.eta}> · {withNumber(w.eta, eta)}</span> : null}
-          </small>
-          {fix && !row.you ? (
-            <small>
-              <span className={s.place}>
-                <Icon icon={Radio} size={13} />
-                {w.liveLabel} · {age(fix, w)}
-              </span>
-            </small>
-          ) : null}
+        {row.photo ? (
+          <img alt="" src={row.photo} />
+        ) : (
+          <span className={s.face} aria-hidden="true">
+            <HumanAvatar initials={initialsFor(row.name)} tone={toneFor(row.person)} size={76} />
+          </span>
+        )}
+        <span className={d.sr}>{row.name}</span>
+        <b>
+          <bdi aria-hidden="true">{first}</bdi>
+          {row.you ? <span className={s.you}> · {w.you}</span> : null}
+        </b>
+        <span
+          className={s.place}
+          data-state={location || (row.place && row.place.id !== 'home') ? 'place' : row.state}
+        >
+          <Icon icon={location ? MapPin : icon} size={15} />
+          <bdi>{location ? (location.place ?? w.point) : name}</bdi>
         </span>
-        {!read.sensorError ? <Battery row={row} ctx={ctx} /> : null}
-        <Icon icon={ChevronRight} size={16} />
+        {location?.etaRemainingMinutes ? (
+          <span className={d.sr}>{withNumber(w.eta, location.etaRemainingMinutes)}</span>
+        ) : null}
       </button>
-      {open ? (
-        <Modal open onOpenChange={setOpen} className={s.dialog}>
-          {editing && row.you && read.locationSupported && read.sharing && read.rows.some((r) => !r.you) ? (
+      {panel ? (
+        <Modal
+          open
+          onOpenChange={close}
+          className={cx(s.dialog, panel === 'detail' && s.detail)}
+          width={visits ? 'lg' : 'md'}
+        >
+          {panel === 'share' && canShare ? (
             <>
               <ModalTitle className={s.title}>{location ? w.change : w.share}</ModalTitle>
-              <ShareControls ctx={ctx} read={read} mine={location} close={() => setOpen(false)} />
+              <ShareControls ctx={ctx} read={read} mine={location} close={close} />
+            </>
+          ) : panel === 'settings' && canEdit ? (
+            <>
+              <SettingsHeading w={w} close={close} />
+              <Preferences read={read} ctx={ctx} box={box} close={close} />
             </>
           ) : (
             <>
               <div className={s.header}>
-                <Face row={row} />
                 <div>
                   <ModalTitle className={s.title}>{row.label}</ModalTitle>
-                  <p>{line}</p>
+                  <p className={s.line}>
+                    <Icon icon={icon} size={15} />
+                    {line}
+                  </p>
                 </div>
-                {!read.sensorError ? <Battery row={row} ctx={ctx} /> : null}
+                {row.you && read.places && read.setPhoto ? <PeoplePhoto read={read} w={w} /> : null}
+                <Close w={w} close={close} />
               </div>
-              {fix ? <LivePin fix={fix} ctx={ctx} /> : null}
-              {location ? (
-                <Location location={location} ctx={ctx} read={read} />
-              ) : fix ? null : (
-                <p>
-                  {!read.locationSupported ? w.older : read.locationError ? w.locationError : w.noLocation}
-                </p>
-              )}
-              {location?.point ? <MapAction point={location.point} w={w} /> : null}
-              <div className={s.actions}>
-                <Button onClick={() => setOpen(false)}>{w.close}</Button>
-                {row.you && read.locationSupported && read.sharing && read.rows.some((r) => !r.you) ? (
-                  <Button variant="primary" onClick={() => setEditing(true)}>
-                    {location ? w.change : w.share}
-                  </Button>
-                ) : null}
+              <div className={visits ? s.grid : undefined}>
+                <div className={s.stack}>
+                  {fix ? (
+                    <LivePin fix={fix} read={read} ctx={ctx} box={box} photo={row.photo} />
+                  ) : row.place && read.person && !location ? (
+                    <>
+                      <PlaceMap
+                        box={box}
+                        person={read.person}
+                        center={row.place}
+                        radius={row.place.radiusM}
+                        w={w}
+                      />
+                      <p className={s.line}>
+                        {t('peopleWeb.area')} · {row.place.radiusM} m
+                        {row.placeUpdated
+                          ? ` · ${t('peopleWeb.updated', { time: homeSince(row.placeUpdated, ctx.o) })}`
+                          : ''}
+                      </p>
+                    </>
+                  ) : !location ? (
+                    <div className={s.empty}>
+                      <Icon icon={MapPinOff} />
+                      {!read.locationSupported
+                        ? w.older
+                        : read.locationError
+                          ? w.locationError
+                          : w.noLocation}
+                      {row.placeUpdated ? (
+                        <small>{t('peopleWeb.updated', { time: homeSince(row.placeUpdated, ctx.o) })}</small>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {row.device || battery ? (
+                    <div className={s.phone}>
+                      <Icon icon={Smartphone} />
+                      {row.device}
+                      <span className={s.spacer} />
+                      {battery ? <Battery row={row} ctx={ctx} /> : null}
+                    </div>
+                  ) : null}
+                  {location ? <Location location={location} ctx={ctx} read={read} /> : null}
+                  {location?.point ? <MapAction point={location.point} w={w} /> : null}
+                </div>
+                {visits ? <Visits data={visits} o={ctx.o} w={w} /> : null}
               </div>
+              {canShare || canEdit ? (
+                <footer className={s.footer}>
+                  {fix ? (
+                    <span className={s.line}>
+                      <Icon icon={LockKeyhole} size={14} />
+                      {privacy(read, w)}
+                    </span>
+                  ) : null}
+                  <span className={s.spacer} />
+                  {canShare ? (
+                    <Button variant="link" data-dash-share="" onClick={() => setPanel('share')}>
+                      {location ? w.change : w.share}
+                    </Button>
+                  ) : null}
+                  {canEdit ? (
+                    <Button variant="link" onClick={() => setPanel('settings')}>
+                      {t('peopleWeb.settings')}
+                    </Button>
+                  ) : null}
+                </footer>
+              ) : null}
             </>
           )}
         </Modal>
@@ -268,7 +385,7 @@ function Person({ row, read, ctx }: { row: DashPeopleRow; read: Read; ctx: DashC
   );
 }
 
-function Location({ location, ctx, read }: { location: CheckIn; ctx: DashCtx; read: Read }) {
+function Location({ location, ctx, read }: { location: CheckIn; ctx: PeopleCtx; read: Read }) {
   const w = ctx.w.people;
   const names = read.rows.filter((r) => location.recipients?.includes(r.person)).map((r) => r.name);
   return (
@@ -317,7 +434,7 @@ function MapAction({ point, w }: { point: Point; w: Words }) {
   );
 }
 
-function Sharing({ ctx, read }: { ctx: DashCtx; read: Read }) {
+function Sharing({ ctx, read }: { ctx: PeopleCtx; read: Read }) {
   const [open, setOpen] = useState(false);
   const w = ctx.w.people;
   const mine = read.sharing && !read.locationError ? read.rows.find((row) => row.you)?.location : null;
@@ -360,7 +477,7 @@ function ShareControls({
   close,
 }: {
   read: Read;
-  ctx: DashCtx;
+  ctx: PeopleCtx;
   mine: CheckIn | null | undefined;
   close: () => void;
 }) {
@@ -645,88 +762,174 @@ function age(fix: LiveFix, w: Words) {
   return fix.ageMinutes ? withNumber(w.liveAge, fix.ageMinutes) : w.liveNow;
 }
 
-function LivePin({ fix, ctx }: { fix: LiveFix; ctx: DashCtx }) {
+function LivePin({ fix, ctx, box, read, photo }: PeopleProps & { fix: LiveFix; photo?: string | undefined }) {
   const w = ctx.w.people;
   return (
     <>
-      <div className={s.summary}>
-        <strong>
-          <Icon icon={Radio} />
-          {w.liveLabel}
-        </strong>
-        <p>
-          {age(fix, w)} · {homeAlarmClock(fix.at, ctx.o)}
-        </p>
-        <p>{withNumber(w.accuracy, Math.ceil(fix.point.accuracyM))}</p>
+      <PeopleMap data={read} box={box} w={w} person={fix.person} photo={photo} />
+      <div className={s.line}>
+        <Icon icon={LocateFixed} size={15} />
+        {age(fix, w)} · {homeAlarmClock(fix.at, ctx.o)} ·{' '}
+        {withNumber(w.accuracy, Math.ceil(fix.point.accuracyM))}
       </div>
       <MapAction point={fix.point} w={w} />
     </>
   );
 }
 
-function MyLiveLocation({ read, ctx }: { read: Read; ctx: DashCtx }) {
-  const w = ctx.w.people;
+function SettingsHeading({ w, close }: { w: Words; close: () => void }) {
+  const { t } = useWebI18n();
+  return (
+    <div className={s.header}>
+      <ModalTitle className={s.title}>{t('homeSettings.sharing')}</ModalTitle>
+      <span className={s.spacer} />
+      <Close w={w} close={close} />
+    </div>
+  );
+}
+
+function SettingsButton(props: PeopleProps) {
+  const { t } = useWebI18n();
   const [open, setOpen] = useState(false);
-  const fix = read.live?.locations.find((row) => row.person === read.person);
-  const recipients = read.live?.recipients ?? [];
-  const names = read.rows.filter((r) => recipients.includes(r.person)).map((r) => r.name);
-  const privacy = names.length ? fillWords(w.sharedWith, { names: names.join(', ') }) : w.livePrivate;
-  if (read.liveError)
-    return (
-      <p className={s.note} role="alert">
-        {w.liveError}
-      </p>
-    );
-  if (!read.live) return null;
-  if (!fix)
-    return (
-      <div className={cx(d.lr, s.live)}>
-        <span className={s.beacon}>
-          <Icon icon={Smartphone} size={19} />
-        </span>
-        <span className={d.tx}>
-          <b>{w.liveTitle}</b>
-          <small>{w.liveWeb}</small>
-        </span>
-      </div>
-    );
+  const close = () => setOpen(false);
   return (
     <>
       <button
         type="button"
-        className={cx(d.lr, s.live)}
+        className={s.round}
         aria-haspopup="dialog"
-        data-dash-live=""
+        aria-label={t('peopleWeb.options')}
+        data-dash-settings=""
         onClick={() => setOpen(true)}
       >
-        <span className={s.beacon}>
-          <Icon icon={Radio} size={20} />
-        </span>
-        <span className={d.tx}>
-          <b>{w.liveTitle}</b>
-          <small>
-            {age(fix, w)} · {withNumber(w.accuracy, Math.ceil(fix.point.accuracyM))}
-          </small>
-        </span>
-        <span className={s.privacy}>
-          <Icon icon={names.length ? Users : LockKeyhole} size={14} />
-          {privacy}
-        </span>
-        <Icon icon={ChevronRight} size={16} />
+        <Icon icon={Settings2} size={18} />
       </button>
       {open ? (
         <Modal open onOpenChange={setOpen} className={s.dialog}>
-          <ModalTitle className={s.title}>{w.liveTitle}</ModalTitle>
-          <LivePin fix={fix} ctx={ctx} />
-          <LiveAudience
-            key={JSON.stringify([recipients, read.rows.map((r) => r.person)])}
-            read={read}
-            privacy={privacy}
-            w={w}
-            close={() => setOpen(false)}
-          />
+          <SettingsHeading w={props.ctx.w.people} close={close} />
+          <Preferences {...props} close={close} />
         </Modal>
       ) : null}
+    </>
+  );
+}
+
+function Preferences({ read, ctx, box, close }: PeopleProps & { close?: () => void }) {
+  const { t } = useWebI18n();
+  const w = ctx.w.people;
+  const fix = !read.liveError && read.live?.locations.find((r) => r.person === read.person);
+  const self = read.rows.find((r) => r.you);
+  const settings = read.places?.settings;
+  const [failed, setFailed] = useState(false);
+  const [audience, setAudience] = useState(false);
+  const mode = !read.sharing ? 'off' : settings?.sharing ? 'places' : 'presence';
+  async function change(next: string) {
+    if (read.pending || document.visibilityState !== 'visible') return;
+    setFailed(false);
+    if (next === 'off') {
+      setFailed(!(await read.setSharing(false)));
+      return;
+    }
+    if (!read.sharing) {
+      setFailed(!(await read.setSharing(true)));
+      return;
+    }
+    if (settings && settings.sharing !== (next === 'places'))
+      setFailed(
+        !(await read.changePlaces?.({
+          action: 'settings',
+          settings: { history: false, device: false, sharing: next === 'places' },
+        })),
+      );
+  }
+  return (
+    <>
+      <div>
+        <label className={s.setting}>
+          <span>
+            <b>{t('peopleWeb.household')}</b>
+            <small>{w.presenceNote}</small>
+            <small>{t('peopleWeb.offHint')}</small>
+            {settings ? <small>{t('peopleWeb.modeHint')}</small> : null}
+          </span>
+          <select
+            aria-label={t('peopleWeb.household')}
+            value={mode}
+            disabled={read.pending}
+            onChange={(e) => void change(e.target.value)}
+          >
+            {settings && read.sharing ? <option value="places">{t('peopleWeb.places')}</option> : null}
+            <option value="presence">{t('peopleWeb.presence')}</option>
+            <option value="off">{t('peopleWeb.off')}</option>
+          </select>
+        </label>
+        {settings ? (
+          <>
+            {mode === 'places' && read.places?.source === 'none' ? (
+              <p className={s.line}>{t('peopleWeb.phoneSetup')}</p>
+            ) : null}
+            {(['history', 'device'] as const).map((field) => (
+              <ToggleRow
+                key={field}
+                label={t(`peopleWeb.${field}`)}
+                hint={t(`peopleWeb.${field}Hint`)}
+                checked={settings[field]}
+                locked={mode !== 'places' || read.pending}
+                onCheckedChange={async (checked) =>
+                  setFailed(
+                    !(await read.changePlaces?.({
+                      action: 'settings',
+                      settings: { ...settings, [field]: checked },
+                    })),
+                  )
+                }
+              />
+            ))}
+            {self && read.setPhoto ? (
+              <div className={s.setting}>
+                <b>{t('peopleWeb.photo')}</b>
+                <PeoplePhoto read={read} w={w} />
+              </div>
+            ) : null}
+          </>
+        ) : null}
+        {failed ? <p role="alert">{w.failed}</p> : null}
+        {read.liveSupported && !read.liveError ? (
+          fix ? (
+            <button
+              type="button"
+              className={s.setting}
+              aria-expanded={audience}
+              data-dash-live=""
+              onClick={() => setAudience((v) => !v)}
+            >
+              <Icon icon={LockKeyhole} />
+              <b>{w.liveTitle}</b>
+              <span className={s.spacer} />
+              {privacy(read, w)}
+              <Icon icon={Settings2} />
+            </button>
+          ) : (
+            <p className={s.setting}>{w.liveWeb}</p>
+          )
+        ) : null}
+      </div>
+      {fix && audience ? (
+        <>
+          <LivePin fix={fix} read={read} box={box} ctx={ctx} photo={self?.photo} />
+          <LiveAudience
+            key={JSON.stringify([read.live?.recipients, read.rows.map((r) => r.person)])}
+            read={read}
+            privacy={privacy(read, w)}
+            w={w}
+            close={() => {
+              setAudience(false);
+              close?.();
+            }}
+          />
+        </>
+      ) : null}
+      {read.locationSupported ? <Sharing ctx={ctx} read={read} /> : null}
     </>
   );
 }

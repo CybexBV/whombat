@@ -520,10 +520,11 @@ decision gets a row in the section it belongs to.
 | HOM-312 | An owner can add a Whombat with its own identity and backups on a capable Home machine without reinstalling Home. (`home.md`) |
 | HOM-313 | Home settings on the web and phone separate shared setup, personal choices and devices. Preview text needs consent from every registration on the receiving handle. (`home.md`) |
 | HOM-314 | Home lists device support in Connectors. A chat suggestion opens the same setup as Settings. Only the person’s Home session can confirm a change. (`home.md`) |
-| HOM-315 | People can check in for 15 or 60 minutes with selected residents. Automatic presence stays Home or Away. (`home.md`) |
+| HOM-315 | People can check in for 15 or 60 minutes with selected residents. Check-ins are separate from automatic presence. (`home.md`) |
 | HOM-316 | Home can download signed Dutch electricity prices and apply the household’s contract locally. Using those prices for control is a separate choice. (`home.md`) |
 | HOM-317 | A phone can update its latest location privately and share it with selected people. (`home.md`) |
 | HOM-318 | Home can show live locations together on a map after the viewer chooses to load it. (`home.md`) |
+| HOM-319 | People shows portraits and optional named places. One phone matches circles locally. Visits are private and precise pins have separate consent. (`home.md`) |
 
 ## Conversations and behaviour
 

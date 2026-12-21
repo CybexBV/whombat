@@ -6,6 +6,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import {
   type AppSensorShared,
+  HOME_PLACES_MINOR,
   HOME_PRESENCE_LIVE_MINOR,
   HOME_PRESENCE_LOCATION_MINOR,
   PRESENCE_LIVE_TTL_MS,
@@ -13,6 +14,8 @@ import {
   type PresenceLiveOutput,
   type PresenceLocationInput,
   type PresenceOutput,
+  type PresencePlacesInput,
+  type PresencePlacesOutput,
 } from '@whombat/home-api/v2';
 import { useMemo, useRef, useSyncExternalStore } from 'react';
 import { elapsedNow } from '../homeBox/elapsed';
@@ -52,6 +55,9 @@ function liveRead(out: PresenceLiveOutput, startedAt: number, previous: LiveRead
 }
 
 export interface DashPeople {
+  places?: PresencePlacesOutput | null;
+  changePlaces?(input: PresencePlacesInput): Promise<boolean>;
+  setPhoto?(jpeg: string | null): Promise<boolean>;
   liveSupported?: boolean;
   liveError?: boolean;
   live?: { locations: (PresenceLiveLocation & { ageMinutes: number })[]; recipients: string[] } | null;
@@ -76,6 +82,8 @@ interface Snapshot
     DashPeople,
     'status' | 'locationSupported' | 'locationError' | 'sensorError' | 'pending' | 'failure'
   > {
+  places: PresencePlacesOutput | null;
+  portraits: ReadonlyMap<string, string>;
   liveRead: LiveRead | null;
   liveSupported: boolean;
   liveError: boolean;
@@ -88,6 +96,8 @@ interface Snapshot
 
 const POLL_MS = 30_000;
 const empty = {
+  places: null,
+  portraits: new Map<string, string>(),
   liveRead: null,
   liveSupported: false,
   liveError: false,
@@ -139,6 +149,7 @@ function peopleCard(
   sensors: boolean,
   locations: boolean,
   liveAllowed: boolean,
+  placesAllowed: boolean,
   sharingChanged: () => void,
 ) {
   const initial: Snapshot = {
@@ -231,6 +242,64 @@ function peopleCard(
     }
   }
 
+  async function readPlaces(app: HomeAppApi, at: number) {
+    try {
+      const places = await app.call('presence.places', { action: 'read' });
+      if (!fresh(at)) return;
+      const portraits = new Map<string, string>();
+      for (const row of places.people) {
+        const cached = row.photo && state.portraits.get(row.photo);
+        if (cached && row.photo) portraits.set(row.photo, cached);
+      }
+      show({ places, portraits });
+      for (const row of places.people) {
+        if (!row.photo || portraits.has(row.photo)) continue;
+        if (!fresh(at)) return;
+        try {
+          const { jpeg } = await app.call('presence.photo', { action: 'read', person: row.person });
+          if (!fresh(at)) return;
+          if (jpeg) {
+            portraits.set(row.photo, 'data:image/jpeg;base64,' + jpeg);
+            show({ portraits: new Map(portraits) });
+          }
+        } catch {
+          /* A missing portrait falls back to initials. */
+        }
+      }
+    } catch {
+      if (fresh(at)) show({ places: null, portraits: new Map() });
+    }
+  }
+
+  async function updatePlaces(input: PresencePlacesInput | { action: 'photo'; jpeg: string | null }) {
+    if (!binding || !current() || !placesAllowed || !state.presence?.places || state.pending) return false;
+    ++revision;
+    show({ pending: true, failure: null });
+    try {
+      if (input.action === 'photo')
+        await binding.app.call('presence.photo', { action: 'set', jpeg: input.jpeg });
+      else {
+        const places = await binding.app.call('presence.places', input);
+        if (current() && state.presence?.places) show({ places });
+      }
+      if (!current()) return false;
+      show({ pending: false });
+      void refresh();
+      return true;
+    } catch (error) {
+      if (current()) {
+        const code = homeAppError(error)?.code;
+        show({
+          pending: false,
+          failure: code === 'not_allowed' || code === 'invalid_input' ? code : 'failed',
+          ...(code === 'not_allowed' && { places: null }),
+        });
+        void refresh();
+      }
+      return false;
+    }
+  }
+
   async function refresh() {
     if (!binding || !current() || state.status === 'older') return;
     nextPoll = elapsedNow() + POLL_MS;
@@ -256,6 +325,7 @@ function peopleCard(
     show({
       presence,
       displayOnly: null,
+      ...(!presence.places && { places: null, portraits: new Map() }),
       locationSupported,
       liveSupported,
       ...(!liveSupported && { liveRead: null, liveError: false }),
@@ -263,6 +333,7 @@ function peopleCard(
       ...(!allowed && { read: null, locationError: false }),
       ...(emptyList && { phones: [], sensorError: false }),
     });
+    if (placesAllowed && presence.places) void readPlaces(app, at);
     if (sensors && !emptyList) void readSensors(app, at);
     if (allowed) void readLocations(app, at);
     if (liveSupported) void readLive(app, at);
@@ -362,7 +433,14 @@ function peopleCard(
       ++revision;
       const displayOnly = state.presence ?? state.displayOnly;
       if (reset || !displayOnly) show({ ...empty, status: 'loading' });
-      else show({ displayOnly, presence: null, read: null, phones: [] });
+      else
+        show({
+          displayOnly,
+          presence: null,
+          read: null,
+          phones: [],
+          places: state.places ? { ...state.places, people: [], visits: [] } : null,
+        });
       void refresh();
     });
     void refresh();
@@ -380,6 +458,8 @@ function peopleCard(
     snapshot: () => state,
     actions: {
       refresh: () => void refresh(),
+      changePlaces: (input: PresencePlacesInput) => updatePlaces(input),
+      setPhoto: (jpeg: string | null) => updatePlaces({ action: 'photo', jpeg }),
       setLiveRecipients: (recipients: string[]) => change({ action: 'share', recipients }),
       setSharing: (sharing: boolean) => change({ action: 'sharing', sharing }),
       setLocation: (draft: DashPeopleDraft) => change(dashPeopleSetInput(draft)),
@@ -409,12 +489,13 @@ export function useDashPeople(
   const locations = !!person && version?.major === 2 && version.minor >= HOME_PRESENCE_LOCATION_MINOR;
   const liveAllowed =
     allowLive && !!person && version?.major === 2 && version.minor >= HOME_PRESENCE_LIVE_MINOR;
+  const placesAllowed = !!person && version?.major === 2 && version.minor >= HOME_PLACES_MINOR;
   const card = useMemo(
     () =>
-      peopleCard(binding, person, older, sensors, locations, liveAllowed, () => {
+      peopleCard(binding, person, older, sensors, locations, liveAllowed, placesAllowed, () => {
         void qc.invalidateQueries({ queryKey: homeAppQueryKey('presence') });
       }),
-    [binding, person, older, sensors, locations, liveAllowed, qc],
+    [binding, person, older, sensors, locations, liveAllowed, placesAllowed, qc],
   );
   const {
     presence: confirmed,
@@ -422,6 +503,7 @@ export function useDashPeople(
     phones,
     read,
     liveRead: live,
+    portraits,
     ...state
   } = useSyncExternalStore(card.subscribe, card.snapshot, card.snapshot);
   const presence = confirmed ?? displayOnly;
@@ -440,6 +522,19 @@ export function useDashPeople(
     person,
     pending: state.pending || displayOnly !== null,
     sharing: presence?.sharing ?? false,
-    rows: presence ? dashPeopleRows(presence, person, phones, read, clock(read), o) : [],
+    rows: presence
+      ? dashPeopleRows(presence, person, phones, read, clock(read), o).map((row) => {
+          const info = state.places?.people.find((p) => p.person === row.person);
+          if (!info) return row;
+          const place = state.places?.places.find((p) => p.id === info.place);
+          return {
+            ...row,
+            ...(info.photo && { photo: portraits.get(info.photo) }),
+            ...(place && { place, placeSince: info.since }),
+            device: info.device,
+            placeUpdated: info.updated,
+          };
+        })
+      : [],
   };
 }

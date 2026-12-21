@@ -242,7 +242,7 @@ so they see its IP address and what it asks for, and their own privacy policies 
   a place you or your assistant ask about. Your Whombat sends it that place's coordinates, rounded to about a kilometre.
 - **OpenStreetMap**'s place search (**Nominatim**, run by the OpenStreetMap Foundation) finds the place you type, or
   the town at your device's location (rounded to about a kilometre), when you set where your Whombat is or ask your
-  assistant about the weather somewhere.
+  assistant about the weather somewhere. In Whombat Home, searching for a place sends the address you submit to Nominatim. Loading map images tells OpenStreetMap the area on screen and your IP address.
 - **The news sites you choose** send your Whombat their headlines. It reads only the sites you turned on, added or
   imported, every quarter of an hour while something shows the news; until you turn one on, it reads none. YouTube,
   Reddit, Mastodon, Bluesky and GitHub are asked only when you add a channel, subreddit, account or project of theirs.

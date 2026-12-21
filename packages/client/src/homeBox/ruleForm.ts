@@ -168,6 +168,7 @@ export interface HomeEditorPerson {
 }
 
 export interface HomeEditorChoices {
+  places?: { id: string; name: string }[];
   rooms: HomeEditorRoom[];
   scenes: HomeEditorScene[];
   people: HomeEditorPerson[];
@@ -374,7 +375,7 @@ export type HomeWhenForm =
   | { on: 'every'; minutes: number | null }
   | { on: 'start' }
   | { on: 'mode'; to: HomePlaceMode }
-  | { on: 'presence'; who: HomePresenceWho; change: 'arrives' | 'leaves' }
+  | { on: 'presence'; who: HomePresenceWho; change: 'arrives' | 'leaves'; place?: string; first?: true }
   /** From 2.30: an answer to one of the rule's own alerts, by the alert's key and the answer's id. */
   | { on: 'alert_answer'; incident: string | null; action: string | null };
 
@@ -663,7 +664,7 @@ function whenForm(w: RuleWhen): HomeWhenForm {
     case 'mode':
       return { on: 'mode', to: w.to };
     case 'presence':
-      return { on: 'presence', who: w.who, change: w.change };
+      return { ...w };
     case 'alert_answer':
       return { on: 'alert_answer', incident: w.incident, action: w.action };
   }
@@ -945,7 +946,7 @@ function whenInput(
       return { on: 'mode', to: w.to };
     case 'presence': {
       const who = whoInput(w.who, at, problems, choices);
-      return who ? { on: 'presence', who, change: w.change } : null;
+      return who ? { ...w, who } : null;
     }
     case 'alert_answer':
       // Whether the rule offers this answer is checked against the whole rule once every part is read.

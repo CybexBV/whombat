@@ -107,6 +107,12 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       anyone: 'Anyone',
       everyone: 'Everyone',
       pickPerson: 'Choose a person',
+      place: 'Place',
+      first: 'First arrival',
+      namedArrival: 'arrives',
+      namedDeparture: 'leaves',
+      placeHint:
+        'Only confirmed visits count. First arrival and last departure need a fresh report from every resident.',
       arrives: 'arrives',
       leaves: 'leaves',
       everyoneLeaves:
@@ -482,6 +488,12 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       anyone: 'Iemand',
       everyone: 'Iedereen',
       pickPerson: 'Kies iemand',
+      place: 'Plek',
+      first: 'Eerste aankomst',
+      namedArrival: 'komt aan',
+      namedDeparture: 'vertrekt',
+      placeHint:
+        'Alleen bevestigde bezoeken tellen. Voor de eerste aankomst en het laatste vertrek is een recente melding van elke bewoner nodig.',
       arrives: 'komt thuis',
       leaves: 'vertrekt',
       everyoneLeaves:

@@ -33,6 +33,7 @@ export {
   type DiscoveryNeed,
   type FavouriteRef,
   type FavouriteRow,
+  HOME_PLACES_MINOR,
   HOME_PRESENCE_LIVE_MINOR,
   HOME_RULE_REUSE_MINOR,
   HOME_TARGETS_MINOR,
@@ -62,18 +63,24 @@ export {
   type PairLetters,
   type PeerIdString,
   type PersonRow,
+  type PlaceIcon,
   type PlaceMode,
   type PlaceModeState,
+  type PlacePreferences,
+  type PresencePlacesInput,
+  type PresencePlacesOutput,
   type PresenceState,
   type Proposal,
   type ProposalKind,
   readHomeInviteLink,
+  type SavedPlace,
   type ShellyGeneration,
   type WayInKind,
   type You,
 } from '@whombat/home-api/v2';
 export type { HomeBoxEntry, OwnHomeBox } from '../homeBox/v2/boxes';
 export { DASH_MEDIA_WORDS, type DashMediaWords, dashMediaWords } from '../i18n/messages/dashMedia';
+export { peopleMobileWords } from '../i18n/messages/peopleMobile';
 export * from './agentChoice';
 export * from './agentDiscovery';
 export * from './agentLink';
@@ -169,6 +176,7 @@ export * from './own';
 export * from './ownLink';
 export * from './passkey';
 export * from './people';
+export { searchPlaceAddress } from './placeSearch';
 export * from './pushSetup';
 export * from './quickAccess';
 export * from './quickAccessCache';

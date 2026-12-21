@@ -271,7 +271,11 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   tap “I'm home” or “I'm away”, and in the Whombat Home app turn on “Use this phone's location”: the phone watches a circle around
   the home (150 m unless they pick 100 m to 1 km) and tells the home only Home or Away when they arrive or leave. It needs
   location “Always” and the home's location in Settings (an admin sets it).
-- In a dashboard’s People & locations card, each person can share a place, a pin or both for 15 minutes or an hour
+- In People, tap a portrait for details. Places lets an admin add a shared place by address, map or current position.
+  Location sharing lets each resident choose Home or Away, Places or Off. Only one phone reports named places.
+  Choose whether to share the phone name. Only you can see your optional visits for up to seven days or a box restart.
+  Automations can watch arrivals and departures at these places. Missing reports never count as a last departure.
+- In the People card, each person can share a place, a pin or both for 15 minutes or an hour
   with selected people who also share presence. The optional time until home is their own estimate. A pin is a snapshot.
   Choose Stop sharing my location to end a check-in early. Turning off presence ends it too. Opening a map sends the
   pin to the map provider. A battery level appears only for fresh readings shared with the household.
