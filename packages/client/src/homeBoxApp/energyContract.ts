@@ -7,7 +7,9 @@ import {
   type EnergyContractOutput,
   EnergyContractSetInput,
   type EnergyContractVersion,
+  energyProviderCovers,
 } from '@whombat/home-api/v2';
+import { homeShiftDay } from './energy';
 import { homeEnergyPriceDate, homeEnergyPricesWords } from './energyPrices';
 import { type HomeEnergyProviderList, homeEnergyPlanRow, homeEnergyProviderWords } from './energyProviders';
 import { fillWords } from './words';
@@ -42,6 +44,46 @@ export type HomeEnergyContractForm = Record<HomeEnergyContractField, string> & {
 
 export function homeEnergyContractOn(settings: EnergyContractOutput, day: string) {
   return settings.versions.findLast((v) => v.effectiveFrom <= day) ?? null;
+}
+
+export const HOME_ENERGY_NEXT_PLAN_DAYS = 31;
+
+/** Only offer a search. Even one matching plan may have different terms or require household inputs. */
+export function homeEnergyNextPlan(
+  settings: EnergyContractOutput,
+  list: Pick<HomeEnergyProviderList, 'selection' | 'taxes' | 'plans'>,
+  today: string,
+  locale?: string | null,
+) {
+  const saved = list.selection;
+  const until = saved?.plan.until;
+  if (
+    !saved ||
+    !until ||
+    until < homeShiftDay(today, -1) ||
+    until > homeShiftDay(today, HOME_ENERGY_NEXT_PLAN_DAYS)
+  )
+    return null;
+  const date = homeShiftDay(until, 1);
+  const slot = homeEnergyContractOn(settings, date);
+  const supplier = saved.plan.supplier;
+  if (
+    slot?.contract !== null ||
+    slot.effectiveFrom !== saved.effectiveFrom ||
+    settings.versions.length >= ENERGY_CONTRACT_VERSIONS_MAX ||
+    !list.taxes.some((tax) => energyProviderCovers(tax, date)) ||
+    !list.plans.some((plan) => plan.supplier === supplier && energyProviderCovers(plan, date))
+  )
+    return null;
+  return {
+    date,
+    supplier,
+    effectiveFrom: saved.effectiveFrom,
+    label: fillWords(homeEnergyProviderWords(locale).nextPlan, {
+      supplier,
+      date: homeEnergyPriceDate(date, locale),
+    }),
+  };
 }
 
 export function homeEnergyContractRows(

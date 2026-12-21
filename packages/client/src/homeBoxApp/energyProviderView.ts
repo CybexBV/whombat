@@ -1,17 +1,46 @@
 import { formatLocaleOf } from '@whombat/core/i18n';
-import { type EnergyProviderSelection, energyProviderCharges } from '@whombat/home-api/v2';
+import {
+  type EnergyProviderSelection,
+  type EnergyTaxPeriod,
+  energyProviderCharges,
+} from '@whombat/home-api/v2';
 import { homeEnergyPriceDate, homeEnergyPricesWords } from './energyPrices';
 import {
   type HomeEnergyProviderDraft,
   homeEnergyProviderCheck,
   homeEnergyProviderFields,
 } from './energyProviderForm';
-import { homeEnergyPlanRow, homeEnergyProviderPeriod, homeEnergyProviderWords } from './energyProviders';
+import {
+  homeEnergyPlanRow,
+  homeEnergyProviderAmounts,
+  homeEnergyProviderPeriod,
+  homeEnergyProviderWords,
+} from './energyProviders';
 import { fillWords } from './words';
 
 interface Line {
   label: string;
   value: string;
+}
+
+// Sum the quoted decimals before converting to a display number. A binary remainder after
+// 0.1 − 0.3 + 0.2 would look like a real tiny charge. A genuinely tiny fee must still show.
+function exampleRate(net: number[][], vatPercent: number, grossFee = 0) {
+  const vat = net.map((part) => [...part, vatPercent, 0.01]);
+  const terms = [...net, ...vat, [grossFee]].map((part) => {
+    let units = 1n;
+    let places = 0;
+    for (const factor of part) {
+      const [digits = '', power = '0'] = String(factor).split('e');
+      const [whole = '', decimals = ''] = digits.split('.');
+      units *= BigInt(whole + decimals);
+      places += decimals.length - Number(power);
+    }
+    return { units, places };
+  });
+  const scale = Math.max(...terms.map((part) => part.places));
+  const total = terms.reduce((sum, part) => sum + part.units * 10n ** BigInt(scale - part.places), 0n);
+  return Number(`${total}e${-scale}`);
 }
 
 /** A hypothetical market interval. Never use these numbers for cost history or control. */
@@ -34,18 +63,21 @@ export function homeEnergyProviderExample(selection: EnergyProviderSelection, lo
     return `${amount < 0 ? '−' : ''}€${digits}`;
   };
   const market = 0.1;
-  const vat = 1 + charges.vatPercent / 100;
-  const buy = charges.importVatIncluded
-    ? (market + charges.energyTaxPerKwh) * vat + charges.importFee
-    : (market + charges.importFee + charges.energyTaxPerKwh) * vat;
+  const { importFee, importVatIncluded, energyTaxPerKwh, vatPercent } = charges;
+  const buy = exampleRate(
+    [[market], [energyTaxPerKwh], [importVatIncluded ? 0 : importFee]],
+    vatPercent,
+    importVatIncluded ? importFee : 0,
+  );
   const rows: Line[] = [
     { label: w.market, value: price(market) },
     { label: w.buy, value: price(buy) },
   ];
   if (charges.exportRule === 'linear') {
-    const sell =
-      (market * charges.exportMarketFactor + charges.exportMarkupPerKwh - charges.exportFeePerKwh) *
-      (charges.exportVat === 'apply' ? vat : 1);
+    const sell = exampleRate(
+      [[market, charges.exportMarketFactor], [charges.exportMarkupPerKwh], [-charges.exportFeePerKwh]],
+      charges.exportVat === 'apply' ? vatPercent : 0,
+    );
     rows.push({
       label: `${w.sell} · ${charges.exportVat === 'apply' ? w.included : w.noVat}`,
       value: price(sell),
@@ -53,41 +85,33 @@ export function homeEnergyProviderExample(selection: EnergyProviderSelection, lo
   } else {
     // At night the markup is returned separately until 2027. The temporary per-quarter minimum
     // uses the supply price before tax. Only illustrate a full daylight kWh if it fits under the cap.
-    const supply = market + (charges.importVatIncluded ? charges.importFee / vat : charges.importFee);
+    const supply = market + (importVatIncluded ? importFee / (1 + vatPercent / 100) : importFee);
     const ordinary =
       effectiveFrom < '2027-01-01'
         ? supply
         : effectiveFrom < '2030-01-01'
           ? Math.max(market, supply / 2)
           : market;
-    rows.push({ label: `${w.sellNight} · ${w.excluded}`, value: price(ordinary) });
     const { solar, battery, exportedKwhBeforeStart } = charges.zonneplan;
+    const allDay = !solar || (exportedKwhBeforeStart !== null && exportedKwhBeforeStart >= 7500);
+    rows.push({ label: `${allDay ? w.sellBase : w.sellNight} · ${w.noVat}`, value: price(ordinary) });
     if (solar && !battery && exportedKwhBeforeStart !== null && exportedKwhBeforeStart + 1 <= 7500) {
-      rows.push({ label: `${w.sellSun} · ${w.excluded}`, value: price(supply * 1.1) });
+      rows.push({ label: `${w.sellSun} · ${w.noVat}`, value: price(supply * 1.1) });
     }
   }
   return { title: w.example, rows, note: w.estimate };
 }
 
-export function homeEnergyProviderView(
-  draft: HomeEnergyProviderDraft,
-  advanced: boolean,
+function rateDetails(
+  terms: Pick<EnergyProviderSelection, 'plan' | 'tax' | 'autoTax' | 'overrides' | 'zonneplan'>,
   locale?: string | null,
+  exportMode?: HomeEnergyProviderDraft['form']['exportMode'],
+  nextTax?: EnergyTaxPeriod,
 ) {
-  const { plan, tax, form, effectiveFrom } = draft;
+  const { plan, tax, autoTax, overrides: edits, zonneplan: z } = terms;
   const w = homeEnergyProviderWords(locale);
   const c = homeEnergyPricesWords(locale).contract;
-  const check = homeEnergyProviderCheck(draft, locale);
-  const selection = check.ok ? check.selection : null;
-  const edits = selection?.overrides;
-  const decimal = new Intl.NumberFormat(formatLocaleOf(locale), { maximumSignificantDigits: 17 });
-  const amount = (value: number | null, included = false) =>
-    value === null
-      ? w.missing
-      : fillWords(w.amount, {
-          price: `${value < 0 ? '−' : ''}€${decimal.format(Math.abs(value))}`,
-          basis: included ? w.included : w.excluded,
-        });
+  const { decimal, amount } = homeEnergyProviderAmounts(locale);
   const details: Line[] = [];
   function rate(key: keyof NonNullable<EnergyProviderSelection['overrides']>, value: string) {
     details.push({ label: edits?.[key] === undefined ? c[key] : `${c[key]} · ${w.override}`, value });
@@ -101,11 +125,19 @@ export function homeEnergyProviderView(
   );
   rate('energyTaxPerKwh', amount(edits?.energyTaxPerKwh ?? tax.energyTaxPerKwh));
   rate('vatPercent', `${decimal.format(edits?.vatPercent ?? tax.vatPercent)}%`);
-  details.push({ label: w.taxes, value: form.autoTax ? w.taxFollows : w.taxFixed });
+  details.push({ label: w.taxes, value: autoTax ? w.taxFollows : w.taxFixed });
+  if (nextTax) {
+    details.push({
+      label: fillWords(w.nextTax, { period: homeEnergyProviderPeriod(nextTax, locale) }),
+      value: fillWords(w.withVat, {
+        amount: amount(nextTax.energyTaxPerKwh),
+        vat: decimal.format(nextTax.vatPercent),
+      }),
+    });
+  }
   const notes = [fillWords(w.through, { amount: decimal.format(tax.throughKwh) })];
   if (plan.exportRule === 'zonneplan') {
     notes.push(w.zonneplan, w.transition, w.minimum);
-    const z = selection?.zonneplan;
     if (z) {
       details.push(
         { label: w.solar, value: z.solar ? w.yes : w.no },
@@ -116,8 +148,15 @@ export function homeEnergyProviderView(
             z.exportedKwhBeforeStart === null ? w.unknownHistory : decimal.format(z.exportedKwhBeforeStart),
         },
       );
+      if (z.solar && !z.battery) {
+        details.push({
+          label: w.maxExportKw,
+          value: z.maxExportKw === undefined ? w.unknownHistory : decimal.format(z.maxExportKw),
+        });
+        notes.push(w.daylight);
+      }
     }
-  } else if (plan.exportRule === 'manual' && form.exportMode === 'zero') {
+  } else if (plan.exportRule === 'manual' && exportMode === 'zero') {
     notes.push(w.noExport);
   } else {
     const factor = edits?.exportMarketFactor ?? plan.exportMarketFactor;
@@ -126,10 +165,38 @@ export function homeEnergyProviderView(
     rate('exportMarkupPerKwh', amount(edits?.exportMarkupPerKwh ?? plan.exportMarkup));
     rate('exportFeePerKwh', amount(edits?.exportFeePerKwh ?? plan.exportFee));
     rate('exportVat', exportVat === null ? w.missing : exportVat === 'apply' ? w.yes : w.no);
-    if (plan.exportRule === 'linear' || form.exportMode === 'enter') notes.push(c.exportNote);
+    if (plan.exportRule === 'linear' || exportMode === 'enter') notes.push(c.exportNote);
   }
-  const sources = [plan, tax].map((record, index) => ({
-    label: index === 0 ? w.source : w.taxSource,
+  return { details, notes };
+}
+
+/** When the catalogue really changed, show the saved answers without prefilling a different offer. */
+export function homeEnergySavedRates(selection: EnergyProviderSelection, locale?: string | null) {
+  return rateDetails(selection, locale)
+    .details.map(({ label, value }) => `${label} ${value}`)
+    .join(' · ');
+}
+
+export function homeEnergyProviderView(
+  draft: HomeEnergyProviderDraft,
+  advanced: boolean,
+  locale?: string | null,
+) {
+  const { plan, tax, form, effectiveFrom } = draft;
+  const w = homeEnergyProviderWords(locale);
+  const c = homeEnergyPricesWords(locale).contract;
+  const check = homeEnergyProviderCheck(draft, locale);
+  const selection = check.ok ? check.selection : null;
+  const preview = check.ok ? check.selection : check.preview;
+  const nextTax = draft.taxes.find((t) => t.from > tax.from);
+  const { details, notes } = rateDetails(
+    preview ?? { plan, tax, autoTax: form.autoTax },
+    locale,
+    form.exportMode,
+    nextTax,
+  );
+  const source = (record: typeof plan | EnergyTaxPeriod, label: string) => ({
+    label,
     url: record.source,
     detail: [
       homeEnergyProviderPeriod(record, locale),
@@ -137,7 +204,9 @@ export function homeEnergyProviderView(
         date: homeEnergyPriceDate(record.checked, locale),
       }),
     ].join(' · '),
-  }));
+  });
+  const sources = [source(plan, w.source), source(tax, w.taxSource)];
+  if (nextTax) sources.push(source(nextTax, w.nextTaxSource));
   if (plan.offerDate && plan.feeSource && plan.feeLicense) {
     const offer = fillWords(w.offerDate, { date: homeEnergyPriceDate(plan.offerDate, locale) });
     notes.unshift(offer);
@@ -146,14 +215,21 @@ export function homeEnergyProviderView(
       { label: 'CC BY 4.0', url: plan.feeLicense, detail: 'energieprijzen-nl' },
     );
   }
+  const { end, replacingTax, ...fields } = homeEnergyProviderFields(draft, check, advanced, locale);
+  if (replacingTax) notes.push(w.autoReplaces);
   const summary = selection
-    ? fillWords(w.summary, {
-        date: homeEnergyPriceDate(effectiveFrom, locale),
-        settlement: c[selection.settlement],
-      })
+    ? [
+        fillWords(w.summary, {
+          date: homeEnergyPriceDate(effectiveFrom, locale),
+          settlement: c[selection.settlement],
+        }),
+        end,
+      ]
+        .filter(Boolean)
+        .join(' · ')
     : '';
   return {
-    ...homeEnergyProviderFields(draft, check, advanced, locale),
+    ...fields,
     selection,
     selected: {
       ...homeEnergyPlanRow(plan, locale),
@@ -166,6 +242,6 @@ export function homeEnergyProviderView(
     details,
     notes,
     sources,
-    preview: selection ? homeEnergyProviderExample(selection, locale) : null,
+    preview: preview ? homeEnergyProviderExample(preview, locale) : null,
   };
 }

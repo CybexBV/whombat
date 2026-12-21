@@ -6,10 +6,13 @@ import {
   type EnergyContractOutput,
   type EnergyProviderSelection,
   EnergyProviderSetOutput,
+  EnergyProvidersOutput,
+  energyProvidersAnswer,
 } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type HomeAppApi, homeAppError, homeAppErrorText } from './api';
-import { homeEnergyContractOn } from './energyContract';
+import { homeShiftDay } from './energy';
+import { HOME_ENERGY_NEXT_PLAN_DAYS, homeEnergyContractOn, homeEnergyNextPlan } from './energyContract';
 import { homeEnergyPricesWords } from './energyPrices';
 import {
   type HomeEnergyProviderDraft,
@@ -18,12 +21,13 @@ import {
 } from './energyProviderForm';
 import {
   type HomeEnergyProviderList,
+  homeEnergyProviderEnd,
   homeEnergyProviderListView,
   homeEnergyProviderWords,
   homeEnergySavedPlan,
   readHomeEnergyProviders,
 } from './energyProviders';
-import { homeEnergyProviderView } from './energyProviderView';
+import { homeEnergyProviderView, homeEnergySavedRates } from './energyProviderView';
 import { homeAppQueryKey } from './reactBase';
 
 interface Options {
@@ -42,6 +46,7 @@ interface Options {
 interface Editor {
   date: string;
   search: string;
+  continuation?: { supplier: string; effectiveFrom: string };
   restore: boolean;
   advanced: boolean;
   picked: {
@@ -56,6 +61,43 @@ function browse(date: string, restore = false): Editor {
   return { date, search: '', restore, advanced: false, picked: null, review: null };
 }
 
+// A null version can be a future supplier or a scheduled end. The first page carries the full
+// saved selection. Reuse today's complete catalogue only when the two revisions agree.
+function useUpcomingPlan(api: HomeAppApi | null, o: Options, list: HomeEnergyProviderList | null) {
+  const { box, visit, today, settings, locale } = o;
+  const through = list?.plans.length ? homeShiftDay(today, HOME_ENERGY_NEXT_PLAN_DAYS) : null;
+  const day =
+    through &&
+    settings?.versions.find((v) => !v.contract && v.effectiveFrom > today && v.effectiveFrom <= through)
+      ?.effectiveFrom;
+  const read = useQuery({
+    queryKey: homeAppQueryKey('energy.providers', { box, visit, day, selectionOnly: true }),
+    queryFn: async () => {
+      if (!api || !day || !o.active()) throw new Error('No Home session');
+      const page = EnergyProvidersOutput.parse(await api.call('energy.providers', { day }));
+      if (!o.active() || !energyProvidersAnswer({ day }, page)) throw new Error('Unexpected supplier page');
+      return { revision: page.revision, selection: page.selection };
+    },
+    enabled: !!day,
+    gcTime: 0,
+    staleTime: 0,
+    networkMode: 'always',
+    retry: false,
+  });
+  if (!list || !settings || !day || read.isFetching || read.error || read.data?.revision !== list.revision)
+    return null;
+  return homeEnergyNextPlan(
+    settings,
+    {
+      selection: read.data.selection,
+      plans: list.plans,
+      taxes: list.taxes,
+    },
+    today,
+    locale,
+  );
+}
+
 export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) {
   const { box, visit, today, locale, settings, supported } = o;
   const words = homeEnergyProviderWords(locale);
@@ -64,7 +106,9 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
   const [editor, setEditor] = useState<Editor | null>(null);
   const latest = useRef<Editor | null>(null);
   const pending = useRef<number | null>(null);
-  const [result, setResult] = useState<'idle' | 'saving' | 'saved' | 'lost' | { refused: unknown }>('idle');
+  const [result, setResult] = useState<
+    'idle' | 'saving' | 'saved' | 'lost' | 'changed' | { refused: unknown }
+  >('idle');
   useLayoutEffect(() => {
     if (pending.current !== visit) pending.current = null;
     latest.current = null;
@@ -79,13 +123,11 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
   const date = open ? editor.date : today;
   const day = date.trim();
   const search = open ? editor.search : '';
+  const continuation = open ? editor.continuation : undefined;
+  const supplier = search === continuation?.supplier ? search : undefined;
   const replaces = !!settings?.versions.some((v) => v.effectiveFrom === day);
+  const scheduled = settings?.versions.find((v) => v.effectiveFrom > day)?.effectiveFrom ?? null;
   const valid = Day.safeParse(day).success;
-  const dateError = !valid
-    ? c.badDate
-    : settings && !replaces && settings.versions.length >= ENERGY_CONTRACT_VERSIONS_MAX
-      ? c.full
-      : null;
   const key = homeAppQueryKey('energy.providers', { box, visit, day });
   const contractKey = homeAppQueryKey('energy.contract', { box, visit });
   const read = useQuery({
@@ -101,12 +143,30 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
     retry: false,
   });
   const list = available && valid && !read.error ? (read.data ?? null) : null;
+  const slot = settings && valid ? homeEnergyContractOn(settings, day) : null;
+  // A change can arrive while opening the next date. Never turn this shortcut into a replacement.
+  const occupied =
+    continuation &&
+    (slot?.contract !== null ||
+      slot.effectiveFrom !== continuation.effectiveFrom ||
+      (list &&
+        (list.selection?.effectiveFrom !== continuation.effectiveFrom ||
+          list.selection.plan.supplier !== continuation.supplier ||
+          list.selection.plan.until !== homeShiftDay(day, -1))));
+  const dateError = !valid
+    ? c.badDate
+    : occupied
+      ? words.alreadyScheduled
+      : settings && !replaces && settings.versions.length >= ENERGY_CONTRACT_VERSIONS_MAX
+        ? c.full
+        : null;
   const options = useMemo(
-    () => (list ? homeEnergyProviderListView(list, search, locale) : null),
-    [list, search, locale],
+    () => (list ? homeEnergyProviderListView(list, search, locale, supplier) : null),
+    [list, search, locale, supplier],
   );
   const picked = open ? editor.picked : null;
-  const stale = !!picked && (list !== picked.list || settings !== picked.settings);
+  const stale =
+    !!picked && (list !== picked.list || settings !== picked.settings || picked.draft.today !== today);
   const view = useMemo(
     () => (picked && !stale ? homeEnergyProviderView(picked.draft, editor?.advanced ?? false, locale) : null),
     [picked, stale, editor?.advanced, locale],
@@ -115,15 +175,14 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
   const reviewing = !!(view && editor?.review);
   const busy = saving || o.fetching || read.isFetching;
   const canBegin = available && !open && !o.dirty && !o.fetching;
-  const canManual = open && !dateError && !reviewing && !saving;
+  const canManual = open && !dateError && !reviewing && !saving && (!continuation || !!list);
   const canReview = open && !!view?.selection && !!view.preview && !reviewing && !dateError && !busy;
   const canConfirm = reviewing && !dateError && !busy;
   const current = () => o.active() && pending.current !== visit && latest.current === editor;
 
   // React Query can receive a settings change between the last render and a button press.
-  function unchanged() {
+  function cacheMatches() {
     return (
-      current() &&
       [key, contractKey].every((k) => {
         const state = qc.getQueryState(k);
         return state?.status === 'success' && !state.isInvalidated && state.fetchStatus === 'idle';
@@ -132,6 +191,7 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
       qc.getQueryData(contractKey) === settings
     );
   }
+  const unchanged = () => current() && cacheMatches();
 
   const replace = useCallback((next: Editor | null) => {
     latest.current = next;
@@ -143,15 +203,16 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
   useEffect(() => {
     if (!editor?.restore || !list || !settings || latest.current !== editor) return;
     const saved = homeEnergySavedPlan(list);
-    const draft = saved && homeEnergyProviderDraft(list, saved.plan.id, locale);
+    const draft = saved && homeEnergyProviderDraft(list, saved.plan.id, locale, today, scheduled);
     replace({ ...editor, restore: false, picked: draft ? { draft, list, settings } : null });
-  }, [editor, list, settings, locale, replace]);
+  }, [editor, list, settings, locale, today, scheduled, replace]);
 
   function select(id: string) {
     if (!open || !editor || !list || !settings || reviewing || !unchanged()) return;
-    const draft = homeEnergyProviderDraft(list, id, locale);
+    if (occupied || !options?.results.some((plan) => plan.id === id)) return;
+    const draft = homeEnergyProviderDraft(list, id, locale, today, scheduled);
     if (!draft) return;
-    replace({ ...browse(date), search, picked: { draft, list, settings } });
+    replace({ ...browse(date), search, continuation, picked: { draft, list, settings } });
   }
 
   function change(key: HomeEnergyProviderField['key'], value: string | boolean) {
@@ -159,11 +220,14 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
     const field = view?.fields.find((f) => f.key === key);
     if (
       !field ||
+      field.value === value ||
       typeof field.value !== typeof value ||
       (field.kind === 'choice' && !field.options.some((option) => option.value === value))
     )
       return;
     const draft = { ...picked.draft, form: { ...picked.draft.form, [key]: value } };
+    if (key === 'customImport' || key === 'importMarkupPerKwh') draft.form.checkedOffer = false;
+    if (key === 'solar' || key === 'battery') draft.form.maxExportKw = '';
     replace({ ...editor, picked: { ...picked, draft } });
   }
 
@@ -171,7 +235,19 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
     if (!api || !editor?.review || !canConfirm || !unchanged()) return false;
     pending.current = visit;
     setResult('saving');
+    let sent = false;
     try {
+      // Check the schedule again just before adding a follow-up, even if a live message is delayed.
+      if (continuation) {
+        const fresh = await api.call('energy.contract', {});
+        if (!o.active()) return false;
+        if (!cacheMatches() || JSON.stringify(fresh.versions) !== JSON.stringify(settings?.versions)) {
+          replace({ ...browse(day), continuation, search });
+          setResult('changed');
+          return false;
+        }
+      }
+      sent = true;
       const answer = EnergyProviderSetOutput.parse(
         await api.call('energy.provider.set', {
           confirmed: true,
@@ -187,9 +263,11 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
     } catch (error) {
       if (o.active()) {
         // A lost reply might have committed. Start again from a read, never resend this review.
-        replace(browse(day));
+        replace({ ...browse(day), continuation, search });
         const code = homeAppError(error)?.code;
-        setResult(!code || code === 'unreachable' || code === 'tunnel' ? 'lost' : { refused: error });
+        setResult(
+          sent && (!code || code === 'unreachable' || code === 'tunnel') ? 'lost' : { refused: error },
+        );
       }
       return false;
     } finally {
@@ -204,7 +282,7 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
   function error() {
     if (!available) return null;
     if (read.error) return homeAppErrorText(read.error, { locale });
-    if (stale) return words.changed;
+    if (stale || result === 'changed') return words.changed;
     if (result === 'lost') return c.lost;
     if (typeof result === 'object')
       return homeAppError(result.refused)?.code === 'invalid_input'
@@ -213,14 +291,34 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
     return null;
   }
 
-  const slot = list && settings ? homeEnergyContractOn(settings, day) : null;
+  const activeNext = !open && list && settings ? homeEnergyNextPlan(settings, list, today, locale) : null;
+  const upcomingNext = useUpcomingPlan(api, o, !open && !activeNext ? list : null);
+  const next = busy ? null : (activeNext ?? upcomingNext);
+  const saved = list?.selection;
+  const currentRates = [
+    options?.current,
+    saved && !open && list.appliedTax
+      ? homeEnergyProviderEnd(
+          { plan: saved.plan, tax: list.appliedTax },
+          saved.autoTax,
+          list.taxes,
+          scheduled,
+          locale,
+        )
+      : null,
+    open && list && saved?.effectiveFrom === day && !homeEnergySavedPlan(list)
+      ? homeEnergySavedRates(saved, locale)
+      : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const provider = {
     words,
     supported,
     open,
     date,
     dateError: open ? dateError : null,
-    replaces,
+    replaces: replaces && !occupied,
     search,
     saving,
     reviewing,
@@ -232,9 +330,10 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
     loading: available && valid && read.isFetching,
     error: error(),
     status: options?.status ?? null,
-    current: options?.current ?? (open && slot?.contract === null ? c.ended : null),
-    results: options?.results ?? [],
-    empty: options?.empty ?? null,
+    current: currentRates || (open && list && slot?.contract === null ? c.ended : null),
+    nextPlan: next?.label ?? null,
+    results: occupied ? [] : (options?.results ?? []),
+    empty: occupied ? null : (options?.empty ?? null),
     selected: view?.selected ?? null,
     summary: view?.summary ?? '',
     details: view?.details ?? [],
@@ -248,21 +347,25 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
     begin(date?: string) {
       if (canBegin && current()) replace(browse(date ?? today, date !== undefined));
     },
+    beginNext() {
+      if (next && canBegin && unchanged())
+        replace({ ...browse(next.date), search: next.supplier, continuation: next });
+    },
     cancel() {
       if (open && current()) replace(null);
     },
     setDate(date: string) {
-      if (open && !reviewing && current()) replace(browse(date));
+      if (open && !reviewing && current() && date !== editor.date) replace(browse(date));
     },
     setSearch(search: string) {
-      if (open && !reviewing && current()) replace({ ...browse(date), search });
+      if (open && !reviewing && current()) replace({ ...browse(date), search, continuation });
     },
     select,
     clear() {
-      if (open && !reviewing && current()) replace({ ...browse(date), search });
+      if (open && !reviewing && current()) replace({ ...browse(date), search, continuation });
     },
     manual() {
-      if (!canManual || !current()) return;
+      if (!canManual || !current() || (continuation && !unchanged())) return;
       replace(null);
       o.beginManual(day);
     },

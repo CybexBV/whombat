@@ -165,6 +165,13 @@ export function HomeEnergyContract({
                   {p.words.saved}
                 </p>
               ) : null}
+              {p.nextPlan ? (
+                <div className={ds.rowActions}>
+                  <Button disabled={!p.canBegin} onClick={p.beginNext}>
+                    {p.nextPlan}
+                  </Button>
+                </div>
+              ) : null}
               {p.supported ? (
                 <div className={ds.rowActions}>
                   <Button variant="primary" disabled={!p.canBegin} onClick={() => p.begin()}>

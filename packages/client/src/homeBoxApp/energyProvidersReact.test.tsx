@@ -7,6 +7,7 @@ import {
   type EnergyProviderSetInput,
   type EnergyProvidersInput,
   EnergyProvidersOutput,
+  energyProviderForDay,
   energyProviderTaxForDay,
   HOME_ENERGY_PROVIDERS_MINOR,
 } from '@whombat/home-api/v2';
@@ -20,6 +21,14 @@ import { makeHomeBoxQueryClient } from './reactBase';
 
 const example = EnergyProvidersOutput.parse(ENERGY_PROVIDER_CALL_EXAMPLES['energy.providers'].output);
 const saved = ENERGY_PROVIDER_CALL_EXAMPLES['energy.provider.set'].input.selection;
+const december = { ...saved, plan: { ...saved.plan, until: '2026-12-31' } };
+const january = { ...saved.plan, id: 'january', from: '2027-01-01', importFee: 0.0242 };
+const plans = [
+  december.plan,
+  january,
+  { ...january, id: 'second-offer', plan: 'Dynamisch Plus' },
+  { ...january, id: 'other', supplier: `${january.supplier} Plus` },
+];
 const owner: HomeEnergyContractOptions = {
   box: 'a',
   version: { major: 2, minor: HOME_ENERGY_PROVIDERS_MINOR },
@@ -28,12 +37,17 @@ const owner: HomeEnergyContractOptions = {
   today: example.day,
 };
 
-function draw(options = owner) {
+function draw(options = owner, offers = example.plans, selections: EnergyProviderSelection[] = []) {
   const box = {
     person: 1,
     revision: 3,
-    contract: { enabled: false, useForControl: false, versions: [] } as EnergyContractOutput,
-    selection: null as EnergyProviderSelection | null,
+    contract: {
+      enabled: false,
+      useForControl: false,
+      versions: selections.map(({ effectiveFrom }) => ({ effectiveFrom, contract: null })),
+    } as EnergyContractOutput,
+    selections,
+    taxes: example.taxes,
     loseReply: false,
   };
   const writes: EnergyProviderSetInput[] = [];
@@ -51,23 +65,29 @@ function draw(options = owner) {
         const read = input as EnergyProvidersInput;
         reads.push(read);
         const day = read.day ?? example.day;
-        const selection = box.selection && box.selection.effectiveFrom <= day ? box.selection : null;
+        const selection = energyProviderForDay(day, box.contract.versions, box.selections);
         return {
           ...example,
           day,
+          plans: offers,
+          taxes: box.taxes,
           selection,
           revision: box.revision,
-          appliedTax: selection && energyProviderTaxForDay(selection, day, example.taxes),
+          appliedTax: selection && energyProviderTaxForDay(selection, day, box.taxes),
         };
       }
       if (call !== 'energy.provider.set') throw new Error(call);
       const write = input as EnergyProviderSetInput;
       writes.push(write);
       const { selection } = write;
-      box.selection = selection;
+      const { effectiveFrom } = selection;
+      box.selections = [...box.selections.filter((s) => s.effectiveFrom !== effectiveFrom), selection];
       box.contract = {
         ...box.contract,
-        versions: [{ effectiveFrom: selection.effectiveFrom, contract: null }],
+        versions: [
+          ...box.contract.versions.filter((v) => v.effectiveFrom !== effectiveFrom),
+          { effectiveFrom, contract: null },
+        ].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom)),
       };
       if (box.loseReply) throw new Error('answer lost');
       return { selection };
@@ -173,6 +193,204 @@ describe('choosing a supplier through the contract editor', () => {
     expect(h.provider().reviewing).toBe(false);
     expect(await h.provider().confirm()).toBe(false);
     expect(h.writes).toEqual([]);
+    h.unmount();
+  });
+
+  it('offers the same supplier after saving and in Settings without choosing or confirming January', async () => {
+    const h = draw(owner, plans);
+    await h.review();
+    expect(h.provider().summary).toContain('31 Dec 2026');
+    await act(async () => {
+      expect(await h.provider().confirm()).toBe(true);
+    });
+    await waitFor(() => expect(h.provider().nextPlan).toContain('1 Jan 2027'));
+    expect(h.provider().current).toContain('31 Dec 2026');
+    h.rerender({ ...owner, enabled: false });
+    h.rerender(owner);
+    await waitFor(() => expect(h.provider().nextPlan).toContain(january.supplier));
+    act(() => h.provider().beginNext());
+    await waitFor(() => expect(h.provider().results).toHaveLength(2));
+    expect(h.reads.at(-1)).toEqual({ day: january.from });
+    expect(h.provider().date).toBe(january.from);
+    expect(h.provider().search).toBe(january.supplier);
+    expect(h.provider().selected).toBeNull();
+    expect(h.provider().results.map((r) => r.id)).toEqual(['january', 'second-offer']);
+    act(() => h.provider().select('other'));
+    expect(h.provider().selected).toBeNull();
+    act(() => h.provider().select(january.id));
+    expect(h.provider().canReview).toBe(false);
+    act(() => h.provider().change('settlement', 'quarter'));
+    act(() => h.provider().review());
+    expect(h.writes).toHaveLength(1);
+    await act(async () => {
+      expect(await h.provider().confirm()).toBe(true);
+    });
+    expect(h.writes[1]).toEqual({
+      confirmed: true,
+      selection: {
+        plan: january,
+        tax: example.taxes[1],
+        effectiveFrom: january.from,
+        settlement: 'quarter',
+        autoTax: false,
+        revision: 3,
+      },
+    });
+    await waitFor(() => expect(h.result.current.versions).toHaveLength(2));
+    expect(h.provider().nextPlan).toBeNull();
+    expect(h.calls).not.toContain('energy.contract.set');
+    h.unmount();
+  });
+
+  it('protects another agreement scheduled while reviewing the next day', async () => {
+    const h = draw(owner, plans, [december]);
+    await waitFor(() => expect(h.provider().nextPlan).toBeTruthy());
+    act(() => h.provider().beginNext());
+    await waitFor(() => expect(h.provider().results).toHaveLength(2));
+    act(() => h.provider().select(january.id));
+    act(() => h.provider().change('settlement', 'hour'));
+    act(() => h.provider().review());
+    const confirm = h.provider().confirm;
+    h.box.contract = {
+      ...h.box.contract,
+      versions: [...h.box.contract.versions, { effectiveFrom: january.from, contract: null }],
+    };
+    await act(async () => {
+      applyHomeLiveMessage(h.qc, { kind: 'changed', what: ['settings'] });
+      expect(await confirm()).toBe(false);
+    });
+    await waitFor(() => expect(h.provider().dateError).toBe(h.provider().words.alreadyScheduled));
+    act(() => h.provider().select(january.id));
+    expect(h.provider().selected).toBeNull();
+    expect(h.provider().canManual).toBe(false);
+    act(() => h.provider().cancel());
+    await waitFor(() => expect(h.provider().current).toContain(january.supplier));
+    expect(h.provider().nextPlan).toBeNull();
+    expect(h.writes).toHaveLength(0);
+    h.unmount();
+  });
+
+  it('can follow a short upcoming contract without hiding the supplier in force today', async () => {
+    const active = { ...saved, plan: { ...saved.plan, supplier: 'Other Energy', id: 'other-energy' } };
+    const upcoming = { ...december, effectiveFrom: '2026-12-25' };
+    const h = draw(owner, [...plans, active.plan], [active, upcoming]);
+    await waitFor(() => expect(h.provider().nextPlan).toContain(january.supplier));
+    expect(h.provider().current).toContain(active.plan.supplier);
+    expect(h.reads).toEqual([{ day: owner.today }, { day: upcoming.effectiveFrom }]);
+    act(() => h.provider().beginNext());
+    await waitFor(() => expect(h.provider().results).toHaveLength(2));
+    expect(h.provider().date).toBe(january.from);
+    expect(h.provider().selected).toBeNull();
+    expect(h.writes).toHaveLength(0);
+    h.unmount();
+  });
+
+  it('checks for a scheduled agreement even before its live message arrives', async () => {
+    const h = draw(owner, plans, [december]);
+    await waitFor(() => expect(h.provider().nextPlan).toBeTruthy());
+    act(() => h.provider().beginNext());
+    await waitFor(() => expect(h.provider().results).toHaveLength(2));
+    act(() => h.provider().select(january.id));
+    act(() => h.provider().change('settlement', 'hour'));
+    act(() => h.provider().review());
+    expect(h.provider().canConfirm).toBe(true);
+    h.box.contract = {
+      ...h.box.contract,
+      versions: [...h.box.contract.versions, { effectiveFrom: january.from, contract: null }],
+    };
+    await act(async () => {
+      expect(await h.provider().confirm()).toBe(false);
+    });
+    await waitFor(() => expect(h.provider().dateError).toBe(h.provider().words.alreadyScheduled));
+    expect(h.writes).toEqual([]);
+    h.unmount();
+  });
+
+  it('does not send an export limit hidden by a battery answer, even when reopening a new download', async () => {
+    const plan = { ...saved.plan, supplier: 'Zonneplan', exportRule: 'zonneplan' } as const;
+    const zonneplan = { solar: true, battery: false, exportedKwhBeforeStart: 0, maxExportKw: 3.125 };
+    const { overrides: _, ...selection } = saved;
+    const h = draw(owner, [plan], [{ ...selection, revision: 0, plan, zonneplan }]);
+    await waitFor(() => expect(h.provider().current).toContain(plan.supplier));
+    act(() => h.provider().begin(saved.effectiveFrom));
+    const limit = () => h.provider().fields.find((field) => field.key === 'maxExportKw');
+    await waitFor(() => expect(limit()?.value).toBe('3.125'));
+    act(() => h.provider().change('maxExportKw', '4.5'));
+    act(() => h.provider().change('battery', 'yes'));
+    expect(limit()).toBeUndefined();
+    act(() => h.provider().change('maxExportKw', '7'));
+    act(() => h.provider().review());
+    await act(async () => {
+      expect(await h.provider().confirm()).toBe(true);
+    });
+    expect(h.writes[0]?.selection).toEqual({
+      ...selection,
+      plan,
+      zonneplan: { solar: true, battery: true, exportedKwhBeforeStart: 0 },
+    });
+    h.unmount();
+  });
+
+  it('requires a new check of an old calculator fee after editing and sends only the reviewed terms', async () => {
+    const offer = {
+      ...saved.plan,
+      settlement: 'quarter',
+      offerDate: '2026-10-10',
+      importFee: 0.013456789012345,
+      feeSource: 'https://github.com/zhinees/energieprijzen-nl',
+      feeLicense: 'https://creativecommons.org/licenses/by/4.0/',
+    } as const;
+    const h = draw(owner, [offer]);
+    await waitFor(() => expect(h.provider().results).toHaveLength(1));
+    act(() => h.provider().begin('2026-10-21'));
+    await waitFor(() => expect(h.provider().results).toHaveLength(1));
+    act(() => h.provider().select(offer.id));
+    expect(h.provider().canReview).toBe(false);
+    act(() => h.provider().change('checkedOffer', true));
+    expect(h.provider().canReview).toBe(true);
+    act(() => h.provider().toggleAdvanced());
+    act(() => h.provider().change('customImport', true));
+    act(() => h.provider().change('importMarkupPerKwh', '0,01987654321'));
+    expect(h.provider().canReview).toBe(false);
+    act(() => h.provider().change('checkedOffer', true));
+    act(() => h.provider().change('autoTax', true));
+    act(() => h.provider().review());
+    expect(h.provider().summary).toContain('31 Dec 2027');
+    act(() => h.provider().change('autoTax', false));
+    await act(async () => {
+      expect(await h.provider().confirm()).toBe(true);
+    });
+    expect(h.writes).toEqual([
+      {
+        confirmed: true,
+        selection: {
+          plan: offer,
+          tax: saved.tax,
+          revision: 3,
+          effectiveFrom: '2026-10-21',
+          settlement: 'quarter',
+          autoTax: true,
+          overrides: { importMarkupPerKwh: 0.01987654321 },
+        },
+      },
+    ]);
+    h.unmount();
+  });
+
+  it('shows the saved rates when a new tax table prevents restoring the old plan', async () => {
+    const h = draw(owner, example.plans, [saved]);
+    await waitFor(() => expect(h.provider().current).toContain(saved.plan.supplier));
+    h.box.revision++;
+    h.box.taxes = [{ ...saved.tax, vatPercent: 19 }];
+    act(() => applyHomeLiveMessage(h.qc, { kind: 'changed', what: ['settings'] }));
+    await waitFor(() => expect(h.provider().current).toContain('unchanged'));
+    act(() => h.provider().begin(saved.effectiveFrom));
+    await waitFor(() => expect(h.provider().current).toContain('21%'));
+    expect(h.provider().current).toContain('€0.005');
+    expect(h.provider().selected).toBeNull();
+    act(() => h.provider().select(saved.plan.id));
+    expect(h.provider().details.some((row) => row.value === '19%')).toBe(true);
+    expect(h.writes).toHaveLength(0);
     h.unmount();
   });
 

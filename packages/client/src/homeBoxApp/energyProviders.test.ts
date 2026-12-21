@@ -8,12 +8,13 @@ import {
 import { ENERGY_PROVIDER_CALL_EXAMPLES } from '@whombat/home-api/v2/examples';
 import { describe, expect, it, vi } from 'vitest';
 import type { HomeAppApi } from './api';
-import { homeEnergyContractRows } from './energyContract';
+import { homeEnergyContractRows, homeEnergyNextPlan } from './energyContract';
 import { homeEnergyProviderCheck, homeEnergyProviderDraft } from './energyProviderForm';
 import {
   type HomeEnergyProviderList,
   homeEnergyProviderListView,
   homeEnergyProvidersSpoken,
+  homeEnergyProviderWords,
   homeEnergySavedPlan,
   readHomeEnergyProviders,
 } from './energyProviders';
@@ -21,7 +22,20 @@ import { homeEnergyProviderView } from './energyProviderView';
 
 const example = EnergyProvidersOutput.parse(ENERGY_PROVIDER_CALL_EXAMPLES['energy.providers'].output);
 const { day, taxes } = example;
-const plan = ENERGY_PROVIDER_CALL_EXAMPLES['energy.provider.set'].input.selection.plan;
+const saved = ENERGY_PROVIDER_CALL_EXAMPLES['energy.provider.set'].input.selection;
+const plan = saved.plan;
+const calculator = {
+  feeSource: 'https://github.com/zhinees/energieprijzen-nl',
+  feeLicense: 'https://creativecommons.org/licenses/by/4.0/',
+  offerDate: '2026-09-29',
+} as const;
+const solarPlan = {
+  supplier: 'Zonneplan',
+  settlement: 'quarter',
+  exportRule: 'zonneplan',
+  importFee: 0.0165,
+  importVatIncluded: false,
+} as const;
 const list: HomeEnergyProviderList = { ...example, selection: null, appliedTax: null };
 const plans = Array.from({ length: 25 }, (_, i) => ({ ...plan, id: `offer-${i}` }));
 const page = (after?: EnergyProvidersInput['after'], revision = 3) => ({
@@ -42,15 +56,15 @@ function draft(change: Partial<EnergyProviderPlan> = {}, date = day) {
 
 describe('the private supplier list', () => {
   it('dates the original offer separately from the review and credits the price dataset', () => {
-    const feeSource = 'https://github.com/zhinees/energieprijzen-nl';
-    const feeLicense = 'https://creativecommons.org/licenses/by/4.0/';
-    const view = homeEnergyProviderView(
-      draft({ offerDate: '2026-09-29', feeSource, feeLicense }),
-      false,
-      'nl',
-    );
+    const view = homeEnergyProviderView(draft(calculator), false, 'nl');
     expect(view.notes[0]).toContain('29 sep');
-    expect(view.sources.map((s) => s.url)).toEqual([plan.source, taxes[0]?.source, feeSource, feeLicense]);
+    expect(view.sources.map((s) => s.url)).toEqual([
+      plan.source,
+      taxes[0]?.source,
+      taxes[1]?.source,
+      calculator.feeSource,
+      calculator.feeLicense,
+    ]);
   });
 
   it('only asks a Home that supports supplier selection', () => {
@@ -123,8 +137,57 @@ describe('the private supplier list', () => {
     expect(homeEnergyContractRows(settings, expired.day, 'en', expired)[1]?.active).toBe(false);
     expect(homeEnergyContractRows(settings, day, 'en', list)[1]?.provider).toBe(false);
     expect(homeEnergyContractRows(settings, day)[0]?.provider).toBe(false);
-    expect(homeEnergySavedPlan({ ...example, revision: 4 })).toBeNull();
+    expect(
+      homeEnergySavedPlan({ ...example, revision: 4, plans: [{ ...plan, importFee: 0.02 }] }),
+    ).toBeNull();
     expect(homeEnergyProviderDraft(example, plan.id)?.form.exportFeePerKwh).toBe('0.005');
+  });
+
+  it('restores unchanged records across a new download but reviews them at the new revision', () => {
+    const updated = { ...example, revision: 4, selection: { ...saved, autoTax: true } };
+    expect(homeEnergySavedPlan(updated)).toEqual(updated.selection);
+    const d = homeEnergyProviderDraft(updated, plan.id, 'nl');
+    if (!d) throw new Error('Missing saved plan');
+    expect(d.form).toMatchObject({ autoTax: true, settlement: 'hour', exportFeePerKwh: '0,005' });
+    expect(homeEnergyProviderView(d, false).selection).toEqual({ ...updated.selection, revision: 4 });
+    expect(updated.selection.revision).toBe(3);
+    expect(homeEnergySavedPlan({ ...updated, day: '2026-12-22' })).toBeNull();
+  });
+
+  it('flags rate and VAT corrections in the pinned period even after the start day', () => {
+    for (const edit of [{ energyTaxPerKwh: 0.101 }, { vatPercent: 20 }]) {
+      const corrected = { ...example, taxes: [{ ...saved.tax, ...edit }], revision: 4 };
+      expect(homeEnergySavedPlan(corrected)).toBeNull();
+      const later = EnergyProvidersOutput.parse({ ...corrected, day: '2026-12-22' });
+      expect(homeEnergyProviderListView(later, '').current).toContain('unchanged');
+      expect(homeEnergyProviderListView(later, '', 'nl').current).toContain('gelijk gebleven');
+      expect(later.appliedTax).toEqual(saved.tax);
+    }
+    expect(homeEnergyProviderListView({ ...example, revision: 4 }, '').current).not.toContain('unchanged');
+  });
+
+  it('only offers a next date with a matching supplier, tax coverage and no intervening change', () => {
+    const selection = { ...saved, plan: { ...plan, until: '2026-12-31' } };
+    const january = { ...plan, id: 'later', from: '2027-01-01' };
+    const catalog = { ...example, selection, plans: [selection.plan, january] };
+    const settings = {
+      enabled: true,
+      useForControl: true,
+      versions: [{ effectiveFrom: day, contract: null }],
+    };
+    expect(homeEnergyNextPlan(settings, catalog, day)).toMatchObject({
+      date: january.from,
+      supplier: plan.supplier,
+    });
+    expect(homeEnergyNextPlan(settings, catalog, '2026-11-01')).toBeNull();
+    expect(homeEnergyNextPlan(settings, { ...catalog, taxes: [saved.tax] }, day)).toBeNull();
+    expect(
+      homeEnergyNextPlan(settings, { ...catalog, plans: [{ ...january, supplier: 'New Power' }] }, day),
+    ).toBeNull();
+    for (const effectiveFrom of ['2026-12-29', january.from]) {
+      const taken = { ...settings, versions: [...settings.versions, { effectiveFrom, contract: null }] };
+      expect(homeEnergyNextPlan(taken, catalog, day)).toBeNull();
+    }
   });
 });
 
@@ -137,11 +200,85 @@ describe('reviewing a dated contract', () => {
     expect(view.selection).toMatchObject({ plan, autoTax: false, settlement: 'hour', revision: 3 });
     expect(view.selection?.overrides).toBeUndefined();
     expect(view.details[0]?.value).toContain('€0,0121/kWh inclusief btw');
-    expect(view.sources.map((s) => s.url)).toEqual([plan.source, taxes[0]?.source]);
+    expect(view.sources.map((s) => s.url)).toEqual([plan.source, taxes[0]?.source, taxes[1]?.source]);
     expect(view.sources[0]?.detail).toContain('20 dec');
     expect(view.notes[0]).toContain('10.000');
     expect(view.preview?.rows.map((r) => r.value)).toEqual(['€0,1000', '€0,2541', '€0,0900']);
     expect(view.fields.map((f) => f.key)).toEqual(['settlement', 'autoTax']);
+  });
+
+  it('shows the end at the switch and at confirmation, with the next published rates and source', () => {
+    const d = draft({ settlement: 'hour' });
+    const next = {
+      ...saved.tax,
+      from: '2027-01-01',
+      until: '2027-12-31',
+      energyTaxPerKwh: 0.0987654321,
+      vatPercent: 19,
+      source: 'https://taxes.example/next',
+    };
+    d.taxes = [saved.tax, next];
+    const fixed = homeEnergyProviderView(d, false, 'nl');
+    expect(fixed.selection?.autoTax).toBe(false);
+    expect(fixed.fields.find((f) => f.key === 'autoTax')?.note).toContain('31 dec 2026');
+    expect(fixed.summary).toContain('31 dec 2026');
+    expect(fixed.summary).toContain('1 jan 2027');
+    const nextRate = fixed.details.find((r) => r.label.includes('1 jan 2027'));
+    expect(nextRate?.label).toContain('31 dec 2027');
+    expect(nextRate?.value).toContain('€0,0987654321');
+    expect(nextRate?.value).toContain('19% btw');
+    expect(fixed.sources.find((s) => s.url === next.source)?.detail).toContain('31 dec 2027');
+    d.form.autoTax = true;
+    const automatic = homeEnergyProviderView(d, false);
+    expect(automatic.summary).toContain('31 Dec 2027');
+    expect(automatic.fields.find((f) => f.key === 'autoTax')?.note).toContain('31 Dec 2027');
+    expect(automatic.selection).toEqual({ ...fixed.selection, autoTax: true });
+    d.taxes = [saved.tax, { ...next, from: '2027-01-02' }];
+    expect(homeEnergyProviderView(d, false).summary).toContain('31 Dec 2026');
+    d.taxes = [saved.tax, next];
+    d.plan = { ...d.plan, until: '2026-12-31' };
+    expect(homeEnergyProviderView(d, false).summary).toContain('31 Dec 2026');
+    expect(homeEnergyProviderView(d, false).summary).toContain('confirm a plan');
+    d.scheduled = '2026-12-28';
+    expect(homeEnergyProviderView(d, false).summary).toContain('27 Dec 2026');
+  });
+
+  it('requires a separate check only after 60 days and keeps the original fee precision', () => {
+    const terms = { ...calculator, settlement: 'hour', importFee: 0.0123456789012345 } as const;
+    const fresh = draft({ ...terms, offerDate: '2026-10-22' });
+    expect(homeEnergyProviderCheck(fresh).ok).toBe(true);
+    expect(homeEnergyProviderView(fresh, false).fields.some((f) => f.key === 'checkedOffer')).toBe(false);
+    const stale = draft({ ...terms, offerDate: '2026-10-21' });
+    const view = homeEnergyProviderView(stale, false, 'nl');
+    const check = view.fields.find((f) => f.key === 'checkedOffer');
+    expect(check).toMatchObject({ value: false, kind: 'switch' });
+    expect(check?.note).toContain('€0,0123456789012345');
+    expect(view.details[0]?.value).toContain('€0,0123456789012345');
+    expect(view.selection).toBeNull();
+    expect(homeEnergyProviderCheck(stale)).toMatchObject({ ok: false, key: 'checkedOffer' });
+    stale.form.checkedOffer = true;
+    const reviewed = homeEnergyProviderView(stale, false).selection;
+    expect(reviewed?.plan.importFee).toBe(terms.importFee);
+    expect(reviewed?.overrides).toBeUndefined();
+    expect(reviewed).not.toHaveProperty('checkedOffer');
+  });
+
+  it('shows exact cancellations as zero without suppressing a real tiny fee', () => {
+    const d = draft({
+      settlement: 'hour',
+      importFee: -0.3,
+      importVatIncluded: false,
+      exportMarketFactor: 3,
+      exportFee: 0.3,
+      exportVat: 'apply',
+    });
+    d.form.energyTaxPerKwh = '0.2';
+    const rows = () => homeEnergyProviderView(d, false).preview?.rows.map((r) => r.value);
+    expect(rows()?.slice(1)).toEqual(['€0.0000', '€0.0000']);
+    d.plan = { ...d.plan, importFee: -0.363, importVatIncluded: true };
+    d.form.exportMarkupPerKwh = '0.00000000000000001';
+    expect(rows()?.[1]).toBe('€0.0000');
+    expect(rows()?.[2]).toBe('€0.0000000000000000121');
   });
 
   it('edits individual before-VAT components without rounding or carrying tax overrides into auto tax', () => {
@@ -171,6 +308,7 @@ describe('reviewing a dated contract', () => {
       exportVat: 'apply',
     });
     expect(auto.fields.some((f) => f.key === 'vatPercent')).toBe(false);
+    expect(auto.notes).toContain(homeEnergyProviderWords().autoReplaces);
   });
 
   it('requires every unknown amount and VAT decision, with an explicit zero-export alternative', () => {
@@ -211,14 +349,7 @@ describe('reviewing a dated contract', () => {
   });
 
   it('keeps the Zonneplan bonus conditional, resets on New Year and changes the night example in 2027', () => {
-    const offer = {
-      supplier: 'Zonneplan',
-      settlement: 'quarter',
-      exportRule: 'zonneplan',
-      importFee: 0.0165,
-      importVatIncluded: false,
-    } as const;
-    const d = draft(offer);
+    const d = draft(solarPlan);
     expect(homeEnergyProviderCheck(d)).toMatchObject({ ok: false, key: 'solar' });
     d.form.solar = 'yes';
     d.form.battery = 'no';
@@ -228,14 +359,61 @@ describe('reviewing a dated contract', () => {
     expect(unknown.fields.some((f) => f.key === 'exportVat')).toBe(false);
     d.form.exportedKwhBeforeStart = '7499';
     expect(homeEnergyProviderView(d, false).preview?.rows[3]?.value).toBe('€0.12815');
+    const w = homeEnergyProviderWords();
+    for (const row of homeEnergyProviderView(d, false).preview?.rows.slice(2) ?? []) {
+      expect(row.label).toContain(w.noVat);
+    }
     d.form.exportedKwhBeforeStart = '7500';
     expect(homeEnergyProviderView(d, false).preview?.rows).toHaveLength(3);
-    const january = draft(offer, '2027-01-01');
+    expect(homeEnergyProviderView(d, false).preview?.rows[2]?.label).toContain(w.sellBase);
+    const january = draft(solarPlan, '2027-01-01');
     january.form.solar = 'yes';
     january.form.battery = 'yes';
     const view = homeEnergyProviderView(january, false);
     expect(view.selection?.tax.from).toBe('2027-01-01');
     expect(view.selection?.zonneplan?.exportedKwhBeforeStart).toBe(0);
     expect(view.preview?.rows.map((r) => r.value).slice(2)).toEqual(['€0.1000']);
+    expect(view.preview?.rows[2]?.label).toContain(w.sellNight);
+    january.form.solar = 'no';
+    expect(homeEnergyProviderView(january, false).preview?.rows[2]?.label).toContain(w.sellBase);
+  });
+
+  it('only accepts an explicit physical export limit for solar without battery export and restores it exactly', () => {
+    const d = draft(solarPlan);
+    const view = () => homeEnergyProviderView(d, false, 'nl');
+    const limit = () => view().fields.find((f) => f.key === 'maxExportKw');
+    expect(limit()).toBeUndefined();
+    d.form.solar = 'yes';
+    d.form.battery = 'no';
+    expect(limit()).toMatchObject({ kind: 'number', signed: false, value: '' });
+    expect(limit()?.note).toContain('21 dec 2026');
+    expect(view().selection?.zonneplan).not.toHaveProperty('maxExportKw');
+    for (const bad of ['0', '-0.1', '3,2.1', '1000.0001', '1e2']) {
+      d.form.maxExportKw = bad;
+      expect(homeEnergyProviderCheck(d)).toMatchObject({ ok: false, key: 'maxExportKw' });
+      expect(limit()?.error).toBeTruthy();
+    }
+    d.form.maxExportKw = '1000';
+    expect(view().selection?.zonneplan?.maxExportKw).toBe(1000);
+    d.form.maxExportKw = '4,56789123456';
+    d.form.exportedKwhBeforeStart = '97,25';
+    const { selection, details } = view();
+    expect(selection?.zonneplan?.maxExportKw).toBe(4.56789123456);
+    expect(details.find((row) => row.label === limit()?.label)?.value).toBe(d.form.maxExportKw);
+    const updated = { ...list, plans: [d.plan], revision: 5, selection, appliedTax: d.tax };
+    const reopened = homeEnergyProviderDraft(updated, d.plan.id, 'nl');
+    expect(reopened?.form).toMatchObject({
+      solar: 'yes',
+      battery: 'no',
+      maxExportKw: '4,56789123456',
+      exportedKwhBeforeStart: '97,25',
+    });
+    d.form.battery = 'yes';
+    expect(limit()).toBeUndefined();
+    expect(view().selection?.zonneplan).not.toHaveProperty('maxExportKw');
+    d.form.solar = 'no';
+    d.form.battery = 'no';
+    expect(limit()).toBeUndefined();
+    expect(view().selection?.zonneplan).not.toHaveProperty('maxExportKw');
   });
 });

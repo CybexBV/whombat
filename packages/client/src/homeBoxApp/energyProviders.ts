@@ -5,6 +5,7 @@ import {
   type EnergyProviderPlan,
   type EnergyProvidersInput,
   EnergyProvidersOutput,
+  type EnergyTaxPeriod,
   energyProviderCovers,
   energyProviderSelectionMatches,
   energyProvidersAnswer,
@@ -12,6 +13,7 @@ import {
   type HomeApiVersion,
 } from '@whombat/home-api/v2';
 import { type HomeAppApi, homeAppError } from './api';
+import { homeShiftDay } from './energy';
 import { homeEnergyPriceDate, homeEnergyPriceDay, homeEnergyPricesWords } from './energyPrices';
 import { homeEnergyProviderWords } from './energyProviderWords';
 import { fillWords } from './words';
@@ -88,6 +90,55 @@ export function homeEnergyProviderPeriod(
     : fillWords(homeEnergyPricesWords(locale).contract.from, { date: from });
 }
 
+export function homeEnergyProviderAmounts(locale?: string | null) {
+  const w = homeEnergyProviderWords(locale);
+  const decimal = new Intl.NumberFormat(formatLocaleOf(locale), { maximumSignificantDigits: 17 });
+  const amount = (value: number | null, included = false) =>
+    value === null
+      ? w.missing
+      : fillWords(w.amount, {
+          price: `${value < 0 ? '−' : ''}€${decimal.format(Math.abs(value))}`,
+          basis: included ? w.included : w.excluded,
+        });
+  return { decimal, amount };
+}
+
+/** A supplier's end date, a tax gap or a scheduled change can each stop these rates.
+ * The last day shown is included. Only count consecutive tax periods after consent. */
+export function homeEnergyProviderEnd(
+  terms: { plan: EnergyProviderPlan; tax: EnergyTaxPeriod },
+  autoTax: boolean,
+  taxes: readonly EnergyTaxPeriod[],
+  scheduled: string | null,
+  locale?: string | null,
+) {
+  const { tax, plan } = terms;
+  const w = homeEnergyProviderWords(locale);
+  let end = tax.until ?? taxes.find((row) => row.from === tax.from)?.until ?? null;
+  for (const row of taxes) {
+    if (row.from <= (tax.until ?? tax.from)) continue;
+    const previous = homeShiftDay(row.from, -1);
+    // A later publication may close a formerly open period.
+    end ??= previous;
+    if (!autoTax || end !== previous) break;
+    end = row.until;
+  }
+  let message = autoTax ? w.publishedThrough : w.fixedEnds;
+  if (plan.until && (!end || plan.until <= end)) {
+    end = plan.until;
+    message = w.planEnds;
+  }
+  if (scheduled && (!end || homeShiftDay(scheduled, -1) <= end)) {
+    end = homeShiftDay(scheduled, -1);
+    message = w.scheduled;
+  }
+  if (!end) return '';
+  return fillWords(message, {
+    date: homeEnergyPriceDate(end, locale),
+    next: homeEnergyPriceDate(homeShiftDay(end, 1), locale),
+  });
+}
+
 export function homeEnergyPlanRow(plan: EnergyProviderPlan, locale?: string | null) {
   const w = homeEnergyProviderWords(locale);
   const c = homeEnergyPricesWords(locale).contract;
@@ -106,10 +157,12 @@ export function homeEnergyPlanRow(plan: EnergyProviderPlan, locale?: string | nu
 
 export function homeEnergySavedPlan(list: HomeEnergyProviderList) {
   const { selection, revision, day } = list;
+  // Downloads can change only the catalogue revision. Reuse answers for identical records
+  // when editing. A new review still pins the current revision, and a live change invalidates it.
   return selection &&
     selection.effectiveFrom === day &&
     revision !== null &&
-    energyProviderSelectionMatches(selection, list, revision)
+    energyProviderSelectionMatches({ ...selection, revision }, list, revision)
     ? selection
     : null;
 }
@@ -122,6 +175,7 @@ export function homeEnergyProviderListView(
   list: HomeEnergyProviderList,
   search: string,
   locale?: string | null,
+  supplier?: string,
 ) {
   const w = homeEnergyProviderWords(locale);
   const c = homeEnergyPricesWords(locale).contract;
@@ -132,6 +186,7 @@ export function homeEnergyProviderListView(
   const collator = new Intl.Collator(formatLocaleOf(locale), { sensitivity: 'base', numeric: true });
   const results = eligible
     .filter((plan) => {
+      if (supplier && plan.supplier !== supplier) return false;
       const name = searchText(`${plan.supplier} ${plan.plan}`);
       return terms.every((part) => name.includes(part));
     })
@@ -150,6 +205,14 @@ export function homeEnergyProviderListView(
   ]
     .filter(Boolean)
     .join(' · ');
+  const corrected =
+    selection &&
+    list.taxes.some(
+      (row) =>
+        row.from === selection.tax.from &&
+        (row.energyTaxPerKwh !== selection.tax.energyTaxPerKwh ||
+          row.vatPercent !== selection.tax.vatPercent),
+    );
   const current = selection
     ? [
         fillWords(w.current, {
@@ -158,7 +221,11 @@ export function homeEnergyProviderListView(
         }),
         c[selection.settlement],
         !list.appliedTax ? w.expired : null,
-        revision !== null && selection.effectiveFrom === day && !homeEnergySavedPlan(list) ? w.oldPlan : null,
+        corrected
+          ? fillWords(w.correctedTax, { period: homeEnergyProviderPeriod(selection.tax, locale) })
+          : revision !== null && selection.effectiveFrom === day && !homeEnergySavedPlan(list)
+            ? w.oldPlan
+            : null,
       ]
         .filter(Boolean)
         .join(' · ')

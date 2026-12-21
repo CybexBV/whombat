@@ -40,11 +40,21 @@ export const HOME_ENERGY_PROVIDER_WORDS = treeCatalogs(
     otherDate: 'Check supplier or end date',
     changed: 'The contract or supplier list changed. Cancel and check the new rates before saving.',
     oldPlan: 'The supplier list has changed. Choose a plan to check the latest rates.',
+    correctedTax:
+      'The published tax rates for {period} have changed. Your saved rates are unchanged. Review this contract.',
+    nextPlan: 'Review {supplier} plans for {date}',
+    alreadyScheduled: 'A change is already scheduled. Cancel and check your saved contracts.',
     summary: 'From {date} at midnight in Amsterdam · {settlement}',
     source: 'Supplier’s terms',
     offerDate: 'Purchase fee from an offer seen on {date}. Check the amount on your contract.',
+    checkedOffer: 'I checked the purchase fee against my contract',
+    oldOffer: 'The {date} offer of {amount} is over 60 days old. Adjust the fee if needed.',
+    checkOffer: 'Confirm the fee before you review prices.',
     feeCredit: 'Selected electricity charges from supplier calculators.',
     taxSource: 'Dutch tax rates',
+    nextTaxSource: 'Next Dutch tax rates',
+    nextTax: 'Published tax for {period}',
+    withVat: '{amount} · {vat}% VAT',
     checked: 'Checked {date}',
     included: 'including VAT',
     excluded: 'before VAT',
@@ -52,8 +62,14 @@ export const HOME_ENERGY_PROVIDER_WORDS = treeCatalogs(
     amount: '{price}/kWh {basis}',
     through: 'Tax band up to {amount} kWh per year',
     autoTax: 'Use new Dutch tax rates automatically',
-    autoNote:
-      'When on, Home uses later verified tax and VAT rates for this plan. When off, prices stop at the end of this tax period.',
+    autoNote: 'Use later published energy tax and VAT rates for this plan without confirming again.',
+    autoReplaces: 'Automatic updates replace your tax and VAT edits with the published rates.',
+    fixedEnds:
+      'Prices stop after {date}. To continue, turn on automatic tax updates or confirm rates for {next}.',
+    planEnds:
+      'Prices stop after {date}. Choose and confirm a plan for {next}. Tax updates won’t extend this plan.',
+    scheduled: 'These rates end after {date}. You already have a change scheduled for {next}.',
+    publishedThrough: 'Prices stop after {date} unless Home has new tax rates by then.',
     taxFixed: 'This tax period only',
     taxFollows: 'Apply new tax rates',
     taxes: 'Tax updates',
@@ -69,6 +85,12 @@ export const HOME_ENERGY_PROVIDER_WORDS = treeCatalogs(
     history: 'Electricity sent to the grid before this date (kWh)',
     historyNote:
       'Count all exports from 1 January through the day before the start date. Leave blank if unknown. Enter 0 only if you exported nothing.',
+    maxExportKw: 'Maximum export power (kW, optional)',
+    maxExportNote:
+      'Enter a physical limit for all electricity sent to the grid. It must hold at all times from {date}. Leave blank if unsure.',
+    badExportLimit: 'Enter more than 0 and at most 1,000 kW, or leave blank.',
+    daylight:
+      'To show future daytime selling prices below the bonus limit, Home usually needs this maximum, a complete export history and no battery exports. Near the limit the price may still be unknown.',
     unknownHistory: 'Unknown',
     yes: 'Yes',
     no: 'No',
@@ -86,6 +108,7 @@ export const HOME_ENERGY_PROVIDER_WORDS = treeCatalogs(
     buy: 'Buying, including tax and VAT',
     sell: 'Selling',
     sellNight: 'Selling outside daylight hours',
+    sellBase: 'Selling without a bonus, all day',
     estimate:
       'The market price is an example. Actual prices vary. Fixed charges, grid fees, net metering and monthly adjustments are excluded.',
     override: 'Your rate',
@@ -130,11 +153,21 @@ export const HOME_ENERGY_PROVIDER_WORDS = treeCatalogs(
     changed:
       'Het contract of de leverancierslijst is gewijzigd. Annuleer en controleer de nieuwe tarieven voordat je opslaat.',
     oldPlan: 'De leverancierslijst is gewijzigd. Kies een contract om de laatste tarieven te controleren.',
+    correctedTax:
+      'De gepubliceerde belastingtarieven voor {period} zijn gewijzigd. Je opgeslagen tarieven zijn gelijk gebleven. Controleer dit contract.',
+    nextPlan: 'Bekijk contracten van {supplier} voor {date}',
+    alreadyScheduled: 'Er staat al een wijziging gepland. Annuleer en controleer je opgeslagen contracten.',
     summary: 'Vanaf {date} om middernacht Nederlandse tijd · {settlement}',
     source: 'Voorwaarden leverancier',
     offerDate: 'Inkoopvergoeding uit een aanbod van {date}. Controleer het bedrag op je contract.',
+    checkedOffer: 'Ik heb de inkoopvergoeding vergeleken met mijn contract',
+    oldOffer: 'Het aanbod van {date} met {amount} is ouder dan 60 dagen. Pas de vergoeding zo nodig aan.',
+    checkOffer: 'Bevestig de vergoeding voordat je de prijzen controleert.',
     feeCredit: 'Geselecteerde stroomtarieven uit rekentools van leveranciers.',
     taxSource: 'Nederlandse belastingtarieven',
+    nextTaxSource: 'Volgende Nederlandse belastingtarieven',
+    nextTax: 'Gepubliceerde belasting voor {period}',
+    withVat: '{amount} · {vat}% btw',
     checked: 'Gecontroleerd op {date}',
     included: 'inclusief btw',
     excluded: 'exclusief btw',
@@ -143,7 +176,15 @@ export const HOME_ENERGY_PROVIDER_WORDS = treeCatalogs(
     through: 'Belastingschijf tot en met {amount} kWh per jaar',
     autoTax: 'Nieuwe Nederlandse belastingtarieven automatisch gebruiken',
     autoNote:
-      'Als dit aanstaat, gebruikt Thuis ook latere gecontroleerde tarieven voor energiebelasting en btw. Als dit uitstaat, stoppen de prijzen aan het einde van deze belastingperiode.',
+      'Gebruik voor dit contract ook latere gepubliceerde tarieven voor energiebelasting en btw zonder opnieuw te bevestigen.',
+    autoReplaces:
+      'Bij automatisch bijwerken gebruikt Thuis de gepubliceerde tarieven in plaats van je eigen energiebelasting en btw.',
+    fixedEnds:
+      'Na {date} stoppen de prijzen. Zet automatische belastingwijzigingen aan of bevestig tarieven voor {next} om door te gaan.',
+    planEnds:
+      'Na {date} stoppen de prijzen. Kies en bevestig een contract voor {next}. Belastingwijzigingen verlengen dit contract niet.',
+    scheduled: 'Deze tarieven gelden t/m {date}. Er staat al een wijziging gepland voor {next}.',
+    publishedThrough: 'Na {date} stoppen de prijzen, tenzij Thuis dan nieuwe belastingtarieven heeft.',
     taxFixed: 'Alleen deze belastingperiode',
     taxFollows: 'Nieuwe belastingtarieven toepassen',
     taxes: 'Belastingwijzigingen',
@@ -160,6 +201,12 @@ export const HOME_ENERGY_PROVIDER_WORDS = treeCatalogs(
     history: 'Teruggeleverd vóór deze datum (kWh)',
     historyNote:
       'Tel alle teruglevering vanaf 1 januari tot en met de dag vóór de ingangsdatum mee. Laat dit leeg als je het niet weet. Vul alleen 0 in als je niets hebt teruggeleverd.',
+    maxExportKw: 'Maximaal terugleververmogen (kW, optioneel)',
+    maxExportNote:
+      'Vul een fysieke bovengrens in voor alle teruglevering samen. Die moet vanaf {date} altijd gelden. Laat dit leeg bij twijfel.',
+    badExportLimit: 'Vul meer dan 0 en maximaal 1.000 kW in of laat dit leeg.',
+    daylight:
+      'Voor toekomstige terugleverprijzen overdag onder de bonusgrens heeft Thuis meestal dit maximum en alle eerdere meterstanden nodig. Er mag geen batterij terugleveren. Dicht bij de grens kan de prijs toch onbekend zijn.',
     unknownHistory: 'Onbekend',
     yes: 'Ja',
     no: 'Nee',
@@ -177,6 +224,7 @@ export const HOME_ENERGY_PROVIDER_WORDS = treeCatalogs(
     buy: 'Afname, inclusief belasting en btw',
     sell: 'Teruglevering',
     sellNight: 'Teruglevering buiten de zonuren',
+    sellBase: 'Teruglevering zonder bonus, de hele dag',
     estimate:
       'De marktprijs is een voorbeeld. Je werkelijke prijzen variëren. Vaste kosten, netbeheerkosten, saldering en maandelijkse correcties zijn niet meegerekend.',
     override: 'Eigen tarief',

@@ -50,6 +50,16 @@ export function EnergyContractSettings({
             </Text>
           ) : null}
           {p.current ? <Note text={p.current} /> : null}
+          {p.nextPlan ? (
+            <Button
+              wrap
+              size="lg"
+              variant="secondary"
+              label={p.nextPlan}
+              disabled={!p.canBegin}
+              onPress={p.beginNext}
+            />
+          ) : null}
           <Button wrap size="lg" label={p.words.choose} disabled={!p.canBegin} onPress={() => p.begin()} />
           <Button
             wrap
