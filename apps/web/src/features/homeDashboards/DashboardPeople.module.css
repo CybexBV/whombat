@@ -9,7 +9,8 @@
 .rows {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-  column-gap: 1px;
+  gap: 1px;
+  border-top: 1px solid var(--line);
   overflow: clip;
 }
 
@@ -23,29 +24,15 @@
 
 button.row {
   min-width: 0;
-  border-inline: 0;
-  box-shadow: -1px 0 var(--line);
-  border-bottom: 0;
+  border: 0;
+  box-shadow:
+    -1px 0 var(--line),
+    0 1px var(--line);
   min-height: 68px;
   width: 100%;
   text-align: left;
   background: var(--sf);
   cursor: pointer;
-}
-
-/* Extend the divider through the unused columns on a partially filled last row. */
-button.row:last-child {
-  position: relative;
-}
-
-button.row:last-child::after {
-  content: "";
-  position: absolute;
-  pointer-events: none;
-  top: -1px;
-  inset-inline-start: 100%;
-  width: 100cqi;
-  border-top: 1px solid var(--line);
 }
 
 button.row:hover,
