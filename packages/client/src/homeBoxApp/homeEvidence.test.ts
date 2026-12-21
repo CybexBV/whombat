@@ -371,12 +371,31 @@ describe('electricity prices in a Home question', () => {
     expect(calls.mock.calls).toEqual([['energy.prices', {}]]);
   });
 
+  it.each([0, 1])('withholds the fixed rate when downloads stop but day %i has a contract', async (index) => {
+    const prices = autumn();
+    for (const [i, day] of prices.days.entries()) {
+      day.status = 'disabled';
+      day.settlement = i === index ? 'quarter' : null;
+      day.intervals = [];
+      day.fetchedAt = null;
+    }
+    const { session, calls } = priceSession(
+      EnergyPricesOutput.parse({
+        ...prices,
+        ...energyPriceHighlights(prices.asOf, prices.days),
+      }),
+    );
+    expect(await homeEnergyTariff(session)).toEqual([]);
+    expect(calls.mock.calls).toEqual([['energy.prices', {}]]);
+  });
+
   it.each(['disabled', 'missing'] as const)(
     'uses the fixed tariff only if the feed is off (%s)',
     async (status) => {
       const prices = autumn();
       for (const day of prices.days) {
         day.status = status;
+        if (status === 'disabled') day.settlement = null;
         day.intervals = [];
         day.fetchedAt = null;
       }

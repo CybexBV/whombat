@@ -434,7 +434,7 @@ function contractRates(prices: EnergyPricesOutput, locale?: string | null): stri
   ];
 }
 
-/** Only an older box or a feed known to be off can use the fixed tariff as advice. */
+/** Turning off price downloads leaves dated contracts in force. Never quote a fixed rate over one. */
 export async function homeEnergyTariff(session: HomeAppSession, locale?: string | null): Promise<string[]> {
   const api = minor(session);
   if (api < HOME_ENERGY_MINOR) return [];
@@ -444,6 +444,7 @@ export async function homeEnergyTariff(session: HomeAppSession, locale?: string 
       const prices = EnergyPricesOutput.parse(await session.call('energy.prices', {}));
       if (!energyPricesAnswer({}, prices)) return [];
       if (prices.days[0]?.status !== 'disabled') return contractRates(prices, locale);
+      if (prices.days.some((day) => day.settlement !== null)) return [];
     }
     tariff = (await session.call('energy.tariff', {})).tariff;
   } catch {
