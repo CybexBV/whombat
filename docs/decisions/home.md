@@ -657,3 +657,9 @@ whole.
 | Id | Decision | Reason |
 | --- | --- | --- |
 | HOM-314 | Owners and admins can browse Connectors even in an empty home. Show support for a family separately from each bridge or device found and each connection in use. Settings, Add device and assistant suggestions lead into the same Home setup. Home checks each person's access at the step that changes the home. Pairing codes, device passwords and project files stay out of Chat. | Someone can check what works before buying hardware and finish setup without an assistant. A second bridge can be added without disturbing the first. |
+
+## Electricity prices in the Netherlands
+
+| # | Decision | Why |
+|---|---|---|
+| HOM-315 | **Home downloads signed Dutch day-ahead prices only when an owner or admin enables them.** Box Manager may fetch the public day files from the configured download site independently of Link and software updates. The box keeps the contract and meter readings local. Energy shows the market price separately from what the household pays and earns. Price-based control requires a separate choice and a current contract price. | A published quarter stays usable offline through its end. A missing quarter has no price. Even when the market price is negative, taxes and the supplier’s fee can leave the household paying for electricity. |
