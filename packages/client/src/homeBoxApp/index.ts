@@ -88,6 +88,7 @@ export * from './cameraLive';
 export * from './cameras';
 export * from './connection';
 export * from './connectorDirectory';
+export * from './connectorInventory';
 export * from './connectorManage';
 export * from './dashboardEdit';
 export * from './dashboardEnergy';
