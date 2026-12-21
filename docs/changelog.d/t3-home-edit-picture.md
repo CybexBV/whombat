@@ -1,0 +1,1 @@
+- [Home] Add, change or remove your photo under People & access, even when location sharing is off.

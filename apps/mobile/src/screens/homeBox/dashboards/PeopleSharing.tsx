@@ -1,7 +1,7 @@
 import type { PlacePreferences, PresencePlacesOutput } from '@whombat/client/home-box-app';
 import type { DashPeople } from '@whombat/client/home-box-app/react';
 import { Image } from 'expo-image';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Switch, View } from 'react-native';
 
 import type { HomeBoxHere } from '../../../homeBoxApp/here';
@@ -113,15 +113,50 @@ export function Sharing({ data, here, places, m, w, enabled, live, edit, portrai
         </Suspense>
       ) : null}
       <Button label={m.places} icon={MapPin} variant="secondary" onPress={edit} disabled={busy} />
-      {data.setPhoto && data.rows.some((row) => row.you) ? (
+      {data.setPhoto ? (
         <Button label={m.photo} icon={Camera} variant="secondary" onPress={portrait} disabled={busy} />
       ) : null}
     </>
   );
 }
 
+export function usePortraitDraft() {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [photoError, setPhotoError] = useState(false);
+  const picking = useRef(false);
+  const clearPhoto = useCallback(() => {
+    picking.current = false;
+    setDraft(null);
+    setPhotoError(false);
+  }, []);
+  const choose = async () => {
+    if (picking.current || AppState.currentState !== 'active') return;
+    picking.current = true;
+    setPhotoError(false);
+    try {
+      const { pickPortrait } = await import('./peoplePhoto');
+      if (!picking.current) return;
+      const jpeg = await pickPortrait();
+      if (picking.current && jpeg) setDraft(jpeg);
+    } catch {
+      if (picking.current) setPhotoError(true);
+    } finally {
+      picking.current = false;
+    }
+  };
+
+  useEffect(
+    () => () => {
+      picking.current = false;
+    },
+    [],
+  );
+  return { draft, photoError, clearPhoto, choose };
+}
+
 export function PortraitPicker({
   data,
+  current,
   m,
   w,
   draft,
@@ -129,7 +164,8 @@ export function PortraitPicker({
   failed,
   back,
 }: {
-  data: DashPeople;
+  data: Pick<DashPeople, 'pending' | 'setPhoto'> & { failure: DashPeople['failure'] | boolean };
+  current: string | undefined;
   m: MobileWords;
   w: DashCtx['w']['people'];
   draft: string | null;
@@ -138,7 +174,6 @@ export function PortraitPicker({
   back: () => void;
 }) {
   const { colors } = useTheme();
-  const current = data.rows.find((row) => row.you)?.photo;
   const photo = draft ? `data:image/jpeg;base64,${draft}` : current;
   const save = async (jpeg: string | null) => {
     if (AppState.currentState === 'active' && (await data.setPhoto?.(jpeg))) back();

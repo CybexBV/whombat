@@ -9,7 +9,7 @@ import {
   fillWords,
   homeAlarmClock,
 } from '@whombat/client/home-box-app';
-import { useDashPeople } from '@whombat/client/home-box-app/react';
+import { useDashPeople, useHomePortrait } from '@whombat/client/home-box-app/react';
 import {
   BatteryCharging,
   BatteryFull,
@@ -307,7 +307,9 @@ function Person({ row, read, ctx, box }: PeopleProps & { row: DashPeopleRow }) {
                     {line}
                   </p>
                 </div>
-                {row.you && read.places && read.setPhoto ? <PeoplePhoto read={read} w={w} /> : null}
+                {row.you && read.places && read.setPhoto ? (
+                  <PeoplePhoto read={read} w={w} photo={row.photo} />
+                ) : null}
                 <Close w={w} close={close} />
               </div>
               <div className={visits ? s.grid : undefined}>
@@ -820,6 +822,8 @@ function Preferences({ read, ctx, box, close }: PeopleProps & { close?: () => vo
   const fix = !read.liveError && read.live?.locations.find((r) => r.person === read.person);
   const self = read.rows.find((r) => r.you);
   const settings = read.places?.settings;
+  const place = useHomeAlarmPlace();
+  const personal = useHomePortrait(settings && !self && place?.person === read.person ? place : null);
   const [failed, setFailed] = useState(false);
   const [audience, setAudience] = useState(false);
   const mode = !read.sharing ? 'off' : settings?.sharing ? 'places' : 'presence';
@@ -885,10 +889,10 @@ function Preferences({ read, ctx, box, close }: PeopleProps & { close?: () => vo
                 }
               />
             ))}
-            {self && read.setPhoto ? (
+            {read.setPhoto ? (
               <div className={s.setting}>
                 <b>{t('peopleWeb.photo')}</b>
-                <PeoplePhoto read={read} w={w} />
+                <PeoplePhoto read={personal ?? read} w={w} photo={self?.photo ?? personal?.photo} />
               </div>
             ) : null}
           </>

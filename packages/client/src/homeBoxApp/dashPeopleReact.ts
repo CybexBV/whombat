@@ -17,7 +17,7 @@ import {
   type PresencePlacesInput,
   type PresencePlacesOutput,
 } from '@whombat/home-api/v2';
-import { useMemo, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { elapsedNow } from '../homeBox/elapsed';
 import type { HomeViewOptions } from '../homeBox/when';
 import { type HomeAppApi, homeAppError } from './api';
@@ -131,6 +131,75 @@ function useBinding(app: HomeAppApi | null, box?: string, session?: string | nul
     bound.current = app && current ? { app, box, session, current } : null;
   }
   return bound.current;
+}
+
+/** Your portrait belongs to your profile even when you aren't in the sharing roster.
+ * Read it directly, without loading anyone's location or keeping photos in the query cache. */
+export function useHomePortrait(place: DashPeoplePlace | null) {
+  const person = place?.person;
+  const supported =
+    place?.connected &&
+    place.session &&
+    person &&
+    place.version?.major === 2 &&
+    place.version.minor >= HOME_PLACES_MINOR;
+  const binding = useBinding(supported ? place.app : null, place?.box, place?.session);
+  const [state, set] = useState<{
+    binding: Binding;
+    photo: string | undefined;
+    pending: boolean;
+    failure: boolean;
+  } | null>(null);
+  const writing = useRef<Binding | null>(null);
+  useEffect(() => {
+    if (!binding || !person) return;
+    let active = true;
+    void binding.app.call('presence.photo', { action: 'read', person }).then(
+      ({ jpeg }) => {
+        if (active && binding.current())
+          set({
+            binding,
+            photo: jpeg ? 'data:image/jpeg;base64,' + jpeg : undefined,
+            pending: false,
+            failure: false,
+          });
+      },
+      (error) => {
+        if (active && binding.current() && homeAppError(error)?.code !== 'unknown_call')
+          set({ binding, photo: undefined, pending: false, failure: true });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [binding, person]);
+  if (!binding || state?.binding !== binding || !binding.current()) return null;
+  return {
+    photo: state.photo,
+    pending: state.pending,
+    failure: state.failure,
+    async setPhoto(jpeg: string | null) {
+      if (!binding.current() || writing.current === binding) return false;
+      writing.current = binding;
+      set({ ...state, pending: true, failure: false });
+      try {
+        const saved = await binding.app.call('presence.photo', { action: 'set', jpeg });
+        if (!binding.current()) return false;
+        set({
+          ...state,
+          photo: saved.jpeg ? 'data:image/jpeg;base64,' + saved.jpeg : undefined,
+          pending: false,
+          failure: false,
+        });
+        return true;
+      } catch {
+        if (binding.current()) set({ ...state, pending: false, failure: true });
+        return false;
+      } finally {
+        if (writing.current === binding) writing.current = null;
+      }
+    },
+  };
 }
 
 function clock(read: DashPeopleRead | null): number {

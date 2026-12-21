@@ -585,6 +585,15 @@ describe('Places and portraits', () => {
     expect(screen.queryByText('My phone')).toBeNull();
     expect(portrait.querySelector('img')).toBeNull();
   });
+  it('offers an editor even when no one shares their location', async () => {
+    const user = userEvent.setup();
+    update({ rows: [], sharing: false, status: 'empty', places: { ...places, people: [] } });
+    render(card);
+    await user.click(button('Location sharing settings'));
+    await user.click(button('Add photo'));
+    expect(screen.getByLabelText('Choose a photo')).toBeTruthy();
+    expect(read.setSharing).not.toHaveBeenCalled();
+  });
   it('encodes the approved crop only, downsizing oversized JPEGs', async () => {
     const user = userEvent.setup();
     const bitmap = { width: 800, height: 400, close: vi.fn() };
@@ -603,7 +612,7 @@ describe('Places and portraits', () => {
         .mockReturnValue('data:image/jpeg;base64,/9j/BBBB');
       render(card);
       await user.click(button(/Mara/));
-      await user.click(button('Your photo'));
+      await user.click(button('Change photo'));
       await user.upload(
         screen.getByLabelText('Choose a photo'),
         new File(['original'], 'portrait.jpg', { type: 'image/jpeg' }),
