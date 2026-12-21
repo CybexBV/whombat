@@ -263,8 +263,8 @@ module.exports = {
     ],
     ...(home
       ? [
-          // Geofences can wake Home when someone arrives or leaves. They need background location
-          // and no foreground service. Expo applies the task manager plugin automatically.
+          // Both location choices can run in the background. Only live location starts the Android
+          // foreground service and its ongoing notification. Expo includes the task manager plugin.
           [
             'expo-location',
             {
@@ -276,7 +276,7 @@ module.exports = {
               motionUsagePermission: MOTION_TEXT,
               isIosBackgroundLocationEnabled: true,
               isAndroidBackgroundLocationEnabled: true,
-              isAndroidForegroundServiceEnabled: false,
+              isAndroidForegroundServiceEnabled: true,
             },
           ],
         ]

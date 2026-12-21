@@ -16,6 +16,7 @@ import {
   homeBoxName,
   homeBoxStatus,
   homeConnectionView,
+  homeDashboardWords,
   homeInviteLink,
   homePowers,
   homeRecoveryWords,
@@ -57,6 +58,13 @@ import { HomeBoxSettingsPage } from './SettingsPage';
 import { HomeBoxSwitchRows, phoneHomesSeen } from './SwitchRows';
 import { memoryHomeIdentityStore } from './stores';
 
+const updating = vi.hoisted(() => ({
+  liveEnabled: vi.fn(() => false),
+  subscribeLive: () => () => {},
+  stopLive: vi.fn(async () => false),
+}));
+vi.mock('../homePresence/live', () => updating);
+vi.mock('../product', () => ({ IS_HOME: true, PRODUCT: 'home', APP_ID: 'com.whombat.home' }));
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('expo-document-picker', () => ({ getDocumentAsync: vi.fn() }));
 const kits = vi.hoisted(() => ({
@@ -404,6 +412,33 @@ describe('Whombat Home on the phone', () => {
     expect(memberLabels).toContain(W.people.leave);
     expect(member.texts()).toContain(W.people.othersHidden);
     expect(member.texts()).not.toContain(W.people.waiting.toUpperCase());
+  });
+
+  it('offers to stop live location in Settings before the first connection', async () => {
+    const here = hereFor('member');
+    here.state = { phase: 'connecting' };
+    here.view = homeConnectionView(here.state, { home: here.name, hadOpen: false, ways: 1, app: 'phone' });
+    const w = homeDashboardWords('nl').people;
+    const device = phoneDevice('member');
+    const page = (device: HomeDevice) => (
+      <HomeDeviceContext.Provider value={device}>
+        <HomeBoxHereProvider value={here}>
+          <HomeBoxSettingsPage />
+        </HomeBoxHereProvider>
+      </HomeDeviceContext.Provider>
+    );
+    updating.liveEnabled.mockReturnValue(true);
+    const screen = await renderOnPhone(page(device), { locale: 'nl' });
+    expect(screen.texts()).not.toContain(w.liveStop);
+    await screen.rerender(page({ ...device, demo: null }));
+    const stop = screen.buttons().find((button) => button.label === w.liveStop);
+    expect(stop).toBeDefined();
+    updating.liveEnabled.mockReturnValue(false);
+    await stop?.press();
+    expect(updating.stopLive).toHaveBeenCalledExactlyOnceWith(here.box, undefined);
+    expect(screen.texts()).toContain(w.liveStopFailed);
+    expect(screen.texts()).not.toContain(w.liveStop);
+    await screen.unmount();
   });
 
   it('finds this phone without opening controls, keeps connector setup with owners and admins and searches Dutch labels', async () => {

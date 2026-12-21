@@ -17,6 +17,7 @@ const phone = vi.hoisted(() => ({
   widget: vi.fn(async (_box: string) => {}),
   push: vi.fn(async (..._args: unknown[]) => {}),
   stop: vi.fn(async (_box: string) => {}),
+  stopLive: vi.fn(async (..._args: unknown[]) => {}),
   start: vi.fn(),
   ask: vi.fn(),
   drop: vi.fn(),
@@ -24,6 +25,7 @@ const phone = vi.hoisted(() => ({
 vi.mock('../../modules/whombat-live', () => ({ WhombatLive: { clearHomeWidget: phone.widget } }));
 vi.mock('./notify', () => ({ forgetHomePhonePush: phone.push }));
 vi.mock('./held', () => ({ dropHomeBox: phone.drop }));
+vi.mock('../homePresence/live', () => ({ forgetLive: phone.stopLive }));
 vi.mock('../homePresence/runtime', () => ({
   homeGeofence: () => ({ stop: phone.stop, start: phone.start }),
 }));
@@ -80,6 +82,7 @@ describe('forgetting a home', () => {
     expect(phone.widget).not.toHaveBeenCalled();
     expect(phone.push).not.toHaveBeenCalled();
     expect(phone.stop).not.toHaveBeenCalled();
+    expect(phone.stopLive).not.toHaveBeenCalled();
     expect(phone.ask).not.toHaveBeenCalled();
   });
 
@@ -91,6 +94,7 @@ describe('forgetting a home', () => {
 
     expect(phone.widget).toHaveBeenCalledWith(BOX);
     expect(phone.push).toHaveBeenCalledWith(device.push, app, BOX);
+    expect(phone.stopLive).toHaveBeenCalledWith(BOX, HOME);
     await vi.waitFor(() => expect(phone.stop).toHaveBeenCalledWith(BOX));
     expect(device.own.list().map((h) => h.box)).toEqual([]);
     expect(phone.drop).toHaveBeenCalledWith(BOX, device);

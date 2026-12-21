@@ -7,14 +7,14 @@ import type { ProductStart } from './start';
 
 /**
  * From index.ts, before anything else. Who's home from the phone's location: a crossing can start the app without a
- * screen, and the phone runs the task it was given at once, so the task exists first. Then the circles are watched
- * again and what waits goes out.
+ * screen, as can an update for live location. Define both tasks first. Only the circles can have reports waiting.
  */
 export function bootHome(): void {
   // A demo build's homes are made up and live in the app: no real home's circles, tasks or waiting reports start.
   if (process.env.EXPO_PUBLIC_WHOMBAT_MODE === 'fixtures') return;
   (require('../homePresence/tasks') as typeof import('../homePresence/tasks')).defineHomePresenceTasks();
   (require('../homePresence/runtime') as typeof import('../homePresence/runtime')).startHomePresenceUpkeep();
+  (require('../homePresence/live') as typeof import('../homePresence/live')).startLiveUpkeep();
 }
 
 /**

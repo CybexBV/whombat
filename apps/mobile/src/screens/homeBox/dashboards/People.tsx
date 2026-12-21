@@ -5,11 +5,15 @@ import { type DashPeopleRow, fillWords, homeAlarmClock } from '@whombat/client/h
 import { useDashPeople } from '@whombat/client/home-box-app/react';
 import BatteryCharging from 'lucide-react-native/icons/battery-charging';
 import { useCallback, useLayoutEffect, useState, useSyncExternalStore } from 'react';
-import { AppState, Linking, useWindowDimensions, View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 import { HumanAvatar } from '../../../avatars/HumanAvatar';
+import { DEMO } from '../../../data/config';
 import { useHomeAlarmPlace } from '../../../homeBoxApp/alarmHere';
+import { useHomeDevice } from '../../../homeBoxApp/device';
 import { useHomeBoxScope } from '../../../homeBoxApp/here';
+import { LiveLocationStop, useLivePhone } from '../../../homeBoxApp/LiveLocationStop';
 import { useAppNavigation } from '../../../navigation/appNavigation';
+import { IS_HOME } from '../../../product';
 import { useAppActive } from '../../../push/active';
 import { Text } from '../../../theme/Text';
 import { useTheme } from '../../../theme/theme';
@@ -21,13 +25,14 @@ import {
   ChevronRight,
   CircleHelp,
   Clock,
-  ExternalLink,
+  House,
   MapPin,
   Users,
 } from '../../../ui/icons';
 import { Button } from '../../../ui/primitives';
 import { Touchable } from '../../../ui/Touchable';
 import { HomeCard, HomeCardHead, HomeDot } from '../parts';
+import { type Fix, LivePoint, liveAge, MapAction, PeopleLiveRow, PeopleLiveSheet } from './PeopleLive';
 import { PeopleSheet, StopSharing } from './PeopleSheet';
 import type { DashCtx } from './sections';
 
@@ -68,8 +73,14 @@ function LivePeople({ ctx, title, place }: Props & { place: ReturnType<typeof us
   const resident = !!place?.person && place.connected && place.app === ctx.app && !!place.role;
   // With no scope, the hook can only read ordinary presence through the fallback app.
   const foreground = focused && active && (!place || resident);
-  const data = useDashPeople(place, ctx.o, foreground, ctx.app);
-  const [panel, setPanel] = useState<'share' | { person: string } | null>(null);
+  const device = useHomeDevice();
+  const phone =
+    IS_HOME && !DEMO && device?.demo === null && resident && place?.person
+      ? { box: place.box, person: place.person }
+      : null;
+  const data = useDashPeople(place, ctx.o, foreground, ctx.app, !!phone);
+  const enabled = useLivePhone(foreground ? phone : null);
+  const [panel, setPanel] = useState<'share' | 'live' | { person: string } | null>(null);
   const close = useCallback(() => setPanel(null), []);
   const w = ctx.w.people;
   const theme = useTheme();
@@ -81,7 +92,10 @@ function LivePeople({ ctx, title, place }: Props & { place: ReturnType<typeof us
   const loading = data.status === 'loading';
   const older = data.status === 'older' || !data.locationSupported;
   const ready = foreground && !offline && !loading;
-  const privateView = ready && resident && data.person === place?.person && !older;
+  const personal = ready && resident && data.person === place?.person;
+  const privateView = personal && !older;
+  const canLive = phone && personal && data.liveSupported;
+  const live = canLive && !data.liveError ? data.live : null;
   const rows = ready
     ? data.rows.map((row) => ({
         ...row,
@@ -91,9 +105,14 @@ function LivePeople({ ctx, title, place }: Props & { place: ReturnType<typeof us
         charging: data.sensorError ? null : row.charging,
       }))
     : [];
-  const selected = panel && panel !== 'share' ? rows.find((r) => r.person === panel.person) : null;
+  const selected = panel && typeof panel === 'object' ? rows.find((r) => r.person === panel.person) : null;
+  const fixFor = (row: DashPeopleRow) =>
+    row.you || data.sharing ? live?.locations.find((fix) => fix.person === row.person) : undefined;
   const mine = rows.find((r) => r.you)?.location;
-  const share = mine ? w.change : w.share;
+  const canShare = privateView && rows.some((row) => !row.you);
+  const presenceOnly = !canShare && !data.sharing;
+  const share = presenceOnly ? w.sharePresence : mine ? w.change : w.share;
+  const ShareIcon = presenceOnly ? House : MapPin;
   const left = mine && fillWords(w.left, { n: String(mine.remainingMinutes) });
   const retry = data.status === 'error' || (ready && (data.locationError || data.sensorError));
   const note = offline ? w.unavailable : loading ? w.loading : data.status === 'empty' ? w.empty : null;
@@ -101,11 +120,12 @@ function LivePeople({ ctx, title, place }: Props & { place: ReturnType<typeof us
   useLayoutEffect(() => {
     if (
       !focused ||
-      (panel && panel !== 'share' && !selected) ||
+      (panel && typeof panel === 'object' && !selected) ||
+      (panel === 'live' && active && !loading && !canLive) ||
       (panel === 'share' && active && !loading && !privateView)
     )
       close();
-  }, [focused, panel, selected, active, loading, privateView, close]);
+  }, [focused, panel, selected, active, loading, privateView, canLive, close]);
   if (!focused) return null;
   return (
     <>
@@ -117,9 +137,15 @@ function LivePeople({ ctx, title, place }: Props & { place: ReturnType<typeof us
             sub={rows.length ? fillWords(w.count, { n: String(home), all: String(rows.length) }) : null}
           />
           {rows.map((row) => (
-            <Person key={row.person} ctx={ctx} row={row} onPress={() => setPanel({ person: row.person })} />
+            <Person
+              key={row.person}
+              ctx={ctx}
+              row={row}
+              fix={fixFor(row)}
+              onPress={() => setPanel({ person: row.person })}
+            />
           ))}
-          {note || retry || older ? (
+          {note || retry || older || (enabled && !canLive) ? (
             <View
               style={{ paddingHorizontal: 16, paddingBottom: 14, gap: 8 }}
               accessibilityLiveRegion="polite"
@@ -137,9 +163,13 @@ function LivePeople({ ctx, title, place }: Props & { place: ReturnType<typeof us
               {ready && data.locationError ? <FormMessage text={w.locationError} /> : null}
               {ready && data.sensorError ? <FormMessage text={w.sensorError} /> : null}
               {retry ? <Button label={w.retry} variant="secondary" onPress={data.refresh} /> : null}
+              {offline || (ready && !data.liveSupported) ? <LiveLocationStop /> : null}
             </View>
           ) : null}
-          {privateView ? (
+          {canLive ? (
+            <PeopleLiveRow data={data} enabled={enabled} w={w} open={() => setPanel('live')} />
+          ) : null}
+          {privateView && (canShare || presenceOnly) ? (
             <Touchable
               feedback="wash"
               accessibilityLabel={share}
@@ -156,7 +186,7 @@ function LivePeople({ ctx, title, place }: Props & { place: ReturnType<typeof us
                 borderTopColor: theme.colors.line,
               }}
             >
-              <MapPin size={18} color={theme.colors.ink2} strokeWidth={1.75} />
+              <ShareIcon size={18} color={theme.colors.ink2} strokeWidth={1.75} />
               <Text size={14} weight={600} style={{ flex: 1 }}>
                 {share}
               </Text>
@@ -170,6 +200,16 @@ function LivePeople({ ctx, title, place }: Props & { place: ReturnType<typeof us
           ) : null}
         </HomeCard>
       ) : null}
+      {panel === 'live' && phone ? (
+        <PeopleLiveSheet
+          data={data}
+          enabled={enabled}
+          phone={phone}
+          w={w}
+          available={!!canLive}
+          close={close}
+        />
+      ) : null}
       {selected || panel === 'share' ? (
         <PeopleSheet
           data={data}
@@ -181,10 +221,11 @@ function LivePeople({ ctx, title, place }: Props & { place: ReturnType<typeof us
           {selected ? (
             <Details
               row={selected}
+              fix={fixFor(selected)}
               data={data}
               ctx={ctx}
               close={close}
-              edit={privateView && selected.you ? () => setPanel('share') : undefined}
+              edit={canShare && selected.you ? () => setPanel('share') : undefined}
             />
           ) : null}
         </PeopleSheet>
@@ -233,13 +274,24 @@ function etaLine(row: DashPeopleRow, w: Words) {
   return eta ? fillWords(w.eta, { n: String(eta) }) : null;
 }
 
-function Person({ row, ctx, onPress }: { row: DashPeopleRow; ctx: DashCtx; onPress: () => void }) {
+function Person({
+  row,
+  ctx,
+  onPress,
+  fix,
+}: {
+  row: DashPeopleRow;
+  fix: Fix | undefined;
+  ctx: DashCtx;
+  onPress: () => void;
+}) {
   const theme = useTheme();
   const w = ctx.w.people;
   const name = row.name.trim().split(/\s+/)[0] || row.name;
   const location = row.location;
   const where = location ? (location.place ?? w.point) : null;
   const eta = etaLine(row, w);
+  const liveLine = fix ? [w.liveLabel, liveAge(fix, w)].join(' · ') : null;
   const line = where ? (eta ? where : [where, w[row.state]].join(' · ')) : row.line;
   const { width, fontScale } = useWindowDimensions();
   const compact = width < 360 || fontScale > 1.25 || row.battery === null;
@@ -262,7 +314,7 @@ function Person({ row, ctx, onPress }: { row: DashPeopleRow; ctx: DashCtx; onPre
     ) : null;
   return (
     <Touchable
-      accessibilityLabel={[row.name, row.you && w.you, row.line, where, eta, batteryLine(row, w)]
+      accessibilityLabel={[row.name, row.you && w.you, row.line, where, eta, liveLine, batteryLine(row, w)]
         .filter(Boolean)
         .join(', ')}
       feedback="wash"
@@ -301,6 +353,11 @@ function Person({ row, ctx, onPress }: { row: DashPeopleRow; ctx: DashCtx; onPre
             </Text>
           </View>
         ) : null}
+        {liveLine ? (
+          <Text size={12.5} color={theme.colors.ink2}>
+            {liveLine}
+          </Text>
+        ) : null}
         {compact ? reading : null}
       </View>
       {compact ? null : reading}
@@ -311,6 +368,7 @@ function Person({ row, ctx, onPress }: { row: DashPeopleRow; ctx: DashCtx; onPre
 
 function Details({
   row,
+  fix,
   data,
   ctx,
   close,
@@ -318,13 +376,13 @@ function Details({
 }: {
   row: DashPeopleRow;
   data: PeopleData;
+  fix: Fix | undefined;
   ctx: DashCtx;
   close: () => void;
   edit?: () => void;
 }) {
   const { colors } = useTheme();
   const w = ctx.w.people;
-  const [mapError, setMapError] = useState(false);
   const battery = batteryLine(row, w);
   const eta = etaLine(row, w);
   const location = row.location;
@@ -337,17 +395,6 @@ function Details({
           .map((r) => r.name)
           .join(', ')
       : '';
-  const open = async () => {
-    if (!point || AppState.currentState !== 'active') return;
-    setMapError(false);
-    try {
-      await Linking.openURL(
-        `https://www.openstreetmap.org/?mlat=${point.latitude}&mlon=${point.longitude}#map=16/${point.latitude}/${point.longitude}`,
-      );
-    } catch {
-      setMapError(true);
-    }
-  };
   return (
     <>
       <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
@@ -366,6 +413,7 @@ function Details({
           ) : null}
         </View>
       </View>
+      {fix ? <LivePoint fix={fix} w={w} /> : null}
       {location && time ? (
         <View style={{ gap: 6, padding: 14, borderRadius: 14, backgroundColor: colors.sf2 }}>
           <View style={{ flexDirection: 'row', gap: 7, alignItems: 'center' }}>
@@ -391,26 +439,12 @@ function Details({
             </Text>
           ) : null}
         </View>
-      ) : (
+      ) : fix ? null : (
         <Text size={14} color={colors.mut}>
           {!data.locationSupported ? w.older : data.locationError ? w.locationError : w.noLocation}
         </Text>
       )}
-      {point ? (
-        <View style={{ gap: 9 }}>
-          <Text size={13.5} color={colors.mut} lh={1.45}>
-            {w.mapNote}
-          </Text>
-          <Button
-            icon={ExternalLink}
-            label={w.map}
-            variant="secondary"
-            accessibilityHint={w.mapNote}
-            onPress={() => void open()}
-          />
-          <FormMessage text={mapError ? w.mapError : null} />
-        </View>
-      ) : null}
+      {point ? <MapAction point={point} w={w} /> : null}
       {edit ? (
         <>
           <Button label={location ? w.change : w.share} wrap onPress={edit} disabled={data.pending} />

@@ -2,7 +2,7 @@
  * The phone's own location for who's home on a Whombat Home (expo-location, expo-task-manager): what it allows, one
  * position when a home is turned on, and the circles its geofencing watches. iPhone and Android both watch the circles
  * only with location allowed “Always”; iPhone wakes a closed app for a crossing, Android runs the task without the app
- * open. A position never leaves the phone.
+ * open. A position taken for the circles never leaves the phone. Live location is a separate choice.
  */
 import type { GeofenceFix, GeofenceOs, GeofenceRegion } from '@whombat/client/home-box-app';
 import * as Location from 'expo-location';
@@ -10,6 +10,7 @@ import * as TaskManager from 'expo-task-manager';
 import { Linking } from 'react-native';
 
 export const HOME_GEOFENCE_TASK = 'whombat.home.geofence';
+export const HOME_LIVE_TASK = 'whombat.home.live-location';
 
 /** What the phone allows: `always` is what the circles need. */
 export type HomeLocationAccess =
@@ -61,7 +62,7 @@ export function openHomeLocationSettings(): void {
   void Linking.openSettings().catch(() => {});
 }
 
-function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
+export function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(null), ms);
     work.then(

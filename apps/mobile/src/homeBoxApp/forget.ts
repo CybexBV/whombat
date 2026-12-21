@@ -8,6 +8,7 @@
  */
 import type { HomeAppApi } from '@whombat/client/home-box-app';
 import { WhombatLive } from '../../modules/whombat-live';
+import { forgetLive } from '../homePresence/live';
 import { phoneHomeAgentLinks } from './agentLinks';
 import type { HomeDevice } from './device';
 import { dropHomeBox } from './held';
@@ -20,6 +21,10 @@ export function forgetHomeOnPhone(
 ): void {
   const { device } = options;
   if (!device.demo) {
+    void forgetLive(
+      box,
+      device.own.list().find((home) => home.box === box),
+    );
     void WhombatLive.clearHomeWidget(box).catch(() => {});
     void forgetHomePhonePush(device.push, options.app ?? null, box);
   }
