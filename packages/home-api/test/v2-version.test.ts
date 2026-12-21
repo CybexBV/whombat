@@ -41,6 +41,7 @@ import {
   EnergyProvidersOutput,
   energyPriceHighlights,
   energyPricesAnswer,
+  energyPricesForMinor,
   energyProviderCharges,
   energyProviderForDay,
   energyProviderManualWriteAllowed,
@@ -308,6 +309,7 @@ describe('Home API 2.48 electricity prices', () => {
       { end: '2026-10-25T00:30:00Z' },
       { start: '2026-10-25T00:01:00Z', end: '2026-10-25T00:16:00Z' },
       { importPerKwh: null },
+      { exportPerKwh: null },
       { marketPerKwh: Number.NaN },
     ])
       expect(EnergyPriceInterval.safeParse({ ...first, ...patch }).success).toBe(false);
@@ -370,14 +372,114 @@ describe('Home API 2.48 electricity prices', () => {
       }),
     );
     const page = EnergyPricesOutput.parse({ ...prices, days, ...energyPriceHighlights(prices.asOf, days) });
+    const conditional = EnergyPricesOutput.parse({
+      ...page,
+      days: days.map((day) => ({ ...day, conditionalExport: true })),
+    });
+    const market = EnergyPricesOutput.parse(energyPricesForMinor(conditional, 48));
+    expect(market.cheapest).toEqual([]);
+    expect(market.days.map((d) => d.intervals.length)).toEqual([100, 96]);
     const versions = Array.from({ length: ENERGY_CONTRACT_VERSIONS_MAX }, (_, i) => ({
       effectiveFrom: `${2026 + i}-01-01`,
       contract: { ...set.version.contract, supplier: 'é'.repeat(80) },
     }));
     const history = EnergyContractOutput.parse({ enabled: true, useForControl: false, versions });
-    for (const output of [page, history]) {
+    for (const output of [page, conditional, market, history]) {
       expect(homeJsonBytes({ ok: true, api: HOME_API, output })).toBeLessThan(HOME_MESSAGE_MAX_BYTES);
     }
+  });
+});
+
+describe('Home API conditional export', () => {
+  const prices = CALL_EXAMPLES['energy.prices'].output;
+  const [today, tomorrow] = prices.days;
+  const first = EnergyPriceInterval.parse(prices.current);
+  const unknown = { ...first, exportPerKwh: null };
+
+  it('only lets a flagged contract day have known import without export or different credits in an hour', () => {
+    const quarter = { ...today, settlement: 'quarter', intervals: [unknown] };
+    const variable = [{ ...first, exportPerKwh: 0 }, ...today.intervals.slice(1)];
+    for (const day of [
+      quarter,
+      { ...today, intervals: variable },
+      { ...today, intervals: today.intervals.map((p) => ({ ...p, exportPerKwh: null })) },
+    ]) {
+      expect(EnergyPriceDay.safeParse(day).success).toBe(false);
+      expect(EnergyPriceDay.safeParse({ ...day, conditionalExport: true }).success).toBe(true);
+    }
+
+    const unpriced = { ...unknown, importPerKwh: null };
+    const hour = { ...today, conditionalExport: true };
+    expect(EnergyPriceDay.safeParse({ ...hour, intervals: [unpriced] }).success).toBe(true);
+    for (const patch of [
+      { conditionalExport: false },
+      { settlement: null, intervals: [unpriced] },
+      { intervals: [unknown] },
+      { intervals: [{ ...first, importPerKwh: null }] },
+      { intervals: [{ ...unknown, importPerKwh: 0 }, ...today.intervals.slice(1)] },
+      { supplier: 'Linden Power' },
+      { exportedKwhBeforeStart: 10 },
+      { intervals: [{ ...first, batteryKwh: 1 }, ...today.intervals.slice(1)] },
+    ])
+      expect(EnergyPriceDay.safeParse({ ...hour, ...patch }).success).toBe(false);
+  });
+
+  it('checks both summaries against their own quarters and still finds the cheapest import window', () => {
+    const intervals = today.intervals.map((p, i) => (i < 2 ? { ...p, exportPerKwh: null } : p));
+    const day = { ...today, conditionalExport: true, intervals };
+    const output = homeAnswerOutput('energy.prices', {
+      ...prices,
+      days: [day, tomorrow],
+      current: unknown,
+      next: intervals[1],
+    });
+    expect(output.cheapest).toEqual(prices.cheapest);
+    for (const patch of [
+      { current: first },
+      { next: prices.next },
+      { cheapest: [] },
+      { days: [today, { ...tomorrow, conditionalExport: true }], next: prices.next },
+    ])
+      expect(EnergyPricesOutput.safeParse({ ...output, ...patch }).success).toBe(false);
+
+    const market = (p: EnergyPriceInterval) => ({ ...p, importPerKwh: null, exportPerKwh: null });
+    const projected = energyPricesForMinor(output, 48);
+    expect(projected).toEqual({
+      ...prices,
+      days: [{ ...today, settlement: null, intervals: today.intervals.map(market) }, tomorrow],
+      current: market(first),
+      next: market(EnergyPriceInterval.parse(prices.next)),
+      cheapest: [],
+    });
+    expect(answerForMinor('energy.prices', output, HOME_ENERGY_PROVIDERS_MINOR - 1)).toEqual(projected);
+    expect(answerForMinor('energy.prices', output, HOME_ENERGY_PROVIDERS_MINOR)).toEqual(output);
+    expect(output.days[0]).toEqual(day);
+    expect(answerForMinor('energy.prices', homeAnswerOutput('energy.prices', prices), 48)).toEqual(prices);
+  });
+
+  it('keeps tomorrow’s manual rates when a cheapest window crosses midnight into that day', () => {
+    const asOf = '2026-10-25T22:45:00Z';
+    const at = (i: number) => new Date(Date.parse(asOf) + i * 900_000).toISOString();
+    const days = [
+      EnergyPriceDay.parse({
+        ...today,
+        settlement: 'quarter',
+        conditionalExport: true,
+        intervals: [{ ...unknown, start: at(0), end: at(1), importPerKwh: -1 }],
+      }),
+      EnergyPriceDay.parse({
+        ...tomorrow,
+        status: 'partial',
+        intervals: today.intervals.map((p, i) => ({ ...p, start: at(i + 1), end: at(i + 2) })),
+      }),
+    ];
+    const page = EnergyPricesOutput.parse({ ...prices, asOf, days, ...energyPriceHighlights(asOf, days) });
+    expect(page.cheapest[0]?.start).toBe(at(0));
+    const old = EnergyPricesOutput.parse(answerForMinor('energy.prices', page, 48));
+    expect(old.days[1]).toEqual(days[1]);
+    expect(old.current).toMatchObject({ importPerKwh: null, exportPerKwh: null });
+    expect(old.next).toEqual(page.next);
+    expect(old.cheapest).toMatchObject([{ hours: 1, start: at(1), end: at(5) }]);
   });
 });
 
