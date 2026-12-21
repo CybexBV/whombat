@@ -129,6 +129,8 @@ describe('the Energy page and its contract editor', () => {
     await after();
     expect(page.result.current.prices.view?.status).toBe('disabled');
     expect(page.result.current.contract.versions).toEqual([]);
+    await after();
+    expect(page.result.current.prices.fixed?.headline).toContain('0.31');
     page.unmount();
   });
 
@@ -198,6 +200,7 @@ describe('the Energy page and its contract editor', () => {
     expect(writes()[1]?.input).toEqual({ enabled: false, useForControl: false });
     expect(page.result.current.prices.view?.status).toBe('disabled');
     expect(page.result.current.contract.versions).toHaveLength(1);
+    expect(page.result.current.prices.fixed).toBeNull();
     page.unmount();
   });
 

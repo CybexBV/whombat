@@ -51,7 +51,7 @@ export const HOME_ENERGY_PRICES_WORDS = treeCatalogs(
     derived: 'Market prices converted from €/MWh to €/kWh. Home calculates your rates from your contract.',
     fetched: 'Checked {time}',
     asOf: 'Read from Home {time}',
-    cost: 'Home adds up measured electricity at each quarter’s price and subtracts what you earn from the grid. Gas keeps its fixed tariff.',
+    cost: 'With a dynamic contract, Home adds up usage and feed-in costs for each completed quarter. Gas keeps its fixed tariff.',
     contract: {
       title: 'Dynamic electricity contract',
       load: 'Reading your contract…',
@@ -156,7 +156,7 @@ export const HOME_ENERGY_PRICES_WORDS = treeCatalogs(
     derived: 'Marktprijzen omgerekend van €/MWh naar €/kWh. Thuis berekent je tarieven met je contract.',
     fetched: 'Gecontroleerd op {time}',
     asOf: 'Van Thuis ontvangen op {time}',
-    cost: 'Thuis telt de kosten van je gemeten stroomverbruik per kwartier op en trekt de opbrengst van teruglevering af. Voor gas geldt je vaste tarief.',
+    cost: 'Bij een dynamisch contract berekent Thuis per verstreken kwartier wat je betaalt voor afname en krijgt voor teruglevering. Voor gas geldt je vaste tarief.',
     contract: {
       title: 'Dynamisch stroomcontract',
       load: 'Contract ophalen…',

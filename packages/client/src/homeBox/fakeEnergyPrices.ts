@@ -63,8 +63,7 @@ export function createFakeEnergyPrices(now: () => Date, preset: FakePricePreset 
           ]
         : [],
   };
-  const contractOn = (day: string) =>
-    settings.enabled ? (homeEnergyContractOn(settings, day)?.contract ?? null) : null;
+  const contractOn = (day: string) => homeEnergyContractOn(settings, day)?.contract ?? null;
 
   function prices(input: Record<string, unknown>): EnergyPricesOutput {
     const at = now().getTime();

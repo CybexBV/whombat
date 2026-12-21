@@ -12,6 +12,8 @@ import {
   homeEnergyPricesView,
   homeEnergyPricesWords,
 } from './energyPrices';
+import { useHomeEnergyTariff } from './energyReact';
+import { householdPrice } from './household';
 import { homeAppQueryKey } from './reactBase';
 
 export interface HomeEnergyPricesOptions {
@@ -91,6 +93,9 @@ export function useHomeEnergyPrices(api: HomeAppApi | null, o: HomeEnergyPricesO
   const now = Math.max(tick, live.dataUpdatedAt) + offset;
   const today = homeEnergyPriceDay(now);
   const tomorrow = homeShiftDay(today, 1);
+  // A positive answer about today's contract is required. A failed price read must never suggest the fixed rate.
+  const fixedToday = read?.output.days.find((d) => d.day === today)?.settlement === null;
+  const tariff = useHomeEnergyTariff(api, online && fixedToday);
   const historyDay = selection.historyDay ?? homeShiftDay(today, -1);
   const { tab } = selection;
   const day = tab === 'history' ? historyDay : tab === 'today' ? today : tomorrow;
@@ -148,6 +153,10 @@ export function useHomeEnergyPrices(api: HomeAppApi | null, o: HomeEnergyPricesO
   const query = tab === 'history' ? past : live;
   return {
     supported,
+    fixed:
+      fixedToday && tariff.data?.tariff && !tariff.error
+        ? householdPrice(tariff.data.tariff, { locale })
+        : null,
     words,
     view,
     tab,
