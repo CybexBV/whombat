@@ -7,8 +7,6 @@
  */
 
 import { Link } from '@tanstack/react-router';
-import { initialsFor, toneFor } from '@whombat/avatars';
-import { HumanAvatar } from '@whombat/avatars/react';
 import { type HomeViewOptions, homeBoxWords } from '@whombat/client/home-box';
 import type { HomeBoxApi } from '@whombat/client/home-box/api';
 import type {
@@ -42,7 +40,6 @@ import {
   useHomeDashboardSparks,
   useHomeMode,
   useHomeModeSet,
-  useHomePresence,
 } from '@whombat/client/home-box-app/react';
 import {
   Blinds,
@@ -60,7 +57,6 @@ import {
   Sparkles,
   Thermometer,
   TriangleAlert,
-  Users,
 } from 'lucide-react';
 import { type CSSProperties, type ReactNode, useId, useMemo, useRef } from 'react';
 import { useRowMenu } from '../../app/shell/ContextMenu';
@@ -79,6 +75,7 @@ import { ComfortWidgets } from './ComfortWidgets';
 import { ControlWidgets } from './ControlWidgets';
 import { DashboardClock } from './DashboardClock';
 import { AllOff, DashboardLights } from './DashboardLights';
+import { People } from './DashboardPeople';
 import { DashboardGroup, RoomDisplay } from './DashboardRooms';
 import { ChargerSection, EnergySection } from './dashboardEnergy';
 import { CardHead, DashSlider, DashSwitch, Heading, readsAhead, Spark, StopMark } from './dashParts';
@@ -92,6 +89,8 @@ import { RoutineWidgets } from './RoutineWidgets';
 
 /** Everything a section needs besides its own view. */
 export interface DashCtx {
+  /** Only the open dashboard page shows people's check-ins. Gallery and editor previews are inert. */
+  peopleActive?: boolean;
   configureWidget?: () => void;
   widgetRooms?: readonly { room: string; name: string }[];
   view: DashboardView;
@@ -497,41 +496,6 @@ function ModeButton({ ctx }: { ctx: Pick<DashCtx, 'app' | 'o' | 'w'> }) {
       </button>
       {menu.element}
     </>
-  );
-}
-
-/* People --------------------------------------------------------------------------------------------------------- */
-
-function People({ ctx, title }: { ctx: DashCtx; title: string | null }) {
-  const presence = useHomePresence(ctx.app);
-  const people = presence.data?.people ?? [];
-  if (people.length === 0) return null;
-  const w = ctx.w.people;
-  const home = people.filter((p) => p.state === 'home').length;
-  return (
-    <section className={s.card} aria-label={title ?? w.label}>
-      <CardHead
-        icon={Users}
-        title={title ?? w.label}
-        sub={w.count.replace('{n}', String(home)).replace('{all}', String(people.length))}
-      />
-      {people.map((p) => {
-        const here = p.state === 'home';
-        const first = p.name.split(' ')[0] ?? p.name;
-        return (
-          <div key={p.person} className={cx(s.lr, s.pr)} data-dash-person={p.person}>
-            <HumanAvatar initials={initialsFor(p.name)} tone={toneFor(p.person)} size={30} />
-            <span className={s.tx}>
-              <b>{first}</b>
-            </span>
-            <span className={cx(s.pst, !here && s.away)}>
-              <i className={cx(s.dot, !here && s.ring)} aria-hidden="true" />
-              {here ? w.home : w.away}
-            </span>
-          </div>
-        );
-      })}
-    </section>
   );
 }
 

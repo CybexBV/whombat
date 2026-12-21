@@ -9,7 +9,7 @@
  * comes, the frame stays and only its sections wait.
  */
 
-import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { Link, useLocation, useNavigate, useSearch } from '@tanstack/react-router';
 import { WhombatLogo } from '@whombat/brand/logo';
 import { type HomeViewOptions, homeBoxWords } from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
@@ -316,7 +316,11 @@ export function Dashboard({
   const startLights = summary && band ? { section: band.key, summary } : null;
   const widgetRooms = useMemo(() => dashboardWidgetRooms(view, rooms), [view, rooms]);
   const may = dashMayChange({ shared: view.dashboard.shared, mine: view.mine }, here.role);
+  const onDashboard = useLocation({
+    select: ({ pathname }) => pathname === at || pathname === `${at}/`,
+  });
   const ctx: DashCtx = {
+    peopleActive: !preview && onDashboard,
     ...(may && !preview
       ? {
           configureWidget: () =>
