@@ -250,7 +250,7 @@ async function chooseSupplier() {
     fireEvent.change(editor.getByLabelText(label), { target: { value } });
   const saves = () =>
     call.mock.calls.filter(([name]) => name === 'energy.provider.set').map(([, input]) => input);
-  return { editor, button, answer, change, saves, writes };
+  return { editor, button, answer, change, saves, writes, call };
 }
 
 it('previews Zonneplan and only saves the reviewed terms, leaving downloads and control off', async () => {
@@ -313,6 +313,31 @@ it('previews Zonneplan and only saves the reviewed terms, leaving downloads and 
   expect(editor.getByText(contract.replace)).toBeTruthy();
   fireEvent.click(button(provider.cancel));
   expect(saves()).toHaveLength(1);
+});
+
+it('keeps the confirmation visible while Home saves the supplier', async () => {
+  const { editor, button, answer, call } = await chooseSupplier();
+  fireEvent.click(await editor.findByRole('button', { name: /Linden Power/ }));
+  answer(contract.settlement, contract.quarter);
+  fireEvent.click(button(provider.review));
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  call.mockImplementationOnce(async (name, input) => {
+    if (name !== 'energy.provider.set' || !('selection' in input)) throw new Error('Expected supplier save');
+    await pending;
+    return { selection: input.selection };
+  });
+  fireEvent.click(button(provider.confirm));
+  await editor.findByText(provider.saving);
+  const tabs = editor.getByRole('group', { name: settings.title });
+  expect(tabs.matches(':disabled')).toBe(true);
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  release();
+  await editor.findByText(provider.saved);
+  expect(tabs.matches(':disabled')).toBe(false);
 });
 
 it('keeps a VAT-inclusive offer intact until the person enters a different markup', async () => {

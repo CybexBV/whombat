@@ -8,7 +8,7 @@ import {
   homeEnergyWords,
 } from '@whombat/client/home-box-app';
 import { useHomeEnergyContract } from '@whombat/client/home-box-app/react';
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import type { HomeBoxHere } from '../homeBoxApp/context';
@@ -23,11 +23,13 @@ export function HomeEnergyContract({
   today,
   o,
   onClose,
+  onSaving,
 }: {
   here: HomeBoxHere;
   today: string;
   o: HomeViewOptions;
   onClose: () => void;
+  onSaving: (saving: boolean) => void;
 }) {
   const state = useHomeEnergyContract(here.app, {
     box: here.box,
@@ -38,6 +40,11 @@ export function HomeEnergyContract({
     locale: o.locale,
   });
   const { words: w, form, edit, field, versions, provider: p } = state;
+  useLayoutEffect(() => {
+    if (!state.saving) return;
+    onSaving(true);
+    return () => onSaving(false);
+  }, [state.saving, onSaving]);
   const root = useRef<HTMLFormElement>(null);
   const versionsHeading = useRef<HTMLHeadingElement>(null);
   const wasPicking = useRef(false);
