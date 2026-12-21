@@ -610,6 +610,20 @@ view. When the box supports `energy.prices`, Energy also shows the Dutch market 
 quarter of the delivery day in Amsterdam. The box calculates the rates and cheapest windows so the phone and web
 agree even when the person travels. Owners and admins use `energy.contract` and `energy.contract.set` to manage
 the contract and choose whether Home may use it for control. Apps read prices from Home over the paired session.
+From Home API 2.52 a dashboard's car charger is a drawing of the car with its cable, one leading figure, three facts
+and the choices the box offers (Off, Sun, Cheapest, Now); a tap opens **This charge**, **Plan** and **History** in a
+wide dialog on the web and a sheet on the phone, which Energy's charger card opens too. The calls are `charger`,
+`charger.plan` (tries a goal and keeps nothing), `charger.history` and `charger.set`. Every word, figure and shape
+comes from `@whombat/client`: `homeBoxApp/chargerView.ts` (what a charger's state says), `chargerScene.ts` (the
+drawing), `chargerCharts.ts`, `chargerPlan.ts`, the hooks `chargerReact.ts` and the words
+`i18n/messages/homeCharger.ts`; web `features/homeCharger/` and phone `screens/homeBox/dashboards/Charger*.tsx` only
+draw them. No part of Home reads a car's own battery, so a goal is in kWh and the car shows a level only while a goal
+is in force. A choice moves once the box answered; until the charger does what was asked a line says so. When the box
+says it can't steer the charger, one sentence stands in place of the choices and Plan shows the cheapest hours as
+advice. A charging car is read again about every ten seconds while the page shows, the history only when it is
+opened. A box below 2.52 keeps the section with the charger's switch and current. The made-up charger is
+`homeBox/fakeCharger.ts`; web fixture mode picks its story with `whombat:fixture-home-charger` (`waiting`,
+`charging home=prices`).
 Every word and figure on the device controls comes from `homeBox/views.ts`, the reads are the Home request's hooks
 (`homeBox/react.ts`), kept only in the query cache and patched by live messages while Home is open (`query/homeBox.ts`,
 web `features/homeBox/HomeSection.tsx`, phone `screens/homeBox/HomeScreen.tsx`). In fixture mode and the phone's demo

@@ -4,7 +4,8 @@
  * Whombat's `homeBox.message` did; people, invites, joins and the person's own ways in make People read again; remote
  * help (2.7) makes its card read again; phone messages (2.8) read the person's devices and settings again; a room's
  * targets, light results and decisions (2.13) read the room again; media players (2.35) are read again when devices,
- * rooms or the person change, and an automation's media review when rules, scenes, devices or rooms do; a skipped
+ * rooms or the person change, and an automation's media review when rules, scenes, devices or rooms do; the car
+ * charger (2.52) is read again when its state, the household's choice or the pause changes; a skipped
  * message or a new session reads everything again.
  */
 import type { QueryClient } from '@tanstack/query-core';
@@ -12,6 +13,7 @@ import type { HomeLiveMessage, MoveAi, MoveAiLive } from '@whombat/home-api/v2';
 import type { HomeLiveEvent } from '../homeBox/v2/session';
 import { applyHomeBoxMessage } from '../query/homeBox';
 import { QUERY_ROOT } from '../query/keys';
+import { chargerStateChanged } from './chargerCache';
 import { patchDashboardReadings } from './dashboardsCache';
 import { patchFavouriteReadings } from './quickAccessCache';
 import { patchHomeRuleRun } from './rulesCache';
@@ -104,6 +106,8 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
       patchFavouriteReadings(qc, message.changes);
       // From 2.14 the dashboards show them too.
       patchDashboardReadings(qc, message.changes);
+      // From 2.52 a charger's own answer follows its state: a car plugged in, a charge that began or stopped.
+      if (chargerStateChanged(qc, message.changes)) readAgain(qc, 'charger');
       return applyHomeBoxMessage(qc, message);
     case 'compare':
     case 'box':
@@ -114,6 +118,7 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
       readAgain(qc, 'targets');
       readAgain(qc, 'targets.shared');
       readAgain(qc, 'plans');
+      readAgain(qc, 'charger');
       readAgain(qc, 'migration.status');
       return applyHomeBoxMessage(qc, message);
     case 'changed': {
@@ -210,6 +215,15 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
           readAgain(qc, 'energy.diagnostics');
           readAgain(qc, 'devices.impact');
         }
+        // The charger (2.52): what anyone in the house chose for it, its prices and plan, and who may choose.
+        if (
+          part === 'devices' ||
+          part === 'settings' ||
+          part === 'plans' ||
+          part === 'rooms' ||
+          part === 'you'
+        )
+          readAgain(qc, 'charger');
         // Media players and displays (2.35): their state reaches their devices' values and `changed` devices; what a
         // person may ask follows their role. A review follows the steps, the players' rooms and identities.
         if (part === 'devices' || part === 'rooms' || part === 'you' || part === 'settings')

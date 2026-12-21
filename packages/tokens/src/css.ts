@@ -6,6 +6,7 @@
  * mocks port 1:1. Light is on `:root` and `[data-theme="light"]`, dark on `[data-theme="dark"]`.
  */
 import {
+  carColors,
   chartColors,
   codeColors,
   councilRoomColors,
@@ -121,6 +122,9 @@ export function themeDeclarations(theme: ThemeName): Decl[] {
       ([name, value]): Decl => [`--${themeColorCssName(name)}`, cssColor(value)],
     ),
     ...(Object.entries(makerColors[theme]) as [string, string][]).map(
+      ([name, value]): Decl => [`--${themeColorCssName(name)}`, cssColor(value)],
+    ),
+    ...(Object.entries(carColors[theme]) as [string, string][]).map(
       ([name, value]): Decl => [`--${themeColorCssName(name)}`, cssColor(value)],
     ),
   ];

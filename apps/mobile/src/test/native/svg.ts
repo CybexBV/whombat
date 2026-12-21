@@ -8,6 +8,7 @@ type Props = Record<string, unknown> & { children?: ReactNode };
 
 export const Path = (props: Props) => createElement('Path', props);
 export const Circle = (props: Props) => createElement('Circle', props);
+export const Ellipse = (props: Props) => createElement('Ellipse', props);
 export const Mask = (props: Props) => createElement('Mask', props);
 export const G = (props: Props) => createElement('G', props);
 export const Rect = (props: Props) => createElement('Rect', props);

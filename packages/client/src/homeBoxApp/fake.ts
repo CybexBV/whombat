@@ -47,6 +47,7 @@ import {
   WAYS,
 } from '@whombat/home-api/v2/examples';
 import { createFakeHomeBox, type FakeHomeBox } from '../homeBox/fake';
+import { createFakeCharger, type FakeChargerSetup } from '../homeBox/fakeCharger';
 import { createFakeDashboardHousehold } from '../homeBox/fakeDashboardHousehold';
 import { createFakeHomeDashboards, FAKE_EXTRA_LIGHTS } from '../homeBox/fakeDashboards';
 import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
@@ -93,6 +94,11 @@ import { seedRoomPilotMemory } from './roomPilotMemory';
 import { createFakeWorkshop } from './workshopFake';
 
 /** The made-up dashboards' ids, for tests that open one. */
+export {
+  FAKE_CHARGER_STORIES,
+  type FakeChargerSetup,
+  fakeChargerSetup,
+} from '../homeBox/fakeCharger';
 export { FAKE_DASHBOARD_IDS, FAKE_MANY_LIGHTS } from '../homeBox/fakeDashboards';
 export { fakeHaFolderZip } from '../homeBox/fakeMigration';
 /** The Home box's side of each person's assistant choice (2.47), and their devices' sessions with it, for tests. */
@@ -172,6 +178,8 @@ export interface FakeHomeAppOptions {
   energy?: 'some' | 'none';
   /** Linden Lane has a contract. A new home starts with downloads and price control off. */
   prices?: FakePricePreset;
+  /** The car charger's story (Home API 2.52, `../homeBox/fakeCharger`): a car waiting for tonight's cheap hours. */
+  charger?: FakeChargerSetup;
   /** Health scenario override; omitted keeps the default Linden Lane fixture unchanged. */
   health?: FakeHomeHealthOption;
   /**
@@ -247,6 +255,8 @@ export interface FakeHomeApp {
   setOwnLinkPending(pending: { code: string; url: string; expiresAt: string } | null): void;
   /** A Home box message, as the Home box sends it in the session. */
   emit(message: HomeLiveMessage): void;
+  /** The car charger does something else from now on (Home API 2.52), and the apps are told. */
+  tellCharger(setup: FakeChargerSetup): void;
   /** Remote help (Home API 2.7): support connects, works and leaves. */
   readonly remoteHelp: FakeHomeRemoteHelp['support'];
 }
@@ -344,6 +354,14 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         ? 'off'
         : (options.prices ?? (options.empty ? 'off' : 'contract')),
   });
+  const makeCharger = (setup?: FakeChargerSetup) =>
+    createFakeCharger({
+      now,
+      setup,
+      here: options.energy !== 'none' && !options.empty,
+      prices: energy.quarters,
+    });
+  let charger = makeCharger(options.charger);
 
   // People, from the examples: Mara's own view, then everyone as the owner sees them.
   const examplePeople = CALL_EXAMPLES.people.output.people as unknown as PersonRow[];
@@ -1114,6 +1132,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         call === 'energy.contract.set' ||
         call === 'energy.providers' ||
         call === 'energy.provider.set' ||
+        call === 'charger' ||
+        call.startsWith('charger.') ||
         call.startsWith('notify.') ||
         call.startsWith('presence') ||
         call === 'rules.flows' ||
@@ -1396,6 +1416,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       }
       const healthy = health.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
       if (healthy) return (await healthy) as HomeCallOutput<N>;
+      const charged = charger.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
+      if (charged?.ok && call === 'charger.set') emit({ kind: 'changed', what: ['devices'] });
+      if (charged) return charged.ok ? (charged.output as HomeCallOutput<N>) : refuse(charged.error);
       const energized = energy.answer(
         call,
         (parsed.data ?? {}) as Record<string, unknown>,
@@ -1564,6 +1587,10 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       ownLinkPending = pending;
     },
     emit,
+    tellCharger(setup) {
+      charger = makeCharger(setup);
+      emit({ kind: 'changed', what: ['devices', 'settings'] });
+    },
     remoteHelp: remoteHelp.support,
   };
 }

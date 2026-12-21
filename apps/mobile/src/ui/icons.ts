@@ -86,6 +86,7 @@ export { default as EllipsisVertical } from 'lucide-react-native/icons/ellipsis-
 export { default as Eraser } from 'lucide-react-native/icons/eraser';
 export { default as EthernetPort } from 'lucide-react-native/icons/ethernet-port';
 export { default as Euro } from 'lucide-react-native/icons/euro';
+export { default as EvCharger } from 'lucide-react-native/icons/ev-charger';
 export { default as ExternalLink } from 'lucide-react-native/icons/external-link';
 export { default as Eye } from 'lucide-react-native/icons/eye';
 export { default as EyeOff } from 'lucide-react-native/icons/eye-off';

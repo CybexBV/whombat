@@ -14,6 +14,7 @@ import {
   FAKE_MOVE_AI_SAFETY_NOW,
   type FakeAssistance,
   type FakeAssistanceScenario,
+  type FakeChargerSetup,
   type FakeHandover,
   type FakeHandoverScenario,
   type FakeHeldScenario,
@@ -24,6 +25,7 @@ import {
   type FakeHouseholdScenario,
   type FakeMigrationScenario,
   type FakeRoomScenario,
+  fakeChargerSetup,
   fakeHaFolderZip,
   fakeWhombatHomeCall,
   isFakeAssistanceScenario,
@@ -126,6 +128,12 @@ export const HOME_SAFETY_NOW_FIXTURE_KEY = 'whombat:fixture-home-safety-now';
  */
 export const HOME_TAKEOVER_FIXTURE_KEY = 'whombat:fixture-home-takeover';
 
+/**
+ * What the made-up home's car charger is doing, in the words of `fakeChargerSetup`: a story and what differs from it
+ * (`charging`, `full home=market`, `waiting blocked=manager_off chargers=2`). Without it a car waits for cheap hours.
+ */
+export const HOME_CHARGER_FIXTURE_KEY = 'whombat:fixture-home-charger';
+
 /** The fixture Whombat's device, as the name's menu knows it. */
 export const FIXTURE_WHOMBAT_DEVICE = 'fixture-whombat';
 
@@ -172,6 +180,17 @@ export function homeTakeOverFixture(): 'paused' | undefined {
     return typeof localStorage !== 'undefined' && localStorage.getItem(HOME_TAKEOVER_FIXTURE_KEY) === 'paused'
       ? 'paused'
       : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What the fixture home's car charger is doing. */
+function homeChargerFixture(): FakeChargerSetup | undefined {
+  try {
+    const stored =
+      typeof localStorage === 'undefined' ? null : localStorage.getItem(HOME_CHARGER_FIXTURE_KEY);
+    return stored ? fakeChargerSetup(stored) : undefined;
   } catch {
     return undefined;
   }
@@ -362,6 +381,7 @@ export function fixtureHomeBoxHub(
   const held = options.held === false ? undefined : (options.held ?? homeHeldFixtureScenario());
   const clock = options.clock ?? homeClockFixture();
   const minor = fixtureHomeApiMinor();
+  const charger = homeChargerFixture();
   const app = createFakeHomeApp({
     ...connectorFixture(),
     get lang() {
@@ -379,6 +399,7 @@ export function fixtureHomeBoxHub(
     ...(household !== undefined && { household }),
     ...(held !== undefined && { held }),
     ...(clock !== undefined && { clock }),
+    ...(charger !== undefined && { charger }),
   });
   const takeOver = options.takeOver === false ? undefined : (options.takeOver ?? homeTakeOverFixture());
   if (takeOver === 'paused') {

@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 21 December 2026
 
+- [Home] See your car charging on your dashboard: how fast, what it costs and how much comes from the sun. Choose Off,
+  Sun, Cheapest or Now, plan how much to add by when, and look back at each month’s charges.
 - [Home] The People card first says who’s home, with a portrait for everyone at home and a row with the place for
   everyone else. A low phone battery shows on the card.
 - [Home] Turn on When I’m almost home and your household sees which saved place you left and, from halfway, about when

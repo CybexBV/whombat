@@ -81,6 +81,7 @@ import { ASSISTANT_HOST_CALL_SPECS } from './assistant-host.js';
 import { type HomeCallSpec, read, whombat } from './call-spec.js';
 import { CAMERA_LIVE_CALL_SPECS } from './camera-live.js';
 import { CAMERA_CALL_SPECS } from './cameras.js';
+import { CHARGER_CALL_SPECS } from './charger.js';
 import { ClearImportInput, ClearImportResult, HOME_CLEAR_IMPORT_MINOR } from './clear-import.js';
 import { CONNECTOR_CALL_SPECS, CONNECTOR_SETUP_CALL_SPECS } from './connector-calls.js';
 import {
@@ -1399,6 +1400,8 @@ const callsFrom231 = {
   ...ENERGY_PRICE_CALL_SPECS,
   /** 2.49. Admins can choose a dated Dutch plan from a local catalogue. */
   ...ENERGY_PROVIDER_CALL_SPECS,
+  /** 2.52. A car charger, what past charges took and how Home charges the car. */
+  ...CHARGER_CALL_SPECS,
 } as const satisfies Record<string, HomeCallSpec>;
 
 export const HOME_CALLS: typeof earlierCalls & typeof callsFrom231 = { ...earlierCalls, ...callsFrom231 };

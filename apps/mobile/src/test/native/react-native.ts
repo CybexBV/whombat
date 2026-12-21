@@ -180,3 +180,20 @@ export const ToastAndroid = { show: () => {}, SHORT: 0, LONG: 1 };
 
 /** Opening links: no browser in a test. */
 export const Linking = { openURL: async () => {}, canOpenURL: async () => true };
+
+const stillAnimation = () => ({ start: () => {}, stop: () => {} });
+
+/** Nothing moves in a test: a value stays where it was set, and what follows it stays at its first step. */
+export const Animated = {
+  Value: class {
+    setValue() {}
+    interpolate({ outputRange }: { outputRange: readonly unknown[] }) {
+      return outputRange[0];
+    }
+  },
+  timing: stillAnimation,
+  loop: stillAnimation,
+  createAnimatedComponent: <T>(component: T) => component,
+};
+
+export const Easing = { linear: (t: number) => t };

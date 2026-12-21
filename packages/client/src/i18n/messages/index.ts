@@ -45,6 +45,7 @@ import { HOME_BOX_APP_WORDS } from './homeBoxApp';
 import { HOME_RULES_WORDS } from './homeBoxRules';
 import { HOME_CAMERAS_WORDS } from './homeCameras';
 import { HOME_CHANNELS_WORDS } from './homeChannels';
+import { HOME_CHARGER_WORDS } from './homeCharger';
 import { HOME_CONNECTOR_DIRECTORY_WORDS } from './homeConnectorDirectory';
 import { HOME_CONNECTOR_MANAGE_WORDS } from './homeConnectorManage';
 import { HOME_DASHBOARDS_WORDS } from './homeDashboards';
@@ -152,6 +153,7 @@ const AREAS = [
   HOME_SETUP_WORDS,
   HOME_ENERGY_WORDS,
   HOME_ENERGY_PRICES_WORDS,
+  HOME_CHARGER_WORDS,
   HOME_ENERGY_PROVIDER_WORDS,
   HOME_MODES_WORDS,
   HOME_QUICK_WORDS,

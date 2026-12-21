@@ -1,0 +1,1377 @@
+/*
+ * The car charger's card and its modal (docs/design-handoff/home-dashboards/). Tokens only. The card and the modal
+ * measure their own width, so a narrow column of a wide page stacks as a phone does.
+ */
+
+.label {
+  color: var(--mut);
+  font: 500 0.6875rem / 1.45 var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.quiet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 0;
+  padding: 20px;
+  color: var(--mut);
+  font-size: 0.875rem;
+}
+
+/* The card ----------------------------------------------------------------------------------------------------- */
+
+/* The whole card is one button; how to charge sits above it. */
+.card {
+  container-type: inline-size;
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--sf);
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.card:has(> .hit:hover) {
+  border-color: var(--line2);
+  box-shadow: 0 10px 28px -18px color-mix(in srgb, var(--ink) 40%, transparent);
+}
+
+.hit {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+.hit:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px 12px;
+}
+
+.names {
+  min-width: 0;
+}
+
+.names :is(h2, h3) {
+  margin: 0;
+  font-size: 1.03125rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.names small {
+  display: block;
+  margin-top: 1px;
+  color: var(--mut);
+  font-size: 0.8125rem;
+}
+
+.end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.more {
+  display: inline-grid;
+  margin-right: -4px;
+  color: var(--mut);
+  transition: transform 150ms ease;
+}
+
+.card:has(> .hit:hover) .more {
+  color: var(--ink);
+  transform: translateX(2px);
+}
+
+.tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--sf2);
+  color: var(--ink2);
+}
+
+.tile.go {
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  color: var(--ok);
+}
+
+.tile.bad {
+  background: color-mix(in srgb, var(--bad) 14%, transparent);
+  color: var(--bad);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--sf2);
+  color: var(--ink2);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.chipGo {
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  color: var(--ok-text);
+}
+
+.chipBad {
+  background: color-mix(in srgb, var(--bad) 14%, transparent);
+  color: var(--bad);
+}
+
+/* What leads on the left, the drawing on the right, both standing on the line above the facts. */
+.bay {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 312px);
+  align-items: end;
+  gap: 6px;
+  padding: 14px 20px 0;
+}
+
+.say {
+  align-self: center;
+  min-width: 0;
+  padding-bottom: 12px;
+}
+
+.say p {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+.fig {
+  margin: 8px 0 9px;
+  font: 500 2.625rem / 1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.05em;
+  white-space: nowrap;
+}
+
+.fig small {
+  margin-left: 4px;
+  color: var(--mut);
+  font-size: 1rem;
+  letter-spacing: 0;
+}
+
+.fig.word {
+  font: 700 1.5625rem / 1.1 var(--font-sans);
+  letter-spacing: -0.02em;
+  white-space: normal;
+}
+
+.fig.old,
+.facts dd.old {
+  color: var(--mut);
+}
+
+.scene {
+  display: block;
+  flex: none;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr));
+  margin: 0;
+  border-top: 1px solid var(--line2);
+}
+
+.facts > div {
+  min-width: 0;
+  padding: 11px 12px 12px 20px;
+  border-left: 1px solid var(--line);
+}
+
+.facts > div:first-child {
+  border-left: 0;
+}
+
+.facts dt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.facts dd {
+  margin: 3px 0 0;
+  font: 500 1rem / 1.45 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.facts dd small {
+  margin-left: 2px;
+  color: var(--mut);
+  font-size: 0.75rem;
+  letter-spacing: 0;
+}
+
+.choice {
+  position: relative;
+  z-index: 2;
+  padding: 14px 20px 18px;
+  border-top: 1px solid var(--line);
+}
+
+/* Words alone aren't pressed: the card under them is. */
+.choice:not(:has(button)) {
+  z-index: auto;
+}
+
+.choice > .label,
+.over {
+  display: block;
+  margin-bottom: 7px;
+}
+
+@container (max-width: 450px) {
+  .card .head {
+    padding: 16px 16px 10px;
+  }
+
+  .card .bay {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding: 4px 16px 0;
+  }
+
+  .card .say {
+    padding-bottom: 0;
+  }
+
+  .card .fig {
+    font-size: 2.875rem;
+  }
+
+  .card .fig.word {
+    font-size: 1.6875rem;
+  }
+
+  .card .facts > div {
+    padding-right: 6px;
+    padding-left: 16px;
+  }
+
+  .card .choice {
+    padding: 14px 16px 16px;
+  }
+}
+
+/* How to charge ------------------------------------------------------------------------------------------------ */
+
+.modes {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--sf2);
+}
+
+.modes button {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--mut);
+  font: 600 0.84375rem / 1.2 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.modes button:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.modes button[aria-checked="true"] {
+  background: var(--sf);
+  box-shadow: var(--shadow-segment-lift);
+  color: var(--ink);
+}
+
+/* In the dark a card lies lower than its track: ink lifts the picked one instead. */
+:global([data-theme="dark"]) .modes button[aria-checked="true"] {
+  background: color-mix(in srgb, var(--ink) 12%, var(--sf2));
+}
+
+.modes button.wait {
+  box-shadow: inset 0 0 0 1.5px var(--line2);
+  color: var(--ink2);
+}
+
+.modes button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.only {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.only b {
+  margin-right: 6px;
+  color: var(--ink);
+}
+
+.under {
+  margin: 9px 0 0;
+  color: var(--mut);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.wrong {
+  color: var(--bad);
+}
+
+.spin {
+  display: inline-block;
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border: 2px solid color-mix(in srgb, currentcolor 25%, transparent);
+  border-top-color: currentcolor;
+  border-radius: 50%;
+  animation: turn 0.8s linear infinite;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* The drawing's moving parts ----------------------------------------------------------------------------------- */
+
+.flow {
+  stroke-dashoffset: var(--from, 0);
+  animation: flow var(--turn, 1.4s) linear infinite;
+}
+
+@keyframes flow {
+  from {
+    stroke-dashoffset: var(--from, 0);
+  }
+
+  to {
+    stroke-dashoffset: calc(var(--from, 0px) + var(--period, 24px));
+  }
+}
+
+.pulse {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+
+  50% {
+    opacity: 0.95;
+  }
+}
+
+.run {
+  opacity: 0.3;
+  animation: run 1.8s linear infinite;
+  animation-delay: var(--behind, 0s);
+}
+
+@keyframes run {
+  0%,
+  60%,
+  100% {
+    opacity: 0.25;
+  }
+
+  25% {
+    opacity: 0.95;
+  }
+}
+
+/* The modal ---------------------------------------------------------------------------------------------------- */
+
+.modal.modal {
+  display: flex;
+  flex-direction: column;
+  height: min(832px, calc(100dvh - 40px));
+  overflow: hidden;
+  background: var(--sf);
+}
+
+.grab {
+  display: none;
+  flex: none;
+  width: 36px;
+  height: 5px;
+  margin: 8px auto 0;
+  border-radius: 3px;
+  background: var(--line2);
+}
+
+.modal .head {
+  padding: 18px 20px 10px;
+}
+
+.close {
+  display: inline-grid;
+  place-items: center;
+  position: relative;
+  width: 44px;
+  height: 44px;
+  margin: -4px -4px -4px -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+/* Drawn 36px, pressed 44px. */
+.close::before {
+  position: absolute;
+  inset: 4px;
+  border: 1px solid var(--line2);
+  border-radius: 9px;
+  content: "";
+}
+
+.close:hover::before {
+  background: var(--sel);
+}
+
+.scroll {
+  container-type: inline-size;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.which {
+  margin: 0 20px 14px;
+}
+
+.which > * {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+}
+
+.hero {
+  display: grid;
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) 206px;
+  padding: 0 20px;
+}
+
+.hero .say {
+  position: absolute;
+  z-index: 1;
+  top: 6px;
+  left: 20px;
+  max-width: 21rem;
+  padding: 0;
+}
+
+.hero .fig {
+  margin: 6px 0;
+}
+
+.scene.slim {
+  display: none;
+}
+
+.sources {
+  display: grid;
+  grid-template-rows: repeat(var(--n, 3), minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sources li {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.sources b {
+  display: block;
+  color: var(--mut);
+  font: 500 1.125rem / 1.2 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.sources b small {
+  margin-left: 3px;
+  color: var(--mut);
+  font-size: 0.75rem;
+  letter-spacing: 0;
+}
+
+.sources li > span > span {
+  display: block;
+  color: var(--mut);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.round {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--sf2);
+  color: var(--ink2);
+}
+
+.sources .on b {
+  color: var(--ink);
+}
+
+.sources .on .round {
+  background: color-mix(in srgb, var(--c) 15%, transparent);
+  color: var(--c);
+}
+
+.bay.plain {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 440px);
+  gap: 12px;
+  padding: 10px 20px 0;
+}
+
+.four dd {
+  font-size: 1.0625rem;
+}
+
+.shares {
+  display: none;
+}
+
+.note {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  background: var(--sf2);
+  color: var(--ink2);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.note svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--mut);
+}
+
+.noteBad {
+  background: color-mix(in srgb, var(--bad) 9%, transparent);
+}
+
+.noteBad svg {
+  color: var(--bad);
+}
+
+.tabs.tabs {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  gap: 22px;
+  padding: 6px 20px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-top: 1px solid var(--line);
+  background: var(--sf);
+}
+
+.tab.tab {
+  min-height: 44px;
+  margin: 0;
+  padding: 9px 0 10px;
+  font-size: 0.9375rem;
+}
+
+.tab.tab:hover {
+  color: var(--ink);
+}
+
+.tab.tab[aria-selected="true"] {
+  font-weight: 600;
+}
+
+.panel {
+  display: grid;
+  gap: 20px;
+  padding: 18px 20px 22px;
+}
+
+.panel > section,
+.month {
+  min-width: 0;
+}
+
+.foot {
+  flex: none;
+  border-top: 1px solid var(--line);
+}
+
+.foot a,
+.moreRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 50px;
+  padding: 12px 20px;
+  color: var(--ink);
+  font-size: 0.90625rem;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+}
+
+/* The Energy tab's way in, the last row of the charger's card there. */
+.moreRow {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 16px 16px;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.foot a:hover,
+.moreRow:hover {
+  background: var(--sel);
+}
+
+.foot a:focus-visible,
+.moreRow:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -3px;
+}
+
+.rowHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+  margin-bottom: 9px;
+}
+
+.rowHead b {
+  font: 500 0.875rem / 1.45 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.rowTitle {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  color: var(--mut);
+  font-size: 0.8125rem;
+}
+
+.keys i,
+.shares p i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border-radius: 3px;
+}
+
+.small {
+  margin: 8px 0 0;
+  color: var(--mut);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.goal {
+  position: relative;
+  height: 26px;
+  overflow: hidden;
+  border-radius: 9px;
+  background: var(--sf2);
+}
+
+.goal i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--ok);
+}
+
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 40px 20px;
+  color: var(--mut);
+  font-size: 0.90625rem;
+  text-align: center;
+}
+
+.empty b {
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.steps {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  list-style: none;
+  counter-reset: step;
+}
+
+.steps li {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 12px;
+  counter-increment: step;
+}
+
+.steps li::before {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--sf2);
+  content: counter(step);
+  font: 500 0.8125rem var(--font-mono);
+}
+
+/* Bars on one baseline ----------------------------------------------------------------------------------------- */
+
+.chart {
+  position: relative;
+  margin-left: 46px;
+}
+
+.line {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px solid var(--line);
+}
+
+.line span {
+  position: absolute;
+  right: 100%;
+  margin-right: 8px;
+  color: var(--mut);
+  font: 500 0.65625rem / 1.4 var(--font-mono);
+  white-space: nowrap;
+  transform: translateY(-50%);
+}
+
+.bars {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  gap: 2px;
+}
+
+.bars.dense {
+  gap: 1px;
+}
+
+.bars > span {
+  display: flex;
+  position: relative;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 1.5px;
+  min-width: 0;
+  height: 100%;
+}
+
+.bars i {
+  display: block;
+  border-radius: 2px;
+}
+
+.bars > span i:first-child {
+  border-radius: 3px 3px 1px 1px;
+}
+
+.bars .hour:hover {
+  background: linear-gradient(var(--sel), var(--sel));
+}
+
+.bars .price {
+  position: absolute;
+  right: 0;
+  left: 0;
+  overflow: hidden;
+  background: var(--line2);
+}
+
+/* The part of the hour Home charges in. */
+.price u {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--ok);
+}
+
+.out .price {
+  opacity: 0.45;
+}
+
+.ready {
+  position: absolute;
+  z-index: 1;
+  top: -4px;
+  bottom: 0;
+  border-left: 1.5px dashed var(--ink2);
+  pointer-events: none;
+}
+
+.ready span {
+  position: absolute;
+  top: -3px;
+  left: 6px;
+  padding: 0 3px;
+  background: var(--sf);
+  color: var(--ink2);
+  font: 500 0.6875rem / 1.4 var(--font-mono);
+  white-space: nowrap;
+}
+
+.readyLeft span {
+  right: 6px;
+  left: auto;
+}
+
+.marks {
+  position: relative;
+  height: 16px;
+  margin: 6px 0 0 46px;
+  color: var(--mut);
+  font: 500 0.65625rem / 1.5 var(--font-mono);
+}
+
+.marks span {
+  position: absolute;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.marks span:first-child {
+  transform: none;
+}
+
+/* The plan ----------------------------------------------------------------------------------------------------- */
+
+.says {
+  margin: 9px 0 0;
+  color: var(--mut);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.adviceHead {
+  margin-bottom: 16px;
+}
+
+.adviceHead :is(.rowHead, .small) {
+  margin: 0;
+}
+
+.plan {
+  display: grid;
+  grid-template-columns: 212px minmax(0, 1fr);
+  align-items: start;
+  gap: 20px 26px;
+}
+
+.pair {
+  display: grid;
+  gap: 16px;
+}
+
+.step > .label {
+  display: block;
+  margin-bottom: 7px;
+}
+
+.step > small {
+  display: block;
+  margin-top: 6px;
+  color: var(--mut);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stepper button,
+.monthHead button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--line2);
+  border-radius: 12px;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.stepper button:hover:not(:disabled),
+.monthHead button:hover:not(:disabled) {
+  background: var(--sel);
+}
+
+.stepper button:disabled,
+.monthHead button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.stepFig {
+  min-width: 104px;
+  font: 500 1.625rem / 1.2 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.stepFig small {
+  margin-left: 3px;
+  color: var(--mut);
+  font-size: 0.875rem;
+  letter-spacing: 0;
+}
+
+.hours {
+  min-width: 0;
+}
+
+.sum {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 12px 0 0;
+  color: var(--ink2);
+  font-size: 0.90625rem;
+  line-height: 1.45;
+}
+
+.sum svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--ok);
+}
+
+.sumWarn svg {
+  color: var(--warn-text);
+}
+
+.use {
+  min-height: 44px;
+  margin-top: 14px;
+}
+
+.current {
+  max-width: 26rem;
+}
+
+/* The slider dashboards have, across the panel and easy to take hold of; its knob ends where the panel does. */
+.current [role="slider"] {
+  width: calc(100% - 20px);
+  height: 44px;
+  margin: 0 10px;
+}
+
+.ends {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+  color: var(--mut);
+  font-size: 0.78125rem;
+}
+
+/* The months --------------------------------------------------------------------------------------------------- */
+
+.month {
+  display: grid;
+  gap: 20px;
+  transition: opacity 120ms;
+}
+
+.turning {
+  opacity: 0.55;
+}
+
+.monthHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.monthHead h3 {
+  min-width: 8.5rem;
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.monthHead h3::first-letter {
+  text-transform: uppercase;
+}
+
+.monthHead .keys {
+  margin-left: auto;
+}
+
+.month > .small {
+  margin: 0;
+}
+
+.trio {
+  display: grid;
+  grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr));
+  gap: 20px;
+}
+
+.trio b {
+  display: block;
+  margin-top: 4px;
+  font: 500 1.5rem / 1.3 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+
+.trio b small {
+  margin-left: 3px;
+  color: var(--mut);
+  font-size: 0.8125rem;
+  letter-spacing: 0;
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rows li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 72px;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.rows li:not(:has(.euro)) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.rows b {
+  display: block;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.rows b::first-letter {
+  text-transform: uppercase;
+}
+
+.rows small {
+  display: block;
+  color: var(--mut);
+  font-size: 0.8125rem;
+}
+
+.rows li > span + span {
+  font: 500 0.875rem var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.rows li > .euro {
+  color: var(--mut);
+}
+
+.month > .use {
+  justify-self: start;
+  margin: 0;
+}
+
+/* Too narrow for the wires: the drawing alone, and the shares as one bar. */
+@container (max-width: 590px) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hero .sources,
+  .scene.wide {
+    display: none;
+  }
+
+  .scene.slim {
+    display: block;
+  }
+
+  .hero .say {
+    position: static;
+    max-width: none;
+    margin-bottom: 12px;
+  }
+
+  .bay.plain {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .bay.plain .say {
+    padding-bottom: 0;
+  }
+
+  .facts.four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .four > div {
+    padding-right: 8px;
+  }
+
+  .four > div:nth-child(odd) {
+    border-left: 0;
+  }
+
+  .four > div:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+
+  .shares {
+    display: block;
+    padding: 14px 20px 16px;
+    border-top: 1px solid var(--line);
+  }
+
+  .shares > div {
+    display: flex;
+    gap: 2px;
+    height: 8px;
+    margin-bottom: 11px;
+    overflow: hidden;
+    border-radius: 4px;
+    background: var(--sf2);
+  }
+
+  .shares > div i {
+    flex-basis: 0;
+    min-width: 3px;
+  }
+
+  .shares p {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 2px 14px;
+    margin: 0;
+    color: var(--ink2);
+    font-size: 0.875rem;
+  }
+
+  .shares b {
+    margin-left: 5px;
+    font: 500 0.875rem var(--font-mono);
+  }
+
+  .marks.thin span:nth-child(even) {
+    display: none;
+  }
+
+  .plan {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pair {
+    gap: 18px;
+  }
+
+  .step {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 12px;
+  }
+
+  .step > .label {
+    align-self: end;
+    margin: 0;
+  }
+
+  .step > small {
+    grid-row: 2;
+    align-self: start;
+    margin-top: 2px;
+  }
+
+  .stepper {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+
+  .stepFig {
+    min-width: 88px;
+    font-size: 1.375rem;
+  }
+
+  .use {
+    width: 100%;
+  }
+
+  .current {
+    max-width: none;
+  }
+
+  .trio {
+    gap: 12px;
+  }
+
+  .trio b {
+    font-size: 1.25rem;
+  }
+
+  .monthHead h3 {
+    flex: 1;
+  }
+
+  .monthHead .keys {
+    width: 100%;
+    margin: 4px 0 0;
+  }
+}
+
+/* A sheet from the bottom, with the page still in sight above it. */
+@media (max-width: 640px) {
+  .modal.modal {
+    position: fixed;
+    inset: auto 0 0;
+    width: 100%;
+    height: calc(100dvh - 40px);
+    max-height: none;
+    border-radius: 22px 22px 0 0;
+  }
+
+  .grab {
+    display: block;
+  }
+
+  .close::before {
+    inset: 0;
+    border-radius: 12px;
+  }
+
+  .modes button {
+    min-height: 46px;
+  }
+
+  .foot a {
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flow,
+  .pulse,
+  .run,
+  .spin {
+    animation: none;
+  }
+
+  .pulse {
+    opacity: 0.6;
+  }
+
+  .run {
+    opacity: 0.55;
+  }
+}
