@@ -4,9 +4,8 @@
  * they may see opens at `dashboards/<id>`. On a tab page the dashboard's name is the title, with its menu (the other
  * dashboards and Manage), Rooms and devices and the pencil at its end; the date line under it; then its tabs, underlined on
  * every screen. Every other page is pushed: Back to the first
- * page, named after it, its title and its line. From Home API 2.15 each page is read on its own (HOM-267): the tabs'
- * pages are read ahead, and a page about to open as the pointer or a finger reaches its link; until a page's answer
- * comes, the frame stays and only its sections wait.
+ * page, named after it, its title and its line. From Home API 2.15 each page is read on its own. Read tabs and
+ * linked rooms ahead and show what the dashboard already knows about a room while its own answer comes.
  */
 
 import { Link, useLocation, useNavigate, useSearch } from '@tanstack/react-router';
@@ -37,8 +36,10 @@ import {
 import {
   useHomeDashboard,
   useHomeDashboardAct,
+  useHomeDashboardLive,
   useHomeDashboardPrefetch,
   useHomeDashboards,
+  useHomeRoomPageWarmup,
   useVisibleDashboardSections,
 } from '@whombat/client/home-box-app/react';
 import {
@@ -74,7 +75,7 @@ import { useThemeWords } from '../../i18n/localeWords';
 import { SceneAskDialog, useHomeScenePressOptions, useSceneMediaNames } from '../homeBox/HomeSceneMedia';
 import { type HomeBoxHere, useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
 import { canSwitchLights } from './DashboardLights';
-import { type DashCtx, DashDateLine, DashSections } from './dashboardSections';
+import { type DashCtx, DashDateLine, DashRoomPreview, DashSections } from './dashboardSections';
 import { readsAhead } from './dashParts';
 import s from './HomeDashboards.module.css';
 
@@ -201,10 +202,8 @@ export function HomeDashboardPage({
     here.state.phase !== 'connecting',
     paged ? { page: pageKey } : null,
   );
-  const view =
-    read.data && (here.state.phase !== 'open' || read.dataUpdatedAt <= 1 || read.isError)
-      ? dashboardSnapshot(read.data)
-      : read.data;
+  const live = useHomeDashboardLive(read, here.state, pageKey);
+  const view = read.data && !live ? dashboardSnapshot(read.data) : read.data;
   if (!view)
     return (
       <div className={s.root}>
@@ -228,7 +227,9 @@ export function HomeDashboardPage({
         </div>
       </div>
     );
-  return <Dashboard here={here} view={view} pageKey={pageKey} o={o} asStart={asStart} paged={paged} />;
+  return (
+    <Dashboard here={here} view={view} pageKey={pageKey} o={o} asStart={asStart} paged={paged} live={live} />
+  );
 }
 
 export function Dashboard({
@@ -238,6 +239,7 @@ export function Dashboard({
   o,
   asStart,
   paged,
+  live = false,
   preview = false,
 }: {
   here: HomeBoxHere;
@@ -247,6 +249,8 @@ export function Dashboard({
   asStart: boolean;
   /** Each page is read on its own (Home API 2.15). */
   paged: boolean;
+  /** A cached answer being checked again still shows its readings, but cannot enable a control. */
+  live?: boolean;
   preview?: boolean;
 }) {
   const w = homeDashboardWords(o.locale);
@@ -266,7 +270,7 @@ export function Dashboard({
     [lightsOn, lightsOf, lightsRooms],
   );
   const page = dashPage(view, pageKey);
-  // The page's own answer, or another page's standing in while it comes: then only the frame is drawn.
+  // Only the requested page's own answer can supply controls and charts.
   const ready = dashResolves(view, pageKey);
   const rooms = overview.data ?? null;
   const rawSections = useMemo(
@@ -280,24 +284,33 @@ export function Dashboard({
     here.app,
     here.state,
   );
-  // A preview in the editor never presses, so it never asks about a scene's player steps either.
+  const canSwitch =
+    live &&
+    ready &&
+    !preview &&
+    !!here.role &&
+    !!rooms &&
+    canSwitchLights(rooms, overview.dataUpdatedAt > 1 && !overview.isError);
+  // Drop a pending scene question too when its controls are no longer available.
   const pressOptions = useHomeScenePressOptions();
   const { press, act, ask, answer, dimmers } = useHomeDashboardAct(
-    here.app,
+    canSwitch ? here.app : null,
     names,
-    preview ? undefined : pressOptions,
+    canSwitch ? pressOptions : undefined,
     sections,
   );
   const askNames = useSceneMediaNames(ask !== null);
   const first = view.dashboard.pages[0];
   const at = asStart ? here.base : `${here.base}/dashboards/${view.dashboard.id}`;
   const link = (key: string) => ({ to: at, search: key === first?.key ? {} : { page: key } });
-  const readAhead = useHomeDashboardPrefetch(here.app, view.dashboard.id, paged);
+  const warm = live && ready && paged && !preview;
+  const readAhead = useHomeDashboardPrefetch(here.app, view.dashboard.id, warm);
   const firstKey = first?.key;
   const prefetch = useCallback(
     (key: string) => readAhead(key === firstKey ? null : key),
     [readAhead, firstKey],
   );
+  useHomeRoomPageWarmup(view, pageKey, warm, prefetch);
   const lifted = page && (page === first || page.bar) ? dashboardLightingBand(sections) : null;
   const clock = page && (page === first || page.bar) ? dashboardClockBand(sections) : null;
   const illustrated = clock ?? lifted;
@@ -307,12 +320,6 @@ export function Dashboard({
     lifted ??
     (page === first ? sections.find((s) => s.kind === 'chips' && s.tiles.some((t) => t.lights)) : null);
   const summary = band && rooms ? dashLightSummary(rooms, o) : null;
-  const canSwitch =
-    !!rooms &&
-    canSwitchLights(
-      rooms,
-      here.state.phase === 'open' && !!here.role && overview.dataUpdatedAt > 1 && !overview.isError,
-    );
   const startLights = summary && band ? { section: band.key, summary } : null;
   const widgetRooms = useMemo(() => dashboardWidgetRooms(view, rooms), [view, rooms]);
   const may = dashMayChange({ shared: view.dashboard.shared, mine: view.mine }, here.role);
@@ -331,14 +338,15 @@ export function Dashboard({
         }
       : {}),
     widgetRooms,
-    canSwitch: !preview && canSwitch,
+    canSetMode: live && ready && !preview && !!here.role,
+    canSwitch,
     startLights,
     view,
     o,
     w,
     app: here.app,
     api,
-    act: preview ? () => {} : act,
+    act: canSwitch ? act : () => {},
     press,
     dimmers,
     link,
@@ -362,9 +370,9 @@ export function Dashboard({
   // The tabs' other pages, read ahead once this one is here, so a tap on a tab opens at once.
   const barKeys = bar.map((b) => b.key).join(' ');
   useEffect(() => {
-    if (!ready || here.state.phase !== 'open') return;
+    if (!warm) return;
     for (const key of barKeys.split(' ')) if (key && key !== current) prefetch(key);
-  }, [ready, here.state.phase, barKeys, current, prefetch]);
+  }, [warm, barKeys, current, prefetch]);
   const root = useRef<HTMLDivElement>(null);
   const narrow = useNarrow(root, 600);
   const head = page ? dashHead(view, page, homeLights, o) : null;
@@ -493,9 +501,12 @@ export function Dashboard({
               </Link>
             </div>
           ) : !ready ? (
-            <p className={s.quiet} aria-busy="true">
-              {w.page.loading}
-            </p>
+            <>
+              <p className={s.quiet} aria-busy="true">
+                {w.page.loading}
+              </p>
+              <DashRoomPreview view={view} page={page} homeLights={homeLights} overview={rooms} o={o} />
+            </>
           ) : sections.filter((x) => x.kind !== 'greeting').length === 0 ? (
             <p className={s.quiet}>{w.page.empty}</p>
           ) : (
@@ -513,7 +524,7 @@ export function Dashboard({
           )}
         </div>
       </div>
-      <SceneAskDialog ask={ask} answer={answer} names={askNames} o={o} />
+      {canSwitch ? <SceneAskDialog ask={ask} answer={answer} names={askNames} o={o} /> : null}
     </div>
   );
 }

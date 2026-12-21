@@ -3,7 +3,7 @@
  * in the household sheet, one camera at a time, from `useHomeCameraLive` (`@whombat/client/home-box-app`). Each checked
  * frame shows from memory alone, as an inline address the picture view never caches, and goes the moment the view
  * stops. The view stops when the person stops it or closes the sheet, the app leaves the front or another screen
- * covers this one (`useHomeCameraInSight`), the session changes, their access ends, or its time is up; it never opens again by itself.
+ * covers this one (`useHomeScreenInSight`), the session changes, their access ends, or its time is up; it never opens again by itself.
  */
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import {
@@ -17,10 +17,9 @@ import {
 } from '@whombat/client/home-box-app';
 import type { HomeCameraLiveState } from '@whombat/client/home-box-app/react';
 import { Image } from 'expo-image';
-import { useEffect, useMemo, useState } from 'react';
-import { AppState, View } from 'react-native';
+import { useMemo } from 'react';
+import { View } from 'react-native';
 import { homeCameraPictureUri } from '../../homeBoxApp/camerasHere';
-import { type AppNavigation, useAppNavigation } from '../../navigation/appNavigation';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { CircleAlert, Square, Video } from '../../ui/icons';
@@ -35,33 +34,6 @@ export interface HouseholdCameraLiveOpen {
   camera: string;
   name: string;
   qualities: readonly CameraLiveQuality[];
-}
-
-/**
- * Whether the cameras card is in sight: the app in front and its screen the one shown. The app switcher, the lock
- * screen and another screen on top all count as out of sight, so live view stops before the system takes its own
- * picture of the app. A navigator that tells no focus (a test's stand-in) counts as shown.
- */
-export function useHomeCameraInSight(): boolean {
-  const navigation: Partial<Pick<AppNavigation, 'isFocused' | 'addListener'>> = useAppNavigation();
-  const [front, setFront] = useState(() => AppState.currentState === 'active');
-  const [focused, setFocused] = useState(() => navigation.isFocused?.() ?? true);
-  useEffect(() => {
-    setFront(AppState.currentState === 'active');
-    const sub = AppState.addEventListener('change', (now) => setFront(now === 'active'));
-    return () => sub.remove();
-  }, []);
-  useEffect(() => {
-    if (!navigation.addListener) return;
-    setFocused(navigation.isFocused?.() ?? true);
-    const shown = navigation.addListener('focus', () => setFocused(true));
-    const left = navigation.addListener('blur', () => setFocused(false));
-    return () => {
-      shown();
-      left();
-    };
-  }, [navigation]);
-  return front && focused;
 }
 
 export function HouseholdCameraLiveSheet({

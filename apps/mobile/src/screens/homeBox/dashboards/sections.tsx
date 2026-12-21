@@ -17,6 +17,7 @@ import {
   type DashClimateView,
   type DashLightView,
   type DashRoomCardView,
+  type DashRoomPreviewSection,
   type DashSectionView,
   type DashSwitchView,
   type DashTileView,
@@ -57,11 +58,12 @@ import {
   LightbulbOff,
   Minus,
   Plus,
+  Sparkles,
   Thermometer,
 } from '../../../ui/icons';
 import { Touchable } from '../../../ui/Touchable';
 import { hitSlopFor } from '../../../ui/touchTarget';
-import { HomeCard, HomeCardHead, HomeHeading } from '../parts';
+import { HomeCard, HomeCardHead, HomeHeading, HomeRow } from '../parts';
 import { RoomDial, RoomWindow, TemperatureChoice } from '../RoomCards';
 import { ChartWidgets } from './ChartWidgets';
 import { ComfortWidgets } from './ComfortWidgets';
@@ -108,7 +110,9 @@ export interface DashCtx {
   open: (page: string) => void;
   /** Reads a page ahead, before it opens (from Home API 2.15). */
   prefetch?: (page: string) => void;
-  /** Control is paused or the Home box can't be reached: controls are greyed. */
+  /** Home/Away remains available when device control is paused or watching. */
+  canSetMode?: boolean;
+  /** The page or overview is not confirmed, or control is paused or unavailable. */
   still: boolean;
   /**
    * From Home API 2.40, the scenes' rows by id, so a scene's button with player steps says so; absent below it or until
@@ -144,6 +148,7 @@ type EverySection = Extract<DashSectionView, { kind: 'all_lights' }>;
  * with the same card, so no gap comes between them.
  */
 export type DashRow =
+  | { key: string; kind: 'preview'; section: DashRoomPreviewSection; open: false }
   | { key: string; kind: 'pair'; section: DashSectionView; other: DashSectionView | null; open: false }
   | { key: string; kind: 'section'; section: DashSectionView; open: false; customise?: boolean }
   | { key: string; kind: 'lightsTop'; section: LightsSection; open: boolean }
@@ -158,6 +163,24 @@ export type DashRow =
       first: boolean;
       open: boolean;
     };
+
+export function dashPreviewRows(sections: readonly DashRoomPreviewSection[]): DashRow[] {
+  return sections.map((section) => ({
+    key: `preview:${section.key}`,
+    kind: 'preview',
+    section,
+    open: false,
+  }));
+}
+
+const previewIcons: Partial<Record<DashRoomPreviewSection['kind'], typeof List>> = {
+  lights: Lightbulb,
+  scenes: Sparkles,
+  climate: Thermometer,
+  switches: DoorOpen,
+  blinds: Blinds,
+  note: FileText,
+};
 
 export function dashRows(sections: readonly DashSectionView[]): DashRow[] {
   let paired = -1;
@@ -246,6 +269,42 @@ function CardPart({
 /** One row of a page. */
 export function DashRowView({ row, ctx }: { row: DashRow; ctx: DashCtx }) {
   switch (row.kind) {
+    case 'preview': {
+      const { title, rows, kind } = row.section;
+      if (kind === 'readings' && rows.length)
+        return (
+          <View style={{ gap: 10 }}>
+            <HomeHeading title={title} />
+            <DashTiles
+              tiles={rows.map((r) => ({
+                key: r.key,
+                label: r.label,
+                figure: r.value ?? '–',
+                unit: null,
+                sub: null,
+                page: null,
+                spoken: `${r.label}, ${r.value ?? ctx.w.values.unknown}`,
+              }))}
+              below={() => <View style={{ height: 32, marginTop: 6 }} />}
+            />
+          </View>
+        );
+      return (
+        <HomeCard>
+          <HomeCardHead icon={previewIcons[kind] ?? List} title={title} />
+          {rows.map((r, i) => (
+            <HomeRow
+              key={r.key}
+              first={i === 0}
+              name={r.label}
+              value={r.value ?? '–'}
+              off={r.value === null}
+              label={r.value === null ? `${r.label}, ${ctx.w.values.unknown}` : undefined}
+            />
+          ))}
+        </HomeCard>
+      );
+    }
     case 'pair':
       return (
         <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -654,7 +713,7 @@ export function DashDateLine({
   ctx,
 }: {
   section: Extract<DashSectionView, { kind: 'greeting' }>;
-  ctx: Pick<DashCtx, 'app' | 'o' | 'w'>;
+  ctx: Pick<DashCtx, 'app' | 'o' | 'w' | 'canSetMode'>;
 }) {
   const theme = useTheme();
   return (
@@ -674,13 +733,19 @@ export function DashDateLine({
 }
 
 /** “Mode: Home ⌄”: Home's mode as a quiet button that opens the mode menu; nothing on a Home box without modes. */
-function ModeButton({ ctx }: { ctx: Pick<DashCtx, 'app' | 'o' | 'w'> }) {
+function ModeButton({ ctx }: { ctx: Pick<DashCtx, 'app' | 'o' | 'w' | 'canSetMode'> }) {
   const theme = useTheme();
   const spoken = homeModesSpoken({ major: 2, minor: 14 });
   const mode = useHomeMode(ctx.app, spoken);
   const set = useHomeModeSet(ctx.app);
   if (!mode.data) return null;
   const view = homeModeView(mode.data, { ...ctx.o, person: null });
+  const label = (
+    <Text size={14} color={theme.colors.mut}>
+      {ctx.w.greeting.mode.replace('{mode}', view.label)}
+    </Text>
+  );
+  if (!ctx.canSetMode || mode.dataUpdatedAt <= 1 || mode.isError) return label;
   return (
     <DashMenu
       label={ctx.w.greeting.modeLabel.replace('{mode}', view.label)}
@@ -693,9 +758,7 @@ function ModeButton({ ctx }: { ctx: Pick<DashCtx, 'app' | 'o' | 'w'> }) {
       }))}
       style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 }}
     >
-      <Text size={14} color={theme.colors.mut}>
-        {ctx.w.greeting.mode.replace('{mode}', view.label)}
-      </Text>
+      {label}
       <ChevronDown size={15} color={theme.colors.mut} />
     </DashMenu>
   );
@@ -714,6 +777,7 @@ function LuminousRooms({
   ctx: DashCtx;
 }) {
   const actions: RoomActions = {
+    prefetch: ctx.prefetch,
     open: (r) => (r.page ? ctx.open(r.page) : luminous.openRoom(r.room)),
     lights: (r) => luminous.openRoom(r.room),
   };

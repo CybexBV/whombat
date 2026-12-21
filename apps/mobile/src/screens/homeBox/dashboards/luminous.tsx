@@ -444,6 +444,8 @@ function useRoomLayout(fallback: Layout): [Layout, (next: Layout) => void] {
 
 /** What a room's tile and row do. */
 export interface RoomActions {
+  /** Starts reading a linked dashboard page as the finger lands. */
+  prefetch?: (page: string) => void;
   /** Opens the room (its dashboard page, else its room screen). */
   open: (room: DashRoomCardView) => void;
   /** The bulb: the room's own light controls. */
@@ -506,6 +508,7 @@ export function RoomGroups({
           onClose={() => setFinding(false)}
           groups={findIn.filter((g) => g.rooms.length > 0)}
           o={o}
+          prefetch={actions.prefetch}
           onOpen={(r) => {
             setFinding(false);
             actions.open(r);
@@ -724,6 +727,7 @@ function RoomTile({
         accessibilityLabel={r.spoken}
         feedback="wash"
         ringRadius={14}
+        onPressIn={() => r.page && actions.prefetch?.(r.page)}
         onPress={() => actions.open(r)}
         style={{ flex: 1, minHeight: 112, padding: 13, gap: 9, borderRadius: 13 }}
       >
@@ -817,6 +821,7 @@ function RoomList({
               accessibilityRole="link"
               accessibilityLabel={r.spoken}
               feedback="wash"
+              onPressIn={() => r.page && actions.prefetch?.(r.page)}
               onPress={() => actions.open(r)}
               style={{ minHeight: 60, paddingVertical: 12, paddingLeft: 14, paddingRight: 54, gap: 5 }}
             >
@@ -925,12 +930,14 @@ function FindRoom({
   onClose,
   groups,
   o,
+  prefetch,
   onOpen,
 }: {
   visible: boolean;
   onClose: () => void;
   groups: readonly DashRoomGroup[];
   o: HomeViewOptions;
+  prefetch: RoomActions['prefetch'];
   onOpen: (room: DashRoomCardView) => void;
 }) {
   const theme = useTheme();
@@ -1013,6 +1020,7 @@ function FindRoom({
               accessibilityRole="link"
               accessibilityLabel={r.spoken}
               feedback="wash"
+              onPressIn={() => r.page && prefetch?.(r.page)}
               onPress={() => onOpen(r)}
               style={{
                 flexDirection: 'row',

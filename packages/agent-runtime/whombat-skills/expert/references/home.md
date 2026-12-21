@@ -60,7 +60,9 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
 - Home shows your rooms by floor and how many lights are on. Search for a room, fold a floor or switch between a
   grid and a list. A bulb opens the room’s lights. Turn all off asks first and covers the whole home, even if you
   filtered the rooms. If the home is offline or control is paused, you can still see the readings.
-- Open a room to see its scenes and controls. Tap the room name to change rooms or a device name for details.
+- Open a room to see its scenes and controls. While the room loads, you can see readings the dashboard
+  already has. Wait for the room’s controls to appear before changing anything.
+  Tap the room name to change rooms or a device name for details.
   The dial shows the measured temperature. Use minus and plus to change the target. A blind’s window shows how
   far it’s closed. Use the slider for a position or Stop to halt it where supported. All off in Lights asks first
   and covers just this room. Arrange cards at the bottom moves a card up, down or to the top for every room on

@@ -4,9 +4,10 @@
  * moves its room's count of lights on with it, and a floor's that an “All off” chip names; a light's row of Home API
  * 2.16 keeps its level too. Each light moves only by its own values, never by another light's of the same device.
  */
-import type { QueryClient } from '@tanstack/query-core';
+import type { QueryClient, QueryKey } from '@tanstack/query-core';
 import type { Reading } from '@whombat/home-api';
 import type { DashboardLight, DashboardView } from '@whombat/home-api/v2';
+import { putQueryData } from '../query/cache';
 import { QUERY_ROOT } from '../query/keys';
 import { dashLightPart } from './dashboards';
 
@@ -92,6 +93,17 @@ function levelNow(
   return percent === level.percent ? level : { ...level, percent };
 }
 
+/**
+ * A scene, All off or a sensor update changes readings, not access to the page. Active pages can
+ * keep their confirmed controls while they check those readings. Inactive pages must check on return.
+ * Access, layout and connection changes still invalidate the full dashboard.
+ */
+export function refreshDashboardReadings(qc: QueryClient, page?: QueryKey): void {
+  const match = { queryKey: page ?? DASHBOARD, exact: page !== undefined };
+  void qc.invalidateQueries({ ...match, type: 'inactive', refetchType: 'none' });
+  void qc.refetchQueries({ ...match, type: 'active' });
+}
+
 /** New readings of values, into every dashboard read in the cache. */
 export function patchDashboardReadings(
   qc: QueryClient,
@@ -102,8 +114,9 @@ export function patchDashboardReadings(
     if (!old) continue;
     const next = dashboardWithReadings(old, changes);
     if (next === old) continue;
-    qc.setQueryData(key, next);
+    // A sensor update cannot confirm a page after a failed refresh or a change of access.
+    putQueryData(qc, key, next);
     if (next.values.some((v, i) => v !== old.values[i] && v.reading?.kind === 'open' && v.fresh === false))
-      void qc.invalidateQueries({ queryKey: key, exact: true });
+      refreshDashboardReadings(qc, key);
   }
 }

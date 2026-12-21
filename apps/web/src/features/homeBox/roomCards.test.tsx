@@ -20,7 +20,7 @@ const BASE = homeBoxPath(FAKE_HOME_BOX.key);
 const KITCHEN = `${BASE}/rooms/kitchen`;
 const ORDER_KEY = 'whombat:room-card-order';
 
-function open(path = KITCHEN) {
+function open(path = KITCHEN, roomReady?: Promise<void>) {
   const services = fixtureServices({ homeBoxes: 'owner' });
   const hub = services.homeBoxes as ReturnType<typeof fixtureHomeBoxHub>;
   const calls: string[] = [];
@@ -28,6 +28,7 @@ function open(path = KITCHEN) {
   const call = session.call.bind(session);
   session.call = ((name: string, input: unknown) => {
     calls.push(name);
+    if (name === 'room' && roomReady) return roomReady.then(() => call(name as never, input as never));
     return call(name as never, input as never);
   }) as typeof session.call;
   return { ...renderApp(path, services), calls };
@@ -46,6 +47,27 @@ const card = (kind: string) =>
 afterEach(() => localStorage.removeItem(ORDER_KEY));
 
 describe('a room’s cards', () => {
+  it('shows the room’s own figures without live controls until its page arrives', async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    open(KITCHEN, pending);
+    const title = await screen.findByRole('heading', { level: 1, name: 'Kitchen' });
+    const header = title.closest('header');
+    expect(header?.textContent).toContain('Ground floor');
+    expect(header?.textContent).not.toContain(W.section.live);
+    expect(header?.querySelector('button,select')).toBeNull();
+    expect(document.querySelector('[data-home-tile-value="temperature"]')?.textContent).toContain('21.8');
+    expect(document.querySelector('[data-home-tile-value="lights"]')?.textContent).toMatch(/3.*4/);
+    expect(cards()).toEqual([]);
+    expect(screen.queryByRole('switch', { name: 'Ceiling' })).toBeNull();
+    release();
+    const lights = await card('lights');
+    expect(within(lights).getByRole('switch', { name: 'Ceiling' })).toBeTruthy();
+    expect(document.querySelector('[data-home-tile-value="lights"]')).toBeNull();
+  });
+
   it('draws the room’s cards with their controls, and its picker goes to another room', async () => {
     const user = userEvent.setup();
     const app = open();
