@@ -10,28 +10,52 @@ import {
   LinkFrame as LinkFrame1,
   PairFrame as PairFrame1,
 } from '../src/index.js';
-import { APP_EXAMPLES, CLAIM_RUN, FROM_1X, JOIN_REFUSALS } from '../src/v2/examples.js';
 import {
+  APP_EXAMPLES,
+  CALL_EXAMPLES,
+  CLAIM_RUN,
+  ENERGY_PRICE_HISTORY_EXAMPLE,
+  ENERGY_PRICE_REFUSED,
+  FROM_1X,
+  JOIN_REFUSALS,
+} from '../src/v2/examples.js';
+import {
+  answerForMinor,
   answerHello,
+  askerRefusal,
+  ENERGY_CONTRACT_VERSIONS_MAX,
+  EnergyContractOutput,
+  EnergyContractSetInput,
+  EnergyPriceDay,
+  EnergyPriceInterval,
+  EnergyPricesOutput,
+  energyPriceHighlights,
+  energyPricesAnswer,
   HOME_API,
   HOME_APP_PROLOGUE,
   HOME_BOX_PORTS,
+  HOME_CALLS,
+  HOME_ENERGY_PRICES_MINOR,
   HOME_LETTERS_PROLOGUE,
   HOME_LINK_PROLOGUE as HOME_LINK_PROLOGUE_2,
+  HOME_MESSAGE_MAX_BYTES,
   HOME_RELAY_PREFACE_MAX,
   HomeAnswer,
   HomeBoxTxt,
+  homeAnswerOutput,
+  homeJsonBytes,
   homeRelayPreface,
   JoinFrame,
   LinkFrame,
   readAppReady,
+  readCall,
   readHomeRelayPreface,
   readReady,
 } from '../src/v2/index.js';
 
 describe('Home API 2 and 1.x refuse each other cleanly', () => {
   it('is a new major', () => {
-    expect(HOME_API).toEqual({ major: 2, minor: 47 });
+    expect(HOME_API).toEqual({ major: 2, minor: 48 });
     expect(HOME_API_1.major).toBe(1);
     expect(homeApiAgreement(HOME_API_1, HOME_API)).toEqual({ ok: false, whoMustUpdate: 'whombat' });
     expect(homeApiAgreement(HOME_API, HOME_API_1)).toEqual({ ok: false, whoMustUpdate: 'home_box' });
@@ -155,5 +179,186 @@ describe('Home API 2 and 1.x refuse each other cleanly', () => {
     expect(readHomeRelayPreface('whombat-home/1 link\n')).toBeNull();
     expect(readHomeRelayPreface('whombat-home/2 shell\n')).toBeNull();
     expect(readHomeRelayPreface('whombat-home/2 app')).toBeNull();
+  });
+});
+
+describe('Home API 2.48 electricity prices', () => {
+  const prices = CALL_EXAMPLES['energy.prices'].output;
+  const [today, tomorrow] = prices.days;
+  const set = CALL_EXAMPLES['energy.contract.set'].input;
+
+  it('only adds calls on the Home box when both sides know them', () => {
+    expect(HOME_ENERGY_PRICES_MINOR).toBe(48);
+    for (const call of ['energy.prices', 'energy.contract', 'energy.contract.set'] as const) {
+      const { input, output } = CALL_EXAMPLES[call];
+      const need = call === 'energy.prices' ? 'member' : 'admin';
+      expect(HOME_CALLS[call]).toMatchObject({
+        since: 48,
+        need,
+        agents: false,
+        screens: false,
+        changes: call === 'energy.contract.set' ? 'home_records' : 'nothing',
+      });
+      for (const [client, box] of [
+        [47, 48],
+        [48, 47],
+      ] as const) {
+        expect(readCall('home_box', call, input, client, box)).toEqual({
+          ok: false,
+          error: { code: 'unknown_call', call },
+        });
+      }
+      expect(readCall('whombat', call, input, 48, 48).ok).toBe(false);
+      expect(readCall('home_box', call, input, 48, 48)).toEqual({ ok: true, call, input });
+      for (const role of ['owner', 'admin'] as const) {
+        expect(askerRefusal(call, { who: 'person', role }, input)).toBeNull();
+      }
+      expect(askerRefusal(call, { who: 'person', role: 'member' }, input)).toEqual(
+        need === 'member' ? null : { code: 'not_allowed', need },
+      );
+      expect(homeAnswerOutput(call, JSON.parse(JSON.stringify(output)))).toEqual(output);
+    }
+    for (const call of ['energy.tariff', 'energy.tariff.set'] as const) {
+      const { input, output } = CALL_EXAMPLES[call];
+      expect(readCall('home_box', call, input, 8, 48).ok).toBe(true);
+      expect(answerForMinor(call, homeAnswerOutput(call, output), 8)).toEqual(output);
+    }
+  });
+
+  it('keeps the switches independent, with ordered contract changes and an explicit end date', () => {
+    for (const { call, input, why } of ENERGY_PRICE_REFUSED) {
+      expect(readCall('home_box', call, input, 48, 48), why).toMatchObject({
+        ok: false,
+        error: { code: 'invalid_input' },
+      });
+    }
+    const off = { enabled: false, useForControl: false };
+    const end = { effectiveFrom: '2027-01-01', contract: null };
+    expect(EnergyContractSetInput.parse(off)).toEqual(off);
+    expect(EnergyContractSetInput.parse({ ...set, useForControl: true }).useForControl).toBe(true);
+    expect(EnergyContractSetInput.safeParse({ enabled: true }).success).toBe(false);
+    expect(EnergyContractSetInput.safeParse({ ...set, version: end }).success).toBe(true);
+    expect(EnergyContractOutput.safeParse({ ...off, versions: [set.version, end] }).success).toBe(true);
+    for (const versions of [
+      [end, set.version],
+      [end, end],
+    ]) {
+      expect(EnergyContractOutput.safeParse({ ...off, versions }).success).toBe(false);
+    }
+    for (const patch of [
+      { supplier: ' ' },
+      { settlement: 'day' },
+      { vatPercent: 101 },
+      { exportFeePerKwh: -1 },
+      { exportVat: undefined },
+    ]) {
+      const version = { ...set.version, contract: { ...set.version.contract, ...patch } };
+      expect(EnergyContractSetInput.safeParse({ ...set, version }).success).toBe(false);
+    }
+  });
+
+  it('separates a historical day, missing data and an unpublished tomorrow on the Amsterdam clock', () => {
+    const history = ENERGY_PRICE_HISTORY_EXAMPLE;
+    const old = homeAnswerOutput('energy.prices', history.output);
+    expect(energyPricesAnswer(history.input, old)).toBe(true);
+    expect(energyPricesAnswer({}, old)).toBe(false);
+    expect(energyPricesAnswer({}, EnergyPricesOutput.parse(prices))).toBe(true);
+    const missing = { ...today, status: 'missing', fetchedAt: null, intervals: [] };
+    const page = { ...prices, days: [missing, tomorrow], current: null, next: null, cheapest: [] };
+    expect(EnergyPricesOutput.safeParse(page).success).toBe(true);
+    for (const patch of [
+      { zone: 'DE' },
+      { timeZone: 'UTC' },
+      { unit: 'EUR/MWh' },
+      { source: { ...prices.source, license: '' } },
+      { asOf: '2026-10-24T21:59:59Z' },
+      { days: [tomorrow, missing] },
+      { days: [{ ...tomorrow, day: today.day, expected: 100 }] },
+      { current: prices.current },
+      { next: prices.next },
+      { cheapest: prices.cheapest },
+    ])
+      expect(EnergyPricesOutput.safeParse({ ...page, ...patch }).success).toBe(false);
+    expect(EnergyPriceDay.safeParse({ ...history.output.days[0], expected: 96 }).success).toBe(false);
+    expect(EnergyPriceDay.safeParse({ ...today, expected: 96 }).success).toBe(false);
+  });
+
+  it('requires ordered UTC quarters and all four market prices before an hour can settle', () => {
+    const first = EnergyPriceInterval.parse(prices.current);
+    for (const patch of [
+      { start: '2026-10-25T02:00:00+02:00' },
+      { end: '2026-10-25T00:30:00Z' },
+      { start: '2026-10-25T00:01:00Z', end: '2026-10-25T00:16:00Z' },
+      { importPerKwh: null },
+      { marketPerKwh: Number.NaN },
+    ])
+      expect(EnergyPriceInterval.safeParse({ ...first, ...patch }).success).toBe(false);
+    const partial = { ...today, intervals: [first] };
+    expect(EnergyPriceDay.safeParse(partial).success).toBe(false);
+    const unpriced = { ...first, importPerKwh: null, exportPerKwh: null };
+    expect(EnergyPriceDay.safeParse({ ...today, intervals: [unpriced] }).success).toBe(true);
+    expect(EnergyPriceDay.safeParse({ ...partial, settlement: 'quarter' }).success).toBe(true);
+    expect(EnergyPriceDay.safeParse({ ...partial, settlement: null }).success).toBe(false);
+    for (const patch of [
+      { intervals: [unpriced, unpriced] },
+      { intervals: [...today.intervals].reverse() },
+      { intervals: [{ ...first, exportPerKwh: 0 }, ...today.intervals.slice(1)] },
+      { status: 'complete' },
+      { day: '2026-10-26', expected: 96 },
+    ])
+      expect(EnergyPriceDay.safeParse({ ...today, ...patch }).success).toBe(false);
+  });
+
+  it('skips started quarters, gaps and missing contract prices and never jumps to a later next price', () => {
+    const asOf = '2026-10-25T00:01:00Z';
+    const at = (i: number) => new Date(Date.parse(prices.asOf) + i * 900_000).toISOString();
+    const intervals = Array.from({ length: 22 }, (_, i) => ({
+      start: at(i),
+      end: at(i + 1),
+      marketPerKwh: 0.1,
+      importPerKwh: i < 6 ? -1 : -0.1,
+      exportPerKwh: 0,
+    })).filter((_, i) => i !== 1 && i !== 5);
+    const day = EnergyPriceDay.parse({ ...today, settlement: 'quarter', intervals });
+    const highlights = energyPriceHighlights(asOf, [day]);
+    expect(highlights.current).toEqual(intervals[0]);
+    expect(highlights.next).toBeNull();
+    expect(highlights.cheapest.map((w) => [w.hours, w.start, w.end])).toEqual([
+      [1, at(6), at(10)],
+      [2, at(6), at(14)],
+      [4, at(6), at(22)],
+    ]);
+    const market = intervals.map((p) => ({ ...p, importPerKwh: null, exportPerKwh: null }));
+    expect(energyPriceHighlights(asOf, [{ ...day, settlement: null, intervals: market }]).cheapest).toEqual(
+      [],
+    );
+    expect(EnergyPricesOutput.safeParse({ ...prices, asOf, days: [day], ...highlights }).success).toBe(true);
+  });
+
+  it('fits a complete 25-hour day and tomorrow, and a full contract history, in one answer each', () => {
+    const at = (i: number) => new Date(Date.parse('2026-10-24T22:00:00Z') + i * 900_000).toISOString();
+    const days = [today, tomorrow].map((day, d) =>
+      EnergyPriceDay.parse({
+        ...day,
+        status: 'complete',
+        settlement: 'quarter',
+        intervals: Array.from({ length: day.expected }, (_, i) => ({
+          start: at(d * 100 + i),
+          end: at(d * 100 + i + 1),
+          marketPerKwh: -0.12345678901234566,
+          importPerKwh: -0.012345678901234567,
+          exportPerKwh: -0.12945678901234567,
+        })),
+      }),
+    );
+    const page = EnergyPricesOutput.parse({ ...prices, days, ...energyPriceHighlights(prices.asOf, days) });
+    const versions = Array.from({ length: ENERGY_CONTRACT_VERSIONS_MAX }, (_, i) => ({
+      effectiveFrom: `${2026 + i}-01-01`,
+      contract: { ...set.version.contract, supplier: 'é'.repeat(80) },
+    }));
+    const history = EnergyContractOutput.parse({ enabled: true, useForControl: false, versions });
+    for (const output of [page, history]) {
+      expect(homeJsonBytes({ ok: true, api: HOME_API, output })).toBeLessThan(HOME_MESSAGE_MAX_BYTES);
+    }
   });
 });

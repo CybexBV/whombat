@@ -5,9 +5,8 @@
  * checks, live messages, `bye`) run Whombat's secure channel with its default crypto, so the browser journeys drive
  * the apps' own code end to end. The Whombats that carry its bytes are `fakeWorldWhombat.ts`.
  *
- * What it answers about people comes out through `fakeWorld.ts`'s read functions, and every other answer through Home
- * API 2's own schemas, so it can't show anyone more than a real Home box would. The home's own pages (rooms, devices,
- * energy, settings) come from the made-up home of the fixture fake (`../homeBox/fake`).
+ * People come from `fakeWorld.ts`. Home API 2 checks every other answer, including the rooms, devices, energy
+ * and settings from the made-up home (`../homeBox/fake`).
  */
 
 import { sha256Hex as sha256HexOf } from '@whombat/core/audit';
@@ -231,7 +230,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     // A new home starts empty, and its lamps take a moment to say they switched, as a Zigbee bulb does.
     ...(home.newHome && { empty: true, controlTiming: { reportMs: 1500, stepMs: 700 } }),
   });
-  const energy = createFakeHomeEnergy({ now });
+  const energy = createFakeHomeEnergy({ now, prices: home.newHome ? 'off' : 'contract' });
   const commit = (next: FakeWorldHome) => {
     home = FakeWorldHome.parse(next);
     cameras.refresh();
@@ -1156,6 +1155,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         const ruled = rules.answer(call, input, { ...person, minor });
         if (ruled) return ruled;
         const energized = energy.answer(call, input);
+        if (energized?.ok && call === 'energy.contract.set')
+          live(() => true, { kind: 'changed', what: ['settings'] });
         if (energized) return energized;
         const healthy = health.answer(call, input);
         if (healthy) return { ok: true, output: await healthy };

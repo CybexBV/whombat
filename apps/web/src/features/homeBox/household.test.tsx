@@ -190,10 +190,11 @@ describe('Whombat Home on a Home box at 2.13', () => {
     await waitFor(() => expect(document.activeElement).toBe(choose));
   });
 
-  it('keeps a missing price and a missing charging reading unknown when Home’s readings are old', async () => {
+  it('keeps a missing fixed price and a missing charging reading unknown on an earlier Home', async () => {
     const user = userEvent.setup();
+    localStorage.setItem('whombat:fixture-home-api', '2.47');
     const here = setUp('stale', 'owner');
-    // No tariff on this home: Home can't know the price.
+    // Without a fixed tariff an earlier Home has no price to show.
     await here.hub.app.session.call('energy.tariff.set' as never, { tariff: null } as never);
     renderApp(`${BASE}/energy`, here.services);
     const charging = await waitForEl('[data-household-charging]');
@@ -201,6 +202,7 @@ describe('Whombat Home on a Home box at 2.13', () => {
     await waitFor(() =>
       expect(document.querySelector('[data-household-price]')?.textContent).toBe(w.energy.costUnknown),
     );
+    expect(here.named()).not.toContain('energy.prices');
     // How to reach the goal: the charger's reading is unknown, never a number.
     await user.click(within(charging).getByRole('button', { name: w.act.reachGoal }));
     const facts = await screen.findByRole('dialog');

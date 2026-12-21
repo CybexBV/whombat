@@ -50,6 +50,7 @@ import { HOME_DASHBOARDS_WORDS } from './homeDashboards';
 import { HOME_DEVICE_SETUP_WORDS } from './homeDeviceSetup';
 import { HOME_DISCOVERY_WORDS } from './homeDiscovery';
 import { HOME_ENERGY_WORDS } from './homeEnergy';
+import { HOME_ENERGY_PRICES_WORDS } from './homeEnergyPrices';
 import { HOME_ENTITIES_WORDS } from './homeEntities';
 import { HOME_EQUIPMENT_REVIEW_WORDS } from './homeEquipmentReview';
 import { HOME_EVERYDAY_WORDS } from './homeEveryday';
@@ -145,6 +146,7 @@ const AREAS = [
   HOME_FLOWS_WORDS,
   HOME_SETUP_WORDS,
   HOME_ENERGY_WORDS,
+  HOME_ENERGY_PRICES_WORDS,
   HOME_MODES_WORDS,
   HOME_QUICK_WORDS,
   DASH_HOUSEHOLD_WORDS,

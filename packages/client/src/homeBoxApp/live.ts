@@ -148,6 +148,9 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
         if (part === 'settings') {
           readAgain(qc, 'place');
           readAgain(qc, 'updates.internet');
+          readAgain(qc, 'energy.contract');
+          readAgain(qc, 'energy.prices');
+          readAgain(qc, 'energy');
           readAgain(qc, 'backup.list');
         }
         if (part === 'builder') readAgain(qc, 'builder.status');

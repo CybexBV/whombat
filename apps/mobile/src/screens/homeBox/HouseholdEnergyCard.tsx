@@ -2,8 +2,8 @@
  * Home → Energy's household part on the phone, for a Home box at Home API 2.13 (docs/design-handoff/home-everywhere/,
  * `?view=energy` at 390 px), above today's Energy tab: the car's charging goal and why it can or can't be reached,
  * comfort at home with the room left for heating and cooling, the battery's reserve only when Home reported its charge,
- * the price Home uses (the person's own tariff, or unknown), and a way to what happened. A missing price, reading or
- * reply stays unknown; a plan is never reported as a result. Everything comes from `householdEnergyView`.
+ * the household's electricity prices, and a way to what happened. A missing price, reading or reply stays unknown.
+ * A plan is never reported as a result.
  */
 import type { HomeBoxApi } from '@whombat/client/home-box';
 import { useHomeEnergy } from '@whombat/client/home-box/react';
@@ -13,6 +13,8 @@ import { View } from 'react-native';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Car } from '../../ui/icons';
+import { useHomeEnergyScope } from './EnergyPeriod';
+import { EnergyPricesPart } from './EnergyPrices';
 import { type HouseholdBase, useHousehold } from './householdHere';
 import {
   HouseholdCard,
@@ -29,8 +31,9 @@ export function HouseholdEnergyPart({ base, api }: { base: HouseholdBase; api: H
   const theme = useTheme();
   const w = homeHouseholdWords(base.o.locale);
   const { state, input } = useHousehold(base);
-  // The person's own tariff (2.8) and the battery's charge from today's Energy read; both only as Home reported them.
-  const tariff = useHomeEnergyTariff(base.here.app, input !== null);
+  const energyScope = useHomeEnergyScope();
+  // Earlier boxes only know a fixed tariff. It cannot describe the current rate on a dynamic contract.
+  const tariff = useHomeEnergyTariff(base.here.app, input !== null && !energyScope?.prices);
   const energy = useHomeEnergy(api, input !== null);
   const battery = energy.data?.now.battery ?? null;
   const view = input
@@ -45,6 +48,9 @@ export function HouseholdEnergyPart({ base, api }: { base: HouseholdBase; api: H
   return (
     <View style={{ gap: 14 }}>
       <HouseholdTop base={base} state={state} w={w} stamp={null} />
+      {energyScope?.prices && state.problem !== 'lost' ? (
+        <EnergyPricesPart scope={energyScope.scope} o={base.o} />
+      ) : null}
       {view && c ? (
         <>
           <HouseholdCard>
@@ -94,14 +100,22 @@ export function HouseholdEnergyPart({ base, api }: { base: HouseholdBase; api: H
               <HouseholdRowView row={view.reserve} first />
             </HouseholdCard>
           ) : null}
-          <HouseholdCard title={w.energy.cost}>
-            <Text size={23} weight={700} lh={1.2} tracking={-0.02} style={{ marginTop: 6, marginBottom: 6 }}>
-              {view.cost.headline}
-            </Text>
-            <View style={{ paddingBottom: 10 }}>
-              <HouseholdText text={view.cost.detail} />
-            </View>
-          </HouseholdCard>
+          {!energyScope?.prices ? (
+            <HouseholdCard title={w.energy.cost}>
+              <Text
+                size={23}
+                weight={700}
+                lh={1.2}
+                tracking={-0.02}
+                style={{ marginTop: 6, marginBottom: 6 }}
+              >
+                {view.cost.headline}
+              </Text>
+              <View style={{ paddingBottom: 10 }}>
+                <HouseholdText text={view.cost.detail} />
+              </View>
+            </HouseholdCard>
+          ) : null}
           <HouseholdCard title={w.energy.happened}>
             <HouseholdRowView
               row={{

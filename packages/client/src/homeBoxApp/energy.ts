@@ -186,6 +186,8 @@ export interface HomeEnergyPeriodWords {
   gas: HomeEnergyChart | null;
   /** Each bar's moment for its tooltip (`14:00`, `Mon 7 Dec`, `December`). */
   barLabel: (index: number) => string;
+  /** Home's signed net cost for the bar, including export and gas. Null when Home could not price it. */
+  barCost: (index: number) => string | null;
   /** The time axis's words at bar indexes. */
   ticks: { index: number; label: string }[];
   /** The bar that is now, or -1 when the period is over or still to come. */
@@ -379,6 +381,10 @@ export function homeEnergyPeriodView(
     car: roles.has('car') ? chart(w.charts.car, 'kWh', [series('car', 'chart4')]) : null,
     gas: roles.has('gas') ? chart(w.charts.gas, 'm³', [series('gas', 'chart4')]) : null,
     barLabel: axis.barLabel,
+    barCost: (index) => {
+      const cost = view.bars[index]?.cost;
+      return cost == null ? null : homeEnergyCost(cost, o.locale);
+    },
     ticks: axis.ticks,
     now,
     nothing: !measured,

@@ -108,7 +108,7 @@ export function EnergyTab({
   return (
     <>
       {!periods || e.victron ? <HomeTiles tiles={view.tiles} icons={{ sun: Sun }} /> : null}
-      {periods ? <EnergyPeriodPart app={periods.app} admin={periods.admin} o={o} /> : null}
+      {periods ? <EnergyPeriodPart app={periods.app} admin={periods.admin && !periods.prices} o={o} /> : null}
       {flowIds.length ? (
         <HomeCard>
           <View style={{ padding: 16, gap: 10 }}>
