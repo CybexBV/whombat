@@ -93,6 +93,26 @@ describe('automatic place sharing on a phone', () => {
     await syncPlaces(engine, member, active, () => true);
     expect(await engine.targets()).toEqual([]);
   });
+  it('starts the watch again when almost home is turned on or off, and only then', async () => {
+    const { engine, watch } = setup();
+    const shows = (arrival: boolean): Config => ({ ...active, settings: { ...active.settings, arrival } });
+    const arrival = async () => (await engine.targets())[0]?.places?.arrival;
+    await syncPlaces(engine, member, shows(false), () => true, { starting: true });
+    expect(await arrival()).toBeUndefined();
+    // Two screens hearing of the same change start it once.
+    await Promise.all([
+      syncPlaces(engine, member, shows(true), () => true),
+      syncPlaces(engine, member, shows(true), () => true),
+    ]);
+    expect(await arrival()).toBe(true);
+    expect(watch).toHaveBeenCalledTimes(2);
+    await syncPlaces(engine, member, shows(false), () => true);
+    expect(await arrival()).toBeUndefined();
+    expect(watch).toHaveBeenCalledTimes(3);
+    // An older Home box says nothing about it.
+    await syncPlaces(engine, member, active, () => true);
+    expect(watch).toHaveBeenCalledTimes(3);
+  });
   it('withdraws this source if the OS cannot register any regions', async () => {
     const { app, engine, call, watch } = setup();
     watch.mockRejectedValueOnce(new Error('registration'));

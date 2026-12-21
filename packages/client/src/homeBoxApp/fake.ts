@@ -178,7 +178,7 @@ export interface FakeHomeAppOptions {
   energy?: 'some' | 'none';
   /** Linden Lane has a contract. A new home starts with downloads and price control off. */
   prices?: FakePricePreset;
-  /** The car charger's story (Home API 2.51, `../homeBox/fakeCharger`): a car waiting for tonight's cheap hours. */
+  /** The car charger's story (Home API 2.52, `../homeBox/fakeCharger`): a car waiting for tonight's cheap hours. */
   charger?: FakeChargerSetup;
   /** Health scenario override; omitted keeps the default Linden Lane fixture unchanged. */
   health?: FakeHomeHealthOption;
@@ -255,7 +255,7 @@ export interface FakeHomeApp {
   setOwnLinkPending(pending: { code: string; url: string; expiresAt: string } | null): void;
   /** A Home box message, as the Home box sends it in the session. */
   emit(message: HomeLiveMessage): void;
-  /** The car charger does something else from now on (Home API 2.51), and the apps are told. */
+  /** The car charger does something else from now on (Home API 2.52), and the apps are told. */
   tellCharger(setup: FakeChargerSetup): void;
   /** Remote help (Home API 2.7): support connects, works and leaves. */
   readonly remoteHelp: FakeHomeRemoteHelp['support'];
@@ -596,6 +596,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   });
   const modes = createFakeHomeModes({
     samplePin: options.dashboards === 'family',
+    samplePlaces: options.dashboards === 'family',
     minor: reportedApi.minor,
     now,
     emit,

@@ -11,15 +11,25 @@
 import type { PresenceReport, PresenceReportInput } from '@whombat/home-api/v2';
 
 import {
+  type GeofenceArrivalSend,
   type GeofencePlaceSend,
   GeofencePlaces,
   type GeofencePlan,
+  keepTrip,
   matchPlace,
   placeRegionKey,
   placeTarget,
+  tripRegionKey,
+  withArrival,
 } from './geofencePlaces';
+import { tripAfter, tripDue, tripRing, tripTold } from './geofenceTrip';
 
-export type { GeofencePlaceSend, GeofencePlaces, GeofencePlan } from './geofencePlaces';
+export type {
+  GeofenceArrivalSend,
+  GeofencePlaceSend,
+  GeofencePlaces,
+  GeofencePlan,
+} from './geofencePlaces';
 
 /** The circle around the home: about 150 m, from 100 m (the phones' own geofencing is rougher below it) to 1 km. */
 export const GEOFENCE_RADIUS_M = { min: 100, default: 150, max: 1_000 } as const;
@@ -35,6 +45,8 @@ export const GEOFENCE_HOMES_MAX = 8;
  * stays put still says so before the Home box counts it as not known.
  */
 export const GEOFENCE_RENEW_AFTER_MS = 3 * 60 * 60 * 1000;
+/** How long a position answers for the crossings a phone repeats right after it. */
+export const GEOFENCE_REPEAT_MS = 15_000;
 /** A fix rougher than this tells nothing about a circle this small. */
 export const GEOFENCE_FIX_ACCURACY_MAX_M = 200;
 
@@ -105,12 +117,28 @@ export function parseGeofenceRegionId(identifier: string): { ring: GeofenceRing;
   return { ring: m[1] as GeofenceRing, box: m[2] };
 }
 
-// Reserve two regions for each Home before adding named places in rounds across homes.
+// Reserve two regions for each Home, then one for a trip going on, before adding named places in rounds across homes.
 export function geofenceRegions(targets: readonly GeofenceTarget[], limit = 20): GeofenceRegion[] {
   const regions: GeofenceRegion[] = [];
   const homes = targets.slice(0, GEOFENCE_HOMES_MAX);
   for (let i = 0; i < 32; i++) {
     const before = regions.length;
+    if (i === 1) {
+      for (const t of homes) {
+        const home = t.places?.circles[0];
+        const ring = home && tripRing(t.places?.trip, home);
+        if (!ring) continue;
+        if (regions.length + 1 > limit) return regions;
+        regions.push({
+          identifier: geofenceRegionId(ring.ring, tripRegionKey(t)),
+          latitude: home.latitude,
+          longitude: home.longitude,
+          radius: ring.radiusM,
+          notifyOnEnter: ring.ring === 'inner',
+          notifyOnExit: ring.ring === 'outer',
+        });
+      }
+    }
     for (const t of homes) {
       if (regions.length + 2 > limit) return regions;
       const place = t.places?.circles[i];
@@ -171,6 +199,20 @@ export function geofenceFromFix(
   if (d + Math.max(0, accuracy) <= target.radiusM) return 'home';
   if (d - Math.max(0, accuracy) >= geofenceOuterRadiusM(target.radiusM)) return 'away';
   return null;
+}
+
+/**
+ * A position too rough to say home by itself (indoors, or still at the edge) that agrees with it: enough together with
+ * the phone's own geofencing saying they came in, where nothing after it would report them home.
+ */
+export function geofenceMayBeHome(
+  target: Pick<GeofenceTarget, 'centre' | 'radiusM'>,
+  fix: GeofenceFix,
+): boolean {
+  if (fix.accuracyM === null || !(fix.accuracyM >= 0) || fix.accuracyM > GEOFENCE_FIX_ACCURACY_MAX_M)
+    return false;
+  const d = geofenceDistanceM(target.centre, fix);
+  return d - fix.accuracyM <= target.radiusM && d <= geofenceOuterRadiusM(target.radiusM);
 }
 
 /**
@@ -257,6 +299,7 @@ export function createGeofenceEngine(deps: {
   os: GeofenceOs;
   send: GeofenceSend;
   sendPlace?: GeofencePlaceSend;
+  sendArrival?: GeofenceArrivalSend;
   now?: () => number;
 }): GeofenceEngine {
   const now = deps.now ?? (() => Date.now());
@@ -269,39 +312,96 @@ export function createGeofenceEngine(deps: {
 
   const regions = (targets: GeofenceTarget[]) => geofenceRegions(targets, deps.os.regionLimit);
   const stopped = new Set<string>();
-  const check = async (targets: GeofenceTarget[], only?: string) => {
+  /** A trip that began, passed halfway or ended changes its ring. If that fails, the time is just missing. */
+  const rewatch = async (was: GeofenceTarget[], next: GeofenceTarget[]) => {
+    const ids = (list: GeofenceTarget[]) => JSON.stringify(regions(list).map((r) => r.identifier));
+    if (ids(next) !== ids(was)) await deps.os.watch(regions(next)).catch(() => {});
+  };
+  /** What the last position said for each home, to answer the crossings a phone repeats for every circle it is given. */
+  const looked = new Map<string, { place: string; at: number }>();
+  /** `arrived`: the phone's own geofencing just said they entered the circle around home. */
+  const check = async (targets: GeofenceTarget[], only?: string, arrived = false) => {
     const selected = (t: GeofenceTarget) => t.places && !stopped.has(t.box) && (!only || t.box === only);
     if (!targets.some(selected)) return targets;
     const fix = await deps.os.fix?.().catch(() => null);
     if (!fix) return targets;
+    const at = now();
     const next = targets.map((t) => {
       if (!selected(t) || !t.places) return t;
-      const place = matchPlace(t.places, fix, geofenceFromFix);
-      return place ? { ...t, places: { ...t.places, seen: { place, at: now() } } } : t;
+      const place =
+        matchPlace(t.places, fix, geofenceFromFix) ?? (arrived && geofenceMayBeHome(t, fix) ? 'home' : null);
+      const places = follow(t.places, place, fix, at);
+      if (place) looked.set(t.box, { place, at });
+      else looked.delete(t.box);
+      if (place) return { ...t, places: { ...places, seen: { place, at } } };
+      return places === t.places ? t : { ...t, places };
     });
     await deps.store.write(next);
+    await rewatch(targets, next);
     return next;
+  };
+  const follow = (places: GeofencePlaces, place: string | null, fix: GeofenceFix, at: number) => {
+    const home = places.circles[0];
+    if (!places.arrival || !home || fix.accuracyM === null || !(fix.accuracyM >= 0)) return places;
+    const { trip, usual, ...rest } = places;
+    const after = tripAfter(
+      { ...(trip && { trip }), ...(usual && { usual }) },
+      {
+        before: places.seen?.place ?? null,
+        place,
+        distanceM: geofenceDistanceM(home, fix),
+        accuracyM: fix.accuracyM,
+        home,
+        now: at,
+      },
+    );
+    return after.trip === trip && after.usual === usual ? places : { ...rest, ...after };
+  };
+  /**
+   * Given new circles, a phone reports a crossing for each one, and would take a position every time. One that only
+   * repeats what a position just said needs none.
+   */
+  const repeats = (box: string, id: string, state: PresenceReport, heard: number) => {
+    const last = looked.get(box);
+    if (!last || heard - last.at > GEOFENCE_REPEAT_MS) return false;
+    return state === 'home' ? last.place === id : last.place !== id;
+  };
+
+  const flushPlaces = async (
+    box: string,
+    given: GeofencePlaces,
+  ): Promise<{ places: GeofencePlaces; gone?: boolean }> => {
+    let places = given;
+    const current = () => !stopped.has(box);
+    const { seen, sent } = places;
+    if (!seen || !deps.sendPlace || now() - seen.at > 300_000 || seen.at > now() + 60_000) return { places };
+    if (sent?.place !== seen.place || now() - sent.at >= GEOFENCE_RENEW_AFTER_MS) {
+      const result = await deps.sendPlace(box, places, seen, current).catch(() => 'failed' as const);
+      if (result === 'not_sharing') return { places, gone: true };
+      if (result === 'failed') return { places };
+      places = { ...places, sent: seen };
+      if (typeof result === 'object') places = withArrival(places, result.arrival);
+    }
+    // Only after the Home box knows they left: the time belongs to that trip.
+    const due = seen.place === 'away' && places.trip ? tripDue(places.trip, now()) : null;
+    if (!due || !places.trip || !deps.sendArrival || !current()) return { places };
+    const result = await deps.sendArrival(box, places, due.minutes, current).catch(() => 'failed' as const);
+    if (result === 'off') return { places: withArrival(places, false) };
+    if (result === 'failed') return { places };
+    const { trip, ...rest } = places;
+    const told = tripTold(trip);
+    return { places: told ? { ...rest, trip: told } : rest };
   };
 
   const flushIn = async (targets: GeofenceTarget[], only?: string): Promise<GeofenceTarget[]> => {
     let out = targets;
-    let dropped = false;
     for (const t of targets) {
       if (only !== undefined && t.box !== only) continue;
       if (stopped.has(t.box)) continue;
       if (t.places) {
-        const { seen, sent } = t.places;
-        if (!seen || !deps.sendPlace || now() - seen.at > 300_000 || seen.at > now() + 60_000) continue;
-        if (sent?.place === seen.place && now() - sent.at < GEOFENCE_RENEW_AFTER_MS) continue;
-        const result = await deps
-          .sendPlace(t.box, t.places, seen, () => !stopped.has(t.box))
-          .catch(() => 'failed');
-        if (result === 'sent')
-          out = out.map((x) => (x === t && x.places ? { ...x, places: { ...x.places, sent: seen } } : x));
-        else if (result === 'not_sharing') {
-          out = out.filter((x) => x !== t);
-          dropped = true;
-        }
+        const { places, gone } = await flushPlaces(t.box, t.places);
+        if (gone) out = out.filter((x) => x !== t);
+        else if (places !== t.places) out = out.map((x) => (x === t ? { ...x, places } : x));
         continue;
       }
       const due = geofenceDue(t, now());
@@ -309,19 +409,19 @@ export function createGeofenceEngine(deps: {
       const result = await deps.send(t.box, due).catch(() => 'failed' as const);
       if (result === 'sent')
         out = out.map((x) => (x.box === t.box ? { ...x, sent: { state: due.at, at: now() } } : x));
-      else if (result === 'not_sharing') {
-        out = out.filter((x) => x.box !== t.box);
-        dropped = true;
-      }
+      else if (result === 'not_sharing') out = out.filter((x) => x.box !== t.box);
     }
-    if (dropped) await deps.os.watch(regions(out)).catch(() => {});
+    await rewatch(targets, out);
     return out;
   };
 
   return {
     targets: () => deps.store.read(),
     overflow: async (box) => {
-      const targets = await deps.store.read();
+      // A trip borrows a circle for as long as it lasts; that is nothing to warn about.
+      const targets = (await deps.store.read()).map((t) =>
+        t.places?.trip ? { ...t, places: { ...t.places, trip: undefined } } : t,
+      );
       const t = targets.find((t) => t.box === box);
       const watched = new Set(regions(targets).map((r) => r.identifier));
       return (
@@ -332,8 +432,10 @@ export function createGeofenceEngine(deps: {
     startPlaces: (box, plan) =>
       serial(async () => {
         const targets = await deps.store.read();
-        const target = placeTarget(box, plan);
         const was = targets.find((t) => t.box === box);
+        const fresh = placeTarget(box, plan);
+        const target = fresh.places ? { ...fresh, places: keepTrip(fresh.places, was?.places) } : fresh;
+        looked.delete(box);
         const next = was ? targets.map((t) => (t === was ? target : t)) : [...targets, target];
         if (next.length > GEOFENCE_HOMES_MAX) throw new GeofenceLimitError();
         await deps.os.watch(regions(next));
@@ -378,18 +480,23 @@ export function createGeofenceEngine(deps: {
         stopped.delete(box);
       });
     },
-    crossing: (identifier, crossing) =>
-      serial(async () => {
+    crossing: (identifier, crossing) => {
+      const heard = now();
+      return serial(async () => {
         const region = parseGeofenceRegionId(identifier);
         if (!region) return;
         const state = geofenceCrossing(region.ring, crossing);
         if (!state) return;
         const targets = await deps.store.read();
-        const owner = targets.find((t) =>
-          t.places?.circles.some((c) => placeRegionKey(t, c.id) === region.box),
-        );
+        const circle = (t: GeofenceTarget) =>
+          t.places?.circles.find((c) => placeRegionKey(t, c.id) === region.box);
+        const owner = targets.find((t) => circle(t) || (t.places?.trip && tripRegionKey(t) === region.box));
         if (owner) {
-          await deps.store.write(await flushIn(await check(targets, owner.box), owner.box));
+          const id = circle(owner)?.id;
+          if (id && repeats(owner.box, id, state, heard)) return;
+          await deps.store.write(
+            await flushIn(await check(targets, owner.box, id === 'home' && state === 'home'), owner.box),
+          );
           return;
         }
         if (!targets.some((t) => !t.places && t.box === region.box)) return;
@@ -398,7 +505,8 @@ export function createGeofenceEngine(deps: {
         await deps.store.write(next);
         next = await flushIn(next, region.box);
         await deps.store.write(next);
-      }),
+      });
+    },
     flush: (box) =>
       serial(async () => {
         const targets = await deps.store.read();

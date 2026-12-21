@@ -79,7 +79,7 @@ Trust boundaries:
   (section 5.3).
 - The clients have no analytics, crash reporting or session replay.
 - Whombat and Whombat Home are separate phone apps with their own keys, storage and permissions; nothing passes
-  between them on the phone. Only Whombat Home may use location, including optional check-ins and live location (section 9).
+  between them on the phone. Only Whombat Home may use location, including optional places and live location (section 9).
 
 ## 3. End-to-end encryption (managed mode)
 
@@ -581,7 +581,7 @@ build leaves out the other's native modules and permissions (`apps/mobile/plugin
 | Microphone | voice typing: the recording goes to their Whombat, which turns it into text | never |
 | Photos | attaching one, Save Image | the system picker provides one photo and only the crop you save goes to your Home box |
 | Local network | finding the person's Whombat | finding the Home box (`_whombat-homebox._tcp`), also without the internet |
-| Location | never | “Always” allows automatic Home or Away reports, which carry no coordinates. With Places, the chosen phone sends a matching place id and optionally its name. Saved circles and portraits are household data. Only the sender sees optional visits in Home box memory, up to 168 visits or seven days. Address search sends the typed query to OpenStreetMap. Separately, a person can send a place or a pin to their own Home box for selected residents. A check-in expires after 15 or 60 minutes, lives in memory and can be stopped early. A separate switch enables live location, including in the background. Only the latest fix stays in memory on the Home box, private unless the person chooses recipients. The pin and its audience expire together after an hour without updates or a box restart. Show map requests images of the visible area. Open map in the details sends the selected pin to the map provider. |
+| Location | never | “Always” allows automatic Home or Away reports, which carry no coordinates. With Places, the chosen phone sends a matching place id and optionally its name. Saved circles and portraits are household data. Only the sender sees optional visits in Home box memory, up to 168 visits or seven days. Address search sends the typed query to OpenStreetMap. “When I’m almost home” is a separate opt-in: the household sees which saved place someone left and, from halfway, about when they’ll be home. The phone works that out itself and sends only a number of minutes. Its trip times stay on the phone. The Home box keeps both in memory only: the place for an hour or until arrival, the time until ten minutes past it. Older apps can still send a one-time place or pin to selected residents, which expires after 15 or 60 minutes. A separate switch enables live location, including in the background. Only the latest fix stays in memory on the Home box, private unless the person chooses recipients. The pin and its audience expire together after an hour without updates or a box restart. Show map requests images of the visible area. Open map in the details sends the selected pin to the map provider. |
 | Battery | — | only after the person chooses Phone battery: its level and whether it charges, while the app is open, to their Home box, for the days they picked |
 | Sharing into the app | Android's share sheet | never |
 

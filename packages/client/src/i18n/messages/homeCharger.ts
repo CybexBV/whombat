@@ -364,8 +364,8 @@ export const HOME_CHARGER_WORDS = treeCatalogs(
       about: 'Ongeveer',
       doneBy: 'Klaar om',
       month: 'Deze maand',
-      charges: 'Keer geladen',
-      last: 'Laatste keer',
+      charges: 'Beurten',
+      last: 'Laatst',
       battery: 'Thuisaccu',
     },
     source: {

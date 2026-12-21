@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { HOME_PRESENCE_LOCATION_MINOR } from '@whombat/home-api/v2';
+import { HOME_ARRIVAL_MINOR } from '@whombat/home-api/v2';
 import { PEOPLE } from '@whombat/home-api/v2/examples';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,10 +13,11 @@ import { homeAppQueryKey, makeHomeBoxQueryClient } from './reactBase';
 
 const { mara, teo } = PEOPLE;
 const at = '2026-12-21T11:30:00.000Z';
-const expiresAt = '2026-12-21T11:45:00.000Z';
 const presence = {
   sharing: true,
   location: true,
+  liveLocation: true,
+  places: true,
   people: [
     { ...mara, state: 'unknown', since: null },
     { ...teo, state: 'away', since: at },
@@ -29,12 +30,29 @@ const household = {
   ],
   more: 0,
 };
-const reading = { now: at, locations: [{ person: teo.person, place: 'Station', at, expiresAt }] };
-const draft = { recipients: [teo.person], durationMinutes: 15 as const, place: 'Library' };
-const mine = {
-  now: at,
-  locations: [{ person: mara.person, place: 'Library', at, expiresAt, recipients: [teo.person] }],
+const school = {
+  id: 'pl_0123456789abcdef',
+  name: 'School',
+  icon: 'school',
+  latitude: 51,
+  longitude: 5,
+  radiusM: 150,
 };
+const expected = '2026-12-21T11:45:00.000Z';
+const trip = { person: teo.person, place: 'away', left: school.id, since: at, updated: at, expected };
+const reading = {
+  now: at,
+  revision: 1,
+  canEdit: false,
+  places: [school],
+  settings: { sharing: true, history: false, device: false, arrival: true },
+  source: 'this',
+  people: [trip],
+  visits: [],
+};
+const pin = (person: string) => ({ person, at, point: { latitude: 52, longitude: 5, accuracyM: 12 } });
+const pins = (recipients: string[] = []) => ({ now: at, locations: [pin(mara.person)], recipients });
+const share = { action: 'share', recipients: [teo.person] };
 
 function later() {
   let reply!: (value: unknown) => void;
@@ -54,20 +72,18 @@ function setup(
       | 'presence.places'
       | 'presence.photo'
       | 'presence.live'
-      | 'presence.location'
       | 'presence.share.set'
       | 'app.sensors',
       Answer
     >
   > = {},
-  minor: number | null = HOME_PRESENCE_LOCATION_MINOR,
+  minor: number | null = HOME_ARRIVAL_MINOR,
 ) {
   const handlers = {
     presence: () => presence,
-    'presence.places': () => null,
+    'presence.places': () => reading,
     'presence.photo': () => null,
-    'presence.location': () => reading,
-    'presence.live': () => ({ now: at, locations: [], recipients: [] }),
+    'presence.live': () => pins(),
     'app.sensors': () => household,
     'presence.share.set': () => ({ sharing: true, state: 'unknown', since: null }),
     ...answers,
@@ -89,7 +105,7 @@ function setup(
   const app = homeAppApi(() => session);
   const place: DashPeoplePlace = {
     app,
-    version: { major: 2, minor: minor ?? HOME_PRESENCE_LOCATION_MINOR },
+    version: { major: 2, minor: minor ?? HOME_ARRIVAL_MINOR },
     box: 'box',
     session: 'session',
     connected: true,
@@ -154,7 +170,7 @@ describe('reading People', () => {
       .mockRejectedValueOnce(new Error());
     const h = setup({ presence: read });
     expect(h.result.current.status).toBe('loading');
-    first.reply({ sharing: false, people: [], location: true });
+    first.reply({ sharing: false, people: [] });
     await tick();
     expect(h.result.current.status).toBe('empty');
     expect(h.all()).toEqual(['presence']);
@@ -163,12 +179,11 @@ describe('reading People', () => {
       status: 'ready',
       person: mara.person,
       sharing: true,
-      locationSupported: true,
     });
-    expect(h.result.current.rows[1]).toMatchObject({ battery: 42, location: { place: 'Station' } });
+    expect(h.result.current.rows[1]).toMatchObject({ battery: 42, left: school, expected });
     expect(h.calls('app.sensors')).toEqual([{ action: 'household' }]);
     await act(async () => h.result.current.refresh());
-    expect(h.result.current).toMatchObject({ status: 'error', rows: [], locationSupported: false });
+    expect(h.result.current).toMatchObject({ status: 'error', rows: [], places: null });
   });
 
   it.each([
@@ -176,79 +191,61 @@ describe('reading People', () => {
     [8, ['presence']],
     [26, ['presence']],
     [27, ['presence', 'app.sensors']],
-    [HOME_PRESENCE_LOCATION_MINOR - 1, ['presence', 'app.sensors']],
+    // Check-ins have left the apps, also where the Home box still offers them.
+    [28, ['presence', 'app.sensors']],
+    [HOME_ARRIVAL_MINOR, ['presence', 'presence.places', 'app.sensors', 'presence.live']],
   ] as const)('uses only calls understood at minor %i', async (minor, expected) => {
     const h = setup({}, minor);
     await tick();
     expect(h.all()).toEqual(expected);
     expect(h.result.current.status).toBe(minor < 8 ? 'older' : 'ready');
-    expect(h.result.current.locationSupported).toBe(false);
   });
 
   it('reads only ordinary presence with the dashboard app alone', async () => {
     const h = setup({}, null);
     await tick();
-    expect(h.result.current).toMatchObject({ status: 'ready', person: null, locationSupported: false });
+    expect(h.result.current).toMatchObject({ status: 'ready', person: null, places: null });
     expect(h.result.current.rows.map((r) => r.name)).toContain(teo.name);
     expect(await h.result.current.setSharing(true)).toBe(false);
     expect(h.all()).toEqual(['presence']);
   });
 
-  it('requires an explicit offer even on a new box, and stops on unknown_call', async () => {
-    let offered = false;
-    const h = setup({
-      presence: () => ({ ...presence, location: offered ? true : undefined }),
-      'presence.location': () => {
-        throw new HomeBoxV2Error({ code: 'unknown_call', call: 'presence.location' });
-      },
-    });
-    await tick();
-    expect(h.calls('presence.location')).toEqual([]);
-    expect(h.result.current.locationSupported).toBe(false);
-    offered = true;
-    await tick(60_000);
-    expect(h.calls('presence.location')).toEqual([{ action: 'read' }]);
-    expect(h.result.current).toMatchObject({
-      status: 'ready',
-      locationSupported: false,
-      locationError: false,
-    });
-  });
-
   it('forgets failed optional reads while presence stays usable', async () => {
     let fail = false;
     const h = setup({
-      'presence.location': () => (fail ? Promise.reject(new Error()) : reading),
+      'presence.places': () => (fail ? Promise.reject(new Error()) : reading),
       'app.sensors': () => (fail ? Promise.reject(new Error()) : household),
     });
     await tick();
     fail = true;
     await tick(30_000);
-    expect(h.result.current).toMatchObject({ status: 'ready', sensorError: true, locationError: true });
-    expect(h.result.current.rows[1]).toMatchObject({ battery: null, location: null, state: 'away' });
+    expect(h.result.current).toMatchObject({ status: 'ready', sensorError: true, places: null });
+    expect(h.result.current.rows[1]).toMatchObject({ battery: null, state: 'away' });
+    expect(h.result.current.rows[1]?.expected).toBeUndefined();
   });
 
-  it('drops a check-in at box expiry before a slow refresh finishes, even with a wrong device clock', async () => {
+  it('drops an expected arrival when it lapses by the box clock, even while the next read is slow', async () => {
     vi.setSystemTime(new Date('2027-01-01'));
     const next = later();
     const h = setup({
       presence: vi.fn().mockReturnValueOnce(presence).mockReturnValue(next.wait),
-      'presence.location': () => ({ ...reading, now: '2026-12-21T11:44:58.000Z' }),
+      'presence.places': () => ({ ...reading, now: '2026-12-21T11:54:58.000Z' }),
     });
     await tick();
-    expect(h.result.current.rows[1]?.location?.remainingMinutes).toBe(1);
+    expect(h.result.current.rows[1]).toMatchObject({ expected, left: school });
     await tick(2_000);
-    expect(h.result.current.rows[1]?.location).toBeNull();
+    expect(h.result.current.rows[1]?.expected).toBeUndefined();
+    expect(h.result.current.rows[1]?.left).toBeUndefined();
     expect(h.calls('presence')).toHaveLength(2);
   });
 
-  it('does not revive a check-in that expired while its answer was on the way', async () => {
+  it('counts a slow answer from when it was asked', async () => {
     const late = later();
-    const h = setup({ 'presence.location': () => late.wait });
+    const h = setup({ 'presence.places': () => late.wait });
     await tick(3_000);
-    late.reply({ ...reading, now: '2026-12-21T11:44:58.000Z' });
+    late.reply({ ...reading, now: '2026-12-21T11:54:58.000Z' });
     await tick();
-    expect(h.result.current.rows[1]?.location).toBeNull();
+    expect(h.result.current.rows[1]?.expected).toBeUndefined();
   });
 
   it('refreshes at battery expiry and drops the stale value before the next answer', async () => {
@@ -275,7 +272,7 @@ describe('reading People', () => {
     expect(h.calls('presence')).toHaveLength(2);
   });
 
-  it('keeps the rows and draft through arrivals and allows sharing once the audience is confirmed', async () => {
+  it('keeps the rows through arrivals and allows sharing once the audience is confirmed', async () => {
     const first = later();
     const next = later();
     const h = setup({
@@ -284,51 +281,47 @@ describe('reading People', () => {
         .mockReturnValueOnce(presence)
         .mockReturnValueOnce(first.wait)
         .mockReturnValue(next.wait),
-      'presence.location': (input) => (input.action === 'set' ? mine : reading),
+      'presence.live': (input) => pins(input.action === 'share' ? [teo.person] : []),
     });
     await tick();
-    const send = h.result.current.setLocation;
+    const send = () => h.result.current.setLiveRecipients?.([teo.person]);
     act(() => h.changed('presence'));
+    // No jump from “almost home” to “away” and back each time anyone comes or goes.
     expect(h.result.current).toMatchObject({
       status: 'ready',
       sharing: true,
-      locationSupported: true,
-      locationError: false,
       pending: true,
-      rows: [{ you: true }, { person: teo.person, state: 'away', location: null, battery: null }],
+      rows: [{ you: true }, { person: teo.person, state: 'away', expected, battery: null }],
     });
     act(() => h.changed('presence'));
     first.reply(presence);
     await tick();
     expect(h.result.current).toMatchObject({ status: 'ready', sharing: true, pending: true });
-    expect(await send(draft)).toBe(false);
-    expect(h.calls('presence.location')).toEqual([{ action: 'read' }]);
+    expect(await send()).toBe(false);
+    expect(h.calls('presence.live')).toEqual([{ action: 'read' }]);
     next.reply({ ...presence, people: [presence.people[0], { ...teo, state: 'home', since: at }] });
     await tick();
     expect(h.result.current).toMatchObject({ status: 'ready', sharing: true, pending: false });
-    expect(h.result.current.rows[1]).toMatchObject({
-      state: 'home',
-      location: { place: 'Station' },
-      battery: 42,
-    });
+    // The presence list already says home, so the trip is over whatever the places still say.
+    expect(h.result.current.rows[1]).toMatchObject({ state: 'home', battery: 42 });
+    expect(h.result.current.rows[1]?.expected).toBeUndefined();
     await act(async () => {
-      expect(await send(draft)).toBe(true);
+      expect(await send()).toBe(true);
     });
-    expect(h.result.current.rows[0]?.location?.recipients).toEqual([teo.person]);
+    expect(h.result.current.live?.recipients).toEqual([teo.person]);
   });
 
-  it('clears private data on losing consent and discards late location and phone reads', async () => {
+  it('clears private data on losing consent and discards late reads', async () => {
     const late = later();
     const phone = later();
     const checking = later();
-    const both = { now: at, locations: [...mine.locations, ...reading.locations] };
     const h = setup({
       presence: vi
         .fn()
         .mockReturnValueOnce(presence)
         .mockReturnValueOnce(presence)
         .mockReturnValue(checking.wait),
-      'presence.location': vi.fn().mockReturnValueOnce(both).mockReturnValue(late.wait),
+      'presence.places': vi.fn().mockReturnValueOnce(reading).mockReturnValue(late.wait),
       'app.sensors': vi
         .fn()
         .mockReturnValueOnce(household)
@@ -337,28 +330,24 @@ describe('reading People', () => {
     });
     await tick(30_000);
     const before = h.result.current;
-    expect(before.rows[0]?.location?.recipients).toEqual([teo.person]);
-    expect(before.rows[1]).toMatchObject({ location: { place: 'Station' }, battery: 42 });
+    expect(before.rows[1]).toMatchObject({ expected, battery: 42 });
     act(() => h.changed('presence'));
-    const cleared = { person: teo.person, location: null, battery: null, charging: null };
-    expect(h.result.current.rows).toMatchObject([{ you: true, location: null }, cleared]);
-    expect(await before.setLocation(draft)).toBe(false);
-    expect(await before.clearLocation()).toBe(false);
+    expect(h.result.current.rows[1]).toMatchObject({ battery: null, charging: null });
+    expect(await before.changePlaces?.({ action: 'source', enabled: true })).toBe(false);
     expect(await before.setSharing(true)).toBe(false);
     expect(h.calls('presence.share.set')).toEqual([]);
     phone.reply(household);
     await tick();
-    expect(h.result.current.rows[1]).toMatchObject(cleared);
-    checking.reply({ location: true, sharing: false, people: presence.people.slice(1) });
+    expect(h.result.current.rows[1]?.battery).toBeNull();
+    checking.reply({ sharing: false, people: presence.people.slice(1) });
     await tick();
-    expect(h.result.current).toMatchObject({ sharing: false, rows: [cleared] });
-    late.reply(both);
+    const gone = h.result.current;
+    expect(gone).toMatchObject({ sharing: false, places: null });
+    expect(gone.rows[0]?.expected).toBeUndefined();
+    late.reply(reading);
     await tick();
-    expect(h.result.current).toMatchObject({ sharing: false, rows: [cleared] });
-    await act(async () => {
-      expect(await before.setLocation(draft)).toBe(false);
-    });
-    expect(h.calls('presence.location')).toEqual([{ action: 'read' }, { action: 'read' }]);
+    expect(h.result.current.places).toBeNull();
+    expect(h.calls('presence.places')).toEqual([{ action: 'read' }, { action: 'read' }]);
   });
 
   it.each(['people', 'you', 'gap', 'reopened'] as const)('forgets even ordinary rows on %s', async (part) => {
@@ -372,7 +361,7 @@ describe('reading People', () => {
       status: 'loading',
       rows: [],
       sharing: false,
-      locationSupported: false,
+      places: null,
     });
     await tick();
     expect(h.calls('presence')).toHaveLength(2);
@@ -384,27 +373,27 @@ describe('reading People', () => {
     const previous = h.result.current;
     h.rerender({ place: h.place, visible: false });
     expect(h.result.current).toMatchObject({ rows: [], person: null });
-    expect(await previous.setLocation(draft)).toBe(false);
+    expect(await previous.setLiveRecipients?.([teo.person])).toBe(false);
     await tick(90_000);
     expect(h.calls('presence')).toHaveLength(1);
     h.rerender({ place: h.place, visible: true });
     expect(h.result.current.status).toBe('loading');
     await tick();
     expect(h.calls('presence')).toHaveLength(2);
-    expect(h.result.current.rows[1]?.location?.place).toBe('Station');
+    expect(h.result.current.rows[1]?.expected).toBe(expected);
   });
 
   it('never shows the previous box or sealed session, even with the same app, person and route', async () => {
     const delayed = later();
     const h = setup({
-      'presence.location': vi.fn().mockReturnValueOnce(reading).mockReturnValue(delayed.wait),
+      'presence.places': vi.fn().mockReturnValueOnce(reading).mockReturnValue(delayed.wait),
     });
     await tick();
     const previous = h.result.current;
     h.reconnect();
     h.rerender({ place: h.place, visible: true });
     expect(h.result.current.rows).toEqual([]);
-    expect(await previous.clearLocation()).toBe(false);
+    expect(await previous.setSharing(false)).toBe(false);
     await tick();
     h.rerender({ place: { ...h.place, box: 'other' }, visible: true });
     expect(h.result.current.rows).toEqual([]);
@@ -419,7 +408,7 @@ describe('sharing only in the open session', () => {
   it('opts in explicitly and invalidates the ordinary presence list, then opts out', async () => {
     let sharing = false;
     const h = setup({
-      presence: () => (sharing ? presence : { sharing: false, location: true, people: [] }),
+      presence: () => (sharing ? presence : { sharing: false, people: [] }),
       'presence.share.set': (input) => {
         sharing = input.sharing === true;
         return { sharing, state: 'unknown', since: null };
@@ -431,7 +420,7 @@ describe('sharing only in the open session', () => {
       expect(await h.result.current.setSharing(true)).toBe(true);
     });
     expect(h.qc.getQueryState(homeAppQueryKey('presence'))?.isInvalidated).toBe(true);
-    expect(h.result.current.rows[1]?.location?.place).toBe('Station');
+    expect(h.result.current.rows[1]?.left).toEqual(school);
     await act(async () => {
       expect(await h.result.current.setSharing(false)).toBe(true);
     });
@@ -439,66 +428,49 @@ describe('sharing only in the open session', () => {
     expect(h.calls('presence.share.set')).toEqual([{ sharing: true }, { sharing: false }]);
   });
 
-  it('validates, sends once, uses the answer and never puts a check-in in either cache', async () => {
-    const setting = later();
+  it('shares the place too in one step when asked, and says so when that part fails', async () => {
+    let refuse = false;
     const h = setup({
-      'presence.location': (input) => (input.action === 'set' ? setting.wait : { now: at, locations: [] }),
+      presence: () => ({ sharing: false, places: true, people: [] }),
+      'presence.places': (input) => {
+        if (input.action !== 'read' && refuse) throw new Error();
+        return reading;
+      },
     });
     await tick();
     await act(async () => {
-      expect(await h.result.current.setLocation({ ...draft, recipients: [mara.person] })).toBe(false);
+      expect(await h.result.current.setSharing(true, true)).toBe(true);
     });
-    expect(h.result.current.failure).toBe('not_allowed');
+    const on = { action: 'settings', settings: { sharing: true, history: false, device: false } };
+    expect(h.calls('presence.share.set')).toEqual([{ sharing: true }]);
+    expect(h.calls('presence.places').filter((i) => i.action !== 'read')).toEqual([on]);
+    refuse = true;
     await act(async () => {
-      expect(await h.result.current.setLocation({ ...draft, etaMinutes: 0 })).toBe(false);
+      expect(await h.result.current.setSharing(true, true)).toBe(false);
     });
-    expect(h.result.current.failure).toBe('invalid_input');
-    let sent!: Promise<boolean>;
-    await act(async () => {
-      sent = h.result.current.setLocation({ ...draft, place: '  Library ' });
-    });
-    expect(h.result.current.pending).toBe(true);
-    expect(await h.result.current.setLocation(draft)).toBe(false);
-    expect(h.qc.getMutationCache().getAll()).toHaveLength(0);
-    await act(async () => {
-      setting.reply(mine);
-      expect(await sent).toBe(true);
-    });
-    expect(h.result.current.rows[0]?.location?.recipients).toEqual([teo.person]);
-    await act(async () => {
-      expect(await h.result.current.clearLocation()).toBe(true);
-    });
-    expect(h.result.current.rows[0]?.location).toBeNull();
-    expect(h.calls('presence.location')).toEqual([
-      { action: 'read' },
-      { ...draft, action: 'set' },
-      { action: 'clear' },
-    ]);
-    expect(h.qc.getQueryCache().getAll()).toHaveLength(0);
-    expect(h.qc.getMutationCache().getAll()).toHaveLength(0);
+    expect(h.result.current.failure).toBe('failed');
   });
 
-  it('discards an accepted change if the box stopped offering check-ins while the request was in flight', async () => {
-    let offered = true;
+  it('sends once, uses the answer and never puts where anyone is in either cache', async () => {
     const setting = later();
     const h = setup({
-      presence: () => ({ ...presence, location: offered ? true : undefined }),
-      'presence.location': (input) => (input.action === 'set' ? setting.wait : reading),
+      'presence.live': (input) => (input.action === 'share' ? setting.wait : pins()),
     });
     await tick();
-    let sent!: Promise<boolean>;
+    let sent: Promise<boolean> | undefined;
     await act(async () => {
-      sent = h.result.current.setLocation(draft);
+      sent = h.result.current.setLiveRecipients?.([teo.person]);
     });
-    offered = false;
-    act(() => h.changed('people'));
+    expect(h.result.current.pending).toBe(true);
+    expect(await h.result.current.setLiveRecipients?.([teo.person])).toBe(false);
     await act(async () => {
-      setting.reply(mine);
-      expect(await sent).toBe(false);
+      setting.reply(pins([teo.person]));
+      expect(await sent).toBe(true);
     });
-    expect(h.result.current.locationSupported).toBe(false);
-    expect(h.result.current.rows.every((row) => row.location === null)).toBe(true);
-    expect(h.calls('presence.location')).toHaveLength(2);
+    expect(h.result.current.live?.recipients).toEqual([teo.person]);
+    expect(h.calls('presence.live')).toEqual([{ action: 'read' }, share]);
+    expect(h.qc.getQueryCache().getAll()).toHaveLength(0);
+    expect(h.qc.getMutationCache().getAll()).toHaveLength(0);
   });
 
   it('ignores a write overtaken by a presence change and rechecks the audience before another send', async () => {
@@ -506,79 +478,64 @@ describe('sharing only in the open session', () => {
     const checking = later();
     const h = setup({
       presence: vi.fn().mockReturnValueOnce(presence).mockReturnValue(checking.wait),
-      'presence.location': (input) => (input.action === 'set' ? setting.wait : reading),
+      'presence.live': (input) => (input.action === 'share' ? setting.wait : pins()),
     });
     await tick();
-    let sent!: Promise<boolean>;
+    const send = () => h.result.current.setLiveRecipients?.([teo.person]);
+    let sent: Promise<boolean> | undefined;
     await act(async () => {
-      sent = h.result.current.setLocation(draft);
+      sent = send();
     });
     act(() => h.changed('presence'));
     await act(async () => {
-      setting.reply(mine);
+      setting.reply(pins([teo.person]));
       expect(await sent).toBe(false);
     });
-    expect(h.result.current).toMatchObject({
-      status: 'ready',
-      pending: true,
-      rows: [{ location: null }, { location: null }],
-    });
-    expect(await h.result.current.setLocation(draft)).toBe(false);
+    expect(h.result.current).toMatchObject({ status: 'ready', pending: true });
+    expect(await send()).toBe(false);
     checking.reply({ ...presence, people: presence.people.slice(0, 1) });
     await tick();
-    expect(h.result.current).toMatchObject({ pending: false, rows: [{ you: true, location: null }] });
+    expect(h.result.current).toMatchObject({ pending: false, rows: [{ you: true }] });
     await act(async () => {
-      expect(await h.result.current.setLocation(draft)).toBe(false);
+      expect(await send()).toBe(false);
     });
     expect(h.result.current.failure).toBe('not_allowed');
-    expect(h.calls('presence.location').filter((i) => i.action === 'set')).toEqual([
-      { ...draft, action: 'set' },
-    ]);
+    expect(h.calls('presence.live').filter((i) => i.action === 'share')).toEqual([share]);
   });
 
   it('does not accept an outstanding write into another sealed session', async () => {
     const setting = later();
     const h = setup({
-      'presence.location': (input) => (input.action === 'set' ? setting.wait : reading),
+      'presence.live': (input) => (input.action === 'share' ? setting.wait : pins()),
     });
     await tick();
-    let sent!: Promise<boolean>;
+    let sent: Promise<boolean> | undefined;
     await act(async () => {
-      sent = h.result.current.setLocation(draft);
+      sent = h.result.current.setLiveRecipients?.([teo.person]);
     });
     h.reconnect();
     h.rerender({ place: h.place, visible: true });
     await tick();
-    setting.reply(mine);
+    setting.reply(pins([teo.person]));
     expect(await sent).toBe(false);
-    expect(h.result.current.rows[0]?.location).toBeNull();
+    expect(h.result.current.live?.recipients).toEqual([]);
     expect(h.result.current.pending).toBe(false);
   });
 
-  it('never retries a refused change or lets an earlier read undo a clear', async () => {
-    const delayed = later();
+  it('never retries a refused change', async () => {
     const h = setup({
-      'presence.location': vi
-        .fn()
-        .mockReturnValueOnce(mine)
-        .mockReturnValueOnce(delayed.wait)
-        .mockReturnValueOnce({ now: at, locations: [] })
-        .mockRejectedValueOnce(new HomeBoxV2Error({ code: 'not_allowed', need: 'member' }))
-        .mockReturnValue({ now: at, locations: [] }),
+      'presence.live': (input) => {
+        if (input.action === 'share') throw new HomeBoxV2Error({ code: 'not_allowed', need: 'member' });
+        return pins();
+      },
     });
-    await tick(30_000);
-    await act(async () => {
-      await h.result.current.clearLocation();
-    });
-    delayed.reply(mine);
     await tick();
-    expect(h.result.current.rows[0]?.location).toBeNull();
     await act(async () => {
-      expect(await h.result.current.setLocation(draft)).toBe(false);
+      expect(await h.result.current.setLiveRecipients?.([teo.person])).toBe(false);
     });
     expect(h.result.current.failure).toBe('not_allowed');
     await tick(30_000);
-    expect(h.calls('presence.location').filter((i) => i.action === 'set')).toHaveLength(1);
+    expect(h.calls('presence.live').filter((i) => i.action === 'share')).toHaveLength(1);
   });
 });
 

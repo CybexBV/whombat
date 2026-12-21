@@ -1,5 +1,5 @@
 /**
- * The made-up home's car charger (Home API 2.51): the four calls, starting from a story. A choice changes it the way
+ * The made-up home's car charger (Home API 2.52): the four calls, starting from a story. A choice changes it the way
  * a Home box would answer, so the apps' tests and pictures can press the buttons. No energy manager is copied here:
  * the plan is only the cheapest quarters of the made-up prices.
  */

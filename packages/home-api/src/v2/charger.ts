@@ -1,5 +1,5 @@
 /**
- * Home API 2.51. A car charger as one picture, whoever made it: what the car and the charger do now, where the power
+ * Home API 2.52. A car charger as one picture, whoever made it: what the car and the charger do now, where the power
  * comes from, what a charge costs, how Home charges the car and what past charges took.
  *
  * Reading never steers. `charger.set` keeps a person's choice for the home's energy manager, which alone sends to the
@@ -13,7 +13,7 @@ import { DeviceId, KilowattHours, Name, StateWord, Timestamp, Watts } from '../c
 import { type HomeCallSpec, read } from './call-spec.js';
 import { fitsHomePage } from './targets.js';
 
-export const HOME_CHARGER_MINOR = 51;
+export const HOME_CHARGER_MINOR = 52;
 
 /**
  * What the charger does, from its own state word. `waiting`: a car is connected and the charger or Home holds it back

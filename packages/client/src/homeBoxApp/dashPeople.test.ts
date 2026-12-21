@@ -1,22 +1,18 @@
-import { APP_SENSOR_FRESH_SECONDS, type AppSensorShared, type PresenceOutput } from '@whombat/home-api/v2';
+import {
+  APP_SENSOR_FRESH_SECONDS,
+  type AppSensorShared,
+  type PresenceOutput,
+  type PresencePlacesOutput,
+} from '@whombat/home-api/v2';
 import { PEOPLE } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
-import {
-  type DashPeopleDraft,
-  type DashPeopleRead,
-  dashPeopleCanShare,
-  dashPeopleExpiry,
-  dashPeopleNow,
-  dashPeopleRead,
-  dashPeopleRows,
-  dashPeopleSetInput,
-} from './dashPeople';
+import { dashPeopleExpiry, dashPeopleNow, dashPeopleRows } from './dashPeople';
+import { peopleCard, peopleStatus, peopleTripProgress } from './dashPeopleCard';
 
 const { mara, teo, ines } = PEOPLE;
 const at = '2026-12-21T11:30:00.000Z';
 const ms = Date.parse(at);
 const iso = (delta: number) => new Date(ms + delta).toISOString();
-const expiresAt = iso(15 * 60_000);
 const o = { now: new Date(ms), timeZone: 'UTC', locale: 'en' };
 const presence: PresenceOutput = {
   sharing: true,
@@ -39,8 +35,8 @@ const phone = (person: string, ...readings: AppSensorShared['readings']): AppSen
   device: 'Phone',
   readings,
 });
-const rows = (phones: AppSensorShared[] = [], read: DashPeopleRead | null = null, now = ms) =>
-  dashPeopleRows(presence, mara.person, phones, read, now, o);
+const rows = (phones: AppSensorShared[] = [], places: PresencePlacesOutput | null = null, now = ms) =>
+  dashPeopleRows(presence, mara.person, phones, places, now, o);
 
 describe('dashboard people', () => {
   it('joins by person, keeping unknown separate from away, zero and not charging', () => {
@@ -83,104 +79,146 @@ describe('dashboard people', () => {
     expect(dashPeopleExpiry(null, phones, end + 1)).toBeNull();
   });
 
-  it('uses the box clock for expiry and ETA without using either to guess presence', () => {
-    const read: DashPeopleRead = {
-      startedAt: 200,
-      boxMs: ms + 30_000,
-      locations: [
-        { person: ines.person, at, expiresAt, place: 'Station', etaMinutes: 2 },
-        { person: mara.person, at, expiresAt, place: 'Shop', recipients: [teo.person] },
-      ],
-    };
-    const now = dashPeopleNow(read, 60_200, ms + 86_400_000);
-    expect(dashPeopleExpiry(read, [], now)).toBe(Date.parse(expiresAt));
-    expect(rows([], read, now)[0]?.location?.recipients).toEqual([teo.person]);
-    expect(rows([], read, now)[2]).toMatchObject({
-      state: 'unknown',
-      location: { remainingMinutes: 14, etaRemainingMinutes: 1 },
-    });
-    expect(rows([], read, now + 30_000)[2]?.location?.etaRemainingMinutes).toBe(0);
-    expect(rows([], read, Date.parse(expiresAt)).every((r) => !r.location)).toBe(true);
-    expect(
-      dashPeopleRows({ ...presence, sharing: false }, mara.person, [], read, now, o).every(
-        (r) => !r.location,
-      ),
-    ).toBe(true);
-  });
-
-  it('follows a corrected box clock for new check-ins without extending an existing one', () => {
-    const earlier = { now: at, locations: [{ person: teo.person, at, expiresAt, place: 'Office' }] };
-    const empty = dashPeopleRead({ now: iso(1_200_000), locations: [] }, 0);
-    const fresh = dashPeopleRead(earlier, 1000, empty);
-    expect(fresh.boxMs).toBe(ms);
-    expect(rows([], fresh, fresh.boxMs)[1]?.location?.remainingMinutes).toBe(15);
-    const repeated = dashPeopleRead(earlier, 61_000, fresh);
-    expect(repeated.boxMs).toBe(ms + 60_000);
-    expect(rows([], repeated, repeated.boxMs)[1]?.location?.remainingMinutes).toBe(14);
-  });
-
-  it('keeps the check-in but hides the arrival estimate once presence says home', () => {
-    const read = {
-      startedAt: 0,
-      boxMs: ms,
-      locations: [
-        { person: mara.person, at, expiresAt, place: 'Office', etaMinutes: 10, recipients: [teo.person] },
-        { person: teo.person, at, expiresAt, place: 'Train', etaMinutes: 10 },
-      ],
-    };
-    const [home, away] = rows([], read);
-    expect(home?.location).toMatchObject({ place: 'Office', etaRemainingMinutes: null });
-    expect(away?.location).toMatchObject({ place: 'Train', etaRemainingMinutes: 10 });
-  });
-
-  it('does not disclose an audience on another person’s row or keep a removed recipient', () => {
-    const read: DashPeopleRead = {
-      startedAt: 0,
-      boxMs: ms,
-      locations: [{ person: teo.person, at, expiresAt, place: 'Shop', recipients: [ines.person] }],
-    };
-    expect(rows([], read)[1]?.location).toBeNull();
-    expect(
-      dashPeopleRows({ sharing: true, people: presence.people.slice(0, 1) }, teo.person, [], read, ms, o)[0]
-        ?.location,
-    ).toBeNull();
+  it('counts on from the Home box’s clock, whatever this device thinks', () => {
+    expect(dashPeopleNow({ boxMs: ms, startedAt: 200 }, 60_200, 0)).toBe(ms + 60_000);
+    expect(dashPeopleNow({ boxMs: ms, startedAt: 200 }, 100, 0)).toBe(ms);
+    expect(dashPeopleNow(null, 60_200, 5)).toBe(5);
   });
 });
 
-describe('checking in', () => {
-  const draft: DashPeopleDraft = { recipients: [teo.person], durationMinutes: 15, place: '  Station  ' };
-  const point = { latitude: 52.3, longitude: 4.9, accuracyM: 0 };
+const place = (id: string, name: string, icon: 'school' | 'gym' | 'home') => ({
+  id,
+  name,
+  icon,
+  latitude: 52,
+  longitude: 5,
+  radiusM: 150,
+});
+const HOME = place('home', 'Home', 'home');
+const SCHOOL = place('pl_0123456789abcdef', 'School', 'school');
+const at2 = (minutes: number) => iso(minutes * 60_000);
+const placed = (...people: PresencePlacesOutput['people']): PresencePlacesOutput => ({
+  now: at,
+  revision: 1,
+  canEdit: false,
+  places: [HOME, SCHOOL],
+  settings: { sharing: true, history: false, device: false, arrival: true },
+  source: 'none',
+  people,
+  visits: [],
+});
+const teoAt = (over: Partial<PresencePlacesOutput['people'][number]>, now = ms) =>
+  rows([], placed({ person: teo.person, place: 'away', since: at, ...over }), now).find(
+    (r) => r.person === teo.person,
+  );
 
-  it('checks the exact trimmed place or point and rejects invalid input', () => {
-    expect(dashPeopleSetInput(draft)).toEqual({ ...draft, action: 'set', place: 'Station' });
-    expect(dashPeopleCanShare({ ...draft, place: undefined, point, etaMinutes: 1440 }, rows())).toBe(true);
-    for (const invalid of [
-      { place: '  ' },
-      { place: 'a'.repeat(81) },
-      { place: 'two\nlines' },
-      { point: { ...point, accuracyM: 100_001 } },
-      { etaMinutes: 0 },
-      { etaMinutes: 1.5 },
-      { recipients: [] },
-      { recipients: [teo.person, teo.person] },
-    ])
-      expect(dashPeopleCanShare({ ...draft, ...invalid }, rows())).toBe(false);
+describe('where people are', () => {
+  it('shows a saved place, where someone just left, and from halfway about when they’ll be home', () => {
+    expect(teoAt({ place: SCHOOL.id })).toMatchObject({ place: SCHOOL, placeSince: at });
+    const left = teoAt({ left: SCHOOL.id });
+    expect(left).toMatchObject({ left: SCHOOL, leftAt: at });
+    expect(left?.place).toBeUndefined();
+    const near = teoAt({ left: SCHOOL.id, expected: at2(9) });
+    expect(near?.expected).toBe(at2(9));
   });
 
-  it('requires the sender and each other recipient on the sharing list', () => {
-    expect(dashPeopleCanShare(draft, rows())).toBe(true);
-    expect(
-      dashPeopleCanShare(
-        draft,
-        rows().filter((r) => !r.you),
+  it('keeps the time ten minutes past, then says only that they’re away', () => {
+    const trip = { left: SCHOOL.id, expected: at2(9) };
+    expect(teoAt(trip, ms + 18 * 60_000)?.expected).toBe(at2(9));
+    const lapsed = teoAt(trip, ms + 19 * 60_000);
+    expect(lapsed?.expected).toBeUndefined();
+    expect(lapsed?.left).toBeUndefined();
+    const places = placed({ person: teo.person, place: 'away', since: at, ...trip });
+    expect(dashPeopleExpiry(places, [], ms)).toBe(ms + 19 * 60_000);
+    expect(dashPeopleExpiry(places, [], ms + 19 * 60_000)).toBeNull();
+  });
+
+  it('ends the trip once they’re home or somewhere else, and never guesses for an unknown', () => {
+    const trip = { left: SCHOOL.id, expected: at2(9) };
+    expect(teoAt({ ...trip, place: SCHOOL.id })?.expected).toBeUndefined();
+    const all = rows(
+      [],
+      placed(
+        { person: mara.person, place: 'away', since: at, ...trip },
+        { person: ines.person, place: 'away', since: at, ...trip },
       ),
-    ).toBe(false);
+    );
+    expect(all.every((r) => !r.expected && !r.left)).toBe(true);
+  });
+});
+
+describe('what the card says', () => {
+  const say = (row: Parameters<typeof peopleStatus>[0] | undefined, locale = 'en') =>
+    row && peopleStatus(row, { ...o, locale });
+  it('puts each state in a few words, with the time apart', () => {
+    expect(say(teoAt({ place: SCHOOL.id }))).toMatchObject({
+      kind: 'place',
+      icon: 'school',
+      text: 'School',
+      when: { before: 'since', time: '11:30' },
+      line: 'School since 11:30',
+    });
+    expect(say(teoAt({ left: SCHOOL.id }))).toMatchObject({
+      kind: 'left',
+      text: 'Left School',
+      line: 'Left School at 11:30',
+    });
+    const near = teoAt({ left: SCHOOL.id, expected: at2(9) });
+    expect(say(near)).toMatchObject({
+      kind: 'arriving',
+      when: { before: 'about', time: '11:39' },
+      line: 'Almost home, about 11:39',
+    });
+    expect(say(near, 'nl')?.line).toBe('Bijna thuis, rond 11:39');
+    expect(say(teoAt({}))).toMatchObject({ kind: 'away', line: 'Away since 11:30' });
+    const [home, , unknown] = rows();
+    expect(say(home)?.line).toBe('Home since 11:30');
+    expect(say(unknown)).toMatchObject({ kind: 'unknown', when: null, line: 'No recent update' });
+  });
+
+  it('moves from halfway towards home and never says they arrived', () => {
+    const near = teoAt({ left: SCHOOL.id, expected: at2(20) });
+    if (!near) throw new Error('Missing');
+    expect(peopleTripProgress(near, ms + 2 * 60_000)).toBe(0.5);
+    expect(peopleTripProgress(near, ms + 15 * 60_000)).toBe(0.75);
+    expect(peopleTripProgress(near, ms + 25 * 60_000)).toBe(0.95);
+    expect(peopleTripProgress({ ...near, expected: undefined }, ms)).toBeNull();
+  });
+
+  const row = (name: string, state: 'home' | 'away' | 'unknown', over = {}) => ({
+    ...(rows()[0] as ReturnType<typeof rows>[number]),
+    person: name,
+    name,
+    you: false,
+    state,
+    ...over,
+  });
+  it('answers who’s home first, then who is on the way', () => {
+    const you = row('Sam Vale', 'away', { you: true });
+    const card = (list: ReturnType<typeof row>[], locale = 'en') => peopleCard(list, { ...o, locale });
+    const near = row('Elise', 'away', { expected: at2(9) });
     expect(
-      dashPeopleCanShare(
-        draft,
-        rows().filter((r) => r.person !== teo.person),
-      ),
-    ).toBe(false);
-    expect(dashPeopleCanShare({ ...draft, recipients: [mara.person] }, rows())).toBe(false);
+      card([you, row('Marit', 'unknown'), row('Teo', 'away'), near, row('Carla', 'home')]),
+    ).toMatchObject({
+      title: 'Carla is home',
+      sub: 'Elise is almost home',
+      home: [{ name: 'Carla' }],
+      out: [{ name: 'Elise' }, { name: 'Teo' }, { name: 'Marit' }, { you: true }],
+    });
+    expect(card([row('Carla', 'home'), you])).toMatchObject({ title: 'Carla is home', sub: '1 out' });
+    const home = { ...you, state: 'home' as const };
+    expect(card([home])?.title).toBe('You’re home');
+    expect(card([row('Carla', 'home'), home])).toMatchObject({ title: 'You and Carla are home', sub: null });
+    expect(card([home, row('A', 'home'), row('B', 'home'), row('C', 'home')])?.title).toBe(
+      'You, A and 2 others are home',
+    );
+    expect(card([row('Carla', 'home'), home], 'nl')?.title).toBe('Jij en Carla zijn thuis');
+  });
+
+  it('names who is out rather than saying the house is empty: some people may not share', () => {
+    const card = peopleCard([row('Carla', 'away'), row('Elise', 'away')], o);
+    expect(card).toMatchObject({ title: 'Carla and Elise are out', sub: null });
+    expect(peopleCard([row('Carla', 'unknown')], o)?.title).toBe('No recent update');
+    expect(peopleCard([], o)).toBeNull();
   });
 });

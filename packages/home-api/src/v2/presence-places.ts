@@ -3,6 +3,12 @@ import { Timestamp } from '../common.js';
 import { HOME_PEOPLE_MAX, PersonId } from './people.js';
 
 export const HOME_PLACES_MINOR = 49;
+/** The minor that brings “almost home”: which place someone left and when they expect to be home. */
+export const HOME_ARRIVAL_MINOR = 51;
+/** The longest wait a phone may announce. */
+export const HOME_ARRIVAL_MAX_MINUTES = 180;
+/** How long an expected time still counts once it has passed: it is about, and nearly home is no reason to forget it. */
+export const HOME_ARRIVAL_GRACE_MINUTES = 10;
 const label = z
   .string()
   .trim()
@@ -25,6 +31,11 @@ export const PlacePreferences = z.strictObject({
   sharing: z.boolean(),
   history: z.boolean(),
   device: z.boolean(),
+  /**
+   * A choice of its own next to `sharing`: the household also sees the place this person left and, from halfway, about
+   * when they'll be home. Starts off. A box answers it from 2.51; leave it out for a box that doesn't.
+   */
+  arrival: z.boolean().optional(),
 });
 export type PlacePreferences = z.infer<typeof PlacePreferences>;
 export const PresencePlacesInput = z.discriminatedUnion('action', [
@@ -44,6 +55,16 @@ export const PresencePlacesInput = z.discriminatedUnion('action', [
     revision: z.int(),
     device: label.optional(),
   }),
+  /**
+   * From 2.51, only with `settings.arrival` on. The phone passed halfway home from a saved place and expects to be
+   * there `minutes` after `at`; null takes that back. It works this out itself and sends nothing about the route.
+   */
+  z.strictObject({
+    action: z.literal('arrival'),
+    at: Timestamp,
+    revision: z.int(),
+    minutes: z.int().min(1).max(HOME_ARRIVAL_MAX_MINUTES).nullable(),
+  }),
 ]);
 export type PresencePlacesInput = z.infer<typeof PresencePlacesInput>;
 export const PresencePlacesOutput = z.strictObject({
@@ -62,6 +83,10 @@ export const PresencePlacesOutput = z.strictObject({
         since: Timestamp.optional(),
         updated: Timestamp.optional(),
         device: label.optional(),
+        /** The saved place they left for `away` within the last hour, or on the trip `expected` is about. */
+        left: SavedPlace.shape.id.optional(),
+        /** An estimate by their phone from halfway. It never makes anyone home, and goes ten minutes after it has passed. */
+        expected: Timestamp.optional(),
       }),
     )
     .max(HOME_PEOPLE_MAX),
@@ -70,6 +95,16 @@ export const PresencePlacesOutput = z.strictObject({
     .max(168),
 });
 export type PresencePlacesOutput = z.infer<typeof PresencePlacesOutput>;
+
+/** An older app's strict schema refuses what 2.51 added. */
+export function withoutArrival(output: PresencePlacesOutput): PresencePlacesOutput {
+  const { arrival: _arrival, ...settings } = output.settings;
+  return {
+    ...output,
+    settings,
+    people: output.people.map(({ left: _left, expected: _expected, ...row }) => row),
+  };
+}
 const jpeg = z
   .string()
   .max(48000)

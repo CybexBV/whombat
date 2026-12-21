@@ -33,6 +33,7 @@ export {
   type DiscoveryNeed,
   type FavouriteRef,
   type FavouriteRow,
+  HOME_ARRIVAL_MINOR,
   HOME_PLACES_MINOR,
   HOME_PRESENCE_LIVE_MINOR,
   HOME_RULE_REUSE_MINOR,
@@ -119,12 +120,8 @@ export * from './dashHousehold';
 export * from './dashInsights';
 export * from './dashMediaWidgets';
 export * from './dashOutdoor';
-export {
-  type DashPeopleDraft,
-  type DashPeopleLocation,
-  type DashPeopleRow,
-  dashPeopleCanShare,
-} from './dashPeople';
+export type { DashPeopleRow } from './dashPeople';
+export * from './dashPeopleCard';
 export * from './dashPeopleMap';
 export * from './dashRoutines';
 export * from './deviceChannels';

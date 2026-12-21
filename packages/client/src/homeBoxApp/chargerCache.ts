@@ -1,4 +1,4 @@
-/** The car charger's answers in a Home box's query cache (Home API 2.51). */
+/** The car charger's answers in a Home box's query cache (Home API 2.52). */
 import type { QueryClient } from '@tanstack/query-core';
 import type { Reading } from '@whombat/home-api';
 import type { HomeCallOutput } from '@whombat/home-api/v2';

@@ -11,8 +11,17 @@ export function configured(plan: Config) {
   return plan.places.some((p) => p.id === 'home');
 }
 
+/** One at a time: a settings sheet and the page behind it hear of the same change together. */
+let syncing: Promise<unknown> = Promise.resolve();
+
 /** Refresh only a phone with an existing local opt-in. A dashboard read never enrolls a phone. */
-export async function syncPlaces(
+export function syncPlaces(...args: Parameters<typeof sync>): Promise<void> {
+  const next = syncing.then(() => sync(...args));
+  syncing = next.catch(() => {});
+  return next;
+}
+
+async function sync(
   engine: GeofenceEngine,
   member: Membership,
   config: Config,
@@ -33,8 +42,15 @@ export async function syncPlaces(
     if (previous) await engine.stop(box);
     return;
   }
-  if (starting || renew || previous?.revision !== config.revision)
-    await engine.startPlaces(box, { person, joined, revision: config.revision, circles: config.places });
+  const arrival = config.settings.arrival === true;
+  if (starting || renew || previous?.revision !== config.revision || (previous?.arrival === true) !== arrival)
+    await engine.startPlaces(box, {
+      person,
+      joined,
+      revision: config.revision,
+      circles: config.places,
+      ...(arrival && { arrival }),
+    });
 }
 
 /** Permission first. An ignored or denied request must never change sharing or replace another phone. */

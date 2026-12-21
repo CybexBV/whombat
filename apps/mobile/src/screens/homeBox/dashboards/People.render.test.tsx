@@ -1,8 +1,9 @@
-/** Phone interactions around the shared presence and check-in hook. No real permission, position or map. */
+/** The People card and its sheets around the shared hook. No real permission, position or map. */
 import {
   type DashPeopleRow,
   fillWords,
   homeDashboardWords,
+  peopleCardWords,
   peopleMobileWords,
 } from '@whombat/client/home-box-app';
 import { useDashPeople } from '@whombat/client/home-box-app/react';
@@ -75,6 +76,7 @@ function deferred<T>() {
   return { resolve, promise };
 }
 const w = homeDashboardWords('en').people;
+const c = peopleCardWords('en');
 const me: DashPeopleRow = {
   person: 'hp_aaaaaaaaaaaaaaaa',
   name: 'Mara Okafor',
@@ -85,7 +87,6 @@ const me: DashPeopleRow = {
   line: w.home,
   battery: 0,
   charging: true,
-  location: null,
 };
 const other: DashPeopleRow = {
   ...me,
@@ -99,16 +100,8 @@ const other: DashPeopleRow = {
   charging: null,
 };
 const point = { latitude: 51.5, longitude: -0.1, accuracyM: 12 };
-const location = {
-  person: other.person,
-  at: '2026-12-19T13:45:00Z',
-  expiresAt: '2026-12-19T14:00:00Z',
-  point,
-  place: 'Office',
-  remainingMinutes: 12,
-  etaMinutes: 20,
-  etaRemainingMinutes: 17,
-};
+const at = '2026-12-19T13:45:00Z';
+const now = Date.parse('2026-12-19T14:00:00Z');
 let data: { -readonly [Key in keyof Data]: Data[Key] };
 beforeEach(() => {
   vi.clearAllMocks();
@@ -126,16 +119,13 @@ beforeEach(() => {
     person: me.person,
     status: 'ready',
     sharing: true,
-    locationSupported: true,
-    locationError: false,
     sensorError: false,
     pending: false,
     failure: null,
     rows: [me, other],
+    now,
     refresh: vi.fn(),
     setSharing: vi.fn(async () => true),
-    setLocation: vi.fn(async () => true),
-    clearLocation: vi.fn(async () => true),
   };
   vi.mocked(useDashPeople).mockImplementation(() => data);
 });
@@ -148,6 +138,7 @@ function page({
   person = me.person,
   locale = 'en',
   app = {},
+  minor = 47,
 } = {}) {
   const here = {
     box: 'home',
@@ -155,9 +146,9 @@ function page({
     view: { notYours: false },
     state: {
       phase: offline ? 'connecting' : 'open',
-      you: { person, role: 'member' },
+      you: { person, name: me.name, role: 'member' },
       route: 'home_network',
-      api: { major: 2, minor: 47 },
+      api: { major: 2, minor },
     },
   } as unknown as HomeBoxHere;
   const ctx = {
@@ -167,7 +158,9 @@ function page({
     peopleActive: !preview,
   } as unknown as DashCtx;
   return (
-    <HomeDeviceContext.Provider value={{ demo: demo ? {} : null } as HomeDevice}>
+    <HomeDeviceContext.Provider
+      value={{ demo: demo ? {} : null, own: { list: () => [] } } as unknown as HomeDevice}
+    >
       <HomeBoxHereProvider value={here}>
         <People title={null} ctx={ctx} />
       </HomeBoxHereProvider>
@@ -185,37 +178,139 @@ async function press(screen: Screen, label: string) {
   expect(node.props.disabled).not.toBe(true);
   await act(async () => node.props.onPress({}));
 }
+/** Opens the sheet of the person whose tile or row starts with their name. */
+async function openPerson(screen: Screen, name: string) {
+  await press(screen, screen.buttons().find((b) => b.label.startsWith(name))?.label ?? name);
+}
+function radio(screen: Screen, title: string) {
+  const node = screen
+    .all('Pressable')
+    .find((n) => n.props.accessibilityRole === 'radio' && n.props.accessibilityLabel.startsWith(title));
+  if (!node) throw new Error(`Missing ${title}`);
+  return node;
+}
+async function choose(screen: Screen, title: string) {
+  const node = radio(screen, title);
+  expect(node.props.disabled).not.toBe(true);
+  await act(async () => node.props.onPress({}));
+}
 async function enter(screen: Screen, label: string, text: string) {
   const input = screen.all('TextInput').find((n) => n.props.accessibilityLabel === label);
   if (!input) throw new Error(`Missing ${label}`);
   await act(async () => input.props.onChangeText(text));
 }
 
-describe('People & locations on the phone', () => {
-  it('distinguishes unknown from away and opens a disclosed map only after a second tap', async () => {
-    data.rows = [me, { ...other, location }];
-    const open = vi.spyOn(Linking, 'openURL').mockRejectedValueOnce(new Error());
+describe('The People card on the phone', () => {
+  const school = {
+    id: 'pl_abcdefghijklmnop',
+    name: 'School',
+    icon: 'school' as const,
+    latitude: 51,
+    longitude: 1,
+    radiusM: 200,
+  };
+  const elise: DashPeopleRow = {
+    ...other,
+    person: 'hp_cccccccccccccccc',
+    name: 'Elise Vos',
+    label: 'Elise',
+    state: 'away',
+    since: '2026-12-19T13:32:00Z',
+  };
+
+  it('answers who’s home first and speaks one label per person', async () => {
+    data.rows = [
+      { ...me, state: 'away', place: { ...school, name: 'Office' }, placeSince: '2026-12-19T09:42:00Z' },
+      { ...other, state: 'home', since: '2026-12-19T13:10:00Z' },
+      { ...elise, left: school, leftAt: '2026-12-19T13:32:00Z', expected: '2026-12-19T14:20:00Z' },
+    ];
     const screen = await renderOnPhone(page());
-    expect(screen.texts()).not.toContain('0 %');
-    await press(screen, screen.buttons().find((b) => b.label.startsWith(me.name))?.label ?? '');
-    expect(screen.texts()).toContain('0 %');
-    await press(screen, w.close);
-    const label = screen.buttons().find((b) => b.label.startsWith(other.name))?.label ?? '';
-    expect(label).toContain(w.unknown);
-    expect(label).not.toContain(w.away);
-    expect(label).toContain(fillWords(w.eta, { n: '17' }));
-    await press(screen, label);
-    expect(screen.texts()).toContain(w.mapNote);
-    expect(open).not.toHaveBeenCalled();
-    await press(screen, w.map);
-    expect(open).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/^https:\/\/www\.openstreetmap\.org\/\?mlat=51\.5&mlon=-0\.1#/),
+    expect(screen.texts()).toEqual(
+      expect.arrayContaining(['Ines is home', 'Elise is almost home', c.almost, c.about, '14:20']),
     );
-    expect(screen.texts()).toContain(w.mapError);
-    data.rows = [me, other];
+    expect(screen.buttons().map((b) => b.label)).toEqual([
+      c.settings.title,
+      'Ines Rahman, Home since 13:10',
+      'Elise Vos, Almost home, about 14:20',
+      'Mara Okafor, Office since 09:42',
+    ]);
+    expect(screen.texts()).toContain(`Mara · ${c.you}`);
+    // Only one of them is on the way.
+    expect(screen.all('Svg')).toHaveLength(1);
+    await openPerson(screen, elise.name);
+    expect(screen.texts()).toEqual(
+      expect.arrayContaining(['Almost home, about 14:20', 'Left School at 13:32', 'about 14:20']),
+    );
+    await screen.unmount();
+  });
+
+  it('puts people at home in pairs and gives an odd last one the whole line', async () => {
+    data.rows = [
+      { ...me, since: '2026-12-19T13:00:00Z' },
+      { ...other, state: 'home', since: '2026-12-19T13:10:00Z' },
+      { ...elise, state: 'home', since: '2026-12-19T13:20:00Z' },
+    ];
+    const screen = await renderOnPhone(page());
+    // Two tiles say it short, the wide one in full; you come last.
+    expect(screen.texts()).toEqual(
+      expect.arrayContaining(['Since 13:10', 'Since 13:20', 'Home since 13:00']),
+    );
+    // Without photos everybody has an initial of their own.
+    expect(screen.texts()).toEqual(expect.arrayContaining(['M', 'I', 'E']));
+    await screen.unmount();
+  });
+
+  it('shows a low battery on the card only while it matters', async () => {
+    const row: DashPeopleRow = { ...elise, battery: 14, charging: false };
+    data.rows = [row];
+    const screen = await renderOnPhone(page());
+    expect(screen.texts()).toContain('14 %');
+    data.rows = [{ ...row, charging: true }];
     await screen.rerender(page());
-    expect(screen.texts()).toContain(w.noLocation);
-    expect(screen.texts()).not.toContain(w.map);
+    expect(screen.texts()).not.toContain('14 %');
+    data.rows = [{ ...row, battery: 25 }];
+    await screen.rerender(page());
+    expect(screen.texts()).not.toContain('25 %');
+    await screen.unmount();
+  });
+
+  it('distinguishes unknown from away, without a time or an empty location box', async () => {
+    data.rows = [me, { ...other, since: '2026-12-19T13:10:00Z' }];
+    const screen = await renderOnPhone(page());
+    const label = screen.buttons().find((b) => b.label.startsWith(other.name))?.label ?? '';
+    expect(label).toBe(`${other.name}, ${c.unknown}`);
+    expect(screen.texts().join(' ')).not.toContain('13:10');
+    await press(screen, label);
+    await press(screen, w.close);
+    await openPerson(screen, me.name);
+    expect(screen.texts()).toContain('0 %');
+    await screen.unmount();
+  });
+
+  it('says when a time will appear, and only calls someone elsewhere when their phone said so', async () => {
+    const places = (place?: string) => ({
+      now: at,
+      revision: 1,
+      canEdit: false,
+      places: [school],
+      settings: { sharing: true, history: false, device: false },
+      source: 'none' as const,
+      people: [{ person: elise.person, ...(place && { place }) }],
+      visits: [],
+    });
+    data.places = places('away');
+    data.rows = [{ ...elise, left: school, leftAt: at }];
+    const screen = await renderOnPhone(page());
+    await openPerson(screen, elise.name);
+    const waiting = fillWords(c.detail.waiting, { name: 'Elise' });
+    expect(screen.texts()).toContain(waiting);
+    data.rows = [elise];
+    await screen.rerender(page());
+    expect(screen.texts()).not.toContain(waiting);
+    expect(screen.texts()).toContain(c.detail.noPlace);
+    data.places = places();
+    await screen.rerender(page());
+    expect(screen.texts()).not.toContain(c.detail.noPlace);
     await screen.unmount();
   });
 
@@ -223,7 +318,7 @@ describe('People & locations on the phone', () => {
     data.rows = [{ ...other, charging: true }];
     const screen = await renderOnPhone(page());
     expect(screen.texts()).not.toContain(w.charging);
-    await press(screen, screen.buttons().find((b) => b.label.startsWith(other.name))?.label ?? '');
+    await openPerson(screen, other.name);
     expect(screen.texts()).toContain(w.charging);
     expect(screen.texts().join(' ')).not.toContain('%');
     await screen.unmount();
@@ -242,10 +337,10 @@ describe('People & locations on the phone', () => {
     await screen.rerender(draw());
     expect(screen.texts()).toContain(nl.loading);
     data.status = 'older';
-    data.locationSupported = false;
+    data.rows = [];
     await screen.rerender(draw());
-    expect(screen.texts()).toEqual(expect.arrayContaining(['Mara', nl.older]));
-    expect(screen.texts()).not.toContain(nl.share);
+    expect(screen.texts()).toEqual(expect.arrayContaining([peopleMobileWords('nl').people, nl.older]));
+    expect(screen.buttons()).toHaveLength(0);
     data.status = 'offline';
     await screen.rerender(draw());
     expect(screen.texts()).toContain(nl.unavailable);
@@ -257,7 +352,7 @@ describe('People & locations on the phone', () => {
     await screen.unmount();
   });
 
-  it('keeps the opt-in sheet open while the box refreshes presence', async () => {
+  it('keeps the settings open while the box refreshes presence after opting in', async () => {
     const real = await vi.importActual<typeof import('@whombat/client/home-box-app/react')>(
       '@whombat/client/home-box-app/react',
     );
@@ -265,203 +360,72 @@ describe('People & locations on the phone', () => {
     const refresh = deferred<unknown>();
     let sharing = false;
     const call = vi.fn(async (name: string) => {
-      if (name === 'presence')
-        return sharing ? refresh.promise : { sharing: false, location: true, people: [] };
+      if (name === 'presence') return sharing ? refresh.promise : { sharing: false, people: [] };
       if (name === 'presence.share.set') {
         sharing = true;
         return { sharing: true, state: 'unknown', since: null };
       }
       if (name === 'app.sensors') return { status: 'household', phones: [], more: 0 };
-      if (name === 'presence.location') return { now: location.at, locations: [] };
       throw new Error(name);
     });
-    let changed!: () => void;
-    const onLive = (notify: (event: unknown) => void) => {
-      changed = () => notify({ type: 'message', seq: 1, message: { kind: 'changed', what: ['presence'] } });
-      return () => {};
-    };
-    const screen = await renderOnPhone(page({ app: { call, onLive } }));
-    await press(screen, w.sharePresence);
-    await press(screen, w.sharePresence);
+    const screen = await renderOnPhone(page({ app: { call, onLive: () => () => {} } }));
+    expect(screen.texts()).toContain(w.empty);
+    await press(screen, c.settings.title);
+    expect(screen.texts()).toContain(c.settings.hidden);
+    expect(radio(screen, c.settings.nothing).props.accessibilityState.checked).toBe(true);
+    await choose(screen, c.settings.home);
     expect(screen.all('Modal')).toHaveLength(1);
-    expect(screen.texts()).toContain(w.loading);
+    expect(radio(screen, c.settings.home).props.accessibilityState.checked).toBe(true);
+    expect(radio(screen, c.settings.home).props.disabled).toBe(true);
     await act(async () =>
       refresh.resolve({
         sharing: true,
-        location: true,
         people: [me, other].map(({ person, name, state, since }) => ({ person, name, state, since })),
       }),
     );
-    expect(pressable(screen, other.name).props.accessibilityState.checked).toBe(false);
-    expect(pressable(screen, w.send).props.disabled).toBe(true);
-    await press(screen, other.name);
-    await enter(screen, w.place, 'Office');
-    await act(async () => changed());
     expect(screen.all('Modal')).toHaveLength(1);
-    expect(pressable(screen, other.name).props.accessibilityState.checked).toBe(true);
-    expect(pressable(screen, w.send).props.disabled).toBe(false);
-    expect(screen.all('TextInput').some((input) => input.props.value === 'Office')).toBe(true);
+    expect(radio(screen, c.settings.home).props.accessibilityState.checked).toBe(true);
+    expect(radio(screen, c.settings.home).props.disabled).toBe(false);
+    expect(screen.texts()).not.toContain(c.settings.hidden);
+    expect(call).not.toHaveBeenCalledWith('presence.location', expect.anything());
     await screen.unmount();
   });
 
-  it('explains presence before opt-in and never assumes an audience or uses a demo phone’s GPS', async () => {
+  it('explains presence before opt-in and never asks a phone where it is', async () => {
     data.sharing = false;
     data.status = 'empty';
     data.rows = [];
-    const screen = await renderOnPhone(page({ demo: true }));
+    const screen = await renderOnPhone(page());
     expect(screen.texts()).toContain(w.empty);
-    await press(screen, w.sharePresence);
-    expect(screen.texts()).toContain(w.presenceNote);
+    await press(screen, c.settings.title);
+    expect(screen.texts().join(' ')).toContain(w.presenceNote);
     expect(data.setSharing).not.toHaveBeenCalled();
-    await press(screen, w.sharePresence);
-    expect(data.setSharing).toHaveBeenCalledWith(true);
-    data.sharing = true;
-    data.status = 'ready';
-    data.rows = [me, other];
-    await screen.rerender(page({ demo: true }));
-    expect(screen.texts()).not.toContain(w.pin);
+    await choose(screen, c.settings.home);
+    expect(data.setSharing).toHaveBeenCalledExactlyOnceWith(true, false);
     expect(phone.permission).not.toHaveBeenCalled();
-    expect(pressable(screen, other.name).props.accessibilityState.checked).toBe(false);
-    await enter(screen, w.place, ' Office ');
-    expect(pressable(screen, w.send).props.disabled).toBe(true);
-    await press(screen, other.name);
-    await enter(screen, w.place, 'Bad\nplace');
-    expect(screen.texts()).toContain(w.invalid);
-    expect(pressable(screen, w.send).props.disabled).toBe(true);
-    await enter(screen, w.place, ' Office ');
-    await press(screen, w.long);
-    await enter(screen, w.etaLabel, '1441');
-    expect(pressable(screen, w.send).props.disabled).toBe(true);
-    await enter(screen, w.etaLabel, '25');
-    await press(screen, w.send);
-    expect(data.setLocation).toHaveBeenCalledExactlyOnceWith({
-      place: 'Office',
-      recipients: [other.person],
-      durationMinutes: 60,
-      etaMinutes: 25,
-    });
-    await screen.unmount();
-  });
-
-  it('keeps an update independent of the existing audience and lets the sender stop immediately', async () => {
-    data.rows = [{ ...me, location: { ...location, person: me.person, recipients: [other.person] } }, other];
-    const screen = await renderOnPhone(page());
-    await press(screen, screen.buttons().find((b) => b.label.startsWith(me.name))?.label ?? '');
-    expect(screen.texts()).toContain(w.stop);
-    await press(screen, w.change);
-    expect(screen.all('Modal')).toHaveLength(1);
-    expect(screen.texts()).toContain(fillWords(w.sharedWith, { names: other.name }));
-    expect(pressable(screen, other.name).props.accessibilityState.checked).toBe(false);
-    expect(pressable(screen, w.send).props.disabled).toBe(true);
-    await press(screen, w.stop);
-    expect(data.clearLocation).toHaveBeenCalledOnce();
-    expect(data.setLocation).not.toHaveBeenCalled();
-    await screen.unmount();
-  });
-
-  it('waits out a permission prompt, shows accuracy and sends one pin only on Share', async () => {
-    const permission = deferred<{ status: string }>();
-    phone.permission.mockReturnValueOnce(permission.promise);
-    const screen = await renderOnPhone(page());
-    await press(screen, w.share);
-    await press(screen, other.name);
-    expect(phone.permission).not.toHaveBeenCalled();
-    await press(screen, w.pin);
-    await screen.settle();
-    expect(phone.permission).toHaveBeenCalledOnce();
-    phone.active = false;
-    await screen.rerender(page());
-    await act(async () => permission.resolve({ status: 'granted' }));
-    expect(phone.fix).not.toHaveBeenCalled();
-    expect(screen.all('Modal')).toHaveLength(0);
-    phone.active = true;
-    await screen.rerender(page());
-    await screen.settle();
-    expect(phone.fix).toHaveBeenCalledOnce();
-    expect(screen.texts()).toContain(fillWords(w.accuracy, { n: '12' }));
-    expect(data.setLocation).not.toHaveBeenCalled();
-    await press(screen, w.send);
-    expect(data.setLocation).toHaveBeenCalledExactlyOnceWith({
-      point,
-      recipients: [other.person],
-      durationMinutes: 15,
-    });
-    await screen.unmount();
-  });
-
-  it('leaves a place-only update possible after denial and never retries a refused send', async () => {
-    phone.permission.mockResolvedValueOnce({ status: 'denied' });
-    vi.mocked(data.setLocation).mockResolvedValueOnce(false);
-    const screen = await renderOnPhone(page());
-    await press(screen, w.share);
-    await press(screen, w.pin);
-    await screen.settle();
-    expect(screen.texts()).toContain(w.failedPin);
-    expect(phone.fix).not.toHaveBeenCalled();
-    await press(screen, other.name);
-    await enter(screen, w.place, 'Library');
-    await press(screen, w.send);
-    data.failure = 'not_allowed';
-    data.rows = [me];
-    await screen.rerender(page());
-    expect(screen.texts()).toContain(w.noRecipients);
-    data.rows = [me, other];
-    await screen.rerender(page());
-    expect(screen.texts()).toContain(w.notAllowed);
-    expect(pressable(screen, other.name).props.accessibilityState.checked).toBe(false);
-    expect(data.setLocation).toHaveBeenCalledExactlyOnceWith({
-      place: 'Library',
-      recipients: [other.person],
-      durationMinutes: 15,
-    });
-    await screen.unmount();
-  });
-
-  it('drops the draft on losing focus or changing identity, including a delayed position', async () => {
-    const fix = deferred<unknown>();
-    phone.fix.mockReturnValueOnce(fix.promise);
-    const screen = await renderOnPhone(page());
-    await press(screen, w.share);
-    await press(screen, other.name);
-    await enter(screen, w.place, 'Office');
-    await press(screen, w.pin);
-    await screen.settle();
-    expect(phone.fix).toHaveBeenCalledOnce();
-    phone.focused = false;
-    await screen.rerender(page());
-    expect(vi.mocked(useDashPeople).mock.lastCall?.[2]).toBe(false);
-    expect(screen.texts()).toHaveLength(0);
-    phone.focused = true;
-    await screen.rerender(page());
-    await press(screen, w.share);
-    await act(async () => fix.resolve({ coords: { ...point, accuracy: 12 } }));
-    expect(screen.texts()).not.toContain(w.removePin);
-    expect(pressable(screen, other.name).props.accessibilityState.checked).toBe(false);
-    await enter(screen, w.place, 'Office');
-    data.person = other.person;
-    await screen.rerender(page({ person: other.person }));
-    expect(screen.all('Modal')).toHaveLength(0);
-    expect(data.setLocation).not.toHaveBeenCalled();
     await screen.unmount();
   });
 });
 
 describe('Live location on a personal Home phone', () => {
-  const fix = { person: me.person, at: location.at, point, ageMinutes: 2 };
+  const fix = { person: me.person, at, point, ageMinutes: 2 };
   beforeEach(() => {
     phone.map.clear();
     data.liveSupported = true;
     data.live = { locations: [], recipients: [] };
   });
 
+  const openLive = async (screen: Screen, label = w.liveStart) => {
+    await press(screen, c.settings.title);
+    await press(screen, label);
+  };
+
   it('lets the first person track privately without opting into Home and Away', async () => {
     data.sharing = false;
     data.status = 'empty';
     data.rows = [];
     const screen = await renderOnPhone(page());
-    expect(screen.texts()).not.toContain(w.share);
-    expect(pressable(screen, w.sharePresence)).toBeTruthy();
-    await press(screen, w.liveStart);
+    await openLive(screen);
     expect(screen.texts()).toContain(w.liveInfo);
     expect(phone.start).not.toHaveBeenCalled();
     const permission = deferred<string>();
@@ -486,21 +450,10 @@ describe('Live location on a personal Home phone', () => {
     expect(screen.texts()).not.toContain(w.liveSave);
     expect(data.setSharing).not.toHaveBeenCalled();
     expect(data.setLiveRecipients).not.toHaveBeenCalled();
-    expect(data.setLocation).not.toHaveBeenCalled();
     phone.stop.mockResolvedValueOnce(false);
     await press(screen, w.liveStop);
     expect(phone.stop).toHaveBeenCalledExactlyOnceWith('home', me.person);
     expect(screen.texts()).toContain(w.liveStopFailed);
-    await screen.unmount();
-  });
-
-  it('hides the check-in action on both the card and the only resident’s details', async () => {
-    data.rows = [me];
-    const screen = await renderOnPhone(page());
-    expect(screen.texts()).not.toContain(w.share);
-    expect(pressable(screen, w.liveStart)).toBeTruthy();
-    await press(screen, screen.buttons().find((b) => b.label.startsWith(me.name))?.label ?? '');
-    expect(screen.texts()).not.toContain(w.share);
     await screen.unmount();
   });
 
@@ -510,6 +463,7 @@ describe('Live location on a personal Home phone', () => {
     expect(useDashPeople).not.toHaveBeenCalled();
     await screen.rerender(page({ demo: true }));
     expect(vi.mocked(useDashPeople).mock.lastCall?.[4]).toBe(false);
+    await press(screen, c.settings.title);
     expect(screen.texts()).not.toContain(w.liveStart);
     expect(phone.enabled).not.toHaveBeenCalled();
     await screen.rerender(page());
@@ -526,7 +480,7 @@ describe('Live location on a personal Home phone', () => {
     data.sharing = false;
     data.rows = [other];
     const screen = await renderOnPhone(page());
-    await press(screen, w.liveTitle);
+    await openLive(screen, w.liveTitle);
     expect(screen.texts()).toContain(w.presenceNote);
     expect(screen.texts()).not.toContain(w.liveSave);
     await press(screen, w.sharePresence);
@@ -555,7 +509,7 @@ describe('Live location on a personal Home phone', () => {
     phone.enabled.mockReturnValue(true);
     data.live = { locations: [fix], recipients: [] };
     const screen = await renderOnPhone(page());
-    await press(screen, w.liveTitle);
+    await openLive(screen, w.liveTitle);
     await press(screen, other.name);
     data.rows = [me];
     await screen.rerender(page());
@@ -598,8 +552,7 @@ describe('Live location on a personal Home phone', () => {
     const screen = await renderOnPhone(page());
     await screen.settle();
     expect(screen.texts()).not.toContain(w.mapConsent);
-    const openMine = async () =>
-      press(screen, screen.buttons().find((b) => b.label.startsWith(me.name))?.label ?? '');
+    const openMine = () => openPerson(screen, me.name);
     await openMine();
     await screen.settle();
     expect(screen.texts()).toContain(w.mapConsent);
@@ -639,22 +592,22 @@ describe('Live location on a personal Home phone', () => {
   });
 
   it('discloses a live map only on tap and removes it when the fix expires', async () => {
-    const open = vi.spyOn(Linking, 'openURL');
+    const open = vi.spyOn(Linking, 'openURL').mockRejectedValueOnce(new Error());
     data.live = { locations: [{ ...fix, person: other.person }], recipients: [] };
     const screen = await renderOnPhone(page());
-    const label = screen.buttons().find((b) => b.label.startsWith(other.name))?.label ?? '';
-    expect(label).toContain(fillWords(w.liveAge, { n: '2' }));
-    await press(screen, label);
+    await openPerson(screen, other.name);
+    expect(screen.texts().join(' ')).toContain(fillWords(w.liveAge, { n: '2' }));
     expect(screen.texts().join(' ')).toContain(fillWords(w.accuracy, { n: '12' }));
     expect(screen.texts()).toContain(w.mapNote);
-    expect(screen.texts()).not.toContain(w.noLocation);
     expect(open).not.toHaveBeenCalled();
     await press(screen, w.map);
-    expect(open).toHaveBeenCalledOnce();
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/^https:\/\/www\.openstreetmap\.org\/\?mlat=51\.5&mlon=-0\.1#/),
+    );
+    expect(screen.texts()).toContain(w.mapError);
     data.live = { locations: [], recipients: [] };
     await screen.rerender(page());
     expect(screen.texts()).not.toContain(w.map);
-    expect(screen.texts()).toContain(w.noLocation);
     await screen.unmount();
   });
 });
@@ -674,22 +627,23 @@ describe('Places and portraits', () => {
     data.changePlaces = vi.fn(async () => true);
     data.setPhoto = vi.fn(async () => true);
     data.places = {
-      now: location.at,
+      now: at,
       revision: 7,
       canEdit: true,
       places: [office],
       settings,
       source: 'this',
       people: [],
-      visits: [{ place: office.id, since: location.at, until: null }],
+      visits: [{ place: office.id, since: at, until: null }],
     };
     data.rows = [
       {
         ...me,
+        state: 'away',
         photo: 'data:image/jpeg;base64,/9j/AAAA',
         device: 'Example phone',
         place: office,
-        placeSince: location.at,
+        placeSince: at,
       },
       other,
     ];
@@ -700,14 +654,16 @@ describe('Places and portraits', () => {
     expect(screen.texts()).not.toContain(m.visits);
     expect(screen.texts()).not.toContain('Example phone');
     expect(screen.all('ExpoImage')[0]?.props.cachePolicy).toBe('none');
-    await press(screen, screen.buttons().find((b) => b.label.startsWith(other.name))?.label ?? '');
+    await openPerson(screen, other.name);
     expect(screen.texts()).not.toContain(m.visits);
     await press(screen, w.close);
-    await press(screen, screen.buttons().find((b) => b.label.startsWith(me.name))?.label ?? '');
-    expect(screen.texts()).toEqual(expect.arrayContaining([m.visits, 'Example phone', '0 %', m.open]));
-    await press(screen, m.open);
+    await openPerson(screen, me.name);
+    expect(screen.texts()).toEqual(
+      expect.arrayContaining([m.visits, 'Example phone', '0 %', c.settings.title]),
+    );
+    await press(screen, c.settings.title);
     expect(screen.all('Modal')).toHaveLength(1);
-    await press(screen, m.presence);
+    await choose(screen, c.settings.home);
     expect(data.changePlaces).toHaveBeenCalledExactlyOnceWith({
       action: 'settings',
       settings: { sharing: false, device: false, history: false },
@@ -716,7 +672,7 @@ describe('Places and portraits', () => {
   });
   it('opens the photo editor from my details and also when I am off the roster', async () => {
     const screen = await renderOnPhone(page());
-    await press(screen, screen.buttons().find((b) => b.label.startsWith(me.name))?.label ?? '');
+    await openPerson(screen, me.name);
     await press(screen, m.changePhoto);
     expect(screen.texts()).toContain(m.choose);
     await screen.unmount();
@@ -724,14 +680,16 @@ describe('Places and portraits', () => {
     data.rows = [];
     data.status = 'empty';
     const empty = await renderOnPhone(page());
-    await press(empty, m.settings);
+    await press(empty, c.settings.title);
+    await press(empty, c.settings.more);
     await press(empty, m.photo);
     expect(empty.texts()).toContain(m.choose);
     await empty.unmount();
   });
   it('shows a crop for review and only sends it after save', async () => {
     const screen = await renderOnPhone(page());
-    await press(screen, m.settings);
+    await press(screen, c.settings.title);
+    await press(screen, c.settings.more);
     await press(screen, m.photo);
     await press(screen, m.takePhoto);
     await screen.settle();
@@ -762,7 +720,8 @@ describe('Places and portraits', () => {
     const permission = deferred<{ status: string }>();
     phone.permission.mockReturnValueOnce(permission.promise);
     const screen = await renderOnPhone(page());
-    await press(screen, m.places);
+    await press(screen, c.settings.title);
+    await press(screen, `${c.settings.places}, 1`);
     await press(screen, m.add);
     await enter(screen, m.name, 'Library');
     await press(screen, m.icons.school);
@@ -790,12 +749,46 @@ describe('Places and portraits', () => {
     });
     await screen.unmount();
   });
+  it('says how to go on after a refusal and drops a position that comes after leaving', async () => {
+    phone.permission.mockResolvedValueOnce({ status: 'denied' });
+    const screen = await renderOnPhone(page());
+    const add = async () => {
+      await press(screen, c.settings.title);
+      await press(screen, `${c.settings.places}, 1`);
+      await press(screen, m.add);
+      await enter(screen, m.name, 'Library');
+      await press(screen, m.use);
+      await screen.settle();
+    };
+    await add();
+    expect(screen.texts()).toContain(w.failedPin);
+    expect(phone.fix).not.toHaveBeenCalled();
+    await press(screen, m.back);
+    await press(screen, m.done);
+    await press(screen, m.done);
+    expect(screen.all('Modal')).toHaveLength(0);
+    const fix = deferred<unknown>();
+    phone.fix.mockReturnValueOnce(fix.promise);
+    await add();
+    expect(phone.fix).toHaveBeenCalledOnce();
+    phone.focused = false;
+    await screen.rerender(page());
+    expect(vi.mocked(useDashPeople).mock.lastCall?.[2]).toBe(false);
+    expect(screen.texts()).toHaveLength(0);
+    phone.focused = true;
+    await screen.rerender(page());
+    await act(async () => fix.resolve({ coords: { ...point, accuracy: 12 } }));
+    expect(screen.all('Modal')).toHaveLength(0);
+    expect(data.changePlaces).not.toHaveBeenCalled();
+    await screen.unmount();
+  });
   it('allows pinning near Home without picking Home for the resident or reading their location', async () => {
     phone.map.clear();
     if (data.places)
       data.places = { ...data.places, places: [{ ...office, id: 'home', name: w.home, icon: 'home' }] };
     const screen = await renderOnPhone(page());
-    await press(screen, m.places);
+    await press(screen, c.settings.title);
+    await press(screen, `${c.settings.places}, 1`);
     await press(screen, m.add);
     await enter(screen, m.name, 'Library');
     await screen.settle();
@@ -820,10 +813,74 @@ describe('Places and portraits', () => {
     expect(phone.permission).not.toHaveBeenCalled();
     await screen.unmount();
   });
+  it('offers a place only where the box has them and keeps almost home a choice of its own', async () => {
+    const box = data.places;
+    if (!box) throw new Error('Missing places');
+    const screen = await renderOnPhone(page());
+    await press(screen, c.settings.title);
+    expect(radio(screen, c.settings.place).props.accessibilityState.checked).toBe(true);
+    // An older Home box leaves it out.
+    expect(screen.all('Switch')).toHaveLength(0);
+    data.places = { ...box, settings: { ...settings, arrival: false } };
+    await screen.rerender(page());
+    const almost = () => {
+      const [node] = screen.all('Switch');
+      expect(node?.props.accessibilityLabel).toBe(c.settings.almost);
+      return node?.props;
+    };
+    expect(almost()).toMatchObject({ value: false, disabled: false });
+    await act(async () => almost()?.onValueChange(true));
+    expect(data.changePlaces).toHaveBeenLastCalledWith({
+      action: 'settings',
+      settings: { ...settings, arrival: true },
+    });
+    data.places = { ...box, settings: { ...settings, arrival: true } };
+    await screen.rerender(page());
+    expect(almost()).toMatchObject({ value: true });
+    await choose(screen, c.settings.home);
+    expect(data.changePlaces).toHaveBeenLastCalledWith({
+      action: 'settings',
+      settings: { sharing: false, history: false, device: false, arrival: false },
+    });
+    data.places = {
+      ...box,
+      settings: { sharing: false, history: false, device: false, arrival: false },
+    };
+    await screen.rerender(page());
+    expect(almost()).toMatchObject({ value: false, disabled: true });
+    await choose(screen, c.settings.place);
+    expect(data.changePlaces).toHaveBeenLastCalledWith({
+      action: 'settings',
+      settings: { sharing: true, history: false, device: false, arrival: false },
+    });
+    await choose(screen, c.settings.nothing);
+    expect(data.setSharing).toHaveBeenLastCalledWith(false);
+    data.sharing = false;
+    data.rows = [];
+    data.status = 'empty';
+    await screen.rerender(page());
+    expect(screen.texts()).toContain(c.settings.hidden);
+    await choose(screen, c.settings.place);
+    expect(data.setSharing).toHaveBeenLastCalledWith(true, true);
+    await screen.unmount();
+  });
+  it('never guesses what is shared when the places can’t be read, and still lets you stop', async () => {
+    data.places = null;
+    const screen = await renderOnPhone(page({ minor: 49 }));
+    await press(screen, c.settings.title);
+    expect(screen.texts()).toContain(w.unavailable);
+    const radios = screen.all('Pressable').filter((n) => n.props.accessibilityRole === 'radio');
+    expect(radios).toHaveLength(1);
+    expect(radios[0]?.props.accessibilityState.checked).toBe(false);
+    await choose(screen, c.settings.nothing);
+    expect(data.setSharing).toHaveBeenCalledExactlyOnceWith(false);
+    await screen.unmount();
+  });
   it('does not expose editing for a read-only resident', async () => {
     if (data.places) data.places = { ...data.places, canEdit: false };
     const screen = await renderOnPhone(page());
-    await press(screen, m.places);
+    await press(screen, c.settings.title);
+    await press(screen, `${c.settings.places}, 1`);
     expect(pressable(screen, office.name).props.disabled).toBe(true);
     expect(screen.texts()).not.toContain(m.add);
     await screen.unmount();

@@ -281,8 +281,12 @@ export {
  * confirm a plan, individual changes and whether to apply future taxes (`energy.provider.set`). Below 2.50
  * both calls are unknown. Days with conditional export keep known import prices. Earlier apps see market rates on these days.
  *
- * 2.51 adds a car charger as one picture (`charger`), the cheapest hours for a goal (`charger.plan`), what past
- * charges took (`charger.history`) and the household's choice of how Home charges the car (`charger.set`). Below 2.51
+ * 2.51 adds “almost home” to `presence.places`: with `settings.arrival` on, the household sees which saved place a
+ * person left and, from halfway home, about when they'll arrive (`left`, `expected`, the `arrival` action). Their phone
+ * works it out and never sends the route. Earlier apps see Away.
+ *
+ * 2.52 adds a car charger as one picture (`charger`), the cheapest hours for a goal (`charger.plan`), what past
+ * charges took (`charger.history`) and the household's choice of how Home charges the car (`charger.set`). Below 2.52
  * the four calls are unknown and `energy` still tells the charger's state, power and last charge.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 51 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 52 };

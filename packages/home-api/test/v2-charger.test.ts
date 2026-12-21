@@ -25,7 +25,7 @@ const CALLS = ['charger', 'charger.plan', 'charger.history', 'charger.set'] as c
 const before = HOME_CHARGER_MINOR - 1;
 const waiting = HomeCharger.parse(CHARGER_EXAMPLES.waiting);
 
-describe('Home API 2.51: the car charger', () => {
+describe('Home API 2.52: the car charger', () => {
   it('brings four calls the household makes on the Home box, and one of them chooses', () => {
     expect(HOME_CALL_NAMES.filter((name) => HOME_CALLS[name].since === HOME_CHARGER_MINOR)).toEqual(CALLS);
     for (const call of CALLS) {

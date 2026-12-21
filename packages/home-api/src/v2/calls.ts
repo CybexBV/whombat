@@ -1400,7 +1400,7 @@ const callsFrom231 = {
   ...ENERGY_PRICE_CALL_SPECS,
   /** 2.49. Admins can choose a dated Dutch plan from a local catalogue. */
   ...ENERGY_PROVIDER_CALL_SPECS,
-  /** 2.51. A car charger, what past charges took and how Home charges the car. */
+  /** 2.52. A car charger, what past charges took and how Home charges the car. */
   ...CHARGER_CALL_SPECS,
 } as const satisfies Record<string, HomeCallSpec>;
 

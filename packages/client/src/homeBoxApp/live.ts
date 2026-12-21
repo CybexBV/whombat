@@ -5,7 +5,7 @@
  * help (2.7) makes its card read again; phone messages (2.8) read the person's devices and settings again; a room's
  * targets, light results and decisions (2.13) read the room again; media players (2.35) are read again when devices,
  * rooms or the person change, and an automation's media review when rules, scenes, devices or rooms do; the car
- * charger (2.51) is read again when its state, the household's choice or the pause changes; a skipped
+ * charger (2.52) is read again when its state, the household's choice or the pause changes; a skipped
  * message or a new session reads everything again.
  */
 import type { QueryClient } from '@tanstack/query-core';
@@ -106,7 +106,7 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
       patchFavouriteReadings(qc, message.changes);
       // From 2.14 the dashboards show them too.
       patchDashboardReadings(qc, message.changes);
-      // From 2.51 a charger's own answer follows its state: a car plugged in, a charge that began or stopped.
+      // From 2.52 a charger's own answer follows its state: a car plugged in, a charge that began or stopped.
       if (chargerStateChanged(qc, message.changes)) readAgain(qc, 'charger');
       return applyHomeBoxMessage(qc, message);
     case 'compare':
@@ -215,7 +215,7 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
           readAgain(qc, 'energy.diagnostics');
           readAgain(qc, 'devices.impact');
         }
-        // The charger (2.51): what anyone in the house chose for it, its prices and plan, and who may choose.
+        // The charger (2.52): what anyone in the house chose for it, its prices and plan, and who may choose.
         if (
           part === 'devices' ||
           part === 'settings' ||

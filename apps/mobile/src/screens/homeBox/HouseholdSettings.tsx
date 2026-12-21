@@ -10,7 +10,7 @@ import {
   householdSpoken,
   houseNextTransitionMs,
   housePermissions,
-  peopleMobileWords,
+  peopleCardWords,
 } from '@whombat/client/home-box-app';
 import {
   useDeviceImpact,
@@ -75,7 +75,7 @@ export function HouseholdSettingsPart({
   const presence = useHomePresence(here.app, spoken && open && (!part || part === 'privacy'));
   const change = useHomePresenceChanges(here.app);
   const [sharingOpen, setSharingOpen] = useState(false);
-  const m = peopleMobileWords(o.locale);
+  const people = peopleCardWords(o.locale).settings;
   const [said, setSaid] = useState<string | null>(null);
   const [sheet, setSheet] = useState<SettingsSheet | null>(null);
   const shown = useShownSheet(sheet);
@@ -157,7 +157,7 @@ export function HouseholdSettingsPart({
             }
           />
           {presence.data?.places && open && !here.view.notYours
-            ? link({ id: 'location', glyph: 'users', title: m.settings, detail: m.places }, () =>
+            ? link({ id: 'location', glyph: 'users', title: people.title, detail: people.places }, () =>
                 setSharingOpen(true),
               )
             : null}

@@ -5,6 +5,8 @@ export const PHONE_PLACES_EN = {
   'phonePlaces.choice': 'Share my place automatically (recommended)',
   'phonePlaces.body':
     'Everyone in {home} can see when you’re home, at a saved place or away. This phone checks your location in the background and sends only the matching place or Away. Live location is a separate choice.',
+  'phonePlaces.bodyArrival':
+    'Everyone in {home} can see when you’re home, at a saved place, almost home or away. This phone checks your location in the background and sends only the matching place or Away and, from halfway home, how many minutes you still need. Your route stays on this phone. Live location is a separate choice.',
   'phonePlaces.permissions':
     'Allow precise location while using the app, then choose Always or Allow all the time. You can pause updates here at any time.',
   'phonePlaces.enable': 'Use this phone',
@@ -32,6 +34,8 @@ export const PHONE_PLACES_NL: Record<keyof typeof PHONE_PLACES_EN, MessageValue>
   'phonePlaces.choice': 'Mijn plek automatisch delen (aanbevolen)',
   'phonePlaces.body':
     'Iedereen in {home} ziet wanneer je thuis, op een bewaarde plek of weg bent. Deze telefoon controleert je locatie op de achtergrond en stuurt alleen de bijbehorende plek of Weg. Je kiest apart of je je live locatie deelt.',
+  'phonePlaces.bodyArrival':
+    'Iedereen in {home} ziet wanneer je thuis, op een bewaarde plek, bijna thuis of weg bent. Deze telefoon controleert je locatie op de achtergrond en stuurt alleen de bijbehorende plek of Weg en vanaf halverwege naar huis hoeveel minuten je nog nodig hebt. Je route blijft op deze telefoon. Je kiest apart of je je live locatie deelt.',
   'phonePlaces.permissions':
     'Sta je exacte locatie toe tijdens het gebruik van de app en kies daarna Altijd of Altijd toestaan. Je kunt updates hier op elk moment pauzeren.',
   'phonePlaces.enable': 'Deze telefoon gebruiken',

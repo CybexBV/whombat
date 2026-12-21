@@ -22,6 +22,7 @@ import type { DashCtx } from './sections';
 
 type PlacePoint = Pick<SavedPlace, 'latitude' | 'longitude'>;
 type Props = {
+  title: string;
   data: DashPeople;
   places: PresencePlacesOutput | null;
   m: MobileWords;
@@ -31,7 +32,7 @@ type Props = {
   real: boolean;
 };
 export function PlacesList(props: Props) {
-  const { data, places, m, w, back } = props;
+  const { title, data, places, m, w, back } = props;
   const { colors } = useTheme();
   const [draft, setDraft] = useState<{ place: SavedPlace | null; revision: number } | null>(null);
   if (draft) return <EditPlace {...props} {...draft} back={() => setDraft(null)} />;
@@ -39,7 +40,7 @@ export function PlacesList(props: Props) {
   return (
     <>
       <Text size={22} weight={600} accessibilityRole="header">
-        {m.places}
+        {title}
       </Text>
       <Text size={14} color={colors.ink2}>
         {m.shared}

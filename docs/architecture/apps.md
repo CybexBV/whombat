@@ -469,10 +469,14 @@ After consent it monitors Home first, then other circles within the OS limit, ch
 The selected phone sends a place id and optionally a device name. The box derives Home or Away and evaluates arrivals
 and departures. Only the sender can see their optional visits. The app drops them on loss of access. Searching for
 an address sends that query to OpenStreetMap. A precise pin and fresh battery readings each have separate controls.
- On Home boxes advertising location sharing in Home API 2.47,
-residents sharing presence may also send one temporary place or pin to selected people through `presence.location`.
-A check-in stays out of automatic geofencing, dashboard data, persistent caches and the assistant. The app asks for
-a foreground position only when someone adds a pin. It opens a map only on request.
+The card answers first who's home (`dashPeopleCard.ts`, shared by web and phone): portraits for who's home, a row for
+everybody else with where they are.
+From Home API 2.51 “almost home” is a choice of its own (`settings.arrival`). When the phone leaves a saved place 1.5 to
+100 km from home it also watches a circle around home at half the distance (`homeBoxApp/geofenceTrip.ts`). Crossing it, the
+phone estimates the second half from the first and from up to five earlier trips it keeps to itself, and sends only
+the minutes (`presence.places`, action `arrival`). The box adds the place they left and drops both on any move, an
+hour after leaving or ten minutes past the time (HOM-321).
+The apps no longer offer a one-time check-in; `presence.location` stays in the API for older apps (HOM-315).
 The dashboard keeps the requested brightness on each slider handle until its light reports back
 (`dashDimmers.ts`). All lights waits for each dimmer. A slow reply gives the handle a dashed edge, and a
 refusal or timeout releases it to the reported level. A late reply cannot replace a newer write to that value.
@@ -606,7 +610,7 @@ view. When the box supports `energy.prices`, Energy also shows the Dutch market 
 quarter of the delivery day in Amsterdam. The box calculates the rates and cheapest windows so the phone and web
 agree even when the person travels. Owners and admins use `energy.contract` and `energy.contract.set` to manage
 the contract and choose whether Home may use it for control. Apps read prices from Home over the paired session.
-From Home API 2.51 a dashboard's car charger is a drawing of the car with its cable, one leading figure, three facts
+From Home API 2.52 a dashboard's car charger is a drawing of the car with its cable, one leading figure, three facts
 and the choices the box offers (Off, Sun, Cheapest, Now); a tap opens **This charge**, **Plan** and **History** in a
 wide dialog on the web and a sheet on the phone, which Energy's charger card opens too. The calls are `charger`,
 `charger.plan` (tries a goal and keeps nothing), `charger.history` and `charger.set`. Every word, figure and shape
@@ -617,7 +621,7 @@ draw them. No part of Home reads a car's own battery, so a goal is in kWh and th
 is in force. A choice moves once the box answered; until the charger does what was asked a line says so. When the box
 says it can't steer the charger, one sentence stands in place of the choices and Plan shows the cheapest hours as
 advice. A charging car is read again about every ten seconds while the page shows, the history only when it is
-opened. A box below 2.51 keeps the section with the charger's switch and current. The made-up charger is
+opened. A box below 2.52 keeps the section with the charger's switch and current. The made-up charger is
 `homeBox/fakeCharger.ts`; web fixture mode picks its story with `whombat:fixture-home-charger` (`waiting`,
 `charging home=prices`).
 Every word and figure on the device controls comes from `homeBox/views.ts`, the reads are the Home request's hooks

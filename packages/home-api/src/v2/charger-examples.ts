@@ -1,4 +1,4 @@
-/** Examples of the car charger's calls (`charger.ts`, 2.51), in the made-up home (Linden Lane), on a December evening. */
+/** Examples of the car charger's calls (`charger.ts`, 2.52), in the made-up home (Linden Lane), on a December evening. */
 
 const goal = { kWh: 24, readyBy: '07:00' } as const;
 const hours = [{ start: '2026-12-11T02:00:00+01:00', end: '2026-12-11T04:00:00+01:00' }] as const;
