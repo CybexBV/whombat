@@ -1,6 +1,6 @@
 import { homeBoxWords, homeDay } from '@whombat/client/home-box';
 import { useHomeDevice, useHomeEnergy, useHomeHistory } from '@whombat/client/home-box/react';
-import { dashChargerView, dashEnergyView } from '@whombat/client/home-box-app';
+import { dashChargerView, dashEnergyView, homeChargerSpoken } from '@whombat/client/home-box-app';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import { type HomeChartLine, homeChartPlan } from '../../../data/homeSection';
@@ -10,6 +10,8 @@ import { useTheme } from '../../../theme/theme';
 import { Car, Plug, Sun } from '../../../ui/icons';
 import { HomeDayChart, HomeLegend, homeDayOf } from '../HomeChart';
 import { HomeCard, HomeCardHead, HomeHeading } from '../parts';
+import { ChargerCard } from './ChargerCard';
+import { useChargerPlace } from './chargerParts';
 import { DashQuiet, DashSlider, DashSwitch, DashTiles, DevRow } from './parts';
 import type { DashCtx } from './sections';
 
@@ -133,8 +135,20 @@ export function EnergySection({ title, ctx }: { title: string | null; ctx: DashC
   );
 }
 
-/** The car charger: its tiles, then its card with Charging and the current it may draw. */
+/** The charger's own card where the Home box tells about it, and else its tiles and controls. */
 export function ChargerSection({ title, ctx }: { title: string | null; ctx: DashCtx }) {
+  const place = useChargerPlace(ctx.o, ctx.canSetMode === true);
+  if (!homeChargerSpoken(place.version)) return <ChargerTiles title={title} ctx={ctx} />;
+  return (
+    <View style={{ gap: 10 }}>
+      {title ? <HomeHeading title={title} /> : null}
+      <ChargerCard place={place} back={ctx.view.dashboard.name} />
+    </View>
+  );
+}
+
+/** A Home box that doesn't tell about the charger as a whole yet: its tiles, then Charging and its current. */
+function ChargerTiles({ title, ctx }: { title: string | null; ctx: DashCtx }) {
   const w = ctx.w.charger;
   const energy = useHomeEnergy(ctx.api);
   const charger = energy.data?.charger ?? null;

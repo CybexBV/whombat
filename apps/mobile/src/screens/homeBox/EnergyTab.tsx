@@ -25,6 +25,7 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { BatteryMedium, Car, Info, Plug, Sun } from '../../ui/icons';
 import { type HomeControls, HomeValueControlRow } from './controls';
+import { ChargerMore } from './dashboards/ChargerMore';
 import { EnergyEmptyCard, EnergyPeriodPart, useHomeEnergyEmpty, useHomeEnergyScope } from './EnergyPeriod';
 import { EquipmentReviewCard } from './EquipmentReview';
 import { HomeDayChart, HomeLegend, homeDayOf } from './HomeChart';
@@ -246,6 +247,7 @@ export function EnergyTab({
               <HomeValueControlRow key={row.id} first={i === 0} row={row} controls={controls} />
             ),
           )}
+          <ChargerMore o={o} back={w.section.backToHome} />
         </HomeCard>
       ) : view.charger && e.charger ? (
         <HomeCard>
@@ -264,6 +266,7 @@ export function EnergyTab({
             off={e.charger.watts <= 0}
             onPress={() => open({ kind: 'device', device: e.charger?.device ?? '' })}
           />
+          <ChargerMore o={o} back={w.section.backToHome} />
         </HomeCard>
       ) : null}
       {view.shellys.rows.length ? (
