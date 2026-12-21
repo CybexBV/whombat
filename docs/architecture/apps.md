@@ -324,7 +324,13 @@ both identities, re-reads controls and pause state, and asks for confirmation. H
 the command or saves its own reviewed automation draft switched off. Uncertain replies are never retried.
 A Home without an assistant uses its usual controls and automation editor.
 
-**Settings → Connectors** groups the equipment already configured, discoveries and supported families.
+**Settings → Connectors** groups configured equipment by brand or technology on web and phone.
+The apps match saved connections to the paged device list. The overview keeps unfinished setups
+and groups problems under Needs attention. Opening a device uses the existing controls and checks
+for pause and reachability. Used by loads references only on request. Technical details keeps addresses,
+firmware and signal history out of the default view. Optional Shelly Wi-Fi reports come from normal
+status reports on Home API 2.47 for admins and owners. Refresh reads Home's latest data.
+Add connector opens discoveries and supported families. An empty home opens that list directly.
 The family describes what can work. A connection identifies the specific equipment, so a second bridge
 can appear in discovery while the first has devices in rooms. On Home API 2.47 and later the app checks
 the optional `setup` flags returned by `connectors` before using the directory, Hue guide or KNX mapping.

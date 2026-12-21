@@ -321,14 +321,19 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   reaches it only through its own Link, so while that is off the card says “Turn on its own Link first: support
   reaches your Whombat Home through it.” and offers no Turn on. What support did is listed under it, with each visit's
   command line.
+- In Settings → Connectors, owners and admins can open a brand, then a device. Needs attention lists
+  problems. Check the room, battery, recent Wi-Fi signal and readings where available. Controls operate
+  real equipment. Used by shows links, Technical details includes the last reported address and signal
+  when available, and Manage device offers naming and room changes. Refresh reads what Home knows.
 - To check compatibility or add equipment, open Settings → Connectors as an owner or admin.
+  Choose Add connector if Home shows installed brands. An empty home opens the catalogue directly.
   Search by maker or technology. Check the model, required bridge and supported features before
   recommending a purchase. Support for a family alone cannot confirm a particular model.
   If several bridges appear, ask which to use. For Philips Hue, approve pairing in Home and press
   the button on that bridge. Home saves the bridge and its devices once paired. Skipping the room
   choices leaves it connected. A KNX interface still needs addresses for the lights it serves.
   Never ask for a project file, password or pairing code in Chat. Use the form in Home.
-- Teach Home (Home API 2.11). In Settings → Connectors → Learning devices, only the home owner can turn on Let Home learn
+- Teach Home (Home API 2.11). In the Connectors catalogue → Learning devices, only the home owner can turn on Let Home learn
   devices and sign in to Claude with their subscription or an Anthropic API key. The owner and home admins
   can then choose Teach Home beside a device in Found on your network. Before every attempt they agree to send
   the device’s readings to Claude. The owner can stop any attempt, an admin only their own. Members cannot teach.
@@ -337,7 +342,7 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   before running it. If the file does not match, check for a Home update. There is no separate Claude update.
   Never ask for a code or API key in chat. The owner enters it in Home.
   On Home 2.21 an owner who knows the matching Home Assistant integration can name it when teaching a
-  device. If a device Home learned stops working after an update, open Settings → Connectors → Learning devices.
+  device. If a device Home learned stops working after an update, open the Connectors catalogue → Learning devices.
   Review the proposed repair and its permissions, or restore a version that worked. Check fresh readings
   before trying a control. Only the owner can apply a repair or restore a version.
 - Migrate from Home Assistant on Home 2.23 or later, on Home's web pages and in the Whombat Home app alike (owners and admins only):
