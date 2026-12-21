@@ -7,7 +7,7 @@ import {
   type EnergyProviderSelection,
   EnergyProviderSetOutput,
 } from '@whombat/home-api/v2';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type HomeAppApi, homeAppError, homeAppErrorText } from './api';
 import { homeEnergyContractOn } from './energyContract';
 import { homeEnergyPricesWords } from './energyPrices';
@@ -66,6 +66,7 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
   const pending = useRef<number | null>(null);
   const [result, setResult] = useState<'idle' | 'saving' | 'saved' | 'lost' | { refused: unknown }>('idle');
   useLayoutEffect(() => {
+    if (pending.current !== visit) pending.current = null;
     latest.current = null;
     setEditor(null);
     setResult('idle');
@@ -132,11 +133,11 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
     );
   }
 
-  function replace(next: Editor | null) {
+  const replace = useCallback((next: Editor | null) => {
     latest.current = next;
     setEditor(next);
     setResult('idle');
-  }
+  }, []);
 
   // Resolve only the requested historical entry. A null manual slot alone can't tell us whether it ended.
   useEffect(() => {
@@ -144,7 +145,7 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
     const saved = homeEnergySavedPlan(list);
     const draft = saved && homeEnergyProviderDraft(list, saved.plan.id, locale);
     replace({ ...editor, restore: false, picked: draft ? { draft, list, settings } : null });
-  }, [editor, list, settings, locale]);
+  }, [editor, list, settings, locale, replace]);
 
   function select(id: string) {
     if (!open || !editor || !list || !settings || reviewing || !unchanged()) return;
