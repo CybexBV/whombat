@@ -176,6 +176,11 @@ export const EnergyProviderSelection = z
       !s.autoTax || (s.overrides?.energyTaxPerKwh === undefined && s.overrides?.vatPercent === undefined),
     { path: ['autoTax'], message: 'tax overrides need a fixed tax period' },
   )
+  .refine(
+    ({ plan, overrides }) =>
+      plan.exportRule !== 'zonneplan' || (overrides?.importMarkupPerKwh ?? plan.importFee ?? 0) >= 0,
+    { path: ['overrides', 'importMarkupPerKwh'], message: 'Zonneplan requires a nonnegative fee' },
+  )
   .refine((s) => (s.plan.exportRule === 'zonneplan') === (s.zonneplan !== undefined), { path: ['zonneplan'] })
   .refine(
     (s) => !s.zonneplan || !s.effectiveFrom.endsWith('-01-01') || s.zonneplan.exportedKwhBeforeStart === 0,

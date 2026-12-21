@@ -709,6 +709,8 @@ describe('Home API 2.50 Dutch supplier terms', () => {
           .success,
       ).toBe(true);
     for (const patch of [
+      { plan: { ...special, importFee: -0.01 } },
+      { overrides: { importMarkupPerKwh: -0.01 } },
       { zonneplan: undefined },
       { zonneplan: { ...zonneplan, exportedKwhBeforeStart: -1 } },
       { zonneplan: { ...zonneplan, battery: undefined } },
