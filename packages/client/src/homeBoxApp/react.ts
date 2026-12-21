@@ -23,6 +23,8 @@ export * from './dashOutdoorReact';
 export * from './dashRoutinesReact';
 export * from './deviceSetupReact';
 export * from './discoveryReact';
+export * from './energyContractReact';
+export * from './energyPricesReact';
 export * from './energyReact';
 export * from './entityCoverageReact';
 export * from './equipmentReviewReact';

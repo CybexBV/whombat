@@ -231,7 +231,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     // A new home starts empty, and its lamps take a moment to say they switched, as a Zigbee bulb does.
     ...(home.newHome && { empty: true, controlTiming: { reportMs: 1500, stepMs: 700 } }),
   });
-  const energy = createFakeHomeEnergy({ now });
+  const energy = createFakeHomeEnergy({ now, prices: home.newHome ? 'off' : 'contract' });
   const commit = (next: FakeWorldHome) => {
     home = FakeWorldHome.parse(next);
     cameras.refresh();
@@ -1156,6 +1156,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         const ruled = rules.answer(call, input, { ...person, minor });
         if (ruled) return ruled;
         const energized = energy.answer(call, input);
+        if (energized?.ok && call === 'energy.contract.set')
+          live(() => true, { kind: 'changed', what: ['settings'] });
         if (energized) return energized;
         const healthy = health.answer(call, input);
         if (healthy) return { ok: true, output: await healthy };

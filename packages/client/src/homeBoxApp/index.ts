@@ -112,6 +112,8 @@ export * from './deviceChannels';
 export * from './deviceSetup';
 export * from './discovery';
 export * from './energy';
+export * from './energyContract';
+export * from './energyPrices';
 export * from './entityCoverage';
 export * from './equipmentReview';
 export * from './etsProject';

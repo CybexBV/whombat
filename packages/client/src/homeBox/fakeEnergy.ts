@@ -17,6 +17,7 @@ import {
   type EnergyViewSources,
   type HomeError,
 } from '@whombat/home-api/v2';
+import { createFakeEnergyPrices, type FakePricePreset } from './fakeEnergyPrices';
 
 type CallResult = { ok: true; output: unknown } | { ok: false; error: HomeError };
 
@@ -108,6 +109,7 @@ function localDay(ms: number): string {
 /* One simulated day --------------------------------------------------------------------------------------------- */
 
 interface Hour {
+  day: string;
   start: number;
   gridImport: number;
   gridExport: number;
@@ -184,6 +186,7 @@ function simulateDay(day: string, tariff: EnergyTariff | null): Hour[] {
       surplus += batteryOut;
     }
     out.push({
+      day,
       start: start + h * 3_600_000,
       gridImport: round(Math.max(0, -surplus)),
       gridExport: round(Math.max(0, surplus)),
@@ -200,7 +203,7 @@ function simulateDay(day: string, tariff: EnergyTariff | null): Hour[] {
 /* The fake --------------------------------------------------------------------------------------------------------- */
 
 export interface FakeHomeEnergy {
-  /** Answers the 2.8 calls of its own (`energy.sources*`, `energy.tariff*`); null for every other call. */
+  /** Sources, fixed tariffs, dynamic contracts and prices. Null for every other call. */
   answer(call: string, input: Record<string, unknown>): CallResult | null;
   /** 2.7's `energy` answer with 2.8's `sources`, and `period` when asked for one. */
   energy(base: unknown, input: Record<string, unknown>): unknown;
@@ -216,8 +219,10 @@ export function createFakeHomeEnergy(options: {
   now: () => Date;
   /** `none`: a home with no meter at all (no Victron, charger or Shellys), for the Energy tab's calm page. */
   meters?: 'some' | 'none';
+  prices?: FakePricePreset;
 }): FakeHomeEnergy {
   const none = options.meters === 'none';
+  const prices = createFakeEnergyPrices(options.now, options.prices);
   const chosen: Record<EnergyRole, Chosen> = {
     grid: { origin: 'auto' },
     solar: { origin: 'auto' },
@@ -277,32 +282,33 @@ export function createFakeHomeEnergy(options: {
   const bar = (start: number, hours: Hour[]): EnergyBar => {
     const now = options.now().getTime();
     const measured = hours.filter((h) => h.start < now);
+    const elapsed = (h: Hour) => Math.min(1, (now - h.start) / 3_600_000);
     const has = (role: EnergyRole) => refOf(role) !== null;
     const sum = (k: 'gridImport' | 'gridExport' | 'solar' | 'batteryIn' | 'batteryOut' | 'car') =>
       measured.length === 0
         ? null
         : round(
-            measured.reduce((a, h) => a + h[k], 0),
+            measured.reduce((a, h) => a + h[k] * elapsed(h), 0),
             2,
           );
     const grid = has('grid');
-    const cost =
-      tariff && grid && measured.length
-        ? round(
-            measured.reduce(
-              (a, h) =>
-                a +
-                h.gridImport *
-                  (h.low && tariff?.low ? tariff.low.importPerKwh : (tariff?.importPerKwh ?? 0)) -
-                h.gridExport *
-                  (h.low && tariff?.low?.exportPerKwh !== undefined
-                    ? tariff.low.exportPerKwh
-                    : (tariff?.exportPerKwh ?? 0)),
-              0,
-            ),
-            2,
-          )
-        : null;
+    let cost: number | null = grid && measured.length ? 0 : null;
+    if (cost !== null) {
+      for (const h of measured) {
+        const dynamic = prices.cost(h.day, h.start, h.gridImport, h.gridExport, now);
+        if (dynamic !== null) cost += dynamic;
+        else if (tariff) {
+          const low = h.low ? tariff.low : null;
+          cost +=
+            elapsed(h) *
+            (h.gridImport * (low?.importPerKwh ?? tariff.importPerKwh) -
+              h.gridExport * (low?.exportPerKwh ?? tariff.exportPerKwh ?? 0));
+        } else {
+          cost = null;
+          break;
+        }
+      }
+    }
     return {
       start: stamp(start),
       gridImport: grid ? sum('gridImport') : null,
@@ -346,6 +352,7 @@ export function createFakeHomeEnergy(options: {
       for (let d = from; d <= to; d = shift(d, 1)) bars.push(bar(midnight(d), dayHours(d)));
     }
     const total = (k: keyof Omit<EnergyBar, 'start'>) => {
+      if (k === 'cost' && bars.some((b) => b.gridImport !== null && b.cost === null)) return null;
       const xs = bars.map((b) => b[k]).filter((v): v is number => v !== null);
       return xs.length
         ? round(
@@ -405,7 +412,7 @@ export function createFakeHomeEnergy(options: {
           days.clear();
           return { ok: true, output: { tariff } };
         default:
-          return null;
+          return prices.answer(call, input);
       }
     },
     energy(base, input) {

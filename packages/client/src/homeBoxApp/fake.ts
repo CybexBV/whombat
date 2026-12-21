@@ -16,6 +16,7 @@ import {
   HOME_ASSISTANT_HOST_MINOR,
   HOME_CALLS,
   HOME_DASHBOARD_PLANNER_MINOR,
+  HOME_ENERGY_PRICES_MINOR,
   HOME_MOVE_IN_MINOR,
   HOME_NATIVE_CONTROL_MINOR,
   type HomeCallInput,
@@ -49,6 +50,7 @@ import { createFakeHomeBox, type FakeHomeBox } from '../homeBox/fake';
 import { createFakeDashboardHousehold } from '../homeBox/fakeDashboardHousehold';
 import { createFakeHomeDashboards, FAKE_EXTRA_LIGHTS } from '../homeBox/fakeDashboards';
 import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
+import type { FakePricePreset } from '../homeBox/fakeEnergyPrices';
 import { createFakeHomeHealth } from '../homeBox/fakeHealth';
 import {
   createFakeMigration,
@@ -168,6 +170,8 @@ export interface FakeHomeAppOptions {
   moveAiMs?: number;
   /** `none`: a home with no energy meter, for the Energy tab's calm page (Home API 2.8). */
   energy?: 'some' | 'none';
+  /** Linden Lane has a contract. A new home starts with downloads and price control off. */
+  prices?: FakePricePreset;
   /** Health scenario override; omitted keeps the default Linden Lane fixture unchanged. */
   health?: FakeHomeHealthOption;
   /**
@@ -326,13 +330,20 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     empty: options.empty,
     ...(many && { extraLights: FAKE_EXTRA_LIGHTS }),
   });
-  const energy = createFakeHomeEnergy({ now, meters: options.energy ?? 'some' });
   const boxMinor = options.minor ?? (options.wholeDashboards ? 14 : HOME_API.minor);
   const reportedApi = healthOverride?.legacyApi
     ? { major: 2, minor: 7 }
     : boxMinor < HOME_API.minor
       ? { major: 2, minor: boxMinor }
       : HOME_API;
+  const energy = createFakeHomeEnergy({
+    now,
+    meters: options.energy ?? 'some',
+    prices:
+      reportedApi.minor < HOME_ENERGY_PRICES_MINOR
+        ? 'off'
+        : (options.prices ?? (options.empty ? 'off' : 'contract')),
+  });
 
   // People, from the examples: Mara's own view, then everyone as the owner sees them.
   const examplePeople = CALL_EXAMPLES.people.output.people as unknown as PersonRow[];
@@ -1085,6 +1096,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         isCameraCall(call) ||
         isCameraLiveCall(call) ||
         isEquipmentCall(call) ||
+        call === 'energy.prices' ||
+        call === 'energy.contract' ||
+        call === 'energy.contract.set' ||
         call.startsWith('notify.') ||
         call.startsWith('presence') ||
         call === 'rules.flows' ||
@@ -1368,6 +1382,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       const healthy = health.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
       if (healthy) return (await healthy) as HomeCallOutput<N>;
       const energized = energy.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
+      if (energized?.ok && call === 'energy.contract.set') emit({ kind: 'changed', what: ['settings'] });
       if (energized) return energized.ok ? (energized.output as HomeCallOutput<N>) : refuse(energized.error);
       const { body } = await home.call({ api: HOME_API_1, lang: 'en', call, input: parsed.data ?? {} });
       const answer = body as { ok: boolean; output?: unknown; error?: HomeError };
