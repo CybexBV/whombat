@@ -151,6 +151,7 @@ import {
   HomeHistoryInput,
 } from './energy.js';
 import { ENERGY_PRICE_CALL_SPECS } from './energy-prices.js';
+import { ENERGY_PROVIDER_CALL_SPECS } from './energy-providers.js';
 import {
   HOME_ENTITY_COVERAGE_MINOR,
   MigrationEntitiesInput,
@@ -1379,6 +1380,8 @@ const callsFrom231 = {
   ...CONNECTOR_SETUP_CALL_SPECS,
   /** 2.48. Dutch electricity prices for members and the dynamic contract for admins. */
   ...ENERGY_PRICE_CALL_SPECS,
+  /** 2.49. Admins can choose a dated Dutch plan from a local catalogue. */
+  ...ENERGY_PROVIDER_CALL_SPECS,
 } as const satisfies Record<string, HomeCallSpec>;
 
 export const HOME_CALLS: typeof earlierCalls & typeof callsFrom231 = { ...earlierCalls, ...callsFrom231 };

@@ -95,6 +95,7 @@ export * from './device-setup.js';
 export * from './discovery.js';
 export * from './energy.js';
 export * from './energy-prices.js';
+export * from './energy-providers.js';
 export * from './entity-coverage.js';
 export * from './envelope.js';
 export * from './equipment-review.js';

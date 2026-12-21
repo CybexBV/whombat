@@ -16,6 +16,7 @@ import {
   CLAIM_RUN,
   ENERGY_PRICE_HISTORY_EXAMPLE,
   ENERGY_PRICE_REFUSED,
+  ENERGY_PROVIDER_REFUSED,
   FROM_1X,
   JOIN_REFUSALS,
 } from '../src/v2/examples.js';
@@ -24,18 +25,35 @@ import {
   answerHello,
   askerRefusal,
   ENERGY_CONTRACT_VERSIONS_MAX,
+  ENERGY_PROVIDER_PAGE_SIZE,
+  ENERGY_PROVIDER_PLANS_MAX,
+  ENERGY_TAX_PERIODS_MAX,
   EnergyContractOutput,
   EnergyContractSetInput,
   EnergyPriceDay,
   EnergyPriceInterval,
   EnergyPricesOutput,
+  EnergyProviderCatalogue,
+  EnergyProviderPlan,
+  EnergyProviderSelection,
+  EnergyProviderSetInput,
+  EnergyProvidersInput,
+  EnergyProvidersOutput,
   energyPriceHighlights,
   energyPricesAnswer,
+  energyProviderCharges,
+  energyProviderForDay,
+  energyProviderManualWriteAllowed,
+  energyProviderPage,
+  energyProviderSelectionMatches,
+  energyProvidersAnswer,
+  energyProviderTaxForDay,
   HOME_API,
   HOME_APP_PROLOGUE,
   HOME_BOX_PORTS,
   HOME_CALLS,
   HOME_ENERGY_PRICES_MINOR,
+  HOME_ENERGY_PROVIDERS_MINOR,
   HOME_LETTERS_PROLOGUE,
   HOME_LINK_PROLOGUE as HOME_LINK_PROLOGUE_2,
   HOME_MESSAGE_MAX_BYTES,
@@ -55,7 +73,7 @@ import {
 
 describe('Home API 2 and 1.x refuse each other cleanly', () => {
   it('is a new major', () => {
-    expect(HOME_API).toEqual({ major: 2, minor: 48 });
+    expect(HOME_API).toEqual({ major: 2, minor: 49 });
     expect(HOME_API_1.major).toBe(1);
     expect(homeApiAgreement(HOME_API_1, HOME_API)).toEqual({ ok: false, whoMustUpdate: 'whombat' });
     expect(homeApiAgreement(HOME_API, HOME_API_1)).toEqual({ ok: false, whoMustUpdate: 'home_box' });
@@ -360,5 +378,307 @@ describe('Home API 2.48 electricity prices', () => {
     for (const output of [page, history]) {
       expect(homeJsonBytes({ ok: true, api: HOME_API, output })).toBeLessThan(HOME_MESSAGE_MAX_BYTES);
     }
+  });
+});
+
+describe('Home API 2.49 Dutch supplier terms', () => {
+  const page = CALL_EXAMPLES['energy.providers'].output;
+  const set = CALL_EXAMPLES['energy.provider.set'].input;
+  const { selection } = set;
+  const { plan, tax, revision, effectiveFrom } = selection;
+  const [, nextTax] = page.taxes;
+  const manual = {
+    ...plan,
+    exportRule: 'manual',
+    exportMarketFactor: null,
+    exportMarkup: null,
+    exportFee: null,
+    exportVat: null,
+  } as const;
+
+  it('keeps household choices in the owner or admin session and gates both calls on the agreed minor', () => {
+    expect(HOME_ENERGY_PROVIDERS_MINOR).toBe(49);
+    for (const call of ['energy.providers', 'energy.provider.set'] as const) {
+      const { input, output } = CALL_EXAMPLES[call];
+      expect(HOME_CALLS[call]).toMatchObject({
+        since: 49,
+        need: 'admin',
+        screens: false,
+        agents: false,
+        answeredBy: 'home_box',
+        changes: call === 'energy.provider.set' ? 'home_records' : 'nothing',
+      });
+      for (const [client, box] of [
+        [48, 49],
+        [49, 48],
+      ] as const) {
+        expect(readCall('home_box', call, input, client, box)).toEqual({
+          ok: false,
+          error: { code: 'unknown_call', call },
+        });
+      }
+      expect(readCall('whombat', call, input, 49, 49).ok).toBe(false);
+      expect(readCall('home_box', call, input, 49, 49)).toEqual({ ok: true, call, input });
+      for (const role of ['owner', 'admin'] as const)
+        expect(askerRefusal(call, { who: 'person', role }, input)).toBeNull();
+      expect(askerRefusal(call, { who: 'person', role: 'member' }, input)).not.toBeNull();
+      expect(askerRefusal(call, { who: 'agent', role: 'owner', jobs: ['agents'] }, input)).not.toBeNull();
+      expect(askerRefusal(call, { who: 'screen', jobs: ['screens'] }, input)).not.toBeNull();
+      expect(homeAnswerOutput(call, JSON.parse(JSON.stringify(output)))).toEqual(output);
+    }
+    for (const { call, input, why } of ENERGY_PROVIDER_REFUSED)
+      expect(readCall('home_box', call, input, 49, 49), why).toMatchObject({
+        ok: false,
+        error: { code: 'invalid_input' },
+      });
+    for (const patch of [{ confirmed: false }, { enabled: true }, { useForControl: true }])
+      expect(EnergyProviderSetInput.safeParse({ ...set, ...patch }).success).toBe(false);
+  });
+
+  it('allows incomplete listings but rejects unsafe or ambiguous public data', () => {
+    const catalogue = { plans: [plan, { ...manual, id: 'unverified', importFee: null }], taxes: page.taxes };
+    expect(EnergyProviderCatalogue.parse(catalogue)).toEqual(catalogue);
+    for (const patch of [
+      { id: '-x' },
+      { id: 'a'.repeat(49) },
+      { supplier: '  ' },
+      { plan: 'p'.repeat(61) },
+      { source: 'http://linden.example' },
+      { source: 'https://user:pass@linden.example/' },
+      { source: 'javascript:alert()' },
+      { source: `https://linden.example/${'é'.repeat(400)}` },
+      { checked: '2026-02-29' },
+      { until: '2026-09-30' },
+      { settlement: 'day' },
+      { importFee: Infinity },
+      { exportMarketFactor: 11 },
+      { exportFee: -1 },
+      { exportMarkup: null },
+      { exportVat: null },
+      { exportRule: 'script' },
+      { exportRule: 'zonneplan' },
+      { meter: 'private' },
+    ])
+      expect(EnergyProviderPlan.safeParse({ ...plan, ...patch }).success).toBe(false);
+    for (const patch of [
+      { plans: [plan, { ...plan, from: '2027-01-01' }] },
+      { selection },
+      { taxes: [] },
+      { taxes: [nextTax, tax] },
+      { taxes: [tax, { ...nextTax, from: tax.until }] },
+      { taxes: [{ ...tax, until: null }, nextTax] },
+      { taxes: [{ ...tax, throughKwh: 0 }] },
+      { taxes: [{ ...tax, energyTaxPerKwh: -0.01 }] },
+      { taxes: [{ ...tax, vatPercent: 101 }] },
+    ])
+      expect(EnergyProviderCatalogue.safeParse({ ...catalogue, ...patch }).success).toBe(false);
+  });
+
+  it('binds confirmation to every published field, accepts separate edits and never guesses missing rates', () => {
+    const catalogue = EnergyProviderCatalogue.parse({ plans: [plan], taxes: page.taxes });
+    expect(energyProviderSelectionMatches(selection, catalogue, revision)).toBe(true);
+    expect(energyProviderSelectionMatches(selection, catalogue, revision + 1)).toBe(false);
+    for (const patch of [
+      { plan: { ...plan, importVatIncluded: false } },
+      { plan: { ...plan, importFee: 0 } },
+      { tax: { ...tax, energyTaxPerKwh: 0 } },
+      { tax: { ...tax, source: plan.source } },
+    ])
+      expect(energyProviderSelectionMatches({ ...selection, ...patch }, catalogue, revision)).toBe(false);
+    for (const patch of [
+      { effectiveFrom: '2026-09-30' },
+      { settlement: 'choose' },
+      { plan: { ...plan, settlement: 'quarter' } },
+      { autoTax: undefined },
+      { autoTax: true, overrides: { vatPercent: 0 } },
+      { overrides: { exportFeePerKwh: -1 } },
+      { overrides: { supplier: 'someone else' } },
+      { plan: manual },
+      { plan: { ...manual, importFee: null } },
+      { account: 'private' },
+    ])
+      expect(EnergyProviderSelection.safeParse({ ...selection, ...patch }).success).toBe(false);
+
+    expect(energyProviderCharges(selection, effectiveFrom, [])).toMatchObject({
+      importFee: plan.importFee,
+      importVatIncluded: true,
+      exportFeePerKwh: 0.005,
+      exportVat: plan.exportVat,
+    });
+    const overrides = {
+      importMarkupPerKwh: 0,
+      exportMarketFactor: 0,
+      exportMarkupPerKwh: 0.03,
+      exportFeePerKwh: 0,
+      exportVat: 'none',
+      energyTaxPerKwh: 0.01,
+      vatPercent: 0,
+    };
+    const withoutFee = { ...manual, importFee: null };
+    expect(
+      EnergyProviderSelection.safeParse({
+        ...selection,
+        plan: withoutFee,
+        overrides: { ...overrides, importMarkupPerKwh: undefined },
+      }).success,
+    ).toBe(false);
+    const supplied = EnergyProviderSelection.parse({ ...selection, plan: withoutFee, overrides });
+    expect(energyProviderCharges(supplied, effectiveFrom, [])).toMatchObject({
+      importFee: 0,
+      importVatIncluded: false,
+    });
+    const complete = EnergyProviderSelection.parse({ ...selection, plan: manual, overrides });
+    expect(energyProviderCharges(complete, effectiveFrom, [])).toEqual({
+      settlement: 'hour',
+      importFee: 0,
+      importVatIncluded: false,
+      throughKwh: tax.throughKwh,
+      energyTaxPerKwh: 0.01,
+      vatPercent: 0,
+      exportRule: 'linear',
+      exportMarketFactor: 0,
+      exportMarkupPerKwh: 0.03,
+      exportFeePerKwh: 0,
+      exportVat: 'none',
+    });
+  });
+
+  it('keeps the approved tax until its inclusive end, then needs consent and independently valid terms', () => {
+    const auto = { ...selection, autoTax: true };
+    const day = nextTax.from;
+    expect(energyProviderTaxForDay(auto, '2026-12-20', page.taxes)).toBeNull();
+    expect(energyProviderTaxForDay(auto, tax.until, [{ ...tax, vatPercent: 9 }])).toEqual(tax);
+    expect(energyProviderTaxForDay(selection, day, page.taxes)).toBeNull();
+    expect(energyProviderTaxForDay(auto, day, [])).toBeNull();
+    expect(energyProviderTaxForDay(auto, day, page.taxes)).toEqual(nextTax);
+    expect(energyProviderCharges(auto, day, page.taxes)).toMatchObject({
+      energyTaxPerKwh: nextTax.energyTaxPerKwh,
+      importFee: plan.importFee,
+      exportFeePerKwh: 0.005,
+    });
+    const ends = { ...auto, plan: { ...plan, until: tax.until } };
+    expect(energyProviderCharges(ends, day, page.taxes)).toBeNull();
+    expect(EnergyProvidersOutput.safeParse({ ...page, day, appliedTax: null }).success).toBe(true);
+    expect(EnergyProvidersOutput.safeParse({ ...page, day, appliedTax: nextTax }).success).toBe(false);
+    expect(
+      EnergyProvidersOutput.safeParse({ ...page, day, selection: auto, appliedTax: nextTax }).success,
+    ).toBe(true);
+  });
+
+  it('closes an open-ended tax when a later publication names its end, without reviving it in gaps', () => {
+    const open = { ...selection, tax: { ...tax, until: null } };
+    const auto = { ...open, autoTax: true };
+    expect(energyProviderTaxForDay(open, tax.until, [])).toEqual(open.tax);
+    expect(energyProviderTaxForDay(open, nextTax.from, page.taxes)).toBeNull();
+    expect(energyProviderTaxForDay(auto, nextTax.from, [tax])).toBeNull();
+    expect(energyProviderTaxForDay(auto, nextTax.from, page.taxes)).toEqual(nextTax);
+    expect(energyProviderTaxForDay(auto, '2028-01-01', [nextTax])).toBeNull();
+  });
+
+  it('keeps the conditional rule distinct and requires local history, even when explicitly unknown', () => {
+    const special = { ...manual, id: 'zonneplan', supplier: 'Zonneplan', exportRule: 'zonneplan' };
+    const zonneplan = { solar: true, battery: false, exportedKwhBeforeStart: 7499.5 };
+    const chosen = { ...selection, plan: special, overrides: {}, zonneplan };
+    const saved = EnergyProviderSelection.parse(chosen);
+    expect(energyProviderCharges(saved, effectiveFrom, [])).toMatchObject({
+      exportRule: 'zonneplan',
+      zonneplan,
+    });
+    expect(EnergyProviderSelection.safeParse({ ...selection, zonneplan }).success).toBe(false);
+    for (const exportedKwhBeforeStart of [null, 0, 7501])
+      expect(
+        EnergyProviderSelection.safeParse({ ...chosen, zonneplan: { ...zonneplan, exportedKwhBeforeStart } })
+          .success,
+      ).toBe(true);
+    for (const patch of [
+      { zonneplan: undefined },
+      { zonneplan: { ...zonneplan, exportedKwhBeforeStart: -1 } },
+      { zonneplan: { ...zonneplan, battery: undefined } },
+      { overrides: { exportFeePerKwh: 0 } },
+      { effectiveFrom: nextTax.from, tax: nextTax },
+    ])
+      expect(EnergyProviderSelection.safeParse({ ...chosen, ...patch }).success).toBe(false);
+  });
+
+  it('protects the shared timeline from unaware clients while allowing switch changes and manual contracts', () => {
+    const old = CALL_EXAMPLES['energy.contract.set'].input;
+    const versions = [
+      old.version,
+      { effectiveFrom, contract: null },
+      { effectiveFrom: nextTax.from, contract: null },
+    ];
+    const settings = { enabled: true, useForControl: false, versions };
+    expect(homeAnswerOutput('energy.contract', settings)).toEqual(settings);
+    expect(EnergyContractOutput.safeParse({ ...settings, selection }).success).toBe(false);
+    expect(EnergyContractSetInput.safeParse({ ...old, selection }).success).toBe(false);
+    expect(energyProviderForDay(old.version.effectiveFrom, versions, [selection])).toBeNull();
+    expect(energyProviderForDay(tax.until, versions, [selection])).toEqual(selection);
+    expect(energyProviderForDay(nextTax.from, versions, [selection])).toBeNull();
+    const off = { enabled: false, useForControl: false };
+    expect(energyProviderManualWriteAllowed(48, off, versions, [selection])).toBe(true);
+    expect(energyProviderManualWriteAllowed(48, old, versions, [selection])).toBe(true);
+    for (const day of [effectiveFrom, tax.until]) {
+      const edit = { ...old, version: { ...old.version, effectiveFrom: day } };
+      expect(energyProviderManualWriteAllowed(48, edit, versions, [selection])).toBe(false);
+      expect(energyProviderManualWriteAllowed(49, edit, versions, [selection])).toBe(true);
+    }
+  });
+
+  it('keeps saved terms readable when there is no catalogue and rejects inconsistent status', () => {
+    const missing = { ...page, plans: [], taxes: [], fetchedAt: null, revision: null };
+    expect(EnergyProvidersOutput.parse(missing)).toEqual(missing);
+    const bundled = { ...page, status: 'disabled', revision: 0, fetchedAt: null };
+    expect(EnergyProvidersOutput.parse(bundled)).toEqual(bundled);
+    for (const patch of [
+      { status: 'ready' },
+      { fetchedAt: page.fetchedAt },
+      { revision },
+      { plans: [plan] },
+      { appliedTax: null },
+      { selection: null },
+      { day: '2026-12-20' },
+    ])
+      expect(EnergyProvidersOutput.safeParse({ ...missing, ...patch }).success).toBe(false);
+  });
+
+  it('pages a full catalogue within the byte limit and never mixes revisions', () => {
+    const source = 'https://source.example/'.padEnd(512, 'x');
+    const plans = Array.from({ length: ENERGY_PROVIDER_PLANS_MAX }, (_, i) => ({
+      ...plan,
+      id: String(i).padStart(48, 'x'),
+      supplier: '電'.repeat(60),
+      plan: '€'.repeat(60),
+      source,
+    }));
+    const taxes = Array.from({ length: ENERGY_TAX_PERIODS_MAX }, (_, i) => ({
+      ...tax,
+      from: `${2026 + i}-01-01`,
+      until: `${2026 + i}-12-31`,
+      source,
+    }));
+    const catalogue = EnergyProviderCatalogue.parse({ plans, taxes });
+    expect(catalogue.plans.length).toBeGreaterThanOrEqual(80);
+    expect(EnergyProvidersOutput.safeParse({ ...page, plans, taxes }).success).toBe(false);
+    const ids: string[] = [];
+    let after: EnergyProvidersInput['after'];
+    do {
+      const input = EnergyProvidersInput.parse({ day: page.day, after });
+      const part = energyProviderPage(catalogue, revision, after);
+      const output = EnergyProvidersOutput.parse({ ...page, ...part });
+      expect(energyProvidersAnswer(input, output)).toBe(true);
+      expect(energyProvidersAnswer({ ...input, day: nextTax.from }, output)).toBe(false);
+      expect(homeJsonBytes({ ok: true, api: HOME_API, output })).toBeLessThan(HOME_MESSAGE_MAX_BYTES);
+      ids.push(...output.plans.map((p) => p.id));
+      after = output.next ?? undefined;
+      if (after) {
+        expect(energyProvidersAnswer({ after }, output)).toBe(false);
+        expect(energyProviderPage(catalogue, revision + 1, after)).toBeNull();
+      }
+    } while (after);
+    expect(ids).toEqual(plans.map((p) => p.id));
+    expect(
+      energyProviderPage({ plans: [plan], taxes }, revision, { revision, offset: ENERGY_PROVIDER_PAGE_SIZE }),
+    ).toBeNull();
+    expect(EnergyProvidersInput.safeParse({ after: { revision, offset: 1 } }).success).toBe(false);
   });
 });
