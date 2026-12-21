@@ -62,7 +62,7 @@
       "where": "beast",
       "retry": false,
       "alone": true,
-      "about": "A shared package's source changed: every unit test in any app or package that imports any changed file. Anything else in packages/ still runs the full check. It runs by itself, after the other steps on the build server: a change to a package everything imports runs nearly every unit test, with a worker per processor the container shows, which peaks near 33 GB alone and runs out of the container's memory beside the server's tests.",
+      "about": "Every unit test in any app or package that imports a changed shared file. Run this step alone. Large web and phone module graphs can exhaust a 24 GiB container at one worker per CPU. Allow 4 GiB per worker, respecting any lower runner limit.",
       "when": ["packages/*/src/**"],
       "include": [
         "apps/**/*.{ts,tsx,mts,cts,js,jsx,css}",
@@ -70,7 +70,7 @@
         "tools/**/*.{ts,tsx}"
       ],
       "unless": ["**/*.int.test.ts", "**/*.md"],
-      "run": "node scripts/ci/vitest-dependents.mjs {files}"
+      "run": "workers=$(scripts/ci/workers-for-memory.sh 4) && if [ \"${VITEST_MAX_WORKERS:-$workers}\" -lt \"$workers\" ]; then workers=$VITEST_MAX_WORKERS; fi && VITEST_MAX_WORKERS=$workers node scripts/ci/vitest-dependents.mjs {files}"
     },
     {
       "name": "server-dependents-typecheck",
