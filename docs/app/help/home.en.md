@@ -101,10 +101,20 @@ is missing or your agreement has different terms, you can enter your own rates. 
 an example for 1 kWh. Confirm to save. You decide separately whether Home may apply later tax rates or
 use prices to control devices.
 
-The same supplier list goes to every home. No Link subscription is needed. Your choice and meter readings
-stay on your box. New offers never change your saved rates. If you have Zonneplan, Home estimates daylight
-in De Bilt. It may show only the buy price if it can’t tell whether you qualify for the solar bonus.
-Fixed charges, net metering and monthly adjustments can make your bill different.
+Most suppliers require you to enter your own export rates. If you never send electricity to the grid,
+you can choose to value exports at €0. Check dated offers against your agreement before saving.
+
+Check when the prices end. To keep using the same plan when the tax year changes, allow Home to apply
+new tax rates. If the plan itself ends, review and confirm a new plan for the next day. You can do this
+in advance. Every home gets the same supplier list without a Link subscription. Your choice and meter
+readings stay on your box.
+
+For Zonneplan, Home estimates daylight in De Bilt. It needs your total grid exports since 1 January to
+check the 7,500 kWh bonus limit. If you know the maximum power your installation can ever send to the
+grid, enter it in kW. Leave it blank if unsure. Home can use that limit to check future quarters and gaps
+in readings. Without it, future daylight export prices usually stay blank until you reach the annual
+limit. A battery can also make the bonus uncertain. Home still shows the buy price and leaves uncertain
+intervals out of device control. Fixed charges, net metering and monthly adjustments can affect your bill.
 
 ## Alerts
 

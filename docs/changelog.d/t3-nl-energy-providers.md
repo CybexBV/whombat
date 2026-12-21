@@ -1,2 +1,2 @@
-- [Home] Choose your Dutch electricity supplier in Settings → Energy. Check the rates Home fills in, including
-  energy tax and VAT, and enter any terms specific to your contract.
+- [Home] Choose a Dutch electricity supplier such as Zonneplan in Settings → Energy. Home fills in energy tax,
+  VAT and known purchase fees. Most plans still need your own export rates.

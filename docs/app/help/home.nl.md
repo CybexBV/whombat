@@ -106,11 +106,22 @@ Staat je contract er niet bij of heb je andere afspraken? Dan kun je zelf je tar
 Bij **Prijzen controleren** zie je een rekenvoorbeeld voor 1 kWh. Bevestig om op te slaan. Je kiest apart
 of Thuis nieuwe belastingtarieven mag toepassen en apparaten op prijs mag aansturen.
 
-Elk huis krijgt dezelfde lijst met leveranciers. Je hebt hiervoor geen Link-abonnement nodig. Je keuze en
-meterstanden blijven op je Home-box. Nieuwe aanbiedingen veranderen je opgeslagen tarieven niet.
-Bij Zonneplan schat Thuis de tijden van zonsopkomst en zonsondergang in De Bilt. Als niet duidelijk is
-of je recht hebt op de Zonnebonus, zie je soms alleen het afnametarief. Door vaste kosten, saldering en
-maandelijkse correcties kan je rekening afwijken.
+Bij de meeste leveranciers vul je de teruglevertarieven zelf in. Lever je nooit stroom terug? Dan kun je
+kiezen voor €0 per kWh teruglevering. Vergelijk de bedragen uit een eerdere aanbieding met je contract.
+
+Controleer tot wanneer de prijzen gelden. Loopt je contract door na de jaarwisseling? Geef Thuis dan
+toestemming om nieuwe belastingtarieven te gebruiken. Stopt het tarief van je leverancier? Controleer
+en bevestig dan een nieuw tarief voor de volgende dag. Dat kan al van tevoren. Elk huis krijgt dezelfde
+lijst met leveranciers, ook zonder Link-abonnement. Je keuze en meterstanden blijven op je Home-box.
+
+Bij Zonneplan schat Thuis de tijden van zonsopkomst en zonsondergang in De Bilt. Om de bonusgrens van
+7.500 kWh te controleren, heeft Thuis je totale teruglevering sinds 1 januari nodig. Weet je hoeveel
+vermogen je installatie maximaal aan het net kan leveren? Vul dat in kW in. Laat het veld bij twijfel
+leeg. Met dit maximum kan Thuis ook toekomstige kwartieren en gaten in de metingen beoordelen. Zonder
+maximum blijft de terugleverprijs voor toekomstige zonuren meestal leeg totdat je de jaargrens bereikt.
+Ook een thuisbatterij kan de bonus onzeker maken. Thuis toont dan wel de afnameprijs en gebruikt die
+kwartieren niet om apparaten aan te sturen. Door vaste kosten, saldering en maandelijkse correcties
+kan je rekening afwijken.
 
 ## Meldingen
 
