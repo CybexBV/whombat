@@ -90,6 +90,18 @@ ${permissions
       E: meta-data (line=4)
         A: android:name(0x01010003)="com.whombat.live.product"
         A: android:value(0x01010024)="${product}" (Raw: "${product}")
+      E: activity (line=4)
+        A: android:name(0x01010003)="expo.modules.imagepicker.ExpoCropImageActivity"
+        A: android:exported(0x01010010)=(type 0x12)0x0
+      E: activity (line=4)
+        A: android:name(0x01010003)="com.canhub.cropper.CropImageActivity"
+        A: android:exported(0x01010010)=(type 0x12)0x0
+      E: provider (line=4)
+        A: android:name(0x01010003)="expo.modules.imagepicker.fileprovider.ImagePickerFileProvider"
+        A: android:exported(0x01010010)=(type 0x12)0x0
+      E: provider (line=4)
+        A: android:name(0x01010003)="com.canhub.cropper.CropFileProvider"
+        A: android:exported(0x01010010)=(type 0x12)0x0
       E: receiver (line=5)
         A: android:name(0x01010003)="com.whombat.live.Whombat${home ? 'Home' : 'Status'}WidgetProvider"
         E: intent-filter (line=6)
@@ -240,6 +252,23 @@ it.each(['home', 'whombat'] as const)('checks the merged %s manifest on --skip-b
   for (const [invalid, error] of [
     [tree.replace(missing, 'OTHER'), missing],
     [request(forbidden), forbidden],
+    [request('READ_MEDIA_IMAGES'), 'READ_MEDIA_IMAGES'],
+    ...(home
+      ? ([
+          [tree.replace('(type 0x12)0x0', '(type 0x12)0xffffffff'), 'ExpoCropImageActivity'],
+          [
+            tree.replace(
+              'expo.modules.imagepicker.ExpoCropImageActivity',
+              'expo.modules.imagepicker.UnknownActivity',
+            ),
+            'UnknownActivity',
+          ],
+          [
+            tree.replace('expo.modules.imagepicker.fileprovider.ImagePickerFileProvider', 'other'),
+            'ImagePickerFileProvider',
+          ],
+        ] as const)
+      : []),
     [
       home ? tree.replace('FOREGROUND_SERVICE_LOCATION', 'OTHER') : request('FOREGROUND_SERVICE_LOCATION'),
       'FOREGROUND_SERVICE_LOCATION',

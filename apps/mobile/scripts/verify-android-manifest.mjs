@@ -14,6 +14,9 @@ function elements(tree) {
     }
     const attribute = /^\s*A: android:(name|value)\(0x[\da-f]+\)="([^"]*)"/i.exec(line);
     if (attribute && stack.length) stack.at(-1)[attribute[1]] = attribute[2];
+    // aapt prints false as a typed boolean. Missing or unreadable flags do not count as private.
+    if (/^\s*A: android:exported\(0x[\da-f]+\)=\(type 0x12\)0x0+\s*$/i.test(line) && stack.length)
+      stack.at(-1).private = true;
   }
   return result;
 }
@@ -92,9 +95,24 @@ export function verifyAndroidManifest(tree, product) {
     if (actions.some((a) => a.name === action) === home)
       throw new Error(`Wrong ${action} registration for ${product}`);
   }
-  const excluded = home ? /^expo\.modules\.imagepicker\./ : /^expo\.modules\.(location|taskManager)\./;
-  for (const { tag, name } of nodes) {
-    if (!['receiver', 'service', 'provider', 'activity'].includes(tag)) continue;
-    if (excluded.test(name)) throw new Error(`${product} APK registers ${name}`);
+  // Home uses the system picker for portraits. Its crop activities and file providers
+  // must be present and private. Other picker components still need review.
+  const picker = new Map([
+    ['expo.modules.imagepicker.ExpoCropImageActivity', 'activity'],
+    ['com.canhub.cropper.CropImageActivity', 'activity'],
+    ['com.canhub.cropper.CropFileProvider', 'provider'],
+    ['expo.modules.imagepicker.fileprovider.ImagePickerFileProvider', 'provider'],
+  ]);
+  for (const node of nodes) {
+    const { tag, name } = node;
+    if (!['receiver', 'service', 'provider', 'activity', 'activity-alias'].includes(tag)) continue;
+    if (home && /^(expo\.modules\.imagepicker|com\.canhub\.cropper)\./.test(name)) {
+      if (picker.get(name) !== tag || !node.private)
+        throw new Error(`home APK registers unexpected or exposed ${name}`);
+      picker.delete(name);
+    }
+    if (!home && /^expo\.modules\.(location|taskManager)\./.test(name))
+      throw new Error(`${product} APK registers ${name}`);
   }
+  if (home && picker.size) throw new Error(`home APK lacks ${[...picker.keys()].join(', ')}`);
 }
