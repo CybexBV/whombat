@@ -1160,6 +1160,8 @@ export interface FakeFaults {
   /** The passkeys a Whombat keeps (removed ones too), and control's. */
   passkeys(device: string): FakeWhombatPasskey[];
   controlPasskeys(): FakeControlPasskey[];
+  /** Give a claimed box its own address for personal passkey setup. */
+  giveOwnAddress(device: string, host: string): void;
   /** Control's next sign-in options carry this challenge instead of the one bound to the device (PK-03). */
   passkeyChallenge(challenge: string | null): void;
   /** Control refuses the next passkey registrations (PK-06's rollback). */
@@ -4915,6 +4917,12 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       lastLink: () => state.lastLink,
       passkeys: (device) => [...(state.appliances[device]?.passkeys ?? [])],
       controlPasskeys: () => [...(state.controlPasskeys ?? [])],
+      giveOwnAddress(device, host) {
+        const box = state.appliances[device];
+        if (!box) throw new Error('Unknown test box');
+        box.own = { host, claimLink: null, linkedTo: null, reachable: true, users: {} };
+        save();
+      },
       passkeyChallenge(challenge) {
         state.passkeyFaults = { ...state.passkeyFaults, challenge };
         save();
