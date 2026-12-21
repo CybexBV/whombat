@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 21 December 2026
 
+- On your phone, the channel menu opens and closes with the same slide as a thread.
 - On your phone, the Chat menu slides open more smoothly and New channel under each Whombat you manage explains how to use a channel.
 - [Home] On your phone, Back stops at the dashboard and you can switch homes in Settings → Switch home.
 - [Home] Settings → Connectors now groups devices by brand. Open a device to check its battery, see its Wi-Fi

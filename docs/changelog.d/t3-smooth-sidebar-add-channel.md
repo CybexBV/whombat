@@ -1,1 +1,0 @@
-- On your phone, the channel menu opens and closes with the same slide as a thread.
