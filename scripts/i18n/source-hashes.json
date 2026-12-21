@@ -23828,6 +23828,8 @@
   "mobile:homeSettings.sourceChanged": "fa4e8b0fdfe9ff23",
   "mobile:homeSettings.sourceChoose": "c8690b51c0871f62",
   "mobile:homeSettings.sourceLead": "c153f775f8532c59",
+  "mobile:homeSettings.switchHome": "79a2cfea097a1b16",
+  "mobile:homeSettings.switchHomeHint": "9f509ca0776f6777",
   "mobile:homeSettings.updates": "ba503d2df8bd18d6",
   "mobile:homeSettings.updatesFind": "ae6bb2e27dc2b15d",
   "mobile:homeSettings.updatesHint": "ca06b90375e5dd19",

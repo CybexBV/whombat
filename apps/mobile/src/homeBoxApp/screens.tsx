@@ -4,6 +4,7 @@
  * they stay that Home box's), its settings, the person's assistant for it and People, the owner's Control handover, Optional help
  * for one light, Migrate from Home Assistant, and Add a Whombat Home. Each page holds the Home box's one session while it shows (`held.ts`).
  */
+import { useNavigationState } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { type ComponentProps, type ComponentType, useEffect } from 'react';
 import { useBurrowBase } from '../data/BurrowProvider';
@@ -25,6 +26,7 @@ import { HomeBoxAddPage } from './AddPage';
 import { HomeAlertPage } from './AlertPage';
 import { HomeBoxAssistantPage } from './AssistantPage';
 import { ChannelSetupPage } from './ChannelSetupPage';
+import { homeDashboardStack } from './homeOnly';
 import { HomeBoxMovePage, type MoveGo } from './MovePage';
 import { HomeBoxPeoplePage } from './PeoplePage';
 import { HomeBoxSettingsPage } from './SettingsPage';
@@ -35,6 +37,8 @@ type ScreenProps<N extends keyof RootStackParamList> = NativeStackScreenProps<Ro
 /** A Home box's own Home page: today's Home screens, talking to that Home box in the person's session. */
 export function HomeBoxScreen(props: ScreenProps<'HomeBox'>) {
   const { tab, page } = props.route.params;
+  // A dashboard can also push a HomeBox for Rooms. Only the bottom route has no Back button.
+  const root = useNavigationState((state) => state.routes[0]?.key === props.route.key);
   return (
     <HomeBoxScope box={props.route.params.box}>
       {/* The person's start dashboard, when they chose one; else Home as it was. */}
@@ -42,7 +46,7 @@ export function HomeBoxScreen(props: ScreenProps<'HomeBox'>) {
         navigation={props.navigation}
         tab={tab}
         page={page}
-        fallback={<HomeScreen {...(props as unknown as ComponentProps<typeof HomeScreen>)} />}
+        fallback={<HomeScreen {...(props as unknown as ComponentProps<typeof HomeScreen>)} root={root} />}
       />
     </HomeBoxScope>
   );
@@ -191,7 +195,7 @@ export function HomeBoxAddScreen({ route, navigation }: ScreenProps<'HomeBoxAdd'
     <HomeBoxAddPage
       {...(route.params?.invite !== undefined && { invite: route.params.invite })}
       defaultName={me.name}
-      onOpen={(box) => navigation.replace('HomeBox', { box })}
+      onOpen={(box) => navigation.reset(homeDashboardStack(box))}
     />
   );
 }

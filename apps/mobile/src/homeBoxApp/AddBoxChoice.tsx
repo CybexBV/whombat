@@ -6,12 +6,13 @@
  * Manage your boxes offers the same two choices (`AddBoxOption`) under its own Add a box row.
  */
 import { homeBoxAppWords } from '@whombat/client/home-box-app';
+import { unifiedWords } from '@whombat/client/unified';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
-import { ChevronRight, Plus } from '../ui/icons';
+import { ChevronRight, LayoutGrid, Plus } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
 import { WhombatLogo } from '../ui/WhombatLogo';
 import { useHomeTint } from './parts';
@@ -20,11 +21,13 @@ export function AddBoxChoice({
   open,
   onWhombat,
   onHome,
+  onManage,
 }: {
   /** The sheet shows: the choice starts folded each time it opens. */
   open: boolean;
   onWhombat?: () => void;
   onHome: () => void;
+  onManage?: () => void;
 }) {
   const theme = useTheme();
   const { rawLocale } = useI18n();
@@ -45,22 +48,40 @@ export function AddBoxChoice({
     borderTopWidth: 1,
     borderTopColor: theme.colors.line,
   } as const;
-  if (!onWhombat)
+  if (!onWhombat) {
+    const manage = unifiedWords(rawLocale).switcher.manageHomes;
     return (
-      <Touchable
-        onPress={onHome}
-        feedback="wash"
-        accessibilityRole="button"
-        accessibilityLabel={words.standalone.phone.addHome}
-        testID="add-box-home"
-        style={row}
-      >
-        <Plus size={20} color={theme.colors.mut} strokeWidth={2} />
-        <Text size={16} weight={500} color={theme.colors.ink2}>
-          {words.standalone.phone.addHome}
-        </Text>
-      </Touchable>
+      <>
+        <Touchable
+          onPress={onHome}
+          feedback="wash"
+          accessibilityRole="button"
+          accessibilityLabel={words.standalone.phone.addHome}
+          testID="add-box-home"
+          style={row}
+        >
+          <Plus size={20} color={theme.colors.mut} strokeWidth={2} />
+          <Text size={16} weight={500} color={theme.colors.ink2}>
+            {words.standalone.phone.addHome}
+          </Text>
+        </Touchable>
+        {onManage ? (
+          <Touchable
+            onPress={onManage}
+            feedback="wash"
+            accessibilityRole="button"
+            accessibilityLabel={manage}
+            style={row}
+          >
+            <LayoutGrid size={20} color={theme.colors.mut} strokeWidth={2} />
+            <Text size={16} weight={500} color={theme.colors.ink2}>
+              {manage}
+            </Text>
+          </Touchable>
+        ) : null}
+      </>
     );
+  }
   return (
     <>
       <Touchable
