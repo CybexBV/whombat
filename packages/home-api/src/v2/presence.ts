@@ -51,6 +51,7 @@ export const PresenceOutput = z.object({
   location: z.literal(true).optional(),
   /** Optional on 2.47. Separate from check-ins and home/away consent. */
   liveLocation: z.literal(true).optional(),
+  places: z.literal(true).optional(),
   sharing: z.boolean(),
   people: z.array(PresencePerson).max(HOME_PEOPLE_MAX),
 });
