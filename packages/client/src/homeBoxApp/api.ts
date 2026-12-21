@@ -31,6 +31,8 @@ import { fillWords, homeBoxAppWords } from './words';
 export interface HomeAppApi {
   /** A local review must end when this sealed session closes or is replaced. */
   reviewSession?(): (() => boolean) | null;
+  /** A private view can follow changes in this open session without keeping its reads in the query cache. */
+  onLive?: HomeAppSession['onLive'];
   call<N extends HomeCallName>(call: N, input: HomeCallInput<N>): Promise<HomeCallOutput<N>>;
   /** A call whose bytes follow it (Bring in's zip); absent where the session can't send them. */
   callWithBytes?<N extends HomeCallName>(
@@ -97,6 +99,9 @@ export function homeAppApi(
           state.way === next.way
         );
       };
+    },
+    onLive(listener) {
+      return openNow()?.onLive(listener) ?? (() => {});
     },
     async call(call, input) {
       return (await ready(call)).call(call, input);

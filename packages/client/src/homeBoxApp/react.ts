@@ -20,6 +20,7 @@ export { type DashDimmers, type DashDimming, dashGroupDimmer } from './dashDimme
 export * from './dashHouseholdReact';
 export * from './dashInsightsReact';
 export * from './dashOutdoorReact';
+export * from './dashPeopleReact';
 export * from './dashRoutinesReact';
 export * from './deviceSetupReact';
 export * from './discoveryReact';

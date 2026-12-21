@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 21 December 2026
 
+- [Home] See who’s home and their shared phone battery on the People & locations dashboard card. Share a place
+  or a pin with people you choose for 15 minutes or an hour. Unknown status has its own label.
 - [Home] Open a room from your dashboard to see the readings Home already has while the rest load.
 - On your phone, the channel menu opens and closes with the same slide as a thread.
 - On your phone, the Chat menu slides open more smoothly and New channel under each Whombat you manage explains how to use a channel.

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { contentSecurityPolicy, sandboxContentSecurityPolicy } from '../../hosted';
+import { contentSecurityPolicy, hostedPermissions, sandboxContentSecurityPolicy } from '../../hosted';
 
 const OPTIONS = { controlUrl: 'https://api.whombat.com', relayOrigins: ['wss://relay.whombat.com'] };
 const directives = (policy: string) =>
@@ -31,6 +31,11 @@ describe('the hosted CSP (AP-23, AP-320, AP-326)', () => {
     const box = directives(contentSecurityPolicy({ ...OPTIONS, box: true }, true));
     expect(box['connect-src']).toBe("'self'");
     expect(box['upgrade-insecure-requests']).toBeUndefined();
+  });
+
+  it('allows the app alone to ask for a location pin and forbids it on preview pages', () => {
+    expect(hostedPermissions(false)).toContain('geolocation=(self)');
+    expect(hostedPermissions(true)).toContain('geolocation=()');
   });
 
   it('lets the preview frame run scripts with embedded assets only', () => {

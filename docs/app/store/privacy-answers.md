@@ -42,7 +42,7 @@ Both apps: **Data used to track you: none.** **Data not linked to you: none.**
 | Contact info · Email address | Yes | Yes | App functionality | Only when the person signs in to an account in the app (Whombat Link, passkey sign-in through the account). |
 | Identifiers · User ID | Yes | Yes | App functionality | The same, for that account. |
 | Identifiers · Device ID | Yes | Yes | App functionality | The push token control keeps to deliver the home's alerts while its own Link is on. |
-| Location · Precise or Coarse | No | — | — | The phone decides Home or Away itself; only that word goes to the person's own Home box. |
+| Location · Precise or Coarse | No | — | — | The phone decides Home or Away itself; a separate optional pin goes encrypted to the person’s own Home box for selected people. Opening an external map hands the point to the map provider at the viewer’s request. |
 | Contacts, Health, Financial info, Browsing or Search history, Diagnostics, Usage data, Sensitive info, Purchases, User content | No | — | — | The app sells nothing and sends no diagnostics or usage. A home's readings, controls and the phone's battery go only to the person's own Home box, end-to-end encrypted. |
 
 The answers above leave out crash reports that Apple collects itself from people who chose to share them with
@@ -59,7 +59,7 @@ Neither app is on Google Play; these are the answers for a listing that takes th
 | Can people ask for their data to be deleted? | Yes: Delete account in the app and on app.whombat.com | Yes: Delete account in the app and on app.whombat.com |
 | Personal info · Email address | Collected, not shared. Account management, app functionality. Optional: only with an account. | The same |
 | Device or other IDs | Collected, not shared. App functionality (push token, through Firebase Cloud Messaging). Optional: only with notifications on. | The same |
-| Location | Not collected | Not collected: processed on the phone only |
+| Location | Not collected | Not collected by Cybex. Optional check-ins go encrypted to the person’s own Home box. |
 | Messages, Photos and videos, Audio, Files and docs | Not collected: end-to-end encrypted to the person's own Whombat | Not collected |
 | App activity, App info and performance, Financial info, Health, Contacts, Calendar, Web browsing | Not collected | Not collected |
 
@@ -94,7 +94,7 @@ Each app asks only for what it uses, with its own words ([apps/mobile/locales](.
 | Microphone | Voice typing | Never |
 | Photo library (read, add) | Attaching a photo, Save Image | Never |
 | Local network | Finding the person's Whombat | Finding the Home box, also offline |
-| Location (when in use, always) | Never | Only after “Use this phone’s location” for a home |
+| Location (when in use, always) | Never | When adding a pin, or in the background only after “Use this phone’s location” for a home |
 | Motion | Never | Never read; iOS needs the text because the location library could |
 
 The Whombat app's merged Android manifest leaves out every location permission and Wi-Fi multicast; Whombat Home's

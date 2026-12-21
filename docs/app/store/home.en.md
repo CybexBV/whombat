@@ -35,7 +35,7 @@ Whombat Home is the app for your home. It talks to your Whombat Home box, the sm
 • Switch and dim lights, move blinds and set the heating
 • Scenes and routines, like Good night
 • Energy now and over time
-• Who’s home: your phone tells your home only Home or Away, never where you are
+• See who’s home and share a place or pin with people you choose
 • Alerts when something at home needs you
 • Add a Matter device by scanning its code
 
@@ -46,7 +46,7 @@ FOR EVERYONE IN THE HOUSE
 Invite the people you live with. Each uses their own phone, and sees and does what their role allows.
 
 PRIVATE BY DESIGN
-What you see and do is end-to-end encrypted between your phone and your Home box. Your location never leaves your phone. No ads, no analytics, no tracking.
+What you see and do is end-to-end encrypted between your phone and your Home box. Automatic arrivals and departures send only Home or Away. No ads, no analytics, no tracking.
 
 You need a Whombat Home box to use this app.
 ```
@@ -68,7 +68,7 @@ Whombat Home is the app for your Whombat Home box: dashboards, rooms, lights, he
 Not public. Put the test home's invite and the contact details in App Store Connect before submitting.
 
 ```text
-Whombat Home controls a Whombat Home box on the person's own network, over an end-to-end encrypted connection. To review it, open the invite link below on the review device: it joins a test home made for review and reachable over the internet. Background location is used only after the person turns on “Use this phone’s location” for a home. The phone then tells that home only Home or Away when they arrive or leave, also when the app is closed. Coordinates never leave the phone. The app sells nothing.
+Whombat Home controls a Whombat Home box on the person's own network, over an end-to-end encrypted connection. To review it, open the invite link below on the review device: it joins a test home made for review and reachable over the internet. Background location is used only after the person turns on “Use this phone’s location” for a home. The phone then tells that home only Home or Away when they arrive or leave, also when the app is closed. A separate foreground action lets the person share a place or a pin with selected residents for 15 or 60 minutes. The app sells nothing.
 
 Test home invite: (fill in)
 ```

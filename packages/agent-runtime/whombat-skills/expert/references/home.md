@@ -267,10 +267,14 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   when and who or what set it, changed with one tap by anyone in the home, and a Guests staying switch that tells
   automations someone is there. Who's home lists the people who share it (Home, Away or Not known yet, and since when).
   Nobody shares until they turn on “Share whether I'm home” themselves; nobody can turn it on for someone else, and
-  turning it off forgets it at once. Others see only Home or Away, never where someone is. Once sharing, the person can
+  turning it off forgets it at once. This only reports Home or Away. Once sharing, the person can
   tap “I'm home” or “I'm away”, and in the Whombat Home app turn on “Use this phone's location”: the phone watches a circle around
   the home (150 m unless they pick 100 m to 1 km) and tells the home only Home or Away when they arrive or leave. It needs
   location “Always” and the home's location in Settings (an admin sets it).
+- In a dashboard’s People & locations card, each person can share a place, a pin or both for 15 minutes or an hour
+  with selected people who also share presence. The optional time until home is their own estimate. A pin is a snapshot.
+  Choose Stop sharing my location to end a check-in early. Turning off presence ends it too. Opening a map sends the
+  pin to the map provider. A battery level appears only for fresh readings shared with the household.
 - Scenes: buttons on a room's page and, for the whole home, on Rooms; pressing one sets its devices, not while control
   is paused. When it couldn't set everything (Home refused some of it, such as a door or gate a scene from Home
   Assistant never opens, or some of it didn't report back) the line under the buttons, or on a dashboard a note, names
@@ -491,7 +495,7 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   only for someone new to the home, the letters on the Home box's screen with the owner's yes.
 - What it may ask for: notifications (the home's alerts), the camera (only to scan a QR code: a Matter device's code
   or the sign-in code on a computer), the local network (to find the Home box and talk to it directly) and location
-  (only after “Use this phone's location”; the home hears only Home or Away, never where they are). It never asks for
+  (to add a pin, or to report Home or Away automatically if enabled). It never asks for
   the microphone or the photos. Saying no to any of them leaves the home's controls working.
 - One account and one Whombat Link subscription cover Whombats and homes together (app.whombat.com/account). The
   iPhone app sells nothing and names no price.

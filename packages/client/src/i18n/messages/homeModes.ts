@@ -26,7 +26,8 @@ export const HOME_MODES_WORDS = treeCatalogs(
       you: '{name} (you)',
       empty: 'Nobody shares whether they’re home yet.',
       share: 'Share whether I’m home',
-      shareLine: 'Everyone in this home sees only Home or Away and since when. Never where you are.',
+      shareLine:
+        'Everyone in this home sees Home or Away and since when. Sharing a pin is a separate choice.',
       shareOffLine: 'Turning this off forgets it at once.',
       iAmHome: 'I’m home',
       iAmAway: 'I’m away',
@@ -35,7 +36,7 @@ export const HOME_MODES_WORDS = treeCatalogs(
     },
     location: {
       title: 'Use this phone’s location',
-      line: 'Your phone notices when you arrive or leave and tells this home only Home or Away. Where you are stays on your phone.',
+      line: 'Your phone notices when you arrive or leave and tells this home only Home or Away. Automatic updates never include a pin.',
       webLine:
         'Your phone can tell this home when you arrive or leave: turn on “Use this phone’s location” in the Whombat Home app.',
       needsSharing: 'Share whether you’re home first.',
@@ -76,7 +77,8 @@ export const HOME_MODES_WORDS = treeCatalogs(
       you: '{name} (jij)',
       empty: 'Nog niemand deelt of ze thuis zijn.',
       share: 'Delen of ik thuis ben',
-      shareLine: 'Iedereen in dit huis ziet alleen Thuis of Weg en sinds wanneer. Nooit waar je bent.',
+      shareLine:
+        'Iedereen in dit huis ziet Thuis of Weg en sinds wanneer. Je kiest apart of je een locatiepin deelt.',
       shareOffLine: 'Zet je dit uit, dan wordt het meteen vergeten.',
       iAmHome: 'Ik ben thuis',
       iAmAway: 'Ik ben weg',
@@ -85,7 +87,7 @@ export const HOME_MODES_WORDS = treeCatalogs(
     },
     location: {
       title: 'Locatie van deze telefoon gebruiken',
-      line: 'Je telefoon merkt wanneer je aankomt of weggaat en vertelt dit huis alleen Thuis of Weg. Waar je bent, blijft op je telefoon.',
+      line: 'Je telefoon merkt wanneer je aankomt of weggaat en vertelt dit huis alleen Thuis of Weg. Automatische updates bevatten geen locatiepin.',
       webLine:
         'Je telefoon kan dit huis vertellen wanneer je aankomt of weggaat: zet “Locatie van deze telefoon gebruiken” aan in de Whombat Home-app.',
       needsSharing: 'Deel eerst of je thuis bent.',

@@ -107,6 +107,12 @@ export * from './dashHousehold';
 export * from './dashInsights';
 export * from './dashMediaWidgets';
 export * from './dashOutdoor';
+export {
+  type DashPeopleDraft,
+  type DashPeopleLocation,
+  type DashPeopleRow,
+  dashPeopleCanShare,
+} from './dashPeople';
 export * from './dashRoutines';
 export * from './deviceChannels';
 export * from './deviceSetup';

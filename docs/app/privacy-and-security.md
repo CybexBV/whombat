@@ -79,7 +79,7 @@ Trust boundaries:
   (section 5.3).
 - The clients have no analytics, crash reporting or session replay.
 - Whombat and Whombat Home are separate phone apps with their own keys, storage and permissions; nothing passes
-  between them on the phone. Only Whombat Home may use location, and the phone's position never leaves it (section 9).
+  between them on the phone. Only Whombat Home may use location, including optional check-ins (section 9).
 
 ## 3. End-to-end encryption (managed mode)
 
@@ -517,6 +517,7 @@ No client package depends on an analytics, crash-reporting, session-replay or tr
 | Anthropic, OpenAI, or the AI gateway or other provider you connect | when your appliance runs the agent on them; when you open their sign-in page | what the appliance sends them. Sign-in pages open in your browser, directly with the provider. |
 | Brave Search | only if you give the agent a Brave Search key | the agent's search queries |
 | MET Norway (`api.met.no`) | while the weather widget is on a screen, and when the assistant or Looks ahead asks for a forecast | the appliance's IP address, its User-Agent (`Whombat/<version> (+https://whombat.com)`) and the place's latitude and longitude to two decimals (about 1 km): where the appliance is, or a town the assistant was asked about (`apps/server/src/weather/service.ts`) |
+| OpenStreetMap | when someone explicitly opens a shared location on the map from a dashboard | the shared pin’s latitude and longitude, sent by the viewer’s browser |
 | OpenStreetMap Nominatim | when you or the assistant look up a place (Settings → This Whombat → Place, *Use my location*, a forecast for another town) | the words looked up, or your device's location rounded to two decimals; at most one request a second, each answer kept a day (`apps/server/src/place/nominatim.ts`) |
 | The news sites you turn on, add or import | every 15 minutes while something shows or asks for the news, and once when you add or import one | a request for their feed from the appliance's IP address, with the same User-Agent; nothing is read from a site that isn't on (`apps/server/src/news/reader.ts`). YouTube, Reddit, a Mastodon server, Bluesky and GitHub are such sites, asked only once you add a channel, subreddit, account or project of theirs; adding a YouTube channel by its page reads that page once, with a cookie that skips YouTube's cookie question (`apps/server/src/news/discover.ts`) |
 | Apple's podcast directory (`itunes.apple.com`) | once when you add an Apple Podcasts address | the podcast's id, from the appliance's IP address with the same User-Agent, to learn its feed; the feed itself is then read like any news site (`apps/server/src/news/discover.ts`) |
@@ -579,7 +580,7 @@ build leaves out the other's native modules and permissions (`apps/mobile/plugin
 | Microphone | voice typing: the recording goes to their Whombat, which turns it into text | never |
 | Photos | attaching one, Save Image | never |
 | Local network | finding the person's Whombat | finding the Home box (`_whombat-homebox._tcp`), also without the internet |
-| Location | never | only after “Use this phone’s location” for a home: the phone watches a circle around the home and sends the home only Home or Away; coordinates never leave the phone. “Always” lets it do that while the app is closed. |
+| Location | never | “Always” allows automatic Home or Away reports, which carry no coordinates. Separately, a person can send a place or a pin to their own Home box for selected residents. A check-in expires after 15 or 60 minutes, lives in memory and can be stopped early. Opening a map sends that pin to the map provider at the viewer’s request. |
 | Battery | — | only after the person chooses Phone battery: its level and whether it charges, while the app is open, to their Home box, for the days they picked |
 | Sharing into the app | Android's share sheet | never |
 

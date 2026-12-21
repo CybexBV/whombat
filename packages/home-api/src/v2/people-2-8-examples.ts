@@ -222,6 +222,21 @@ export const PEOPLE_2_8_CALL_EXAMPLES = {
       ],
     },
   },
+  'presence.location': {
+    input: { action: 'set', recipients: [TEO.person], durationMinutes: 15, place: 'Library' },
+    output: {
+      now: AT,
+      locations: [
+        {
+          person: MARA.person,
+          at: AT,
+          expiresAt: '2026-12-12T14:47:00+01:00',
+          place: 'Library',
+          recipients: [TEO.person],
+        },
+      ],
+    },
+  },
   'presence.report': {
     input: { at: 'home', via: 'geofence' },
     output: { sharing: true, state: 'home', since: AT },
