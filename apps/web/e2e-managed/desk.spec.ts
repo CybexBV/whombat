@@ -21,7 +21,8 @@ async function setup(page: Page) {
 test('pair the screen, choose what it shows, and unlock it from the web', async ({ page }) => {
   const c = await setup(page);
   await page.goto('/settings');
-  await page.locator('[data-settings-list] [data-settings-row="screens"]').click();
+  await page.locator('[data-settings-list] [data-settings-row="network"]').click();
+  await page.locator('[data-settings-detail="screens"]').click();
   await expect(page).toHaveURL(/[?&]tab=screens(&|#|$)/);
   const screen = page.locator('[data-screen-tab]');
   await expect(screen.getByText('The screen isn’t paired')).toBeVisible();

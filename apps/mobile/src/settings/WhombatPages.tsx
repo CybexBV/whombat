@@ -55,7 +55,9 @@ import { Screen } from '../ui/headers';
 import { SectionLabel } from '../ui/primitives';
 import { useVoiceApi } from '../voice/useVoiceApi';
 import { AgentUpdatesSwitchCard, useAgentUpdatesShown } from './AgentUpdatesSwitch';
+import { MoreOptions } from './MoreOptions';
 import { SettingsPage, usePageWords } from './SettingsPages';
+import { SubPages } from './SubPages';
 import { VersionCard } from './VersionCard';
 
 /**
@@ -158,6 +160,8 @@ export function SettingsNetworkScreen() {
   return (
     <SettingsPage title={usePageWords().network.title}>
       {managed ? <ManagedNetwork /> : <DemoNetwork />}
+      {/* Voice and devices, the screens, News and weather, Finance and Connections: pages of their own inside this one. */}
+      <SubPages parent="network" />
     </SettingsPage>
   );
 }
@@ -226,10 +230,14 @@ export function SettingsHelpScreen() {
   const managed = useManaged();
   return (
     <SettingsPage title={usePageWords().help.title}>
+      {/* How it's doing first, a page of its own inside this one. */}
+      <SubPages parent="help" />
       {managed ? (
         <>
-          <MobilePurposeSection />
           <ManagedHelp />
+          <MoreOptions>
+            <MobilePurposeSection />
+          </MoreOptions>
         </>
       ) : (
         <DemoHelp />
@@ -284,6 +292,7 @@ function DemoSecurityScreen() {
           onPress={() => navigation.navigate('AuditLog')}
         />
       </Card>
+      <SubPages parent="security" />
     </SettingsPage>
   );
 }

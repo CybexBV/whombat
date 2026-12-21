@@ -1,6 +1,6 @@
 # Advanced
 
-## Settings → AI and model → AI on this Whombat (`advanced.ai`)
+## Settings → AI account → AI on this Whombat (`advanced.ai`)
 
 The AI programs, Digger (on Beta), the AI gateway and a custom AI model (an OpenAI-compatible service over https like OpenRouter or Google Gemini, or a model server on your network).
 
@@ -17,20 +17,20 @@ The AI programs, Digger (on Beta), the AI gateway and a custom AI model (an Open
 
 ## Usage (`advanced.spend`)
 
-What the AI costs, by day and week (opened from Settings → AI and model).
+What the AI costs, by day and week (opened from Settings → AI account).
 
 - Read what the AI used each day — `spend.daily` · read
 - Read what the AI used and cost — `spend.overview` · read
 - Read what the assistant did this week — `spend.week` · read
 
-## Settings → What (your name) may do → Keys (`advanced.keys`)
+## Settings → Permissions → Keys (`advanced.keys`)
 
 Every key (your name) holds and, folded under them, the commands it may always run.
 
 - Read the commands that are always allowed — `agent.commandAllowances` · read
 - Make an always-allowed command ask again — `agent.removeCommandAllowance` · change, always asks
 
-## Settings → What (your name) may do → Local network (`advanced.network`)
+## Settings → Permissions → Local network (`advanced.network`)
 
 Whether (your name) reaches your local network and, while it doesn’t, which home networks it may.
 
@@ -49,7 +49,7 @@ What (your name) does on a schedule, under Only tells you.
 - End a schedule for good — `schedules.remove` · change, always asks
 - Resume a paused schedule — `schedules.resume` · change
 
-## Settings → Skills and prompts (`advanced.skills`)
+## Settings → Personalization → Skills and prompts (`advanced.skills`)
 
 (your name)’s skills: on and off, and more from the hub.
 
@@ -66,7 +66,7 @@ What (your name) does on a schedule, under Only tells you.
 - Read one file of a skill — `skills.librarySkillFile` · read
 - Turn a skill on or off — `skills.librarySwitch` · change
 
-## Settings → Connections → GitHub (`advanced.github`)
+## Settings → Device and network → Connections → GitHub (`advanced.github`)
 
 GitHub and the repositories (your name) works in.
 
@@ -78,7 +78,7 @@ GitHub and the repositories (your name) works in.
 - Read the repositories the assistant works in — `repos.list` · read
 - Bring in the repositories from GitHub again — `repos.sync` · change
 
-## Settings → Connections → Website feedback (`advanced.feedback`)
+## Settings → Device and network → Connections → Website feedback (`advanced.feedback`)
 
 Websites that send feedback to this Whombat.
 

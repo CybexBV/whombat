@@ -95,7 +95,7 @@ describe('Search (phone-shell-final.md)', () => {
     ]);
   });
 
-  it('finds settings and places, in that order: a page each, Usage a page under AI and model', () => {
+  it('finds settings and places, in that order: a page each, Usage a page under AI account', () => {
     const groups = searchMatches(entries, 'notifications');
     expect(groups.map((g) => g.group)).toEqual(['settings']);
     expect(keys(groups[0]?.rows ?? [])).toContain('setting:notifications');
@@ -114,11 +114,12 @@ describe('Search (phone-shell-final.md)', () => {
     expect(placeKeys).not.toContain('place:search');
     expect(placeKeys).not.toContain('place:overview');
     expect(placeKeys).toContain('place:connections');
-    // The theme is on Look and language now.
+    // Theme lives on Profile. The older Look page is still a search result.
     expect(searchMatches(entries, 'theme')[0]?.rows[0]?.open).toEqual({
       kind: 'setting',
-      target: { kind: 'page', name: 'SettingsLook' },
+      target: { kind: 'page', name: 'SettingsProfile' },
     });
+    expect(searchMatches(entries, 'theme')[0]?.rows.map((r) => r.key)).toContain('setting:look');
     expect(searchMatches(entries, 'files').map((g) => g.group)).toContain('places');
   });
 

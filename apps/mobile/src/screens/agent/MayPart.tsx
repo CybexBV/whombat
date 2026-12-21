@@ -1,12 +1,12 @@
 /**
- * Settings → the assistant → **What {assistant} may do** (the web's PermissionsTab): every permission on one page, by
- * thing, in three words — Just watch · Ask me first · Go ahead (`agentMayView`). What it did first (the Done screen),
- * then each server with its choice (changed here as on its page, asking before Go ahead), each connection at the level
+ * Settings → Permissions (the web's PermissionsTab): every permission on one page, by
+ * thing, in three words — Just watch · Ask me first · Go ahead (`agentMayView`). Recent activity at the end,
+ * each server with its choice (changed here as on its page, asking before Go ahead), each connection at the level
  * it was connected with, what it can sign in to from the Vault, and the keys summed up by word with the way to change
  * them one by one in Advanced. Each thing's name opens its page. Pulling down reads it all again.
  */
 
-import { ApiError, keptSitesText, keptSiteUntil } from '@whombat/client';
+import { ApiError, keptSitesText, keptSiteUntil, settingsAssistantWords } from '@whombat/client';
 import { useHostsFleet, useHostsStatus } from '@whombat/client/hosts/react';
 import {
   useCatalogConnections,
@@ -40,6 +40,7 @@ export function MayPart({ profile }: PartProps) {
   const navigation = useAppNavigation();
   const { slug } = useBurrowBase();
   const name = profile.agent.name;
+  const words = settingsAssistantWords(name, rawLocale).may;
   const status = useHostsStatus({ params: { burrow: slug } }, { retry: false });
   const present = status.data?.present;
   const fleet = useHostsFleet(present ? { params: { burrow: slug } } : null, { retry: false });
@@ -98,21 +99,11 @@ export function MayPart({ profile }: PartProps) {
         </Text>
       </View>
 
-      <Section title={view.did.label}>
-        <ListRow
-          title={view.did.title}
-          body={view.did.line}
-          trailing="›"
-          onPress={() => navigation.navigate('Done')}
-          accessibilityLabel={`${view.did.title}. ${view.did.line}`}
-        />
-      </Section>
-
       {view.servers ? (
         <ListSection
           section={view.servers}
           render={(row) => (
-            <ServerRow key={row.key} row={row} onOpen={() => openThing(row.thing, row.title)} />
+            <ServerRow key={row.key} row={row} words={words} onOpen={() => openThing(row.thing, row.title)} />
           )}
         />
       ) : null}
@@ -165,6 +156,15 @@ export function MayPart({ profile }: PartProps) {
           trailing={view.keys.change}
           onPress={() => navigation.navigate('SettingsAdvancedPart', { part: 'keys' })}
           accessibilityLabel={[view.keys.commands, view.keys.change].filter(Boolean).join('. ')}
+        />
+      </Section>
+      <Section title={words.activity}>
+        <ListRow
+          title={view.did.title}
+          body={view.did.line}
+          trailing="›"
+          onPress={() => navigation.navigate('Done')}
+          accessibilityLabel={`${view.did.title}. ${view.did.line}`}
         />
       </Section>
     </PartScroll>
@@ -259,19 +259,41 @@ function ListSection<R>({ section, render }: { section: MaySection<R>; render: (
  * A server: its name (opening its page) over what its word means here, and the choice under it — Ask me first · Go
  * ahead, asking before Go ahead — or, on a server Whombat only watches, the word.
  */
-function ServerRow({ row, onOpen }: { row: MayServerRow; onOpen: () => void }) {
+function ServerRow({
+  row,
+  onOpen,
+  words,
+}: {
+  row: MayServerRow;
+  onOpen: () => void;
+  words: ReturnType<typeof settingsAssistantWords>['may'];
+}) {
   const theme = useTheme();
+  const [choosing, setChoosing] = useState(false);
   return (
     <View style={{ borderBottomWidth: 1, borderBottomColor: theme.colors.line }}>
-      <ThingHead
-        title={row.title}
-        line={row.line}
-        word={row.choice ? null : row.wordText}
-        label={row.accessibilityLabel}
-        onOpen={onOpen}
-        tight={!!row.choice}
-      />
-      {row.choice ? <ServerChoice row={row} choice={row.choice} /> : null}
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingRight: row.choice ? 12 : 0 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <ThingHead
+            title={row.title}
+            line={row.choice ? `${row.wordText} · ${row.line}` : row.line}
+            word={row.choice ? null : row.wordText}
+            label={row.accessibilityLabel}
+            onOpen={onOpen}
+            tight={choosing}
+          />
+        </View>
+        {row.choice ? (
+          <Button
+            label={words.change}
+            variant="secondary"
+            accessibilityLabel={words.changeLabel(row.title)}
+            accessibilityState={{ expanded: choosing }}
+            onPress={() => setChoosing((o) => !o)}
+          />
+        ) : null}
+      </View>
+      {row.choice && choosing ? <ServerChoice row={row} choice={row.choice} /> : null}
     </View>
   );
 }

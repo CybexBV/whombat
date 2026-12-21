@@ -74,7 +74,7 @@ export const ASKS_AREA_WORDS = treeCatalogs(
         title: 'Saved prompts',
         search: 'Find a prompt',
         empty:
-          'No saved prompts yet. Save a message from its menu, or add one in Settings → Skills and prompts.',
+          'No saved prompts yet. Save a message from its menu, or add one in Settings → Personalization → Skills and prompts.',
         none: 'No prompt by that name.',
       },
       code: {
@@ -230,8 +230,8 @@ export const ASKS_AREA_WORDS = treeCatalogs(
       notOpened: 'Not opened yet',
       openedOnce: 'Opened once',
       openedTimes: 'Opened {n} times',
-      ready: 'It works until {date}. You can stop it in Settings → Shared links.',
-      readyNoEnd: 'It works until you stop it in Settings → Shared links.',
+      ready: 'It works until {date}. You can stop it in Settings → Sign-in and security → Shared links.',
+      readyNoEnd: 'It works until you stop it in Settings → Sign-in and security → Shared links.',
     },
     pullRequests: {
       mergeNoteWithKeys:
@@ -321,7 +321,7 @@ export const ASKS_AREA_WORDS = treeCatalogs(
         title: 'Opgeslagen prompts',
         search: 'Zoek een prompt',
         empty:
-          'Nog geen opgeslagen prompts. Sla een bericht op via het menu, of voeg er een toe bij Instellingen → Skills en prompts.',
+          'Nog geen opgeslagen prompts. Sla een bericht op via het menu, of voeg er een toe bij Instellingen → Personalisatie → Skills en prompts.',
         none: 'Geen prompt met die naam.',
       },
       code: {
@@ -480,8 +480,9 @@ export const ASKS_AREA_WORDS = treeCatalogs(
       notOpened: 'Nog niet geopend',
       openedOnce: 'Eén keer geopend',
       openedTimes: '{n} keer geopend',
-      ready: 'Hij werkt tot {date}. Je kunt hem stoppen in Instellingen → Gedeelde links.',
-      readyNoEnd: 'Hij werkt tot je hem stopt in Instellingen → Gedeelde links.',
+      ready:
+        'Hij werkt tot {date}. Je kunt hem stoppen in Instellingen → Inloggen en beveiliging → Gedeelde links.',
+      readyNoEnd: 'Hij werkt tot je hem stopt in Instellingen → Inloggen en beveiliging → Gedeelde links.',
     },
     pullRequests: {
       mergeNoteWithKeys:

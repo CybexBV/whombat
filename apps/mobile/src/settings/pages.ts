@@ -5,14 +5,20 @@
  * reads the facts.
  */
 import {
+  matchSettingsPages,
+  matchSettingsShortcuts,
   SETTINGS_PAGE_LIST,
   type SettingsHeading,
   type SettingsPageId,
+  type SettingsShortcut,
   settingsHeadingWords,
+  settingsMenuPages,
   settingsPagesHere,
   settingsPageWords,
+  settingsParentPage,
 } from '@whombat/client';
 import { updateStateWords } from '@whombat/client/managed';
+import { mobileTranslator } from '../i18n/translate';
 import type { AiProviderCardView } from './ai';
 import { type ApplianceLine, aiLine, type SettingsTone, settingsText } from './list';
 
@@ -150,6 +156,7 @@ export interface SettingsListFacts {
 
 /** A row of the list: its page, the heading it sits under, its words and the tone of its line. */
 export interface SettingsListRow {
+  target?: SettingsShortcut['target'];
   page: SettingsPageId;
   heading: SettingsHeading;
   title: string;
@@ -214,17 +221,79 @@ export function settingsListRows(f: SettingsListFacts, locale?: string | null): 
   });
 }
 
-/** The rows under their headings, the empty headings left out (a search that matched none of them). */
+/** A heading of the list: a shared one, or the shortcuts a search finds to the pages inside the eleven. */
+export type SettingsListHeading = SettingsHeading | 'shortcuts';
+
+export interface SettingsListSection {
+  heading: SettingsListHeading;
+  title: string;
+  rows: SettingsListRow[];
+}
+
+/** The rows under their headings, in the list's order, the empty headings left out (a search that matched none). */
 export function settingsListSections(
   rows: readonly SettingsListRow[],
   agent: string,
   locale?: string | null,
-): { heading: SettingsHeading; title: string; rows: SettingsListRow[] }[] {
+): SettingsListSection[] {
   const names = settingsHeadingWords(agent, locale);
   return (['you', 'assistant', 'connected', 'whombat'] as const).flatMap((heading) => {
     const mine = rows.filter((r) => r.heading === heading);
     return mine.length ? [{ heading, title: names[heading], rows: mine }] : [];
   });
+}
+
+/**
+ * The list the Settings tab shows: the eleven pages of the menu (`settingsMenuPages`) under their headings. A search
+ * looks through every page this Whombat has: the menu's that match under their headings, and first, as Shortcuts, the
+ * pages that live inside one of them (Shared links, Screens, How it’s doing), so none is out of reach.
+ */
+export function settingsMenuSections(
+  rows: readonly SettingsListRow[],
+  agent: string,
+  query: string,
+  locale?: string | null,
+): SettingsListSection[] {
+  const menu = new Set(settingsMenuPages(rows.map((r) => r.page)));
+  const searching = query.trim() !== '';
+  const hits = new Set(
+    matchSettingsPages(
+      rows.map((r) => r.page),
+      settingsPageWords(agent, locale),
+      query,
+    ),
+  );
+  const sections = settingsListSections(
+    rows.filter((r) => menu.has(r.page) && hits.has(r.page)),
+    agent,
+    locale,
+  );
+  if (!searching) return sections;
+  const shortcuts = rows.filter((r) => !menu.has(r.page) && hits.has(r.page));
+  for (const match of matchSettingsShortcuts(
+    rows.map((r) => r.page),
+    agent,
+    query,
+    locale,
+  )) {
+    const parent = rows.find((r) => r.page === match.page);
+    if (parent) shortcuts.push({ ...parent, ...match, line: parent.title, label: match.title, tone: null });
+  }
+  return shortcuts.length
+    ? [
+        {
+          heading: 'shortcuts',
+          title: mobileTranslator(locale).t('settings3.list.shortcuts'),
+          rows: shortcuts,
+        },
+        ...sections,
+      ]
+    : sections;
+}
+
+/** The pages inside `parent` (Shared links in Sign-in and security, Screens in Device and network), in the list's order. */
+export function settingsSubRows(rows: readonly SettingsListRow[], parent: SettingsPageId): SettingsListRow[] {
+  return rows.filter((r) => r.page !== parent && settingsParentPage(r.page) === parent);
 }
 
 /** Something that needs the person, above the list: its dot, words and the page that fixes it. */
@@ -318,7 +387,9 @@ const KEY_PARAM = /^[a-z][a-z0-9._-]{0,63}$/;
 export function pageAppPath(page: SettingsPageId, part?: string, hash?: string): string {
   switch (page) {
     case 'assistant':
-      return part === 'memory' || part === 'ahead' ? `settings/agent?part=${part}` : 'settings/agent';
+      return part === 'memory' || part === 'ahead' || part === 'name' || part === 'talk'
+        ? `settings/agent?part=${part}`
+        : 'settings/agent';
     case 'ai':
       return part === 'machine' ? 'settings/advanced/ai' : 'settings/ai';
     case 'security':
@@ -372,8 +443,11 @@ export function movedPartPath(
   return null;
 }
 
-/** A detail page of the assistant's, opened from a row on its page. */
-export type AssistantDetail = 'memory' | 'ahead';
+/**
+ * A detail page of the assistant's, opened from its page: Name and look (its Edit), Way of talking, Memory and Looks
+ * ahead.
+ */
+export type AssistantDetail = 'name' | 'talk' | 'memory' | 'ahead';
 
 /** Where an address of the assistant's page opens (`whombat://settings/agent?part=…`). */
 export type AssistantTarget =
@@ -382,7 +456,8 @@ export type AssistantTarget =
   | { kind: 'elsewhere'; route: { name: string; params?: object } };
 
 /**
- * An older part of the assistant's page opens where it is now: Notes is in Memory; the AI sign-in and the model are AI
+ * A part of the assistant's page opens its detail page (Name and look, Way of talking, Memory); an older one opens where
+ * it is now: Notes is in Memory; the AI sign-in and the model are AI
  * and model's; What it may do is its own page, and the keys a page under it (at a key row); what runs is How it's
  * doing's Running; Usage, the skills and the schedules (Automations) their own places. Looks ahead only where the
  * Whombat has it. Anything else unknown is the page itself.
@@ -392,6 +467,12 @@ export function assistantTarget(raw: unknown, here: { looksAhead: boolean }, key
     case 'memory':
     case 'notes':
       return { kind: 'detail', part: 'memory' };
+    case 'name':
+    case 'look':
+      return { kind: 'detail', part: 'name' };
+    case 'talk':
+    case 'face':
+      return { kind: 'detail', part: 'talk' };
     case 'ahead':
       return here.looksAhead ? { kind: 'detail', part: 'ahead' } : { kind: 'page' };
     case 'ai':

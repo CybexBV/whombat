@@ -237,7 +237,7 @@ describe('HARDWARE (AP-3228…AP-3230)', () => {
 describe('without a machine', () => {
   it('shows neither section where there is no machine', async () => {
     renderApp('/settings?tab=network', fixtureServices({ machine: false }));
-    await screen.findByRole('heading', { level: 1, name: 'Network and access' }, { timeout: 5000 });
+    await screen.findByRole('heading', { level: 1, name: 'Device and network' }, { timeout: 5000 });
     expect(screen.queryByRole('heading', { level: 2, name: 'NETWORK' })).toBeNull();
   });
 });

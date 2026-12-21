@@ -20,7 +20,7 @@ describe('the desk screen in Dutch', () => {
     expect(deskUnlockAnswerText(true, undefined, 'nl')).toContain('ontgrendeld');
   });
 
-  it('speaks Dutch in Settings → Screens, the editor and its page times', () => {
+  it('speaks Dutch in Settings → Device and network → Screens, the editor and its page times', () => {
     const nl = deskScreensText('nl');
     expect(nl.title).toBe('Schermen');
     expect(nl.editor.shapes.tall).toBe('Hoog');

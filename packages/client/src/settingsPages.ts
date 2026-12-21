@@ -1,13 +1,12 @@
 /**
- * Settings as one list of pages, sorted by what people come looking for (docs/decisions/settings-pages.md): four
- * headings — **You**, the assistant by its name, **Connected** and **This Whombat** — over twenty pages (People only for the owner of a Whombat that takes members, Finance only for the owner of a box that speaks it), each
- * setting on exactly one of them. The same list on the web and the phone. A page may open a detail page of its own (a row with
- * a chevron: Memory, the audit log); there are no tabs inside a page and no Advanced page. Pure: the
- * pages, their words and search terms, which ones this Whombat has, and where every older Settings address lands.
+ * Settings keeps stable addresses for every page, including ones opened from another page.
+ * The menu is a short projection of the pages this person can reach. Search and old links
+ * use the full, permission-filtered list (docs/decisions/settings-pages.md).
  */
 import { agentWords } from './agentName';
 import { clientTranslator, clientTree } from './i18n/catalog';
 import { MEMBERS_WORDS } from './i18n/messages/members';
+import { settingsAssistantWords } from './i18n/messages/settingsAssistant';
 
 /** The list's headings, in order. */
 export type SettingsHeading = 'you' | 'assistant' | 'connected' | 'whombat';
@@ -38,6 +37,26 @@ export type SettingsPageId =
   | 'news'
   | 'finance'
   | 'help';
+
+const PARENTS: Partial<Record<SettingsPageId, SettingsPageId>> = {
+  look: 'profile',
+  links: 'security',
+  skills: 'assistant',
+  connections: 'network',
+  hardware: 'network',
+  screens: 'network',
+  news: 'network',
+  finance: 'network',
+  status: 'help',
+};
+
+export function settingsParentPage(page: SettingsPageId): SettingsPageId {
+  return PARENTS[page] ?? page;
+}
+
+export function settingsMenuPages(pages: readonly SettingsPageId[]): SettingsPageId[] {
+  return pages.filter((page) => settingsParentPage(page) === page);
+}
 
 /** Every page under its heading, in the list's order. */
 export const SETTINGS_PAGE_LIST: readonly { id: SettingsPageId; heading: SettingsHeading }[] = [
@@ -277,6 +296,34 @@ export function matchSettingsPages(
     const hay = fold(`${w.title} ${w.line} ${w.terms}`);
     return asked.every((a) => hay.includes(a));
   });
+}
+
+export interface SettingsShortcut {
+  page: SettingsPageId;
+  target: 'memory' | 'audit' | 'model' | 'quiet';
+  title: string;
+}
+
+/** Search can open these controls directly. Only the owner's pages include the assistant and the audit log. */
+export function matchSettingsShortcuts(
+  pages: readonly SettingsPageId[],
+  agent: string,
+  query: string,
+  locale?: string | null,
+): SettingsShortcut[] {
+  const tokens = fold(query).split(/\s+/).filter(Boolean);
+  if (!tokens.length) return [];
+  const details = settingsDetailWords(agent, locale);
+  const candidates: SettingsShortcut[] = [
+    { page: 'assistant', target: 'memory', title: details.memory.title },
+    { page: 'ai', target: 'model', title: settingsAssistantWords(agent, locale).ai.modelTitle },
+    { page: 'notifications', target: 'quiet', title: clientTranslator(locale).t('settings.shortcut.quiet') },
+  ];
+  if (pages.includes('assistant'))
+    candidates.push({ page: 'security', target: 'audit', title: details.audit.title });
+  return candidates.filter(
+    ({ page, title }) => pages.includes(page) && tokens.every((token) => fold(title).includes(token)),
+  );
 }
 
 /** A place in Settings: its page, a detail page on it, and a place on the page (`#tailscale`). */

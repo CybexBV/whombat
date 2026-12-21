@@ -48,8 +48,9 @@ describe('a member’s shell', () => {
   });
 
   it('lists only their own Settings pages, and People too for an admin', () => {
-    expect(memberPages(false).map((p) => p.id)).not.toContain('people');
+    expect(memberPages(false).map((p) => p.id)).toEqual(['profile', 'notifications', 'devices']);
     const pages = memberPages(true);
+    expect(pages.map((p) => p.id)).toEqual(['profile', 'notifications', 'devices', 'people']);
     expect(pages.map((p) => p.id)).toContain('people');
     expect(pages.find((p) => p.id === 'people')?.route).toBe('SettingsPeople');
   });

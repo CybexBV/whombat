@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { createLink } from '@tanstack/react-router';
+import { createLink, useLocation } from '@tanstack/react-router';
 import { dndSetText, quietHoursText, toggleDay, weekdayLabels } from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
 import { useBootstrap, useMyRole, useTheAgent } from '@whombat/client/react';
@@ -11,6 +11,7 @@ import {
   WEEKDAY_KEYS,
 } from '@whombat/core';
 import type { LinkSummary } from '@whombat/protocol/session';
+import { Clock3, Moon } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
 import { useAppServices, useCommunity, useManaged } from '../../app/providers';
 import { Button, ButtonLink } from '../../components/Button';
@@ -38,6 +39,7 @@ import {
   type NotificationsWords,
   notificationsWords,
 } from './notificationsModel';
+import { SettingChoice } from './PageParts';
 import styles from './SettingsScreen.module.css';
 
 const PRESETS: DndPreset[] = ['30m', '1h', 'tomorrow'];
@@ -82,6 +84,9 @@ export function NotificationsTab({ burrow }: { burrow: string }) {
   const { reach, setMail } = useReach(member ? null : session);
   const qc = useQueryClient();
   const link = reach?.link;
+  const now = useNow(15_000);
+  const quiet = useLocation({ select: (loc) => loc.hash.replace(/^#/, '') === 'quiet' });
+  const pause = dndStateText(prefs, now, timeZone);
 
   const apply = useCallback<Apply>(
     (change, done) =>
@@ -100,11 +105,34 @@ export function NotificationsTab({ burrow }: { burrow: string }) {
 
   return (
     <>
-      <p className={own.intro}>{words.intro}</p>
       {/* Whether this browser can tell you anything comes first: every setting under it shapes those notifications. */}
       {capabilities?.webPush === false ? null : <BrowserSection words={words} />}
-      <DndSection prefs={prefs} timeZone={timeZone} apply={apply} meta={words.dndMeta} />
-      <QuietHoursSection prefs={prefs} timeZone={timeZone} apply={apply} />
+      <PreviewsSection prefs={prefs} apply={apply} />
+      <section id="quiet" className={styles.section}>
+        <SectionLabel as="h2">{t('settings.schedule').toUpperCase()}</SectionLabel>
+        <div className={styles.card}>
+          <SettingChoice
+            key={String(quiet)}
+            initiallyOpen={quiet}
+            title={t('settings.notifications.quietTitle')}
+            line={
+              prefs.schedule.enabled
+                ? quietHoursText(prefs.schedule, currentLocale())
+                : t('settings.notifications.off')
+            }
+            icon={Moon}
+          >
+            <QuietHoursSection prefs={prefs} timeZone={timeZone} apply={apply} />
+          </SettingChoice>
+          <SettingChoice
+            title={t('settings.pause')}
+            line={pause ?? t('settings.notifications.off')}
+            icon={Clock3}
+          >
+            <DndSection prefs={prefs} timeZone={timeZone} apply={apply} meta={words.dndMeta} />
+          </SettingChoice>
+        </div>
+      </section>
       {capabilities?.emailNotifications ? (
         <EmailSection prefs={prefs} apply={apply} hints={words.email} />
       ) : null}
@@ -125,7 +153,6 @@ export function NotificationsTab({ burrow }: { burrow: string }) {
         />
       ) : null}
       {words.threads ? <ThreadsSection prefs={prefs} apply={apply} /> : null}
-      <PreviewsSection prefs={prefs} apply={apply} />
     </>
   );
 }
@@ -170,17 +197,16 @@ function DndSection({
 
   return (
     <section className={styles.section} aria-labelledby={`${ids}-label`}>
-      <SectionLabel as="h2" id={`${ids}-label`}>
-        {t('settings.notifications.dndLabel')}
-      </SectionLabel>
       <div className={styles.card}>
         <div className={styles.row}>
           <StatusDot tone={state ? 'warn' : 'mut'} size={8} label={null} />
           <span className={styles.rowMain}>
-            <span className={styles.rowTitle} role="status">
-              {state ?? t('settings.notifications.off')}
+            <span id={`${ids}-label`} className={styles.rowTitle}>
+              {t('settings.notifications.dndLabel')}
             </span>
-            <span className={styles.rowMeta}>{state ? meta.on : meta.off}</span>
+            <span className={styles.rowMeta} role="status">
+              {state ? meta.on : meta.off}
+            </span>
           </span>
           {state && (
             <Button
@@ -312,7 +338,7 @@ function QuietHoursSection({
               {t('settings.notifications.quietTitle')}
             </label>
             <span className={styles.rowMeta} id={`${ids}-summary`}>
-              {quietHoursText(schedule, currentLocale())}
+              {t('settings.notifications.quietHint', { zone: timeZone })}
             </span>
           </span>
           <Toggle
@@ -357,9 +383,6 @@ function QuietHoursSection({
                 required
                 onChange={(e) => setEnd(e.target.value)}
               />
-              <span className={own.fullHint}>
-                {t('settings.notifications.quietHint', { zone: timeZone })}
-              </span>
             </div>
             <div className={cx(styles.row, own.wrapRow)}>
               <span className={own.rowLabel} id={`${ids}-days`}>

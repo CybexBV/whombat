@@ -50,7 +50,7 @@ export const NL = {
   'settings.screens.count': '{count} schermen',
   'screens.run.cancel': 'Annuleren',
   'language.dutchVoiceHint':
-    'Wil je antwoorden in het Nederlands horen? Zet de Nederlandse stem aan bij Instellingen → Spraak en apparaten.',
+    'Wil je antwoorden in het Nederlands horen? Zet de Nederlandse stem aan bij Instellingen → Apparaat en netwerk → Spraak en apparaten.',
   'managed.your-whombat-didnt-load-try-again-in-a': 'Je Whombat is niet geladen. Probeer het zo nog eens.',
   'managed.name-your-whombat': 'Geef je Whombat een naam',
   'managed.its-name': 'Naam',

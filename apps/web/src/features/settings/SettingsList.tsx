@@ -1,25 +1,27 @@
-/**
- * Settings' list (docs/decisions/settings-pages.md): its title, “Search settings” filtering the rows as you type (a
- * page's name, its line and its own search terms, the older names among them), what needs you above the headings (one
- * row each, the worst first, opening the page that fixes it), then the four headings with their pages: an icon tile,
- * the page's name, one line on what it holds, and a chevron where the page doesn't sit beside the list.
- */
+/** Browse common settings, or search every page available on this Whombat. */
+
 import { Link } from '@tanstack/react-router';
+import { WhombatLogo } from '@whombat/brand/logo';
 import {
   matchSettingsPages,
+  matchSettingsShortcuts,
   SETTINGS_HEADINGS,
   SETTINGS_PAGE_LIST,
   type SettingsPageId,
+  type SettingsShortcut,
   settingsHeadingWords,
   settingsListWords,
+  settingsMenuPages,
   settingsPageWords,
+  settingsParentPage,
 } from '@whombat/client';
 import { type WhombatAction, type WhombatPart, whombatOverview } from '@whombat/client/managed';
 import { useTheAgent } from '@whombat/client/react';
-import { ChevronRight, Search } from 'lucide-react';
+import { ChevronRight, Moon, Search, Sun } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { useAppServices } from '../../app/providers';
 import { intentHandlers } from '../../app/routing/prefetch';
+import { useTheme } from '../../app/theme';
 import { Icon } from '../../components/Icon';
 import { Input } from '../../components/Input';
 import { SectionLabel } from '../../components/SectionLabel';
@@ -146,20 +148,47 @@ function SettingsListView({
   member = false,
   needs,
 }: SettingsListProps & { needs: NeedsItem[] }) {
-  const { tag } = useWebI18n();
+  const { tag, t } = useWebI18n();
   const { words } = useTheAgent(burrow);
   const list = useLocaleWords(settingsListWords);
   const headings = useMemo(() => settingsHeadingWords(words.name, tag), [words.name, tag]);
   const pageWords = useMemo(() => settingsPageWords(words.name, tag, member), [words.name, tag, member]);
   const [query, setQuery] = useState('');
   const ids = useId();
-  const matched = matchSettingsPages(pages, pageWords, query);
   const searching = query.trim() !== '';
+  const matched = searching ? matchSettingsPages(pages, pageWords, query) : settingsMenuPages(pages);
+  const selected = current && !searching ? settingsParentPage(current) : current;
+  const row = (
+    page: SettingsPageId,
+  ): { page: SettingsPageId; title: string; target?: SettingsShortcut['target'] } => ({
+    page,
+    title: pageWords[page].title,
+  });
+  const shortcuts = [
+    ...matchSettingsShortcuts(pages, words.name, query, tag),
+    ...matched.filter((id) => settingsParentPage(id) !== id).map(row),
+  ];
+  const sections = [
+    { key: 'shortcuts', title: t('settings.shortcuts'), rows: shortcuts },
+    ...SETTINGS_HEADINGS.map((heading) => ({
+      key: heading,
+      title: headings[heading],
+      rows: SETTINGS_PAGE_LIST.filter(
+        (p) => p.heading === heading && matched.includes(p.id) && settingsParentPage(p.id) === p.id,
+      ).map((p) => row(p.id)),
+    })),
+  ];
   // The list's title is the page's heading only while no page sits beside it.
   const Title = current ? 'p' : 'h1';
   return (
     <nav className={l.list} aria-label={list.pagesLabel} data-settings-list="">
-      <Title className={l.listTitle}>{list.title}</Title>
+      <div className={l.titleBar}>
+        <Title className={l.listTitle}>
+          <WhombatLogo height={26} />
+          {list.title}
+        </Title>
+        {!current && <ThemeButton />}
+      </div>
       <div className={l.search}>
         <span className={l.searchIcon} aria-hidden="true">
           <Icon icon={Search} size={16} />
@@ -196,37 +225,45 @@ function SettingsListView({
           ))}
         </ul>
       ) : null}
-      {searching && matched.length === 0 ? (
+      {searching && matched.length === 0 && !shortcuts.length ? (
         <p className={l.empty} role="status">
           {list.noMatch(query.trim())}
         </p>
       ) : null}
-      {SETTINGS_HEADINGS.map((heading) => {
-        const rows = SETTINGS_PAGE_LIST.filter((p) => p.heading === heading && matched.includes(p.id));
+      {sections.map(({ key: heading, title, rows }) => {
         if (rows.length === 0) return null;
         return (
           <section key={heading} aria-labelledby={`${ids}-${heading}`}>
             <SectionLabel as="h2" size="sm" id={`${ids}-${heading}`} className={l.heading}>
-              {headings[heading]}
+              {title}
             </SectionLabel>
             <ul className={l.group}>
-              {rows.map(({ id }) => (
-                <li key={id}>
+              {rows.map(({ page: id, target, title }) => (
+                <li key={target ?? id}>
                   <Link
                     to="/settings"
-                    search={{ tab: id } as never}
+                    search={
+                      {
+                        tab: id,
+                        part: target === 'memory' || target === 'audit' ? target : undefined,
+                      } as never
+                    }
+                    hash={target === 'model' ? 'model-preferences' : target === 'quiet' ? target : undefined}
                     className={l.row}
-                    aria-current={id === current ? 'page' : undefined}
-                    data-settings-row={id}
+                    aria-current={!target && id === selected ? 'page' : undefined}
+                    onClick={() => setQuery('')}
+                    data-settings-row={target ?? id}
                     // About to be opened: the page's code and words are fetched.
                     {...intentHandlers(`settings:${id}`, () => preloadSettingsPage(id))}
                   >
                     <span className={l.tile} aria-hidden="true">
-                      <Icon icon={SETTINGS_PAGE_ICONS[id]} size={16} />
+                      <Icon icon={SETTINGS_PAGE_ICONS[id]} size={18} />
                     </span>
                     <span className={l.rowText}>
-                      <span className={l.rowTitle}>{pageWords[id].title}</span>
-                      <span className={l.rowLine}>{pageWords[id].line}</span>
+                      <span className={l.rowTitle}>{title}</span>
+                      {searching && (
+                        <span className={l.rowLine}>{target ? pageWords[id].title : pageWords[id].line}</span>
+                      )}
                     </span>
                     <span className={l.chevron} aria-hidden="true">
                       <Icon icon={ChevronRight} size={16} />
@@ -239,5 +276,17 @@ function SettingsListView({
         );
       })}
     </nav>
+  );
+}
+
+export function ThemeButton() {
+  const { theme, toggleTheme } = useTheme();
+  const { t } = useWebI18n();
+  const dark = theme === 'dark';
+  const label = t(dark ? 'settings.useLight' : 'settings.useDark');
+  return (
+    <button type="button" className={l.themeButton} aria-label={label} title={label} onClick={toggleTheme}>
+      <Icon icon={dark ? Sun : Moon} size={19} />
+    </button>
   );
 }

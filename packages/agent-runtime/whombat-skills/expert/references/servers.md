@@ -67,7 +67,7 @@ Macs and Windows PCs. Whombat sees how each is doing, keeps its machines and app
 ## Where it is
 
 - Servers and Connections (`overview`): the Servers list with Add a server, and each server’s page.
-- Settings → What <your name> may do (`agent.may`): each server’s “When … wants to change something on …”.
+- Settings → Permissions (`agent.may`): each server’s “When … wants to change something on …”.
 - Settings → Updates (`appliance.about`): the quiet hours for changes and the helpers’ updates.
 - Vault (`vault`): the SSH keys and servers you may sign in to.
 

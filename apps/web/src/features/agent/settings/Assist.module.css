@@ -1,0 +1,582 @@
+/*
+ * The assistant's pages of Settings (Personalization, AI account, Permissions): a card at the top, groups of rows that
+ * open an editor, and the editors themselves, as the approved Settings redesign draws them.
+ */
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Sections drawn by other parts (the keys, the local network, the sign-ins), spaced like a group. */
+.spaced {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  margin-top: 23px;
+}
+
+/* The card at the top: the assistant's picture on its tint, or another mark in a circle. */
+.hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+  overflow: hidden;
+}
+
+.character {
+  position: relative;
+  isolation: isolate;
+  gap: 12px;
+  min-height: 146px;
+  padding: 0 22px;
+  border: 0;
+  background: var(--bubble);
+}
+
+.character .picture {
+  display: block;
+  align-self: flex-end;
+  width: 144px;
+  height: auto;
+  margin: 0 -4px 0 -12px;
+  object-fit: contain;
+}
+
+.heroText {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.character .heroText {
+  padding: 16px 0;
+}
+
+.heroTitle {
+  margin: 0;
+  color: var(--ink);
+  font-size: 23px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+}
+
+.heroLine {
+  display: block;
+  margin-top: 3px;
+  color: var(--mut);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--bubble);
+  color: var(--ink);
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 3px;
+  color: var(--ok-text);
+  font-size: 14px;
+}
+
+.status::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.status[data-state="off"] {
+  color: var(--mut);
+}
+
+.status[data-state="off"]::before {
+  background: var(--mut);
+}
+
+/* A plain button in the card and on a row (Edit, Change, Customize). */
+.btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 14px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+
+.btn:hover {
+  background: var(--sf2);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.primary {
+  border-color: transparent;
+  background: var(--btn);
+  color: var(--btnfg);
+}
+
+.primary:hover {
+  background: var(--btn);
+  opacity: 0.9;
+}
+
+.btn:focus-visible,
+.row:focus-visible,
+.option:focus-within,
+.back:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* A group of rows under its small label. */
+.label {
+  margin: 23px 0 8px;
+  padding: 0 3px;
+  color: var(--mut);
+  font: 500 11px / 1.35 var(--font-mono);
+  letter-spacing: 0.075em;
+  text-transform: uppercase;
+}
+
+.hero + .group,
+.hero + section,
+.note + .group {
+  margin-top: 20px;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+  overflow: hidden;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 74px;
+  margin: 0;
+  padding: 15px 18px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15.5px;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+  transition: background 0.12s;
+}
+
+.row + .row,
+.row + .rowMore,
+.rowMore + .row,
+.option + .option {
+  border-top: 1px solid var(--line);
+}
+
+a.row,
+button.row {
+  cursor: pointer;
+}
+
+a.row:hover,
+button.row:hover {
+  background: var(--sel);
+}
+
+.icon {
+  flex: none;
+  color: var(--brand);
+}
+
+.chevron {
+  flex: none;
+  color: var(--mut);
+}
+
+.rowText {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rowLine {
+  display: block;
+  margin-top: 3px;
+  color: var(--mut);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+/* What goes under a row (Reset ‘Don’t ask again’, a server's choices). */
+.rowMore {
+  padding: 0 18px 15px 52px;
+}
+
+.inlineLink {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.note {
+  margin: 14px 2px;
+  color: var(--mut);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Choices in an editor: one row each, the picked one ticked. */
+.option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 14px 16px;
+  color: var(--ink);
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.option:hover {
+  background: var(--sel);
+}
+
+.option[data-selected="true"] {
+  background: var(--sf2);
+}
+
+.option input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.option img {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+}
+
+.optionText {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tick {
+  flex: none;
+  color: var(--ok-text);
+}
+
+.optionUsed {
+  display: block;
+  margin-top: 2px;
+  color: var(--mut);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* The editors. */
+.editor {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 5px;
+  min-height: 38px;
+  margin: 0 0 6px -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: none;
+  color: var(--mut);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.back:hover {
+  background: var(--sel);
+}
+
+.editorTitle {
+  margin: 0;
+  color: var(--ink);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+
+.editorTitle:focus {
+  outline: none;
+}
+
+.field {
+  display: block;
+  margin-top: 20px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.input,
+.textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 430;
+}
+
+.textarea {
+  min-height: 100px;
+  resize: vertical;
+}
+
+.input:focus-visible,
+.textarea:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 0;
+}
+
+.input[aria-invalid="true"],
+.textarea[aria-invalid="true"] {
+  border-color: var(--bad);
+}
+
+.hint {
+  display: block;
+  margin-top: 6px;
+  color: var(--mut);
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.error {
+  display: block;
+  margin-top: 6px;
+  color: var(--bad);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.ideas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ideasLabel {
+  color: var(--mut);
+  font: 500 11px / 1.35 var(--font-mono);
+  letter-spacing: 0.075em;
+  text-transform: uppercase;
+}
+
+.idea {
+  min-height: 30px;
+  padding: 3px 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-pill);
+  background: var(--sf);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.idea:hover {
+  background: var(--sf2);
+}
+
+.sample {
+  margin-top: 18px;
+  padding: 16px;
+  border-radius: var(--radius-card);
+  background: var(--sf2);
+  color: var(--ink);
+}
+
+.sample p {
+  margin: 9px 0 0;
+  line-height: 1.45;
+}
+
+.sample .sampleQuestion {
+  margin: 0;
+  font-weight: 700;
+}
+
+.sampleStyle {
+  color: var(--mut);
+  font-size: 13.5px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.notice {
+  margin: 14px 2px 0;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+@media (min-width: 900px) {
+  .character {
+    gap: 24px;
+    min-height: 172px;
+  }
+
+  .character .picture {
+    width: 176px;
+  }
+
+  .row {
+    min-height: 84px;
+  }
+}
+
+@media (max-width: 720px) {
+  .hero {
+    gap: 10px;
+    padding: 14px;
+  }
+
+  .character {
+    gap: 7px;
+    min-height: 122px;
+    padding: 0 14px;
+  }
+
+  .character .picture {
+    width: 108px;
+  }
+
+  .heroTitle {
+    font-size: 20px;
+  }
+
+  .heroLine {
+    font-size: 13px;
+  }
+
+  .hero .btn {
+    padding: 6px 11px;
+  }
+
+  .hero .btn svg {
+    display: none;
+  }
+
+  .btn,
+  .back {
+    min-height: 44px;
+  }
+
+  .row {
+    gap: 12px;
+    padding: 14px;
+  }
+
+  .rowMore {
+    padding: 0 14px 14px;
+  }
+}
+
+@media (max-width: 365px) {
+  .character .picture {
+    width: 85px;
+  }
+
+  .row {
+    gap: 10px;
+    padding: 14px 12px;
+  }
+
+  .mark {
+    width: 40px;
+    height: 40px;
+  }
+
+  .hero .btn {
+    padding: 5px 8px;
+  }
+}

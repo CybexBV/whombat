@@ -39,6 +39,7 @@ export * from './http/errors';
 export * from './http/problem';
 export type * from './http/types';
 export * from './i18n';
+export { type SettingsAssistantWords, settingsAssistantWords } from './i18n/messages/settingsAssistant';
 export * from './imap';
 export * from './job';
 export * from './jobResult';

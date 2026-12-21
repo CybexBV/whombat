@@ -1,6 +1,18 @@
 import type { MessageValue } from '@whombat/core/i18n';
 
 export const SETTINGS_EN = {
+  'settings3.list.shortcuts': 'Shortcuts',
+  'settings3.list.dark': 'Use dark theme',
+  'settings3.list.light': 'Use light theme',
+  'settings3.profile.editTitle': 'Edit profile',
+  'settings3.notify.quietSwitch': 'Pause alerts at night',
+  'settings3.profile.name': 'Your name',
+  'settings3.profile.saved': 'Your name is saved.',
+  'settings3.profile.preferences': 'Preferences',
+  'settings3.network.remote': 'Remote access',
+  'settings3.network.remoteLine': 'How you reach this Whombat away from home',
+  'settings3.ai.modelsLine': 'Model, effort and the AI {Name} runs on.',
+  'settings3.ai.done': 'Done',
   'settings2.notify.emailOff': 'Off',
   'settings2.notify.emailHourly': 'Hourly',
   'settings2.notify.emailDaily': 'Daily',
@@ -167,6 +179,18 @@ export const SETTINGS_EN = {
 } as const satisfies Record<string, MessageValue>;
 
 export const SETTINGS_NL: Record<keyof typeof SETTINGS_EN, MessageValue> = {
+  'settings3.list.shortcuts': 'Snelkoppelingen',
+  'settings3.list.dark': 'Donker thema gebruiken',
+  'settings3.list.light': 'Licht thema gebruiken',
+  'settings3.profile.editTitle': 'Profiel bewerken',
+  'settings3.notify.quietSwitch': 'Meldingen ’s nachts pauzeren',
+  'settings3.profile.name': 'Je naam',
+  'settings3.profile.saved': 'Je naam is opgeslagen.',
+  'settings3.profile.preferences': 'Voorkeuren',
+  'settings3.network.remote': 'Toegang op afstand',
+  'settings3.network.remoteLine': 'Hoe je deze Whombat buiten de deur bereikt',
+  'settings3.ai.modelsLine': 'Model, inspanning en de AI waar {Name} op draait.',
+  'settings3.ai.done': 'Klaar',
   'settings2.notify.emailOff': 'Uit',
   'settings2.notify.emailHourly': 'Elk uur',
   'settings2.notify.emailDaily': 'Dagelijks',

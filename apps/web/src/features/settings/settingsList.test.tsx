@@ -60,15 +60,15 @@ const list = () => screen.getByRole('navigation', { name: LIST.pagesLabel });
 const rowOf = (page: string) => document.querySelector(`[data-settings-row="${page}"]`) as HTMLElement | null;
 
 describe('Settings’ list beside its page', () => {
-  it('lists the pages beside Profile, filters them, opens a page and its details, and folds expert things', async () => {
+  it('lists the pages beside Personalization, filters them, opens a page and its details, and folds expert things', async () => {
     const user = userEvent.setup();
     const view = renderApp('/settings', fixtureServices());
-    const profile = await screen.findByRole('heading', { level: 1, name: 'Profile' });
+    const profile = await screen.findByRole('heading', { level: 1, name: 'Personalization' });
     expect(profile).toBeTruthy();
     const nav = list();
-    for (const heading of ['You', 'Connected', 'This Whombat'])
+    for (const heading of ['You', 'Neo', 'This Whombat'])
       expect(within(nav).getByRole('heading', { name: heading })).toBeTruthy();
-    expect(rowOf('profile')?.getAttribute('aria-current')).toBe('page');
+    expect(rowOf('assistant')?.getAttribute('aria-current')).toBe('page');
     expect(rowOf('network')?.getAttribute('aria-current')).toBeNull();
     // A box's own page shows only on a box; there is no Advanced page.
     expect(rowOf('links')).toBeNull();
@@ -82,6 +82,9 @@ describe('Settings’ list beside its page', () => {
     await user.clear(search);
     await user.type(search, 'advanced');
     expect(rowOf('skills')).toBeTruthy();
+    await user.clear(search);
+    await user.type(search, 'memory');
+    expect(rowOf('memory')?.getAttribute('href')).toContain('part=memory');
     await user.clear(search);
     await user.type(search, 'zebra');
     expect(within(list()).getByRole('status').textContent).toBe(LIST.noMatch('zebra'));
@@ -121,11 +124,19 @@ describe('Settings at a phone’s width', () => {
     renderApp('/settings', fixtureServices());
     expect(await screen.findByRole('heading', { level: 1, name: LIST.title })).toBeTruthy();
     expect(screen.queryByRole('heading', { level: 1, name: 'Profile' })).toBeNull();
+    expect(rowOf('look')).toBeNull();
+    await user.click(rowOf('profile') as HTMLElement);
+    await user.click(await screen.findByRole('button', { name: /^Language/ }));
+    expect(await screen.findByRole('radiogroup', { name: 'Language' })).toBeTruthy();
+    await user.click(screen.getByRole('link', { name: LIST.backTo(LIST.title) }));
+    await user.type(await screen.findByRole('searchbox', { name: LIST.search }), 'dark');
     await user.click(rowOf('look') as HTMLElement);
     expect(
       await screen.findByRole('heading', { level: 1, name: settingsPageWords('').look.title }),
     ).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: LIST.pagesLabel })).toBeNull();
+    await user.click(screen.getByRole('link', { name: LIST.backTo('Profile') }));
+    await screen.findByRole('heading', { name: 'Profile', level: 1 });
     await user.click(screen.getByRole('link', { name: LIST.backTo(LIST.title) }));
     expect(await screen.findByRole('navigation', { name: LIST.pagesLabel })).toBeTruthy();
   });

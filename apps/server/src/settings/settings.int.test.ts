@@ -67,7 +67,7 @@ describe('the assistant’s settings tools', () => {
     expect(out.status).toBe('ok');
     const hit = out.status === 'ok' ? out.settings.find((s) => s.op === 'host.cable.set') : null;
     expect(hit).toMatchObject({ access: 'ask', page: 'appliance.network' });
-    expect(hit?.where).toContain('Network and access');
+    expect(hit?.where).toContain('Device and network');
     expect(hit?.input).toBeTruthy();
     const all = await settingsFindTool(ctx(), { query: '' });
     expect(all.status === 'ok' && all.pages?.map((p) => p.page)).toContain('appliance.backups');

@@ -1,7 +1,7 @@
-import { figurePoseAt } from '@whombat/avatars/figures';
 import { voiceUrlFor } from '@whombat/avatars/look-art';
+import { WhombatAvatar } from '@whombat/avatars/react';
+import { avatarUrl } from '@whombat/avatars/urls';
 import {
-  type AgentWords,
   ApiError,
   agentFaceOf,
   agentFaceStyleIn,
@@ -9,13 +9,24 @@ import {
   agentTalkName,
   agentTalkSample,
   agentWords,
+  hasLooksAhead,
   InvalidRequestError,
+  type SettingsAssistantWords,
+  settingsAssistantWords,
+  settingsDetailWords,
+  settingsPageWords,
   takenAgentsOf,
   whombatWithAgentLook,
   whombatWithAgentName,
 } from '@whombat/client';
 import { tClient } from '@whombat/client/i18n';
-import { useSessionProtocol, useSetAgentModel } from '@whombat/client/react';
+import {
+  useAssistantPreferences,
+  useSaveAssistantPreferences,
+  useSessionProtocol,
+  useSetAgentModel,
+} from '@whombat/client/react';
+import { AGENT_LOOKS, agentLookCharacter } from '@whombat/core';
 import {
   AGENT_NAME_MAX,
   AGENT_NAME_PATTERN,
@@ -30,25 +41,29 @@ import {
   talkingFace,
 } from '@whombat/core/domain';
 import { AGENT_LOOK_MINOR, protocolAtLeast } from '@whombat/protocol/session';
-import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { BookOpen, Eye, Lightbulb, MessageCircle, Pencil, Puzzle } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useManaged } from '../../../app/providers';
-import { Button } from '../../../components/Button';
-import { DustyFigure } from '../../../components/DustyFigure';
-import { Input } from '../../../components/Input';
+import { Icon } from '../../../components/Icon';
 import { useToast } from '../../../components/Toast';
-import { Toggle } from '../../../components/Toggle';
 import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
-import { useAssistantPreferences, useSaveAssistantPreferences } from '../../settings/assistantPreferences';
-import styles from '../../settings/SettingsScreen.module.css';
 import { useKnownAgents } from '../look';
 import type { SettingsTabProps } from './AgentTab';
-import { LookTiles, NameIdeas } from './LookTiles';
+import {
+  ButtonRow,
+  Editor,
+  Group,
+  Hero,
+  LinkRow,
+  Option,
+  Options,
+  RowMore,
+  SwitchRow,
+  assistStyles as s,
+  useEditorView,
+} from './AssistParts';
 import { outcomeNotice } from './model';
-import own from './ProfileTab.module.css';
-
-/** A way of talking settles this long after the last pick before it is saved: arrow keys walk the choices. */
-const FACE_SAVE_MS = 600;
 
 /**
  * Why a name can't be saved, before asking the server (it checks again): the form and the reserved “Whombat”. Null
@@ -60,102 +75,218 @@ export function agentNameProblem(name: string): string | null {
   return null;
 }
 
+/** A server refusal on a field, else its message, else null (a transport failure is the toast's). */
+function refusal(err: unknown, field: 'name' | 'face' | 'look'): string | null {
+  if (err instanceof ApiError || err instanceof InvalidRequestError)
+    return err.fields[field]?.[0] ?? err.message;
+  return null;
+}
+
+type View = 'identity' | 'talk';
+
 /**
- * Settings → Agent → Name and look: the agent's picture, its name with Save and names to try under it (none another of
- * the person's Whombats' agents has; a quiet line when the typed one is), its look (Dusty or one of his friends: a pick
- * saves at once, docs/decisions/agent-looks.md; not offered by a box from before looks), its way of talking (the stored
- * face, which only chooses the voice: docs/decisions/painted-dusty.md; a pick saves and never renames it), and your own
- * Suggestions from it (what it remembers is Settings → Profile's and Notes').
+ * Settings → Personalization: the assistant on its card (its own picture, its name, Edit), then In chat — its way of
+ * talking, Memory, Looks ahead where the Whombat has it, and your Suggestions from it — and Tools, its skills and
+ * prompts. Edit and Way of talking open an editor on the page; nothing changes until Save (docs/decisions/agent-looks.md
+ * for the looks, painted-dusty.md for the ways of talking, which only choose the voice and never rename it).
  */
-export function ProfileTab({ burrow, profile }: SettingsTabProps) {
-  const { t, tag: uiLocale } = useWebI18n();
+export function ProfileTab({ burrow, profile, onDirtyChange }: SettingsTabProps) {
+  const { tag } = useWebI18n();
+  const root = useRef<HTMLDivElement>(null);
+  const [view, open, close] = useEditorView<View>(root);
+  const { agent } = profile;
+  const W = useMemo(() => settingsAssistantWords(agent.name, tag), [agent.name, tag]);
+  const details = useMemo(() => settingsDetailWords(agent.name, tag), [agent.name, tag]);
+  const pages = useMemo(() => settingsPageWords(agent.name, tag), [agent.name, tag]);
+  const protocol = useSessionProtocol();
+  const look = agentLookOf(agent);
+  const face = talkingFace(agentFaceOf(agent));
+  // Nothing is unsaved while no editor is open; an editor says when it has changes.
+  useEffect(() => {
+    if (view === null) onDirtyChange(false);
+  }, [view, onDirtyChange]);
+  const backLabel = W.common.back(pages.assistant.title);
+
+  if (view === 'identity')
+    return (
+      <div ref={root}>
+        <IdentityEditor
+          burrow={burrow}
+          name={agent.name}
+          look={look}
+          W={W}
+          backLabel={backLabel}
+          onDirtyChange={onDirtyChange}
+          onDone={close}
+        />
+      </div>
+    );
+  if (view === 'talk')
+    return (
+      <div ref={root}>
+        <TalkEditor
+          burrow={burrow}
+          face={face}
+          look={look}
+          W={W}
+          backLabel={backLabel}
+          onDirtyChange={onDirtyChange}
+          onDone={close}
+        />
+      </div>
+    );
+
+  return (
+    <div ref={root} className={s.stack} data-agent-profile="">
+      <Hero
+        character
+        data="assistant"
+        picture={
+          <img
+            src={avatarUrl('welcome', 176, 'bust', look)}
+            alt=""
+            width={176}
+            height={176}
+            className={s.picture}
+            draggable={false}
+            data-avatar="welcome"
+            data-look={look}
+          />
+        }
+        title={agent.name}
+        line={<span className={s.heroLine}>{W.personal.yourAssistant}</span>}
+        action={
+          <button
+            type="button"
+            className={s.btn}
+            onClick={() => open('identity')}
+            aria-label={W.personal.editLabel}
+            data-assist-opens="identity"
+          >
+            <Icon icon={Pencil} size={16} />
+            {W.common.edit}
+          </button>
+        }
+      />
+      <Group label={W.personal.inChat}>
+        <ButtonRow
+          icon={MessageCircle}
+          title={W.personal.talk}
+          line={agentTalkName(face, tag)}
+          opens="talk"
+          onOpen={() => open('talk')}
+        />
+        <LinkRow
+          icon={BookOpen}
+          title={details.memory.title}
+          line={details.memory.line}
+          search={{ tab: 'assistant', part: 'memory' }}
+          data="memory"
+        />
+        {hasLooksAhead(protocol) ? (
+          <LinkRow
+            icon={Eye}
+            title={details.ahead.title}
+            line={details.ahead.line}
+            search={{ tab: 'assistant', part: 'ahead' }}
+            data="ahead"
+          />
+        ) : null}
+        <Suggestions burrow={burrow} W={W} />
+      </Group>
+      <Group label={W.personal.tools}>
+        <LinkRow
+          icon={Puzzle}
+          title={pages.skills.title}
+          line={pages.skills.line}
+          search={{ tab: 'skills' }}
+          data="skills"
+        />
+      </Group>
+    </div>
+  );
+}
+
+/**
+ * Name and look: the name with names to try under it (none another of the person's Whombats' agents has; a quiet line
+ * when the typed one is), then the five characters (not offered by a box from before looks, which keeps Dusty). Save
+ * sends only what changed, in one update.
+ */
+function IdentityEditor({
+  burrow,
+  name: savedName,
+  look: savedLook,
+  W,
+  backLabel,
+  onDirtyChange,
+  onDone,
+}: {
+  burrow: string;
+  name: string;
+  look: AgentLook;
+  W: SettingsAssistantWords;
+  backLabel: string;
+  onDirtyChange: (dirty: boolean) => void;
+  onDone: () => void;
+}) {
+  const { t, tag } = useWebI18n();
   const ids = useId();
   const toast = useToast();
-  const { agent } = profile;
-  const words = agentWords(agent.name, uiLocale);
   const update = useSetAgentModel(burrow);
   const managed = useManaged();
   const protocol = useSessionProtocol();
-  // A box from before looks keeps Dusty: no tiles to pick from there.
+  // A box from before looks keeps Dusty: no characters to pick from there.
   const lookSupported = !managed || protocolAtLeast(protocol, AGENT_LOOK_MINOR);
-  // What the person's other Whombats' agents are called and look like (none outside the hosted app).
   const known = useKnownAgents();
   const taken = useMemo(() => takenAgentsOf(known.boxes, known.device), [known.boxes, known.device]);
-  /** The look just picked: shown at once, until the saved agent has it (or the save failed). */
-  const [pickedLook, setPickedLook] = useState<AgentLook | null>(null);
-  const [name, setName] = useState(agent.name);
+  const [name, setName] = useState(savedName);
+  const [look, setLook] = useState<AgentLook>(savedLook);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  /** The way of talking just picked, shown at once and saved after `FACE_SAVE_MS`. */
-  const [picked, setPicked] = useState<AgentFace | null>(null);
-  const faceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // The device's own clock, read when the page opens: he doesn't change pose while someone looks at it.
-  const [pose] = useState(() => figurePoseAt(new Date().getHours()));
-
-  // Start from (and follow) the saved name until the person edits it.
-  const savedName = agent.name;
-  useEffect(() => setName(savedName), [savedName]);
-  useEffect(() => () => clearTimeout(faceTimer.current ?? undefined), []);
-
-  const savedLook = agentLookOf(agent);
-  const look = pickedLook ?? savedLook;
-  // The saved agent caught up with the pick: it shows from the agent again.
-  useEffect(() => {
-    if (pickedLook && pickedLook === savedLook) setPickedLook(null);
-  }, [pickedLook, savedLook]);
-
-  const savedFace = agentFaceOf(agent);
-  // A face no longer offered (the captain) talks plain, so plain shows picked.
-  const face = talkingFace(picked ?? savedFace);
-  const sample = agentTalkSample(face, uiLocale);
-  const [styleHead, styleRest] = splitStyle(agentFaceStyleIn(face, uiLocale));
+  const words = agentWords(savedName, tag);
   const trimmed = name.trim();
-  const dirty = trimmed !== savedName;
-  // Names to try: the look's own first, none another Whombat's agent has, nor the one it has now or the one typed.
+  const dirty = trimmed !== savedName || look !== savedLook;
+  useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   const ideas = useMemo(
     () =>
       suggestAgentNames(look, { ...taken, names: [...(taken.names ?? []), savedName] }, { current: trimmed }),
     [look, taken, savedName, trimmed],
   );
-  // “Home already has a Dusty.”: a hint only, saving still works.
   const nameElsewhere = whombatWithAgentName(known.boxes, known.device, trimmed);
   const usedOn = nameElsewhere?.name
-    ? tClient(uiLocale, 'agent.name.usedOn', { whombat: nameElsewhere.name, name: trimmed })
+    ? tClient(tag, 'agent.name.usedOn', { whombat: nameElsewhere.name, name: trimmed })
     : null;
 
-  /** A server refusal on a field, else its message, else null (a transport failure is the toast's). */
-  function refusal(err: unknown, field: 'name' | 'face' | 'look'): string | null {
-    if (err instanceof ApiError || err instanceof InvalidRequestError)
-      return err.fields[field]?.[0] ?? err.message;
-    return null;
-  }
-
-  async function saveName(event: FormEvent) {
-    event.preventDefault();
-    if (!dirty) return;
-    const problem = agentNameProblem(trimmed);
-    if (problem) {
-      setError(problem);
-      return;
-    }
-    setError(null);
-    setSaving(true);
-    try {
-      const result = await update.mutateAsync({ params: { burrow }, body: { name: trimmed } });
-      if (result.status !== 'ok') {
-        const notice = outcomeNotice(result);
-        if (notice) setError(notice);
+  async function save() {
+    const renamed = trimmed !== savedName;
+    if (renamed) {
+      const problem = agentNameProblem(trimmed);
+      if (problem) {
+        setError(problem);
         return;
       }
-      const saved = result.data.agent.name;
-      if (saved !== trimmed) {
-        setName(saved);
-        setError('Couldn’t save that. Try again in a moment.');
-      } else {
-        toast.show(words.renamed(saved));
+    }
+    setError(null);
+    setNotice(null);
+    setSaving(true);
+    try {
+      const body = { ...(renamed ? { name: trimmed } : {}), ...(look !== savedLook ? { look } : {}) };
+      const result = await update.mutateAsync({ params: { burrow }, body });
+      if (result.status !== 'ok') {
+        setNotice(outcomeNotice(result));
+        return;
       }
+      const saved = result.data.agent;
+      if ((renamed && saved.name !== trimmed) || (body.look && agentLookOf(saved) !== look)) {
+        setNotice(t('common.couldntSaveMoment'));
+        return;
+      }
+      onDirtyChange(false);
+      toast.show(renamed ? words.renamed(saved.name) : agentWords(saved.name, tag).newLook);
+      onDone();
     } catch (err) {
-      const message = refusal(err, 'name');
+      const message = refusal(err, 'name') ?? refusal(err, 'look');
       if (message) setError(message);
       else toast.show(t('common.couldntSaveMoment'));
     } finally {
@@ -163,241 +294,251 @@ export function ProfileTab({ burrow, profile }: SettingsTabProps) {
     }
   }
 
-  async function pickLook(next: AgentLook) {
-    if (next === look) return;
-    setPickedLook(next);
+  return (
+    <Editor
+      title={W.personal.identity}
+      backLabel={backLabel}
+      onCancel={onDone}
+      onSubmit={() => void save()}
+      canSave={dirty && trimmed.length > 0}
+      saving={saving}
+      savingLabel={W.common.saving}
+      cancelLabel={W.common.cancel}
+      saveLabel={W.common.save}
+      notice={notice}
+      data="identity"
+    >
+      <label className={s.field} htmlFor={`${ids}-name`}>
+        {W.personal.name}
+      </label>
+      <input
+        id={`${ids}-name`}
+        className={s.input}
+        maxLength={AGENT_NAME_MAX}
+        autoComplete="off"
+        spellCheck={false}
+        value={name}
+        onChange={(e) => {
+          setName(e.target.value);
+          if (error) setError(null);
+        }}
+        aria-invalid={error !== null}
+        aria-describedby={`${ids}-hint${error ? ` ${ids}-error` : ''}`}
+      />
+      {error ? (
+        <span id={`${ids}-error`} className={s.error} role="alert">
+          {error}
+        </span>
+      ) : null}
+      {ideas.length > 0 ? (
+        // biome-ignore lint/a11y/useSemanticElements: a group of buttons named by its visible word, not a form section
+        <div
+          className={s.ideas}
+          role="group"
+          aria-label={tClient(tag, 'agent.name.ideas')}
+          data-name-ideas=""
+        >
+          <span className={s.ideasLabel} aria-hidden="true">
+            {tClient(tag, 'agent.name.ideas')}
+          </span>
+          {ideas.map((idea) => (
+            <button
+              key={idea}
+              type="button"
+              className={s.idea}
+              onClick={() => {
+                setName(idea);
+                if (error) setError(null);
+              }}
+            >
+              {idea}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {usedOn ? (
+        <span className={s.hint} role="status" data-name-used-on="">
+          {usedOn}
+        </span>
+      ) : null}
+      <span id={`${ids}-hint`} className={s.hint}>
+        {words.nameHint}
+      </span>
+      {lookSupported ? (
+        <section className={s.stack} aria-labelledby={`${ids}-look`}>
+          <h3 id={`${ids}-look`} className={s.label}>
+            {words.lookTitle}
+          </h3>
+          <Options label={words.lookTitle}>
+            {AGENT_LOOKS.map((option) => {
+              const elsewhere = whombatWithAgentLook(known.boxes, known.device, option)?.name ?? null;
+              const usedId = `${ids}-${option}-used`;
+              return (
+                <Option
+                  key={option}
+                  name={`${ids}-look-pick`}
+                  value={option}
+                  checked={option === look}
+                  onPick={() => setLook(option)}
+                  label={agentLookCharacter(option).name}
+                  picture={<WhombatAvatar state="welcome" look={option} size={48} crop="bust" decorative />}
+                  describedBy={elsewhere ? usedId : undefined}
+                  extra={
+                    elsewhere ? (
+                      <span id={usedId} className={s.optionUsed}>
+                        {tClient(tag, 'agent.look.usedOn', { whombat: elsewhere })}
+                      </span>
+                    ) : null
+                  }
+                  data={{ 'data-look-tile': option }}
+                />
+              );
+            })}
+          </Options>
+        </section>
+      ) : null}
+    </Editor>
+  );
+}
+
+/**
+ * Way of talking: the four voices (the stored face, which only chooses how it talks), and how the picked one answers
+ * an example question. Save sends only the face; it never renames the assistant.
+ */
+function TalkEditor({
+  burrow,
+  face: savedFace,
+  look,
+  W,
+  backLabel,
+  onDirtyChange,
+  onDone,
+}: {
+  burrow: string;
+  face: AgentFace;
+  look: AgentLook;
+  W: SettingsAssistantWords;
+  backLabel: string;
+  onDirtyChange: (dirty: boolean) => void;
+  onDone: () => void;
+}) {
+  const { t, tag } = useWebI18n();
+  const ids = useId();
+  const toast = useToast();
+  const update = useSetAgentModel(burrow);
+  const [face, setFace] = useState<AgentFace>(savedFace);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const dirty = face !== savedFace;
+  useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
+  const sample = agentTalkSample(face, tag);
+
+  async function save() {
+    setNotice(null);
+    setSaving(true);
     try {
-      const result = await update.mutateAsync({ params: { burrow }, body: { look: next } });
+      const result = await update.mutateAsync({ params: { burrow }, body: { face } });
       if (result.status !== 'ok') {
-        setPickedLook(null);
-        const notice = outcomeNotice(result);
-        if (notice) toast.show(notice);
+        setNotice(outcomeNotice(result));
         return;
       }
-      if (agentLookOf(result.data.agent) !== next) {
-        setPickedLook(null);
-        toast.show(t('common.couldntSaveMoment'));
-      } else toast.show(words.newLook);
-    } catch (err) {
-      setPickedLook(null);
-      toast.show(refusal(err, 'look') ?? t('common.couldntSaveMoment'));
-    }
-  }
-
-  function pickFace(next: AgentFace) {
-    setPicked(next);
-    clearTimeout(faceTimer.current ?? undefined);
-    faceTimer.current = setTimeout(() => void saveFace(next), FACE_SAVE_MS);
-  }
-
-  async function saveFace(next: AgentFace) {
-    if (next === savedFace) {
-      setPicked(null);
-      return;
-    }
-    try {
-      const result = await update.mutateAsync({ params: { burrow }, body: { face: next } });
-      if (result.status !== 'ok') {
-        const notice = outcomeNotice(result);
-        if (notice) toast.show(notice);
+      if (agentFaceOf(result.data.agent) !== face) {
+        setNotice(t('common.couldntSaveMoment'));
         return;
       }
-      if (agentFaceOf(result.data.agent) !== next) toast.show(t('common.couldntSaveMoment'));
-      else toast.show(words.newFace);
+      onDirtyChange(false);
+      toast.show(agentWords(result.data.agent.name, tag).newFace);
+      onDone();
     } catch (err) {
-      toast.show(refusal(err, 'face') ?? t('common.couldntSaveMoment'));
+      setNotice(refusal(err, 'face') ?? t('common.couldntSaveMoment'));
     } finally {
-      setPicked(null);
+      setSaving(false);
     }
   }
 
   return (
-    <div className={styles.card} data-agent-profile="">
-      <form className={`${styles.row} ${own.nameRow}`} onSubmit={saveName} noValidate>
-        {/* Dusty standing beside the name, his feet at the hint's line; the field says whose name it is. */}
-        <DustyFigure pose={pose} look={look} className={own.figure} />
-        <div className={own.nameField}>
-          <label className={styles.fieldLabel} htmlFor={`${ids}-name`}>
-            NAME
-          </label>
-          <div className={own.nameLine}>
-            <Input
-              id={`${ids}-name`}
-              size="lg"
-              className={own.nameInput}
-              maxLength={AGENT_NAME_MAX}
-              autoComplete="off"
-              spellCheck={false}
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                if (error) setError(null);
-              }}
-              invalid={error !== null}
-              aria-describedby={`${ids}-hint${error ? ` ${ids}-error` : ''}`}
-            />
-            <Button type="submit" variant="secondary" size="lg" disabled={!dirty || !trimmed || saving}>
-              Save
-            </Button>
-          </div>
-          {error ? (
-            <span id={`${ids}-error`} className={styles.fieldError} role="alert">
-              {error}
-            </span>
-          ) : null}
-          <NameIdeas
-            names={ideas}
-            onPick={(idea) => {
-              setName(idea);
-              if (error) setError(null);
-            }}
-          />
-          {usedOn ? (
-            <span className={own.usedOn} role="status" data-name-used-on="">
-              {usedOn}
-            </span>
-          ) : null}
-          <span id={`${ids}-hint`} className={own.hint}>
-            {words.nameHint}
-          </span>
-        </div>
-      </form>
-      {lookSupported ? (
-        <div className={`${styles.row} ${own.lookRow}`} data-agent-look-row="">
-          <span className={styles.rowMain}>
-            <span className={styles.rowTitle} id={`${ids}-look`}>
-              {words.lookTitle}
-            </span>
-            <span className={styles.rowMeta} id={`${ids}-look-hint`}>
-              {words.lookLine}
-            </span>
-          </span>
-          <LookTiles
-            value={look}
-            onPick={(next) => void pickLook(next)}
-            name={`${ids}-look-pick`}
-            usedOn={(l) => whombatWithAgentLook(known.boxes, known.device, l)?.name ?? null}
-            labelledBy={`${ids}-look`}
-            describedBy={`${ids}-look-hint`}
-          />
-        </div>
-      ) : null}
-      <div className={`${styles.row} ${own.talkRow}`}>
-        <span className={styles.rowMain}>
-          <span className={styles.rowTitle} id={`${ids}-talk`}>
-            {words.talkTitle}
-          </span>
-          <span className={styles.rowMeta} id={`${ids}-talk-hint`}>
-            {words.talkLine}
-          </span>
-        </span>
-        <div
-          className={own.voices}
-          role="radiogroup"
-          aria-labelledby={`${ids}-talk`}
-          aria-describedby={`${ids}-talk-hint`}
-        >
-          {TALK_FACES.map((key) => (
-            <label key={key} className={own.voice} data-selected={key === face} data-voice={key}>
-              <input
-                type="radio"
-                className={own.voiceRadio}
-                name={`${ids}-talk`}
-                value={key}
-                checked={key === face}
-                onChange={() => pickFace(key)}
+    <Editor
+      title={W.personal.talk}
+      backLabel={backLabel}
+      onCancel={onDone}
+      onSubmit={() => void save()}
+      canSave={dirty}
+      saving={saving}
+      savingLabel={W.common.saving}
+      cancelLabel={W.common.cancel}
+      saveLabel={W.common.save}
+      notice={notice}
+      data="talk"
+    >
+      <p className={s.note} id={`${ids}-pick`}>
+        {W.personal.talkPick}
+      </p>
+      <Options label={W.personal.talk}>
+        {TALK_FACES.map((key) => (
+          <Option
+            key={key}
+            name={`${ids}-talk`}
+            value={key}
+            checked={key === face}
+            onPick={() => setFace(key)}
+            label={agentTalkName(key, tag)}
+            picture={
+              <img
+                src={voiceUrlFor(key, look)}
+                alt=""
+                width={48}
+                height={48}
+                draggable={false}
+                style={{ background: agentLookBackground(look), borderRadius: '50%' }}
               />
-              <span className={own.voiceFace} style={{ background: agentLookBackground(look) }}>
-                <img src={voiceUrlFor(key, look)} alt="" width={76} height={76} draggable={false} />
-              </span>
-              <span className={own.voiceName}>{agentTalkName(key, uiLocale)}</span>
-              <span className={own.voiceTick}>
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 12 12"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M2.5 6.2 5 8.5l4.5-5" />
-                </svg>
-              </span>
-            </label>
-          ))}
-        </div>
-        <div className={own.sample} data-talk-sample={face}>
-          <p className={own.sampleStyle}>
-            <strong>{styleHead}</strong>
-            {styleRest ? ` ${styleRest}` : null}
-          </p>
-          <span className={own.sampleLabel}>{sample.label}</span>
-          <div className={own.sampleChat}>
-            <p className={own.sampleAsk}>{sample.question}</p>
-            <div className={own.sampleReply}>
-              <span className={own.sampleFace} style={{ background: agentLookBackground(look) }}>
-                <img src={voiceUrlFor(face, look)} alt={words.Name} width={30} height={30} />
-              </span>
-              <p className={own.sampleAnswer}>{sample.answer}</p>
-            </div>
-          </div>
-        </div>
+            }
+            data={{ 'data-voice': key }}
+          />
+        ))}
+      </Options>
+      <div className={s.sample} data-talk-sample={face}>
+        <p className={s.sampleStyle}>{agentFaceStyleIn(face, tag)}</p>
+        <p className={s.sampleQuestion}>{sample.question}</p>
+        <p>{sample.answer}</p>
       </div>
-      <SuggestionsRow burrow={burrow} words={words} />
-    </div>
+    </Editor>
   );
 }
 
-/** A way of talking's line, its first sentence apart to set in bold: “Accurate and direct.” and the rest. */
-function splitStyle(line: string): [string, string] {
-  const end = line.indexOf('. ');
-  return end < 0 ? [line, ''] : [line.slice(0, end + 1), line.slice(end + 2)];
-}
-
 /**
- * Your own Suggestions from the agent (docs/decisions/assistant-guides.md AG-11, AG-12): now and then it offers to set
- * something up for you; “Don’t ask again” on one of those is undone here.
+ * Your own Suggestions from the assistant (docs/decisions/assistant-guides.md): now and then it offers to set something
+ * up for you; “Don’t ask again” on one of those is undone here.
  */
-function SuggestionsRow({ burrow, words }: { burrow: string; words: AgentWords }) {
-  const ids = useId();
+function Suggestions({ burrow, W }: { burrow: string; W: SettingsAssistantWords }) {
   const toast = useToast();
   const prefs = useAssistantPreferences(burrow);
   const save = useSaveAssistantPreferences(burrow);
   const failed = () => toast.show(liveT('common.couldntSaveMoment'));
   return (
-    <div className={styles.row}>
-      <span className={styles.rowMain}>
-        <label className={styles.rowTitle} htmlFor={`${ids}-suggestions`}>
-          Suggestions from {words.name}
-        </label>
-        <span className={styles.rowMeta}>
-          Now and then {words.name} offers to set something up for you.
-          {prefs.dontAsk.length > 0 ? (
-            <>
-              {' '}
-              <Button
-                variant="link"
-                size="xs"
-                className={styles.inlineLink}
-                onClick={() =>
-                  save((current) => ({ ...current, dontAsk: [] })).then(
-                    () => toast.show(`Reset. ${words.Name} may suggest those again.`),
-                    failed,
-                  )
-                }
-              >
-                Reset ‘Don’t ask again’
-              </Button>
-            </>
-          ) : null}
-        </span>
-      </span>
-      <Toggle
-        id={`${ids}-suggestions`}
+    <>
+      <SwitchRow
+        icon={Lightbulb}
+        title={W.personal.suggestions}
+        line={W.personal.suggestionsLine}
         checked={prefs.suggestions}
-        onCheckedChange={(suggestions) => save((current) => ({ ...current, suggestions })).catch(failed)}
+        onChange={(suggestions) => save((current) => ({ ...current, suggestions })).catch(failed)}
       />
-    </div>
+      {prefs.dontAsk.length > 0 ? (
+        <RowMore>
+          <button
+            type="button"
+            className={s.inlineLink}
+            onClick={() =>
+              save((current) => ({ ...current, dontAsk: [] })).then(
+                () => toast.show(W.personal.resetDone),
+                failed,
+              )
+            }
+          >
+            {W.personal.resetDontAsk}
+          </button>
+        </RowMore>
+      ) : null}
+    </>
   );
 }

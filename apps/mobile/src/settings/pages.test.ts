@@ -11,7 +11,9 @@ import {
   type SettingsListFacts,
   settingsListRows,
   settingsListSections,
+  settingsMenuSections,
   settingsNeeds,
+  settingsSubRows,
 } from './pages';
 
 const managed = phonePagesHere({ managed: true, news: false, screens: false });
@@ -57,7 +59,7 @@ describe('the list’s rows', () => {
     const sections = settingsListSections(rows, 'Dusty');
     expect(sections.map((s) => s.heading)).toEqual(['you', 'assistant', 'connected', 'whombat']);
     expect(sections[1]?.title).toContain('Dusty');
-    expect(rows.find((r) => r.page === 'assistant')?.title).toBe('Dusty');
+    expect(rows.find((r) => r.page === 'assistant')?.title).toBe('Personalization');
     // A search that leaves a heading empty leaves the heading out.
     expect(
       settingsListSections(
@@ -65,6 +67,54 @@ describe('the list’s rows', () => {
         'Dusty',
       ).map((s) => s.heading),
     ).toEqual(['whombat']);
+  });
+
+  it('shows the menu’s pages under their headings, and a search finds the pages inside them as shortcuts', () => {
+    const rows = settingsListRows(base);
+    const menu = settingsMenuSections(rows, 'Dusty', '');
+    const ids = menu.flatMap((s) => s.rows.map((r) => r.page));
+    expect(ids).toEqual([
+      'profile',
+      'notifications',
+      'security',
+      'assistant',
+      'ai',
+      'may',
+      'network',
+      'backups',
+      'updates',
+      'help',
+    ]);
+    expect(menu.map((s) => s.heading)).toEqual(['you', 'assistant', 'whombat']);
+    const found = settingsMenuSections(rows, 'Dusty', 'shared links');
+    expect(found[0]).toMatchObject({ heading: 'shortcuts', title: 'Shortcuts' });
+    expect(found[0]?.rows.map((r) => r.page)).toContain('links');
+    expect(settingsMenuSections(rows, 'Dusty', 'memory')[0]?.rows[0]).toMatchObject({
+      page: 'assistant',
+      target: 'memory',
+    });
+    expect(settingsMenuSections(rows, 'Dusty', 'zzzz')).toEqual([]);
+  });
+
+  it('lists the pages inside a page of the menu, only those here', () => {
+    const rows = settingsListRows({
+      ...base,
+      pages: phonePagesHere({ managed: true, news: true, screens: true }),
+    });
+    expect(settingsSubRows(rows, 'network').map((r) => r.page)).toEqual([
+      'connections',
+      'screens',
+      'hardware',
+      'news',
+    ]);
+    expect(settingsSubRows(rows, 'security').map((r) => r.page)).toEqual(['links']);
+    expect(settingsSubRows(rows, 'help').map((r) => r.page)).toEqual(['status']);
+    expect(
+      settingsSubRows(
+        settingsListRows({ ...base, pages: phonePagesHere({ managed: false, news: false, screens: false }) }),
+        'security',
+      ),
+    ).toEqual([]);
   });
 
   it('says how the AI sign-in, the connections, the update, the backups and the screens stand', () => {
@@ -198,6 +248,9 @@ describe('older places', () => {
     expect(assistantTarget('notes', { looksAhead: true })).toEqual({ kind: 'detail', part: 'memory' });
     expect(assistantTarget('ahead', { looksAhead: true })).toEqual({ kind: 'detail', part: 'ahead' });
     expect(assistantTarget('ahead', { looksAhead: false })).toEqual({ kind: 'page' });
+    expect(assistantTarget('name', { looksAhead: false })).toEqual({ kind: 'detail', part: 'name' });
+    expect(assistantTarget('talk', { looksAhead: false })).toEqual({ kind: 'detail', part: 'talk' });
+    expect(pageAppPath('assistant', 'talk')).toBe('settings/agent?part=talk');
     expect(assistantTarget('model', { looksAhead: true })).toEqual({
       kind: 'elsewhere',
       route: { name: 'SettingsAi' },

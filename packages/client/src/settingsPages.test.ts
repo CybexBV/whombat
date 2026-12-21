@@ -1,16 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import {
   matchSettingsPages,
+  matchSettingsShortcuts,
   olderSettingsPlace,
   SETTINGS_PAGE_IDS,
   settingsDetailsHere,
   settingsDetailWords,
   settingsHeadingWords,
+  settingsMenuPages,
   settingsPagesHere,
   settingsPageWords,
+  settingsParentPage,
 } from './settingsPages';
 
 describe('Settings as one list of pages', () => {
+  it('finds controls directly without offering owner shortcuts to members', () => {
+    const find = (text: string, locale = 'en') =>
+      matchSettingsShortcuts(SETTINGS_PAGE_IDS, 'Neo', text, locale).map((x) => x.target);
+    expect(find('memory')).toEqual(['memory']);
+    expect(find('model pref')).toEqual(['model']);
+    expect(find('stille uren', 'nl')).toEqual(['quiet']);
+    expect(find('audit')).toEqual(['audit']);
+    expect(matchSettingsShortcuts(['notifications', 'security'], 'Neo', 'audit')).toEqual([]);
+  });
+
   it('names every page in English and Dutch, the assistant by its name', () => {
     expect(new Set(SETTINGS_PAGE_IDS).size).toBe(SETTINGS_PAGE_IDS.length);
     expect(settingsHeadingWords('neo').assistant).toBe('Neo');
@@ -21,10 +34,32 @@ describe('Settings as one list of pages', () => {
         expect(words[id].line).not.toBe('');
         expect(words[id].terms).not.toBe('');
       }
-      expect(words.assistant.title).toBe('Neo');
-      expect(words.may.title).toContain('Neo');
+      expect(words.assistant.terms).toContain('Neo');
+      expect(words.may.terms).toContain('Neo');
       for (const d of Object.values(settingsDetailWords('neo', locale))) expect(d.title).not.toMatch(/\{/);
     }
+  });
+
+  it('shows only the main destinations, keeping every eligible page reachable', () => {
+    const menu = settingsMenuPages(SETTINGS_PAGE_IDS);
+    expect(menu).toEqual([
+      'profile',
+      'notifications',
+      'security',
+      'people',
+      'assistant',
+      'ai',
+      'may',
+      'network',
+      'backups',
+      'updates',
+      'help',
+    ]);
+    for (const id of SETTINGS_PAGE_IDS) expect(menu).toContain(settingsParentPage(id));
+    const member = settingsPagesHere({ managed: true, screens: true, news: true, member: true });
+    expect(settingsMenuPages(member)).toEqual(['profile', 'notifications', 'security']);
+    expect(matchSettingsPages(member, settingsPageWords('Dusty'), 'dark')).toEqual(['look']);
+    expect(matchSettingsPages(member, settingsPageWords('Dusty'), 'finance')).toEqual([]);
   });
 
   it('leaves out what a Whombat doesn’t have', () => {

@@ -1,6 +1,6 @@
 import { treeCatalogs } from '../tree';
 
-/** Settings → Screens and the screen editor (`desk/screens.ts`), beyond the desk's and the overview's own words. */
+/** Settings → Device and network → Screens and the screen editor (`desk/screens.ts`), beyond the desk's and the overview's own words. */
 export const DESK_SCREENS_WORDS = treeCatalogs(
   'deskScreens',
   {

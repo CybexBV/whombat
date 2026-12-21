@@ -14,9 +14,9 @@ type Input = z.output<typeof TailnetDevicesInput>;
 
 /** What the tool answers the agent with when there is no list (to the agent, never the chat). */
 export const TAILNET_TOOL_TEXT = {
-  off: 'This Whombat isn’t on a tailnet now. The person turns Tailscale on in Settings → Network and access.',
+  off: 'This Whombat isn’t on a tailnet now. The person turns Tailscale on in Settings → Device and network.',
   signedOut:
-    'Tailscale signed this Whombat out of the tailnet. The person signs in again in Settings → Network and access.',
+    'Tailscale signed this Whombat out of the tailnet. The person signs in again in Settings → Device and network.',
   unavailable: 'Couldn’t ask this Whombat’s Tailscale just now. Try again in a moment.',
   notHere: 'This Whombat has no Tailscale (a development box).',
 } as const;

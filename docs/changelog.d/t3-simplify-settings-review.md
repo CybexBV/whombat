@@ -1,0 +1,2 @@
+- Settings on the web and phone has a shorter menu. Search still finds the less common settings, and forms open when you choose to edit.
+- [Home] The place sharing switches are easier to tap on your phone.

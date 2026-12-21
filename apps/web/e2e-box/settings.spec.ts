@@ -1,13 +1,14 @@
 /**
- * A community box's settings (AP-5426…AP-5429): Tailscale's login server and EMAIL on Network and access, no
+ * A community box's settings (AP-5426…AP-5429): Tailscale's login server and EMAIL on Device and network, no
  * remote help or plan on Help and about, and Notifications from the box itself where the page is secure.
  */
 import { expect, test } from '@playwright/test';
 import { fake, setUp } from './support';
 
-test('Network and access: the login server and your own mail server', async ({ page }) => {
+test('Device and network: the login server and your own mail server', async ({ page }) => {
   await setUp(page);
   await page.goto('/settings?tab=network');
+  await page.getByRole('button', { name: 'Remote access' }).click();
   // Tailscale is on in the fake box once turned on; the login server row is there either way.
   const tailscale = page.locator('[data-tailscale]');
   await tailscale.getByRole('button', { name: 'Turn on' }).click();
@@ -74,11 +75,12 @@ test('Notifications: from the box on a secure page, said plainly on the local-ne
   await fake(page, 'insecurePage', false);
 });
 
-test('Network and access: REACH turns Link on and off; Updates: Updates from chooses the channel', async ({
+test('Device and network: REACH turns Link on and off; Updates: Updates from chooses the channel', async ({
   page,
 }) => {
   await setUp(page);
   await page.goto('/settings?tab=network');
+  await page.getByRole('button', { name: 'Remote access' }).click();
   const reach = page.locator('[data-reach]');
   const link = reach.locator('[data-row="link"]');
   await expect(link).toContainText('Whombat Link is off', { timeout: 20_000 });

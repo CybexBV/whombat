@@ -111,12 +111,25 @@ async function openSettings(page: Page, theme: 'light' | 'dark', tab: SettingsTa
 
 for (const theme of THEMES) {
   test(`settings, home (${theme})`, async ({ page }) => {
-    // Often used, then the five groups (final-settings-vault-files-usage.md).
+    // Owners see Personalization beside the short list.
     await openApp(page, { path: '/settings', theme });
-    await page.getByRole('heading', { name: 'All settings' }).waitFor();
+    await page.locator('[data-assist-hero="assistant"]').waitFor();
     await neutraliseWorld(page);
     await settle(page);
     await expect(page).toHaveScreenshot(`settings-home-${theme}.png`);
+  });
+
+  test(`settings, phone width (${theme})`, async ({ page }) => {
+    await openApp(page, { path: '/settings', theme, width: 390, height: 844 });
+    const assistant = page.locator('[data-settings-row="assistant"]');
+    await assistant.waitFor();
+    await neutraliseWorld(page);
+    await settle(page);
+    await expect(page).toHaveScreenshot(`settings-list-phone-${theme}.png`);
+    await assistant.click();
+    await page.locator('[data-assist-hero="assistant"]').waitFor();
+    await settle(page);
+    await expect(page).toHaveScreenshot(`settings-assistant-phone-${theme}.png`);
   });
 
   test(`files, home with no files yet (${theme})`, async ({ page }) => {
@@ -130,7 +143,7 @@ for (const theme of THEMES) {
 
   test(`settings, General (${theme})`, async ({ page }) => {
     await openSettings(page, theme, 'general');
-    await page.getByText('PROFILE', { exact: true }).waitFor();
+    await page.getByRole('region', { name: 'PROFILE' }).getByRole('button', { name: 'Edit' }).waitFor();
     await expect(page).toHaveScreenshot(`settings-general-${theme}.png`);
   });
 

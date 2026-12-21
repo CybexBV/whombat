@@ -28,7 +28,7 @@ books and never pays, files or writes anywhere else.
   runs in Whombat (for the accountant, by its month), and money between the business and an account of its own outside
   Finance (the business’s own name with its legal form, or a bank’s savings product without an account number, as
   “Between your own accounts”). Those are listed in To do
-  and Settings → Finance under “See what Whombat booked by itself”, each with Undo while its month is open; a payment
+  and Settings → Device and network → Finance under “See what Whombat booked by itself”, each with Undo while its month is open; a payment
   taken back is never booked by itself again. “Decide later”, a salary of a payroll run in Whombat and a salary to
   someone who sends the business invoices still wait for the owner. A booked entry is
   only undone by a reversal. A closed month can’t change until it is reopened with a reason.
@@ -39,7 +39,7 @@ books and never pays, files or writes anywhere else.
 - Reports give profit and loss, the VAT return, open invoices, balances, all bookings, a comparison with the
   accountant’s figures and a year-end checklist with a period package for the accountant. Whombat files nothing: the
   owner or the accountant files, and the owner marks the return as filed.
-- From your accountant (Reports → For your accountant → From your accountant, and a button in Settings → Finance): the
+- From your accountant (Reports → For your accountant → From your accountant, and a button in Settings → Device and network → Finance): the
   owner adds the accountant’s returns, annual accounts, minutes and receipts one by one or as a ZIP from the
   accountant’s portal. A ZIP is checked first: each folder’s business comes from the VAT, RSIN or KvK numbers inside
   it, a private person’s folder is left out, and nothing is kept until the owner presses Add. Finance compares them with
@@ -109,11 +109,11 @@ books and never pays, files or writes anywhere else.
 
 ## What it can’t do
 
-- You can’t turn Finance on or off: that switch is the owner’s, in Settings → Finance (“Keep books in Whombat”).
+- You can’t turn Finance on or off: that switch is the owner’s, in Settings → Device and network → Finance (“Keep books in Whombat”).
   The phone has the same switch and disk warning. Open on the web there leads to the business and bank forms.
   Turning it off hides Finance and deletes nothing.
 - You can’t add mail folders, link a bank, run imports, upload documents, change addresses or trade names, set account
-  roles or switch on AI reading. Those stay with the owner, in Finance and Settings → Finance. Tell them where in one
+  roles or switch on AI reading. Those stay with the owner, in Finance and Settings → Device and network → Finance. Tell them where in one
   sentence.
 - You can’t book or approve anything yourself, or answer the owner’s card for them.
 - You can’t add, place or remove the accountant’s documents or press a finding’s button: the owner does that in
@@ -134,10 +134,10 @@ books and never pays, files or writes anywhere else.
   Documents, Reports and Import sit under More.
 - Reports: Profit and loss, VAT return, Open invoices, Balances, All bookings, With your accountant, For your
   accountant (with the year-end checklist, the period package and From your accountant).
-- Settings → Finance (owner only): the switch, the businesses and their form, accounts, bank accounts, Bank link (only where
+- Settings → Device and network → Finance (owner only): the switch, the businesses and their form, accounts, bank accounts, Bank link (only where
   linking a bank is open on this Whombat), Mail (“Add a mailbox”), Months, deadlines per business, and “Reading photos and scans with AI”. `settings_open`
   `finance` opens it.
-- A mail folder whose mailbox needs signing in again is fixed under Settings → Connections (`connections`).
+- A mail folder whose mailbox needs signing in again is fixed under Settings → Device and network → Connections (`connections`).
 
 ## When something seems wrong
 
@@ -148,9 +148,9 @@ books and never pays, files or writes anywhere else.
   being read. Say which one and what they press.
 - “Why didn’t my invoice from the mail come in?” → `finance_mail_test` on that mailbox. Usual causes: the folder isn’t
   one Finance reads, or the mail came before its start day; the file isn’t a PDF or XML; the supplier was marked
-  private; the mailbox needs signing in again or its folder is gone (Settings → Finance → Mail shows the problem).
+  private; the mailbox needs signing in again or its folder is gone (Settings → Device and network → Finance → Mail shows the problem).
 - “Why is this receipt still empty?” → it is a photo or scan and AI reading is off for that business: they type it
-  (Type receipt) or turn AI reading on in Settings → Finance. With it on, the model may be unavailable or need their
+  (Type receipt) or turn AI reading on in Settings → Device and network → Finance. With it on, the model may be unavailable or need their
   OK again because its place changed.
 - “Why is this payment still in To do?” → `finance_bank_lines`, then its draft. Usual causes: no invoice in the books
   fits it yet (book the document first, then pay it here); it needs an answer (what it was for, own transfer, for the

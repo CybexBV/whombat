@@ -37,7 +37,9 @@ describe('Skills is a page of Settings: Skills and prompts (HSK-12; AP-5530)', (
     await waitFor(() => expect(app.location()).toBe('/settings?tab=skills'));
     expect(app.history.location.hash).toBe('#skills-hub');
     expect(screen.getByRole('heading', { level: 1, name: 'Skills and prompts' })).toBeTruthy();
-    expect(document.querySelector('[data-settings-row="skills"]')?.getAttribute('aria-current')).toBe('page');
+    expect(document.querySelector('[data-settings-row="assistant"]')?.getAttribute('aria-current')).toBe(
+      'page',
+    );
   });
 });
 
