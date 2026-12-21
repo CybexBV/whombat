@@ -484,7 +484,17 @@ export function EnergySettings({
           {page === 'contract' && prices ? (
             <EnergyContractSettings {...prices} o={o} openFixed={() => setPage('fixed')} />
           ) : page === 'fixed' ? (
-            <FixedSettings app={app} o={o} onClose={close} />
+            <>
+              {prices ? (
+                <Button
+                  wrap
+                  variant="secondary"
+                  label={homeEnergyPricesWords(o.locale).contract.title}
+                  onPress={() => setPage('contract')}
+                />
+              ) : null}
+              <FixedSettings app={app} o={o} onClose={close} />
+            </>
           ) : null}
         </SheetScrollView>
       </Sheet>

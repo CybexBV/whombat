@@ -622,7 +622,7 @@ describe('Electricity prices on the Energy tab', () => {
     await press(button(w.save));
     await until(() => texts().includes(w.ended));
     expect(writes()[3]).toMatchObject({ version: { effectiveFrom: '2027-01-01', contract: null } });
-    const saved = home.labels().find((l) => l.startsWith(w.change));
+    const saved = home.labels().find((l) => l.startsWith(w.change) && !l.includes(w.ended));
     await press(button(saved ?? ''));
     expect(texts()).toContain(w.replace);
     expect(
@@ -635,6 +635,13 @@ describe('Electricity prices on the Energy tab', () => {
     expect(
       screen.all('TextInput').find((n) => n.props.accessibilityLabel === E.settings.gasPerM3)?.props.value,
     ).toBe('1.38');
+    await press(button(w.title));
+    await until(() => texts().includes(w.ended));
+    const ended = home.labels().find((l) => l.startsWith(w.change) && l.includes(w.ended));
+    await press(button(ended ?? ''));
+    expect(texts()).toContain(w.replace);
+    expect(screen.all('TextInput').some((n) => n.props.accessibilityLabel === w.supplier)).toBe(true);
+    expect(writes()).toHaveLength(4);
     expect(calls.some((c) => c.call === 'energy.tariff.set' || c.call === 'energy.sources.set')).toBe(false);
     await screen.unmount();
   });

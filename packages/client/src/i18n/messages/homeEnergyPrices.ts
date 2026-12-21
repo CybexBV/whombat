@@ -81,7 +81,8 @@ export const HOME_ENERGY_PRICES_WORDS = treeCatalogs(
       settlement: 'Market price used',
       quarter: 'Per quarter',
       hour: 'Hourly average',
-      beforeVat: 'Enter amounts in euros per kWh before VAT. Use the figures from your contract.',
+      beforeVat:
+        'Enter your contract rates in euros per kWh before VAT. If you backdate the contract, costs stay blank for days without saved prices.',
       importTitle: 'From the grid',
       importNote: 'Home adds your markup and energy tax to the market price, then applies VAT.',
       importMarkupPerKwh: 'Supplier markup',
@@ -187,7 +188,8 @@ export const HOME_ENERGY_PRICES_WORDS = treeCatalogs(
       settlement: 'Marktprijs voor je contract',
       quarter: 'Per kwartier',
       hour: 'Uurgemiddelde',
-      beforeVat: 'Vul de bedragen uit je contract in euro’s per kWh in, zonder btw.',
+      beforeVat:
+        'Vul je tarieven in euro’s per kWh in, zonder btw. Kies je een eerdere ingangsdatum? Voor dagen zonder opgeslagen prijzen blijven de kosten leeg.',
       importTitle: 'Afname',
       importNote: 'Thuis telt de opslag en energiebelasting bij de marktprijs op en berekent daarna de btw.',
       importMarkupPerKwh: 'Opslag leverancier',

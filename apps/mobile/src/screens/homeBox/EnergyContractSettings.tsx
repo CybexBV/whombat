@@ -149,10 +149,10 @@ function Dates({ state }: { state: HomeEnergyContractState }) {
             <Touchable
               key={v.effectiveFrom}
               feedback="wash"
-              accessibilityLabel={[v.contract ? w.change : w.end, v.from, v.label, v.active && w.active]
+              accessibilityLabel={[w.change, v.from, v.label, v.active && w.active]
                 .filter(Boolean)
                 .join(' · ')}
-              onPress={() => begin(v.contract ? 'set' : 'end', v.effectiveFrom)}
+              onPress={() => begin('set', v.effectiveFrom)}
               style={{
                 minHeight: 48,
                 padding: 14,

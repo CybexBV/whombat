@@ -359,11 +359,7 @@ function PriceChart({
           </Button>
         ) : null}
       </div>
-      {selected.notes.length &&
-      selected.start !== view.current?.start &&
-      selected.start !== view.next?.start ? (
-        <p className={s.notes}>{selected.notes.join(' ')}</p>
-      ) : null}
+      {selected.notes.length ? <p className={s.notes}>{selected.notes.join(' ')}</p> : null}
     </div>
   );
 }
