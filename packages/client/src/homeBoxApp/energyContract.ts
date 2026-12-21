@@ -9,6 +9,7 @@ import {
   type EnergyContractVersion,
 } from '@whombat/home-api/v2';
 import { homeEnergyPriceDate, homeEnergyPricesWords } from './energyPrices';
+import { type HomeEnergyProviderList, homeEnergyPlanRow, homeEnergyProviderWords } from './energyProviders';
 import { fillWords } from './words';
 
 export type {
@@ -47,15 +48,33 @@ export function homeEnergyContractRows(
   settings: EnergyContractOutput,
   today: string,
   locale?: string | null,
+  /** Undefined on a manual-only box. With suppliers only a read for the date can disambiguate a null version. */
+  providers?: HomeEnergyProviderList | null,
 ) {
   const w = homeEnergyPricesWords(locale).contract;
+  const p = homeEnergyProviderWords(locale);
   const active = homeEnergyContractOn(settings, today);
-  return settings.versions.map((v) => ({
-    ...v,
-    active: active === v,
-    from: fillWords(w.from, { date: homeEnergyPriceDate(v.effectiveFrom, locale) }),
-    label: v.contract ? `${v.contract.supplier} · ${w[v.contract.settlement]}` : w.ended,
-  }));
+  const known = providers && homeEnergyContractOn(settings, providers.day);
+  return settings.versions.map((v) => {
+    const choice = providers?.selection?.effectiveFrom === v.effectiveFrom ? providers.selection : null;
+    const provider = providers !== undefined && !v.contract && (known !== v || choice !== null);
+    const expired = !!choice && !providers?.appliedTax;
+    return {
+      ...v,
+      provider,
+      active: active === v && !expired && (!provider || !!choice),
+      from: fillWords(w.from, { date: homeEnergyPriceDate(v.effectiveFrom, locale) }),
+      label: v.contract
+        ? `${v.contract.supplier} · ${w[v.contract.settlement]}`
+        : choice
+          ? [homeEnergyPlanRow(choice.plan, locale).title, w[choice.settlement], expired && p.expired]
+              .filter(Boolean)
+              .join(' · ')
+          : provider
+            ? p.otherDate
+            : w.ended,
+    };
+  });
 }
 
 /** Preserve every decimal of a saved component when editing a different field. */
@@ -93,6 +112,11 @@ export type HomeEnergyContractCheck =
   | { ok: false; field: keyof HomeEnergyContractForm; problem: string };
 
 /** A dot or comma is a decimal separator. Never drop stray commas, spaces or text inside a number. */
+export function homeEnergyContractNumber(input: string) {
+  const text = input.trim().replace('−', '-').replace(',', '.');
+  return /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(text) ? Number(text) : Number.NaN;
+}
+
 export function homeEnergyContractFromForm(
   form: HomeEnergyContractForm,
   versions: readonly EnergyContractVersion[],
@@ -119,9 +143,8 @@ export function homeEnergyContractFromForm(
   const numbers: Partial<Record<HomeEnergyContractField, number>> = {};
   for (const field of [...HOME_ENERGY_IMPORT_FIELDS, ...HOME_ENERGY_EXPORT_FIELDS]) {
     const schema = EnergyContract.shape[field];
-    const text = form[field].trim().replace('−', '-').replace(',', '.');
-    const value = Number(text);
-    if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(text) || !schema.safeParse(value).success) {
+    const value = homeEnergyContractNumber(form[field]);
+    if (!schema.safeParse(value).success) {
       return {
         ok: false,
         field,
