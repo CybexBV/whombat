@@ -368,6 +368,8 @@ export function energyProviderPage(
  */
 export const EnergyProviderSetInput = z.strictObject({
   confirmed: z.literal(true),
+  // An insertion must fail if another administrator filled this date after the review opened.
+  requireEmptyDate: z.literal(true).optional(),
   selection: EnergyProviderSelection,
 });
 export type EnergyProviderSetInput = z.infer<typeof EnergyProviderSetInput>;
