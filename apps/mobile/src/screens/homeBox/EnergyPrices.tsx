@@ -29,6 +29,7 @@ export function EnergyPricesPart({ scope, o }: { scope: HomeBoxHere; o: HomeView
   const theme = useTheme();
   const prices = useHomeEnergyPrices(scope.app, {
     box: scope.box,
+    connecting: scope.state.phase === 'connecting',
     connected: scope.state.phase === 'open',
     version: scope.state.phase === 'open' ? scope.state.api : scope.version,
     locale: o.locale,

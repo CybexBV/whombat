@@ -23,6 +23,7 @@ export function HomeEnergyPrices({ here, o }: { here: HomeBoxHere; o: HomeViewOp
   const connected = here.state.phase === 'open';
   const prices = useHomeEnergyPrices(here.app, {
     box: here.box,
+    connecting: here.state.phase === 'connecting',
     version: here.version,
     connected,
     locale: o.locale,

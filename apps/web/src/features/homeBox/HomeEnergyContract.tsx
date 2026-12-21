@@ -75,7 +75,7 @@ export function HomeEnergyContract({
     );
 
   const invalid = (key: HomeEnergyContractField | 'effectiveFrom' | 'supplier') => ({
-    'aria-label': w[key],
+    'aria-label': key === 'effectiveFrom' ? w.startDate : w[key],
     'aria-invalid': field === key || undefined,
     'aria-describedby': field === key ? errorId : undefined,
   });

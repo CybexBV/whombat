@@ -20,6 +20,7 @@ export interface HomeEnergyPricesOptions {
   box: string;
   version?: Pick<HomeApiVersion, 'major' | 'minor'> | null;
   connected: boolean;
+  connecting?: boolean;
   locale?: string | null;
 }
 
@@ -149,7 +150,8 @@ export function useHomeEnergyPrices(api: HomeAppApi | null, o: HomeEnergyPricesO
     setPicked({ ...selection, start: index === null ? null : (view?.quarters[index]?.start ?? null) });
   };
   const failure = (tab === 'history' && past.error) || live.error;
-  const offline = !online || homeAppError(failure)?.code === 'unreachable';
+  const waiting = supported && o.connecting === true && !read && !failure;
+  const offline = (!online && !waiting) || homeAppError(failure)?.code === 'unreachable';
   const query = tab === 'history' ? past : live;
   return {
     supported,
@@ -177,7 +179,7 @@ export function useHomeEnergyPrices(api: HomeAppApi | null, o: HomeEnergyPricesO
         : failure
           ? homeAppErrorText(failure, { locale })
           : null,
-    loading: online && query.isPending,
+    loading: waiting || (online && query.isPending),
     refreshing: live.isFetching || (tab === 'history' && past.isFetching),
     refresh() {
       if (!online) return;

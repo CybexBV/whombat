@@ -9,6 +9,7 @@ import { homeBoxWords } from '@whombat/client/home-box';
 import {
   type HomeConnection,
   type HomeStartSnapshot,
+  homeEnergyPricesWords,
   homeHouseholdWords,
   memoryOwnHomeBoxStore,
 } from '@whombat/client/home-box-app';
@@ -318,8 +319,9 @@ async function again(
   page: () => ReactNode,
   settled: (texts: string[]) => boolean,
   end: 'open' | 'fail' = 'open',
+  minor?: number,
 ) {
-  const fake = createFakeHomeApp({ as: 'owner', dashboards: 'family', household: 'ready' });
+  const fake = createFakeHomeApp({ minor, as: 'owner', dashboards: 'family', household: 'ready' });
   ctl.fake = fake;
   ctl.saved = null;
   ctl.saving = true;
@@ -393,7 +395,7 @@ describe('a Home page opened again while Home connects', () => {
 
   it('keeps a household tab saved, not offline and with its tabs, while Home connects and reads it again', async () => {
     const energy = (texts: string[]) => texts.includes(H.energy.cost);
-    const run = await again(() => start('energy'), energy);
+    const run = await again(() => start('energy'), energy, 'open', 47);
     const drawn = run.frames.filter((f) => f.length > 0);
     expect(drawn.some(energy)).toBe(true);
     for (const frame of drawn) {
@@ -404,6 +406,25 @@ describe('a Home page opened again while Home connects', () => {
     }
     // Before Home opens, the saved tab is there with its price being asked for.
     expect(run.frames.slice(0, run.connecting).some((f) => f.includes(H.energy.costAsking))).toBe(true);
+    expect(run.failed).toEqual([]);
+  }, 20_000);
+
+  it('waits for the session before asking for current prices on a saved Energy tab', async () => {
+    const p = homeEnergyPricesWords('en');
+    const run = await again(
+      () => start('energy'),
+      (texts) => texts.includes(p.now),
+    );
+    const connecting = run.frames.slice(0, run.connecting);
+    expect(connecting.some((frame) => frame.includes(p.title) && frame.includes(p.loading))).toBe(true);
+    for (const frame of run.frames) {
+      expect(has(frame, OFFLINE)).toBe(false);
+      expect(frame).not.toContain(p.offline);
+      expect(frame).not.toContain(OLD_TAB);
+      expect(frame).not.toContain(H.energy.costMissing);
+    }
+    expect(run.calls.filter((c) => c.startsWith('energy.prices '))).toEqual(['energy.prices (open)']);
+    expect(run.frames.at(-1)).toContain(p.now);
     expect(run.failed).toEqual([]);
   }, 20_000);
 
