@@ -590,7 +590,7 @@ switch, slider, minus and plus or Stop sit beside it. Which control and every wo
 0.6 s while dragged, at most 8 per device in 5 s), shows what was asked as waiting in the value's `lastSet` until the
 device reports it, and says a refusal under the value. While an owner has paused control (`pause.set`, the Control
 switch in the Home box's Settings), every Home page starts with a card that says so and every control is greyed; the
-live `control` message and the overview's `pause` carry it. From Home API 2.8 Energy shows a Day, Week, Month or Year
+live `control` message and the overview's `pause` carry it. From Home API 2.8 Settings links directly to Energy on the phone and web. Energy shows a Day, Week, Month or Year
 of any meter (`energy` with `period`), its totals and cost, and admins' Energy settings (`energy.sources.set`,
 `energy.tariff.set`); a device's chart reaches a week, a month or a year (`history` with `range`). The words and
 arithmetic are `homeBoxApp/energy.ts`, the hooks `energyReact.ts`, the screens web

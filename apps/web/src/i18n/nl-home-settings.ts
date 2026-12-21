@@ -26,6 +26,11 @@ export const NL_HOME_SETTINGS = {
   'homeSettings.aboutHint': 'Naam, versie en je rol',
   'homeSettings.rooms': 'Kamers en apparaten',
   'homeSettings.roomsHint': 'Apparaten aan kamers toewijzen en problemen opsporen',
+  'homeSettings.energy': 'Energie',
+  'homeSettings.energyHint': 'Stroomprijzen, meters en tarieven',
+  'homeSettings.energyMeters': 'Meters, verbruik en tarieven',
+  'homeSettings.energyFind':
+    'dynamisch contract energieleverancier aanbieder kwartierprijzen uurprijzen teruglevering gas verbruik',
   'homeSettings.people': 'Mensen en toegang',
   'homeSettings.peopleHint': 'Huisgenoten, rollen en uitnodigingen',
   'homeSettings.security': 'Camera’s en alarm',
@@ -73,7 +78,7 @@ export const NL_HOME_SETTINGS = {
   'homeSettings.ios': 'iOS',
   'homeSettings.iosHint': 'iPhone, iPad en Safari-webapp',
   'homeSettings.detailsFind': 'hernoemen adres weer klok coördinaten',
-  'homeSettings.roomsFind': 'energie reparatie vervanging overdracht diagnose',
+  'homeSettings.roomsFind': 'reparatie vervanging overdracht diagnose',
   'homeSettings.connectorsFind':
     'apparaat toevoegen instellen bronnen leren koppelingen zoeken vinden Zigbee Hue Philips Phillips Matter KNX MQTT ESPHome HomeWizard Shelly P1 Victron Menerga',
   'homeSettings.connectionsFind':

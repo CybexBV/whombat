@@ -195,7 +195,7 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   car charger and gas (or let Home pick) and to fill in the tariff in euros (per kWh in and out, gas per m³, an optional
   low tariff with its hours). A home without any meter says which ones Home reads (a P1 meter or HomeWizard, a Shelly
   EM, a Victron) and links to adding devices. A device's chart also shows a week, a month or a year.
-- For a Dutch dynamic electricity contract, open Energy settings. Owners and admins can turn on price downloads
+- For a Dutch dynamic electricity contract, open **Settings → Energy → Energy settings**. Owners and admins can turn on price downloads
   without Link and enter the supplier’s rates. Check whether the supplier settles by quarter or hour. Energy shows
   what the household pays to buy electricity and what it earns for feeding it back. A negative market price alone
   does not mean the supplier pays you to use electricity. Tomorrow’s prices appear after publication, usually in the
