@@ -488,7 +488,7 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   only for someone new to the home, the letters on the Home box's screen with the owner's yes.
 - What it may ask for: notifications (the home's alerts), the camera (only to scan a QR code: a Matter device's code
   or the sign-in code on a computer), the local network (to find the Home box and talk to it directly) and location
-  (only after “Use this phone's location”; the home hears only Home or Away, never where they are). It never asks for
+  (to add a pin, or to report Home or Away automatically if enabled). It never asks for
   the microphone or the photos. Saying no to any of them leaves the home's controls working.
 - One account and one Whombat Link subscription cover Whombats and homes together (app.whombat.com/account). The
   iPhone app sells nothing and names no price.
