@@ -7,6 +7,7 @@ import {
   unifiedWords,
   type WhombatPoolStatus,
 } from '@whombat/client/unified';
+import { lazy, Suspense, useState } from 'react';
 import { View } from 'react-native';
 import { useManagesChannels } from '../data/role';
 import { roomLabel } from '../data/rooms';
@@ -18,14 +19,19 @@ import type { TabParamList } from '../navigation/routes';
 import type { RowWhombat } from '../screens/ChatInbox';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
-import { ChevronDown, ChevronRight, Lock, Star } from '../ui/icons';
+import { ChevronDown, ChevronRight, Lock, Plus, Star } from '../ui/icons';
 import { SectionLabel } from '../ui/primitives';
+import { useAfterSheet } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
 import { WhombatMark } from '../ui/WhombatMark';
 import { WorkingDot } from '../ui/workingDot';
 import type { AllData, ChannelList } from './dataContext';
 import { channelHop } from './model';
 import { RowScope, sessionStillOpen, useForeignHop } from './scope';
+
+const NewChannelSheet = lazy(async () => ({
+  default: (await import('../screens/ChannelSheets')).NewChannelSheet,
+}));
 
 const TARGET = 48;
 type Box = Pick<RowWhombat, 'name' | 'accent'> & { status?: WhombatPoolStatus };
@@ -52,7 +58,9 @@ export function GroupedChannels({
   const { t } = useMobileT();
   const { colors, radii } = useTheme();
   const words = channelGroupWords(rawLocale);
-  const connection = useManaged()?.connection?.status;
+  const mounted = useManaged();
+  const manages = useManagesChannels();
+  const connection = mounted?.connection?.status;
   const offlineLabel = unifiedWords(rawLocale).switcher.offline;
   const { groups } = data.groups;
   const favourites = channelFavourites(groups);
@@ -135,7 +143,9 @@ export function GroupedChannels({
         const box = boxes.get(device);
         if (!box) return null;
         const source = sourceOf(device);
-        const expandable = source && (!!privateRow || rows.length > 0);
+        const viewer = source?.scope?.role;
+        const canCreate = source?.channels && (viewer ? viewer.role === 'owner' || viewer.admin : manages);
+        const expandable = source && (!!privateRow || rows.length > 0 || canCreate);
         // The mounted Whombat has its own live session outside the pool.
         const offline =
           !expandable &&
@@ -199,12 +209,95 @@ export function GroupedChannels({
               >
                 {privateRow ? entry(privateRow, box, source) : null}
                 {rows.map((row) => entry(row, box, source))}
+                {canCreate ? (
+                  <NewChannelRow
+                    key={source.scope ? source.scope.managed?.cacheScope : mounted?.cacheScope}
+                    source={source}
+                    name={box.name}
+                    selection={selection}
+                  />
+                ) : null}
               </View>
             ) : null}
           </RowScope>
         );
       })}
     </View>
+  );
+}
+
+/** The new channel opens exactly where picking an existing channel would take the person. */
+function useOpenChannel(source: ChannelList, selection: ChannelSelection | undefined) {
+  const managed = useManaged();
+  const hop = useForeignHop();
+  const navigation = useNavigation<NavigationProp<TabParamList, 'ChatRoom'>>();
+  const beside = useBeside();
+  return (id: string) => {
+    if (!sessionStillOpen(managed, source.device)) return;
+    if (hop) hop(channelHop(id));
+    else if (!source.scope) {
+      // Changing the list in place must not leave the previous conversation open beside it.
+      if (beside && selection?.channel !== id) navigation.dispatch(StackActions.popToTop());
+      navigation.setParams({ room: id });
+    }
+    selection?.opened();
+  };
+}
+
+function NewChannelRow({
+  source,
+  name,
+  selection,
+}: {
+  source: ChannelList;
+  name: string;
+  selection: ChannelSelection | undefined;
+}) {
+  const { t } = useMobileT();
+  const { colors, radii } = useTheme();
+  const managed = useManaged();
+  const live = () => sessionStillOpen(managed, source.device);
+  const open = useOpenChannel(source, selection);
+  const after = useAfterSheet();
+  // Keep the first name suggestion stable if someone else adds a channel while this form is open.
+  const [form, setForm] = useState<{ first: boolean; visible: boolean } | null>(null);
+  const label = t('rooms.newChannel');
+  return (
+    <>
+      <Touchable
+        feedback="wash"
+        ringRadius={radii.button}
+        accessibilityLabel={`${label} · ${name}`}
+        onPress={() => {
+          if (live()) setForm({ first: !source.channels?.length, visible: true });
+        }}
+        style={{ flexDirection: 'row', alignItems: 'center', minHeight: TARGET, gap: 7, paddingLeft: 6 }}
+      >
+        <Plus size={15} color={colors.ink2} strokeWidth={2} />
+        <Text size={15} color={colors.ink2} style={{ flex: 1 }}>
+          {label}
+        </Text>
+      </Touchable>
+      {form ? (
+        <Suspense fallback={null}>
+          <NewChannelSheet
+            destination={name}
+            canSubmit={live}
+            visible={form.visible}
+            first={form.first}
+            onClose={() => setForm(null)}
+            onMade={(channel) => {
+              setForm({ ...form, visible: false });
+              after.later(() => {
+                setForm(null);
+                open(channel.id);
+              });
+            }}
+            onDismissed={after.onDismissed}
+          />
+        </Suspense>
+      ) : null}
+    </>
   );
 }
 
@@ -228,9 +321,7 @@ function ChannelRow({
   const { colors, radii } = useTheme();
   const words = channelGroupWords(rawLocale);
   const managed = useManaged();
-  const hop = useForeignHop();
-  const navigation = useNavigation<NavigationProp<TabParamList, 'ChatRoom'>>();
-  const beside = useBeside();
+  const openChannel = useOpenChannel(source, selection);
   const { device, favourite } = row;
   const channel = 'channel' in row ? row.channel : null;
   const unread = 'channel' in row ? row.channel.unread : row.unread;
@@ -257,15 +348,8 @@ function ChannelRow({
       ? t('rooms.unread', { label: words.privateOn(box.name), count: unread })
       : words.privateOn(box.name);
   const open = () => {
-    if (!sessionStillOpen(managed, device)) return;
-    if (!channel) return selection?.selectPrivate(device);
-    if (hop) hop(channelHop(channel.id));
-    else if (!source.scope) {
-      // Changing the list in place must not leave the previous conversation open beside it.
-      if (beside && selection?.channel !== channel.id) navigation.dispatch(StackActions.popToTop());
-      navigation.setParams({ room: channel.id });
-    }
-    selection?.opened();
+    if (channel) openChannel(channel.id);
+    else if (sessionStillOpen(managed, device)) selection?.selectPrivate(device);
   };
   return (
     <View

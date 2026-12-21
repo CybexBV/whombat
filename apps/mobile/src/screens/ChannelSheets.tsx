@@ -131,6 +131,8 @@ function refusal(result: unknown, locale: string | null | undefined): string {
 
 /** New channel: its name and topic; made, it opens. */
 export function NewChannelSheet({
+  destination,
+  canSubmit,
   visible,
   first,
   onClose,
@@ -138,6 +140,8 @@ export function NewChannelSheet({
   onDismissed,
 }: {
   visible: boolean;
+  destination?: string;
+  canSubmit?: () => boolean;
   /** The Whombat has no channel yet: the name starts as “general”. */
   first: boolean;
   onClose: () => void;
@@ -164,9 +168,11 @@ export function NewChannelSheet({
     setMemberIds([]);
     setError(null);
   }, [visible, first, rawLocale]);
+  const title = destination ? `${t('rooms.newChannel')} · ${destination}` : t('rooms.newChannel');
   const valid = ChannelName.safeParse(name).success;
   const make = () => {
-    if (!valid) return;
+    if (!valid || create.isPending) return;
+    if (canSubmit && !canSubmit()) return onClose();
     setError(null);
     create.mutate(
       {
@@ -188,11 +194,12 @@ export function NewChannelSheet({
     <Sheet
       visible={visible}
       onClose={onClose}
-      label={t('rooms.newChannel')}
-      title={t('rooms.newChannel')}
+      label={title}
+      title={title}
       {...(onDismissed ? { onDismissed } : {})}
     >
       <SheetScrollView contentContainerStyle={{ gap: 14, paddingHorizontal: 16, paddingBottom: 12 }}>
+        <Note text={t('channel.purpose')} />
         {access ? null : <Note text={t('channel.everyone')} />}
         <Field
           label={t('channel.name')}
