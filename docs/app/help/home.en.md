@@ -85,7 +85,7 @@ The app asks only when you use the feature. If you say no, you can still see and
 | Notifications | Your home’s alerts on this phone. |
 | Camera | Only to scan a QR code: a Matter device’s code, or the sign-in code on your computer. |
 | Local network | To find your Home box on your Wi-Fi and talk to it directly, also without the internet. |
-| Location | Only after you turn on Use this phone’s location for a home. Your phone checks whether you’re there and tells the home only Home or Away. Where you are never leaves your phone. Choose Always so it also works when the app is closed. |
+| Location | Add a pin to a one-time check-in if you choose. To report Home or Away automatically, turn on Use this phone’s location and choose Always. Background updates only send Home or Away. |
 
 Whombat Home never asks for your microphone or your photos, and it doesn’t read your motion or fitness activity.
 
@@ -214,7 +214,7 @@ Whombat never controls your home, and its Inbox never sends you an alert.
 
 - What you see and do travels end-to-end encrypted between your phone and your Home box.
 - The app has no ads, no analytics and no tracking.
-- Your location stays on your phone. The home hears only Home or Away.
+- Automatic arrivals and departures only send Home or Away. In People & locations you can separately share a place or a pin with selected people for 15 minutes or an hour. Opening a map shares that pin with the map provider.
 - Your assistant gets only what you share, after you see it. It goes to your private Chat and its AI provider.
 - Phone battery is off until you choose it. Then the app tells your Home box only this phone’s battery level and
   whether it’s charging, while the app is open, for as long as you picked.

@@ -2,9 +2,9 @@
   "ios": {
     "NSCameraUsageDescription": "Whombat Home gebruikt je camera alleen om QR-codes te scannen: de code van een Matter-apparaat en de inlogcode op je computer.",
     "NSLocalNetworkUsageDescription": "Whombat Home zoekt je Home-box op je Wi-Fi, zodat je hem kunt toevoegen en er rechtstreeks mee verbinding maakt, ook zonder internet.",
-    "NSLocationWhenInUseUsageDescription": "Whombat Home gebruikt je locatie alleen als je ‘Locatie van deze telefoon gebruiken’ aanzet voor een huis: je telefoon kijkt of je daar bent en vertelt dat huis alleen Thuis of Weg. Waar je bent, blijft op je telefoon.",
-    "NSLocationAlwaysAndWhenInUseUsageDescription": "Kies ‘Altijd’, dan vertelt je telefoon je huis Thuis of Weg als je aankomt of weggaat, ook als de app dicht is. Je huis hoort alleen Thuis of Weg, nooit waar je bent.",
-    "NSLocationAlwaysUsageDescription": "Kies ‘Altijd’, dan vertelt je telefoon je huis Thuis of Weg als je aankomt of weggaat, ook als de app dicht is. Je huis hoort alleen Thuis of Weg, nooit waar je bent.",
+    "NSLocationWhenInUseUsageDescription": "Whombat Home gebruikt je locatie om een locatiepin toe te voegen of om te zien of je thuis bent. Je kiest zelf met wie je een pin deelt.",
+    "NSLocationAlwaysAndWhenInUseUsageDescription": "Kies ‘Altijd’ om Thuis of Weg te melden als je aankomt of weggaat, ook als de app dicht is. Op de achtergrond deelt de app geen locatiepin.",
+    "NSLocationAlwaysUsageDescription": "Kies ‘Altijd’ om Thuis of Weg te melden als je aankomt of weggaat, ook als de app dicht is. Op de achtergrond deelt de app geen locatiepin.",
     "NSMotionUsageDescription": "Whombat Home leest je beweging en activiteit niet. Wie is er thuis gebruikt alleen je locatie, en je huis hoort alleen Thuis of Weg."
   }
 }

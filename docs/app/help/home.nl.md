@@ -89,7 +89,7 @@ De app vraagt het pas als je de functie gebruikt. Zeg je nee, dan kun je je huis
 | Meldingen | De meldingen van je huis op deze telefoon. |
 | Camera | Alleen om een QR-code te scannen: de code van een Matter-apparaat, of de inlogcode op je computer. |
 | Lokaal netwerk | Om je Home-box op je Wi-Fi te vinden en er rechtstreeks mee te praten, ook zonder internet. |
-| Locatie | Alleen als je Locatie van deze telefoon gebruiken aanzet voor een huis. Je telefoon kijkt of je daar bent en vertelt het huis alleen Thuis of Weg. Waar je bent, blijft op je telefoon. Kies Altijd, dan werkt het ook als de app dicht is. |
+| Locatie | Voeg als je wilt een locatiepin toe. Wil je automatisch Thuis of Weg doorgeven, zet dan Locatie van deze telefoon gebruiken aan en kies Altijd. Op de achtergrond deelt de app alleen Thuis of Weg. |
 
 Whombat Home vraagt nooit om je microfoon of je foto’s, en leest je beweging en activiteit niet.
 
@@ -225,7 +225,7 @@ Whombat bedient je huis nooit, en de Inbox van Whombat stuurt je nooit een meldi
 
 - Wat je ziet en doet, gaat end-to-end versleuteld tussen je telefoon en je Home-box.
 - De app heeft geen advertenties, geen analytics en volgt je niet.
-- Je locatie blijft op je telefoon. Het huis hoort alleen Thuis of Weg.
+- Bij aankomst of vertrek deelt je telefoon alleen Thuis of Weg. Bij Mensen en locaties kun je apart een plek of locatiepin delen met mensen die je kiest, voor 15 minuten of een uur. Open je de kaart, dan krijgt de kaartdienst de locatie.
 - Je assistent krijgt alleen wat je deelt, nadat je het hebt gezien. Het gaat naar je privéchat en de AI-aanbieder
   daarvan.
 - Batterij van je telefoon staat uit tot je het kiest. Dan vertelt de app je Home-box alleen hoe vol de batterij van

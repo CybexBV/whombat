@@ -79,7 +79,7 @@ Trust boundaries:
   (section 5.3).
 - The clients have no analytics, crash reporting or session replay.
 - Whombat and Whombat Home are separate phone apps with their own keys, storage and permissions; nothing passes
-  between them on the phone. Only Whombat Home may use location, and the phone's position never leaves it (section 9).
+  between them on the phone. Only Whombat Home may use location, including optional check-ins (section 9).
 
 ## 3. End-to-end encryption (managed mode)
 
@@ -579,7 +579,7 @@ build leaves out the other's native modules and permissions (`apps/mobile/plugin
 | Microphone | voice typing: the recording goes to their Whombat, which turns it into text | never |
 | Photos | attaching one, Save Image | never |
 | Local network | finding the person's Whombat | finding the Home box (`_whombat-homebox._tcp`), also without the internet |
-| Location | never | only after “Use this phone’s location” for a home: the phone watches a circle around the home and sends the home only Home or Away; coordinates never leave the phone. “Always” lets it do that while the app is closed. |
+| Location | never | “Always” allows automatic Home or Away reports, which carry no coordinates. Separately, a person can send a place or a pin to their own Home box for selected residents. A check-in expires after 15 or 60 minutes, lives in memory and can be stopped early. Opening a map sends that pin to the map provider at the viewer’s request. |
 | Battery | — | only after the person chooses Phone battery: its level and whether it charges, while the app is open, to their Home box, for the days they picked |
 | Sharing into the app | Android's share sheet | never |
 
