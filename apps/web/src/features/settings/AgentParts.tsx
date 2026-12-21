@@ -1,9 +1,10 @@
 /**
- * The assistant's parts of Settings, in one chunk with the servers' words they show: its name and face, AI and model,
- * what it may do, and the detail pages Memory, Looks ahead, Running and the AI on this Whombat.
+ * The assistant's parts of Settings, in one chunk with the servers' words they show: Personalization (its name and
+ * look, way of talking, Memory, Looks ahead, Suggestions, Skills and prompts), AI account, Permissions, and the detail
+ * pages Memory, Looks ahead, Running and the AI on this Whombat.
  */
 import type { SettingsDetail } from '@whombat/client';
-import { AgentProfilePart, AiSignInPart } from '../agent/settings/AgentTab';
+import { AgentProfilePart } from '../agent/settings/AgentTab';
 import { LooksAheadPart } from '../agent/settings/LooksAheadPart';
 import { ModelTab } from '../agent/settings/ModelTab';
 import { PermissionsTab } from '../agent/settings/PermissionsTab';
@@ -13,7 +14,10 @@ import { YourAi } from '../ai/YourAi';
 import { MemorySection } from '../memory/MemorySection';
 import { NotesTab } from '../memory/NotesTab';
 
-/** {Name}: its name and face. */
+/**
+ * Personalization: the assistant's card with Edit (its name and look), then In chat — way of talking, Memory, Looks
+ * ahead where the Whombat has it, Suggestions — and Tools, its skills and prompts.
+ */
 export function AssistantProfile({ burrow, label }: { burrow: string; label: string }) {
   return (
     <AgentProfilePart burrow={burrow} part="profile" label={label}>
@@ -22,21 +26,19 @@ export function AssistantProfile({ burrow, label }: { burrow: string; label: str
   );
 }
 
-/** AI and model: the sign-in the assistant runs on and your Claude and ChatGPT sign-ins, then the model (`#model`). */
+/**
+ * AI account: the AI the assistant runs on with Change, the sign-in it runs on and your Claude and ChatGPT sign-ins,
+ * then How it works with the model and Customize (`#model`).
+ */
 export function AiParts({ burrow, label }: { burrow: string; label: string }) {
   return (
-    <>
-      <AgentProfilePart burrow={burrow} part="ai" label={label}>
-        {(p) => <AiSignInPart {...p} />}
-      </AgentProfilePart>
-      <AgentProfilePart burrow={burrow} part="model" label={label}>
-        {(p) => <ModelTab {...p} />}
-      </AgentProfilePart>
-    </>
+    <AgentProfilePart burrow={burrow} part="ai" label={label}>
+      {(p) => <ModelTab {...p} />}
+    </AgentProfilePart>
   );
 }
 
-/** What {Name} may do: every permission, the keys (`showKey` the one a skill's link asks for), the local network. */
+/** Permissions: every permission, the keys (`showKey` the one a skill's link asks for), the local network. */
 export function MayPart({
   burrow,
   label,

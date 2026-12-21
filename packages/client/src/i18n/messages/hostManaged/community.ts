@@ -55,7 +55,7 @@ export const COMMUNITY_WORDS = treeCatalogs(
     tailscale: {
       title: 'Reach it from anywhere',
       sub: 'Turn on Tailscale to use this Whombat away from home, from any device on your tailnet.',
-      tip: 'You can do this later in Settings → Network and access.',
+      tip: 'You can do this later in Settings → Device and network.',
       turnOn: 'Turn on Tailscale',
       turningOn: 'Turning on…',
       own: 'Use your own login server',
@@ -169,7 +169,7 @@ export const COMMUNITY_WORDS = treeCatalogs(
     tailscale: {
       title: 'Overal bereikbaar',
       sub: 'Zet Tailscale aan om deze Whombat buiten de deur te gebruiken, vanaf elk apparaat in je tailnet.',
-      tip: 'Je kunt dit later doen in Instellingen → Netwerk en toegang.',
+      tip: 'Je kunt dit later doen in Instellingen → Apparaat en netwerk.',
       turnOn: 'Tailscale aanzetten',
       turningOn: 'Aanzetten…',
       own: 'Je eigen inlogserver gebruiken',

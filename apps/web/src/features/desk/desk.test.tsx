@@ -72,8 +72,8 @@ describe('Settings → Screens (AP-5830…)', () => {
   it('isn’t there without a screen, and its old address opens the list', async () => {
     const app = renderApp('/settings?tab=screen', fixtureServices({ host: true }));
     await waitFor(() => expect(app.location()).toBe(SCREEN), { timeout: 5000 });
-    await screen.findByRole('heading', { level: 1, name: 'Profile' }, { timeout: 5000 });
-    await waitFor(() => expect(rowOf('status')).toBeTruthy());
+    await screen.findByRole('heading', { level: 1, name: 'Personalization' }, { timeout: 5000 });
+    await waitFor(() => expect(rowOf('network')).toBeTruthy());
     expect(rowOf('screens')).toBeNull();
     expect(document.querySelector('[data-screen-tab]')).toBeNull();
   });
@@ -385,15 +385,18 @@ describe('What it shows (AP-5835…)', () => {
   /** The preview's picture: its label says what the screen would say. */
   const preview = (s: HTMLElement) => within(s).findByRole('img', { name: /^Preview: / });
 
-  it('is a page of This Whombat after Updates; saves a choice at once, orders the servers, and previews a scenario to try', async () => {
+  it('is inside Device and network; saves a choice at once, orders the servers, and previews a scenario to try', async () => {
     const user = userEvent.setup({ delay: null });
     const { services, desk } = world('pinned');
     renderApp(SCREEN, services);
     const s = await tab();
     expect(screen.getByRole('heading', { level: 1, name: 'Screens' })).toBeTruthy();
     const order = rows();
-    expect(order.indexOf('screens')).toBe(order.indexOf('updates') + 1);
-    expect(rowOf('screens')?.getAttribute('aria-current')).toBe('page');
+    expect(order).not.toContain('screens');
+    expect(screen.getByRole('link', { name: 'Back to Device and network' }).getAttribute('href')).toBe(
+      '/settings?tab=network',
+    );
+    expect(rowOf('network')?.getAttribute('aria-current')).toBe('page');
 
     expect((await preview(s)).getAttribute('aria-label')).toContain('All fine');
     const plex = within(s).getByRole('radiogroup', { name: 'Plex' });

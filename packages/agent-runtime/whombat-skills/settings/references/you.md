@@ -2,7 +2,7 @@
 
 ## Settings → Profile (`you.profile`)
 
-Your name, title and photo, and how Chat settles finished threads.
+Your name, photo, language and theme, and how Chat settles finished threads.
 
 - Read your name, title and settings — `me.get` · read
 - Read your theme, language and time zone — `me.getPreferences` · read
@@ -54,7 +54,7 @@ Who is on this Whombat, what each may do with (your name), invitations, and the 
 - Make someone an admin or a member — `members.setRole` · theirs: send them there
 - Withdraw an invitation — `members.withdrawInvite` · theirs: send them there
 
-## Settings → Skills and prompts (`you.prompts`)
+## Settings → Personalization → Skills and prompts (`you.prompts`)
 
 The prompts you keep to use again, offered after / in Chat.
 
@@ -64,7 +64,7 @@ The prompts you keep to use again, offered after / in Chat.
 - Bring back the prompts Whombat shipped, as shipped — `prompts.restore` · change, always asks
 - Change a prompt: its title, words, whether it is for a repository, its AI — `prompts.save` · change
 
-## Settings → Shared links (`you.links`)
+## Settings → Sign-in and security → Shared links (`you.links`)
 
 The pages and files shared by link, and stopping a link.
 

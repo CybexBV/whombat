@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   avatarErrorText,
   membersErrorText,
+  membersWords,
   quietChoiceOf,
   settleNote,
   settleQuietChoices,
@@ -17,10 +18,12 @@ import {
 } from '@whombat/client/react';
 import type { ChatPreferences } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { PersonName, PersonTitle } from '@whombat/core/domain';
-import { type ChangeEvent, type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { PersonName } from '@whombat/core/domain';
+import { MessageCircle, Pencil } from 'lucide-react';
+import { type ChangeEvent, type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
+import { Icon } from '../../components/Icon';
 import { Input } from '../../components/Input';
 import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
@@ -30,21 +33,21 @@ import { AVATAR_COPY } from '../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { INBOX_WORDS, SETTLE_WORDS } from '../../i18n/shared';
 import { PersonAvatar } from '../messaging/PersonAvatar';
+import { SettingChoice } from './PageParts';
 import { photoFromFile } from './photo';
 import styles from './SettingsScreen.module.css';
 import { useDeveloperTools } from './useDeveloperTools';
 
-/**
- * Settings → Profile (docs/decisions/settings-pages.md): PROFILE — your name, title and photo — then CHAT (when threads
- * settle by themselves). The language is Look and language's, what the assistant remembers its Memory's, your signing
- * key Sign-in and security's.
- */
-export function ProfileTab({ burrow }: { burrow: string }) {
+export function ProfileTab({ burrow, children }: { burrow: string; children: ReactNode }) {
   // When Chat's threads settle is the owner's (their Chat); a member has their profile only (members-channels.md).
-  const member = useMyRole(burrow).role === 'member';
+  const { role, admin } = useMyRole(burrow);
+  const member = role === 'member';
+  const people = membersWords(useWebI18n().tag);
+  const roleName = member ? (admin ? people.roles.admin.label : people.member) : people.owner;
   return (
     <>
-      <ProfileSection burrow={burrow} />
+      <ProfileSection burrow={burrow} roleName={roleName} />
+      {children}
       {member ? null : <ChatSection burrow={burrow} />}
     </>
   );
@@ -71,7 +74,7 @@ function ChatSection({ burrow }: { burrow: string }) {
       () => toast.show(t('common.couldntSave')),
     );
   // A day count set elsewhere (the assistant may set 1–90) shows as the nearest choice until one is picked here.
-  const quiet = quietChoiceOf(prefs.settleQuietDays);
+  const quiet = quietChoiceOf(prefs.settleQuietDays, currentLocale());
   const choices = settleQuietChoices(currentLocale()).map((c) => ({
     value: String(c.days ?? 'never'),
     label: c.label,
@@ -82,55 +85,61 @@ function ChatSection({ burrow }: { burrow: string }) {
         {SETTLE_WORDS.chat.toUpperCase()}
       </SectionLabel>
       <div className={styles.card}>
-        <div className={cx(styles.row, !developer && styles.lastRow)} data-quiet-choice="">
-          <span className={styles.rowMain}>
-            <span className={styles.rowTitle} id={`${ids}-quiet`}>
-              {INBOX_WORDS.quietChoice}
-            </span>
-            <span className={styles.rowMeta} id={`${ids}-quiet-hint`}>
-              {INBOX_WORDS.quietChoiceHint}
-            </span>
-          </span>
-          <SegmentedControl
-            label={INBOX_WORDS.quietChoice}
-            role="radiogroup"
-            size="sm"
-            describedBy={`${ids}-quiet-hint`}
-            options={choices}
-            value={String(quiet.days ?? 'never')}
-            onChange={(v) => change({ ...prefs, settleQuietDays: v === 'never' ? null : Number(v) })}
-          />
-        </div>
-        {developer ? (
-          <div className={cx(styles.row, styles.lastRow)}>
+        <SettingChoice
+          title={t('settings.settle')}
+          line={
+            prefs.settleQuietDays === quiet.days
+              ? quiet.label
+              : t('settings.afterDays', { days: prefs.settleQuietDays ?? 0 })
+          }
+          icon={MessageCircle}
+        >
+          <div className={cx(styles.row, !developer && styles.lastRow)} data-quiet-choice="">
             <span className={styles.rowMain}>
-              <label className={styles.rowTitle} htmlFor={`${ids}-merged`}>
-                {SETTLE_WORDS.mergedSwitch}
-              </label>
-              <span className={styles.rowMeta} id={`${ids}-merged-hint`}>
-                {SETTLE_WORDS.mergedHint}
+              <span className={styles.rowTitle} id={`${ids}-quiet`}>
+                {INBOX_WORDS.quietChoice}
+              </span>
+              <span className={styles.rowMeta} id={`${ids}-quiet-hint`}>
+                {INBOX_WORDS.quietChoiceHint}
               </span>
             </span>
-            <Toggle
-              id={`${ids}-merged`}
-              checked={prefs.settleMerged}
-              aria-describedby={`${ids}-merged-hint`}
-              onCheckedChange={(on) => change({ ...prefs, settleMerged: on })}
+            <SegmentedControl
+              label={INBOX_WORDS.quietChoice}
+              role="radiogroup"
+              size="sm"
+              describedBy={`${ids}-quiet-hint`}
+              options={choices}
+              value={String(quiet.days ?? 'never')}
+              onChange={(v) => change({ ...prefs, settleQuietDays: v === 'never' ? null : Number(v) })}
             />
           </div>
-        ) : null}
+          {developer ? (
+            <div className={cx(styles.row, styles.lastRow)}>
+              <span className={styles.rowMain}>
+                <label className={styles.rowTitle} htmlFor={`${ids}-merged`}>
+                  {SETTLE_WORDS.mergedSwitch}
+                </label>
+                <span className={styles.rowMeta} id={`${ids}-merged-hint`}>
+                  {SETTLE_WORDS.mergedHint}
+                </span>
+              </span>
+              <Toggle
+                id={`${ids}-merged`}
+                checked={prefs.settleMerged}
+                aria-describedby={`${ids}-merged-hint`}
+                onCheckedChange={(on) => change({ ...prefs, settleMerged: on })}
+              />
+            </div>
+          ) : null}
+          <p className={styles.sectionNote}>{settleNote(words.name)}</p>
+        </SettingChoice>
       </div>
-      <p className={styles.sectionNote}>{settleNote(words.name)}</p>
     </section>
   );
 }
 
-/**
- * PROFILE: name and title (`me.updateProfile` — the account and your person in every burrow, each a signed
- * event there) and your photo (`me.setAvatar`, docs/decisions/person-avatars.md PA-05). The key your actions are
- * signed with is Advanced's (`SigningKeyRow`).
- */
-function ProfileSection({ burrow }: { burrow: string }) {
+// Send just the name. The account keeps any title already saved on another client.
+function ProfileSection({ burrow, roleName }: { burrow: string; roleName: string }) {
   const toast = useToast();
   const qc = useQueryClient();
   const ids = useId();
@@ -141,19 +150,17 @@ function ProfileSection({ burrow }: { burrow: string }) {
   const [photoBusy, setPhotoBusy] = useState(false);
   const me = bootstrap?.me;
   const [name, setName] = useState('');
-  const [title, setTitle] = useState('');
+  const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { t } = useWebI18n();
 
   // Start from (and follow) the saved profile until the person edits a field.
   const savedName = me?.name ?? '';
-  const savedTitle = me?.title ?? '';
   useEffect(() => {
     setName(savedName);
-    setTitle(savedTitle);
-  }, [savedName, savedTitle]);
+  }, [savedName]);
 
-  const dirty = name.trim() !== savedName || title.trim() !== savedTitle;
+  const dirty = name.trim() !== savedName;
 
   async function handleSave(event: FormEvent) {
     event.preventDefault();
@@ -162,16 +169,11 @@ function ProfileSection({ burrow }: { burrow: string }) {
       setError(parsedName.error.issues[0]?.message ?? t('profile.nameMissing'));
       return;
     }
-    const parsedTitle = PersonTitle.safeParse(title);
-    if (!parsedTitle.success) {
-      setError(parsedTitle.error.issues[0]?.message ?? t('profile.titleTooLong'));
-      return;
-    }
     setError(null);
     let result: Awaited<ReturnType<typeof updateProfile.mutateAsync>>;
     try {
       result = await updateProfile.mutateAsync({
-        body: { name: parsedName.data, title: parsedTitle.data },
+        body: { name: parsedName.data },
       });
     } catch (err) {
       // A refused name (a member taking the owner's or the assistant's) is said under the field.
@@ -180,6 +182,7 @@ function ProfileSection({ burrow }: { burrow: string }) {
     }
     if (result.status === 'ok') {
       refreshProfile();
+      setEditing(false);
       toast.show(t('profile.saved'));
     }
   }
@@ -218,10 +221,9 @@ function ProfileSection({ burrow }: { burrow: string }) {
   const pickPhoto = () => fileInput.current?.click();
 
   return (
-    <section className={styles.section}>
-      <SectionLabel as="h2">{t('profile.section')}</SectionLabel>
+    <section className={styles.section} aria-label={t('profile.section')}>
       <div className={styles.card}>
-        <form className={`${styles.row} ${styles.profileRow}`} onSubmit={handleSave} noValidate>
+        <div className={styles.profileSummary}>
           {me ? (
             // The avatar is the way to a new photo too (PA-05): the same picker as Change photo.
             <button
@@ -237,87 +239,99 @@ function ProfileSection({ burrow }: { burrow: string }) {
                 avatarUrl={me.avatarUrl}
                 initials={me.initials}
                 tone={me.tone}
-                size={32}
+                size={56}
                 label={me.name}
               />
             </button>
           ) : (
             <span className={styles.avatarSlot} aria-hidden="true" />
           )}
-          <div className={styles.profileFields}>
-            <label className={styles.profileField} htmlFor={`${ids}-name`}>
-              <span className={styles.fieldLabel}>{t('profile.nameLabel')}</span>
-              <Input
-                id={`${ids}-name`}
-                size="lg"
-                autoComplete="name"
-                maxLength={80}
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  if (error) setError(null);
-                }}
-                invalid={error !== null}
-                aria-describedby={error ? `${ids}-error` : undefined}
-              />
-            </label>
-            <label className={styles.profileField} htmlFor={`${ids}-title`}>
-              <span className={styles.fieldLabel}>{t('profile.titleLabel')}</span>
-              <Input
-                id={`${ids}-title`}
-                size="lg"
-                autoComplete="organization-title"
-                maxLength={80}
-                placeholder={t('profile.titlePlaceholder')}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-            </label>
-            {error && (
-              <span id={`${ids}-error`} className={styles.fieldError} role="alert">
-                {error}
-              </span>
-            )}
-          </div>
+          <span className={styles.rowMain}>
+            <strong>{savedName}</strong>
+            <span className={styles.rowMeta}>{[roleName, me?.title].filter(Boolean).join(' · ')}</span>
+          </span>
           <Button
-            type="submit"
             variant="secondary"
             size="lg"
-            disabled={!me || !dirty || !name.trim() || updateProfile.isPending}
+            aria-expanded={editing}
+            disabled={!me || updateProfile.isPending}
+            onClick={() => {
+              setName(savedName);
+              setError(null);
+              setEditing(!editing);
+            }}
           >
-            {t('common.save')}
+            {!editing && <Icon icon={Pencil} size={16} />}
+            {t(editing ? 'common.cancel' : 'settings.edit')}
           </Button>
-        </form>
-        <div className={styles.row} data-photo-row="">
-          <span className={styles.rowMain}>
-            <span className={styles.rowTitle}>{t('profile.photo')}</span>
-            <span className={styles.rowMeta}>{t('profile.photoHint')}</span>
-          </span>
-
-          {me?.avatarUrl ? (
-            <Button
-              variant="link"
-              size="sm"
-              disabled={!canChangePhoto}
-              onClick={() => void savePhoto(async () => null)}
-            >
-              {AVATAR_COPY.remove}
-            </Button>
-          ) : null}
-          <Button variant="secondary" size="lg" disabled={!canChangePhoto} onClick={pickPhoto}>
-            {AVATAR_COPY.change}
-          </Button>
-          <input
-            ref={fileInput}
-            type="file"
-            accept="image/*"
-            hidden
-            tabIndex={-1}
-            aria-hidden="true"
-            onChange={handlePhotoPicked}
-            data-photo-input=""
-          />
         </div>
+        {editing && (
+          <>
+            <form className={cx(styles.row, styles.profileRow)} onSubmit={handleSave} noValidate>
+              <div className={styles.profileFields}>
+                <label className={styles.profileField} htmlFor={`${ids}-name`}>
+                  <span className={styles.fieldLabel}>{t('profile.nameLabel')}</span>
+                  <Input
+                    id={`${ids}-name`}
+                    size="lg"
+                    autoComplete="name"
+                    maxLength={80}
+                    value={name}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    invalid={error !== null}
+                    aria-describedby={error ? `${ids}-error` : undefined}
+                  />
+                </label>
+                {error && (
+                  <span id={`${ids}-error`} className={styles.fieldError} role="alert">
+                    {error}
+                  </span>
+                )}
+              </div>
+              <Button
+                type="submit"
+                variant="secondary"
+                size="lg"
+                disabled={!me || !dirty || !name.trim() || updateProfile.isPending}
+              >
+                {t('common.save')}
+              </Button>
+            </form>
+            <div className={styles.row} data-photo-row="">
+              <span className={styles.rowMain}>
+                <span className={styles.rowTitle}>{t('profile.photo')}</span>
+                <span className={styles.rowMeta}>{t('profile.photoHint')}</span>
+              </span>
+
+              {me?.avatarUrl ? (
+                <Button
+                  variant="link"
+                  size="sm"
+                  disabled={!canChangePhoto}
+                  onClick={() => void savePhoto(async () => null)}
+                >
+                  {AVATAR_COPY.remove}
+                </Button>
+              ) : null}
+              <Button variant="secondary" size="lg" disabled={!canChangePhoto} onClick={pickPhoto}>
+                {AVATAR_COPY.change}
+              </Button>
+            </div>
+          </>
+        )}
+        <input
+          ref={fileInput}
+          type="file"
+          accept="image/*"
+          hidden
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={handlePhotoPicked}
+          data-photo-input=""
+        />
       </div>
     </section>
   );

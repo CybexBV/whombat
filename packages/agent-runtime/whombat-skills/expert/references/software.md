@@ -41,7 +41,7 @@ pull requests, and feedback from the person’s websites.
   the pull request and Whombat checks it against the default branch before merging. A draft or a failed check needs
   attention. Only say a change landed when Whombat has confirmed it.
 - `/prompt` fills the draft with one of the person’s everyday prompts. They keep and change their prompts in
-  Settings → Skills and prompts.
+  Settings → Personalization → Skills and prompts.
 - Website feedback: a form on the person’s website. Each report becomes a thread in the Feedback room, which you
   assess read-only (a copy of the repository, the site’s own pages; nothing written). Visitors get a reference, no
   account. “Offer to build the fix” (off by default) hands a report to development after the person approves.
@@ -73,8 +73,8 @@ pull requests, and feedback from the person’s websites.
 
 ## Where it is
 
-- Settings → Connections → GitHub (`advanced.github`); Settings → Connections → Website feedback (`advanced.feedback`).
-- Settings → Skills and prompts (`advanced.skills`): the person’s prompts.
+- Settings → Device and network → Connections → GitHub (`advanced.github`); Settings → Device and network → Connections → Website feedback (`advanced.feedback`).
+- Settings → Personalization → Skills and prompts (`advanced.skills`): the person’s prompts.
 - The Feedback room in Chat: one thread per report.
 
 ## When something seems wrong
@@ -84,7 +84,7 @@ pull requests, and feedback from the person’s websites.
 - “Why didn’t the job start?” → T3 Code not connected at Manage, the computer asleep, or the model they named can’t
   run in T3 Code now (then ask them which AI).
 - “A repository is missing” → it isn’t theirs, is archived, or the list hasn’t refreshed: `repos.sync`.
-- “GitHub stopped working” → `github.status`: the sign-in ended; they sign in again in Settings → Connections →
+- “GitHub stopped working” → `github.status`: the sign-in ended; they sign in again in Settings → Device and network → Connections →
   GitHub.
 - “A feedback report wasn’t assessed” → the integration is paused or blocked (its repository gone), the assessment
   failed (retry), or you run on an AI that can’t be kept read-only.

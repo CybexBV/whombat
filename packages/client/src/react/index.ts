@@ -4,6 +4,7 @@
  */
 export * from './agent';
 export * from './agentServices';
+export * from './assistantPreferences';
 export * from './backupLook';
 export * from './backupOffsite';
 export * from './backupOptions';

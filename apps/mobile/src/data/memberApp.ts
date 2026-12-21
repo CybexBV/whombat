@@ -45,10 +45,12 @@ export function tabFor(role: MyRole['role'], tab: Tab): Tab {
   return tabsFor(role).includes(tab) ? tab : 'ChatRoom';
 }
 
-/** A member's Settings pages, in their order, each with the screen it opens. */
+/**
+ * A member's Settings pages, in their order, each with the screen it opens. The theme and the language are on Profile;
+ * Look and language's own address still opens them.
+ */
 export const MEMBER_PAGES = [
   { id: 'profile', route: 'SettingsProfile' },
-  { id: 'look', route: 'SettingsLook' },
   { id: 'notifications', route: 'SettingsNotifications' },
   { id: 'devices', route: 'Devices' },
 ] as const;
@@ -59,15 +61,13 @@ export const ADMIN_PAGE = { id: 'people', route: 'SettingsPeople' } as const;
 export type MemberPageId = (typeof MEMBER_PAGES)[number]['id'] | typeof ADMIN_PAGE.id;
 
 /**
- * The Settings pages of a member, and an admin's People after their profile, once the Whombat knows admins (an older one
- * refuses the ops People needs).
+ * The Settings pages of a member, and an admin's People after them, as the owner's list has it, once the Whombat knows
+ * admins (an older one refuses the ops People needs).
  */
 export function memberPages(
   admin: boolean,
 ): readonly { id: MemberPageId; route: (typeof MEMBER_PAGES)[number]['route'] | typeof ADMIN_PAGE.route }[] {
-  if (!admin) return MEMBER_PAGES;
-  const [profile, ...rest] = MEMBER_PAGES;
-  return [profile, ADMIN_PAGE, ...rest];
+  return admin ? [...MEMBER_PAGES, ADMIN_PAGE] : MEMBER_PAGES;
 }
 
 /** A made-up key: the phone never signs with a principal's, and the shared schema wants 64 hex characters. */

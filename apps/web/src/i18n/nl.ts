@@ -76,7 +76,7 @@ export const NL = {
     'Je Whombat heeft een update nodig voordat je hier een taal kunt kiezen. Whombats werken zichzelf bij.',
   'settings.language.notSaved': 'De taal kon niet worden gewijzigd. Probeer het opnieuw.',
   'settings.language.voiceNote':
-    'Whombat kan ook Nederlands spreken. Wil je dat, dan kun je de Nederlandse stem aanzetten in Instellingen → Spraak en apparaten.',
+    'Whombat kan ook Nederlands spreken. Wil je dat, dan kun je de Nederlandse stem aanzetten in Instellingen → Apparaat en netwerk → Spraak en apparaten.',
   'settings.language.voiceLink': 'Spraak en apparaten openen',
   // Legal pages
   'legal.englishGoverns': 'Deze voorwaarden zijn in het Engels — de Engelse tekst is leidend.',
@@ -137,12 +137,19 @@ export const NL = {
     'Bewaar deze pagina op een veilige plek, offline. Hiermee kan een nieuwe Whombat de back-ups van deze openen. Iedereen die hem heeft kan ze lezen.',
   'paper.printScan': 'Scan dit op een nieuwe Whombat',
   // Settings → You → Profile
+  'settings.useLight': 'Licht thema gebruiken',
+  'settings.useDark': 'Donker thema gebruiken',
+  'settings.edit': 'Bewerken',
+  'settings.preferences': 'Voorkeuren',
+  'settings.afterDays': 'Na {days} dagen',
+  'settings.settle': 'Afgeronde gesprekken opruimen',
+  'settings.remoteAccess': 'Toegang op afstand',
+  'settings.pause': 'Niet storen',
+  'settings.shortcuts': 'Snelkoppelingen',
+  'settings.schedule': 'Schema',
   'profile.section': 'PROFIEL',
   'profile.nameLabel': 'NAAM',
-  'profile.titleLabel': 'FUNCTIE',
-  'profile.titlePlaceholder': 'Teamleider techniek',
   'profile.nameMissing': 'Vul je naam in.',
-  'profile.titleTooLong': 'Die functie is te lang.',
   'profile.saved': 'Profiel opgeslagen.',
   'profile.photo': 'Foto',
   'profile.photoHint': 'Staat bij je naam. Elke foto werkt: hij wordt vierkant bijgesneden.',
@@ -1546,7 +1553,7 @@ export const NL = {
   'onboarding.skip': 'Nu overslaan',
   'onboarding.preparing': 'Je Whombat klaarmaken…',
   'onboarding.later':
-    'Sla je dit over, dan kan je agent pas antwoorden als je inlogt. Je kunt het later doen in Instellingen → AI en model.',
+    'Sla je dit over, dan kan je agent pas antwoorden als je inlogt. Je kunt het later doen in Instellingen → AI-account.',
   'plans.newKicker': 'NIEUW PLAN',
   'plans.makeTitle': 'Maak een plan',
   'plans.makeDescription':
@@ -1577,7 +1584,7 @@ export const NL = {
   'screenMode.on': 'Whombat op deze {device}',
   'screenMode.title': 'Als scherm gebruiken',
   'screenMode.steps':
-    'Ga in Whombat op je computer of telefoon naar Instellingen → Schermen → Scherm toevoegen en typ:',
+    'Ga in Whombat op je computer of telefoon naar Instellingen → Apparaat en netwerk → Schermen → Scherm toevoegen en typ:',
   'screenMode.works': 'Werkt {minutes} minuten',
   'screenMode.expired': 'Die letters zijn verlopen.',
   'screenMode.again': 'Nieuwe letters tonen',
@@ -1595,7 +1602,7 @@ export const NL = {
   'screenMode.pinWrong': 'Dat is niet de pincode. Nog {n} pogingen.',
   'screenMode.pinWait': 'Te veel pogingen. Probeer het om {time} opnieuw.',
   'screenMode.noPin':
-    'Kies een pincode in Instellingen → Schermen op je telefoon of computer om schermen met aanraken te ontgrendelen.',
+    'Kies een pincode in Instellingen → Apparaat en netwerk → Schermen op je telefoon of computer om schermen met aanraken te ontgrendelen.',
   'screenMode.cancel': 'Annuleren',
   'screenMode.delete': 'Verwijderen',
   'screenMode.answerElsewhere': 'Antwoord op je telefoon of bij de box.',
@@ -2762,7 +2769,7 @@ export const NL = {
   'feedbackText.assessReportsHint':
     'Gepauzeerd houdt het formulier open: nieuwe meldingen komen binnen en wachten tot je verdergaat, daarna worden ze om de beurt beoordeeld.',
   'feedbackText.assessNoAgent':
-    'Je agent kan deze meldingen nog niet beoordelen. Controleer zijn AI in Instellingen → AI en model.',
+    'Je agent kan deze meldingen nog niet beoordelen. Controleer zijn AI in Instellingen → AI-account.',
   'feedbackText.install': 'INSTALLEREN',
   'feedbackText.installMethod': 'MANIER VAN INSTALLEREN',
   'feedbackText.floatingMethod': 'Feedbackknop (standaard)',
@@ -2885,7 +2892,7 @@ export const NL = {
     'Als er bij een beoordeelde melding om ontwikkeling wordt gevraagd en je zegt ja, bouwt {name} de oplossing in het gesprek.',
   'feedbackCopy.words.noAgent': 'Niet beoordeeld',
   'feedbackCopy.words.assessNoAgent':
-    '{Name} kan deze meldingen nog niet beoordelen. Controleer zijn AI in Instellingen → AI en model.',
+    '{Name} kan deze meldingen nog niet beoordelen. Controleer zijn AI in Instellingen → AI-account.',
   'feedbackCopy.words.noteLabel': 'Notitie voor {name} (optioneel)',
   'feedbackCopy.words.noteHint': 'Eerst zeg jij ja. Daarna wordt {name} in dit gesprek gevraagd.',
   // A website report’s details

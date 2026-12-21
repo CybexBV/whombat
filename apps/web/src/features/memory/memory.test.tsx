@@ -6,6 +6,7 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { settingsAssistantWords } from '@whombat/client';
 import { MEMORY_ENTRY_SEPARATOR } from '@whombat/core/domain';
 import { burrow } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
@@ -15,6 +16,7 @@ import { mockedServices, renderApp } from '../../test/renderApp';
 const B = `/burrows/${burrow.slug}`;
 /** Settings → the assistant → Memory: what it remembers about you, then its notes. */
 const MEMORY = '/settings?tab=assistant&part=memory';
+const W = settingsAssistantWords('Neo');
 
 /** The text of the last write's body. */
 const lastText = (calls: readonly { body: unknown }[]) =>
@@ -111,24 +113,26 @@ describe('Settings → Neo → Memory → What Neo remembers (HE-39; AP-5220…A
   });
 });
 
-describe('Settings → Neo → Memory → Notes (HE-39, CT-1205; AP-5225)', () => {
-  it('lets the person change the notes and save them with the save bar', async () => {
+describe('Settings → Neo → Memory → In every chat (HE-39, CT-1205)', () => {
+  it('shows the note, opens it with its row and saves a change with Save', async () => {
     const { fetch, calls } = recordingWorld();
     const user = userEvent.setup();
     renderApp(MEMORY, mockedServices(fetch));
-    const box = (await screen.findByRole('textbox', { name: 'NOTES' })) as HTMLTextAreaElement;
+    const row = await screen.findByRole('button', { name: /^Backups run at 02:00/ });
+    await user.click(row);
+    const box = (await screen.findByRole('textbox', { name: W.notes.label })) as HTMLTextAreaElement;
     expect(box.value).toMatch(/^Backups run at 02:00/);
     await user.type(box, '\nThe printer is on the second floor.');
-    await user.click(
-      within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }),
-    );
+    await user.click(screen.getByRole('button', { name: W.common.save }));
     await waitFor(() => expect(calls.at(-1)?.path).toBe(`${B}/agent/notes`));
     expect(lastText(calls)).toContain('second floor');
+    // Back on Memory, the row shows the note as saved.
+    expect(await screen.findByRole('button', { name: /second floor/ })).toBeTruthy();
   });
 
   it('opens the old Notes address on Memory', async () => {
     const app = renderApp('/settings?tab=agent&part=notes', mockedServices(recordingWorld().fetch));
-    expect(await screen.findByRole('textbox', { name: 'NOTES' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Backups run at 02:00/ })).toBeTruthy();
     await waitFor(() => expect(app.location()).toBe(MEMORY));
   });
 });

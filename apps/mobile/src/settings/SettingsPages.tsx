@@ -8,6 +8,7 @@
  * native module only Whombat's build has.
  */
 
+import { type RouteProp, useRoute } from '@react-navigation/native';
 import { promptWords, settingsPageWords } from '@whombat/client';
 import { type ReactNode, useEffect } from 'react';
 import { View } from 'react-native';
@@ -19,6 +20,7 @@ import { managedCopy } from '../managed/copy';
 import { NotificationsRow } from '../managed/NotificationsRow';
 import { Card, LinkRow } from '../managed/ui';
 import { useAppNavigation } from '../navigation/hooks';
+import type { RootStackParamList } from '../navigation/routes';
 import { Screen } from '../ui/headers';
 import { PlaceCard } from '../ui/place';
 import { LanguageSection } from './LanguageSection';
@@ -48,11 +50,12 @@ export function usePageWords() {
  * Its quiet hours mean alerts only; when the Whombat may restart is Updates'.
  */
 export function SettingsNotificationsScreen() {
+  const route = useRoute<RouteProp<RootStackParamList, 'SettingsNotifications'>>();
   const { rawLocale } = useI18n();
   const managed = useManaged();
   return (
     <SettingsPage title={usePageWords().notifications.title}>
-      {managed ? <NotificationsSection /> : null}
+      {managed ? <NotificationsSection initiallyOpen={route.params?.quiet === true} /> : null}
       {managed ? (
         <NotificationsRow
           push={managed.push}

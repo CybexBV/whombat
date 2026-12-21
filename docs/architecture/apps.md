@@ -301,13 +301,14 @@ Ask {assistant}; [plain-words.md](../decisions/plain-words.md)). An error reachi
 sentence, its raw words under More detail where there is room. Schedules are said in words (`cronWords` in
 `@whombat/core`), never as cron or in the Whombat's own time zone, and dates are day first.
 
-Settings is one list of pages, the same on the web and the phone (`@whombat/client` `settingsPages.ts`): a search
-field that matches each page's name, line and terms (older names among them), what needs you (each row opening the
-page that fixes it), then four headings — You (Profile, Notifications, Look and language, Sign-in and security), the
-assistant by its name ({Name}, AI and model, What {Name} may do, Skills and prompts), Connected (Connections, Shared
-links on a box) and This Whombat (How it’s doing, Network and access, Backups, Updates, Screens where it has one, Voice
-and devices, News and weather where it answers them, Help and about). Owners also have Finance under This Whombat
-where supported. On the phone, `settings/OwnerPages.tsx` saves its switch directly and opens the same box’s web
+Settings shares a menu on web and phone (`@whombat/client` `settingsPages.ts`). You holds Profile, Notifications,
+Sign-in and security and, where available, People. Under the assistant’s name are Personalization, AI account and
+Permissions. This Whombat holds Device and network, Backups, Updates and Help and about. Search includes nested
+pages and older names. Both the menu and search use the pages available to this person on this Whombat.
+Problems link to the page that fixes them. Profile holds theme and language. Sign-in and security has Shared links,
+Personalization has Skills and prompts, and Help and about has How it’s doing. Device and network has Voice and
+devices, Screens, News and weather, Connections and the owner’s Finance settings where supported.
+On the phone, `settings/OwnerPages.tsx` saves its switch directly and opens the same box’s web
 settings for the detailed forms. Notifications offers
 the email schedule when the box can send mail. Owners can also change Link’s offline warning and email delivery
 where Link offers them (`settings/NotificationEmail.tsx`). Whombat Home is an independent box opened
@@ -686,15 +687,15 @@ tiles come from OpenStreetMap. The app remembers a display choice per home, pers
 A screen's Scenes widget is a Room widget with `opts.part: scenes`; its buttons send `screen.scene`, which the Whombat
 asks the Home box as `scenes.apply` for that screen (`@whombat/screen` `homeScenes.ts`). Each setting is on one
 page; a page is sections you scroll, with expert options folded under More options and a large editor opened from a chevron row as a detail page
-(Phone app, the audit log, Memory, Looks ahead, AI on this Whombat, Running). What the assistant may do holds
+(Phone app, the audit log, Memory, Looks ahead, AI on this Whombat, Running). Permissions holds
 every permission by thing in the words Just watch · Ask me first · Go ahead, its keys, the commands always allowed
 (folded) and, while the local network is closed to it, the home networks it may reach. On the web a page is
 `/settings?tab=<page>` with `&part=<detail>`; on a wide screen the list sits beside the page (`/settings` alone shows
-Profile), at a phone's width `/settings` is the list (`features/settings/SettingsList.tsx`, `SettingsPages.tsx`,
+Personalization for owners and Profile for members), at a phone's width `/settings` is the list (`features/settings/SettingsList.tsx`, `SettingsPages.tsx`,
 `WhombatPages.tsx`); every older Settings address is redirected to its page (`routing/search.ts` `settingsRedirect`,
 `olderSettingsPlace`), while the server's links and the assistant's settings map keep their older form so older apps
 open them. The phone's Settings tab is the list and each row opens its screen (`apps/mobile/src/settings/pages.ts`).
-The Spend report is Usage, a page of its own without Settings' frame, linked from AI and model (the words `@whombat/client` `usageView`).
+The Spend report is Usage, a page of its own without Settings' frame, linked from AI account (the words `@whombat/client` `usageView`).
 Vault, Files and Usage share the home's look (`features/settings/Place.tsx`, the phone's `ui/place.tsx`). Adding a connection
 and a connection's own pages live at `/connections?connection=…`. Search's developer kinds and
 settling on a merge show only where GitHub or website feedback is connected

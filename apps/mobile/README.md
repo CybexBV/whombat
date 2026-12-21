@@ -11,12 +11,9 @@ Set `EXPO_PUBLIC_WHOMBAT_PRODUCT=home` when building Home and starting its Metro
 A Whombat is one person's, with one agent (Whombat one-person.md OP-01, one-agent.md
 OA-01): the tabs are **Chat** (your Chat and Feedback room with the agent, software work included), **Inbox**,
 **Overview**, **Automations** and **Settings**,
-which opens, as on the web, on **Often used** (Notifications on a Whombat and the theme for this phone)
-and then six groups —
-**You**, **the assistant by its name** (its name and way of talking, AI sign-in, Memory and what it may do),
-**Connections**, **This Whombat**, **Screens** (where the Whombat has a screen) and **Advanced** (model and effort, AI on
-this Whombat, usage, what it runs, skills, the audit log and diagnostics) — beside the approval, run, branch room and
-thread screens. Push notifications and live activities (a run in
+which groups pages under **You**, **the assistant’s name** and **This Whombat**. Search finds pages inside
+those pages too, including Skills and prompts in Personalization and Screens in Device and network.
+Push notifications and live activities (a run in
 progress, an approval that needs you) come from `modules/whombat-live`.
 
 ## Layout

@@ -15,7 +15,7 @@
  *   this Whombat doesn't do here.
  * A Whombat is one person's: every section is theirs to change.
  */
-import { Link } from '@tanstack/react-router';
+import { Link, useLocation } from '@tanstack/react-router';
 import type { SettingsPageId } from '@whombat/client';
 import {
   updateView,
@@ -27,7 +27,7 @@ import {
 import { useBootstrap, useProtectedSupported, useTheAgent, useVaultNetworks } from '@whombat/client/react';
 import { type ApplianceStatus, sessionOps } from '@whombat/client/session';
 import { agentsReachLanOn, protectedPageWords } from '@whombat/core';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Globe } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
 import { useAppServices, useCommunity } from '../../app/providers';
 import { Button } from '../../components/Button';
@@ -72,7 +72,7 @@ import {
   useApplianceStatus,
   WhatsNewRow,
 } from './ManagedTabs';
-import { DetailCard, DetailRow, PartBody, useGoToPage } from './PageParts';
+import { DetailCard, DetailRow, MoreOptions, PartBody, SettingChoice, useGoToPage } from './PageParts';
 import { RemoteHelpSection } from './RemoteHelpSection';
 import { whombatPartPage } from './SettingsList';
 import styles from './SettingsScreen.module.css';
@@ -272,7 +272,9 @@ function NeedsButton({ action, primary, go }: { action: WhombatAction; primary: 
 
 /* Network and access ------------------------------------------------------------------------------------------ */
 
-export function NetworkPage({ burrow }: { burrow: string }) {
+export function NetworkPage({ burrow, children }: { burrow: string; children: ReactNode }) {
+  const { t } = useWebI18n();
+  const hash = useLocation({ select: (loc) => loc.hash.replace(/^#/, '') });
   const { managed } = useAppServices();
   const community = useCommunity();
   const { data: bootstrap } = useBootstrap({ params: { burrow } });
@@ -281,12 +283,16 @@ export function NetworkPage({ burrow }: { burrow: string }) {
     <PartBody>
       {/* The cable and Wi‑Fi. */}
       <NetworkSection burrow={burrow} onHardware={() => go('hardware', 'hardware')} />
-      {/* How it is reached: Whombat Link and Tailscale, which is right below. */}
-      {managed ? <ReachSection onTailscale={() => go('network', 'tailscale')} /> : null}
-      {/* Reach this Whombat over Tailscale: a box's session only. */}
-      {managed ? <TailscaleSection /> : null}
-      {/* The person's own mail server on a community box. */}
-      {managed && community ? <MailSection email={bootstrap?.me.email ?? ''} /> : null}
+      {managed && (
+        <div className={styles.card}>
+          <SettingChoice key={hash} title={t('settings.remoteAccess')} icon={Globe} initiallyOpen={!!hash}>
+            <ReachSection onTailscale={() => go('network', 'tailscale')} />
+            <TailscaleSection />
+            {community && <MailSection email={bootstrap?.me.email ?? ''} />}
+          </SettingChoice>
+        </div>
+      )}
+      {children}
     </PartBody>
   );
 }
@@ -446,7 +452,7 @@ export function HardwarePage({ burrow }: { burrow: string }) {
 
 /* Help and about ---------------------------------------------------------------------------------------------- */
 
-export function HelpPage({ burrow }: { burrow: string }) {
+export function HelpPage({ burrow, children }: { burrow: string; children: ReactNode }) {
   const { managed } = useAppServices();
   const community = useCommunity();
   const appliance = useApplianceStatus();
@@ -455,8 +461,7 @@ export function HelpPage({ burrow }: { burrow: string }) {
       {managed ? <ApplianceSections appliance={appliance} /> : null}
       {/* The Whombat's own name, with Rename. */}
       {managed ? <WhombatNameSection burrow={burrow} /> : null}
-      {/* The Whombat's purpose and colour for multi-Whombat views. */}
-      {managed ? <WhombatPurposeSection burrow={burrow} /> : null}
+      {children}
       {/* Letting Whombat support in for a while: a Whombat Link feature. */}
       {managed ? <LinkedRemoteHelp community={community} /> : null}
       {/* Telling the Whombat Team about a problem or an idea, where that is open. */}
@@ -464,6 +469,11 @@ export function HelpPage({ burrow }: { burrow: string }) {
       {/* A file for support, on a box. */}
       {managed ? <DiagnosticsSection /> : null}
       <AboutHead status={appliance.status} />
+      {managed && (
+        <MoreOptions>
+          <WhombatPurposeSection burrow={burrow} />
+        </MoreOptions>
+      )}
       {/* What this Whombat doesn't do here, with why (a community box: website feedback, remote help…). */}
       {managed && appliance.status ? <ManagedPolicy status={appliance.status} /> : null}
     </PartBody>

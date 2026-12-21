@@ -54,14 +54,16 @@ import { TalkPicker } from './TalkPicker';
 
 /**
  * `before`: what the page shows above the name, in the same scroll (its head, with Dusty); `after`: what it shows under
- * the way of talking (the rows to Memory and Looks ahead).
+ * the way of talking. `only` keeps one half: the name and look (`identity`, Personalization's Edit) or the way of
+ * talking (`talk`, its row).
  */
 export function NameAndFacePart({
   profile,
   refetch,
   before,
   after,
-}: PartProps & { before?: ReactNode; after?: ReactNode }) {
+  only,
+}: PartProps & { before?: ReactNode; after?: ReactNode; only?: 'identity' | 'talk' }) {
   const { rawLocale, tClient } = useI18n();
   const { t: tMobile } = useMobileT();
   const copy = nameAndFaceText(rawLocale);
@@ -231,88 +233,90 @@ export function NameAndFacePart({
     <PartScroll refreshing={false} onRefresh={refetch}>
       {before}
       <Section>
-        <View style={rowStyle}>
-          <View style={{ gap: 6 }}>
-            <Text size={12} weight={500} mono color={theme.colors.mut}>
-              {copy.name}
-            </Text>
-            <TextInput
-              value={draft}
-              onChangeText={(v) => {
-                setDraft(v);
+        {only === 'talk' ? null : (
+          <View style={rowStyle}>
+            <View style={{ gap: 6 }}>
+              <Text size={12} weight={500} mono color={theme.colors.mut}>
+                {copy.name}
+              </Text>
+              <TextInput
+                value={draft}
+                onChangeText={(v) => {
+                  setDraft(v);
+                  setProblem(null);
+                }}
+                accessibilityLabel={tMobile('screens.name')}
+                accessibilityHint={problem ?? words.nameHint}
+                maxLength={AGENT_NAME_MAX}
+                autoCapitalize="words"
+                autoCorrect={false}
+                autoComplete="off"
+                importantForAutofill="no"
+                spellCheck={false}
+                returnKeyType="done"
+                submitBehavior="blurAndSubmit"
+                onSubmitEditing={saveName}
+                editable={busy !== 'name'}
+                placeholderTextColor={theme.colors.placeholder}
+                selectionColor={theme.colors.brand}
+                cursorColor={theme.colors.ink}
+                style={{
+                  height: 48,
+                  paddingHorizontal: 16,
+                  paddingVertical: 0,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: problem ? theme.colors.bad : theme.colors.line2,
+                  backgroundColor: theme.colors.bg,
+                  color: theme.colors.ink,
+                  fontFamily: input.fontFamily,
+                  fontSize: input.fontSize,
+                  includeFontPadding: false,
+                }}
+              />
+            </View>
+            <Button
+              label={copy.save}
+              variant="secondary"
+              busy={busy === 'name'}
+              disabled={!canSaveName(draft, agent.name) || (busy !== null && busy !== 'name')}
+              onPress={saveName}
+            />
+            <NameIdeas
+              label={tClient('agent.name.ideas')}
+              hint={tMobile('screens2.agent.ideaHint')}
+              names={ideas}
+              onPick={(name) => {
+                setDraft(name);
                 setProblem(null);
               }}
-              accessibilityLabel={tMobile('screens.name')}
-              accessibilityHint={problem ?? words.nameHint}
-              maxLength={AGENT_NAME_MAX}
-              autoCapitalize="words"
-              autoCorrect={false}
-              autoComplete="off"
-              importantForAutofill="no"
-              spellCheck={false}
-              returnKeyType="done"
-              submitBehavior="blurAndSubmit"
-              onSubmitEditing={saveName}
-              editable={busy !== 'name'}
-              placeholderTextColor={theme.colors.placeholder}
-              selectionColor={theme.colors.brand}
-              cursorColor={theme.colors.ink}
-              style={{
-                height: 48,
-                paddingHorizontal: 16,
-                paddingVertical: 0,
-                borderRadius: 10,
-                borderWidth: 1,
-                borderColor: problem ? theme.colors.bad : theme.colors.line2,
-                backgroundColor: theme.colors.bg,
-                color: theme.colors.ink,
-                fontFamily: input.fontFamily,
-                fontSize: input.fontSize,
-                includeFontPadding: false,
-              }}
+              disabled={busy === 'name'}
             />
+            {problem ? (
+              <Text size={13} lh={1.4} color={theme.colors.bad} accessibilityLiveRegion="polite">
+                {problem}
+              </Text>
+            ) : null}
+            {sameName ? (
+              // A hint only: the person may keep the name, and Save still works.
+              <Text size={13.5} lh={1.45} color={theme.colors.ink2} accessibilityLiveRegion="polite">
+                {tClient('agent.name.usedOn', {
+                  whombat: whombatNameOf(sameName),
+                  name: cleanAgentName(draft),
+                })}
+              </Text>
+            ) : null}
+            <Text size={13.5} lh={1.45} color={theme.colors.mut}>
+              {words.nameHint}
+            </Text>
+            {note ? (
+              <Text size={13.5} lh={1.45} color={note.bad ? theme.colors.bad : theme.colors.ink2}>
+                {note.text}
+              </Text>
+            ) : null}
           </View>
-          <Button
-            label={copy.save}
-            variant="secondary"
-            busy={busy === 'name'}
-            disabled={!canSaveName(draft, agent.name) || (busy !== null && busy !== 'name')}
-            onPress={saveName}
-          />
-          <NameIdeas
-            label={tClient('agent.name.ideas')}
-            hint={tMobile('screens2.agent.ideaHint')}
-            names={ideas}
-            onPick={(name) => {
-              setDraft(name);
-              setProblem(null);
-            }}
-            disabled={busy === 'name'}
-          />
-          {problem ? (
-            <Text size={13} lh={1.4} color={theme.colors.bad} accessibilityLiveRegion="polite">
-              {problem}
-            </Text>
-          ) : null}
-          {sameName ? (
-            // A hint only: the person may keep the name, and Save still works.
-            <Text size={13.5} lh={1.45} color={theme.colors.ink2} accessibilityLiveRegion="polite">
-              {tClient('agent.name.usedOn', {
-                whombat: whombatNameOf(sameName),
-                name: cleanAgentName(draft),
-              })}
-            </Text>
-          ) : null}
-          <Text size={13.5} lh={1.45} color={theme.colors.mut}>
-            {words.nameHint}
-          </Text>
-          {note ? (
-            <Text size={13.5} lh={1.45} color={note.bad ? theme.colors.bad : theme.colors.ink2}>
-              {note.text}
-            </Text>
-          ) : null}
-        </View>
-        {looks ? (
+        )}
+        {looks && only !== 'talk' ? (
           <View style={[rowStyle, hairline]}>
             <View style={{ gap: 3 }}>
               <Text size={15} weight={600}>
@@ -331,25 +335,32 @@ export function NameAndFacePart({
             />
           </View>
         ) : null}
-        <View style={[rowStyle, hairline]}>
-          <View style={{ gap: 3 }}>
-            <Text size={15} weight={600}>
-              {words.talkTitle}
-            </Text>
-            <Text size={13.5} lh={1.45} color={theme.colors.mut}>
-              {words.talkLine}
-            </Text>
+        {only === 'identity' ? null : (
+          <View style={only === 'talk' ? rowStyle : [rowStyle, hairline]}>
+            <View style={{ gap: 3 }}>
+              <Text size={15} weight={600}>
+                {words.talkTitle}
+              </Text>
+              <Text size={13.5} lh={1.45} color={theme.colors.mut}>
+                {words.talkLine}
+              </Text>
+            </View>
+            <TalkPicker
+              label={words.talkTitle}
+              agentName={words.Name}
+              look={shownLook}
+              locale={rawLocale}
+              value={talks}
+              onChange={pickFace}
+              disabled={busy !== null}
+            />
+            {only === 'talk' && note ? (
+              <Text size={13.5} lh={1.45} color={note.bad ? theme.colors.bad : theme.colors.ink2}>
+                {note.text}
+              </Text>
+            ) : null}
           </View>
-          <TalkPicker
-            label={words.talkTitle}
-            agentName={words.Name}
-            look={shownLook}
-            locale={rawLocale}
-            value={talks}
-            onChange={pickFace}
-            disabled={busy !== null}
-          />
-        </View>
+        )}
       </Section>
       {after}
     </PartScroll>

@@ -102,9 +102,9 @@ describe('older Settings addresses', () => {
     expect(app.history.length).toBe(1);
   });
 
-  it('opens the list with Profile for a page this Whombat doesn’t have, and a page for a detail it doesn’t have', async () => {
+  it('opens the list with Personalization for a page this Whombat doesn’t have, and a page for a detail it doesn’t have', async () => {
     const first = renderApp('/settings?tab=nope', world());
-    expect(await screen.findByRole('heading', { level: 1, name: PAGE.profile.title })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: PAGE.assistant.title })).toBeTruthy();
     first.unmount();
     renderApp('/settings?tab=security&part=nope', world());
     expect(await screen.findByRole('heading', { level: 1, name: PAGE.security.title })).toBeTruthy();

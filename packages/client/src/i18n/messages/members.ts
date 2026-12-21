@@ -55,7 +55,7 @@ export const MEMBERS_WORDS = treeCatalogs(
     waitingFor: 'Waiting for {owner}',
     /** A member's Settings pages, as they say what each holds for them. */
     memberLines: {
-      profile: 'Your name and photo',
+      profile: 'Your name, photo, theme and language',
       notifications: 'Mentions and replies to you',
       look: 'Theme and language',
       security: 'Your phones and computers',
@@ -122,7 +122,7 @@ export const MEMBERS_WORDS = treeCatalogs(
     full: 'Je kunt tot {max} mensen uitnodigen.',
     waitingFor: 'Wacht op {owner}',
     memberLines: {
-      profile: 'Je naam en foto',
+      profile: 'Je naam, foto, thema en taal',
       notifications: 'Vermeldingen en antwoorden aan jou',
       look: 'Thema en taal',
       security: 'Je telefoons en computers',

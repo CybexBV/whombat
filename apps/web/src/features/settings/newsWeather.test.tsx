@@ -162,12 +162,12 @@ describe('Settings → News and weather', () => {
     expect(asked.some((u) => u.includes('/news/browse'))).toBe(false);
   });
 
-  it('isn’t offered by a Whombat from before the place and the news, and its address opens Profile', async () => {
+  it('isn’t offered by a Whombat from before the place and the news, and its address opens Personalization', async () => {
     const { fetch } = recordingWorld();
     renderApp(PAGE, mockedServices(fetch, { protocolMinor: 15 }));
-    expect(await screen.findByRole('heading', { name: 'Profile', level: 1 })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Personalization', level: 1 })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'PLACE' })).toBeNull();
-    expect(document.querySelector('[data-settings-row="status"]')).toBeTruthy();
+    expect(document.querySelector('[data-settings-row="network"]')).toBeTruthy();
     expect(document.querySelector('[data-settings-row="news"]')).toBeNull();
   });
 });

@@ -80,7 +80,7 @@ export const EN_BOOT = {
     'Your Whombat needs an update before you can choose a language here. Whombats update themselves.',
   'settings.language.notSaved': 'Couldn’t change the language. Try again.',
   'settings.language.voiceNote':
-    'Whombat can speak Dutch too. If you’d like that, you can turn on Dutch voice in Settings → Voice and devices.',
+    'Whombat can speak Dutch too. If you’d like that, you can turn on Dutch voice in Settings → Device and network → Voice and devices.',
   'settings.language.voiceLink': 'Open Voice and devices',
   // Legal pages
   'legal.englishGoverns': 'These terms are in English, and the English text governs.',
@@ -138,12 +138,19 @@ export const EN_BOOT = {
     'Keep this page somewhere safe and offline. With it, a new Whombat can open this one’s backups. Anyone who has it can read them.',
   'paper.printScan': 'Scan this on a new Whombat',
   // Settings → You → Profile
+  'settings.useLight': 'Use light theme',
+  'settings.useDark': 'Use dark theme',
+  'settings.edit': 'Edit',
+  'settings.preferences': 'Preferences',
+  'settings.afterDays': 'After {days} days',
+  'settings.settle': 'Settle finished threads',
+  'settings.remoteAccess': 'Remote access',
+  'settings.pause': 'Do not disturb',
+  'settings.shortcuts': 'Shortcuts',
+  'settings.schedule': 'Schedule',
   'profile.section': 'PROFILE',
   'profile.nameLabel': 'NAME',
-  'profile.titleLabel': 'TITLE',
-  'profile.titlePlaceholder': 'Engineering lead',
   'profile.nameMissing': 'Tell us your name.',
-  'profile.titleTooLong': 'That title is too long.',
   'profile.saved': 'Profile saved.',
   'profile.photo': 'Photo',
   'profile.photoHint': 'Shown with your name. Any picture works: it’s cropped to a square.',
@@ -1517,7 +1524,7 @@ export const EN_BOOT = {
   'onboarding.skip': 'Skip for now',
   'onboarding.preparing': 'Getting your Whombat ready…',
   'onboarding.later':
-    'If you skip this, your agent can’t answer until you sign in. You can do it later in Settings → AI and model.',
+    'If you skip this, your agent can’t answer until you sign in. You can do it later in Settings → AI account.',
   'plans.newKicker': 'NEW PLAN',
   'plans.makeTitle': 'Make a plan',
   'plans.makeDescription':
@@ -1548,7 +1555,7 @@ export const EN_BOOT = {
   'screenMode.on': 'Whombat on this {device}',
   'screenMode.title': 'Use as a screen',
   'screenMode.steps':
-    'In Whombat on your computer or phone, go to Settings → Screens → Add a screen and type:',
+    'In Whombat on your computer or phone, go to Settings → Device and network → Screens → Add a screen and type:',
   'screenMode.works': 'Works for {minutes} minutes',
   'screenMode.expired': 'Those letters ran out.',
   'screenMode.again': 'Show new letters',
@@ -1566,7 +1573,7 @@ export const EN_BOOT = {
   'screenMode.pinWrong': 'That’s not the PIN. {n} tries left.',
   'screenMode.pinWait': 'Too many tries. Try again at {time}.',
   'screenMode.noPin':
-    'Choose a PIN in Settings → Screens on your phone or computer to unlock screens by touch.',
+    'Choose a PIN in Settings → Device and network → Screens on your phone or computer to unlock screens by touch.',
   'screenMode.cancel': 'Cancel',
   'screenMode.delete': 'Delete',
   'screenMode.answerElsewhere': 'Answer on your phone or at the box.',
@@ -2719,7 +2726,7 @@ export const EN_BOOT = {
   'feedbackText.assessReportsHint':
     'Paused keeps the form open: new reports are posted and wait until you resume, then they are assessed in turn.',
   'feedbackText.assessNoAgent':
-    'Your agent can’t assess these reports yet. Check its AI in Settings → AI and model.',
+    'Your agent can’t assess these reports yet. Check its AI in Settings → AI account.',
   'feedbackText.install': 'INSTALL',
   'feedbackText.installMethod': 'INSTALLATION METHOD',
   'feedbackText.floatingMethod': 'Feedback button (default)',
@@ -2836,7 +2843,7 @@ export const EN_BOOT = {
     'When development is asked for on an assessed report and you say yes, {name} builds the fix in the thread.',
   'feedbackCopy.words.noAgent': 'Not assessed',
   'feedbackCopy.words.assessNoAgent':
-    '{Name} can’t assess these reports yet. Check its AI in Settings → AI and model.',
+    '{Name} can’t assess these reports yet. Check its AI in Settings → AI account.',
   'feedbackCopy.words.noteLabel': 'Note for {name} (optional)',
   'feedbackCopy.words.noteHint': 'You say yes first. Then {name} is asked in this thread.',
   // A website report’s details

@@ -29,7 +29,7 @@ describe('Settings → Notifications (essentials item 12, AP-490, AP-491)', () =
     const user = userEvent.setup();
     const w = world();
     renderApp('/settings?part=notifications', w.services);
-    await screen.findByText('DO NOT DISTURB');
+    await user.click(await screen.findByRole('button', { name: /Do not disturb/ }));
     await user.click(screen.getByRole('button', { name: '1 hour' }));
     expect(await screen.findByText(/^Do not disturb until (tomorrow at )?\d\d:\d\d\.$/)).toBeTruthy();
     const patches = w.calls('PATCH', '/me/preferences');
@@ -48,6 +48,7 @@ describe('Settings → Notifications (essentials item 12, AP-490, AP-491)', () =
     const user = userEvent.setup();
     const w = world();
     renderApp('/settings?part=notifications', w.services);
+    await user.click(await screen.findByRole('button', { name: /Quiet hours/ }));
     await user.click(await screen.findByRole('switch', { name: 'Quiet hours' }));
     expect(await screen.findByText('Every day, 22:00–08:00 (until the next morning)')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Saturday' }));
@@ -66,7 +67,7 @@ describe('Settings → Notifications (essentials item 12, AP-490, AP-491)', () =
 
   it('leaves email out on a Whombat that can’t send it', async () => {
     renderApp('/settings?part=notifications');
-    await screen.findByText('DO NOT DISTURB');
+    await screen.findByRole('button', { name: /Do not disturb/ });
     expect(screen.queryByText('EMAIL')).toBeNull();
     expect(screen.queryByText('THREADS')).toBeNull();
   });

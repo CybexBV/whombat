@@ -1,5 +1,4 @@
-import { queryKeys } from '@whombat/client/query';
-import { useBootstrap, usePreferences } from '@whombat/client/react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   type AssistantPreferences,
   type Bootstrap,
@@ -7,10 +6,12 @@ import {
   type Preferences,
 } from '@whombat/core';
 import { useCallback } from 'react';
-import { useAppServices } from '../../app/providers';
+import { queryKeys } from '../query/keys';
+import { useWhombat } from './context';
+import { useBootstrap, usePreferences } from './queries';
 
 /**
- * Your assistant's suggestions and the topics it won't bring up again (AG-11, AG-12). “Don’t ask again” is answered
+ * Your assistant's suggestions and the topics it won't bring up again. “Don’t ask again” is answered
  * in the DM and changes them on the server with no event, so they are read fresh (`GET /me/preferences`) while
  * shown; the cached bootstrap stands in until that answers.
  */
@@ -26,7 +27,8 @@ export function useAssistantPreferences(burrow: string): AssistantPreferences {
  * preferences and bootstrap show the change at once; a failure puts the old value back.
  */
 export function useSaveAssistantPreferences(burrow: string) {
-  const { client, queryClient } = useAppServices();
+  const { client } = useWhombat();
+  const queryClient = useQueryClient();
   return useCallback(
     async (change: (current: AssistantPreferences) => AssistantPreferences) => {
       const bootKey = queryKeys.conversations.bootstrap({ params: { burrow } });
@@ -53,8 +55,8 @@ export function useSaveAssistantPreferences(burrow: string) {
       try {
         const current = (await client.me.getPreferences()).assistant ?? DEFAULT_ASSISTANT_PREFERENCES;
         const result = await client.me.updatePreferences({ body: { assistant: change(current) } });
-        if (result.status === 'ok') all(result.data);
-        else put(before);
+        if (result.status !== 'ok') throw new Error('Could not save assistant preferences');
+        all(result.data);
       } catch (err) {
         put(before);
         throw err;

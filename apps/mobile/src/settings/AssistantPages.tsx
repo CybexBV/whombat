@@ -7,7 +7,13 @@
  */
 
 import { type RouteProp, StackActions, useRoute } from '@react-navigation/native';
-import { agentKeysText, settingsDetailWords, settingsListWords, settingsUsageWords } from '@whombat/client';
+import {
+  agentKeysText,
+  settingsAssistantWords,
+  settingsDetailWords,
+  settingsListWords,
+  settingsUsageWords,
+} from '@whombat/client';
 import { useAgent, useClients, useSignIns } from '@whombat/client/react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { View } from 'react-native';
@@ -15,7 +21,7 @@ import { agentLoadProblem } from '../data/agentLoad';
 import { agentKeyParam } from '../data/agentPage';
 import { useBurrow } from '../data/BurrowProvider';
 import { useAgentWords } from '../data/useAgent';
-import { useI18n } from '../i18n';
+import { useI18n, useMobileT } from '../i18n';
 import { NeedsNewerApp } from '../managed/NeedsNewerApp';
 import { Card, LinkRow } from '../managed/ui';
 import { useAppNavigation } from '../navigation/hooks';
@@ -28,7 +34,9 @@ import { RunsOnSection } from '../screens/RunsOnSection';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { BackBar, Screen } from '../ui/headers';
-import { ErrorState, SkeletonRows } from '../ui/primitives';
+import { SlidersHorizontal } from '../ui/icons';
+import { PlaceCard } from '../ui/place';
+import { Button, ErrorState, SkeletonRows } from '../ui/primitives';
 import { AiOnThisWhombat, AiSignIns } from './AiSection';
 import { MoreOptions } from './MoreOptions';
 import { detailTarget } from './pages';
@@ -36,8 +44,9 @@ import { Bleed, SettingsPage, usePageWords } from './SettingsPages';
 import { WebSearchCard } from './WebSearchCard';
 
 /**
- * AI and model: how the assistant signs in to its AI (a card per provider, the phone's own sign-in under one that
- * isn't), which model it uses and how hard it thinks, web search, and Usage, a place of its own. The AI programs and
+ * AI account: how the assistant signs in to its AI (a card per provider, the phone's own sign-in under one that
+ * isn't), Model preferences folded until asked for (what it runs on, its model and how hard it thinks), web search,
+ * and Usage, a place of its own. The AI programs and
  * gateway on this Whombat are under More options. Pulling down reads the sign-ins and the profile again.
  */
 export function SettingsAiScreen() {
@@ -64,9 +73,11 @@ export function SettingsAiScreen() {
     <SettingsPage title={pages.ai.title} refreshing={refreshing} onRefresh={() => void refresh()}>
       <AiSignIns />
       {profile ? (
-        <Bleed>
-          <RunsOnSection profile={profile} onChanged={() => void query.refetch()} />
-        </Bleed>
+        <ModelPreferences>
+          <Bleed>
+            <RunsOnSection profile={profile} onChanged={() => void query.refetch()} />
+          </Bleed>
+        </ModelPreferences>
       ) : problem?.kind === 'newer' ? (
         <NeedsNewerApp />
       ) : problem ? (
@@ -96,6 +107,47 @@ export function SettingsAiScreen() {
         </Card>
       </MoreOptions>
     </SettingsPage>
+  );
+}
+
+/**
+ * Model preferences, folded until asked for: which AI the assistant runs on, its model and how hard it thinks. Most
+ * people leave them as they are, so the page shows the sign-in first.
+ */
+function ModelPreferences({ children }: { children: ReactNode }) {
+  const { rawLocale } = useI18n();
+  const { t } = useMobileT();
+  const theme = useTheme();
+  const words = useAgentWords();
+  const route = useRoute<RouteProp<RootStackParamList, 'SettingsAi'>>();
+  const [open, setOpen] = useState(route.params?.model === true);
+  const W = settingsAssistantWords(words.name, rawLocale).ai;
+  const title = W.modelTitle;
+  const line = t('settings3.ai.modelsLine', { Name: words.Name });
+  return (
+    <View style={{ gap: 14 }}>
+      <PlaceCard>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 64, padding: 14 }}>
+          <SlidersHorizontal size={20} color={theme.colors.brand} />
+          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+            <Text size={16} weight={600}>
+              {title}
+            </Text>
+            <Text size={13.5} lh={1.4} color={theme.colors.ink2}>
+              {line}
+            </Text>
+          </View>
+          <Button
+            label={open ? t('settings3.ai.done') : W.customize}
+            variant="secondary"
+            accessibilityLabel={W.customizeLabel}
+            accessibilityState={{ expanded: open }}
+            onPress={() => setOpen((o) => !o)}
+          />
+        </View>
+      </PlaceCard>
+      {open ? children : null}
+    </View>
   );
 }
 

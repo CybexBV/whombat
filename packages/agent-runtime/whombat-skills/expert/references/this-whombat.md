@@ -23,7 +23,7 @@ Whombat Team.
   An account that subscribed earlier keeps its earlier price while it has one Whombat, and the account page says so.
 - Its address: Whombat gives every Whombat a web address of its own that the apps use underneath. Nobody chooses or
   changes it, and Settings shows it only on the Old address row: people open their Whombat at app.whombat.com.
-- Open from anywhere: the owner’s switch under Whombat Link in Network and access, there while Link is on, and on
+- Open from anywhere: the owner’s switch under Whombat Link in Device and network, there while Link is on, and on
   unless the owner turned it off (`ownAddress.reach.set`). On, every device let in opens the Whombat away from home
   through Whombat’s relay, which finds the box by its id (end-to-end encrypted like every way in), and new device links
   and invitations open on app.whombat.com. Off, away from home only Tailscale opens it, for everyone, the owner’s own
@@ -40,7 +40,7 @@ Whombat Team.
   back as it was, passkeys made there included, and Whombat won’t close it by itself again.
   If a linked Whombat looks offline right after sign-in with the old address closed, reload app.whombat.com or
   update the phone app. It can find the relay again without reopening the address or replacing the passkey.
-- Email: through Whombat Link, or through the person’s own mail server (Email under Network and access).
+- Email: through Whombat Link, or through the person’s own mail server (Email under Device and network).
 - Updates: it looks for a newer version every hour. Production gets tested versions; Beta gets new ones first.
   “Ask before updating” makes each update wait for the owner’s yes. “When to update” sets the hours it may install.
   An update also waits for work in progress, and one that changes the database for good waits for a backup.
@@ -112,12 +112,12 @@ Whombat Team.
 
 ## Where it is
 
-- Settings → How it’s doing (`appliance.overview`): status, what needs the person; Running (`advanced.running`).
-- Settings → Network and access (`appliance.network`): cable, Wi-Fi, Whombat Link, Open from anywhere, Old address,
+- Settings → Help and about → How it’s doing (`appliance.overview`): status, what needs the person; Running (`advanced.running`).
+- Settings → Device and network (`appliance.network`): cable, Wi-Fi, Whombat Link, Open from anywhere, Old address,
   Tailscale, Email.
 - Settings → Updates (`appliance.about`): version, Updates from, Ask before updating, When to update, When it may
   restart.
-- Settings → Voice and devices (`appliance.hardware`): voice typing, Bluetooth, the battery, the machine’s parts.
+- Settings → Device and network → Voice and devices (`appliance.hardware`): voice typing, Bluetooth, the battery, the machine’s parts.
 - Settings → Help and about (`appliance.help`): name, Purpose and colour, remote help, Whombat Team, What’s new;
   Diagnostics (`advanced.diagnostics`).
 
@@ -130,7 +130,7 @@ Whombat Team.
   off (then only Tailscale gets in away from home).
 - “My old link sends me to app.whombat.com” or “I can’t sign in at the old address” → Old address is closed
   (`reach.get`), either automatically once nobody needed it or by the owner. Open the Whombat at app.whombat.com;
-  the owner can turn Old address on again in Settings → Network and access.
+  the owner can turn Old address on again in Settings → Device and network.
 - “It’s slow” → `host.metrics`, then `services.list` for what runs.
 - “Emails stopped” → `host.mail` and whether Link is on.
 - “The battery says 99 % but the limit is 80 %” → normal: most computers stop charging but don’t drain it while

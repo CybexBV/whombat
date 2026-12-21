@@ -157,19 +157,19 @@ it in their chats, and Whombat watches it and gives it a page.
 
 ## Where it is
 
-- Settings → Connections (`connections`): accounts, apps and services, and what needs them there.
+- Settings → Device and network → Connections (`connections`): accounts, apps and services, and what needs them there.
 - Servers and Connections (`overview`): each connection’s page, with what you may do, how it is doing and its settings.
-- Settings → What <your name> may do (`agent.may`): every connection’s tools and limits; the local network
+- Settings → Permissions (`agent.may`): every connection’s tools and limits; the local network
   (`advanced.network`) says whether you may reach the home network.
 - Vault (`vault`): their logins, keys and servers, the switch for each, and 1Password.
-- Settings → Connections → GitHub (`advanced.github`) and → Website feedback (`advanced.feedback`).
+- Settings → Device and network → Connections → GitHub (`advanced.github`) and → Website feedback (`advanced.feedback`).
 
 ## When something seems wrong
 
 - “Why can’t you use my mail / calendar?” → `settings_read` `connections.list`. Usually: the account needs a new
   sign-in (Google signs out after 7 days while their Google app is still in Testing; a password changed), a service
   wasn’t ticked when connecting, or the tool is Off. Tell them what to press: “Sign in again on Google’s page in
-  Settings → Connections.”
+  Settings → Device and network → Connections.”
 - “Why did it ask me?” → `connection_tools`: the tool is Asks, or it always asks (sending, deleting…). “Why didn’t it
   do it?” → the tool is Off, or the connection is Look only.
 - “Why is it red / not working?” → `connections.check`, then `service_test` for services that have a test; it tells a

@@ -267,13 +267,13 @@ export type RootStackParamList = DashParams & {
   SettingsAgent: { part?: string; key?: string } | undefined;
   /** Settings pages. On a Whombat, Sign-in and security opens Devices, with `at` for passkeys. */
   SettingsProfile: undefined;
-  SettingsNotifications: undefined;
+  SettingsNotifications: { quiet?: boolean } | undefined;
   SettingsLook: undefined;
   SettingsSecurity: { at?: 'passkeys' } | undefined;
   Account: undefined;
   /** Settings → People, the owner's (members-channels.md): invitations and members. */
   SettingsPeople: undefined;
-  SettingsAi: undefined;
+  SettingsAi: { model?: boolean } | undefined;
   SettingsFinance: undefined;
   SettingsMay: undefined;
   SettingsSkills: undefined;

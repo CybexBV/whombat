@@ -111,7 +111,7 @@ device is lost, and the person's own profile.
   sign-in page appears before handing over the browser.
 - Each app opens where the person left it: Whombat in All Whombats with two or more Whombats, otherwise the Whombat
   used last; Whombat Home in the home used last. On the web a person with only homes lands in their home.
-- Profile (`you.profile`): name, title and photo, seen by everyone here. Look and language (`you.look`): theme
+- Profile (`you.profile`): Edit changes the name and photo everyone sees. Preferences (`you.look`) holds the theme
   (light, dark or auto) and language (English or Dutch), which the app, you, notifications and emails use. Their time
   zone sets the times they see, else this Whombat's.
 
@@ -145,7 +145,7 @@ device is lost, and the person's own profile.
 
 - Settings → People (`you.people`): people, invitations, roles, access, channels.
 - Settings → Sign-in and security (`you.devices`): devices, passkeys, the recovery kit, adding a device.
-- Settings → Profile (`you.profile`), Settings → Look and language (`you.look`).
+- Settings → Profile (`you.profile`) → Preferences (`you.look`).
 - The name menu at the top of the sidebar.
 
 ## When something seems wrong

@@ -136,8 +136,8 @@ test('a box without a machine shows none of the sections', async ({ page }) => {
   await setup(page, null);
   await page.goto('/settings?tab=status');
   await expect(page.getByRole('heading', { name: 'AT A GLANCE' })).toBeVisible({ timeout: 20_000 });
-  // Network and access: the box's own sections, no cable or Wi-Fi.
-  await page.goto('/settings?tab=network');
+  // Device and network: the box's own sections, no cable or Wi-Fi.
+  await page.goto('/settings?tab=network#tailscale');
   await expect(page.getByRole('region', { name: 'TAILSCALE' })).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('section[data-network]')).toHaveCount(0);
   // Voice and devices: no Bluetooth and no hardware.

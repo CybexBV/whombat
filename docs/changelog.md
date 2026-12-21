@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 21 December 2026
 
+- Settings on the web and phone has a shorter menu. Search still finds the less common settings, and forms open when you choose to edit.
+- [Home] The place sharing switches are easier to tap on your phone.
 - [Home] Take a profile photo or choose one from your gallery, then drag and zoom to frame it before saving.
 - [Home] Add, change or remove your photo under People & access, even when location sharing is off.
 - [Home] See who’s home, at work or away on photo cards. Tap a person for their shared details, choose which places

@@ -9,7 +9,7 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 312px minmax(0, 1fr);
+  grid-template-columns: clamp(222px, 30%, 282px) minmax(0, 1fr);
 }
 
 /* The list ---------------------------------------------------------------------------------------------------- */
@@ -21,12 +21,40 @@
   box-sizing: border-box;
   min-height: 0;
   overflow-y: auto;
-  padding: 26px 14px 40px;
+  padding: 32px 20px 26px;
   border-right: 1px solid var(--line);
-  background: var(--bg);
+  background: var(--side);
 }
 
+.titleBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+  gap: 10px;
+}
+.themeButton {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  color: var(--mut);
+  background: none;
+  border: none;
+  border-radius: var(--radius-button);
+  cursor: pointer;
+}
+.themeButton:hover {
+  background: var(--sel);
+}
+.themeButton:focus-visible {
+  outline: 2px solid var(--ink);
+}
 .listTitle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin: 0;
   padding: 0 8px;
   color: var(--ink);
@@ -126,8 +154,8 @@
   gap: 11px;
   box-sizing: border-box;
   width: 100%;
-  min-height: 48px;
-  padding: 7px 8px;
+  min-height: 43px;
+  padding: 7px 11px;
   border-radius: var(--radius-button);
   color: var(--ink2);
   text-decoration: none;
@@ -137,10 +165,8 @@
   background: var(--sel);
 }
 
-/* The open page's row: lifted onto a card, as in the sidebar. */
 .row[aria-current="page"] {
-  background: var(--sf);
-  box-shadow: 0 0 0 1px var(--line);
+  background: var(--bubble);
   color: var(--ink);
 }
 
@@ -148,11 +174,11 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-button-small);
-  background: var(--sf2);
-  color: var(--ink2);
+  color: var(--mut);
+}
+.row[aria-current="page"] :is(.tile, .rowTitle) {
+  color: var(--ink);
+  font-weight: 650;
 }
 
 .rowText {
@@ -164,9 +190,8 @@
 }
 
 .rowTitle {
-  color: var(--ink);
-  font-size: 14.5px;
-  font-weight: 600;
+  font-size: 15.5px;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 
@@ -195,11 +220,12 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: 26px;
+  gap: 20px;
   box-sizing: border-box;
   width: 100%;
-  max-width: 760px;
-  padding: 30px 36px 64px;
+  max-width: 716px;
+  margin: 0 auto;
+  padding: 32px clamp(22px, 4vw, 48px) 64px;
 }
 
 /* Screens: room for a screen's preview beside its choices. */
@@ -327,6 +353,24 @@
   flex: none;
 }
 
+@media (min-width: 721px) and (max-width: 899px) {
+  .list {
+    padding: 22px 14px 26px;
+  }
+  .row {
+    min-height: 38px;
+  }
+  .rowTitle {
+    font-size: 14.5px;
+  }
+  .page {
+    padding-top: 22px;
+  }
+  .title {
+    font-size: 26px;
+  }
+}
+
 /* A phone's width: the list alone, or the page alone with its way back. */
 @media (max-width: 720px) {
   .split {
@@ -334,12 +378,29 @@
   }
 
   .list {
-    padding: 18px 16px 32px;
+    padding: 14px 16px 32px;
+    background: var(--bg);
     border-right: 0;
   }
 
+  .listTitle {
+    padding: 0;
+  }
+  .group {
+    background: var(--sf);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    gap: 0;
+  }
+  .group li + li {
+    border-top: 1px solid var(--line);
+  }
+  .rowTitle {
+    font-size: 16px;
+  }
   .row {
-    min-height: 56px;
+    padding: 0 14px;
+    min-height: 48px;
   }
 
   .row[aria-current="page"] {
@@ -356,7 +417,7 @@
   }
 
   .title {
-    font-size: 28px;
+    font-size: 26px;
   }
 }
 
@@ -364,4 +425,51 @@
   .moreCaret {
     transition: none;
   }
+}
+
+.leading {
+  flex: none;
+  color: var(--brand);
+}
+.choiceButton {
+  width: 100%;
+  border: none;
+  background: none;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.choiceButton:hover {
+  background: var(--sel);
+}
+.choiceButton:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.choiceButton[aria-expanded="true"] .moreCaret {
+  transform: rotate(90deg);
+}
+.choiceBody {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+  padding: 12px;
+  background: var(--bg);
+}
+.choiceButton + .choiceButton,
+.choiceBody + .choiceButton,
+.choiceBody + .detailRow {
+  border-top: 1px solid var(--line);
+}
+.choiceButton.choiceButton,
+.detailRow.detailRow {
+  flex-wrap: nowrap;
+  min-height: 74px;
+}
+.choiceButton > span:first-of-type,
+.detailRow > span:first-of-type {
+  min-width: 0;
+}
+.detailRow:last-child {
+  border-bottom: 0;
 }

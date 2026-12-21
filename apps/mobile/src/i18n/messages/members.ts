@@ -96,8 +96,7 @@ export const MEMBERS_EN = {
 
   'memberApp.devices': 'Your devices',
   'memberApp.devicesLine': 'The phones and computers you use here',
-  'memberApp.profileLine': 'Your name and photo',
-  'memberApp.lookLine': 'Theme and language',
+  'memberApp.profileLine': 'Your name, photo, theme and language',
   'memberApp.notificationsLine': 'Mentions and replies to you',
   'memberApp.about': 'You’re a member of {whombat}. {owner} is its owner.',
   'memberApp.peopleLine': 'Invite people and choose their channels',
@@ -206,8 +205,7 @@ export const MEMBERS_NL: Record<keyof typeof MEMBERS_EN, MessageValue> = {
 
   'memberApp.devices': 'Je apparaten',
   'memberApp.devicesLine': 'De telefoons en computers die je hier gebruikt',
-  'memberApp.profileLine': 'Je naam en foto',
-  'memberApp.lookLine': 'Thema en taal',
+  'memberApp.profileLine': 'Je naam, foto, thema en taal',
   'memberApp.notificationsLine': 'Vermeldingen en antwoorden aan jou',
   'memberApp.about': 'Je bent lid van {whombat}. {owner} is de eigenaar.',
   'memberApp.peopleLine': 'Nodig mensen uit en kies hun kanalen',

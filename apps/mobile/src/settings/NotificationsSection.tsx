@@ -1,7 +1,7 @@
 /**
  * Your notifications on Settings → Notifications (Whombat essentials item 12; CT-175; AP-513): Do not disturb — what's on
  * now with “Turn off”, the quick durations (30 minutes, 1 hour, Until tomorrow) and a time you type, or pick on iPhone —
- * and quiet hours (a switch, from and to, the days), in your time zone, and (AP-809, on a Whombat with
+ * and quiet hours (a row with how they stand, opened in place to a switch, from and to, the days), in your time zone, and (AP-809, on a Whombat with
  * `notifications.previews`) whether notifications show message text. Each change replaces `Preferences.notifications`
  * whole, built from what the server has now (`useSaveNotificationPreferences`); a failure puts the old value back and
  * says so.
@@ -29,14 +29,16 @@ import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { ClockField } from '../ui/ClockField';
+import { ChevronDown, ChevronUp, Moon } from '../ui/icons';
 import { useLargeText } from '../ui/largeText';
+import { PlaceCard } from '../ui/place';
 import { Button, SectionLabel } from '../ui/primitives';
 import { switchColors } from '../ui/switchColors';
 import { Touchable } from '../ui/Touchable';
 import { hitSlopFor } from '../ui/touchTarget';
 import { NotificationEmail } from './NotificationEmail';
 
-export function NotificationsSection() {
+export function NotificationsSection({ initiallyOpen = false }: { initiallyOpen?: boolean }) {
   const { rawLocale, tClient } = useI18n();
 
   const { t: tMobile } = useMobileT();
@@ -76,6 +78,8 @@ export function NotificationsSection() {
   const large = useLargeText();
   const weekdays = weekdayLabels(rawLocale);
   const schedule = prefs.schedule;
+  const [quietOpen, setQuietOpen] = useState(initiallyOpen);
+  const quietLine = schedule.enabled ? quietHoursText(schedule, rawLocale) : tMobile('settings2.notify.off');
   // On iPhone “Until” is iOS's time picker, starting at the next whole hour; elsewhere a time you type.
   const picksTime = Platform.OS === 'ios';
   const untilClock = picksTime ? until || nextWholeHour(now, timeZone) : until;
@@ -197,83 +201,129 @@ export function NotificationsSection() {
         </View>
       </View>
 
+      {/* Quiet hours: one row with how they stand; a tap opens them to change in place. */}
       <View style={{ gap: 8 }}>
         <SectionLabel>{tMobile('settings.quiet-hours')}</SectionLabel>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 6 }}>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text size={15} weight={500}>
-              {tMobile('settings.quiet-hours-2')}
-            </Text>
-            <Text size={12.5} mono color={theme.colors.mut}>
-              {quietHoursText(schedule, rawLocale)}
-            </Text>
-          </View>
-          <Switch
-            value={schedule.enabled}
-            disabled={busy}
-            onValueChange={(v) => void setSchedule((s) => ({ ...s, enabled: v }))}
-            accessibilityLabel={tMobile('settings.quiet-hours-2')}
-            accessibilityRole="switch"
-            {...switchColors(theme, schedule.enabled)}
-            style={{ minHeight: 44 }}
-          />
-        </View>
-        <Text size={13} lh={1.45} color={theme.colors.mut} style={{ paddingHorizontal: 6 }}>
-          {tMobile('settings2.notify.quietHint')}
-        </Text>
-        {schedule.enabled ? (
-          <>
-            <View style={{ flexDirection: 'row', gap: 16, paddingHorizontal: 6 }}>
-              <ClockField
-                label={tMobile('settings.from')}
-                value={schedule.start}
-                disabled={busy}
-                onChange={(start) => void setSchedule((s) => ({ ...s, start }))}
-              />
-              <ClockField
-                label={tMobile('settings.to')}
-                value={schedule.end}
-                disabled={busy}
-                onChange={(end) => void setSchedule((s) => ({ ...s, end }))}
-              />
+        <PlaceCard>
+          <Touchable
+            onPress={() => setQuietOpen((o) => !o)}
+            feedback="wash"
+            accessibilityRole="button"
+            accessibilityState={{ expanded: quietOpen }}
+            accessibilityLabel={`${tMobile('settings.quiet-hours-2')}, ${quietLine}`}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 14,
+              minHeight: 64,
+              paddingVertical: 12,
+              paddingHorizontal: 16,
+            }}
+          >
+            <Moon size={20} color={theme.colors.ink2} />
+            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+              <Text size={16} weight={600}>
+                {tMobile('settings.quiet-hours-2')}
+              </Text>
+              <Text size={13.5} lh={1.4} color={theme.colors.ink2}>
+                {quietLine}
+              </Text>
             </View>
+            {quietOpen ? (
+              <ChevronUp size={18} color={theme.colors.mut} />
+            ) : (
+              <ChevronDown size={18} color={theme.colors.mut} />
+            )}
+          </Touchable>
+          {quietOpen ? (
             <View
-              accessibilityLabel={tMobile('settings.days')}
-              style={{ flexDirection: 'row', gap: 6, paddingHorizontal: 6 }}
+              style={{
+                gap: 10,
+                paddingHorizontal: 10,
+                paddingBottom: 14,
+                borderTopWidth: 1,
+                borderTopColor: theme.colors.line,
+                paddingTop: 10,
+              }}
             >
-              {WEEKDAY_KEYS.map((day: Weekday) => {
-                const active = schedule.days.includes(day);
-                return (
-                  <Touchable
-                    key={day}
-                    onPress={() => void setSchedule((s) => ({ ...s, days: toggleDay(s.days, day) }))}
-                    disabled={busy}
-                    feedback={active ? 'fade' : 'wash'}
-                    ringRadius={999}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: active }}
-                    accessibilityLabel={weekdays[day].long}
-                    hitSlop={hitSlopFor(36)}
-                    style={{
-                      flex: 1,
-                      minHeight: 36,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      borderRadius: 999,
-                      borderWidth: 1,
-                      borderColor: active ? theme.colors.btn : theme.colors.line2,
-                      backgroundColor: active ? theme.colors.btn : 'transparent',
-                    }}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 6 }}>
+                <Text size={15} weight={500} style={{ flex: 1 }}>
+                  {tMobile('settings3.notify.quietSwitch')}
+                </Text>
+                <Switch
+                  value={schedule.enabled}
+                  disabled={busy}
+                  onValueChange={(v) => void setSchedule((s) => ({ ...s, enabled: v }))}
+                  accessibilityLabel={tMobile('settings.quiet-hours-2')}
+                  accessibilityRole="switch"
+                  {...switchColors(theme, schedule.enabled)}
+                  style={{ minHeight: 44 }}
+                />
+              </View>
+              <Text size={13} lh={1.45} color={theme.colors.mut} style={{ paddingHorizontal: 6 }}>
+                {tMobile('settings2.notify.quietHint')}
+              </Text>
+              {schedule.enabled ? (
+                <>
+                  <View style={{ flexDirection: 'row', gap: 16, paddingHorizontal: 6 }}>
+                    <ClockField
+                      label={tMobile('settings.from')}
+                      value={schedule.start}
+                      disabled={busy}
+                      onChange={(start) => void setSchedule((s) => ({ ...s, start }))}
+                    />
+                    <ClockField
+                      label={tMobile('settings.to')}
+                      value={schedule.end}
+                      disabled={busy}
+                      onChange={(end) => void setSchedule((s) => ({ ...s, end }))}
+                    />
+                  </View>
+                  <View
+                    accessibilityLabel={tMobile('settings.days')}
+                    style={{ flexDirection: 'row', gap: 6, paddingHorizontal: 6 }}
                   >
-                    <Text size={12} weight={500} mono color={active ? theme.colors.btnfg : theme.colors.ink}>
-                      {weekdays[day].short}
-                    </Text>
-                  </Touchable>
-                );
-              })}
+                    {WEEKDAY_KEYS.map((day: Weekday) => {
+                      const active = schedule.days.includes(day);
+                      return (
+                        <Touchable
+                          key={day}
+                          onPress={() => void setSchedule((s) => ({ ...s, days: toggleDay(s.days, day) }))}
+                          disabled={busy}
+                          feedback={active ? 'fade' : 'wash'}
+                          ringRadius={999}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: active }}
+                          accessibilityLabel={weekdays[day].long}
+                          hitSlop={hitSlopFor(36)}
+                          style={{
+                            flex: 1,
+                            minHeight: 36,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            borderRadius: 999,
+                            borderWidth: 1,
+                            borderColor: active ? theme.colors.btn : theme.colors.line2,
+                            backgroundColor: active ? theme.colors.btn : 'transparent',
+                          }}
+                        >
+                          <Text
+                            size={12}
+                            weight={500}
+                            mono
+                            color={active ? theme.colors.btnfg : theme.colors.ink}
+                          >
+                            {weekdays[day].short}
+                          </Text>
+                        </Touchable>
+                      );
+                    })}
+                  </View>
+                </>
+              ) : null}
             </View>
-          </>
-        ) : null}
+          ) : null}
+        </PlaceCard>
       </View>
       <NotificationEmail
         value={prefs.email}
