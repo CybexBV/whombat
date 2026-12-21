@@ -752,6 +752,24 @@ describe('Home API 2.50 Dutch supplier terms', () => {
       expect(EnergyProvidersOutput.safeParse({ ...missing, ...patch }).success).toBe(false);
   });
 
+  it('keeps the original source date and credit on a confirmed calculator offer', () => {
+    const offer = {
+      ...plan,
+      feeSource: 'https://github.com/zhinees/energieprijzen-nl',
+      feeLicense: 'https://creativecommons.org/licenses/by/4.0/',
+      offerDate: '2026-09-29',
+    };
+    const catalogue = EnergyProviderCatalogue.parse({ plans: [offer], taxes: [tax] });
+    const saved = EnergyProviderSelection.parse({ ...selection, plan: offer });
+    expect(energyProviderSelectionMatches(saved, catalogue, revision)).toBe(true);
+    expect(energyProviderSelectionMatches(selection, catalogue, revision)).toBe(false);
+    expect(energyProviderSelectionMatches(saved, { plans: [plan], taxes: [tax] }, revision)).toBe(false);
+    for (const patch of [{ feeLicense: undefined }, { offerDate: '2027-01-01' }, { importFee: null }])
+      expect(
+        EnergyProviderCatalogue.safeParse({ ...catalogue, plans: [{ ...offer, ...patch }] }).success,
+      ).toBe(false);
+  });
+
   it('pages a full catalogue within the byte limit and never mixes revisions', () => {
     const source = 'https://source.example/'.padEnd(512, 'x');
     const plans = Array.from({ length: ENERGY_PROVIDER_PLANS_MAX }, (_, i) => ({

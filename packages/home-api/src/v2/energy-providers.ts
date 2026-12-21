@@ -60,6 +60,10 @@ export const EnergyProviderPlan = z
     settlement: z.enum(['quarter', 'hour', 'choose']),
     importFee: rate.importMarkupPerKwh.nullable(),
     importVatIncluded: z.boolean(),
+    // An observed calculator offer can predate our review. Preserve its attribution and observation date.
+    feeSource: z.literal('https://github.com/zhinees/energieprijzen-nl').optional(),
+    feeLicense: z.literal('https://creativecommons.org/licenses/by/4.0/').optional(),
+    offerDate: Day.optional(),
     exportRule: z.enum(['linear', 'zonneplan', 'manual']),
     exportMarketFactor: rate.exportMarketFactor.nullable(),
     exportMarkup: rate.exportMarkupPerKwh.nullable(),
@@ -67,6 +71,13 @@ export const EnergyProviderPlan = z
     exportVat: rate.exportVat.nullable(),
   })
   .refine(ordered, { path: ['until'] })
+  .refine(
+    (p) =>
+      p.feeSource
+        ? !!p.feeLicense && !!p.offerDate && p.offerDate <= p.checked && p.importFee !== null
+        : !p.feeLicense && !p.offerDate,
+    { path: ['offerDate'] },
+  )
   .refine(
     (p) =>
       p.exportRule !== 'linear' ||
@@ -189,7 +200,10 @@ export type EnergyProviderSelection = z.infer<typeof EnergyProviderSelection>;
 
 /** Both records are strict, flat, and parsed. Compare every field, including explicit nulls, in any key order. */
 function sameRecord<T extends object>(left: T, right: T): boolean {
-  return (Object.keys(left) as (keyof T)[]).every((key) => left[key] === right[key]);
+  return (
+    Object.keys(left).length === Object.keys(right).length &&
+    (Object.keys(left) as (keyof T)[]).every((key) => left[key] === right[key])
+  );
 }
 
 /** A stale preview or a forged amount must fail before any change, including when the id still exists. */
