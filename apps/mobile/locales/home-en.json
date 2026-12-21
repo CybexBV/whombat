@@ -2,9 +2,9 @@
   "ios": {
     "NSCameraUsageDescription": "Whombat Home uses the camera only to scan QR codes: a Matter device’s code and the sign-in code on your computer.",
     "NSLocalNetworkUsageDescription": "Whombat Home looks for your Home box on your Wi-Fi, so you can add it and connect straight to it, also without the internet.",
-    "NSLocationWhenInUseUsageDescription": "Whombat Home uses your location to add a pin you choose to share or to check whether you’re home. You choose who receives a pin.",
-    "NSLocationAlwaysAndWhenInUseUsageDescription": "Choose Always to report Home or Away when you arrive or leave, even when the app is closed. Background updates never include a pin.",
-    "NSLocationAlwaysUsageDescription": "Choose Always to report Home or Away when you arrive or leave, even when the app is closed. Background updates never include a pin.",
-    "NSMotionUsageDescription": "Whombat Home doesn’t read your motion or fitness activity. Who’s home uses only your location, and your home hears only Home or Away."
+    "NSLocationWhenInUseUsageDescription": "Whombat Home uses your location when you choose to share a pin, report Home or Away, or see your live location on your Home box.",
+    "NSLocationAlwaysAndWhenInUseUsageDescription": "Choose Always to use Home or Away or live location in the background. Only live location sends your position to your Home box. It’s private unless you share it.",
+    "NSLocationAlwaysUsageDescription": "Choose Always to use Home or Away or live location in the background. Only live location sends your position to your Home box. It’s private unless you share it.",
+    "NSMotionUsageDescription": "Whombat Home uses your location without reading your motion or fitness activity."
   }
 }

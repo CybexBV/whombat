@@ -7,6 +7,7 @@ import { homeBoxEntries } from '@whombat/client/home-box/v2';
 import type { HomeAppApi, OwnHomeBox } from '@whombat/client/home-box-app';
 import type { HeldHomeSession } from '@whombat/client/managed/react';
 import { WhombatLive } from '../../modules/whombat-live';
+import { forgetLive } from '../homePresence/live';
 import type { HomeDevice } from './device';
 import { dropHomeBox, holdHomeBox } from './held';
 import { nativeHomeDevice } from './native';
@@ -49,7 +50,8 @@ export async function tidyPhoneHome(
     .stop(box)
     .catch(() => {});
   try {
-    await forgetHomePhonePush(device.push, api, box);
+    // The list has already lost this home. Keep its open session until both cleanups finish.
+    await Promise.all([forgetLive(box, undefined, api), forgetHomePhonePush(device.push, api, box)]);
   } finally {
     dropHomeBox(box);
   }

@@ -89,7 +89,7 @@ De app vraagt het pas als je de functie gebruikt. Zeg je nee, dan kun je je huis
 | Meldingen | De meldingen van je huis op deze telefoon. |
 | Camera | Alleen om een QR-code te scannen: de code van een Matter-apparaat, of de inlogcode op je computer. |
 | Lokaal netwerk | Om je Home-box op je Wi-Fi te vinden en er rechtstreeks mee te praten, ook zonder internet. |
-| Locatie | Voeg als je wilt een locatiepin toe. Wil je automatisch Thuis of Weg doorgeven, zet dan Locatie van deze telefoon gebruiken aan en kies Altijd. Op de achtergrond deelt de app alleen Thuis of Weg. |
+| Locatie | Voeg als je wilt een locatiepin toe. Wil je automatisch Thuis of Weg doorgeven, zet dan Locatie van deze telefoon gebruiken aan en kies Altijd. Mijn live locatie heeft een eigen schakelaar voor updates op de achtergrond. |
 
 Whombat Home vraagt nooit om je microfoon of je foto’s, en leest je beweging en activiteit niet.
 
@@ -225,6 +225,9 @@ Whombat bedient je huis nooit, en de Inbox van Whombat stuurt je nooit een meldi
 
 - Wat je ziet en doet, gaat end-to-end versleuteld tussen je telefoon en je Home-box.
 - De app heeft geen advertenties, geen analytics en volgt je niet.
+- **Live locatie.** Open Mijn live locatie in Mensen en locaties op je telefoon en kies Live locatie aanzetten. Geef altijd toegang tot je exacte locatie. Dit werkt ook als je de enige bent in huis. Je Home-box bewaart alleen de laatste locatie in het geheugen. Op je telefoon en op het web zie je hoe oud en nauwkeurig die is.
+- Eerst zie alleen jij je locatie. Om te delen moeten jij en de mensen die je kiest ook delen of jullie thuis zijn. Kies hun namen en tik op Live locatie delen. Met Privé maken stop je het delen. Met Live locatie stoppen zet je de updates op die telefoon uit. Is de box offline, dan kan de laatste locatie nog een uur zichtbaar blijven.
+- Je telefoon bepaalt wanneer een update mogelijk is. Een vergrendelde telefoon, batterijbesparing of een verbroken verbinding kan updates vertragen. Na een uur zonder updates of een herstart van de box vervallen de locatie en je keuze met wie je deelt. De volgende locatie is privé.
 - Bij aankomst of vertrek deelt je telefoon alleen Thuis of Weg. Bij Mensen en locaties kun je apart een plek of locatiepin delen met mensen die je kiest, voor 15 minuten of een uur. Open je de kaart, dan krijgt de kaartdienst de locatie.
 - Je assistent krijgt alleen wat je deelt, nadat je het hebt gezien. Het gaat naar je privéchat en de AI-aanbieder
   daarvan.

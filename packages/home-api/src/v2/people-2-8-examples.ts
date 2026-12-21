@@ -222,6 +222,14 @@ export const PEOPLE_2_8_CALL_EXAMPLES = {
       ],
     },
   },
+  'presence.live': {
+    input: { action: 'report', at: AT, point: { latitude: 52.1, longitude: 4.1, accuracyM: 18 } },
+    output: {
+      now: AT,
+      recipients: [],
+      locations: [{ person: MARA.person, at: AT, point: { latitude: 52.1, longitude: 4.1, accuracyM: 18 } }],
+    },
+  },
   'presence.location': {
     input: { action: 'set', recipients: [TEO.person], durationMinutes: 15, place: 'Library' },
     output: {

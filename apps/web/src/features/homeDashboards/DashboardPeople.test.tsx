@@ -91,6 +91,9 @@ beforeEach(() => {
     person: me.person,
     sharing: true,
     locationSupported: true,
+    liveSupported: false,
+    live: null,
+    liveError: false,
     locationError: false,
     sensorError: false,
     pending: false,
@@ -414,5 +417,71 @@ describe('People & locations', () => {
     expect(screen.queryByText('Mara')).toBeNull();
     await user.click(button(w.retry));
     expect(read.refresh).toHaveBeenCalledOnce();
+  });
+});
+
+describe('live phone location', () => {
+  const liveFix = { person: me.person, at: pin.at, point, ageMinutes: 3 };
+  it('shows a private pin without Home/Away or anyone to share with', async () => {
+    const user = userEvent.setup();
+    update({
+      rows: [],
+      sharing: false,
+      status: 'empty',
+      liveSupported: true,
+      live: { locations: [liveFix], recipients: [] },
+    });
+    const view = render(card);
+    expect(screen.queryByText(w.share)).toBeNull();
+    expect(button(/My live location/).textContent).toContain(w.livePrivate);
+    await user.click(button(/My live location/));
+    expect(screen.getByText(w.liveInvite)).toBeTruthy();
+    expect(screen.getByText(w.mapNote)).toBeTruthy();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(document.body.innerHTML).not.toContain(String(point.latitude));
+    expect(fix).not.toHaveBeenCalled();
+    update({ live: { locations: [], recipients: [] } });
+    view.rerender(<People title="Family" ctx={ctx} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText(w.liveWeb)).toBeTruthy();
+  });
+  it('replaces the one-off dead end with phone setup in a one-person home', () => {
+    update({ rows: [me], liveSupported: true, live: { locations: [], recipients: [] } });
+    render(card);
+    expect(screen.queryByText(w.share)).toBeNull();
+    expect(screen.getByText(w.liveWeb)).toBeTruthy();
+  });
+  it('requires explicit recipients and can make a shared location private', async () => {
+    const user = userEvent.setup();
+    const setLiveRecipients = vi.fn(async () => true);
+    update({ liveSupported: true, live: { locations: [liveFix], recipients: [] }, setLiveRecipients });
+    const view = render(card);
+    await user.click(button(/My live location/));
+    expect(button(w.liveSave).disabled).toBe(true);
+    await user.click(screen.getByRole('checkbox', { name: other.name }));
+    expect(setLiveRecipients).not.toHaveBeenCalled();
+    await user.click(button(w.liveSave));
+    expect(setLiveRecipients).toHaveBeenCalledWith([other.person]);
+    update({ live: { locations: [liveFix], recipients: [other.person] } });
+    view.rerender(<People title="Family" ctx={ctx} />);
+    await user.click(button(/My live location/));
+    await user.click(button(w.liveClear));
+    expect(setLiveRecipients).toHaveBeenLastCalledWith([]);
+  });
+  it('shows a received pin in that person’s details and drops it on failed read', async () => {
+    const user = userEvent.setup();
+    update({
+      liveSupported: true,
+      live: { locations: [{ ...liveFix, person: other.person }], recipients: [] },
+    });
+    const view = render(card);
+    expect(button(/Ines/).textContent).toContain(w.liveLabel);
+    await user.click(button(/Ines/));
+    expect(screen.getByText(w.mapNote)).toBeTruthy();
+    expect(screen.queryByText(w.liveAudience)).toBeNull();
+    update({ liveError: true, live: null });
+    view.rerender(<People title="Family" ctx={ctx} />);
+    expect(screen.queryByText(w.mapNote)).toBeNull();
+    expect(screen.getByText(w.liveError)).toBeTruthy();
   });
 });

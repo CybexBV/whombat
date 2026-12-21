@@ -211,7 +211,8 @@ describe.each(variants)('$product build', ({ product, app, id, version }) => {
     for (const kind of ['COARSE', 'FINE', 'BACKGROUND']) {
       expect(granted.includes(`android.permission.ACCESS_${kind}_LOCATION`)).toBe(isHome);
     }
-    expect(granted).not.toContain('android.permission.FOREGROUND_SERVICE_LOCATION');
+    expect(granted.includes('android.permission.FOREGROUND_SERVICE_LOCATION')).toBe(isHome);
+    if (isHome) expect(granted).toContain('android.permission.FOREGROUND_SERVICE');
     const blocked = permissions.filter((p) => p.$['tools:node'] === 'remove').map((p) => p.$['android:name']);
     expect(blocked).toEqual(
       expect.arrayContaining(
@@ -442,8 +443,8 @@ describe('the iPhone App Group flag for the Share Extension and home-screen widg
   });
 });
 
-describe('who’s home from the phone (a Whombat Home’s circle)', () => {
-  it('asks for location with its own words, in the background on both platforms, without a foreground service', () => {
+describe('Home or Away and live location from the phone', () => {
+  it('asks in the app’s words and supports background location with an Android foreground service', () => {
     const { plugins, ios } = home;
     const words = require('../../locales/home-en.json').ios as Record<string, string>;
     const location = plugins.find((p) => Array.isArray(p) && p[0] === 'expo-location');
@@ -455,7 +456,7 @@ describe('who’s home from the phone (a Whombat Home’s circle)', () => {
       motionUsagePermission: words.NSMotionUsageDescription,
       isIosBackgroundLocationEnabled: true,
       isAndroidBackgroundLocationEnabled: true,
-      isAndroidForegroundServiceEnabled: false,
+      isAndroidForegroundServiceEnabled: true,
     });
     expect(ios.infoPlist.NSMotionUsageDescription).toBe(words.NSMotionUsageDescription);
     // No background renewal task and no time-sensitive pushes come with it.

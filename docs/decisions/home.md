@@ -663,6 +663,7 @@ whole.
 | Id | Decision | Reason |
 | --- | --- | --- |
 | HOM-315 | Home API 2.47 boxes that advertise location sharing keep a single voluntary check-in per sender in memory for 15 or 60 minutes. Only that person and the people they choose can read it. Everyone involved must share presence. The sender alone sees the audience. Removing someone or stopping presence revokes their access and their own check-in. Opening OpenStreetMap is an explicit choice after disclosure. | A resident can tell someone where they are without changing automatic Home or Away reports, sharing a trail or putting coordinates on a linked screen. |
+| HOM-317 | **Live location starts private on each phone.** A sealed personal session on a Home API 2.47 box offering `liveLocation` can use `presence.live` even in a one-person home. Only the person can start automatic reporting on their phone and choose individual recipients. Everyone involved in sharing must share Home or Away. Ending that consent revokes access in both directions. The latest fix replaces the previous one. A new source starts private. Stopping, removing the source, losing the roster, a restart or an hour without a fix clears both the pin and its audience. | A person can find their own phone without sharing a trail. No points in ordinary presence, logs, backups, history, rules, support, linked screens or assistants. Apps show age and accuracy, discard hidden or expired answers and open an external map only on request. |
 
 ## Electricity prices in the Netherlands
 

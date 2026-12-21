@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 21 December 2026
 
+- [Home] Turn on live location in People & locations on your phone to see its latest pin on your dashboard.
+  Only you can see it until you choose who to share it with.
 - [Home] With a Dutch dynamic electricity contract, see what you pay and earn each quarter of an hour and find
   the cheapest times today and tomorrow once prices are available.
 - [Home] See who’s home and their shared phone battery on the People & locations dashboard card. Share a place

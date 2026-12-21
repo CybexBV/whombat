@@ -32,6 +32,7 @@ const presence = [
   'ACCESS_COARSE_LOCATION',
   'ACCESS_FINE_LOCATION',
   'ACCESS_BACKGROUND_LOCATION',
+  'FOREGROUND_SERVICE_LOCATION',
   'CHANGE_WIFI_MULTICAST_STATE',
 ];
 const work = [
@@ -54,10 +55,11 @@ export function verifyAndroidManifest(tree, product) {
   for (const key of [...common, ...(home ? presence : work)]) {
     if (!permissions.has(`android.permission.${key}`)) throw new Error(`${product} APK lacks ${key}`);
   }
-  // Home uses geofences, with no foreground service. Neither app needs broad media access.
+  // Only Home uses a location service. Neither app needs broad media access.
+  if (home && !permissions.has('android.permission.FOREGROUND_SERVICE'))
+    throw new Error('home APK lacks FOREGROUND_SERVICE');
   for (const key of [
     ...(home ? work : presence),
-    'FOREGROUND_SERVICE_LOCATION',
     'FOREGROUND_SERVICE_MICROPHONE',
     'READ_MEDIA_IMAGES',
     'READ_MEDIA_VIDEO',

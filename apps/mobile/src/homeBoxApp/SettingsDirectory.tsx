@@ -34,6 +34,7 @@ import { HomeConnectionLine } from './ConnectionLine';
 import { HomeNameButton } from './HomeNameButton';
 import { HomeSettingsSearch } from './HomeSettingsSearch';
 import type { HomeBoxHere } from './here';
+import { LiveLocationStop } from './LiveLocationStop';
 
 const groups = {
   home: ['switchHome', 'details', 'rooms', 'connectors', 'people', 'security'],
@@ -184,6 +185,7 @@ export function HomeSettingsDirectory({
               ) : null}
             </View>
             <HomeConnectionLine here={here} />
+            <LiveLocationStop />
           </View>
         </Card>
       ) : null}

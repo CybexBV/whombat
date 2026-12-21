@@ -46,7 +46,7 @@ VOOR IEDEREEN IN HUIS
 Nodig de mensen uit met wie je woont. Ieder gebruikt een eigen telefoon en ziet en doet wat bij zijn of haar rol past.
 
 PRIVÉ VANAF HET BEGIN
-Wat je ziet en doet, is end-to-end versleuteld tussen je telefoon en je Home-box. Bij aankomst of vertrek deelt je telefoon alleen Thuis of Weg. Geen advertenties, geen analytics, geen tracking.
+Wat je ziet en doet, is end-to-end versleuteld tussen je telefoon en je Home-box. Bij aankomst of vertrek deelt je telefoon alleen Thuis of Weg. Je kiest zelf of je live locatie aanstaat en wie die mag zien. Geen advertenties of analytics.
 
 Je hebt een Whombat Home-box nodig om deze app te gebruiken.
 ```

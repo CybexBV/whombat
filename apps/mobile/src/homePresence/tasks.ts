@@ -4,9 +4,15 @@
  * when it runs.
  */
 import * as TaskManager from 'expo-task-manager';
-import { HOME_GEOFENCE_TASK, homeGeofenceEventOf } from './phone';
+import { HOME_GEOFENCE_TASK, HOME_LIVE_TASK, homeGeofenceEventOf } from './phone';
 
 export function defineHomePresenceTasks(): void {
+  if (!TaskManager.isTaskDefined(HOME_LIVE_TASK)) {
+    TaskManager.defineTask(HOME_LIVE_TASK, async ({ data, error }) => {
+      const { liveUpdate } = await import('./live');
+      await liveUpdate(error ? null : data).catch(() => {});
+    });
+  }
   if (TaskManager.isTaskDefined(HOME_GEOFENCE_TASK)) return;
   TaskManager.defineTask(HOME_GEOFENCE_TASK, async ({ data, error }) => {
     if (error) return;

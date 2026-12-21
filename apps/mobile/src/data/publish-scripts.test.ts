@@ -74,6 +74,8 @@ function manifest(product: 'home' | 'whombat') {
           'ACCESS_FINE_LOCATION',
           'ACCESS_COARSE_LOCATION',
           'ACCESS_BACKGROUND_LOCATION',
+          'FOREGROUND_SERVICE',
+          'FOREGROUND_SERVICE_LOCATION',
         ]
       : ['RECORD_AUDIO', 'POST_PROMOTED_NOTIFICATIONS', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE']),
   ];
@@ -238,7 +240,10 @@ it.each(['home', 'whombat'] as const)('checks the merged %s manifest on --skip-b
   for (const [invalid, error] of [
     [tree.replace(missing, 'OTHER'), missing],
     [request(forbidden), forbidden],
-    [request('FOREGROUND_SERVICE_LOCATION'), 'FOREGROUND_SERVICE_LOCATION'],
+    [
+      home ? tree.replace('FOREGROUND_SERVICE_LOCATION', 'OTHER') : request('FOREGROUND_SERVICE_LOCATION'),
+      'FOREGROUND_SERVICE_LOCATION',
+    ],
     [
       `${tree}\n      E: ${home ? 'activity' : 'service'} (line=15)\n        A: android:name(0x01010003)="${module}"`,
       module,

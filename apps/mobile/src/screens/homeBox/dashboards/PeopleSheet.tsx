@@ -113,7 +113,7 @@ function usePin(available: boolean, eligible: boolean) {
   };
 }
 
-function Recipient({
+export function Recipient({
   row,
   checked,
   disabled,
@@ -260,8 +260,9 @@ export function PeopleSheet({
       return;
     }
     if (wasSharing && !data.sharing) close();
+    if (attempt === 'presence' && data.sharing && !options.length) close();
     if (data.sharing) setWasSharing(true);
-  }, [available, pin.permission, consenting, data.sharing, wasSharing, close]);
+  }, [available, pin.permission, consenting, data.sharing, wasSharing, attempt, options.length, close]);
   const missing = recipients.some((id) => !options.some((row) => row.person === id));
   useEffect(() => {
     if (available && missing) setRecipients([]);

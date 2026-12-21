@@ -85,7 +85,7 @@ The app asks only when you use the feature. If you say no, you can still see and
 | Notifications | Your home’s alerts on this phone. |
 | Camera | Only to scan a QR code: a Matter device’s code, or the sign-in code on your computer. |
 | Local network | To find your Home box on your Wi-Fi and talk to it directly, also without the internet. |
-| Location | Add a pin to a one-time check-in if you choose. To report Home or Away automatically, turn on Use this phone’s location and choose Always. Background updates only send Home or Away. |
+| Location | Add a pin to a one-time check-in if you choose. To report Home or Away automatically, turn on Use this phone’s location and choose Always. My live location has its own switch for background pins. |
 
 Whombat Home never asks for your microphone or your photos, and it doesn’t read your motion or fitness activity.
 
@@ -214,6 +214,9 @@ Whombat never controls your home, and its Inbox never sends you an alert.
 
 - What you see and do travels end-to-end encrypted between your phone and your Home box.
 - The app has no ads, no analytics and no tracking.
+- **Live location.** In People & locations on your phone, open My live location and choose Turn on live location. Allow precise location all the time. This works even if you are the only person in the home. Your Home box keeps only your latest pin in memory. Open the card on the phone or web to check its age and accuracy.
+- It starts private. To share, both you and the people you choose must share whether you’re home. Select their names and choose Share live location. Make private ends sharing. Stop live location on the sending phone turns off updates. If the box is offline, the last pin can stay visible for up to an hour.
+- The phone decides when it can send an update. A locked phone, battery settings or a lost connection can delay it. The pin and sharing expire after an hour without updates or when the box restarts. The next update is private.
 - Automatic arrivals and departures only send Home or Away. In People & locations you can separately share a place or a pin with selected people for 15 minutes or an hour. Opening a map shares that pin with the map provider.
 - Your assistant gets only what you share, after you see it. It goes to your private Chat and its AI provider.
 - Phone battery is off until you choose it. Then the app tells your Home box only this phone’s battery level and

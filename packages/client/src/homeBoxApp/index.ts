@@ -33,6 +33,7 @@ export {
   type DiscoveryNeed,
   type FavouriteRef,
   type FavouriteRow,
+  HOME_PRESENCE_LIVE_MINOR,
   HOME_RULE_REUSE_MINOR,
   HOME_TARGETS_MINOR,
   type HomeApiVersion,

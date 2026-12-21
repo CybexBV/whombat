@@ -23,6 +23,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, BackHandler, Linking } from 'react-native';
 import { WhombatLive } from '../../modules/whombat-live';
+import { forgetAllLive } from '../homePresence/live';
 import { useI18n } from '../i18n';
 import { AppUpdatePrompt } from '../managed/AppUpdatePrompt';
 import { awaitSession, type CloudSessionStore, cloudSessionStore } from '../managed/cloudSession';
@@ -354,6 +355,8 @@ export function HomeProductApp() {
 
   // Signing out of the account leaves the homes: this phone opens them with its own key, and their alerts stay.
   const signOut = useCallback(async () => {
+    // End location updates on this phone even though its separate keys still open the homes.
+    forgetAllLive();
     const capped = (work: Promise<void>) =>
       Promise.race([work.catch(() => {}), new Promise<void>((ok) => setTimeout(ok, 3000))]);
     // Forgotten here first, so a process ended halfway never reopens signed in.

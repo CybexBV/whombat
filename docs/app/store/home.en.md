@@ -46,7 +46,7 @@ FOR EVERYONE IN THE HOUSE
 Invite the people you live with. Each uses their own phone, and sees and does what their role allows.
 
 PRIVATE BY DESIGN
-What you see and do is end-to-end encrypted between your phone and your Home box. Automatic arrivals and departures send only Home or Away. No ads, no analytics, no tracking.
+What you see and do is end-to-end encrypted between your phone and your Home box. Automatic arrivals and departures send only Home or Away. Your live location is optional and private until you choose who sees it. No ads or analytics.
 
 You need a Whombat Home box to use this app.
 ```
@@ -68,7 +68,7 @@ Whombat Home is the app for your Whombat Home box: dashboards, rooms, lights, he
 Not public. Put the test home's invite and the contact details in App Store Connect before submitting.
 
 ```text
-Whombat Home controls a Whombat Home box on the person's own network, over an end-to-end encrypted connection. To review it, open the invite link below on the review device: it joins a test home made for review and reachable over the internet. Background location is used only after the person turns on “Use this phone’s location” for a home. The phone then tells that home only Home or Away when they arrive or leave, also when the app is closed. A separate foreground action lets the person share a place or a pin with selected residents for 15 or 60 minutes. The app sells nothing.
+Whombat Home controls a Whombat Home box on the person's own network, over an end-to-end encrypted connection. To review it, open the invite link below on the review device: it joins a test home made for review and reachable over the internet. There are two separate background location choices. “Use this phone’s location” reports only Home or Away on arrival and departure. In People & locations, My live location → Turn on live location sends precise updates to the person’s Home box, including when the app is closed. The box holds only the latest pin for up to an hour. It starts private. The person can choose named recipients and stop at any time. A separate foreground action lets the person share a place or a pin with selected residents for 15 or 60 minutes. The app sells nothing.
 
 Test home invite: (fill in)
 ```

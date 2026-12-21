@@ -69,6 +69,33 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
       unavailable: 'Can’t reach this home right now.',
       retry: 'Try again',
       older: 'Location sharing isn’t available on this Home box right now.',
+      liveTitle: 'My live location',
+      liveLabel: 'Live location',
+      liveStart: 'Turn on live location',
+      liveStop: 'Stop live location',
+      liveInfo:
+        'This phone sends your location to your Home box, even in the background. Only you can see it at first. The box keeps only the latest pin for up to an hour. Home and Away stay separate.',
+      liveWeb:
+        'Turn on live location in the People & locations card on your phone to see your latest pin here.',
+      liveNoticeTitle: 'Live location is on',
+      liveNoticeBody: 'Whombat Home is updating your location. Open People & locations to stop.',
+      livePrivate: 'Only you',
+      liveWaiting: 'Waiting for a location…',
+      liveNow: 'Just now',
+      liveAge: '{n} min ago',
+      liveSettings: 'Open phone settings',
+      liveOn: 'On for this phone',
+      liveDenied: 'Allow precise location all the time in your phone settings to update in the background.',
+      liveUnavailable: 'Turn on location services and check that this phone supports background location.',
+      liveFailed: 'Couldn’t start live location. Check your connection and try again.',
+      liveStopFailed: 'Updates stopped on this phone. Your last pin may stay visible for up to an hour.',
+      liveError: 'Can’t check live locations right now.',
+      liveInvite: 'Want to share? Invite someone to this home. You both need to share whether you’re home.',
+      liveAudience: 'Who can see your live location?',
+      liveSharedInfo:
+        'Only the people you select here will see each new pin. This replaces your previous selection. Sharing ends if you stop, the box restarts or an hour passes without an update.',
+      liveSave: 'Share live location',
+      liveClear: 'Make private',
       sharePresence: 'Share whether I’m home',
       presenceNote:
         'Everyone in this home will see Home or Away and since when. You choose separately who sees a location.',
@@ -99,7 +126,8 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
       long: '1 hour',
       with: 'Share with',
       sharedWith: 'Shared with {names}',
-      noRecipients: 'Someone else needs to share whether they’re home first.',
+      noRecipients:
+        'To send a check-in, invite someone to this home and ask them to share whether they’re home.',
       privacy:
         'Share a place, a pin or both with the people you select. This is a one-time update. You can stop sharing at any time.',
       battery: 'Battery at {n}%',
@@ -382,7 +410,7 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
     kinds: {
       greeting: { name: 'Date and weather', line: 'The date, outside, wind and the mode, under the title' },
       chips: { name: 'Figures', line: 'A few figures in a band, and All off' },
-      people: { name: 'People & locations', line: 'Who’s home and where people checked in' },
+      people: { name: 'People & locations', line: 'Who’s home, live locations and check-ins' },
       rooms: { name: 'Rooms', line: 'Room cards with what’s on' },
       pages: { name: 'Pages', line: 'Rows that open other pages' },
       readings: { name: 'Readings', line: 'Figures with today’s line' },
@@ -496,6 +524,37 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
       unavailable: 'Dit huis is nu niet bereikbaar.',
       retry: 'Opnieuw proberen',
       older: 'Je kunt nu geen locatie delen op deze Home-box.',
+      liveTitle: 'Mijn live locatie',
+      liveLabel: 'Live locatie',
+      liveStart: 'Live locatie aanzetten',
+      liveStop: 'Live locatie stoppen',
+      liveInfo:
+        'Deze telefoon stuurt je locatie naar je Home-box, ook op de achtergrond. Eerst zie alleen jij je locatie. De box bewaart alleen de laatste locatie, maximaal een uur. Thuis en Weg staan hier los van.',
+      liveWeb:
+        'Zet live locatie aan in de kaart Mensen en locaties op je telefoon om hier je laatste locatie te zien.',
+      liveNoticeTitle: 'Live locatie staat aan',
+      liveNoticeBody: 'Whombat Home werkt je locatie bij. Open Mensen en locaties om te stoppen.',
+      livePrivate: 'Alleen jij',
+      liveWaiting: 'Wachten op een locatie…',
+      liveNow: 'Zojuist',
+      liveAge: '{n} min geleden',
+      liveSettings: 'Telefooninstellingen openen',
+      liveOn: 'Aan op deze telefoon',
+      liveDenied:
+        'Geef in je telefooninstellingen altijd toegang tot je exacte locatie om die op de achtergrond bij te werken.',
+      liveUnavailable:
+        'Zet locatieservices aan en controleer of je telefoon locatie op de achtergrond ondersteunt.',
+      liveFailed: 'Live locatie kon niet starten. Controleer je verbinding en probeer het opnieuw.',
+      liveStopFailed:
+        'Updates op deze telefoon zijn gestopt. Je laatste locatie kan nog een uur zichtbaar blijven.',
+      liveError: 'Live locaties zijn nu niet beschikbaar.',
+      liveInvite:
+        'Wil je delen? Nodig iemand uit voor dit huis. Jullie moeten allebei delen of je thuis bent.',
+      liveAudience: 'Wie mag je live locatie zien?',
+      liveSharedInfo:
+        'Alleen de mensen die je hier kiest, zien elke nieuwe locatie. Dit vervangt je vorige keuze. Delen stopt als je het uitzet, de box opnieuw opstart of er een uur geen update is.',
+      liveSave: 'Live locatie delen',
+      liveClear: 'Privé maken',
       sharePresence: 'Delen of ik thuis ben',
       presenceNote:
         'Iedereen in dit huis ziet Thuis of Weg en sinds wanneer. Je kiest apart wie je locatie ziet.',
@@ -526,7 +585,8 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
       long: '1 uur',
       with: 'Delen met',
       sharedWith: 'Gedeeld met {names}',
-      noRecipients: 'Iemand anders moet eerst delen of die thuis is.',
+      noRecipients:
+        'Nodig iemand uit voor dit huis en vraag diegene te delen of die thuis is om je locatie te kunnen sturen.',
       privacy:
         'Deel een plek, een locatiepin of beide met de mensen die je kiest. Dit is een momentopname. Je kunt op elk moment stoppen met delen.',
       battery: 'Batterij op {n}%',

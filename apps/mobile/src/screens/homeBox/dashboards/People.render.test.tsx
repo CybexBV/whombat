@@ -15,8 +15,18 @@ import type { DashCtx } from './sections';
 const phone = vi.hoisted(() => ({
   active: true,
   focused: true,
+  enabled: vi.fn<() => boolean>(),
+  start: vi.fn<() => Promise<string>>(),
+  stop: vi.fn<() => Promise<boolean>>(),
   permission: vi.fn<() => Promise<{ status: string }>>(),
   fix: vi.fn(),
+}));
+vi.mock('../../../product', () => ({ IS_HOME: true, PRODUCT: 'home', APP_ID: 'com.whombat.home' }));
+vi.mock('../../../homePresence/live', () => ({
+  liveEnabled: phone.enabled,
+  subscribeLive: () => () => {},
+  startLive: phone.start,
+  stopLive: phone.stop,
 }));
 vi.mock('../../../navigation/appNavigation', () => ({
   useAppNavigation: () => ({ isFocused: () => phone.focused }),
@@ -81,11 +91,15 @@ beforeEach(() => {
   vi.clearAllMocks();
   phone.active = true;
   phone.focused = true;
+  phone.enabled.mockReturnValue(false);
+  phone.start.mockResolvedValue('started');
+  phone.stop.mockResolvedValue(true);
   phone.permission.mockResolvedValue({ status: 'granted' });
   phone.fix.mockResolvedValue({
     coords: { latitude: point.latitude, longitude: point.longitude, accuracy: point.accuracyM },
   });
   data = {
+    setLiveRecipients: vi.fn(async () => true),
     person: me.person,
     status: 'ready',
     sharing: true,
@@ -104,13 +118,20 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-function page({ preview = false, demo = false, person = me.person, locale = 'en', app = {} } = {}) {
+function page({
+  preview = false,
+  demo = false,
+  offline = false,
+  person = me.person,
+  locale = 'en',
+  app = {},
+} = {}) {
   const here = {
     box: 'home',
     app,
     view: { notYours: false },
     state: {
-      phase: 'open',
+      phase: offline ? 'connecting' : 'open',
       you: { person, role: 'member' },
       route: 'home_network',
       api: { major: 2, minor: 47 },
@@ -232,7 +253,7 @@ describe('People & locations on the phone', () => {
       return () => {};
     };
     const screen = await renderOnPhone(page({ app: { call, onLive } }));
-    await press(screen, w.share);
+    await press(screen, w.sharePresence);
     await press(screen, w.sharePresence);
     expect(screen.all('Modal')).toHaveLength(1);
     expect(screen.texts()).toContain(w.loading);
@@ -261,7 +282,7 @@ describe('People & locations on the phone', () => {
     data.rows = [];
     const screen = await renderOnPhone(page({ demo: true }));
     expect(screen.texts()).toContain(w.empty);
-    await press(screen, w.share);
+    await press(screen, w.sharePresence);
     expect(screen.texts()).toContain(w.presenceNote);
     expect(data.setSharing).not.toHaveBeenCalled();
     await press(screen, w.sharePresence);
@@ -393,6 +414,173 @@ describe('People & locations on the phone', () => {
     await screen.rerender(page({ person: other.person }));
     expect(screen.all('Modal')).toHaveLength(0);
     expect(data.setLocation).not.toHaveBeenCalled();
+    await screen.unmount();
+  });
+});
+
+describe('Live location on a personal Home phone', () => {
+  const fix = { person: me.person, at: location.at, point, ageMinutes: 2 };
+  beforeEach(() => {
+    data.liveSupported = true;
+    data.live = { locations: [], recipients: [] };
+  });
+
+  it('lets the first person track privately without opting into Home and Away', async () => {
+    data.sharing = false;
+    data.status = 'empty';
+    data.rows = [];
+    const screen = await renderOnPhone(page());
+    expect(screen.texts()).not.toContain(w.share);
+    expect(screen.texts()).toContain(w.sharePresence);
+    await press(screen, w.liveStart);
+    expect(screen.texts()).toContain(w.liveInfo);
+    expect(phone.start).not.toHaveBeenCalled();
+    const permission = deferred<string>();
+    phone.start.mockReturnValueOnce(permission.promise);
+    await press(screen, w.liveStart);
+    expect(phone.start).toHaveBeenCalledExactlyOnceWith('home', me.person, {
+      title: w.liveNoticeTitle,
+      body: w.liveNoticeBody,
+    });
+    phone.active = false;
+    await screen.rerender(page());
+    expect(screen.all('Modal')).toHaveLength(0);
+    await act(async () => permission.resolve('started'));
+    phone.enabled.mockReturnValue(true);
+    phone.active = true;
+    await screen.rerender(page());
+    expect(screen.texts()).toContain(w.liveWaiting);
+    data.live = { locations: [fix], recipients: [] };
+    await screen.rerender(page());
+    expect(screen.texts()).toContain(w.liveInvite);
+    expect(screen.texts().join(' ')).toContain(w.livePrivate);
+    expect(screen.texts()).not.toContain(w.liveSave);
+    expect(data.setSharing).not.toHaveBeenCalled();
+    expect(data.setLiveRecipients).not.toHaveBeenCalled();
+    expect(data.setLocation).not.toHaveBeenCalled();
+    phone.stop.mockResolvedValueOnce(false);
+    await press(screen, w.liveStop);
+    expect(phone.stop).toHaveBeenCalledExactlyOnceWith('home', me.person);
+    expect(screen.texts()).toContain(w.liveStopFailed);
+    await screen.unmount();
+  });
+
+  it('hides the check-in action on both the card and the only resident’s details', async () => {
+    data.rows = [me];
+    const screen = await renderOnPhone(page());
+    expect(screen.texts()).not.toContain(w.share);
+    expect(screen.texts()).toContain(w.liveStart);
+    await press(screen, screen.buttons().find((b) => b.label.startsWith(me.name))?.label ?? '');
+    expect(screen.texts()).not.toContain(w.share);
+    await screen.unmount();
+  });
+
+  it('keeps the phone idle in previews and demos and shows how to recover from denial', async () => {
+    phone.start.mockResolvedValueOnce('denied');
+    const screen = await renderOnPhone(page({ preview: true }));
+    expect(useDashPeople).not.toHaveBeenCalled();
+    await screen.rerender(page({ demo: true }));
+    expect(vi.mocked(useDashPeople).mock.lastCall?.[4]).toBe(false);
+    expect(screen.texts()).not.toContain(w.liveStart);
+    expect(phone.enabled).not.toHaveBeenCalled();
+    await screen.rerender(page());
+    await press(screen, w.liveStart);
+    await press(screen, w.liveStart);
+    expect(screen.texts()).toEqual(expect.arrayContaining([w.liveDenied, w.liveSettings]));
+    expect(screen.texts()).not.toContain(w.liveStop);
+    expect(data.setLiveRecipients).not.toHaveBeenCalled();
+    await screen.unmount();
+  });
+
+  it('requires explicit consent for presence and a new selection, and can clear sharing from another phone', async () => {
+    data.live = { locations: [fix], recipients: [] };
+    data.sharing = false;
+    data.rows = [other];
+    const screen = await renderOnPhone(page());
+    await press(screen, w.liveTitle);
+    expect(screen.texts()).toContain(w.presenceNote);
+    expect(screen.texts()).not.toContain(w.liveSave);
+    await press(screen, w.sharePresence);
+    expect(data.setSharing).toHaveBeenCalledExactlyOnceWith(true);
+    expect(data.setLiveRecipients).not.toHaveBeenCalled();
+    data.sharing = true;
+    data.rows = [me, other];
+    await screen.rerender(page());
+    expect(pressable(screen, other.name).props.accessibilityState.checked).toBe(false);
+    expect(pressable(screen, w.liveSave).props.disabled).toBe(true);
+    await press(screen, other.name);
+    await press(screen, w.liveSave);
+    expect(data.setLiveRecipients).toHaveBeenCalledExactlyOnceWith([other.person]);
+    data.live = { locations: [fix], recipients: [other.person] };
+    await screen.rerender(page());
+    expect(screen.texts()).toContain(fillWords(w.sharedWith, { names: other.name }));
+    expect(pressable(screen, other.name).props.accessibilityState.checked).toBe(false);
+    await press(screen, w.liveClear);
+    expect(data.setLiveRecipients).toHaveBeenLastCalledWith([]);
+    expect(phone.start).not.toHaveBeenCalled();
+    expect(phone.stop).not.toHaveBeenCalled();
+    await screen.unmount();
+  });
+
+  it('drops a draft when the audience changes, preserves errors and never retries a write', async () => {
+    phone.enabled.mockReturnValue(true);
+    data.live = { locations: [fix], recipients: [] };
+    const screen = await renderOnPhone(page());
+    await press(screen, w.liveTitle);
+    await press(screen, other.name);
+    data.rows = [me];
+    await screen.rerender(page());
+    data.rows = [me, other];
+    await screen.rerender(page());
+    expect(pressable(screen, other.name).props.accessibilityState.checked).toBe(false);
+    await press(screen, other.name);
+    data.setLiveRecipients = vi.fn(async () => false);
+    await press(screen, w.liveSave);
+    data.failure = 'not_allowed';
+    data.live = null;
+    data.liveError = true;
+    await screen.rerender(page());
+    expect(screen.texts()).toEqual(expect.arrayContaining([w.notAllowed, w.liveError, w.liveStop]));
+    await press(screen, w.retry);
+    expect(data.refresh).toHaveBeenCalledOnce();
+    expect(data.setLiveRecipients).toHaveBeenCalledOnce();
+    await screen.unmount();
+  });
+
+  it('can stop locally with the box offline, without exposing anyone’s location', async () => {
+    phone.enabled.mockReturnValue(true);
+    phone.stop.mockImplementationOnce(async () => {
+      phone.enabled.mockReturnValue(false);
+      return false;
+    });
+    data.live = { locations: [fix], recipients: [other.person] };
+    const screen = await renderOnPhone(page({ offline: true }));
+    expect(screen.texts()).not.toContain(w.liveStart);
+    expect(screen.texts().join(' ')).not.toContain(other.name);
+    await press(screen, w.liveStop);
+    expect(phone.stop).toHaveBeenCalledExactlyOnceWith('home', undefined);
+    expect(screen.texts()).toContain(w.liveStopFailed);
+    expect(screen.texts()).not.toContain(w.liveStop);
+    await screen.unmount();
+  });
+
+  it('discloses a live map only on tap and removes it when the fix expires', async () => {
+    const open = vi.spyOn(Linking, 'openURL');
+    data.live = { locations: [{ ...fix, person: other.person }], recipients: [] };
+    const screen = await renderOnPhone(page());
+    const label = screen.buttons().find((b) => b.label.startsWith(other.name))?.label ?? '';
+    expect(label).toContain(fillWords(w.liveAge, { n: '2' }));
+    await press(screen, label);
+    expect(screen.texts().join(' ')).toContain(fillWords(w.accuracy, { n: '12' }));
+    expect(screen.texts()).toContain(w.mapNote);
+    expect(screen.texts()).not.toContain(w.noLocation);
+    expect(open).not.toHaveBeenCalled();
+    await press(screen, w.map);
+    expect(open).toHaveBeenCalledOnce();
+    data.live = { locations: [], recipients: [] };
+    await screen.rerender(page());
+    expect(screen.texts()).not.toContain(w.map);
+    expect(screen.texts()).toContain(w.noLocation);
     await screen.unmount();
   });
 });
