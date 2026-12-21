@@ -17,7 +17,12 @@ import type {
   PresencePerson,
   PresenceState,
 } from '@whombat/home-api/v2';
-import { PresenceInputsSetInput, PresenceLocationInput } from '@whombat/home-api/v2';
+import {
+  HOME_API,
+  HOME_PRESENCE_LOCATION_MINOR,
+  PresenceInputsSetInput,
+  PresenceLocationInput,
+} from '@whombat/home-api/v2';
 import { demoInputs } from '../homeBoxApp/fakeIncidents';
 
 export type FakeModesAnswer = { ok: true; output: unknown } | { ok: false; error: HomeError };
@@ -41,6 +46,7 @@ export interface FakeHomeModes {
 }
 
 export interface FakeHomeModesOptions {
+  minor?: number;
   now: () => Date;
   emit?: (message: HomeLiveMessage) => void;
   /** The people of the made-up home, and whether each starts sharing (and home or away). */
@@ -106,6 +112,8 @@ export function createFakeHomeModes(options: FakeHomeModesOptions): FakeHomeMode
   };
 
   const presence = (who: FakeModesAsker): PresenceOutput => ({
+    ...(!who.readOnly &&
+      (options.minor ?? HOME_API.minor) >= HOME_PRESENCE_LOCATION_MINOR && { location: true as const }),
     sharing: people.find((p) => p.person === who.person)?.sharing ?? false,
     people: people
       .filter((p) => p.sharing)

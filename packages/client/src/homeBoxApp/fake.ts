@@ -565,8 +565,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (role() === 'owner') changed('remote_help');
     },
   });
-  // Home modes and who's home (2.8): Mara and Teo share it, Ines doesn't.
   const modes = createFakeHomeModes({
+    minor: reportedApi.minor,
     now,
     emit,
     people: [
