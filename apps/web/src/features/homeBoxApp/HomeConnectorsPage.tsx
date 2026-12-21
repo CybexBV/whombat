@@ -1,5 +1,5 @@
 /** The choice, its exact equipment and any Chat review belong only to this visit and this open session. */
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link, useLocation, useNavigate } from '@tanstack/react-router';
 import { HOME_SOURCE_MAKERS, homeBoxSettingsRows, homeBoxWords } from '@whombat/client/home-box';
 import { useHomeBoxSettings, useHomeOverview } from '@whombat/client/home-box/react';
 import {
@@ -15,6 +15,7 @@ import {
 import {
   type ConnectorDirectory,
   useConnectorDirectory,
+  useConnectorInventory,
   useConnectorManage,
   useHomeTeaching,
 } from '@whombat/client/home-box-app/react';
@@ -33,7 +34,8 @@ import { BackLink, homePath } from '../homeBox/homeParts';
 import { Button, useHouseholdOptions } from '../homeBox/householdParts';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import { useHomeConnectorChatDraft } from './HomeConnectorChatDraft';
-import { ConnectorDetail, ConnectorIndex } from './HomeConnectorDirectory';
+import { ConnectorDetail, ConnectorIndex, Equipment } from './HomeConnectorDirectory';
+import { HomeConnectorInventory } from './HomeConnectorInventory';
 import { HomeConnectorManage } from './HomeConnectorManage';
 import s from './HomeConnectors.module.css';
 import { HomeHueGuide, useHuePageExit } from './HomeHueGuide';
@@ -42,6 +44,13 @@ import { useHomeMoveSourcesNote } from './HomeMigrateParts';
 import frame from './HomePeoplePage.module.css';
 import { PushSetup } from './HomePushSetup';
 import settings from './HomeSettingsDirectory.module.css';
+
+declare module '@tanstack/react-router' {
+  interface HistoryState {
+    /** Add devices opens the catalogue. Settings opens the installed brands. */
+    addHomeDevice?: boolean;
+  }
+}
 
 interface Entry {
   /** Old links to Find devices keep their Rooms frame, pause notice and way back to Devices. */
@@ -144,6 +153,8 @@ function Ready({
   const o = useHouseholdOptions();
   const w = connectorDirectoryWords(tag);
   const navigate = useNavigate();
+  const adding = useLocation({ select: (location) => location.state.addHomeDevice === true });
+  const inventory = useConnectorInventory(here, d, tag, adding);
   const manager = useConnectorManage(here, tag);
   const teaching = availableTeaching(here, useHomeTeaching(here.app, here.state, tag, true));
   const overview = useHomeOverview(here.api);
@@ -180,6 +191,7 @@ function Ready({
     if (document.hidden || here.state !== here.connection.state() || !enabled(action)) return;
     switch (action.kind) {
       case 'found':
+        inventory.add();
         focusFound.current = true;
         select(null);
         d.setQuery('');
@@ -225,7 +237,12 @@ function Ready({
   const inDialog = action?.kind === 'device';
   // Older boxes pair in the device dialog. The guided flow knows when pairing has finished.
   useHuePageExit(inDialog && action.maker === 'hue' ? close : null);
-  const page = choice && !inDialog ? choice.key : advancedOpen ? 'discovery' : (family?.id ?? 'index');
+  const page =
+    choice && !inDialog
+      ? choice.key
+      : advancedOpen
+        ? 'discovery'
+        : (family?.id ?? (inventory.active ? inventory.page : 'index'));
   const checking = !panel && !choice && !advancedOpen && selected === undefined && d.checkingDraft;
   useLayoutEffect(() => {
     if (checking || panel) return;
@@ -253,7 +270,11 @@ function Ready({
     choice && !inDialog ? (
       backToParent(close, previous)
     ) : family ? (
-      backToParent(() => select(null))
+      backToParent(() => select(null), inventory.group?.title)
+    ) : adding ? (
+      <BackLink target={{ kind: 'tab', tab: 'devices' }} label={homeBoxWords(tag).section.backToDevices} />
+    ) : inventory.inspected || inventory.group || inventory.adding ? (
+      backToParent(inventory.back, inventory.inspected ? inventory.group?.title : undefined)
     ) : (
       <Link className={settings.back} to={`${here.base}/settings` as never} data-settings-back="">
         <Icon icon={ArrowLeft} size={17} />
@@ -360,6 +381,15 @@ function Ready({
             d={d}
             o={o}
             {...dispatch}
+          />
+        ) : inventory.active && !d.staleDraft ? (
+          <HomeConnectorInventory
+            pending={<Equipment d={{ ...d, connected: [], found: [] }} o={o} {...dispatch} />}
+            inventory={inventory}
+            choose={choose}
+            here={here}
+            o={o}
+            open={(f) => select(f.id)}
           />
         ) : (
           <ConnectorIndex d={d} o={o} open={(f) => select(f.id)} {...dispatch} />

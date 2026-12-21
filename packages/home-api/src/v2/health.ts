@@ -12,6 +12,7 @@ export { DEVICE_HEALTH_STATES, DeviceHealth, DeviceHealthState, HealthReason } f
 
 /** The minor of major 2 that adds device health tracking and the `health` list. */
 export const HOME_HEALTH_MINOR = 8;
+export const HOME_DEVICE_WIFI_MINOR = 47;
 
 /** The most health rows returned in one page. */
 export const HEALTH_ROWS_MAX = 200;

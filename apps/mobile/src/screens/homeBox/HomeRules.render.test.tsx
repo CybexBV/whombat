@@ -1487,6 +1487,7 @@ it.each(['owner', 'admin', 'member'] as const)(
       expect(navigation.push).toHaveBeenCalledWith('HomeBoxSettings', {
         box: here.box,
         section: 'connectors',
+        addHomeDevice: true,
         back: W.section.backToDevices,
       });
     }

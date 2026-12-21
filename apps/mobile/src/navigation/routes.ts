@@ -316,7 +316,12 @@ export type RootStackParamList = DashParams & {
    */
   HomeBox: { box: string; tab?: string; back?: string; page?: string; resume?: boolean };
   HomeNotification: HomePhoneTap;
-  HomeBoxSettings: { box: string; back?: string; section?: import('./homeBoxPlaces').HomeSettingsSection };
+  HomeBoxSettings: {
+    box: string;
+    back?: string;
+    addHomeDevice?: boolean;
+    section?: import('./homeBoxPlaces').HomeSettingsSection;
+  };
   HomeAlert: { box: string; ref: string }; // an incident alert, opened by its push's ref
   HomeBoxPeople: { box: string; back?: string };
   /**

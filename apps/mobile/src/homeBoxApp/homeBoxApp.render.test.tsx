@@ -498,6 +498,13 @@ describe('Whombat Home on the phone', () => {
         await page.settle();
         await page.settle();
         expect(page.texts()).toContain(words.title);
+        if (as !== 'member') {
+          expect(page.texts()).toContain('Shelly');
+          await page
+            .buttons()
+            .find((b) => b.label === words.inventory.addConnector)
+            ?.press();
+        } else expect(page.texts()).not.toContain(words.inventory.addConnector);
         expect(page.texts()).toContain(as === 'member' ? words.access.forbidden : words.subtitle);
         expect(page.all('TextInput').some((field) => field.props.accessibilityLabel === words.search)).toBe(
           as !== 'member',

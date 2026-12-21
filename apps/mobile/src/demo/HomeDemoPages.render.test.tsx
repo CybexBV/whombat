@@ -339,6 +339,7 @@ describe('Whombat Home’s demo build, its real pages without a Whombat', () => 
       const pages: [string, Record<string, unknown>][] = [
         ['HomeBoxSettings', { box }],
         ['HomeBoxSettings', { box, section: 'connectors' }],
+        ['HomeBoxSettings', { box, section: 'connectors', addHomeDevice: true }],
         ['HomeBoxPeople', { box }],
         ['HomeRule', { rule: 'hr_everyoneleavesaa', homeBox: box }],
         ['HomeRuleEdit', { rule: 'hr_everyoneleavesaa', homeBox: box }],
@@ -358,7 +359,7 @@ describe('Whombat Home’s demo build, its real pages without a Whombat', () => 
         await drawn.settle();
         expect(drawn.texts().length).toBeGreaterThan(0);
         if (params.section === 'connectors') {
-          await drawn.until(() => drawn.texts().includes('Philips Hue'));
+          await drawn.until(() => drawn.texts().includes(params.addHomeDevice ? 'Philips Hue' : 'Shelly'));
           expect(drawn.texts()).toContain('KNX');
           expect((await import('expo-document-picker')).getDocumentAsync).not.toHaveBeenCalled();
         }

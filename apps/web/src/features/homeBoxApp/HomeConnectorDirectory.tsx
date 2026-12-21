@@ -387,7 +387,7 @@ function Item({
   );
 }
 
-function Equipment({ family, d, hint, o, open, ...actions }: EquipmentProps) {
+export function Equipment({ family, d, hint, o, open, ...actions }: EquipmentProps) {
   const { tag } = useWebI18n();
   const w = connectorDirectoryWords(tag);
   const byId = (id: string | null) => family ?? d.families.find((f) => f.id === id) ?? null;

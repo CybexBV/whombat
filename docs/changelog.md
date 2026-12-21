@@ -3,6 +3,11 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 21 December 2026
+
+- [Home] Settings → Connectors now groups devices by brand. Open a device to check its battery, see its Wi-Fi
+  signal when available, try its controls or expand Technical details.
+
 ## 20 December 2026
 
 - In All Whombats, open Private to chat with one Whombat’s assistant or All private chats to see

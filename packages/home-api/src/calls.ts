@@ -48,6 +48,7 @@ import {
   Source,
   Value,
   ValueGroup,
+  WifiReport,
 } from './model.js';
 import { BoxHandle, Fingerprint, PairLetters, PeerIdString } from './pairing.js';
 import {
@@ -179,6 +180,11 @@ export const DevicesList = z.object({
 export type DevicesList = z.infer<typeof DevicesList>;
 
 export const DevicePage = z.object({
+  /** Optional on 2.47, for owners and admins. Last report and hourly samples retained in memory. */
+  wifi: WifiReport.extend({
+    at: Timestamp,
+    history: z.array(z.strictObject({ at: Timestamp, rssi: z.int().min(-127).max(-1) })).max(24),
+  }).optional(),
   /** From 2.47. Home checked the device for assistant automation drafts. Without this, omit it.
    * Even a light or switch can share a gate's address. Valves still only allow closing. */
   assistantRule: z.literal(true).optional(),

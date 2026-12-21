@@ -31,7 +31,7 @@ export function invalidateConnectorDirectory(qc: QueryClient) {
 
 type Access = keyof ConnectorDirectoryWords['access'];
 
-function directoryScope(
+export function directoryScope(
   box: string | undefined,
   connection: HomeConnection | null,
   role: HomeRole | null,

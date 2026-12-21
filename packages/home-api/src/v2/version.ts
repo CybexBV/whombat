@@ -266,5 +266,6 @@ export {
  * `connectors.guide` for local, resumable Hue pairing. Check these flags even on 2.47.
  * A box reporting `setup.knx` in `connectors` offers KNX light mapping (`knx.mapping`). A new point listens first. Enabling commands takes
  * a second review after Home has seen independent feedback.
+ * 2.47 boxes can report Wi-Fi diagnostics on a device for an owner or admin.
  */
 export const HOME_API: HomeApiVersion = { major: 2, minor: 47 };

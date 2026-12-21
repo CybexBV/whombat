@@ -109,7 +109,7 @@ function RowTitle({
 }
 
 /** Bound initial rendering in large homes without hiding rows behind a fixed cut-off. */
-function Rows<T>({
+export function Rows<T>({
   items,
   children,
   o,
@@ -211,7 +211,7 @@ function Next({
   );
 }
 
-function PendingRows({ controls, items }: { controls: DirectoryControls; items: Pending[] }) {
+export function PendingRows({ controls, items }: { controls: DirectoryControls; items: Pending[] }) {
   const { d, w, o } = controls;
   if (!items.length) return null;
   return (

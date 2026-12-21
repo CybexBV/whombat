@@ -9,6 +9,7 @@ export * from './cameraLiveReact';
 export * from './camerasReact';
 export * from './channelSetupReact';
 export * from './connectorDirectoryReact';
+export * from './connectorInventoryReact';
 export * from './connectorManageReact';
 export * from './dashboardPreviewReact';
 export * from './dashboardsReact';

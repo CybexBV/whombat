@@ -165,7 +165,12 @@ export function HomeScreen({ navigation, route }: Props) {
         : w.section.backToHome;
   const connectors = () => {
     if (inBox && canDiscover)
-      navigation.push('HomeBoxSettings', { box: inBox.box, section: 'connectors', back });
+      navigation.push('HomeBoxSettings', {
+        box: inBox.box,
+        section: 'connectors',
+        addHomeDevice: true,
+        back,
+      });
   };
   const open = (to: HomeTarget) => {
     if (to.kind === 'tab') navigation.setParams({ tab: to.tab });

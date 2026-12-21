@@ -38,6 +38,10 @@ import { HomeKnxSetup } from './HomeKnxSetup';
 import { type HomeBoxHere, HomeBoxHereProvider } from './here';
 import { HomeWebHostProvider } from './questionHost';
 
+vi.mock('../data/BurrowProvider', async (original) => ({
+  ...(await original<object>()),
+  useBurrowBase: () => ({ mode: 'managed', me: { name: 'Mara' }, clock: Date.now }),
+}));
 vi.mock('../ui/sheet', async (original) => ({
   ...(await original<object>()),
   useAfterSheet: () => ({ later: (run: () => void) => run(), onDismissed: () => {} }),
@@ -536,6 +540,7 @@ it('shows per-bridge health, a real device link and another bridge on the same f
   const name = (await api.call('device', { device })).device.name;
   const { screen, here } = await draw(f);
   await press(screen, 'Philips Hue');
+  await press(screen, w.inventory.settings);
   await until(screen, () => screen.buttons().some((b) => b.label === name));
   expect(screen.texts()).toEqual(
     expect.arrayContaining([
@@ -698,6 +703,7 @@ it('can turn off KNX from Device sources without forgetting the interface', asyn
   const address = '10.100.20.21';
   await api.call('sources.set', { ...settings, knx: { on: true, interface: address } });
   const { screen } = await draw(box);
+  await press(screen, w.inventory.addConnector);
   const sw = homeSetupWords('en').sources;
   await press(screen, w.action.sources);
   await until(screen, () => screen.buttons().some((b) => b.label === sw.makers.knx));
@@ -776,6 +782,7 @@ it('clears filters to find equipment, opens only a signed review and links insta
   await api.call('connectors.setup.step', { setup: first.setup });
   await api.call('connectors.setup.step', { setup: first.setup, answers: { pin: '0'.repeat(4) } });
   const next = await draw(f);
+  await press(next.screen, w.inventory.addConnector);
   await press(next.screen, family.title);
   await press(next.screen, w.action.manage);
   await until(next.screen, () => manager(next.screen)?.manager.panel?.kind === 'installed');
@@ -1081,4 +1088,27 @@ it('refuses to overwrite a changed source, then reopens with the fresh value', a
   await press(screen, sw.cancel);
   await press(screen, w.action.sources);
   expect(field()?.props.value).toBe(address);
+});
+
+it('opens a grouped Shelly device and keeps network information behind an explicit tap', async () => {
+  const { screen, requested } = await draw(fixture({ empty: false }));
+  expect(screen.buttons().filter((b) => b.label === 'Shelly')).toHaveLength(1);
+  expect(screen.texts()).not.toContain('Dishwasher');
+  await press(screen, 'Shelly');
+  await until(screen, () => screen.texts().includes('Dishwasher'));
+  await search(screen, 'dishwasher');
+  expect(screen.texts()).not.toContain('Fridge');
+  const row = screen.buttons().find((b) => b.label?.includes('Dishwasher'));
+  if (!row) throw Error('Missing device');
+  await row.press();
+  await until(screen, () => screen.texts().includes(w.inventory.details));
+  expect(screen.texts()).not.toContain('10.100.20.51');
+  await press(screen, w.inventory.details);
+  expect(screen.texts()).toContain('10.100.20.51');
+  await back(screen);
+  expect(screen.all('TextInput')[0]?.props.value).toBe('dishwasher');
+  await back(screen);
+  expect(screen.texts()).toContain('Shelly');
+  expect(requested()).not.toContain('control');
+  expect(requested()).not.toContain('discovery.scan');
 });

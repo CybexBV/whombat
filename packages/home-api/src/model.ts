@@ -32,6 +32,22 @@ import {
 } from './common.js';
 import { LastSet, ValueRange } from './control.js';
 
+/** Selected fields of a device's own status report. No credentials or raw response. */
+export const WifiReport = z.strictObject({
+  connected: z.boolean().optional(),
+  rssi: z.int().min(-127).max(-1).optional(),
+  uptime: z.int().nonnegative().optional(),
+  firmware: z
+    .string()
+    .regex(/^[A-Za-z0-9._+/-]{1,80}$/)
+    .optional(),
+  available: z
+    .string()
+    .regex(/^[A-Za-z0-9._+/-]{1,80}$/)
+    .optional(),
+});
+export type WifiReport = z.infer<typeof WifiReport>;
+
 /** A value of a device, now. */
 export const Value = z.object({
   id: ValueId,

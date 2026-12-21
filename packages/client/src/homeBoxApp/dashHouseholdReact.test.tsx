@@ -14,7 +14,8 @@ import type { HomeAppApi } from './api';
 import { useDashHousehold } from './dashHouseholdReact';
 import { makeHomeBoxQueryClient } from './react';
 
-const O = { locale: 'en', timeZone: 'Europe/Amsterdam' } as const;
+// Start in the fixture's week so a calendar rollover cannot add a week-correction read.
+const O = { locale: 'en', timeZone: 'Europe/Amsterdam', now: new Date(DASHBOARD_PLANNER_BOARD.now) } as const;
 const ID = DASHBOARD_PLANNER_BOARD.dashboard;
 
 function setup(minor: number, answer: (input: Record<string, unknown>) => unknown) {
