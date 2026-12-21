@@ -15,6 +15,7 @@ import type { HomeBoxHere } from '../homeBoxApp/context';
 import ds from './HomeDiscovery.module.css';
 import en from './HomeEnergy.module.css';
 import s from './HomeEnergyPrices.module.css';
+import { HomeEnergyProviders } from './HomeEnergyProviders';
 
 /** This form only saves switches and, when requested, one dated entry. The meter and gas settings are separate. */
 export function HomeEnergyContract({
@@ -36,8 +37,10 @@ export function HomeEnergyContract({
     today,
     locale: o.locale,
   });
-  const { words: w, form, edit, field, versions } = state;
+  const { words: w, form, edit, field, versions, provider: p } = state;
   const root = useRef<HTMLFormElement>(null);
+  const versionsHeading = useRef<HTMLHeadingElement>(null);
+  const wasPicking = useRef(false);
   const errorId = useId();
   const downloadsNote = useId();
   const controlNote = useId();
@@ -48,9 +51,12 @@ export function HomeEnergyContract({
   useEffect(() => {
     if (mode === 'set' || mode === 'end')
       root.current?.querySelector<HTMLInputElement>('input[type=date]')?.focus();
-  }, [mode]);
+    else if (wasPicking.current && !p.open) versionsHeading.current?.focus();
+    wasPicking.current = p.open;
+  }, [mode, p.open]);
 
   if (!state.allowed) return null;
+  if (p.open) return <HomeEnergyProviders provider={p} replace={w.replace} />;
   const close = (
     <Button disabled={state.saving} onClick={onClose}>
       {homeEnergyWords(o.locale).settings.close}
@@ -140,10 +146,26 @@ export function HomeEnergyContract({
           </span>
         </label>
         <section className={en.group}>
-          <h3>{w.versions}</h3>
+          <h3 ref={versionsHeading} tabIndex={-1}>
+            {w.versions}
+          </h3>
           <p className={ds.muted}>{w.fixed}</p>
           {form.mode === 'switches' ? (
             <>
+              {p.current ? <p>{p.current}</p> : null}
+              {p.saved ? (
+                <p role="status" className={ds.feedbackOk}>
+                  {p.words.saved}
+                </p>
+              ) : null}
+              {p.supported ? (
+                <div className={ds.rowActions}>
+                  <Button variant="primary" disabled={!p.canBegin} onClick={() => p.begin()}>
+                    {p.words.choose}
+                  </Button>
+                  <Button onClick={() => state.begin('set')}>{p.words.manual}</Button>
+                </div>
+              ) : null}
               {versions.length ? (
                 <ul className={s.versions}>
                   {versions.map((row) => (
@@ -158,7 +180,10 @@ export function HomeEnergyContract({
                       <Button
                         size="sm"
                         aria-label={`${w.change} · ${row.from}`}
-                        onClick={() => state.begin('set', row.effectiveFrom)}
+                        disabled={row.provider && !p.canBegin}
+                        onClick={() =>
+                          row.provider ? p.begin(row.effectiveFrom) : state.begin('set', row.effectiveFrom)
+                        }
                       >
                         {w.change}
                       </Button>
@@ -168,12 +193,12 @@ export function HomeEnergyContract({
               ) : (
                 <p>{w.none}</p>
               )}
-              <div className={ds.rowActions}>
-                <Button onClick={() => state.begin('set')}>{w.add}</Button>
-                {versions.some((row) => row.contract) ? (
-                  <Button onClick={() => state.begin('end')}>{w.end}</Button>
-                ) : null}
-              </div>
+              {!p.supported || state.canEnd ? (
+                <div className={ds.rowActions}>
+                  {!p.supported ? <Button onClick={() => state.begin('set')}>{w.add}</Button> : null}
+                  {state.canEnd ? <Button onClick={() => state.begin('end')}>{w.end}</Button> : null}
+                </div>
+              ) : null}
             </>
           ) : (
             <>

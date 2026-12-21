@@ -4,6 +4,7 @@ import {
   homeBoxPath,
   homeEnergyCost,
   homeEnergyPricesWords,
+  homeEnergyProviderWords,
   homeEnergyWords,
 } from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
@@ -18,10 +19,11 @@ import { fixtureServices, renderApp } from '../../test/renderApp';
 const w = homeEnergyPricesWords('en');
 const settings = homeEnergyWords('en').settings;
 const contract = w.contract;
+const provider = homeEnergyProviderWords('en');
 
-function open(as: 'owner' | 'admin' | 'member') {
+function open(as: 'owner' | 'admin' | 'member', now = '2026-10-25T00:02:00Z') {
   vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime(new Date('2026-10-25T00:02:00Z'));
+  vi.setSystemTime(new Date(now));
   localStorage.setItem(HOME_HOUSEHOLD_FIXTURE_KEY, 'ready');
   const services = fixtureServices({ homeBoxes: as });
   const hub = services.homeBoxes as ReturnType<typeof fixtureHomeBoxHub>;
@@ -79,6 +81,7 @@ it('lets a member inspect both autumn hours and a short spring day without a met
   expect(prices.queryByRole('button', { name: settings.open })).toBeNull();
   expect(named()).not.toContain('energy.contract');
   expect(named()).not.toContain('energy.tariff');
+  expect(named()).not.toContain('energy.providers');
   expect(document.querySelector('[data-household-price]')).toBeNull();
   expect(named()).not.toContain('energy.contract.set');
 });
@@ -98,6 +101,7 @@ it('opens settings in an empty home and saves download consent separately from c
   fireEvent.click(download);
   expect(control.checked).toBe(false);
   expect(control.disabled).toBe(false);
+  expect(editor.getByRole<HTMLButtonElement>('button', { name: provider.choose }).disabled).toBe(true);
   expect(writes()).toHaveLength(0);
   fireEvent.click(editor.getByRole('button', { name: contract.save }));
   await editor.findByText(contract.saved);
@@ -113,7 +117,7 @@ it('validates a dated contract, keeps gas and saves an end date as its own chang
   const { named, writes } = open('admin');
   fireEvent.click(await screen.findByRole('button', { name: settings.open }));
   const editor = within(await screen.findByRole('dialog'));
-  fireEvent.click(await editor.findByRole('button', { name: contract.add }));
+  fireEvent.click(await editor.findByRole('button', { name: provider.manual }));
   const change = (label: string, value: string) =>
     fireEvent.change(editor.getByLabelText(label), { target: { value } });
   change(contract.supplier, 'North Wind');
@@ -211,4 +215,145 @@ it('leaves a missing quarter selectable and shows the gap in hourly contract rat
   expect(slider.getAttribute('aria-valuetext')).toContain(w.unknown);
   fireEvent.click(prices.getByRole('button', { name: w.nextQuarter }));
   expect(slider.getAttribute('aria-valuetext')).toContain(w.incompleteHour);
+});
+
+async function chooseSupplier() {
+  localStorage.setItem('whombat:fixture-home-connectors', 'empty');
+  const { call, writes } = open('owner', '2026-12-21T11:00:00Z');
+  fireEvent.click(await screen.findByRole('button', { name: settings.open }));
+  const editor = within(await screen.findByRole('dialog'));
+  fireEvent.click(await editor.findByRole('button', { name: provider.choose }));
+  const button = (name: string) => editor.getByRole<HTMLButtonElement>('button', { name });
+  const answer = (question: string, name: string) => {
+    const group = editor.getByRole('group', { name: question });
+    fireEvent.click(within(group).getByRole('radio', { name }));
+  };
+  const change = (label: string, value: string) =>
+    fireEvent.change(editor.getByLabelText(label), { target: { value } });
+  const saves = () =>
+    call.mock.calls.filter(([name]) => name === 'energy.provider.set').map(([, input]) => input);
+  return { editor, button, answer, change, saves, writes };
+}
+
+it('previews Zonneplan and only saves the reviewed terms, leaving downloads and control off', async () => {
+  const { editor, button, answer, change, saves, writes } = await chooseSupplier();
+  expect(document.activeElement).toBe(editor.getByRole('searchbox', { name: provider.search }));
+  change(provider.search, 'zonne');
+  fireEvent.click(await editor.findByRole('button', { name: /Zonneplan/ }));
+  expect(editor.getByRole('link', { name: provider.source }).getAttribute('href')).toContain('zonneplan.nl/');
+  expect(editor.getByRole('link', { name: provider.taxSource })).toBeTruthy();
+  expect(button(provider.review).disabled).toBe(true);
+  answer(contract.settlement, contract.quarter);
+  answer(provider.solar, provider.yes);
+  answer(provider.battery, provider.no);
+  expect(editor.queryByText(provider.sellSun, { exact: false })).toBeNull();
+  change(provider.history, '7,5');
+  expect(editor.getByText(provider.sellSun, { exact: false })).toBeTruthy();
+  expect(editor.getByRole('heading', { name: provider.example })).toBeTruthy();
+  fireEvent.click(button(provider.advanced));
+  fireEvent.click(editor.getByRole('checkbox', { name: provider.customImport }));
+  change(contract.importMarkupPerKwh, '0,015');
+  fireEvent.click(button(provider.review));
+  expect(document.activeElement).toBe(editor.getByRole('heading', { name: provider.reviewTitle }));
+  expect(editor.queryByRole('textbox')).toBeNull();
+  expect(editor.queryByRole('checkbox')).toBeNull();
+  expect(editor.getByText(provider.permission)).toBeTruthy();
+  expect(button(provider.confirm).form).toBeNull();
+  fireEvent.click(button(provider.back));
+  expect(editor.getByRole<HTMLInputElement>('textbox', { name: contract.importMarkupPerKwh }).value).toBe(
+    '0,015',
+  );
+  fireEvent.click(button(provider.review));
+  expect(saves()).toHaveLength(0);
+  fireEvent.click(button(provider.confirm));
+  await editor.findByText(provider.saved);
+  expect(saves()).toMatchObject([
+    {
+      confirmed: true,
+      selection: {
+        effectiveFrom: '2026-12-21',
+        plan: { id: 'zonneplan' },
+        settlement: 'quarter',
+        zonneplan: { solar: true, battery: false, exportedKwhBeforeStart: 7.5 },
+        overrides: { importMarkupPerKwh: 0.015 },
+      },
+    },
+  ]);
+  expect(writes()).toHaveLength(0);
+  expect(editor.getByRole<HTMLInputElement>('checkbox', { name: contract.downloads }).checked).toBe(false);
+  expect(editor.getByRole<HTMLInputElement>('checkbox', { name: contract.control }).checked).toBe(false);
+  await editor.findByText(/Zonneplan/, { selector: 'b' });
+  expect(button(contract.end)).toBeTruthy();
+  const edit = editor.getByRole<HTMLButtonElement>('button', { name: new RegExp(contract.change) });
+  await waitFor(() => expect(edit.disabled).toBe(false));
+  fireEvent.click(edit);
+  expect((await editor.findByRole<HTMLInputElement>('textbox', { name: provider.history })).value).toBe(
+    '7.5',
+  );
+  expect(editor.getByText(contract.replace)).toBeTruthy();
+  fireEvent.click(button(provider.cancel));
+  expect(saves()).toHaveLength(1);
+});
+
+it('requires missing rates and an explicit export choice before review', async () => {
+  const { editor, button, answer, change, saves } = await chooseSupplier();
+  fireEvent.click(await editor.findByRole('button', { name: /Havenstroom/ }));
+  answer(contract.settlement, contract.hour);
+  const exportOptions = within(editor.getByRole('group', { name: provider.manualExport }));
+  expect(exportOptions.queryByRole('radio', { checked: true })).toBeNull();
+  answer(provider.manualExport, provider.noExport);
+  expect(button(provider.review).disabled).toBe(true);
+  expect(editor.getByLabelText(contract.importMarkupPerKwh).getAttribute('aria-invalid')).toBe('true');
+  change(contract.importMarkupPerKwh, '0.012');
+  expect(button(provider.review).disabled).toBe(false);
+  answer(provider.manualExport, provider.enterExport);
+  expect(button(provider.review).disabled).toBe(true);
+  change(contract.exportMarketFactor, '1');
+  change(contract.exportMarkupPerKwh, '-0.005');
+  change(contract.exportFeePerKwh, '0');
+  expect(button(provider.review).disabled).toBe(true);
+  answer(contract.exportVat, provider.no);
+  fireEvent.click(button(provider.review));
+  fireEvent.click(button(provider.confirm));
+  await editor.findByText(provider.saved);
+  expect(saves()).toMatchObject([
+    {
+      selection: {
+        plan: { id: 'havenstroom' },
+        settlement: 'hour',
+        overrides: {
+          importMarkupPerKwh: 0.012,
+          exportMarketFactor: 1,
+          exportMarkupPerKwh: -0.005,
+          exportFeePerKwh: 0,
+          exportVat: 'none',
+        },
+      },
+    },
+  ]);
+});
+
+it('keeps the chosen date when a search has no matches and the owner switches to manual entry', async () => {
+  const { editor, button, change, saves, writes } = await chooseSupplier();
+  change(provider.date, '2027-01-03');
+  change(provider.search, 'unlisted supplier');
+  await editor.findByText(provider.noResults);
+  fireEvent.click(button(provider.manual));
+  const start = editor.getByLabelText<HTMLInputElement>(contract.startDate);
+  expect(start.value).toBe('2027-01-03');
+  expect(document.activeElement).toBe(start);
+  expect(saves()).toHaveLength(0);
+  expect(writes()).toHaveLength(0);
+});
+
+it('keeps manual contracts on Home API 2.48 without reading the supplier list', async () => {
+  localStorage.setItem('whombat:fixture-home-api', '2.48');
+  const { named } = open('admin');
+  fireEvent.click(await screen.findByRole('button', { name: settings.open }));
+  const editor = within(await screen.findByRole('dialog'));
+  const add = await editor.findByRole('button', { name: contract.add });
+  expect(editor.queryByRole('button', { name: provider.choose })).toBeNull();
+  fireEvent.click(add);
+  expect(editor.getByLabelText(contract.startDate)).toBeTruthy();
+  expect(named()).not.toContain('energy.providers');
 });
