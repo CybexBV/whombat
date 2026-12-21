@@ -251,7 +251,9 @@ it('previews Zonneplan and only saves the reviewed terms, leaving downloads and 
   expect(editor.getByText(provider.sellSun, { exact: false })).toBeTruthy();
   expect(editor.getByRole('heading', { name: provider.example })).toBeTruthy();
   fireEvent.click(button(provider.advanced));
-  fireEvent.click(editor.getByRole('checkbox', { name: provider.customImport }));
+  expect(editor.getByRole<HTMLInputElement>('textbox', { name: contract.importMarkupPerKwh }).value).toBe(
+    '0.0165',
+  );
   change(contract.importMarkupPerKwh, '0,015');
   fireEvent.click(button(provider.review));
   expect(document.activeElement).toBe(editor.getByRole('heading', { name: provider.reviewTitle }));
@@ -293,6 +295,20 @@ it('previews Zonneplan and only saves the reviewed terms, leaving downloads and 
   expect(editor.getByText(contract.replace)).toBeTruthy();
   fireEvent.click(button(provider.cancel));
   expect(saves()).toHaveLength(1);
+});
+
+it('keeps a VAT-inclusive offer intact until the person enters a different markup', async () => {
+  const { editor, button, answer, change, saves } = await chooseSupplier();
+  fireEvent.click(await editor.findByRole('button', { name: /Linden Power/ }));
+  answer(contract.settlement, contract.quarter);
+  fireEvent.click(button(provider.advanced));
+  expect(editor.queryByLabelText(contract.importMarkupPerKwh)).toBeNull();
+  expect(button(provider.review).disabled).toBe(false);
+  fireEvent.click(editor.getByRole('checkbox', { name: provider.customImport }));
+  expect(button(provider.review).disabled).toBe(true);
+  change(contract.importMarkupPerKwh, '0.015');
+  expect(button(provider.review).disabled).toBe(false);
+  expect(saves()).toHaveLength(0);
 });
 
 it('requires missing rates and an explicit export choice before review', async () => {

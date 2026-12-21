@@ -40,7 +40,7 @@ export type FakePricePreset = 'off' | 'market' | 'contract';
 
 const revision = 0;
 const providers = ENERGY_PROVIDER_CALL_EXAMPLES['energy.providers'].output;
-// Fictional offers and taxes alongside a Zonneplan example with its published VAT-inclusive import fee.
+// Fictional offers and taxes alongside a Zonneplan example with its published pre-VAT import fee.
 const manual = {
   id: 'havenstroom',
   supplier: 'Havenstroom',
@@ -66,10 +66,10 @@ const catalogue = EnergyProviderCatalogue.parse({
       ...manual,
       id: 'zonneplan',
       supplier: 'Zonneplan',
-      source: 'https://www.zonneplan.nl/energie/dynamisch-energiecontract',
+      source: 'https://www.zonneplan.nl/energie/zonnebonus',
       checked: '2026-12-21',
-      importFee: 0.02,
-      importVatIncluded: true,
+      importFee: 0.0165,
+      importVatIncluded: false,
       exportRule: 'zonneplan',
     },
   ],
@@ -102,7 +102,11 @@ function rates(contract: Charges, day: string, at: number) {
   // From 2027 the separate fee refund also requires eligibility (zonneplan.nl/energie/zonnebonus).
   const exportPerKwh =
     'exportRule' in contract && contract.exportRule === 'zonneplan'
-      ? m + (day < '2027-01-01' ? 0.0165 : 0)
+      ? day < '2027-01-01'
+        ? m + fee
+        : day < '2030-01-01'
+          ? Math.max(m, (m + fee) / 2)
+          : m
       : (m * contract.exportMarketFactor + contract.exportMarkupPerKwh - contract.exportFeePerKwh) *
         (contract.exportVat === 'apply' ? vat : 1);
   return { importPerKwh, exportPerKwh };

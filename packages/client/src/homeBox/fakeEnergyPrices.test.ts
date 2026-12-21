@@ -69,7 +69,7 @@ describe('supplier choices in a demo session', () => {
       const market =
         settlement === 'hour' ? hour.reduce((sum, p) => sum + p.marketPerKwh, 0) / 4 : hour[0]?.marketPerKwh;
       if (market === undefined) throw new Error('Missing demo prices');
-      expect(hour[0]?.importPerKwh).toBeCloseTo((market + selection.tax.energyTaxPerKwh) * 1.21 + 0.02, 10);
+      expect(hour[0]?.importPerKwh).toBeCloseTo((market + selection.tax.energyTaxPerKwh + 0.0165) * 1.21, 10);
     },
   );
 
