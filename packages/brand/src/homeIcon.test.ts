@@ -81,7 +81,11 @@ describe('Whombat Home icon', () => {
       ...repoDir('apps/mobile/assets').map((f) => `apps/mobile/assets/${f}`),
       ...repoDir('apps/mobile/assets/android').map((f) => `apps/mobile/assets/android/${f}`),
     ].filter((f) => /\/home-[^/]*\.(png|xml)$/.test(f));
-    expect(found.sort(), STALE).toEqual(made.sort());
+    // The Settings card also uses the Home prefix for its wide illustration.
+    const banner = 'apps/mobile/assets/home-settings.png';
+    const { width, height } = pngHeader(repoFile(banner));
+    expect(width / height).toBe(3.5);
+    expect(found.sort(), STALE).toEqual([...made, banner].sort());
   });
 
   it('shows Home’s house on the same ink background as Whombat', () => {
