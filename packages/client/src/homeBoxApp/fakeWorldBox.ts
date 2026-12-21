@@ -5,9 +5,8 @@
  * checks, live messages, `bye`) run Whombat's secure channel with its default crypto, so the browser journeys drive
  * the apps' own code end to end. The Whombats that carry its bytes are `fakeWorldWhombat.ts`.
  *
- * What it answers about people comes out through `fakeWorld.ts`'s read functions, and every other answer through Home
- * API 2's own schemas, so it can't show anyone more than a real Home box would. The home's own pages (rooms, devices,
- * energy, settings) come from the made-up home of the fixture fake (`../homeBox/fake`).
+ * People come from `fakeWorld.ts`. Home API 2 checks every other answer, including the rooms, devices, energy
+ * and settings from the made-up home (`../homeBox/fake`).
  */
 
 import { sha256Hex as sha256HexOf } from '@whombat/core/audit';
