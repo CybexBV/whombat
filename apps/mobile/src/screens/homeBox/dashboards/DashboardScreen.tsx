@@ -296,6 +296,7 @@ function Dashboard({
   const widgetRooms = useMemo(() => dashboardWidgetRooms(view, rooms), [view, rooms]);
   const mayChange = dashMayChange({ shared: view.dashboard.shared, mine: view.mine }, here.role);
   const ctx: DashCtx = {
+    peopleActive: true,
     homeLightsOn: lightsOn,
     ...(mayChange
       ? {

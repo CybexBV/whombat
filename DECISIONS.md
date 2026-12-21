@@ -520,6 +520,7 @@ decision gets a row in the section it belongs to.
 | HOM-312 | An owner can add a Whombat with its own identity and backups on a capable Home machine without reinstalling Home. (`home.md`) |
 | HOM-313 | Home settings on the web and phone separate shared setup, personal choices and devices. Preview text needs consent from every registration on the receiving handle. (`home.md`) |
 | HOM-314 | Home lists device support in Connectors. A chat suggestion opens the same setup as Settings. Only the person’s Home session can confirm a change. (`home.md`) |
+| HOM-315 | People can check in for 15 or 60 minutes with selected residents. Automatic presence stays Home or Away. (`home.md`) |
 
 ## Conversations and behaviour
 

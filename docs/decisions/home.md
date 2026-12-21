@@ -657,3 +657,9 @@ whole.
 | Id | Decision | Reason |
 | --- | --- | --- |
 | HOM-314 | Owners and admins can browse Connectors even in an empty home. Show support for a family separately from each bridge or device found and each connection in use. Settings, Add device and assistant suggestions lead into the same Home setup. Home checks each person's access at the step that changes the home. Pairing codes, device passwords and project files stay out of Chat. | Someone can check what works before buying hardware and finish setup without an assistant. A second bridge can be added without disturbing the first. |
+
+## People and locations
+
+| Id | Decision | Reason |
+| --- | --- | --- |
+| HOM-315 | Home API 2.47 boxes that advertise location sharing keep a single voluntary check-in per sender in memory for 15 or 60 minutes. Only that person and the people they choose can read it. Everyone involved must share presence. The sender alone sees the audience. Removing someone or stopping presence revokes their access and their own check-in. Opening OpenStreetMap is an explicit choice after disclosure. | A resident can tell someone where they are without changing automatic Home or Away reports, sharing a trail or putting coordinates on a linked screen. |

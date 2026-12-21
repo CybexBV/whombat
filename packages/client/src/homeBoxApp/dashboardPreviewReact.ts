@@ -34,7 +34,6 @@ import {
 } from './dashboardPreview';
 import { type DashPageInput, dashSections, homeDashboardWords } from './dashboards';
 import { useHomeDashboard } from './dashboardsReact';
-import { useHomePresence } from './modesReact';
 import { useHomeScenes } from './rulesReact';
 
 type Made = NonNullable<ReturnType<typeof dashSectionOf>>;
@@ -205,7 +204,6 @@ export type DashboardEditor = ReturnType<typeof useDashboardEditor>;
 export function useWidgetLibrary(editor: DashboardEditor) {
   const { input, values, w, query, here, devices, overview, scenes } = editor;
   const energy = useHomeEnergy(here.api);
-  const presence = useHomePresence(here.app);
   const { widgets, layout } = editor.draft;
   const examples = useMemo(
     () => dashboardLibrary(input, values, w, query, widgets, layout),
@@ -215,25 +213,21 @@ export function useWidgetLibrary(editor: DashboardEditor) {
     if (newer) return { kind, section, message: w.edit.newer };
     const pick = dashPickKind(kind);
     const read =
-      kind === 'people'
-        ? presence
-        : kind === 'energy' || kind === 'charger'
-          ? energy
-          : pick === 'values'
-            ? devices
-            : pick === 'rooms'
-              ? overview
-              : pick === 'scenes'
-                ? scenes
-                : null;
+      kind === 'energy' || kind === 'charger'
+        ? energy
+        : pick === 'values'
+          ? devices
+          : pick === 'rooms'
+            ? overview
+            : pick === 'scenes'
+              ? scenes
+              : null;
     const missing =
-      kind === 'people'
-        ? !presence.data?.people.length
-        : kind === 'charger'
-          ? !energy.data?.charger
-          : kind === 'energy'
-            ? !energy.data || dashEnergyView(energy.data, input.o).none
-            : !section;
+      kind === 'charger'
+        ? !energy.data?.charger
+        : kind === 'energy'
+          ? !energy.data || dashEnergyView(energy.data, input.o).none
+          : !section;
     const message = !missing
       ? null
       : read?.isPending

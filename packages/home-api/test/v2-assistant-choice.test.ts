@@ -56,6 +56,7 @@ describe('Home API 2.47: the assistant each owner and admin chose', () => {
         ...ASSISTANT_CHOICE_CALL_NAMES,
         ...ASSISTANT_HOST_CALL_NAMES,
         'knx.mapping',
+        'presence.location',
         'connectors.directory',
         'connectors.guide',
       ].sort(),

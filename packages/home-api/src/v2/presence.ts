@@ -47,6 +47,8 @@ export const HomePresenceNothing = z.strictObject({});
 
 /** Who is home among the people sharing presence, plus whether the caller themselves is sharing. */
 export const PresenceOutput = z.object({
+  /** A 2.47+ box offering private check-ins in the app. No check-in data is ever part of presence. */
+  location: z.literal(true).optional(),
   sharing: z.boolean(),
   people: z.array(PresencePerson).max(HOME_PEOPLE_MAX),
 });

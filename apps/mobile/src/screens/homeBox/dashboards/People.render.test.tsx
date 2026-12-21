@@ -1,0 +1,398 @@
+/** Phone interactions around the shared presence and check-in hook. No real permission, position or map. */
+import { type DashPeopleRow, fillWords, homeDashboardWords } from '@whombat/client/home-box-app';
+import { useDashPeople } from '@whombat/client/home-box-app/react';
+import { Linking } from 'react-native';
+import { act } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type HomeDevice, HomeDeviceContext } from '../../../homeBoxApp/device';
+import { type HomeBoxHere, HomeBoxHereProvider } from '../../../homeBoxApp/here';
+import { memoryStore, STORAGE_KEYS } from '../../../lib/kv';
+import { renderOnPhone } from '../../../test/render';
+import { ThemeProvider } from '../../../theme/theme';
+import { People } from './People';
+import type { DashCtx } from './sections';
+
+const phone = vi.hoisted(() => ({
+  active: true,
+  focused: true,
+  permission: vi.fn<() => Promise<{ status: string }>>(),
+  fix: vi.fn(),
+}));
+vi.mock('../../../navigation/appNavigation', () => ({
+  useAppNavigation: () => ({ isFocused: () => phone.focused }),
+}));
+vi.mock('../../../push/active', () => ({ useAppActive: () => phone.active }));
+vi.mock('expo-location', () => ({
+  Accuracy: { Balanced: 3 },
+  requestForegroundPermissionsAsync: phone.permission,
+  getCurrentPositionAsync: phone.fix,
+}));
+vi.mock('@whombat/client/home-box-app/react', async (load) => ({
+  ...(await load<typeof import('@whombat/client/home-box-app/react')>()),
+  useDashPeople: vi.fn(),
+}));
+
+type Data = ReturnType<typeof useDashPeople>;
+type Screen = Awaited<ReturnType<typeof renderOnPhone>>;
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { resolve, promise };
+}
+const w = homeDashboardWords('en').people;
+const me: DashPeopleRow = {
+  person: 'hp_aaaaaaaaaaaaaaaa',
+  name: 'Mara Okafor',
+  label: 'Mara',
+  you: true,
+  state: 'home',
+  since: null,
+  line: w.home,
+  battery: 0,
+  charging: true,
+  location: null,
+};
+const other: DashPeopleRow = {
+  ...me,
+  person: 'hp_bbbbbbbbbbbbbbbb',
+  name: 'Ines Rahman',
+  label: 'Ines',
+  you: false,
+  state: 'unknown',
+  line: w.unknown,
+  battery: null,
+  charging: null,
+};
+const point = { latitude: 51.5, longitude: -0.1, accuracyM: 12 };
+const location = {
+  person: other.person,
+  at: '2026-12-19T13:45:00Z',
+  expiresAt: '2026-12-19T14:00:00Z',
+  point,
+  place: 'Office',
+  remainingMinutes: 12,
+  etaMinutes: 20,
+  etaRemainingMinutes: 17,
+};
+let data: { -readonly [Key in keyof Data]: Data[Key] };
+beforeEach(() => {
+  vi.clearAllMocks();
+  phone.active = true;
+  phone.focused = true;
+  phone.permission.mockResolvedValue({ status: 'granted' });
+  phone.fix.mockResolvedValue({
+    coords: { latitude: point.latitude, longitude: point.longitude, accuracy: point.accuracyM },
+  });
+  data = {
+    person: me.person,
+    status: 'ready',
+    sharing: true,
+    locationSupported: true,
+    locationError: false,
+    sensorError: false,
+    pending: false,
+    failure: null,
+    rows: [me, other],
+    refresh: vi.fn(),
+    setSharing: vi.fn(async () => true),
+    setLocation: vi.fn(async () => true),
+    clearLocation: vi.fn(async () => true),
+  };
+  vi.mocked(useDashPeople).mockImplementation(() => data);
+});
+afterEach(() => vi.restoreAllMocks());
+
+function page({ preview = false, demo = false, person = me.person, locale = 'en', app = {} } = {}) {
+  const here = {
+    box: 'home',
+    app,
+    view: { notYours: false },
+    state: {
+      phase: 'open',
+      you: { person, role: 'member' },
+      route: 'home_network',
+      api: { major: 2, minor: 47 },
+    },
+  } as unknown as HomeBoxHere;
+  const ctx = {
+    app,
+    o: { locale, timeZone: 'UTC' },
+    w: homeDashboardWords(locale),
+    peopleActive: !preview,
+  } as unknown as DashCtx;
+  return (
+    <HomeDeviceContext.Provider value={{ demo: demo ? {} : null } as HomeDevice}>
+      <HomeBoxHereProvider value={here}>
+        <People title={null} ctx={ctx} />
+      </HomeBoxHereProvider>
+    </HomeDeviceContext.Provider>
+  );
+}
+
+function pressable(screen: Screen, label: string) {
+  const node = screen.all('Pressable').findLast((n) => n.props.accessibilityLabel === label);
+  if (!node) throw new Error(`Missing ${label}`);
+  return node;
+}
+async function press(screen: Screen, label: string) {
+  const node = pressable(screen, label);
+  expect(node.props.disabled).not.toBe(true);
+  await act(async () => node.props.onPress({}));
+}
+async function enter(screen: Screen, label: string, text: string) {
+  const input = screen.all('TextInput').find((n) => n.props.accessibilityLabel === label);
+  if (!input) throw new Error(`Missing ${label}`);
+  await act(async () => input.props.onChangeText(text));
+}
+
+describe('People & locations on the phone', () => {
+  it('distinguishes unknown from away and opens a disclosed map only after a second tap', async () => {
+    data.rows = [me, { ...other, location }];
+    const open = vi.spyOn(Linking, 'openURL').mockRejectedValueOnce(new Error());
+    const screen = await renderOnPhone(page());
+    expect(screen.texts()).toContain('0 %');
+    const label = screen.buttons().find((b) => b.label.startsWith(other.name))?.label ?? '';
+    expect(label).toContain(w.unknown);
+    expect(label).not.toContain(w.away);
+    expect(label).toContain(fillWords(w.eta, { n: '17' }));
+    await press(screen, label);
+    expect(screen.texts()).toContain(w.mapNote);
+    expect(open).not.toHaveBeenCalled();
+    await press(screen, w.map);
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/^https:\/\/www\.openstreetmap\.org\/\?mlat=51\.5&mlon=-0\.1#/),
+    );
+    expect(screen.texts()).toContain(w.mapError);
+    data.rows = [me, other];
+    await screen.rerender(page());
+    expect(screen.texts()).toContain(w.noLocation);
+    expect(screen.texts()).not.toContain(w.map);
+    await screen.unmount();
+  });
+
+  it('shows charging even when the phone shares no percentage', async () => {
+    data.rows = [{ ...other, charging: true }];
+    const screen = await renderOnPhone(page());
+    expect(screen.texts()).toContain(w.charging);
+    expect(screen.texts().join(' ')).not.toContain('%');
+    await screen.unmount();
+  });
+
+  it('keeps the editor inert, the older box readable and errors recoverable in Dutch and dark mode', async () => {
+    const nl = homeDashboardWords('nl').people;
+    const store = memoryStore({ [STORAGE_KEYS.theme]: 'dark' });
+    const draw = (preview = false) => (
+      <ThemeProvider store={store}>{page({ preview, locale: 'nl' })}</ThemeProvider>
+    );
+    const screen = await renderOnPhone(draw(true));
+    expect(vi.mocked(useDashPeople)).not.toHaveBeenCalled();
+    expect(screen.buttons()).toHaveLength(0);
+    data.status = 'loading';
+    await screen.rerender(draw());
+    expect(screen.texts()).toContain(nl.loading);
+    data.status = 'older';
+    data.locationSupported = false;
+    await screen.rerender(draw());
+    expect(screen.texts()).toEqual(expect.arrayContaining(['Mara', nl.older]));
+    expect(screen.texts()).not.toContain(nl.share);
+    data.status = 'offline';
+    await screen.rerender(draw());
+    expect(screen.texts()).toContain(nl.unavailable);
+    expect(screen.texts()).not.toContain(nl.retry);
+    data.status = 'error';
+    await screen.rerender(draw());
+    await press(screen, nl.retry);
+    expect(data.refresh).toHaveBeenCalledOnce();
+    await screen.unmount();
+  });
+
+  it('keeps the opt-in sheet open while the box refreshes presence', async () => {
+    const real = await vi.importActual<typeof import('@whombat/client/home-box-app/react')>(
+      '@whombat/client/home-box-app/react',
+    );
+    vi.mocked(useDashPeople).mockImplementation(real.useDashPeople);
+    const refresh = deferred<unknown>();
+    let sharing = false;
+    const call = vi.fn(async (name: string) => {
+      if (name === 'presence')
+        return sharing ? refresh.promise : { sharing: false, location: true, people: [] };
+      if (name === 'presence.share.set') {
+        sharing = true;
+        return { sharing: true, state: 'unknown', since: null };
+      }
+      if (name === 'app.sensors') return { status: 'household', phones: [], more: 0 };
+      if (name === 'presence.location') return { now: location.at, locations: [] };
+      throw new Error(name);
+    });
+    let changed!: () => void;
+    const onLive = (notify: (event: unknown) => void) => {
+      changed = () => notify({ type: 'message', seq: 1, message: { kind: 'changed', what: ['presence'] } });
+      return () => {};
+    };
+    const screen = await renderOnPhone(page({ app: { call, onLive } }));
+    await press(screen, w.share);
+    await press(screen, w.sharePresence);
+    expect(screen.all('Modal')).toHaveLength(1);
+    expect(screen.texts()).toContain(w.loading);
+    await act(async () =>
+      refresh.resolve({
+        sharing: true,
+        location: true,
+        people: [me, other].map(({ person, name, state, since }) => ({ person, name, state, since })),
+      }),
+    );
+    expect(pressable(screen, other.name).props.accessibilityState.checked).toBe(false);
+    expect(pressable(screen, w.send).props.disabled).toBe(true);
+    await press(screen, other.name);
+    await enter(screen, w.place, 'Office');
+    await act(async () => changed());
+    expect(screen.all('Modal')).toHaveLength(1);
+    expect(pressable(screen, other.name).props.accessibilityState.checked).toBe(true);
+    expect(pressable(screen, w.send).props.disabled).toBe(false);
+    expect(screen.all('TextInput').some((input) => input.props.value === 'Office')).toBe(true);
+    await screen.unmount();
+  });
+
+  it('explains presence before opt-in and never assumes an audience or uses a demo phone’s GPS', async () => {
+    data.sharing = false;
+    data.status = 'empty';
+    data.rows = [];
+    const screen = await renderOnPhone(page({ demo: true }));
+    expect(screen.texts()).toContain(w.empty);
+    await press(screen, w.share);
+    expect(screen.texts()).toContain(w.presenceNote);
+    expect(data.setSharing).not.toHaveBeenCalled();
+    await press(screen, w.sharePresence);
+    expect(data.setSharing).toHaveBeenCalledWith(true);
+    data.sharing = true;
+    data.status = 'ready';
+    data.rows = [me, other];
+    await screen.rerender(page({ demo: true }));
+    expect(screen.texts()).not.toContain(w.pin);
+    expect(phone.permission).not.toHaveBeenCalled();
+    expect(pressable(screen, other.name).props.accessibilityState.checked).toBe(false);
+    await enter(screen, w.place, ' Office ');
+    expect(pressable(screen, w.send).props.disabled).toBe(true);
+    await press(screen, other.name);
+    await enter(screen, w.place, 'Bad\nplace');
+    expect(screen.texts()).toContain(w.invalid);
+    expect(pressable(screen, w.send).props.disabled).toBe(true);
+    await enter(screen, w.place, ' Office ');
+    await press(screen, w.long);
+    await enter(screen, w.etaLabel, '1441');
+    expect(pressable(screen, w.send).props.disabled).toBe(true);
+    await enter(screen, w.etaLabel, '25');
+    await press(screen, w.send);
+    expect(data.setLocation).toHaveBeenCalledExactlyOnceWith({
+      place: 'Office',
+      recipients: [other.person],
+      durationMinutes: 60,
+      etaMinutes: 25,
+    });
+    await screen.unmount();
+  });
+
+  it('keeps an update independent of the existing audience and lets the sender stop immediately', async () => {
+    data.rows = [{ ...me, location: { ...location, person: me.person, recipients: [other.person] } }, other];
+    const screen = await renderOnPhone(page());
+    await press(screen, screen.buttons().find((b) => b.label.startsWith(me.name))?.label ?? '');
+    expect(screen.texts()).toContain(w.stop);
+    await press(screen, w.change);
+    expect(screen.all('Modal')).toHaveLength(1);
+    expect(screen.texts()).toContain(fillWords(w.sharedWith, { names: other.name }));
+    expect(pressable(screen, other.name).props.accessibilityState.checked).toBe(false);
+    expect(pressable(screen, w.send).props.disabled).toBe(true);
+    await press(screen, w.stop);
+    expect(data.clearLocation).toHaveBeenCalledOnce();
+    expect(data.setLocation).not.toHaveBeenCalled();
+    await screen.unmount();
+  });
+
+  it('waits out a permission prompt, shows accuracy and sends one pin only on Share', async () => {
+    const permission = deferred<{ status: string }>();
+    phone.permission.mockReturnValueOnce(permission.promise);
+    const screen = await renderOnPhone(page());
+    await press(screen, w.share);
+    await press(screen, other.name);
+    expect(phone.permission).not.toHaveBeenCalled();
+    await press(screen, w.pin);
+    await screen.settle();
+    expect(phone.permission).toHaveBeenCalledOnce();
+    phone.active = false;
+    await screen.rerender(page());
+    await act(async () => permission.resolve({ status: 'granted' }));
+    expect(phone.fix).not.toHaveBeenCalled();
+    expect(screen.all('Modal')).toHaveLength(0);
+    phone.active = true;
+    await screen.rerender(page());
+    await screen.settle();
+    expect(phone.fix).toHaveBeenCalledOnce();
+    expect(screen.texts()).toContain(fillWords(w.accuracy, { n: '12' }));
+    expect(data.setLocation).not.toHaveBeenCalled();
+    await press(screen, w.send);
+    expect(data.setLocation).toHaveBeenCalledExactlyOnceWith({
+      point,
+      recipients: [other.person],
+      durationMinutes: 15,
+    });
+    await screen.unmount();
+  });
+
+  it('leaves a place-only update possible after denial and never retries a refused send', async () => {
+    phone.permission.mockResolvedValueOnce({ status: 'denied' });
+    vi.mocked(data.setLocation).mockResolvedValueOnce(false);
+    const screen = await renderOnPhone(page());
+    await press(screen, w.share);
+    await press(screen, w.pin);
+    await screen.settle();
+    expect(screen.texts()).toContain(w.failedPin);
+    expect(phone.fix).not.toHaveBeenCalled();
+    await press(screen, other.name);
+    await enter(screen, w.place, 'Library');
+    await press(screen, w.send);
+    data.failure = 'not_allowed';
+    data.rows = [me];
+    await screen.rerender(page());
+    expect(screen.texts()).toContain(w.noRecipients);
+    data.rows = [me, other];
+    await screen.rerender(page());
+    expect(screen.texts()).toContain(w.notAllowed);
+    expect(pressable(screen, other.name).props.accessibilityState.checked).toBe(false);
+    expect(data.setLocation).toHaveBeenCalledExactlyOnceWith({
+      place: 'Library',
+      recipients: [other.person],
+      durationMinutes: 15,
+    });
+    await screen.unmount();
+  });
+
+  it('drops the draft on losing focus or changing identity, including a delayed position', async () => {
+    const fix = deferred<unknown>();
+    phone.fix.mockReturnValueOnce(fix.promise);
+    const screen = await renderOnPhone(page());
+    await press(screen, w.share);
+    await press(screen, other.name);
+    await enter(screen, w.place, 'Office');
+    await press(screen, w.pin);
+    await screen.settle();
+    expect(phone.fix).toHaveBeenCalledOnce();
+    phone.focused = false;
+    await screen.rerender(page());
+    expect(vi.mocked(useDashPeople).mock.lastCall?.[2]).toBe(false);
+    expect(screen.texts()).toHaveLength(0);
+    phone.focused = true;
+    await screen.rerender(page());
+    await press(screen, w.share);
+    await act(async () => fix.resolve({ coords: { ...point, accuracy: 12 } }));
+    expect(screen.texts()).not.toContain(w.removePin);
+    expect(pressable(screen, other.name).props.accessibilityState.checked).toBe(false);
+    await enter(screen, w.place, 'Office');
+    data.person = other.person;
+    await screen.rerender(page({ person: other.person }));
+    expect(screen.all('Modal')).toHaveLength(0);
+    expect(data.setLocation).not.toHaveBeenCalled();
+    await screen.unmount();
+  });
+});

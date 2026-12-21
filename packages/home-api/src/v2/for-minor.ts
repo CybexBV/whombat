@@ -111,6 +111,7 @@ import { HOME_ONLINE_SIGN_IN_MINOR, onlineWithoutSignIn } from './online-sign-in
 import { HOME_OPERATION_REVIEWS_MINOR } from './operation-reviews.js';
 import type { HomeRole } from './people.js';
 import { HOME_PERSONAL_DASHBOARDS_MINOR } from './personal-dashboards.js';
+import { HOME_PRESENCE_LOCATION_MINOR } from './presence-location.js';
 import { HOME_REMOTE_HELP_MINOR } from './remote-help.js';
 import { HOME_RULE_CHECKS_MINOR, RULE_ROW_2_14 } from './rule-checks.js';
 import {
@@ -1080,6 +1081,10 @@ export function answerForMinor<N extends HomeCallName>(
     return targetsPageForMinor(given as HomeCallOutput<'targets'>, minor) as HomeCallOutput<N>;
   if (call === 'targets.choose')
     return targetChoiceForMinor(given as HomeCallOutput<'targets.choose'>, minor) as HomeCallOutput<N>;
+  if (call === 'presence' && minor < HOME_PRESENCE_LOCATION_MINOR) {
+    const { location: _location, ...list } = given as HomeCallOutput<'presence'>;
+    return list as HomeCallOutput<N>;
+  }
   if (call === 'connectors' && minor < HOME_CONNECTOR_SETUP_MINOR) {
     const { setup: _setup, ...list } = given as HomeCallOutput<'connectors'>;
     return list as HomeCallOutput<N>;

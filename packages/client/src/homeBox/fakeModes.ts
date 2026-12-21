@@ -12,11 +12,17 @@ import type {
   ModeSetBy,
   PlaceMode,
   PlaceModeState,
+  PresenceLocation,
   PresenceOutput,
   PresencePerson,
   PresenceState,
 } from '@whombat/home-api/v2';
-import { PresenceInputsSetInput } from '@whombat/home-api/v2';
+import {
+  HOME_API,
+  HOME_PRESENCE_LOCATION_MINOR,
+  PresenceInputsSetInput,
+  PresenceLocationInput,
+} from '@whombat/home-api/v2';
 import { demoInputs } from '../homeBoxApp/fakeIncidents';
 
 export type FakeModesAnswer = { ok: true; output: unknown } | { ok: false; error: HomeError };
@@ -40,6 +46,7 @@ export interface FakeHomeModes {
 }
 
 export interface FakeHomeModesOptions {
+  minor?: number;
   now: () => Date;
   emit?: (message: HomeLiveMessage) => void;
   /** The people of the made-up home, and whether each starts sharing (and home or away). */
@@ -68,6 +75,14 @@ export function createFakeHomeModes(options: FakeHomeModesOptions): FakeHomeMode
     // Each one a while apart, so the list reads like a real day.
     since: p.shares === null || p.shares === 'unknown' ? null : iso(-(95 + i * 140) * MIN),
   }));
+  const checkIns = new Map<string, PresenceLocation & { recipients: string[] }>();
+  function revoke(person: string) {
+    checkIns.delete(person);
+    for (const [sender, row] of checkIns) {
+      row.recipients = row.recipients.filter((id) => id !== person);
+      if (!row.recipients.length) checkIns.delete(sender);
+    }
+  }
   const inputs = new Map<string, ReturnType<typeof demoInputs>>();
   function forPerson(row: Shared) {
     let bound = inputs.get(row.person);
@@ -97,6 +112,8 @@ export function createFakeHomeModes(options: FakeHomeModesOptions): FakeHomeMode
   };
 
   const presence = (who: FakeModesAsker): PresenceOutput => ({
+    ...(!who.readOnly &&
+      (options.minor ?? HOME_API.minor) >= HOME_PRESENCE_LOCATION_MINOR && { location: true as const }),
     sharing: people.find((p) => p.person === who.person)?.sharing ?? false,
     people: people
       .filter((p) => p.sharing)
@@ -126,6 +143,39 @@ export function createFakeHomeModes(options: FakeHomeModesOptions): FakeHomeMode
         }
         case 'presence':
           return { ok: true, output: presence(who) };
+        case 'presence.location': {
+          if (who.readOnly) return notAllowed;
+          const request = PresenceLocationInput.parse(input);
+          const at = iso();
+          for (const [id, row] of checkIns) {
+            if (Date.parse(row.expiresAt) <= Date.parse(at) || Date.parse(at) < Date.parse(row.at))
+              checkIns.delete(id);
+          }
+          const sharing = (id: string) => people.some((p) => p.person === id && p.sharing);
+          if (request.action === 'clear') checkIns.delete(who.person);
+          if (request.action === 'set') {
+            const { recipients, durationMinutes, place, point, etaMinutes } = request;
+            if (!sharing(who.person) || recipients.includes(who.person) || !recipients.every(sharing))
+              return notAllowed;
+            checkIns.set(who.person, {
+              person: who.person,
+              at,
+              expiresAt: new Date(Date.parse(at) + durationMinutes * MIN).toISOString(),
+              recipients,
+              ...(place && { place }),
+              ...(point && { point }),
+              ...(etaMinutes && { etaMinutes }),
+            });
+          }
+          const locations: PresenceLocation[] = [];
+          if (sharing(who.person)) {
+            for (const { recipients, ...row } of checkIns.values()) {
+              if (row.person === who.person) locations.push({ ...row, recipients: [...recipients] });
+              else if (recipients.includes(who.person)) locations.push(row);
+            }
+          }
+          return { ok: true, output: { now: at, locations } };
+        }
         case 'presence.inputs':
         case 'presence.inputs.set': {
           if (who.readOnly) return notAllowed;
@@ -156,6 +206,7 @@ export function createFakeHomeModes(options: FakeHomeModesOptions): FakeHomeMode
           const row = own(who);
           const sharing = input.sharing === true;
           if (row.sharing !== sharing) {
+            if (!sharing) revoke(who.person);
             forPerson(row).share(sharing);
             row.sharing = sharing;
             // Turning it on starts unknown until the first report; off forgets at once.
@@ -173,6 +224,7 @@ export function createFakeHomeModes(options: FakeHomeModesOptions): FakeHomeMode
       const index = people.findIndex((row) => row.person === person);
       if (index !== -1) people.splice(index, 1);
       inputs.delete(person);
+      revoke(person);
     },
     setByRule(mode, rule) {
       set({ mode }, { who: 'rule', rule: rule.rule as never, name: rule.name });

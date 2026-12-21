@@ -8,7 +8,6 @@ import { ChargerSection, EnergySection } from './EnergySections';
  * draws only what is on screen: a page may list 96 lights, so a lights card is a row for its head and a row per light.
  */
 
-import { initialsFor, toneFor } from '@whombat/avatars';
 import { type HomeSceneRow, type HomeViewOptions, homeBoxWords } from '@whombat/client/home-box';
 import type { HomeBoxApi } from '@whombat/client/home-box/api';
 import {
@@ -42,12 +41,10 @@ import {
   useHomeDashboardSparks,
   useHomeMode,
   useHomeModeSet,
-  useHomePresence,
 } from '@whombat/client/home-box-app/react';
 import List from 'lucide-react-native/icons/list';
 import { type ReactNode, useMemo } from 'react';
 import { Alert, View } from 'react-native';
-import { HumanAvatar } from '../../../avatars/HumanAvatar';
 import { Text } from '../../../theme/Text';
 import { useTheme } from '../../../theme/theme';
 import {
@@ -63,7 +60,6 @@ import {
   Plus,
   Sparkles,
   Thermometer,
-  Users,
 } from '../../../ui/icons';
 import { Touchable } from '../../../ui/Touchable';
 import { hitSlopFor } from '../../../ui/touchTarget';
@@ -79,6 +75,7 @@ import { InsightWidgets } from './InsightWidgets';
 import { LightsHero, type RoomActions, RoomGroups } from './luminous';
 import { MediaWidgets } from './MediaWidgets';
 import { OutdoorWidgets } from './OutdoorWidgets';
+import { People } from './People';
 import {
   DashButton,
   DashFacts,
@@ -96,6 +93,8 @@ import { WarnLine } from './WarnLine';
 
 /** Everything a section needs besides its own view. */
 export interface DashCtx {
+  /** Only the personal dashboard asks for check-ins. Editor and gallery samples stay inert. */
+  peopleActive?: boolean;
   configureWidget?: () => void;
   homeLightsOn?: number | undefined;
   widgetRooms?: readonly { room: string; name: string }[];
@@ -765,66 +764,7 @@ function ModeButton({ ctx }: { ctx: Pick<DashCtx, 'app' | 'o' | 'w' | 'canSetMod
   );
 }
 
-/* People and rooms ----------------------------------------------------------------------------------------------- */
-
-function People({ ctx, title }: { ctx: DashCtx; title: string | null }) {
-  const theme = useTheme();
-  const presence = useHomePresence(ctx.app);
-  const people = presence.data?.people ?? [];
-  if (people.length === 0) return null;
-  const w = ctx.w.people;
-  const home = people.filter((p) => p.state === 'home').length;
-  return (
-    <HomeCard>
-      <HomeCardHead
-        icon={Users}
-        title={title ?? w.label}
-        sub={w.count.replace('{n}', String(home)).replace('{all}', String(people.length))}
-      />
-      {people.map((p, i) => {
-        const here = p.state === 'home';
-        const first = p.name.split(' ')[0] ?? p.name;
-        return (
-          <View
-            key={p.person}
-            accessible
-            accessibilityLabel={`${p.name}, ${here ? w.home : w.away}`}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 12,
-              minHeight: 48,
-              paddingVertical: 8,
-              paddingHorizontal: 16,
-              borderTopWidth: i === 0 ? 0 : 1,
-              borderTopColor: theme.colors.line,
-            }}
-          >
-            <HumanAvatar initials={initialsFor(p.name)} tone={toneFor(p.person)} size={30} />
-            <Text size={14.5} weight={600} numberOfLines={1} style={{ flex: 1 }}>
-              {first}
-            </Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-              <View
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: 4,
-                  borderWidth: here ? 0 : 1.5,
-                  borderColor: theme.colors.mut,
-                  backgroundColor: here ? theme.colors.ok : 'transparent',
-                }}
-              />
-              <Text size={13.5} color={here ? theme.colors.ink2 : theme.colors.mut}>
-                {here ? w.home : w.away}
-              </Text>
-            </View>
-          </View>
-        );
-      })}
-    </HomeCard>
-  );
-}
+/* Rooms --------------------------------------------------------------------------------------------------------- */
 
 /** The room's own controls stay reachable even when its card opens a dashboard page. */
 function LuminousRooms({

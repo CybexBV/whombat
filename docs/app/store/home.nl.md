@@ -35,7 +35,7 @@ Whombat Home is de app voor je huis. Hij praat met je Whombat Home-box, de klein
 • Lampen aan, uit en dimmen, zonwering bewegen en de verwarming instellen
 • Scènes en routines, zoals Welterusten
 • Energie nu en door de tijd
-• Wie is er thuis: je telefoon vertelt je huis alleen Thuis of Weg, nooit waar je bent
+• Zie wie er thuis is en deel een plek of locatiepin met mensen die je kiest
 • Meldingen als iets thuis je nodig heeft
 • Voeg een Matter-apparaat toe door de code te scannen
 
@@ -46,7 +46,7 @@ VOOR IEDEREEN IN HUIS
 Nodig de mensen uit met wie je woont. Ieder gebruikt een eigen telefoon en ziet en doet wat bij zijn of haar rol past.
 
 PRIVÉ VANAF HET BEGIN
-Wat je ziet en doet, is end-to-end versleuteld tussen je telefoon en je Home-box. Je locatie blijft op je telefoon. Geen advertenties, geen analytics, geen tracking.
+Wat je ziet en doet, is end-to-end versleuteld tussen je telefoon en je Home-box. Bij aankomst of vertrek deelt je telefoon alleen Thuis of Weg. Geen advertenties, geen analytics, geen tracking.
 
 Je hebt een Whombat Home-box nodig om deze app te gebruiken.
 ```
