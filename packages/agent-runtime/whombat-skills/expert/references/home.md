@@ -189,6 +189,14 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   within five minutes. Confirmation sends no command. A stored or revoked approval needs support to change it.
 - A Victron car charger must be in Manual mode for Home to change the current. Home blocks commands when
   it cannot check the status, or when the charger reports welded contacts or an earth fault.
+- From Home API 2.51 a dashboard's car charger is one card: a drawing of the car, what it is doing, three facts and
+  the choices Off, Sun, Cheapest and Now. Only the choices this home can carry out show; Sun needs solar readings and
+  Cheapest needs prices. Tap the card for **This charge**, **Plan** (the kWh to add, the time it must be ready, the
+  cheapest hours and the current) and **History** by month. Energy's charger card opens the same page. A goal is in
+  kWh, because Home reads no car's own battery. Now lasts until the car is full or unplugged; then the earlier choice
+  is back. A tap changes nothing until Home has answered, and a line says so while the charger still has to follow.
+  Without any choices the card says why (for example Home doesn't steer this charger); start and stop the car at the
+  charger or in its own app then, and use Plan for the cheapest hours.
 - Energy, from Home 2.8: Day, Week, Month and Year with previous and next show what came from and went to the grid,
   the sun, the battery, the car and the gas, with the cost from the home's tariff (parts without a meter don't show).
   Owners and admins open Energy settings there to say which device is the grid, the solar panels, the home battery, the
