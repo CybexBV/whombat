@@ -35,6 +35,7 @@ import {
 } from 'react';
 import { Linking, Platform, View } from 'react-native';
 import { ChatTab } from '../all/AllChat';
+import { ChannelDrawerHost } from '../all/ChannelDrawerHost';
 import { AllDataProvider } from '../all/data';
 import { runHop, useAllOn, useAllWhombats } from '../all/host';
 import { tabIn } from '../all/model';
@@ -329,6 +330,13 @@ function AppLinks() {
   return null;
 }
 
+function NavigationLayers({ children }: { children: ReactNode }) {
+  const all = useAllOn();
+  return (
+    <AllDataProvider>{all ? <ChannelDrawerHost>{children}</ChannelDrawerHost> : children}</AllDataProvider>
+  );
+}
+
 /**
  * `persistScope`: the storage scope (`server:<url>`, `managed:<org>/<Whombat>`) the navigation state is kept under across
  * a killed process (MN-01); null keeps nothing (the demo world).
@@ -454,7 +462,7 @@ export function RootNavigator({
           <FinanceLinkBridge />
         </>
       ) : null}
-      <AllDataProvider>
+      <NavigationLayers>
         <Stack.Navigator
           screenLayout={pageLayout}
           screenOptions={{
@@ -1113,7 +1121,7 @@ export function RootNavigator({
             }
           />
         </Stack.Navigator>
-      </AllDataProvider>
+      </NavigationLayers>
       {/* The toast with Undo, over every screen (quiet-notices-mobile.md AP-4864). */}
       <ToastHost />
     </NavigationContainer>

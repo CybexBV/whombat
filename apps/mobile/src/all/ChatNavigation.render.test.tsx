@@ -12,6 +12,7 @@ import { BesideContext } from '../navigation/panes';
 import { renderOnPhone } from '../test/render';
 import { TabRootContext } from '../ui/headers';
 import { AppFrame } from '../ui/screenShape';
+import { ChannelDrawerHost } from './ChannelDrawerHost';
 import { AllChatHeader, ChannelButton, ChatNavigation } from './ChatNavigation';
 import { type AllData, type ChannelList, type ChatList, DataContext } from './dataContext';
 import { channelHop, type PrivateChat } from './model';
@@ -25,7 +26,7 @@ const env = vi.hoisted(() => ({
   focus: vi.fn(),
   stale: false,
   blur: () => {},
-  animate: vi.fn(),
+  back: vi.fn<() => boolean>(),
   toggle: vi.fn(),
   hop: vi.fn(),
   mode: { on: true, privateChat: null as PrivateChat | null, selectPrivateChat: vi.fn() },
@@ -49,26 +50,23 @@ vi.mock('react-native', async (original) => {
     },
     findNodeHandle: (node: { tag: number } | null) => node?.tag,
     useWindowDimensions: () => ({ width: env.width, height: 844, scale: 3, fontScale: env.scale }),
-    Easing: { out: (curve: unknown) => curve, cubic: vi.fn() },
-    Animated: {
-      View: native.View,
-      Value: class {
-        setValue() {}
-        stopAnimation() {}
-        interpolate() {
-          return 0;
-        }
+    BackHandler: {
+      addEventListener: (_event: string, handler: () => boolean) => {
+        env.back.mockImplementation(handler);
+        return { remove: () => env.back.mockReset() };
       },
-      timing: (_value: unknown, props: object) => ({
-        start: (done?: (state: { finished: boolean }) => void) => {
-          env.animate(props);
-          done?.({ finished: true });
-        },
-        stop() {},
-      }),
     },
   };
 });
+vi.mock('react-native-screens', async () => {
+  const { View } = await import('react-native');
+  return { ScreenStack: View, ScreenStackItem: View };
+});
+vi.mock('react-native-reanimated', async () => ({
+  default: { View: (await import('react-native')).View },
+  FadeIn: { duration: vi.fn() },
+  FadeOut: { duration: vi.fn() },
+}));
 vi.mock('@react-navigation/native', async () => ({
   NavigationContext: (await import('react')).createContext(env.navigation),
   useNavigation: () => env.navigation,
@@ -190,11 +188,13 @@ function Chat({
     <AppFrame>
       <ManagedContext.Provider value={session(studio.device)}>
         <DataContext.Provider value={data}>
-          <TabRootContext.Provider value="ChatRoom">
-            <ChatNavigation box={studio} channel={channel}>
-              {channel ? <ChannelButton /> : <AllChatHeader />}
-            </ChatNavigation>
-          </TabRootContext.Provider>
+          <ChannelDrawerHost>
+            <TabRootContext.Provider value="ChatRoom">
+              <ChatNavigation box={studio} channel={channel}>
+                {channel ? <ChannelButton /> : <AllChatHeader />}
+              </ChatNavigation>
+            </TabRootContext.Provider>
+          </ChannelDrawerHost>
         </DataContext.Provider>
       </ManagedContext.Provider>
     </AppFrame>
@@ -225,34 +225,29 @@ async function start(locale = 'en') {
     expect(target?.disabled, label).toBe(false);
     await target?.press();
   };
+  const screen = (id = 'channels') => phone.all('View').find((node) => node.props.screenId === id);
   const open = async () => {
     await press(t('all.openChannels'));
-    expect(phone.all('Modal')).toHaveLength(1);
-    await act(async () => {
-      phone.all('Modal')[0]?.props.onShow();
-      phone
-        .all('View')
-        .find((node) => node.props.accessibilityViewIsModal)
-        ?.props.onLayout();
-    });
+    expect(screen()).toBeDefined();
+    await act(async () => screen()?.props.onAppear());
   };
-  return { phone, words, t, open, press, button };
+  return { phone, words, t, open, press, button, screen };
 }
 
-it.each(['layout', 'show'])('starts the native slide once both events arrive, %s first', async (first) => {
-  const { phone, t, press } = await start();
+it('pushes the drawer on a native stack above Chat and keeps the base ready for the next tap', async () => {
+  const { phone, open, screen } = await start();
   try {
-    await press(t('all.openChannels'));
-    const layout = phone.all('View').find((node) => node.props.accessibilityViewIsModal)?.props.onLayout;
-    const show = phone.all('Modal')[0]?.props.onShow;
-    const events = first === 'layout' ? [layout, show] : [show, layout];
-    await act(async () => events[0]());
-    expect(env.animate).not.toHaveBeenCalled();
-    await act(async () => events[1]());
-    await act(async () => layout());
-    expect(env.animate).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ toValue: 1, useNativeDriver: true }),
-    );
+    const base = screen('channels-base');
+    expect(base).toBeDefined();
+    expect(screen()).toBeUndefined();
+    await open();
+    expect(phone.all('Modal')).toHaveLength(0);
+    expect(screen()?.props).toMatchObject({ stackPresentation: 'push', stackAnimation: 'slide_from_left' });
+    await act(async () => screen()?.props.onDismissed());
+    expect(screen()).toBeUndefined();
+    expect(screen('channels-base')).toBe(base);
+    await open();
+    expect(screen('channels-base')).toBe(base);
   } finally {
     await phone.unmount();
   }
@@ -262,7 +257,7 @@ it('creates the first channel on the chosen Whombat and opens it there', async (
   vi.stubGlobal('requestAnimationFrame', (run: () => void) => setTimeout(run, 0));
   vi.stubGlobal('cancelAnimationFrame', clearTimeout);
   await import('../screens/ChannelSheets');
-  const { phone, t, open, press, button } = await start('nl');
+  const { phone, screen, t, open, press, button } = await start('nl');
   try {
     await phone.rerender(<Chat homeRole="member" />);
     await open();
@@ -285,6 +280,7 @@ it('creates the first channel on the chosen Whombat and opens it there', async (
     expect(env.hop).toHaveBeenCalledExactlyOnceWith(channelHop('cnv_ch_algemeen_4'));
     expect(env.navigation.setParams).not.toHaveBeenCalled();
     expect(phone.all('Modal')).toHaveLength(0);
+    expect(screen()).toBeUndefined();
   } finally {
     await phone.unmount();
     vi.unstubAllGlobals();
@@ -292,12 +288,11 @@ it('creates the first channel on the chosen Whombat and opens it there', async (
 });
 
 it('opens the same drawer from Chat and a shared channel and dismisses it before leaving the room', async () => {
-  const { phone, words, t, open, press, button } = await start();
+  const { phone, screen, words, t, open, press, button } = await start();
   try {
     expect(phone.texts()).toContain(words.allPrivateChats);
     expect(phone.texts()).not.toContain('Home');
     await open();
-    expect(env.animate).toHaveBeenCalledWith(expect.objectContaining({ toValue: 1 }));
     expect(button(words.allPrivateChats)?.label).toContain('6');
     const order = phone.buttons().map((b) => b.label);
     const group = order.indexOf(words.groupLabel('Studio', false));
@@ -325,9 +320,11 @@ it('opens the same drawer from Chat and a shared channel and dismisses it before
     await phone.rerender(<Chat collapsed />);
     expect(button(words.groupLabel('Studio', true))?.label).toContain('5');
     expect(button(words.privateOn('Studio'))).toBeUndefined();
-    await act(async () => phone.all('Modal')[0]?.props.onRequestClose());
-    expect(phone.all('Modal')).toHaveLength(0);
-    expect(env.animate).toHaveBeenCalledWith(expect.objectContaining({ toValue: 0 }));
+    await act(async () => {
+      expect(env.back()).toBe(true);
+    });
+    expect(screen()).toBeUndefined();
+    expect(env.back()).toBeUndefined();
     await open();
     env.stale = true;
     await press(words.channelOn('general', 'Studio'));
@@ -335,14 +332,14 @@ it('opens the same drawer from Chat and a shared channel and dismisses it before
     env.stale = false;
     await press(words.channelOn('general', 'Studio'));
     expect(env.navigation.setParams).toHaveBeenCalledWith({ room: 'cnv_general' });
-    expect(phone.all('Modal')).toHaveLength(0);
+    expect(screen()).toBeUndefined();
     await phone.rerender(<Chat channel="cnv_general" />);
     await open();
     await press(t('all.closeChannels'));
-    expect(phone.all('Modal')).toHaveLength(0);
+    expect(screen()).toBeUndefined();
     await open();
     await act(async () => env.blur());
-    expect(phone.all('Modal')).toHaveLength(0);
+    expect(screen()).toBeUndefined();
   } finally {
     await phone.unmount();
   }
@@ -350,7 +347,7 @@ it('opens the same drawer from Chat and a shared channel and dismisses it before
 
 it('keeps focus in the modal until Escape or a tap outside, then restores it to the opener', async () => {
   env.reader = true;
-  const { phone, t, open } = await start();
+  const { phone, screen, t, open } = await start();
   const opener = () =>
     phone.all('Pressable').find((b) => b.props.accessibilityLabel === t('all.openChannels'));
   try {
@@ -359,13 +356,15 @@ it('keeps focus in the modal until Escape or a tap outside, then restores it to 
     expect(opener()?.props.accessibilityState.expanded).toBe(true);
     await vi.waitFor(() => expect(env.focus).toHaveBeenLastCalledWith(2));
     const modal = phone.all('View').find((node) => node.props.accessibilityViewIsModal);
-    await act(async () => modal?.props.onAccessibilityEscape());
-    expect(phone.all('Modal')).toHaveLength(0);
+    expect(modal).toBeDefined();
+    const escapeTarget = phone.all('View').find((node) => node.props.onAccessibilityEscape);
+    await act(async () => escapeTarget?.props.onAccessibilityEscape());
+    expect(screen()).toBeUndefined();
     await vi.waitFor(() => expect(env.focus).toHaveBeenLastCalledWith(1));
     await open();
     const outside = phone.all('Pressable').find((node) => node.props.accessible === false);
     await act(async () => outside?.props.onPress());
-    expect(phone.all('Modal')).toHaveLength(0);
+    expect(screen()).toBeUndefined();
     expect(opener()?.props.accessibilityState.expanded).toBe(false);
   } finally {
     await phone.unmount();
@@ -375,10 +374,10 @@ it('keeps focus in the modal until Escape or a tap outside, then restores it to 
 it('selects a foreign owner’s Private from the outer session, rejects stale presses and returns to All', async () => {
   env.reduced = true;
   env.scale = 1.6;
-  const { phone, words, open, press, button } = await start('nl');
+  const { phone, screen, words, open, press, button } = await start('nl');
   try {
     await open();
-    expect(env.animate).not.toHaveBeenCalled();
+    expect(screen()?.props.stackAnimation).toBe('none');
     expect(phone.texts()).toContain(words.favourites.toUpperCase());
     expect(phone.texts().filter((text) => text === 'Home')).toHaveLength(2);
     env.stale = true;
@@ -390,7 +389,7 @@ it('selects a foreign owner’s Private from the outer session, rejects stale pr
       expect.objectContaining({ device: 'home', cacheScope: 'org/home/mara/1' }),
     );
     expect(env.hop).not.toHaveBeenCalled();
-    expect(phone.all('Modal')).toHaveLength(0);
+    expect(screen()).toBeUndefined();
     await phone.rerender(<Chat preferences={false} />);
     await open();
     expect(button(words.privateFavouriteLabel('Studio', false))?.disabled).toBe(true);
@@ -408,11 +407,11 @@ it('selects a foreign owner’s Private from the outer session, rejects stale pr
 
 it('keeps the sidebar when a channel opens and changes back to a drawer when the split no longer fits', async () => {
   env.width = 950;
-  const { phone, t, words, button, press, open } = await start();
+  const { phone, screen, t, words, button, press, open } = await start();
   try {
     expect(button(words.allPrivateChats)).toBeDefined();
     expect(button(t('all.openChannels'))).toBeUndefined();
-    expect(phone.all('Modal')).toHaveLength(0);
+    expect(screen()).toBeUndefined();
     const drawn = phone
       .all('View')
       .find((node) => StyleSheet.flatten(node.props.style)?.borderRightWidth === 1);
@@ -430,7 +429,7 @@ it('keeps the sidebar when a channel opens and changes back to a drawer when the
     await open();
     env.width = 1024;
     await phone.rerender(<Chat />);
-    expect(phone.all('Modal')).toHaveLength(0);
+    expect(screen()).toBeUndefined();
     expect(button(words.allPrivateChats)).toBeDefined();
     expect(phone.texts()).toContain(unifiedWords('en').switcher.allWhombats);
   } finally {
