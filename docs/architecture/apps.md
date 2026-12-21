@@ -787,6 +787,9 @@ keeps that list open. The page checks the active membership, the current channel
 thread’s conversation before offering a reply.
 The phone opens channel navigation in a drawer from the Chat header. Where
 there is room it stays beside the conversation list. Each scrolls independently.
+The native slide starts once the window is visible and the drawer has its layout.
+Each Whombat an owner or admin can manage offers New channel below its rooms, even for the first one.
+The form names the Whombat, explains channels and uses that Whombat’s session to create and open the channel.
 With a shared channel open, the other pane asks the person to pick or start a thread.
 Opening another Whombat’s channel keeps All Whombats selected. The phone checks the account and
 permissions again before opening it. Back from the channel returns to the list.

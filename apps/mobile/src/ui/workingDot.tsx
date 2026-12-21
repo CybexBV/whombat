@@ -5,7 +5,7 @@
 import { useEffect, useRef } from 'react';
 import { Animated, Easing } from 'react-native';
 import { useTheme } from '../theme/theme';
-import { useReducedMotion } from './chat';
+import { useReducedMotion } from './useReducedMotion';
 
 const BREATH_MS = 1100;
 

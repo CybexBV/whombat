@@ -23,7 +23,7 @@ import type { AgentNowEntry } from '@whombat/client/query';
 import type { DigestCard, DigestItem, Principal, Receipt } from '@whombat/core';
 import { agentLookOf, formatDigestLabel, turnStopLabel, typingLabel } from '@whombat/core';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Platform, View, type ViewStyle } from 'react-native';
+import { Animated, Easing, Platform, View, type ViewStyle } from 'react-native';
 import { PrincipalAvatar, WhombatAvatar } from '../avatars/Avatars';
 import { ThingPicture } from '../avatars/ThingPicture';
 import { useBurrowBase, useNowLabel } from '../data/BurrowProvider';
@@ -49,9 +49,11 @@ import { Button, toneColor, toneTextColor } from './primitives';
 import { RichText } from './rich';
 import { Touchable } from './Touchable';
 import { hitSlopFor } from './touchTarget';
+import { useReducedMotion } from './useReducedMotion';
 import { useWorkLineSpoken, WorkLineRow } from './workLine';
 
 export { Composer, keepCaret, sendLook } from './composer';
+export { useReducedMotion };
 
 /**
  * A message's text and what hangs under it (receipts, cards, quick replies): a flat row the width of the list, no
@@ -520,21 +522,6 @@ export interface CardButton {
 export interface CardLink {
   label: string;
   onPress: () => void;
-}
-
-/** The system's “Remove animations” setting, kept current. */
-export function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    let live = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then((v) => live && setReduced(v));
-    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduced);
-    return () => {
-      live = false;
-      sub.remove();
-    };
-  }, []);
-  return reduced;
 }
 
 /**

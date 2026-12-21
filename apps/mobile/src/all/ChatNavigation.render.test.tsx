@@ -14,7 +14,7 @@ import { TabRootContext } from '../ui/headers';
 import { AppFrame } from '../ui/screenShape';
 import { AllChatHeader, ChannelButton, ChatNavigation } from './ChatNavigation';
 import { type AllData, type ChannelList, type ChatList, DataContext } from './dataContext';
-import type { PrivateChat } from './model';
+import { channelHop, type PrivateChat } from './model';
 import type { ScopeValue } from './scope';
 
 const env = vi.hoisted(() => ({
@@ -49,6 +49,7 @@ vi.mock('react-native', async (original) => {
     },
     findNodeHandle: (node: { tag: number } | null) => node?.tag,
     useWindowDimensions: () => ({ width: env.width, height: 844, scale: 3, fontScale: env.scale }),
+    Easing: { out: (curve: unknown) => curve, cubic: vi.fn() },
     Animated: {
       View: native.View,
       Value: class {
@@ -86,8 +87,13 @@ vi.mock('../data/BurrowProvider', () => ({
   useBurrowAgent: () => null,
   BurrowContextsProvider: ({ children }: { children: ReactNode }) => children,
 }));
+vi.mock('../ui/keyboard', () => ({}));
+vi.mock('../ui/screenBottom', () => ({ useBottomRoom: () => 0 }));
+vi.mock('../screens/ConversationMenu', () => ({}));
+vi.mock('../avatars/Avatars', () => ({ PersonAvatar: () => null }));
+vi.mock('../avatars/DustyFigure', () => ({}));
 vi.mock('../ui/places', () => ({ SHELL_TARGET: 48, PlacesButton: () => null }));
-vi.mock('../ui/chat', () => ({ useReducedMotion: () => env.reduced }));
+vi.mock('../ui/useReducedMotion', () => ({ useReducedMotion: () => env.reduced }));
 vi.mock('../ui/workingDot', () => ({ WorkingDot: () => null }));
 vi.mock('../settings/WhombatsSheet', () => ({ WhombatsSheet: () => null }));
 vi.mock('../push/elsewhereStore', () => ({ useElsewhere: () => ({ homes: 0, total: 0 }) }));
@@ -117,11 +123,13 @@ function Chat({
   collapsed = false,
   preferences = true,
   waiting = false,
+  homeRole = 'owner',
 }: {
   channel?: string | null;
   collapsed?: boolean;
   preferences?: boolean;
   waiting?: boolean;
+  homeRole?: 'owner' | 'admin' | 'member';
 }) {
   const scope = {
     device: 'home',
@@ -130,7 +138,10 @@ function Chat({
     managed: session('home'),
     hop: env.hop,
     burrow: { base: { slug: 'hq' } },
-    role: { role: 'owner', access: null, admin: false },
+    role:
+      homeRole === 'owner'
+        ? { role: 'owner', access: null, admin: false }
+        : { role: 'member', access: 'talk', admin: homeRole === 'admin' },
   } as unknown as ScopeValue;
   const shared = {
     id: 'cnv_general',
@@ -156,7 +167,8 @@ function Chat({
       device: 'home',
       scope,
       channels: [],
-      privateUnread: 4,
+      ...(homeRole === 'owner' && { privateUnread: 4 }),
+      keepEmpty: true,
       prefs: { collapsed: false, favouriteIds: [], privateFavourite: true },
       failed: false,
       loading: false,
@@ -189,8 +201,7 @@ function Chat({
   );
 }
 
-beforeEach(async () => {
-  await import('./ChatNavigationPanel');
+beforeEach(() => {
   vi.clearAllMocks();
   Object.assign(env, { width: 390, scale: 1, reduced: false, reader: false, stale: false });
   env.mode.privateChat = null;
@@ -199,6 +210,7 @@ beforeEach(async () => {
 async function start(locale = 'en') {
   const { t } = mobileTranslator(locale);
   const phone = await renderOnPhone(<Chat />, {
+    open: true,
     locale,
     nodeMock: ({ props }) => {
       if (props.accessibilityLabel === t('all.openChannels')) return { tag: 1 };
@@ -216,9 +228,68 @@ async function start(locale = 'en') {
   const open = async () => {
     await press(t('all.openChannels'));
     expect(phone.all('Modal')).toHaveLength(1);
+    await act(async () => {
+      phone.all('Modal')[0]?.props.onShow();
+      phone
+        .all('View')
+        .find((node) => node.props.accessibilityViewIsModal)
+        ?.props.onLayout();
+    });
   };
   return { phone, words, t, open, press, button };
 }
+
+it.each(['layout', 'show'])('starts the native slide once both events arrive, %s first', async (first) => {
+  const { phone, t, press } = await start();
+  try {
+    await press(t('all.openChannels'));
+    const layout = phone.all('View').find((node) => node.props.accessibilityViewIsModal)?.props.onLayout;
+    const show = phone.all('Modal')[0]?.props.onShow;
+    const events = first === 'layout' ? [layout, show] : [show, layout];
+    await act(async () => events[0]());
+    expect(env.animate).not.toHaveBeenCalled();
+    await act(async () => events[1]());
+    await act(async () => layout());
+    expect(env.animate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ toValue: 1, useNativeDriver: true }),
+    );
+  } finally {
+    await phone.unmount();
+  }
+});
+
+it('creates the first channel on the chosen Whombat and opens it there', async () => {
+  vi.stubGlobal('requestAnimationFrame', (run: () => void) => setTimeout(run, 0));
+  vi.stubGlobal('cancelAnimationFrame', clearTimeout);
+  await import('../screens/ChannelSheets');
+  const { phone, t, open, press, button } = await start('nl');
+  try {
+    await phone.rerender(<Chat homeRole="member" />);
+    await open();
+    const label = `${t('rooms.newChannel')} · Home`;
+    expect(button(label)).toBeUndefined();
+    expect(button(`${t('rooms.newChannel')} · Studio`)).toBeDefined();
+    expect(button(`${t('rooms.newChannel')} · Workshop`)).toBeUndefined();
+    await phone.rerender(<Chat homeRole="admin" />);
+    env.stale = true;
+    await press(label);
+    expect(phone.all('TextInput')).toHaveLength(0);
+    env.stale = false;
+    await press(label);
+    await phone.settle();
+    expect(phone.texts()).toContain(t('channel.purpose'));
+    expect(phone.texts()).toContain(label);
+    expect(phone.all('TextInput')[0]?.props.value).toBe('algemeen');
+    await press(t('channel.make'));
+    await phone.settle();
+    expect(env.hop).toHaveBeenCalledExactlyOnceWith(channelHop('cnv_ch_algemeen_4'));
+    expect(env.navigation.setParams).not.toHaveBeenCalled();
+    expect(phone.all('Modal')).toHaveLength(0);
+  } finally {
+    await phone.unmount();
+    vi.unstubAllGlobals();
+  }
+});
 
 it('opens the same drawer from Chat and a shared channel and dismisses it before leaving the room', async () => {
   const { phone, words, t, open, press, button } = await start();
@@ -286,7 +357,6 @@ it('keeps focus in the modal until Escape or a tap outside, then restores it to 
     expect(opener()?.props.accessibilityState.expanded).toBe(false);
     await open();
     expect(opener()?.props.accessibilityState.expanded).toBe(true);
-    await act(async () => phone.all('Modal')[0]?.props.onShow());
     await vi.waitFor(() => expect(env.focus).toHaveBeenLastCalledWith(2));
     const modal = phone.all('View').find((node) => node.props.accessibilityViewIsModal);
     await act(async () => modal?.props.onAccessibilityEscape());

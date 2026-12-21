@@ -21,6 +21,8 @@ export const MEMBERS_EN = {
   'channel.settings': 'Channel settings',
   'channel.menu': 'Channel options',
   'channel.notifications': 'Notifications',
+  'channel.purpose':
+    'A channel keeps conversations about one topic together. Use one to plan a trip with family or work on a project with your team.',
   'channel.name': 'Name',
   'channel.topic': 'Topic',
   'channel.topicHint': 'Optional. What the channel is about.',
@@ -127,6 +129,8 @@ export const MEMBERS_NL: Record<keyof typeof MEMBERS_EN, MessageValue> = {
   'channel.settings': 'Kanaalinstellingen',
   'channel.menu': 'Kanaalopties',
   'channel.notifications': 'Meldingen',
+  'channel.purpose':
+    'In een kanaal houd je gesprekken over één onderwerp bij elkaar. Plan bijvoorbeeld een reis met je familie of werk met je team aan een project.',
   'channel.name': 'Naam',
   'channel.topic': 'Onderwerp',
   'channel.topicHint': 'Mag leeg blijven. Waar het kanaal over gaat.',

@@ -116,7 +116,7 @@ theme, language and sign-out, and the phone's All Whombats gets Search.
 | MBX-143 | **A home's push without a preview (its backups, updates and box problems) reads as a home's:** “Whombat Home” (its name with more than one box), house icon, its own words (“Your home’s backups need a look”). The web's worker and Android learn which sender codes are homes' from the app; iPhone uses the fixed Whombat Home title and generic Home words supplied by Link. | A home is never “your Whombat”. |
 | MBX-144 | **The web menu and app badge count a home's waiting notifications from those the browser still shows,** read when the name menu opens, when the page comes back and when a push arrives; no timer. | The phone counts its shade (MBX-25); the web had no count for homes. |
 
-## Working in All Whombats (MBX-160…MBX-167)
+## Working in All Whombats (MBX-160…MBX-168)
 
 | # | Decision | Why |
 |---|---|---|
@@ -128,3 +128,4 @@ theme, language and sign-out, and the phone's All Whombats gets Search.
 | MBX-165 | Let people narrow Search to one Whombat or home. Use only information they can already see or explicitly unlock. Home results lead to Home. Keep household controls and alert delivery there. | Choosing a source keeps unrelated results out of the way without granting one box access to another. |
 | MBX-166 | In All Whombats, show All private chats across owned Whombats, then Favourites and a group for every Whombat. Put the owner’s Private first in its group, even without shared channels. It opens the existing Chat and starts new conversations with that assistant. A favourite can point to Private. Count each unread private or shared thread once in its group. | People can pick the right assistant before they write. Members, including invited admins, see only their own shared channels. |
 | MBX-167 | Keep channel navigation separate from the conversation list. Open it from the phone’s Chat header in a slide-out drawer. Keep it alongside the list where there is room, including the web sidebar. On a wide phone or tablet show a prompt to pick or start a thread beside a shared channel. Keep a Private draft with its Whombat while it reconnects and check access before sending. | Adding channels leaves the full height of the list available for conversations. A private composer beside a shared channel makes the destination unclear. |
+| MBX-168 | On the phone, offer New channel at the end of each group the person manages, even when it has no rooms. Name that Whombat on the form and give an example of what to share. | People can start a channel where they expect to find it and see which Whombat will hold the conversations. |

@@ -1,6 +1,6 @@
 import { chatWords } from '@whombat/client';
 import { channelGroupWords } from '@whombat/client/unified';
-import { lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Keyboard, View } from 'react-native';
 import { useIsOwner } from '../data/role';
 import { chatPageShape } from '../data/screenShape';
@@ -14,11 +14,9 @@ import { PageInsetContext, useScreenShape } from '../ui/screenShape';
 import { Touchable } from '../ui/Touchable';
 import { TabTop } from '../ui/topRow';
 import type { ChatBox } from './ChatDestination';
+import ChannelPanel from './ChatNavigationPanel';
 import { DrawerContext, useAllData, waitingForPrivateChat } from './dataContext';
 import { usePrivateChat } from './privateChat';
-
-// A phone only needs the channel rows and their controls once the person opens the drawer.
-const ChannelPanel = lazy(() => import('./ChatNavigationPanel'));
 
 const OPENER = 'chat-channels-opener';
 
@@ -112,19 +110,17 @@ export function ChatNavigation({
     focusRowSoon(OPENER, 0);
   }, [close]);
   const panel = (
-    <Suspense fallback={null}>
-      <ChannelPanel
-        box={box}
-        dismiss={expanded ? dismiss : null}
-        channel={channel}
-        device={device}
-        selectPrivate={(next) => {
-          close();
-          select(next);
-        }}
-        opened={close}
-      />
-    </Suspense>
+    <ChannelPanel
+      box={box}
+      dismiss={expanded ? dismiss : null}
+      channel={channel}
+      device={device}
+      selectPrivate={(next) => {
+        close();
+        select(next);
+      }}
+      opened={close}
+    />
   );
   return (
     <DrawerContext.Provider

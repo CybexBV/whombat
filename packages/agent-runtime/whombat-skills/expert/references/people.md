@@ -73,6 +73,8 @@ device is lost, and the person's own profile.
   Whombat you own. Choose Private under one Whombat to read its chats or start one with its assistant.
   Only the owner sees Private, even when there are no shared channels. A member or invited admin sees
   only the channels they can read. Star Private or a channel to keep it in Favourites on this device.
+  To start a channel on the phone, expand the Whombat and tap New channel below its rooms.
+  Owners and admins can name it, add a topic and choose who sees it. The new channel opens in Chat.
   Fold the group to see its unread count. Opening a channel keeps you in All Whombats.
   On a wide phone or tablet, pick a thread or start one to write in that shared channel.
   Check the Whombat’s name before replying or approving something. Search can narrow results to one Whombat
