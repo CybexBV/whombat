@@ -68,7 +68,7 @@ screen. Each screen has its own pages of widgets and its own say in what pops up
 
 ## Where it is
 
-- Settings → Screens (`appliance.screen`): each screen’s Settings and Edit layout, + Add a screen, Screens in the app,
+- Settings → Device and network → Screens (`appliance.screen`): each screen’s Settings and Edit layout, + Add a screen, Screens in the app,
   and for the box’s own: What it shows, Lock and PIN, Night, Talk.
 - Settings → Whombat Home (`homebox`): on a Whombat before Home 2, pairing a Home box (the six letters on its screen),
   whether Whombat reaches it, and unpairing it; on a newer one, the Home boxes it links (`references/home.md`). Pairing

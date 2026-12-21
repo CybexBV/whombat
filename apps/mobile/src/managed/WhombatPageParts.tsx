@@ -42,7 +42,10 @@ import { VersionCard } from '../settings/VersionCard';
 import { versionText } from '../settings/version';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
+import { ChevronDown, ChevronUp, Globe } from '../ui/icons';
+import { PlaceCard } from '../ui/place';
 import { Button, ErrorState, Loading } from '../ui/primitives';
+import { Touchable } from '../ui/Touchable';
 import { useVoiceApi } from '../voice/useVoiceApi';
 import { AskFirstRow } from './AskFirstRow';
 import { BatterySection } from './BatterySection';
@@ -304,9 +307,9 @@ function NeedsYouRow({
 }
 
 /**
- * Network and access on a Whombat: NETWORK (cable, Wi‑Fi; See hardware opens the machine), REACH — this phone's
- * connection with the Whombat's fingerprint and Whombat Link — TAILSCALE once (REACH leaves its row to it where the
- * Whombat answers it), and a community box's mail server under More options.
+ * Device and network on a Whombat: NETWORK (cable, Wi‑Fi; See hardware opens the machine), then Remote access, folded
+ * until asked for: REACH — this phone's connection with the Whombat's fingerprint and Whombat Link — TAILSCALE once
+ * (REACH leaves its row to it where the Whombat answers it), and a community box's mail server.
  */
 export function ManagedNetwork() {
   const { rawLocale } = useI18n();
@@ -332,27 +335,74 @@ export function ManagedNetwork() {
         onHardware={() => navigation.navigate('WhombatHardware', { back: page })}
         onRepoint={() => navigation.navigate('RepointServers')}
       />
-      {/* How it is reached: this phone's connection and Whombat Link. The licence shows nothing. */}
-      <ReachCard
-        session={managed.session}
-        reach={reach}
-        tailscaleRow={tailscale === null}
-        connection={{
-          ok: managed.connection.status === 'open',
-          title: managed.applianceName ?? mobileTranslator(rawLocale).t('managed2.about.yourWhombat'),
-          meta: `${T.connected} · ${T.fingerprint(managed.applianceFingerprint)}`,
-        }}
-      />
-      <TailscaleSection
-        here={tailscale}
-        second={!!reach.reach?.link && linkRowView(reach.reach.link, { offerLink: OFFER_LINK }).keep !== null}
-      />
-      {mail ? (
-        <MoreOptions>
-          <MailSection here={mail} />
-        </MoreOptions>
-      ) : null}
+      {/* Remote access, folded: how it is reached (this phone's connection and Whombat Link), Tailscale and a
+          community box's mail server. */}
+      <RemoteAccess>
+        {/* How it is reached: this phone's connection and Whombat Link. The licence shows nothing. */}
+        <ReachCard
+          session={managed.session}
+          reach={reach}
+          tailscaleRow={tailscale === null}
+          connection={{
+            ok: managed.connection.status === 'open',
+            title: managed.applianceName ?? mobileTranslator(rawLocale).t('managed2.about.yourWhombat'),
+            meta: `${T.connected} · ${T.fingerprint(managed.applianceFingerprint)}`,
+          }}
+        />
+        <TailscaleSection
+          here={tailscale}
+          second={
+            !!reach.reach?.link && linkRowView(reach.reach.link, { offerLink: OFFER_LINK }).keep !== null
+          }
+        />
+        {mail ? <MailSection here={mail} /> : null}
+      </RemoteAccess>
     </>
+  );
+}
+
+/** A row that opens Remote access in place: how the Whombat is reached from elsewhere. */
+function RemoteAccess({ children }: { children: ReactNode }) {
+  const { t } = useMobileT();
+  const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  const title = t('settings3.network.remote');
+  return (
+    <View style={{ gap: 14 }}>
+      <PlaceCard>
+        <Touchable
+          onPress={() => setOpen((o) => !o)}
+          feedback="wash"
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          accessibilityLabel={`${title}, ${t('settings3.network.remoteLine')}`}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 14,
+            minHeight: 64,
+            paddingVertical: 12,
+            paddingHorizontal: 16,
+          }}
+        >
+          <Globe size={20} color={theme.colors.ink2} />
+          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+            <Text size={16} weight={600}>
+              {title}
+            </Text>
+            <Text size={13.5} lh={1.4} color={theme.colors.ink2}>
+              {t('settings3.network.remoteLine')}
+            </Text>
+          </View>
+          {open ? (
+            <ChevronUp size={18} color={theme.colors.mut} />
+          ) : (
+            <ChevronDown size={18} color={theme.colors.mut} />
+          )}
+        </Touchable>
+      </PlaceCard>
+      {open ? children : null}
+    </View>
   );
 }
 

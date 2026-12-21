@@ -61,4 +61,4 @@ Read the page for the part they ask about (`references/<file>`):
   Whombat Home app and moving to it from the Whombat app.
 - `references/software.md` — GitHub, coding jobs in T3 Code, `/code` and prompts, the Software page, feedback.
 - `references/finance.md` — Finance: the owner's books, documents, To do, the bank, VAT and the year end
-  (Settings → Finance is `finance`).
+  (Settings → Device and network → Finance is `finance`).

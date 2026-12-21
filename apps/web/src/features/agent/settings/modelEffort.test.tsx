@@ -1,10 +1,11 @@
 /**
- * The agent's model and effort on Settings → AI and model (Whombat model-effort.md ME-01…ME-07; AP-1128…AP-1130;
+ * The agent's model and effort on Settings → AI account (Whombat model-effort.md ME-01…ME-07; AP-1128…AP-1130;
  * one-agent.md AP-4927), in the fixture world with the models (modelFixtures.ts, AP-1134): the agent on Claude Code with
  * Fable at High effort, whose last turn ran on the default model.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { settingsAssistantWords } from '@whombat/client';
 import type { AgentSetupStatus } from '@whombat/core/domain';
 import { burrow } from '@whombat/fixtures';
 import { describe, expect, it, vi } from 'vitest';
@@ -51,9 +52,27 @@ function server(
   return { fetch, writes };
 }
 
+const W = settingsAssistantWords(ASSISTANT_NAME);
+
 async function modelGroup() {
   return screen.findByRole('radiogroup', { name: 'Model' });
 }
+
+type User = ReturnType<typeof userEvent.setup>;
+
+/** AI account → How it works → Customize: the model editor, with its models. */
+async function openModel(user: User) {
+  await user.click(await screen.findByRole('button', { name: W.ai.customizeLabel }));
+  return modelGroup();
+}
+
+/** AI account → Change: the provider editor. */
+async function openProvider(user: User) {
+  await user.click(await screen.findByRole('button', { name: W.ai.changeLabel }));
+  return screen.findByRole('group', { name: 'AI provider' });
+}
+
+const saveButton = () => screen.getByRole('button', { name: W.common.save });
 
 const checked = (group: HTMLElement) =>
   within(group)
@@ -61,12 +80,21 @@ const checked = (group: HTMLElement) =>
     .filter((r) => (r as HTMLInputElement).checked)
     .map((r) => r.closest('label')?.textContent);
 
-const saveBar = () => screen.getByRole('region', { name: 'Unsaved changes' });
+describe('Settings → AI account: MODEL and EFFORT (AP-1128)', () => {
+  it('opens the editor straight from the model preferences shortcut', async () => {
+    renderApp(`${MODEL}#model-preferences`, mockedServices(server().fetch));
+    expect(await modelGroup()).toBeTruthy();
+  });
 
-describe('Settings → AI and model: MODEL and EFFORT (AP-1128)', () => {
   it('lists the tool’s models after “Default (Opus)”, the levels the model takes, and the note on the last turn', async () => {
+    const user = userEvent.setup();
     renderApp(MODEL, mockedServices(server().fetch));
-    const models = await modelGroup();
+    // The page says the model in one line, with the note on its last turn, and edits nothing until Customize.
+    const row = await screen.findByRole('button', { name: W.ai.customizeLabel });
+    expect(row.textContent).toMatch(/Fable/);
+    expect(screen.getByText(NOTE)).toBeTruthy();
+    expect(screen.queryByRole('radiogroup', { name: 'Model' })).toBeNull();
+    const models = await openModel(user);
     const labels = within(models)
       .getAllByRole('radio')
       .map((r) => r.closest('label')?.textContent);
@@ -77,9 +105,8 @@ describe('Settings → AI and model: MODEL and EFFORT (AP-1128)', () => {
     const effort = screen.getByRole('radiogroup', { name: 'Effort' });
     expect(within(effort).getAllByRole('radio')).toHaveLength(6);
     expect((within(effort).getByRole('radio', { name: 'High' }) as HTMLInputElement).checked).toBe(true);
-    // Nothing changed yet, and no Custom while no custom AI model is set up.
-    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
-    expect(screen.queryByRole('radio', { name: 'Custom' })).toBeNull();
+    // Nothing changed yet.
+    expect(saveButton().hasAttribute('disabled')).toBe(true);
   });
 
   it('offers only the default and every level while the runner hasn’t listed the models', async () => {
@@ -87,8 +114,9 @@ describe('Settings → AI and model: MODEL and EFFORT (AP-1128)', () => {
       ...s,
       providers: s.providers.map(({ models: _models, ...p }) => p),
     });
+    const user = userEvent.setup();
     renderApp(MODEL, mockedServices(server({ setup }).fetch));
-    const models = await modelGroup();
+    const models = await openModel(user);
     expect(
       within(models)
         .getAllByRole('radio')
@@ -105,10 +133,9 @@ describe('Saving the model runtime (AP-1129)', () => {
     const { fetch, writes } = server();
     const user = userEvent.setup();
     renderApp(MODEL, mockedServices(fetch));
-    await modelGroup();
+    await openModel(user);
     await user.click(screen.getByRole('radio', { name: 'Max' }));
-    expect(within(saveBar()).getByText('Unsaved changes')).toBeTruthy();
-    await user.click(within(saveBar()).getByRole('button', { name: 'Save' }));
+    await user.click(saveButton());
     expect((await screen.findByRole('status')).textContent).toBe(
       `Updated ${ASSISTANT_NAME}’s model and effort.`,
     );
@@ -119,7 +146,8 @@ describe('Saving the model runtime (AP-1129)', () => {
         body: { runtime: { provider: 'claude', model: 'fable', effort: 'max' } },
       },
     ]);
-    // The same model: the note about its last turn stays.
+    // Back on the page with the new line; the same model, so the note about its last turn stays.
+    expect((await screen.findByRole('button', { name: W.ai.customizeLabel })).textContent).toMatch(/Max/);
     expect(screen.getByText(NOTE)).toBeTruthy();
   });
 
@@ -127,25 +155,24 @@ describe('Saving the model runtime (AP-1129)', () => {
     const { fetch, writes } = server();
     const user = userEvent.setup();
     renderApp(MODEL, mockedServices(fetch));
-    const models = await modelGroup();
+    const models = await openModel(user);
     await user.click(within(models).getByRole('radio', { name: /^Sonnet/ }));
     await user.click(screen.getByRole('radio', { name: 'Automatic' }));
     expect(screen.getByText(AUTOMATIC)).toBeTruthy();
-    await user.click(within(saveBar()).getByRole('button', { name: 'Save' }));
+    await user.click(saveButton());
     expect((await screen.findByRole('status')).textContent).toBe(
       `Updated ${ASSISTANT_NAME}’s model and effort.`,
     );
     expect(writes.map((w) => w.body)).toEqual([{ runtime: { provider: 'claude', model: 'sonnet' } }]);
     await waitFor(() => expect(screen.queryByText(NOTE)).toBeNull());
-    expect(checked(models)).toEqual([expect.stringMatching(/^Sonnet/)]);
+    expect(checked(await openModel(userEvent.setup()))).toEqual([expect.stringMatching(/^Sonnet/)]);
   });
 
   it('runs on Claude Code or ChatGPT, and ChatGPT is “Ready” without the runner’s version (AP-5611, AP-5613)', async () => {
     const { fetch } = server();
     const user = userEvent.setup();
     renderApp(MODEL, mockedServices(fetch));
-    await modelGroup();
-    const providers = screen.getByRole('group', { name: 'AI provider' });
+    const providers = await openProvider(user);
     expect(within(providers).getByRole('radio', { name: 'Claude Code' })).toBeTruthy();
     expect(within(providers).getByRole('radio', { name: 'ChatGPT' })).toBeTruthy();
     expect(within(providers).queryByRole('radio', { name: 'Codex' })).toBeNull();
@@ -159,9 +186,11 @@ describe('Saving the model runtime (AP-1129)', () => {
     const { fetch, writes } = server();
     const user = userEvent.setup();
     renderApp(MODEL, mockedServices(fetch));
-    await modelGroup();
-    await user.click(screen.getByRole('radio', { name: 'ChatGPT' }));
-    const models = await modelGroup();
+    const providers = await openProvider(user);
+    await user.click(within(providers).getByRole('radio', { name: 'ChatGPT' }));
+    await user.click(saveButton());
+    await waitFor(() => expect(writes.map((w) => w.body)).toEqual([{ runtime: { provider: 'codex' } }]));
+    const models = await openModel(user);
     await user.click(within(models).getByRole('radio', { name: /^GPT-6\.1-Sol/ }));
     const effort = screen.getByRole('radiogroup', { name: 'Effort' });
     await user.click(within(effort).getByRole('radio', { name: 'Ultra' }));
@@ -171,14 +200,18 @@ describe('Saving the model runtime (AP-1129)', () => {
       true,
     );
     expect(within(effort).queryByRole('radio', { name: 'Ultra' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: W.common.cancel }));
 
-    await user.click(screen.getByRole('radio', { name: 'Claude Code' }));
-    const claude = await modelGroup();
-    expect(checked(claude)).toEqual(['Default (Opus)']);
-    expect((screen.getByRole('radio', { name: 'Automatic' }) as HTMLInputElement).checked).toBe(true);
-    await user.click(within(saveBar()).getByRole('button', { name: 'Save' }));
+    const again = await openProvider(user);
+    await user.click(within(again).getByRole('radio', { name: 'Claude Code' }));
+    await user.click(saveButton());
     expect((await screen.findByRole('status')).textContent).toContain(ASSISTANT_NAME);
-    expect(writes.map((w) => w.body)).toEqual([{ runtime: { provider: 'claude' } }]);
+    expect(writes.map((w) => w.body)).toEqual([
+      { runtime: { provider: 'codex' } },
+      { runtime: { provider: 'claude' } },
+    ]);
+    expect(checked(await openModel(user))).toEqual(['Default (Opus)']);
+    expect((screen.getByRole('radio', { name: 'Automatic' }) as HTMLInputElement).checked).toBe(true);
   });
 
   it('shows the server’s refusal and keeps the choice', async () => {
@@ -194,23 +227,27 @@ describe('Saving the model runtime (AP-1129)', () => {
     });
     const user = userEvent.setup();
     renderApp(MODEL, mockedServices(fetch));
-    await modelGroup();
+    await openModel(user);
     await user.click(screen.getByRole('radio', { name: 'Max' }));
-    await user.click(within(saveBar()).getByRole('button', { name: 'Save' }));
+    await user.click(saveButton());
     expect(await screen.findByText(message)).toBeTruthy();
     expect((screen.getByRole('radio', { name: 'Max' }) as HTMLInputElement).checked).toBe(true);
-    expect(within(saveBar()).getByText('Unsaved changes')).toBeTruthy();
+    expect(saveButton().hasAttribute('disabled')).toBe(false);
   });
 });
 
-describe('Settings → AI and model on Custom', () => {
+describe('Settings → AI account on Custom', () => {
   it('lists the burrow’s models and takes another by name; no effort or fast replies', async () => {
     const { fetch, writes } = server({ localModel: true });
     const user = userEvent.setup();
     renderApp(MODEL, mockedServices(fetch));
-    await user.click(await screen.findByRole('radio', { name: 'Custom' }));
+    const providers = await openProvider(user);
+    await user.click(within(providers).getByRole('radio', { name: 'Custom' }));
     expect(screen.getByText('Llama on the NAS. It answers.')).toBeTruthy();
-    const models = await modelGroup();
+    await user.click(saveButton());
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.body).toEqual({ runtime: { provider: 'local' } });
+    const models = await openModel(user);
     expect(
       within(models)
         .getAllByRole('radio')
@@ -222,19 +259,18 @@ describe('Settings → AI and model on Custom', () => {
     await user.type(screen.getByLabelText('Another model'), 'gemma3:27b');
     await user.click(screen.getByRole('button', { name: 'Use' }));
     expect(checked(models)).toEqual(['gemma3:27b']);
-    await user.click(within(saveBar()).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(writes).toHaveLength(1));
-    expect(writes[0]?.body).toEqual({ runtime: { provider: 'local', model: 'gemma3:27b' } });
-    expect(await screen.findByText(`Updated ${ASSISTANT_NAME}’s AI provider and model.`)).toBeTruthy();
+    await user.click(saveButton());
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]?.body).toEqual({ runtime: { provider: 'local', model: 'gemma3:27b' } });
   });
 });
 
-describe('Settings → AI and model background model', () => {
+describe('Settings → AI account background model', () => {
   it('defaults to “Same as the main model”, lists only the chosen provider’s models, saves and clears on provider switch', async () => {
     const { fetch, writes } = server();
     const user = userEvent.setup();
     renderApp(MODEL, mockedServices(fetch));
-    await modelGroup();
+    await openModel(user);
     const bgGroup = screen.getByRole('radiogroup', { name: 'Background model' });
     expect(checked(bgGroup)).toEqual(['Same as the main model']);
     expect(
@@ -244,22 +280,31 @@ describe('Settings → AI and model background model', () => {
     ).toEqual(['Same as the main model', 'Opus', 'Fable', 'Sonnet', 'Haiku']);
 
     await user.click(within(bgGroup).getByRole('radio', { name: /^Haiku/ }));
-    await user.click(within(saveBar()).getByRole('button', { name: 'Save' }));
+    await user.click(saveButton());
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]?.body).toEqual({
       runtime: { provider: 'claude', model: 'fable', backgroundModel: 'haiku', effort: 'high' },
     });
 
     // Picking “Same as the main model” sends explicit null so the server clears it.
-    await user.click(within(bgGroup).getByRole('radio', { name: 'Same as the main model' }));
-    await user.click(within(saveBar()).getByRole('button', { name: 'Save' }));
+    await openModel(user);
+    await user.click(
+      within(screen.getByRole('radiogroup', { name: 'Background model' })).getByRole('radio', {
+        name: 'Same as the main model',
+      }),
+    );
+    await user.click(saveButton());
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(writes[1]?.body).toEqual({
       runtime: { provider: 'claude', model: 'fable', backgroundModel: null, effort: 'high' },
     });
 
-    // Switching provider resets the background model and offers only the new provider's models.
-    await user.click(screen.getByRole('radio', { name: 'ChatGPT' }));
+    // Another provider starts from its own defaults and offers only its own models.
+    const providers = await openProvider(user);
+    await user.click(within(providers).getByRole('radio', { name: 'ChatGPT' }));
+    await user.click(saveButton());
+    await waitFor(() => expect(writes).toHaveLength(3));
+    await openModel(user);
     const codexBg = screen.getByRole('radiogroup', { name: 'Background model' });
     expect(checked(codexBg)).toEqual(['Same as the main model']);
     expect(within(codexBg).queryByRole('radio', { name: /^Haiku/ })).toBeNull();
@@ -270,11 +315,11 @@ describe('Settings → AI and model background model', () => {
     const { fetch, writes } = server();
     const user = userEvent.setup();
     renderApp(MODEL, mockedServices(fetch, { protocolMinor: 2 }));
-    await modelGroup();
+    await openModel(user);
     expect(screen.queryByRole('radiogroup', { name: 'Background model' })).toBeNull();
 
     await user.click(screen.getByRole('radio', { name: 'Max' }));
-    await user.click(within(saveBar()).getByRole('button', { name: 'Save' }));
+    await user.click(saveButton());
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]?.body).toEqual({ runtime: { provider: 'claude', model: 'fable', effort: 'max' } });
     expect((await screen.findByRole('status')).textContent).toBe(
@@ -301,10 +346,10 @@ describe('Settings → AI and model background model', () => {
     });
     const user = userEvent.setup();
     renderApp(MODEL, mockedServices(fetch));
-    await modelGroup();
+    await openModel(user);
     const bgGroup = screen.getByRole('radiogroup', { name: 'Background model' });
     await user.click(within(bgGroup).getByRole('radio', { name: /^Haiku/ }));
-    await user.click(within(saveBar()).getByRole('button', { name: 'Save' }));
+    await user.click(saveButton());
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(await screen.findByText(/Update this Whombat/i)).toBeTruthy();
     expect(screen.queryByText(`Updated ${ASSISTANT_NAME}’s model and effort.`)).toBeNull();

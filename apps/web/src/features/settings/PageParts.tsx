@@ -5,7 +5,7 @@
  */
 import { Link, useNavigate } from '@tanstack/react-router';
 import { type SettingsPageId, settingsListWords } from '@whombat/client';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, type LucideIcon } from 'lucide-react';
 import { type ReactNode, useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -22,7 +22,9 @@ export function DetailRow({
   title,
   line,
   href,
+  icon,
 }: {
+  icon?: LucideIcon;
   page?: SettingsPageId;
   part?: string;
   hash?: string;
@@ -39,6 +41,7 @@ export function DetailRow({
       className={cx(styles.row, l.detailRow)}
       data-settings-detail={part ?? page}
     >
+      {icon && <Icon icon={icon} size={20} className={l.leading} />}
       <span className={styles.rowMain}>
         <span className={styles.rowTitle}>{title}</span>
         {line ? <span className={styles.rowMeta}>{line}</span> : null}
@@ -56,6 +59,49 @@ export function DetailCard({ label, children }: { label: string; children: React
     <section className={styles.section} aria-label={label}>
       <div className={styles.card}>{children}</div>
     </section>
+  );
+}
+
+/** Show a saved value until someone asks to change it. */
+export function SettingChoice({
+  icon,
+  title,
+  line,
+  children,
+  initiallyOpen = false,
+}: {
+  icon: LucideIcon;
+  title: string;
+  line?: string | undefined;
+  children: ReactNode;
+  initiallyOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(initiallyOpen);
+  const id = useId();
+  return (
+    <>
+      <button
+        type="button"
+        className={cx(styles.row, l.choiceButton)}
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+      >
+        <Icon icon={icon} size={20} className={l.leading} />
+        <span className={styles.rowMain}>
+          <span className={styles.rowTitle}>{title}</span>
+          {line && <span className={styles.rowMeta}>{line}</span>}
+        </span>
+        <span className={l.moreCaret}>
+          <Icon icon={ChevronRight} size={17} />
+        </span>
+      </button>
+      {open && (
+        <div id={id} className={l.choiceBody}>
+          {children}
+        </div>
+      )}
+    </>
   );
 }
 

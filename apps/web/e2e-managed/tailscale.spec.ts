@@ -1,5 +1,5 @@
 /**
- * Tailscale on Settings → Network and access (HE-51; hermes-engine-app.md AP-5305, AP-5326): you turn it on, sign in
+ * Tailscale on Settings → Device and network (HE-51; hermes-engine-app.md AP-5305, AP-5326): you turn it on, sign in
  * on Tailscale's own page (the fake world stands for finishing it), see it on with the box's name and turn it off
  * again.
  */
@@ -18,7 +18,7 @@ const section = (page: Page) => page.getByRole('region', { name: 'TAILSCALE' });
 
 test('you turn Tailscale on, signs in on Tailscale’s page, and turns it off again', async ({ page }) => {
   const c = await world(page);
-  await page.goto('/settings?tab=network');
+  await page.goto('/settings?tab=network#tailscale');
   const ts = section(page);
   await expect(ts.getByText(/a private network for your own devices/)).toBeVisible({ timeout: 20_000 });
   await ts.getByRole('button', { name: 'Turn on' }).click();

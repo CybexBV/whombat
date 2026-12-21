@@ -71,7 +71,7 @@ function mockServer(
         id: 'acc_mara',
         email: 'mara@burrowhq.example',
         name: body.name,
-        title: body.title,
+        title: body.title ?? 'Team lead',
         createdAt: '2026-01-05T09:00:00.000Z',
       };
       return json({ account, people: [] });
@@ -93,21 +93,22 @@ describe('SettingsScreen', () => {
     const user = userEvent.setup();
     const app = renderApp(`/settings`, mockedServices(mockServer({ githubConnected: true })));
 
-    // `/settings` opens Profile beside the list on a wide screen.
-    await screen.findByRole('heading', { level: 1, name: 'Profile' });
+    // `/settings` opens Personalization beside the list on a wide screen.
+    await screen.findByRole('heading', { level: 1, name: 'Personalization' });
     // The assistant's heading in the list, by its name (one-agent.md AP-4923): the web fixture world's is Neo.
     expect(
       within(screen.getByRole('navigation', { name: settingsListWords().pagesLabel })).getByRole('heading', {
         name: 'Neo',
       }),
     ).toBeTruthy();
-    expect(screen.getByText('PROFILE')).toBeTruthy();
+    expect(document.querySelector('[data-settings-row="connections"]')).toBeNull();
     expect(screen.queryByText('REPOSITORIES')).toBeNull();
     // A Whombat is one person's (one-person.md AP-5670).
     expect(screen.queryByText('Members')).toBeNull();
 
     // GitHub is a connection (SS-05): its row in Connections opens its own page, whose Connection tab is GitHub's
     // settings.
+    await user.type(screen.getByRole('searchbox', { name: settingsListWords().search }), 'connections');
     await user.click(document.querySelector('[data-settings-row="connections"]') as HTMLElement);
     await waitFor(() => expect(app.location()).toBe(`/settings?tab=connections`));
     await user.click(await screen.findByRole('link', { name: /^GitHub\s*@acme/ }));
@@ -181,12 +182,28 @@ describe('SettingsScreen quiet states (TODO 16.4)', () => {
 });
 
 describe('SettingsScreen profile', () => {
+  it('keeps an existing title untouched when editing the name', async () => {
+    profileCalls.length = 0;
+    const user = userEvent.setup();
+    renderApp('/settings?tab=profile', mockedServices(mockServer()));
+    const profile = await screen.findByRole('region', { name: 'PROFILE' });
+    await user.click(within(profile).getByRole('button', { name: 'Edit' }));
+    const input = within(profile).getByRole('textbox', { name: 'NAME' });
+    await user.clear(input);
+    await user.type(input, 'Mara Bell');
+    await user.click(within(profile).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(profileCalls).toEqual([{ name: 'Mara Bell' }]));
+    await waitFor(() => expect(within(profile).queryByRole('textbox')).toBeNull());
+  });
+
   it('refuses an empty name without calling the server', async () => {
     const user = userEvent.setup();
     profileCalls.length = 0;
     renderApp(`/settings?tab=profile`, mockedServices(mockServer({ githubConnected: true })));
     await screen.findByRole('heading', { level: 1, name: 'Profile' });
-    const profile = screen.getByText('PROFILE').closest('section') as HTMLElement;
+    const profile = await screen.findByRole('region', { name: 'PROFILE' });
+    expect(within(profile).queryByRole('textbox')).toBeNull();
+    await user.click(await within(profile).findByRole('button', { name: 'Edit' }));
     const name = within(profile).getByLabelText('NAME') as HTMLInputElement;
     await waitFor(() => expect(name.value).not.toBe(''));
     await user.clear(name);
@@ -224,7 +241,9 @@ describe('SettingsScreen profile photo (PA-05)', () => {
     const { fetch, calls } = await withPhoto();
     renderApp('/settings?tab=profile', mockedServices(fetch));
     await screen.findByRole('heading', { level: 1, name: 'Profile' });
-    const profile = screen.getByText('PROFILE').closest('section') as HTMLElement;
+    const profile = await screen.findByRole('region', { name: 'PROFILE' });
+    expect(within(profile).queryByRole('textbox')).toBeNull();
+    await user.click(await within(profile).findByRole('button', { name: 'Edit' }));
     // The avatar is a button to a new photo, and it shows the photo.
     const avatar = await within(profile).findByRole('button', {
       name: 'Change photo',

@@ -44,7 +44,7 @@ test('the free month offers keeping Link beside Turn off', async ({ page }) => {
   const c = await setup(page);
   const trialEndsAt = new Date(Date.now() + 20 * 86_400_000).toISOString();
   await fake(page, 'linkState', 'on', { trialEndsAt, email: 'mara@example.com' }, c.device);
-  await page.goto('/settings?tab=network');
+  await page.goto('/settings?tab=network#reach');
   const row = page.locator('[data-row="link"]');
   await expect(row).toHaveAttribute('data-link-state', 'on', { timeout: 20_000 });
   await expect(row.getByText(/^Free month until/)).toBeVisible();
@@ -56,7 +56,7 @@ test('the free month offers keeping Link beside Turn off', async ({ page }) => {
 test('while Link ends, keeping it is the main button and Tailscale the second', async ({ page }) => {
   const c = await setup(page);
   await fake(page, 'linkState', 'grace', {}, c.device);
-  await page.goto('/settings?tab=network');
+  await page.goto('/settings?tab=network#reach');
   const row = page.locator('[data-row="link"]');
   await expect(row).toHaveAttribute('data-link-state', 'grace', { timeout: 20_000 });
   await expect(row.getByRole('link', { name: 'Keep Whombat Link' })).toHaveAttribute('href', KEEP);

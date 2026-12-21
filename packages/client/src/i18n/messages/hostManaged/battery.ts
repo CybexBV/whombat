@@ -1,6 +1,6 @@
 import { treeCatalogs } from '../../tree';
 
-/** BATTERY in Settings → Voice and devices (`host/battery.ts`). */
+/** BATTERY in Settings → Device and network → Voice and devices (`host/battery.ts`). */
 export const BATTERY_WORDS = treeCatalogs(
   'hostManaged.battery',
   {

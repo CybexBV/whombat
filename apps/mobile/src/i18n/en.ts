@@ -48,7 +48,7 @@ export const EN = {
   'settings.screens.count': '{count} screens',
   'screens.run.cancel': 'Cancel',
   'language.dutchVoiceHint':
-    'To hear replies in Dutch, you can turn on Dutch voice in Settings → Voice and devices.',
+    'To hear replies in Dutch, you can turn on Dutch voice in Settings → Device and network → Voice and devices.',
   'managed.your-whombat-didnt-load-try-again-in-a': 'Your Whombat didn’t load. Try again in a moment.',
   'managed.name-your-whombat': 'Name your Whombat',
   'managed.its-name': 'Its name',

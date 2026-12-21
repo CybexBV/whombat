@@ -52,8 +52,8 @@ the short list of what only they can move forward.
 - A picture opens full screen when tapped. It zooms: pinch or double tap on a phone, the mouse wheel, a double click
   or Zoom in and Zoom out on a computer; drag to move around a zoomed picture.
 - Shared links: a read-only copy of a Chat thread anyone with the link can open. Never cards, files or approvals.
-  It works 7 days unless they chose otherwise; Settings → Shared links (`you.links`) lists and stops them.
-- Prompts: words the person keeps to use again, offered when they type / in Chat. Settings → Skills and prompts
+  It works 7 days unless they chose otherwise; Settings → Sign-in and security → Shared links (`you.links`) lists and stops them.
+- Prompts: words the person keeps to use again, offered when they type / in Chat. Settings → Personalization → Skills and prompts
   (`you.prompts`).
 - News and weather: the forecast for where this Whombat is, and headlines from the news sites they turned on
   (`news`). Until they set a place, the weather is guessed from the time zone.
@@ -93,7 +93,7 @@ the short list of what only they can move forward.
 
 - Chat, with Private and the channels under it; Feedback beside it; the Inbox; Search.
 - Settings → Profile (`you.profile`): name, photo, and “Settle threads by themselves”.
-- Settings → Skills and prompts (`you.prompts`), Settings → Shared links (`you.links`), Settings → News and weather
+- Settings → Personalization → Skills and prompts (`you.prompts`), Settings → Sign-in and security → Shared links (`you.links`), Settings → Device and network → News and weather
   (`news`).
 
 ## When something seems wrong

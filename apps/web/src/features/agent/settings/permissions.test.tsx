@@ -5,7 +5,7 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { keptSitesText, permissionsText } from '@whombat/client';
+import { keptSitesText, permissionsText, settingsAssistantWords } from '@whombat/client';
 import { burrow } from '@whombat/fixtures';
 import { describe, expect, it, vi } from 'vitest';
 import { createWebFixtureFetch } from '../../../app/fixtureFetch';
@@ -17,6 +17,7 @@ const B = `/burrows/${burrow.slug}`;
 const MAY = '/settings?tab=may';
 const T = permissionsText(ASSISTANT_NAME);
 const K = keptSitesText(ASSISTANT_NAME);
+const W = settingsAssistantWords(ASSISTANT_NAME);
 
 /** The fixture world with servers, recording every write. */
 function world() {
@@ -53,22 +54,48 @@ describe('Settings → the assistant → What it may do', () => {
   it('opens Everything it did on Done', async () => {
     const user = userEvent.setup();
     const app = renderApp(MAY, mockedServices(world().fetch));
-    const did = await screen.findByRole('region', { name: T.did });
-    const see = within(did).getByRole('link', { name: T.didButton });
+    const did = await screen.findByRole('region', { name: W.may.activity });
+    const see = within(did).getByRole('link', { name: new RegExp(T.didTitle) });
     expect(see.getAttribute('href')).toBe('/done');
     await user.click(see);
     await waitFor(() => expect(app.location()).toBe('/done'));
   });
 
-  it('is a page of Settings, by the assistant’s name', async () => {
+  it('marks Permissions as the current page in Settings', async () => {
     renderApp(MAY, mockedServices(world().fetch));
-    expect(
-      await screen.findByRole('heading', { name: `What ${ASSISTANT_NAME} may do`, level: 1 }),
-    ).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Permissions', level: 1 })).toBeTruthy();
     const row = document.querySelector('[data-settings-row="may"]') as HTMLElement;
     expect(row.getAttribute('aria-current')).toBe('page');
-    expect(row.textContent).toContain(`What ${ASSISTANT_NAME} may do`);
+    expect(row.textContent).toContain('Permissions');
     await waitFor(() => expect(document.querySelector('[data-agent-part="may"]')).toBeTruthy());
+  });
+
+  it('opens a server’s choices with Change, asks before Go ahead, and saves Ask me first at once', async () => {
+    const { fetch, calls } = world();
+    const user = userEvent.setup();
+    renderApp(MAY, mockedServices(fetch));
+    const servers = await screen.findByRole('region', { name: T.servers });
+    const change = (
+      await within(servers).findAllByRole('button', { name: /^Change what/ })
+    )[0] as HTMLElement;
+    expect(change.getAttribute('aria-expanded')).toBe('false');
+    await user.click(change);
+    const radio = (value: string) =>
+      within(within(servers).getByRole('radiogroup'))
+        .getAllByRole('radio')
+        .find((r) => (r as HTMLInputElement).value === value) as HTMLInputElement;
+    // The fixture's first server goes ahead: Ask me first saves at once and closes the choices.
+    expect(radio('never').checked).toBe(true);
+    await user.click(radio('risky'));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ asksFirst: 'risky' }),
+    );
+    await waitFor(() => expect(change.getAttribute('aria-expanded')).toBe('false'));
+    // Go ahead asks first and sends nothing until then.
+    await user.click(change);
+    await user.click(radio('never'));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(1);
   });
 
   it('lists the websites kept signed in with until when, and Stop takes one away at once', async () => {

@@ -54,6 +54,7 @@ export function Sharing({ data, here, places, m, w, enabled, live, edit, portrai
         </Text>
       </View>
       <Switch
+        style={{ minHeight: 44 }}
         accessibilityLabel={title}
         accessibilityRole="switch"
         disabled={busy || !data.sharing || !settings.sharing}

@@ -55,7 +55,7 @@ describe('the Search catalogue', () => {
       '/settings?tab=assistant&part=memory',
     );
     expect(catalog().find((e) => e.key === 'setting:network')).toMatchObject({
-      title: 'Network and access',
+      title: 'Device and network',
       href: '/settings?tab=network',
     });
     // Shared links only on a box.

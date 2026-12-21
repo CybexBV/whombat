@@ -1,13 +1,13 @@
 /**
  * What each of Settings' pages holds (docs/decisions/settings-pages.md), every setting on exactly one of them:
- * - **Profile**: your name, title and photo, and how Chat settles finished threads.
+ * - **Profile**: your name, photo, language and theme, and how Chat settles finished threads.
  * - **Notifications**: this device, do not disturb and quiet hours, email.
  * - **Look and language**: the theme and moving faces on this device, and the language.
  * - **Sign-in and security**: your phones and computers and your passkeys (on a box), the Phone app, and under More
  *   options the audit log with the signing keys.
- * - **{Name}**: its name and face, then Memory and Looks ahead (where the Whombat has it).
- * - **AI and model**: the AI sign-in, the model and effort, Usage, and under More options the AI on this Whombat.
- * - **What {Name} may do**: every permission, the keys, the local network.
+ * - **Personalization**: its name and face, then Memory and Looks ahead (where the Whombat has it).
+ * - **AI account**: the AI sign-in, the model and effort, Usage, and under More options the AI on this Whombat.
+ * - **Permissions**: every permission, the keys, the local network.
  * - **Skills and prompts**, **Connections**, **Shared links** (a box's) and **News and weather**.
  * - **Finance**: the owner's switch, businesses, accounts, bank accounts, mailboxes and months (Whombat finance.md).
  * - **Whombat Home**: pairing a Home box by its letters, its link and key, and unpairing it (Whombat home.md).
@@ -26,6 +26,18 @@ import {
   THEME_CHOICES,
 } from '@whombat/client';
 import { useBootstrap, useMyRole, useTheAgent } from '@whombat/client/react';
+import { LANGUAGE_NATIVE_NAMES } from '@whombat/core/i18n';
+import {
+  Activity,
+  Globe,
+  HardDrive,
+  Link as LinkIcon,
+  Monitor,
+  Newspaper,
+  Plug,
+  ReceiptEuro,
+  Sun,
+} from 'lucide-react';
 import { type ComponentType, lazy, type ReactNode, useId, useMemo } from 'react';
 import { useAppServices } from '../../app/providers';
 import { useTheme } from '../../app/theme';
@@ -37,7 +49,7 @@ import { useWebI18n } from '../../i18n/provider';
 import { useThemeWords } from '../../i18n/words';
 import { type ScreenPart, validateScreenPart } from '../desk/screenTab';
 import { LanguageSection } from './LanguageSection';
-import { DetailCard, DetailRow, MoreOptions, PartBody } from './PageParts';
+import { DetailCard, DetailRow, MoreOptions, PartBody, SettingChoice } from './PageParts';
 import { ProfileTab, SigningKeyRow } from './ProfileTab';
 import l from './SettingsLayout.module.css';
 import styles from './SettingsScreen.module.css';
@@ -75,6 +87,7 @@ const RouterButtonLink = createLink(ButtonLink);
 export interface SettingsPageBodyProps {
   burrow: string;
   page: SettingsPageId;
+  pages: readonly SettingsPageId[];
   /** The open detail page (`&part=`), checked to be one this page has here. */
   detail?: SettingsDetail | undefined;
   /** The details this page has here (Looks ahead where the Whombat has it, Running where the host runs services). */
@@ -98,6 +111,10 @@ export function SettingsPageBody(props: SettingsPageBodyProps): ReactNode {
   const pageWords = useMemo(() => settingsPageWords(words.name, tag), [words.name, tag]);
   const hash = useLocation({ select: (loc) => loc.hash.replace(/^#/, '') });
   const member = useMyRole(burrow).role === 'member';
+  const destination = (id: SettingsPageId, icon: typeof Monitor) =>
+    props.pages.includes(id) ? (
+      <DetailRow page={id} title={pageWords[id].title} line={pageWords[id].line} icon={icon} />
+    ) : null;
   const row = (d: SettingsDetail) =>
     details.includes(d) ? (
       <DetailRow key={d} page={page} part={d} title={detailWords[d].title} line={detailWords[d].line} />
@@ -107,7 +124,9 @@ export function SettingsPageBody(props: SettingsPageBodyProps): ReactNode {
     case 'profile':
       return (
         <PartBody>
-          <ProfileTab burrow={burrow} />
+          <ProfileTab burrow={burrow}>
+            <Preferences burrow={burrow} />
+          </ProfileTab>
         </PartBody>
       );
     case 'notifications':
@@ -129,7 +148,10 @@ export function SettingsPageBody(props: SettingsPageBodyProps): ReactNode {
       return (
         <PartBody>
           <Devices member={false} />
-          <DetailCard label={detailWords.phone.title}>{row('phone')}</DetailCard>
+          <DetailCard label={pageWords.security.title}>
+            {row('phone')}
+            {destination('links', LinkIcon)}
+          </DetailCard>
           <MoreOptions>
             <DetailCard label={detailWords.audit.title}>{row('audit')}</DetailCard>
           </MoreOptions>
@@ -141,10 +163,6 @@ export function SettingsPageBody(props: SettingsPageBodyProps): ReactNode {
       return (
         <PartBody>
           <AssistantProfile burrow={burrow} label={settingsGroupText(tag).agent(words.name).profile} />
-          <DetailCard label={words.Name}>
-            {row('memory')}
-            {row('ahead')}
-          </DetailCard>
         </PartBody>
       );
     case 'ai':
@@ -170,7 +188,21 @@ export function SettingsPageBody(props: SettingsPageBodyProps): ReactNode {
         <StatusPage burrow={burrow} running={details.includes('running') ? detailWords.running : null} />
       );
     case 'network':
-      return <NetworkPage burrow={burrow} />;
+      return (
+        <NetworkPage burrow={burrow}>
+          <DetailCard label={pageWords.network.title}>
+            {destination('hardware', HardDrive)}
+            {destination('screens', Monitor)}
+            {destination('news', Newspaper)}
+          </DetailCard>
+          <MoreOptions>
+            <DetailCard label={pageWords.connections.title}>
+              {destination('connections', Plug)}
+              {destination('finance', ReceiptEuro)}
+            </DetailCard>
+          </MoreOptions>
+        </NetworkPage>
+      );
     case 'backups':
       return <BackupsPage burrow={burrow} setUp={hash === 'set-up'} />;
     case 'updates':
@@ -194,7 +226,11 @@ export function SettingsPageBody(props: SettingsPageBodyProps): ReactNode {
     case 'finance':
       return <FinanceSettingsPage burrow={burrow} />;
     case 'help':
-      return <HelpPage burrow={burrow} />;
+      return (
+        <HelpPage burrow={burrow}>
+          <DetailCard label={pageWords.status.title}>{destination('status', Activity)}</DetailCard>
+        </HelpPage>
+      );
   }
 }
 
@@ -218,46 +254,75 @@ function DetailBody({ burrow, detail, label }: { burrow: string; detail: Setting
  * Look and language: ON THIS DEVICE — the theme (Light, Dark or Auto, kept on this device and in your account like the
  * account menu's) — then the language.
  */
+function Preferences({ burrow }: { burrow: string }) {
+  const { t, language } = useWebI18n();
+  const theme = useThemeWords();
+  const { choice } = useTheme();
+  return (
+    <section className={styles.section}>
+      <SectionLabel as="h2">{t('settings.preferences').toUpperCase()}</SectionLabel>
+      <div className={styles.card}>
+        <SettingChoice
+          title={t('settings.language.title')}
+          line={LANGUAGE_NATIVE_NAMES[language]}
+          icon={Globe}
+        >
+          <LanguageSection burrow={burrow} />
+        </SettingChoice>
+        <SettingChoice title={theme.title} line={theme.choices[choice]} icon={Sun}>
+          <ThemeSection />
+        </SettingChoice>
+      </div>
+    </section>
+  );
+}
+
 function LookPage({ burrow }: { burrow: string }) {
-  const { t } = useWebI18n();
-  const THEME_WORDS = useThemeWords();
-  const { choice, setChoice } = useTheme();
-  const ids = useId();
   return (
     <PartBody>
-      <section className={styles.section} aria-labelledby={`${ids}-label`} data-section="this-device">
-        <SectionLabel as="h2" id={`${ids}-label`}>
-          {t('settings.look.device')}
-        </SectionLabel>
-        <div className={styles.card}>
-          <div className={styles.row} data-settings-row="theme">
-            <span className={styles.rowMain}>
-              <span className={styles.rowTitle} id={`${ids}-theme`}>
-                {THEME_WORDS.title}
-              </span>
-              <span className={styles.rowMeta} id={`${ids}-theme-hint`}>
-                {t('settings.look.themeLine')}
-              </span>
-            </span>
-            <SegmentedControl
-              className={l.choice}
-              size="sm"
-              label={THEME_WORDS.title}
-              describedBy={`${ids}-theme-hint`}
-              value={choice}
-              onChange={setChoice}
-              options={THEME_CHOICES.map((value) => ({ value, label: THEME_WORDS.choices[value] }))}
-            />
-          </div>
-        </div>
-      </section>
+      <ThemeSection />
       <LanguageSection burrow={burrow} />
     </PartBody>
   );
 }
 
+function ThemeSection() {
+  const { t } = useWebI18n();
+  const THEME_WORDS = useThemeWords();
+  const { choice, setChoice } = useTheme();
+  const ids = useId();
+  return (
+    <section className={styles.section} aria-labelledby={`${ids}-label`} data-section="this-device">
+      <SectionLabel as="h2" id={`${ids}-label`}>
+        {t('settings.look.device')}
+      </SectionLabel>
+      <div className={styles.card}>
+        <div className={styles.row} data-settings-row="theme">
+          <span className={styles.rowMain}>
+            <span className={styles.rowTitle} id={`${ids}-theme`}>
+              {THEME_WORDS.title}
+            </span>
+            <span className={styles.rowMeta} id={`${ids}-theme-hint`}>
+              {t('settings.look.themeLine')}
+            </span>
+          </span>
+          <SegmentedControl
+            className={l.choice}
+            size="sm"
+            label={THEME_WORDS.title}
+            describedBy={`${ids}-theme-hint`}
+            value={choice}
+            onChange={setChoice}
+            options={THEME_CHOICES.map((value) => ({ value, label: THEME_WORDS.choices[value] }))}
+          />
+        </div>
+      </div>
+    </section>
+  );
+}
+
 /**
- * AI and model: the sign-in the assistant runs on and your Claude and ChatGPT sign-ins, which model and how hard it
+ * AI account: the sign-in the assistant runs on and your Claude and ChatGPT sign-ins, which model and how hard it
  * thinks (`#model`), Usage (a place of its own), and under More options the AI programs on this Whombat, the AI
  * gateway and a model on your network.
  */

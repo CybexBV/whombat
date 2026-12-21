@@ -1,6 +1,6 @@
 # Connections, servers and services
 
-## Settings → Connections (`connections`)
+## Settings → Device and network → Connections (`connections`)
 
 Your accounts (Google, Microsoft, mail), apps and services, and what needs you there.
 

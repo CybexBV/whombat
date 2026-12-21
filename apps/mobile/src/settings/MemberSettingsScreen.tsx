@@ -1,11 +1,11 @@
 /**
- * A member's Settings tab (Whombat members-channels.md; app members-channels.md): only their own pages —
- * Profile, Look and language, Notifications and their devices — under a line saying whose Whombat it is, and Sign out.
- * An admin also has People, to invite members and choose their channels. Nothing else of the owner's is listed or read.
+ * A member's Settings tab (Whombat members-channels.md; app members-channels.md): only their own pages under YOU —
+ * Profile (with the theme and the language), Notifications and their devices — under a line saying whose Whombat it
+ * is, and Sign out. An admin also has People, to invite members and choose their channels. Nothing else of the owner's
+ * is listed or read.
  */
-import { settingsListWords } from '@whombat/client';
-import { ScrollView } from 'react-native';
-import { PersonAvatar } from '../avatars/Avatars';
+import { settingsHeadingWords, settingsListWords } from '@whombat/client';
+import { ScrollView, View } from 'react-native';
 import { useBurrow } from '../data/BurrowProvider';
 import { type MemberPageId, memberPages } from '../data/memberApp';
 import { useChannelAccess, useOwnerName, useRole } from '../data/role';
@@ -16,10 +16,11 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Screen } from '../ui/headers';
 import { Smartphone } from '../ui/icons';
-import { PLACE_SIDE, PlaceCard, PlaceRow } from '../ui/place';
-import { Button } from '../ui/primitives';
+import { PLACE_SIDE, PlaceCard } from '../ui/place';
+import { Button, SectionLabel } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { TabTop } from '../ui/topRow';
+import { MenuRow, ThemeButton } from './MenuRow';
 import { PAGE_ICONS } from './pageIcons';
 import { usePageWords } from './SettingsPages';
 import { useSignOut } from './useSignOut';
@@ -44,17 +45,11 @@ export function MemberSettingsScreen() {
         ? { title: t('people.title'), line: t('memberApp.peopleLine') }
         : {
             title: pages[id].title,
-            line: t(
-              id === 'profile'
-                ? 'memberApp.profileLine'
-                : id === 'look'
-                  ? 'memberApp.lookLine'
-                  : 'memberApp.notificationsLine',
-            ),
+            line: t(id === 'profile' ? 'memberApp.profileLine' : 'memberApp.notificationsLine'),
           };
   return (
     <Screen>
-      <TabTop title={settingsListWords(rawLocale).title} />
+      <TabTop title={settingsListWords(rawLocale).title} right={<ThemeButton />} />
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{
@@ -68,24 +63,24 @@ export function MemberSettingsScreen() {
         <Text size={14} lh={1.5} color={theme.colors.ink2} style={{ paddingHorizontal: 4 }}>
           {t('memberApp.about', { whombat: bootstrap.burrow.name, owner: owner ?? '…' })}
         </Text>
-        <PlaceCard>
-          {memberPages(admin && channelAccess).map((page, i) => {
-            const words = row(page.id);
-            return (
-              <PlaceRow
-                key={page.id}
-                first={i === 0}
-                icon={
-                  page.id === 'profile' ? undefined : page.id === 'devices' ? Smartphone : PAGE_ICONS[page.id]
-                }
-                mark={page.id === 'profile' ? <PersonAvatar person={bootstrap.me} size={28} /> : undefined}
-                title={words.title}
-                line={words.line}
-                onPress={() => navigation.navigate(page.route)}
-              />
-            );
-          })}
-        </PlaceCard>
+        <View>
+          <SectionLabel>{settingsHeadingWords('', rawLocale).you.toUpperCase()}</SectionLabel>
+          <PlaceCard>
+            {memberPages(admin && channelAccess).map((page, i) => {
+              const words = row(page.id);
+              return (
+                <MenuRow
+                  key={page.id}
+                  first={i === 0}
+                  icon={page.id === 'devices' ? Smartphone : PAGE_ICONS[page.id]}
+                  title={words.title}
+                  label={`${words.title}, ${words.line}`}
+                  onPress={() => navigation.navigate(page.route)}
+                />
+              );
+            })}
+          </PlaceCard>
+        </View>
         {managed ? (
           <Button
             label={tClient('managed.appliances.signOut')}

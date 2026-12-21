@@ -1,6 +1,6 @@
 # This Whombat (the box), its news and weather, and Whombat Home
 
-## Settings → How it’s doing (`appliance.overview`)
+## Settings → Help and about → How it’s doing (`appliance.overview`)
 
 How the box is doing, what needs you there, and what the assistant keeps running.
 
@@ -10,7 +10,7 @@ How the box is doing, what needs you there, and what the assistant keeps running
 - Read whether services can run on the box — `host.info` · read
 - Read how busy the box is — `host.metrics` · read
 
-## Settings → Network and access (`appliance.network`)
+## Settings → Device and network (`appliance.network`)
 
 The cable and Wi-Fi, Whombat Link, Open from anywhere, Old address, Tailscale and the mail server.
 
@@ -36,7 +36,7 @@ The cable and Wi-Fi, Whombat Link, Open from anywhere, Old address, Tailscale an
 - Turn “Open from anywhere” on or off — `ownAddress.reach.set` · change, always asks
 - Read how this Whombat is reached: Whombat Link, Open from anywhere and Tailscale — `reach.get` · read
 
-## Settings → Voice and devices (`appliance.hardware`)
+## Settings → Device and network → Voice and devices (`appliance.hardware`)
 
 Voice typing and its models, Bluetooth devices, the battery’s charge limit and the machine’s parts.
 
@@ -125,7 +125,7 @@ Where the box backs up, when, and backup files.
 - Test a machine’s backup now — `restoreTests.run` · change, always asks
 - Turn weekly restore tests of a server’s machines on or off — `restoreTests.set` · change, always asks
 
-## Settings → Screens (`appliance.screen`)
+## Settings → Device and network → Screens (`appliance.screen`)
 
 The box’s screen and other screens: what they show, the lock, night and Talk.
 
@@ -163,7 +163,7 @@ The version and updates, When to update, When it may restart, Ask before updatin
 - Read which updates this Whombat takes — `updates.channel.get` · read
 - Choose Production or Beta updates — `updates.channel.set` · change, always asks
 
-## Settings → News and weather (`news`)
+## Settings → Device and network → News and weather (`news`)
 
 Where this Whombat is (for the weather and local news), and the news sources it reads: on and off, their order, suggestions by country and topic, adding your own, importing a list.
 

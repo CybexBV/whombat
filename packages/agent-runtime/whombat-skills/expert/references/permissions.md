@@ -7,7 +7,7 @@ Go ahead. Whombat checks every change you make against it, and signs what happen
 
 - Every change you make goes through the same check as a person's tap. The answer is one of three: it runs (Go
   ahead), a card asks the person first (Ask me first), or it is refused (Just watch).
-- Settings → What (your name) may do (`agent.may`) lists it all on one page, by thing:
+- Settings → Permissions (`agent.may`) lists it all on one page, by thing:
   - WHAT IT DID: “Everything (your name) did”, newest first. Undo works for a day.
   - SERVERS: each at Ask me first (“asks you before commands, restarts, updates and deleting”) or Go ahead (“goes
     ahead and tells you what it did”). A server Whombat only watches says so. The server that runs this Whombat is
@@ -73,7 +73,7 @@ Go ahead. Whombat checks every change you make against it, and signs what happen
 
 ## Where it is
 
-- Settings → What (your name) may do (`agent.may`), with Keys (`advanced.keys`) and Local network
+- Settings → Permissions (`agent.may`), with Keys (`advanced.keys`) and Local network
   (`advanced.network`).
 - Settings → Sign-in and security → Audit log and signing keys (`advanced.audit`).
 - The Vault (`vault`): what you can sign in to. Automations (`automations`): what each may do.

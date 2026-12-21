@@ -221,6 +221,7 @@ describe('Settings → You → Profile → CHAT (AP-6156; chat-inbox-web.md)', (
     const services = fixtureServices({});
     renderApp('/settings?part=profile', services);
     const section = await screen.findByRole('region', { name: 'CHAT' });
+    await userEvent.setup().click(within(section).getByRole('button', { name: /Settle finished threads/ }));
     const quiet = within(section).getByRole('radiogroup', { name: INBOX_WORDS.quietChoice });
     const choice = (label: string) => within(quiet).getByRole('radio', { name: label });
     expect((choice('After 3 days') as HTMLInputElement).checked).toBe(true);
@@ -272,6 +273,7 @@ describe('Settings → You → Profile → CHAT (AP-6156; chat-inbox-web.md)', (
     const services = mockedServices(fetch);
     renderApp('/settings?part=profile', services);
     const section = await screen.findByRole('region', { name: 'CHAT' });
+    await userEvent.setup().click(within(section).getByRole('button', { name: /Settle finished threads/ }));
     expect(within(section).getByRole('radiogroup', { name: INBOX_WORDS.quietChoice })).toBeTruthy();
     await waitFor(() => expect(asked.has('/feedback/integrations') && asked.has('/github')).toBe(true));
     // Once GitHub's and feedback's answers are in.

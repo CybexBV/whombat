@@ -7,8 +7,6 @@ import { Button } from '../../../components/Button';
 import { SkeletonRows } from '../../../components/ListState';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { useWebI18n } from '../../../i18n/provider';
-import { YourAi } from '../../ai/YourAi';
-import { CredentialSection } from '../CredentialSection';
 import styles from './AgentTab.module.css';
 
 /** What every part with the agent's profile gets. `onDirtyChange` tells the page there are unsaved changes. */
@@ -98,21 +96,6 @@ export function AgentProfilePart({
           </Button>
         </div>
       </Modal>
-    </>
-  );
-}
-
-/**
- * AI sign-in: the sign-in the assistant runs on, then your Claude and ChatGPT sign-ins with how much is left; first on
- * AI and model, above which model and how hard it thinks.
- */
-export function AiSignInPart({ burrow, profile }: SettingsTabProps) {
-  const provider = profile.agent.runtime.provider;
-  return (
-    <>
-      {/* A model on the network needs no one's sign-in (AP-5041). */}
-      {provider !== 'local' ? <CredentialSection burrow={burrow} provider={provider} /> : null}
-      <YourAi burrow={burrow} only="signins" />
     </>
   );
 }

@@ -1,21 +1,19 @@
 /**
- * The Settings tab (docs/decisions/settings-pages.md): one list of pages under four headings, the same as the web's —
- * You, the assistant by its name, Connected and This Whombat — each page a row with its icon, its name and one line on
- * what it holds (or how it is: the AI sign-in, the connections, the Whombat's update and backups, the
- * screens), opening its page. Above them a newer app (`UpdateCard`), “Search settings”, which filters the rows as you
- * type (old names too), and what needs you, one row each, opening the page that fixes it. This Whombat's state is read
- * here: while it loads or can't be read a card says so and every row keeps working. Sign out and Switch Whombat at the
- * end (none in the demo). Pulling the page down reads it again and asks for a newer app.
+ * The Settings tab (docs/decisions/settings-pages.md): the eleven pages of the menu under You, the assistant by its name
+ * and This Whombat, the same as the web's, each a row with its icon and name opening its page. The other pages live
+ * inside one of them (Shared links in Sign-in and security, Screens in Device and network) and a search finds them as
+ * Shortcuts. Above them “Search settings”, which filters as you type (old names too), a newer app (`UpdateCard`) and
+ * what needs you, one row each, opening the page that fixes it. This Whombat's state is read here: while it loads or
+ * can't be read a card says so and every row keeps working. Sign out and Switch Whombat at the end (none in the demo).
+ * Pulling the page down reads it again and asks for a newer app.
  */
 
 import { useIsFocused } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
-import { matchSettingsPages, settingsListWords, settingsPageWords } from '@whombat/client';
+import { settingsListWords, settingsParentPage } from '@whombat/client';
 import { accountPageWords } from '@whombat/client/managed';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { PersonAvatar, WhombatAvatar } from '../avatars/Avatars';
-import { useBurrow } from '../data/BurrowProvider';
 import { searchCopy } from '../data/search';
 import { useTheAgentHere } from '../data/useAgent';
 import { useI18n } from '../i18n';
@@ -33,14 +31,15 @@ import { textMetrics } from '../theme/type';
 import { Screen } from '../ui/headers';
 import { Search, Settings as SettingsIcon, User, X } from '../ui/icons';
 import { KeyboardAvoidingView } from '../ui/keyboard';
-import { PLACE_SIDE, PlaceCard, PlaceRow, PlaceSection, PlaceState } from '../ui/place';
+import { PLACE_SIDE, PlaceCard, PlaceRow, PlaceState } from '../ui/place';
 import { SHELL_TARGET } from '../ui/places';
-import { Button, ThemedRefreshControl } from '../ui/primitives';
+import { Button, SectionLabel, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { Touchable } from '../ui/Touchable';
 import { TabTop } from '../ui/topRow';
+import { MenuRow, ThemeButton } from './MenuRow';
 import { PAGE_ICONS } from './pageIcons';
-import { pageOfRoute, pageRoute, type SettingsListRow, settingsListSections } from './pages';
+import { pageOfRoute, pageRoute, type SettingsListRow, settingsMenuSections } from './pages';
 import { UpdateCard } from './UpdateCard';
 import { useSettingsList } from './useSettingsFacts';
 import { useSignOut } from './useSignOut';
@@ -52,7 +51,6 @@ export function SettingsScreen() {
   const words = settingsListWords(rawLocale);
   const theme = useTheme();
   const navigation = useAppNavigation();
-  const { bootstrap } = useBurrow();
   const managed = useManaged();
   const beside = useBeside();
   const agent = useTheAgentHere();
@@ -66,24 +64,15 @@ export function SettingsScreen() {
   const [query, setQuery] = useState('');
   const input = useRef<TextInput>(null);
 
-  // A search keeps only the pages it matches, by their names, lines and older names (“about”, “advanced”).
-  const shown = useMemo(() => {
-    const pageWords = settingsPageWords(agentName, rawLocale);
-    const hits = new Set(
-      matchSettingsPages(
-        list.rows.map((r) => r.page),
-        pageWords,
-        query,
-      ),
-    );
-    return settingsListSections(
-      list.rows.filter((r) => hits.has(r.page)),
-      agentName,
-      rawLocale,
-    );
-  }, [list.rows, query, agentName, rawLocale]);
+  // The menu; a search looks through every page here, by their names, lines and older names (“about”, “advanced”).
+  const shown = useMemo(
+    () => settingsMenuSections(list.rows, agentName, query, rawLocale),
+    [list.rows, query, agentName, rawLocale],
+  );
   const searching = query.trim() !== '';
   const besidePage = beside ? pageOfRoute(beside.name, beside.params as object | undefined) : null;
+  // A page inside one of the menu's marks the menu's row it is in (a search's shortcut marks itself).
+  const besideMenu = besidePage ? settingsParentPage(besidePage) : null;
 
   // Back on the tab: the lines are read again (a backup set up on its page).
   const focused = useIsFocused();
@@ -102,13 +91,25 @@ export function SettingsScreen() {
     );
     setRefreshing(false);
   };
-  const open = (row: Pick<SettingsListRow, 'page'>) =>
-    (navigation.navigate as (name: string) => void)(pageRoute(row.page));
+  const open = (row: Pick<SettingsListRow, 'page' | 'target'>) => {
+    switch (row.target) {
+      case 'memory':
+        return navigation.navigate('SettingsAgent', { part: 'memory' });
+      case 'audit':
+        return navigation.navigate('AuditLog');
+      case 'model':
+        return navigation.navigate('SettingsAi', { model: true });
+      case 'quiet':
+        return navigation.navigate('SettingsNotifications', { quiet: true });
+      default:
+        return (navigation.navigate as (name: string) => void)(pageRoute(row.page));
+    }
+  };
   const field = textMetrics({ size: 16, family: 'sans', lineHeight: 1.3 });
 
   return (
     <Screen>
-      <TabTop title={words.title} />
+      <TabTop title={words.title} right={<ThemeButton />} />
       {/* The search field and the rows it finds stay clear of the keyboard. */}
       <KeyboardAvoidingView style={{ flex: 1 }}>
         <ScrollView
@@ -228,33 +229,25 @@ export function SettingsScreen() {
           ) : null}
 
           {shown.map((section) => (
-            <PlaceSection key={section.heading} title={section.title}>
+            <View key={section.heading}>
+              <SectionLabel>{section.title.toUpperCase()}</SectionLabel>
               <PlaceCard>
                 {section.rows.map((row, i) => (
-                  <PlaceRow
-                    key={row.page}
-                    first={i === 0}
-                    icon={
-                      row.page === 'assistant' || row.page === 'profile' ? undefined : PAGE_ICONS[row.page]
-                    }
-                    mark={
-                      row.page === 'assistant' ? (
-                        <WhombatAvatar size={28} />
-                      ) : row.page === 'profile' ? (
-                        <PersonAvatar person={bootstrap.me} size={28} />
-                      ) : undefined
-                    }
+                  <MenuRow
+                    key={row.target ?? row.page}
+                    icon={PAGE_ICONS[row.page]}
                     title={row.title}
-                    line={row.line}
-                    bad={row.tone === 'bad'}
-                    warn={row.tone === 'warn'}
                     label={row.label}
-                    selected={besidePage === row.page}
+                    tone={row.tone}
+                    first={i === 0}
+                    selected={
+                      besidePage === row.page || (section.heading !== 'shortcuts' && besideMenu === row.page)
+                    }
                     onPress={() => open(row)}
                   />
                 ))}
               </PlaceCard>
-            </PlaceSection>
+            </View>
           ))}
           {searching && shown.length === 0 ? (
             <Text size={15} lh={1.5} color={theme.colors.ink2} accessibilityLiveRegion="polite">

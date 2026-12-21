@@ -15,7 +15,10 @@ describe('Finance in the app', () => {
     const user = userEvent.setup();
     renderApp('/settings?tab=finance', fixtureServices({ finance: 'new' }));
     const toggle = await screen.findByRole('switch', { name: 'Keep books in Whombat' });
-    expect(document.querySelector('[data-settings-row="finance"]')).toBeTruthy();
+    expect(document.querySelector('[data-settings-row="finance"]')).toBeNull();
+    expect(document.querySelector('[data-settings-row="network"]')?.getAttribute('aria-current')).toBe(
+      'page',
+    );
     expect(navIds()).not.toContain('finance');
     await waitFor(() => expect((toggle as HTMLButtonElement).disabled).toBe(false));
     await user.click(toggle);

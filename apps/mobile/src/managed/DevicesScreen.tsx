@@ -45,6 +45,7 @@ import { mobileTranslator, useI18n } from '../i18n';
 import { useAppNavigation } from '../navigation/hooks';
 import type { RootStackParamList } from '../navigation/routes';
 import { MoreOptions } from '../settings/MoreOptions';
+import { SubPages } from '../settings/SubPages';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { BackBar, LargeTitle, Screen } from '../ui/headers';
@@ -370,6 +371,8 @@ export function DevicesScreen() {
               ) : null}
             </Card>
           ) : null}
+          {/* The links you shared, a page of their own inside this one. */}
+          <SubPages parent="security" />
           {/* Who did what on this Whombat, and the keys it signs with. */}
           {owner ? (
             <MoreOptions>

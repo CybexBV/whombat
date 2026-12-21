@@ -8,6 +8,7 @@ import {
   settingsListWords,
   settingsPagesHere,
   settingsPageWords,
+  settingsParentPage,
 } from '@whombat/client';
 import { financeSettingsShown } from '@whombat/client/finance';
 import {
@@ -27,7 +28,7 @@ import { useLocaleWords } from '../../i18n/words';
 import type { ScreenPart } from '../desk/screenTab';
 import { BackLabel } from './Place';
 import l from './SettingsLayout.module.css';
-import { SettingsList } from './SettingsList';
+import { SettingsList, ThemeButton } from './SettingsList';
 import { SettingsPageBody } from './SettingsPages';
 import { useScreenPart } from './screenPart';
 import { settingsChunks } from './settingsChunks';
@@ -47,7 +48,7 @@ const PhoneAppIntro = lazy(() =>
 
 export interface SettingsScreenProps {
   burrow: string;
-  /** `?tab=`: the open page; null for `/settings` alone (Profile beside the list on a wide screen, the list on a phone). */
+  /** `?tab=`: the open page; null for `/settings` alone (Personalization beside the list on a wide screen, the list on a phone). */
   page: SettingsPageId | null;
   /** `&part=`: a detail page of the open page, or a Screens part. */
   part?: string | undefined;
@@ -153,14 +154,7 @@ export function useSettingsHere(burrow: string, asked: SettingsPageId | null) {
   );
 }
 
-/**
- * Settings (docs/decisions/settings-pages.md): one list of pages under four headings — You, the assistant by its name,
- * Connected and This Whombat — each setting on one of them. On a wide content area the list sits beside the open page
- * (`/settings` alone opens Profile, marked current); at a phone's width `/settings` is the list and a page has “Back to
- * Settings”. A detail page (`&part=`, opened from a row with a chevron) has “Back to” its page. A page this Whombat
- * doesn't have (News and weather where it isn't answered) opens the list, as `/settings` does. Usage keeps its address
- * here and is a place of its own. Every action is a signed event through the commit-pipeline API, never a direct write.
- */
+/** Wide screens keep the short menu beside the page. A phone shows one at a time. */
 export function SettingsScreen({
   burrow,
   page,
@@ -175,7 +169,7 @@ export function SettingsScreen({
   const phone = usePhoneWidth();
   const here = useSettingsHere(burrow, page);
   const open = page && here.pages.includes(page) ? page : null;
-  const shown: SettingsPageId | null = open ?? (phone ? null : 'profile');
+  const shown: SettingsPageId | null = open ?? (phone ? null : here.member ? 'profile' : 'assistant');
   const detail =
     shown && shown !== 'screens' && part && (here.details(shown) as readonly string[]).includes(part)
       ? (part as SettingsDetail)
@@ -196,6 +190,7 @@ export function SettingsScreen({
         <PagePane burrow={burrow} page={shown} detail={detail} phone={phone}>
           <SettingsPageBody
             burrow={burrow}
+            pages={here.pages}
             page={shown}
             detail={detail}
             details={here.details(shown)}
@@ -237,6 +232,7 @@ function PagePane({
   const details = useMemo(() => settingsDetailWords(words.name, tag), [words.name, tag]);
   const list = useLocaleWords(settingsListWords);
   const titleId = useId();
+  const parent = detail ? page : settingsParentPage(page);
   const title = detail ? details[detail].title : pages[page].title;
   const line: ReactNode =
     detail === 'phone' ? (
@@ -245,9 +241,7 @@ function PagePane({
       </Suspense>
     ) : detail ? (
       details[detail].line
-    ) : (
-      pages[page].line
-    );
+    ) : null;
   const heading = useRef<HTMLHeadingElement>(null);
   const opened = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another page or detail moves the focus, not the first one
@@ -256,21 +250,34 @@ function PagePane({
     opened.current = true;
   }, [page, detail]);
   return (
-    <section className={l.pane} aria-labelledby={titleId} data-settings-pane={page}>
+    <section
+      key={page + (detail ?? '')}
+      className={l.pane}
+      aria-labelledby={titleId}
+      data-settings-pane={page}
+    >
       <div className={cx(l.page, page === 'screens' && l.pageWide)}>
         <div className={l.head}>
-          {detail ? (
-            <Link to="/settings" search={{ tab: page } as never} className={l.back} data-settings-back="page">
-              <BackLabel>{list.backTo(pages[page].title)}</BackLabel>
+          {detail || parent !== page ? (
+            <Link
+              to="/settings"
+              search={{ tab: parent } as never}
+              className={l.back}
+              data-settings-back="page"
+            >
+              <BackLabel>{list.backTo(pages[parent].title)}</BackLabel>
             </Link>
           ) : phone ? (
             <Link to="/settings" className={l.back} data-settings-back="list">
               <BackLabel>{list.backTo(list.title)}</BackLabel>
             </Link>
           ) : null}
-          <h1 id={titleId} ref={heading} tabIndex={-1} className={l.title}>
-            {title}
-          </h1>
+          <div className={l.titleBar}>
+            <h1 id={titleId} ref={heading} tabIndex={-1} className={l.title}>
+              {title}
+            </h1>
+            <ThemeButton />
+          </div>
           {line ? <p className={l.line}>{line}</p> : null}
         </div>
         {/* A page in a chunk not fetched yet: its title stays, its sections wait under a quiet skeleton. */}
