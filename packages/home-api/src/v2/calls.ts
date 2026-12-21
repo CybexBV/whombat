@@ -301,6 +301,11 @@ import {
   PresenceInputsSetInput,
   PresenceInputsSetOutput,
 } from './presence-inputs.js';
+import {
+  HOME_PRESENCE_LOCATION_MINOR,
+  PresenceLocationInput,
+  PresenceLocationOutput,
+} from './presence-location.js';
 import { PushSetupInput, PushSetupOutput } from './push-setup.js';
 import {
   HOME_REMOTE_HELP_MINOR,
@@ -1123,6 +1128,11 @@ export const HOME_CALLS = {
     ...read(PresenceShareSetInput, PresenceShareSetOutput),
     changes: 'people',
     since: PRESENCE,
+  },
+  'presence.location': {
+    ...read(PresenceLocationInput, PresenceLocationOutput),
+    changes: 'people',
+    since: HOME_PRESENCE_LOCATION_MINOR,
   },
   favourites: { ...read(HomeFavouritesNothing, FavouritesOutput), since: FAVOURITES },
   'favourites.set': {

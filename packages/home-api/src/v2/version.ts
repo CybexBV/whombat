@@ -267,5 +267,8 @@ export {
  * A box reporting `setup.knx` in `connectors` offers KNX light mapping (`knx.mapping`). A new point listens first. Enabling commands takes
  * a second review after Home has seen independent feedback.
  * 2.47 boxes can report Wi-Fi diagnostics on a device for an owner or admin.
+ *
+ * 2.48 adds `presence.location`, a private 15 or 60 minute check-in to named people who share presence.
+ * Only the sender sees the audience. The existing home/away calls and live messages stay the same.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 47 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 48 };
