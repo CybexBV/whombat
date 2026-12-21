@@ -97,6 +97,20 @@ async function openSetting(section: string) {
 const all = (selector: string) => document.querySelectorAll(selector);
 
 describe('People on a shared Home box', () => {
+  it('lets a member edit their own photo from You without sharing location', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('member'),
+      <InHomeBox>
+        <HomePeoplePage />
+      </InHomeBox>,
+    );
+    const button = await screen.findByRole('button', { name: 'Add photo' });
+    expect(button.closest('[data-home-you]')).toBeTruthy();
+    await user.click(button);
+    expect(screen.getByLabelText('Choose a photo')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Remove photo' })).toBeNull();
+  });
   it('lets the owner decide, and a join said yes to joins everyone', async () => {
     const user = userEvent.setup();
     renderIn(

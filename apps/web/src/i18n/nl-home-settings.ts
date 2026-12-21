@@ -55,6 +55,8 @@ export const NL_HOME_SETTINGS = {
   'peopleWeb.icon.heart': 'Hart',
   'peopleWeb.icon.shop': 'Winkel',
   'peopleWeb.icon.school': 'School',
+  'peopleWeb.addPhoto': 'Foto toevoegen',
+  'peopleWeb.changePhoto': 'Foto wijzigen',
   'peopleWeb.photo': 'Je foto',
   'peopleWeb.photoHint': 'Iedereen in dit huis ziet je foto. Alleen de uitsnede wordt opgeslagen.',
   'peopleWeb.choosePhoto': 'Foto kiezen',

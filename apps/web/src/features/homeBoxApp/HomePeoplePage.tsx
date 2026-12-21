@@ -18,6 +18,7 @@ import {
   homeBoxAppWords,
   homeBoxName,
   homeBoxOwnHost,
+  homeDashboardWords,
   homeInviteLink,
   homePowers,
   inviteChoices,
@@ -39,6 +40,7 @@ import {
   useHomeMeChanges,
   useHomePeople,
   useHomePeopleChanges,
+  useHomePortrait,
 } from '@whombat/client/home-box-app/react';
 import {
   ChevronDown,
@@ -63,6 +65,8 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
 import { useWebI18n } from '../../i18n/provider';
+import { useHomeAlarmPlace } from '../homeBox/HomeAlarm';
+import { PeoplePhoto } from '../homeDashboards/PeoplePhoto';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import s from './HomePeoplePage.module.css';
 
@@ -106,6 +110,8 @@ function People({ here }: { here: HomeBoxHere }) {
   const open = here.state.phase === 'open';
 
   const me = useHomeMe(here.app, open);
+  const place = useHomeAlarmPlace();
+  const portrait = useHomePortrait(place && place.person === me.data?.person ? place : null);
   const role = me.data?.role ?? here.role;
   const powers = role ? homePowers(role) : { setUp: false, decide: false };
   const people = useHomePeople(here.app, open);
@@ -180,7 +186,11 @@ function People({ here }: { here: HomeBoxHere }) {
         <SectionHead id={`${ids}-you`}>{w.you}</SectionHead>
         <div className={s.card}>
           <div className={s.row}>
-            <Face person={you.person} name={you.name} />
+            {portrait?.photo ? (
+              <img src={portrait.photo} className={s.portrait} alt="" width={36} height={36} />
+            ) : (
+              <Face person={you.person} name={you.name} />
+            )}
             <span className={s.rowMain}>
               {renaming ? (
                 <InlineRename
@@ -211,6 +221,9 @@ function People({ here }: { here: HomeBoxHere }) {
             </span>
             {renaming ? null : (
               <span className={s.rowButtons}>
+                {portrait ? (
+                  <PeoplePhoto read={portrait} photo={portrait.photo} w={homeDashboardWords(tag).people} />
+                ) : null}
                 <Button size="sm" onClick={() => setRenaming(true)} data-home-rename="">
                   {w.rename}
                 </Button>

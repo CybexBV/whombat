@@ -54,6 +54,8 @@ export const EN_HOME_SETTINGS = {
   'peopleWeb.icon.heart': 'Heart',
   'peopleWeb.icon.shop': 'Shop',
   'peopleWeb.icon.school': 'School',
+  'peopleWeb.addPhoto': 'Add photo',
+  'peopleWeb.changePhoto': 'Change photo',
   'peopleWeb.photo': 'Your photo',
   'peopleWeb.photoHint': 'Everyone in this home can see your photo. Only the cropped image is saved.',
   'peopleWeb.choosePhoto': 'Choose a photo',

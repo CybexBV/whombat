@@ -706,6 +706,21 @@ describe('Places and portraits', () => {
     });
     await screen.unmount();
   });
+  it('opens the photo editor from my details and also when I am off the roster', async () => {
+    const screen = await renderOnPhone(page());
+    await press(screen, screen.buttons().find((b) => b.label.startsWith(me.name))?.label ?? '');
+    await press(screen, m.changePhoto);
+    expect(screen.texts()).toContain(m.choose);
+    await screen.unmount();
+    data.sharing = false;
+    data.rows = [];
+    data.status = 'empty';
+    const empty = await renderOnPhone(page());
+    await press(empty, m.settings);
+    await press(empty, m.photo);
+    expect(empty.texts()).toContain(m.choose);
+    await empty.unmount();
+  });
   it('shows a crop for review and only sends it after save', async () => {
     const screen = await renderOnPhone(page());
     await press(screen, m.settings);
