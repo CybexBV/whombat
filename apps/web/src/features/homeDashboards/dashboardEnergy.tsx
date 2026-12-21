@@ -10,12 +10,16 @@ import {
   dashChargerView,
   dashEnergyLines,
   dashEnergyView,
+  homeChargerSpoken,
 } from '@whombat/client/home-box-app';
 import { Car, Plug, Sun } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { type ChartLine, DayChart, Legend } from '../homeBox/homeParts';
+import { useHomeBoxHere } from '../homeBoxApp/context';
+import { ChargerCard } from '../homeCharger/ChargerCard';
+import { useChargerPlace } from '../homeCharger/chargerParts';
 import type { DashCtx } from './dashboardSections';
 import { CardHead, DashSlider, DashSwitch, Heading } from './dashParts';
 import s from './HomeDashboards.module.css';
@@ -153,7 +157,21 @@ export function EnergySection({ title, ctx }: { title: string | null; ctx: DashC
   );
 }
 
+/** The charger's own card where the Home box tells about it, and else its tiles and controls. */
 export function ChargerSection({ title, ctx }: { title: string | null; ctx: DashCtx }) {
+  const here = useHomeBoxHere();
+  const place = useChargerPlace(here, ctx.o, ctx.canSetMode === true);
+  if (!homeChargerSpoken(here?.version ?? null)) return <ChargerTiles title={title} ctx={ctx} />;
+  return (
+    <>
+      {title ? <Heading>{title}</Heading> : null}
+      <ChargerCard place={place} />
+    </>
+  );
+}
+
+/** A Home box that doesn't tell about the charger as a whole yet: its tiles, its switch and its current. */
+function ChargerTiles({ title, ctx }: { title: string | null; ctx: DashCtx }) {
   const { o } = ctx;
   const w = ctx.w.charger;
   const energy = useHomeEnergy(ctx.api);

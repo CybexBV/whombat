@@ -22,6 +22,7 @@ import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useHomeApi } from '../homeBoxApp/context';
+import { ChargerMore } from '../homeCharger/ChargerMore';
 import { EnergyEmpty, EnergyPeriodPart, useHomeEnergyHere } from './HomeEnergyPeriod';
 import { EquipmentReviewCard } from './HomeEquipmentReview';
 import { useHomeSectionNoteRules } from './HomeRules';
@@ -257,6 +258,7 @@ export function EnergyTab({ o, w }: { o: HomeViewOptions; w: Words }) {
                   <div className={styles.val}>{view.charger.watts}</div>
                 </div>
               )}
+              <ChargerMore o={o} />
             </section>
           ) : null}
           {view.shellys.rows.length ? (
