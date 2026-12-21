@@ -210,11 +210,29 @@ it('leaves a missing quarter selectable and shows the gap in hourly contract rat
   );
   fireEvent.click(prices.getByRole('button', { name: w.refresh }));
   await prices.findByText(fillWords(w.partial, { count: '99', expected: '100' }), { exact: false });
-  expect(card.textContent).toContain('96/100');
+  expect(card.textContent).toContain(`${w.import} · 96/100 · ${w.export} · 96/100`);
   fireEvent.change(slider, { target: { value: '0' } });
   expect(slider.getAttribute('aria-valuetext')).toContain(w.unknown);
   fireEvent.click(prices.getByRole('button', { name: w.nextQuarter }));
   expect(slider.getAttribute('aria-valuetext')).toContain(w.incompleteHour);
+});
+
+it('counts conditional export credits separately from known hourly import prices', async () => {
+  const { call, read } = open('member');
+  const card = await screen.findByRole('region', { name: w.title });
+  const prices = within(card);
+  await prices.findByRole('slider');
+  const reply = await read('energy.prices', {});
+  const day = reply.days[0];
+  const quarter = day?.intervals[0];
+  if (!day || !quarter) throw new Error('Missing fixture day');
+  day.conditionalExport = true;
+  quarter.exportPerKwh = null;
+  call.mockImplementation((name, input) =>
+    name === 'energy.prices' ? Promise.resolve(reply) : read(name as never, input as never),
+  );
+  fireEvent.click(prices.getByRole('button', { name: w.refresh }));
+  await prices.findByText(`${w.import} · 100/100 · ${w.export} · 99/100`);
 });
 
 async function chooseSupplier() {
