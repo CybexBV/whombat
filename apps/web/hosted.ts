@@ -50,6 +50,7 @@ export function sandboxHeaders(): Plugin {
         res.setHeader('Content-Security-Policy', sandboxContentSecurityPolicy(true));
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Referrer-Policy', 'no-referrer');
+        res.setHeader('Permissions-Policy', hostedPermissions(true));
       }
       next();
     });
@@ -62,6 +63,12 @@ type SandboxMiddleware = (
   res: { setHeader: (name: string, value: string) => void },
   next: () => void,
 ) => void;
+
+// The browser still asks permission for a foreground pin. Embedded previews cannot request it.
+export const hostedPermissions = (sandbox: boolean) =>
+  sandbox
+    ? 'camera=(), microphone=(), geolocation=(), payment=()'
+    : 'camera=(), microphone=(self), geolocation=(self), payment=()';
 
 export function hostedHardening(options: HostedOptions): Plugin {
   const themeInitSource = `${options.noFlashScript}\nglobalThis.__zod_globalConfig = Object.assign(globalThis.__zod_globalConfig || {}, { jitless: true });\n`;
@@ -109,12 +116,12 @@ export function hostedHardening(options: HostedOptions): Plugin {
           '  X-Content-Type-Options: nosniff',
           '  Referrer-Policy: no-referrer',
           '  Cross-Origin-Opener-Policy: same-origin',
-          // The microphone for voice typing, on the app's own pages only (docs/decisions/dictation.md).
-          '  Permissions-Policy: camera=(), microphone=(self), geolocation=(), payment=()',
+          `  Permissions-Policy: ${hostedPermissions(false)}`,
           '  Strict-Transport-Security: max-age=63072000; includeSubDomains',
           // The HTML preview frame (AP-320): its values replace the `/*` ones (appliance IN-121).
           '/sandbox/*',
           `  Content-Security-Policy: ${sandboxContentSecurityPolicy(true)}`,
+          `  Permissions-Policy: ${hostedPermissions(true)}`,
           '',
         ].join('\n'),
       });
