@@ -87,7 +87,7 @@ The app asks only when you use the feature. If you say no, you can still see and
 | Local network | To find your Home box on your Wi-Fi and talk to it directly, also without the internet. |
 | Location | Add a pin to a one-time check-in if you choose. To report Home or Away automatically, turn on Use this phone’s location and choose Always. My live location has its own switch for background pins. |
 
-Whombat Home never asks for your microphone or your photos, and it doesn’t read your motion or fitness activity.
+To add a portrait, choose an image in Files. Home opens only the image you select. It doesn’t use your microphone or read your motion or fitness activity.
 
 ## Alerts
 

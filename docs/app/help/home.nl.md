@@ -91,7 +91,7 @@ De app vraagt het pas als je de functie gebruikt. Zeg je nee, dan kun je je huis
 | Lokaal netwerk | Om je Home-box op je Wi-Fi te vinden en er rechtstreeks mee te praten, ook zonder internet. |
 | Locatie | Voeg als je wilt een locatiepin toe. Wil je automatisch Thuis of Weg doorgeven, zet dan Locatie van deze telefoon gebruiken aan en kies Altijd. Mijn live locatie heeft een eigen schakelaar voor updates op de achtergrond. |
 
-Whombat Home vraagt nooit om je microfoon of je foto’s, en leest je beweging en activiteit niet.
+Kies voor je profielfoto een afbeelding in Bestanden. Home opent alleen de gekozen afbeelding. De app gebruikt je microfoon niet en leest je beweging en activiteit niet.
 
 ## Meldingen
 
