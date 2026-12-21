@@ -729,6 +729,15 @@ describe('Home API 2.50 Dutch supplier terms', () => {
   it('keeps saved terms readable when there is no catalogue and rejects inconsistent status', () => {
     const missing = { ...page, plans: [], taxes: [], fetchedAt: null, revision: null };
     expect(EnergyProvidersOutput.parse(missing)).toEqual(missing);
+    const taxOnly = {
+      ...missing,
+      day: '2027-01-01',
+      selection: { ...selection, autoTax: true },
+      taxes: page.taxes,
+      appliedTax: page.taxes[1],
+    };
+    expect(EnergyProvidersOutput.parse(taxOnly)).toEqual(taxOnly);
+    expect(EnergyProvidersOutput.safeParse({ ...taxOnly, appliedTax: null }).success).toBe(false);
     const bundled = { ...page, status: 'disabled', revision: 0, fetchedAt: null };
     expect(EnergyProvidersOutput.parse(bundled)).toEqual(bundled);
     for (const patch of [

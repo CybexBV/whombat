@@ -284,7 +284,7 @@ export type EnergyProvidersInput = z.infer<typeof EnergyProvidersInput>;
  * Repeat all tax periods and the selection in force on day on every page, even if its plan is no longer listed.
  * Keep an expired selection visible with appliedTax null. Manual contracts stay in energy.contract.
  * status describes refresh permission and availability. While disabled or offline a local copy remains usable.
- * Revision zero denotes the bundled catalogue. A downloaded revision is positive. Null means no catalogue.
+ * Revision zero denotes the bundled catalogue. A downloaded revision is positive. Null means no supplier offers. Independently current taxes can still apply.
  */
 export const EnergyProvidersOutput = z
   .strictObject({
@@ -300,7 +300,7 @@ export const EnergyProvidersOutput = z
   })
   .refine((p) => {
     if (p.revision === null)
-      return p.status !== 'ready' && !p.plans.length && !p.taxes.length && !p.next && p.fetchedAt === null;
+      return p.status !== 'ready' && !p.plans.length && !p.next && p.fetchedAt === null;
     const downloaded = p.revision > 0;
     return (
       downloaded === (p.fetchedAt !== null) &&
