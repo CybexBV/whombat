@@ -14,12 +14,13 @@ import {
   homeFloorsView,
   homeNoRoomView,
   homeRoomPageView,
+  homeRoomPreviewView,
   homeSectionNote,
   overviewTiles,
   type PairedBox,
 } from '@whombat/client/home-box';
 import { useHomeOverview, useHomeRoom } from '@whombat/client/home-box/react';
-import type { HomeOverview } from '@whombat/client/home-box-app';
+import { type HomeOverview, homeHouseholdWords } from '@whombat/client/home-box-app';
 import { useHomeMoveReadsNote, useRoomPilotChoice } from '@whombat/client/home-box-app/react';
 import {
   Activity,
@@ -327,24 +328,30 @@ export function RoomPageView({
       />
     );
   }
+  const preview = q.isPending ? homeRoomPreviewView(overview.data, room, o) : null;
+  const heading = view ?? preview;
   return (
     <div className={rc.page}>
       <BackLink target={{ kind: 'tab', tab: 'rooms' }} label={w.section.backToRooms} />
       <RoomHeader
         room={room}
-        name={view?.name ?? null}
-        art={view?.art ?? null}
-        floors={floors}
+        name={heading?.name ?? null}
+        art={heading?.art ?? null}
+        floors={preview ? [] : floors}
         o={o}
         meta={
           <>
-            {view ? (
+            {heading ? (
               <>
-                <span>{view.floor}</span>
-                <span className={rc.deviceCount}>{view.devices}</span>
+                <span>{heading.floor}</span>
+                <span className={rc.deviceCount}>{heading.devices}</span>
               </>
             ) : null}
-            <LiveMark box={box} w={w} o={o} />
+            {preview ? (
+              <span role="status">{homeHouseholdWords(o.locale).state.loading}</span>
+            ) : (
+              <LiveMark box={box} w={w} o={o} />
+            )}
           </>
         }
         scenes={
@@ -356,6 +363,8 @@ export function RoomPageView({
       {banner}
       {q.isError ? (
         <Problem w={w} text={problemText(q.error, w, o)} onRetry={() => void q.refetch()} />
+      ) : preview?.tiles.length ? (
+        <Tiles tiles={preview.tiles} />
       ) : view ? (
         <>
           <RoomCards cards={view.cards} room={room} roomName={view.name} o={o} />

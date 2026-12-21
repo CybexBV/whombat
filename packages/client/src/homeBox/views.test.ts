@@ -26,6 +26,7 @@ import {
   homeList,
   homeNoRoomView,
   homeRoomPageView,
+  homeRoomPreviewView,
   homeSince,
   homeTabsView,
   homeWhereFrom,
@@ -157,6 +158,45 @@ describe('Rooms', () => {
 });
 
 describe('a room and its devices', () => {
+  it('previews only the selected room’s figures, without controls or a cached all-clear', () => {
+    const room = {
+      id: 'guest',
+      name: 'Bedroom',
+      floor: 'up',
+      devices: 4,
+      outside: false,
+      temperature: 0,
+      facts: [
+        { fact: 'lights', on: 0, of: 2 },
+        {
+          fact: 'stands_out',
+          device: 'gate',
+          value: 'gate.open',
+          name: 'Gate',
+          reading: { kind: 'open', open: false },
+          since: null,
+          compare: 'matches',
+        },
+      ],
+    } satisfies RoomPage['room'];
+    const overview = {
+      floors: [
+        { id: 'down', name: 'Downstairs', rooms: [{ ...room, floor: 'down', id: 'other', temperature: 20 }] },
+        { id: 'up', name: 'Upstairs', rooms: [room] },
+      ],
+    };
+    expect(homeRoomPreviewView(undefined, 'guest', EN)).toBeNull();
+    expect(homeRoomPreviewView(overview, 'missing', EN)).toBeNull();
+    const preview = homeRoomPreviewView(overview, 'guest', NL);
+    expect(preview).toMatchObject({ name: 'Bedroom', floor: 'Upstairs', art: 'bedroom' });
+    expect(preview?.tiles.map((t) => [t.id, t.figure.value, t.to])).toEqual([
+      ['temperature', '0,0', null],
+      ['lights', '0', null],
+    ]);
+    expect(preview?.tiles[1]?.after).toContain('2');
+    expect(preview).not.toHaveProperty('cards');
+  });
+
   it('puts Lights and Blinds in the first column, the rest in the second', () => {
     const page: RoomPage = ok(buildRoomPage(state(), 'kitchen'));
     const view = homeRoomPageView(page, EN);

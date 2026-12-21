@@ -576,11 +576,32 @@ export interface HomeRoomPageView {
   columns: [HomeGroupView[], HomeGroupView[]];
 }
 
-export function homeRoomPageView(
-  page: RoomPage,
+/** Only the chosen room's figures while its page loads. A saved overview can't tell us who's there or what's safe. */
+export function homeRoomPreviewView(
+  overview: Pick<Overview, 'floors'> | undefined,
+  id: RoomId,
   o: HomeViewOptions = {},
-  ctx?: HomeControlContext,
-): HomeRoomPageView {
+) {
+  for (const floor of overview?.floors ?? []) {
+    const room = floor.rooms.find((r) => r.id === id);
+    if (!room) continue;
+    const tiles: RoomPage['tiles'] = {
+      temperature: room.temperature === null ? null : { now: room.temperature, setTo: null },
+      humidity: null,
+      lights: null,
+      power: null,
+    };
+    for (const f of room.facts) {
+      if (f.fact === 'humidity') tiles.humidity = f.percent;
+      if (f.fact === 'lights') tiles.lights = { on: f.on, of: f.of, since: null };
+      if (f.fact === 'power') tiles.power = { watts: f.watts, from: [] };
+    }
+    return roomSummary({ room, floorName: floor.name, tiles }, o);
+  }
+  return null;
+}
+
+function roomSummary(page: Pick<RoomPage, 'room' | 'floorName' | 'tiles'>, o: HomeViewOptions) {
   const w = words(o);
   const t = page.tiles;
   const tiles: HomeTileView[] = [];
@@ -623,6 +644,18 @@ export function homeRoomPageView(
       sub: t.power.from.length ? homeList(t.power.from, o.locale) : null,
       to: null,
     });
+  const icon = dashRoomIcon(page.room.name);
+  const art: HomeRoomPageView['art'] =
+    icon === 'bedroom' ? 'bedroom' : icon === 'living' || icon === 'cinema' ? 'living' : 'hall';
+  const devices = w.room.devicesCount(page.room.devices);
+  return { art, name: page.room.name, floor: page.floorName, devices, tiles };
+}
+
+export function homeRoomPageView(
+  page: RoomPage,
+  o: HomeViewOptions = {},
+  ctx?: HomeControlContext,
+): HomeRoomPageView {
   const groups = page.groups.map((g) => {
     const rows = g.devices.map((d) => {
       const row = homeRoomRow(d, homeDeviceRowView(d, o, ctx), o, ctx);
@@ -645,14 +678,9 @@ export function homeRoomPageView(
   });
   const left = groups.filter((g) => g.group === 'lights' || g.group === 'blinds');
   const right = groups.filter((g) => g.group !== 'lights' && g.group !== 'blinds');
-  const icon = dashRoomIcon(page.room.name);
   return {
-    art: icon === 'bedroom' ? 'bedroom' : icon === 'living' || icon === 'cinema' ? 'living' : 'hall',
+    ...roomSummary(page, o),
     cards: homeRoomCards(page, groups, o, ctx),
-    name: page.room.name,
-    floor: page.floorName,
-    devices: w.room.devicesCount(page.room.devices),
-    tiles,
     columns: left.length && right.length ? [left, right] : [groups, []],
   };
 }

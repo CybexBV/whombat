@@ -228,12 +228,41 @@ async function drawKitchen(role?: RoleView) {
 const disabled = (n: ReactTestInstance | undefined) => n?.props.disabled === true;
 
 describe('Home’s controls on the phone', () => {
+  it('shows the Kitchen’s figures while its one room read is pending, then offers the controls', async () => {
+    const demo = demoHomeBox({ owner: 'Mara' });
+    demo.reset('paired');
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const call = demo.box.call.bind(demo.box);
+    const reads = vi.spyOn(demo.box, 'call').mockImplementation(async (input) => {
+      if ((input as { call: string }).call === 'room') await pending;
+      return call(input);
+    });
+    const { screen, until, switches, sliders, switchNamed } = await drawKitchen();
+    const lights = homeFill(W.room.lightsOn, { on: 3, of: 4 });
+    expect(screen.texts()).toEqual(expect.arrayContaining(['Kitchen', 'Ground floor', '21.8°C', lights]));
+    expect(screen.texts()).not.toContain(W.section.live);
+    expect(switches()).toEqual([]);
+    expect(sliders()).toEqual([]);
+    expect(screen.buttons()).toEqual([]);
+    release();
+    await until(() => !!switchNamed('Ceiling'));
+    expect(switchNamed('Ceiling')).toBeDefined();
+    expect(screen.texts()).toContain(W.section.live);
+    expect(reads.mock.calls.filter(([input]) => (input as { call: string }).call === 'room')).toHaveLength(1);
+    reads.mockRestore();
+    await screen.unmount();
+  });
+
   it('draws a switch for a light and a slider for a blind; a tap sends and waits for the device', async () => {
     const demo = demoHomeBox({ owner: 'Mara' });
     demo.reset('paired');
     const sent = vi.spyOn(demo.box, 'call');
     const { screen, until, switchNamed, sliders } = await drawKitchen();
     const texts = () => screen.texts();
+    await until(() => !!switchNamed('Ceiling'));
     expect(texts()).toContain(W.control.switchNote);
     expect(switchNamed('Ceiling')?.props.accessibilityState?.checked).toBe(true);
     expect(sliders().map((n) => n.props.accessibilityLabel)).toEqual(
