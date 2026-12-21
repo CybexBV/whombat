@@ -1,4 +1,6 @@
 /** What the People card says: the answer first, who's home, and where everybody else is. Shared by web and phone. */
+
+import type { PresencePlacesOutput } from '@whombat/home-api/v2';
 import { type HomeViewOptions, homeClock, homeSince } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
 import { PEOPLE_CARD_WORDS } from '../i18n/messages/peopleCard';
@@ -34,6 +36,34 @@ export function peopleTripProgress(row: DashPeopleRow, now: number): number | nu
   return Math.min(0.95, Math.max(0.5, done));
 }
 
+/** “Left School at 15:32”; null when no place they left is known. */
+export function peopleLeft(row: DashPeopleRow, o: HomeViewOptions): string | null {
+  if (!row.left || !row.leftAt) return null;
+  const w = peopleCardWords(o.locale);
+  return fillWords(w.atLine, {
+    what: fillWords(w.left, { place: row.left.name }),
+    time: homeClock(row.leftAt, o),
+  });
+}
+
+/**
+ * Their phone looked and they're at none of the household's places. Someone who shares only home or away may well be
+ * at one, so an ordinary “away” doesn't say this.
+ */
+export function peopleElsewhere(
+  row: DashPeopleRow,
+  places: PresencePlacesOutput | null | undefined,
+): boolean {
+  return (
+    row.state === 'away' &&
+    !row.place &&
+    !row.left &&
+    !row.expected &&
+    !!places?.places.length &&
+    places.people.some((p) => p.person === row.person && p.place === 'away')
+  );
+}
+
 export function peopleStatus(row: DashPeopleRow, o: HomeViewOptions): PeopleCardStatus {
   const w = peopleCardWords(o.locale);
   if (row.expected) {
@@ -49,19 +79,17 @@ export function peopleStatus(row: DashPeopleRow, o: HomeViewOptions): PeopleCard
   if (row.state === 'unknown')
     return { kind: 'unknown', icon: 'unknown', text: w.unknown, when: null, line: w.unknown };
   const home = row.state === 'home' || row.place?.id === 'home';
-  const from = home ? (row.placeSince ?? row.since) : (row.placeSince ?? row.since);
+  const from = row.placeSince ?? row.since;
   const time = from ? homeSince(from, o) : null;
-  if (row.left && row.leftAt) {
-    const time = homeClock(row.leftAt, o);
-    const text = fillWords(w.left, { place: row.left.name });
+  const leftLine = peopleLeft(row, o);
+  if (leftLine && row.left && row.leftAt)
     return {
       kind: 'left',
       icon: 'away',
-      text,
-      when: { before: w.at, time },
-      line: fillWords(w.atLine, { what: text, time }),
+      text: fillWords(w.left, { place: row.left.name }),
+      when: { before: w.at, time: homeClock(row.leftAt, o) },
+      line: leftLine,
     };
-  }
   const text = home ? w.home : (row.place?.name ?? w.away);
   return {
     kind: home ? 'home' : row.place ? 'place' : 'away',

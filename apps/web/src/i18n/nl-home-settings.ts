@@ -4,22 +4,6 @@ export const NL_HOME_SETTINGS = {
   'homeSettings.sharing': 'Locatie delen',
   'homeSettings.sharingHint': 'Plekken, telefoongegevens en wie je locatie ziet',
   'peopleWeb.title': 'Mensen',
-  'peopleWeb.count': '{n} thuis',
-  'peopleWeb.options': 'Instellingen voor locatie delen',
-  'peopleWeb.settings': 'Delen instellen',
-  'peopleWeb.since': '{place} sinds {time}',
-  'peopleWeb.household': 'Delen met mijn huisgenoten',
-  'peopleWeb.modeHint':
-    'Met Plekken deel je de naam van de plek waar je bent. Als je een andere optie kiest, worden je bezoeken gewist en stoppen de updates.',
-  'peopleWeb.places': 'Plekken',
-  'peopleWeb.presence': 'Thuis en weg',
-  'peopleWeb.offHint':
-    'Uit stopt ook je check-ins en het delen van je speld met anderen. Je eigen speld en het delen van je batterijniveau stel je apart in.',
-  'peopleWeb.area': 'Gebied van de plek',
-  'peopleWeb.noPin': 'Geen exacte locatie gedeeld',
-  'peopleWeb.updated': 'Bijgewerkt om {time}',
-  'peopleWeb.off': 'Uit',
-  'peopleWeb.phoneSetup': 'Zet updates voor plekken aan in de Home-app op je telefoon.',
   'peopleWeb.history': 'Mijn bezoeken onthouden',
   'peopleWeb.historyHint':
     'Alleen jij ziet je bezoeken. Je Home-box bewaart ze maximaal 7 dagen of tot hij opnieuw opstart.',

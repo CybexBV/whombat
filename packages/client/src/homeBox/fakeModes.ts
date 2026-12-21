@@ -12,16 +12,20 @@ import type {
   ModeSetBy,
   PlaceMode,
   PlaceModeState,
+  PlacePreferences,
   PresenceLocation,
   PresenceOutput,
   PresencePerson,
+  PresencePlacesOutput,
   PresenceState,
 } from '@whombat/home-api/v2';
 import {
   HOME_API,
+  HOME_PLACES_MINOR,
   HOME_PRESENCE_LOCATION_MINOR,
   PresenceInputsSetInput,
   PresenceLocationInput,
+  PresencePlacesInput,
 } from '@whombat/home-api/v2';
 import { demoInputs } from '../homeBoxApp/fakeIncidents';
 
@@ -49,6 +53,8 @@ export interface FakeHomeModesOptions {
   minor?: number;
   /** A made-up private pin for the family dashboard fixture. No device input. */
   samplePin?: boolean;
+  /** Made-up places for the family dashboard fixture: whoever is away left School and is almost home. */
+  samplePlaces?: boolean;
   now: () => Date;
   emit?: (message: HomeLiveMessage) => void;
   /** The people of the made-up home, and whether each starts sharing (and home or away). */
@@ -56,6 +62,7 @@ export interface FakeHomeModesOptions {
 }
 
 const MIN = 60_000;
+const SCHOOL = 'pl_aaaaaaaaaaaaaaaa';
 
 interface Shared {
   person: string;
@@ -77,6 +84,7 @@ export function createFakeHomeModes(options: FakeHomeModesOptions): FakeHomeMode
     // Each one a while apart, so the list reads like a real day.
     since: p.shares === null || p.shares === 'unknown' ? null : iso(-(95 + i * 140) * MIN),
   }));
+  const samplePreferences = new Map<string, PlacePreferences>();
   const sampleRecipients = new Map<string, string[]>();
   const checkIns = new Map<string, PresenceLocation & { recipients: string[] }>();
   function revoke(person: string) {
@@ -120,12 +128,46 @@ export function createFakeHomeModes(options: FakeHomeModesOptions): FakeHomeMode
     return row;
   };
 
+  const samplePlaces = (who: FakeModesAsker) =>
+    !who.readOnly && !!options.samplePlaces && (options.minor ?? HOME_API.minor) >= HOME_PLACES_MINOR;
+  const placesRead = (who: FakeModesAsker): PresencePlacesOutput => ({
+    now: iso(),
+    revision: 1,
+    canEdit: false,
+    places: [
+      { id: 'home', name: 'Home', icon: 'home', latitude: 52.375, longitude: 4.9, radiusM: 150 },
+      { id: SCHOOL, name: 'School', icon: 'school', latitude: 52.39, longitude: 4.95, radiusM: 150 },
+    ],
+    settings: samplePreferences.get(who.person) ?? {
+      sharing: true,
+      history: false,
+      device: false,
+      arrival: true,
+    },
+    source: 'other',
+    people: people
+      .filter((p) => p.sharing && p.state !== 'unknown')
+      .map((p) =>
+        p.state === 'home'
+          ? { person: p.person, place: 'home', since: p.since ?? iso() }
+          : {
+              person: p.person,
+              place: 'away' as const,
+              since: iso(-18 * MIN),
+              left: SCHOOL,
+              expected: iso(8 * MIN),
+            },
+      ),
+    visits: [],
+  });
+
   const presence = (who: FakeModesAsker): PresenceOutput => ({
     ...(!who.readOnly &&
       (options.minor ?? HOME_API.minor) >= HOME_PRESENCE_LOCATION_MINOR && { location: true as const }),
     ...(!who.readOnly &&
       options.samplePin &&
       (options.minor ?? HOME_API.minor) >= HOME_PRESENCE_LOCATION_MINOR && { liveLocation: true as const }),
+    ...(samplePlaces(who) && { places: true as const }),
     sharing: people.find((p) => p.person === who.person)?.sharing ?? false,
     people: people
       .filter((p) => p.sharing)
@@ -183,6 +225,17 @@ export function createFakeHomeModes(options: FakeHomeModesOptions): FakeHomeMode
             },
           };
         }
+        case 'presence.places': {
+          if (!samplePlaces(who)) return notAllowed;
+          const request = PresencePlacesInput.parse(input);
+          if (request.action === 'settings') {
+            samplePreferences.set(who.person, request.settings);
+            changed('presence');
+          } else if (request.action !== 'read') return notAllowed;
+          return { ok: true, output: placesRead(who) };
+        }
+        case 'presence.photo':
+          return samplePlaces(who) ? { ok: true, output: { jpeg: null } } : notAllowed;
         case 'presence.location': {
           if (who.readOnly) return notAllowed;
           const request = PresenceLocationInput.parse(input);

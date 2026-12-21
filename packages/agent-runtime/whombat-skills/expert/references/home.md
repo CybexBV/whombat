@@ -272,13 +272,16 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   the home (150 m unless they pick 100 m to 1 km) and tells the home only Home or Away when they arrive or leave. It needs
   location “Always” and the home's location in Settings (an admin sets it).
 - In People, tap a portrait for details. Places lets an admin add a shared place by address, map or current position.
-  Location sharing lets each resident choose Home or Away, Places or Off. Only one phone reports named places.
-  Choose whether to share the phone name. Only you can see your optional visits for up to seven days or a box restart.
+  The settings button on the card (What your household sees) lets each resident choose The place I'm at, Only home or
+  away, or Nothing. Only one phone reports named places. Photo, phone and visits holds the photo and the phone's name.
+  Only you can see your optional visits for up to seven days or a box restart.
   Automations can watch arrivals and departures at these places. Missing reports never count as a last departure.
-- In the People card, each person can share a place, a pin or both for 15 minutes or an hour
-  with selected people who also share presence. The optional time until home is their own estimate. A pin is a snapshot.
-  Choose Stop sharing my location to end a check-in early. Turning off presence ends it too. Opening a map sends the
-  pin to the map provider. A battery level appears only for fresh readings shared with the household.
+- Almost home (from Home 2.51): with “When I'm almost home” on, the card shows which saved place someone left and, from
+  halfway, about when they'll be home. The phone works it out from the first half and earlier trips and sends only the
+  minutes. Nobody types anything in. It works from about 1.5 to 100 km. No time shows until halfway, without location
+  “Always”, or when the person left somewhere that isn't a saved place. It never sets anyone to Home and starts no routine.
+  Opening a map sends the pin to the map provider. A battery level appears only for fresh readings shared with the
+  household, on the card only when it is low.
 - Scenes: buttons on a room's page and, for the whole home, on Rooms; pressing one sets its devices, not while control
   is paused. When it couldn't set everything (Home refused some of it, such as a door or gate a scene from Home
   Assistant never opens, or some of it didn't report back) the line under the buttons, or on a dashboard a note, names

@@ -13,6 +13,7 @@ export const PEOPLE_CARD_WORDS = treeCatalogs(
     left: 'Left {place}',
     atLine: '{what} at {time}',
     sinceLine: '{what} since {time}',
+    sinceOnly: 'Since {time}',
     /** Small, above or before a time on its own. */
     about: 'about',
     since: 'since',
@@ -24,7 +25,6 @@ export const PEOPLE_CARD_WORDS = treeCatalogs(
     others: { one: '{count} other', other: '{count} others' },
     out: { one: '{count} out', other: '{count} out' },
     detail: {
-      left: 'Left {time}',
       about: 'about {time}',
       waiting: 'A time appears once {name} is halfway home.',
       waitingYou: 'A time appears once you’re halfway home.',
@@ -44,6 +44,7 @@ export const PEOPLE_CARD_WORDS = treeCatalogs(
       almostHint:
         'Shows which place you left and, from halfway, about when you’ll be home. Your phone works this out and your route stays on it.',
       hidden: 'Not on the card',
+      phone: 'Turn on place updates in the Whombat Home app on your phone.',
       places: 'Household places',
       more: 'Photo, phone and visits',
     },
@@ -58,6 +59,7 @@ export const PEOPLE_CARD_WORDS = treeCatalogs(
     left: 'Vertrokken van {place}',
     atLine: '{what} om {time}',
     sinceLine: '{what} sinds {time}',
+    sinceOnly: 'Sinds {time}',
     about: 'rond',
     since: 'sinds',
     at: 'om',
@@ -68,7 +70,6 @@ export const PEOPLE_CARD_WORDS = treeCatalogs(
     others: { one: '{count} ander', other: '{count} anderen' },
     out: { one: '{count} weg', other: '{count} weg' },
     detail: {
-      left: 'Vertrokken om {time}',
       about: 'rond {time}',
       waiting: 'Zodra {name} halverwege is, zie je hier een tijd.',
       waitingYou: 'Zodra je halverwege bent, zie je hier een tijd.',
@@ -88,6 +89,7 @@ export const PEOPLE_CARD_WORDS = treeCatalogs(
       almostHint:
         'Laat zien van welke plek je bent vertrokken en vanaf halverwege ongeveer hoe laat je thuis bent. Je telefoon rekent dit uit en je route blijft daarop.',
       hidden: 'Niet op de kaart',
+      phone: 'Zet plekupdates aan in de Whombat Home-app op je telefoon.',
       places: 'Plekken van je huishouden',
       more: 'Foto, telefoon en bezoeken',
     },

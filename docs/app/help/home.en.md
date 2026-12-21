@@ -85,7 +85,7 @@ The app asks only when you use the feature. If you say no, you can still see and
 | Notifications | Your home’s alerts on this phone. |
 | Camera | To take your profile photo or scan a Matter or sign-in QR code. |
 | Local network | To find your Home box on your Wi-Fi and talk to it directly, also without the internet. |
-| Location | Add a pin to a one-time check-in if you choose. To report Home or Away automatically, turn on Use this phone’s location and choose Always. My live location has its own switch for background pins. |
+| Location | To let your household see when you’re home, at a saved place or away, turn this on under What your household sees and choose Always. My live location has its own switch for background pins. Adding a place can use your current position. |
 
 For your profile photo, choose Take photo, Choose from gallery or Browse files. Your phone gives Home only the
 photo you select. Drag to position it and pinch or use the zoom buttons to crop. Only the crop goes to your
@@ -247,10 +247,14 @@ Whombat never controls your home, and its Inbox never sends you an alert.
 - What you see and do travels end-to-end encrypted between your phone and your Home box.
 - The app has no ads, no analytics and no tracking.
 - **People.** Tap a portrait for details. Go to Settings → People & access → You to add, change or remove your photo,
-  even when location sharing is off. Open Location sharing to select a phone or pause updates.
-  Choose Off, Home & away, or Places. The setup offer needs your confirmation and location permission.
+  even when location sharing is off. Open **What your household sees** to choose The place I’m at, Only home or away,
+  or Nothing, and to select a phone or pause updates. The setup offer needs your confirmation and location permission.
   You can separately share your phone name. Remember my visits keeps up to 168 visits in memory on your Home box,
-  visible only to you, for up to seven days or a restart. Turning off Places clears them.
+  visible only to you, for up to seven days or a restart. Choosing Only home or away or Nothing clears them.
+- **Almost home.** Off until you turn on When I’m almost home. After you leave a saved place, your household sees which
+  one you left. Once you’re halfway home, they see about when you’ll arrive. Your phone works this out by itself and
+  sends only the number of minutes, never your route. The time is an estimate from how long the first half took and
+  your earlier trips. It goes away when you head elsewhere or don’t arrive. It works from about 1.5 to 100 km away.
 - **Places.** Owners and admins can add shared places by address, pin or current location and adjust the radius.
   Everyone in the home can see the saved locations. Address searches go to OpenStreetMap.
   Your phone checks these circles locally and reports which one matches. Automations can use arrivals and departures.
@@ -258,7 +262,7 @@ Whombat never controls your home, and its Inbox never sends you an alert.
 - **Show map** shows the shared pin in that person’s details. The app remembers your choice on this device for this home. OpenStreetMap receives requests for the visible area and can infer an approximate location. Choose **Hide map** to stop loading it. This leaves tracking and sharing unchanged.
 - It starts private. To share, both you and the people you choose must share whether you’re home. Select their names and choose Share live location. Make private ends sharing. Stop live location on the sending phone turns off updates. If the box is offline, the last pin can stay visible for up to an hour.
 - The phone decides when it can send an update. A locked phone, battery settings or a lost connection can delay it. The pin and sharing expire after an hour without updates or when the box restarts. The next update is private.
-- In People you can separately share a place or a pin with selected people for 15 minutes or an hour. Choosing Open map in a person’s details sends that pin to OpenStreetMap.
+- Choosing Open map in a person’s details sends that pin to OpenStreetMap.
 - Your assistant gets only what you share, after you see it. It goes to your private Chat and its AI provider.
 - Phone battery is off until you choose it. Then the app tells your Home box only this phone’s battery level and
   whether it’s charging, while the app is open, for as long as you picked.

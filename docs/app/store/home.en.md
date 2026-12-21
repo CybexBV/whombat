@@ -35,7 +35,7 @@ Whombat Home is the app for your home. It talks to your Whombat Home box, the sm
 • Switch and dim lights, move blinds and set the heating
 • Scenes and routines, like Good night
 • Energy now and over time
-• See who’s home and share a place or pin with people you choose
+• See who’s home, who’s almost home and where everyone else is
 • Alerts when something at home needs you
 • Add a Matter device by scanning its code
 
@@ -46,7 +46,7 @@ FOR EVERYONE IN THE HOUSE
 Invite the people you live with. Each uses their own phone, and sees and does what their role allows.
 
 PRIVATE BY DESIGN
-What you see and do is end-to-end encrypted between your phone and your Home box. Your phone can share Home or Away or the name of a saved place. Your live location is optional and private until you choose who sees it. No ads or analytics.
+What you see and do is end-to-end encrypted between your phone and your Home box. Your phone can share Home or Away, the name of a saved place and about when you’ll be home. Your live location is optional and private until you choose who sees it. No ads or analytics.
 
 You need a Whombat Home box to use this app.
 ```
@@ -68,7 +68,7 @@ Whombat Home is the app for your Whombat Home box: dashboards, rooms, lights, he
 Not public. Put the test home's invite and the contact details in App Store Connect before submitting.
 
 ```text
-Whombat Home controls a Whombat Home box on the person's own network, over an end-to-end encrypted connection. To review it, open the invite link below on the review device: it joins a test home made for review and reachable over the internet. The optional Places setup lets the phone report a saved place by name. Live location is a separate choice. “Use this phone’s location” reports only Home or Away on arrival and departure. In People & locations, My live location → Turn on live location sends precise updates to the person’s Home box, including when the app is closed. The box holds only the latest pin for up to an hour. It starts private. The person can choose named recipients and stop at any time. A separate foreground action lets the person share a place or a pin with selected residents for 15 or 60 minutes. The app sells nothing.
+Whombat Home controls a Whombat Home box on the person's own network, over an end-to-end encrypted connection. To review it, open the invite link below on the review device: it joins a test home made for review and reachable over the internet. The optional Places setup lets the phone report a saved place by name. Live location is a separate choice. “Use this phone’s location” reports only Home or Away on arrival and departure. In People & locations, My live location → Turn on live location sends precise updates to the person’s Home box, including when the app is closed. The box holds only the latest pin for up to an hour. It starts private. The person can choose named recipients and stop at any time. “When I’m almost home” is a separate switch, off at first: from halfway, the phone sends the number of minutes until arrival and nothing about the route. The app sells nothing.
 
 Test home invite: (fill in)
 ```

@@ -1,10 +1,10 @@
-/** A named check-in on the dashboard needs neither a device position nor an external map. */
+/** Who's home, who is almost home and what you share, without a device position or an external map. */
 import { expect, settle, THEMES, test } from './support/harness';
 
 const box = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
 for (const theme of THEMES) {
   for (const width of [1440, 390]) {
-    test(`people and a private check-in at ${width} in ${theme}`, async ({ page }, info) => {
+    test(`people at home, almost home and your sharing at ${width} in ${theme}`, async ({ page }, info) => {
       const maps: string[] = [];
       page.on('request', (r) => {
         if (new URL(r.url()).hostname.endsWith('openstreetmap.org')) maps.push(r.method());
@@ -21,34 +21,29 @@ for (const theme of THEMES) {
       const rows = page.locator('[data-dash-person]');
       await expect(rows).toHaveCount(2);
       const mine = rows.filter({ hasText: 'Mara' });
-      await mine.click();
-      await page.locator('[data-dash-share]').click();
-      const send = page.locator('[data-dash-send]');
-      await page.locator('[data-dash-place]').fill('Library');
-      await page.locator('[data-dash-eta]').fill('20');
-      await expect(send).toBeDisabled();
-      await page.locator('[data-dash-recipient]').first().check();
-      await settle(page);
-      await page.screenshot({ path: info.outputPath(`share-${theme}-${width}.png`) });
-      await send.click();
-      await expect(mine).toContainText('Library');
+      const teo = rows.filter({ hasText: 'Teo' });
+      await expect(mine).toContainText('Home since');
+      // The made-up Teo left School and is past halfway.
+      await expect(teo).toContainText('Almost home');
+      await expect(teo.locator('[data-dash-way]')).toBeVisible();
       await mine.scrollIntoViewIfNeeded();
       await settle(page);
       await page.screenshot({ path: info.outputPath(`people-${theme}-${width}.png`) });
       expect(await rows.evaluateAll((els) => els.every((e) => e.scrollWidth <= e.clientWidth + 1))).toBe(
         true,
       );
-      await mine.click();
-      await expect(page.getByRole('dialog')).toContainText('Library');
+      await teo.click();
+      await expect(page.getByRole('dialog')).toContainText('Left School at');
       await settle(page);
       await page.screenshot({ path: info.outputPath(`detail-${theme}-${width}.png`) });
       await page.keyboard.press('Escape');
-      await mine.click();
-      await page.locator('[data-dash-share]').click();
-      await page.locator('[data-dash-stop]').click();
-      await expect(mine).not.toContainText('Library');
       const settings = page.locator('[data-dash-settings]');
       await settings.click();
+      await expect(page.getByRole('radio', { name: /The place I’m at/ })).toBeChecked();
+      const almost = page.getByRole('switch', { name: 'When I’m almost home' });
+      await expect(almost).toBeChecked();
+      await settle(page);
+      await page.screenshot({ path: info.outputPath(`share-${theme}-${width}.png`) });
       const live = page.locator('[data-dash-live]');
       await expect(live).toContainText('Only you');
       await live.click();
@@ -67,7 +62,9 @@ for (const theme of THEMES) {
       await settings.click();
       await expect(live).toContainText('Only you');
       await page.keyboard.press('Escape');
+      // Your own row opens the same settings.
       await mine.click();
+      await live.click();
       expect(maps).toEqual([]);
       // The family fixture contains a synthetic pin. CI never contacts a map provider.
       if (!process.env.WHOMBAT_VISUAL_TILES)

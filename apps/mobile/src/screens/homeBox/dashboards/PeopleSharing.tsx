@@ -1,4 +1,12 @@
-import type { PlacePreferences, PresencePlacesOutput } from '@whombat/client/home-box-app';
+import type { HomeViewOptions } from '@whombat/client/home-box';
+import {
+  type DashPeopleRow,
+  firstName,
+  type PeopleCardWords,
+  type PlacePreferences,
+  type PresencePlacesOutput,
+  peopleStatus,
+} from '@whombat/client/home-box-app';
 import type { DashPeople } from '@whombat/client/home-box-app/react';
 import { Image } from 'expo-image';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
@@ -9,12 +17,14 @@ import type { HomeBoxHere } from '../../../homeBoxApp/here';
 import { Text } from '../../../theme/Text';
 import { useTheme } from '../../../theme/theme';
 import { FormMessage } from '../../../ui/formField';
-import { Camera, Folder, ImageIcon, MapPin, Smartphone } from '../../../ui/icons';
+import { Camera, ChevronRight, EyeOff, Folder, ImageIcon, Smartphone } from '../../../ui/icons';
 import { Button } from '../../../ui/primitives';
-import { Segmented } from '../../../ui/Segmented';
+import { RadioCards } from '../../../ui/radioCards';
 import { switchColors } from '../../../ui/switchColors';
+import { Touchable } from '../../../ui/Touchable';
+import { PersonRow, RowBox } from './PeopleCard';
 import { PeopleLiveRow } from './PeopleLive';
-import type { MobileWords } from './PeoplePortrait';
+import { type MobileWords, SquareFace } from './PeoplePortrait';
 import { PortraitFrame } from './PortraitFrame';
 import type { PortraitDraft, PortraitSource } from './peoplePhoto';
 import { centred } from './portraitCrop';
@@ -23,92 +33,201 @@ import type { DashCtx } from './sections';
 const HomeAppSensorsPart = lazy(async () => ({
   default: (await import('../../../homeBoxApp/AppSensorsPart')).HomeAppSensorsPart,
 }));
-type Props = {
+
+type Mode = 'place' | 'home' | 'nothing';
+interface Common {
   data: DashPeople;
-  here: HomeBoxHere;
-  places: PresencePlacesOutput;
   m: MobileWords;
   w: DashCtx['w']['people'];
-  enabled: boolean;
+  words: PeopleCardWords;
+}
 
+/** What the household sees of you: the preview, the three choices and what goes with them. */
+export function Sharing({
+  data,
+  places,
+  placesSpoken,
+  me,
+  m,
+  w,
+  words,
+  o,
+  enabled,
+  live,
+  edit,
+  more,
+}: Common & {
+  places: PresencePlacesOutput | null;
+  /** This Home box can have places, so not having them now means they couldn't be read. */
+  placesSpoken: boolean;
+  /** You, also when you share nothing. */
+  me: Pick<DashPeopleRow, 'person' | 'name' | 'photo'>;
+  o: HomeViewOptions;
+  enabled: boolean;
   live: (() => void) | undefined;
   edit: () => void;
+  more: () => void;
+}) {
+  const { colors } = useTheme();
+  const settings = places?.settings;
+  const settled = data.status === 'ready' || data.status === 'empty';
+  // Without the places nobody can say which of the two it is.
+  const unread = placesSpoken && !places && data.sharing;
+  const actual: Mode | null =
+    !settled || unread ? null : !data.sharing ? 'nothing' : settings?.sharing ? 'place' : 'home';
+  // A choice stays marked while the Home box takes it and answers again.
+  const [shown, setShown] = useState<Mode | null>(actual);
+  if (actual && !data.pending && shown !== actual) setShown(actual);
+  const mode = unread ? null : shown;
+  if (!mode && !unread)
+    return (
+      <>
+        <Heading text={words.settings.title} />
+        <Text color={colors.ink2}>{w.loading}</Text>
+      </>
+    );
+
+  const busy = data.pending || !settled;
+  const ready = () => !busy && AppState.currentState === 'active';
+  const update = (patch: Partial<PlacePreferences>) => {
+    if (settings) void data.changePlaces?.({ action: 'settings', settings: { ...settings, ...patch } });
+  };
+  const choose = (next: Mode) => {
+    if (!ready() || next === mode) return;
+    setShown(next);
+    if (next === 'nothing') void data.setSharing(false);
+    else if (!data.sharing) void data.setSharing(true, next === 'place');
+    // Almost home is a choice of its own: it never comes along with the place.
+    else
+      update({
+        sharing: next === 'place',
+        history: false,
+        device: false,
+        ...(settings?.arrival !== undefined && { arrival: false }),
+      });
+  };
+  const self = mode === 'nothing' ? undefined : data.rows.find((row) => row.you);
+  const status = self && peopleStatus(self, o);
+  return (
+    <>
+      <Heading text={words.settings.title} />
+      {self && status ? (
+        <View accessible accessibilityLabel={`${self.name}, ${status.line}`}>
+          <PersonRow row={self} status={status} words={words} o={o} now={data.now} asOthers />
+        </View>
+      ) : (
+        <RowBox>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <SquareFace person={me} size={52} radius={10} dim />
+            <View style={{ flex: 1, gap: 3 }}>
+              <Text size={17} weight={600} lh={1.2} tracking={-0.02}>
+                {firstName(me.name)}
+              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                {mode === 'nothing' ? <EyeOff size={15} color={colors.mut} /> : null}
+                <Text size={14} color={colors.mut} style={{ flexShrink: 1 }}>
+                  {mode === 'nothing' ? words.settings.hidden : w.loading}
+                </Text>
+              </View>
+            </View>
+          </View>
+        </RowBox>
+      )}
+      {unread ? (
+        <>
+          <Text color={colors.ink2}>{w.unavailable}</Text>
+          <Button label={w.retry} variant="secondary" onPress={data.refresh} />
+        </>
+      ) : null}
+      <RadioCards<Mode | 'unread'>
+        label={words.settings.title}
+        disabled={busy}
+        value={mode ?? 'unread'}
+        onChange={(next) => {
+          if (next !== 'unread') choose(next);
+        }}
+        options={[
+          ...(places
+            ? [{ value: 'place' as const, title: words.settings.place, line: words.settings.placeHint }]
+            : []),
+          ...(unread
+            ? []
+            : [{ value: 'home' as const, title: words.settings.home, line: words.settings.homeHint }]),
+          { value: 'nothing', title: words.settings.nothing, line: words.settings.nothingHint },
+        ]}
+      />
+      <Text size={13} color={colors.mut} lh={1.4}>
+        {mode === 'nothing' ? `${w.presenceNote} ${m.offHint}` : m.offHint}
+      </Text>
+      {settings?.arrival !== undefined ? (
+        <SwitchRow
+          title={words.settings.almost}
+          detail={words.settings.almostHint}
+          value={mode === 'place' && settings.arrival}
+          disabled={busy || mode !== 'place' || !settings.sharing}
+          change={(arrival) => {
+            if (ready()) update({ arrival });
+          }}
+        />
+      ) : null}
+      <FormMessage text={data.failure ? w.failed : null} />
+      <View>
+        {live ? <PeopleLiveRow w={w} data={data} enabled={enabled} open={live} /> : null}
+        {places ? (
+          <>
+            <NextRow
+              label={words.settings.places}
+              value={String(places.places.length)}
+              open={edit}
+              disabled={busy}
+            />
+            <NextRow label={words.settings.more} open={more} disabled={busy} />
+          </>
+        ) : null}
+      </View>
+    </>
+  );
+}
+
+/** Your photo, what your phone adds and the visits only you see. */
+export function MoreSharing({
+  data,
+  here,
+  places,
+  m,
+  w,
+  words,
+  portrait,
+  back,
+}: Common & {
+  here: HomeBoxHere;
+  places: PresencePlacesOutput;
   portrait: () => void;
-};
-export function Sharing({ data, here, places, m, w, enabled, live, edit, portrait }: Props) {
-  const theme = useTheme();
-  const { colors } = theme;
+  back: () => void;
+}) {
   const [battery, setBattery] = useState(false);
   const { settings } = places;
   const busy = data.pending;
-  const update = (patch: Partial<PlacePreferences>) => {
-    if (!busy && AppState.currentState === 'active')
-      void data.changePlaces?.({ action: 'settings', settings: { ...settings, ...patch } });
-  };
   const toggle = (key: 'history' | 'device', title: string, detail: string) => (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52 }}>
-      <View style={{ flex: 1, gap: 3 }}>
-        <Text weight={600}>{title}</Text>
-        <Text size={13.5} color={colors.mut} lh={1.4}>
-          {detail}
-        </Text>
-      </View>
-      <Switch
-        style={{ minHeight: 44 }}
-        accessibilityLabel={title}
-        accessibilityRole="switch"
-        disabled={busy || !data.sharing || !settings.sharing}
-        value={settings[key]}
-        onValueChange={(value) => update({ [key]: value })}
-        {...switchColors(theme, settings[key])}
-      />
-    </View>
+    <SwitchRow
+      title={title}
+      detail={detail}
+      value={settings[key]}
+      disabled={busy || !data.sharing || !settings.sharing}
+      change={(value) => {
+        if (!busy && AppState.currentState === 'active')
+          void data.changePlaces?.({ action: 'settings', settings: { ...settings, [key]: value } });
+      }}
+    />
   );
   return (
     <>
-      <Text size={22} weight={600} accessibilityRole="header">
-        {m.settings}
-      </Text>
-      <View style={{ gap: 7 }}>
-        <Text weight={600}>{m.mode}</Text>
-        <Text size={14} color={colors.ink2} lh={1.45}>
-          {data.sharing ? m.modeHint : w.presenceNote}
-        </Text>
-        {data.sharing ? (
-          <Segmented
-            label={m.mode}
-            lines={2}
-            disabled={busy}
-            options={[
-              { value: 'places', label: m.places },
-              { value: 'presence', label: m.presence },
-              { value: 'off', label: m.off },
-            ]}
-            value={settings.sharing ? 'places' : 'presence'}
-            onChange={(value) => {
-              if (busy || AppState.currentState !== 'active') return;
-              if (value === 'off') void data.setSharing(false);
-              else if ((value === 'places') !== settings.sharing)
-                update({ sharing: value === 'places', history: false, device: false });
-            }}
-          />
-        ) : (
-          <Button
-            label={w.sharePresence}
-            disabled={busy}
-            onPress={() => {
-              if (AppState.currentState === 'active') void data.setSharing(true);
-            }}
-          />
-        )}
-        <Text size={13} color={colors.mut} lh={1.4}>
-          {m.offHint}
-        </Text>
-      </View>
-
-      {live ? <PeopleLiveRow w={w} data={data} enabled={enabled} open={live} /> : null}
-      {toggle('history', m.history, m.historyHint)}
+      <Heading text={words.settings.more} />
+      {data.setPhoto ? (
+        <Button label={m.photo} icon={Camera} variant="secondary" onPress={portrait} disabled={busy} />
+      ) : null}
       {toggle('device', m.device, m.deviceHint)}
+      {toggle('history', m.history, m.historyHint)}
       <FormMessage text={data.failure ? w.failed : null} />
       <Button label={m.battery} icon={Smartphone} variant="secondary" onPress={() => setBattery(!battery)} />
       {battery ? (
@@ -116,11 +235,99 @@ export function Sharing({ data, here, places, m, w, enabled, live, edit, portrai
           <HomeAppSensorsPart here={here} />
         </Suspense>
       ) : null}
-      <Button label={m.places} icon={MapPin} variant="secondary" onPress={edit} disabled={busy} />
-      {data.setPhoto ? (
-        <Button label={m.photo} icon={Camera} variant="secondary" onPress={portrait} disabled={busy} />
-      ) : null}
+      <Button variant="quiet" label={m.back} onPress={back} disabled={busy} />
     </>
+  );
+}
+
+function Heading({ text }: { text: string }) {
+  return (
+    <Text size={21} weight={600} lh={1.15} tracking={-0.025} accessibilityRole="header">
+      {text}
+    </Text>
+  );
+}
+
+function SwitchRow({
+  title,
+  detail,
+  value,
+  disabled,
+  change,
+}: {
+  title: string;
+  detail: string;
+  value: boolean;
+  disabled: boolean;
+  change: (value: boolean) => void;
+}) {
+  const theme = useTheme();
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        minHeight: 52,
+        opacity: disabled ? 0.55 : 1,
+      }}
+    >
+      <View style={{ flex: 1, gap: 3 }}>
+        <Text weight={600}>{title}</Text>
+        <Text size={13.5} color={theme.colors.mut} lh={1.4}>
+          {detail}
+        </Text>
+      </View>
+      <Switch
+        style={{ minHeight: 44 }}
+        accessibilityLabel={title}
+        accessibilityHint={detail}
+        accessibilityRole="switch"
+        disabled={disabled}
+        value={value}
+        onValueChange={change}
+        {...switchColors(theme, value)}
+      />
+    </View>
+  );
+}
+
+function NextRow({
+  label,
+  value,
+  open,
+  disabled,
+}: {
+  label: string;
+  value?: string;
+  open: () => void;
+  disabled: boolean;
+}) {
+  const { colors } = useTheme();
+  return (
+    <Touchable
+      accessibilityLabel={value ? `${label}, ${value}` : label}
+      feedback="wash"
+      disabled={disabled}
+      onPress={open}
+      style={{
+        minHeight: 50,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 11,
+        paddingVertical: 8,
+        borderTopWidth: 1,
+        borderTopColor: colors.line,
+      }}
+    >
+      <Text style={{ flex: 1 }}>{label}</Text>
+      {value ? (
+        <Text size={14} color={colors.mut}>
+          {value}
+        </Text>
+      ) : null}
+      <ChevronRight size={17} color={colors.mut} />
+    </Touchable>
   );
 }
 

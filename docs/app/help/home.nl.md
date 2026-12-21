@@ -89,7 +89,7 @@ De app vraagt het pas als je de functie gebruikt. Zeg je nee, dan kun je je huis
 | Meldingen | De meldingen van je huis op deze telefoon. |
 | Camera | Om je profielfoto te maken of een QR-code voor Matter of inloggen te scannen. |
 | Lokaal netwerk | Om je Home-box op je Wi-Fi te vinden en er rechtstreeks mee te praten, ook zonder internet. |
-| Locatie | Voeg als je wilt een locatiepin toe. Wil je automatisch Thuis of Weg doorgeven, zet dan Locatie van deze telefoon gebruiken aan en kies Altijd. Mijn live locatie heeft een eigen schakelaar voor updates op de achtergrond. |
+| Locatie | Wil je dat je huisgenoten zien wanneer je thuis, op een bewaarde plek of weg bent, zet dit dan aan bij Wat je huisgenoten zien en kies Altijd. Mijn live locatie heeft een eigen schakelaar voor updates op de achtergrond. Voeg je een plek toe, dan kan dat met je huidige locatie. |
 
 Kies voor je profielfoto Foto maken, Kies uit galerij of Blader door bestanden. Je telefoon geeft Home alleen
 de foto die je kiest. Sleep en zoom met twee vingers of met de knoppen. Alleen de uitsnede gaat naar je Home-box
@@ -261,11 +261,15 @@ Whombat bedient je huis nooit, en de Inbox van Whombat stuurt je nooit een meldi
 - Wat je ziet en doet, gaat end-to-end versleuteld tussen je telefoon en je Home-box.
 - De app heeft geen advertenties, geen analytics en volgt je niet.
 - **Mensen.** Tik op een foto voor meer informatie. Ga naar Instellingen → Mensen en toegang om je foto toe te voegen,
-  te wijzigen of te verwijderen. Dit kan ook als je je locatie niet deelt. Open Locatie delen om een telefoon
-  te kiezen of updates te pauzeren. Kies Uit, Thuis of weg of Plekken. Automatisch delen begint pas als je dit
-  bevestigt en toestemming geeft. Je kunt apart de naam van je telefoon delen. Alleen jij ziet je bezoeken als
-  je die laat onthouden. Je Home-box bewaart maximaal 168 bezoeken in het geheugen, tot zeven dagen of een herstart.
-  Als je Plekken uitzet, worden je bezoeken gewist.
+  te wijzigen of te verwijderen. Dit kan ook als je je locatie niet deelt. Open **Wat je huisgenoten zien** en kies
+  De plek waar ik ben, Alleen thuis of weg, of Niets. Daar kies je ook een telefoon of pauzeer je updates. Automatisch
+  delen begint pas als je dit bevestigt en toestemming geeft. Je kunt apart de naam van je telefoon delen. Alleen jij
+  ziet je bezoeken als je die laat onthouden. Je Home-box bewaart maximaal 168 bezoeken in het geheugen, tot zeven
+  dagen of een herstart. Kies je Alleen thuis of weg of Niets, dan worden je bezoeken gewist.
+- **Bijna thuis.** Dit staat uit tot je Wanneer ik bijna thuis ben aanzet. Als je een bewaarde plek verlaat, zien je
+  huisgenoten welke. Vanaf halverwege zien ze ongeveer hoe laat je thuis bent. Je telefoon rekent dit zelf uit en
+  stuurt alleen het aantal minuten, nooit je route. De tijd is een schatting op basis van de eerste helft en je eerdere
+  ritten. Ga je ergens anders heen of kom je niet aan, dan verdwijnt hij. Het werkt van ongeveer 1,5 tot 100 km.
 - **Plekken.** Eigenaren en beheerders kunnen een plek toevoegen via een adres, de kaart of hun huidige locatie
   en de straal aanpassen. Iedereen in huis kan de plekken zien. Zoekopdrachten gaan naar OpenStreetMap.
   Je telefoon bepaalt zelf op welke plek je bent en geeft die door. Met aankomst en vertrek kun je iets automatiseren.
@@ -273,7 +277,7 @@ Whombat bedient je huis nooit, en de Inbox van Whombat stuurt je nooit een meldi
 - Met **Kaart tonen** zie je de gedeelde locatie bij de gegevens van die persoon. Je apparaat onthoudt je keuze voor dit huis. OpenStreetMap ontvangt aanvragen voor het zichtbare gebied en kan daaruit een locatie afleiden. Met **Kaart verbergen** stop je het laden van de kaart. De instellingen voor bijwerken en delen blijven hetzelfde.
 - Eerst zie alleen jij je locatie. Om te delen moeten jij en de mensen die je kiest ook delen of jullie thuis zijn. Kies hun namen en tik op Live locatie delen. Met Privé maken stop je het delen. Met Live locatie stoppen zet je de updates op die telefoon uit. Is de box offline, dan kan de laatste locatie nog een uur zichtbaar blijven.
 - Je telefoon bepaalt wanneer een update mogelijk is. Een vergrendelde telefoon, batterijbesparing of een verbroken verbinding kan updates vertragen. Na een uur zonder updates of een herstart van de box vervallen de locatie en je keuze met wie je deelt. De volgende locatie is privé.
-- Bij Mensen kun je apart een plek of locatiepin delen met mensen die je kiest, voor 15 minuten of een uur. Kies je Kaart openen bij een persoon, dan krijgt OpenStreetMap die locatie.
+- Kies je Kaart openen bij een persoon, dan krijgt OpenStreetMap die locatie.
 - Je assistent krijgt alleen wat je deelt, nadat je het hebt gezien. Het gaat naar je privéchat en de AI-aanbieder
   daarvan.
 - Batterij van je telefoon staat uit tot je het kiest. Dan vertelt de app je Home-box alleen hoe vol de batterij van

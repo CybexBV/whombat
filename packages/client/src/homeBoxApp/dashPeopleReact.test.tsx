@@ -428,6 +428,29 @@ describe('sharing only in the open session', () => {
     expect(h.calls('presence.share.set')).toEqual([{ sharing: true }, { sharing: false }]);
   });
 
+  it('shares the place too in one step when asked, and says so when that part fails', async () => {
+    let refuse = false;
+    const h = setup({
+      presence: () => ({ sharing: false, places: true, people: [] }),
+      'presence.places': (input) => {
+        if (input.action !== 'read' && refuse) throw new Error();
+        return reading;
+      },
+    });
+    await tick();
+    await act(async () => {
+      expect(await h.result.current.setSharing(true, true)).toBe(true);
+    });
+    const on = { action: 'settings', settings: { sharing: true, history: false, device: false } };
+    expect(h.calls('presence.share.set')).toEqual([{ sharing: true }]);
+    expect(h.calls('presence.places').filter((i) => i.action !== 'read')).toEqual([on]);
+    refuse = true;
+    await act(async () => {
+      expect(await h.result.current.setSharing(true, true)).toBe(false);
+    });
+    expect(h.result.current.failure).toBe('failed');
+  });
+
   it('sends once, uses the answer and never puts where anyone is in either cache', async () => {
     const setting = later();
     const h = setup({

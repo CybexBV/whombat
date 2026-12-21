@@ -66,7 +66,8 @@ export interface DashPeople {
   pending: boolean;
   failure: 'not_allowed' | 'invalid_input' | 'failed' | null;
   refresh(): void;
-  setSharing(sharing: boolean): Promise<boolean>;
+  /** `place`: also share which saved place you're at, in the same step. */
+  setSharing(sharing: boolean, place?: boolean): Promise<boolean>;
 }
 
 interface Snapshot extends Pick<DashPeople, 'status' | 'sensorError' | 'pending' | 'failure'> {
@@ -192,7 +193,9 @@ function boxNow(clock: DashPeopleClock | null): number {
   return dashPeopleNow(clock, elapsedNow(), Date.now());
 }
 
-type Change = { action: 'share'; recipients: string[] } | { action: 'sharing'; sharing: boolean };
+type Change =
+  | { action: 'share'; recipients: string[] }
+  | { action: 'sharing'; sharing: boolean; place: boolean };
 
 function peopleStore(
   binding: Binding | null,
@@ -407,7 +410,16 @@ function peopleStore(
         await binding.app.call('presence.share.set', { sharing: input.sharing });
         if (!current()) return false;
         sharingChanged();
-        show({ ...empty, status: 'loading', pending: false });
+        if (input.sharing && input.place && placesAllowed) {
+          await binding.app.call('presence.places', {
+            action: 'settings',
+            settings: { sharing: true, history: false, device: false },
+          });
+          if (!current()) return false;
+        }
+        // Keep the household's places for an open settings sheet; who is where goes until the next answer.
+        const places = state.places && { ...state.places, people: [], visits: [] };
+        show({ ...empty, places, status: 'loading', pending: false });
         void refresh();
         return true;
       }
@@ -471,7 +483,7 @@ function peopleStore(
       changePlaces: (input: PresencePlacesInput) => updatePlaces(input),
       setPhoto: (jpeg: string | null) => updatePlaces({ action: 'photo', jpeg }),
       setLiveRecipients: (recipients: string[]) => change({ action: 'share', recipients }),
-      setSharing: (sharing: boolean) => change({ action: 'sharing', sharing }),
+      setSharing: (sharing: boolean, place = false) => change({ action: 'sharing', sharing, place }),
     },
   };
 }

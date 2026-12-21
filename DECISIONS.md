@@ -526,6 +526,7 @@ decision gets a row in the section it belongs to.
 | HOM-317 | A phone can update its latest location privately and share it with selected people. (`home.md`) |
 | HOM-318 | Home can show live locations together on a map after the viewer chooses to load it. (`home.md`) |
 | HOM-319 | People shows portraits and optional named places. One phone matches circles locally. Visits are private and precise pins have separate consent. (`home.md`) |
+| HOM-321 | The phone works out when someone is almost home and sends only minutes. The apps no longer offer check-ins. (`home.md`) |
 
 ## Conversations and behaviour
 

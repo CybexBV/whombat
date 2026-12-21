@@ -93,7 +93,7 @@ import { WarnLine } from './WarnLine';
 
 /** Everything a section needs besides its own view. */
 export interface DashCtx {
-  /** Only the personal dashboard asks for check-ins. Editor and gallery samples stay inert. */
+  /** Only the personal dashboard asks where people are. Editor and gallery samples stay inert. */
   peopleActive?: boolean;
   configureWidget?: () => void;
   homeLightsOn?: number | undefined;

@@ -1,23 +1,7 @@
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import { homeAlarmClock, searchPlaceAddress } from '@whombat/client/home-box-app';
 import type { DashPeople } from '@whombat/client/home-box-app/react';
-import {
-  ArrowLeft,
-  BriefcaseBusiness,
-  ChevronRight,
-  Dumbbell,
-  GraduationCap,
-  Heart,
-  House,
-  LocateFixed,
-  MapPin,
-  MapPinned,
-  Navigation,
-  Plus,
-  Search,
-  ShoppingBag,
-  X,
-} from 'lucide-react';
+import { ArrowLeft, ChevronRight, LocateFixed, Navigation, Plus, Search, X } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { useAppServicesOrNull } from '../../app/appServicesContext';
 import { Button } from '../../components/Button';
@@ -28,20 +12,11 @@ import { useWebI18n } from '../../i18n/provider';
 import { useHomeBoxHere } from '../homeBoxApp/context';
 import s from './DashboardPeople.module.css';
 import { PlaceMap } from './DashboardPeopleMap';
-import type { DashCtx } from './dashboardSections';
+import { type PeopleWords, PlaceIcons } from './peopleParts';
 
 type Data = NonNullable<DashPeople['places']>;
 type Place = Data['places'][number];
-type Props = { read: DashPeople; box: string; w: DashCtx['w']['people'] };
-export const PlaceIcons = {
-  home: House,
-  office: BriefcaseBusiness,
-  school: GraduationCap,
-  gym: Dumbbell,
-  shop: ShoppingBag,
-  heart: Heart,
-  pin: MapPin,
-};
+type Props = { read: DashPeople; box: string; w: PeopleWords };
 const icons = Object.keys(PlaceIcons) as Place['icon'][];
 type Coordinate = Pick<Place, 'latitude' | 'longitude'>;
 
@@ -90,7 +65,8 @@ export function Visits({ data, o, w }: { data: Data; o: HomeViewOptions; w: Prop
   );
 }
 
-export function PeoplePlaces(props: Props) {
+/** A row in the settings that opens the household's places. */
+export function PeoplePlaces({ label, ...props }: Props & { label: string }) {
   const { t } = useWebI18n();
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState<Place | 'new' | null>(null);
@@ -101,15 +77,17 @@ export function PeoplePlaces(props: Props) {
     <>
       <button
         type="button"
-        className={s.round}
+        className={s.setting}
         aria-haspopup="dialog"
         onClick={() => {
           setOpen(true);
           setEdit(null);
         }}
       >
-        <Icon icon={MapPinned} size={16} />
-        {t('peopleWeb.places')}
+        <b>{label}</b>
+        <span className={s.spacer} />
+        <small>{data.places.length}</small>
+        <Icon icon={ChevronRight} />
       </button>
       {open ? (
         <Modal open onOpenChange={setOpen} className={s.dialog}>
@@ -125,7 +103,7 @@ export function PeoplePlaces(props: Props) {
               </button>
             ) : null}
             <ModalTitle className={s.title}>
-              {edit ? (edit === 'new' ? t('peopleWeb.add') : edit.name) : t('peopleWeb.places')}
+              {edit ? (edit === 'new' ? t('peopleWeb.add') : edit.name) : label}
             </ModalTitle>
             <span className={s.spacer} />
             <button type="button" className={s.round} aria-label={w.close} onClick={() => setOpen(false)}>

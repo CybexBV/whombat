@@ -190,6 +190,7 @@ export { default as Search } from 'lucide-react-native/icons/search';
 export { default as Send } from 'lucide-react-native/icons/send';
 export { default as Server } from 'lucide-react-native/icons/server';
 export { default as Settings } from 'lucide-react-native/icons/settings';
+export { default as Settings2 } from 'lucide-react-native/icons/settings-2';
 export { default as Share } from 'lucide-react-native/icons/share';
 export { default as Share2 } from 'lucide-react-native/icons/share-2';
 export { default as Shield } from 'lucide-react-native/icons/shield';
