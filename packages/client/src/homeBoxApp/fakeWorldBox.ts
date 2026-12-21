@@ -59,6 +59,7 @@ import {
   type SecureConnection,
 } from '@whombat/secure-channel';
 import { createFakeHomeBox } from '../homeBox/fake';
+import { createFakeCharger } from '../homeBox/fakeCharger';
 import { createFakeHomeDashboards } from '../homeBox/fakeDashboards';
 import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
 import { createFakeHomeHealth } from '../homeBox/fakeHealth';
@@ -231,6 +232,12 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     ...(home.newHome && { empty: true, controlTiming: { reportMs: 1500, stepMs: 700 } }),
   });
   const energy = createFakeHomeEnergy({ now, prices: home.newHome ? 'off' : 'contract' });
+  const charger = createFakeCharger({
+    now,
+    setup: { confirmMs: 2_500 },
+    here: !home.newHome,
+    prices: energy.quarters,
+  });
   const commit = (next: FakeWorldHome) => {
     home = FakeWorldHome.parse(next);
     cameras.refresh();
@@ -1154,6 +1161,9 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         if (sorted) return sorted;
         const ruled = rules.answer(call, input, { ...person, minor });
         if (ruled) return ruled;
+        const charged = charger.answer(call, input);
+        if (charged?.ok && call === 'charger.set') live(() => true, { kind: 'changed', what: ['devices'] });
+        if (charged) return charged;
         const energized = energy.answer(call, input);
         if (energized?.ok && call === 'energy.contract.set')
           live(() => true, { kind: 'changed', what: ['settings'] });

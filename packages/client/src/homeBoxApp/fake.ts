@@ -47,6 +47,7 @@ import {
   WAYS,
 } from '@whombat/home-api/v2/examples';
 import { createFakeHomeBox, type FakeHomeBox } from '../homeBox/fake';
+import { createFakeCharger, type FakeChargerSetup } from '../homeBox/fakeCharger';
 import { createFakeDashboardHousehold } from '../homeBox/fakeDashboardHousehold';
 import { createFakeHomeDashboards, FAKE_EXTRA_LIGHTS } from '../homeBox/fakeDashboards';
 import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
@@ -172,6 +173,8 @@ export interface FakeHomeAppOptions {
   energy?: 'some' | 'none';
   /** Linden Lane has a contract. A new home starts with downloads and price control off. */
   prices?: FakePricePreset;
+  /** The car charger's story (Home API 2.51, `../homeBox/fakeCharger`): a car waiting for tonight's cheap hours. */
+  charger?: FakeChargerSetup;
   /** Health scenario override; omitted keeps the default Linden Lane fixture unchanged. */
   health?: FakeHomeHealthOption;
   /**
@@ -343,6 +346,12 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       reportedApi.minor < HOME_ENERGY_PRICES_MINOR
         ? 'off'
         : (options.prices ?? (options.empty ? 'off' : 'contract')),
+  });
+  const charger = createFakeCharger({
+    now,
+    setup: options.charger,
+    here: options.energy !== 'none' && !options.empty,
+    prices: energy.quarters,
   });
 
   // People, from the examples: Mara's own view, then everyone as the owner sees them.
@@ -1113,6 +1122,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         call === 'energy.contract.set' ||
         call === 'energy.providers' ||
         call === 'energy.provider.set' ||
+        call === 'charger' ||
+        call.startsWith('charger.') ||
         call.startsWith('notify.') ||
         call.startsWith('presence') ||
         call === 'rules.flows' ||
@@ -1395,6 +1406,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       }
       const healthy = health.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
       if (healthy) return (await healthy) as HomeCallOutput<N>;
+      const charged = charger.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
+      if (charged?.ok && call === 'charger.set') emit({ kind: 'changed', what: ['devices'] });
+      if (charged) return charged.ok ? (charged.output as HomeCallOutput<N>) : refuse(charged.error);
       const energized = energy.answer(
         call,
         (parsed.data ?? {}) as Record<string, unknown>,

@@ -161,6 +161,10 @@ export function useHomeEnergyPrices(api: HomeAppApi | null, o: HomeEnergyPricesO
         : null,
     words,
     view,
+    /** What Home published for today and tomorrow, for a chart that runs past midnight. */
+    published: read?.output ?? null,
+    /** How far Home's clock is ahead of this device's, in milliseconds. */
+    ahead: offset,
     tab,
     day,
     today,

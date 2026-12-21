@@ -267,5 +267,7 @@ export function createFakeEnergyPrices(now: () => Date, preset: FakePricePreset 
     }
     return cost;
   }
-  return { answer, cost };
+  /** Every quarter with a price now, today's and tomorrow's. */
+  const quarters = () => prices({}).days.flatMap((d) => d.intervals);
+  return { answer, cost, quarters };
 }

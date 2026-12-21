@@ -10,6 +10,7 @@ import {
   ENERGY_ROLES,
   type EnergyBar,
   type EnergyPeriod,
+  type EnergyPriceInterval,
   type EnergyRole,
   type EnergyRoleSetting,
   type EnergySourceAssignment,
@@ -211,6 +212,8 @@ export interface FakeHomeEnergy {
   isRange(input: Record<string, unknown>): boolean;
   /** A week, a month or a year of the values a day's `history` answer reads, ending on its day. */
   history(day: unknown, input: Record<string, unknown>): unknown;
+  /** The quarters with a price, for the car charger's plan. */
+  quarters(): readonly EnergyPriceInterval[];
 }
 
 type Chosen = { origin: 'auto' } | { origin: 'manual'; value: string | null; returnValue: string | null };
@@ -395,6 +398,7 @@ export function createFakeHomeEnergy(options: {
   };
 
   return {
+    quarters: prices.quarters,
     answer(call, input, minor) {
       switch (call) {
         case 'energy.sources':

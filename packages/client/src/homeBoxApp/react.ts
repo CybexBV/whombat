@@ -8,6 +8,7 @@ export * from './backupRecoveryReact';
 export * from './cameraLiveReact';
 export * from './camerasReact';
 export * from './channelSetupReact';
+export * from './chargerReact';
 export * from './connectorDirectoryReact';
 export * from './connectorInventoryReact';
 export * from './connectorManageReact';
