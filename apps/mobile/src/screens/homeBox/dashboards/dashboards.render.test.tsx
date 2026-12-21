@@ -6,6 +6,8 @@
  * the person's start and has no Bring in, and the editor saves the dashboard at its next revision.
  */
 
+import { QueryClientProvider } from '@tanstack/react-query';
+import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
 import {
   type DashboardsList,
   type DashboardView,
@@ -18,6 +20,7 @@ import {
   homeDashboardWords,
   homePowers,
   homeSessionApi,
+  patchDashboardReadings,
 } from '@whombat/client/home-box-app';
 import {
   createFakeHomeApp,
@@ -25,14 +28,16 @@ import {
   FAKE_TWO_CHANNEL_DASHBOARD,
   type FakeHomePerson,
 } from '@whombat/client/home-box-app/fake';
+import { homeAppQueryKey, makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ComponentProps, ReactNode } from 'react';
-import { Alert } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import { act, type ReactTestInstance } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../../../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../../../data/config';
 import { type HomeBoxHere, HomeBoxHereProvider } from '../../../homeBoxApp/here';
+import { deferred } from '../../../test/deferred';
 import { renderOnPhone } from '../../../test/render';
 import { Text } from '../../../theme/Text';
 import { RoomsTab } from '../RoomsTab';
@@ -42,9 +47,14 @@ import { DashboardsManagePage } from './ManageScreen';
 import { type DashCtx, DashSections } from './sections';
 
 vi.mock('../../../ui/haptics', () => ({ haptic: vi.fn() }));
-vi.mock('../../../navigation/appNavigation', () => ({
-  useAppNavigation: () => ({ navigate: () => {}, goBack: () => {}, canGoBack: () => true }),
+const navigation = vi.hoisted(() => ({
+  navigate: () => {},
+  goBack: () => {},
+  canGoBack: () => true,
+  isFocused: () => true,
+  addListener: vi.fn((_event: string, _listener: () => void) => () => {}),
 }));
+vi.mock('../../../navigation/appNavigation', () => ({ useAppNavigation: () => navigation }));
 // The page's frame is every page's; drawn plainly here, its back row as a button named by its words.
 vi.mock('../../../ui/headers', async () => {
   const { createElement } = await import('react');
@@ -147,6 +157,44 @@ describe('the start dashboard on the phone', () => {
     expect(hasButton(screen, W.top.menuLabel)).toBe(true);
   });
 
+  it('only reads rooms ahead when both the app and start screen are visible', async () => {
+    const here = hereFor('owner', 'family');
+    const call = vi.spyOn(here.app, 'call');
+    const warmed = () =>
+      call.mock.calls.some(([name, arg]) => name === 'dashboard' && 'page' in arg && arg.page === 'kitchen');
+    const app = vi.spyOn(AppState, 'addEventListener');
+    const screen = await drawStart(here);
+    try {
+      await until(screen, () => hasButton(screen, W.top.edit));
+      const event = (name: string) =>
+        navigation.addListener.mock.calls.findLast(([type]) => type === name)?.[1]();
+      const change = app.mock.calls.findLast(([type]) => type === 'change')?.[1];
+      if (!change) throw new Error('Expected to observe app visibility');
+      await act(async () => {
+        event('blur');
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 750));
+      });
+      expect(warmed()).toBe(false);
+      await act(async () => {
+        change('background');
+        event('focus');
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 750));
+      });
+      expect(warmed()).toBe(false);
+      await act(async () => {
+        change('active');
+      });
+      await until(screen, warmed);
+    } finally {
+      app.mockRestore();
+      await screen.unmount();
+    }
+  });
+
   it('draws the start page in Home’s own look: the date line, the tabs as a segmented row, the room cards', async () => {
     const screen = await drawStart(hereFor('owner', 'family'));
     await until(screen, () => screen.all('View').some((n) => n.props.testID === 'dash-room-kitchen'));
@@ -171,6 +219,7 @@ describe('the start dashboard on the phone', () => {
 
   it('draws the first page’s lights as the hero and its rooms as tiles, each opening its page or its room', async () => {
     const here = hereFor('owner', 'family');
+    const call = vi.spyOn(here.app, 'call');
     const navigation = navigationStub();
     const screen = await drawIn(
       here,
@@ -202,6 +251,9 @@ describe('the start dashboard on the phone', () => {
       new RegExp(`^${W.chips.allOff}`),
     );
     // A room with its own page opens it; one without opens the room itself.
+    await act(async () => tile('kitchen')?.props.onPressIn({}));
+    expect(call).toHaveBeenCalledWith('dashboard', { id: FAKE_DASHBOARD_IDS.family, page: 'kitchen' });
+    expect(navigation.push).not.toHaveBeenCalled();
     await tap(tile('kitchen'));
     expect(navigation.push).toHaveBeenLastCalledWith(
       'HomeBoxDashboard',
@@ -270,6 +322,140 @@ describe('the start dashboard on the phone', () => {
       expect(screen.texts()).toContain('Kitchen');
       expect(screen.texts()).not.toContain(W.page.loading);
     }
+  });
+});
+
+describe('a room while its dashboard page is on the way', () => {
+  async function waitingForKitchen(cached: 'home' | 'kitchen' | 'confirmed') {
+    const here = hereFor('owner', 'family');
+    const id = FAKE_DASHBOARD_IDS.family;
+    const qc = makeHomeBoxQueryClient();
+    const key = homeAppQueryKey('dashboard', { id, page: cached === 'home' ? '' : 'kitchen' });
+    const view = await here.app.call('dashboard', { id, page: cached === 'home' ? 'home' : 'kitchen' });
+    qc.setQueryData(key, view);
+    if (cached === 'kitchen') await qc.invalidateQueries({ queryKey: key });
+    qc.setQueryData(homeAppQueryKey('overview'), await here.api.call('overview', {}));
+    const reply = deferred();
+    const original = here.app.call;
+    here.app.call = async (name, input) => {
+      if (name === 'dashboard') await reply.promise;
+      return original(name, input);
+    };
+    const calls = vi.spyOn(here.api, 'call');
+    const screen = await drawIn(
+      here,
+      <QueryClientProvider client={qc}>
+        <DashboardScreen
+          here={here}
+          id={id}
+          pageKey="kitchen"
+          asStart={false}
+          navigation={navigationStub() as unknown as Nav}
+        />
+      </QueryClientProvider>,
+    );
+    const switches = () => screen.all('Pressable').filter((n) => n.props.accessibilityRole === 'switch');
+    return { screen, reply, switches, calls, qc, key };
+  }
+
+  it('shows only kitchen readings and placeholders until the kitchen answers', async () => {
+    const { screen, reply, switches, calls } = await waitingForKitchen('home');
+    await until(screen, () => screen.texts().includes(W.page.loading));
+    expect(screen.texts()).toEqual(expect.arrayContaining(['Kitchen', '21.8 °C', '49 %', '–']));
+    expect(screen.texts()).not.toContain('Living room');
+    expect(switches()).toHaveLength(0);
+    expect(screen.all('View').some((n) => n.props.testID === 'dash-slider')).toBe(false);
+    expect(screen.all('Pressable').some((n) => n.props.testID?.startsWith('dash-scene-'))).toBe(false);
+    expect(calls.mock.calls.some(([name]) => name === 'history')).toBe(false);
+
+    await act(async () => reply.resolve());
+    await until(screen, () => switches().some((n) => !n.props.disabled));
+    expect(screen.texts()).not.toContain(W.page.loading);
+    expect(screen.texts()).toContain('Blinds');
+    await screen.unmount();
+  });
+
+  it('keeps kitchen switches and scenes available while checking a successful scene press', async () => {
+    const { screen, reply, switches, qc, key } = await waitingForKitchen('confirmed');
+    const scene = () => screen.all('Pressable').find((n) => n.props.testID?.startsWith('dash-scene-'));
+    await until(screen, () => !!scene() && switches().some((n) => !n.props.disabled));
+    await act(async () => scene()?.props.onPress({}));
+    await until(screen, () => qc.getQueryState(key)?.fetchStatus === 'fetching');
+    await screen.settle();
+    expect(switches().some((n) => !n.props.disabled)).toBe(true);
+    expect(scene()?.props.disabled).toBe(false);
+    await act(async () => reply.resolve());
+    await until(screen, () => qc.getQueryState(key)?.fetchStatus === 'idle');
+    await screen.unmount();
+  });
+
+  it('keeps confirmed switches available while a background refresh is in flight', async () => {
+    const { screen, reply, switches, qc, key } = await waitingForKitchen('confirmed');
+    const active = () => switches().some((n) => !n.props.disabled);
+    await until(screen, active);
+    await act(async () => {
+      void qc.refetchQueries({ queryKey: key, exact: true });
+    });
+    await screen.settle();
+    expect(qc.getQueryState(key)?.fetchStatus).toBe('fetching');
+    expect(active()).toBe(true);
+    await act(async () => reply.resolve());
+    await until(screen, () => qc.getQueryState(key)?.fetchStatus === 'idle');
+    expect(active()).toBe(true);
+    await act(async () => {
+      await qc.invalidateQueries({ queryKey: key, exact: true, refetchType: 'none' });
+    });
+    await screen.settle();
+    expect(qc.getQueryState(key)?.fetchStatus).toBe('idle');
+    expect(active()).toBe(false);
+    await screen.unmount();
+  });
+
+  it('keeps Home/Away available to a member when the box is only watching', async () => {
+    const here = hereFor('member', 'family');
+    const qc = makeHomeBoxQueryClient();
+    const overview = await here.api.call('overview', {});
+    qc.setQueryData(homeAppQueryKey('overview'), { ...overview, mode: 'watching' });
+    const screen = await drawIn(
+      here,
+      <QueryClientProvider client={qc}>
+        <DashboardScreen
+          here={here}
+          id={FAKE_DASHBOARD_IDS.family}
+          pageKey={null}
+          asStart={false}
+          navigation={navigationStub() as unknown as Nav}
+        />
+      </QueryClientProvider>,
+    );
+    await until(screen, () => screen.buttons().some((b) => b.label.includes('Change the mode')));
+    await screen.unmount();
+  });
+
+  it('keeps cached controls disabled during a stale page refresh and after it fails', async () => {
+    const { screen, reply, switches, qc, key } = await waitingForKitchen('kitchen');
+    await until(screen, () => switches().length > 0);
+    expect(switches().every((n) => n.props.disabled)).toBe(true);
+    await act(async () =>
+      reply.reject(new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() })),
+    );
+    await screen.settle();
+    expect(qc.getQueryState(key)?.status).toBe('error');
+    expect(switches().length).toBeGreaterThan(0);
+    expect(switches().every((n) => n.props.disabled)).toBe(true);
+    // A sensor update is no proof of access to the rest of the room.
+    const before = qc.getQueryData<DashboardView>(key);
+    const sensor = before?.values.find((v) => v.reading?.kind === 'number');
+    if (!sensor) throw new Error('Expected a cached kitchen sensor');
+    await act(async () => {
+      patchDashboardReadings(qc, [{ value: sensor.value, reading: null }]);
+    });
+    await screen.settle();
+    expect(qc.getQueryData(key)).not.toBe(before);
+    expect(qc.getQueryState(key)?.status).toBe('error');
+    expect(switches().length).toBeGreaterThan(0);
+    expect(switches().every((n) => n.props.disabled)).toBe(true);
+    await screen.unmount();
   });
 });
 

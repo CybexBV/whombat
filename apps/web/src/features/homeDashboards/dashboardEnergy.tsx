@@ -186,7 +186,7 @@ export function ChargerSection({ title, ctx }: { title: string | null; ctx: Dash
               <DashSwitch
                 on={charging.on}
                 label={w.charging}
-                disabled={!c.carIn}
+                disabled={ctx.canSwitch === false || !c.carIn}
                 onChange={(next) =>
                   ctx.act(`charger:${charging.target.value}`, {
                     kind: 'control',
@@ -205,6 +205,7 @@ export function ChargerSection({ title, ctx }: { title: string | null; ctx: Dash
               <span className={s.val}>{current.text}</span>
               <DashSlider
                 value={current.value}
+                disabled={ctx.canSwitch === false}
                 min={current.min}
                 max={current.max}
                 step={current.step}

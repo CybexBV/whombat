@@ -400,7 +400,8 @@
   margin: 14px 2px -4px;
 }
 
-.body > .hd:first-child {
+.body > .hd:first-child,
+.roomPreview > .hd:first-child {
   margin-top: 0;
 }
 
@@ -673,6 +674,21 @@ a.lr:hover {
   margin-left: 0;
 }
 
+.roomPreview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+  overflow-wrap: anywhere;
+}
+
+.roomPreview .val {
+  white-space: normal;
+}
+
+.roomPreview .lr:first-child {
+  border-top: 0;
+}
+
 .slot {
   display: flex;
   flex: none;
@@ -899,7 +915,12 @@ a.lr:hover {
   cursor: pointer;
 }
 
-.scene:hover {
+.scene:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.scene:enabled:hover {
   background: var(--sel);
 }
 

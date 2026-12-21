@@ -11,8 +11,15 @@
  * its heading while they are paused or unknown (`HandoverRoomLine`).
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { homeBoxWords, homeHeaderView, homeRoomPageView, homeSectionNote } from '@whombat/client/home-box';
+import {
+  homeBoxWords,
+  homeHeaderView,
+  homeRoomPageView,
+  homeRoomPreviewView,
+  homeSectionNote,
+} from '@whombat/client/home-box';
 import { useHomeRoom } from '@whombat/client/home-box/react';
+import { homeHouseholdWords } from '@whombat/client/home-box-app';
 import { useHomeRoomSparks, useRoomPilotChoice } from '@whombat/client/home-box-app/react';
 import { useMemo } from 'react';
 import { ScrollView } from 'react-native';
@@ -31,6 +38,7 @@ import {
   HomeNotPaired,
   HomeQuietLine,
   HomeReading,
+  HomeTiles,
   HomeUnreachableLine,
   useHomeOptions,
 } from './parts';
@@ -70,6 +78,13 @@ export function HomeRoomScreen({ navigation, route }: Props) {
   // A Home box that puts this room in the room pilot (2.13); every other room, and every older Home box, keeps the page.
   const pilotHere = useRoomPilotHere();
   const pilotChoice = useRoomPilotChoice(pilotHere, route.params.room);
+
+  const preview =
+    box && room.isPending && pilotChoice !== 'pilot'
+      ? homeRoomPreviewView(overview.data, route.params.room, o)
+      : null;
+  const heading = view ?? preview;
+  const checking = preview ? homeHouseholdWords(o.locale).state.loading : null;
 
   const openDevice = (device: string) =>
     navigation.push('HomeDevice', { device, back: view?.name ?? '', ...boxParam });
@@ -166,9 +181,9 @@ export function HomeRoomScreen({ navigation, route }: Props) {
           ) : (
             <HomeNotPaired />
           )
-        ) : !view ? (
+        ) : !heading ? (
           <HomeReading failed={room.isError} onRetry={() => void room.refetch()} />
-        ) : pilot ? (
+        ) : pilot && view ? (
           <RoomPilotSection
             pilot={pilot}
             roomName={view.name}
@@ -181,19 +196,24 @@ export function HomeRoomScreen({ navigation, route }: Props) {
         ) : (
           <>
             <RoomBanner
-              art={view.art}
-              name={view.name}
-              floor={view.floor}
-              devices={view.devices}
-              header={homeHeaderView(box, null, o, inBox?.state.phase === 'connecting')}
-              rooms={rooms}
+              art={heading.art}
+              name={heading.name}
+              floor={heading.floor}
+              devices={heading.devices}
+              header={
+                checking
+                  ? { tone: 'wait', state: checking, live: checking, counts: null }
+                  : homeHeaderView(box, null, o, inBox?.state.phase === 'connecting')
+              }
+              rooms={preview ? [] : rooms}
               current={route.params.room}
               onRoom={(next) => navigation.setParams({ room: next })}
               o={o}
             >
               {scenes('dusk')}
             </RoomBanner>
-            <HandoverRoomLine room={route.params.room} />
+            {preview?.tiles.length ? <HomeTiles tiles={preview.tiles} /> : null}
+            {view ? <HandoverRoomLine room={route.params.room} /> : null}
             {rest(null)}
           </>
         )}

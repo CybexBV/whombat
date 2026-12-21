@@ -443,18 +443,21 @@ clock is unset (`clock: 'untrusted'`), the review shows time left and updates it
 From Home API 2.13, Home's built-in dashboard reads the cached or live overview once. The shared views in
 `homeBoxApp/dashboardHome.ts` group rooms by floor and use the whole home's light count. The dashboard adds no
 per-room reads on open. The app asks before switching all lights off and keeps cached and paused views read-only.
-The web opens light controls on demand and the phone opens the room. When a saved start is chosen, its first Lights
-on figure uses the same design and links to its configured page. Neither path writes a dashboard or a start preference.
+When a room opens, its name and available readings come from the matching room in the overview while its
+details load. The web opens light controls on demand and the phone opens the room. When a saved start is chosen,
+its first Lights on figure uses the same design and links to its configured page. Neither path writes a dashboard or a start preference.
 A Home box that speaks Home API 2.14 has dashboards ([design](../design-handoff/home-dashboards/NOTES.md),
 [contract](../contracts/home-dashboards.md)): Home opens on the person's start dashboard (`dashboards` answers `start`),
 with Rooms and devices one tap away. Without a start it shows the built-in view (web
 `features/homeDashboards/HomeDashboard.tsx`, `HomeDashboardStart` in `HomeSection.tsx`; phone `HomeBoxStart` in
 `screens/homeBox/dashboards/DashboardScreen.tsx`, drawn by `HomeBoxScreen`). Rooms run two across on phones and up to four across on desktop, with a list option and search. Pages marked
 `bar` appear as underlined tabs. Every other page has Back to the first. A dashboard pushed over another screen (a room tile's page) goes back to that screen. From Home API 2.15
-each page is read on its own (`dashboard {id, page}`): every page is its own cache entry, the page before stands in
-while the next is read (`dashResolves` says whether an answer resolves the page shown), the bar's pages are read ahead
-and a page is read ahead as a pointer or finger goes to it; the editor works on the whole structure and takes each
-page's readings and names in as it is opened (`useDashboardEditor`). Below 2.15 one answer holds every page. Its controls send the calls Home's other pages send (`control`, `lights.off`,
+each page has its own cache entry (`dashboard {id, page}`). The apps read tabs ahead and start a page request
+when a pointer or finger reaches a link. On the first visit to a room, `dashRoomPreview` uses that room’s
+layout and matching values from the same dashboard to show a read-only preview. Missing readings wait for
+the room’s answer. Only a resolved page supplies controls and requests chart history.
+The apps reuse recent page reads and load frequently visited rooms in the background.
+The editor works on the whole structure and takes each page's readings and names in as it is opened (`useDashboardEditor`). Below 2.15 one answer holds every page. Its controls send the calls Home's other pages send (`control`, `lights.off`,
 `scenes.apply`) and respect read-only values and the person's role; a scene that went partly lights no button and
 leaves a note naming what the Home box refused and what didn't report back (`dashSceneNote`, the room's `homeSceneLine`
 words; names from the page, else each device's page); readings, room tiles and All lights follow the live `values` messages
