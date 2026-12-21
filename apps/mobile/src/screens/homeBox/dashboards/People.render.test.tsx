@@ -172,6 +172,14 @@ describe('People & locations on the phone', () => {
     await screen.unmount();
   });
 
+  it('shows charging even when the phone shares no percentage', async () => {
+    data.rows = [{ ...other, charging: true }];
+    const screen = await renderOnPhone(page());
+    expect(screen.texts()).toContain(w.charging);
+    expect(screen.texts().join(' ')).not.toContain('%');
+    await screen.unmount();
+  });
+
   it('keeps the editor inert, the older box readable and errors recoverable in Dutch and dark mode', async () => {
     const nl = homeDashboardWords('nl').people;
     const store = memoryStore({ [STORAGE_KEYS.theme]: 'dark' });
@@ -189,6 +197,10 @@ describe('People & locations on the phone', () => {
     await screen.rerender(draw());
     expect(screen.texts()).toEqual(expect.arrayContaining(['Mara', nl.older]));
     expect(screen.texts()).not.toContain(nl.share);
+    data.status = 'offline';
+    await screen.rerender(draw());
+    expect(screen.texts()).toContain(nl.unavailable);
+    expect(screen.texts()).not.toContain(nl.retry);
     data.status = 'error';
     await screen.rerender(draw());
     await press(screen, nl.retry);
@@ -214,7 +226,12 @@ describe('People & locations on the phone', () => {
       if (name === 'presence.location') return { now: location.at, locations: [] };
       throw new Error(name);
     });
-    const screen = await renderOnPhone(page({ app: { call } }));
+    let changed!: () => void;
+    const onLive = (notify: (event: unknown) => void) => {
+      changed = () => notify({ type: 'message', seq: 1, message: { kind: 'changed', what: ['presence'] } });
+      return () => {};
+    };
+    const screen = await renderOnPhone(page({ app: { call, onLive } }));
     await press(screen, w.share);
     await press(screen, w.sharePresence);
     expect(screen.all('Modal')).toHaveLength(1);
@@ -228,6 +245,13 @@ describe('People & locations on the phone', () => {
     );
     expect(pressable(screen, other.name).props.accessibilityState.checked).toBe(false);
     expect(pressable(screen, w.send).props.disabled).toBe(true);
+    await press(screen, other.name);
+    await enter(screen, w.place, 'Office');
+    await act(async () => changed());
+    expect(screen.all('Modal')).toHaveLength(1);
+    expect(pressable(screen, other.name).props.accessibilityState.checked).toBe(true);
+    expect(pressable(screen, w.send).props.disabled).toBe(false);
+    expect(screen.all('TextInput').some((input) => input.props.value === 'Office')).toBe(true);
     await screen.unmount();
   });
 
@@ -252,6 +276,10 @@ describe('People & locations on the phone', () => {
     await enter(screen, w.place, ' Office ');
     expect(pressable(screen, w.send).props.disabled).toBe(true);
     await press(screen, other.name);
+    await enter(screen, w.place, 'Bad\nplace');
+    expect(screen.texts()).toContain(w.invalid);
+    expect(pressable(screen, w.send).props.disabled).toBe(true);
+    await enter(screen, w.place, ' Office ');
     await press(screen, w.long);
     await enter(screen, w.etaLabel, '1441');
     expect(pressable(screen, w.send).props.disabled).toBe(true);

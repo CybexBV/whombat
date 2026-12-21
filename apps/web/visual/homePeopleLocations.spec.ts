@@ -39,6 +39,8 @@ for (const theme of THEMES) {
       );
       await mine.click();
       await expect(page.getByRole('dialog')).toContainText('Library');
+      await settle(page);
+      await page.screenshot({ path: info.outputPath(`detail-${theme}-${width}.png`) });
       await page.keyboard.press('Escape');
       await page.locator('[data-dash-share]').click();
       await page.locator('[data-dash-stop]').click();

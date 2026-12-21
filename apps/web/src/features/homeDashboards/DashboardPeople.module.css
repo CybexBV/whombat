@@ -33,6 +33,21 @@ button.row {
   cursor: pointer;
 }
 
+/* Extend the divider through the unused columns on a partially filled last row. */
+button.row:last-child {
+  position: relative;
+}
+
+button.row:last-child::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  top: -1px;
+  inset-inline-start: 100%;
+  width: 100cqi;
+  border-top: 1px solid var(--line);
+}
+
 button.row:hover,
 button.share:hover {
   background: var(--sel);

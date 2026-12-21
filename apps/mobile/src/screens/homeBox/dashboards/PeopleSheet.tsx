@@ -276,6 +276,7 @@ export function PeopleSheet({
   };
   const invalidMinutes =
     !!minutes && (!/^\d+$/.test(minutes) || Number(minutes) < 1 || Number(minutes) > 1440);
+  const valid = dashPeopleCanShare(draft, data.rows);
   const canSend =
     data.sharing &&
     !data.locationError &&
@@ -283,7 +284,7 @@ export function PeopleSheet({
     !pin.waiting &&
     !missing &&
     !invalidMinutes &&
-    dashPeopleCanShare(draft, data.rows);
+    valid;
   const failure = failureMessage(data, w);
 
   const send = async () => {
@@ -360,6 +361,9 @@ export function PeopleSheet({
           <View style={{ gap: 9 }}>
             <FormField
               label={w.place}
+              error={
+                place.trim() && recipients.length && !missing && !invalidMinutes && !valid ? w.invalid : null
+              }
               placeholder={w.example}
               value={place}
               onChangeText={setPlace}

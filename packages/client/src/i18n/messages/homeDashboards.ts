@@ -68,7 +68,7 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
       empty: 'Nobody shares whether they’re home yet.',
       unavailable: 'Can’t reach this home right now.',
       retry: 'Try again',
-      older: 'Update your Home box to share a location.',
+      older: 'Location sharing isn’t available on this Home box right now.',
       sharePresence: 'Share whether I’m home',
       presenceNote:
         'Everyone in this home will see Home or Away and since when. You choose separately who sees a location.',
@@ -495,7 +495,7 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
       empty: 'Nog niemand deelt of die thuis is.',
       unavailable: 'Dit huis is nu niet bereikbaar.',
       retry: 'Opnieuw proberen',
-      older: 'Werk je Home-box bij om een locatie te delen.',
+      older: 'Je kunt nu geen locatie delen op deze Home-box.',
       sharePresence: 'Delen of ik thuis ben',
       presenceNote:
         'Iedereen in dit huis ziet Thuis of Weg en sinds wanneer. Je kiest apart wie je locatie ziet.',

@@ -95,8 +95,8 @@ function LivePeople({ ctx, title, place }: Props & { place: ReturnType<typeof us
   const mine = rows.find((r) => r.you)?.location;
   const share = mine ? w.change : w.share;
   const left = mine && fillWords(w.left, { n: String(mine.remainingMinutes) });
-  const retry = !!offline || data.locationError || data.sensorError;
-  const note = offline ? w.unavailable : loading ? w.loading : rows.length === 0 && !older ? w.empty : null;
+  const retry = data.status === 'error' || (ready && (data.locationError || data.sensorError));
+  const note = offline ? w.unavailable : loading ? w.loading : data.status === 'empty' ? w.empty : null;
   const home = rows.filter((r) => r.state === 'home').length;
   useLayoutEffect(() => {
     if (
@@ -242,7 +242,7 @@ function Person({ row, ctx, onPress }: { row: DashPeopleRow; ctx: DashCtx; onPre
   const eta = etaLine(row, w);
   const line = where ? (eta ? where : [where, w[row.state]].join(' · ')) : row.line;
   const { width, fontScale } = useWindowDimensions();
-  const compact = width < 360 || fontScale > 1.25;
+  const compact = width < 360 || fontScale > 1.25 || row.battery === null;
   const battery = row.battery;
   const Icon = row.charging
     ? BatteryCharging
@@ -252,11 +252,11 @@ function Person({ row, ctx, onPress }: { row: DashPeopleRow; ctx: DashCtx; onPre
         ? BatteryMedium
         : BatteryFull;
   const reading =
-    battery !== null ? (
+    battery !== null || row.charging ? (
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
         <Icon size={17} color={theme.colors.mut} strokeWidth={1.75} />
         <Text mono size={12} color={theme.colors.mut}>
-          {formatHomePercent(battery, ctx.o.locale)}
+          {battery !== null ? formatHomePercent(battery, ctx.o.locale) : w.charging}
         </Text>
       </View>
     ) : null;

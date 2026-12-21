@@ -122,6 +122,13 @@ describe('People & locations', () => {
     expect(fix).not.toHaveBeenCalled();
   });
 
+  it('shows charging even when the phone shares no percentage', () => {
+    update({ rows: [{ ...other, charging: true }] });
+    render(card);
+    expect(screen.getByRole('img', { name: w.charging }).textContent).toBe(w.charging);
+    expect(button(/Ines/).textContent).not.toContain('%');
+  });
+
   it('only opens a map on request, with a provider notice, and drops a pin while details are open', async () => {
     const user = userEvent.setup();
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
@@ -322,6 +329,22 @@ describe('People & locations', () => {
     });
   });
 
+  it('retains the place and selection while checking a presence change', async () => {
+    const user = userEvent.setup();
+    const view = render(card);
+    await user.click(button(w.share));
+    await user.click(screen.getByRole('checkbox'));
+    await user.type(screen.getByLabelText(w.place), 'Kitchen');
+    update({ pending: true });
+    view.rerender(<People title="Family" ctx={ctx} />);
+    expect(button(w.send).disabled).toBe(true);
+    update({ pending: false, rows: [me, { ...other, state: 'away', line: w.away }] });
+    view.rerender(card);
+    expect((screen.getByLabelText(w.place) as HTMLInputElement).value).toBe('Kitchen');
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(true);
+    expect(button(w.send).disabled).toBe(false);
+  });
+
   it('drops a recipient who stops sharing and does not restore the selection on return', async () => {
     const user = userEvent.setup();
     const third = { ...other, person: 'hp_teolindqvistaaaa', name: 'Teo Lindqvist' };
@@ -337,6 +360,46 @@ describe('People & locations', () => {
     view.rerender(card);
     expect((screen.getByRole('checkbox', { name: other.name }) as HTMLInputElement).checked).toBe(false);
     expect(read.setLocation).not.toHaveBeenCalled();
+  });
+
+  it('lets the sender retry a failed stop from their own details while a read is pending', async () => {
+    const user = userEvent.setup();
+    const clear = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    update({
+      clearLocation: clear,
+      rows: [{ ...me, location: { ...pin, person: me.person, recipients: [other.person] } }, other],
+    });
+    const view = render(card);
+    await user.click(button(/Mara/));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: w.change }));
+    await user.click(button(w.stop));
+    update({ rows: [me, other], failure: 'failed' });
+    view.rerender(<People title="Family" ctx={ctx} />);
+    expect(screen.getByRole('alert').textContent).toBe(w.failed);
+    await user.click(button(w.stop));
+    expect(clear).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('rejects a pin without a numeric accuracy', async () => {
+    const user = userEvent.setup();
+    render(card);
+    await user.click(button(w.share));
+    await user.click(button(w.pin));
+    act(() =>
+      fix.mock.calls[0]?.[0]({
+        coords: { ...position.coords, accuracy: null },
+      } as unknown as GeolocationPosition),
+    );
+    expect(screen.getByRole('alert').textContent).toBe(w.failedPin);
+    expect(screen.queryByText(w.removePin)).toBeNull();
+  });
+
+  it('shows offline status without an unusable retry', () => {
+    update({ status: 'offline', rows: [], person: null });
+    render(card);
+    expect(screen.getByText(w.unavailable)).toBeTruthy();
+    expect(screen.queryByText(w.retry)).toBeNull();
   });
 
   it('keeps presence available on an older box and offers retry after a failed read', async () => {

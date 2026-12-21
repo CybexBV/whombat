@@ -79,13 +79,13 @@ function LivePeople({ ctx, title }: { ctx: DashCtx; title: string }) {
           all: String(rows.length),
         })
       : null;
-  const retry = offline || (ready && (read.locationError || read.sensorError));
+  const retry = status === 'error' || (ready && (read.locationError || read.sensorError));
   return (
     <section className={cx(d.card, s.card)} aria-label={title} aria-busy={status === 'loading'}>
       <CardHead icon={Users} title={title} sub={count} />
       {status === 'loading' ? <p className={s.note}>{w.loading}</p> : null}
       {offline ? <p className={s.note}>{w.unavailable}</p> : null}
-      {ready && !rows.length && !older ? <p className={s.note}>{w.empty}</p> : null}
+      {ready && status === 'empty' ? <p className={s.note}>{w.empty}</p> : null}
       {ready && rows.length ? (
         <div className={s.rows}>
           {rows.map((row) => (
@@ -123,15 +123,17 @@ function Face({ row }: { row: DashPeopleRow }) {
 
 function Battery({ row, ctx }: { row: DashPeopleRow; ctx: DashCtx }) {
   const n = row.battery;
-  if (n === null) return null;
+  if (n === null && !row.charging) return null;
   const w = ctx.w.people;
-  const text = fillWords(w.battery, { n: String(n) });
-  const label = row.charging ? `${text} · ${w.charging}` : text;
-  const icon = row.charging ? BatteryCharging : n < 25 ? BatteryLow : n < 75 ? BatteryMedium : BatteryFull;
+  const label = [n !== null && fillWords(w.battery, { n: String(n) }), row.charging && w.charging]
+    .filter(Boolean)
+    .join(' · ');
+  const icon =
+    row.charging || n === null ? BatteryCharging : n < 25 ? BatteryLow : n < 75 ? BatteryMedium : BatteryFull;
   return (
     <span className={s.battery} role="img" aria-label={label} title={label}>
       <Icon icon={icon} size={19} />
-      {formatHomePercent(n, ctx.o.locale)}
+      {n !== null ? formatHomePercent(n, ctx.o.locale) : w.charging}
     </span>
   );
 }
@@ -143,6 +145,7 @@ function withNumber(text: string, n: number) {
 function Person({ row, read, ctx }: { row: DashPeopleRow; read: Read; ctx: DashCtx }) {
   const [open, setOpen] = useState(false);
   const w = ctx.w.people;
+  const [editing, setEditing] = useState(false);
   const first = row.name.trim().split(/\s+/)[0] || row.name;
   const location =
     read.sharing && read.locationSupported && read.status !== 'older' && !read.locationError
@@ -158,7 +161,10 @@ function Person({ row, read, ctx }: { row: DashPeopleRow; read: Read; ctx: DashC
         className={cx(d.lr, s.row)}
         data-dash-person={row.person}
         aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setEditing(false);
+          setOpen(true);
+        }}
       >
         <Face row={row} />
         <span className={d.tx}>
@@ -187,23 +193,39 @@ function Person({ row, read, ctx }: { row: DashPeopleRow; read: Read; ctx: DashC
       </button>
       {open ? (
         <Modal open onOpenChange={setOpen} className={s.dialog}>
-          <div className={s.header}>
-            <Face row={row} />
-            <div>
-              <ModalTitle className={s.title}>{row.label}</ModalTitle>
-              <p>{line}</p>
-            </div>
-            {!read.sensorError ? <Battery row={row} ctx={ctx} /> : null}
-          </div>
-          {location ? (
-            <Location location={location} ctx={ctx} read={read} />
+          {editing && row.you && read.locationSupported && read.sharing ? (
+            <>
+              <ModalTitle className={s.title}>{location ? w.change : w.share}</ModalTitle>
+              <ShareControls ctx={ctx} read={read} mine={location} close={() => setOpen(false)} />
+            </>
           ) : (
-            <p>{!read.locationSupported ? w.older : read.locationError ? w.locationError : w.noLocation}</p>
+            <>
+              <div className={s.header}>
+                <Face row={row} />
+                <div>
+                  <ModalTitle className={s.title}>{row.label}</ModalTitle>
+                  <p>{line}</p>
+                </div>
+                {!read.sensorError ? <Battery row={row} ctx={ctx} /> : null}
+              </div>
+              {location ? (
+                <Location location={location} ctx={ctx} read={read} />
+              ) : (
+                <p>
+                  {!read.locationSupported ? w.older : read.locationError ? w.locationError : w.noLocation}
+                </p>
+              )}
+              {location?.point ? <MapAction point={location.point} w={w} /> : null}
+              <div className={s.actions}>
+                <Button onClick={() => setOpen(false)}>{w.close}</Button>
+                {row.you && read.locationSupported && read.sharing ? (
+                  <Button variant="primary" onClick={() => setEditing(true)}>
+                    {location ? w.change : w.share}
+                  </Button>
+                ) : null}
+              </div>
+            </>
           )}
-          {location?.point ? <MapAction point={location.point} w={w} /> : null}
-          <div className={s.actions}>
-            <Button onClick={() => setOpen(false)}>{w.close}</Button>
-          </div>
         </Modal>
       ) : null}
     </>
@@ -306,6 +328,7 @@ function ShareControls({
 }) {
   const w = ctx.w.people;
   const [attempted, setAttempted] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const failure =
     read.failure === 'invalid_input' ? w.invalid : read.failure === 'not_allowed' ? w.notAllowed : w.failed;
   const error = attempted && read.failure && !read.pending ? <p role="alert">{failure}</p> : null;
@@ -337,13 +360,16 @@ function ShareControls({
     <>
       {mine ? <Location location={mine} ctx={ctx} read={read} /> : null}
       {read.locationError ? <p role="alert">{w.locationError}</p> : null}
-      {mine || read.locationError ? (
+      {mine || read.locationError || stopping ? (
         <Button
           className={s.stop}
           disabled={read.pending}
           iconStart={<Icon icon={MapPinOff} />}
           data-dash-stop=""
-          onClick={() => void save(read.clearLocation)}
+          onClick={() => {
+            setStopping(true);
+            void save(read.clearLocation);
+          }}
         >
           {w.stop}
         </Button>
@@ -427,7 +453,13 @@ function Draft({
       navigator.geolocation.getCurrentPosition(
         ({ coords: { latitude, longitude, accuracy } }) => {
           if (
-            !(accuracy >= 0 && accuracy <= 100_000 && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180)
+            !Number.isFinite(accuracy) ||
+            accuracy < 0 ||
+            accuracy > 100_000 ||
+            !Number.isFinite(latitude) ||
+            Math.abs(latitude) > 90 ||
+            !Number.isFinite(longitude) ||
+            Math.abs(longitude) > 180
           )
             return finish('failed');
           finish({ latitude, longitude, accuracyM: accuracy });
