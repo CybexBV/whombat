@@ -246,7 +246,9 @@ export function createFakeEnergyPrices(now: () => Date, preset: FakePricePreset 
     }
     const parsed = EnergyProviderSetInput.safeParse(input);
     if (!parsed.success) return invalid();
-    const { selection } = parsed.data;
+    const { selection, requireEmptyDate } = parsed.data;
+    if (requireEmptyDate && settings.versions.some((v) => v.effectiveFrom === selection.effectiveFrom))
+      return invalid('selection.effectiveFrom');
     if (!energyProviderSelectionMatches(selection, catalogue, revision)) return invalid('selection');
     const version = { effectiveFrom: selection.effectiveFrom, contract: null };
     if (!save({ ...settings, version }, selection)) return invalid('selection.effectiveFrom');

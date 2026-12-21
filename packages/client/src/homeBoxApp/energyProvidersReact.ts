@@ -251,6 +251,7 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
       const answer = EnergyProviderSetOutput.parse(
         await api.call('energy.provider.set', {
           confirmed: true,
+          ...(!replaces ? { requireEmptyDate: true as const } : {}),
           selection: editor.review,
         }),
       );

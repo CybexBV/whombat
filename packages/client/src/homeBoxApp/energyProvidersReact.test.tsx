@@ -165,7 +165,7 @@ describe('choosing a supplier through the contract editor', () => {
     await act(async () => {
       expect(await Promise.all([confirm(), confirm()])).toEqual([true, false]);
     });
-    expect(h.writes).toEqual([{ confirmed: true, selection: saved }]);
+    expect(h.writes).toEqual([{ confirmed: true, requireEmptyDate: true, selection: saved }]);
     expect(h.calls).not.toContain('energy.contract.set');
     await waitFor(() => expect(h.result.current.versions[0]?.label).toContain(saved.plan.supplier));
     expect(h.result.current.versions[0]?.provider).toBe(true);
@@ -227,6 +227,7 @@ describe('choosing a supplier through the contract editor', () => {
     });
     expect(h.writes[1]).toEqual({
       confirmed: true,
+      requireEmptyDate: true,
       selection: {
         plan: january,
         tax: example.taxes[1],
@@ -363,6 +364,7 @@ describe('choosing a supplier through the contract editor', () => {
     expect(h.writes).toEqual([
       {
         confirmed: true,
+        requireEmptyDate: true,
         selection: {
           plan: offer,
           tax: saved.tax,
