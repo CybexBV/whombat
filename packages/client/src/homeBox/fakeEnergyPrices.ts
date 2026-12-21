@@ -1,18 +1,31 @@
 /** Made-up market data only. No demo price, contract or meter reading goes over the internet. */
 import {
-  ENERGY_CONTRACT_VERSIONS_MAX,
   ENERGY_PRICE_SOURCE,
   ENERGY_PRICE_TIME_ZONE,
   ENERGY_PRICE_ZONE,
   type EnergyContract,
-  type EnergyContractOutput,
+  EnergyContractOutput,
   EnergyContractSetInput,
   type EnergyPriceDay,
   type EnergyPricesOutput,
+  EnergyProviderCatalogue,
+  type EnergyProviderSelection,
+  EnergyProviderSetInput,
+  EnergyProviderSetOutput,
+  EnergyProvidersInput,
+  EnergyProvidersOutput,
   energyPriceHighlights,
+  energyProviderCharges,
+  energyProviderForDay,
+  energyProviderManualWriteAllowed,
+  energyProviderPage,
+  energyProviderSelectionMatches,
+  energyProviderTaxForDay,
+  HOME_API,
+  HOME_ENERGY_PROVIDERS_MINOR,
   type HomeError,
 } from '@whombat/home-api/v2';
-import { ENERGY_PRICE_CALL_EXAMPLES } from '@whombat/home-api/v2/examples';
+import { ENERGY_PRICE_CALL_EXAMPLES, ENERGY_PROVIDER_CALL_EXAMPLES } from '@whombat/home-api/v2/examples';
 import { homeShiftDay } from '../homeBoxApp/energy';
 import { homeEnergyContractOn } from '../homeBoxApp/energyContract';
 import {
@@ -25,6 +38,44 @@ const HOUR = 4 * QUARTER;
 
 export type FakePricePreset = 'off' | 'market' | 'contract';
 
+const revision = 0;
+const providers = ENERGY_PROVIDER_CALL_EXAMPLES['energy.providers'].output;
+// Fictional offers and taxes alongside a Zonneplan example with its published VAT-inclusive import fee.
+const manual = {
+  id: 'havenstroom',
+  supplier: 'Havenstroom',
+  plan: 'Dynamisch',
+  source: 'https://havenstroom.example/dynamisch',
+  checked: '2026-12-01',
+  from: '2026-01-01',
+  until: null,
+  settlement: 'choose',
+  importFee: null,
+  importVatIncluded: false,
+  exportRule: 'manual',
+  exportMarketFactor: null,
+  exportMarkup: null,
+  exportFee: null,
+  exportVat: null,
+} as const;
+const catalogue = EnergyProviderCatalogue.parse({
+  plans: [
+    ...providers.plans,
+    manual,
+    {
+      ...manual,
+      id: 'zonneplan',
+      supplier: 'Zonneplan',
+      source: 'https://www.zonneplan.nl/energie/dynamisch-energiecontract',
+      checked: '2026-12-21',
+      importFee: 0.02,
+      importVatIncluded: true,
+      exportRule: 'zonneplan',
+    },
+  ],
+  taxes: providers.taxes,
+});
+
 // A negative dip at midday and higher prices in the evening, in euros per kWh.
 function market(at: number) {
   const hour = (at / HOUR) % 24;
@@ -33,19 +84,32 @@ function market(at: number) {
   return Math.round((0.07 + 0.13 * peak - 0.22 * dip + Math.sin(at / HOUR) * 0.012) * 100_000) / 100_000;
 }
 
-function rates(contract: EnergyContract, at: number) {
+type Charges = EnergyContract | NonNullable<ReturnType<typeof energyProviderCharges>>;
+
+function rates(contract: Charges, day: string, at: number) {
   const hour = Math.floor(at / HOUR) * HOUR;
   const m =
     contract.settlement === 'quarter'
       ? market(at)
       : [0, 1, 2, 3].reduce((sum, i) => sum + market(hour + i * QUARTER), 0) / 4;
   const vat = 1 + contract.vatPercent / 100;
-  return {
-    importPerKwh: (m + contract.importMarkupPerKwh + contract.energyTaxPerKwh) * vat,
-    exportPerKwh:
-      (m * contract.exportMarketFactor + contract.exportMarkupPerKwh - contract.exportFeePerKwh) *
-      (contract.exportVat === 'apply' ? vat : 1),
-  };
+  const fee = 'importFee' in contract ? contract.importFee : contract.importMarkupPerKwh;
+  const importPerKwh =
+    'importVatIncluded' in contract && contract.importVatIncluded
+      ? (m + contract.energyTaxPerKwh) * vat + fee
+      : (m + fee + contract.energyTaxPerKwh) * vat;
+  // No verified solar export history in the demo. Show the base credit only, before annual netting.
+  // From 2027 the separate fee refund also requires eligibility (zonneplan.nl/energie/zonnebonus).
+  const exportPerKwh =
+    'exportRule' in contract && contract.exportRule === 'zonneplan'
+      ? m + (day < '2027-01-01' ? 0.0165 : 0)
+      : (m * contract.exportMarketFactor + contract.exportMarkupPerKwh - contract.exportFeePerKwh) *
+        (contract.exportVat === 'apply' ? vat : 1);
+  return { importPerKwh, exportPerKwh };
+}
+
+function invalid(...paths: string[]) {
+  return { ok: false, error: { code: 'invalid_input', paths } } as const;
 }
 
 export function createFakeEnergyPrices(now: () => Date, preset: FakePricePreset = 'off') {
@@ -63,7 +127,15 @@ export function createFakeEnergyPrices(now: () => Date, preset: FakePricePreset 
           ]
         : [],
   };
-  const contractOn = (day: string) => homeEnergyContractOn(settings, day)?.contract ?? null;
+  let selections: EnergyProviderSelection[] = [];
+  const selected = (day: string) => energyProviderForDay(day, settings.versions, selections);
+
+  // A missing price on a selected plan is different from a day on the fixed tariff.
+  function contractOn(day: string) {
+    const selection = selected(day);
+    if (selection) return energyProviderCharges(selection, day, catalogue.taxes) ?? undefined;
+    return homeEnergyContractOn(settings, day)?.contract ?? null;
+  }
 
   function prices(input: Record<string, unknown>): EnergyPricesOutput {
     const at = now().getTime();
@@ -93,7 +165,7 @@ export function createFakeEnergyPrices(now: () => Date, preset: FakePricePreset 
           start: new Date(start).toISOString(),
           end: new Date(start + QUARTER).toISOString(),
           marketPerKwh: market(start),
-          ...(contract ? rates(contract, start) : { importPerKwh: null, exportPerKwh: null }),
+          ...(contract ? rates(contract, day, start) : { importPerKwh: null, exportPerKwh: null }),
         };
       });
       return { ...base, status: 'complete', fetchedAt: new Date(published).toISOString(), intervals };
@@ -109,37 +181,80 @@ export function createFakeEnergyPrices(now: () => Date, preset: FakePricePreset 
     };
   }
 
+  function save(
+    { enabled, useForControl, version }: EnergyContractSetInput,
+    selection?: EnergyProviderSelection,
+  ) {
+    const versions = settings.versions.filter((v) => v.effectiveFrom !== version?.effectiveFrom);
+    if (version) versions.push(version);
+    versions.sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+    const result = EnergyContractOutput.safeParse({ enabled, useForControl, versions });
+    if (!result.success) return false;
+    if (version) selections = selections.filter((s) => s.effectiveFrom !== version.effectiveFrom);
+    if (selection) selections.push(selection);
+    settings = result.data;
+    return true;
+  }
+
   function answer(
     call: string,
     input: Record<string, unknown>,
+    minor = HOME_API.minor,
   ):
-    | { ok: true; output: EnergyContractOutput | EnergyPricesOutput }
+    | {
+        ok: true;
+        output: EnergyContractOutput | EnergyPricesOutput | EnergyProvidersOutput | EnergyProviderSetOutput;
+      }
     | { ok: false; error: HomeError }
     | null {
     if (call === 'energy.prices') return { ok: true, output: prices(input) };
-    if (call === 'energy.contract') return { ok: true, output: settings };
-    if (call !== 'energy.contract.set') return null;
-    const parsed = EnergyContractSetInput.safeParse(input);
-    if (!parsed.success) return { ok: false, error: { code: 'invalid_input', paths: [] } };
-    const { enabled, useForControl, version } = parsed.data;
-    const versions = settings.versions.filter((v) => v.effectiveFrom !== version?.effectiveFrom);
-    if (version) {
-      if (versions.length >= ENERGY_CONTRACT_VERSIONS_MAX)
-        return { ok: false, error: { code: 'invalid_input', paths: ['version.effectiveFrom'] } };
-      versions.push(version);
-      versions.sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+    if (call === 'energy.contract') return { ok: true, output: EnergyContractOutput.parse(settings) };
+    if (call === 'energy.contract.set') {
+      const parsed = EnergyContractSetInput.safeParse(input);
+      if (!parsed.success) return invalid();
+      if (
+        !energyProviderManualWriteAllowed(minor, parsed.data, settings.versions, selections) ||
+        !save(parsed.data)
+      )
+        return invalid('version.effectiveFrom');
+      return { ok: true, output: EnergyContractOutput.parse(settings) };
     }
-    settings = { enabled, useForControl, versions };
-    return { ok: true, output: settings };
+    if (call !== 'energy.providers' && call !== 'energy.provider.set') return null;
+    if (minor < HOME_ENERGY_PROVIDERS_MINOR) return { ok: false, error: { code: 'unknown_call', call } };
+    if (call === 'energy.providers') {
+      const parsed = EnergyProvidersInput.safeParse(input);
+      if (!parsed.success) return invalid();
+      const { day = homeEnergyPriceDay(now().getTime()), after } = parsed.data;
+      const page = energyProviderPage(catalogue, revision, after);
+      if (!page) return invalid('after');
+      const selection = selected(day);
+      const output = EnergyProvidersOutput.parse({
+        ...page,
+        day,
+        status: settings.enabled ? 'ready' : 'disabled',
+        revision,
+        fetchedAt: null,
+        selection,
+        appliedTax: selection && energyProviderTaxForDay(selection, day, catalogue.taxes),
+      });
+      return { ok: true, output };
+    }
+    const parsed = EnergyProviderSetInput.safeParse(input);
+    if (!parsed.success) return invalid();
+    const { selection } = parsed.data;
+    if (!energyProviderSelectionMatches(selection, catalogue, revision)) return invalid('selection');
+    const version = { effectiveFrom: selection.effectiveFrom, contract: null };
+    if (!save({ ...settings, version }, selection)) return invalid('selection.effectiveFrom');
+    return { ok: true, output: EnergyProviderSetOutput.parse({ selection }) };
   }
 
   /** The demo meter draws at a steady rate within an hour. Charge only the part measured so far. */
   function cost(day: string, start: number, gridImport: number, gridExport: number, until: number) {
     const contract = contractOn(day);
-    if (!contract) return null;
+    if (!contract) return contract;
     let cost = 0;
     for (let at = start; at < Math.min(start + HOUR, until); at += QUARTER) {
-      const { importPerKwh, exportPerKwh } = rates(contract, at);
+      const { importPerKwh, exportPerKwh } = rates(contract, day, at);
       const fraction = Math.min(QUARTER, until - at) / HOUR;
       cost += fraction * (gridImport * importPerKwh - gridExport * exportPerKwh);
     }
