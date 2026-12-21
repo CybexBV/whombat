@@ -129,6 +129,15 @@ function midnight(day: Day, offsetDays = 0): number {
   return utc - Number(localHour.format(utc)) * HOUR;
 }
 
+/** Amsterdam delivery day boundaries in UTC milliseconds, including either clock change. */
+export function energyPriceDayBounds(day: Day) {
+  const start = midnight(day);
+  const end = midnight(day, 1);
+  const expected = (end - start) / QUARTER;
+  if (expected !== 92 && expected !== 96 && expected !== 100) throw new RangeError('Invalid delivery day');
+  return { start, end, expected } as const;
+}
+
 function settled(intervals: EnergyPriceInterval[], settlement: z.infer<typeof Settlement> | null) {
   if (settlement !== 'hour') {
     return intervals.every((p) => (p.importPerKwh === null) === (settlement === null));
