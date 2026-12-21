@@ -5,6 +5,7 @@
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { HOME_CHARGER_MINOR } from '@whombat/home-api/v2';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HomeBoxApi } from '../homeBox/api';
@@ -41,7 +42,7 @@ function draw(charger: FakeChargerSetup, over: Partial<HomeChargerPlace> = {}) {
     app,
     api: app as unknown as HomeBoxApi,
     box: 'linden-lane',
-    version: { major: 2, minor: 51 },
+    version: { major: 2, minor: HOME_CHARGER_MINOR },
     connected: true,
     canChoose: true,
     locale: 'en',

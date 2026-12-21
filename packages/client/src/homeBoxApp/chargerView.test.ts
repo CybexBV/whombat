@@ -3,6 +3,7 @@ import {
   CHARGER_WAITS,
   ChargerOutput,
   type EnergyPriceInterval,
+  HOME_CHARGER_MINOR,
   type HomeCharger,
 } from '@whombat/home-api/v2';
 import { CHARGER_CALL_EXAMPLES, CHARGER_EXAMPLES } from '@whombat/home-api/v2/examples';
@@ -58,10 +59,10 @@ function said(value: unknown): string[] {
 }
 
 describe('the version', () => {
-  it('needs Home API 2.51', () => {
-    expect(homeChargerSpoken({ major: 2, minor: 51 })).toBe(true);
-    expect(homeChargerSpoken({ major: 2, minor: 50 })).toBe(false);
-    expect(homeChargerSpoken({ major: 3, minor: 51 })).toBe(false);
+  it('needs the Home API the charger’s calls came with', () => {
+    expect(homeChargerSpoken({ major: 2, minor: HOME_CHARGER_MINOR })).toBe(true);
+    expect(homeChargerSpoken({ major: 2, minor: HOME_CHARGER_MINOR - 1 })).toBe(false);
+    expect(homeChargerSpoken({ major: 3, minor: HOME_CHARGER_MINOR })).toBe(false);
     expect(homeChargerSpoken(null)).toBe(false);
   });
 });
