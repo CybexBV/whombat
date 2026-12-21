@@ -1,6 +1,7 @@
 /** Native location and one short, sealed phone session per update. Never put a fix in the query cache. */
 import { homeBoxEntries } from '@whombat/client/home-box/v2';
 import {
+  HOME_PRESENCE_LIVE_MINOR,
   type HomeAppApi,
   homeAppApi,
   homeConnectionOpening,
@@ -133,7 +134,7 @@ export async function sendLive(
     const bound = homeAppApi(() => connection.session()).reviewSession?.();
     const open = session.state();
     if (!bound || open.state !== 'open' || session.box !== box || open.you.person !== person) return 'gone';
-    if (open.api.major !== 2 || open.api.minor < 47) return 'unavailable';
+    if (open.api.major !== 2 || open.api.minor < HOME_PRESENCE_LIVE_MINOR) return 'unavailable';
     const allowed = () => current() && bound() && (!fix || enrollment(box)?.joined === joined);
     if (!allowed()) return 'failed';
     const presence = await within(session.call('presence', {}), 5_000);

@@ -1,4 +1,4 @@
-import type { HomeAppApi } from '@whombat/client/home-box-app';
+import { HOME_PRESENCE_LIVE_MINOR, type HomeAppApi } from '@whombat/client/home-box-app';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deferred } from '../test/deferred';
 import {
@@ -47,7 +47,7 @@ const phone = vi.hoisted(() => ({
   read: vi.fn((): string | null => phone.file),
   ready: Promise.resolve(),
   joined: '',
-  minor: 47,
+  minor: 0,
   person: '',
   online: true,
   replaced: false,
@@ -128,7 +128,7 @@ beforeEach(() => {
     replaced: false,
     ready: Promise.resolve(),
     demo: false,
-    minor: 47,
+    minor: HOME_PRESENCE_LIVE_MINOR,
   });
   phone.platform.OS = 'android';
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -264,10 +264,10 @@ describe('live phone location', () => {
   });
 
   it('requires the version, explicit capability and a confirmed private start before a report', async () => {
-    phone.minor = 46;
+    phone.minor = HOME_PRESENCE_LIVE_MINOR - 1;
     expect(await start()).toBe('unavailable');
     expect(phone.call).not.toHaveBeenCalled();
-    phone.minor = 47;
+    phone.minor = HOME_PRESENCE_LIVE_MINOR;
     phone.call.mockResolvedValueOnce({ sharing: true, location: true });
     expect(await start()).toBe('unavailable');
     phone.call.mockResolvedValueOnce({ liveLocation: true }).mockRejectedValueOnce(new Error('clear failed'));
