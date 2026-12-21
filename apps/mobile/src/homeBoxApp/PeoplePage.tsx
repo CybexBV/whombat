@@ -340,7 +340,8 @@ function PhotoAction({ profile }: { profile: NonNullable<ReturnType<typeof useHo
   const { rawLocale } = useI18n();
   const m = peopleMobileWords(rawLocale);
   const [open, setOpen] = useState(false);
-  const { draft, photoError, clearPhoto, choose } = usePortraitDraft();
+  const editor = usePortraitDraft();
+  const { clearPhoto } = editor;
   const close = () => {
     clearPhoto();
     setOpen(false);
@@ -362,9 +363,7 @@ function PhotoAction({ profile }: { profile: NonNullable<ReturnType<typeof useHo
                 current={profile.photo}
                 m={m}
                 w={homeDashboardWords(rawLocale).people}
-                draft={draft}
-                choose={() => void choose()}
-                failed={photoError}
+                editor={editor}
                 back={close}
               />
             </View>

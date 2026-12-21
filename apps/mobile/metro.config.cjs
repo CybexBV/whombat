@@ -71,7 +71,7 @@ const ZOD_LOCALES = /[\\/]zod[\\/]v4[\\/](classic|core)[\\/][^\\/]+$/;
 // Native modules excluded from each app by `plugins/with-product-modules.cjs`: fail loudly at bundle time too so an
 // accidental transitive import cannot ship a broken reference to device.
 const HOME_ONLY_NATIVE = ['expo-location', 'expo-task-manager', 'whombat-lan', 'whombat-battery'];
-const WORK_ONLY_NATIVE = ['expo-image-picker', 'expo-share-intent', 'whombat-voice'];
+const WORK_ONLY_NATIVE = ['expo-share-intent', 'whombat-voice'];
 const EXCLUDED_NATIVE = PRODUCT === 'home' ? WORK_ONLY_NATIVE : HOME_ONLY_NATIVE;
 
 function checkExcludedNative(moduleName, resolvedPath, originPath) {

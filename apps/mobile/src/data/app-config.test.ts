@@ -162,7 +162,7 @@ describe.each(variants)('$product build', ({ product, app, id, version }) => {
     const { mods } = withProductModules({}, { product });
     const excluded = JSON.stringify(
       isHome
-        ? ['expo-image-picker', 'expo-share-intent', 'whombat-voice']
+        ? ['expo-share-intent', 'whombat-voice']
         : ['expo-location', 'expo-task-manager', 'whombat-lan', 'whombat-battery'],
     );
     const applyTwice = async (mod: FileMod, contents: string) => {
@@ -185,7 +185,7 @@ describe.each(variants)('$product build', ({ product, app, id, version }) => {
     const nl = words('nl');
     expect(Object.keys(nl).sort()).toEqual(Object.keys(en).sort());
     const productPermissions = isHome
-      ? ['LocationWhenInUse', 'LocationAlwaysAndWhenInUse', 'LocationAlways', 'Motion']
+      ? ['PhotoLibrary', 'LocationWhenInUse', 'LocationAlwaysAndWhenInUse', 'LocationAlways', 'Motion']
       : ['Microphone', 'PhotoLibrary', 'PhotoLibraryAdd'];
     expect(Object.keys(en).sort()).toEqual(
       ['Camera', 'LocalNetwork', ...productPermissions].map((name) => `NS${name}UsageDescription`).sort(),
@@ -207,6 +207,8 @@ describe.each(variants)('$product build', ({ product, app, id, version }) => {
     const permissions = manifest['uses-permission'] ?? [];
     const granted = permissions.filter((p) => p.$['tools:node'] !== 'remove').map((p) => p.$['android:name']);
     expect(granted).toContain('android.permission.CAMERA');
+    expect(granted).not.toContain('android.permission.READ_MEDIA_IMAGES');
+    if (isHome) expect(granted).not.toContain('android.permission.READ_EXTERNAL_STORAGE');
     expect(granted.includes('android.permission.RECORD_AUDIO')).toBe(!isHome);
     for (const kind of ['COARSE', 'FINE', 'BACKGROUND']) {
       expect(granted.includes(`android.permission.ACCESS_${kind}_LOCATION`)).toBe(isHome);

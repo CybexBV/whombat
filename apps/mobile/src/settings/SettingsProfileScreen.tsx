@@ -1,7 +1,7 @@
 /**
  * Settings → Profile on the phone (docs/decisions/settings-pages.md): who you are and your photo, then how Chat settles
- * finished threads. A module of its own because its photo row loads the photo picker, which only Whombat's build has:
- * the settings modules Whombat Home shares (`SettingsPages.tsx`, `SettingsPageFrame.tsx`) never reach it.
+ * finished threads. The Whombat account has a profile of its own.
+ * The settings modules Whombat Home shares (`SettingsPages.tsx`, `SettingsPageFrame.tsx`) never reach it.
  */
 import { useBurrow } from '../data/BurrowProvider';
 import { useIsOwner } from '../data/role';

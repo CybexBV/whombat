@@ -594,6 +594,27 @@ describe('Places and portraits', () => {
     expect(screen.getByLabelText('Choose a photo')).toBeTruthy();
     expect(read.setSharing).not.toHaveBeenCalled();
   });
+  it('offers separate camera and photo library inputs on touch devices', async () => {
+    const user = userEvent.setup();
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'maxTouchPoints');
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 5, configurable: true });
+    try {
+      render(card);
+      await user.click(button(/Mara/));
+      await user.click(button('Change photo'));
+      expect(button('Take photo')).toBeTruthy();
+      expect(button('Choose from gallery')).toBeTruthy();
+      expect(document.querySelector('input[type=file][capture=user]')?.getAttribute('accept')).toBe(
+        'image/*',
+      );
+      expect(document.querySelector('input[type=file]:not([capture])')?.getAttribute('accept')).toBe(
+        'image/*',
+      );
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'maxTouchPoints', previous);
+      else Reflect.deleteProperty(navigator, 'maxTouchPoints');
+    }
+  });
   it('encodes the approved crop only, downsizing oversized JPEGs', async () => {
     const user = userEvent.setup();
     const bitmap = { width: 800, height: 400, close: vi.fn() };

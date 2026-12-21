@@ -87,11 +87,13 @@ De app vraagt het pas als je de functie gebruikt. Zeg je nee, dan kun je je huis
 | Toestemming | Waarvoor |
 |---|---|
 | Meldingen | De meldingen van je huis op deze telefoon. |
-| Camera | Alleen om een QR-code te scannen: de code van een Matter-apparaat, of de inlogcode op je computer. |
+| Camera | Om je profielfoto te maken of een QR-code voor Matter of inloggen te scannen. |
 | Lokaal netwerk | Om je Home-box op je Wi-Fi te vinden en er rechtstreeks mee te praten, ook zonder internet. |
 | Locatie | Voeg als je wilt een locatiepin toe. Wil je automatisch Thuis of Weg doorgeven, zet dan Locatie van deze telefoon gebruiken aan en kies Altijd. Mijn live locatie heeft een eigen schakelaar voor updates op de achtergrond. |
 
-Kies voor je profielfoto een afbeelding in Bestanden. Home opent alleen de gekozen afbeelding. De app gebruikt je microfoon niet en leest je beweging en activiteit niet.
+Kies voor je profielfoto Foto maken, Kies uit galerij of Blader door bestanden. Je telefoon geeft Home alleen
+de foto die je kiest. Sleep en zoom met twee vingers of met de knoppen. Alleen de uitsnede gaat naar je Home-box
+als je op Foto opslaan tikt. De app gebruikt je microfoon niet en leest je beweging en activiteit niet.
 
 ## Nederlandse stroomprijzen
 

@@ -59,6 +59,8 @@ export const NL_HOME_SETTINGS = {
   'peopleWeb.changePhoto': 'Foto wijzigen',
   'peopleWeb.photo': 'Je foto',
   'peopleWeb.photoHint': 'Iedereen in dit huis ziet je foto. Alleen de uitsnede wordt opgeslagen.',
+  'peopleWeb.takePhoto': 'Foto maken',
+  'peopleWeb.gallery': 'Kies uit galerij',
   'peopleWeb.choosePhoto': 'Foto kiezen',
   'peopleWeb.invalidPhoto': 'Kies een andere afbeelding van maximaal 20 MB.',
   'peopleWeb.zoom': 'Zoom',

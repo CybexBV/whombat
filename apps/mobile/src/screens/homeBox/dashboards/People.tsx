@@ -123,7 +123,8 @@ function LivePeople({
     'share' | 'live' | 'settings' | 'places' | 'portrait' | { person: string } | null
   >(dismiss ? 'settings' : null);
   const [fromDetails, setFromDetails] = useState(false);
-  const { draft, clearPhoto, choose, photoError } = usePortraitDraft();
+  const editor = usePortraitDraft();
+  const { clearPhoto } = editor;
   const close = useCallback(() => {
     clearPhoto();
     setPanel(null);
@@ -355,9 +356,7 @@ function LivePeople({
                     current={self?.photo ?? ownPortrait?.photo}
                     m={m}
                     w={w}
-                    draft={draft}
-                    choose={() => void choose()}
-                    failed={photoError}
+                    editor={editor}
                     back={() => {
                       clearPhoto();
                       setPanel(fromDetails && self ? { person: self.person } : 'settings');

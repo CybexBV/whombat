@@ -1,5 +1,5 @@
 import type { DashPeople } from '@whombat/client/home-box-app/react';
-import { Camera } from 'lucide-react';
+import { Camera, Image as ImageIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
@@ -45,6 +45,13 @@ function Crop({ read, w, photo, close }: Props & { close: () => void }) {
   const [crop, setCrop] = useState({ zoom: 1, horizontal: 50, vertical: 50 });
   const preview = useRef<HTMLCanvasElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  const touch = navigator.maxTouchPoints > 0;
+  const pick = (input: HTMLInputElement) => {
+    const file = input.files?.[0];
+    if (file) void choose(file);
+    input.value = '';
+  };
   const current = () => preview.current?.isConnected && document.visibilityState === 'visible';
   useEffect(() => () => image?.close(), [image]);
   useEffect(() => {
@@ -120,26 +127,43 @@ function Crop({ read, w, photo, close }: Props & { close: () => void }) {
     <>
       <p>{t('peopleWeb.photoHint')}</p>
       {!image && photo ? <img className={s.crop} src={photo} alt={t('peopleWeb.photo')} /> : null}
+      {touch ? (
+        <>
+          <Button
+            iconStart={<Icon icon={Camera} size={17} />}
+            disabled={busy || read.pending}
+            onClick={() => camera.current?.click()}
+          >
+            {t('peopleWeb.takePhoto')}
+          </Button>
+          <input
+            hidden
+            ref={camera}
+            type="file"
+            capture="user"
+            accept="image/*"
+            disabled={busy || read.pending}
+            aria-label={t('peopleWeb.takePhoto')}
+            onChange={(e) => pick(e.target)}
+          />
+        </>
+      ) : null}
       <Button
         variant={image ? 'secondary' : 'primary'}
-        iconStart={<Icon icon={Camera} size={17} />}
+        iconStart={<Icon icon={ImageIcon} size={17} />}
         disabled={busy || read.pending}
         onClick={() => fileInput.current?.click()}
       >
-        {t('peopleWeb.choosePhoto')}
+        {t(touch ? 'peopleWeb.gallery' : 'peopleWeb.choosePhoto')}
       </Button>
       <input
         ref={fileInput}
         hidden
         type="file"
-        accept="image/jpeg,image/png,image/webp"
+        accept="image/*"
         disabled={busy || read.pending}
         aria-label={t('peopleWeb.choosePhoto')}
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) void choose(file);
-          e.target.value = '';
-        }}
+        onChange={(e) => pick(e.target)}
       />
       <canvas className={s.crop} hidden={!image} ref={preview} width={480} height={480} />
       {image
