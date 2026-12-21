@@ -3,6 +3,7 @@
  * here into the flat catalogs `../catalog.ts` spreads in.
  */
 import type { MessageCatalog } from '@whombat/core/i18n';
+import { HOME_ENERGY_PROVIDER_WORDS } from '../../homeBoxApp/energyProviderWords';
 import { HOME_WORKSHOP_HELPERS_WORDS } from '../../homeBoxApp/workshopHelpersWords';
 import { HOME_WORKSHOP_WORDS } from '../../homeBoxApp/workshopWords';
 import { ACCOUNT_PAGE_WORDS } from './accountPage';
@@ -150,6 +151,7 @@ const AREAS = [
   HOME_SETUP_WORDS,
   HOME_ENERGY_WORDS,
   HOME_ENERGY_PRICES_WORDS,
+  HOME_ENERGY_PROVIDER_WORDS,
   HOME_MODES_WORDS,
   HOME_QUICK_WORDS,
   DASH_HOUSEHOLD_WORDS,

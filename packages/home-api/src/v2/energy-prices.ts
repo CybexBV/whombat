@@ -100,10 +100,10 @@ const Boundary = Utc.refine((time) => Date.parse(time) % QUARTER === 0);
 
 /**
  * One published quarter [start, end) in UTC. Market is the raw day-ahead price converted from EUR/MWh by
- * dividing by 1000, even under hourly settlement. All three prices can be negative. Both contract prices
- * are null together without an applicable contract or when the settlement hour is incomplete.
+ * dividing by 1000, even under hourly settlement. All three prices can be negative. A day and its
+ * summaries check the contract prices in context, since only the day can mark export as conditional.
  */
-export const EnergyPriceInterval = z
+const PublishedQuarter = z
   .strictObject({
     start: Boundary,
     end: Boundary,
@@ -112,7 +112,14 @@ export const EnergyPriceInterval = z
     exportPerKwh: z.number().nullable(),
   })
   .refine((p) => Date.parse(p.end) - Date.parse(p.start) === QUARTER)
-  .refine((p) => (p.importPerKwh === null) === (p.exportPerKwh === null));
+  .refine((p) => p.importPerKwh !== null || p.exportPerKwh === null);
+
+function pairedRates(p: z.infer<typeof PublishedQuarter>) {
+  return (p.importPerKwh === null) === (p.exportPerKwh === null);
+}
+
+/** A standalone quarter keeps 2.48's rule that both contract prices are known or both are missing. */
+export const EnergyPriceInterval = PublishedQuarter.refine(pairedRates);
 export type EnergyPriceInterval = z.infer<typeof EnergyPriceInterval>;
 
 // At 00:00 UTC Amsterdam is already on that date and still on the offset it had at local midnight.
@@ -138,7 +145,13 @@ export function energyPriceDayBounds(day: Day) {
   return { start, end, expected } as const;
 }
 
-function settled(intervals: EnergyPriceInterval[], settlement: z.infer<typeof Settlement> | null) {
+function settled(
+  intervals: EnergyPriceInterval[],
+  settlement: z.infer<typeof Settlement> | null,
+  conditionalExport = false,
+) {
+  if (conditionalExport && settlement === null) return false;
+  if (!conditionalExport && !intervals.every(pairedRates)) return false;
   if (settlement !== 'hour') {
     return intervals.every((p) => (p.importPerKwh === null) === (settlement === null));
   }
@@ -152,8 +165,10 @@ function settled(intervals: EnergyPriceInterval[], settlement: z.infer<typeof Se
   for (const rows of hours.values()) {
     const [first] = rows;
     if (!first || (first.importPerKwh !== null) !== (rows.length === 4)) return false;
-    if (!rows.every((p) => p.importPerKwh === first.importPerKwh && p.exportPerKwh === first.exportPerKwh))
-      return false;
+    for (const p of rows) {
+      if (p.importPerKwh !== first.importPerKwh) return false;
+      if (!conditionalExport && p.exportPerKwh !== first.exportPerKwh) return false;
+    }
   }
   return true;
 }
@@ -172,7 +187,12 @@ export const EnergyPriceDay = z
     expected: z.literal([92, 96, 100]),
     fetchedAt: Utc.nullable(),
     settlement: Settlement.nullable(),
-    intervals: z.array(EnergyPriceInterval).max(100),
+    /**
+     * A supplier's export rate can vary by quarter or be unknown even when the import rate is known.
+     * An incomplete settlement hour still has neither rate. Keep the conditions and meter history private.
+     */
+    conditionalExport: z.literal(true).optional(),
+    intervals: z.array(PublishedQuarter).max(100),
   })
   .refine(({ day, expected, intervals }) => {
     const start = midnight(day);
@@ -194,7 +214,7 @@ export const EnergyPriceDay = z
       : intervals.length > 0 && intervals.length < expected;
   }, 'coverage must match the published quarters')
   .refine(
-    ({ intervals, settlement }) => settled(intervals, settlement),
+    ({ intervals, settlement, conditionalExport }) => settled(intervals, settlement, conditionalExport),
     'prices must match settlement coverage',
   );
 export type EnergyPriceDay = z.infer<typeof EnergyPriceDay>;
@@ -273,8 +293,9 @@ export const EnergyPricesOutput = z
     /** The box's UTC clock when it made this answer, also the reference for today and tomorrow. */
     asOf: Utc,
     days: z.array(EnergyPriceDay).min(1).max(2),
-    current: EnergyPriceInterval.nullable(),
-    next: EnergyPriceInterval.nullable(),
+    // Both must exactly match a validated quarter on their own day, including any unknown export rate.
+    current: PublishedQuarter.nullable(),
+    next: PublishedQuarter.nullable(),
     cheapest: z.array(EnergyPriceWindow).max(3),
   })
   .refine(({ days, asOf }) => {

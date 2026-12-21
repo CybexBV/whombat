@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 21 December 2026
 
+- [Home] Choose a Dutch electricity supplier such as Zonneplan in Settings → Energy. Home fills in energy tax,
+  VAT and known purchase fees. Most plans still need your own export rates.
 - Settings on the web and phone has a shorter menu. Search still finds the less common settings, and forms open when you choose to edit.
 - [Home] The place sharing switches are easier to tap on your phone.
 - [Home] Take a profile photo or choose one from your gallery, then drag and zoom to frame it before saving.

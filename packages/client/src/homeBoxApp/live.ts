@@ -149,6 +149,7 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
           readAgain(qc, 'place');
           readAgain(qc, 'updates.internet');
           readAgain(qc, 'energy.contract');
+          readAgain(qc, 'energy.providers');
           readAgain(qc, 'energy.prices');
           readAgain(qc, 'energy');
           readAgain(qc, 'backup.list');

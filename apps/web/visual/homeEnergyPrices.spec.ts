@@ -1,7 +1,12 @@
 /** The household's real Energy route, on the fixture box. No external price requests. */
 import { resolve } from 'node:path';
 import type { Locator } from '@playwright/test';
-import { homeBoxPath, homeEnergyPricesWords, homeEnergyWords } from '@whombat/client/home-box-app';
+import {
+  homeBoxPath,
+  homeEnergyPricesWords,
+  homeEnergyProviderWords,
+  homeEnergyWords,
+} from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
 import { expect, OUT, openApp, settle, THEMES, test } from './support/harness';
 
@@ -74,7 +79,7 @@ for (const theme of THEMES) {
       await expect(chart).toBeVisible();
       await prices.getByRole('button', { name: homeEnergyWords(lang).settings.open }).click();
       const dialog = page.getByRole('dialog');
-      await dialog.getByRole('button', { name: w.contract.add }).click();
+      await dialog.getByRole('button', { name: homeEnergyProviderWords(lang).manual }).click();
       await expect(dialog.getByLabel(w.contract.startDate)).toBeFocused();
       await checkLayout(dialog);
       await dialog.screenshot({ path: resolve(OUT, 'home-energy-prices', `settings-${filename}`) });

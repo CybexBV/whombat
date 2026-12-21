@@ -85,6 +85,8 @@ import {
   HOME_DASHBOARDS_MINOR,
 } from './dashboards.js';
 import { HOME_DISCOVERY_MINOR } from './discovery.js';
+import { type EnergyPricesOutput, energyPriceHighlights } from './energy-prices.js';
+import { HOME_ENERGY_PROVIDERS_MINOR } from './energy-providers.js';
 import { HOME_EQUIPMENT_MINOR } from './equipment-review.js';
 import type { HomeError } from './errors.js';
 import { HOME_DEVICE_WIFI_MINOR } from './health.js';
@@ -1072,12 +1074,31 @@ function without238<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): 
   return given;
 }
 
+/** 2.48 can only show market prices for days whose export credit depends on the individual quarter. */
+export function energyPricesForMinor(output: EnergyPricesOutput, minor: number): EnergyPricesOutput {
+  if (minor >= HOME_ENERGY_PROVIDERS_MINOR || !output.days.some((day) => day.conditionalExport))
+    return output;
+  const days = output.days.map(({ conditionalExport, ...day }) =>
+    conditionalExport
+      ? {
+          ...day,
+          settlement: null,
+          intervals: day.intervals.map((p) => ({ ...p, importPerKwh: null, exportPerKwh: null })),
+        }
+      : day,
+  );
+  // The current and next quarters can straddle midnight, as can any cheapest window.
+  return { ...output, days, ...energyPriceHighlights(output.asOf, days) };
+}
+
 /** An answer's output as an asker at `minor` of major 2 may hear it. New calls are gated by readCall before dispatch. */
 export function answerForMinor<N extends HomeCallName>(
   call: N,
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
+  if (call === 'energy.prices')
+    return energyPricesForMinor(given as HomeCallOutput<'energy.prices'>, minor) as HomeCallOutput<N>;
   if (call === 'targets')
     return targetsPageForMinor(given as HomeCallOutput<'targets'>, minor) as HomeCallOutput<N>;
   if (call === 'targets.choose')
