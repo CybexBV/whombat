@@ -4,8 +4,8 @@
  * Rooms and devices, Manage dashboards and Settings; under it the dashboard's name is the title, with a menu of the
  * others and Manage dashboards, then the date line and the mode, then underlined tabs. Every other page is
  * pushed: Back to the first page, named after it, its title and its line. There is no floating bar. From Home API 2.15
- * each page is read on its own (HOM-267): the tabs' pages are read ahead, and a page as a finger presses its link;
- * until a page's answer comes, the frame stays and only its sections wait. From 2.40 a scene's button whose player steps
+ * each page is read on its own. Tabs and linked rooms are read ahead. While a room's page is on its way,
+ * its layout and known readings are shown without controls. From 2.40 a scene's button whose player steps
  * ask the person asks first (`HomeSceneMedia.tsx`), and one with player steps says so.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -26,6 +26,7 @@ import {
   dashMayChange,
   dashPage,
   dashResolves,
+  dashRoomPreview,
   dashSections,
   dashValueNames,
   homeBoxAppWords,
@@ -66,6 +67,7 @@ import {
   type DashRow,
   DashRowView,
   DashSections,
+  dashPreviewRows,
   dashRows,
 } from './sections';
 
@@ -173,14 +175,14 @@ export function DashboardScreen({
       </Screen>
     );
   }
+  // A cached page may be waiting for its own refresh even after the overview is live.
+  const live =
+    here.state.phase === 'open' && read.dataUpdatedAt > 1 && !read.isError && read.fetchStatus === 'idle';
   return (
     <Dashboard
       here={here}
-      view={
-        read.data && (here.state.phase !== 'open' || read.dataUpdatedAt <= 1 || read.isError)
-          ? dashboardSnapshot(read.data)
-          : read.data
-      }
+      view={live ? read.data : dashboardSnapshot(read.data)}
+      live={live}
       pageKey={pageKey}
       o={o}
       asStart={asStart}
@@ -194,6 +196,7 @@ export function DashboardScreen({
 function Dashboard({
   here,
   view,
+  live,
   pageKey,
   o,
   asStart,
@@ -203,6 +206,7 @@ function Dashboard({
 }: {
   here: HomeBoxHere;
   view: DashboardView;
+  live: boolean;
   pageKey: string | null;
   o: HomeViewOptions;
   asStart: boolean;
@@ -230,7 +234,7 @@ function Dashboard({
   const page = dashPage(view, pageKey);
   const first = view.dashboard.pages[0];
   const id = view.dashboard.id;
-  // The page's own answer, or another page's standing in while it comes: then only the frame is drawn.
+  // Another page's answer can supply readings but never the controls for this page.
   const ready = dashResolves(view, pageKey);
   const rooms = overview.data ?? null;
   const rawSections = useMemo(
@@ -244,13 +248,25 @@ function Dashboard({
     here.app,
     here.state,
   );
+  const still =
+    !ready ||
+    !live ||
+    overview.dataUpdatedAt <= 1 ||
+    overview.isError ||
+    rooms?.mode !== 'switching' ||
+    !!rooms.pause?.paused;
   const place = useHomeScenePlace();
-  const { press, act, ask, answer, dimmers } = useHomeDashboardAct(here.app, names, place.options, sections);
+  const { press, act, ask, answer, dimmers } = useHomeDashboardAct(
+    still ? null : here.app,
+    names,
+    place.options,
+    sections,
+  );
   // From 2.40 the scenes' rows say which buttons also use players and screens, and hold what a press asks about.
   const sceneButtons = place.spoken && sections.some((s) => s.kind === 'scenes');
   const scenes = useHomeScenes(here.app, undefined, sceneButtons);
   const sceneRows = useHomeSceneRowsById(scenes.data);
-  const readAhead = useHomeDashboardPrefetch(here.app, id, paged);
+  const readAhead = useHomeDashboardPrefetch(here.app, id, paged && here.state.phase === 'open');
   const firstKey = first?.key;
   const prefetch = useCallback(
     (key: string) => readAhead(key === firstKey ? null : key),
@@ -295,12 +311,7 @@ function Dashboard({
     dimmers,
     open,
     prefetch,
-    still:
-      here.state.phase !== 'open' ||
-      overview.dataUpdatedAt <= 1 ||
-      overview.isError ||
-      rooms?.mode !== 'switching' ||
-      !!rooms.pause?.paused,
+    still,
     ...(sceneButtons && scenes.data ? { sceneRows } : {}),
     ...((onFirst || lifted) && rooms
       ? {
@@ -324,23 +335,30 @@ function Dashboard({
     else if (press.state === 'not_confirmed')
       showToast(homeBoxWords(o.locale).control.notConfirmedNote.other);
   }, [press, w, o.locale]);
-  const rows = useMemo(
-    () => dashRows(lifted ? sections.filter((s) => s !== lifted) : sections),
-    [sections, lifted],
-  );
+  const rows = useMemo(() => {
+    if (!page) return [];
+    if (!ready) return dashPreviewRows(dashRoomPreview({ view, page, homeLights, overview: rooms, o }));
+    return dashRows(lifted ? sections.filter((s) => s !== lifted) : sections);
+  }, [page, ready, view, homeLights, rooms, o, sections, lifted]);
 
   const current = page?.key ?? '';
   const bar = dashBar(view, current, homeLights);
   const head = page ? dashHead(view, page, homeLights, o) : null;
   const greeting = dashGreeting(sections);
+  const headerLine =
+    !ready && rows.length > 0 ? (
+      <DashQuiet text={w.page.loading} />
+    ) : greeting ? (
+      <DashDateLine section={greeting} ctx={ctx} />
+    ) : null;
   // The first page and the tabs are drawn under the dashboard's name; every other page is pushed.
   const tabPage = !head || head.tab;
   // The tabs' other pages, read ahead once this one is here, so a tap on a tab opens at once.
   const barKeys = bar.map((b) => b.key).join(' ');
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !live) return;
     for (const key of barKeys.split(' ')) if (key && key !== current) prefetch(key);
-  }, [ready, barKeys, current, prefetch]);
+  }, [ready, live, barKeys, current, prefetch]);
 
   return (
     <Screen>
@@ -373,7 +391,7 @@ function Dashboard({
           paddingTop: tabPage ? 0 : 6,
           paddingBottom: 28 + insets.bottom,
         }}
-        data={page && ready ? rows : []}
+        data={rows}
         keyExtractor={(row) => row.key}
         extraData={ctx}
         initialNumToRender={12}
@@ -403,7 +421,7 @@ function Dashboard({
               ) : (
                 <DashboardName here={here} view={view} o={o} navigation={navigation} />
               )}
-              {greeting ? <DashDateLine section={greeting} ctx={ctx} /> : null}
+              {headerLine}
               {lifted ? (
                 <View style={{ marginTop: 14 }}>
                   <DashSections sections={[lifted]} ctx={ctx} />
@@ -433,7 +451,7 @@ function Dashboard({
                   ))}
                 </View>
               ) : null}
-              {greeting ? <DashDateLine section={greeting} ctx={ctx} /> : null}
+              {headerLine}
             </View>
           ) : null
         }
@@ -444,14 +462,12 @@ function Dashboard({
               <DashQuiet text={w.page.noPage} />
               <Button label={first?.title ?? w.top.back} onPress={() => setPage(first?.key ?? '')} />
             </View>
-          ) : !ready ? (
-            <DashQuiet text={w.page.loading} />
           ) : (
-            <DashQuiet text={w.page.empty} />
+            <DashQuiet text={ready ? w.page.empty : w.page.loading} />
           )
         }
       />
-      <HomeSceneAskSheet ask={ask} answer={answer} o={o} />
+      <HomeSceneAskSheet ask={still ? null : ask} answer={answer} o={o} />
     </Screen>
   );
 }

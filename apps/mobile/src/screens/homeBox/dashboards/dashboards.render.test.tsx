@@ -6,6 +6,8 @@
  * the person's start and has no Bring in, and the editor saves the dashboard at its next revision.
  */
 
+import { QueryClientProvider } from '@tanstack/react-query';
+import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
 import {
   type DashboardsList,
   type DashboardView,
@@ -25,6 +27,7 @@ import {
   FAKE_TWO_CHANNEL_DASHBOARD,
   type FakeHomePerson,
 } from '@whombat/client/home-box-app/fake';
+import { homeAppQueryKey, makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ComponentProps, ReactNode } from 'react';
 import { Alert } from 'react-native';
@@ -33,6 +36,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../../../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../../../data/config';
 import { type HomeBoxHere, HomeBoxHereProvider } from '../../../homeBoxApp/here';
+import { deferred } from '../../../test/deferred';
 import { renderOnPhone } from '../../../test/render';
 import { Text } from '../../../theme/Text';
 import { RoomsTab } from '../RoomsTab';
@@ -171,6 +175,7 @@ describe('the start dashboard on the phone', () => {
 
   it('draws the first page’s lights as the hero and its rooms as tiles, each opening its page or its room', async () => {
     const here = hereFor('owner', 'family');
+    const call = vi.spyOn(here.app, 'call');
     const navigation = navigationStub();
     const screen = await drawIn(
       here,
@@ -202,6 +207,9 @@ describe('the start dashboard on the phone', () => {
       new RegExp(`^${W.chips.allOff}`),
     );
     // A room with its own page opens it; one without opens the room itself.
+    await act(async () => tile('kitchen')?.props.onPressIn({}));
+    expect(call).toHaveBeenCalledWith('dashboard', { id: FAKE_DASHBOARD_IDS.family, page: 'kitchen' });
+    expect(navigation.push).not.toHaveBeenCalled();
     await tap(tile('kitchen'));
     expect(navigation.push).toHaveBeenLastCalledWith(
       'HomeBoxDashboard',
@@ -270,6 +278,71 @@ describe('the start dashboard on the phone', () => {
       expect(screen.texts()).toContain('Kitchen');
       expect(screen.texts()).not.toContain(W.page.loading);
     }
+  });
+});
+
+describe('a room while its dashboard page is on the way', () => {
+  async function waitingForKitchen(cached: 'home' | 'kitchen') {
+    const here = hereFor('owner', 'family');
+    const id = FAKE_DASHBOARD_IDS.family;
+    const qc = makeHomeBoxQueryClient();
+    const key = homeAppQueryKey('dashboard', { id, page: cached === 'home' ? '' : cached });
+    const view = await here.app.call('dashboard', { id, page: cached });
+    qc.setQueryData(key, view);
+    if (cached === 'kitchen') await qc.invalidateQueries({ queryKey: key });
+    qc.setQueryData(homeAppQueryKey('overview'), await here.api.call('overview', {}));
+    const reply = deferred();
+    const original = here.app.call;
+    here.app.call = async (name, input) => {
+      if (name === 'dashboard') await reply.promise;
+      return original(name, input);
+    };
+    const calls = vi.spyOn(here.api, 'call');
+    const screen = await drawIn(
+      here,
+      <QueryClientProvider client={qc}>
+        <DashboardScreen
+          here={here}
+          id={id}
+          pageKey="kitchen"
+          asStart={false}
+          navigation={navigationStub() as unknown as Nav}
+        />
+      </QueryClientProvider>,
+    );
+    const switches = () => screen.all('Pressable').filter((n) => n.props.accessibilityRole === 'switch');
+    return { screen, reply, switches, calls, qc, key };
+  }
+
+  it('shows only kitchen readings and placeholders until the kitchen answers', async () => {
+    const { screen, reply, switches, calls } = await waitingForKitchen('home');
+    await until(screen, () => screen.texts().includes(W.page.loading));
+    expect(screen.texts()).toEqual(expect.arrayContaining(['Kitchen', '21.8 °C', '49 %', '–']));
+    expect(screen.texts()).not.toContain('Living room');
+    expect(switches()).toHaveLength(0);
+    expect(screen.all('View').some((n) => n.props.testID === 'dash-slider')).toBe(false);
+    expect(screen.all('Pressable').some((n) => n.props.testID?.startsWith('dash-scene-'))).toBe(false);
+    expect(calls.mock.calls.some(([name]) => name === 'history')).toBe(false);
+
+    await act(async () => reply.resolve());
+    await until(screen, () => switches().some((n) => !n.props.disabled));
+    expect(screen.texts()).not.toContain(W.page.loading);
+    expect(screen.texts()).toContain('Blinds');
+    await screen.unmount();
+  });
+
+  it('keeps cached controls disabled during a stale page refresh and after it fails', async () => {
+    const { screen, reply, switches, qc, key } = await waitingForKitchen('kitchen');
+    await until(screen, () => switches().length > 0);
+    expect(switches().every((n) => n.props.disabled)).toBe(true);
+    await act(async () =>
+      reply.reject(new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() })),
+    );
+    await screen.settle();
+    expect(qc.getQueryState(key)?.status).toBe('error');
+    expect(switches().length).toBeGreaterThan(0);
+    expect(switches().every((n) => n.props.disabled)).toBe(true);
+    await screen.unmount();
   });
 });
 
