@@ -58,7 +58,7 @@ export const HOME_ENERGY_PRICES_WORDS = treeCatalogs(
       load: 'Reading your contract…',
       downloads: 'Download Dutch electricity prices',
       downloadsNote:
-        'Home downloads public prices over the internet without Whombat Link. Your contract and meter readings stay on Home.',
+        'Home downloads prices, supplier plans and tax rates over the internet. No Whombat Link subscription is needed. Your contract and meter readings stay on Home.',
       control: 'Use contract prices for control',
       controlNote:
         'Allow Home to use prices for device control only when it knows your current contract price.',
@@ -168,7 +168,7 @@ export const HOME_ENERGY_PRICES_WORDS = treeCatalogs(
       load: 'Contract ophalen…',
       downloads: 'Nederlandse stroomprijzen ophalen',
       downloadsNote:
-        'Thuis haalt openbare prijzen op via internet, ook zonder Whombat Link. Je contract en meterstanden blijven op Thuis.',
+        'Thuis haalt stroomprijzen, contracten en belastingtarieven op via internet, ook zonder Whombat Link. Je contract en meterstanden blijven op Thuis.',
       control: 'Contractprijzen gebruiken voor aansturing',
       controlNote: 'Laat Thuis apparaten op prijs aansturen als je huidige contractprijs bekend is.',
       fixed:

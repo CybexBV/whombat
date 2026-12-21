@@ -93,6 +93,25 @@ De app vraagt het pas als je de functie gebruikt. Zeg je nee, dan kun je je huis
 
 Kies voor je profielfoto een afbeelding in Bestanden. Home opent alleen de gekozen afbeelding. De app gebruikt je microfoon niet en leest je beweging en activiteit niet.
 
+## Nederlandse stroomprijzen
+
+Ga als eigenaar of beheerder naar **Instellingen → Energie → Energie-instellingen**. Zet **Nederlandse
+stroomprijzen ophalen** aan en sla de wijziging op. Je ziet de kwartierprijzen van vandaag en die van
+morgen zodra ze bekend zijn. Bij een uurcontract gebruikt Thuis het gemiddelde van vier volledige
+kwartieren. Je ziet altijd de Nederlandse tijd, ook als je op reis bent.
+
+Tik op **Leverancier kiezen**, zoek de naam op je rekening en kies je contract. Controleer de ingangsdatum,
+de afrekening per uur of kwartier, de opslag, de energiebelasting en de btw. Vul ontbrekende bedragen in.
+Staat je contract er niet bij of heb je andere afspraken? Dan kun je zelf je tarieven invullen.
+Bij **Prijzen controleren** zie je een rekenvoorbeeld voor 1 kWh. Bevestig om op te slaan. Je kiest apart
+of Thuis nieuwe belastingtarieven mag toepassen en apparaten op prijs mag aansturen.
+
+Elk huis krijgt dezelfde lijst met leveranciers. Je hebt hiervoor geen Link-abonnement nodig. Je keuze en
+meterstanden blijven op je Home-box. Nieuwe aanbiedingen veranderen je opgeslagen tarieven niet.
+Bij Zonneplan schat Thuis de tijden van zonsopkomst en zonsondergang in De Bilt. Als niet duidelijk is
+of je recht hebt op de Zonnebonus, zie je soms alleen het afnametarief. Door vaste kosten, saldering en
+maandelijkse correcties kan je rekening afwijken.
+
 ## Meldingen
 
 Bij het huis kies je in Instellingen → Berichten op je telefoon welke telefoons en browsers de meldingen van je huis

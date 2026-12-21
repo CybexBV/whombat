@@ -89,6 +89,23 @@ The app asks only when you use the feature. If you say no, you can still see and
 
 To add a portrait, choose an image in Files. Home opens only the image you select. It doesn’t use your microphone or read your motion or fitness activity.
 
+## Dutch electricity prices
+
+Open **Settings → Energy → Energy settings** as an owner or admin. Turn on **Download Dutch electricity
+prices** and save. Home shows each quarter of today and adds tomorrow when prices are published. Hourly
+contracts use the average of four complete quarters. Times follow the Netherlands, even when you travel.
+
+Tap **Choose a supplier**, search for the name on your bill and select your plan. Check the date,
+interval, supplier fees, energy tax and VAT against your contract. Fill in missing amounts. If your plan
+is missing or your agreement has different terms, you can enter your own rates. **Review prices** shows
+an example for 1 kWh. Confirm to save. You decide separately whether Home may apply later tax rates or
+use prices to control devices.
+
+The same supplier list goes to every home. No Link subscription is needed. Your choice and meter readings
+stay on your box. New offers never change your saved rates. If you have Zonneplan, Home estimates daylight
+in De Bilt. It may show only the buy price if it can’t tell whether you qualify for the solar bonus.
+Fixed charges, net metering and monthly adjustments can make your bill different.
+
 ## Alerts
 
 In the home’s Settings → Phone messages you choose which phones and browsers get your home’s alerts, and what you
