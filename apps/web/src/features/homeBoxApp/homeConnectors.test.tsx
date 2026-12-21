@@ -51,6 +51,15 @@ const get = (selector: string, root: ParentNode = document) =>
   });
 const back = async () => fireEvent.click(await get('[data-home-connector-back]'));
 const search = async (value: string) => {
+  await waitFor(() => {
+    if (
+      !screen.queryByRole('button', { name: w.inventory.addConnector }) &&
+      !screen.queryByRole('searchbox', { name: w.search })
+    )
+      throw Error('Waiting for directory');
+  });
+  const add = screen.queryByRole('button', { name: w.inventory.addConnector });
+  if (add) fireEvent.click(add);
   const input = await screen.findByRole('searchbox', { name: w.search });
   fireEvent.change(input, { target: { value } });
   return input as HTMLInputElement;
@@ -158,6 +167,7 @@ describe('Settings and Add device', () => {
     await screen.findByText(w.access.failed);
     expect(document.querySelector('[data-home-connector-list]')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: w.refresh }));
+    fireEvent.click(await screen.findByRole('button', { name: w.inventory.addConnector }));
     await screen.findByText(w.discoveryFailed);
     expect(await get('[data-home-connector-family="hue"]')).toBeTruthy();
     expect(document.querySelector(nearby)).toBeNull();
@@ -637,6 +647,7 @@ it('uses Dutch Settings copy, task names, prerequisites and guide actions', asyn
   const link = await get('[data-setting="connectors"]');
   expect(link.textContent).toContain(nl.subtitle);
   fireEvent.click(link);
+  fireEvent.click(await screen.findByRole('button', { name: nl.inventory.addConnector }));
   const input = await screen.findByRole('searchbox', { name: nl.search });
   fireEvent.change(input, { target: { value: 'verlichting' } });
   fireEvent.click(await get('[data-home-connector-family="hue"]'));
@@ -674,4 +685,35 @@ it('rejects adding a discovery that was ignored elsewhere after the review opene
   fireEvent.click(within(review).getByRole('button', { name: dw.addSelected(1) }));
   expect(await within(review).findByRole('alert')).toBeTruthy();
   expect(called()).not.toContain('discovery.add');
+});
+
+it('opens an installed brand once, filters its devices and only expands technical data on request', async () => {
+  const { services, called } = home();
+  renderApp(path + connector, services);
+  const shelly = await get('[data-connector-group="shelly"]');
+  expect(document.querySelectorAll('[data-connector-group="shelly"]')).toHaveLength(1);
+  expect(screen.queryByText('Dishwasher')).toBeNull();
+  fireEvent.click(shelly);
+  const search = await screen.findByRole('searchbox', { name: w.inventory.searchDevices });
+  await screen.findByText('Fridge');
+  fireEvent.change(search, { target: { value: 'dishwasher' } });
+  expect(screen.queryByText('Fridge')).toBeNull();
+  fireEvent.click(screen.getByText('Dishwasher'));
+  const details = await screen.findByRole('button', { name: w.inventory.details });
+  expect(details.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByText('10.100.20.51')).toBeNull();
+  fireEvent.click(details);
+  expect(screen.getByText('10.100.20.51')).toBeTruthy();
+  expect(called()).not.toContain('devices.impact');
+  fireEvent.click(screen.getByRole('button', { name: w.inventory.usedBy }));
+  await waitFor(() => expect(called()).toContain('devices.impact'));
+  await back();
+  expect(screen.getByRole('searchbox', { name: w.inventory.searchDevices })).toHaveProperty(
+    'value',
+    'dishwasher',
+  );
+  await back();
+  expect(await get('[data-connector-group="shelly"]')).toBeTruthy();
+  expect(called()).not.toContain('discovery.scan');
+  expect(called()).not.toContain('control');
 });

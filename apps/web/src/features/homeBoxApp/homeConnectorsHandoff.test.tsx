@@ -114,6 +114,7 @@ it('carries a hosted Chat review across the switch to Home’s browser router ex
   expect(JSON.stringify(window.history.state)).not.toContain('Hue');
   view.unmount();
   render(<HomeOnlyApp hub={hub} onLeave={leave} />);
+  fireEvent.click(await screen.findByRole('button', { name: w.inventory.addConnector }));
   expect((await search()).value).toBe('');
   expect(leave).not.toHaveBeenCalled();
   untouched();
@@ -132,6 +133,7 @@ it('uses an ordinary Chat suggestion for one search with no implicit bridge choi
   act(() => history.push(path.replace('/connectors', '/settings')));
   await screen.findByRole('link', { name: /Connectors/ });
   act(() => history.back());
+  fireEvent.click(await screen.findByRole('button', { name: w.inventory.addConnector }));
   expect(((await screen.findByRole('searchbox', { name: w.search })) as HTMLInputElement).value).toBe('');
   untouched();
 });
@@ -173,13 +175,17 @@ it('drops the Chat search when the other session closes', async () => {
   act(() => {
     session.close();
   });
-  await waitFor(() => expect(input.value).toBe(''));
+  await screen.findByRole('button', { name: w.inventory.addConnector });
+  expect(screen.queryByDisplayValue('Phillips Hue')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: w.inventory.addConnector }));
+  expect(await screen.findByRole('searchbox', { name: w.search })).toHaveProperty('value', '');
   untouched();
 });
 
 it('previews a question via HomeAsk only on request, leaving local equipment out of the preview', async () => {
   const { services, path, untouched } = await home();
   renderApp(path, services);
+  fireEvent.click(await screen.findByRole('button', { name: w.inventory.addConnector }));
   const search = await screen.findByRole('searchbox', { name: w.search });
   fireEvent.change(search, { target: { value: 'Hue' } });
   fireEvent.click(await screen.findByRole('button', { name: /Philips Hue.*Built in/ }));

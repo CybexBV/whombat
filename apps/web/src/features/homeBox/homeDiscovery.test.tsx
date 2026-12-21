@@ -193,6 +193,7 @@ describe('Teach Home on a shared Home box', () => {
   it('lets an owner turn on learning and choose either sign-in method without starting a build', async () => {
     const user = userEvent.setup();
     const { calls } = openAs('owner', 'connectors');
+    await user.click(await screen.findByRole('button', { name: 'Add connector' }));
     await user.click(await screen.findByRole('button', { name: 'Learning devices' }));
     const signIn = await screen.findByRole('button', { name: 'Sign in to Claude' });
     expect(signIn.hasAttribute('disabled')).toBe(true);
@@ -209,6 +210,7 @@ describe('Teach Home on a shared Home box', () => {
   it('lets an admin read the owner’s learning settings with no sign-in controls', async () => {
     const user = userEvent.setup();
     openAs('admin', 'connectors');
+    await user.click(await screen.findByRole('button', { name: 'Add connector' }));
     await user.click(await screen.findByRole('button', { name: 'Learning devices' }));
     const settings = within(await waitForEl('[data-home-teaching-panel="settings"]'));
     expect(await settings.findByText('Let Home learn devices')).toBeTruthy();

@@ -30,6 +30,24 @@ for (const theme of THEMES) {
         ).toBe(true);
         await page.screenshot({ path: info.outputPath(`${name}-${theme}-${width}.png`) });
       }
+      const labels = connectorDirectoryWords('en').inventory;
+      const inventory = directory.locator('[data-connector-inventory]');
+      await expect(inventory.locator('[data-connector-group="shelly"]')).toHaveCount(1);
+      await capture('installed');
+      await inventory.locator('[data-connector-group="shelly"]').click();
+      await inventory.getByRole('button', { name: labels.settings }).waitFor();
+      await capture('devices');
+      await inventory.locator('[data-connector-device]').first().click();
+      await expect(inventory.getByRole('button', { name: labels.details })).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
+      await capture('device');
+      await inventory.getByRole('button', { name: labels.details }).click();
+      await capture('technical');
+      await back.click();
+      await back.click();
+      await inventory.getByRole('button', { name: labels.addConnector }).click();
       await expect(directory.locator('[data-home-connector-list="connected"]')).toBeVisible();
       await expect(directory.locator('[data-home-connector-list="browse"]')).toBeVisible();
       await capture('directory');
