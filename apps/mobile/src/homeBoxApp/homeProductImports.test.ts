@@ -72,7 +72,9 @@ describe('Whombat Home’s own app', () => {
 
   it('reaches the Home pages from its entry', () => {
     expect(graph.files.map((f) => relative(APP, f))).toContain('src/homeBoxApp/HomeOnlyRoot.tsx');
-    expect(workOnlyModules()).toEqual(expect.arrayContaining(['expo-image-picker']));
+    expect(workOnlyModules()).toEqual(expect.arrayContaining(['expo-share-intent', 'whombat-voice']));
+    expect(workOnlyModules()).not.toContain('expo-image-picker');
+    expect(graph.packages.has('expo-image-picker')).toBe(true);
   });
 
   it('loads no native module only Whombat’s build has', () => {

@@ -5,7 +5,7 @@
  * language** — the theme (System · Light · Dark, saved to the account) and the language; **Skills and prompts** — a row
  * to the skills and one to your prompts. Advanced's old address opens the Settings list. `SettingsPage`
  * (`SettingsPageFrame.tsx`) is every page's frame. Whombat Home's pages share this module, so nothing here loads a
- * native module only Whombat's build has (Profile's photo picker has its own module).
+ * native module only Whombat's build has.
  */
 
 import { promptWords, settingsPageWords } from '@whombat/client';

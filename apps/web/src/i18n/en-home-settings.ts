@@ -58,6 +58,8 @@ export const EN_HOME_SETTINGS = {
   'peopleWeb.changePhoto': 'Change photo',
   'peopleWeb.photo': 'Your photo',
   'peopleWeb.photoHint': 'Everyone in this home can see your photo. Only the cropped image is saved.',
+  'peopleWeb.takePhoto': 'Take photo',
+  'peopleWeb.gallery': 'Choose from gallery',
   'peopleWeb.choosePhoto': 'Choose a photo',
   'peopleWeb.invalidPhoto': 'Choose a different image of up to 20 MB.',
   'peopleWeb.zoom': 'Zoom',

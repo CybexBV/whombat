@@ -27,7 +27,15 @@ const phone = vi.hoisted(() => ({
   permission: vi.fn<() => Promise<{ status: string }>>(),
   fix: vi.fn(),
 }));
-vi.mock('./peoplePhoto', () => ({ pickPortrait: async () => '/9j/BBBB' }));
+vi.mock('./peoplePhoto', () => ({
+  pickPortrait: async () => ({
+    uri: 'file:///preview.jpg',
+    width: 1200,
+    height: 800,
+    release: vi.fn(),
+    encode: async () => '/9j/BBBB',
+  }),
+}));
 vi.mock('../../../lib/storage', () => ({
   secureStore: {
     get: async (key: string) => phone.map.get(key) ?? null,
@@ -725,6 +733,24 @@ describe('Places and portraits', () => {
     const screen = await renderOnPhone(page());
     await press(screen, m.settings);
     await press(screen, m.photo);
+    await press(screen, m.takePhoto);
+    await screen.settle();
+    await press(screen, m.zoomIn);
+    expect(screen.texts()).toContain('125%');
+    await press(screen, m.resetCrop);
+    expect(screen.texts()).toContain('100%');
+    const frame = screen.all('View').find((n) => n.props.testID === 'portrait-frame');
+    if (!frame) throw new Error('Missing frame');
+    const touches = (...points: number[]) => ({
+      nativeEvent: { touches: points.map((locationX) => ({ locationX, locationY: 145 })) },
+    });
+    await act(async () => {
+      frame.props.onResponderGrant(touches(76, 156));
+      frame.props.onResponderMove(touches(36, 196));
+      frame.props.onResponderRelease();
+    });
+    expect(screen.texts()).toContain('200%');
+    await press(screen, m.chooseAgain);
     await press(screen, m.choose);
     await screen.settle();
     expect(data.setPhoto).not.toHaveBeenCalled();
