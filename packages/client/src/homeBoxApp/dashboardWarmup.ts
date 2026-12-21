@@ -6,7 +6,7 @@
  * transfers on prefetch-plus-tap and repeat room visits without weakening invalidation, reconnect, role changes,
  * visibility or timed widget refreshes.
  */
-import type { QueryClient } from '@tanstack/react-query';
+import { hashKey, type QueryClient } from '@tanstack/react-query';
 import type { DashboardPage, DashboardView } from '@whombat/home-api/v2';
 import { QUERY_ROOT } from '../query/keys';
 import { dashResolves } from './dashboards';
@@ -67,6 +67,11 @@ export function dashboardQueryKey(id: string | null | undefined, ask: DashPageAs
   return homeAppQueryKey('dashboard', ask ? { id: id ?? '', page: ask.page ?? '' } : { id: id ?? '' });
 }
 
+/** Query hash for a dashboard page query, matching TanStack Query's cache index. */
+export function dashboardStartQueryHash(id: string, page: string | null): string {
+  return hashKey(dashboardQueryKey(id, { page }));
+}
+
 /** Keep visit counts only for the lifetime of this Home box's query cache. */
 function ensureDashboardTracker(qc: QueryClient): DashboardCacheTracker {
   let tracker = trackers.get(qc);
@@ -109,25 +114,52 @@ function latestDashboardRevision(qc: QueryClient, id: string): number {
   return max;
 }
 
+type DashboardStateLike = Pick<
+  DashboardQueryLike['state'],
+  'data' | 'dataUpdatedAt' | 'isInvalidated' | 'status'
+>;
+
+function isConfirmedDashboardState(
+  state: DashboardStateLike | undefined,
+): state is DashboardStateLike & { readonly data: DashboardView } {
+  return Boolean(
+    state?.data && !state.isInvalidated && state.status === 'success' && state.dataUpdatedAt > 1,
+  );
+}
+
+/** Confirmed live layout revision of a cached dashboard page, or null while unconfirmed, invalidated or stale. */
+export function dashboardStartRevision(state: DashboardStateLike | undefined): number | null {
+  return isConfirmedDashboardState(state) ? state.data.dashboard.revision : null;
+}
+
+export function isCurrentLiveDashboardQuery(
+  qc: QueryClient,
+  id: string | null | undefined,
+  query: DashboardQueryLike,
+): boolean {
+  if (!isConfirmedDashboardState(query.state)) return false;
+  if (id && latestDashboardRevision(qc, id) > query.state.data.dashboard.revision) return false;
+  return true;
+}
+
 /** Live patches preserve the last real fetch time, errors and invalidations via putQueryData. */
 export function dashboardStaleTime(
   qc: QueryClient,
   id: string | null | undefined,
   query: DashboardQueryLike,
 ): number {
-  const { data, dataUpdatedAt, isInvalidated, status } = query.state;
-  if (!data || isInvalidated || status !== 'success' || dataUpdatedAt <= 1) return 0;
-  if (id && latestDashboardRevision(qc, id) > data.dashboard.revision) return 0;
-  return dashboardRefreshMs(data) || DASHBOARD_LIVE_STALE_MS;
+  if (!isCurrentLiveDashboardQuery(qc, id, query) || !query.state.data) return 0;
+  return dashboardRefreshMs(query.state.data) || DASHBOARD_LIVE_STALE_MS;
 }
 
-/** Whether a dashboard page is already fresh in cache or currently being fetched. */
-export function isDashboardPageWarm(
-  qc: QueryClient,
-  id: string,
-  page: string | null,
-  now = Date.now(),
-): boolean {
+/**
+ * Whether a dashboard page is already cached for background warmup or currently being fetched.
+ *
+ * Timed widget age is ignored here so idle warmup does not repeatedly re-read background pages as they age;
+ * explicit intent (`useHomeDashboardPrefetch`) and opening a page (`useHomeDashboard`) still use
+ * `dashboardStaleTime` to refresh timed widgets on demand.
+ */
+export function isDashboardPageWarm(qc: QueryClient, id: string, page: string | null): boolean {
   const ask = normalizePrefetchAsk(qc, id, page);
   const query = qc.getQueryCache().find<DashboardView, Error, DashboardView>({
     queryKey: dashboardQueryKey(id, ask),
@@ -135,9 +167,7 @@ export function isDashboardPageWarm(
   });
   if (!query) return false;
   if (query.state.fetchStatus === 'fetching') return true;
-  const staleTime = dashboardStaleTime(qc, id, query);
-  if (staleTime <= 0) return false;
-  return query.state.dataUpdatedAt + staleTime > now;
+  return isCurrentLiveDashboardQuery(qc, id, query);
 }
 
 /** Avoids duplicating the start page under `{ id, page: firstKey }` when `{ id, page: '' }` is already cached. */

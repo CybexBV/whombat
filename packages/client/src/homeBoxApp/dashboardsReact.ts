@@ -63,7 +63,10 @@ import {
   dashboardQueryKey,
   dashboardRefreshMs,
   dashboardStaleTime,
+  dashboardStartQueryHash,
+  dashboardStartRevision,
   forgetDashboardVisits,
+  isCurrentLiveDashboardQuery,
   isDashboardPageWarm,
   normalizePrefetchAsk,
   pickDashboardPlaceholder,
@@ -174,7 +177,7 @@ export function useHomeDashboardLive(
     const state = qc.getQueryState<DashboardView>(
       dashboardQueryKey(id, read.data?.page === undefined ? null : { page }),
     );
-    return !!state && dashboardStaleTime(qc, id, { state }) > 0;
+    return !!state && isCurrentLiveDashboardQuery(qc, id, { state });
   }, [qc, id, page, read.data?.page]);
   const current = useSyncExternalStore(subscribe, confirmed, confirmed);
   const last = useRef<{ connection: HomeConnectionState; id: string; page: string | null } | null>(null);
@@ -220,7 +223,7 @@ export function useHomeDashboardPrefetch(api: HomeAppApi | null, id: string, pag
 /**
  * Conservatively warms a couple of hot linked room pages in the background once the start page is live, ready and
  * idle. Tracks recent frequent room visits in memory per `QueryClient` so large homes never download every room, and
- * ignores live sensor patches so readings never trigger redundant prefetches.
+ * ignores live sensor patches and routine timed-widget polls so idle pages are not prefetched repeatedly.
  */
 export function useHomeRoomPageWarmup(
   view: DashboardView,
@@ -245,33 +248,69 @@ export function useHomeRoomPageWarmup(
   const linkedKey = linkedPages.join('\0');
   const isLinkedRoom = resolvedKey !== null && linkedPages.includes(resolvedKey);
 
-  // Record a visit only when entering a resolved linked room page, not on re-renders from live value patches.
-  const lastVisitRef = useRef<string | null>(null);
-  const visitToken = enabled && resolvesCurrent && resolvedKey ? `${dashboardId}\0${resolvedKey}` : null;
+  // Record a visit once per actual room entry, even when `enabled` toggles during refreshes or live patches arrive.
+  const entryToken = resolvedKey ? `${dashboardId}\0${resolvedKey}` : null;
+  const countedEntryRef = useRef<{ qc: ReturnType<typeof useQueryClient>; token: string } | null>(null);
   useEffect(() => {
-    if (visitToken === lastVisitRef.current) return;
-    lastVisitRef.current = visitToken;
-    if (visitToken && isLinkedRoom && resolvedKey) {
-      recordRoomPageVisit(qc, dashboardId, resolvedKey);
+    const counted = countedEntryRef.current;
+    if (counted && (counted.qc !== qc || counted.token !== entryToken)) {
+      countedEntryRef.current = null;
     }
-  }, [qc, visitToken, isLinkedRoom, dashboardId, resolvedKey]);
+    if (!enabled || !resolvesCurrent || !isLinkedRoom || !resolvedKey || !entryToken) return;
+    if (countedEntryRef.current?.qc === qc && countedEntryRef.current.token === entryToken) return;
+    countedEntryRef.current = { qc, token: entryToken };
+    recordRoomPageVisit(qc, dashboardId, resolvedKey);
+  }, [qc, entryToken, enabled, resolvesCurrent, isLinkedRoom, dashboardId, resolvedKey]);
 
-  // Observe only the start page. A changed reading keeps its timestamp, so it won't restart the timer.
-  const cache = qc.getQueryCache();
-  const subscribe = useCallback((listener: () => void) => cache.subscribe(listener), [cache]);
-  const startState = useCallback(() => {
-    const state = qc.getQueryState(dashboardQueryKey(dashboardId, { page: pageKey }));
-    if (!state || state.isInvalidated || state.status !== 'success' || state.dataUpdatedAt <= 1) return null;
-    return state.dataUpdatedAt;
-  }, [qc, dashboardId, pageKey]);
-  const startAt = useSyncExternalStore(subscribe, startState, startState);
   const warmupKey =
     enabled && isPaged && isStartPage && resolvesCurrent && linkedKey
       ? `${dashboardId}\0${revision}\0${linkedKey}`
       : null;
 
+  // Observe only the start page's confirmed state and revision; ignore unrelated queries and routine poll timestamps.
+  const cache = qc.getQueryCache();
+  const observeStart = warmupKey !== null;
+  const startQueryHash = useMemo(
+    () => (observeStart ? dashboardStartQueryHash(dashboardId, pageKey) : null),
+    [observeStart, dashboardId, pageKey],
+  );
+  const startConfirmRef = useRef({ confirmed: false, epoch: 0 });
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      if (!startQueryHash) return () => {};
+      startConfirmRef.current.confirmed =
+        dashboardStartRevision(cache.get<DashboardView>(startQueryHash)?.state) !== null;
+      return cache.subscribe((event) => {
+        if (
+          event.query.queryHash !== startQueryHash ||
+          (event.type !== 'added' && event.type !== 'updated' && event.type !== 'removed')
+        ) {
+          return;
+        }
+        const confirmed =
+          event.type !== 'removed' &&
+          dashboardStartRevision(cache.get<DashboardView>(startQueryHash)?.state) !== null;
+        if (!confirmed) {
+          startConfirmRef.current.confirmed = false;
+        } else if (!startConfirmRef.current.confirmed) {
+          startConfirmRef.current.confirmed = true;
+          startConfirmRef.current.epoch += 1;
+        }
+        listener();
+      });
+    },
+    [cache, startQueryHash],
+  );
+  const startState = useCallback(() => {
+    if (!startQueryHash) return null;
+    const rev = dashboardStartRevision(cache.get<DashboardView>(startQueryHash)?.state);
+    if (rev === null) return null;
+    return `${startConfirmRef.current.epoch}\0${rev}`;
+  }, [cache, startQueryHash]);
+  const startToken = useSyncExternalStore(subscribe, startState, startState);
+
   useEffect(() => {
-    if (!warmupKey || startAt === null) return;
+    if (!warmupKey || startToken === null) return;
     const candidates = linkedKey.split('\0');
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -302,7 +341,7 @@ export function useHomeRoomPageWarmup(
       if (cancelled) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const hot = pickHotRoomPages(qc, dashboardId, candidates, ROOM_WARMUP_MAX_PAGES);
-      if (hot.length === 0) return;
+      if (!hot.some((key) => !isDashboardPageWarm(qc, dashboardId, key))) return;
       timer = setTimeout(() => warmNext(hot, 0), ROOM_WARMUP_IDLE_MS);
     };
 
@@ -324,7 +363,7 @@ export function useHomeRoomPageWarmup(
         document.removeEventListener('visibilitychange', onVisibilityChange);
       }
     };
-  }, [qc, dashboardId, linkedKey, warmupKey, startAt]);
+  }, [qc, dashboardId, linkedKey, warmupKey, startToken]);
 }
 
 /**

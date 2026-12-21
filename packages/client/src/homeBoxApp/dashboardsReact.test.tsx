@@ -28,6 +28,7 @@ import {
   useHomeDashboard,
   useHomeDashboardAct,
   useHomeDashboardEditing,
+  useHomeDashboardLive,
   useHomeDashboardPrefetch,
   useHomeRoomPageWarmup,
 } from './dashboardsReact';
@@ -1209,5 +1210,330 @@ describe('useHomeRoomPageWarmup', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('does not repeatedly prefetch aged timed rooms while start page polls every 30 s, yet keeps explicit intent, tap, invalidation, cold and outdated-layout refreshes', async () => {
+    const base = setup();
+    const homeBase = (await base.app.call('dashboard', { id: ID })) as DashboardView;
+    const kitchenBase = (await base.app.call('dashboard', { id: ID, page: 'kitchen' })) as DashboardView;
+    const livingBase = (await base.app.call('dashboard', { id: ID, page: 'living-room' })) as DashboardView;
+
+    const withTimedSections = (revision: number) => {
+      const pages: DashboardPage[] = homeBase.dashboard.pages.map((p) => {
+        if (p.key === 'home') {
+          return {
+            ...p,
+            sections: [...p.sections, { kind: 'open_now', contacts: ['bathroom-window.open'] }],
+          };
+        }
+        if (p.key === 'kitchen') {
+          return {
+            ...p,
+            sections: [...p.sections, { kind: 'open_now', contacts: ['bathroom-window.open'] }],
+          };
+        }
+        if (p.key === 'living-room') {
+          return { ...p, sections: [...p.sections, { kind: 'weather' }] };
+        }
+        return p;
+      });
+      const dashboard = { ...homeBase.dashboard, revision, pages };
+      return new Map<string, DashboardView>([
+        ['home', { ...homeBase, dashboard, page: 'home' }],
+        ['kitchen', { ...kitchenBase, dashboard, page: 'kitchen' }],
+        ['living-room', { ...livingBase, dashboard, page: 'living-room' }],
+      ]);
+    };
+
+    vi.useFakeTimers();
+    try {
+      let revision = 1;
+      let views = withTimedSections(revision);
+      let holdPage: { page: string; resolve: (view: DashboardView) => void } | null = null;
+      let holdNextPage: string | null = null;
+      const asked: { id: string; page?: string }[] = [];
+      const app = {
+        call: (async (call: string, input: unknown) => {
+          if (call !== 'dashboard') return base.app.call(call as never, input as never);
+          const req = input as { id: string; page?: string };
+          asked.push(req);
+          const page = req.page ?? 'home';
+          if (holdNextPage === page) {
+            holdNextPage = null;
+            return new Promise<DashboardView>((resolve) => {
+              holdPage = { page, resolve };
+            });
+          }
+          return views.get(page) ?? views.get('home');
+        }) as typeof base.app.call,
+      };
+
+      const countFor = (page?: string) => asked.filter((r) => r.page === page).length;
+      const qc = makeHomeBoxQueryClient();
+      const wrapper = ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client: qc }, children);
+
+      // A routine refresh keeps the current page live. Also simulate briefly hiding the screen on each poll.
+      const connection = createFakeHomeApp({ as: 'owner', dashboards: 'family' }).connection.state();
+      const hook = renderHook(
+        ({ pageKey, toggleOnFetch }: { pageKey: string | null; toggleOnFetch: boolean }) => {
+          const read = useHomeDashboard(app, ID, true, { page: pageKey });
+          const readAhead = useHomeDashboardPrefetch(app, ID, true);
+          const view = read.data;
+          const firstKey = view?.dashboard.pages[0]?.key;
+          const prefetch = (key: string) => readAhead(key === firstKey ? null : key);
+          const live = useHomeDashboardLive(read, connection, pageKey);
+          const visible = !toggleOnFetch || read.fetchStatus === 'idle';
+          useHomeRoomPageWarmup(
+            view ?? (views.get('home') as DashboardView),
+            pageKey,
+            Boolean(view && live && visible && dashResolves(view, pageKey)),
+            prefetch,
+          );
+          return { read, prefetch, live };
+        },
+        { wrapper, initialProps: { pageKey: null as string | null, toggleOnFetch: true } },
+      );
+
+      // Initial start load + idle warmup of both timed rooms (30 s kitchen + 300 s living-room).
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ROOM_WARMUP_IDLE_MS + ROOM_WARMUP_STAGGER_MS);
+      });
+      expect(countFor(undefined)).toBe(1);
+      expect(countFor('kitchen')).toBe(1);
+      expect(countFor('living-room')).toBe(1);
+
+      // Stay on start page for 6 minutes (12 x 30 s polls, crossing both 30 s and 300 s timed windows):
+      // first 6 polls with enabled toggling on fetchStatus (real callers), next 6 with enabled staying true.
+      const warmupWindow = ROOM_WARMUP_IDLE_MS + ROOM_WARMUP_STAGGER_MS;
+      for (let i = 0; i < 6; i++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(30_000 - warmupWindow);
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(warmupWindow);
+        });
+      }
+      hook.rerender({ pageKey: null, toggleOnFetch: false });
+      for (let i = 0; i < 6; i++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(30_000 - warmupWindow);
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(warmupWindow);
+        });
+      }
+      expect(countFor(undefined)).toBe(13);
+      expect(countFor('kitchen')).toBe(1);
+      expect(countFor('living-room')).toBe(1);
+      hook.rerender({ pageKey: null, toggleOnFetch: true });
+
+      // Explicit intent (`prefetch` on hover/press-in) still refreshes aged timed kitchen (> 30 s).
+      await act(async () => {
+        hook.result.current.prefetch('kitchen');
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(countFor('kitchen')).toBe(2);
+
+      // Tapping aged timed living-room (> 300 s) still refreshes it and keeps controls non-live during refresh.
+      holdNextPage = 'living-room';
+      hook.rerender({ pageKey: 'living-room', toggleOnFetch: true });
+      expect(hook.result.current.read.isPlaceholderData).toBe(false);
+      expect(hook.result.current.read.fetchStatus).toBe('fetching');
+      expect(hook.result.current.live).toBe(false);
+      expect(countFor('living-room')).toBe(2);
+      await act(async () => {
+        holdPage?.resolve(views.get('living-room') as DashboardView);
+        holdPage = null;
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(hook.result.current.live).toBe(true);
+
+      // Visit kitchen too so both rooms are tracked as hot, then test cold, outdated-layout and invalidation warmups.
+      hook.rerender({ pageKey: 'kitchen', toggleOnFetch: true });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(countFor('kitchen')).toBe(2);
+
+      // Return to start page: newly cold (removed) hot room is still warmed.
+      qc.removeQueries({ queryKey: homeAppQueryKey('dashboard', { id: ID, page: 'kitchen' }), exact: true });
+      hook.rerender({ pageKey: null, toggleOnFetch: true });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(warmupWindow);
+      });
+      expect(countFor('kitchen')).toBe(3);
+      expect(countFor('living-room')).toBe(2);
+
+      // Outdated layout (`revision` bump on start page) re-warms outdated hot rooms.
+      revision = 2;
+      views = withTimedSections(revision);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(warmupWindow);
+      });
+      expect(countFor('kitchen')).toBe(4);
+      expect(countFor('living-room')).toBe(3);
+
+      // Invalidation (`read_again`) waits for start confirmation before re-warming hot rooms.
+      holdNextPage = 'home';
+      await act(async () => {
+        applyHomeLiveEvent(qc, { type: 'read_again', why: 'reopened' });
+        await vi.advanceTimersByTimeAsync(warmupWindow);
+      });
+      expect(countFor('kitchen')).toBe(4);
+      expect(countFor('living-room')).toBe(3);
+      await act(async () => {
+        holdPage?.resolve(views.get('home') as DashboardView);
+        holdPage = null;
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(warmupWindow);
+      });
+      expect(countFor('kitchen')).toBe(5);
+      expect(countFor('living-room')).toBe(4);
+
+      // Fast invalidation + same-revision start confirmation within one batch still re-warms hot rooms.
+      hook.rerender({ pageKey: null, toggleOnFetch: false });
+      await act(async () => {
+        applyHomeLiveEvent(qc, { type: 'read_again', why: 'reopened' });
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(warmupWindow);
+      });
+      expect(countFor('kitchen')).toBe(6);
+      expect(countFor('living-room')).toBe(5);
+      hook.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('counts each room entry once even when enabled toggles repeatedly during refreshes', () => {
+    vi.useFakeTimers();
+    try {
+      const qc = makeHomeBoxQueryClient();
+      const wrapper = ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client: qc }, children);
+      const home = manyRoomDashboardView(10, 'home', 1);
+      const room4 = manyRoomDashboardView(10, 'room-4', 1);
+      const room7 = manyRoomDashboardView(10, 'room-7', 1);
+      const room9 = manyRoomDashboardView(10, 'room-9', 1);
+      qc.setQueryData(homeAppQueryKey('dashboard', { id: home.dashboard.id, page: '' }), home);
+      const prefetch = vi.fn();
+
+      const hook = renderHook(
+        ({ view, pageKey, enabled }: { view: DashboardView; pageKey: string | null; enabled: boolean }) =>
+          useHomeRoomPageWarmup(view, pageKey, enabled, prefetch),
+        { wrapper, initialProps: { view: room7, pageKey: 'room-7' as string | null, enabled: true } },
+      );
+
+      // Simulate 3 timed-widget refreshes while staying on room-7 (enabled toggles false -> true each time).
+      for (let i = 0; i < 3; i++) {
+        hook.rerender({ view: room7, pageKey: 'room-7', enabled: false });
+        hook.rerender({ view: { ...room7, values: [] }, pageKey: 'room-7', enabled: true });
+      }
+
+      // Actually enter room-4 twice and room-9 twice.
+      hook.rerender({ view: home, pageKey: null, enabled: true });
+      hook.rerender({ view: room4, pageKey: 'room-4', enabled: true });
+      hook.rerender({ view: home, pageKey: null, enabled: true });
+      hook.rerender({ view: room4, pageKey: 'room-4', enabled: true });
+      hook.rerender({ view: home, pageKey: null, enabled: true });
+      hook.rerender({ view: room9, pageKey: 'room-9', enabled: true });
+      hook.rerender({ view: home, pageKey: null, enabled: true });
+      hook.rerender({ view: room9, pageKey: 'room-9', enabled: true });
+
+      // Return to start: room-9 (2) and room-4 (2) must outrank room-7 (1 real entry, not 4).
+      prefetch.mockClear();
+      hook.rerender({ view: home, pageKey: null, enabled: true });
+      act(() => {
+        vi.advanceTimersByTime(ROOM_WARMUP_IDLE_MS + ROOM_WARMUP_STAGGER_MS);
+      });
+      expect(prefetch.mock.calls.map((c) => c[0])).toEqual(['room-9', 'room-4']);
+
+      // Leaving and genuinely re-entering room-7 twice more brings it to 3 entries (now #1).
+      hook.rerender({ view: room7, pageKey: 'room-7', enabled: true });
+      hook.rerender({ view: home, pageKey: null, enabled: true });
+      hook.rerender({ view: room7, pageKey: 'room-7', enabled: true });
+      prefetch.mockClear();
+      hook.rerender({ view: home, pageKey: null, enabled: true });
+      act(() => {
+        vi.advanceTimersByTime(ROOM_WARMUP_IDLE_MS + ROOM_WARMUP_STAGGER_MS);
+      });
+      expect(prefetch.mock.calls.map((c) => c[0])).toEqual(['room-7', 'room-9']);
+      hook.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores unrelated cache notifications and does not subscribe to QueryCache while off the start page', () => {
+    const qc = makeHomeBoxQueryClient();
+    const cache = qc.getQueryCache();
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: qc }, children);
+    const home = manyRoomDashboardView(6, 'home', 1);
+    const room1 = manyRoomDashboardView(6, 'room-1', 1);
+    qc.setQueryData(homeAppQueryKey('dashboard', { id: home.dashboard.id, page: '' }), home);
+    const prefetch = vi.fn();
+
+    let renders = 0;
+    const subscribeSpy = vi.spyOn(cache, 'subscribe');
+    const hook = renderHook(
+      ({ view, pageKey }: { view: DashboardView; pageKey: string | null }) => {
+        renders += 1;
+        useHomeRoomPageWarmup(view, pageKey, true, prefetch);
+      },
+      { wrapper, initialProps: { view: home, pageKey: null as string | null } },
+    );
+
+    const startHash = cache.find({
+      queryKey: homeAppQueryKey('dashboard', { id: home.dashboard.id, page: '' }),
+      exact: true,
+    })?.queryHash;
+    expect(startHash).toBeDefined();
+
+    const rendersBefore = renders;
+    const getSpy = vi.spyOn(cache, 'get');
+    const getStateSpy = vi.spyOn(qc, 'getQueryState');
+    act(() => {
+      for (let i = 0; i < 25; i++) {
+        qc.setQueryData(homeAppQueryKey('overview'), { seq: i });
+        qc.setQueryData(homeAppQueryKey('dashboard', { id: home.dashboard.id, page: 'room-2' }), {
+          ...room1,
+          page: 'room-2',
+        });
+      }
+    });
+    expect(renders).toBe(rendersBefore);
+    expect(getSpy.mock.calls.filter(([hash]) => hash === startHash)).toHaveLength(0);
+    expect(getStateSpy).not.toHaveBeenCalled();
+
+    // Moving off the start page unsubscribes from QueryCache so unrelated notifications do zero work.
+    getSpy.mockClear();
+    getStateSpy.mockClear();
+    hook.rerender({ view: room1, pageKey: 'room-1' });
+    act(() => {
+      for (let i = 0; i < 25; i++) {
+        qc.setQueryData(homeAppQueryKey('overview'), { seq: 100 + i });
+      }
+    });
+    expect(getSpy.mock.calls.filter(([hash]) => hash === startHash)).toHaveLength(0);
+    expect(getStateSpy).not.toHaveBeenCalled();
+    hook.unmount();
+
+    // Mounting directly on a room page does not attach a QueryCache subscription.
+    subscribeSpy.mockClear();
+    const roomHook = renderHook(() => useHomeRoomPageWarmup(room1, 'room-1', true, prefetch), { wrapper });
+    expect(subscribeSpy).not.toHaveBeenCalled();
+    roomHook.unmount();
   });
 });
