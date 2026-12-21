@@ -45,6 +45,21 @@ for (const theme of THEMES) {
       await page.locator('[data-dash-share]').click();
       await page.locator('[data-dash-stop]').click();
       await expect(mine).not.toContainText('Library');
+      const live = page.locator('[data-dash-live]');
+      await expect(live).toContainText('Only you');
+      await live.click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toContainText('OpenStreetMap');
+      const recipient = dialog.getByRole('checkbox').first();
+      await expect(recipient).not.toBeChecked();
+      await settle(page);
+      await page.screenshot({ path: info.outputPath(`live-${theme}-${width}.png`) });
+      await recipient.check();
+      await dialog.getByRole('button', { name: 'Share live location' }).click();
+      await expect(live).toContainText('Shared with');
+      await live.click();
+      await dialog.getByRole('button', { name: 'Make private' }).click();
+      await expect(live).toContainText('Only you');
       expect(maps).toEqual([]);
     });
   }

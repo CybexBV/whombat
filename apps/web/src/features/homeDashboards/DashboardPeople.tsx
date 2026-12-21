@@ -18,13 +18,24 @@ import {
   ChevronRight,
   ExternalLink,
   LocateFixed,
+  LockKeyhole,
   MapPin,
   MapPinOff,
   Navigation,
+  Radio,
   Send,
+  Smartphone,
   Users,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import {
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { useAppServicesOrNull } from '../../app/appServicesContext';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
@@ -79,7 +90,7 @@ function LivePeople({ ctx, title }: { ctx: DashCtx; title: string }) {
           all: String(rows.length),
         })
       : null;
-  const retry = status === 'error' || (ready && (read.locationError || read.sensorError));
+  const retry = status === 'error' || (ready && (read.locationError || read.sensorError || read.liveError));
   return (
     <section className={cx(d.card, s.card)} aria-label={title} aria-busy={status === 'loading'}>
       <CardHead icon={Users} title={title} sub={count} />
@@ -92,6 +103,9 @@ function LivePeople({ ctx, title }: { ctx: DashCtx; title: string }) {
             <Person key={`${place.box}:${place.session}:${row.person}`} row={row} read={read} ctx={ctx} />
           ))}
         </div>
+      ) : null}
+      {ready && read.liveSupported ? (
+        <MyLiveLocation key={JSON.stringify([place.box, place.session, read.person])} read={read} ctx={ctx} />
       ) : null}
       {older && !offline && status !== 'loading' ? <p className={s.note}>{w.older}</p> : null}
       {ready && read.locationError ? <p className={s.note}>{w.locationError}</p> : null}
@@ -151,6 +165,10 @@ function Person({ row, read, ctx }: { row: DashPeopleRow; read: Read; ctx: DashC
     read.sharing && read.locationSupported && read.status !== 'older' && !read.locationError
       ? row.location
       : null;
+  const fix =
+    read.liveSupported && !read.liveError && (row.you || read.sharing)
+      ? read.live?.locations.find((item) => item.person === row.person)
+      : undefined;
   const state = w[row.state];
   const line = row.state === 'unknown' ? w.unknown : row.line;
   const eta = location?.etaRemainingMinutes || null;
@@ -187,13 +205,21 @@ function Person({ row, read, ctx }: { row: DashPeopleRow; read: Read; ctx: DashC
             )}
             {eta != null ? <span className={s.eta}> · {withNumber(w.eta, eta)}</span> : null}
           </small>
+          {fix && !row.you ? (
+            <small>
+              <span className={s.place}>
+                <Icon icon={Radio} size={13} />
+                {w.liveLabel} · {age(fix, w)}
+              </span>
+            </small>
+          ) : null}
         </span>
         {!read.sensorError ? <Battery row={row} ctx={ctx} /> : null}
         <Icon icon={ChevronRight} size={16} />
       </button>
       {open ? (
         <Modal open onOpenChange={setOpen} className={s.dialog}>
-          {editing && row.you && read.locationSupported && read.sharing ? (
+          {editing && row.you && read.locationSupported && read.sharing && read.rows.some((r) => !r.you) ? (
             <>
               <ModalTitle className={s.title}>{location ? w.change : w.share}</ModalTitle>
               <ShareControls ctx={ctx} read={read} mine={location} close={() => setOpen(false)} />
@@ -208,9 +234,10 @@ function Person({ row, read, ctx }: { row: DashPeopleRow; read: Read; ctx: DashC
                 </div>
                 {!read.sensorError ? <Battery row={row} ctx={ctx} /> : null}
               </div>
+              {fix ? <LivePin fix={fix} ctx={ctx} /> : null}
               {location ? (
                 <Location location={location} ctx={ctx} read={read} />
-              ) : (
+              ) : fix ? null : (
                 <p>
                   {!read.locationSupported ? w.older : read.locationError ? w.locationError : w.noLocation}
                 </p>
@@ -218,7 +245,7 @@ function Person({ row, read, ctx }: { row: DashPeopleRow; read: Read; ctx: DashC
               {location?.point ? <MapAction point={location.point} w={w} /> : null}
               <div className={s.actions}>
                 <Button onClick={() => setOpen(false)}>{w.close}</Button>
-                {row.you && read.locationSupported && read.sharing ? (
+                {row.you && read.locationSupported && read.sharing && read.rows.some((r) => !r.you) ? (
                   <Button variant="primary" onClick={() => setEditing(true)}>
                     {location ? w.change : w.share}
                   </Button>
@@ -285,7 +312,9 @@ function Sharing({ ctx, read }: { ctx: DashCtx; read: Read }) {
   const [open, setOpen] = useState(false);
   const w = ctx.w.people;
   const mine = read.sharing && !read.locationError ? read.rows.find((row) => row.you)?.location : null;
-  const title = mine ? w.change : w.share;
+  const others = read.rows.some((row) => !row.you);
+  const title = mine ? w.change : !others && !read.sharing ? w.sharePresence : w.share;
+  if (read.status !== 'loading' && read.sharing && !others && !mine && !read.locationError) return null;
   return (
     <>
       {read.status !== 'loading' ? (
@@ -474,24 +503,13 @@ function Draft({
   return (
     <>
       <p>{w.privacy}</p>
-      <fieldset className={s.recipients} disabled={read.pending}>
-        <legend>{w.with}</legend>
-        {recipients.map((r) => (
-          <label key={r.person}>
-            <input
-              type="checkbox"
-              data-dash-recipient={r.person}
-              checked={selected.includes(r.person)}
-              onChange={(event) => {
-                const checked = event.currentTarget.checked;
-                setSelected((ids) => (checked ? [...ids, r.person] : ids.filter((id) => id !== r.person)));
-              }}
-            />
-            <HumanAvatar initials={initialsFor(r.name)} tone={toneFor(r.person)} size={26} />
-            <bdi>{r.name}</bdi>
-          </label>
-        ))}
-      </fieldset>
+      <Recipients
+        pending={read.pending}
+        legend={w.with}
+        recipients={recipients}
+        selected={selected}
+        setSelected={setSelected}
+      />
       <div className={s.fields}>
         <label htmlFor={placeId}>
           {w.place}
@@ -573,6 +591,194 @@ function Draft({
         >
           {w.send}
         </Button>
+      </div>
+    </>
+  );
+}
+
+function Recipients({
+  pending,
+  legend,
+  recipients,
+  selected,
+  setSelected,
+}: {
+  pending: boolean;
+  legend: string;
+  recipients: DashPeopleRow[];
+  selected: string[];
+  setSelected: Dispatch<SetStateAction<string[]>>;
+}) {
+  return (
+    <fieldset className={s.recipients} disabled={pending}>
+      <legend>{legend}</legend>
+      {recipients.map((r) => (
+        <label key={r.person}>
+          <input
+            type="checkbox"
+            data-dash-recipient={r.person}
+            checked={selected.includes(r.person)}
+            onChange={(event) => {
+              const checked = event.currentTarget.checked;
+              setSelected((ids) => (checked ? [...ids, r.person] : ids.filter((id) => id !== r.person)));
+            }}
+          />
+          <HumanAvatar initials={initialsFor(r.name)} tone={toneFor(r.person)} size={26} />
+          <bdi>{r.name}</bdi>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+type LiveFix = NonNullable<Read['live']>['locations'][number];
+function age(fix: LiveFix, w: Words) {
+  return fix.ageMinutes ? withNumber(w.liveAge, fix.ageMinutes) : w.liveNow;
+}
+
+function LivePin({ fix, ctx }: { fix: LiveFix; ctx: DashCtx }) {
+  const w = ctx.w.people;
+  return (
+    <>
+      <div className={s.summary}>
+        <strong>
+          <Icon icon={Radio} />
+          {w.liveLabel}
+        </strong>
+        <p>
+          {age(fix, w)} · {homeAlarmClock(fix.at, ctx.o)}
+        </p>
+        <p>{withNumber(w.accuracy, Math.ceil(fix.point.accuracyM))}</p>
+      </div>
+      <MapAction point={fix.point} w={w} />
+    </>
+  );
+}
+
+function MyLiveLocation({ read, ctx }: { read: Read; ctx: DashCtx }) {
+  const w = ctx.w.people;
+  const [open, setOpen] = useState(false);
+  const fix = read.live?.locations.find((row) => row.person === read.person);
+  const recipients = read.live?.recipients ?? [];
+  const names = read.rows.filter((r) => recipients.includes(r.person)).map((r) => r.name);
+  const privacy = names.length ? fillWords(w.sharedWith, { names: names.join(', ') }) : w.livePrivate;
+  if (read.liveError)
+    return (
+      <p className={s.note} role="alert">
+        {w.liveError}
+      </p>
+    );
+  if (!read.live) return null;
+  if (!fix)
+    return (
+      <div className={cx(d.lr, s.live)}>
+        <span className={s.beacon}>
+          <Icon icon={Smartphone} size={19} />
+        </span>
+        <span className={d.tx}>
+          <b>{w.liveTitle}</b>
+          <small>{w.liveWeb}</small>
+        </span>
+      </div>
+    );
+  return (
+    <>
+      <button
+        type="button"
+        className={cx(d.lr, s.live)}
+        aria-haspopup="dialog"
+        data-dash-live=""
+        onClick={() => setOpen(true)}
+      >
+        <span className={s.beacon}>
+          <Icon icon={Radio} size={20} />
+        </span>
+        <span className={d.tx}>
+          <b>{w.liveTitle}</b>
+          <small>
+            {age(fix, w)} · {withNumber(w.accuracy, Math.ceil(fix.point.accuracyM))}
+          </small>
+        </span>
+        <span className={s.privacy}>
+          <Icon icon={names.length ? Users : LockKeyhole} size={14} />
+          {privacy}
+        </span>
+        <Icon icon={ChevronRight} size={16} />
+      </button>
+      {open ? (
+        <Modal open onOpenChange={setOpen} className={s.dialog}>
+          <ModalTitle className={s.title}>{w.liveTitle}</ModalTitle>
+          <LivePin fix={fix} ctx={ctx} />
+          <LiveAudience
+            key={JSON.stringify([recipients, read.rows.map((r) => r.person)])}
+            read={read}
+            privacy={privacy}
+            w={w}
+            close={() => setOpen(false)}
+          />
+        </Modal>
+      ) : null}
+    </>
+  );
+}
+
+function LiveAudience({
+  read,
+  privacy,
+  w,
+  close,
+}: {
+  read: Read;
+  privacy: string;
+  w: Words;
+  close: () => void;
+}) {
+  const recipients = read.rows.filter((r) => !r.you);
+  const initial = read.live?.recipients ?? [];
+  const [selected, setSelected] = useState(initial);
+  const [failed, setFailed] = useState(false);
+  const eligible = read.sharing && recipients.length > 0;
+  const changed = selected.length !== initial.length || selected.some((id) => !initial.includes(id));
+  async function save(ids: string[]) {
+    if (document.visibilityState !== 'visible' || read.pending) return;
+    setFailed(false);
+    if (await read.setLiveRecipients?.(ids)) close();
+    else setFailed(true);
+  }
+  return (
+    <>
+      <strong>{privacy}</strong>
+      {eligible ? (
+        <>
+          <Recipients
+            pending={read.pending}
+            legend={w.liveAudience}
+            recipients={recipients}
+            selected={selected}
+            setSelected={setSelected}
+          />
+          <p>{w.liveSharedInfo}</p>
+        </>
+      ) : (
+        <p>{w.liveInvite}</p>
+      )}
+      {failed ? <p role="alert">{w.failed}</p> : null}
+      <div className={s.actions}>
+        <Button onClick={close}>{w.close}</Button>
+        {initial.length ? (
+          <Button disabled={read.pending} onClick={() => void save([])}>
+            {w.liveClear}
+          </Button>
+        ) : null}
+        {eligible && (selected.length || !initial.length) ? (
+          <Button
+            variant="primary"
+            disabled={!changed || !selected.length || read.pending}
+            onClick={() => void save(selected)}
+          >
+            {w.liveSave}
+          </Button>
+        ) : null}
       </div>
     </>
   );

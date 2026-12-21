@@ -1413,7 +1413,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         output: answerForMinor(parsed.call, homeAnswerOutput(parsed.call, result.output), minor),
       };
     } catch (error) {
-      if (parsed.call !== 'presence.location')
+      if (parsed.call !== 'presence.location' && parsed.call !== 'presence.live')
         console.error(`The fake Home box's answer to ${parsed.call} doesn't fit Home API 2`, error);
       return { ok: false, error: { code: 'unknown_call', call: parsed.call } };
     }

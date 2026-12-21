@@ -49,13 +49,14 @@ type Props = { place: DashPeoplePlace | null; visible: boolean };
 
 function setup(
   answers: Partial<
-    Record<'presence' | 'presence.location' | 'presence.share.set' | 'app.sensors', Answer>
+    Record<'presence' | 'presence.live' | 'presence.location' | 'presence.share.set' | 'app.sensors', Answer>
   > = {},
   minor: number | null = HOME_PRESENCE_LOCATION_MINOR,
 ) {
   const handlers = {
     presence: () => presence,
     'presence.location': () => reading,
+    'presence.live': () => ({ now: at, locations: [], recipients: [] }),
     'app.sensors': () => household,
     'presence.share.set': () => ({ sharing: true, state: 'unknown', since: null }),
     ...answers,
@@ -567,5 +568,91 @@ describe('sharing only in the open session', () => {
     expect(h.result.current.failure).toBe('not_allowed');
     await tick(30_000);
     expect(h.calls('presence.location').filter((i) => i.action === 'set')).toHaveLength(1);
+  });
+});
+
+describe('live locations', () => {
+  const fix = { person: mara.person, at, point: { latitude: 52, longitude: 5, accuracyM: 12 } };
+  const view = { now: at, locations: [fix], recipients: [] };
+  const solo = { liveLocation: true, sharing: false, people: [] };
+  it('can show a private fix with no presence rows and drops it when hidden', async () => {
+    const h = setup({ presence: () => solo, 'presence.live': () => view });
+    await tick();
+    expect(h.all()).toEqual(['presence', 'presence.live']);
+    expect(h.result.current).toMatchObject({
+      status: 'empty',
+      liveSupported: true,
+      live: { locations: [{ ...fix, ageMinutes: 0 }], recipients: [] },
+    });
+    expect(h.qc.getQueryCache().getAll()).toEqual([]);
+    h.rerender({ place: h.place, visible: false });
+    expect(h.result.current.live).toBeNull();
+    await tick(60_000);
+    expect(h.calls('presence.live')).toEqual([{ action: 'read' }]);
+  });
+  it('uses box time and expires private fixes even while the next read is pending', async () => {
+    const delayed = later();
+    const h = setup({
+      presence: () => solo,
+      'presence.live': vi
+        .fn()
+        .mockReturnValueOnce({ ...view, now: '2026-12-21T12:29:55Z' })
+        .mockReturnValue(delayed.wait),
+    });
+    await tick();
+    expect(h.result.current.live?.locations[0]?.ageMinutes).toBe(59);
+    await tick(5000);
+    expect(h.result.current.live?.locations).toEqual([]);
+  });
+  it('changes sharing only by explicit selection and forgets data on membership changes', async () => {
+    const delayed = later();
+    const h = setup({
+      presence: vi
+        .fn()
+        .mockReturnValueOnce({ ...presence, liveLocation: true })
+        .mockReturnValue(delayed.wait),
+      'presence.live': (input) => ({
+        ...view,
+        recipients: input.recipients ?? [],
+        locations: [fix, { ...fix, person: teo.person }],
+      }),
+    });
+    await tick();
+    expect(h.result.current.live?.locations).toHaveLength(2);
+    await act(async () => {
+      expect(await h.result.current.setLiveRecipients?.([mara.person])).toBe(false);
+    });
+    await act(async () => {
+      expect(await h.result.current.setLiveRecipients?.([teo.person])).toBe(true);
+    });
+    expect(h.result.current.live?.recipients).toEqual([teo.person]);
+    await act(async () => {
+      expect(await h.result.current.setLiveRecipients?.([])).toBe(true);
+    });
+    expect(h.calls('presence.live')).toEqual([
+      { action: 'read' },
+      { action: 'share', recipients: [teo.person] },
+      { action: 'share', recipients: [] },
+    ]);
+    act(() => h.changed('people'));
+    expect(h.result.current.live).toBeNull();
+  });
+  it('clears a failed read without losing ordinary presence or exposing anyone after opt-out', async () => {
+    const h = setup({
+      presence: () => solo,
+      'presence.live': vi
+        .fn()
+        .mockReturnValueOnce({
+          ...view,
+          locations: [fix, { ...fix, person: teo.person }],
+          recipients: [teo.person],
+        })
+        .mockRejectedValue(new Error()),
+    });
+    await tick();
+    expect(h.result.current.live?.locations).toHaveLength(1);
+    expect(h.result.current.live?.recipients).toEqual([]);
+    await tick(30_000);
+    expect(h.result.current).toMatchObject({ status: 'empty', liveError: true, live: null });
   });
 });

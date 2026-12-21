@@ -36,7 +36,7 @@ export const HOME_MODES_WORDS = treeCatalogs(
     },
     location: {
       title: 'Use this phone’s location',
-      line: 'Your phone notices when you arrive or leave and tells this home only Home or Away. Automatic updates never include a pin.',
+      line: 'Your phone notices when you arrive or leave and tells this home only Home or Away. Live location is a separate choice in People & locations.',
       webLine:
         'Your phone can tell this home when you arrive or leave: turn on “Use this phone’s location” in the Whombat Home app.',
       needsSharing: 'Share whether you’re home first.',
@@ -87,7 +87,7 @@ export const HOME_MODES_WORDS = treeCatalogs(
     },
     location: {
       title: 'Locatie van deze telefoon gebruiken',
-      line: 'Je telefoon merkt wanneer je aankomt of weggaat en vertelt dit huis alleen Thuis of Weg. Automatische updates bevatten geen locatiepin.',
+      line: 'Je telefoon merkt wanneer je aankomt of weggaat en vertelt dit huis alleen Thuis of Weg. Live locatie zet je apart aan in Mensen en locaties.',
       webLine:
         'Je telefoon kan dit huis vertellen wanneer je aankomt of weggaat: zet “Locatie van deze telefoon gebruiken” aan in de Whombat Home-app.',
       needsSharing: 'Deel eerst of je thuis bent.',

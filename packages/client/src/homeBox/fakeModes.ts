@@ -47,6 +47,8 @@ export interface FakeHomeModes {
 
 export interface FakeHomeModesOptions {
   minor?: number;
+  /** A made-up private pin for the family dashboard fixture. No device input. */
+  samplePin?: boolean;
   now: () => Date;
   emit?: (message: HomeLiveMessage) => void;
   /** The people of the made-up home, and whether each starts sharing (and home or away). */
@@ -75,8 +77,15 @@ export function createFakeHomeModes(options: FakeHomeModesOptions): FakeHomeMode
     // Each one a while apart, so the list reads like a real day.
     since: p.shares === null || p.shares === 'unknown' ? null : iso(-(95 + i * 140) * MIN),
   }));
+  const sampleRecipients = new Map<string, string[]>();
   const checkIns = new Map<string, PresenceLocation & { recipients: string[] }>();
   function revoke(person: string) {
+    sampleRecipients.delete(person);
+    for (const [sender, ids] of sampleRecipients)
+      sampleRecipients.set(
+        sender,
+        ids.filter((id) => id !== person),
+      );
     checkIns.delete(person);
     for (const [sender, row] of checkIns) {
       row.recipients = row.recipients.filter((id) => id !== person);
@@ -114,6 +123,9 @@ export function createFakeHomeModes(options: FakeHomeModesOptions): FakeHomeMode
   const presence = (who: FakeModesAsker): PresenceOutput => ({
     ...(!who.readOnly &&
       (options.minor ?? HOME_API.minor) >= HOME_PRESENCE_LOCATION_MINOR && { location: true as const }),
+    ...(!who.readOnly &&
+      options.samplePin &&
+      (options.minor ?? HOME_API.minor) >= HOME_PRESENCE_LOCATION_MINOR && { liveLocation: true as const }),
     sharing: people.find((p) => p.person === who.person)?.sharing ?? false,
     people: people
       .filter((p) => p.sharing)
@@ -143,6 +155,34 @@ export function createFakeHomeModes(options: FakeHomeModesOptions): FakeHomeMode
         }
         case 'presence':
           return { ok: true, output: presence(who) };
+        case 'presence.live': {
+          if (!presence(who).liveLocation || (input.action !== 'read' && input.action !== 'share'))
+            return notAllowed;
+          if (input.action === 'share') {
+            const ids = input.recipients;
+            if (
+              !Array.isArray(ids) ||
+              !own(who).sharing ||
+              ids.some((id) => id === who.person || !people.some((p) => p.person === id && p.sharing))
+            )
+              return notAllowed;
+            sampleRecipients.set(who.person, [...ids]);
+          }
+          return {
+            ok: true,
+            output: {
+              now: iso(),
+              recipients: sampleRecipients.get(who.person) ?? [],
+              locations: [
+                {
+                  person: who.person,
+                  at: iso(-2 * MIN),
+                  point: { latitude: 52.375, longitude: 4.9, accuracyM: 18 },
+                },
+              ],
+            },
+          };
+        }
         case 'presence.location': {
           if (who.readOnly) return notAllowed;
           const request = PresenceLocationInput.parse(input);
