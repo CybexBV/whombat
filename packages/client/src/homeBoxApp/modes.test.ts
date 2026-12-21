@@ -90,6 +90,40 @@ describe('the made-up Home box', () => {
   };
   const ines = { person: PEOPLE.ines.person, name: PEOPLE.ines.name };
 
+  it('limits a demo check-in to its audience and forgets it on opt-out and expiry', () => {
+    let ms = NOW.getTime();
+    const { mara, teo } = PEOPLE;
+    const modes = createFakeHomeModes({
+      now: () => new Date(ms),
+      people: [mara, teo, ines].map((p) => ({ ...p, shares: 'home' })),
+    });
+    const check = (who: typeof ines) => modes.answer('presence.location', { action: 'read' }, who);
+    const send = () =>
+      modes.answer(
+        'presence.location',
+        {
+          action: 'set',
+          place: 'Library',
+          durationMinutes: 15,
+          recipients: [ines.person],
+        },
+        mara,
+      );
+    expect(send()).toMatchObject({ ok: true, output: { locations: [{ recipients: [ines.person] }] } });
+    expect(check(teo)).toMatchObject({ output: { locations: [] } });
+    const read = check(ines);
+    expect(read).toMatchObject({ output: { locations: [{ place: 'Library' }] } });
+    expect(read).not.toHaveProperty('output.locations.0.recipients');
+    for (const sharing of [false, true]) modes.answer('presence.share.set', { sharing }, ines);
+    expect(check(ines)).toMatchObject({ output: { locations: [] } });
+    send();
+    ms += 15 * 60_000;
+    expect(check(ines)).toMatchObject({ output: { locations: [] } });
+    send();
+    modes.forget(mara.person);
+    expect(check(ines)).toMatchObject({ output: { locations: [] } });
+  });
+
   it('sets the mode as the person and says it changed', () => {
     const { modes, said } = make();
     const out = modes.answer('mode.set', { mode: 'night', guests: true }, ines);
