@@ -9,9 +9,9 @@ const switches = { enabled: true, useForControl: false };
 const linear = { ...ENERGY_PROVIDER_CALL_EXAMPLES['energy.provider.set'].input.selection, revision: 0 };
 
 describe('supplier choices in a demo session', () => {
-  it('only serves both calls to an owner or admin from 2.49', async () => {
+  it('only serves both calls to an owner or admin from 2.50', async () => {
     const member = createFakeHomeApp({ now, as: 'member' }).session;
-    const older = createFakeHomeApp({ now, minor: 48 }).session;
+    const older = createFakeHomeApp({ now, minor: 49 }).session;
     const set = { confirmed: true, selection: linear } as const;
     for (const [session, code] of [
       [member, 'not_allowed'],

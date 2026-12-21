@@ -60,6 +60,7 @@ export * from './quickAccessReact';
 export * from './reactBase';
 export * from './roomPilotReact';
 export * from './routineRequestReact';
+export * from './rulePlacesReact';
 export * from './ruleReuseReact';
 export * from './rulesReact';
 export { useHomeTeaching } from './teachingReact';

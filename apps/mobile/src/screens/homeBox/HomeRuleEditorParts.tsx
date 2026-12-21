@@ -314,24 +314,51 @@ export function WhenRows({
     case 'presence':
       return (
         <>
-          <WhoChoice who={when.who} onPick={(who) => onChange({ ...when, who })} choices={choices} w={w} />
+          <WhoChoice
+            who={when.who}
+            onPick={(who) => onChange({ ...when, who, first: undefined })}
+            choices={choices}
+            w={w}
+          />
+          {choices.places || when.place ? (
+            <Choice
+              label={w.people.place}
+              value={when.place ?? 'home'}
+              items={[
+                { id: 'home', title: w.mode.home },
+                ...(choices.places ?? []).map((p) => ({ id: p.id, title: p.name })),
+              ]}
+              onPick={(place) => onChange({ ...when, place: place === 'home' ? undefined : place })}
+            />
+          ) : null}
           <Choice
             label=""
             spoken={w.when.presence}
-            value={when.change}
+            value={when.first ? 'first' : when.change}
             items={[
-              { id: 'arrives', title: w.people.arrives },
+              { id: 'arrives', title: when.place ? w.people.namedArrival : w.people.arrives },
+              ...((choices.places || when.first) && when.who === 'anyone'
+                ? [{ id: 'first', title: w.people.first }]
+                : []),
               { id: 'leaves', title: w.people.leaves },
             ]}
-            onPick={(change) => onChange({ ...when, change })}
+            onPick={(change) =>
+              onChange({
+                ...when,
+                change: change === 'leaves' ? 'leaves' : 'arrives',
+                first: change === 'first' ? true : undefined,
+              })
+            }
           />
           <Hint
             text={
-              when.who === 'everyone'
-                ? when.change === 'leaves'
-                  ? w.people.everyoneLeaves
-                  : w.people.everyoneArrives
-                : w.people.sharingNote
+              when.place || when.first
+                ? w.people.placeHint
+                : when.who === 'everyone'
+                  ? when.change === 'leaves'
+                    ? w.people.everyoneLeaves
+                    : w.people.everyoneArrives
+                  : w.people.sharingNote
             }
           />
         </>

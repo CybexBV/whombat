@@ -147,6 +147,7 @@ export * from './presence.js';
 export * from './presence-inputs.js';
 export * from './presence-live.js';
 export * from './presence-location.js';
+export * from './presence-places.js';
 export * from './push-setup.js';
 export * from './remote-help.js';
 export * from './reports.js';

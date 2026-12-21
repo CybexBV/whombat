@@ -119,12 +119,15 @@ describe('People & locations', () => {
   it('keeps the custom title, separates unknown from away and reads the battery aloud', () => {
     render(card);
     expect(screen.getByRole('region', { name: 'Family' })).toBeTruthy();
-    expect(screen.getByText(fillWords(w.count, { n: '1', all: '2' }))).toBeTruthy();
+    expect(screen.getByText('1 home')).toBeTruthy();
     const row = button(/Ines/);
     expect(row.dataset.dashPerson).toBe(other.person);
     expect(row.textContent).toContain(w.unknown);
     expect(row.textContent).not.toContain(w.away);
-    expect(button(/Mara/).textContent).toContain(me.line);
+    expect(button(/Mara/).textContent).toContain(w.home);
+    expect(screen.queryByRole('img', { name: /62%/ })).toBeNull();
+    fireEvent.click(button(/Mara/));
+    expect(screen.getByText(me.line)).toBeTruthy();
     expect(screen.getByRole('img', { name: /62%.*Charging/ })).toBeTruthy();
     expect(fix).not.toHaveBeenCalled();
   });
@@ -132,8 +135,9 @@ describe('People & locations', () => {
   it('shows charging even when the phone shares no percentage', () => {
     update({ rows: [{ ...other, charging: true }] });
     render(card);
-    expect(screen.getByRole('img', { name: w.charging }).textContent).toBe(w.charging);
     expect(button(/Ines/).textContent).not.toContain('%');
+    fireEvent.click(button(/Ines/));
+    expect(screen.getByRole('img', { name: w.charging }).textContent).toBe(w.charging);
   });
 
   it('only opens a map on request, with a provider notice, and drops a pin while details are open', async () => {
@@ -426,13 +430,15 @@ describe('People & locations', () => {
 
 describe('live phone location', () => {
   const liveFix = { person: me.person, at: pin.at, point, ageMinutes: 3 };
-  it('loads tiles only on request, fits the current people and forgets the map on loss of access', async () => {
+  it('loads tiles only on request, focuses one person and forgets the map on loss of access', async () => {
     const user = userEvent.setup();
     vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(360);
     const live = { locations: [liveFix, { ...liveFix, person: other.person }], recipients: [] };
     update({ liveSupported: true, live });
     const view = render(card);
     const tiles = () => document.querySelectorAll<HTMLImageElement>('[data-people-map] img');
+    expect(screen.queryByText(w.mapConsent)).toBeNull();
+    await user.click(button(/Mara/));
     expect(await screen.findByText(w.mapConsent)).toBeTruthy();
     expect(tiles()).toHaveLength(0);
     await user.click(button(w.mapShow));
@@ -440,10 +446,11 @@ describe('live phone location', () => {
     expect(tiles()[0]?.src).toMatch(/^https:\/\/tile\.openstreetmap\.org\/15\/\d+\/\d+\.png$/);
     expect(document.body.innerHTML).not.toContain(String(point.latitude));
     const map = within(screen.getByRole('region', { name: w.mapTitle }));
-    expect(map.getByText('+1')).toBeTruthy();
-    await user.click(map.getByRole('button', { name: /^Ines/ }));
+    expect(map.queryByText('+1')).toBeNull();
+    expect(map.queryByText(/Ines/)).toBeNull();
+    await user.click(map.getByRole('button', { name: w.mapIn }));
     expect(tiles()[0]?.src).toContain('/16/');
-    await user.click(button(w.mapAll));
+    await user.click(button(w.mapOut));
     fireEvent.error(tiles()[0] as HTMLImageElement);
     expect(tiles()).toHaveLength(0);
     expect(screen.getByText(w.mapFailed)).toBeTruthy();
@@ -472,6 +479,7 @@ describe('live phone location', () => {
     });
     const view = render(card);
     expect(screen.queryByText(w.share)).toBeNull();
+    await user.click(button('Location sharing settings'));
     expect(button(/My live location/).textContent).toContain(w.livePrivate);
     await user.click(button(/My live location/));
     expect(screen.getByText(w.liveInvite)).toBeTruthy();
@@ -481,13 +489,14 @@ describe('live phone location', () => {
     expect(fix).not.toHaveBeenCalled();
     update({ live: { locations: [], recipients: [] } });
     view.rerender(<People title="Family" ctx={ctx} />);
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText(w.mapNote)).toBeNull();
     expect(screen.getByText(w.liveWeb)).toBeTruthy();
   });
   it('replaces the one-off dead end with phone setup in a one-person home', () => {
     update({ rows: [me], liveSupported: true, live: { locations: [], recipients: [] } });
     render(card);
     expect(screen.queryByText(w.share)).toBeNull();
+    fireEvent.click(button('Location sharing settings'));
     expect(screen.getByText(w.liveWeb)).toBeTruthy();
   });
   it('requires explicit recipients and can make a shared location private', async () => {
@@ -495,6 +504,7 @@ describe('live phone location', () => {
     const setLiveRecipients = vi.fn(async () => true);
     update({ liveSupported: true, live: { locations: [liveFix], recipients: [] }, setLiveRecipients });
     const view = render(card);
+    await user.click(button('Location sharing settings'));
     await user.click(button(/My live location/));
     expect(button(w.liveSave).disabled).toBe(true);
     await user.click(screen.getByRole('checkbox', { name: other.name }));
@@ -503,6 +513,7 @@ describe('live phone location', () => {
     expect(setLiveRecipients).toHaveBeenCalledWith([other.person]);
     update({ live: { locations: [liveFix], recipients: [other.person] } });
     view.rerender(<People title="Family" ctx={ctx} />);
+    await user.click(button('Location sharing settings'));
     await user.click(button(/My live location/));
     await user.click(button(w.liveClear));
     expect(setLiveRecipients).toHaveBeenLastCalledWith([]);
@@ -514,7 +525,7 @@ describe('live phone location', () => {
       live: { locations: [{ ...liveFix, person: other.person }], recipients: [] },
     });
     const view = render(card);
-    expect(button(/Ines/).textContent).toContain(w.liveLabel);
+    expect(button(/Ines/).textContent).not.toContain(w.liveLabel);
     await user.click(button(/Ines/));
     expect(screen.getByText(w.mapNote)).toBeTruthy();
     expect(screen.queryByText(w.liveAudience)).toBeNull();
@@ -522,5 +533,150 @@ describe('live phone location', () => {
     view.rerender(<People title="Family" ctx={ctx} />);
     expect(screen.queryByText(w.mapNote)).toBeNull();
     expect(screen.getByText(w.liveError)).toBeTruthy();
+  });
+});
+
+describe('Places and portraits', () => {
+  const house = { id: 'home', name: 'Home', icon: 'home' as const, latitude: 52, longitude: 5, radiusM: 150 };
+  const office = { ...house, id: 'pl_aaaaaaaaaaaaaaaa', name: 'Office', icon: 'office' as const };
+  const places: NonNullable<Read['places']> = {
+    revision: 3,
+    now: pin.at,
+    canEdit: true,
+    places: [house, office],
+    source: 'other',
+    settings: { sharing: true, history: true, device: true },
+    people: [{ person: me.person, photo: 'version1' }],
+    visits: [{ place: office.id, since: pin.at, until: null }],
+  };
+  beforeEach(() =>
+    update({
+      places,
+      rows: [
+        {
+          ...me,
+          photo: 'data:image/jpeg;base64,/9j/AAAA',
+          device: 'My phone',
+          place: office,
+          placeSince: pin.at,
+        },
+        other,
+      ],
+      changePlaces: vi.fn(async () => true),
+      setPhoto: vi.fn(async () => true),
+    }),
+  );
+  it('keeps phone data and personal visits in my details, and clears them with consent', async () => {
+    const user = userEvent.setup();
+    const view = render(card);
+    const portrait = button(/Mara/);
+    expect(portrait.querySelector('img')?.src).toMatch(/^data:image\/jpeg/);
+    expect(portrait.textContent).toContain(office.name);
+    expect(screen.queryByText('My phone')).toBeNull();
+    await user.click(button(/Ines/));
+    expect(screen.queryByText('Recent visits')).toBeNull();
+    await user.click(button(w.close));
+    await user.click(portrait);
+    expect(screen.getByText('Recent visits')).toBeTruthy();
+    expect(screen.getByText('My phone')).toBeTruthy();
+    update({ places: null, rows: [me, other] });
+    view.rerender(<People title="Family" ctx={ctx} />);
+    expect(screen.queryByText('Recent visits')).toBeNull();
+    expect(screen.queryByText('My phone')).toBeNull();
+    expect(portrait.querySelector('img')).toBeNull();
+  });
+  it('encodes the approved crop only, downsizing oversized JPEGs', async () => {
+    const user = userEvent.setup();
+    const bitmap = { width: 800, height: 400, close: vi.fn() };
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => bitmap),
+    );
+    try {
+      const drawImage = vi.fn();
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+        drawImage,
+        fillRect: vi.fn(),
+      } as unknown as CanvasRenderingContext2D);
+      vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL')
+        .mockReturnValueOnce(`data:image/jpeg;base64,${'A'.repeat(48001)}`)
+        .mockReturnValue('data:image/jpeg;base64,/9j/BBBB');
+      render(card);
+      await user.click(button(/Mara/));
+      await user.click(button('Your photo'));
+      await user.upload(
+        screen.getByLabelText('Choose a photo'),
+        new File(['original'], 'portrait.jpg', { type: 'image/jpeg' }),
+      );
+      fireEvent.change(await screen.findByLabelText('Zoom'), { target: { value: '2' } });
+      fireEvent.change(screen.getByLabelText('Horizontal position'), { target: { value: '25' } });
+      expect(drawImage).toHaveBeenLastCalledWith(bitmap, 150, 100, 200, 200, 0, 0, 480, 480);
+      expect(read.setPhoto).not.toHaveBeenCalled();
+      await user.click(button('Save photo'));
+      expect(read.setPhoto).toHaveBeenCalledExactlyOnceWith('/9j/BBBB');
+      expect(bitmap.close).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it('only lets an editor change the home radius and checks the original revision', async () => {
+    const user = userEvent.setup();
+    const view = render(card);
+    await user.click(button('Places'));
+    await user.click(button(/Home/));
+    expect(screen.queryByLabelText('Name')).toBeNull();
+    expect(screen.queryByText('Remove place')).toBeNull();
+    fireEvent.change(screen.getByRole('slider'), { target: { value: '250' } });
+    await user.click(button('Save place'));
+    expect(read.changePlaces).toHaveBeenCalledExactlyOnceWith({
+      action: 'save',
+      revision: 3,
+      place: { ...house, radiusM: 250 },
+    });
+    await user.click(button(/Office/));
+    update({ places: { ...places, revision: 4 } });
+    view.rerender(<People title="Family" ctx={ctx} />);
+    expect(button('Save place').disabled).toBe(true);
+    update({ places: { ...places, canEdit: false } });
+    view.rerender(<People title="Family" ctx={ctx} />);
+    expect(screen.queryByText('Add place')).toBeNull();
+    expect(button(/Office/).disabled).toBe(true);
+  });
+  it('requires an explicit search before disclosing the address and selection before saving', async () => {
+    const user = userEvent.setup();
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(Response.json([{ display_name: 'Library Road', lat: '51', lon: '5' }]));
+    render(card);
+    await user.click(button('Places'));
+    await user.click(button('Add place'));
+    await user.type(screen.getByLabelText('Name'), 'Library');
+    await user.click(button('School'));
+    await user.type(screen.getByLabelText('Search for an address'), 'Library');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(fix).not.toHaveBeenCalled();
+    await user.click(button('Search'));
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(button('Save place').disabled).toBe(true);
+    await user.click(button('Library Road'));
+    await user.click(button('Save place'));
+    expect(read.changePlaces).toHaveBeenCalledExactlyOnceWith({
+      action: 'save',
+      revision: 3,
+      place: { name: 'Library', icon: 'school', radiusM: 150, latitude: 51, longitude: 5 },
+    });
+  });
+  it('separates place, home/away and private pin sharing', async () => {
+    const user = userEvent.setup();
+    render(card);
+    await user.click(button('Location sharing settings'));
+    await user.selectOptions(screen.getByRole('combobox'), 'presence');
+    expect(read.changePlaces).toHaveBeenCalledExactlyOnceWith({
+      action: 'settings',
+      settings: { sharing: false, device: false, history: false },
+    });
+    expect(read.setSharing).not.toHaveBeenCalled();
+    await user.selectOptions(screen.getByRole('combobox'), 'off');
+    expect(read.setSharing).toHaveBeenCalledExactlyOnceWith(false);
   });
 });

@@ -133,6 +133,8 @@ export function contentSecurityPolicy(o: AppPagePolicyOptions, forHeader: boolea
           OWN_ADDRESS_SOCKETS,
         ]),
       ];
+  // Manual address search in Home's Places editor.
+  connect.push('https://nominatim.openstreetmap.org/search');
   const directives = [
     "default-src 'none'",
     "script-src 'self'",

@@ -352,7 +352,7 @@ function LocationPart({
 
   // Stopping sharing stops the phone too; a home that moved is watched where it is now.
   useEffect(() => {
-    if (!target) return;
+    if (!target || target.places) return;
     if (!sharing) {
       void location.stop(box).then(() => setTarget(null));
       return;
@@ -403,6 +403,8 @@ function LocationPart({
     }
   };
 
+  // The Places controller owns a multi-place subscription and its Home circle.
+  if (target?.places) return null;
   const on = target !== null;
   const accessWord = access && access !== 'always' ? w[ACCESS_WORDS[access]] : null;
   const settingsFix = access === 'denied' || access === 'while_using' || access === 'approximate';

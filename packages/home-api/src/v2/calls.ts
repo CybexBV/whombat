@@ -309,6 +309,13 @@ import {
   PresenceLocationInput,
   PresenceLocationOutput,
 } from './presence-location.js';
+import {
+  HOME_PLACES_MINOR,
+  PresencePhotoInput,
+  PresencePhotoOutput,
+  PresencePlacesInput,
+  PresencePlacesOutput,
+} from './presence-places.js';
 import { PushSetupInput, PushSetupOutput } from './push-setup.js';
 import {
   HOME_REMOTE_HELP_MINOR,
@@ -1133,6 +1140,16 @@ const earlierCalls = {
     ...read(PresenceShareSetInput, PresenceShareSetOutput),
     changes: 'people',
     since: PRESENCE,
+  },
+  'presence.places': {
+    ...read(PresencePlacesInput, PresencePlacesOutput),
+    changes: 'people',
+    since: HOME_PLACES_MINOR,
+  },
+  'presence.photo': {
+    ...read(PresencePhotoInput, PresencePhotoOutput),
+    changes: 'people',
+    since: HOME_PLACES_MINOR,
   },
   'presence.live': {
     ...read(PresenceLiveInput, PresenceLiveOutput),

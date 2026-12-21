@@ -31,6 +31,7 @@ import {
   useRef,
   useSyncExternalStore,
 } from 'react';
+import { PhonePlacesControl } from '../homePresence/PhonePlacesControl';
 import { useI18n } from '../i18n';
 import { HomeWidgetBridge } from '../live/HomeWidgetBridge';
 import { HomeHeldReviewHere } from '../screens/homeBox/HeldReviewSheet';
@@ -234,6 +235,7 @@ function Here({
         <HomeHeldReviewHere here={value} />
         {/* This phone's battery reports, only while its own sharing holds and the app is in front. */}
         {device.demo ? null : <HomeAppSensorsHere here={value} />}
+        {device.demo ? null : <PhonePlacesControl here={value} setup />}
       </QueryClientProvider>
     </HomeBoxHereContext.Provider>
   );

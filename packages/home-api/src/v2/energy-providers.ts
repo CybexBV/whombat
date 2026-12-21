@@ -1,5 +1,5 @@
 /**
- * Home API 2.49. The Dutch supplier catalogue and statutory rates are public. Everyone downloads the same
+ * Home API 2.50. The Dutch supplier catalogue and statutory rates are public. Everyone downloads the same
  * signed documents. Only the box and an owner's or admin's sealed session see a choice or household inputs.
  * Reading this page and saving terms grant neither download nor control permission (energy.contract.set).
  * Dates are Amsterdam delivery dates. Both ends are inclusive. Money is in EUR/kWh.
@@ -11,7 +11,7 @@ import { type HomeCallSpec, read } from './call-spec.js';
 import { EnergyContract, type EnergyContractSetInput, type EnergyContractVersion } from './energy-prices.js';
 import { fitsHomePage } from './targets.js';
 
-export const HOME_ENERGY_PROVIDERS_MINOR = 49;
+export const HOME_ENERGY_PROVIDERS_MINOR = 50;
 export const ENERGY_PROVIDER_PLANS_MAX = 256;
 export const ENERGY_PROVIDER_PAGE_SIZE = 24;
 export const ENERGY_TAX_PERIODS_MAX = 16;
@@ -346,8 +346,8 @@ export function energyProviderPage(
 /**
  * Insert or replace only the confirmed date in the same 64-entry history as manual terms. Record a null
  * manual contract at that date so an older reader cannot apply earlier terms. Switch-only writes must leave
- * selections intact. A 2.48 version write that would replace a provider selection must fail with invalid_input.
- * A 2.49 app may explicitly replace it with a manual contract or end it via energy.contract.set.
+ * selections intact. A 2.48 or 2.49 version write that would replace a provider selection must fail with invalid_input.
+ * A 2.50 app may explicitly replace it with a manual contract or end it via energy.contract.set.
  */
 export const EnergyProviderSetInput = z.strictObject({
   confirmed: z.literal(true),
@@ -374,7 +374,7 @@ export function energyProviderForDay(
   return selections.find((s) => s.effectiveFrom === version.effectiveFrom) ?? null;
 }
 
-/** Before a manual write, protect terms a 2.48 app cannot see, including a change partway into a plan. */
+/** Before a manual write, protect terms an earlier app cannot see, including a change partway into a plan. */
 export function energyProviderManualWriteAllowed(
   minor: number,
   { version }: EnergyContractSetInput,

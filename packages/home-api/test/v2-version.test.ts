@@ -74,7 +74,7 @@ import {
 
 describe('Home API 2 and 1.x refuse each other cleanly', () => {
   it('is a new major', () => {
-    expect(HOME_API).toEqual({ major: 2, minor: 49 });
+    expect(HOME_API).toEqual({ major: 2, minor: 50 });
     expect(HOME_API_1.major).toBe(1);
     expect(homeApiAgreement(HOME_API_1, HOME_API)).toEqual({ ok: false, whoMustUpdate: 'whombat' });
     expect(homeApiAgreement(HOME_API, HOME_API_1)).toEqual({ ok: false, whoMustUpdate: 'home_box' });
@@ -483,7 +483,7 @@ describe('Home API conditional export', () => {
   });
 });
 
-describe('Home API 2.49 Dutch supplier terms', () => {
+describe('Home API 2.50 Dutch supplier terms', () => {
   const page = CALL_EXAMPLES['energy.providers'].output;
   const set = CALL_EXAMPLES['energy.provider.set'].input;
   const { selection } = set;
@@ -499,11 +499,11 @@ describe('Home API 2.49 Dutch supplier terms', () => {
   } as const;
 
   it('keeps household choices in the owner or admin session and gates both calls on the agreed minor', () => {
-    expect(HOME_ENERGY_PROVIDERS_MINOR).toBe(49);
+    expect(HOME_ENERGY_PROVIDERS_MINOR).toBe(50);
     for (const call of ['energy.providers', 'energy.provider.set'] as const) {
       const { input, output } = CALL_EXAMPLES[call];
       expect(HOME_CALLS[call]).toMatchObject({
-        since: 49,
+        since: 50,
         need: 'admin',
         screens: false,
         agents: false,
@@ -511,16 +511,16 @@ describe('Home API 2.49 Dutch supplier terms', () => {
         changes: call === 'energy.provider.set' ? 'home_records' : 'nothing',
       });
       for (const [client, box] of [
-        [48, 49],
-        [49, 48],
+        [49, 50],
+        [50, 49],
       ] as const) {
         expect(readCall('home_box', call, input, client, box)).toEqual({
           ok: false,
           error: { code: 'unknown_call', call },
         });
       }
-      expect(readCall('whombat', call, input, 49, 49).ok).toBe(false);
-      expect(readCall('home_box', call, input, 49, 49)).toEqual({ ok: true, call, input });
+      expect(readCall('whombat', call, input, 50, 50).ok).toBe(false);
+      expect(readCall('home_box', call, input, 50, 50)).toEqual({ ok: true, call, input });
       for (const role of ['owner', 'admin'] as const)
         expect(askerRefusal(call, { who: 'person', role }, input)).toBeNull();
       expect(askerRefusal(call, { who: 'person', role: 'member' }, input)).not.toBeNull();
@@ -529,7 +529,7 @@ describe('Home API 2.49 Dutch supplier terms', () => {
       expect(homeAnswerOutput(call, JSON.parse(JSON.stringify(output)))).toEqual(output);
     }
     for (const { call, input, why } of ENERGY_PROVIDER_REFUSED)
-      expect(readCall('home_box', call, input, 49, 49), why).toMatchObject({
+      expect(readCall('home_box', call, input, 50, 50), why).toMatchObject({
         ok: false,
         error: { code: 'invalid_input' },
       });
@@ -721,8 +721,8 @@ describe('Home API 2.49 Dutch supplier terms', () => {
     expect(energyProviderManualWriteAllowed(48, old, versions, [selection])).toBe(true);
     for (const day of [effectiveFrom, tax.until]) {
       const edit = { ...old, version: { ...old.version, effectiveFrom: day } };
-      expect(energyProviderManualWriteAllowed(48, edit, versions, [selection])).toBe(false);
-      expect(energyProviderManualWriteAllowed(49, edit, versions, [selection])).toBe(true);
+      expect(energyProviderManualWriteAllowed(49, edit, versions, [selection])).toBe(false);
+      expect(energyProviderManualWriteAllowed(50, edit, versions, [selection])).toBe(true);
     }
   });
 

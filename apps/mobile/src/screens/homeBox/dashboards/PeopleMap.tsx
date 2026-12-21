@@ -8,12 +8,13 @@ import {
   MAP_MAX_ZOOM,
   type PeopleMapPin,
   peopleMapKey,
-  peopleMapPins,
+  peopleMapOffset,
+  peopleMapRadius,
 } from '@whombat/client/home-box-app';
-import { type DashPeople, usePeopleMap } from '@whombat/client/home-box-app/react';
+import { usePeopleMap } from '@whombat/client/home-box-app/react';
 import { Image } from 'expo-image';
 import LocateFixed from 'lucide-react-native/icons/locate-fixed';
-import { Linking, ScrollView, View } from 'react-native';
+import { Linking, StyleSheet, View } from 'react-native';
 import { HumanAvatar } from '../../../avatars/HumanAvatar';
 
 import { Text } from '../../../theme/Text';
@@ -21,7 +22,7 @@ import { useTheme } from '../../../theme/theme';
 import { Minus, Plus } from '../../../ui/icons';
 import { Button } from '../../../ui/primitives';
 import { Touchable } from '../../../ui/Touchable';
-import { liveAge } from './PeopleLive';
+
 import type { DashCtx } from './sections';
 
 type Words = DashCtx['w']['people'];
@@ -32,16 +33,35 @@ const preference = {
 };
 const headers = { 'User-Agent': 'WhombatHome/1.0 (+https://whombat.com)' };
 
-export function PeopleMap({ box, data, w }: { box: string; data: DashPeople; w: Words }) {
-  const pins = peopleMapPins(data, w.you);
-  if (!data.person || !pins.length) return null;
-  const scope = peopleMapKey(box, data.person);
-  return <MapPanel key={scope} scope={scope} pins={pins} w={w} />;
+type MapProps = {
+  box: string;
+  viewer: string;
+  w: Words;
+  pin: PeopleMapPin;
+  centre: string;
+  photo?: string | undefined;
+  radius?: number;
+  waitingForPin?: boolean;
+  move?: (point: { latitude: number; longitude: number }) => void;
+};
+
+export function PeopleMap(props: MapProps) {
+  const scope = peopleMapKey(props.box, props.viewer);
+  return <MapPanel key={scope} scope={scope} {...props} />;
 }
 
-function MapPanel({ scope, pins, w }: { scope: string; pins: PeopleMapPin[]; w: Words }) {
+function MapPanel({
+  scope,
+  pin,
+  w,
+  centre,
+  photo,
+  radius,
+  waitingForPin,
+  move,
+}: MapProps & { scope: string }) {
   const { colors: c, radii, dark } = useTheme();
-  const map = usePeopleMap(pins, scope, preference);
+  const map = usePeopleMap([pin], scope, preference);
   const { shown, view } = map;
   if (shown === null) return null;
   const line = { borderTopWidth: 1, borderTopColor: c.line };
@@ -57,14 +77,14 @@ function MapPanel({ scope, pins, w }: { scope: string; pins: PeopleMapPin[]; w: 
   const controls = [
     { icon: Plus, label: w.mapIn, disabled: view?.zoom === MAP_MAX_ZOOM, press: () => map.zoomBy(1) },
     { icon: Minus, label: w.mapOut, disabled: view?.zoom === 0, press: () => map.zoomBy(-1) },
-    { icon: LocateFixed, label: w.mapAll, disabled: false, press: map.fit },
+    { icon: LocateFixed, label: centre, disabled: false, press: map.fit },
   ];
   return (
     <View style={line}>
       <View
         testID="people-map"
         onLayout={(e) => map.setWidth(Math.round(e.nativeEvent.layout.width))}
-        style={{ height: MAP_HEIGHT, overflow: 'hidden', backgroundColor: c.sf2 }}
+        style={{ borderRadius: 14, height: MAP_HEIGHT, overflow: 'hidden', backgroundColor: c.sf2 }}
       >
         {view?.tiles.map((tile) => (
           <Image
@@ -84,61 +104,85 @@ function MapPanel({ scope, pins, w }: { scope: string; pins: PeopleMapPin[]; w: 
             }}
           />
         ))}
-        {view?.markers.map(({ pin, group, x, y }) => {
-          const selected = map.selected === pin.person;
-          const color = selected ? c.brand : c.sf;
-          return (
-            <Touchable
-              key={pin.person}
-              accessibilityLabel={fillWords(w.mapFocus, { name: group.map((p) => p.label).join(', ') })}
-              accessibilityState={{ selected }}
-              ringRadius={radii.pill}
-              onPress={() => map.select(pin.person)}
-              style={{
-                position: 'absolute',
-                left: x - 22,
-                top: y - 50,
-                alignItems: 'center',
-                justifyContent: 'center',
-                width: 44,
-                height: 44,
-                borderRadius: radii.pill,
-                backgroundColor: color,
-                borderWidth: 1,
-                borderColor: c.line2,
-              }}
-            >
-              <View
-                style={{
-                  position: 'absolute',
-                  width: 12,
-                  height: 12,
-                  bottom: -4,
-                  backgroundColor: color,
-                  transform: [{ rotate: '45deg' }],
-                }}
-              />
-              <HumanAvatar initials={initialsFor(pin.name)} tone={toneFor(pin.person)} size={34} />
-              {group.length > 1 ? (
-                <View
-                  style={{
-                    position: 'absolute',
-                    top: -5,
-                    right: -9,
-                    backgroundColor: c.ink,
-                    borderRadius: radii.pill,
-                    paddingHorizontal: 6,
-                    paddingVertical: 2,
-                  }}
-                >
-                  <Text color={c.sf} weight={600} size={12}>
-                    +{group.length - 1}
-                  </Text>
+
+        {waitingForPin
+          ? null
+          : view?.markers.map(({ x, y }) => {
+              const pixels = peopleMapRadius(pin.point, view.zoom, radius ?? pin.point.accuracyM);
+              return (
+                <View style={StyleSheet.absoluteFill} key={pin.person} pointerEvents="none">
+                  {pixels > 0 && pixels < 1200 ? (
+                    <View
+                      style={{
+                        position: 'absolute',
+                        left: x - pixels,
+                        top: y - pixels,
+                        width: pixels * 2,
+                        height: pixels * 2,
+                        borderRadius: pixels,
+                        borderWidth: 2,
+                        borderColor: c.brand,
+                        backgroundColor: c.sel,
+                      }}
+                    />
+                  ) : null}
+                  <View
+                    style={{
+                      position: 'absolute',
+                      left: x - 22,
+                      top: y - 48,
+                      width: 44,
+                      height: 44,
+                      borderRadius: 22,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: c.sf,
+                    }}
+                  >
+                    <View
+                      style={{
+                        position: 'absolute',
+                        width: 12,
+                        height: 12,
+                        bottom: -4,
+                        backgroundColor: c.sf,
+                        transform: [{ rotate: '45deg' }],
+                      }}
+                    />
+                    {radius ? (
+                      <LocateFixed color={c.ink} size={26} />
+                    ) : photo ? (
+                      <Image
+                        source={{ uri: photo }}
+                        style={{ width: 36, height: 36, borderRadius: 18 }}
+                        cachePolicy="none"
+                      />
+                    ) : (
+                      <HumanAvatar initials={initialsFor(pin.name)} tone={toneFor(pin.person)} size={36} />
+                    )}
+                  </View>
                 </View>
-              ) : null}
-            </Touchable>
-          );
-        })}
+              );
+            })}
+        {move && view ? (
+          <Touchable
+            feedback="none"
+            accessibilityLabel={fillWords(w.mapFocus, { name: pin.name })}
+            style={StyleSheet.absoluteFill}
+            onPress={(e) => {
+              const anchor = view.markers[0];
+              if (anchor)
+                move(
+                  peopleMapOffset(
+                    pin.point,
+                    view.zoom,
+                    e.nativeEvent.locationX - anchor.x,
+                    e.nativeEvent.locationY - anchor.y,
+                  ),
+                );
+            }}
+          />
+        ) : null}
         {map.failed ? (
           <View
             accessibilityLiveRegion="polite"
@@ -210,39 +254,9 @@ function MapPanel({ scope, pins, w }: { scope: string; pins: PeopleMapPin[]; w: 
           paddingRight: 14,
         }}
       >
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={{ flex: 1 }}
-          contentContainerStyle={{ gap: 4 }}
-        >
-          {pins.map((pin) => (
-            <Touchable
-              key={pin.person}
-              accessibilityLabel={`${pin.label} · ${liveAge(pin, w)}`}
-              accessibilityState={{ selected: map.selected === pin.person }}
-              disabled={!view}
-              onPress={() => map.select(pin.person)}
-              style={{
-                minHeight: 44,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 7,
-                paddingHorizontal: 10,
-                borderRadius: radii.pill,
-                backgroundColor: map.selected === pin.person ? c.sel : undefined,
-              }}
-            >
-              <HumanAvatar initials={initialsFor(pin.name)} tone={toneFor(pin.person)} size={24} />
-              <Text size={13.5} weight={600}>
-                {pin.label}
-              </Text>
-              <Text size={13} color={c.mut}>
-                {liveAge(pin, w)}
-              </Text>
-            </Touchable>
-          ))}
-        </ScrollView>
+        <Text size={13} color={c.mut} style={{ flex: 1 }}>
+          {pin.label}
+        </Text>
         <Touchable
           accessibilityLabel={w.mapHide}
           style={{ minHeight: 44, justifyContent: 'center' }}

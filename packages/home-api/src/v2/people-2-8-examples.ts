@@ -222,6 +222,20 @@ export const PEOPLE_2_8_CALL_EXAMPLES = {
       ],
     },
   },
+  'presence.places': {
+    input: { action: 'read' },
+    output: {
+      now: AT,
+      revision: 0,
+      canEdit: false,
+      places: [],
+      settings: { sharing: false, history: false, device: false },
+      source: 'none',
+      people: [],
+      visits: [],
+    },
+  },
+  'presence.photo': { input: { action: 'read', person: TEO.person }, output: { jpeg: null } },
   'presence.live': {
     input: { action: 'report', at: AT, point: { latitude: 52.1, longitude: 4.1, accuracyM: 18 } },
     output: {

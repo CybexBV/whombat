@@ -1,38 +1,94 @@
 import { initialsFor, toneFor } from '@whombat/avatars';
 import { HumanAvatar } from '@whombat/avatars/react';
 import {
-  fillWords,
   MAP_CREDIT,
   MAP_HEIGHT,
   MAP_LICENSE,
   MAP_MAX_ZOOM,
   type PeopleMapPin,
   peopleMapKey,
+  peopleMapOffset,
   peopleMapPins,
+  peopleMapRadius,
 } from '@whombat/client/home-box-app';
 import { type DashPeople, usePeopleMap } from '@whombat/client/home-box-app/react';
-import { LocateFixed, Map as MapIcon, Minus, Plus } from 'lucide-react';
+import { Map as MapIcon, MapPin, Minus, Plus } from 'lucide-react';
 import { useId, useLayoutEffect, useRef } from 'react';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
+import { useWebI18n } from '../../i18n/provider';
 import s from './DashboardPeopleMap.module.css';
 import type { DashCtx } from './dashboardSections';
 
 type Words = DashCtx['w']['people'];
+type Coordinates = { latitude: number; longitude: number };
 const preference = {
   get: async (key: string) => localStorage.getItem(key),
   set: async (key: string, value: string) => localStorage.setItem(key, value),
 };
 
-export function PeopleMap({ box, data, w }: { box: string; data: DashPeople; w: Words }) {
-  const pins = peopleMapPins(data, w.you);
-  if (!data.person || !pins.length) return null;
+export function PeopleMap({
+  box,
+  data,
+  w,
+  person,
+  photo,
+}: {
+  box: string;
+  data: DashPeople;
+  w: Words;
+  person: string;
+  photo?: string | null | undefined;
+}) {
+  const pin = peopleMapPins(data, w.you).find((p) => p.person === person);
+  if (!data.person || !pin) return null;
   const scope = peopleMapKey(box, data.person);
-  return <MapPanel key={scope} scope={scope} pins={pins} w={w} />;
+  return <MapPanel key={scope} scope={scope} pin={pin} w={w} photo={photo} />;
 }
 
-function MapPanel({ scope, pins, w }: { scope: string; pins: PeopleMapPin[]; w: Words }) {
-  const map = usePeopleMap(pins, scope, preference);
+export function PlaceMap({
+  box,
+  person,
+  w,
+  center,
+  radius,
+  move,
+}: {
+  box: string;
+  person: string;
+  w: Words;
+  center: Coordinates;
+  radius: number;
+  move?: ((p: Coordinates) => void) | undefined;
+}) {
+  const scope = `${peopleMapKey(box, person)}.places`;
+  // A local draft, never added to the household's live pins.
+  const pin = {
+    person: 'draft',
+    name: '',
+    label: '',
+    point: { ...center, accuracyM: radius },
+    at: '',
+    ageMinutes: 0,
+  };
+  return <MapPanel key={scope} scope={scope} pin={pin} w={w} move={move} />;
+}
+
+function MapPanel({
+  scope,
+  pin,
+  w,
+  photo,
+  move,
+}: {
+  scope: string;
+  pin: PeopleMapPin;
+  w: Words;
+  photo?: string | null | undefined;
+  move?: ((p: Coordinates) => void) | undefined;
+}) {
+  const { t } = useWebI18n();
+  const map = usePeopleMap([pin], scope, preference);
   const { shown, view, setWidth } = map;
   const viewport = useRef<HTMLDivElement>(null);
   const note = useId();
@@ -56,10 +112,10 @@ function MapPanel({ scope, pins, w }: { scope: string; pins: PeopleMapPin[]; w: 
         </Button>
       </div>
     );
-  const when = (p: PeopleMapPin) =>
-    p.ageMinutes ? fillWords(w.liveAge, { n: String(p.ageMinutes) }) : w.liveNow;
+  const marker = view?.markers[0];
+  const diameter = view ? 2 * peopleMapRadius(pin.point, view.zoom, pin.point.accuracyM) : 0;
   return (
-    <section className={s.panel} aria-label={w.mapTitle}>
+    <section className={s.panel} aria-label={move ? t('peopleWeb.pin') : w.mapTitle}>
       <div ref={viewport} className={s.view} style={{ height: MAP_HEIGHT }} data-people-map="">
         {view?.tiles.map((tile) => (
           <img
@@ -76,24 +132,53 @@ function MapPanel({ scope, pins, w }: { scope: string; pins: PeopleMapPin[]; w: 
             onError={map.fail}
           />
         ))}
-        {view?.markers.map(({ pin, group, x, y }) => {
-          const label = group.map((p) => p.label).join(', ');
-          return (
-            <button
-              key={pin.person}
-              type="button"
-              className={s.marker}
-              style={{ left: x, top: y }}
-              title={label}
-              aria-label={fillWords(w.mapFocus, { name: label })}
-              aria-pressed={map.selected === pin.person}
-              onClick={() => map.select(pin.person)}
-            >
-              <HumanAvatar initials={initialsFor(pin.name)} tone={toneFor(pin.person)} size={34} />
-              {group.length > 1 ? <b>+{group.length - 1}</b> : null}
-            </button>
-          );
-        })}
+        {marker && view ? (
+          <>
+            <span
+              className={s.radius}
+              style={{ left: marker.x, top: marker.y, width: diameter, height: diameter }}
+            />
+            <span className={s.marker} style={{ left: marker.x, top: marker.y }}>
+              {pin.person === 'draft' ? (
+                <Icon icon={MapPin} size={22} />
+              ) : photo ? (
+                <img src={photo} alt="" />
+              ) : (
+                <HumanAvatar initials={initialsFor(pin.name)} tone={toneFor(pin.person)} size={40} />
+              )}
+            </span>
+            {move ? (
+              <button
+                type="button"
+                className={s.drop}
+                aria-label={t('peopleWeb.move')}
+                onClick={(e) => {
+                  if (!e.detail) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  move(
+                    peopleMapOffset(
+                      pin.point,
+                      view.zoom,
+                      e.clientX - rect.left - marker.x,
+                      e.clientY - rect.top - marker.y,
+                    ),
+                  );
+                }}
+                onKeyDown={(e) => {
+                  const offset = new Map([
+                    ['ArrowUp', [0, -12]],
+                    ['ArrowDown', [0, 12]],
+                    ['ArrowLeft', [-12, 0]],
+                    ['ArrowRight', [12, 0]],
+                  ]).get(e.key);
+                  if (!offset) return;
+                  e.preventDefault();
+                  move(peopleMapOffset(pin.point, view.zoom, offset[0] ?? 0, offset[1] ?? 0));
+                }}
+              />
+            ) : null}
+          </>
+        ) : null}
         {map.failed ? (
           <div className={s.error} role="status">
             <span>{w.mapFailed}</span>
@@ -120,9 +205,6 @@ function MapPanel({ scope, pins, w }: { scope: string; pins: PeopleMapPin[]; w: 
             >
               <Icon icon={Minus} />
             </button>
-            <button type="button" aria-label={w.mapAll} title={w.mapAll} onClick={map.fit}>
-              <Icon icon={LocateFixed} />
-            </button>
           </div>
         ) : null}
         <a className={s.credit} target="_blank" rel="noopener noreferrer" href={MAP_LICENSE}>
@@ -130,21 +212,7 @@ function MapPanel({ scope, pins, w }: { scope: string; pins: PeopleMapPin[]; w: 
         </a>
       </div>
       <div className={s.bar}>
-        <div className={s.pins}>
-          {pins.map((pin) => (
-            <button
-              type="button"
-              key={pin.person}
-              aria-pressed={map.selected === pin.person}
-              onClick={() => map.select(pin.person)}
-              disabled={!view}
-            >
-              <HumanAvatar initials={initialsFor(pin.name)} tone={toneFor(pin.person)} size={24} />
-              <bdi>{pin.label}</bdi>
-              <span>{when(pin)}</span>
-            </button>
-          ))}
-        </div>
+        {move ? <span>{t('peopleWeb.move')}</span> : null}
         <button className={s.hide} type="button" onClick={() => map.display(false)}>
           {w.mapHide}
         </button>

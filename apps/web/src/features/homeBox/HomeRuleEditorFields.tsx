@@ -228,21 +228,58 @@ export function WhenFields({
     case 'presence':
       return (
         <>
-          <WhoPicker who={when.who} onChange={(who) => onChange({ ...when, who })} choices={choices} w={w} />
+          <WhoPicker
+            who={when.who}
+            onChange={(who) => onChange({ ...when, who, first: undefined })}
+            choices={choices}
+            w={w}
+          />
+          {choices.places || when.place ? (
+            <EditorSelect
+              aria-label={w.people.place}
+              value={when.place ?? 'home'}
+              onChange={(ev) =>
+                onChange({ ...when, place: ev.target.value === 'home' ? undefined : ev.target.value })
+              }
+            >
+              <option value="home">{w.mode.home}</option>
+              {choices.places?.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+              {when.place && !choices.places?.some((p) => p.id === when.place) ? (
+                <option value={when.place} disabled>
+                  —
+                </option>
+              ) : null}
+            </EditorSelect>
+          ) : null}
           <EditorSelect
             aria-label={w.when.presence}
-            value={when.change}
-            onChange={(ev) => onChange({ ...when, change: ev.target.value as 'arrives' | 'leaves' })}
+            value={when.first ? 'first' : when.change}
+            onChange={(ev) =>
+              onChange({
+                ...when,
+                change: ev.target.value === 'leaves' ? 'leaves' : 'arrives',
+                first: ev.target.value === 'first' ? true : undefined,
+              })
+            }
           >
-            <option value="arrives">{w.people.arrives}</option>
+            <option value="arrives">{when.place ? w.people.namedArrival : w.people.arrives}</option>
+            {(choices.places || when.first) && when.who === 'anyone' ? (
+              <option value="first">{w.people.first}</option>
+            ) : null}
             <option value="leaves">{w.people.leaves}</option>
           </EditorSelect>
           <span className={e.hint}>
-            {when.who === 'everyone'
-              ? when.change === 'leaves'
-                ? w.people.everyoneLeaves
-                : w.people.everyoneArrives
-              : w.people.sharingNote}
+            {when.place || when.first
+              ? w.people.placeHint
+              : when.who === 'everyone'
+                ? when.change === 'leaves'
+                  ? w.people.everyoneLeaves
+                  : w.people.everyoneArrives
+                : w.people.sharingNote}
           </span>
         </>
       );

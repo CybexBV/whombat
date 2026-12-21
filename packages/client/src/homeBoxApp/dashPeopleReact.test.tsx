@@ -49,12 +49,23 @@ type Props = { place: DashPeoplePlace | null; visible: boolean };
 
 function setup(
   answers: Partial<
-    Record<'presence' | 'presence.live' | 'presence.location' | 'presence.share.set' | 'app.sensors', Answer>
+    Record<
+      | 'presence'
+      | 'presence.places'
+      | 'presence.photo'
+      | 'presence.live'
+      | 'presence.location'
+      | 'presence.share.set'
+      | 'app.sensors',
+      Answer
+    >
   > = {},
   minor: number | null = HOME_PRESENCE_LOCATION_MINOR,
 ) {
   const handlers = {
     presence: () => presence,
+    'presence.places': () => null,
+    'presence.photo': () => null,
     'presence.location': () => reading,
     'presence.live': () => ({ now: at, locations: [], recipients: [] }),
     'app.sensors': () => household,
@@ -655,4 +666,44 @@ describe('live locations', () => {
     await tick(30_000);
     expect(h.result.current).toMatchObject({ status: 'empty', liveError: true, live: null });
   });
+});
+
+it('resolves portraits and named places once per photo revision, drops private data when the app hides', async () => {
+  const saved = {
+    id: 'pl_0123456789abcdef',
+    name: 'Office',
+    icon: 'office',
+    latitude: 51,
+    longitude: 5,
+    radiusM: 150,
+  };
+  const result = {
+    now: at,
+    revision: 1,
+    canEdit: false,
+    places: [saved],
+    settings: { sharing: true, history: true, device: true },
+    source: 'this',
+    people: [{ person: teo.person, photo: 'v1', place: saved.id, since: at, updated: at, device: 'Phone' }],
+    visits: [],
+  };
+  const h = setup(
+    {
+      presence: () => ({ ...presence, places: true }),
+      'presence.places': () => result,
+      'presence.photo': () => ({ jpeg: '/9j/2Q==' }),
+    },
+    49,
+  );
+  await tick();
+  expect(h.result.current.rows.find((p) => p.person === teo.person)).toMatchObject({
+    place: saved,
+    device: 'Phone',
+    photo: 'data:image/jpeg;base64,/9j/2Q==',
+  });
+  await tick(30000);
+  expect(h.calls('presence.photo')).toHaveLength(1);
+  h.rerender({ place: h.place, visible: false });
+  expect(h.result.current.places).toBeNull();
+  expect(h.result.current.rows).toEqual([]);
 });

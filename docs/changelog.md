@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 21 December 2026
 
+- [Home] See who’s home, at work or away on photo cards. Tap a person for their shared details, choose which places
+  your phone reports, and start an automation when someone arrives or leaves.
 - [Home] See live locations together on a map in People & locations. Choose Show map on your phone or the web,
   then tap a name to follow that person.
 - [Home] Open Energy straight from Settings to see electricity prices and manage your contract.

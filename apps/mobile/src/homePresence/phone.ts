@@ -7,7 +7,7 @@
 import type { GeofenceFix, GeofenceOs, GeofenceRegion } from '@whombat/client/home-box-app';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 
 export const HOME_GEOFENCE_TASK = 'whombat.home.geofence';
 export const HOME_LIVE_TASK = 'whombat.home.live-location';
@@ -79,6 +79,7 @@ export function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
 }
 
 async function fix(): Promise<GeofenceFix | null> {
+  if ((await homeLocationAccess()) !== 'always') return null;
   const position = await within(
     Location.getCurrentPositionAsync({
       accuracy: Location.Accuracy.Balanced,
@@ -86,7 +87,8 @@ async function fix(): Promise<GeofenceFix | null> {
     }),
     FIX_TIMEOUT_MS,
   );
-  if (!position) return null;
+  if (!position || !Number.isFinite(position.timestamp) || Math.abs(Date.now() - position.timestamp) > 60_000)
+    return null;
   return {
     latitude: position.coords.latitude,
     longitude: position.coords.longitude,
@@ -104,7 +106,7 @@ async function watch(regions: GeofenceRegion[]): Promise<void> {
   if (started) await Location.stopGeofencingAsync(HOME_GEOFENCE_TASK).catch(() => {});
 }
 
-export const phoneGeofenceOs: GeofenceOs = { watch, fix };
+export const phoneGeofenceOs: GeofenceOs = { watch, fix, regionLimit: Platform.OS === 'android' ? 100 : 20 };
 
 /** What a geofencing task's data says (null for anything else). */
 export function homeGeofenceEventOf(

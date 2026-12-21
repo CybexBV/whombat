@@ -199,3 +199,132 @@ describe('the saved list', () => {
     expect(readGeofenceTargets(JSON.stringify({ v: 1, targets: [{ box: 'x' }] }))).toEqual([]);
   });
 });
+
+describe('matching saved places on a phone', () => {
+  const HOME = { id: 'home', ...CENTRE, radiusM: 150 };
+  const OFFICE = {
+    id: 'pl_1234567890abcdef',
+    ...north(1500),
+    radiusM: 100,
+    name: 'Private name',
+    icon: 'office',
+  };
+  const plan = { revision: 1, person: 'resident', joined: '2026-01-10', circles: [OFFICE, HOME] };
+  function phone() {
+    let file: string | null = null;
+    let watched: GeofenceRegion[] = [];
+    const reports: string[] = [];
+    let fix: { latitude: number; longitude: number; accuracyM: number | null } | null = {
+      ...north(5),
+      accuracyM: 5,
+    };
+    let now = 1000;
+    let outcome: 'sent' | 'not_sharing' | 'failed' = 'sent';
+    const engine = createGeofenceEngine({
+      now: () => now,
+      store: {
+        read: async () => readGeofenceTargets(file),
+        write: async (next) => {
+          file = writeGeofenceTargets(next);
+        },
+      },
+      os: {
+        watch: async (r) => {
+          watched = r;
+        },
+        fix: async () => fix,
+      },
+      send: async () => {
+        reports.push('legacy');
+        return 'sent';
+      },
+      sendPlace: async (_box, _plan, match) => {
+        reports.push(match.place);
+        return outcome;
+      },
+    });
+    return {
+      engine,
+      reports,
+      file: () => file,
+      watched: () => watched,
+      fix: (metres: number, accuracyM: number | null = 10) => {
+        fix = { ...north(metres), accuracyM };
+      },
+      disconnect: () => {
+        outcome = 'failed';
+      },
+      revoke: () => {
+        outcome = 'not_sharing';
+      },
+      stale: () => {
+        now += GEOFENCE_RENEW_AFTER_MS;
+        fix = null;
+      },
+    };
+  }
+  it('uses the true fix for crossings and suppresses duplicate, marginal and inaccurate matches', async () => {
+    const w = phone();
+    await w.engine.startPlaces(BOX, plan);
+    expect(w.reports).toEqual(['home']);
+    expect(w.watched()).toHaveLength(4);
+    expect(w.file()).not.toContain('Private name');
+    expect(w.file()).not.toContain(String(north(5).latitude));
+    const office = w.watched()[2]?.identifier ?? '';
+    for (const [m, a] of [
+      [180, 5],
+      [1500, null],
+      [1500, 300],
+      [1410, 15],
+    ] as const) {
+      w.fix(m, a);
+      await w.engine.crossing(office, 'enter');
+    }
+    expect(w.reports).toEqual(['home']);
+    w.fix(1510);
+    await w.engine.crossing(office, 'enter');
+    await w.engine.crossing(office, 'enter');
+    w.fix(1630);
+    await w.engine.flush();
+    expect(w.reports).toEqual(['home', OFFICE.id]);
+    w.fix(1750);
+    await w.engine.flush();
+    expect(w.reports.at(-1)).toBe('away');
+    w.stale();
+    await w.engine.flush();
+    expect(w.reports).toHaveLength(3);
+  });
+  it('never retries stale observations or sends after the phone loses its role', async () => {
+    const w = phone();
+    w.disconnect();
+    await w.engine.startPlaces(BOX, plan);
+    w.stale();
+    await w.engine.flush();
+    expect(w.reports).toHaveLength(1);
+    w.fix(1500);
+    w.revoke();
+    await w.engine.flush();
+    expect(w.watched()).toEqual([]);
+    expect(await w.engine.targets()).toEqual([]);
+  });
+  it('reserves regions per home, checks overflow on a fix, and ignores events after pause', async () => {
+    const w = phone();
+    const others = Array.from({ length: 10 }, (_, i) => ({
+      ...HOME,
+      id: `pl_${String(i).padStart(16, '0')}`,
+    }));
+    await w.engine.startPlaces(BOX, { ...plan, circles: [HOME, ...others, OFFICE] });
+    await w.engine.start('second', CENTRE);
+    expect(w.watched()).toHaveLength(20);
+    expect(w.watched()[2]?.identifier).toBe(geofenceRegionId('inner', 'second'));
+    expect(await w.engine.overflow(BOX)).toBe(3);
+    w.fix(1500);
+    await w.engine.flush(BOX);
+    expect(w.reports.at(-1)).toBe(OFFICE.id);
+    const old = w.watched()[0]?.identifier ?? '';
+    await w.engine.stop(BOX);
+    w.fix(5);
+    await w.engine.crossing(old, 'enter');
+    expect(w.reports.at(-1)).toBe(OFFICE.id);
+  });
+});

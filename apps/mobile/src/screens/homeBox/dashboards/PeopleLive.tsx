@@ -9,7 +9,7 @@ import { useTheme } from '../../../theme/theme';
 import { FormMessage } from '../../../ui/formField';
 import { ChevronRight, ExternalLink, Lock, Radio } from '../../../ui/icons';
 import { Button } from '../../../ui/primitives';
-import { Sheet, SheetScrollView } from '../../../ui/sheet';
+
 import { Touchable } from '../../../ui/Touchable';
 import { Recipient } from './PeopleSheet';
 import type { DashCtx } from './sections';
@@ -24,7 +24,7 @@ export function liveAge(fix: Fix, w: Words) {
   return fix.ageMinutes ? fillWords(w.liveAge, { n: String(fix.ageMinutes) }) : w.liveNow;
 }
 
-function status(data: Data, w: Words) {
+export function liveStatus(data: Data, w: Words) {
   const live = data.liveError ? null : data.live;
   const mine = live?.locations.find((fix) => fix.person === data.person);
   const names = data.rows.filter((row) => live?.recipients.includes(row.person)).map((row) => row.name);
@@ -39,7 +39,7 @@ function status(data: Data, w: Words) {
 
 export function PeopleLiveRow({ data, w, enabled, open }: Props & { open: () => void }) {
   const { colors } = useTheme();
-  const { mine, audience } = status(data, w);
+  const { mine, audience } = liveStatus(data, w);
   const label = enabled || mine ? w.liveTitle : w.liveStart;
   const line = [
     enabled && w.liveOn,
@@ -220,15 +220,17 @@ function Audience({
   );
 }
 
-export function PeopleLiveSheet({
+export function usePeopleLiveForm({
   data,
   w,
   enabled,
   phone,
+  open,
   available,
   close,
 }: Props & {
-  phone: Phone;
+  phone: Phone | null;
+  open: boolean;
   available: boolean;
   close: () => void;
 }) {
@@ -238,10 +240,10 @@ export function PeopleLiveSheet({
   const [error, setError] = useState<
     'liveFailed' | 'liveDenied' | 'liveUnavailable' | 'liveStopFailed' | null
   >(null);
-  const { mine, audience } = status(data, w);
+  const { mine, audience } = liveStatus(data, w);
   const disabled = busy || data.pending;
   const toggle = async () => {
-    if (disabled || AppState.currentState !== 'active') return;
+    if (!phone || disabled || AppState.currentState !== 'active') return;
     setError(null);
     setAttempted(false);
     setBusy(true);
@@ -265,12 +267,17 @@ export function PeopleLiveSheet({
     }
   };
   // The permission dialog can background Home. Keep the outcome, but unmount the point and the audience draft.
-  if (!available) return null;
-  return (
-    <Sheet visible label={w.liveTitle} onClose={close} dismissible={!disabled} surface="sf">
-      <SheetScrollView
-        contentContainerStyle={{ paddingHorizontal: 22, paddingTop: 6, paddingBottom: 24, gap: 16 }}
-      >
+  useLayoutEffect(() => {
+    if (!open && !busy) {
+      setAttempted(false);
+      setError(null);
+    }
+  }, [open, busy]);
+  if (!available) return { busy, content: null };
+  return {
+    busy,
+    content: (
+      <>
         <Text size={21} weight={600} tracking={-0.025} accessibilityRole="header">
           {w.liveTitle}
         </Text>
@@ -319,7 +326,7 @@ export function PeopleLiveSheet({
           text={attempted && data.failure ? (data.failure === 'failed' ? w.failed : w.notAllowed) : null}
         />
         <Button label={w.close} variant="secondary" disabled={disabled} onPress={close} />
-      </SheetScrollView>
-    </Sheet>
-  );
+      </>
+    ),
+  };
 }

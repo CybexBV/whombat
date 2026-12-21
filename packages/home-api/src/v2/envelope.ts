@@ -5,6 +5,7 @@
  * call goes inside the person's sealed app session (`call` → `result`), with the same name, input and output. A
  * Whombat reads a call loosely and answers a 2.x call at another major with `unsupported_version`.
  */
+
 import { z } from 'zod';
 import { Lang } from '../common.js';
 import { HomeCallNameText } from '../envelope.js';
@@ -41,6 +42,7 @@ import { HOME_MOVE_IN_MINOR } from './move-in.js';
 import { HOME_NOTIFY_PREVIEWS_MINOR } from './notify.js';
 import { HOME_OPERATION_REVIEWS_MINOR } from './operation-reviews.js';
 import { type HomeRole, type LinkJob, roleMay } from './people.js';
+import { HOME_PLACES_MINOR } from './presence-places.js';
 import { HOME_RULE_CHECKS_MINOR } from './rule-checks.js';
 import {
   HOME_RULES_PEOPLE_MINOR,
@@ -95,9 +97,10 @@ export function readCall(
   }
   if (call === 'control' && agreedMinor < HOME_NATIVE_CONTROL_MINOR && 'connectorReview' in parsed.data)
     return { ok: false, error: { code: 'invalid_input', paths: ['connectorReview'] } };
-  if (call === 'rules.draft' && agreedMinor < HOME_RULES_PEOPLE_MINOR) {
+  if (call === 'rules.draft' && agreedMinor < HOME_PLACES_MINOR) {
     const body = (parsed.data as { body?: RuleBody }).body;
-    if (body && ruleBodyMinMinor(body) > agreedMinor) {
+    const required = body ? ruleBodyMinMinor(body) : 0;
+    if (required > agreedMinor && (agreedMinor < HOME_RULES_PEOPLE_MINOR || required >= HOME_PLACES_MINOR)) {
       return { ok: false, error: { code: 'invalid_input', paths: ['body'] } };
     }
   }

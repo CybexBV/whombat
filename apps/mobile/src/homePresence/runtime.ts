@@ -11,7 +11,10 @@ import { type HomeBoxEntry, homeBoxEntries } from '@whombat/client/home-box/v2';
 import {
   createGeofenceEngine,
   type GeofenceEngine,
+  type GeofencePlaceSend,
   type GeofenceSend,
+  HOME_PLACES_MINOR,
+  type HomeAppApi,
   homeAppApi,
   readGeofenceTargets,
   writeGeofenceTargets,
@@ -22,7 +25,7 @@ import { connectHomeBox } from '../homeBoxApp/scope';
 import { deviceLocale } from '../i18n/locale';
 import { documentTextFile } from '../managed/expoStores';
 import { HOME_GEOFENCE_FILE } from './file';
-import { phoneGeofenceOs } from './phone';
+import { within as bounded, homeLocationAccess, phoneGeofenceOs } from './phone';
 
 /** How long a report waits for the session to open before it waits for the next chance instead. */
 const OPEN_WAIT_MS = 20_000;
@@ -50,7 +53,11 @@ function within(ready: Promise<void>, ms: number): Promise<boolean> {
 }
 
 /** Sends one report in a session of its own (the demo's made-up Home box answers in its own). */
-const send: GeofenceSend = async (box, report) => {
+type Result = 'sent' | 'not_sharing' | 'failed';
+async function sessionFor(
+  box: string,
+  deliver: (app: HomeAppApi, person: string, minor: number) => Promise<Result>,
+): Promise<Result> {
   const device = nativeHomeDevice();
   const own = device.own as typeof device.own & { ready?: Promise<void> };
   // Not readable now (a locked phone): the report goes at the next chance, and the queue moves on.
@@ -83,14 +90,49 @@ const send: GeofenceSend = async (box, report) => {
     });
     if (opened === 'gone') return 'not_sharing';
     if (opened !== 'open') return 'failed';
-    const out = await homeAppApi(() => connection.session()).call('presence.report', report);
-    return out.sharing ? 'sent' : 'not_sharing';
+    const state = connection.state();
+    if (state.phase !== 'open') return 'failed';
+    return await deliver(
+      homeAppApi(() => connection.session()),
+      state.you.person,
+      state.api.minor,
+    );
   } catch {
     return 'failed';
   } finally {
     connection.close();
   }
-};
+}
+
+const send: GeofenceSend = (box, report) =>
+  sessionFor(box, async (app) => {
+    const out = await app.call('presence.report', report);
+    return out.sharing ? 'sent' : 'not_sharing';
+  });
+
+const sendPlace: GeofencePlaceSend = (box, plan, match, current) =>
+  sessionFor(box, async (app, person, minor) => {
+    const device = nativeHomeDevice();
+    const bound = app.reviewSession?.();
+    const enrolled = () => device.own.list().some((h) => h.box === box && h.joined === plan.joined);
+    if (!bound || person !== plan.person || !enrolled() || minor < HOME_PLACES_MINOR) return 'not_sharing';
+    if (!current() || (await homeLocationAccess()) !== 'always') return 'failed';
+    const config = await bounded(app.call('presence.places', { action: 'read' }), 5000);
+    if (!config || !current() || !bound() || !enrolled()) return 'failed';
+    if (config.source !== 'this' || !config.settings.sharing) return 'not_sharing';
+    if (config.revision !== plan.revision || Date.now() - match.at > 300_000) return 'failed';
+    const out = await bounded(
+      app.call('presence.places', {
+        action: 'report',
+        place: match.place,
+        at: new Date(match.at).toISOString(),
+        revision: plan.revision,
+        ...(config.settings.device && { device: device.phoneName().slice(0, 40) }),
+      }),
+      5000,
+    );
+    return !out ? 'failed' : out.source === 'this' ? 'sent' : 'not_sharing';
+  });
 
 let engine: GeofenceEngine | null = null;
 
@@ -107,6 +149,7 @@ export function homeGeofence(): GeofenceEngine {
     },
     os: phoneGeofenceOs,
     send,
+    sendPlace,
   });
   return engine;
 }
@@ -126,12 +169,17 @@ export function startHomePresenceUpkeep(): () => void {
     .rearm()
     .catch(() => {})
     .then(() => {
-      if (AppState.currentState === 'active') return e.flush();
+      if (AppState.currentState === 'active') return e.flush().catch(() => {});
     });
   const sub = AppState.addEventListener('change', (next) => {
-    if (next === 'active') void e.flush();
+    if (next === 'active') void e.flush().catch(() => {});
   });
+  // A phone left open at one place may go all day without crossing a circle.
+  const timer = setInterval(() => {
+    if (AppState.currentState === 'active') void e.flush().catch(() => {});
+  }, 60 * 60_000);
   upkeep = () => {
+    clearInterval(timer);
     sub.remove();
     upkeep = null;
   };

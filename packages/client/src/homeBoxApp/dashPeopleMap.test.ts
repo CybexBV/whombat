@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { type PeopleMapPin, peopleMapKey, peopleMapPins, peopleMapView } from './dashPeopleMap';
+import {
+  type PeopleMapPin,
+  peopleMapKey,
+  peopleMapOffset,
+  peopleMapPins,
+  peopleMapRadius,
+  peopleMapView,
+} from './dashPeopleMap';
 import type { DashPeople } from './dashPeopleReact';
 
 function pin(person: string, latitude: number, longitude: number): PeopleMapPin {
@@ -73,4 +80,21 @@ describe('dashboard map', () => {
         expect(tile.url).toMatch(/^https:\/\/tile\.openstreetmap\.org\/1\/[01]\/[01]\.png$/);
     }
   });
+});
+
+it('moves a place by the tapped pixel offset, including across the date line', () => {
+  const origin = { latitude: 52, longitude: 179.999 };
+  const offset = peopleMapOffset(origin, 15, 64, -32);
+  expect(offset.longitude).toBeLessThan(-179);
+  expect(offset.latitude).toBeGreaterThan(origin.latitude);
+  const view = peopleMapView(
+    [pin('draft', origin.latitude, origin.longitude), pin('next', offset.latitude, offset.longitude)],
+    400,
+    'draft',
+    15,
+  );
+  expect(view?.markers[1]).toMatchObject({ x: 242, y: 92 });
+  expect(peopleMapOffset(origin, 0, 0, -280).latitude).toBeCloseTo(85.05113);
+  expect(peopleMapRadius({ latitude: 0, longitude: 0 }, 15, 100)).toBeCloseTo(20.93, 2);
+  expect(peopleMapRadius({ latitude: 60, longitude: 0 }, 15, 100)).toBeCloseTo(41.86, 2);
 });

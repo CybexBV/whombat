@@ -7,6 +7,7 @@ import {
   PresenceLocationInput,
   type PresenceLocationOutput,
   type PresenceOutput,
+  type SavedPlace,
 } from '@whombat/home-api/v2';
 import type { HomeViewOptions } from '../homeBox/when';
 import { type HomePresenceRow, homePresenceView } from './modes';
@@ -22,6 +23,11 @@ export interface DashPeopleLocation extends PresenceLocation {
 
 export interface DashPeopleRow extends HomePresenceRow {
   since: string | null;
+  photo?: string;
+  place?: SavedPlace;
+  placeSince?: string;
+  device?: string;
+  placeUpdated?: string;
   /** A missing measurement is different from zero percent or a phone that isn't charging. */
   battery: number | null;
   charging: boolean | null;
