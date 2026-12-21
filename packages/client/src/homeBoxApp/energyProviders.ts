@@ -171,6 +171,22 @@ function searchText(text: string) {
   return text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 }
 
+// Checking the source again does not by itself change an ongoing agreement.
+const offerFields: readonly (keyof EnergyProviderPlan)[] = [
+  'supplier',
+  'plan',
+  'from',
+  'until',
+  'settlement',
+  'importFee',
+  'importVatIncluded',
+  'exportRule',
+  'exportMarketFactor',
+  'exportMarkup',
+  'exportFee',
+  'exportVat',
+];
+
 export function homeEnergyProviderListView(
   list: HomeEnergyProviderList,
   search: string,
@@ -205,6 +221,11 @@ export function homeEnergyProviderListView(
   ]
     .filter(Boolean)
     .join(' · ');
+  const offer = selection && list.plans.find((row) => row.id === selection.plan.id);
+  const changedOffer =
+    selection &&
+    revision !== null &&
+    (!offer || offerFields.some((key) => offer[key] !== selection.plan[key]));
   const corrected =
     selection &&
     list.taxes.some(
@@ -223,9 +244,8 @@ export function homeEnergyProviderListView(
         !list.appliedTax ? w.expired : null,
         corrected
           ? fillWords(w.correctedTax, { period: homeEnergyProviderPeriod(selection.tax, locale) })
-          : revision !== null && selection.effectiveFrom === day && !homeEnergySavedPlan(list)
-            ? w.oldPlan
-            : null,
+          : null,
+        changedOffer ? w.oldPlan : null,
       ]
         .filter(Boolean)
         .join(' · ')

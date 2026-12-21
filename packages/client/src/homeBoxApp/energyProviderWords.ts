@@ -39,7 +39,8 @@ export const HOME_ENERGY_PROVIDER_WORDS = treeCatalogs(
     expired: 'No valid rates for this date',
     otherDate: 'Check supplier or end date',
     changed: 'The contract or supplier list changed. Cancel and check the new rates before saving.',
-    oldPlan: 'The supplier list has changed. Choose a plan to check the latest rates.',
+    oldPlan:
+      'The published offer has changed. Your saved rates are unchanged. Compare them with your contract before choosing new rates.',
     correctedTax:
       'The published tax rates for {period} have changed. Your saved rates are unchanged. Review this contract.',
     nextPlan: 'Review {supplier} plans for {date}',
@@ -91,7 +92,7 @@ export const HOME_ENERGY_PROVIDER_WORDS = treeCatalogs(
       'Enter a physical limit for all electricity sent to the grid. It must hold at all times from {date}. Leave blank if unsure.',
     badExportLimit: 'Enter more than 0 and at most 1,000 kW, or leave blank.',
     daylight:
-      'This maximum helps Home check the bonus for future quarters. Without it, a gap in readings can hide daytime selling prices for the rest of the year. Prices may also be unknown near sunrise, sunset or the annual limit.',
+      'Without this maximum, Home can’t forecast daytime selling prices while the bonus may apply. A missing reading can also hide those prices for the rest of the year. Even with a limit, prices may be unknown near sunrise, sunset or 7,500 kWh.',
     unknownHistory: 'Unknown',
     yes: 'Yes',
     no: 'No',
@@ -100,7 +101,7 @@ export const HOME_ENERGY_PROVIDER_WORDS = treeCatalogs(
     zonneplan:
       'Zonnebonus applies in daylight in De Bilt, up to 7,500 kWh exported per calendar year. The 10% extra applies only when the market price plus the markup is positive.',
     transition:
-      'Until 2027 the markup is refunded separately. From 1 January 2027 it is part of the bonus. Home can’t count on a bonus without solar panels, with possible battery exports or with missing export history. Some rates may be unavailable.',
+      'Until 2027 the markup is refunded separately. From 1 January 2027 it is part of the bonus. With solar panels and a Zonneplan battery that can export, Home can’t tell which exports qualify. Daytime selling prices stay blank when the bonus is uncertain.',
     minimum:
       'From 2027 to 2029 the minimum per quarter is half the market price plus half the markup, before tax.',
     sellSun: 'Selling in daylight within the bonus limit',
@@ -153,7 +154,8 @@ export const HOME_ENERGY_PROVIDER_WORDS = treeCatalogs(
     otherDate: 'Leverancier of einddatum bekijken',
     changed:
       'Het contract of de leverancierslijst is gewijzigd. Annuleer en controleer de nieuwe tarieven voordat je opslaat.',
-    oldPlan: 'De leverancierslijst is gewijzigd. Kies een contract om de laatste tarieven te controleren.',
+    oldPlan:
+      'Het gepubliceerde aanbod is gewijzigd. Je opgeslagen tarieven zijn gelijk gebleven. Vergelijk ze met je contract voordat je nieuwe tarieven kiest.',
     correctedTax:
       'De gepubliceerde belastingtarieven voor {period} zijn gewijzigd. Je opgeslagen tarieven zijn gelijk gebleven. Controleer dit contract.',
     nextPlan: 'Bekijk contracten van {supplier} voor {date}',
@@ -208,7 +210,7 @@ export const HOME_ENERGY_PROVIDER_WORDS = treeCatalogs(
       'Vul een fysieke bovengrens in voor alle teruglevering samen. Die moet vanaf {date} altijd gelden. Laat dit leeg bij twijfel.',
     badExportLimit: 'Vul meer dan 0 en maximaal 1.000 kW in of laat dit leeg.',
     daylight:
-      'Met dit maximum kan Thuis de bonus voor toekomstige kwartieren beoordelen. Zonder dit maximum kan de terugleverprijs overdag na een gemiste meting de rest van het jaar ontbreken. Ook rond zonsopkomst, zonsondergang en de grens van 7.500 kWh kan de prijs onzeker zijn.',
+      'Zonder dit maximum kan Thuis de terugleverprijs overdag niet vooruit berekenen zolang je mogelijk een bonus krijgt. Na een gemiste meting kan die prijs de rest van het jaar ontbreken. Ook met een maximum kan de prijs onzeker zijn rond zonsopkomst, zonsondergang of de grens van 7.500 kWh.',
     unknownHistory: 'Onbekend',
     yes: 'Ja',
     no: 'Nee',
@@ -217,7 +219,7 @@ export const HOME_ENERGY_PROVIDER_WORDS = treeCatalogs(
     zonneplan:
       'De Zonnebonus geldt tussen zonsopkomst en zonsondergang in De Bilt, tot 7.500 kWh teruglevering per kalenderjaar. Je krijgt alleen 10% extra als de marktprijs plus de opslag positief is.',
     transition:
-      'Tot 2027 krijg je de opslag apart terug. Vanaf 1 januari 2027 valt die onder de bonus. Thuis kan niet op een bonus rekenen als je geen zonnepanelen hebt, een batterij kan terugleveren of je eerdere teruglevering onbekend is. Soms ontbreekt dan een tarief.',
+      'Tot 2027 krijg je de opslag apart terug. Vanaf 1 januari 2027 valt die onder de bonus. Heb je zonnepanelen en kan je Zonneplan-thuisbatterij terugleveren? Dan weet Thuis niet welke stroom meetelt. Bij twijfel over de bonus blijft de terugleverprijs overdag leeg.',
     minimum:
       'Van 2027 t/m 2029 is het minimum per kwartier de helft van de marktprijs plus de helft van de opslag, vóór belasting.',
     sellSun: 'Teruglevering tijdens zonuren binnen de bonusgrens',

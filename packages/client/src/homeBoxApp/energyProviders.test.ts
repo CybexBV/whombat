@@ -154,6 +154,25 @@ describe('the private supplier list', () => {
     expect(homeEnergySavedPlan({ ...updated, day: '2026-12-22' })).toBeNull();
   });
 
+  it('warns about a changed or withdrawn offer after the start day without replacing saved terms', () => {
+    const later = { ...example, day: '2026-12-22', revision: 4 };
+    const notice = homeEnergyProviderWords('en').oldPlan;
+    for (const plans of [[], [{ ...plan, until: day }], [{ ...plan, importFee: 0.03 }]]) {
+      expect(homeEnergyProviderListView({ ...later, plans }, '', 'en').current).toContain(notice);
+    }
+    const refreshed = [{ ...plan, checked: later.day }];
+    expect(homeEnergyProviderListView({ ...later, plans: refreshed }, '', 'en').current).not.toContain(
+      notice,
+    );
+    expect(
+      homeEnergyProviderListView({ ...later, revision: null, plans: [] }, '', 'en').current,
+    ).not.toContain(notice);
+    expect(homeEnergyProviderListView({ ...example, plans: refreshed }, '', 'en').current).not.toContain(
+      notice,
+    );
+    expect(later.selection).toEqual(saved);
+  });
+
   it('flags rate and VAT corrections in the pinned period even after the start day', () => {
     for (const edit of [{ energyTaxPerKwh: 0.101 }, { vatPercent: 20 }]) {
       const corrected = { ...example, taxes: [{ ...saved.tax, ...edit }], revision: 4 };
