@@ -2,7 +2,9 @@
 import { resolve } from 'node:path';
 import type { Locator } from '@playwright/test';
 import {
+  fillWords,
   homeBoxPath,
+  homeEnergyPriceDate,
   homeEnergyPricesWords,
   homeEnergyProviderWords,
   homeEnergyWords,
@@ -102,6 +104,16 @@ for (const theme of THEMES) {
         await expect(dialog.getByText(w.saved)).toBeVisible();
         await expect(dialog.getByRole('checkbox', { name: contract.downloads })).not.toBeChecked();
         await expect(dialog.getByRole('checkbox', { name: contract.control })).not.toBeChecked();
+        const january = button(
+          fillWords(w.nextPlan, { supplier: 'Zonneplan', date: homeEnergyPriceDate('2027-01-01', lang) }),
+        );
+        await january.scrollIntoViewIfNeeded();
+        await capture('next-tax');
+        await january.click();
+        await expect(dialog.getByLabel(w.date, { exact: true })).toHaveValue('2027-01-01');
+        await expect(zonneplan).toBeVisible();
+        await expect(dialog.getByRole('button', { name: /Havenstroom/ })).toHaveCount(0);
+        await expect(button(w.confirm)).toHaveCount(0);
         await checkLayout(dialog);
       });
     }

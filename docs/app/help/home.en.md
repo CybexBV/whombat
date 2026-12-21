@@ -104,17 +104,20 @@ use prices to control devices.
 Most suppliers require you to enter your own export rates. If you never send electricity to the grid,
 you can choose to value exports at €0. Check dated offers against your agreement before saving.
 
-Check when the prices end. To keep using the same plan when the tax year changes, allow Home to apply
-new tax rates. If the plan itself ends, review and confirm a new plan for the next day. You can do this
-in advance. Every home gets the same supplier list without a Link subscription. Your choice and meter
-readings stay on your box.
+If your plan continues into the next tax year, you can allow automatic tax updates or review next
+year’s rates separately. If your plan ends, confirm a new one. When rates end within 31 days and a
+follow-up offer is available, Energy settings lets you review it in advance. Every home gets the same
+supplier list without a Link subscription. Your choice and meter readings stay on your box.
 
-For Zonneplan, Home estimates daylight in De Bilt. It needs your total grid exports since 1 January to
-check the 7,500 kWh bonus limit. If you know the maximum power your installation can ever send to the
-grid, enter it in kW. Leave it blank if unsure. Home can use that limit to check future quarters and gaps
-in readings. Without it, future daylight export prices usually stay blank until you reach the annual
-limit. A battery can also make the bonus uncertain. Home still shows the buy price and leaves uncertain
-intervals out of device control. Fixed charges, net metering and monthly adjustments can affect your bill.
+For Zonneplan, Home needs your total grid exports since 1 January to check the 7,500 kWh bonus limit.
+If you know the maximum power your installation can ever send to the grid, enter it in kW. Leave it
+blank if unsure. Without this limit, one gap in meter readings can hide daytime export prices for the
+rest of the year. It also helps Home check the bonus for future quarters.
+
+Home estimates sunrise and sunset in De Bilt. During a quarter that includes either event, the bonus
+may be uncertain. A Zonneplan battery can also make it unclear which exports qualify. Home shows the
+buy price and leaves uncertain quarters out of device control. Fixed charges, net metering and monthly
+adjustments can affect your bill.
 
 ## Alerts
 

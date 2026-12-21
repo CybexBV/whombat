@@ -8,6 +8,7 @@ import {
   EnergyContractSetInput,
   type EnergyContractVersion,
   energyProviderCovers,
+  energyProviderTaxForDay,
 } from '@whombat/home-api/v2';
 import { homeShiftDay } from './energy';
 import { homeEnergyPriceDate, homeEnergyPricesWords } from './energyPrices';
@@ -56,29 +57,40 @@ export function homeEnergyNextPlan(
   locale?: string | null,
 ) {
   const saved = list.selection;
-  const until = saved?.plan.until;
-  if (
-    !saved ||
-    !until ||
-    until < homeShiftDay(today, -1) ||
-    until > homeShiftDay(today, HOME_ENERGY_NEXT_PLAN_DAYS)
-  )
-    return null;
-  const date = homeShiftDay(until, 1);
-  const slot = homeEnergyContractOn(settings, date);
-  const supplier = saved.plan.supplier;
-  if (
-    slot?.contract !== null ||
-    slot.effectiveFrom !== saved.effectiveFrom ||
-    settings.versions.length >= ENERGY_CONTRACT_VERSIONS_MAX ||
-    !list.taxes.some((tax) => energyProviderCovers(tax, date)) ||
-    !list.plans.some((plan) => plan.supplier === supplier && energyProviderCovers(plan, date))
-  )
-    return null;
+  if (!saved || settings.versions.length >= ENERGY_CONTRACT_VERSIONS_MAX) return null;
+  const { plan, tax, autoTax, effectiveFrom } = saved;
+  const { supplier, until: planUntil } = plan;
+  function reviewAfter(until: string | null) {
+    if (!until || until < homeShiftDay(today, -1) || until > homeShiftDay(today, HOME_ENERGY_NEXT_PLAN_DAYS))
+      return null;
+    const date = homeShiftDay(until, 1);
+    const slot = homeEnergyContractOn(settings, date);
+    if (
+      slot?.contract !== null ||
+      slot.effectiveFrom !== effectiveFrom ||
+      !list.taxes.some((row) => energyProviderCovers(row, date)) ||
+      !list.plans.some((row) => row.supplier === supplier && energyProviderCovers(row, date))
+    )
+      return null;
+    return date;
+  }
+  let date: string | null = null;
+  if (!autoTax) {
+    // A correction to the pinned period isn't a successor. Check the preceding day with Home's
+    // own rules so a later publication can close an open period, but never bridge a gap.
+    const successor = list.taxes.find((row) => row.from > (tax.until ?? tax.from));
+    if (successor) {
+      const previous = homeShiftDay(successor.from, -1);
+      if (energyProviderTaxForDay(saved, previous, list.taxes)) date = reviewAfter(previous);
+    }
+  }
+  date ??= reviewAfter(planUntil);
+  if (!date) return null;
   return {
     date,
     supplier,
-    effectiveFrom: saved.effectiveFrom,
+    effectiveFrom,
+    planUntil,
     label: fillWords(homeEnergyProviderWords(locale).nextPlan, {
       supplier,
       date: homeEnergyPriceDate(date, locale),

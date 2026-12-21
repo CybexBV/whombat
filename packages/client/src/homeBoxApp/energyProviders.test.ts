@@ -189,6 +189,49 @@ describe('the private supplier list', () => {
       expect(homeEnergyNextPlan(taken, catalog, day)).toBeNull();
     }
   });
+
+  it('offers the first day of a consecutive tax period only when a continuing plan needs consent', () => {
+    const settings = {
+      enabled: false,
+      useForControl: false,
+      versions: [{ effectiveFrom: day, contract: null }],
+    };
+    const next = (changes: Partial<HomeEnergyProviderList> = {}, today = day) =>
+      homeEnergyNextPlan(settings, { ...example, ...changes }, today, 'nl');
+    const january = '2027-01-01';
+    expect(next()?.label).toContain('1 jan 2027');
+    expect(next({}, '2026-11-29')).toBeNull();
+    expect(next({}, '2026-11-30')?.date).toBe(january);
+    expect(next({}, january)?.date).toBe(january);
+    expect(next({}, '2027-01-02')).toBeNull();
+    expect(next({ selection: { ...saved, autoTax: true } })).toBeNull();
+    expect(next({ plans: [{ ...plan, until: saved.tax.until }] })).toBeNull();
+    expect(next({ taxes: [saved.tax] })).toBeNull();
+    expect(next({ taxes: [saved.tax, { ...saved.tax, from: '2027-01-02', until: null }] })).toBeNull();
+    expect(next({ taxes: [{ ...saved.tax, vatPercent: 19, until: null }] })).toBeNull();
+
+    // A later publication can close an originally open tax period, even without the old row.
+    const selection = { ...saved, tax: { ...saved.tax, until: null } };
+    expect(next({ selection })?.date).toBe(january);
+    expect(next({ selection, taxes: taxes.slice(1) })?.date).toBe(january);
+    expect(next({ selection, taxes: [{ ...saved.tax, until: '2026-12-30' }, ...taxes.slice(1)] })).toBeNull();
+    expect(next({ selection, taxes: [{ ...saved.tax, from: day, until: null }] })).toBeNull();
+  });
+
+  it('prefers the earlier tax review but keeps the plan review if only that date has an offer', () => {
+    const settings = {
+      enabled: false,
+      useForControl: false,
+      versions: [{ effectiveFrom: day, contract: null }],
+    };
+    const selection = { ...saved, plan: { ...plan, until: '2027-01-10' } };
+    const later = { ...plan, id: 'later', from: '2027-01-11' };
+    const catalog = { ...example, selection, plans: [selection.plan, later] };
+    expect(homeEnergyNextPlan(settings, catalog, day)?.date).toBe('2027-01-01');
+    expect(homeEnergyNextPlan(settings, { ...catalog, plans: [later] }, day)?.date).toBe(later.from);
+    const automatic = { ...catalog, selection: { ...selection, autoTax: true } };
+    expect(homeEnergyNextPlan(settings, automatic, day)?.date).toBe(later.from);
+  });
 });
 
 describe('reviewing a dated contract', () => {

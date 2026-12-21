@@ -46,7 +46,7 @@ interface Options {
 interface Editor {
   date: string;
   search: string;
-  continuation?: { supplier: string; effectiveFrom: string };
+  continuation?: { supplier: string; effectiveFrom: string; planUntil: string | null };
   restore: boolean;
   advanced: boolean;
   picked: {
@@ -144,22 +144,32 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
   });
   const list = available && valid && !read.error ? (read.data ?? null) : null;
   const slot = settings && valid ? homeEnergyContractOn(settings, day) : null;
+  const followUp = useMemo(
+    () => (settings && list ? homeEnergyNextPlan(settings, list, today, locale) : null),
+    [settings, list, today, locale],
+  );
   // A change can arrive while opening the next date. Never turn this shortcut into a replacement.
   const occupied =
     continuation &&
     (slot?.contract !== null ||
       slot.effectiveFrom !== continuation.effectiveFrom ||
-      (list &&
-        (list.selection?.effectiveFrom !== continuation.effectiveFrom ||
-          list.selection.plan.supplier !== continuation.supplier ||
-          list.selection.plan.until !== homeShiftDay(day, -1))));
+      (list && list.selection?.effectiveFrom !== continuation.effectiveFrom));
+  const changed =
+    continuation &&
+    list &&
+    (followUp?.date !== day ||
+      followUp.supplier !== continuation.supplier ||
+      followUp.planUntil !== continuation.planUntil);
+  const blocked = occupied || changed;
   const dateError = !valid
     ? c.badDate
     : occupied
       ? words.alreadyScheduled
       : settings && !replaces && settings.versions.length >= ENERGY_CONTRACT_VERSIONS_MAX
         ? c.full
-        : null;
+        : changed
+          ? words.changed
+          : null;
   const options = useMemo(
     () => (list ? homeEnergyProviderListView(list, search, locale, supplier) : null),
     [list, search, locale, supplier],
@@ -213,7 +223,7 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
 
   function select(id: string) {
     if (!open || !editor || !list || !settings || reviewing || !unchanged()) return;
-    if (occupied || !options?.results.some((plan) => plan.id === id)) return;
+    if (blocked || !options?.results.some((plan) => plan.id === id)) return;
     const draft = homeEnergyProviderDraft(list, id, locale, today, scheduled);
     if (!draft) return;
     replace({ ...browse(date), search, continuation, picked: { draft, list, settings } });
@@ -296,7 +306,7 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
     return null;
   }
 
-  const activeNext = !open && list && settings ? homeEnergyNextPlan(settings, list, today, locale) : null;
+  const activeNext = open ? null : followUp;
   const upcomingNext = useUpcomingPlan(api, o, !open && !activeNext ? list : null);
   const next = busy ? null : (activeNext ?? upcomingNext);
   const saved = list?.selection;
@@ -323,7 +333,7 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
     open,
     date,
     dateError: open ? dateError : null,
-    replaces: replaces && !occupied,
+    replaces: replaces && !blocked,
     search,
     saving,
     reviewing,
@@ -337,8 +347,8 @@ export function useHomeEnergyProviderEditor(api: HomeAppApi | null, o: Options) 
     status: options?.status ?? null,
     current: currentRates || (open && list && slot?.contract === null ? c.ended : null),
     nextPlan: next?.label ?? null,
-    results: occupied ? [] : (options?.results ?? []),
-    empty: occupied ? null : (options?.empty ?? null),
+    results: blocked ? [] : (options?.results ?? []),
+    empty: blocked ? null : (options?.empty ?? null),
     selected: view?.selected ?? null,
     summary: view?.summary ?? '',
     details: view?.details ?? [],

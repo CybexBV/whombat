@@ -22,6 +22,12 @@ import { makeHomeBoxQueryClient } from './reactBase';
 const example = EnergyProvidersOutput.parse(ENERGY_PROVIDER_CALL_EXAMPLES['energy.providers'].output);
 const saved = ENERGY_PROVIDER_CALL_EXAMPLES['energy.provider.set'].input.selection;
 const december = { ...saved, plan: { ...saved.plan, until: '2026-12-31' } };
+const solar: EnergyProviderSelection = {
+  ...saved,
+  plan: { ...saved.plan, supplier: 'Zonneplan', exportRule: 'zonneplan' },
+  overrides: { importMarkupPerKwh: 0.02 },
+  zonneplan: { solar: true, battery: false, exportedKwhBeforeStart: 1200, maxExportKw: 4 },
+};
 const january = { ...saved.plan, id: 'january', from: '2027-01-01', importFee: 0.0242 };
 const plans = [
   december.plan,
@@ -100,6 +106,16 @@ function draw(options = owner, offers = example.plans, selections: EnergyProvide
     createElement(QueryClientProvider, { client: qc }, children);
   const hook = renderHook((o) => useHomeEnergyContract(api, o), { wrapper, initialProps: options });
   const provider = () => hook.result.current.provider;
+  function pauseList() {
+    let release = () => {};
+    box.pauseList = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return () => {
+      box.pauseList = null;
+      release();
+    };
+  }
   async function review() {
     await waitFor(() => expect(provider().results).toHaveLength(1));
     act(() => provider().begin());
@@ -109,7 +125,7 @@ function draw(options = owner, offers = example.plans, selections: EnergyProvide
     act(() => provider().review());
     expect(provider().canConfirm).toBe(true);
   }
-  return { ...hook, box, qc, calls, reads, writes, provider, review };
+  return { ...hook, box, qc, calls, reads, writes, provider, review, pauseList };
 }
 
 describe('choosing a supplier through the contract editor', () => {
@@ -242,6 +258,121 @@ describe('choosing a supplier through the contract editor', () => {
     await waitFor(() => expect(h.result.current.versions).toHaveLength(2));
     expect(h.provider().nextPlan).toBeNull();
     expect(h.calls).not.toContain('energy.contract.set');
+    h.unmount();
+  });
+
+  it('starts a fresh Zonneplan review when only the pinned tax ends and saves January separately', async () => {
+    const h = draw(owner, [solar.plan, january], [solar]);
+    await waitFor(() => expect(h.provider().nextPlan).toContain('1 Jan 2027'));
+    expect(h.provider().current).toContain('31 Dec 2026');
+    act(() => h.provider().beginNext());
+    await waitFor(() => expect(h.provider().results.map((r) => r.id)).toEqual([solar.plan.id]));
+    expect(h.provider().date).toBe(january.from);
+    expect(h.provider().search).toBe(solar.plan.supplier);
+    expect(h.provider().selected).toBeNull();
+    expect(h.provider().replaces).toBe(false);
+    act(() => h.provider().select(solar.plan.id));
+    const field = (key: string) => h.provider().fields.find((f) => f.key === key)?.value;
+    expect(field('settlement')).toBe('');
+    expect(field('solar')).toBe('');
+    expect(field('battery')).toBe('');
+    expect(field('autoTax')).toBe(false);
+    act(() => h.provider().change('settlement', 'quarter'));
+    act(() => h.provider().change('solar', 'yes'));
+    expect(h.provider().canReview).toBe(false);
+    act(() => h.provider().change('battery', 'no'));
+    expect(field('maxExportKw')).toBe('');
+    expect(h.provider().preview?.rows[1]?.value).toBe('€0.2420');
+    expect(h.provider().canConfirm).toBe(false);
+    act(() => h.provider().review());
+    expect(h.provider().summary).toContain('1 Jan 2027');
+    expect(h.writes).toEqual([]);
+    await act(async () => {
+      expect(await h.provider().confirm()).toBe(true);
+    });
+    expect(h.writes).toEqual([
+      {
+        confirmed: true,
+        requireEmptyDate: true,
+        selection: {
+          effectiveFrom: january.from,
+          revision: 3,
+          plan: solar.plan,
+          tax: example.taxes[1],
+          settlement: 'quarter',
+          autoTax: false,
+          zonneplan: { solar: true, battery: false, exportedKwhBeforeStart: 0 },
+        },
+      },
+    ]);
+    expect(h.box.selections).toEqual([solar, h.writes[0]?.selection]);
+    expect(h.calls).not.toContain('energy.contract.set');
+    await waitFor(() => expect(h.result.current.versions).toHaveLength(2));
+    expect(h.provider().nextPlan).toBeNull();
+    h.unmount();
+  });
+
+  it('can cancel the tax review and refuses a stale shortcut after automatic updates were enabled', async () => {
+    const h = draw(owner, [solar.plan], [solar]);
+    await waitFor(() => expect(h.provider().nextPlan).toBeTruthy());
+    act(() => h.provider().beginNext());
+    await waitFor(() => expect(h.provider().results).toHaveLength(1));
+    act(() => h.provider().select(solar.plan.id));
+    act(() => h.provider().cancel());
+    await waitFor(() => expect(h.provider().nextPlan).toBeTruthy());
+    expect(h.provider().selected).toBeNull();
+    expect(h.box.selections).toEqual([solar]);
+    const resume = h.pauseList();
+    act(() => h.provider().beginNext());
+    await waitFor(() => expect(h.provider().loading).toBe(true));
+    h.box.selections = [{ ...solar, autoTax: true }];
+    await act(async () => resume());
+    await waitFor(() => expect(h.provider().dateError).toBe(h.provider().words.changed));
+    expect(h.provider().results).toEqual([]);
+    expect(h.provider().canManual).toBe(false);
+    act(() => h.provider().cancel());
+    await waitFor(() => expect(h.provider().current).toContain('31 Dec 2027'));
+    expect(h.provider().nextPlan).toBeNull();
+    act(() => h.provider().beginNext());
+    expect(h.provider().open).toBe(false);
+    expect(h.writes).toEqual([]);
+    h.unmount();
+  });
+
+  it('blocks a stale tax review and protects a January change that arrives before the live message', async () => {
+    const h = draw(owner, [solar.plan], [solar]);
+    await waitFor(() => expect(h.provider().nextPlan).toBeTruthy());
+    act(() => h.provider().beginNext());
+    await waitFor(() => expect(h.provider().results).toHaveLength(1));
+    const review = () => {
+      act(() => h.provider().select(solar.plan.id));
+      act(() => h.provider().change('settlement', 'hour'));
+      act(() => h.provider().change('solar', 'no'));
+      act(() => h.provider().change('battery', 'no'));
+      act(() => h.provider().review());
+      expect(h.provider().canConfirm).toBe(true);
+    };
+    review();
+    const stale = h.provider().confirm;
+    h.box.revision++;
+    h.box.taxes = example.taxes.map((tax) => (tax.from === january.from ? { ...tax, vatPercent: 19 } : tax));
+    await act(async () => {
+      applyHomeLiveMessage(h.qc, { kind: 'changed', what: ['settings'] });
+      expect(await stale()).toBe(false);
+    });
+    await waitFor(() => expect(h.provider().error).toBe(h.provider().words.changed));
+    expect(h.provider().preview).toBeNull();
+    review();
+    expect(h.provider().details.some((row) => row.value === '19%')).toBe(true);
+    h.box.contract = {
+      ...h.box.contract,
+      versions: [...h.box.contract.versions, { effectiveFrom: january.from, contract: null }],
+    };
+    await act(async () => {
+      expect(await h.provider().confirm()).toBe(false);
+    });
+    await waitFor(() => expect(h.provider().dateError).toBe(h.provider().words.alreadyScheduled));
+    expect(h.writes).toEqual([]);
     h.unmount();
   });
 
@@ -384,15 +515,14 @@ describe('choosing a supplier through the contract editor', () => {
   it('reopens a saved contract against the refreshed list when a read is already in flight', async () => {
     const h = draw(owner, example.plans, [saved]);
     await waitFor(() => expect(h.provider().current).toContain(saved.plan.supplier));
-    const gate = Promise.withResolvers<void>();
-    h.box.pauseList = gate.promise;
+    const resume = h.pauseList();
     h.box.revision++;
     act(() => h.provider().refresh());
     await waitFor(() => expect(h.provider().loading).toBe(true));
     act(() => h.provider().begin(saved.effectiveFrom));
     expect(h.provider().open).toBe(true);
     expect(h.provider().selected).toBeNull();
-    await act(async () => gate.resolve());
+    await act(async () => resume());
     await waitFor(() => expect(h.provider().selected?.id).toBe(saved.plan.id));
     expect(h.provider().error).toBeNull();
     expect(h.provider().canReview).toBe(true);
