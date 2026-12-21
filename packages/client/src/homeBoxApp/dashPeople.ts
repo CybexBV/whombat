@@ -3,23 +3,15 @@ import {
   APP_SENSOR_FRESH_SECONDS,
   type AppSensorShared,
   appSensorFresh,
-  type PresenceLocation,
-  PresenceLocationInput,
-  type PresenceLocationOutput,
+  HOME_ARRIVAL_GRACE_MINUTES,
   type PresenceOutput,
+  type PresencePlacesOutput,
   type SavedPlace,
 } from '@whombat/home-api/v2';
 import type { HomeViewOptions } from '../homeBox/when';
 import { type HomePresenceRow, homePresenceView } from './modes';
 
-type SetLocation = Extract<PresenceLocationInput, { action: 'set' }>;
-export type DashPeopleDraft = Omit<SetLocation, 'action'>;
-
-export interface DashPeopleLocation extends PresenceLocation {
-  remainingMinutes: number;
-  /** Zero once the estimate has passed. An estimate never makes someone home. */
-  etaRemainingMinutes: number | null;
-}
+const GRACE_MS = HOME_ARRIVAL_GRACE_MINUTES * 60_000;
 
 export interface DashPeopleRow extends HomePresenceRow {
   since: string | null;
@@ -28,22 +20,14 @@ export interface DashPeopleRow extends HomePresenceRow {
   placeSince?: string;
   device?: string;
   placeUpdated?: string;
+  /** On the way home: the saved place they left, and when. */
+  left?: SavedPlace;
+  leftAt?: string;
+  /** About when their phone expects them home. An estimate never makes someone home. */
+  expected?: string;
   /** A missing measurement is different from zero percent or a phone that isn't charging. */
   battery: number | null;
   charging: boolean | null;
-  location: DashPeopleLocation | null;
-}
-
-/** Check the exact input both platforms will send, including the point's accuracy and the complete audience. */
-export function dashPeopleSetInput(draft: DashPeopleDraft): SetLocation | null {
-  const { place, ...fields } = draft;
-  const trimmed = place?.trim();
-  const parsed = PresenceLocationInput.safeParse({
-    ...fields,
-    action: 'set',
-    ...(trimmed ? { place: trimmed } : {}),
-  });
-  return parsed.success && parsed.data.action === 'set' ? parsed.data : null;
 }
 
 export function dashPeopleAudience(
@@ -58,66 +42,25 @@ export function dashPeopleAudience(
   );
 }
 
-export function dashPeopleCanShare(draft: DashPeopleDraft, rows: readonly DashPeopleRow[]): boolean {
-  const input = dashPeopleSetInput(draft);
-  return !!input && dashPeopleAudience(input.recipients, rows, rows.find((r) => r.you)?.person ?? null);
-}
-
-export interface DashPeopleRead {
-  locations: PresenceLocation[];
+/** The Home box's clock, counted on from its last answer: the phone's own may be wrong. */
+export interface DashPeopleClock {
   boxMs: number;
   startedAt: number;
 }
 
-export function dashPeopleNow(read: DashPeopleRead | null, elapsed: number, fallback: number): number {
-  return read ? read.boxMs + Math.max(0, elapsed - read.startedAt) : fallback;
+export function dashPeopleNow(clock: DashPeopleClock | null, elapsed: number, fallback: number): number {
+  return clock ? clock.boxMs + Math.max(0, elapsed - clock.startedAt) : fallback;
 }
 
-/** Count from the request so a slow answer or a clock correction can never extend a sharing. */
-export function dashPeopleRead(
-  out: PresenceLocationOutput,
-  startedAt: number,
-  previous: DashPeopleRead | null = null,
-): DashPeopleRead {
-  const answered = Date.parse(out.now);
-  // The box clock can step back. Keep the earlier deadline only while an existing check-in survives.
-  const continuing = previous?.locations.some((old) =>
-    out.locations.some((row) => row.person === old.person && row.at === old.at),
-  );
-  const boxMs = continuing ? Math.max(answered, dashPeopleNow(previous, startedAt, answered)) : answered;
-  return { locations: out.locations, startedAt, boxMs };
-}
-
-/** A check-in belongs only to a current sharing person. Only its sender can see its audience. */
-export function dashPeopleCurrent(
-  read: DashPeopleRead | null,
-  presence: PresenceOutput | null,
-  person: string | null,
-  now: number,
-): DashPeopleRead | null {
-  if (!read || !presence?.sharing || !presence.people.some((p) => p.person === person)) return null;
-  const locations = read.locations.filter(
-    (row) =>
-      Date.parse(row.at) <= now &&
-      now < Date.parse(row.expiresAt) &&
-      presence.people.some((p) => p.person === row.person) &&
-      (!row.recipients ||
-        (row.person === person && dashPeopleAudience(row.recipients, presence.people, person))),
-  );
-  return locations.length === read.locations.length ? read : { ...read, locations };
-}
-
-const MINUTE = 60_000;
-
-/** The next instant to forget a check-in or a battery reading, even if the next read takes a while. */
+/** The next instant a battery reading or an expected arrival goes, even if the next read takes a while. */
 export function dashPeopleExpiry(
-  read: DashPeopleRead | null,
+  places: PresencePlacesOutput | null,
   phones: readonly AppSensorShared[],
   now: number,
 ): number | null {
   let next = Number.POSITIVE_INFINITY;
-  for (const location of read?.locations ?? []) {
-    const end = Date.parse(location.expiresAt);
+  for (const row of places?.people ?? []) {
+    const end = row.expected ? Date.parse(row.expected) + GRACE_MS : 0;
     if (end > now) next = Math.min(next, end);
   }
   for (const phone of phones) {
@@ -152,16 +95,23 @@ function batteryOf(person: string, phones: readonly AppSensorShared[], now: numb
   return { battery, charging };
 }
 
-function checkIn(location: PresenceLocation, now: number, home: boolean): DashPeopleLocation {
-  const end = Date.parse(location.expiresAt);
-  const at = Date.parse(location.at);
+function placeOf(places: PresencePlacesOutput, person: string, now: number): Partial<DashPeopleRow> {
+  const info = places.people.find((p) => p.person === person);
+  if (!info) return {};
+  const at = (id: string | undefined) => (id ? places.places.find((p) => p.id === id) : undefined);
+  const place = at(info.place);
+  // A trip is only about someone who is away. The presence list may already say they're home.
+  const away = info.place === 'away';
+  const expected = away && info.expected ? info.expected : undefined;
+  // Once the time is long past, where they left says nothing about where they are.
+  const lapsed = !!expected && Date.parse(expected) + GRACE_MS <= now;
+  const left = away && !lapsed ? at(info.left) : undefined;
   return {
-    ...location,
-    remainingMinutes: Math.ceil((end - now) / MINUTE),
-    etaRemainingMinutes:
-      home || location.etaMinutes === undefined
-        ? null
-        : Math.max(0, Math.ceil((at + location.etaMinutes * MINUTE - now) / MINUTE)),
+    ...(place && { place, placeSince: info.since }),
+    ...(left && { left, leftAt: info.since }),
+    ...(expected && !lapsed && { expected }),
+    device: info.device,
+    placeUpdated: info.updated,
   };
 }
 
@@ -169,14 +119,15 @@ export function dashPeopleRows(
   presence: PresenceOutput,
   person: string | null,
   phones: readonly AppSensorShared[],
-  read: DashPeopleRead | null,
+  places: PresencePlacesOutput | null,
   now: number,
   o: HomeViewOptions,
 ): DashPeopleRow[] {
   const { rows } = homePresenceView(presence, { ...o, person });
-  const current = dashPeopleCurrent(read, presence, person, now);
   return rows.map((row) => {
-    const location = current?.locations.find((l) => l.person === row.person);
+    const { left, leftAt, expected, ...at } = (
+      places ? placeOf(places, row.person, now) : {}
+    ) as Partial<DashPeopleRow>;
     return {
       ...row,
       since:
@@ -184,7 +135,8 @@ export function dashPeopleRows(
           ? null
           : (presence.people.find((p) => p.person === row.person)?.since ?? null),
       ...batteryOf(row.person, phones, now),
-      location: location ? checkIn(location, now, row.state === 'home') : null,
+      ...at,
+      ...(row.state === 'away' && { ...(left && { left, leftAt }), ...(expected && { expected }) }),
     };
   });
 }

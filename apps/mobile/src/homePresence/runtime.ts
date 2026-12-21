@@ -3,16 +3,19 @@
  * sent in the person's own sealed session with that Home box, opened for it when no page holds one. One engine per app
  * process, shared by the screens and the background task, made the first time something needs it.
  *
- * The file holds each home's circle and what was last seen and sent, never where the phone was. It isn't in the
- * keystore, so a crossing that wakes a locked phone can still note what it saw. The person's key for Home is (an iPhone
- * can't read it while locked): a report that can't go then waits, and goes when the app next comes to the foreground.
+ * The file holds each home's circle, what was last seen and sent, and the times of a trip home, never where the phone
+ * was. It isn't in the keystore, so a crossing that wakes a locked phone can still note what it saw. The person's key
+ * for Home is (an iPhone can't read it while locked): a report that can't go then waits, and goes when the app next
+ * comes to the foreground.
  */
 import { type HomeBoxEntry, homeBoxEntries } from '@whombat/client/home-box/v2';
 import {
   createGeofenceEngine,
+  type GeofenceArrivalSend,
   type GeofenceEngine,
   type GeofencePlaceSend,
   type GeofenceSend,
+  HOME_ARRIVAL_MINOR,
   HOME_PLACES_MINOR,
   type HomeAppApi,
   homeAppApi,
@@ -54,10 +57,10 @@ function within(ready: Promise<void>, ms: number): Promise<boolean> {
 
 /** Sends one report in a session of its own (the demo's made-up Home box answers in its own). */
 type Result = 'sent' | 'not_sharing' | 'failed';
-async function sessionFor(
+async function sessionFor<T = never>(
   box: string,
-  deliver: (app: HomeAppApi, person: string, minor: number) => Promise<Result>,
-): Promise<Result> {
+  deliver: (app: HomeAppApi, person: string, minor: number) => Promise<Result | T>,
+): Promise<Result | T> {
   const device = nativeHomeDevice();
   const own = device.own as typeof device.own & { ready?: Promise<void> };
   // Not readable now (a locked phone): the report goes at the next chance, and the queue moves on.
@@ -111,7 +114,7 @@ const send: GeofenceSend = (box, report) =>
   });
 
 const sendPlace: GeofencePlaceSend = (box, plan, match, current) =>
-  sessionFor(box, async (app, person, minor) => {
+  sessionFor<{ arrival: boolean }>(box, async (app, person, minor) => {
     const device = nativeHomeDevice();
     const bound = app.reviewSession?.();
     const enrolled = () => device.own.list().some((h) => h.box === box && h.joined === plan.joined);
@@ -131,8 +134,36 @@ const sendPlace: GeofencePlaceSend = (box, plan, match, current) =>
       }),
       5000,
     );
-    return !out ? 'failed' : out.source === 'this' ? 'sent' : 'not_sharing';
+    if (!out) return 'failed';
+    return out.source === 'this' ? { arrival: config.settings.arrival === true } : 'not_sharing';
   });
+
+const sendArrival: GeofenceArrivalSend = async (box, plan, minutes, current) => {
+  let off = false;
+  const result = await sessionFor(box, async (app, person, minor) => {
+    if (person !== plan.person || minor < HOME_ARRIVAL_MINOR) {
+      off = true;
+      return 'failed';
+    }
+    const bound = app.reviewSession?.();
+    if (!bound || !current()) return 'failed';
+    const config = await bounded(app.call('presence.places', { action: 'read' }), 5000);
+    if (!config || !current() || !bound()) return 'failed';
+    off = config.source !== 'this' || !config.settings.arrival;
+    if (off || config.revision !== plan.revision) return 'failed';
+    const out = await bounded(
+      app.call('presence.places', {
+        action: 'arrival',
+        at: new Date().toISOString(),
+        revision: plan.revision,
+        minutes,
+      }),
+      5000,
+    );
+    return out ? 'sent' : 'failed';
+  });
+  return off || result === 'not_sharing' ? 'off' : result === 'sent' ? 'sent' : 'failed';
+};
 
 let engine: GeofenceEngine | null = null;
 
@@ -150,6 +181,7 @@ export function homeGeofence(): GeofenceEngine {
     os: phoneGeofenceOs,
     send,
     sendPlace,
+    sendArrival,
   });
   return engine;
 }

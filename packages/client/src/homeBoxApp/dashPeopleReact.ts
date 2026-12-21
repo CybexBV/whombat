@@ -1,18 +1,16 @@
 /**
  * People on a personal dashboard. One visible card owns its answers, its timer and its unfinished calls.
- * Check-ins never enter the query or mutation cache. Home sends no event about a check-in, so ask again
- * while visible and forget it at its deadline, even when the next answer hasn't arrived.
+ * Where people are never enters the query or mutation cache. Ask again while visible and forget a pin, a battery
+ * reading or an expected arrival at its deadline, even when the next answer hasn't arrived.
  */
 import { useQueryClient } from '@tanstack/react-query';
 import {
   type AppSensorShared,
   HOME_PLACES_MINOR,
   HOME_PRESENCE_LIVE_MINOR,
-  HOME_PRESENCE_LOCATION_MINOR,
   PRESENCE_LIVE_TTL_MS,
   type PresenceLiveLocation,
   type PresenceLiveOutput,
-  type PresenceLocationInput,
   type PresenceOutput,
   type PresencePlacesInput,
   type PresencePlacesOutput,
@@ -24,16 +22,12 @@ import { type HomeAppApi, homeAppError } from './api';
 import { homeAppSensorsSpoken } from './appSensors';
 import type { DashOutdoorPlace } from './dashOutdoor';
 import {
-  type DashPeopleDraft,
-  type DashPeopleRead,
+  type DashPeopleClock,
   type DashPeopleRow,
   dashPeopleAudience,
-  dashPeopleCurrent,
   dashPeopleExpiry,
   dashPeopleNow,
-  dashPeopleRead,
   dashPeopleRows,
-  dashPeopleSetInput,
 } from './dashPeople';
 import { homePresenceSpoken } from './modes';
 import { homeAppQueryKey } from './reactBase';
@@ -64,24 +58,18 @@ export interface DashPeople {
   setLiveRecipients?(recipients: string[]): Promise<boolean>;
   status: 'loading' | 'ready' | 'empty' | 'error' | 'offline' | 'older';
   rows: DashPeopleRow[];
+  /** The Home box's time, as far as this device can tell. */
+  now: number;
   person: string | null;
   sharing: boolean;
-  locationSupported: boolean;
-  locationError: boolean;
   sensorError: boolean;
   pending: boolean;
   failure: 'not_allowed' | 'invalid_input' | 'failed' | null;
   refresh(): void;
   setSharing(sharing: boolean): Promise<boolean>;
-  setLocation(draft: DashPeopleDraft): Promise<boolean>;
-  clearLocation(): Promise<boolean>;
 }
 
-interface Snapshot
-  extends Pick<
-    DashPeople,
-    'status' | 'locationSupported' | 'locationError' | 'sensorError' | 'pending' | 'failure'
-  > {
+interface Snapshot extends Pick<DashPeople, 'status' | 'sensorError' | 'pending' | 'failure'> {
   places: PresencePlacesOutput | null;
   portraits: ReadonlyMap<string, string>;
   liveRead: LiveRead | null;
@@ -91,7 +79,7 @@ interface Snapshot
   /** While consent is being checked, keep the ordinary rows for display only. */
   displayOnly: PresenceOutput | null;
   phones: readonly AppSensorShared[];
-  read: DashPeopleRead | null;
+  clock: DashPeopleClock | null;
 }
 
 const POLL_MS = 30_000;
@@ -104,10 +92,8 @@ const empty = {
   presence: null,
   displayOnly: null,
   phones: [],
-  read: null,
+  clock: null,
   sensorError: false,
-  locationError: false,
-  locationSupported: false,
 } as const;
 
 interface Binding {
@@ -202,21 +188,17 @@ export function useHomePortrait(place: DashPeoplePlace | null) {
   };
 }
 
-function clock(read: DashPeopleRead | null): number {
-  return dashPeopleNow(read, elapsedNow(), Date.now());
+function boxNow(clock: DashPeopleClock | null): number {
+  return dashPeopleNow(clock, elapsedNow(), Date.now());
 }
 
-type Change =
-  | { action: 'share'; recipients: string[] }
-  | { action: 'sharing'; sharing: boolean }
-  | Exclude<PresenceLocationInput, { action: 'read' }>;
+type Change = { action: 'share'; recipients: string[] } | { action: 'sharing'; sharing: boolean };
 
-function peopleCard(
+function peopleStore(
   binding: Binding | null,
   person: string | null,
   older: boolean,
   sensors: boolean,
-  locations: boolean,
   liveAllowed: boolean,
   placesAllowed: boolean,
   sharingChanged: () => void,
@@ -244,9 +226,8 @@ function peopleCard(
 
   function show(next: Partial<Snapshot>) {
     state = { ...state, ...next };
-    const now = clock(state.read);
-    state.read = dashPeopleCurrent(state.read, state.presence, person, now);
-    const expiry = dashPeopleExpiry(state.read, state.phones, now);
+    const now = boxNow(state.clock);
+    const expiry = dashPeopleExpiry(state.places, state.phones, now);
     let liveWait = POLL_MS;
     if (state.liveRead) {
       const { presence, liveRead: live } = state;
@@ -287,18 +268,6 @@ function peopleCard(
     }
   }
 
-  async function readLocations(app: HomeAppApi, at: number) {
-    try {
-      const startedAt = elapsedNow();
-      const out = await app.call('presence.location', { action: 'read' });
-      if (fresh(at)) show({ read: dashPeopleRead(out, startedAt, state.read), locationError: false });
-    } catch (error) {
-      if (!fresh(at)) return;
-      if (homeAppError(error)?.code === 'unknown_call') locations = false;
-      show({ read: null, locationError: locations, locationSupported: locations });
-    }
-  }
-
   async function readLive(app: HomeAppApi, at: number) {
     try {
       const startedAt = elapsedNow();
@@ -313,6 +282,8 @@ function peopleCard(
 
   async function readPlaces(app: HomeAppApi, at: number) {
     try {
+      // Count from the request, so a slow answer never makes anyone later home than they said.
+      const startedAt = elapsedNow();
       const places = await app.call('presence.places', { action: 'read' });
       if (!fresh(at)) return;
       const portraits = new Map<string, string>();
@@ -320,7 +291,7 @@ function peopleCard(
         const cached = row.photo && state.portraits.get(row.photo);
         if (cached && row.photo) portraits.set(row.photo, cached);
       }
-      show({ places, portraits });
+      show({ places, portraits, clock: { boxMs: Date.parse(places.now), startedAt } });
       for (const row of places.people) {
         if (!row.photo || portraits.has(row.photo)) continue;
         if (!fresh(at)) return;
@@ -386,61 +357,42 @@ function peopleCard(
       return;
     }
     if (!fresh(at)) return;
-    // Some boxes at the same minor predate check-ins. Ask only when this box explicitly offers them.
-    const locationSupported = locations && presence.location === true;
-    const allowed = locationSupported && presence.sharing && presence.people.some((p) => p.person === person);
     const liveSupported = liveAllowed && presence.liveLocation === true;
     const emptyList = presence.people.length === 0;
     show({
       presence,
       displayOnly: null,
       ...(!presence.places && { places: null, portraits: new Map() }),
-      locationSupported,
       liveSupported,
       ...(!liveSupported && { liveRead: null, liveError: false }),
       status: emptyList ? 'empty' : 'ready',
-      ...(!allowed && { read: null, locationError: false }),
       ...(emptyList && { phones: [], sensorError: false }),
     });
     if (placesAllowed && presence.places) void readPlaces(app, at);
     if (sensors && !emptyList) void readSensors(app, at);
-    if (allowed) void readLocations(app, at);
     if (liveSupported) void readLive(app, at);
   }
 
-  async function change(input: Change | null): Promise<boolean> {
+  async function change(input: Change): Promise<boolean> {
     if (!binding || !current() || !person || !state.presence || state.pending) return false;
-    if (!input) {
-      show({ failure: 'invalid_input' });
-      return false;
-    }
     if (
-      input.action === 'share'
-        ? !state.liveSupported ||
-          (input.recipients.length > 0 &&
-            (!state.liveRead?.locations.some((row) => row.person === person) ||
-              !state.presence.sharing ||
-              !dashPeopleAudience(input.recipients, state.presence.people, person)))
-        : input.action !== 'sharing' &&
-          (!state.locationSupported ||
+      input.action === 'share' &&
+      (!state.liveSupported ||
+        (input.recipients.length > 0 &&
+          (!state.liveRead?.locations.some((row) => row.person === person) ||
             !state.presence.sharing ||
-            !dashPeopleAudience(
-              input.action === 'set' ? input.recipients : [],
-              state.presence.people,
-              person,
-            ))
+            !dashPeopleAudience(input.recipients, state.presence.people, person))))
     ) {
       show({ failure: 'not_allowed' });
       return false;
     }
 
-    // A previous read cannot overwrite this answer. Clearing and opting out hide the old check-in at once.
+    // A previous read cannot overwrite this answer. Opting out hides the old pin at once.
     const at = ++revision;
     show({
       pending: true,
       failure: null,
       ...(input.action === 'sharing' && { liveRead: null }),
-      ...((input.action === 'clear' || input.action === 'sharing') && { read: null }),
     });
     function acceptReply() {
       if (!current()) return false;
@@ -460,27 +412,16 @@ function peopleCard(
         return true;
       }
       const startedAt = elapsedNow();
-      if (input.action === 'share') {
-        const out = await binding.app.call('presence.live', input);
-        if (!acceptReply()) return false;
-        show({ liveRead: liveRead(out, startedAt, state.liveRead), pending: false, liveError: false });
-        return true;
-      }
-      const out = await binding.app.call('presence.location', input);
+      const out = await binding.app.call('presence.live', input);
       if (!acceptReply()) return false;
-      show({ read: dashPeopleRead(out, startedAt, state.read), pending: false, locationError: false });
+      show({ liveRead: liveRead(out, startedAt, state.liveRead), pending: false, liveError: false });
       return true;
     } catch (error) {
       if (!acceptReply()) return false;
       const code = homeAppError(error)?.code;
-      if (code === 'unknown_call') {
-        if (input.action === 'share') liveAllowed = false;
-        else if (input.action !== 'sharing') locations = false;
-      }
+      if (code === 'unknown_call' && input.action === 'share') liveAllowed = false;
       show({
-        read: null,
         liveRead: null,
-        locationSupported: state.locationSupported && locations,
         pending: false,
         failure: code === 'not_allowed' || code === 'invalid_input' ? code : 'failed',
       });
@@ -498,7 +439,8 @@ function peopleCard(
       const what = event.type === 'message' && event.message.kind === 'changed' ? event.message.what : [];
       const reset = event.type === 'read_again' || what.includes('people') || what.includes('you');
       if (!reset && !what.includes('presence')) return;
-      // An arrival and an opt-out send the same message. The old rows must never authorize another call.
+      // An arrival and an opt-out send the same message. The old rows must never authorize another call. Until the
+      // answer they still show who is where: blanking them made the card jump each time anyone came or went.
       ++revision;
       const displayOnly = state.presence ?? state.displayOnly;
       if (reset || !displayOnly) show({ ...empty, status: 'loading' });
@@ -506,9 +448,8 @@ function peopleCard(
         show({
           displayOnly,
           presence: null,
-          read: null,
           phones: [],
-          places: state.places ? { ...state.places, people: [], visits: [] } : null,
+          places: state.places ? { ...state.places, visits: [] } : null,
         });
       void refresh();
     });
@@ -531,8 +472,6 @@ function peopleCard(
       setPhoto: (jpeg: string | null) => updatePlaces({ action: 'photo', jpeg }),
       setLiveRecipients: (recipients: string[]) => change({ action: 'share', recipients }),
       setSharing: (sharing: boolean) => change({ action: 'sharing', sharing }),
-      setLocation: (draft: DashPeopleDraft) => change(dashPeopleSetInput(draft)),
-      clearLocation: () => change({ action: 'clear' }),
     },
   };
 }
@@ -555,27 +494,27 @@ export function useDashPeople(
   const version = place?.version;
   const older = !!place && !homePresenceSpoken(version);
   const sensors = !!person && homeAppSensorsSpoken(version);
-  const locations = !!person && version?.major === 2 && version.minor >= HOME_PRESENCE_LOCATION_MINOR;
   const liveAllowed =
     allowLive && !!person && version?.major === 2 && version.minor >= HOME_PRESENCE_LIVE_MINOR;
   const placesAllowed = !!person && version?.major === 2 && version.minor >= HOME_PLACES_MINOR;
   const card = useMemo(
     () =>
-      peopleCard(binding, person, older, sensors, locations, liveAllowed, placesAllowed, () => {
+      peopleStore(binding, person, older, sensors, liveAllowed, placesAllowed, () => {
         void qc.invalidateQueries({ queryKey: homeAppQueryKey('presence') });
       }),
-    [binding, person, older, sensors, locations, liveAllowed, placesAllowed, qc],
+    [binding, person, older, sensors, liveAllowed, placesAllowed, qc],
   );
   const {
     presence: confirmed,
     displayOnly,
     phones,
-    read,
+    clock,
     liveRead: live,
     portraits,
     ...state
   } = useSyncExternalStore(card.subscribe, card.snapshot, card.snapshot);
   const presence = confirmed ?? displayOnly;
+  const now = boxNow(clock);
   return {
     ...state,
     ...card.actions,
@@ -591,18 +530,11 @@ export function useDashPeople(
     person,
     pending: state.pending || displayOnly !== null,
     sharing: presence?.sharing ?? false,
+    now,
     rows: presence
-      ? dashPeopleRows(presence, person, phones, read, clock(read), o).map((row) => {
-          const info = state.places?.people.find((p) => p.person === row.person);
-          if (!info) return row;
-          const place = state.places?.places.find((p) => p.id === info.place);
-          return {
-            ...row,
-            ...(info.photo && { photo: portraits.get(info.photo) }),
-            ...(place && { place, placeSince: info.since }),
-            device: info.device,
-            placeUpdated: info.updated,
-          };
+      ? dashPeopleRows(presence, person, phones, state.places, now, o).map((row) => {
+          const photo = state.places?.people.find((p) => p.person === row.person)?.photo;
+          return photo ? { ...row, photo: portraits.get(photo) } : row;
         })
       : [],
   };

@@ -33,8 +33,15 @@ export async function syncPlaces(
     if (previous) await engine.stop(box);
     return;
   }
-  if (starting || renew || previous?.revision !== config.revision)
-    await engine.startPlaces(box, { person, joined, revision: config.revision, circles: config.places });
+  const arrival = config.settings.arrival === true;
+  if (starting || renew || previous?.revision !== config.revision || (previous?.arrival === true) !== arrival)
+    await engine.startPlaces(box, {
+      person,
+      joined,
+      revision: config.revision,
+      circles: config.places,
+      ...(arrival && { arrival }),
+    });
 }
 
 /** Permission first. An ignored or denied request must never change sharing or replace another phone. */
