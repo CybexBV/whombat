@@ -503,10 +503,10 @@ export function Dashboard({
             </div>
           ) : !ready ? (
             <>
-              <DashRoomPreview view={view} page={page} homeLights={homeLights} overview={rooms} o={o} />
               <p className={s.quiet} aria-busy="true">
                 {w.page.loading}
               </p>
+              <DashRoomPreview view={view} page={page} homeLights={homeLights} overview={rooms} o={o} />
             </>
           ) : sections.filter((x) => x.kind !== 'greeting').length === 0 ? (
             <p className={s.quiet}>{w.page.empty}</p>

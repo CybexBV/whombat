@@ -18,6 +18,7 @@ import type {
   DashLightSummary,
   DashLightView,
   DashPageInput,
+  DashRoomPreviewSection,
   DashSectionView,
   DashSwitchView,
   HomeAppApi,
@@ -188,20 +189,50 @@ function DevRow({
   );
 }
 
-/** Plain rows while the room loads. No controls, history reads or charts from the previous page. */
+const previewIcons: Partial<Record<DashRoomPreviewSection['kind'], typeof List>> = {
+  lights: Lightbulb,
+  scenes: Sparkles,
+  climate: Thermometer,
+  switches: DoorOpen,
+  blinds: Blinds,
+  note: FileText,
+};
+
+/** Keep the leading readings in their usual band. Controls and charts need the page's own answer. */
 export function DashRoomPreview(input: DashPageInput) {
   const sections = dashRoomPreview(input);
   if (!sections.length) return null;
+  const first = sections[0];
+  const band = first?.kind === 'readings' && first.rows.length ? first : null;
+  const cards = band ? sections.slice(1) : sections;
   return (
-    <div className={cx(s.roomPreview, sections.length > 1 && s.cols)} data-dash-room-preview="">
-      {sections.map((section) => (
-        <section key={section.key} className={s.card}>
-          {section.title ? <CardHead icon={List} title={section.title} /> : null}
-          {section.rows.map((row) => (
-            <DevRow key={row.key} name={row.label} value={row.value ?? '—'} off={row.value === null} />
+    <div className={s.roomPreview} data-dash-room-preview="">
+      {band ? (
+        <>
+          <Heading>{band.title}</Heading>
+          <div className={s.tiles} style={{ '--n': band.rows.length } as CSSProperties}>
+            {band.rows.map((row) => (
+              <div key={row.key} className={s.tile}>
+                <span className={s.label}>{row.label}</span>
+                <div className={s.v}>{row.value ?? '—'}</div>
+                <div className={s.sp} />
+              </div>
+            ))}
+          </div>
+        </>
+      ) : null}
+      {cards.length ? (
+        <div className={cards.length > 1 ? s.cols : undefined}>
+          {cards.map((section) => (
+            <section key={section.key} className={s.card}>
+              <CardHead icon={previewIcons[section.kind] ?? List} title={section.title} />
+              {section.rows.map((row) => (
+                <DevRow key={row.key} name={row.label} value={row.value ?? '—'} off={row.value === null} />
+              ))}
+            </section>
           ))}
-        </section>
-      ))}
+        </div>
+      ) : null}
     </div>
   );
 }

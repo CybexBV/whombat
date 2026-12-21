@@ -146,8 +146,7 @@ type EverySection = Extract<DashSectionView, { kind: 'all_lights' }>;
  * with the same card, so no gap comes between them.
  */
 export type DashRow =
-  | { key: string; kind: 'previewHead'; title: string; open: boolean }
-  | { key: string; kind: 'previewValue'; label: string; value: string | null; first: boolean; open: boolean }
+  | { key: string; kind: 'preview'; section: DashRoomPreviewSection; open: false }
   | { key: string; kind: 'pair'; section: DashSectionView; other: DashSectionView | null; open: false }
   | { key: string; kind: 'section'; section: DashSectionView; open: false; customise?: boolean }
   | { key: string; kind: 'lightsTop'; section: LightsSection; open: boolean }
@@ -163,27 +162,22 @@ export type DashRow =
       open: boolean;
     };
 
-/** Keep long room previews in the same list as the final page, one reading per row. */
 export function dashPreviewRows(sections: readonly DashRoomPreviewSection[]): DashRow[] {
-  return sections.flatMap((section): DashRow[] => [
-    {
-      key: `preview:${section.key}`,
-      kind: 'previewHead',
-      title: section.title,
-      open: section.rows.length > 0,
-    },
-    ...section.rows.map(
-      (row, i): DashRow => ({
-        key: `preview:${section.key}:${row.key}`,
-        kind: 'previewValue',
-        label: row.label,
-        value: row.value,
-        first: i === 0,
-        open: i < section.rows.length - 1,
-      }),
-    ),
-  ]);
+  return sections.map((section) => ({
+    key: `preview:${section.key}`,
+    kind: 'preview',
+    section,
+    open: false,
+  }));
 }
+
+const previewIcons: Partial<Record<DashRoomPreviewSection['kind'], typeof List>> = {
+  lights: Lightbulb,
+  climate: Thermometer,
+  switches: DoorOpen,
+  blinds: Blinds,
+  note: FileText,
+};
 
 export function dashRows(sections: readonly DashSectionView[]): DashRow[] {
   let paired = -1;
@@ -272,24 +266,42 @@ function CardPart({
 /** One row of a page. */
 export function DashRowView({ row, ctx }: { row: DashRow; ctx: DashCtx }) {
   switch (row.kind) {
-    case 'previewHead':
+    case 'preview': {
+      const { title, rows, kind } = row.section;
+      if (kind === 'readings' && rows.length)
+        return (
+          <View style={{ gap: 10 }}>
+            <HomeHeading title={title} />
+            <DashTiles
+              tiles={rows.map((r) => ({
+                key: r.key,
+                label: r.label,
+                figure: r.value ?? '–',
+                unit: null,
+                sub: null,
+                page: null,
+                spoken: `${r.label}, ${r.value ?? ctx.w.values.unknown}`,
+              }))}
+              below={() => <View style={{ height: 32, marginTop: 6 }} />}
+            />
+          </View>
+        );
       return (
-        <CardPart top bottom={!row.open}>
-          <HomeCardHead title={row.title} />
-        </CardPart>
+        <HomeCard>
+          <HomeCardHead icon={previewIcons[kind] ?? List} title={title} />
+          {rows.map((r, i) => (
+            <HomeRow
+              key={r.key}
+              first={i === 0}
+              name={r.label}
+              value={r.value ?? '–'}
+              off={r.value === null}
+              label={r.value === null ? `${r.label}, ${ctx.w.values.unknown}` : undefined}
+            />
+          ))}
+        </HomeCard>
       );
-    case 'previewValue':
-      return (
-        <CardPart bottom={!row.open}>
-          <HomeRow
-            first={row.first}
-            name={row.label}
-            value={row.value ?? '–'}
-            off={row.value === null}
-            label={row.value === null ? `${row.label}, ${ctx.w.values.unknown}` : undefined}
-          />
-        </CardPart>
-      );
+    }
     case 'pair':
       return (
         <View style={{ flexDirection: 'row', gap: 10 }}>

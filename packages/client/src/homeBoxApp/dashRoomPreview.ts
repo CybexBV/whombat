@@ -17,6 +17,7 @@ import type { DashPageInput } from './dashboards';
 /** Text only. An empty section waits for its rows, a null value for that row's reading. */
 export type DashRoomPreviewSection = {
   key: string;
+  kind: DashboardPage['sections'][number]['kind'];
   title: string;
   rows: { key: string; label: string; value: string | null }[];
 };
@@ -170,7 +171,7 @@ export function roomPreviewSections(
         add(s.text, '');
         break;
     }
-    return { key, title: s.title ?? w.kinds[s.kind].name, rows };
+    return { key, kind: s.kind, title: s.title ?? w.kinds[s.kind].name, rows };
   });
 
   // Room averages belong to the room, never to an individual thermostat, blind or meter.
@@ -191,6 +192,6 @@ export function roomPreviewSections(
         value: fact.fact === 'blinds' ? homeBlindText(fact.closed, o) : roomFactView(fact, o).text,
       });
   }
-  if (rows.length) sections.unshift({ key: 'room', title: labels.readings, rows });
+  if (rows.length) sections.unshift({ key: 'room', kind: 'readings', title: labels.readings, rows });
   return sections.slice(0, PREVIEW_SECTIONS);
 }

@@ -69,7 +69,7 @@ describe('a room awaiting its dashboard page', () => {
       { title: 'Zonwering', rows: [] },
     ]);
     for (const section of sections) {
-      expect(Object.keys(section).sort()).toEqual(['key', 'rows', 'title']);
+      expect(Object.keys(section).sort()).toEqual(['key', 'kind', 'rows', 'title']);
       for (const row of section.rows) expect(Object.keys(row).sort()).toEqual(['key', 'label', 'value']);
     }
     expect(input).toEqual(before);
