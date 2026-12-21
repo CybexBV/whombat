@@ -41,6 +41,18 @@ function draft(change: Partial<EnergyProviderPlan> = {}, date = day) {
 }
 
 describe('the private supplier list', () => {
+  it('dates the original offer separately from the review and credits the price dataset', () => {
+    const feeSource = 'https://github.com/zhinees/energieprijzen-nl';
+    const feeLicense = 'https://creativecommons.org/licenses/by/4.0/';
+    const view = homeEnergyProviderView(
+      draft({ offerDate: '2026-09-29', feeSource, feeLicense }),
+      false,
+      'nl',
+    );
+    expect(view.notes[0]).toContain('29 sep');
+    expect(view.sources.map((s) => s.url)).toEqual([plan.source, taxes[0]?.source, feeSource, feeLicense]);
+  });
+
   it('only asks a Home that supports supplier selection', () => {
     expect(homeEnergyProvidersSpoken({ major: 2, minor: 48 })).toBe(false);
     expect(homeEnergyProvidersSpoken({ major: 2, minor: 49 })).toBe(false);

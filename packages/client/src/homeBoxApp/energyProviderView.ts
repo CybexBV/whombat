@@ -138,6 +138,14 @@ export function homeEnergyProviderView(
       }),
     ].join(' · '),
   }));
+  if (plan.offerDate && plan.feeSource && plan.feeLicense) {
+    const offer = fillWords(w.offerDate, { date: homeEnergyPriceDate(plan.offerDate, locale) });
+    notes.unshift(offer);
+    sources.push(
+      { label: 'energieprijzen-nl', url: plan.feeSource, detail: w.feeCredit },
+      { label: 'CC BY 4.0', url: plan.feeLicense, detail: 'energieprijzen-nl' },
+    );
+  }
   const summary = selection
     ? fillWords(w.summary, {
         date: homeEnergyPriceDate(effectiveFrom, locale),
