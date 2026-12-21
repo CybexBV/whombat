@@ -6,12 +6,13 @@
  */
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import { useHomeEnergy } from '@whombat/client/home-box/react';
-import { homeEnergySpoken, householdEnergyView } from '@whombat/client/home-box-app';
+import { homeEnergyPricesSpoken, homeEnergySpoken, householdEnergyView } from '@whombat/client/home-box-app';
 import { useHomeEnergyTariff } from '@whombat/client/home-box-app/react';
 import { Car, History, RefreshCw } from 'lucide-react';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
+import { HomeEnergyPrices } from './HomeEnergyPrices';
 import s from './Household.module.css';
 import {
   Announcer,
@@ -48,15 +49,17 @@ export function HouseholdEnergy({
   const homeBox = useHomeApi();
   const read = useHouseholdRead(o, { plans: true });
   const energy = useHomeEnergy(homeBox);
-  const tariff = useHomeEnergyTariff(here?.app ?? null, homeEnergySpoken(here?.version));
+  const dynamic = homeEnergyPricesSpoken(here?.version);
+  // A fixed tariff cannot tell us what this quarter costs.
+  const tariff = useHomeEnergyTariff(here?.app ?? null, !dynamic && homeEnergySpoken(here?.version));
   const stamp = useStamp(read);
   const { said, say } = useAnnouncer();
   const titleRef = useRef<HTMLHeadingElement>(null);
   const reachRef = useRef<HTMLButtonElement>(null);
   const [facts, setFacts] = useState(false);
-  // The battery only when Home reported its charge; the price only when Home answered with the person's tariff.
+  // The battery only when Home reported its charge.
   const percent = energy.data?.now.battery?.percent;
-  const price = tariff.data ? tariff.data.tariff : undefined;
+  const price = dynamic ? undefined : tariff.data?.tariff;
   const asking = tariff.data === undefined && tariff.fetchStatus === 'fetching';
   const view = useMemo(() => {
     if (!read.input || read.status !== 'ready') return null;
@@ -67,13 +70,27 @@ export function HouseholdEnergy({
       tariffAsking: asking,
     });
   }, [read.input, read.status, percent, price, asking]);
-  if (read.status === 'unknown') return <>{fallback}</>;
+  // Prices need neither the household's plans nor a meter.
+  const prices =
+    here && dynamic && read.status !== 'lost' ? <HomeEnergyPrices key={here.box} here={here} o={o} /> : null;
+  if (read.status === 'unknown')
+    return (
+      <>
+        {prices}
+        {fallback}
+      </>
+    );
 
   const retry = async () => {
     const ok = await read.retry();
     titleRef.current?.focus();
     say(ok ? w.state.fresh : w.state.error);
   };
+  const reserve = view ? (
+    <Card title={w.energy.reserve} data="reserve">
+      <Rows rows={[view.reserve]} base={base} links={false} />
+    </Card>
+  ) : null;
   const charging = view?.charging ?? null;
   const empty = view && charging?.state === 'none' && !charging.facts.length && !view.comfort.length;
   const blocked = charging?.state === 'blocked';
@@ -84,6 +101,7 @@ export function HouseholdEnergy({
     <div className={s.root} data-household-place="energy">
       <PlaceHead title={w.nav.energy} stamp={stamp} cached={read.cached} titleRef={titleRef} />
       {view ? <Banner read={read} w={w} onRetry={retry} /> : null}
+      {prices}
       {!view || !charging || empty ? (
         <StateNotice read={read} w={w} empty={empty ? w.empty.energy : null} onRetry={retry} />
       ) : (
@@ -131,17 +149,19 @@ export function HouseholdEnergy({
                 <Rows rows={[view.headroom]} base={base} links={false} />
                 <More href={`${base}/routines`}>{w.act.seeGoals}</More>
               </Card>
-              <Card title={w.energy.reserve} data="reserve">
-                <Rows rows={[view.reserve]} base={base} links={false} />
-              </Card>
+              {dynamic ? null : reserve}
             </div>
             <div className={s.column}>
-              <Card title={w.energy.cost} data="price">
-                <h3 className={s.big} data-household-price="">
-                  {view.cost.headline}
-                </h3>
-                <p>{view.cost.detail}</p>
-              </Card>
+              {dynamic ? (
+                reserve
+              ) : (
+                <Card title={w.energy.cost} data="price">
+                  <h3 className={s.big} data-household-price="">
+                    {view.cost.headline}
+                  </h3>
+                  <p>{view.cost.detail}</p>
+                </Card>
+              )}
               <Card title={w.energy.happened} data="happened">
                 <Row
                   icon={History}

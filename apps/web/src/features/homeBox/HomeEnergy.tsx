@@ -15,7 +15,7 @@ import {
   homeSectionNote,
 } from '@whombat/client/home-box';
 import { useHomeDevice, useHomeEnergy, useHomeHistory } from '@whombat/client/home-box/react';
-import { homeEnergyEmpty } from '@whombat/client/home-box-app';
+import { homeEnergyEmpty, homeEnergyPricesSpoken } from '@whombat/client/home-box-app';
 import { useHomeEnergyPeriod } from '@whombat/client/home-box-app/react';
 import { Battery, Car, Info, Plug, Sun } from 'lucide-react';
 import { useState } from 'react';
@@ -103,7 +103,15 @@ export function EnergyTab({ o, w }: { o: HomeViewOptions; w: Words }) {
   return (
     <>
       {!periods || e.victron ? <Tiles tiles={view.tiles} icons={{ sun: Sun }} /> : null}
-      {periods ? <EnergyPeriodPart app={periods.app} admin={periods.admin} o={o} w={w} /> : null}
+      {periods ? (
+        <EnergyPeriodPart
+          app={periods.app}
+          admin={periods.admin}
+          prices={homeEnergyPricesSpoken(periods.here.version)}
+          o={o}
+          w={w}
+        />
+      ) : null}
       {periods ? null : (
         <section className={styles.card}>
           <div className={styles.ch}>

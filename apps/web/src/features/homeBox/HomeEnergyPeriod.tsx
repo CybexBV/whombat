@@ -22,6 +22,7 @@ import {
   homeDiscoverySpoken,
   homeEnergyAmount,
   homeEnergyPeriodView,
+  homeEnergyPricesWords,
   homeEnergyRoleSetting,
   homeEnergySourceRows,
   homeEnergySpoken,
@@ -52,6 +53,8 @@ import { type HomeBoxHere, useHomeBase, useHomeBoxHere } from '../homeBoxApp/con
 import { HomeAsk } from '../homeBoxApp/HomeQuestion';
 import ds from './HomeDiscovery.module.css';
 import en from './HomeEnergy.module.css';
+import { HomeEnergyContract } from './HomeEnergyContract';
+import priceStyles from './HomeEnergyPrices.module.css';
 import styles from './HomeSection.module.css';
 import {
   CHART_PAD,
@@ -76,11 +79,13 @@ export function useHomeEnergyHere(): { here: HomeBoxHere; app: HomeAppApi; admin
 export function EnergyPeriodPart({
   app,
   admin,
+  prices,
   o,
   w,
 }: {
   app: HomeAppApi;
   admin: boolean;
+  prices: boolean;
   o: HomeViewOptions;
   w: Words;
 }) {
@@ -126,7 +131,7 @@ export function EnergyPeriodPart({
           </button>
         </div>
         {view && !q.isPlaceholderData ? <HomeAsk start={{ kind: 'energy', period, day }} /> : null}
-        {admin ? (
+        {admin && !prices ? (
           <button
             type="button"
             className={cx(styles.btn, styles.small, en.settingsBtn)}
@@ -141,19 +146,32 @@ export function EnergyPeriodPart({
       {q.isError && !q.data ? (
         <Problem w={w} text={homeBoxErrorText(q.error, o)} onRetry={() => void q.refetch()} />
       ) : view ? (
-        <PeriodBody view={view} o={o} />
+        <PeriodBody view={view} o={o} prices={prices} />
       ) : null}
-      {admin ? <EnergySettings app={app} open={settings} onClose={() => setSettings(false)} o={o} /> : null}
+      {admin && !prices ? (
+        <EnergySettings app={app} open={settings} onClose={() => setSettings(false)} o={o} />
+      ) : null}
     </>
   );
 }
 
-function PeriodBody({ view, o }: { view: HomeEnergyPeriodWords; o: HomeViewOptions }) {
+function PeriodBody({
+  view,
+  o,
+  prices,
+}: {
+  view: HomeEnergyPeriodWords;
+  o: HomeViewOptions;
+  prices: boolean;
+}) {
   const ew = homeEnergyWords(o.locale);
   const small = [view.car, view.gas].filter((c): c is HomeEnergyChart => c !== null);
   return (
     <>
       {view.tiles.length ? <Tiles tiles={view.tiles} /> : null}
+      {prices && view.electricity?.series.some((s) => s.key === 'gridImport') ? (
+        <p className={styles.shadow}>{homeEnergyPricesWords(o.locale).cost}</p>
+      ) : null}
       {view.electricity ? <EnergyBarsCard chart={view.electricity} view={view} o={o} height={230} /> : null}
       {small.length ? (
         <div className={small.length === 2 ? styles.two : undefined}>
@@ -179,6 +197,15 @@ function EnergyBarsCard({
   height: number;
 }) {
   const narrow = useNarrow();
+  // Home reports one net cost for the whole bar, including gas and credits for export.
+  const totals = homeEnergyWords(o.locale).totals;
+  const grid = view.electricity?.series.some((series) => series.key === 'gridImport');
+  const showCost = grid ? chart === view.electricity : chart === view.gas;
+  const pointLabel = (index: number) => {
+    const time = view.barLabel(index);
+    if (!showCost) return time;
+    return `${time} · ${totals.cost} · ${view.barCost(index) ?? totals.noTariff}`;
+  };
   const amount = (v: number) => homeEnergyAmount(Math.abs(v), chart.unit, o.locale);
   const series: TimeSeries[] = chart.series.map((s) => ({
     key: s.key,
@@ -224,7 +251,7 @@ function EnergyBarsCard({
           ticks={chart.ticks}
           tickLabel={tick}
           timeTicks={view.ticks}
-          pointLabel={view.barLabel}
+          pointLabel={pointLabel}
           formatValue={amount}
           bars
           endDots={false}
@@ -266,37 +293,67 @@ export function EnergyEmpty({ here, o }: { here: HomeBoxHere; o: HomeViewOptions
 
 /* Energy settings ------------------------------------------------------------------------------------------------- */
 
-function EnergySettings({
+export function EnergySettings({
   app,
+  contract,
   open,
   onClose,
   o,
 }: {
   app: HomeAppApi;
+  contract?: { here: HomeBoxHere; today: string };
   open: boolean;
   onClose: () => void;
   o: HomeViewOptions;
 }) {
   const ew = homeEnergyWords(o.locale).settings;
-  const sources = useHomeEnergySources(app, open);
-  const tariff = useHomeEnergyTariff(app, open);
+  const [panel, setPanel] = useState<'contract' | 'meters'>(contract ? 'contract' : 'meters');
+  const meters = panel === 'meters';
+  const sources = useHomeEnergySources(app, open && meters);
+  const tariff = useHomeEnergyTariff(app, open && meters);
   return (
-    <Modal open={open} onOpenChange={(v) => !v && onClose()} width="lg">
+    <Modal
+      open={open}
+      onOpenChange={(v) => !v && onClose()}
+      width="lg"
+      className={contract && priceStyles.settings}
+    >
       <ModalTitle>{ew.title}</ModalTitle>
-      <p className={cx(ds.muted, en.lead)}>{ew.sub}</p>
-      {sources.data && tariff.data ? (
-        <SettingsForm
-          app={app}
-          sources={sources.data.sources}
-          tariff={tariff.data.tariff}
-          onClose={onClose}
-          o={o}
+      {contract ? (
+        <SegmentedControl
+          className={priceStyles.tabs}
+          label={ew.title}
+          variant="soft"
+          value={panel}
+          onChange={setPanel}
+          options={[
+            { value: 'contract', label: homeEnergyPricesWords(o.locale).contract.title },
+            { value: 'meters', label: `${ew.meters} · ${ew.tariff}` },
+          ]}
         />
-      ) : sources.isError || tariff.isError ? (
-        <p className={ds.feedbackWarn} role="alert">
-          {homeBoxErrorText(sources.error ?? tariff.error, o)}
-        </p>
       ) : null}
+      {contract ? (
+        <div hidden={meters}>
+          <HomeEnergyContract {...contract} o={o} onClose={onClose} />
+        </div>
+      ) : null}
+      <div hidden={!meters} className={priceStyles.meterSettings}>
+        <p className={cx(ds.muted, en.lead)}>{ew.sub}</p>
+        {sources.data && tariff.data ? (
+          <SettingsForm
+            app={app}
+            prices={!!contract}
+            sources={sources.data.sources}
+            tariff={tariff.data.tariff}
+            onClose={onClose}
+            o={o}
+          />
+        ) : sources.isError || tariff.isError ? (
+          <p className={ds.feedbackWarn} role="alert">
+            {homeBoxErrorText(sources.error ?? tariff.error, o)}
+          </p>
+        ) : null}
+      </div>
     </Modal>
   );
 }
@@ -313,12 +370,14 @@ const TARIFF_FIELDS: { field: HomeTariffField; low: boolean; time?: boolean }[] 
 
 function SettingsForm({
   app,
+  prices,
   sources,
   tariff,
   onClose,
   o,
 }: {
   app: HomeAppApi;
+  prices: boolean;
   sources: Parameters<typeof homeEnergySourceRows>[0];
   tariff: Parameters<typeof homeTariffForm>[0];
   onClose: () => void;
@@ -427,7 +486,10 @@ function SettingsForm({
       </section>
       <section className={en.group} aria-labelledby="home-energy-tariff">
         <h3 id="home-energy-tariff">{ew.tariff}</h3>
-        <p className={ds.muted}>{tariff ? ew.tariffNote : ew.noTariff}</p>
+        <p className={ds.muted}>
+          {tariff ? ew.tariffNote : ew.noTariff}
+          {prices && tariff ? ` ${homeEnergyPricesWords(o.locale).contract.fixed}` : null}
+        </p>
         <div className={ds.formGrid}>
           {TARIFF_FIELDS.filter((f) => !f.low).map((f) => (
             <TariffInput
