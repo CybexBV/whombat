@@ -1,1 +1,0 @@
-- [Home] Take a profile photo or choose one from your gallery, then drag and zoom to frame it before saving.
