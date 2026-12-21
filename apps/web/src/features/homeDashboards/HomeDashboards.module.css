@@ -673,6 +673,18 @@ a.lr:hover {
   margin-left: 0;
 }
 
+.roomPreview {
+  overflow-wrap: anywhere;
+}
+
+.roomPreview .val {
+  white-space: normal;
+}
+
+.roomPreview .lr:first-child {
+  border-top: 0;
+}
+
 .slot {
   display: flex;
   flex: none;
@@ -899,7 +911,12 @@ a.lr:hover {
   cursor: pointer;
 }
 
-.scene:hover {
+.scene:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.scene:enabled:hover {
   background: var(--sel);
 }
 

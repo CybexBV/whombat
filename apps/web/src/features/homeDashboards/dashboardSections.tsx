@@ -17,6 +17,7 @@ import type {
   DashClimateView,
   DashLightSummary,
   DashLightView,
+  DashPageInput,
   DashSectionView,
   DashSwitchView,
   HomeAppApi,
@@ -29,6 +30,7 @@ import {
   dashLayoutWords,
   dashLightsOffNote,
   dashLightToggle,
+  dashRoomPreview,
   dashSceneNote,
   homeModesSpoken,
   homeModesWords,
@@ -182,6 +184,24 @@ function DevRow({
       ) : null}
       {slot}
       {ctl}
+    </div>
+  );
+}
+
+/** Plain rows while the room loads. No controls, history reads or charts from the previous page. */
+export function DashRoomPreview(input: DashPageInput) {
+  const sections = dashRoomPreview(input);
+  if (!sections.length) return null;
+  return (
+    <div className={cx(s.roomPreview, sections.length > 1 && s.cols)} data-dash-room-preview="">
+      {sections.map((section) => (
+        <section key={section.key} className={s.card}>
+          {section.title ? <CardHead icon={List} title={section.title} /> : null}
+          {section.rows.map((row) => (
+            <DevRow key={row.key} name={row.label} value={row.value ?? '—'} off={row.value === null} />
+          ))}
+        </section>
+      ))}
     </div>
   );
 }
@@ -445,7 +465,7 @@ export function DashDateLine({
   ctx,
 }: {
   section: Extract<DashSectionView, { kind: 'greeting' }>;
-  ctx: Pick<DashCtx, 'app' | 'o' | 'w'>;
+  ctx: Pick<DashCtx, 'app' | 'o' | 'w' | 'canSwitch'>;
 }) {
   return (
     <p className={s.sub} data-dash-date="">
@@ -461,7 +481,7 @@ export function DashDateLine({
 }
 
 /** “Mode: Home ⌄”: Home's mode as a quiet button that opens the mode menu; nothing on a Home box without modes. */
-function ModeButton({ ctx }: { ctx: Pick<DashCtx, 'app' | 'o' | 'w'> }) {
+function ModeButton({ ctx }: { ctx: Pick<DashCtx, 'app' | 'o' | 'w' | 'canSwitch'> }) {
   const spoken = homeModesSpoken({ major: 2, minor: 14 });
   const mode = useHomeMode(ctx.app, spoken);
   const set = useHomeModeSet(ctx.app);
@@ -469,6 +489,8 @@ function ModeButton({ ctx }: { ctx: Pick<DashCtx, 'app' | 'o' | 'w'> }) {
   const ref = useRef<HTMLButtonElement>(null);
   if (!mode.data) return null;
   const view = homeModeView(mode.data, { ...ctx.o, person: null });
+  const label = ctx.w.greeting.mode.replace('{mode}', view.label);
+  if (ctx.canSwitch === false) return <span>{label}</span>;
   return (
     <>
       <button
@@ -492,7 +514,7 @@ function ModeButton({ ctx }: { ctx: Pick<DashCtx, 'app' | 'o' | 'w'> }) {
           )
         }
       >
-        {ctx.w.greeting.mode.replace('{mode}', view.label)}
+        {label}
         <Icon icon={ChevronDown} size={15} />
       </button>
       {menu.element}
@@ -602,6 +624,7 @@ function LightRow({
         l.dimmable && l.dim ? (
           <DashSlider
             value={l.on ? (l.level ?? 0) : 0}
+            disabled={ctx.canSwitch === false}
             dimming={ctx.dimmers?.get(l.dim.value)}
             label={ctx.w.room.brightness.replace('{name}', label)}
             valueText={percentText}
@@ -614,7 +637,7 @@ function LightRow({
           on={l.on}
           lit
           label={label}
-          disabled={!l.switch && !l.dim}
+          disabled={ctx.canSwitch === false || (!l.switch && !l.dim)}
           onChange={(next) => switchLight(ctx, l, next)}
         />
       }
@@ -647,6 +670,7 @@ function AllLightsRow({
         dims.length > 0 ? (
           <DashSlider
             value={on ? (all.level ?? 0) : 0}
+            disabled={ctx.canSwitch === false}
             dimming={dashGroupDimmer(ctx.dimmers, key, dims)}
             label={w.brightness.replace('{name}', w.all)}
             valueText={percentText}
@@ -661,7 +685,7 @@ function AllLightsRow({
           on={on}
           lit
           label={w.all}
-          disabled={switches.length === 0}
+          disabled={ctx.canSwitch === false || switches.length === 0}
           onChange={(next) =>
             ctx.act(key, {
               kind: 'controls',
@@ -700,7 +724,7 @@ function EveryLightOn({
             type="button"
             className={cx(s.btn, s.btnSm)}
             aria-busy={press?.state === 'sending' || undefined}
-            disabled={!lit || press?.state === 'sending'}
+            disabled={ctx.canSwitch === false || !lit || press?.state === 'sending'}
             onClick={() => ctx.act(key, { kind: 'lightsOff', where: { home: true } })}
             data-dash-all-off=""
           >
@@ -759,6 +783,7 @@ function Scenes({ section, ctx }: { section: Extract<DashSectionView, { kind: 's
                 aria-busy={ctx.press?.key === key && ctx.press.state === 'sending'}
                 aria-describedby={row?.media ? markId : undefined}
                 onClick={() => ctx.act(key, { kind: 'scene', scene: x.scene, name: x.name })}
+                disabled={ctx.canSwitch === false}
                 data-dash-scene={x.scene}
               >
                 {part ? <Icon icon={TriangleAlert} size={16} /> : null}
@@ -948,6 +973,7 @@ function SwitchRow({ item: it, first, ctx }: { item: DashSwitchView; first: bool
         <DashSwitch
           on={it.control.on}
           label={it.name}
+          disabled={ctx.canSwitch === false}
           onChange={(next) =>
             it.control && ctx.act(it.key, { kind: 'control', target: it.control.target, value: next })
           }
