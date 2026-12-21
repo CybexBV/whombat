@@ -3,6 +3,8 @@
  * (`energy.ts`), in the made-up home (Linden Lane).
  */
 import { CALL_EXAMPLES as CALLS_1 } from '../examples.js';
+import { ENERGY_PRICE_CALL_EXAMPLES, ENERGY_PRICE_REFUSED } from './energy-prices-examples.js';
+import { ENERGY_PROVIDER_CALL_EXAMPLES, ENERGY_PROVIDER_REFUSED } from './energy-providers-examples.js';
 
 export const ENERGY_SOURCES_EXAMPLE = {
   sources: [
@@ -249,4 +251,16 @@ export const ENERGY_REFUSED = [
     },
     why: 'import price cannot be negative',
   },
+] as const;
+
+/** The common call table includes fixed tariffs, dynamic prices and dated supplier selection. */
+export const ALL_ENERGY_CALLS = {
+  ...ENERGY_CALL_EXAMPLES,
+  ...ENERGY_PRICE_CALL_EXAMPLES,
+  ...ENERGY_PROVIDER_CALL_EXAMPLES,
+} as const;
+export const ALL_ENERGY_REFUSED = [
+  ...ENERGY_REFUSED,
+  ...ENERGY_PRICE_REFUSED,
+  ...ENERGY_PROVIDER_REFUSED,
 ] as const;

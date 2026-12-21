@@ -34,6 +34,7 @@ import {
   homeTariffFromForm,
 } from '@whombat/client/home-box-app';
 import {
+  useHomeEnergyContract,
   useHomeEnergyPeriod,
   useHomeEnergySources,
   useHomeEnergySourcesSet,
@@ -41,8 +42,8 @@ import {
   useHomeEnergyTariffSet,
   useHomeHistoryRange,
 } from '@whombat/client/home-box-app/react';
-import { useState } from 'react';
-import { Switch, View } from 'react-native';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { Keyboard, Platform, type ScrollView, Switch, View } from 'react-native';
 import Svg, { G, Line, Rect, Text as SvgText } from 'react-native-svg';
 import { fitTicks } from '../../data/chartTicks';
 import { type HomeChartLine, homeChartPlan } from '../../data/homeSection';
@@ -64,6 +65,7 @@ import { switchColors } from '../../ui/switchColors';
 import { Touchable } from '../../ui/Touchable';
 import { EnergyContractSettings } from './EnergyContractSettings';
 import { EnergyPlot } from './EnergyPlot';
+import { EnergyProviderHeader } from './EnergyProviderEditor';
 import { HomeDayChart } from './HomeChart';
 import { HomeCard, HomeCardHead, HomeIconTile, HomeSmallButton, HomeTiles } from './parts';
 
@@ -457,6 +459,27 @@ export function EnergySettings({
   const ew = homeEnergyWords(o.locale);
   const [page, setPage] = useState<'contract' | 'fixed' | null>(null);
   const close = () => setPage(null);
+  const scope = prices?.scope;
+  const contract = useHomeEnergyContract(scope?.app ?? null, {
+    box: scope?.box ?? '',
+    role: scope?.role,
+    version: scope?.state.phase === 'open' ? scope.state.api : scope?.version,
+    connected: scope?.state.phase === 'open',
+    enabled: page === 'contract',
+    today: prices?.today,
+    locale: o.locale,
+  });
+  const p = contract.provider;
+  const title = p.reviewing ? p.words.reviewTitle : p.words.choose;
+  const scroll = useRef<ScrollView>(null);
+  const step = p.open ? (p.reviewing ? 'review' : p.selected ? 'rates' : 'search') : contract.form?.mode;
+  // A plan may be far down the list. Keep the date field mounted when typing takes us back to search.
+  useLayoutEffect(() => {
+    if (step === 'review' || step === 'rates') Keyboard.dismiss();
+    scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [step]);
+  // iOS reports a swipe after the sheet is already down. Android Back can return to the contract in place.
+  const dismiss = p.open && Platform.OS !== 'ios' ? p.cancel : close;
   return (
     <>
       <Touchable
@@ -479,10 +502,23 @@ export function EnergySettings({
           {ew.settings.open}
         </Text>
       </Touchable>
-      <Sheet visible={page !== null} onClose={close} label={ew.settings.title} title={ew.settings.title}>
-        <SheetScrollView key={page} contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 24 }}>
+      <Sheet
+        visible={page !== null}
+        onClose={dismiss}
+        dismissible={!contract.saving}
+        label={p.open ? title : ew.settings.title}
+        title={p.open ? undefined : ew.settings.title}
+        maxHeight={p.open ? '90%' : '85%'}
+      >
+        {p.open ? <EnergyProviderHeader provider={p} title={title} /> : null}
+        <SheetScrollView
+          key={page}
+          ref={scroll}
+          keyboardDismissMode={p.open ? 'on-drag' : 'none'}
+          contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 24 }}
+        >
           {page === 'contract' && prices ? (
-            <EnergyContractSettings {...prices} o={o} openFixed={() => setPage('fixed')} />
+            <EnergyContractSettings state={contract} o={o} openFixed={() => setPage('fixed')} />
           ) : page === 'fixed' ? (
             <>
               {prices ? (

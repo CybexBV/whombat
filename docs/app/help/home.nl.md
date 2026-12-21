@@ -95,6 +95,39 @@ Kies voor je profielfoto Foto maken, Kies uit galerij of Blader door bestanden. 
 de foto die je kiest. Sleep en zoom met twee vingers of met de knoppen. Alleen de uitsnede gaat naar je Home-box
 als je op Foto opslaan tikt. De app gebruikt je microfoon niet en leest je beweging en activiteit niet.
 
+## Nederlandse stroomprijzen
+
+Ga als eigenaar of beheerder naar **Instellingen → Energie → Energie-instellingen**. Zet **Nederlandse
+stroomprijzen ophalen** aan en sla de wijziging op. Je ziet de kwartierprijzen van vandaag en die van
+morgen zodra ze bekend zijn. Bij een uurcontract gebruikt Thuis het gemiddelde van vier volledige
+kwartieren. Je ziet altijd de Nederlandse tijd, ook als je op reis bent.
+
+Tik op **Leverancier kiezen**, zoek de naam op je rekening en kies je contract. Controleer de ingangsdatum,
+de afrekening per uur of kwartier, de opslag, de energiebelasting en de btw. Vul ontbrekende bedragen in.
+Staat je contract er niet bij of heb je andere afspraken? Dan kun je zelf je tarieven invullen.
+Bij **Prijzen controleren** zie je een rekenvoorbeeld voor 1 kWh. Bevestig om op te slaan. Je kiest apart
+of Thuis nieuwe belastingtarieven mag toepassen en apparaten op prijs mag aansturen.
+
+Bij de meeste leveranciers vul je de teruglevertarieven zelf in. Lever je nooit stroom terug? Dan kun je
+kiezen voor €0 per kWh teruglevering. Vergelijk de bedragen uit een eerdere aanbieding met je contract.
+
+Loopt je contract door na de jaarwisseling? Geef Thuis toestemming om nieuwe belastingtarieven te
+gebruiken of controleer de tarieven voor het nieuwe jaar apart. Stopt het tarief van je leverancier?
+Bevestig dan een nieuw tarief. Als de prijzen binnen 31 dagen stoppen en er een vervolgaanbod is, kun je
+dat alvast bekijken in de energie-instellingen. Elk huis krijgt dezelfde lijst met leveranciers, ook
+zonder Link-abonnement. Je keuze en meterstanden blijven op je Home-box.
+
+Bij Zonneplan heeft Thuis je totale teruglevering sinds 1 januari nodig om de bonusgrens van 7.500 kWh
+te controleren. Weet je hoeveel vermogen je installatie maximaal aan het net kan leveren? Vul dat in kW
+in. Laat het veld bij twijfel leeg. Zonder dit maximum kan één gat in de metingen ervoor zorgen dat de
+terugleverprijs overdag de rest van het jaar ontbreekt. Met dit maximum kan Thuis ook de bonus voor
+toekomstige kwartieren beoordelen.
+
+Thuis schat de tijden van zonsopkomst en zonsondergang in De Bilt. In het kwartier waarin de zon opkomt
+of ondergaat, kan de bonus onzeker zijn. Ook bij een Zonneplan-thuisbatterij is soms onduidelijk welke
+stroom voor de bonus meetelt. Thuis toont dan wel de afnameprijs en gebruikt die kwartieren niet om
+apparaten aan te sturen. Door vaste kosten, saldering en maandelijkse correcties kan je rekening afwijken.
+
 ## Meldingen
 
 Bij het huis kies je in Instellingen → Berichten op je telefoon welke telefoons en browsers de meldingen van je huis

@@ -276,5 +276,9 @@ export {
  * `energy.contract.set`). Below 2.48 the three calls are unknown. Existing energy and fixed tariff calls still work.
  *
  * 2.49 adds presence.places, presence.photo and optional named-place arrival and departure triggers.
+ *
+ * 2.50 adds a Dutch supplier catalogue and dated tax periods (`energy.providers`). Owners and admins can
+ * confirm a plan, individual changes and whether to apply future taxes (`energy.provider.set`). Below 2.50
+ * both calls are unknown. Days with conditional export keep known import prices. Earlier apps see market rates on these days.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 49 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 50 };

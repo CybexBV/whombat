@@ -28,10 +28,12 @@ export const HOME_ENERGY_PRICES_WORDS = treeCatalogs(
     export: 'To the grid',
     rate: '{name} · {value}/kWh',
     chart: 'Electricity prices per quarter on {date}, in euros per kWh',
-    marketOnly: 'No dynamic contract for this date. Only market prices are available.',
+    marketOnly:
+      'Only market prices are available. An owner or admin can check the contract and tax dates in Energy settings.',
     hour: 'Your contract uses the average of all four market prices in each hour.',
     quarterRate: 'Your contract uses the market price of each quarter.',
     incompleteHour: 'A market price is missing for this hour. Home can’t calculate your rates.',
+    unknownExport: 'Home can’t determine the export rate for this quarter. Your import rate is available.',
     negativeMarket: 'The market price is below zero.',
     positiveImport: 'You still pay for electricity at your contract rate, including tax and supplier fees.',
     negativeImport: 'You earn money when you take electricity from the grid.',
@@ -57,7 +59,7 @@ export const HOME_ENERGY_PRICES_WORDS = treeCatalogs(
       load: 'Reading your contract…',
       downloads: 'Download Dutch electricity prices',
       downloadsNote:
-        'Home downloads public prices over the internet without Whombat Link. Your contract and meter readings stay on Home.',
+        'Home downloads prices, supplier plans and tax rates over the internet. No Whombat Link subscription is needed. Your contract and meter readings stay on Home.',
       control: 'Use contract prices for control',
       controlNote:
         'Allow Home to use prices for device control only when it knows your current contract price.',
@@ -135,10 +137,13 @@ export const HOME_ENERGY_PRICES_WORDS = treeCatalogs(
     export: 'Teruglevering',
     rate: '{name} · {value}/kWh',
     chart: 'Stroomprijzen per kwartier op {date}, in euro’s per kWh',
-    marketOnly: 'Geen dynamisch contract op deze datum. Je ziet alleen de marktprijzen.',
+    marketOnly:
+      'Je ziet alleen marktprijzen. Een eigenaar of beheerder kan de looptijd van het contract en de belastingtarieven controleren in de energie-instellingen.',
     hour: 'Je contract gebruikt het gemiddelde van de vier marktprijzen in elk uur.',
     quarterRate: 'Je contract gebruikt de marktprijs van elk kwartier.',
     incompleteHour: 'Er ontbreekt een marktprijs voor dit uur. Thuis kan je tarieven niet berekenen.',
+    unknownExport:
+      'Thuis kan het teruglevertarief voor dit kwartier niet bepalen. Het afnametarief is wel bekend.',
     negativeMarket: 'De marktprijs is negatief.',
     positiveImport:
       'Je betaalt nog wel voor stroom tegen je contracttarief, inclusief belasting en opslagen.',
@@ -165,7 +170,7 @@ export const HOME_ENERGY_PRICES_WORDS = treeCatalogs(
       load: 'Contract ophalen…',
       downloads: 'Nederlandse stroomprijzen ophalen',
       downloadsNote:
-        'Thuis haalt openbare prijzen op via internet, ook zonder Whombat Link. Je contract en meterstanden blijven op Thuis.',
+        'Thuis haalt stroomprijzen, contracten en belastingtarieven op via internet, ook zonder Whombat Link. Je contract en meterstanden blijven op Thuis.',
       control: 'Contractprijzen gebruiken voor aansturing',
       controlNote: 'Laat Thuis apparaten op prijs aansturen als je huidige contractprijs bekend is.',
       fixed:

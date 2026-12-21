@@ -204,7 +204,7 @@ function simulateDay(day: string, tariff: EnergyTariff | null): Hour[] {
 
 export interface FakeHomeEnergy {
   /** Sources, fixed tariffs, dynamic contracts and prices. Null for every other call. */
-  answer(call: string, input: Record<string, unknown>): CallResult | null;
+  answer(call: string, input: Record<string, unknown>, minor?: number): CallResult | null;
   /** 2.7's `energy` answer with 2.8's `sources`, and `period` when asked for one. */
   energy(base: unknown, input: Record<string, unknown>): unknown;
   /** Whether `history` asks for more than a day (the made-up home answers a day itself). */
@@ -296,6 +296,11 @@ export function createFakeHomeEnergy(options: {
     if (cost !== null) {
       for (const h of measured) {
         const dynamic = prices.cost(h.day, h.start, h.gridImport, h.gridExport, now);
+        if (dynamic === undefined) {
+          // A selected plan without applicable rates must not fall back to the fixed tariff.
+          cost = null;
+          break;
+        }
         if (dynamic !== null) cost += dynamic;
         else if (tariff) {
           const low = h.low ? tariff.low : null;
@@ -390,7 +395,7 @@ export function createFakeHomeEnergy(options: {
   };
 
   return {
-    answer(call, input) {
+    answer(call, input, minor) {
       switch (call) {
         case 'energy.sources':
           return { ok: true, output: { sources: sources() } };
@@ -412,7 +417,7 @@ export function createFakeHomeEnergy(options: {
           days.clear();
           return { ok: true, output: { tariff } };
         default:
-          return prices.answer(call, input);
+          return prices.answer(call, input, minor);
       }
     },
     energy(base, input) {

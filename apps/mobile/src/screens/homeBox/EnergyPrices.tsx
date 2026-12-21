@@ -394,6 +394,7 @@ function PriceChart({
       .join('');
   return (
     <>
+      {chart.coverage ? <Note text={chart.coverage} /> : null}
       <HomeLegend items={chart.series.map((s) => ({ ...s, label: s.name }))} />
       <EnergyPlot
         label={chart.label}

@@ -1111,6 +1111,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         call === 'energy.prices' ||
         call === 'energy.contract' ||
         call === 'energy.contract.set' ||
+        call === 'energy.providers' ||
+        call === 'energy.provider.set' ||
         call.startsWith('notify.') ||
         call.startsWith('presence') ||
         call === 'rules.flows' ||
@@ -1393,8 +1395,13 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       }
       const healthy = health.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
       if (healthy) return (await healthy) as HomeCallOutput<N>;
-      const energized = energy.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
-      if (energized?.ok && call === 'energy.contract.set') emit({ kind: 'changed', what: ['settings'] });
+      const energized = energy.answer(
+        call,
+        (parsed.data ?? {}) as Record<string, unknown>,
+        reportedApi.minor,
+      );
+      if (energized?.ok && (call === 'energy.contract.set' || call === 'energy.provider.set'))
+        emit({ kind: 'changed', what: ['settings'] });
       if (energized) return energized.ok ? (energized.output as HomeCallOutput<N>) : refuse(energized.error);
       const { body } = await home.call({ api: HOME_API_1, lang: 'en', call, input: parsed.data ?? {} });
       const answer = body as { ok: boolean; output?: unknown; error?: HomeError };

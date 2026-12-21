@@ -268,17 +268,11 @@ function PriceChart({
   const { chart, selected, selectedIndex: index, quarters, currentIndex } = view;
   if (!selected) return null;
   const count = quarters.length;
-  // A published quarter can still have no contract rates when its hour has a gap.
-  const priced = quarters.filter((q) => q.rates.some((r) => r.key === 'import' && r.value !== null)).length;
   const x = (i: number) => `${(i / count) * 100}%`;
   const y = (v: number) => ((chart.max - v) / (chart.max - chart.min)) * 100;
   return (
     <div className={s.chart}>
-      {view.settlement === 'hour' && priced < view.count ? (
-        <small className={s.missing}>
-          {w.import} · {priced}/{count} · {w.export} · {priced}/{count}
-        </small>
-      ) : null}
+      {chart.coverage ? <small className={s.missing}>{chart.coverage}</small> : null}
       <div className={s.plot}>
         {chart.ticks.map((value) => (
           <div key={value} className={cx(s.grid, value === 0 && s.zero)} style={{ top: `${y(value)}%` }}>

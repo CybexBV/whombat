@@ -308,13 +308,14 @@ export function EnergySettings({
 }) {
   const ew = homeEnergyWords(o.locale).settings;
   const [panel, setPanel] = useState<'contract' | 'meters'>(contract ? 'contract' : 'meters');
+  const [saving, setSaving] = useState(false);
   const meters = panel === 'meters';
   const sources = useHomeEnergySources(app, open && meters);
   const tariff = useHomeEnergyTariff(app, open && meters);
   return (
     <Modal
       open={open}
-      onOpenChange={(v) => !v && onClose()}
+      onOpenChange={(v) => !v && !saving && onClose()}
       width="lg"
       className={contract && priceStyles.settings}
     >
@@ -325,6 +326,7 @@ export function EnergySettings({
           label={ew.title}
           variant="soft"
           value={panel}
+          disabled={saving}
           onChange={setPanel}
           options={[
             { value: 'contract', label: homeEnergyPricesWords(o.locale).contract.title },
@@ -334,7 +336,7 @@ export function EnergySettings({
       ) : null}
       {contract ? (
         <div hidden={meters}>
-          <HomeEnergyContract {...contract} o={o} onClose={onClose} />
+          <HomeEnergyContract {...contract} o={o} onClose={onClose} onSaving={setSaving} />
         </div>
       ) : null}
       <div hidden={!meters} className={priceStyles.meterSettings}>

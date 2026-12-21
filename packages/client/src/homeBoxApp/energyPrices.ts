@@ -156,6 +156,7 @@ export function homeEnergyPricesView(live: EnergyPricesOutput | null, o: HomeEne
     if (!interval) notes.push(w.unknown);
     else {
       if (hourly && interval.importPerKwh === null) notes.push(w.incompleteHour);
+      if (interval.importPerKwh !== null && interval.exportPerKwh === null) notes.push(w.unknownExport);
       if (interval.marketPerKwh < 0) {
         notes.push(w.negativeMarket);
         if (interval.importPerKwh !== null && interval.importPerKwh > 0) notes.push(w.positiveImport);
@@ -194,6 +195,15 @@ export function homeEnergyPricesView(live: EnergyPricesOutput | null, o: HomeEne
     swatch: SWATCH[key],
     values: quarters.map((q) => q.rates[index]?.value ?? null),
   })).filter((s) => s.values.some((v) => v !== null));
+  // Uncertain export credits need not hide a known buy price. Count each series separately.
+  const priced = (key: 'import' | 'export') =>
+    series.find((s) => s.key === key)?.values.filter((value) => value !== null).length ?? 0;
+  const imports = priced('import');
+  const exports = priced('export');
+  const coverage =
+    settlement && (imports < count || exports < count)
+      ? `${w.import} · ${imports}/${quarters.length} · ${w.export} · ${exports}/${quarters.length}`
+      : null;
   const values = series.flatMap((s) => s.values).filter((v): v is number => v !== null);
   // Price series share an axis, without stacking buy, sell and market amounts.
   const scale = homeEnergyScale([{ values }]);
@@ -246,6 +256,7 @@ export function homeEnergyPricesView(live: EnergyPricesOutput | null, o: HomeEne
     fetched: day?.fetchedAt ? fillWords(w.fetched, { time: stamp(day.fetchedAt) }) : null,
     asOf: answer ? fillWords(w.asOf, { time: stamp(answer.asOf) }) : null,
     chart: {
+      coverage,
       label: fillWords(w.chart, { date }),
       series,
       ...scale,

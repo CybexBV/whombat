@@ -91,6 +91,36 @@ For your profile photo, choose Take photo, Choose from gallery or Browse files. 
 photo you select. Drag to position it and pinch or use the zoom buttons to crop. Only the crop goes to your
 Home box when you tap Save photo. The app doesn’t use your microphone or read your motion or fitness activity.
 
+## Dutch electricity prices
+
+Open **Settings → Energy → Energy settings** as an owner or admin. Turn on **Download Dutch electricity
+prices** and save. Home shows each quarter of today and adds tomorrow when prices are published. Hourly
+contracts use the average of four complete quarters. Times follow the Netherlands, even when you travel.
+
+Tap **Choose a supplier**, search for the name on your bill and select your plan. Check the date,
+interval, supplier fees, energy tax and VAT against your contract. Fill in missing amounts. If your plan
+is missing or your agreement has different terms, you can enter your own rates. **Review prices** shows
+an example for 1 kWh. Confirm to save. You decide separately whether Home may apply later tax rates or
+use prices to control devices.
+
+Most suppliers require you to enter your own export rates. If you never send electricity to the grid,
+you can choose to value exports at €0. Check dated offers against your agreement before saving.
+
+If your plan continues into the next tax year, you can allow automatic tax updates or review next
+year’s rates separately. If your plan ends, confirm a new one. When rates end within 31 days and a
+follow-up offer is available, Energy settings lets you review it in advance. Every home gets the same
+supplier list without a Link subscription. Your choice and meter readings stay on your box.
+
+For Zonneplan, Home needs your total grid exports since 1 January to check the 7,500 kWh bonus limit.
+If you know the maximum power your installation can ever send to the grid, enter it in kW. Leave it
+blank if unsure. Without this limit, one gap in meter readings can hide daytime export prices for the
+rest of the year. It also helps Home check the bonus for future quarters.
+
+Home estimates sunrise and sunset in De Bilt. During a quarter that includes either event, the bonus
+may be uncertain. A Zonneplan battery can also make it unclear which exports qualify. Home shows the
+buy price and leaves uncertain quarters out of device control. Fixed charges, net metering and monthly
+adjustments can affect your bill.
+
 ## Alerts
 
 In the home’s Settings → Phone messages you choose which phones and browsers get your home’s alerts, and what you
