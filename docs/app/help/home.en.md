@@ -215,9 +215,10 @@ Whombat never controls your home, and its Inbox never sends you an alert.
 - What you see and do travels end-to-end encrypted between your phone and your Home box.
 - The app has no ads, no analytics and no tracking.
 - **Live location.** In People & locations on your phone, open My live location and choose Turn on live location. Allow precise location all the time. This works even if you are the only person in the home. Your Home box keeps only your latest pin in memory. Open the card on the phone or web to check its age and accuracy.
+- **Show map** draws the live pins you can see on the card. Choose a name to centre the map or the target icon to fit everyone. The app remembers your choice on this device for this home. OpenStreetMap receives requests for the visible area and can infer an approximate location. Choose **Hide map** to stop loading it. This leaves tracking and sharing unchanged.
 - It starts private. To share, both you and the people you choose must share whether you’re home. Select their names and choose Share live location. Make private ends sharing. Stop live location on the sending phone turns off updates. If the box is offline, the last pin can stay visible for up to an hour.
 - The phone decides when it can send an update. A locked phone, battery settings or a lost connection can delay it. The pin and sharing expire after an hour without updates or when the box restarts. The next update is private.
-- Automatic arrivals and departures only send Home or Away. In People & locations you can separately share a place or a pin with selected people for 15 minutes or an hour. Opening a map shares that pin with the map provider.
+- Automatic arrivals and departures only send Home or Away. In People & locations you can separately share a place or a pin with selected people for 15 minutes or an hour. Choosing Open map in a person’s details sends that pin to OpenStreetMap.
 - Your assistant gets only what you share, after you see it. It goes to your private Chat and its AI provider.
 - Phone battery is off until you choose it. Then the app tells your Home box only this phone’s battery level and
   whether it’s charging, while the app is open, for as long as you picked.

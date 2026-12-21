@@ -219,7 +219,7 @@ update states and pending vs applied device removals are each worded differently
 `hosted.ts` (session builds): no inline script (`/theme-init.js`, which also puts zod in jitless mode before any
 module runs), Google Fonts replaced by the same OFL files from the app's origin, Tiptap's base CSS shipped as a file
 (`injectCSS: false`), and the policy as `<meta>` plus `_headers` (`default-src 'none'`; script, style, font `'self'`;
-img `'self' blob: data:`; `connect-src` control and relay origins only; no frames, objects or form posts;
+img `'self' blob: data: https://tile.openstreetmap.org` (the Home map after opt-in, HOM-318); `connect-src` control and relay origins only; no frames, objects or form posts;
 `frame-ancestors 'none'`; nosniff, no-referrer, COOP, Permissions-Policy, HSTS). No analytics or session replay
 exist in the app. The `hosted` Playwright project runs claim → image in chat → canvas on that build and asserts no
 CSP violation and no third-party request.

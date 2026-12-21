@@ -523,6 +523,7 @@ decision gets a row in the section it belongs to.
 | HOM-315 | People can check in for 15 or 60 minutes with selected residents. Automatic presence stays Home or Away. (`home.md`) |
 | HOM-316 | Home can download signed Dutch electricity prices and apply the household’s contract locally. Using those prices for control is a separate choice. (`home.md`) |
 | HOM-317 | A phone can update its latest location privately and share it with selected people. (`home.md`) |
+| HOM-318 | Home can show live locations together on a map after the viewer chooses to load it. (`home.md`) |
 
 ## Conversations and behaviour
 
