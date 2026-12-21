@@ -138,6 +138,8 @@ export const EnergyZonneplanInputs = z.strictObject({
   solar: z.boolean(),
   battery: z.boolean(),
   exportedKwhBeforeStart: KilowattHours.nullable(),
+  /** Confirmed hard upper bound in kW on all gross grid export from effectiveFrom, including batteries. */
+  maxExportKw: z.number().positive().max(1_000).optional(),
 });
 export type EnergyZonneplanInputs = z.infer<typeof EnergyZonneplanInputs>;
 
@@ -233,8 +235,9 @@ export function energyProviderTaxForDay(
   const { effectiveFrom, plan, tax, autoTax } = selection;
   if (day < effectiveFrom || !energyProviderCovers(plan, day)) return null;
   if (tax.until !== null && day <= tax.until) return tax;
-  const end = tax.until ?? effectiveFrom;
-  const later = taxes.find((t) => t.from > end && energyProviderCovers(t, day));
+  // A published successor can start before this plan was selected, after the pinned tax began.
+  const boundary = tax.until ?? tax.from;
+  const later = taxes.find((t) => t.from > boundary && energyProviderCovers(t, day));
   if (later) return autoTax ? later : null;
   // An expired successor or newly published end date leaves a gap. Do not revive the open-ended rate.
   if (tax.until !== null || taxes.some((t) => t.from >= tax.from && t.until !== null && t.until < day))

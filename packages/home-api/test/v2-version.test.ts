@@ -677,6 +677,22 @@ describe('Home API 2.50 Dutch supplier terms', () => {
     expect(energyProviderTaxForDay(auto, '2028-01-01', [nextTax])).toBeNull();
   });
 
+  it('recognises a successor that was already in force when the open-ended tax was selected', () => {
+    const open = { ...selection, tax: { ...tax, until: null } };
+    const auto = { ...open, autoTax: true };
+    const closed = { ...tax, until: '2026-11-30' };
+    const successor = { ...tax, from: '2026-12-01', energyTaxPerKwh: 0.08 };
+    for (const from of [successor.from, effectiveFrom]) {
+      const current = { ...successor, from };
+      expect(energyProviderTaxForDay(open, effectiveFrom, [current])).toBeNull();
+      expect(energyProviderTaxForDay(auto, effectiveFrom, [current])).toEqual(current);
+      expect(energyProviderTaxForDay(auto, effectiveFrom, [closed, current])).toEqual(current);
+      expect(energyProviderTaxForDay(auto, nextTax.from, [current])).toBeNull();
+    }
+    expect(energyProviderTaxForDay(auto, effectiveFrom, [closed])).toBeNull();
+    expect(energyProviderTaxForDay(auto, effectiveFrom, [{ ...successor, until: '2026-12-20' }])).toBeNull();
+  });
+
   it('keeps the conditional rule distinct and requires local history, even when explicitly unknown', () => {
     const special = { ...manual, id: 'zonneplan', supplier: 'Zonneplan', exportRule: 'zonneplan' };
     const zonneplan = { solar: true, battery: false, exportedKwhBeforeStart: 7499.5 };
@@ -700,6 +716,25 @@ describe('Home API 2.50 Dutch supplier terms', () => {
       { effectiveFrom: nextTax.from, tax: nextTax },
     ])
       expect(EnergyProviderSelection.safeParse({ ...chosen, ...patch }).success).toBe(false);
+  });
+
+  it('accepts a finite, positive export limit only as an optional private Zonneplan input', () => {
+    const special = { ...manual, id: 'zonneplan', supplier: 'Zonneplan', exportRule: 'zonneplan' };
+    const zonneplan = { solar: true, battery: false, exportedKwhBeforeStart: null };
+    const chosen = { ...selection, plan: special, overrides: {}, zonneplan };
+    expect(EnergyProviderSelection.parse(chosen).zonneplan).not.toHaveProperty('maxExportKw');
+    for (const maxExportKw of [0.001, 11.25, 1_000]) {
+      const inputs = { ...zonneplan, maxExportKw };
+      const saved = EnergyProviderSetInput.parse({ ...set, selection: { ...chosen, zonneplan: inputs } });
+      expect(saved.selection.zonneplan).toEqual(inputs);
+      expect(energyProviderCharges(saved.selection, effectiveFrom, [])).toMatchObject({ zonneplan: inputs });
+    }
+    for (const maxExportKw of [null, '4', -1, 0, 1_000.01, Number.NaN, Number.POSITIVE_INFINITY])
+      expect(
+        EnergyProviderSelection.safeParse({ ...chosen, zonneplan: { ...zonneplan, maxExportKw } }).success,
+      ).toBe(false);
+    expect(EnergyProviderPlan.safeParse({ ...special, maxExportKw: 4 }).success).toBe(false);
+    expect(EnergyProviderSelection.safeParse({ ...chosen, maxExportKw: 4 }).success).toBe(false);
   });
 
   it('protects the shared timeline from unaware clients while allowing switch changes and manual contracts', () => {
