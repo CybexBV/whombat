@@ -24,6 +24,10 @@ export const EN_HOME_SETTINGS = {
   'homeSettings.aboutHint': 'Name, version and your role',
   'homeSettings.rooms': 'Rooms & devices',
   'homeSettings.roomsHint': 'Assign devices to rooms and check for problems',
+  'homeSettings.energy': 'Energy',
+  'homeSettings.energyHint': 'Electricity prices, meters and tariffs',
+  'homeSettings.energyMeters': 'Meters, usage and tariffs',
+  'homeSettings.energyFind': 'dynamic contract supplier provider quarter-hour hourly export gas usage',
   'homeSettings.people': 'People & access',
   'homeSettings.peopleHint': 'Household, roles and invitations',
   'homeSettings.security': 'Cameras & alarm',
@@ -71,7 +75,7 @@ export const EN_HOME_SETTINGS = {
   'homeSettings.ios': 'iOS',
   'homeSettings.iosHint': 'iPhone, iPad and Safari web app',
   'homeSettings.detailsFind': 'rename address weather clock coordinates',
-  'homeSettings.roomsFind': 'energy repair replacement handover diagnostics',
+  'homeSettings.roomsFind': 'repair replacement handover diagnostics',
   'homeSettings.connectorsFind':
     'add device setup sources learning teach find discovery Zigbee Hue Philips Phillips Matter KNX MQTT ESPHome HomeWizard Shelly P1 Victron Menerga',
   'homeSettings.connectionsFind':

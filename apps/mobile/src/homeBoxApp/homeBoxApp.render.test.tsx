@@ -459,6 +459,7 @@ describe('Whombat Home on the phone', () => {
           'Home details',
           'Rooms & devices',
           'Connectors',
+          'Energy',
           'Link & accounts',
           'Device control',
           'Notifications',
@@ -470,6 +471,15 @@ describe('Whombat Home on the phone', () => {
       const search = page.all('TextInput')[0];
       const rows = page.buttons().map((button) => button.label);
       expect(rows.indexOf('Connectors')).toBe(rows.indexOf('Rooms & devices') + 1);
+      await act(async () => search?.props.onChangeText('dynamic contract'));
+      await page
+        .buttons()
+        .find((b) => b.label === 'Energy')
+        ?.press();
+      expect(dispatch).toHaveBeenLastCalledWith({
+        name: 'HomeBox',
+        params: { box: owner.box, tab: 'energy', back: W.settings.title },
+      });
       await act(async () => search?.props.onChangeText('Learning devices'));
       expect(page.texts()).toContain('Connectors');
       expect(page.texts()).not.toContain('Rooms & devices');
@@ -500,6 +510,8 @@ describe('Whombat Home on the phone', () => {
     const admin = await draw(hereFor('admin'), 'nl');
     try {
       expect(admin.texts()).toContain('Link en accounts');
+      await act(async () => admin.all('TextInput')[0]?.props.onChangeText('kwartierprijzen'));
+      expect(admin.texts()).toContain('Energie');
       await act(async () => admin.all('TextInput')[0]?.props.onChangeText('apparaat toevoegen'));
       expect(admin.texts()).toContain('Connectors');
       expect(admin.texts()).not.toContain('Kamers en apparaten');
@@ -509,6 +521,7 @@ describe('Whombat Home on the phone', () => {
     const member = await draw(hereFor('member'), 'nl');
     try {
       expect(member.texts()).toContain('Van huis wisselen');
+      expect(member.texts()).toContain('Energie');
       expect(member.texts()).toContain('Gegevens van je huis');
       expect(member.texts()).not.toContain('Apparaten bedienen');
       expect(member.texts()).not.toContain('Hulp op afstand');

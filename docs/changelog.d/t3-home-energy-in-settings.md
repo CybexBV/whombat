@@ -1,0 +1,1 @@
+- [Home] Open Energy straight from Settings to see electricity prices and manage your contract.

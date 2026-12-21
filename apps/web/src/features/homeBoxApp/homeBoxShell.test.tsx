@@ -88,6 +88,7 @@ describe('a shared Home box', () => {
       'details',
       'rooms',
       'connectors',
+      'energy',
       'people',
       'security',
       'control',
@@ -127,6 +128,17 @@ describe('a shared Home box', () => {
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith('whombat:home-start:')) localStorage.removeItem(key);
     }
+  });
+
+  it('finds electricity prices from Settings for a household member', async () => {
+    const user = userEvent.setup();
+    const app = renderApp(`${BASE}/settings`, fixtureServices({ homeBoxes: 'member' }));
+    await waitForEl('[data-setting="energy"]');
+    await user.type(screen.getByRole('searchbox'), 'dynamic contract');
+    expect(document.querySelectorAll('[data-setting]')).toHaveLength(1);
+    await user.click(await waitForEl('[data-setting="energy"]'));
+    await waitForEl('[data-home-energy-prices]');
+    expect(app.location()).toBe(`${BASE}/energy`);
   });
 
   it('lets the owner rename the home from its Settings, and only them and admins', async () => {
