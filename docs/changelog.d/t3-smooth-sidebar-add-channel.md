@@ -1,1 +1,0 @@
-- On your phone, the Chat menu slides open more smoothly and New channel under each Whombat you manage explains how to use a channel.
