@@ -301,6 +301,7 @@ import {
   PresenceInputsSetInput,
   PresenceInputsSetOutput,
 } from './presence-inputs.js';
+import { HOME_PRESENCE_LIVE_MINOR, PresenceLiveInput, PresenceLiveOutput } from './presence-live.js';
 import {
   HOME_PRESENCE_LOCATION_MINOR,
   PresenceLocationInput,
@@ -1128,6 +1129,11 @@ export const HOME_CALLS = {
     ...read(PresenceShareSetInput, PresenceShareSetOutput),
     changes: 'people',
     since: PRESENCE,
+  },
+  'presence.live': {
+    ...read(PresenceLiveInput, PresenceLiveOutput),
+    changes: 'people',
+    since: HOME_PRESENCE_LIVE_MINOR,
   },
   'presence.location': {
     ...read(PresenceLocationInput, PresenceLocationOutput),

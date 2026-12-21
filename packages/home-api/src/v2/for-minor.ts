@@ -1082,7 +1082,7 @@ export function answerForMinor<N extends HomeCallName>(
   if (call === 'targets.choose')
     return targetChoiceForMinor(given as HomeCallOutput<'targets.choose'>, minor) as HomeCallOutput<N>;
   if (call === 'presence' && minor < HOME_PRESENCE_LOCATION_MINOR) {
-    const { location: _location, ...list } = given as HomeCallOutput<'presence'>;
+    const { location: _location, liveLocation: _liveLocation, ...list } = given as HomeCallOutput<'presence'>;
     return list as HomeCallOutput<N>;
   }
   if (call === 'connectors' && minor < HOME_CONNECTOR_SETUP_MINOR) {

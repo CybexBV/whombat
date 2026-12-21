@@ -269,5 +269,6 @@ export {
  * 2.47 boxes can report Wi-Fi diagnostics on a device for an owner or admin.
  * A 2.47 box reporting `location: true` in `presence` offers `presence.location`, a private 15 or 60 minute
  * check-in to named people who share presence. Only the sender sees the audience. Check the flag before use.
+ * A separate liveLocation flag offers presence.live for a phone's latest private or explicitly shared fix.
  */
 export const HOME_API: HomeApiVersion = { major: 2, minor: 47 };
