@@ -7,6 +7,7 @@ import {
   dashPeopleCanShare,
   dashPeopleExpiry,
   dashPeopleNow,
+  dashPeopleRead,
   dashPeopleRows,
   dashPeopleSetInput,
 } from './dashPeople';
@@ -105,6 +106,31 @@ describe('dashboard people', () => {
         (r) => !r.location,
       ),
     ).toBe(true);
+  });
+
+  it('follows a corrected box clock for new check-ins without extending an existing one', () => {
+    const earlier = { now: at, locations: [{ person: teo.person, at, expiresAt, place: 'Office' }] };
+    const empty = dashPeopleRead({ now: iso(1_200_000), locations: [] }, 0);
+    const fresh = dashPeopleRead(earlier, 1000, empty);
+    expect(fresh.boxMs).toBe(ms);
+    expect(rows([], fresh, fresh.boxMs)[1]?.location?.remainingMinutes).toBe(15);
+    const repeated = dashPeopleRead(earlier, 61_000, fresh);
+    expect(repeated.boxMs).toBe(ms + 60_000);
+    expect(rows([], repeated, repeated.boxMs)[1]?.location?.remainingMinutes).toBe(14);
+  });
+
+  it('keeps the check-in but hides the arrival estimate once presence says home', () => {
+    const read = {
+      startedAt: 0,
+      boxMs: ms,
+      locations: [
+        { person: mara.person, at, expiresAt, place: 'Office', etaMinutes: 10, recipients: [teo.person] },
+        { person: teo.person, at, expiresAt, place: 'Train', etaMinutes: 10 },
+      ],
+    };
+    const [home, away] = rows([], read);
+    expect(home?.location).toMatchObject({ place: 'Office', etaRemainingMinutes: null });
+    expect(away?.location).toMatchObject({ place: 'Train', etaRemainingMinutes: 10 });
   });
 
   it('does not disclose an audience on another person’s row or keep a removed recipient', () => {

@@ -55,6 +55,8 @@ interface Snapshot
     'status' | 'locationSupported' | 'locationError' | 'sensorError' | 'pending' | 'failure'
   > {
   presence: PresenceOutput | null;
+  /** While consent is being checked, keep the ordinary rows for display only. */
+  displayOnly: PresenceOutput | null;
   phones: readonly AppSensorShared[];
   read: DashPeopleRead | null;
 }
@@ -62,6 +64,7 @@ interface Snapshot
 const POLL_MS = 30_000;
 const empty = {
   presence: null,
+  displayOnly: null,
   phones: [],
   read: null,
   sensorError: false,
@@ -186,6 +189,7 @@ function peopleCard(
     const emptyList = presence.people.length === 0;
     show({
       presence,
+      displayOnly: null,
       locationSupported,
       status: emptyList ? 'empty' : 'ready',
       ...(!allowed && { read: null, locationError: false }),
@@ -214,26 +218,30 @@ function peopleCard(
     // A previous read cannot overwrite this answer. Clearing and opting out hide the old check-in at once.
     const at = ++revision;
     show({ pending: true, failure: null, ...(input.action !== 'set' && { read: null }) });
+    function acceptReply() {
+      if (!current()) return false;
+      if (at === revision) return true;
+      // A live change overtook this write. Check consent again without accepting the reply or closing the draft.
+      show({ pending: false });
+      void refresh();
+      return false;
+    }
     try {
       if (input.action === 'sharing') {
         await binding.app.call('presence.share.set', { sharing: input.sharing });
         if (!current()) return false;
         sharingChanged();
-      } else {
-        const startedAt = elapsedNow();
-        const out = await binding.app.call('presence.location', input);
-        if (!current()) return false;
-        if (fresh(at)) {
-          show({ read: dashPeopleRead(out, startedAt, state.read), pending: false, locationError: false });
-          return true;
-        }
+        show({ ...empty, status: 'loading', pending: false });
+        void refresh();
+        return true;
       }
-      // A consent change during the call takes precedence over its answer.
-      show({ ...empty, status: 'loading', pending: false });
-      void refresh();
+      const startedAt = elapsedNow();
+      const out = await binding.app.call('presence.location', input);
+      if (!acceptReply()) return false;
+      show({ read: dashPeopleRead(out, startedAt, state.read), pending: false, locationError: false });
       return true;
     } catch (error) {
-      if (!current()) return false;
+      if (!acceptReply()) return false;
       const code = homeAppError(error)?.code;
       if (input.action !== 'sharing' && code === 'unknown_call') locations = false;
       show({
@@ -253,15 +261,14 @@ function peopleCard(
     notify = listener;
     const off = binding.app.onLive?.((event) => {
       if (!current()) return;
-      if (
-        event.type === 'message' &&
-        (event.message.kind !== 'changed' ||
-          !event.message.what.some((part) => part === 'presence' || part === 'people' || part === 'you'))
-      )
-        return;
-      // Someone may have withdrawn their consent. Discard both the view and any outstanding read.
+      const what = event.type === 'message' && event.message.kind === 'changed' ? event.message.what : [];
+      const reset = event.type === 'read_again' || what.includes('people') || what.includes('you');
+      if (!reset && !what.includes('presence')) return;
+      // An arrival and an opt-out send the same message. The old rows must never authorize another call.
       ++revision;
-      show({ ...empty, status: 'loading' });
+      const displayOnly = state.presence ?? state.displayOnly;
+      if (reset || !displayOnly) show({ ...empty, status: 'loading' });
+      else show({ displayOnly, presence: null, read: null, phones: [] });
       void refresh();
     });
     void refresh();
@@ -311,15 +318,19 @@ export function useDashPeople(
       }),
     [binding, person, older, sensors, locations, qc],
   );
-  const { presence, phones, read, ...state } = useSyncExternalStore(
-    card.subscribe,
-    card.snapshot,
-    card.snapshot,
-  );
+  const {
+    presence: confirmed,
+    displayOnly,
+    phones,
+    read,
+    ...state
+  } = useSyncExternalStore(card.subscribe, card.snapshot, card.snapshot);
+  const presence = confirmed ?? displayOnly;
   return {
     ...state,
     ...card.actions,
     person,
+    pending: state.pending || displayOnly !== null,
     sharing: presence?.sharing ?? false,
     rows: presence ? dashPeopleRows(presence, person, phones, read, clock(read), o) : [],
   };

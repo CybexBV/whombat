@@ -74,7 +74,11 @@ export function dashPeopleRead(
   previous: DashPeopleRead | null = null,
 ): DashPeopleRead {
   const answered = Date.parse(out.now);
-  const boxMs = Math.max(answered, dashPeopleNow(previous, startedAt, answered));
+  // The box clock can step back. Keep the earlier deadline only while an existing check-in survives.
+  const continuing = previous?.locations.some((old) =>
+    out.locations.some((row) => row.person === old.person && row.at === old.at),
+  );
+  const boxMs = continuing ? Math.max(answered, dashPeopleNow(previous, startedAt, answered)) : answered;
   return { locations: out.locations, startedAt, boxMs };
 }
 
@@ -142,14 +146,14 @@ function batteryOf(person: string, phones: readonly AppSensorShared[], now: numb
   return { battery, charging };
 }
 
-function checkIn(location: PresenceLocation, now: number): DashPeopleLocation {
+function checkIn(location: PresenceLocation, now: number, home: boolean): DashPeopleLocation {
   const end = Date.parse(location.expiresAt);
   const at = Date.parse(location.at);
   return {
     ...location,
     remainingMinutes: Math.ceil((end - now) / MINUTE),
     etaRemainingMinutes:
-      location.etaMinutes === undefined
+      home || location.etaMinutes === undefined
         ? null
         : Math.max(0, Math.ceil((at + location.etaMinutes * MINUTE - now) / MINUTE)),
   };
@@ -174,7 +178,7 @@ export function dashPeopleRows(
           ? null
           : (presence.people.find((p) => p.person === row.person)?.since ?? null),
       ...batteryOf(row.person, phones, now),
-      location: location ? checkIn(location, now) : null,
+      location: location ? checkIn(location, now, row.state === 'home') : null,
     };
   });
 }
