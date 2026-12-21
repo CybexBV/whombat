@@ -216,17 +216,17 @@ module.exports = {
       },
     ],
     'expo-document-picker',
+    // The system picker returns one photo. Taking a portrait needs no audio.
+    [
+      'expo-image-picker',
+      {
+        photosPermission: PHOTO_TEXT,
+        cameraPermission: CAMERA_TEXT,
+        microphonePermission: home ? false : MICROPHONE_TEXT,
+      },
+    ],
     ...(!home
       ? [
-          // Voice typing needs the microphone. Setting it to false in the picker would block it app-wide.
-          [
-            'expo-image-picker',
-            {
-              photosPermission: PHOTO_TEXT,
-              cameraPermission: CAMERA_TEXT,
-              microphonePermission: MICROPHONE_TEXT,
-            },
-          ],
           // Sharing into Whombat needs its App Group on iOS. Android delivers shares to the open activity.
           [
             'expo-share-intent',

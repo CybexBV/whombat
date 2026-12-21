@@ -65,7 +65,15 @@ const updating = vi.hoisted(() => ({
   stopLive: vi.fn(async () => false),
 }));
 vi.mock('../homePresence/live', () => updating);
-vi.mock('../screens/homeBox/dashboards/peoplePhoto', () => ({ pickPortrait: async () => '/9j/AAAA' }));
+vi.mock('../screens/homeBox/dashboards/peoplePhoto', () => ({
+  pickPortrait: async () => ({
+    uri: 'file:///preview.jpg',
+    width: 1200,
+    height: 800,
+    release: vi.fn(),
+    encode: async () => '/9j/AAAA',
+  }),
+}));
 vi.mock('../product', () => ({ IS_HOME: true, PRODUCT: 'home', APP_ID: 'com.whombat.home' }));
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('expo-document-picker', () => ({ getDocumentAsync: vi.fn() }));

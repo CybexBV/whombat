@@ -90,9 +90,9 @@ Each app asks only for what it uses, with its own words ([apps/mobile/locales](.
 | Permission | Whombat | Whombat Home |
 |---|---|---|
 | Notifications | Yes | Yes |
-| Camera | Photos for messages, QR codes | QR codes only |
+| Camera | Photos for messages, QR codes | Profile photo, QR codes |
 | Microphone | Voice typing | Never |
-| Photo library (read, add) | Attaching a photo, Save Image | Never |
+| Photo library (read, add) | Attaching a photo, Save Image | System picker for one profile photo. No library write access |
 | Local network | Finding the person's Whombat | Finding the Home box, also offline |
 | Location (when in use, always) | Never | When adding a pin, or in the background after enabling Home or Away detection or choosing Turn on live location. Android shows an ongoing notification during live updates. |
 | Motion | Never | Never read; iOS needs the text because the location library could |

@@ -175,9 +175,8 @@ describe('each app loads only its own code', () => {
 
   it('reads both lists of left-out modules from the build plugin', () => {
     expect(homeOnly).toEqual(expect.arrayContaining(['expo-location', 'expo-task-manager', 'whombat-lan']));
-    expect(workOnly).toEqual(
-      expect.arrayContaining(['expo-share-intent', 'expo-image-picker', 'whombat-voice']),
-    );
+    expect([...homeOnly, ...workOnly]).not.toContain('expo-image-picker');
+    expect(workOnly).toEqual(expect.arrayContaining(['expo-share-intent', 'whombat-voice']));
   });
 
   it('picks the app in index.ts and App.tsx by the build’s product, loading neither app otherwise', () => {
