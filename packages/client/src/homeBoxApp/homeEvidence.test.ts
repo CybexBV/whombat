@@ -349,7 +349,7 @@ describe('electricity prices in a Home question', () => {
     expect(rates[2]).toContain('€0.00/kWh');
   });
 
-  it('never substitutes a market or fixed rate for missing contract prices', async () => {
+  it('keeps the fixed tariff when the household only downloads market prices', async () => {
     const prices = midnightPrices();
     for (const day of prices.days) {
       day.settlement = null;
@@ -363,10 +363,33 @@ describe('electricity prices in a Home question', () => {
       ...energyPriceHighlights(prices.asOf, prices.days),
     });
     const rates = await homeEnergyTariff(session, 'en');
+    expect(rates.join(' ')).toContain('€0.31/kWh');
+    expect(rates.join(' ')).not.toContain('0.87654');
+    expect(calls.mock.calls).toEqual([
+      ['energy.prices', {}],
+      ['energy.tariff', {}],
+    ]);
+  });
+
+  it('never substitutes a market or fixed rate for incomplete contract hours', async () => {
+    const prices = midnightPrices();
+    for (const day of prices.days) {
+      day.settlement = 'hour';
+      day.intervals = day.intervals.filter((p) => new Date(p.start).getUTCMinutes() !== 30);
+      for (const p of day.intervals) {
+        p.importPerKwh = null;
+        p.exportPerKwh = null;
+      }
+    }
+    const { session, calls } = priceSession({
+      ...prices,
+      ...energyPriceHighlights(prices.asOf, prices.days),
+    });
+    const rates = await homeEnergyTariff(session, 'en');
     expect(rates).toHaveLength(4);
     expect(rates[1]).toContain(words.prices.unavailable);
     expect(rates[2]).toContain(words.prices.unavailable);
-    expect(rates[3]).toMatch(/16\/96.*0\/96/);
+    expect(rates[3]).toMatch(/12\/96.*0\/96/);
     expect(rates.join(' ')).not.toContain('€');
     expect(calls.mock.calls).toEqual([['energy.prices', {}]]);
   });
@@ -390,7 +413,7 @@ describe('electricity prices in a Home question', () => {
   });
 
   it.each(['disabled', 'missing'] as const)(
-    'uses the fixed tariff only if the feed is off (%s)',
+    'uses the fixed tariff only without a dynamic contract (%s)',
     async (status) => {
       const prices = autumn();
       for (const day of prices.days) {

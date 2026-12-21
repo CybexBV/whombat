@@ -443,8 +443,8 @@ export async function homeEnergyTariff(session: HomeAppSession, locale?: string 
     if (api >= HOME_ENERGY_PRICES_MINOR) {
       const prices = EnergyPricesOutput.parse(await session.call('energy.prices', {}));
       if (!energyPricesAnswer({}, prices)) return [];
-      if (prices.days[0]?.status !== 'disabled') return contractRates(prices, locale);
-      if (prices.days.some((day) => day.settlement !== null)) return [];
+      if (prices.days.some((day) => day.settlement !== null))
+        return prices.days[0]?.status === 'disabled' ? [] : contractRates(prices, locale);
     }
     tariff = (await session.call('energy.tariff', {})).tariff;
   } catch {
