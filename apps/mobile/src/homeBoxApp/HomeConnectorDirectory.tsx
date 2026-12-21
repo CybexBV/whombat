@@ -12,6 +12,7 @@ import {
 import {
   type ConnectorDirectory,
   useConnectorDirectory,
+  useConnectorInventory,
   useConnectorManage,
   useHomeTeaching,
 } from '@whombat/client/home-box-app/react';
@@ -30,6 +31,7 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Button } from '../ui/primitives';
 import { HomeConnectionLine } from './ConnectionLine';
+import { HomeConnectorInventory } from './HomeConnectorInventory';
 import { ConnectorDetail, ConnectorPicker, type DirectoryControls } from './HomeConnectorList';
 import { HomeConnectorManage } from './HomeConnectorManage';
 import { HomeConnectorSources } from './HomeConnectorSources';
@@ -47,9 +49,9 @@ type Form =
       family?: never;
     };
 
-type Props = { here: HomeBoxHere; back: string };
+type Props = { here: HomeBoxHere; back: string; addHomeDevice?: boolean | undefined };
 
-export function HomeConnectorDirectory({ here, back }: Props) {
+export function HomeConnectorDirectory({ here, back, addHomeDevice }: Props) {
   const focused = useIsFocused();
   const { rawLocale } = useI18n();
   const w = connectorDirectoryWords(rawLocale);
@@ -82,6 +84,7 @@ export function HomeConnectorDirectory({ here, back }: Props) {
     return (
       <DirectoryVisit
         key={visit.key}
+        addHomeDevice={addHomeDevice}
         here={here}
         back={back}
         d={d}
@@ -104,6 +107,7 @@ export function HomeConnectorDirectory({ here, back }: Props) {
 
 // Keep only the family page when a device opens above Settings. Reviews never survive a blur.
 function DirectoryVisit({
+  addHomeDevice,
   here,
   back,
   d,
@@ -115,6 +119,7 @@ function DirectoryVisit({
   const w = connectorDirectoryWords(locale);
   const navigation = useAppNavigation();
   const scroll = useSettingsScroll();
+  const inventory = useConnectorInventory(here, d, locale, addHomeDevice);
   const family = d.families.find((f) => f.id === detail);
   const [form, setForm] = useState<Form | null>(null);
   const [choice, setChoice] = useState(0);
@@ -139,7 +144,7 @@ function DirectoryVisit({
   const o = { locale };
   const restore = useRef(0);
   const jump = useRef<'found' | 'back' | null>(null);
-  const key = panel ? 'manage' : lesson ? 'teaching' : (action?.kind ?? (family ? 'family' : 'picker'));
+  const key = panel ? 'manage' : lesson ? 'teaching' : (action?.kind ?? (family ? 'family' : inventory.page));
   const reviewing = !!(panel || lesson);
   const wasReviewing = useRef(false);
   useEffect(() => {
@@ -176,13 +181,15 @@ function DirectoryVisit({
     d.refresh();
   };
   // Native swipe, Android Back and the Settings back bar all leave one local review at a time.
-  usePreventRemove(!!(panel || lesson || form || family), ({ data }) => {
+  const inside = !!(inventory.inspected || inventory.group || (inventory.adding && !addHomeDevice));
+  usePreventRemove(!!(panel || lesson || form || family || inside), ({ data }) => {
     if (data.action.type !== 'GO_BACK' && data.action.type !== 'POP') {
       navigation.dispatch(data.action);
     } else if (panel) manager.close();
     else if (lesson && teaching) {
       if (!teaching.busy && !teaching.close.disabled) (teaching.exit ?? teaching.close).run();
     } else if (form) close();
+    else if (!family && inside) inventory.back();
     else {
       jump.current = 'back';
       setDetail(null);
@@ -248,6 +255,7 @@ function DirectoryVisit({
         teaching?.settings.run();
         return;
       case 'found':
+        inventory.add();
         jump.current = 'found';
         setDetail(null);
         setForm(null);
@@ -283,10 +291,21 @@ function DirectoryVisit({
             ? homeDeviceSetupWords(locale)[action.maker].title
             : action?.kind === 'push' || action?.kind === 'sources'
               ? action.label
-              : (form?.family?.title ?? family?.title ?? w.title);
+              : (form?.family?.title ??
+                family?.title ??
+                (inventory.adding ? w.inventory.addConnector : null) ??
+                inventory.inspected?.name ??
+                inventory.group?.title ??
+                w.title);
   const parent =
     (reviewing ? tools?.label : origin?.label) ??
-    (reviewing || action ? (family?.title ?? w.title) : family ? w.title : back);
+    (reviewing || action
+      ? (family?.title ?? w.title)
+      : family || inventory.inspected
+        ? (inventory.group?.title ?? w.title)
+        : inside
+          ? w.title
+          : back);
   const picker = !family && !form && !reviewing;
   return (
     <SettingsPage
@@ -294,7 +313,9 @@ function DirectoryVisit({
       title={title}
       back={parent}
       scroll={scroll}
-      {...(picker ? { onRefresh: d.refresh, refreshing: d.refreshing } : {})}
+      {...(picker
+        ? { onRefresh: inventory.active ? inventory.refresh : d.refresh, refreshing: d.refreshing }
+        : {})}
     >
       <HomeConnectionLine here={here} />
       {panel && manager ? (
@@ -350,6 +371,8 @@ function DirectoryVisit({
         />
       ) : family ? (
         <ConnectorDetail controls={controls} family={family} />
+      ) : inventory.active ? (
+        <HomeConnectorInventory here={here} controls={controls} inventory={inventory} />
       ) : (
         <ConnectorPicker
           controls={controls}

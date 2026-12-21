@@ -58,11 +58,13 @@ const HomeAppAboutPart =
     : null;
 
 export function HomeBoxSettingsPage({
+  addHomeDevice,
   back,
   section,
 }: {
   back?: string | undefined;
   section?: HomeSettingsSection | undefined;
+  addHomeDevice?: boolean | undefined;
 }) {
   const here = useHomeBoxScope();
   useKeepHomeName(here);
@@ -168,7 +170,7 @@ export function HomeBoxSettingsPage({
           {household && setup ? householdPart('setup') : null}
         </>
       ) : null,
-    connectors: <HomeConnectorDirectory here={here} back={back ?? w.title} />,
+    connectors: <HomeConnectorDirectory addHomeDevice={addHomeDevice} here={here} back={back ?? w.title} />,
     security:
       owner && homeCamerasSpoken(version) ? (
         <>
