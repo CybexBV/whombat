@@ -10,6 +10,7 @@ import {
   householdSpoken,
   houseNextTransitionMs,
   housePermissions,
+  peopleMobileWords,
 } from '@whombat/client/home-box-app';
 import {
   useDeviceImpact,
@@ -32,6 +33,7 @@ import {
   RefreshCw,
   WifiOff,
 } from '../../ui/icons';
+import { PeoplePreferences } from './dashboards/People';
 import {
   announce,
   HouseholdButton,
@@ -72,6 +74,8 @@ export function HouseholdSettingsPart({
   const house = useHouseTargets(pilotHere, spoken && (!part || part === 'setup'));
   const presence = useHomePresence(here.app, spoken && open && (!part || part === 'privacy'));
   const change = useHomePresenceChanges(here.app);
+  const [sharingOpen, setSharingOpen] = useState(false);
+  const m = peopleMobileWords(o.locale);
   const [said, setSaid] = useState<string | null>(null);
   const [sheet, setSheet] = useState<SettingsSheet | null>(null);
   const shown = useShownSheet(sheet);
@@ -152,6 +156,12 @@ export function HouseholdSettingsPart({
               ) : undefined
             }
           />
+          {presence.data?.places && open && !here.view.notYours
+            ? link({ id: 'location', glyph: 'users', title: m.settings, detail: m.places }, () =>
+                setSharingOpen(true),
+              )
+            : null}
+          {sharingOpen && open ? <PeoplePreferences close={() => setSharingOpen(false)} /> : null}
           {said ? <HouseholdQuiet text={said} /> : null}
         </HouseholdCard>
       ) : null}

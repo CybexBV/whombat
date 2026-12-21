@@ -1,17 +1,25 @@
 /** The dashboard keeps only the open person's id. A sheet always reads the latest row, including expiry. */
-import { initialsFor, toneFor } from '@whombat/avatars';
+
 import { formatHomePercent } from '@whombat/client/home-box';
-import { type DashPeopleRow, fillWords, homeAlarmClock } from '@whombat/client/home-box-app';
+import {
+  type DashPeopleRow,
+  fillWords,
+  homeAlarmClock,
+  homeDashboardWords,
+  peopleMapPins,
+  peopleMobileWords,
+} from '@whombat/client/home-box-app';
 import { useDashPeople } from '@whombat/client/home-box-app/react';
 import BatteryCharging from 'lucide-react-native/icons/battery-charging';
-import { useCallback, useLayoutEffect, useState, useSyncExternalStore } from 'react';
-import { useWindowDimensions, View } from 'react-native';
-import { HumanAvatar } from '../../../avatars/HumanAvatar';
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { AppState, useWindowDimensions, View } from 'react-native';
+
 import { DEMO } from '../../../data/config';
 import { useHomeAlarmPlace } from '../../../homeBoxApp/alarmHere';
 import { useHomeDevice } from '../../../homeBoxApp/device';
 import { useHomeBoxScope } from '../../../homeBoxApp/here';
 import { LiveLocationStop, useLivePhone } from '../../../homeBoxApp/LiveLocationStop';
+import { PhonePlacesControl } from '../../../homePresence/PhonePlacesControl';
 import { useAppNavigation } from '../../../navigation/appNavigation';
 import { IS_HOME } from '../../../product';
 import { useAppActive } from '../../../push/active';
@@ -22,24 +30,44 @@ import {
   BatteryFull,
   BatteryLow,
   BatteryMedium,
-  ChevronRight,
-  CircleHelp,
-  Clock,
   House,
   MapPin,
+  Radio,
+  SlidersHorizontal,
+  Smartphone,
   Users,
 } from '../../../ui/icons';
 import { Button } from '../../../ui/primitives';
 import { Touchable } from '../../../ui/Touchable';
-import { HomeCard, HomeCardHead, HomeDot } from '../parts';
-import { type Fix, LivePoint, liveAge, MapAction, PeopleLiveRow, PeopleLiveSheet } from './PeopleLive';
+import { HomeCard, HomeCardHead, useHomeOptions } from '../parts';
+import { type Fix, LivePoint, liveAge, liveStatus, MapAction, usePeopleLiveForm } from './PeopleLive';
 import { PeopleMap } from './PeopleMap';
+import { PlacesList } from './PeoplePlaces';
+import { type MobileWords, Portrait, placeIcons, portraitStatus } from './PeoplePortrait';
+import { PortraitPicker, Sharing } from './PeopleSharing';
 import { PeopleSheet, StopSharing } from './PeopleSheet';
 import type { DashCtx } from './sections';
 
 type PeopleData = ReturnType<typeof useDashPeople>;
 type Words = DashCtx['w']['people'];
-type Props = { ctx: DashCtx; title: string | null };
+type Context = Pick<DashCtx, 'o' | 'app' | 'w' | 'peopleActive'>;
+type Props = { ctx: Context; title: string | null };
+
+export function PeoplePreferences({ close }: { close: () => void }) {
+  const here = useHomeBoxScope();
+  const o = useHomeOptions();
+  const place = useHomeAlarmPlace(here);
+  if (!here || here.view.notYours) return null;
+  return (
+    <LivePeople
+      key={JSON.stringify([place?.box, place?.session])}
+      ctx={{ o, app: here.app, w: homeDashboardWords(o.locale) }}
+      title={null}
+      place={place}
+      dismiss={close}
+    />
+  );
+}
 
 export function People({ ctx, title }: Props) {
   const here = useHomeBoxScope();
@@ -56,7 +84,12 @@ export function People({ ctx, title }: Props) {
   );
 }
 
-function LivePeople({ ctx, title, place }: Props & { place: ReturnType<typeof useHomeAlarmPlace> }) {
+function LivePeople({
+  ctx,
+  title,
+  place,
+  dismiss,
+}: Props & { dismiss?: () => void; place: ReturnType<typeof useHomeAlarmPlace> }) {
   const navigation = useAppNavigation();
   const subscribe = useCallback(
     (changed: () => void) => {
@@ -81,8 +114,42 @@ function LivePeople({ ctx, title, place }: Props & { place: ReturnType<typeof us
       : null;
   const data = useDashPeople(place, ctx.o, foreground, ctx.app, !!phone);
   const enabled = useLivePhone(foreground ? phone : null);
-  const [panel, setPanel] = useState<'share' | 'live' | { person: string } | null>(null);
-  const close = useCallback(() => setPanel(null), []);
+
+  const here = useHomeBoxScope();
+  const m = peopleMobileWords(ctx.o.locale);
+  const { fontScale } = useWindowDimensions();
+  const [panel, setPanel] = useState<
+    'share' | 'live' | 'settings' | 'places' | 'portrait' | { person: string } | null
+  >(dismiss ? 'settings' : null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [photoError, setPhotoError] = useState(false);
+  const picking = useRef(false);
+  const clearPhoto = useCallback(() => {
+    picking.current = false;
+    setDraft(null);
+    setPhotoError(false);
+  }, []);
+  const close = useCallback(() => {
+    clearPhoto();
+    setPanel(null);
+    dismiss?.();
+  }, [dismiss, clearPhoto]);
+  const choose = async () => {
+    if (picking.current || AppState.currentState !== 'active') return;
+    picking.current = true;
+    setPhotoError(false);
+    try {
+      const { pickPortrait } = await import('./peoplePhoto');
+      if (!picking.current) return;
+      const jpeg = await pickPortrait();
+      if (picking.current && jpeg) setDraft(jpeg);
+    } catch {
+      if (picking.current) setPhotoError(true);
+    } finally {
+      picking.current = false;
+    }
+  };
+
   const w = ctx.w.people;
   const theme = useTheme();
   const offline =
@@ -106,6 +173,7 @@ function LivePeople({ ctx, title, place }: Props & { place: ReturnType<typeof us
         charging: data.sensorError ? null : row.charging,
       }))
     : [];
+  const places = personal ? data.places : null;
   const selected = panel && typeof panel === 'object' ? rows.find((r) => r.person === panel.person) : null;
   const fixFor = (row: DashPeopleRow) =>
     row.you || data.sharing ? live?.locations.find((fix) => fix.person === row.person) : undefined;
@@ -117,36 +185,132 @@ function LivePeople({ ctx, title, place }: Props & { place: ReturnType<typeof us
   const left = mine && fillWords(w.left, { n: String(mine.remainingMinutes) });
   const retry = data.status === 'error' || (ready && (data.locationError || data.sensorError));
   const note = offline ? w.unavailable : loading ? w.loading : data.status === 'empty' ? w.empty : null;
+  const advanced = panel === 'places' || panel === 'settings' || panel === 'portrait';
+  const columns = fontScale > 1.3 ? 1 : 2;
+  const headAction = (
+    label: string,
+    Icon: typeof MapPin,
+    open: () => void,
+    showLabel = false,
+    hint?: string,
+  ) => (
+    <Touchable
+      accessibilityLabel={label}
+      accessibilityHint={hint}
+      feedback="wash"
+      onPress={open}
+      style={{
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        minHeight: 44,
+        minWidth: 44,
+        paddingHorizontal: 9,
+        borderRadius: 12,
+        backgroundColor: theme.colors.sf2,
+        flexDirection: 'row',
+      }}
+    >
+      <Icon size={17} color={theme.colors.ink2} />
+      {showLabel ? (
+        <Text size={14} weight={500}>
+          {label}
+        </Text>
+      ) : null}
+    </Touchable>
+  );
   const home = rows.filter((r) => r.state === 'home').length;
   useLayoutEffect(() => {
     if (
       !focused ||
+      (advanced && active && offline) ||
       (panel && typeof panel === 'object' && !selected) ||
       (panel === 'live' && active && !loading && !canLive) ||
       (panel === 'share' && active && !loading && !privateView)
     )
       close();
-  }, [focused, panel, selected, active, loading, privateView, canLive, close]);
+  }, [advanced, offline, focused, panel, selected, active, loading, privateView, canLive, close]);
+  const liveForm = usePeopleLiveForm({
+    data,
+    enabled,
+    phone,
+    w,
+    open: panel === 'live',
+    available: panel === 'live' && !!canLive,
+    close,
+  });
   if (!focused) return null;
   return (
     <>
-      {active ? (
+      {active && !dismiss ? (
         <HomeCard>
           <HomeCardHead
             icon={Users}
-            title={title ?? w.label}
-            sub={rows.length ? fillWords(w.count, { n: String(home), all: String(rows.length) }) : null}
+            title={title ?? m.people}
+            sub={rows.length ? fillWords(m.homeCount, { n: String(home) }) : null}
+            right={
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {places ? (
+                  <>
+                    {headAction(m.places, MapPin, () => setPanel('places'), fontScale < 1.3)}
+                    {headAction(m.settings, SlidersHorizontal, () => setPanel('settings'))}
+                  </>
+                ) : (
+                  <>
+                    {canLive
+                      ? headAction(
+                          enabled || live?.locations.some((p) => p.person === data.person)
+                            ? w.liveTitle
+                            : w.liveStart,
+                          Radio,
+                          () => setPanel('live'),
+                        )
+                      : null}
+                    {privateView && (canShare || presenceOnly)
+                      ? headAction(share, ShareIcon, () => setPanel('share'), false, left || undefined)
+                      : null}
+                  </>
+                )}
+              </View>
+            }
           />
-          {phone && live?.locations.length ? <PeopleMap box={phone.box} data={data} w={w} /> : null}
-          {rows.map((row) => (
-            <Person
-              key={row.person}
-              ctx={ctx}
-              row={row}
-              fix={fixFor(row)}
-              onPress={() => setPanel({ person: row.person })}
-            />
-          ))}
+          {rows.length ? (
+            <View style={{ gap: 9, paddingHorizontal: 13, paddingBottom: 13 }}>
+              {rows.map((row, index) =>
+                index % columns === 0 ? (
+                  <View key={row.person} style={{ flexDirection: 'row', gap: 9 }}>
+                    {rows.slice(index, index + columns).map((person) => {
+                      const fix = fixFor(person);
+                      return (
+                        <Portrait
+                          key={person.person}
+                          row={person}
+                          w={w}
+                          m={m}
+                          sharing={data.sharing}
+                          accessibilityLabel={[
+                            person.name,
+                            person.you && w.you,
+                            portraitStatus(person, w, m, data.sharing).label,
+                            person.line,
+                            etaLine(person, w),
+                            fix && liveAge(fix, w),
+                            batteryLine(person, w),
+                          ]
+                            .filter(Boolean)
+                            .join(', ')}
+                          onPress={() => setPanel({ person: person.person })}
+                        />
+                      );
+                    })}
+                    {columns === 2 && index + 1 === rows.length ? (
+                      <View style={{ flex: 1, padding: 11 }} />
+                    ) : null}
+                  </View>
+                ) : null,
+              )}
+            </View>
+          ) : null}
           {note || retry || older || (enabled && !canLive) ? (
             <View
               style={{ paddingHorizontal: 16, paddingBottom: 14, gap: 8 }}
@@ -168,96 +332,101 @@ function LivePeople({ ctx, title, place }: Props & { place: ReturnType<typeof us
               {offline || (ready && !data.liveSupported) ? <LiveLocationStop /> : null}
             </View>
           ) : null}
-          {canLive ? (
-            <PeopleLiveRow data={data} enabled={enabled} w={w} open={() => setPanel('live')} />
-          ) : null}
-          {privateView && (canShare || presenceOnly) ? (
-            <Touchable
-              feedback="wash"
-              accessibilityLabel={share}
-              accessibilityHint={left || undefined}
-              onPress={() => setPanel('share')}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 10,
-                paddingHorizontal: 16,
-                paddingVertical: 13,
-                minHeight: 50,
-                borderTopWidth: 1,
-                borderTopColor: theme.colors.line,
-              }}
-            >
-              <ShareIcon size={18} color={theme.colors.ink2} strokeWidth={1.75} />
-              <Text size={14} weight={600} style={{ flex: 1 }}>
-                {share}
-              </Text>
-              {left ? (
-                <Text size={12.5} color={theme.colors.mut} style={{ maxWidth: '36%' }}>
-                  {left}
-                </Text>
-              ) : null}
-              <ChevronRight size={16} color={theme.colors.mut} />
-            </Touchable>
-          ) : null}
         </HomeCard>
       ) : null}
-      {panel === 'live' && phone ? (
-        <PeopleLiveSheet
-          data={data}
-          enabled={enabled}
-          phone={phone}
-          w={w}
-          available={!!canLive}
-          close={close}
-        />
-      ) : null}
-      {selected || panel === 'share' ? (
+      {selected || panel === 'share' || advanced || liveForm.content ? (
         <PeopleSheet
           data={data}
-          title={selected?.label ?? share}
-          available={!!selected || privateView}
+          busy={liveForm.busy}
+          title={
+            liveForm.content
+              ? w.liveTitle
+              : (selected?.label ??
+                (advanced
+                  ? panel === 'places'
+                    ? m.places
+                    : panel === 'portrait'
+                      ? m.photo
+                      : m.settings
+                  : share))
+          }
+          available={!!liveForm.content || advanced || !!selected || privateView}
           w={w}
           close={close}
         >
-          {selected ? (
-            <Details
-              row={selected}
-              fix={fixFor(selected)}
-              data={data}
-              ctx={ctx}
-              close={close}
-              edit={canShare && selected.you ? () => setPanel('share') : undefined}
-            />
-          ) : null}
+          {liveForm.content ??
+            (advanced && here ? (
+              <>
+                {panel === 'places' ? (
+                  <PlacesList
+                    places={places ?? null}
+                    box={here.box}
+                    data={data}
+                    m={m}
+                    w={w}
+                    real={!!phone}
+                    back={dismiss ? () => setPanel('settings') : close}
+                  />
+                ) : null}
+                {panel === 'portrait' && places ? (
+                  <PortraitPicker
+                    data={data}
+                    m={m}
+                    w={w}
+                    draft={draft}
+                    choose={() => void choose()}
+                    failed={photoError}
+                    back={() => {
+                      clearPhoto();
+                      setPanel('settings');
+                    }}
+                  />
+                ) : null}
+                {panel === 'settings' && places ? (
+                  <Sharing
+                    data={data}
+                    places={places}
+                    here={here}
+                    m={m}
+                    w={w}
+                    enabled={enabled}
+                    live={canLive ? () => setPanel('live') : undefined}
+                    edit={() => setPanel('places')}
+                    portrait={() => setPanel('portrait')}
+                  />
+                ) : null}
+                {/* A permission prompt can background Home. Keep the controller, hide its contents and drop the location read. */}
+                {panel === 'settings' && phone ? (
+                  <View style={{ display: places ? 'flex' : 'none' }}>
+                    <PhonePlacesControl here={here} onChanged={data.refresh} />
+                  </View>
+                ) : null}
+                {!places ? (
+                  <View style={{ gap: 12 }}>
+                    <Text>{!active || loading ? w.loading : w.unavailable}</Text>
+                    {active && !loading ? <Button label={w.retry} onPress={data.refresh} /> : null}
+                  </View>
+                ) : null}
+                {panel === 'settings' || !places ? (
+                  <Button label={m.done} disabled={data.pending} onPress={close} />
+                ) : null}
+              </>
+            ) : selected ? (
+              <Details
+                row={selected}
+                m={m}
+                box={phone?.box}
+                settings={places && selected.you ? () => setPanel('settings') : undefined}
+                fix={fixFor(selected)}
+                data={data}
+                ctx={ctx}
+                close={close}
+                edit={canShare && selected.you ? () => setPanel('share') : undefined}
+              />
+            ) : null)}
         </PeopleSheet>
       ) : null}
     </>
-  );
-}
-
-function Face({ row }: { row: DashPeopleRow }) {
-  const theme = useTheme();
-  return (
-    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <HumanAvatar initials={initialsFor(row.name)} tone={toneFor(row.person)} size={38} />
-      <View
-        style={{
-          position: 'absolute',
-          right: -2,
-          bottom: -2,
-          borderRadius: 9,
-          padding: 2,
-          backgroundColor: theme.colors.sf,
-        }}
-      >
-        {row.state === 'unknown' ? (
-          <CircleHelp size={13} color={theme.colors.mut} />
-        ) : (
-          <HomeDot tone={row.state === 'home' ? 'ok' : 'off'} size={10} />
-        )}
-      </View>
-    </View>
   );
 }
 
@@ -276,99 +445,10 @@ function etaLine(row: DashPeopleRow, w: Words) {
   return eta ? fillWords(w.eta, { n: String(eta) }) : null;
 }
 
-function Person({
-  row,
-  ctx,
-  onPress,
-  fix,
-}: {
-  row: DashPeopleRow;
-  fix: Fix | undefined;
-  ctx: DashCtx;
-  onPress: () => void;
-}) {
-  const theme = useTheme();
-  const w = ctx.w.people;
-  const name = row.name.trim().split(/\s+/)[0] || row.name;
-  const location = row.location;
-  const where = location ? (location.place ?? w.point) : null;
-  const eta = etaLine(row, w);
-  const liveLine = fix ? [w.liveLabel, liveAge(fix, w)].join(' · ') : null;
-  const line = where ? (eta ? where : [where, w[row.state]].join(' · ')) : row.line;
-  const { width, fontScale } = useWindowDimensions();
-  const compact = width < 360 || fontScale > 1.25 || row.battery === null;
-  const battery = row.battery;
-  const Icon = row.charging
-    ? BatteryCharging
-    : battery !== null && battery < 25
-      ? BatteryLow
-      : battery !== null && battery < 75
-        ? BatteryMedium
-        : BatteryFull;
-  const reading =
-    battery !== null || row.charging ? (
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-        <Icon size={17} color={theme.colors.mut} strokeWidth={1.75} />
-        <Text mono size={12} color={theme.colors.mut}>
-          {battery !== null ? formatHomePercent(battery, ctx.o.locale) : w.charging}
-        </Text>
-      </View>
-    ) : null;
-  return (
-    <Touchable
-      accessibilityLabel={[row.name, row.you && w.you, row.line, where, eta, liveLine, batteryLine(row, w)]
-        .filter(Boolean)
-        .join(', ')}
-      feedback="wash"
-      onPress={onPress}
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 11,
-        paddingHorizontal: 16,
-        paddingVertical: 13,
-        minHeight: 68,
-        borderTopWidth: 1,
-        borderTopColor: theme.colors.line,
-      }}
-    >
-      <Face row={row} />
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 7 }}>
-          <Text size={15.5} weight={600} numberOfLines={1} style={{ flexShrink: 1 }}>
-            {name}
-          </Text>
-          {row.you ? (
-            <Text size={12.5} color={theme.colors.mut}>
-              {w.you}
-            </Text>
-          ) : null}
-        </View>
-        <Text size={13.5} lh={1.4} color={theme.colors.ink2} numberOfLines={2}>
-          {line}
-        </Text>
-        {eta ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-            <Clock size={13} color={theme.colors.mut} strokeWidth={1.75} />
-            <Text size={12.5} color={theme.colors.mut} style={{ flexShrink: 1 }}>
-              {eta}
-            </Text>
-          </View>
-        ) : null}
-        {liveLine ? (
-          <Text size={12.5} color={theme.colors.ink2}>
-            {liveLine}
-          </Text>
-        ) : null}
-        {compact ? reading : null}
-      </View>
-      {compact ? null : reading}
-      <ChevronRight size={16} color={theme.colors.mut} strokeWidth={1.75} />
-    </Touchable>
-  );
-}
-
 function Details({
+  m,
+  box,
+  settings,
   row,
   fix,
   data,
@@ -379,13 +459,39 @@ function Details({
   row: DashPeopleRow;
   data: PeopleData;
   fix: Fix | undefined;
-  ctx: DashCtx;
+  ctx: Context;
+  m: MobileWords;
+  box: string | undefined;
+  settings: (() => void) | undefined;
   close: () => void;
   edit?: () => void;
 }) {
   const { colors } = useTheme();
   const w = ctx.w.people;
   const battery = batteryLine(row, w);
+  const Battery = row.charging
+    ? BatteryCharging
+    : row.battery !== null && row.battery < 25
+      ? BatteryLow
+      : row.battery !== null && row.battery < 75
+        ? BatteryMedium
+        : BatteryFull;
+  const { icon: Glyph, label } = portraitStatus(row, w, m, data.sharing);
+  const pin = fix && peopleMapPins(data, w.you).find((p) => p.person === row.person);
+  const audience = row.you && fix ? liveStatus(data, w).audience : null;
+  const visits =
+    row.you && data.sharing && data.places?.settings.sharing && data.places?.settings.history
+      ? data.places.visits
+      : [];
+  const since = row.placeSince ?? (!row.place && !row.location?.place ? row.since : null);
+  const clock = (iso: string) => homeAlarmClock(iso, ctx.o);
+  const formatter = new Intl.DateTimeFormat(ctx.o.locale ?? undefined, {
+    day: 'numeric',
+    month: 'short',
+    timeZone: ctx.o.timeZone,
+  });
+  const date = (iso: string) => formatter.format(new Date(iso));
+
   const eta = etaLine(row, w);
   const location = row.location;
   const point = location?.point;
@@ -399,22 +505,41 @@ function Details({
       : '';
   return (
     <>
-      <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-        <Face row={row} />
-        <View style={{ flex: 1, gap: 3 }}>
-          <Text accessibilityRole="header" size={20} tracking={-0.02} weight={600}>
-            {row.name}
+      <View style={{ gap: 6 }}>
+        <Text accessibilityRole="header" size={22} tracking={-0.025} weight={600}>
+          {row.name}
+          {row.you ? ` · ${w.you}` : ''}
+        </Text>
+        <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+          <Glyph size={16} color={colors.ink2} />
+          <Text size={14} color={colors.ink2} style={{ flex: 1 }}>
+            {since ? fillWords(m.since, { place: label, time: clock(since) }) : label}
           </Text>
-          <Text size={14} color={colors.ink2}>
-            {row.line}
-          </Text>
-          {battery ? (
-            <Text size={13} color={colors.mut}>
-              {battery}
-            </Text>
-          ) : null}
         </View>
       </View>
+      {pin && box && data.person ? (
+        <PeopleMap box={box} viewer={data.person} pin={pin} photo={row.photo} w={w} centre={m.centre} />
+      ) : row.place && box && data.person && !location ? (
+        <PeopleMap
+          box={box}
+          viewer={data.person}
+          w={w}
+          centre={m.centre}
+          radius={row.place.radiusM}
+          pin={{
+            person: 'area',
+            name: label,
+            label: `${m.area} · ${row.place.radiusM} m`,
+            point: {
+              latitude: row.place.latitude,
+              longitude: row.place.longitude,
+              accuracyM: row.place.radiusM,
+            },
+            at: '',
+            ageMinutes: 0,
+          }}
+        />
+      ) : null}
       {fix ? <LivePoint fix={fix} w={w} /> : null}
       {location && time ? (
         <View style={{ gap: 6, padding: 14, borderRadius: 14, backgroundColor: colors.sf2 }}>
@@ -441,12 +566,104 @@ function Details({
             </Text>
           ) : null}
         </View>
-      ) : fix ? null : (
+      ) : fix ? null : row.place ? (
+        <Text size={13.5} color={colors.ink2}>
+          {row.placeUpdated ? `${fillWords(m.updated, { time: clock(row.placeUpdated) })} · ` : ''}
+          {m.noPin}
+        </Text>
+      ) : data.places && !data.locationError ? (
+        <View
+          style={{ alignItems: 'center', padding: 22, backgroundColor: colors.sf2, borderRadius: 15, gap: 8 }}
+        >
+          <Glyph size={24} color={colors.mut} />
+          <Text weight={600}>{label}</Text>
+          <Text size={13.5} color={colors.ink2}>
+            {row.placeUpdated ? `${fillWords(m.updated, { time: clock(row.placeUpdated) })} · ` : ''}
+            {m.noPin}
+          </Text>
+        </View>
+      ) : (
         <Text size={14} color={colors.mut}>
           {!data.locationSupported ? w.older : data.locationError ? w.locationError : w.noLocation}
         </Text>
       )}
       {point ? <MapAction point={point} w={w} /> : null}
+      {row.device || battery ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            paddingVertical: 12,
+            borderTopWidth: 1,
+            borderTopColor: colors.line,
+          }}
+        >
+          <Smartphone size={18} color={colors.mut} />
+          <Text weight={500} style={{ flex: 1 }}>
+            {row.device ?? m.phone}
+          </Text>
+          {battery ? (
+            <View
+              accessible
+              accessibilityLabel={battery}
+              style={{ flexDirection: 'row', gap: 5, alignItems: 'center' }}
+            >
+              <Battery size={19} color={colors.ink2} />
+              <Text size={14}>
+                {row.battery !== null ? formatHomePercent(row.battery, ctx.o.locale) : w.charging}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+      {visits.length ? (
+        <View style={{ gap: 9 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <Text weight={600}>{m.visits}</Text>
+            <Text size={13} color={colors.mut}>
+              {w.livePrivate}
+            </Text>
+          </View>
+          {[...visits]
+            .sort((a, b) => b.since.localeCompare(a.since))
+            .map((visit, index, items) => {
+              const place = data.places?.places.find((p) => p.id === visit.place);
+              const name = visit.place === 'away' ? w.away : visit.place === 'home' ? w.home : place?.name;
+              const Icon = place ? placeIcons[place.icon] : MapPin;
+              const previous = items[index - 1];
+              const day = date(visit.since);
+              return name ? (
+                <View key={visit.since + visit.place} style={{ gap: 6 }}>
+                  {!previous || date(previous.since) !== day ? (
+                    <Text size={13} weight={600} color={colors.mut}>
+                      {data.places && day === date(data.places.now) ? m.today : day}
+                    </Text>
+                  ) : null}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+                    <View style={{ padding: 8, backgroundColor: colors.sf2, borderRadius: 11 }}>
+                      <Icon size={16} color={colors.ink2} />
+                    </View>
+                    <Text size={14} style={{ flex: 1 }}>
+                      {name}
+                    </Text>
+                    <Text size={13} color={colors.ink2}>
+                      {clock(visit.since)} – {visit.until ? clock(visit.until) : m.now}
+                    </Text>
+                  </View>
+                </View>
+              ) : null;
+            })}
+        </View>
+      ) : null}
+      {audience ? (
+        <Text size={14} color={colors.ink2}>
+          {w.liveLabel} · {audience}
+        </Text>
+      ) : null}
+      {settings ? (
+        <Button label={m.open} icon={SlidersHorizontal} variant="secondary" onPress={settings} />
+      ) : null}
       {edit ? (
         <>
           <Button label={location ? w.change : w.share} wrap onPress={edit} disabled={data.pending} />

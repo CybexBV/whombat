@@ -87,7 +87,7 @@ The app asks only when you use the feature. If you say no, you can still see and
 | Local network | To find your Home box on your Wi-Fi and talk to it directly, also without the internet. |
 | Location | Add a pin to a one-time check-in if you choose. To report Home or Away automatically, turn on Use this phone’s location and choose Always. My live location has its own switch for background pins. |
 
-Whombat Home never asks for your microphone or your photos, and it doesn’t read your motion or fitness activity.
+To add a portrait, choose an image in Files. Home opens only the image you select. It doesn’t use your microphone or read your motion or fitness activity.
 
 ## Alerts
 
@@ -214,11 +214,18 @@ Whombat never controls your home, and its Inbox never sends you an alert.
 
 - What you see and do travels end-to-end encrypted between your phone and your Home box.
 - The app has no ads, no analytics and no tracking.
-- **Live location.** In People & locations on your phone, open My live location and choose Turn on live location. Allow precise location all the time. This works even if you are the only person in the home. Your Home box keeps only your latest pin in memory. Open the card on the phone or web to check its age and accuracy.
-- **Show map** draws the live pins you can see on the card. Choose a name to centre the map or the target icon to fit everyone. The app remembers your choice on this device for this home. OpenStreetMap receives requests for the visible area and can infer an approximate location. Choose **Hide map** to stop loading it. This leaves tracking and sharing unchanged.
+- **People.** Tap a portrait for details. Open Location sharing to add a photo, select a phone or pause updates.
+  Choose Off, Home & away, or Places. The setup offer needs your confirmation and location permission.
+  You can separately share your phone name. Remember my visits keeps up to 168 visits in memory on your Home box,
+  visible only to you, for up to seven days or a restart. Turning off Places clears them.
+- **Places.** Owners and admins can add shared places by address, pin or current location and adjust the radius.
+  Everyone in the home can see the saved locations. Address searches go to OpenStreetMap.
+  Your phone checks these circles locally and reports which one matches. Automations can use arrivals and departures.
+- **Live location.** In People on your phone, open My live location and choose Turn on live location. Allow precise location all the time. This works even if you are the only person in the home. Your Home box keeps only your latest pin in memory. Open the card on the phone or web to check its age and accuracy.
+- **Show map** shows the shared pin in that person’s details. The app remembers your choice on this device for this home. OpenStreetMap receives requests for the visible area and can infer an approximate location. Choose **Hide map** to stop loading it. This leaves tracking and sharing unchanged.
 - It starts private. To share, both you and the people you choose must share whether you’re home. Select their names and choose Share live location. Make private ends sharing. Stop live location on the sending phone turns off updates. If the box is offline, the last pin can stay visible for up to an hour.
 - The phone decides when it can send an update. A locked phone, battery settings or a lost connection can delay it. The pin and sharing expire after an hour without updates or when the box restarts. The next update is private.
-- Automatic arrivals and departures only send Home or Away. In People & locations you can separately share a place or a pin with selected people for 15 minutes or an hour. Choosing Open map in a person’s details sends that pin to OpenStreetMap.
+- In People you can separately share a place or a pin with selected people for 15 minutes or an hour. Choosing Open map in a person’s details sends that pin to OpenStreetMap.
 - Your assistant gets only what you share, after you see it. It goes to your private Chat and its AI provider.
 - Phone battery is off until you choose it. Then the app tells your Home box only this phone’s battery level and
   whether it’s charging, while the app is open, for as long as you picked.

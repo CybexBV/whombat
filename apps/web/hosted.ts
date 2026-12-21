@@ -2,7 +2,7 @@
  * The page's hardening (AP-23; both builds, hermes-engine-app.md AP-5322 — the hosted app and the box's own page):
  *
  * - no inline script: the theme no-flash snippet becomes a hashed `/assets/theme-init-<hash>.js`;
- * - fonts are bundled. The opt-in Home map can request images from tile.openstreetmap.org.
+ * - fonts are bundled. The opt-in Home map uses tile.openstreetmap.org and explicit address searches use Nominatim.
  * - a strict Content-Security-Policy as a `<meta>` (everything a meta can carry) and in `_headers` (for the static
  *   host; adds `frame-ancestors` and the other security headers a meta can't set). `connect-src` is only the
  *   control API, the relay and a box's Tailscale name (its direct socket, HE-50); images may be `blob:` (decrypted attachments) and `data:`, audio and video only

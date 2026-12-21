@@ -36,6 +36,7 @@ import {
   useHomeRuleSwitch,
   useHomeRules,
   useHomeScenes,
+  useRulePlaces,
 } from '@whombat/client/home-box-app/react';
 import type { AgentLook } from '@whombat/core';
 import { useMemo, useRef } from 'react';
@@ -119,6 +120,7 @@ export function useHomeEditorChoices(rules: HomeRulesHere | null): HomeEditorCho
   const overview = useHomeOverview(scope?.api ?? null, scope !== null);
   const devices = useHomeDeviceRows(rules);
   const scenes = useHomeScenes(rules?.app ?? null, undefined, rules !== null);
+  const places = useRulePlaces(rules?.app ?? null, rules?.minor ?? 0);
   const people = useHomePeople(rules?.app ?? null, !!rules && homeRulesPeopleSpoken(rules.minor));
   const media = useHomeMedia(rules?.app ?? null, {
     version: rules ? { major: 2, minor: rules.minor } : null,
@@ -132,10 +134,11 @@ export function useHomeEditorChoices(rules: HomeRulesHere | null): HomeEditorCho
     if (!devices.data || !floors) return null;
     const rooms = floors.flatMap((f) => f.rooms);
     const base = homeEditorChoices(devices.data, rooms, scenes.data ?? [], people.data?.people ?? []);
+    if (places) base.places = places;
     if (!media.rows) return base;
     const roomName = (id: string) => rooms.find((r) => r.id === id)?.name ?? null;
     return { ...base, media: homeMediaChoices(media.rows, media.groups, roomName) };
-  }, [devices.data, floors, scenes.data, people.data, media.rows, media.groups]);
+  }, [devices.data, floors, scenes.data, people.data, places, media.rows, media.groups]);
 }
 
 /** Every device of the Home box by its name (the replies of a routine's decision, a device to pick); empty until read. */

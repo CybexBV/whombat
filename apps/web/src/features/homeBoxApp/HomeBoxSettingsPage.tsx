@@ -16,11 +16,13 @@ import {
   homeBoxAppWords,
   homeBoxName,
   homeCamerasSpoken,
+  homeDashboardWords,
   homeDiscoverySpoken,
   homeMayAsk,
   homeMoveSpoken,
   homeNotifySpoken,
   homePowers,
+  homePresenceSpoken,
   homeRemoteHelpApi,
   homeRemoteHelpSpoken,
   homeRoleView,
@@ -48,6 +50,7 @@ import { BackupsRow, ControlRow } from '../homeBox/HomeBoxSetup';
 import { PlaceSettingsRow } from '../homeBox/HomeManage';
 import { HouseholdCameraAccessHere } from '../homeBox/HouseholdCameraAccess';
 import { HouseholdSettings } from '../homeBox/HouseholdSettings';
+import { LivePeople } from '../homeDashboards/DashboardPeople';
 import { RemoteHelpPanel } from '../settings/RemoteHelpSection';
 import { type HomeBoxHere, useHomeBoxEntries, useHomeBoxHere, useHomeFrameSwitch } from './context';
 import { openAccountPage, useHomeFrameAccount } from './frameAccount';
@@ -255,6 +258,13 @@ function Settings({ here }: { here: HomeBoxHere }) {
         </>
       ) : null,
     alerts: notify ? <HomeNotifySection here={here} home={name} /> : null,
+    sharing: homePresenceSpoken(here.version) ? (
+      <LivePeople
+        settings
+        title={t('homeSettings.sharing')}
+        ctx={{ app: here.app, w: homeDashboardWords(tag), o: { locale: tag } }}
+      />
+    ) : null,
     privacy: household ? (
       <>
         <HouseholdSettings here={here} part="privacy" />

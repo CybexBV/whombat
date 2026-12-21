@@ -35,11 +35,10 @@ type Projected = { x: number; y: number; pin: PeopleMapPin };
 
 function project(pin: PeopleMapPin): Projected {
   const { latitude, longitude } = pin.point;
-  const lat = Math.max(-85.05112878, Math.min(85.05112878, latitude));
   return {
     pin,
     x: (longitude + 180) / 360,
-    y: (1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2,
+    y: (1 - Math.asinh(Math.tan(clampedRadians(latitude))) / Math.PI) / 2,
   };
 }
 
@@ -125,4 +124,26 @@ export function peopleMapView(
     else markers.push({ pin, group: [pin], x: px, y: py });
   }
   return { tiles: visibleTiles(left, top, width, zoom, tileSize), markers, zoom, tileSize };
+}
+
+type MapCoordinate = { latitude: number; longitude: number };
+
+/** Move the centre by a distance on the tile grid. Clamp at the poles and wrap across the date line. */
+export function peopleMapOffset(point: MapCoordinate, zoom: number, dx: number, dy: number): MapCoordinate {
+  const size = MAP_TILE * 2 ** zoom;
+  const longitude = ((((point.longitude + (dx * 360) / size + 180) % 360) + 360) % 360) - 180;
+  const mercator = Math.asinh(Math.tan(clampedRadians(point.latitude))) - (2 * Math.PI * dy) / size;
+  return {
+    longitude,
+    latitude: (Math.atan(Math.sinh(Math.max(-Math.PI, Math.min(Math.PI, mercator)))) * 180) / Math.PI,
+  };
+}
+
+function clampedRadians(latitude: number) {
+  return (Math.max(-85.05112878, Math.min(85.05112878, latitude)) * Math.PI) / 180;
+}
+
+/** Web Mercator ground resolution at the centre of a small circle. */
+export function peopleMapRadius(point: MapCoordinate, zoom: number, metres: number) {
+  return (metres * MAP_TILE * 2 ** zoom) / (2 * Math.PI * 6378137 * Math.cos(clampedRadians(point.latitude)));
 }

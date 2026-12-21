@@ -14,6 +14,7 @@ import { HOME_RECOVER_EN } from './messages/homeRecover';
 import { HOME_SIGN_IN_EN } from './messages/homeSignIn';
 import { HOME_WIDGET_EN } from './messages/homeWidget';
 import { MEMBERS_EN } from './messages/members';
+import { PHONE_PLACES_EN } from './messages/phonePlaces';
 import { PRODUCT_NAV_EN } from './messages/productNav';
 import { SCREENS_EN } from './messages/screens';
 import { SETTINGS_EN } from './messages/settings';
@@ -28,6 +29,7 @@ export const EN = {
   ...FINANCE_PAYMENTS_EN,
   ...FINANCE_INVOICES_EN,
   ...HOME_BOX_APP_EN,
+  ...PHONE_PLACES_EN,
   ...HOME_APP_EN,
   ...HOME_WIDGET_EN,
   ...HOME_ENTRY_EN,

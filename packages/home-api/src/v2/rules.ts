@@ -49,6 +49,7 @@
  * automations and the energy manager's switches, by entity id), so the two never both run; switching it off or deleting
  * it switches them on again. Each switch is written down. Nothing else of Home Assistant changes.
  */
+
 import { z } from 'zod';
 import {
   Count,
@@ -96,6 +97,7 @@ import { HOME_MEDIA_MINOR, RULE_MEDIA_STEP, ruleDoUses235 } from './media-steps.
 import { PLACE_MODES, PlaceMode } from './mode.js';
 import { PersonId } from './people.js';
 import { PresenceReport } from './presence.js';
+import { HOME_PLACES_MINOR } from './presence-places.js';
 import { RuleBurst } from './rule-burst.js';
 import { RuleCheck, RuleGroup } from './rule-checks.js';
 import { RUN_REFUSED_BEFORE_2_17 } from './run-not-for-scenes.js';
@@ -242,7 +244,21 @@ export const RuleWhen = z.discriminatedUnion('on', [
   z.strictObject({ on: z.literal('start') }),
   /* From 2.8: home mode change and opt-in presence. */
   z.strictObject({ on: z.literal('mode'), to: PlaceMode }),
-  z.strictObject({ on: z.literal('presence'), who: RulePresenceWho, change: z.enum(['arrives', 'leaves']) }),
+  z
+    .strictObject({
+      on: z.literal('presence'),
+      who: RulePresenceWho,
+      change: z.enum(['arrives', 'leaves']),
+      place: z
+        .string()
+        .regex(/^pl_[a-z0-9]{16}$/)
+        .optional(),
+      first: z.literal(true).optional(),
+    })
+    .refine(
+      (t) => !t.first || (t.who === 'anyone' && t.change === 'arrives'),
+      'first arrival requires anyone arriving',
+    ),
   /* From 2.30: an authorised answer to one of the rule's own incident alerts. */
   RuleAlertAnswerWhen,
 ]);
@@ -430,6 +446,12 @@ function stepsUse235(body: Extract<RuleBody, { kind: 'steps' }>): boolean {
 /** The lowest Home API 2 minor that understands every trigger, condition and step in `body`. */
 export function ruleBodyMinMinor(body: RuleBody): number {
   if (body.kind !== 'steps') return HOME_RULES_MINOR;
+  if (
+    [...body.when, ...(body.until ? [body.until.when] : [])].some(
+      (t) => t.on === 'presence' && (t.place || t.first),
+    )
+  )
+    return HOME_PLACES_MINOR;
   if (stepsUse235(body)) return HOME_MEDIA_MINOR;
   if (stepsUse232(body)) return HOME_LIGHTING_MINOR;
   if (

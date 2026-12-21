@@ -16,6 +16,7 @@ import { HOME_RECOVER_NL } from './messages/homeRecover';
 import { HOME_SIGN_IN_NL } from './messages/homeSignIn';
 import { HOME_WIDGET_NL } from './messages/homeWidget';
 import { MEMBERS_NL } from './messages/members';
+import { PHONE_PLACES_NL } from './messages/phonePlaces';
 import { PRODUCT_NAV_NL } from './messages/productNav';
 import { SCREENS_NL } from './messages/screens';
 import { SETTINGS_NL } from './messages/settings';
@@ -30,6 +31,7 @@ export const NL = {
   ...FINANCE_PAYMENTS_NL,
   ...FINANCE_INVOICES_NL,
   ...HOME_BOX_APP_NL,
+  ...PHONE_PLACES_NL,
   ...HOME_APP_NL,
   ...HOME_WIDGET_NL,
   ...HOME_ENTRY_NL,

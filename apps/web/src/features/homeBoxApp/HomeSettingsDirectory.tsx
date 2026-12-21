@@ -25,6 +25,7 @@ import {
   House,
   LayoutGrid,
   type LucideIcon,
+  MapPinned,
   MessagesSquare,
   Monitor,
   Network,
@@ -45,7 +46,7 @@ import s from './HomeSettingsDirectory.module.css';
 const groups = {
   home: ['details', 'rooms', 'connectors', 'energy', 'people', 'security'],
   box: ['control', 'connections', 'updates', 'help'],
-  personal: ['alerts', 'privacy', 'assistant'],
+  personal: ['alerts', 'sharing', 'privacy', 'assistant'],
   devices: ['web', 'android', 'ios'],
 } as const;
 type Page = (typeof groups)[keyof typeof groups][number];
@@ -62,6 +63,7 @@ const icons: Record<Exclude<Page, 'android' | 'ios'>, LucideIcon> = {
   updates: HardDriveDownload,
   help: Headphones,
   alerts: Bell,
+  sharing: MapPinned,
   privacy: ShieldUser,
   assistant: MessagesSquare,
   web: Monitor,

@@ -274,5 +274,7 @@ export {
  * 2.48 adds Dutch day-ahead electricity prices (`energy.prices`). Admins enable the feed without a Link subscription,
  * choose separately whether to use it for control and keep contracts by effective day (`energy.contract`,
  * `energy.contract.set`). Below 2.48 the three calls are unknown. Existing energy and fixed tariff calls still work.
+ *
+ * 2.49 adds presence.places, presence.photo and optional named-place arrival and departure triggers.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 48 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 49 };

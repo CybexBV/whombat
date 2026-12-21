@@ -8,6 +8,7 @@ import {
 } from '@whombat/client/home-box-app';
 import { type ReactNode, useState } from 'react';
 import { Image, Platform, View } from 'react-native';
+import { OfflinePlacesStop } from '../homePresence/PhonePlacesControl';
 import { useI18n, useMobileT } from '../i18n';
 import { Card, LinkRow } from '../managed/ui';
 import { useAppNavigation } from '../navigation/appNavigation';
@@ -203,6 +204,7 @@ export function HomeSettingsDirectory({
             </View>
             <HomeConnectionLine here={here} />
             <LiveLocationStop />
+            <OfflinePlacesStop here={here} />
           </View>
         </Card>
       ) : null}

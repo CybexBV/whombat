@@ -30,7 +30,7 @@ type Data = ReturnType<typeof useDashPeople>;
  * An OS permission dialog can take focus. Wait until the same form is back in front before asking for a fix.
  * Dismissing the form, switching sessions or leaving during the fix retires the request, even if it answers late.
  */
-function usePin(available: boolean, eligible: boolean) {
+export function usePin(available: boolean, eligible: boolean) {
   const device = useHomeDevice();
   const supported = !DEMO && device?.demo === null;
   const enabled = supported && eligible;
@@ -234,12 +234,14 @@ function CurrentLocation({ data, w }: Pick<SheetProps, 'data' | 'w'>) {
 export function PeopleSheet({
   data,
   available,
+  busy = false,
   w,
   close,
   children,
   title,
 }: SheetProps & {
   available: boolean;
+  busy?: boolean;
   children: ReactNode;
   title: string;
 }) {
@@ -253,8 +255,10 @@ export function PeopleSheet({
   const options = data.rows.filter((r) => !r.you);
   const pin = usePin(available, data.sharing && !data.locationError && options.length > 0);
   // The presence opt-in refreshes the list. An OS prompt can also take focus before a fix starts.
+  const editing = !children;
   const consenting = attempt === 'presence' && !wasSharing && data.status === 'loading';
   useLayoutEffect(() => {
+    if (!editing) return;
     if (!available) {
       if (!pin.permission && !consenting) close();
       return;
@@ -262,7 +266,17 @@ export function PeopleSheet({
     if (wasSharing && !data.sharing) close();
     if (attempt === 'presence' && data.sharing && !options.length) close();
     if (data.sharing) setWasSharing(true);
-  }, [available, pin.permission, consenting, data.sharing, wasSharing, attempt, options.length, close]);
+  }, [
+    editing,
+    available,
+    pin.permission,
+    consenting,
+    data.sharing,
+    wasSharing,
+    attempt,
+    options.length,
+    close,
+  ]);
   const missing = recipients.some((id) => !options.some((row) => row.person === id));
   useEffect(() => {
     if (available && missing) setRecipients([]);
@@ -294,8 +308,9 @@ export function PeopleSheet({
     if (await data.setLocation(draft)) close();
   };
   const frame = (content: ReactNode) => (
-    <Sheet visible label={title} onClose={close} dismissible={!data.pending} surface="sf">
+    <Sheet visible label={title} onClose={close} dismissible={!data.pending && !busy} surface="sf">
       <SheetScrollView
+        key={title}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingHorizontal: 22, paddingTop: 6, paddingBottom: 24, gap: 16 }}
       >
