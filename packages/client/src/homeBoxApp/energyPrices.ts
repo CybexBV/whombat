@@ -156,6 +156,7 @@ export function homeEnergyPricesView(live: EnergyPricesOutput | null, o: HomeEne
     if (!interval) notes.push(w.unknown);
     else {
       if (hourly && interval.importPerKwh === null) notes.push(w.incompleteHour);
+      if (interval.importPerKwh !== null && interval.exportPerKwh === null) notes.push(w.unknownExport);
       if (interval.marketPerKwh < 0) {
         notes.push(w.negativeMarket);
         if (interval.importPerKwh !== null && interval.importPerKwh > 0) notes.push(w.positiveImport);

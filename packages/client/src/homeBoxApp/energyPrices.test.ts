@@ -113,6 +113,20 @@ describe('electricity prices in the Netherlands', () => {
     expect(v.windows).toEqual([]);
   });
 
+  it('still shows a known buy price when the export bonus cannot be established', () => {
+    const days = october.days.map((d) => ({
+      ...d,
+      ...(d.settlement ? { conditionalExport: true as const } : {}),
+      intervals: d.intervals.map((p) => ({ ...p, exportPerKwh: null })),
+    }));
+    const live = EnergyPricesOutput.parse({ ...october, days, ...energyPriceHighlights(october.asOf, days) });
+    const v = homeEnergyPricesView(live, { now, day, locale: 'nl' });
+    expect(v.current?.rates.map((r) => r.value)).toEqual([-0.13, -0.0605, null]);
+    expect(v.selected?.notes).toContain(homeEnergyPricesWords('nl').unknownExport);
+    expect(v.chart.series.map((s) => s.key)).toEqual(['market', 'import']);
+    expect(v.windows).toHaveLength(1);
+  });
+
   it('labels both dates when a cheapest window crosses midnight and uses the earliest tie', () => {
     const live = demo('2026-12-10T22:30:00Z').read();
     const days = live.days.map((d) => ({
