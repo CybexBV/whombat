@@ -87,6 +87,7 @@ import {
 import { HOME_DISCOVERY_MINOR } from './discovery.js';
 import { HOME_EQUIPMENT_MINOR } from './equipment-review.js';
 import type { HomeError } from './errors.js';
+import { HOME_DEVICE_WIFI_MINOR } from './health.js';
 import { liveWithoutIncidentParts, withoutIncidentParts } from './incident-for-minor.js';
 import { HOME_INCIDENT_ALERTS_MINOR } from './incident-steps.js';
 import { HOME_LIGHTING_MINOR } from './light-steps.js';
@@ -1093,8 +1094,12 @@ export function answerForMinor<N extends HomeCallName>(
     } as HomeCallOutput<N>;
   }
   let before247 = given;
+  if (call === 'device' && minor < HOME_DEVICE_WIFI_MINOR) {
+    const { wifi: _wifi, ...page } = given as HomeCallOutput<'device'>;
+    before247 = page as HomeCallOutput<N>;
+  }
   if (call === 'device' && minor < HOME_ASSISTANT_CHOICE_MINOR) {
-    const { assistantRule: _checked, ...page } = given as HomeCallOutput<'device'>;
+    const { assistantRule: _checked, ...page } = before247 as HomeCallOutput<'device'>;
     before247 = page as HomeCallOutput<N>;
   }
   const before242 =
