@@ -9,6 +9,8 @@ import type { FakeWorldHome } from './fakeWorld';
 
 export interface FakeWorldHomeBoxOptions {
   connectors?: FakeConnectorOptions;
+  /** Its gate, garage door and lock (2.55); a home without this has none. */
+  access?: boolean;
   /** What the owner set up in the app at the start (2.60); a home that isn't new has some of each. */
   sources?: FakeSourcesOptions;
   /** The record as the fake world keeps it. */

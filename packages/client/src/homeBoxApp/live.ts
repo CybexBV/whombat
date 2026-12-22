@@ -82,6 +82,10 @@ const SETUP_CALLS = {
 const ACCESS_MOVED_CALLS = ['access', 'access.history'] as const;
 const ACCESS_CALLS = [...ACCESS_MOVED_CALLS, 'access.setup', 'access.rights'] as const;
 
+/** What the alarm changes (2.59): how it stands, its setup, the steps, codes and log; and what the detectors do. */
+const ALARM_CALLS = ['alarm', 'alarm.setup', 'alarm.checks', 'alarm.codes', 'alarm.log'] as const;
+const SAFETY_CALLS = ['safety', 'safety.setup'] as const;
+
 function readAgain(qc: QueryClient, call: string): void {
   void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call }] });
 }
@@ -134,6 +138,9 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
       readAgain(qc, 'access');
       readAgain(qc, 'energy.setup');
       readAgain(qc, 'energy.now');
+      // A paused home can't sound an alarm.
+      readAgain(qc, 'alarm');
+      readAgain(qc, 'alarm.checks');
       readAgain(qc, 'migration.status');
       return applyHomeBoxMessage(qc, message);
     case 'changed': {
@@ -239,6 +246,16 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
           part === 'you'
         )
           readAgain(qc, 'charger');
+        // The alarm and the safety sensors (2.59): their own words, and who and what they name.
+        if (part === 'alarm') for (const call of ALARM_CALLS) readAgain(qc, call);
+        if (
+          part === 'safety' ||
+          part === 'devices' ||
+          part === 'rooms' ||
+          part === 'you' ||
+          part === 'people'
+        )
+          for (const call of SAFETY_CALLS) readAgain(qc, call);
         // Doors and gates (2.55): moved, set up or shared out; their names and rooms; who this person is here.
         if (part === 'access') for (const call of ACCESS_CALLS) readAgain(qc, call);
         else if (part === 'devices' || part === 'rooms' || part === 'you' || part === 'people')

@@ -14,7 +14,9 @@ import {
   FAKE_MOVE_AI_SAFETY_NOW,
   type FakeAssistance,
   type FakeAssistanceScenario,
+  type FakeAccessSetup,
   type FakeChargerSetup,
+  type FakeEnergySetupSetup,
   type FakeHandover,
   type FakeHandoverScenario,
   type FakeHeldScenario,
@@ -25,7 +27,9 @@ import {
   type FakeHouseholdScenario,
   type FakeMigrationScenario,
   type FakeRoomScenario,
+  fakeAccessSetup,
   fakeChargerSetup,
+  fakeEnergySetupSetup,
   fakeHaFolderZip,
   fakeWhombatHomeCall,
   isFakeAssistanceScenario,
@@ -134,6 +138,24 @@ export const HOME_TAKEOVER_FIXTURE_KEY = 'whombat:fixture-home-takeover';
  */
 export const HOME_CHARGER_FIXTURE_KEY = 'whombat:fixture-home-charger';
 
+/**
+ * The made-up home's gate, garage door and lock (Home API 2.55), in the words of `fakeAccessSetup`: a story and what
+ * differs from it (`closed`, `openLong hold`, `noRight away`). Without it the home has none, and its counts stay.
+ */
+export const HOME_ACCESS_FIXTURE_KEY = 'whombat:fixture-home-access';
+
+/**
+ * `on`: the fixture home has a keypad in the kitchen, a remote in the study and two plugs there (Home API 2.54). Without
+ * it no button is in the home, and its counts stay as they are.
+ */
+export const HOME_BUTTONS_FIXTURE_KEY = 'whombat:fixture-home-buttons';
+
+/**
+ * What the made-up home lets Home do with its energy, in the words of `fakeEnergySetupSetup`: a story and what differs
+ * from it (`fresh`, `on refuse=expired`, `rehearsal`). Without it the home is set up and steered.
+ */
+export const HOME_ENERGY_SETUP_FIXTURE_KEY = 'whombat:fixture-home-energy-setup';
+
 /** The fixture Whombat's device, as the name's menu knows it. */
 export const FIXTURE_WHOMBAT_DEVICE = 'fixture-whombat';
 
@@ -193,6 +215,37 @@ function homeChargerFixture(): FakeChargerSetup | undefined {
     return stored ? fakeChargerSetup(stored) : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** The fixture home's gate, garage door and lock. */
+function homeAccessFixture(): FakeAccessSetup | undefined {
+  try {
+    const stored =
+      typeof localStorage === 'undefined' ? null : localStorage.getItem(HOME_ACCESS_FIXTURE_KEY);
+    return stored ? fakeAccessSetup(stored) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What the fixture home lets Home do with its energy. */
+function homeEnergySetupFixture(): FakeEnergySetupSetup | undefined {
+  try {
+    const stored =
+      typeof localStorage === 'undefined' ? null : localStorage.getItem(HOME_ENERGY_SETUP_FIXTURE_KEY);
+    return stored ? fakeEnergySetupSetup(stored) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether the fixture home has buttons to push. */
+function homeButtonsFixture(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(HOME_BUTTONS_FIXTURE_KEY) === 'on';
+  } catch {
+    return false;
   }
 }
 
@@ -382,6 +435,8 @@ export function fixtureHomeBoxHub(
   const clock = options.clock ?? homeClockFixture();
   const minor = fixtureHomeApiMinor();
   const charger = homeChargerFixture();
+  const access = homeAccessFixture();
+  const energySetup = homeEnergySetupFixture();
   const app = createFakeHomeApp({
     ...connectorFixture(),
     get lang() {
@@ -400,6 +455,9 @@ export function fixtureHomeBoxHub(
     ...(held !== undefined && { held }),
     ...(clock !== undefined && { clock }),
     ...(charger !== undefined && { charger }),
+    ...(access !== undefined && { access }),
+    ...(homeButtonsFixture() && { buttons: true }),
+    ...(energySetup !== undefined && { energySetup }),
   });
   const takeOver = options.takeOver === false ? undefined : (options.takeOver ?? homeTakeOverFixture());
   if (takeOver === 'paused') {
