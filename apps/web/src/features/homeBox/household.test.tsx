@@ -9,7 +9,12 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { homeBoxWords } from '@whombat/client/home-box';
-import { homeBoxAppWords, homeBoxPath, homeHouseholdWords } from '@whombat/client/home-box-app';
+import {
+  homeBoxAppWords,
+  homeBoxPath,
+  homeDashboardWords,
+  homeHouseholdWords,
+} from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX, type FakeHouseholdScenario } from '@whombat/client/home-box-app/fake';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -178,8 +183,12 @@ describe('Whombat Home on a Home box at 2.13', () => {
 
     await told();
     await waitFor(() => expect(answer).toHaveLength(1));
-    // Still the lamp's switch: another device changed. The tap goes once the home has answered.
+    // Still the lamp's switch: another device changed. The tap goes once the home has answered, also when that takes
+    // two answers.
     await user.click(await bulb());
+    expect((await bulb()).getAttribute('aria-busy')).toBe('true');
+    await told();
+    await waitFor(() => expect(answer).toHaveLength(2));
     expect(sent()).toEqual([]);
     await answered();
     await waitFor(() => expect(sent()).toMatchObject([{ device: 'bedroom-lamp', value: true }]));
@@ -194,6 +203,8 @@ describe('Whombat Home on a Home box at 2.13', () => {
     things[at] = { ...lamp, room: 'hall' };
     await answered();
     await waitFor(() => expect(screen.queryByRole('switch', { name: 'Bedside lamp, Bedroom' })).toBeNull());
+    // Dropped, and said.
+    await screen.findByText(homeDashboardWords('en').page.failedAct);
     expect(sent()).toHaveLength(1);
   });
 

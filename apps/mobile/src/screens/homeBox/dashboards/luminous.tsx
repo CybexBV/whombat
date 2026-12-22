@@ -460,7 +460,7 @@ export interface RoomActions {
   /** The bulb: the room's own light controls. */
   lights: (room: DashRoomCardView) => void;
   /** The page's own taps, for the bulb of a room with one lamp; absent while nothing may be switched here. */
-  taps?: { act: (key: string, what: DashAct) => void; press: DashPress | null };
+  taps?: { act: (key: string, what: DashAct, room: string) => void; press: DashPress | null };
 }
 
 /** Groups of rooms (a floor each), with Find a room and grid or list at the top right of the first. */
@@ -915,7 +915,7 @@ function RoomBulb({
             accessibilityRole: 'switch',
             accessibilityLabel: lamp.label,
             accessibilityState: { checked: lamp.on, busy: waiting },
-            onPress: () => taps?.act(lamp.key, { kind: 'control', ...lamp.set }),
+            onPress: () => taps?.act(lamp.key, { kind: 'control', ...lamp.set }, r.room),
           }
         : {
             accessibilityRole: 'button',

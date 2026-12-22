@@ -166,6 +166,9 @@ export function dashRoomReadLamp(read: DashRoomRead, o: HomeViewOptions): DashLi
   return read.isFetching || isCurrent(read) ? dashRoomPageLamp(read.data, o) : null;
 }
 
+/** How long a tap on a bulb waits for its room, ms: after that the person has gone on, and a lamp mustn't come on by itself. */
+const LAMP_WAIT_MS = 3_000;
+
 /**
  * Whether a tap on that lamp may go: at once while the room's page is current. While the room is read again the tap
  * waits for the answer, and goes only when the room's one lamp is still this one: it may have moved to another room.
@@ -174,10 +177,24 @@ export async function dashRoomLampStill(
   read: DashRoomRead & { refetch: (options: { cancelRefetch: boolean }) => Promise<DashRoomRead> },
   lamp: string,
   o: HomeViewOptions,
+  waitMs = LAMP_WAIT_MS,
 ): Promise<boolean> {
   if (isCurrent(read)) return true;
-  const again = await read.refetch({ cancelRefetch: false });
-  return isCurrent(again) && dashRoomPageLamp(again.data, o)?.key === lamp;
+  let late: ReturnType<typeof setTimeout> | undefined;
+  const tooLate = new Promise<null>((resolve) => {
+    late = setTimeout(() => resolve(null), waitMs);
+  });
+  try {
+    for (;;) {
+      const again = await Promise.race([tooLate, read.refetch({ cancelRefetch: false })]);
+      if (!again) return false;
+      if (!again.isFetching) return isCurrent(again) && dashRoomPageLamp(again.data, o)?.key === lamp;
+      // Something else in the room changed meanwhile, which has it read once more: on to that read, while it is under way.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  } finally {
+    clearTimeout(late);
+  }
 }
 
 /**

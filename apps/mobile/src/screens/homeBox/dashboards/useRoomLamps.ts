@@ -50,9 +50,10 @@ export function useRoomLamps(
       rooms: g.rooms.map((r) => ({ ...r, lamp: r.lamp ?? lampOf.get(r.room) ?? null })),
     }));
   }, [groups, rooms, pages, o]);
-  const send = async (key: string, what: Parameters<typeof act>[1]) => {
-    const page = pages.find((p) => dashRoomReadLamp(p, o)?.key === key);
-    if (page && (await dashRoomLampStill(page, key, o))) void act(key, what);
+  // By the room that was tapped: while two rooms swap their lamps, both name the same one.
+  const send = (key: string, what: Parameters<typeof act>[1], room: string) => {
+    const page = pages[rooms.indexOf(room)];
+    if (page) void act(key, what, () => dashRoomLampStill(page, key, o));
   };
 
   const told = useRef<typeof press>(null);
@@ -66,5 +67,5 @@ export function useRoomLamps(
       showToast(homeBoxWords(o.locale).control.notConfirmedNote.other);
   }, [press, o.locale]);
 
-  return { groups: named, taps: allowed ? { act: (key, what) => void send(key, what), press } : undefined };
+  return { groups: named, taps: allowed ? { act: send, press } : undefined };
 }

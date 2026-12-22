@@ -118,13 +118,15 @@ function hereFor(
   const name = homeBoxName(entry);
   const base = homeAppApi(() => fake.connection.session());
   const calls: { call: string; input: unknown }[] = [];
-  /** A room is answered only once this is, when a test sets it. */
-  const slow: { answer: ReturnType<typeof deferred<void>> | null } = { answer: null };
+  /** A room (or only `room`) is answered only once this is, when a test sets it. */
+  const slow: { answer: ReturnType<typeof deferred<void>> | null; room?: string } = { answer: null };
   const app: HomeAppApi = {
     call: ((call, input) => {
       calls.push({ call, input });
       if (options.noTariff && call === 'energy.tariff') return Promise.resolve({ tariff: null });
-      if (call === 'room' && slow.answer) return slow.answer.promise.then(() => base.call(call, input));
+      const waits = !slow.room || (input as { room?: string }).room === slow.room;
+      if (call === 'room' && slow.answer && waits)
+        return slow.answer.promise.then(() => base.call(call, input));
       return base.call(call, input);
     }) as HomeAppApi['call'],
   };
@@ -463,6 +465,51 @@ describe('Home’s default dashboard for someone without a start, at 2.13', () =
     await told();
     await home.until(() => bulb()?.accessibilityLabel === 'Shelf light, Bedroom');
     expect(bulb()?.accessibilityRole).toBe('switch');
+    await home.screen.unmount();
+  });
+
+  it('goes by the room that was tapped while two rooms swap their lamps', async () => {
+    const { here, fake, calls, slow } = hereFor('ready', 'owner');
+    const Heard = () => {
+      useHomeLive(here.connection, useQueryClient());
+      useHomeRoom(here.api, 'bedroom');
+      useHomeRoom(here.api, 'living-room');
+      return null;
+    };
+    const home = await draw(
+      here,
+      <>
+        <Heard />
+        <HomeScreen
+          navigation={navigationStub() as unknown as ComponentProps<typeof HomeScreen>['navigation']}
+          route={{ key: 'home', name: 'Home', params: { back: 'Chat' } }}
+        />
+      </>,
+    );
+    const bulb = (room: string) =>
+      home.screen.all('Pressable').find((n) => n.props.testID === `dash-room-lights-${room}`)?.props;
+    await home.until(() => bulb('bedroom')?.accessibilityLabel === 'Bedside lamp, Bedroom');
+    await home.until(() => bulb('living-room')?.accessibilityRole === 'switch');
+    const things = fake.home.homeState?.devices ?? [];
+    const at = things.findIndex((x) => x.id === 'bedroom-lamp');
+    const other = things.findIndex((x) => x.kind === 'light' && x.room === 'living-room');
+    const [lamp, second] = [things[at], things[other]];
+    if (!lamp || !second) throw new Error('no two lamps');
+    things[at] = { ...lamp, room: 'living-room' };
+    things[other] = { ...second, room: 'bedroom' };
+    // The living room answers at once, the bedroom later.
+    slow.room = 'bedroom';
+    slow.answer = deferred<void>();
+    await act(async () => fake.emit({ kind: 'changed', what: ['devices', 'rooms'] }));
+    await home.until(() => bulb('living-room')?.accessibilityLabel === 'Bedside lamp, Living room');
+    expect(bulb('bedroom')?.accessibilityLabel).toBe('Bedside lamp, Bedroom');
+    await act(async () => {
+      bulb('bedroom')?.onPress({});
+    });
+    expect(bulb('bedroom')?.accessibilityState).toMatchObject({ busy: true });
+    await act(async () => slow.answer?.resolve());
+    await home.until(() => bulb('bedroom')?.accessibilityLabel === `${second.name}, Bedroom`);
+    expect(calls.some((c) => c.call === 'control')).toBe(false);
     await home.screen.unmount();
   });
 

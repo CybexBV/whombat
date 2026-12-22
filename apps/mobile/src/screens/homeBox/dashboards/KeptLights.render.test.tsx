@@ -168,6 +168,7 @@ describe('a room tile’s bulb on the phone', () => {
     expect(page.taps).toHaveBeenLastCalledWith(
       'study-desk-lamp.on',
       expect.objectContaining({ kind: 'control', value: false }),
+      'study',
     );
     expect(openRoom).not.toHaveBeenCalled();
     expect(bulb(page, 'kitchen').props.accessibilityRole).toBe('button');

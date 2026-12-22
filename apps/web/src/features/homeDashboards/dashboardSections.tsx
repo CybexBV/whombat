@@ -103,7 +103,8 @@ export interface DashCtx {
   w: HomeDashboardWords;
   app: HomeAppApi;
   api: HomeBoxApi;
-  act: (key: string, what: DashAct) => void;
+  /** `ready`: the tap waits until that says it may go. */
+  act: (key: string, what: DashAct, ready?: () => Promise<boolean>) => void;
   press: DashPress | null;
   dimmers?: DashDimmers;
   /** Where a page of this dashboard is. */

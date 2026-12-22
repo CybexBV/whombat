@@ -226,9 +226,18 @@ describe('a room card’s bulb', () => {
       expect(await still(read([lampRow('desk')]))).toBe(true);
       expect(await still(read([lampRow('shelf')]))).toBe(false);
       expect(await still(read([lampRow('desk'), lampRow('shelf')]))).toBe(false);
-      // Not answered, or already being read once more.
       expect(await still(read([lampRow('desk')], { isError: true }))).toBe(false);
-      expect(await still(read([lampRow('desk')], { isFetching: true }))).toBe(false);
+    });
+
+    it('keeps a tap waiting while the room is read once more, but not for longer than a person waits', async () => {
+      const waiting = read([lampRow('desk')], { isStale: true, isFetching: true });
+      const answers = [waiting, waiting, read([lampRow('desk')])];
+      const refetch = vi.fn(async () => answers.shift() ?? waiting);
+      expect(await dashRoomLampStill({ ...waiting, refetch }, 'desk.on', o)).toBe(true);
+      expect(refetch).toHaveBeenCalledTimes(3);
+      expect(await dashRoomLampStill({ ...waiting, refetch }, 'desk.on', o, 60)).toBe(false);
+      const never = { ...waiting, refetch: () => new Promise<DashRoomRead>(() => {}) };
+      expect(await dashRoomLampStill(never, 'desk.on', o, 20)).toBe(false);
     });
   });
 });

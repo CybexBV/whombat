@@ -564,7 +564,8 @@ type ControlWent = 'done' | 'silent' | { readOnly: string };
  * From 2.40 (`options.minor`) a scene whose player steps ask the person opens `ask` first; `answer` sends it with their
  * yes, without those steps, or not at all. Without `options` a tap never asks and never says yes, as below 2.40. From
  * 2.46 a single value Home's engine held is offered to Home's review, and the tap says nothing more; several values, a
- * scene and All lights off never ask for a review and never confirm anything.
+ * scene and All lights off never ask for a review and never confirm anything. A tap given `ready` goes only once that
+ * says yes.
  */
 export function useHomeDashboardAct(
   api: HomeAppApi | null,
@@ -728,15 +729,26 @@ export function useHomeDashboardAct(
     },
     [qc, beginDimming, finishDimming],
   );
+  /** Has a tap wait until it may go, shown as sending. One that may not says so; a newer tap or leaving the page drops it. */
+  const mayGo = useCallback(async (key: string, ready: () => Promise<boolean>) => {
+    const mine = ++runs.current;
+    if (timer.current) clearTimeout(timer.current);
+    setPress({ key, state: 'sending' });
+    const may = await ready();
+    if (!mounted.current || runs.current !== mine) return false;
+    if (!may) setPress({ key, state: 'failed', error: null });
+    return may;
+  }, []);
   const begin = asking.begin;
   const act = useCallback(
-    async (key: string, what: DashAct) => {
+    async (key: string, what: DashAct, ready?: () => Promise<boolean>) => {
+      if (ready && !(await mayGo(key, ready))) return;
       if (what.kind !== 'scene') return run(key, what, null);
       await begin(key, { scene: what.scene, name: what.name }, (confirm, steps) =>
         run(key, what, confirm, steps),
       );
     },
-    [begin, run],
+    [begin, run, mayGo],
   );
   const clear = useCallback(() => setPress(null), []);
   return {

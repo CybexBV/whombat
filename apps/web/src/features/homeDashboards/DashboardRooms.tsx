@@ -386,10 +386,6 @@ function Room({ room: r, list }: { room: DashRoomCardView; list: boolean }) {
   const known = names && cache.getQueryData(homeBoxQueryKey('room', { room: r.room })) !== undefined;
   const read = useHomeRoom(useHomeApi(), names ? r.room : null, known, Number.POSITIVE_INFINITY);
   const lamp = dashRoomLamp(names ? { ...r, lamp: dashRoomReadLamp(read, o) } : r);
-  const press = async (to: NonNullable<typeof lamp>) => {
-    if (!names || (await dashRoomLampStill(read, to.key, o)))
-      taps?.act(to.key, { kind: 'control', ...to.set });
-  };
   const page = r.page && nav ? nav.link(r.page) : null;
   const glyph = dashRoomIcon(r.name);
   const lit = !!r.lightsOn;
@@ -457,7 +453,13 @@ function Room({ room: r, list }: { room: DashRoomCardView; list: boolean }) {
           aria-label={lamp.label}
           aria-busy={(taps.press?.key === lamp.key && taps.press.state === 'sending') || undefined}
           title={lamp.label}
-          onClick={() => void press(lamp)}
+          onClick={() =>
+            taps.act(
+              lamp.key,
+              { kind: 'control', ...lamp.set },
+              names ? () => dashRoomLampStill(read, lamp.key, o) : undefined,
+            )
+          }
           data-dash-lamp={lamp.key}
         >
           <span>
