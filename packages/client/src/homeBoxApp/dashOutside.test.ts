@@ -70,6 +70,8 @@ describe('the outside temperature of a new date line', () => {
     const back = value('Air', 'Achter het huis');
     expect(pick([shed, back], ['garden', back.room ?? ''])).toBe(back.value);
     expect(pick([value('Buitensensor garage', null)], [])).toBe('buitensensor-garage.temperature');
+    for (const name of ['Weather station indoor', 'Weerstation binnen', 'Weather station office'])
+      expect(pick([value(name, null)], []), name).toBeUndefined();
   });
 
   it('never takes a set point, the ground or a device’s own warmth for the air', () => {

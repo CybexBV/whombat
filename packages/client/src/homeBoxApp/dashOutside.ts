@@ -13,9 +13,7 @@ const SAYS_OUTSIDE =
 const SURELY_OUTSIDE =
   /(?<!\p{L})(?:outside|outdoors?|buiten(?:temperatuur|temp|thermometer|sensor|voeler|meter|lucht)?)(?!\p{L})/iu;
 
-/** Says outside with more than a garden, which may be a building's: “Garden shed”. */
-const MORE_THAN_GARDEN =
-  /(?<!\p{L})(?:outside|outdoors?|weather|(?:buiten|weer)(?:temperatuur|temp|thermometer|sensor|voeler|meter|lucht|klimaat|station)?)(?!\p{L})/iu;
+const SAYS_INSIDE = /(?<!\p{L})(?:indoors?|inside|binnen)(?!\p{L})/iu;
 
 /** An indoor or technical space, which a home may well mark as outside. Dutch glues words before it too. */
 const INDOOR_SPACE =
@@ -38,7 +36,7 @@ function outsideRank(v: DashPickValue, marked: ReadonlySet<string> | null): numb
   const sensor = v.deviceKind === 'sensor';
   const says = (words: RegExp) => words.test(ownName(v)) || (sensor && words.test(v.deviceName));
   // “Garden shed” names a building, wherever it stands. One that says outside itself means it.
-  if (says(INDOOR_SPACE) && !says(MORE_THAN_GARDEN)) return null;
+  if (says(SAYS_INSIDE) || (says(INDOOR_SPACE) && !says(SURELY_OUTSIDE))) return null;
   // Before the rooms are read, a room's own name stands in for the home's mark.
   const out = !v.room || (marked ? marked.has(v.room) : SAYS_OUTSIDE.test(v.roomName ?? ''));
   if (!out) return says(SURELY_OUTSIDE) ? 3 : null;
