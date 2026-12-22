@@ -56,7 +56,15 @@ export const HOME_SAFETY_WORDS = treeCatalogs(
       stop: 'Stop testing',
       real: 'Still going off after two minutes? Then everyone is warned.',
     },
-    people: { title: 'Who is warned', everyone: 'Everyone at home', some: 'Only these people' },
+    people: {
+      title: 'Who is warned',
+      everyone: 'Everyone at home',
+      admins: 'Owners and admins',
+      some: 'Only these people',
+    },
+    defaults:
+      'Home chose this itself: it watches every detector it knows and warns the owners and admins. Check it, choose who is warned, and save.',
+    keepDefaults: 'Keep it like this',
     addNew: 'Add new detectors by themselves',
     reach: {
       off: 'No messages can go out: the Home box’s own Link is off.',
@@ -71,6 +79,8 @@ export const HOME_SAFETY_WORDS = treeCatalogs(
     lostActive: 'Home lost touch with this detector while it was going off. Treat it as still going.',
     lastHeard: 'Last heard {time}',
     neverHeard: 'Never heard',
+    unheard: 'Not heard from yet',
+    unheardLine: 'Home has heard nothing about this from it yet. Test it once with its own button.',
     earlier: 'Last seven days',
     over: '{what} · {from} to {until}',
     testing: 'Test · {what}',
@@ -166,7 +176,15 @@ export const HOME_SAFETY_WORDS = treeCatalogs(
       stop: 'Stop de test',
       real: 'Gaat hij na twee minuten nog af? Dan krijgt iedereen bericht.',
     },
-    people: { title: 'Wie krijgt bericht', everyone: 'Iedereen thuis', some: 'Alleen deze mensen' },
+    people: {
+      title: 'Wie krijgt bericht',
+      everyone: 'Iedereen thuis',
+      admins: 'Eigenaren en beheerders',
+      some: 'Alleen deze mensen',
+    },
+    defaults:
+      'Home koos dit zelf: het let op elke melder die het kent en waarschuwt de eigenaren en beheerders. Kijk het na, kies wie bericht krijgt en sla op.',
+    keepDefaults: 'Zo laten',
     addNew: 'Nieuwe melders vanzelf toevoegen',
     reach: {
       off: 'Er kunnen geen berichten uit: de eigen Link van de Home-box staat uit.',
@@ -182,6 +200,8 @@ export const HOME_SAFETY_WORDS = treeCatalogs(
       'Home verloor het contact met deze melder terwijl hij afging. Ga ervan uit dat hij nog afgaat.',
     lastHeard: 'Laatst gehoord {time}',
     neverHeard: 'Nooit gehoord',
+    unheard: 'Nog niets van gehoord',
+    unheardLine: 'Home hoorde hier nog niets over van deze melder. Test hem één keer met zijn eigen knop.',
     earlier: 'Laatste zeven dagen',
     over: '{what} · {from} tot {until}',
     testing: 'Test · {what}',

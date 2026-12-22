@@ -8,6 +8,8 @@
  *   all work. The detectors' own horns stay the warning people rely on (`SAFETY_NOT_CERTIFIED` in every setup answer).
  * - **Never quieter than it should be.** A warning goes on after the detector is lost, comes through quiet hours, is
  *   repeated until someone answers or it is over, and a test never hides a real one.
+ * - **From the start.** While nobody saved the setup (revision 0), the box watches every detector it recognises and warns
+ *   the owners and admins. Nobody has to find a page first.
  * - Everyone on the Home box reads them and may answer a warning. Owners and admins choose the sensors and test them. No
  *   shared screen, assistant or support session changes anything.
  */
@@ -40,6 +42,7 @@ export const SafetySensorId = z.string().regex(/^ss_[a-z2-7]{16}$/);
 export type SafetySensorId = z.infer<typeof SafetySensorId>;
 export const SafetyAlarmId = z.string().regex(/^sw_[a-z2-7]{16}$/);
 export type SafetyAlarmId = z.infer<typeof SafetyAlarmId>;
+/** 0 while nobody saved the setup: what `safety` and `safety.setup` then show is the Home box's own choice. */
 export const SafetyRevision = z.int().min(0).max(1_000_000_000);
 
 /** What the reading says when the detector goes off. Anything else of that kind is clear; an unknown word is neither. */
@@ -75,9 +78,13 @@ export const SafetySensorSetup = z
   );
 export type SafetySensorSetup = z.infer<typeof SafetySensorSetup>;
 
-/** Who is warned. Each person can still turn safety messages off for themselves (`notify.settings`). */
+/**
+ * Who is warned. Each person can still turn safety messages off for themselves (`notify.settings`). `admins`: the owners
+ * and admins, whoever they are then. The Home box's own choice at revision 0, and one people may keep.
+ */
 export const SafetyTo = z.union([
   z.strictObject({ everyone: z.literal(true) }),
+  z.strictObject({ admins: z.literal(true) }),
   z.strictObject({ people: z.array(PersonId).min(1).max(SAFETY_PEOPLE_MAX).refine(unique, 'each once') }),
 ]);
 export type SafetyTo = z.infer<typeof SafetyTo>;
@@ -85,8 +92,9 @@ export type SafetyTo = z.infer<typeof SafetyTo>;
 /* `safety` ----------------------------------------------------------------------------------------------------------- */
 
 /**
- * `active`: going off. `lost`: not responding, silent too long, or no reading since the box started. `fault`: the
- * detector reports a fault or the end of its life. `unknown`: a word Home doesn't know.
+ * `active`: going off. `lost`: not responding, silent too long, or, with `heard` null, never heard about what it
+ * detects, whatever else its device says. `fault`: the detector reports a fault or the end of its life. `unknown`: a word
+ * Home doesn't know.
  */
 export const SafetySensorState = z.enum(['ok', 'active', 'lost', 'fault', 'unknown']);
 export type SafetySensorState = z.infer<typeof SafetySensorState>;
@@ -106,6 +114,7 @@ export const SafetySensorRow = z.strictObject({
   roomName: Name.nullable(),
   state: SafetySensorState,
   since: Timestamp,
+  /** When it last said something about what it detects, not about its battery or another value; null when never. */
   heard: Timestamp.nullable(),
   battery: z.enum(['ok', 'low', 'unknown']),
   /** When it last went off in a test here; null when never. */
