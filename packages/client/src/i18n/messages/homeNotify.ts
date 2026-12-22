@@ -58,8 +58,8 @@ export const HOME_NOTIFY_WORDS = treeCatalogs(
     },
     what: 'What you hear about',
     kinds: {
-      rules: 'Automation messages',
-      rulesLine: 'What your automations send you.',
+      rules: 'Messages from routines',
+      rulesLine: 'What your routines send you.',
       deviceProblems: 'Device problems',
       deviceProblemsLine: 'A device stops answering or its battery runs low.',
       boxProblems: 'Problems with {home}',
@@ -121,8 +121,8 @@ export const HOME_NOTIFY_WORDS = treeCatalogs(
     },
     what: 'Waar je over hoort',
     kinds: {
-      rules: 'Berichten van automatiseringen',
-      rulesLine: 'Wat je automatiseringen je sturen.',
+      rules: 'Berichten van routines',
+      rulesLine: 'Wat je routines je sturen.',
       deviceProblems: 'Problemen met apparaten',
       deviceProblemsLine: 'Een apparaat reageert niet meer of de batterij raakt leeg.',
       boxProblems: 'Problemen met {home}',

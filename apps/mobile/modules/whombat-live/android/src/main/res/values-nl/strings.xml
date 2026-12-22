@@ -29,7 +29,7 @@
   <string name="whombat_push_security">Een beveiligingswijziging op je Whombat</string>
   <string name="whombat_push_generic">Whombat heeft je nodig</string>
   <string name="whombat_home_push_title">Whombat Home</string>
-  <string name="whombat_home_push_run">Een automatisering thuis stuurde een bericht</string>
+  <string name="whombat_home_push_run">Een routine thuis stuurde een bericht</string>
   <string name="whombat_home_push_update">Een update van je huis vraagt aandacht</string>
   <string name="whombat_home_push_backup">De back-ups van je huis vragen aandacht</string>
   <string name="whombat_home_push_security">Je huis vraagt aandacht</string>

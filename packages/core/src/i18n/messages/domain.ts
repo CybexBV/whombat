@@ -679,12 +679,12 @@ export const DOMAIN_MESSAGES = splitPairs({
   'agent.status.waitingShort': ['waiting', 'wacht'],
   'agent.status.idle': ['Idle', 'Vrij'],
   'homeboxDraft.message.ruleNew': [
-    'Here’s the home automation to save. It starts off until you switch it on.',
-    'Hier is de huisautomatisering om op te slaan. Hij begint uit tot je hem aanzet.',
+    'Here’s the home routine to save. It starts off until you switch it on.',
+    'Hier is de routine voor je huis om op te slaan. Hij begint uit tot je hem aanzet.',
   ],
   'homeboxDraft.message.ruleChange': [
-    'Here’s the updated home automation to save.',
-    'Hier is de aangepaste huisautomatisering om op te slaan.',
+    'Here’s the updated home routine to save.',
+    'Hier is de aangepaste routine voor je huis om op te slaan.',
   ],
   'homeboxDraft.message.sceneNew': [
     'Here’s the new scene to save.',

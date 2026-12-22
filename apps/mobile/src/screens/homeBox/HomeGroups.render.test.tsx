@@ -333,7 +333,7 @@ describe('groups on the phone', () => {
     expect(confirm).toHaveLength(1);
     expect(confirm[0]?.confirm).toBe(TOKEN);
     expect(typeof confirm[0]?.request).toBe('string');
-    await until(() => has(/1 automation is held/));
+    await until(() => has(/1 routine is held/));
   });
 
   it('never offers to confirm a preview that doesn’t say what the change does', async () => {

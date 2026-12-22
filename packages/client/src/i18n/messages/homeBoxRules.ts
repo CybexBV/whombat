@@ -280,15 +280,15 @@ export const HOME_RULES_WORDS = treeCatalogs(
       all: 'All routines',
     },
     agent: {
-      editRule: 'I’d like to change the automation “{name}” on {home}.',
-      newRule: 'I’d like a new automation on {home}.',
+      editRule: 'I’d like to change the routine “{name}” on {home}.',
+      newRule: 'I’d like a new routine on {home}.',
       roomScenes: 'I’d like to change the scenes in the {room} on {home}.',
       homeScenes: 'I’d like to change the whole home’s scenes on {home}.',
       failed: 'Couldn’t start the chat. Try again.',
     },
     who: {
-      rule: 'The automation “{name}”',
-      ruleObject: 'the automation “{name}”',
+      rule: 'The routine “{name}”',
+      ruleObject: 'the routine “{name}”',
       home: 'Home',
       homeObject: 'Home',
     },
@@ -296,7 +296,7 @@ export const HOME_RULES_WORDS = treeCatalogs(
       switchNote:
         'Home sends your changes straight to the devices. Home Assistant still runs the automations Home hasn’t taken over yet, so those may change something back.',
       pausedLine:
-        '{who} paused it at {time}. Nothing is sent to your devices, and automations don’t act, until an owner turns control back on.',
+        '{who} paused it at {time}. Nothing is sent to your devices, and routines don’t act, until an owner turns control back on.',
       settingOnNote:
         'Home Assistant still runs the automations Home hasn’t taken over, so those may change something back.',
     },
@@ -704,15 +704,15 @@ export const HOME_RULES_WORDS = treeCatalogs(
       all: 'Alle routines',
     },
     agent: {
-      editRule: 'Ik wil de automatisering “{name}” op {home} wijzigen.',
-      newRule: 'Ik wil een nieuwe automatisering op {home}.',
+      editRule: 'Ik wil de routine “{name}” op {home} wijzigen.',
+      newRule: 'Ik wil een nieuwe routine op {home}.',
       roomScenes: 'Ik wil de scènes in de {room} op {home} wijzigen.',
       homeScenes: 'Ik wil de scènes van het hele huis op {home} wijzigen.',
       failed: 'Kon de chat niet starten. Probeer het opnieuw.',
     },
     who: {
-      rule: 'De automatisering “{name}”',
-      ruleObject: 'de automatisering “{name}”',
+      rule: 'De routine “{name}”',
+      ruleObject: 'de routine “{name}”',
       home: 'Thuis',
       homeObject: 'Thuis',
     },
@@ -720,7 +720,7 @@ export const HOME_RULES_WORDS = treeCatalogs(
       switchNote:
         'Thuis stuurt je wijzigingen rechtstreeks naar de apparaten. Home Assistant draait nog de automatiseringen die Thuis nog niet overnam, dus die kunnen iets terugzetten.',
       pausedLine:
-        'Om {time} pauzeerde {who} het. Er gaat niets naar je apparaten, en automatiseringen doen niets, tot een eigenaar de bediening weer aanzet.',
+        'Om {time} pauzeerde {who} het. Er gaat niets naar je apparaten, en routines doen niets, tot een eigenaar de bediening weer aanzet.',
       settingOnNote:
         'Home Assistant draait nog de automatiseringen die Thuis niet overnam, dus die kunnen iets terugzetten.',
     },

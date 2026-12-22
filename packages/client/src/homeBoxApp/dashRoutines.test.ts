@@ -1,5 +1,5 @@
 /**
- * The dashboard's Automation activity and Temporary changes (Home API 2.38): runs newest first from each automation's
+ * The dashboard's What routines did and Temporary changes (Home API 2.38): runs newest first from each automation's
  * last run; a held light with Resume and Extend only while Home allows them and the read is current; the workflows'
  * holds with Resume only where this person may end them; and nothing at all from an older Home box. Built from the
  * contract's own examples.
@@ -42,8 +42,8 @@ import { homeWorkflowDuration, homeWorkflowsAccess } from './workflows';
 const o = { locale: 'en', timeZone: 'Europe/Amsterdam' } as const;
 const rules = CALL_EXAMPLES.rules.output.rules as unknown as RuleRow[];
 
-describe('Automation activity', () => {
-  it('lists runs newest first, one per automation, and leaves out those that never ran', () => {
+describe('What routines did', () => {
+  it('lists runs newest first, one per routine, and leaves out those that never ran', () => {
     const view = dashActivityView(rules, { ...o, now: new Date('2026-12-12T18:00:00+01:00') });
     expect(view.rows.map((r) => r.rule)).toEqual([RULE_IDS.energy, RULE_IDS.livingSun]);
     expect(view.rows[0]?.time).toContain('14:30');

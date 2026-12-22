@@ -6,7 +6,7 @@
  * confirms it, the home answers its name and a few counts, and the channel closes. Nothing is read when the Inbox opens,
  * in the background or on a timer, and nothing a read found stays once the Inbox stops showing, the app goes to the
  * background, the person turns it off or the home doesn't answer as its owner's. The rows only open the home's page,
- * and each home has its doors (Rooms, Energy, Devices, New automation, Ask), plain links to its pages (`homeDoors.ts`):
+ * and each home has its doors (Rooms, Energy, Devices, New routine, Ask), plain links to its pages (`homeDoors.ts`):
  * nothing here acts on the house, counts in a badge or sends a push. Whombat Home keeps the household's alerts.
  */
 import { type HomeInboxRead, readHomeInboxSummary } from '@whombat/client/home-box/v2';

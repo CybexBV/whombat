@@ -387,7 +387,7 @@ describe('the groups card', () => {
     expect(sentConfirm).toHaveLength(1);
     expect(sentConfirm[0]?.confirm).toBe(TOKEN);
     expect(typeof sentConfirm[0]?.request).toBe('string');
-    expect(document.querySelector('[data-home-groups-outcome]')?.textContent).toMatch(/1 automation is held/);
+    expect(document.querySelector('[data-home-groups-outcome]')?.textContent).toMatch(/1 routine is held/);
   });
 
   it('never offers to confirm a preview that doesn’t say what the change does', async () => {

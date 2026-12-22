@@ -86,7 +86,7 @@ export const HOME_HANDOVER_WORDS = treeCatalogs(
       waiting: 'Waiting for confirmation',
       confirmed: 'Handback confirmed',
       inControl: 'In control now',
-      bothPaused: 'Both automations paused',
+      bothPaused: 'Both routines paused',
       unconfirmed: 'Control unconfirmed',
       safe: 'Neither routine will restart on its own.',
       ready:
@@ -224,7 +224,7 @@ export const HOME_HANDOVER_WORDS = treeCatalogs(
       waiting: 'Wachten op bevestiging',
       confirmed: 'Teruggave bevestigd',
       inControl: 'Bedient nu',
-      bothPaused: 'Beide automatiseringen gepauzeerd',
+      bothPaused: 'Beide routines gepauzeerd',
       unconfirmed: 'Bediening onbevestigd',
       safe: 'Geen van beide routines start vanzelf weer.',
       ready:

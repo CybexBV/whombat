@@ -2,7 +2,7 @@ import { treeCatalogs } from '../tree';
 
 /**
  * Players and screens in a Home box's scenes (Home API 2.40, `docs/contracts/home-media.md` “Media in scenes”): the
- * scene editor's player steps, what keeps one from being saved, the notes after saving (its grant, the automations that
+ * scene editor's player steps, what keeps one from being saved, the notes after saving (its grant, the routines that
  * apply it), a press that asks first, and how each step of a press went. Every step is sent once: nothing here ever says
  * it will try again. The player actions themselves are said with `homeMedia`'s words.
  */
@@ -49,8 +49,8 @@ export const HOME_MEDIA_SCENE_WORDS = treeCatalogs(
       review: 'Review player steps',
       granted: 'Its player and screen steps are approved.',
       usedBy: {
-        one: '1 automation applies this scene, so it runs these steps too.',
-        other: '{count} automations apply this scene, so they run these steps too.',
+        one: '1 routine applies this scene, so it runs these steps too.',
+        other: '{count} routines apply this scene, so they run these steps too.',
       },
     },
     review: {
@@ -145,8 +145,8 @@ export const HOME_MEDIA_SCENE_WORDS = treeCatalogs(
       review: 'Spelerstappen bekijken',
       granted: 'De stappen voor spelers en schermen hebben toestemming.',
       usedBy: {
-        one: '1 automatisering gebruikt deze scène, dus die voert deze stappen ook uit.',
-        other: '{count} automatiseringen gebruiken deze scène, dus die voeren deze stappen ook uit.',
+        one: '1 routine gebruikt deze scène, dus die voert deze stappen ook uit.',
+        other: '{count} routines gebruiken deze scène, dus die voeren deze stappen ook uit.',
       },
     },
     review: {

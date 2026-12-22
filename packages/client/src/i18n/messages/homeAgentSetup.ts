@@ -15,7 +15,7 @@ export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
     setup: {
       kicker: 'Optional',
       title: 'Add your assistant to {home}?',
-      lead: 'Your Whombat can answer questions about this home and draft automations for you to review. You can do this later in Settings.',
+      lead: 'Your Whombat can answer questions about this home and draft routines for you to review. You can do this later in Settings.',
       next: 'Go to {home}',
     },
     section: {
@@ -115,7 +115,7 @@ export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
     setup: {
       kicker: 'Optioneel',
       title: 'Je assistent toevoegen aan {home}?',
-      lead: 'Je Whombat kan vragen over dit huis beantwoorden en automatiseringen voor je opstellen om te bekijken. Je kunt dit later doen bij Instellingen.',
+      lead: 'Je Whombat kan vragen over dit huis beantwoorden en routines voor je opstellen om te bekijken. Je kunt dit later doen bij Instellingen.',
       next: 'Naar {home}',
     },
     section: {

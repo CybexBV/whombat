@@ -47,7 +47,7 @@ export const HOME_AGENT_LINK_WORDS = treeCatalogs(
     rights: {
       title: 'What {assistant} may do here',
       read: { title: 'Read', detail: 'Share what this home reads when you ask.' },
-      suggest: { title: 'Suggest', detail: 'Draft automations for you to review.' },
+      suggest: { title: 'Suggest', detail: 'Draft routines for you to review.' },
       control: { title: 'Control', detail: 'Suggest settings that Home changes after you confirm.' },
     },
     problem: {
@@ -102,7 +102,7 @@ export const HOME_AGENT_LINK_WORDS = treeCatalogs(
     rights: {
       title: 'Wat {assistant} hier mag doen',
       read: { title: 'Lezen', detail: 'Delen wat dit huis meet als je iets vraagt.' },
-      suggest: { title: 'Voorstellen', detail: 'Automatiseringen opstellen die jij bekijkt.' },
+      suggest: { title: 'Voorstellen', detail: 'Routines opstellen die jij bekijkt.' },
       control: { title: 'Bedienen', detail: 'Instellingen voorstellen die Home wijzigt nadat je bevestigt.' },
     },
     problem: {

@@ -217,7 +217,7 @@ for (const theme of THEMES) {
     expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await shot(page, testInfo, `quiet-dashboard-clock-390-${theme}`);
     await resume.click();
-    await expect(card).toContainText('Home hands Reading lamp back to its automations now.');
+    await expect(card).toContainText('Home hands Reading lamp back to its routines now.');
     // Home's question is asked once, about the lamp, under the lamp and above the Garage.
     const question = card.locator('[data-dash-hold-ask]');
     await expect(question).toHaveCount(1);

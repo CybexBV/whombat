@@ -1,20 +1,20 @@
 import { clientTree, treeCatalogs } from '../tree';
 
 /**
- * The dashboard's Automation activity and Temporary changes widgets, on the web and the phone: the automations' last
- * runs and why, and what holds a light, climate, water or a charger away from its automations now, with Resume and
+ * The dashboard's What routines did and Temporary changes widgets, on the web and the phone: the routines' last
+ * runs and why, and what holds a light, climate, water or a charger away from its routines now, with Resume and
  * Extend where Home allows them. Plain English and informal-“je” Dutch.
  */
 export const DASH_ROUTINES_WORDS = treeCatalogs(
   'dashRoutines',
   {
     activity: {
-      title: 'Automation activity',
+      title: 'What routines did',
       today: 'Today',
-      loading: 'Reading the automations…',
-      empty: 'No automation has run yet.',
-      unsupported: 'This Home box doesn’t run automations yet.',
-      failed: 'Couldn’t read the automations. Try again later.',
+      loading: 'Reading the routines…',
+      empty: 'No routine has run yet.',
+      unsupported: 'This Home box doesn’t run routines yet.',
+      failed: 'Couldn’t read the routines. Try again later.',
       open: 'Why {name} ran',
       detail: {
         says: 'What it does',
@@ -51,7 +51,7 @@ export const DASH_ROUTINES_WORDS = treeCatalogs(
       resumeOf: 'Resume {name} now',
       extendOf: 'Keep {name} 1 hour longer',
       review: {
-        resume: 'Home hands {name} back to its automations now.',
+        resume: 'Home hands {name} back to its routines now.',
         extend: 'Home keeps {name} as it is until {time}.',
         confirm: 'Confirm',
         cancel: 'Cancel',
@@ -69,12 +69,12 @@ export const DASH_ROUTINES_WORDS = treeCatalogs(
   },
   {
     activity: {
-      title: 'Activiteit van automatiseringen',
+      title: 'Wat routines deden',
       today: 'Vandaag',
-      loading: 'Automatiseringen lezen…',
-      empty: 'Er is nog geen automatisering uitgevoerd.',
-      unsupported: 'Deze Home-box voert nog geen automatiseringen uit.',
-      failed: 'Kon de automatiseringen niet lezen. Probeer het later nog eens.',
+      loading: 'Routines lezen…',
+      empty: 'Er is nog geen routine uitgevoerd.',
+      unsupported: 'Deze Home-box voert nog geen routines uit.',
+      failed: 'Kon de routines niet lezen. Probeer het later nog eens.',
       open: 'Waarom {name} werd uitgevoerd',
       detail: {
         says: 'Wat hij doet',
@@ -111,7 +111,7 @@ export const DASH_ROUTINES_WORDS = treeCatalogs(
       resumeOf: '{name} nu hervatten',
       extendOf: '{name} 1 uur langer zo houden',
       review: {
-        resume: 'Home geeft {name} nu terug aan de automatiseringen.',
+        resume: 'Home geeft {name} nu terug aan de routines.',
         extend: 'Home houdt {name} zo tot {time}.',
         confirm: 'Bevestigen',
         cancel: 'Annuleren',

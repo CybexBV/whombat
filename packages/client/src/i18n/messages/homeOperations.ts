@@ -1,7 +1,7 @@
 import { treeCatalogs } from '../tree';
 
 /**
- * What an automation or scene sends, before it is switched on or saved (Home API 2.28, `rules.operations`,
+ * What a routine or scene sends, before it is switched on or saved (Home API 2.28, `rules.operations`,
  * `docs/contracts/home-operation-reviews.md`): every step in the order it runs, with what Home checks for each, what
  * it approves, and what Bring in left with Home Assistant. Owners and admins read it; nothing is sent while they look.
  * Never a value an operation would set, a message or a Home Assistant id.
@@ -14,8 +14,8 @@ export const HOME_OPERATION_WORDS = treeCatalogs(
       approveTitle: 'Approve “{name}” again',
       lead: 'Everything it can send, in the order it runs. Nothing is sent while you look.',
       group: {
-        one: 'It switches on together with 1 other automation. Check what each sends.',
-        other: 'It switches on together with {count} other automations. Check what each sends.',
+        one: 'It switches on together with 1 other routine. Check what each sends.',
+        other: 'It switches on together with {count} other routines. Check what each sends.',
       },
       switchOn: 'Switch on',
       switchOnAll: { one: 'Switch both on', other: 'Switch all {count} on' },
@@ -24,19 +24,19 @@ export const HOME_OPERATION_WORDS = treeCatalogs(
       switching: 'Switching on…',
       reading: 'Reading what it sends…',
       progress: 'Read {read} of {total} steps…',
-      peers: 'Reading {read} of {total} automations…',
+      peers: 'Reading {read} of {total} routines…',
       readAll: 'It can be switched on once every step has been read.',
       cant: 'It can’t be switched on until the steps marked below change.',
       peerCant: '“{name}” switches on with it and can’t run as written, so none of them switch on.',
       changed: 'What it does changed while you looked, so it was read again from the start.',
-      gone: 'This automation is gone.',
-      peerGone: 'An automation that switches on with it is gone.',
+      gone: 'This routine is gone.',
+      peerGone: 'A routine that switches on with it is gone.',
       failed: 'What it sends couldn’t be read.',
       offline: 'Offline. Connect to the Home box to see what it sends.',
-      notAllowed: 'Only owners and admins see what automations send.',
+      notAllowed: 'Only owners and admins see what routines send.',
       readAgain: 'Read again',
       also: 'Switches on with it',
-      itself: 'This automation',
+      itself: 'This routine',
     },
     card: {
       title: 'What it sends',
@@ -174,7 +174,7 @@ export const HOME_OPERATION_WORDS = treeCatalogs(
       stale_grant: 'Its approval is out of date. Switching it on approves it again.',
       staleSave: 'Its approval is out of date. Saving approves it again.',
       too_many_steps: 'The scene has more steps than one run sends.',
-      partial_scene: 'This scene can’t run whole, so no automation may run it.',
+      partial_scene: 'This scene can’t run whole, so no routine may run it.',
       unsupported_option: 'It doesn’t take {option} now, so Home won’t send this step.',
       unsupportedAny: 'It doesn’t take a setting of this step now, so Home won’t send it.',
       conflicting_options: 'This step’s {option} doesn’t go with its other settings.',
@@ -185,7 +185,7 @@ export const HOME_OPERATION_WORDS = treeCatalogs(
     },
     partial: {
       title: 'Scenes that can’t run whole',
-      bring_in: '{scene}: Bring in made only part of it, so no automation runs it.',
+      bring_in: '{scene}: Bring in made only part of it, so no routine runs it.',
       unreadable: {
         one: '{scene}: 1 of its {steps} steps can’t be read.',
         other: '{scene}: {count} of its {steps} steps can’t be read.',
@@ -305,8 +305,8 @@ export const HOME_OPERATION_WORDS = treeCatalogs(
         other: '{count} calls were past Bring in’s limits.',
       },
       partialScenes: {
-        one: '1 scene comes in only in part: no automation runs it until you change its steps.',
-        other: '{count} scenes come in only in part: no automation runs them until you change their steps.',
+        one: '1 scene comes in only in part: no routine runs it until you change its steps.',
+        other: '{count} scenes come in only in part: no routine runs them until you change their steps.',
       },
       exact: 'Every call has an exact Home operation.',
       open: 'See the list',
@@ -319,8 +319,8 @@ export const HOME_OPERATION_WORDS = treeCatalogs(
       approveTitle: '“{name}” opnieuw goedkeuren',
       lead: 'Alles wat hij kan sturen, in de volgorde waarin het gebeurt. Terwijl je kijkt, wordt er niets gestuurd.',
       group: {
-        one: 'Hij gaat samen met 1 andere automatisering aan. Bekijk wat elk stuurt.',
-        other: 'Hij gaat samen met {count} andere automatiseringen aan. Bekijk wat elk stuurt.',
+        one: 'Hij gaat samen met 1 andere routine aan. Bekijk wat elk stuurt.',
+        other: 'Hij gaat samen met {count} andere routines aan. Bekijk wat elk stuurt.',
       },
       switchOn: 'Aanzetten',
       switchOnAll: { one: 'Beide aanzetten', other: 'Alle {count} aanzetten' },
@@ -329,19 +329,19 @@ export const HOME_OPERATION_WORDS = treeCatalogs(
       switching: 'Aanzetten…',
       reading: 'Lezen wat hij stuurt…',
       progress: '{read} van {total} stappen gelezen…',
-      peers: '{read} van {total} automatiseringen gelezen…',
+      peers: '{read} van {total} routines gelezen…',
       readAll: 'Hij kan aan zodra elke stap gelezen is.',
       cant: 'Hij kan pas aan als de stappen hieronder met een markering veranderen.',
       peerCant: '“{name}” gaat samen met hem aan en kan niet zo werken, dus geen van beide gaat aan.',
       changed: 'Wat hij doet veranderde terwijl je keek, dus hij is opnieuw gelezen vanaf het begin.',
-      gone: 'Deze automatisering bestaat niet meer.',
-      peerGone: 'Een automatisering die samen met hem aangaat, bestaat niet meer.',
+      gone: 'Deze routine bestaat niet meer.',
+      peerGone: 'Een routine die samen met hem aangaat, bestaat niet meer.',
       failed: 'Wat hij stuurt kon niet gelezen worden.',
       offline: 'Offline. Maak verbinding met de Home-box om te zien wat hij stuurt.',
-      notAllowed: 'Alleen eigenaren en beheerders zien wat automatiseringen sturen.',
+      notAllowed: 'Alleen eigenaren en beheerders zien wat routines sturen.',
       readAgain: 'Opnieuw lezen',
       also: 'Gaat samen met hem aan',
-      itself: 'Deze automatisering',
+      itself: 'Deze routine',
     },
     card: {
       title: 'Wat hij stuurt',
@@ -480,7 +480,7 @@ export const HOME_OPERATION_WORDS = treeCatalogs(
       stale_grant: 'De goedkeuring is verouderd. Met aanzetten keur je hem opnieuw goed.',
       staleSave: 'De goedkeuring is verouderd. Met opslaan keur je hem opnieuw goed.',
       too_many_steps: 'De scène heeft meer stappen dan er in één keer gestuurd worden.',
-      partial_scene: 'Deze scène kan niet helemaal werken, dus geen automatisering mag hem gebruiken.',
+      partial_scene: 'Deze scène kan niet helemaal werken, dus geen routine mag hem gebruiken.',
       unsupported_option: 'Hij kan nu geen {option} aan, dus Home stuurt deze stap niet.',
       unsupportedAny: 'Hij kan een instelling van deze stap nu niet aan, dus Home stuurt hem niet.',
       conflicting_options: 'De {option} van deze stap past niet bij de andere instellingen.',
@@ -491,7 +491,7 @@ export const HOME_OPERATION_WORDS = treeCatalogs(
     },
     partial: {
       title: 'Scènes die niet helemaal kunnen werken',
-      bring_in: '{scene}: Binnenhalen maakte er maar een deel van, dus geen automatisering gebruikt hem.',
+      bring_in: '{scene}: Binnenhalen maakte er maar een deel van, dus geen routine gebruikt hem.',
       unreadable: {
         one: '{scene}: 1 van de {steps} stappen kan niet gelezen worden.',
         other: '{scene}: {count} van de {steps} stappen kunnen niet gelezen worden.',
@@ -612,9 +612,9 @@ export const HOME_OPERATION_WORDS = treeCatalogs(
         other: '{count} aanroepen vielen buiten de grenzen van Binnenhalen.',
       },
       partialScenes: {
-        one: '1 scène komt maar deels binnen: geen automatisering gebruikt hem tot je de stappen verandert.',
+        one: '1 scène komt maar deels binnen: geen routine gebruikt hem tot je de stappen verandert.',
         other:
-          '{count} scènes komen maar deels binnen: geen automatisering gebruikt ze tot je de stappen verandert.',
+          '{count} scènes komen maar deels binnen: geen routine gebruikt ze tot je de stappen verandert.',
       },
       exact: 'Elke aanroep heeft een precieze bewerking in Home.',
       open: 'Bekijk de lijst',
