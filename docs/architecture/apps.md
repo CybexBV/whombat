@@ -1139,8 +1139,12 @@ carbon monoxide, gas, water) are messages only and need no alarm: views and the 
 reads and calls in `safetyReact.ts`, words in `i18n/messages/homeSafety.ts`. A detector that goes off stands at the top of
 every page of the home (web `HomeSafety.tsx` in `HomeBoxShell.tsx`; phone `HomeSafetyFrame` in `scope.tsx`, drawn by each
 `Screen` as its strip), room first, then what to do. It stays while the session or the detector is lost. The card on Home
-counts only detectors Home hears from. The setup (`HomeSafetySetup.tsx`, `HomeSafetySetupPart.tsx`) is an owner's or
-admin's; it marks a detector others on the network could fake, which can still be chosen, and names an automation that
+counts only detectors Home hears from. One Home never heard about what it detects (`lost`, `heard` null) reads “Not heard
+from yet” and asks for one test, not “lost”. Home watches every detector it recognises before anyone saved the setup
+(revision 0) and warns the owners and admins, so nothing asks to set it up unless there is no detector: the page shows
+Home's own choice, and one button saves it unchanged. A draft takes along what Home began to watch since
+(`homeSafetyDraftNow`), so saving never drops a new detector. The setup (`HomeSafetySetup.tsx`,
+`HomeSafetySetupPart.tsx`) is an owner's or admin's; it marks a detector others on the network could fake, which can still be chosen, and names an automation that
 already warns for one, with a link and nothing more. No view says a message arrived: it says how many people one was sent
 to.
 

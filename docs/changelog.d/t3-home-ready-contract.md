@@ -8,7 +8,8 @@
 - [Home] Add your gate, garage door or lock. See whether it's closed, choose who may open it, and get a message when it
   stays open. Home says so where it doesn't move one yet.
 - [Home] Home sends you a message when a smoke, carbon monoxide, gas or water detector goes off, day and night. It says
-  which room and what to do. Keep your certified detectors: Home doesn't replace them.
+  which room and what to do. It does so from the start for the owners and admins; choose who else is
+  warned. Keep your certified detectors: Home doesn't replace them.
 - [Home] The alarm still only rehearses. You can now take the steps towards a real one, set a personal code and see what
   happened. An automation that starts from the alarm waits until the alarm is real, and its history says so.
 - [Home] Send a test message to your own phone or browser, to hear whether it rings.

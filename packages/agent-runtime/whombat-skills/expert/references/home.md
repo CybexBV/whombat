@@ -564,9 +564,11 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   takes: a passkey, or the person's own code on a shared tablet. Five wrong codes lock codes on that tablet for a while,
   not anyone's own phone. After the siren the alarm guards on until a person turns it off. The assistant never turns the alarm on or off, or uses panic.
 - **Safety** (Home API 2.59) sends a message when a smoke, heat, carbon monoxide, gas or water detector goes off, also
-  without an alarm and in quiet hours. Owners and admins choose the detectors, who is warned and test each one in
-  Settings → Security → **Safety**. A test sends its message only to who asked, unless the detector keeps going for two
-  minutes. **I know** stops the repeats and nothing else. A detector under Needs a look isn't watching or soon won't be:
+  without an alarm and in quiet hours. Home watches every detector it recognises from the start and warns the owners and
+  admins; nobody has to set it up first. In Settings → Security → **Safety** they check that and **Keep it like this**, or
+  choose the detectors and who is warned: everyone, the owners and admins, or some people. They test each one there too. “Not
+  heard from yet” means the detector never said anything: press its own button once. A test sends its message only to who
+  asked, unless the detector keeps going for two minutes. **I know** stops the repeats and nothing else. A detector under Needs a look isn't watching or soon won't be:
   check its battery. “Others on your network could fake or block this warning” means that detector works without
   protection; it can still be used beside certified ones. Where an automation already warns for a detector, the page names
   it: the person switches that off themselves. Messages need the box's own Link and a phone set up for them. Home
