@@ -5,6 +5,11 @@ them once they have been tried on Beta.
 
 ## 22 December 2026
 
+- When last night’s full check fails, the Software page on your screen says what failed and for how many nights. Press
+  the button to let your assistant fix it; the card turns calm once a thread is on it.
+- The Software page says what each command is for and how long a thread has been waiting, always shows the thread that
+  is fixing a problem, and names what joined today.
+- The Software page tells you what keeps a server busy, and marks a model when one of its subscriptions is nearly used up.
 - [Home] Fixed the Android app crashing after an update when it shares who’s home or your live location.
 - [Home] See your Whombats by name when choosing an assistant after signing in with your passkey. Already signed in? One passkey touch can load all available names.
 - [Home] The map in a person’s details follows their live location and shows when it was updated and how accurate it is.
