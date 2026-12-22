@@ -116,6 +116,7 @@ export function EnergySwitch({
       onValueChange={onChange}
       trackColor={live ? colors.trackColor : { ...colors.trackColor, true: theme.colors.mut }}
       thumbColor={colors.thumbColor}
+      style={{ minHeight: 44 }}
     />
   );
 }

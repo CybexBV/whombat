@@ -91,7 +91,7 @@ const nav = vi.hoisted(() => ({
 vi.mock('../navigation/appNavigation', () => ({ useAppNavigation: () => nav }));
 // The page's bar is every page's: drawn as its back button (by its words) and what stands at its right.
 vi.mock('../ui/headers', async () => {
-  const { createElement } = await import('react');
+  const { createContext, createElement } = await import('react');
   const { Pressable, View } = await import('react-native');
   return {
     BackBar: ({ label, onPress, right }: { label: string; onPress: () => void; right?: ReactNode }) =>
@@ -101,6 +101,8 @@ vi.mock('../ui/headers', async () => {
         createElement(Pressable, { accessibilityRole: 'button', accessibilityLabel: `‹ ${label}`, onPress }),
         right ?? null,
       ),
+    ScreenStripContext: createContext<ReactNode>(null),
+    StripAboveContext: createContext(false),
     Screen: ({ children }: { children: ReactNode }) => children,
   };
 });

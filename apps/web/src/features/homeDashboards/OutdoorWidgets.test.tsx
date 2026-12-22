@@ -3,9 +3,12 @@
  * takes the person's own title, a Home box without a forecast says so, and watering and the alarm outside a Home box
  * say they can't show. What they show and offer is tested in `@whombat/client` (`dashOutdoor.test.ts`).
  */
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, within } from '@testing-library/react';
 import { type DashboardView, dashOutdoorWords, homeDashboardWords } from '@whombat/client/home-box-app';
 import { FAKE_TWO_CHANNEL_DASHBOARD } from '@whombat/client/home-box-app/fake';
+import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import type { DashCtx } from './dashboardSections';
 import { OutdoorWidgets } from './OutdoorWidgets';
@@ -28,6 +31,11 @@ function ctx(forecast: DashboardView['forecast']): DashCtx {
     link: () => ({ to: '/', search: {} }),
     homeLights: null,
   };
+}
+
+/** An owner without a forecast is offered to turn it on, which asks what the box can set up. */
+function Asking({ children }: { children: ReactNode }) {
+  return <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>;
 }
 
 describe('the outdoor widgets', () => {
@@ -53,7 +61,7 @@ describe('the outdoor widgets', () => {
   });
 
   it('says when the Home box has no forecast, or is too old to share one', () => {
-    const none = render(<OutdoorWidgets widget={{ kind: 'weather' }} ctx={ctx(null)} />);
+    const none = render(<OutdoorWidgets widget={{ kind: 'weather' }} ctx={ctx(null)} />, { wrapper: Asking });
     expect(none.getByText(W.weather.none)).toBeTruthy();
     none.unmount();
     const older = render(<OutdoorWidgets widget={{ kind: 'weather' }} ctx={ctx(undefined)} />);

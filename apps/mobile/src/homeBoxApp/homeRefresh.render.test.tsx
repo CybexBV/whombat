@@ -142,11 +142,13 @@ vi.mock('../ui/place', async () => {
   };
 });
 vi.mock('../ui/headers', async () => {
-  const { createElement } = await import('react');
+  const { createContext, createElement } = await import('react');
   const { Text: T, View } = await import('react-native');
   return {
     BackBar: ({ label, right }: { label: string; right?: ReactNode }) =>
       createElement(View, null, createElement(T, null, `‹ ${label}`), right ?? null),
+    ScreenStripContext: createContext<ReactNode>(null),
+    StripAboveContext: createContext(false),
     Screen: ({ children }: { children: ReactNode }) => children,
   };
 });
