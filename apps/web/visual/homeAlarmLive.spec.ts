@@ -61,7 +61,7 @@ for (const theme of THEMES)
         await open(page, 'settings', theme, lang, width);
         expectClean(await inspect(page, ROOT, phone), `settings at ${name}`);
         await shot(page, `settings-${name}`);
-        await page.getByRole('button', { name: w.steps.open, exact: true }).click();
+        await page.getByRole('button', { name: w.steps.see, exact: true }).click();
         await page.locator('[data-alarm-steps-list] button').first().waitFor();
         await expect(page.locator('[data-household-notice="alarm-steps-rehearses"]')).toBeVisible();
         await shot(page, `steps-${name}`);

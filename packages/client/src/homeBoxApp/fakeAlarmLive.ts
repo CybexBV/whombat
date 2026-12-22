@@ -6,9 +6,12 @@ import { sha256Hex } from '@whombat/core/audit';
 import {
   ALARM_LIVE_CALL_SPECS,
   ALARM_SENSORS_MAX,
+  ALARM_TRANSFER_GAPS,
   ALARM_WALK_MINUTES,
   type AlarmChecks,
   type AlarmFinding,
+  type AlarmGaps,
+  type AlarmHomeStep,
   type AlarmLiveCallName,
   type AlarmLogRow,
   type AlarmSetup,
@@ -30,6 +33,15 @@ const iso = (ms: number) => new Date(ms).toISOString();
 const WALK_ZONE_MS = 2_500;
 const OPENED_MS = 3_000;
 
+const STEP_GAPS = {
+  setup: 'setup_check',
+  walk: 'walk_test',
+  alerts: 'alert_test',
+  handback: 'handback_rehearsal',
+  sirens: 'siren_test',
+  review: 'security_review',
+} as const satisfies Record<AlarmHomeStep, AlarmGaps['missing'][number]>;
+
 export interface FakeAlarmHeld {
   setup: AlarmSetup;
   digest: string;
@@ -41,6 +53,8 @@ export function createDemoAlarmLive(options: {
   held: () => { saved: FakeAlarmHeld | null; state: AlarmStatusBase | null };
   /** Whether this session's device is one more people use. */
   shared: (viewer: AlarmViewer) => boolean;
+  /** How many people's phones a warning goes to now. */
+  reached: () => number;
 }) {
   const { now, held } = options;
   const codes = new Map<string, { code: string; duress: string | null }>();
@@ -268,7 +282,7 @@ export function createDemoAlarmLive(options: {
           row.audible = !silent && part.panic === 'audible';
           state.revision++;
         }
-        return { status: 'raised', alerted: state.reach?.people ?? 0 };
+        return { status: 'raised', alerted: options.reached() };
       }
       case 'alarm.checks':
         if (!local) return { status: 'refused', why: 'route', revision: saved?.revision ?? 0 };
@@ -298,9 +312,24 @@ export function createDemoAlarmLive(options: {
     }
   }
 
+  /** What still stands before a real alarm, as the status names it: exactly the steps that aren't done. */
+  function left(): Pick<AlarmGaps, 'missing' | 'walkTestPending'> | null {
+    const { saved, state } = held();
+    if (!saved || !state) return null;
+    const c = checks(saved, state);
+    const done = (Object.keys(STEP_GAPS) as (keyof typeof STEP_GAPS)[]).filter((s) => c[s].state === 'done');
+    const gone = new Set<string>(done.map((s) => STEP_GAPS[s]));
+    return {
+      missing: ALARM_TRANSFER_GAPS.filter((g) => !gone.has(g)),
+      walkTestPending:
+        c.walk.state === 'done' ? [] : c.walk.zones.filter((z) => !z.active || !z.clear).map((z) => z.id),
+    };
+  }
+
   return {
     answer,
     note,
+    left,
     /** Whether this code is this person's, their duress code, or neither. */
     check(person: string, code: string): 'code' | 'duress' | null {
       const own = codes.get(person);

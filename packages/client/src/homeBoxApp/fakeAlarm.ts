@@ -63,7 +63,12 @@ export function createDemoAlarm(
   let latchId = 0;
   const attempts = new Map<string, number[]>();
   const tickets = new Map<string, Ticket>();
-  const live = createDemoAlarmLive({ now, held: () => ({ saved, state }), shared });
+  const live = createDemoAlarmLive({
+    now,
+    held: () => ({ saved, state }),
+    shared,
+    reached: () => reachOf().people,
+  });
 
   function install(setup: AlarmSetup | null, at: string) {
     attempts.clear();
@@ -129,8 +134,11 @@ export function createDemoAlarm(
         s.revision++;
       }
     }
-    if (s.gaps && saved)
+    if (s.gaps && saved) {
+      const left = s.operation === 'live' ? null : live.left();
+      if (left) Object.assign(s.gaps, left);
       s.gaps.peopleGone = saved.setup.grants.filter((g) => !present(g.person)).map((g) => g.person);
+    }
   }
 
   function inspect(draft: AlarmSetupPreviewInput) {
@@ -199,10 +207,15 @@ export function createDemoAlarm(
       latch.items.push({ kind: 'partition' in target ? 'access' : 'partition', id: target.id });
   }
 
+  /** Which of the people the alarm warns have a phone that can be reached. */
+  function reachOf() {
+    const people = (saved?.setup.grants ?? []).filter((g) => present(g.person)).length;
+    return { link: true, people, of: people, ...reachNow };
+  }
+
   /** What 2.59 says besides: how each sensor is, what a disarm takes here, and whether a phone can be reached. */
   function withLiveParts(s: AlarmStatusBase, setup: AlarmSetup, viewer: AlarmViewer, route: HomeRoute) {
     const here = shared(viewer);
-    const people = setup.grants.filter((g) => present(g.person)).length;
     return {
       ...s,
       partitions: s.partitions.map((p) => {
@@ -229,7 +242,7 @@ export function createDemoAlarm(
         };
       }),
       mine: { code: live.hasCode(viewer.person), shared: here },
-      reach: { link: true, people, of: people, ...reachNow },
+      reach: reachOf(),
     } satisfies AlarmStatusBase;
   }
   /** What a page or a test says of a sensor or the phones, over the made-up home's own. */

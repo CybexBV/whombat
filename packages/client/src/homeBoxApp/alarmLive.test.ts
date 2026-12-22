@@ -14,6 +14,7 @@ import {
   type AlarmLogRow,
   AlarmPanicOutput,
   type AlarmStatus,
+  alarmStepsLeft,
   HOME_CALLS,
 } from '@whombat/home-api/v2';
 import { HERON_CHECKS, HERON_LIVE_STATUS } from '@whombat/home-api/v2/examples';
@@ -300,9 +301,17 @@ describe('the steps', () => {
         demo.answerLive('alarm.evidence', { ...step, revision, digest }, owner, 'home_network'),
       );
     };
+    // The card's count is the page's own, before and after a step.
+    const counted = () => {
+      const s = HOME_CALLS.alarm.output.parse(demo.answer('alarm', {}, owner, 'home_network')) as AlarmStatus;
+      return s.needed.find((n) => n.need === 'steps');
+    };
+    const agree = () => expect(counted()).toEqual({ need: 'steps', left: alarmStepsLeft(checks()).length });
+    agree();
     expect(ask({ do: 'walk', on: true }).status).toBe('done');
     at += 30_000;
     expect(checks().walk.state).toBe('done');
+    agree();
     expect(ask({ do: 'handback', before: 'none' }).status).toBe('done');
     expect(ask({ do: 'handback_done', passed: true })).toMatchObject({ why: 'too_soon' });
     at += 61_000;

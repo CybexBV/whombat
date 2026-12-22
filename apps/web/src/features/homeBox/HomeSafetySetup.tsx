@@ -349,9 +349,10 @@ function About({
         </p>
       ) : null}
       {routines.map((r) => (
-        <p key={r.rule} className={a.note} data-home-safety-routine={r.rule}>
-          {r.text} <More href={`${base}/automations/${encodeURIComponent(r.rule)}`}>{w.openRoutine}</More>
-        </p>
+        <div key={r.rule} data-home-safety-routine={r.rule}>
+          <p className={a.note}>{r.text}</p>
+          <More href={`${base}/automations/${encodeURIComponent(r.rule)}`}>{w.openRoutine}</More>
+        </div>
       ))}
     </div>
   );
