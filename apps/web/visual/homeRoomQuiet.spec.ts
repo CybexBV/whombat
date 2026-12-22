@@ -192,7 +192,7 @@ for (const theme of THEMES) {
     await page.clock.setFixedTime(NOW);
     await page.goto(`/homebox/${BOX}/dashboards`);
     await page.locator('[data-dash-layout]').click();
-    await page.locator('[data-dash-tab="living"]').click();
+    // What the whole home keeps changed is on the first page.
     const card = page.locator('[data-dash-widget="holds"]');
     const lamp = card.locator(`[data-dash-hold="target:${LAMP}"]`);
     await expect(lamp).toContainText('Reading lamp');
