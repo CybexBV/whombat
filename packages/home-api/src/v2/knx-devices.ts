@@ -262,7 +262,10 @@ export const KnxKeyDraft = z.discriminatedUnion('sends', [
 ]);
 export type KnxKeyDraft = z.infer<typeof KnxKeyDraft>;
 
-/** The type a key is read as. A `press` without a release is a trigger, so every telegram is one press. */
+/**
+ * The type a key is read as. A `press` without a release is a trigger: each telegram is a press, unless the same one came
+ * less than a second before (a key that repeats while held).
+ */
 export function knxKeyType(key: KnxKeyDraft): string {
   switch (key.sends) {
     case 'press':
