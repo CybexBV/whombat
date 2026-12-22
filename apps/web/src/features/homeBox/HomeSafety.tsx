@@ -40,7 +40,7 @@ import { Icon } from '../../components/Icon';
 import { useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
 import a from './HomeAlarm.module.css';
 import c from './HomeSafety.module.css';
-import { Button, Card, More, Notice, Row, useHouseholdOptions } from './householdParts';
+import { Button, Card, More, Notice, Row, TapTarget, useHouseholdOptions } from './householdParts';
 
 export const SAFETY_ICONS: Record<SafetyKind, LucideIcon> = {
   smoke: AlarmSmoke,
@@ -163,7 +163,11 @@ function Warning({
 export function HomeSafetyHere({ o }: { o: HomeViewOptions }) {
   const place = useHomeSafetyPlace();
   const base = useHomeBase();
-  return place ? <HomeSafety place={place} o={o} setupHref={`${base}/settings?section=security`} /> : null;
+  return place ? (
+    <TapTarget id="home-safety">
+      <HomeSafety place={place} o={o} setupHref={`${base}/settings?section=security`} />
+    </TapTarget>
+  ) : null;
 }
 
 /** Whether the card has something to say to this person: a home without detectors has none for a member. */

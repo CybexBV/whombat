@@ -7,9 +7,10 @@
  * A Home box's push carries only a kind and an opaque ref, and Home API 2.8 has no call that maps the ref back, so a
  * tap opens by its kind: an automation's message the automation that ran last, a device problem the device when it is
  * the only one that needs a look, a problem with the box its Settings. From 2.30 an automation's tap is first opened
- * as an incident alert by its ref (`incidentAlerts.ts`).
+ * as an incident alert by its ref (`incidentAlerts.ts`), and from 2.59 so is the alarm's and a detector's.
  */
 import {
+  HOME_GUARD_PUSH_KIND,
   HOME_NOTIFY_MINOR,
   type HomeApiVersion,
   type HomePushToken,
@@ -19,6 +20,8 @@ import {
 import { pushFromCode } from '../managed/push';
 import type { HomeAppApi } from './api';
 import { fillWords, type HomeNotifyWords } from './words';
+
+export * from './notifyTest';
 
 /** Whether a Home box has phone messages: Home API 2 from the minor that brought them. */
 export function homeNotifySpoken(api: Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined): boolean {
@@ -77,14 +80,19 @@ export const HOME_PUSH_KINDS = {
   rule: 'run',
   /** A device stops answering, or its battery runs low. */
   device: 'generic',
+  /** The alarm and the detectors, urgent (2.59); without a hurry, someone who wants to join or a support visit. */
+  guard: HOME_GUARD_PUSH_KIND,
   /** The Home box itself: a backup, an update, storage or its safety. */
-  box: ['backup', 'update', 'security'],
+  box: ['backup', 'update', HOME_GUARD_PUSH_KIND],
 } as const;
 
 /** Where a tapped message from a Home box opens. */
 export type HomePushPlace =
   /** An incident alert for this person on this device, by its push's ref (2.30, `incidentAlerts.ts`). */
   | { to: 'alert'; ref: string }
+  /** The alarm's or the detectors' own message (2.59): their card on Home. */
+  | { to: 'alarm' }
+  | { to: 'safety' }
   | { to: 'rule'; rule: string }
   | { to: 'automations' }
   | { to: 'device'; device: string }
@@ -156,6 +164,9 @@ export function homePushRest(place: HomePushPlace): string {
       return '/devices';
     case 'settings':
       return '/settings';
+    // The card is on Home itself; the page brings it into view.
+    case 'alarm':
+    case 'safety':
     case 'home':
       return '';
   }

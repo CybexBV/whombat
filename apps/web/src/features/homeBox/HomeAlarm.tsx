@@ -62,7 +62,18 @@ import { useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
 import { pageHomePasskeyRpId } from '../homeBoxApp/passkey';
 import a from './HomeAlarm.module.css';
 import { AlarmNow, CodePad, CodesSheet, LogSheet, PanicSheet } from './HomeAlarmLive';
-import { Announcer, Button, Card, More, Notice, Row, Sheet, Tag, useAnnouncer } from './householdParts';
+import {
+  Announcer,
+  Button,
+  Card,
+  More,
+  Notice,
+  Row,
+  Sheet,
+  Tag,
+  TapTarget,
+  useAnnouncer,
+} from './householdParts';
 
 /** Who asks, how and in which session: what the alarm needs of the open Home box. */
 export interface HomeAlarmPlace {
@@ -109,7 +120,11 @@ export function useHomeAlarmPlace(): HomeAlarmPlace | null {
 export function HomeAlarmHere({ o }: { o: HomeViewOptions }) {
   const place = useHomeAlarmPlace();
   const base = useHomeBase();
-  return place ? <HomeAlarm place={place} o={o} setupHref={`${base}/settings?section=security`} /> : null;
+  return place ? (
+    <TapTarget id="home-alarm">
+      <HomeAlarm place={place} o={o} setupHref={`${base}/settings?section=security`} />
+    </TapTarget>
+  ) : null;
 }
 
 const PHASE_ICON: Record<HomeAlarmPartitionView['phase'], LucideIcon> = {

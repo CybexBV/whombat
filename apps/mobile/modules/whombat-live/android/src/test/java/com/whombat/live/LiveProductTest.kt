@@ -51,14 +51,29 @@ class LiveProductTest {
     assertEquals(LiveNotifications.CHANNEL_HOME_UPDATES, LiveNotifications.channelFor(LiveProduct.HOME, needsYou = false))
     assertEquals(
       LiveNotifications.CHANNEL_HOME_ALARM,
-      LiveNotifications.channelFor(LiveProduct.HOME, needsYou = false, urgent = true),
-    )
-    // Whombat has no alarm: an urgent message there stays an ordinary one.
-    assertEquals(
-      LiveNotifications.CHANNEL_UPDATES,
-      LiveNotifications.channelFor(LiveProduct.WHOMBAT, needsYou = false, urgent = true),
+      LiveNotifications.channelFor(LiveProduct.HOME, needsYou = true, alarm = true),
     )
     assertEquals(LiveNotifications.CHANNEL_NEEDS_YOU, LiveNotifications.channelFor(LiveProduct.WHOMBAT, needsYou = true))
     assertEquals(LiveNotifications.CHANNEL_UPDATES, LiveNotifications.channelFor(LiveProduct.WHOMBAT, needsYou = false))
+  }
+
+  private fun channel(product: LiveProduct, kind: String, urgent: Boolean) =
+    LiveNotifications.channelFor(
+      product,
+      LiveNotifications.needsYou(product, kind, urgent),
+      LiveNotifications.soundsAlarm(product, kind, urgent),
+    )
+
+  @Test
+  fun `only the alarm's and the detectors' own push sounds as an alarm`() {
+    assertEquals(LiveNotifications.CHANNEL_HOME_ALARM, channel(LiveProduct.HOME, "security", urgent = true))
+    // Someone who wants to join, or a support visit.
+    assertEquals(LiveNotifications.CHANNEL_HOME_ALERTS, channel(LiveProduct.HOME, "security", urgent = false))
+    // A routine's urgent message needs the person, but is no alarm; its other ones are the home's ordinary news.
+    assertEquals(LiveNotifications.CHANNEL_HOME_ALERTS, channel(LiveProduct.HOME, "run", urgent = true))
+    assertEquals(LiveNotifications.CHANNEL_HOME_UPDATES, channel(LiveProduct.HOME, "run", urgent = false))
+    // Whombat has no alarm: urgent changes nothing there.
+    assertEquals(LiveNotifications.CHANNEL_NEEDS_YOU, channel(LiveProduct.WHOMBAT, "security", urgent = true))
+    assertEquals(LiveNotifications.CHANNEL_UPDATES, channel(LiveProduct.WHOMBAT, "run", urgent = true))
   }
 }

@@ -91,3 +91,12 @@
     min-height: 44px;
   }
 }
+
+/* The alarm's or a detector's alert: where it really lives. */
+.open {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  color: var(--ink);
+}

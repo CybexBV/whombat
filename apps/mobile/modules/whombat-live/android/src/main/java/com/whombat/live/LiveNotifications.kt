@@ -43,7 +43,7 @@ object LiveNotifications {
   /** Whombat Home's channels: what at home needs a look now, and the rest a home tells. */
   const val CHANNEL_HOME_ALERTS = "home.alerts"
   const val CHANNEL_HOME_UPDATES = "home.updates"
-  /** What can't wait for the morning: the home's alarm, smoke, water, and a message marked urgent. */
+  /** What can't wait for the morning: the home's own alarm, and its smoke, gas and water detectors. */
   const val CHANNEL_HOME_ALARM = "home.alarm"
   /** A channel an earlier version made for a house alarm; nothing posts on it now. */
   private const val CHANNEL_ALARM_GONE = "whombat.alarm"
@@ -77,12 +77,23 @@ object LiveNotifications {
       LiveProduct.HOME -> listOf(CHANNEL_HOME_ALARM, CHANNEL_HOME_ALERTS, CHANNEL_HOME_UPDATES)
     }
 
-  /** The channel a managed push of this kind goes to: what waits for a person, or the rest; a home's urgent one first. */
-  fun channelFor(product: LiveProduct, needsYou: Boolean, urgent: Boolean = false): String =
+  /**
+   * Whether a home's push sounds as an alarm: only the alarm's and the detectors' own, which are `security` and urgent.
+   * A routine's urgent message never is, whatever it says.
+   */
+  fun soundsAlarm(product: LiveProduct, kind: String, urgent: Boolean): Boolean =
+    product == LiveProduct.HOME && kind == "security" && urgent
+
+  /** Whether a push waits for a person: an approval, what is about safety, and in Whombat Home whatever is urgent. */
+  fun needsYou(product: LiveProduct, kind: String, urgent: Boolean): Boolean =
+    kind == "approval" || kind == "security" || (product == LiveProduct.HOME && urgent)
+
+  /** The channel a managed push goes to: a home's alarm, what waits for a person, or the rest. */
+  fun channelFor(product: LiveProduct, needsYou: Boolean, alarm: Boolean = false): String =
     when (product) {
       LiveProduct.WHOMBAT -> if (needsYou) CHANNEL_NEEDS_YOU else CHANNEL_UPDATES
       LiveProduct.HOME ->
-        if (urgent) CHANNEL_HOME_ALARM else if (needsYou) CHANNEL_HOME_ALERTS else CHANNEL_HOME_UPDATES
+        if (alarm) CHANNEL_HOME_ALARM else if (needsYou) CHANNEL_HOME_ALERTS else CHANNEL_HOME_UPDATES
     }
 
   fun ensureChannels(context: Context) {
@@ -353,17 +364,17 @@ object LiveNotifications {
     // A preview names its box when the person has more than one; without one, only a home's says which it is.
     val title = push.title?.let { PushNames.titled(names, push.from, it) } ?: defaultTitle
     val text = push.body ?: generic
-    val needsYou = kind == "approval" || kind == "security"
-    val alarm = product == LiveProduct.HOME && push.urgent
+    val needsYou = needsYou(product, kind, push.urgent)
+    val alarm = soundsAlarm(product, kind, push.urgent)
     val channel = channelFor(product, needsYou, alarm)
-    val color = LiveColors.forTone(context, if (needsYou || alarm) "warn" else "neutral")
+    val color = LiveColors.forTone(context, if (needsYou) "warn" else "neutral")
     val category = when {
       alarm -> NotificationCompat.CATEGORY_ALARM
       needsYou -> NotificationCompat.CATEGORY_REMINDER
       else -> NotificationCompat.CATEGORY_MESSAGE
     }
     val priority =
-      if (needsYou || alarm) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT
+      if (needsYou) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT
     val homeIcon = PushNames.homeIcon(product == LiveProduct.HOME, homes, push.from)
     val smallIcon = if (homeIcon) {
       R.drawable.whombat_home_small
@@ -386,7 +397,7 @@ object LiveNotifications {
       .setPriority(priority)
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setPublicVersion(lockScreen)
-      // Home repeats an urgent warning until someone answers it: each time has to sound.
+      // Home repeats an alarm's warning until someone answers it: each time has to sound.
       .setOnlyAlertOnce(!alarm)
       .setAutoCancel(true)
       .setContentIntent(openIntent(context, pushTapUrl(product.scheme, kind, push.ref, push.from)))

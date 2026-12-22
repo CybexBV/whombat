@@ -35,7 +35,7 @@
   <string name="whombat_home_push_security">Je huis vraagt aandacht</string>
   <string name="whombat_home_push_generic">Er vraagt iets thuis aandacht</string>
   <string name="whombat_home_channel_alarm">Alarm en veiligheid</string>
-  <string name="whombat_home_channel_alarm_description">Je alarm, rook, water en andere dringende berichten. Ze klinken als een wekker. Laat ze door Niet storen heen om ze \'s nachts te horen.</string>
+  <string name="whombat_home_channel_alarm_description">Je alarm en je melders voor rook, gas en water. Ze klinken als een wekker. Laat ze door Niet storen heen om ze \'s nachts te horen.</string>
   <string name="whombat_home_channel_alerts">Vraagt aandacht</string>
   <string name="whombat_home_channel_alerts_description">Iets thuis dat je nodig heeft, zoals een probleem met je Home-box.</string>
   <string name="whombat_home_channel_updates">Van je huis</string>

@@ -35,7 +35,7 @@
   <string name="whombat_home_push_security">Your home needs a look</string>
   <string name="whombat_home_push_generic">Something at home needs a look</string>
   <string name="whombat_home_channel_alarm">Alarm and safety</string>
-  <string name="whombat_home_channel_alarm_description">Your alarm, smoke, water and other urgent messages. They sound like an alarm clock. Let them through Do Not Disturb to hear them at night.</string>
+  <string name="whombat_home_channel_alarm_description">Your alarm, and your smoke, gas and water detectors. They sound like an alarm clock. Let them through Do Not Disturb to hear them at night.</string>
   <string name="whombat_home_channel_alerts">Needs a look</string>
   <string name="whombat_home_channel_alerts_description">Something at home that needs you, like a problem with your Home box.</string>
   <string name="whombat_home_channel_updates">From your home</string>

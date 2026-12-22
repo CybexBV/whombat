@@ -52,11 +52,14 @@ export function HouseholdHomeTab({
   base,
   overview,
   canSwitch,
+  show,
 }: {
   base: HouseholdBase;
   /** The page's overview; without it Home lists the rooms as Around the house. */
   overview?: HouseholdOverview | undefined;
   canSwitch: boolean;
+  /** What a tapped message is about: its card comes before everything else. */
+  show?: 'alarm' | 'safety' | undefined;
 }) {
   const w = homeHouseholdWords(base.o.locale);
   const { state, input } = useHousehold(base);
@@ -83,8 +86,12 @@ export function HouseholdHomeTab({
   const shown = view && !empty ? view : null;
   // With the rooms drawn as tiles, Around the house keeps what the tiles don't say: the comfort of each room.
   const around = shown ? (live ? shown.around.filter((r) => r.to?.kind !== 'room') : shown.around) : [];
+  const toSettings = () => base.go({ kind: 'place', place: 'settings' });
+  const safety = <HomeSafetyHere key="safety" o={o} onSetup={toSettings} />;
+  const alarm = <HomeAlarmHere key="alarm" o={o} onSetup={toSettings} />;
   return (
     <View style={{ gap: 14 }}>
+      {show === 'alarm' ? alarm : show === 'safety' ? safety : null}
       <HouseholdTop base={base} state={state} w={w} stamp={view?.stamp ?? null} empty={empty} />
       {shown && (shown.attention.length > 0 || !live) ? <Hero view={shown} base={base} /> : null}
       {shown
@@ -117,8 +124,8 @@ export function HouseholdHomeTab({
             </HouseholdCard>
           ) : null}
           <HouseholdCamerasHere o={base.o} />
-          <HomeSafetyHere o={base.o} onSetup={() => base.go({ kind: 'place', place: 'settings' })} />
-          <HomeAlarmHere o={base.o} onSetup={() => base.go({ kind: 'place', place: 'settings' })} />
+          {show === 'safety' ? null : safety}
+          {show === 'alarm' ? null : alarm}
           <HouseholdMediaHere o={base.o} rooms={input?.rooms} />
           <HomeWorkflowsCardHere o={base.o} />
           <HouseholdCard title={w.home.upNext}>
@@ -140,8 +147,8 @@ export function HouseholdHomeTab({
       ) : (
         // Keep the independent cards available even before rooms or plans exist.
         <>
-          <HomeSafetyHere o={base.o} onSetup={() => base.go({ kind: 'place', place: 'settings' })} />
-          <HomeAlarmHere o={base.o} onSetup={() => base.go({ kind: 'place', place: 'settings' })} />
+          {show === 'safety' ? null : safety}
+          {show === 'alarm' ? null : alarm}
           <HouseholdCamerasHere o={base.o} />
           <HouseholdMediaHere o={base.o} rooms={input?.rooms} />
           <HomeWorkflowsCardHere o={base.o} />

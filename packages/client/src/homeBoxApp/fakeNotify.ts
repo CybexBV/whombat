@@ -16,6 +16,7 @@ import {
   roleMay,
 } from '@whombat/home-api/v2';
 
+import { randomBase32 } from './fakeBoxIds';
 import { quietNow, windowAlert } from './fakeIncidents';
 
 /** Who asks: the person and the way in their session came by. */
@@ -49,6 +50,9 @@ export const FAKE_HOME_NOTIFY_DEVICE = 'dev_fakehomebox';
 type Kept = Omit<NotifyDeviceRow, 'thisOne' | 'registered'> & { person: string };
 type Own = Omit<NotifySettings, 'link'>;
 
+const TESTS_MAX = 3;
+const TEST_WINDOW_MS = 10 * 60_000;
+
 const DEFAULTS: Own = {
   rules: true,
   deviceProblems: true,
@@ -76,6 +80,7 @@ export function createFakeHomeNotify(options: {
   const first: Own = options.doors ? { ...DEFAULTS, doors: true } : DEFAULTS;
   const devices = new Map<string, Kept>();
   const hidden = new Set<string>();
+  const tested = new Map<string, number[]>();
   const settings = new Map<string, Own>();
   const changed = (person: string) => options.onChange?.(person);
   const ok = (output: unknown): FakeHomeNotifyAnswer => ({ ok: true, output });
@@ -140,6 +145,16 @@ export function createFakeHomeNotify(options: {
           const result = alert.reply(caller, ref, String(input.action), options.link(), prefs.quiet);
           if (result.status === 'answered' && !result.again) changed(caller.person);
           return ok(result);
+        }
+        case 'notify.test': {
+          if (devices.get(caller.way)?.person !== caller.person)
+            return ok({ status: 'refused', why: 'not_registered' });
+          if (!options.link()) return ok({ status: 'refused', why: 'link_off' });
+          const recent = (tested.get(caller.way) ?? []).filter((at) => now() - at < TEST_WINDOW_MS);
+          if (recent.length >= TESTS_MAX) return ok({ status: 'refused', why: 'too_soon' });
+          tested.set(caller.way, [...recent, now()]);
+          // Nothing is pushed here, so nothing ever arrives: the page keeps asking whether it rang.
+          return ok({ status: 'sent', ref: randomBase32(22) });
         }
         case 'notify.devices':
           return ok(list(caller));

@@ -373,6 +373,7 @@ export function HomeScreen({ navigation, route, root }: Props) {
             ) : base && tab === 'home' ? (
               <HouseholdHomeTab
                 base={base}
+                show={route.params?.show}
                 overview={overview.data}
                 canSwitch={
                   overview.dataUpdatedAt > 1 &&

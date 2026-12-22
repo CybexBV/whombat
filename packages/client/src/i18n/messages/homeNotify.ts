@@ -80,6 +80,30 @@ export const HOME_NOTIFY_WORDS = treeCatalogs(
       cancel: 'Keep them on',
     },
     setFailed: 'Couldn’t change that. Try again.',
+    test: {
+      title: { phone: 'Test this phone', browser: 'Test this browser' },
+      line: 'Sends one message here and nowhere else, the way the alarm and your detectors do.',
+      go: 'Send a test',
+      again: 'Send another',
+      sending: 'Sending…',
+      sent: 'Sent. Did it ring?',
+      silent: {
+        phone: 'If not, check the sound and Do Not Disturb in this phone’s settings.',
+        browser: 'If not, check this browser’s and this computer’s notification settings.',
+      },
+      arrived: { phone: 'It arrived on this phone.', browser: 'It arrived in this browser.' },
+      notRegistered: {
+        phone: 'This phone doesn’t get messages yet.',
+        browser: 'This browser doesn’t get messages yet.',
+      },
+      turnOn: 'Turn on messages',
+      refused: {
+        link_off: 'Nothing was sent: the Home box’s own Link is off, so no message leaves your home.',
+        too_soon: 'You just sent a few tests. Wait ten minutes and try again.',
+        unreachable: 'Nothing was sent: the message service didn’t answer. Try again in a moment.',
+      },
+      lost: 'No answer came from Home, so it’s not known whether the test was sent.',
+    },
   },
   {
     title: 'Berichten op je telefoon',
@@ -155,5 +179,30 @@ export const HOME_NOTIFY_WORDS = treeCatalogs(
       cancel: 'Laat ze aan',
     },
     setFailed: 'Dat lukte niet. Probeer het opnieuw.',
+    test: {
+      title: { phone: 'Test deze telefoon', browser: 'Test deze browser' },
+      line: 'Stuurt één bericht hierheen en nergens anders, zoals het alarm en je melders dat doen.',
+      go: 'Stuur een test',
+      again: 'Stuur er nog een',
+      sending: 'Versturen…',
+      sent: 'Verstuurd. Hoorde je hem?',
+      silent: {
+        phone: 'Zo niet, kijk dan naar het geluid en Niet storen in de instellingen van deze telefoon.',
+        browser: 'Zo niet, kijk dan naar de meldingsinstellingen van deze browser en deze computer.',
+      },
+      arrived: { phone: 'Hij kwam aan op deze telefoon.', browser: 'Hij kwam aan in deze browser.' },
+      notRegistered: {
+        phone: 'Deze telefoon krijgt nog geen berichten.',
+        browser: 'Deze browser krijgt nog geen berichten.',
+      },
+      turnOn: 'Zet berichten aan',
+      refused: {
+        link_off:
+          'Er is niets verstuurd: de eigen Link van de Home-box staat uit, dus er gaat geen bericht je huis uit.',
+        too_soon: 'Je stuurde net een paar tests. Wacht tien minuten en probeer het nog eens.',
+        unreachable: 'Er is niets verstuurd: de berichtendienst antwoordde niet. Probeer het zo nog eens.',
+      },
+      lost: 'Er kwam geen antwoord van Home, dus het is niet bekend of de test is verstuurd.',
+    },
   },
 );

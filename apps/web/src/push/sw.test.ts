@@ -559,7 +559,7 @@ describe('a home’s push without a preview', () => {
     const page = { url: 'https://app.example/', postMessage: vi.fn() };
     w.pages.push(page);
     await w.push(boxProblem);
-    expect(page.postMessage).toHaveBeenCalledWith({ type: 'shown' });
+    expect(page.postMessage).toHaveBeenCalledWith({ type: 'shown', ref: expect.any(String) });
   });
 
   it('names the home when the person has more than one box, in Dutch too', async () => {
