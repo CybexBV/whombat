@@ -6,7 +6,7 @@
  * keeps today's tabs. Words come from the catalogs, so these check facts (labels, values, calls), not sentences.
  */
 
-import { homeBoxWords, homeRulesWords } from '@whombat/client/home-box';
+import { homeBoxWords } from '@whombat/client/home-box';
 import {
   type HomeAppApi,
   homeAppApi,
@@ -82,7 +82,6 @@ const P = homeEnergyPricesWords('en');
 const E = homeEnergyWords('en');
 const D = homeDashboardWords('en');
 const W = homeBoxWords('en');
-const R = homeRulesWords('en');
 const NOW = Date.parse('2026-12-12T21:01:30Z');
 
 /**
@@ -211,21 +210,10 @@ describe('a Home box at 2.13 on the phone', () => {
   it('opens on Home: what needs the person, with the one button that goes there', async () => {
     const { here, calls } = hereFor('ready');
     const home = await drawHome(here);
-    await home.until(() => tabLabels(home).length > 0);
-    expect(tabLabels(home).slice(0, 5)).toEqual([
-      H.nav.home,
-      H.nav.rooms,
-      H.nav.routines,
-      H.nav.energy,
-      H.nav.activity,
-    ]);
-    // Devices and Automations stay reachable after the five.
-    expect(tabLabels(home)).toEqual(expect.arrayContaining([W.tabs.devices, R.tab.label]));
-    expect(
-      home.pressables('tab').find((t) => t.props.accessibilityLabel === H.nav.home)?.props.accessibilityState,
-    ).toMatchObject({ selected: true });
     await home.until(() => home.labels().some((l) => l.startsWith(`${H.act.seeEnergy} · `)));
     expect(home.texts()).toEqual(expect.arrayContaining([H.home.around, H.home.upNext]));
+    // The bar under the page has the five places (`homePlaces.render.test.tsx`): no row of tabs says them again.
+    expect(tabLabels(home)).toEqual([]);
     const action = home.labels().find((l) => l.startsWith(`${H.act.seeEnergy} · `));
     await home.press(home.button(action ?? '?'));
     expect(home.navigation.setParams).toHaveBeenCalledWith({ tab: 'energy' });
@@ -283,19 +271,26 @@ describe('a Home box at 2.13 on the phone', () => {
     await home.screen.unmount();
   });
 
-  it('keeps household tabs when reopening a known box while it reconnects', async () => {
-    const { here } = hereFor('ready');
-    const home = await drawHome({
-      ...here,
-      state: { phase: 'connecting' },
-      version: { major: 2, minor: 21 },
-      role: null,
-      powers: { setUp: false, decide: false },
-    });
-    await home.until(() => tabLabels(home).length > 0);
-    expect(tabLabels(home)[0]).toBe(H.nav.home);
-    expect(tabLabels(home)).toContain(H.nav.routines);
-    await home.screen.unmount();
+  it('keeps the household’s Rooms when reopening a known box while it reconnects, with Compare where it has it', async () => {
+    for (const [minor, parts] of [
+      [21, [W.tabs.rooms, W.tabs.devices, W.tabs.compare]],
+      [23, [W.tabs.rooms, W.tabs.devices]],
+    ] as const) {
+      const { here } = hereFor('ready');
+      const home = await drawHome(
+        {
+          ...here,
+          state: { phase: 'connecting' },
+          version: { major: 2, minor },
+          role: null,
+          powers: { setUp: false, decide: false },
+        },
+        'rooms',
+      );
+      await home.until(() => tabLabels(home).length > 0);
+      expect(tabLabels(home).map((l) => l.split(',')[0])).toEqual(parts);
+      await home.screen.unmount();
+    }
   });
 
   it('keeps today’s tabs on an older Home box', async () => {

@@ -15,7 +15,6 @@ import {
   homeDiscoveryWords,
   homeFlowsWords,
   homeHandoffWords,
-  homeHouseholdWords,
   homeMoveWords,
   homeOperationWords,
   homePowers,
@@ -364,7 +363,8 @@ describe('Home’s automations on the phone', () => {
   });
 
   it('has the Automations tab only where the Home box runs automations', async () => {
-    const shared = await drawHome(hereFor('owner').here);
+    // From 2.13 they are a part of Routines, a place of its own.
+    const shared = await drawHome(hereFor('owner', { minor: 12 }).here);
     expect(tabLabels(shared.screen)).toContain(R.tab.label);
     // It comes after Energy.
     const labels = tabLabels(shared.screen);
@@ -493,9 +493,9 @@ describe('Home’s automations on the phone', () => {
     const scrollTo = vi.fn();
     const toTop = () =>
       scrollTo.mock.calls.filter(([to]) => to && to.y === 0 && to.animated === false).length;
-    const { here } = hereFor('owner');
+    const { here } = hereFor('owner', { minor: 12 });
     const navigation = navigationStub();
-    const page = <RoutedHome navigation={navigation} tab="routines" />;
+    const page = <RoutedHome navigation={navigation} tab="devices" />;
     const screen = await drawIn(here, page, null, (element) =>
       element.type === 'ScrollView' ? { scrollTo } : null,
     );
@@ -512,12 +512,10 @@ describe('Home’s automations on the phone', () => {
       });
       await screen.settle();
     };
-    expect(tabNamed(homeHouseholdWords('en').nav.routines)?.props.accessibilityState).toMatchObject({
-      selected: true,
-    });
+    expect(tabNamed(W.tabs.devices)?.props.accessibilityState).toMatchObject({ selected: true });
     scrollTo.mockClear();
 
-    // Routines to Automations, as the person scrolled down Routines first: Automations opens at its top.
+    // Devices to Automations, as the person scrolled down Devices first: Automations opens at its top.
     await pick(R.tab.label);
     expect(navigation.setParams).toHaveBeenCalledWith({ tab: 'automations' });
     expect(tabNamed(R.tab.label)?.props.accessibilityState).toMatchObject({ selected: true });

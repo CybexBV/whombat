@@ -1,9 +1,10 @@
 /**
  * A Home dashboard in the phone app, in Whombat Home's own look (HOM-287). Home opens on the person's start dashboard
  * when they chose one (else the built-in dashboard). On a tab page the nav row has the pencil for who may change it and ⋯ with
- * Rooms and devices, Manage dashboards and Settings; under it the dashboard's name is the title, with a menu of the
+ * Manage dashboards and Settings (and Rooms and devices where Home's bar of places isn't under it); under it the dashboard's name is the title, with a menu of the
  * others and Manage dashboards, then the date line and the mode, then underlined tabs. Every other page is
- * pushed: Back to the first page, named after it, its title and its line. There is no floating bar. From Home API 2.15
+ * pushed: Back to the first page, named after it, its title and its line. The dashboard has no bar of its own: under
+ * a start dashboard is Home's (`HomePlacesBar.tsx`). From Home API 2.15
  * each page is read on its own. Tabs and linked rooms are read ahead. While a room's page is on its way,
  * its layout and known readings are shown without controls. From 2.40 a scene's button whose player steps
  * ask the person asks first (`HomeSceneMedia.tsx`), and one with player steps says so.
@@ -58,6 +59,7 @@ import { ChevronDown, Ellipsis, Pencil } from '../../../ui/icons';
 import { Button } from '../../../ui/primitives';
 import { Touchable } from '../../../ui/Touchable';
 import { WhombatLogo } from '../../../ui/WhombatLogo';
+import { useHomeBack, useHomePlaceAgain, useHomePlacesBar, useRoomOverBar } from '../HomePlacesBar';
 import { HomeSceneAskSheet, useHomeScenePlace, useHomeSceneRowsById } from '../HomeSceneMedia';
 import { useHomeOptions } from '../parts';
 import { useHomeScreenInSight } from '../useHomeScreenInSight';
@@ -217,7 +219,9 @@ function Dashboard({
   back?: string;
 }) {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
+  const bottomRoom = useRoomOverBar(useSafeAreaInsets().bottom);
+  const list = useRef<FlatList<DashRow>>(null);
+  useHomePlaceAgain(() => list.current?.scrollToOffset({ offset: 0, animated: true }));
   const w = homeDashboardWords(o.locale);
   const overview = useHomeOverview(here.api);
   const lights = overview.data?.tiles.lights;
@@ -390,11 +394,12 @@ function Dashboard({
       />
       {/* A page may list up to 96 lights: a list draws only the rows on screen. */}
       <FlatList<DashRow>
+        ref={list}
         style={{ flex: 1 }}
         contentContainerStyle={{
           paddingHorizontal: DASH_SIDE,
           paddingTop: tabPage ? 0 : 6,
-          paddingBottom: 28 + insets.bottom,
+          paddingBottom: 28 + bottomRoom,
         }}
         data={rows}
         keyExtractor={(row) => row.key}
@@ -623,6 +628,12 @@ function NavRow({
   const theme = useTheme();
   const w = homeDashboardWords(o.locale);
   const id = view.dashboard.id;
+  const bar = useHomePlacesBar();
+  // Home is the first page there: Android's Back goes to it from another page before it leaves.
+  useHomeBack(
+    navigation,
+    bar && page !== view.dashboard.pages[0]?.key ? () => navigation.setParams({ page: undefined }) : null,
+  );
   const right = (
     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
       {edit ? (
@@ -642,12 +653,16 @@ function NavRow({
         label={w.top.menuLabel}
         title={view.dashboard.name}
         items={[
-          {
-            id: 'rooms',
-            title: w.top.roomsDevices,
-            onPick: () =>
-              navigation.push('HomeBox', { box: here.box, tab: 'rooms', back: view.dashboard.name }),
-          },
+          ...(bar
+            ? []
+            : [
+                {
+                  id: 'rooms',
+                  title: w.top.roomsDevices,
+                  onPick: () =>
+                    navigation.push('HomeBox', { box: here.box, tab: 'rooms', back: view.dashboard.name }),
+                },
+              ]),
           {
             id: 'manage',
             title: w.top.manage,

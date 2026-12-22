@@ -334,21 +334,24 @@ describe('Whombat Home’s demo build, its real pages without a Whombat', () => 
     }
   });
 
-  it('draws every tab of the Home page and the home’s other pages, with no Whombat client', async () => {
+  it('draws every place of the Home page and the home’s other pages, with no Whombat client', async () => {
     const drawn = await drawHomeDemo();
     try {
-      await drawn.until(() => drawn.labels('tab').includes('Automations'));
-      const tabs = drawn.labels('tab');
-      expect(tabs).toEqual(
-        expect.arrayContaining(['Home', 'Rooms', 'Routines', 'Energy', 'Activity', 'Devices']),
-      );
-      for (const tab of tabs) {
-        await drawn.press((label) => label === tab, 'tab');
+      const places = ['Home', 'Rooms', 'Routines', 'Energy', 'Activity'];
+      await drawn.until(() => places.every((place) => drawn.labels('tab').includes(place)));
+      for (const place of [...places.slice(1), 'Home']) {
+        await drawn.press((label) => label === place, 'tab');
         await drawn.settle();
-        expect(top()?.params?.tab).toBe(tab.toLowerCase());
-        // The Home page's row stays (a tab may add its own, as Energy's day and week).
-        expect(drawn.labels('tab')).toEqual(expect.arrayContaining(tabs));
+        // The page itself changes: nothing is opened over it.
+        expect(nav.routes).toHaveLength(1);
+        expect(top()?.params?.tab).toBe(place === 'Home' ? undefined : place.toLowerCase());
+        // The bar stays (a place may have tabs of its own, as Energy's day and week).
+        expect(drawn.labels('tab')).toEqual(expect.arrayContaining(places));
       }
+      await drawn.press((label) => label === 'Rooms', 'tab');
+      await drawn.press((label) => label === 'Devices', 'tab');
+      await drawn.settle();
+      expect(top()?.params?.tab).toBe('devices');
 
       const pages: [string, Record<string, unknown>][] = [
         ['HomeBoxSettings', { box }],

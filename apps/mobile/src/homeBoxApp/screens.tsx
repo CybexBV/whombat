@@ -1,17 +1,21 @@
 /**
  * A Home box's pages in the phone's navigator (docs/decisions/home.md): its Home page (today's Home screens, inside the
- * Home box's scope), a room, a device, an automation and Set up Compare opened from there (each with `homeBox`, so
+ * Home box's scope, with the bar of its places under them from Home API 2.13), a room, a device, an automation and Set up Compare opened from there (each with `homeBox`, so
  * they stay that Home box's), its settings, the person's assistant for it and People, the owner's Control handover, Optional help
  * for one light, Migrate from Home Assistant, and Add a Whombat Home. Each page holds the Home box's one session while it shows (`held.ts`).
  */
 import { useNavigationState } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { type HouseholdPlace, householdSpoken } from '@whombat/client/home-box-app';
 import { type ComponentProps, type ComponentType, useEffect } from 'react';
+import { Keyboard } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
+import { homeHouseholdTabOf } from '../data/homeSection';
 import type { RootStackParamList } from '../navigation/routes';
 import { HomeBoxStart } from '../screens/homeBox/dashboards/DashboardScreen';
 import { HomeDeviceScreen as Device } from '../screens/homeBox/HomeDeviceScreen';
 import { HomeMappingScreen as Mapping } from '../screens/homeBox/HomeMappingScreen';
+import { HomePlacesFrame, homePlaceOf, useHomeBack } from '../screens/homeBox/HomePlacesBar';
 import { HomeRoomScreen as Room } from '../screens/homeBox/HomeRoomScreen';
 import {
   HomeRuleEditScreen as RuleEdit,
@@ -22,10 +26,12 @@ import { HomeScreen } from '../screens/homeBox/HomeScreen';
 import { HomeWorkflowsPage } from '../screens/homeBox/HomeWorkflows';
 import { HouseholdAssistancePage } from '../screens/homeBox/HouseholdAssistance';
 import { HouseholdHandoverPage } from '../screens/homeBox/HouseholdHandover';
+import { useRoomPilotHere } from '../screens/homeBox/RoomPilot';
 import { HomeBoxAddPage } from './AddPage';
 import { HomeAlertPage } from './AlertPage';
 import { HomeBoxAssistantPage } from './AssistantPage';
 import { ChannelSetupPage } from './ChannelSetupPage';
+import { useHomeBoxScope } from './here';
 import { homeDashboardStack } from './homeOnly';
 import { HomeBoxMovePage, type MoveGo } from './MovePage';
 import { HomeBoxPeoplePage } from './PeoplePage';
@@ -36,19 +42,44 @@ type ScreenProps<N extends keyof RootStackParamList> = NativeStackScreenProps<Ro
 
 /** A Home box's own Home page: today's Home screens, talking to that Home box in the person's session. */
 export function HomeBoxScreen(props: ScreenProps<'HomeBox'>) {
-  const { tab, page } = props.route.params;
-  // A dashboard can also push a HomeBox for Rooms. Only the bottom route has no Back button.
-  const root = useNavigationState((state) => state.routes[0]?.key === props.route.key);
   return (
     <HomeBoxScope box={props.route.params.box}>
+      <HomeBoxPlaces {...props} />
+    </HomeBoxScope>
+  );
+}
+
+/**
+ * The Home page with the bar of its five places under it, on a Home box at Home API 2.13 or later. The place is the
+ * page's own address (`tab`, and a dashboard's `page`), so choosing one opens nothing over it.
+ */
+function HomeBoxPlaces(props: ScreenProps<'HomeBox'>) {
+  const { navigation, route } = props;
+  const { page } = route.params;
+  // A dashboard can also push a HomeBox for Rooms. Only the bottom route has no Back button.
+  const root = useNavigationState((state) => state.routes[0]?.key === route.key);
+  const here = useHomeBoxScope();
+  const { minor } = useRoomPilotHere();
+  const bar = here !== null && !here.view.notYours && householdSpoken(minor);
+  // Home is where the home starts: the person's start dashboard, also for a link that names Home.
+  const tab = bar && route.params.tab === 'home' ? undefined : route.params.tab;
+  const place = bar ? homePlaceOf(homeHouseholdTabOf(tab)) : null;
+  const pick = (to: HouseholdPlace) => {
+    Keyboard.dismiss();
+    navigation.setParams({ tab: to === 'home' ? undefined : to, page: undefined });
+  };
+  // Back leaves the app from Home alone. A Home page opened over another goes back to that one, as its own Back says.
+  useHomeBack(navigation, root && place !== null && place !== 'home' ? () => pick('home') : null);
+  return (
+    <HomePlacesFrame place={place} onPick={pick}>
       {/* The person's start dashboard, when they chose one; else Home as it was. */}
       <HomeBoxStart
-        navigation={props.navigation}
+        navigation={navigation}
         tab={tab}
         page={page}
         fallback={<HomeScreen {...(props as unknown as ComponentProps<typeof HomeScreen>)} root={root} />}
       />
-    </HomeBoxScope>
+    </HomePlacesFrame>
   );
 }
 
