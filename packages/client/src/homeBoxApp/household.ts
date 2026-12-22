@@ -32,6 +32,7 @@ import {
 import { formatHomeNumber, formatHomeWatts } from '../homeBox/format';
 import type { HomeViewOptions } from '../homeBox/when';
 import { homeClock, homeDayKey } from '../homeBox/when';
+import { HOME_BIG_HOME_WORDS } from '../i18n/messages/homeBigHome';
 import { HOME_HOUSEHOLD_WORDS } from '../i18n/messages/homeHousehold';
 import { clientTree, type ReadTree } from '../i18n/tree';
 import {
@@ -419,14 +420,52 @@ function climateRow(c: Ctx, t: LogicalTarget): HouseholdRow {
   const value = temperatureNow(t, c.now);
   const comfort = comfortText(c, t);
   const room = roomName(c, t.room) ?? t.name;
+  // A thermostat's reading is often what it is set to, which is no measurement of the room.
+  const words =
+    t.state.basis !== 'unknown' && t.state.source === t.channels.setpoint
+      ? clientTree(c.o.locale, HOME_BIG_HOME_WORDS).comfort.setTo
+      : c.w.comfort.measured;
   return {
     id: `climate:${t.target}`,
     glyph: 'thermometer',
     tone: comfort.tone,
-    title: value === null ? room : fill(c.w.comfort.measured, { room, value: degrees(value, c) }),
+    title: value === null ? room : fill(words, { room, value: degrees(value, c) }),
     detail: comfort.text,
     to: { kind: 'place', place: 'energy' },
   };
+}
+
+/**
+ * Comfort at home: a row for each room with a comfort goal of its own or a temperature Home knows now. The thermostats
+ * that haven't said what they're set to are one line together, instead of a row each that says nothing.
+ */
+function comfortAtHome(c: Ctx): { rows: HouseholdRow[]; rest: string | null } {
+  const w = clientTree(c.o.locale, HOME_BIG_HOME_WORDS).comfort;
+  const rows: HouseholdRow[] = [];
+  let unsaid = 0;
+  // Said once, but too long ago to go by.
+  let old = false;
+  for (const t of c.targets) {
+    if (t.kind !== 'climate') continue;
+    const row = climateRow(c, t);
+    const goal = c.goals.some((g) => g.wanted.kind === 'comfort' && g.room !== null && g.room === t.room)
+      ? householdComfortGoal(c.goals, t.room)
+      : null;
+    if (temperatureNow(t, c.now) !== null) rows.push(row);
+    else if (goal)
+      // Nothing was measured here to be out of date: only what the thermostat is set to is missing.
+      rows.push(
+        t.state.basis === 'unknown' || t.state.source === t.channels.setpoint
+          ? { ...row, detail: fill(w.goalUnsaid, { band: band(c, goal) }) }
+          : row,
+      );
+    // A valve or a fan that can't be set to a temperature has nothing to say about one.
+    else if (t.channels.setpoint !== undefined) {
+      unsaid++;
+      old ||= t.state.basis !== 'unknown';
+    }
+  }
+  return { rows, rest: unsaid ? (old ? w.unsaidLately(unsaid) : w.unsaid(unsaid)) : null };
 }
 
 /** What an intent asks, in words: “turn Reading lamp off”, “set Living room to 21 °C”. */
@@ -959,6 +998,8 @@ export interface HouseholdEnergyView {
     facts: HouseholdRow[];
   };
   comfort: HouseholdRow[];
+  /** “22 thermostats haven’t said what they’re set to.”; null when each has a row. */
+  comfortRest: string | null;
   headroom: HouseholdRow;
   reserve: HouseholdRow;
   cost: { headline: string; detail: string };
@@ -1008,6 +1049,7 @@ export function householdEnergyView(input: HouseholdInput): HouseholdEnergyView 
   const chargersFresh =
     planChargers.length > 0 && planChargers.every((t) => fresh(t, c.now) && dependenciesFresh(t, c.now));
   const facts = chargingFacts(c, chargers);
+  const comfort = comfortAtHome(c);
   let charging: HouseholdEnergyView['charging'];
   if (goal?.wanted.kind !== 'charge')
     charging = {
@@ -1072,7 +1114,8 @@ export function householdEnergyView(input: HouseholdInput): HouseholdEnergyView 
   };
   return {
     charging,
-    comfort: c.targets.filter((t) => t.kind === 'climate').map((t) => climateRow(c, t)),
+    comfort: comfort.rows,
+    comfortRest: comfort.rest,
     headroom,
     reserve,
     cost: householdPrice(input.tariff, input.o, input.tariffAsking === true),

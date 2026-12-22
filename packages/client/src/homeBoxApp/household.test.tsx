@@ -20,6 +20,7 @@ import { createElement, type ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { homeAppApi } from './api';
+import { homeBigHomeWords } from './bigHome';
 import {
   createFakeHomeApp,
   FAKE_IMPACT_DEVICE,
@@ -275,6 +276,83 @@ describe('Energy', () => {
     expect(energy.reserve.title).toContain('64');
     expect(energy.cost.headline).toContain('0.31');
     expect(householdPrice(null, O).headline).toBe(w.energy.costUnknown);
+  });
+
+  describe('comfort at home', () => {
+    /** The story's thermostat in other rooms: what each is set to (null: it hasn't said), and in which room. */
+    async function withThermostats(rooms: { room: string; setTo: number | null; old?: boolean }[]) {
+      const { input } = await read('ready');
+      const page = must(input.house?.pages[0]);
+      const kept = page.page.targets.filter((t) => t.kind !== 'climate');
+      const one = must(page.page.targets.find((t) => t.kind === 'climate'));
+      const at = Date.parse(page.page.at);
+      const targets = rooms.map(({ room, setTo, old }, i): typeof one => ({
+        ...one,
+        target: `ht_climate${String.fromCharCode(97 + i)}aaaaaaaa`,
+        room,
+        device: `thermostat-${i}`,
+        channels: { setpoint: `thermostat-${i}.set` },
+        state:
+          setTo === null
+            ? { basis: 'unknown', why: 'missing' }
+            : {
+                basis: 'measured',
+                reading: { kind: 'number', value: setTo, unit: '°C' },
+                source: `thermostat-${i}.set`,
+                freshness: {
+                  state: old ? 'stale' : 'fresh',
+                  at: new Date(at - 60_000).toISOString(),
+                  validUntil: new Date(at + (old ? -1_000 : 600_000)).toISOString(),
+                },
+              },
+      }));
+      return {
+        ...input,
+        rooms: new Map([...ROOMS, ['study', 'Study'], ['hall', 'Hall'], ['attic', 'Attic']]),
+        house: { pages: [{ ...page, page: { ...page.page, targets: [...kept, ...targets] } }] },
+      };
+    }
+    const b = homeBigHomeWords('en').comfort;
+
+    it('gives a row to a set temperature Home knows, and counts the rest in one line', async () => {
+      const energy = householdEnergyView(
+        await withThermostats([
+          { room: 'study', setTo: 19.5 },
+          { room: 'hall', setTo: null },
+          { room: 'attic', setTo: null },
+        ]),
+      );
+      expect(energy.comfort).toHaveLength(1);
+      // What it is set to is no measurement of the room.
+      expect(energy.comfort[0]?.title).toBe('Study · set to 19.5 °C');
+      expect(energy.comfortRest).toBe(b.unsaid(2));
+      expect(energy.comfort.map((r) => r.detail)).not.toContain(w.comfort.unknown);
+    });
+
+    it('is that line alone when no room has anything to say', async () => {
+      const energy = householdEnergyView(await withThermostats([{ room: 'hall', setTo: null }]));
+      expect(energy.comfort).toEqual([]);
+      expect(energy.comfortRest).toBe(b.unsaid(1));
+      // One that said it once, too long ago to go by, did say something.
+      const old = householdEnergyView(await withThermostats([{ room: 'hall', setTo: 20, old: true }]));
+      expect(old.comfort).toEqual([]);
+      expect(old.comfortRest).toBe(b.unsaidLately(1));
+    });
+
+    it('keeps a room with a comfort goal, saying its goal and that only the set temperature is unknown', async () => {
+      const energy = householdEnergyView(await withThermostats([{ room: 'living-room', setTo: null }]));
+      expect(energy.comfort[0]?.title).toBe('Living room');
+      expect(energy.comfort[0]?.detail).toContain('20–22 °C');
+      expect(energy.comfort[0]?.detail).not.toContain(w.comfort.unknown);
+      expect(energy.comfortRest).toBeNull();
+    });
+
+    it('still says a measurement is out of date where it was one', async () => {
+      const { input } = await read('stale');
+      const energy = householdEnergyView(input);
+      expect(energy.comfort.map((r) => r.detail)).toEqual([w.comfort.unknown]);
+      expect(energy.comfortRest).toBeNull();
+    });
   });
 
   it('says the price is being asked for while Home connects, not that it isn’t set', () => {
