@@ -43,6 +43,11 @@ export interface ScreenEnv {
    */
   elderPicture?: ((elder: DeskFlowElder, pose: DeskElderPose) => string | undefined) | undefined;
   councilRoom?: string | undefined;
+  /**
+   * Asks the assistant something in the person's words, as if they typed it (the host asks for the PIN first while the
+   * screen is locked). Without it the page only tells.
+   */
+  onAskAssistant?: ((text: string) => void) | undefined;
   /** A server's own screen (DK-83). */
   onServer?: ((id: string) => void) | undefined;
   /** “+3” in *Servers*: every server. */

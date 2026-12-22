@@ -1914,6 +1914,90 @@ export const FIXTURE_FLOWS_VIEW_STILL: DeskFlowsView = {
   ],
 };
 
+/**
+ * A morning with everything still being written, after a night whose full check failed for the second time: what joined
+ * today stands under Joining, one of Claude's subscriptions is nearly used up, a thread waits long for a command it left
+ * running, and a server is busy with something of its own.
+ */
+export const FIXTURE_FLOWS_VIEW_NIGHT: DeskFlowsView = {
+  ...FIXTURE_FLOWS_VIEW,
+  makers: FIXTURE_FLOWS_VIEW.makers.map((m) =>
+    m.id === 'claude'
+      ? {
+          ...m,
+          week: { left: 106, of: 2 },
+          limits: [
+            { label: 'Max 1', pct: 6 },
+            { label: 'Max 2', pct: 88, tone: 'warn' as const },
+          ],
+        }
+      : m,
+  ),
+  threads: FIXTURE_FLOWS_VIEW.threads.flatMap((t): DeskFlowsView['threads'] => {
+    const { step: _step, ...rest } = t;
+    if (t.id === 'th_finance')
+      return [
+        { ...rest, doing: 'command' as const, step: 'Compare the receipts with the bank’s own list of them' },
+      ];
+    if (t.id === 'th_house6')
+      return [
+        {
+          ...rest,
+          held: true,
+          doing: 'testing' as const,
+          step: 'Follow the rest of the room checks',
+          doingSince: ago(41 * 60),
+        },
+      ];
+    if (t.id === 'th_notes') return [{ ...rest, doing: 'reading' as const, helpers: 1 }];
+    return [];
+  }),
+  more: 0,
+  council: undefined,
+  whombat: undefined,
+  sinks: { whombat: [], elsewhere: [] },
+  machines: FIXTURE_FLOWS_VIEW.machines?.map((m, i) => {
+    const { work: _work, ...rest } = m;
+    return i === 0
+      ? { ...rest, work: [{ kind: 'code' as const, state: 'running' as const, n: 3, helpers: 1 }] }
+      : { ...rest, busyWith: ['gradle', 'ci-worker'] };
+  }),
+  ship: {
+    ...shipToLock,
+    tests: [],
+    land: { queue: [] },
+    release: {
+      ...shipToLock.release,
+      candidate: { label: 'whombat-20261027.3', state: 'passed', at: '2026-10-27T12:58:00Z' },
+    },
+    apps: shipToLock.apps.map((a) => ({
+      ...a,
+      job: { label: a.job.label, state: 'passed' as const, at: '2026-10-27T13:10:00Z' },
+    })),
+    changes: [
+      ['House wave 5: room list', 'Whombat', '2026-10-27T12:51:00Z'],
+      ['Notes app: watch-only folders in the live feed', 'Notes', '2026-10-27T11:20:00Z'],
+      ['Garden app: watering', 'Garden', '2026-10-27T09:02:00Z'],
+      ['Yesterday’s work', 'Whombat', '2026-10-26T16:40:00Z'],
+    ].map(([title, project, at], i) => ({
+      id: `c_joined0000${i}`,
+      title,
+      project,
+      at,
+      stop: 'out' as const,
+      state: 'passed' as const,
+    })),
+    night: {
+      state: 'failed',
+      at: '2026-10-27T02:12:00Z',
+      others: 0,
+      nights: 2,
+      failed: 2,
+      what: ['People card: answers first', 'People card: shows a saved place only when asked'],
+    },
+  },
+};
+
 /** Nothing connected yet: no gateway for the makers, no T3 Code, no build feed. */
 export const FIXTURE_FLOWS_VIEW_EMPTY: DeskFlowsView = {
   kind: 'flows',

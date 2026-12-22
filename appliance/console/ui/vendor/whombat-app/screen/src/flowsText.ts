@@ -139,7 +139,8 @@ export function headline(v: DeskFlowsView, fw: FlowWords, assistant: string): st
 /** Something that needs the person: a thread's question, or what reached people or stopped a release. */
 export interface Need {
   key: string;
-  tone: 'warn' | 'bad';
+  /** `calm`: someone is on it, it only keeps the person informed. */
+  tone: 'warn' | 'bad' | 'calm';
   title: string;
   /** What it is about, under the title. */
   about: string;
@@ -147,7 +148,13 @@ export interface Need {
   text: string;
   /** The thread that waits. */
   thread?: string | undefined;
+  /** What the assistant is asked to fix it, and which time it went wrong: asked once a time. */
+  ask?: { text: string; once: string } | undefined;
 }
+
+/** “{n} helpers”, one as one. */
+export const helpersText = (n: number, fw: FlowWords) =>
+  n === 1 ? fw.helpersOne : fillWords(fw.helpers, { n });
 
 /** What needs the person, the most pressing first: the threads that wait, then a stopped release, an app, the night. */
 export function needsOf(
@@ -181,6 +188,10 @@ export function needsOf(
         clock(cand.at),
       ),
       text: about(fw.release.stopped, cand.step),
+      ask: {
+        text: fillWords(fw.ask.release, { name: cand.label }),
+        once: `release:${cand.label}:${cand.at ?? ''}`,
+      },
     });
   for (const a of v.ship?.apps ?? [])
     if (a.job.state === 'failed')
@@ -193,25 +204,51 @@ export function needsOf(
           a.version ? fillWords(fw.need.appText, { version: a.version }) : fw.need.appPlain,
           a.job.step,
         ),
+        ask: {
+          text: fillWords(fw.ask.app, { platform: fw.apps[a.platform], version: a.version ?? '' }),
+          once: `app:${a.platform}:${a.version ?? ''}:${a.job.at ?? ''}`,
+        },
       });
   const night = v.ship?.night;
-  if (night?.state === 'failed') {
-    const run = v.ship?.ci.find((c) => c.state === 'failed' && c.step);
+  // Fixed since: tonight's check tells, and until then nobody has to come for it.
+  if (night?.state === 'failed' && night.fix !== 'done') {
     const others = night.others ?? 0;
+    const [first] = night.what ?? [];
+    const rest = (night.failed ?? night.what?.length ?? 0) - 1;
+    const failed = first && (rest > 0 ? fillWords(fw.need.failedMore, { what: first, n: rest }) : first);
+    const nights = night.nights ?? 1;
+    const tests = night.what?.length
+      ? ` ${fillWords(fw.ask.tests, { what: night.what.map((w) => `“${w}”`).join(', ') })}`
+      : '';
+    const working = night.fix === 'working';
     out.push({
       key: 'night',
-      tone: 'bad',
-      title: fw.night.failed,
-      about: about('Whombat', clock(night.at)),
+      tone: working ? 'calm' : 'bad',
+      title: working
+        ? fw.need.fixing
+        : nights > 1
+          ? fillWords(fw.need.nights, { n: nights })
+          : fw.night.failed,
+      about: failed ?? about('Whombat', clock(night.at)),
       text: about(
-        fw.need.nightText,
-        run?.step,
+        working ? fw.need.fixingText : fw.need.nightText,
+        night.what?.length
+          ? fillWords(fw.need.failedTests, { what: night.what.join('; ') })
+          : v.ship?.ci.find((c) => c.state === 'failed' && c.step)?.step,
         others === 1
           ? fw.night.othersOne
           : others
             ? fillWords(fw.night.othersMany, { n: others })
             : undefined,
       ),
+      ...(working
+        ? {}
+        : {
+            ask: {
+              text: `${nights > 1 ? fillWords(fw.ask.nights, { n: nights }) : fw.ask.night}${tests}`,
+              once: `night:${night.at ?? ''}`,
+            },
+          }),
     });
   }
   return out;

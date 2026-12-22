@@ -84,6 +84,8 @@ export interface ScreenProps extends AttentionActions {
   /** Keys put away with *Not now*, when the host keeps them; else the screen keeps them while it's drawn. */
   away?: readonly string[] | undefined;
   onAway?: ((keys: string[]) => void) | undefined;
+  /** Asks the assistant something in the person's words (the Software page's *Let {assistant} fix it*). */
+  onAskAssistant?: ((text: string) => void) | undefined;
   onServer?: ((id: string) => void) | undefined;
   onServers?: (() => void) | undefined;
   onDoneToday?: (() => void) | undefined;
@@ -380,6 +382,7 @@ export function Screen(props: ScreenProps) {
     face: !!props.renderFace,
     elders: !!props.elderPicture,
     figure: !!props.renderFigure,
+    ask: !!props.onAskAssistant,
     server: !!props.onServer,
     servers: !!props.onServers,
     done: !!props.onDoneToday,
@@ -396,6 +399,7 @@ export function Screen(props: ScreenProps) {
       renderFigure: has.figure ? (size, mood) => latest.current.renderFigure?.(size, mood) : undefined,
       councilRoom: props.councilRoom,
       editing,
+      onAskAssistant: has.ask ? (text) => latest.current.onAskAssistant?.(text) : undefined,
       onServer: has.server ? (id) => latest.current.onServer?.(id) : undefined,
       onServers: has.servers ? () => latest.current.onServers?.() : undefined,
       onDoneToday: has.done ? () => latest.current.onDoneToday?.() : undefined,
@@ -416,6 +420,7 @@ export function Screen(props: ScreenProps) {
       has.elders,
       has.figure,
       props.councilRoom,
+      has.ask,
       has.server,
       has.servers,
       has.done,

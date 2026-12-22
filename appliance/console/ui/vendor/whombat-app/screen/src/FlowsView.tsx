@@ -13,11 +13,11 @@
 import { type CSSProperties, memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { type LiveDot, prefersReducedMotion, RiverCanvas } from './FlowsCanvas';
 import { HowItWorks } from './FlowsHow';
-import { helpersOf, LaneAhead, LaneNodes, LaneWords, WhombatDot } from './FlowsLanes';
+import { helpersOf, JoinedToday, LaneAhead, LaneNodes, LaneWords, WhombatDot } from './FlowsLanes';
 import { Rooms } from './FlowsMachines';
 import { OutNodes, OutWords } from './FlowsOut';
 import { MakerMark, Note } from './FlowsParts';
-import { type Story, StoryPanel } from './FlowsStory';
+import { type FixOf, type Story, StoryPanel } from './FlowsStory';
 import f from './flows.module.css';
 import {
   FLOWS_STAGE,
@@ -64,6 +64,13 @@ type Tapped = { node: string } | 'needs' | null;
 
 /** A tapped thing's story leaves by itself: the page stays up for days, and nobody may come back to close it. */
 const STORY_MS = 60_000;
+
+/**
+ * What the assistant was asked to fix, and when: until its thread shows on the page (or this long, when none came) the
+ * need says it is on it. Kept while the screen's page lives, also when another page of it is in front.
+ */
+const ASKED = new Map<string, number>();
+const ASKED_MS = 15 * 60_000;
 
 export const FlowsView = memo(function FlowsView({
   v: given,
@@ -119,10 +126,34 @@ export const FlowsView = memo(function FlowsView({
   const models = useMemo(() => modelsY(lanes, flows), [lanes, flows]);
   const tokens = useMemo(() => tokenStreamsOf(flows, models, lanes), [flows, models, lanes]);
   const work = useMemo(() => workLinesOf(lanes, v.ship, machines), [lanes, v.ship, machines]);
+  const [asked, setAsked] = useState(ASKED.size);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: asking the assistant changes what is said of a need
   const needs = useMemo(
-    () => needsOf(v, fw, { timeZone: env.timeZone, locale: env.locale }),
-    [v, fw, env.timeZone, env.locale],
+    () =>
+      needsOf(v, fw, { timeZone: env.timeZone, locale: env.locale }).map(
+        (n): Need =>
+          n.ask && Date.now() - (ASKED.get(n.ask.once) ?? Number.NEGATIVE_INFINITY) < ASKED_MS
+            ? {
+                ...n,
+                tone: 'calm',
+                about: fillWords(fw.need.asked, { assistant: env.assistant }),
+                ask: undefined,
+              }
+            : n,
+      ),
+    [v, fw, env.timeZone, env.locale, env.assistant, asked],
   );
+  const fixOf = (need: Need) => {
+    const { ask } = need;
+    const onAsk = env.onAskAssistant;
+    if (!ask || !onAsk || editing) return undefined;
+    return () => {
+      ASKED.set(ask.once, Date.now());
+      setAsked((n) => n + 1);
+      setTapped(null);
+      onAsk(ask.text);
+    };
+  };
 
   const lane = tapped && tapped !== 'needs' ? lanes.find((l) => l.key === tapped.node) : undefined;
   const maker =
@@ -189,6 +220,7 @@ export const FlowsView = memo(function FlowsView({
         <Top
           v={v}
           needs={needs}
+          fixOf={fixOf}
           onNeeds={editing ? undefined : () => setTapped('needs')}
           words={words}
           now={now}
@@ -281,6 +313,7 @@ export const FlowsView = memo(function FlowsView({
           ),
         )}
 
+        {v.ship && !v.locked && <JoinedToday v={v} lanes={lanes} words={words} now={now} />}
         {v.ship ? (
           <OutWords ship={v.ship} at={v.at} dim={dim} fw={fw} />
         ) : (
@@ -292,7 +325,7 @@ export const FlowsView = memo(function FlowsView({
         )}
 
         {story ? (
-          <StoryPanel story={story} words={words} now={now} onClose={close} />
+          <StoryPanel story={story} words={words} now={now} onClose={close} fixOf={fixOf} />
         ) : (
           <Rooms v={v} machines={machines} words={words} />
         )}
@@ -344,18 +377,21 @@ function Top({
   v,
   needs,
   onNeeds,
+  fixOf,
   words,
   now,
 }: {
   v: DeskFlowsView;
   needs: readonly Need[];
   onNeeds?: (() => void) | undefined;
+  fixOf: FixOf;
   words: Words;
   now: number;
 }) {
   const env = useEnv();
   const fw = words.flows;
   const need = needs[0];
+  const fix = need && fixOf(need);
   const say = headline(v, fw, env.assistant);
   const waits = v.threads.some((t) => t.state === 'waiting');
   const busy =
@@ -397,6 +433,10 @@ function Top({
       </div>
       {need && (
         <div className={f.need} data-tone={need.tone} data-need={need.key}>
+          {/* With something to press for it, the words themselves open the rest. */}
+          {onNeeds && fix && (
+            <button type="button" className={f.hit} aria-label={need.title} onClick={onNeeds} />
+          )}
           <div>
             <b>{need.title}</b>
             <span>
@@ -406,8 +446,8 @@ function Top({
             </span>
           </div>
           {onNeeds && (
-            <button type="button" onClick={onNeeds}>
-              {fw.need.show}
+            <button type="button" className={f.needDo} onClick={fix ?? onNeeds}>
+              {fix ? fillWords(fw.need.fix, { assistant: env.assistant }) : fw.need.show}
             </button>
           )}
         </div>
@@ -524,6 +564,11 @@ function Model({
   const rate = m?.rate ?? 0;
   const on = rate >= 0.5;
   const share = week ? Math.max(0, Math.min(1, week.left / (week.of * 100))) : 0;
+  // One subscription nearly used up hides in what is left of them all together.
+  const nearly =
+    week?.tone === undefined
+      ? (m?.limits ?? []).find((l) => (m?.limits?.length ?? 0) > 1 && (l.tone === 'warn' || l.tone === 'bad'))
+      : undefined;
   const left = week && fillWords(fw.weekLeft, { pct: screenNumberText(week.left, locale) });
   return (
     <div
@@ -562,6 +607,18 @@ function Model({
           )}
         </svg>
         <MakerMark who={who} name={name} size={30} />
+        {nearly && (
+          <i
+            className={f.nearly}
+            role="img"
+            aria-label={fillWords(fw.nearlyOut, {
+              label: nearly.label,
+              pct: screenNumberText(Math.max(0, 100 - Math.round(nearly.pct)), locale),
+            })}
+          >
+            !
+          </i>
+        )}
       </span>
       <span className={f.modelWords}>
         {on ? (
