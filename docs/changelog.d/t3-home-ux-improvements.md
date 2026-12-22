@@ -1,6 +1,7 @@
 - [Home] The Whombat Home app has a bar at the bottom with Home, Rooms, Routines, Energy and Activity, also on your
   dashboard.
-- [Home] Room pages and the wall screen keep showing whether your lights are on, however long ago they last changed.
+- [Home] Room pages and the wall screen keep showing whether a KNX, Hue or Matter light is on, however long ago it last
+  changed.
 - [Home] Your dashboard says in one line when something needs you: control is paused, someone wants to join, or devices
   don’t respond.
 - [Home] A light you switch off on the Lights page stays there until you leave, so you can switch it back on. You also
