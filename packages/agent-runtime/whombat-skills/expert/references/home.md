@@ -383,7 +383,10 @@ guest, restore on the dedicated Whombat, check its Chat and choose it in Home. L
   it now and use the device or button while Home listens for two minutes. A new device only listens. Use it once so
   Home sees it change, choose Check again, then Review control and Turn on control. A blind that doesn’t report its
   position can be moved, but Home can’t check that it did. Two devices may share an address when they do the same
-  thing; the review says so. A changed address must be checked again. Don’t add a gate, garage door or lock there.
+  thing; the review says so. Home sets such an address through one of them, and the other only listens. A changed
+  address must be checked again. For a gate, garage door or lock, add its relay and contact there and set it up under
+  Doors and gates (from Home 2.55; before that, don’t add one). When Push the button now hears a KNX button Home
+  doesn’t know, Add this button opens this form filled in.
   A Home box before 2.53 sets up KNX lights only.
 - Teach Home (Home API 2.11). In the Connectors catalogue → Learning devices, only the home owner can turn on Let Home learn
   devices and sign in to Claude with their subscription or an Anthropic API key. The owner and home admins

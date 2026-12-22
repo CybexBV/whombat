@@ -357,7 +357,9 @@ of a fitting data type. It cannot verify the project's signature, and it never p
 which one sets and which one reports. The form and the box share one check (`knxDeviceIssues`), so a problem
 shows at its field, and the review names every other device on an address. A new device only listens. When
 Home has seen it change, the person reviews its exact addresses once more and turns on control per part, and
-can turn it off again. A changed address starts listening again. The box keeps each review itself, for five
+can turn it off again. Home sets an address through one device only: a second device on it says which one sets it
+and only listens. A changed address starts listening again. The automation editor's button search opens the same
+form with the address and scene it heard (`addKnxButton`). The box keeps each review itself, for five
 minutes and one use, and the app never sends one twice. A box below 2.53 keeps the screen that maps lights
 only (`homeBoxApp/knxSetup*.ts`, `knx.mapping`).
 
