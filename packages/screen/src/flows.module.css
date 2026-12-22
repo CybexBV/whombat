@@ -363,7 +363,7 @@
 
 .laneTitle {
   width: fit-content;
-  max-width: 100%;
+  max-width: var(--name, 100%);
   /* A root going down from a check above passes behind the name. */
   background: var(--bg);
   font-size: 20px;
