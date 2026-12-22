@@ -44,7 +44,9 @@ only. The phone offers that check and links to Home. Only Home delivers househol
 Home's optional assistant uses two independent app sessions (PAPP-18 and PAPP-19). At
 `/homebox/<key>/assistant`, `homeBoxApp/agentDiscovery.ts` combines known sessions with the account directory
 and signed passkey list. The Home phone app lists Whombats from the signed-in Link account and the local
-passkey list. The account supplies names. A saved passkey alone supplies peers and optional addresses.
+passkey list. Personal sign-in supplies Whombat names even without an account session. The account directory
+takes precedence. An older saved list can be refreshed with one passkey touch scoped to open no boxes.
+Neither showing names nor refreshing them changes the choice.
 Tapping Use or Check requests a passkey for that one Whombat. Only the freshly verified list can authorize
 opening it. The phone uses a separate endpoint key, verifies ownership and the private Chat and closes the
 session. For Check it shows the name from the owner’s membership and waits for Use before saving.

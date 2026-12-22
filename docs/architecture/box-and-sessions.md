@@ -161,6 +161,8 @@ app build in memory (`session/route-counts.ts`), logs them once a day and answer
   among its list's senders, and goes as soon as control takes the list or the declared set. `personalPasskey.record` fetches control's list for a touch whose
   challenge names this session's nonce (`unavailable` without Link). A passkey in its authenticator user handle and signs the list of Whombats it opens. Control stores
   that list and the owner seed encrypted with the passkey PRF; the client verifies it before pinning any identity.
+  Personal sign-in can return the names of Whombats that sent this passkey’s list themselves. These display
+  hints stay outside the signed record and the lists exchanged with boxes.
   An enrolled session explicitly links the credential on each additional box with a fresh assertion bound to the box
   and session. Each box verifies enrollment itself. Removing it on one box leaves the shared cloud credential and
   other boxes intact. Legacy per-box credentials remain supported and stay available while a replacement is verified.

@@ -269,6 +269,55 @@ describe('a home’s assistant on the phone', () => {
     expect(browser).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])(
+    'lists both signed-in Whombats without opening either (saved names: %s)',
+    async (saved) => {
+      const home = homeFor('owner');
+      const dev = device(home.here.box);
+      const list = dev.passkeys?.list.get();
+      if (!list) throw new Error('need the passkey fixture');
+      const second = `12D3KooW${'Barn'.repeat(11)}`;
+      list.record.appliances.push(second);
+      const names = [
+        { appliance: second, name: 'Workshop' },
+        { appliance: OFFICE, name: 'Office' },
+      ];
+      if (saved) list.names = names;
+      const refresh = vi.fn(async () => {
+        list.names = names;
+      });
+      const connect = vi.fn().mockResolvedValue({ kind: 'ready', pin: { ...PIN, device: OFFICE } });
+      const screen = await renderOnPhone(
+        <PhoneFrameContext.Provider
+          value={{ account: null, onSignIn: vi.fn(), refreshWhombatNames: refresh }}
+        >
+          <PhoneAssistantConnect.Provider value={connect}>
+            <Around home={home} dev={dev}>
+              <HomeBoxAssistantPage />
+            </Around>
+          </PhoneAssistantConnect.Provider>
+        </PhoneFrameContext.Provider>,
+      );
+      await until(screen, () => shows(screen, p.now.manual));
+      expect(refresh).not.toHaveBeenCalled();
+      if (!saved) await button(screen, p.phone.refreshNames).press();
+      await until(screen, () => shows(screen, 'Use Office') && shows(screen, 'Use Workshop'));
+      expect(refresh).toHaveBeenCalledTimes(saved ? 0 : 1);
+      expect(shows(screen, p.phone.namesSignIn)).toBe(false);
+      expect(shows(screen, p.phone.refreshNames)).toBe(false);
+      expect(connect).not.toHaveBeenCalled();
+      expect((await home.held()).kind).toBe('unset');
+      await button(screen, 'Use Office').press();
+      await until(screen, async () => (await home.held()).kind === 'chosen');
+      expect(connect).toHaveBeenCalledExactlyOnceWith(
+        { app: 'home', only: [OFFICE], integration: [OFFICE] },
+        expect.objectContaining({ appliance: OFFICE, name: 'Office', device: null }),
+        expect.anything(),
+      );
+      expect(browser).not.toHaveBeenCalled();
+    },
+  );
+
   it('checks a passkey-only Whombat by address and asks before saving its own name', async () => {
     const home = homeFor('owner');
     const dev = device(home.here.box);

@@ -94,6 +94,9 @@ export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
       confirmName: 'Use {choice} for {home}?',
       namesHint: 'Sign in by email or QR code to see all the names on your account.',
       namesSignIn: 'Sign in to see names',
+      refreshHint: 'Use your passkey once to see the available names. This won’t open any Whombat.',
+      refreshNames: 'Show names with my passkey',
+      refreshFailed: 'Couldn’t load the names. Try again or check a Whombat below.',
       native: 'Choose a Whombat and confirm with your passkey.',
       connect: 'Connect in the browser',
       note: 'Your Whombat connects in the browser, where your passkey opens it.',
@@ -194,6 +197,11 @@ export const HOME_AGENT_SETUP_WORDS = treeCatalogs(
       confirmName: '{choice} gebruiken voor {home}?',
       namesHint: 'Log in via e-mail of QR-code om alle namen op je account te zien.',
       namesSignIn: 'Inloggen om namen te zien',
+      refreshHint:
+        'Gebruik je passkey één keer om de beschikbare namen te zien. Je opent hiermee geen Whombat.',
+      refreshNames: 'Namen tonen met mijn passkey',
+      refreshFailed:
+        'De namen laden is niet gelukt. Probeer het opnieuw of controleer hieronder een Whombat.',
       native: 'Kies een Whombat en bevestig met je passkey.',
       connect: 'Verbinden in de browser',
       note: 'Je Whombat verbindt in de browser, waar je passkey hem opent.',

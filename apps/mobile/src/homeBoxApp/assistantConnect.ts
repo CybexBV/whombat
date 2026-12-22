@@ -72,6 +72,14 @@ export function phoneAssistantConnect(
     if (connected.kind !== 'connected') return connected;
     if (signal.aborted) return { kind: 'changed' };
     passkeys.list.put(result.list);
+    // A rename during the passkey prompt should show the updated list before the person chooses.
+    if (
+      !candidate.device &&
+      listedName(candidate) &&
+      result.list.names &&
+      result.list.names.find((n) => n.appliance === peer)?.name !== candidate.name
+    )
+      return { kind: 'changed' };
     const session = await open('app', connected.host).catch(() => null);
     if (!session) return { kind: 'offline' };
     const close = () => session.close();

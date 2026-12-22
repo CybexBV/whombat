@@ -1,16 +1,12 @@
 /** The list of your passkey this device keeps, and the Whombats it doesn't name yet. */
-import {
-  isPersonalPasskeyRpId,
-  type PasskeySummary,
-  PersonalPasskeyList,
-  verifyOwnerPasskey,
-} from '@whombat/protocol/session';
+import { PersonalSignInList } from '@whombat/control-contracts';
+import { isPersonalPasskeyRpId, type PasskeySummary, verifyOwnerPasskey } from '@whombat/protocol/session';
 import type { PersonalLinkOutcome } from './personal-passkeys';
 import type { KnownAppliance, SyncStorage } from './registry';
 
 export interface PersonalPasskeyListStore {
   /** The list this device kept, when it still reads as one signed by its own owner handle. */
-  get(): PersonalPasskeyList | null;
+  get(): PersonalSignInList | null;
   /**
    * Keeps a list: another credential's replaces it, the same credential's only at the same or a newer revision. The
    * whole list is kept, whichever app saves it: never one cut down to that app's boxes. For the same credential the
@@ -18,7 +14,7 @@ export interface PersonalPasskeyListStore {
    * unless it says otherwise. With a link's outcomes, a Whombat the list names but whose link didn't go through stays to
    * be linked (`unlinked`), and one that took it no longer does.
    */
-  put(list: PersonalPasskeyList, outcomes?: readonly Pick<PersonalLinkOutcome, 'appliance' | 'kind'>[]): void;
+  put(list: PersonalSignInList, outcomes?: readonly Pick<PersonalLinkOutcome, 'appliance' | 'kind'>[]): void;
   /** Whombats the kept list names whose link didn't go through yet: still to be linked. */
   unlinked(): string[];
   clear(): void;
@@ -35,10 +31,10 @@ export function createPersonalPasskeyListStore(
   storage: SyncStorage | (() => SyncStorage | null | undefined),
 ): PersonalPasskeyListStore {
   const reach = () => (typeof storage === 'function' ? storage() : storage);
-  const get = (): PersonalPasskeyList | null => {
+  const get = (): PersonalSignInList | null => {
     try {
       const raw = reach()?.getItem(LIST_KEY);
-      const parsed = raw ? PersonalPasskeyList.safeParse(JSON.parse(raw)) : null;
+      const parsed = raw ? PersonalSignInList.safeParse(JSON.parse(raw)) : null;
       if (!parsed?.success) return null;
       // This device wrote it; its signature still has to be its owner handle's.
       return verifyOwnerPasskey(parsed.data.record, parsed.data.record.userHandle) ? parsed.data : null;
@@ -60,10 +56,12 @@ export function createPersonalPasskeyListStore(
     put(list, outcomes) {
       try {
         const kept = get();
-        const same = kept?.record.credentialId === list.record.credentialId;
+        const same =
+          kept?.record.credentialId === list.record.credentialId &&
+          kept.record.userHandle === list.record.userHandle;
         if (same && kept.record.revision > list.record.revision) return;
         const keep = same ? withKeptHints(list, kept) : list;
-        reach()?.setItem(LIST_KEY, JSON.stringify(PersonalPasskeyList.parse(keep)));
+        reach()?.setItem(LIST_KEY, JSON.stringify(PersonalSignInList.parse(keep)));
         // The signed list names every Whombat a link touched; the ones that didn't take it are linked again later.
         const took = new Set(outcomes?.filter((o) => o.kind === 'linked').map((o) => o.appliance));
         const missed = (outcomes ?? []).filter((o) => o.kind !== 'linked').map((o) => o.appliance);
@@ -91,14 +89,19 @@ export function createPersonalPasskeyListStore(
  * `list` with the hints `kept` had for the boxes `list` still names: its own places win, and a box either calls a Home
  * box stays one. A sign-in that heard nothing of a box's address or kind doesn't make the device forget it.
  */
-function withKeptHints(list: PersonalPasskeyList, kept: PersonalPasskeyList): PersonalPasskeyList {
+function withKeptHints(list: PersonalSignInList, kept: PersonalSignInList): PersonalSignInList {
   const named = new Set(list.record.appliances);
   const places = new Map(kept.places.filter((p) => named.has(p.appliance)).map((p) => [p.appliance, p]));
   for (const place of list.places) places.set(place.appliance, place);
   const home = new Set([...(kept.homeBoxes ?? []), ...(list.homeBoxes ?? [])]);
   const homeBoxes = list.record.appliances.filter((peer) => home.has(peer));
+  // A fresh answer replaces all labels, even on the same revision. A local edit has no labels of its own.
+  const names = (list.names ?? kept.names)?.filter(
+    ({ appliance }) => named.has(appliance) && !home.has(appliance),
+  );
   return {
     record: list.record,
+    ...(names && { names }),
     places: [...places.values()],
     ...(homeBoxes.length > 0 && { homeBoxes }),
   };
@@ -115,7 +118,7 @@ export function isPersonalPasskey(p: Pick<PasskeySummary, 'rpId'>): boolean {
  */
 export function missingPersonalPasskey<T extends Pick<KnownAppliance, 'device' | 'peerId' | 'enrolled'>>(
   known: readonly T[],
-  list: PersonalPasskeyList | null,
+  list: PersonalSignInList | null,
   here: string,
   unlinked: readonly string[] = [],
 ): T[] {

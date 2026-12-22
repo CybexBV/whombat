@@ -24,6 +24,8 @@ export interface PhoneFrame {
   account: PhoneAccount | null;
   /** Signed out: leaves for the sign-in. */
   onSignIn: (() => void) | null;
+  /** Home can refresh an older passkey list without leaving Settings or opening any box. */
+  refreshWhombatNames?: (signal: AbortSignal) => Promise<void>;
 }
 
 export const PhoneFrameContext = createContext<PhoneFrame | null>(null);

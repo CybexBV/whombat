@@ -478,7 +478,16 @@ describe('which boxes each app opens with your passkey', () => {
           },
         }),
         personalPasskeyVerify: async () => ({
-          list: { record, places: placesOf([OFFICE, LINDEN]), homeBoxes: [LINDEN] },
+          list: {
+            record,
+            places: placesOf([OFFICE, LINDEN]),
+            homeBoxes: [LINDEN],
+            names: [
+              { appliance: OFFICE, name: 'Office' },
+              { appliance: STUDIO, name: 'Outside the list' },
+              { appliance: LINDEN, name: 'A home' },
+            ],
+          },
         }),
       },
       platform,
@@ -491,6 +500,7 @@ describe('which boxes each app opens with your passkey', () => {
     expect(done.outcomes).toMatchObject([{ appliance: LINDEN, kind: 'open', homeBox: true }]);
     expect(done.skipped).toMatchObject([{ appliance: OFFICE, kind: 'unknown' }]);
     expect(done.list.record).toEqual(record);
+    expect(done.list.names).toEqual([{ appliance: OFFICE, name: 'Office' }]);
   });
 
   it('a build setting names Home only when it says exactly that', () => {
@@ -611,10 +621,14 @@ describe('editing your passkey’s list from either app', () => {
     });
     const owner = newPasskeyOwner();
     const record = signed(owner, [OFFICE, LINDEN], 2);
-    store.put({ record, places: placesOf([OFFICE, LINDEN]), homeBoxes: [LINDEN] });
+    const names = [{ appliance: OFFICE, name: 'Office' }];
+    store.put({ record, places: placesOf([OFFICE, LINDEN]), homeBoxes: [LINDEN], names });
     // A scoped sign-in or an older control answered no hints for these boxes.
     store.put({ record, places: [] });
-    expect(store.get()).toEqual({ record, places: placesOf([OFFICE, LINDEN]), homeBoxes: [LINDEN] });
+    expect(store.get()).toEqual({ record, places: placesOf([OFFICE, LINDEN]), homeBoxes: [LINDEN], names });
+    store.put({ record, places: [], names: [] });
+    expect(store.get()?.names).toEqual([]);
+    store.put({ record, places: [], names });
     // A newer revision keeps the hints for the boxes it still names, its own places winning.
     const next = signed(owner, [OFFICE, LINDEN, ORCHARD], 3);
     store.put({
@@ -628,6 +642,7 @@ describe('editing your passkey’s list from either app', () => {
       { appliance: LINDEN, host: 'linden.whombat.app' },
     ]);
     expect(store.get()?.homeBoxes).toEqual([LINDEN, ORCHARD]);
+    expect(store.get()?.names).toEqual(names);
     // An older revision from the other app never replaces it.
     store.put({ record, places: [] });
     expect(store.get()?.record.revision).toBe(3);

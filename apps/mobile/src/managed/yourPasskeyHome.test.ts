@@ -26,6 +26,7 @@ import {
   homeSignInNeedsResult,
   homeSignInSummary,
   homeToOpen,
+  refreshWhombatNames,
   signInHomesWithPasskey,
 } from './yourPasskeyHome';
 
@@ -63,6 +64,33 @@ beforeEach(() => {
 });
 
 describe('signing in to your homes', () => {
+  it('refreshes only the current passkey, with no enrolment or Home session', async () => {
+    const config = input();
+    const store = config.device.passkeys?.list;
+    if (!store) throw new Error('need the passkey fixture');
+    const record = { ...LIST.record, credentialId: 'key', userHandle: 'owner', revision: 1 };
+    const fresh = { record, places: [], names: [{ appliance: record.appliances[0], name: 'Office' }] };
+    const get = vi
+      .fn()
+      .mockReturnValueOnce({ record })
+      .mockReturnValueOnce({ record })
+      .mockReturnValue(fresh);
+    Object.assign(store, { get });
+    signInMock.mockResolvedValueOnce({ list: fresh });
+    await refreshWhombatNames(config, new AbortController().signal);
+    expect(signInMock).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: { app: 'home', only: [] } }),
+      expect.objectContaining({ allowCredentialIds: ['key'] }),
+    );
+    expect(homeSignInMock).not.toHaveBeenCalled();
+    expect(store.put).toHaveBeenCalledWith(fresh);
+    signInMock.mockResolvedValueOnce({ list: { ...fresh, record: { ...record, userHandle: 'different' } } });
+    await expect(refreshWhombatNames(config, new AbortController().signal)).rejects.toMatchObject({
+      code: 'options_mismatch',
+    });
+    expect(store.put).toHaveBeenCalledOnce();
+  });
+
   it('names the Home key, asks only homes and no Whombat, keeps the whole list and shows only homes', async () => {
     const result = {
       list: LIST,

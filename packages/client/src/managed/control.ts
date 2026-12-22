@@ -36,6 +36,7 @@ import {
   PasskeySignInResult,
   PersonalPasskeyOptions,
   PersonalPasskeyVerified,
+  type PersonalSignInList,
   type PhoneHandoffReport,
   PhoneHandoffView,
   pushApi,
@@ -436,7 +437,7 @@ export interface ControlApi {
   passkeySignIn?(
     challengeId: string,
     response: unknown,
-  ): Promise<{ kind: 'account'; session: ControlSession } | { kind: 'personal'; list: PersonalPasskeyList }>;
+  ): Promise<{ kind: 'account'; session: ControlSession } | { kind: 'personal'; list: PersonalSignInList }>;
   /**
    * Your passkey (4.20; 4.22 adds optional `rpId`): sign-in options under `whombat.app` (default) or `app.whombat.com`
    * bound to this device's key, checked before the touch (`preparePersonalSignIn`). Optional: an older control and
@@ -460,7 +461,7 @@ export interface ControlApi {
    * Your passkey, step 2: control checks the touch against the list's public key and answers the list and its places.
    * No account session: the Whombats of the list let the device in themselves.
    */
-  personalPasskeyVerify?(challengeId: string, response: unknown): Promise<{ list: PersonalPasskeyList }>;
+  personalPasskeyVerify?(challengeId: string, response: unknown): Promise<PersonalPasskeyVerified>;
   /** A newer revision of a list control keeps (the owner key's signature is the proof). */
   personalPasskeyPut?(list: PersonalPasskeyList): Promise<{ revision: number }>;
   /** A Whombat passkey's registration options (PK-06): the PK-01 user and the PK-03 challenge with control's nonce. */

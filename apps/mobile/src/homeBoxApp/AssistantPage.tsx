@@ -41,7 +41,7 @@ import { MessageCircleQuestion } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Sheet, SheetScrollView } from '../ui/sheet';
 import { phoneHomeAgentInputs, phoneHomeAgentLinks } from './agentLinks';
-import { listedName, useAssistantNames, whombatName } from './assistantNames';
+import { listedName, useAssistantNames, useRefreshNames, whombatName } from './assistantNames';
 import { useHomeDevice } from './device';
 import { HomeAssistantHost } from './HomeAssistantHost';
 import { HomeWebHandoffSheet } from './HomeQuestionHandoff';
@@ -243,7 +243,8 @@ function Assistant({
   const owner = here.role === 'owner';
   // Nothing changes while the Home box keeps the choice and hasn't said what it is.
   const waiting = view.sync === 'waiting';
-  const blocked = view.busy || waiting || !who;
+  const refresh = useRefreshNames(frame?.refreshWhombatNames);
+  const blocked = view.busy || waiting || !who || refresh.state === 'busy';
   const chosen = link?.kind === 'chosen' ? link : null;
   const now = !link
     ? { title: w.availability.checking, body: null }
@@ -253,7 +254,9 @@ function Assistant({
         ? { title: p.now.off, body: w.resolved.off }
         : { title: p.now.manual, body: w.resolved.manual };
   const native = discovery.candidates.some(view.canConnect);
-  const places = unnamed ? inputs.passkey?.()?.places : null;
+  const list = unnamed ? inputs.passkey?.() : null;
+  const places = list?.places;
+  const offerRefresh = frame?.refreshWhombatNames && list && !list.names && native;
   const reading = discovery.directory === 'reading';
   const stateLine = reading
     ? w.state.looking
@@ -336,10 +339,22 @@ function Assistant({
               accessibilityLiveRegion="polite"
               testID="home-assistant-state"
             >
-              {stateLine}
+              {offerRefresh && !reading && !failed ? p.phone.refreshHint : stateLine}
             </Text>
           </View>
-          {signIn && unnamed ? (
+          {!reading && offerRefresh ? (
+            <View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 8 }}>
+              <Button
+                label={p.phone.refreshNames}
+                variant="secondary"
+                wrap
+                disabled={blocked}
+                busy={refresh.state === 'busy'}
+                onPress={() => void refresh.start()}
+              />
+              {refresh.state === 'failed' ? <ErrorLine text={p.phone.refreshFailed} /> : null}
+            </View>
+          ) : signIn && unnamed ? (
             <View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 8 }}>
               <Text size={13.5} lh={1.45} color={theme.colors.ink2}>
                 {p.phone.namesHint}

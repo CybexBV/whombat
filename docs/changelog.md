@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 22 December 2026
 
+- [Home] See your Whombats by name when choosing an assistant after signing in with your passkey. Already signed in? One passkey touch can load all available names.
 - [Home] The map in a person’s details follows their live location and shows when it was updated and how accurate it is.
 - [Home] See a Whombat’s name before you choose it as your home’s assistant, even when you signed in with only a passkey.
 - The Software page on your screens has a new design: follow each piece of work from left to right, from the AI model

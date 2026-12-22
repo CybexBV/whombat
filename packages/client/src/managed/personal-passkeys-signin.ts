@@ -4,6 +4,7 @@
  * Creating and linking a personal passkey across Whombats and Home boxes lives in `personal-passkeys.ts`, which
  * re-exports everything from here for callers importing `@whombat/client/managed`.
  */
+import type { PersonalSignInList } from '@whombat/control-contracts';
 import {
   type EndpointPlatform,
   HOSTED_PASSKEY_ENROLL_MINOR,
@@ -262,7 +263,7 @@ export interface PersonalSignIn {
    * The whole checked list and its places, every box of it whatever the app's scope: keep it as it is
    * (`PersonalPasskeyListStore`), so a later link still names the other app's boxes.
    */
-  list: PersonalPasskeyList;
+  list: PersonalSignInList;
   /** One per box of the list this app tried, in its order (without a scope, one per box of the list). */
   outcomes: PersonalSignInOutcome[];
   /** With a scope: the boxes of the list this app left closed, in its order. */
@@ -321,7 +322,7 @@ export interface PersonalSignInDeps {
  * `signInWithPersonalPasskey` and unified `passkeySignIn`.
  */
 export async function enrollPersonalPasskeyList(input: {
-  list: PersonalPasskeyList;
+  list: PersonalSignInList;
   nonce: string;
   response: ReturnType<typeof canonicalAssertion>;
   prf: Uint8Array | null;
@@ -472,9 +473,13 @@ export async function enrollPersonalPasskeyList(input: {
   const homeBoxes = record.appliances.filter(
     (peer) => saidHome.has(peer) || openedHome.has(peer) || knownHome.has(peer),
   );
+  // Display names cannot add a peer to the signed list or turn a home into a Whombat.
+  const names = input.list.names?.filter(
+    ({ appliance }) => record.appliances.includes(appliance) && !homeBoxes.includes(appliance),
+  );
   return {
     credentialId: response.id,
-    list: { record, places, ...(homeBoxes.length > 0 && { homeBoxes }) },
+    list: { record, places, ...(homeBoxes.length > 0 && { homeBoxes }), ...(names && { names }) },
     outcomes,
     ...(scope && { skipped }),
   };
@@ -527,7 +532,7 @@ export async function signInWithPersonalPasskey(
   const response = canonicalAssertion(raw);
   try {
     deps.onStep?.('signing_in');
-    let verified: { list: PersonalPasskeyList };
+    let verified: { list: PersonalSignInList };
     try {
       verified = await verify(prepared.challengeId, response);
     } catch (error) {

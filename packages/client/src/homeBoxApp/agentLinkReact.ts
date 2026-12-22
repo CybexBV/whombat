@@ -12,7 +12,7 @@
  * changed on another device shows here at once. While the Home box's word isn't known the choice reads as not known
  * (`link` null, `sync` `waiting`), never as this device's own.
  */
-import type { PersonalPasskeyList } from '@whombat/protocol/session';
+import type { PersonalSignInList } from '@whombat/control-contracts';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { HaWhombatSource } from '../homeBox/v2/whombat';
 import { clientTree } from '../i18n/catalog';
@@ -102,7 +102,7 @@ export interface HomeAgentLinkProps {
    */
   directory?: () => Promise<readonly ApplianceSummary[]>;
   /** The signed passkey list this device keeps. */
-  passkey?: () => PersonalPasskeyList | null;
+  passkey?: () => PersonalSignInList | null;
   /** The Home boxes this device keeps: never offered as an assistant. */
   homes?: () => readonly string[];
   /** Opens the app's sessions with the person's own Whombats for a while. Called only by `look`. */
@@ -345,7 +345,16 @@ export function useHomeAgentLink(props: HomeAgentLinkProps): HomeAgentLinkView {
   const passkey = props.passkey?.() ?? null;
   const homes = props.homes?.();
   const homesStamp = JSON.stringify(homes ?? []);
-  const passkeyStamp = passkey ? `${passkey.record.credentialId}:${passkey.record.revision}` : '';
+  // Names can change without a new revision of the signed record.
+  const passkeyStamp = passkey
+    ? JSON.stringify([
+        passkey.record.credentialId,
+        passkey.record.userHandle,
+        passkey.record.revision,
+        passkey.homeBoxes,
+        passkey.names,
+      ])
+    : '';
   // biome-ignore lint/correctness/useExhaustiveDependencies: the stamps stand for the sources, list and homes
   const discovery = useMemo(
     () =>
