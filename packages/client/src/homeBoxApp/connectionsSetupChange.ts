@@ -109,7 +109,8 @@ export function createSetupChange<C extends SourcesCall>(
     request = null;
     put({ ...empty, busy: 'preview', change });
     try {
-      const revision = known ?? (await options.revision());
+      // The page's own read may be older than the last answer here, and the other way round.
+      const revision = Math.max(known ?? 0, await options.revision());
       const out = await send({ action: 'preview', revision, change });
       if (mine !== turn) return;
       if (out.status === 'refused') refused(out as never);
@@ -134,7 +135,7 @@ export function createSetupChange<C extends SourcesCall>(
       if (out.status === 'refused') return refused(out as never);
       if (out.status !== 'saved') return put({ busy: null, problem: { is: 'failed' } });
       request = null;
-      known = null;
+      known = 'weather' in out ? out.weather.revision : out.revision;
       put({ busy: null, preview: null, saved: out as SetupSavedOf<C> });
       options.onSaved?.();
     } catch (error) {
@@ -154,7 +155,7 @@ export function createSetupChange<C extends SourcesCall>(
       const out = await send({ action: 'undo', undo: saved.undo });
       if (mine !== turn) return;
       if (out.status === 'refused') return refused(out as never);
-      known = null;
+      if (out.status === 'undone') known = 'weather' in out ? out.weather.revision : out.revision;
       put({ busy: null, undone: out.status === 'undone' });
       options.onSaved?.();
     } catch {
@@ -172,12 +173,7 @@ export function createSetupChange<C extends SourcesCall>(
     clear() {
       turn++;
       request = null;
-      known = null;
       put(empty);
-    },
-    /** The box said a newer revision elsewhere. */
-    readAgain() {
-      known = null;
     },
   };
 }

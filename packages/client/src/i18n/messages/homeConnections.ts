@@ -146,6 +146,7 @@ export const HOME_CONNECTIONS_WORDS = treeCatalogs(
       needName: 'Give each one its own name.',
       needOne: 'Choose at least one.',
       selected: '{count} chosen',
+      lookAgain: 'Look again',
     },
     check: {
       title: 'Check and save',
@@ -426,6 +427,7 @@ export const HOME_CONNECTIONS_WORDS = treeCatalogs(
       needName: 'Geef elk een eigen naam.',
       needOne: 'Kies er minstens een.',
       selected: '{count} gekozen',
+      lookAgain: 'Opnieuw kijken',
     },
     check: {
       title: 'Controleren en opslaan',

@@ -337,19 +337,7 @@ function DirectoryVisit({
     >
       <HomeConnectionLine here={here} />
       {!inside && !family && !form && !reviewing ? (
-        <HomeConnectionsAttention
-          here={here}
-          summary={d.connections ?? null}
-          o={o}
-          open={(row) =>
-            choose({
-              kind: 'connection',
-              family: row.family,
-              target: { connection: row.connection },
-              label: row.name,
-            })
-          }
-        />
+        <HomeConnectionsAttention here={here} summary={d.connections ?? null} o={o} />
       ) : null}
       {panel && manager ? (
         <HomeConnectorManage

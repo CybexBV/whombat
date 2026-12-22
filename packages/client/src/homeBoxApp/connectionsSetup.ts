@@ -413,3 +413,25 @@ export function connectionsAttention(summary: ConnectionsSummary | null | undefi
 /** Mosquitto's own lines for its access list, one topic each. */
 export const brokerAccessList = (topics: readonly { topic: string; access: 'read' | 'write' }[]) =>
   topics.map((t) => `topic ${t.access} ${t.topic}`).join('\n');
+
+/**
+ * Home's own blinds and switches, for the screen one of them moves or powers. `rows` are the devices of either app; the
+ * value is the one that moves or switches it, never a reading.
+ */
+export function connectionScreens(
+  rows: readonly {
+    id: string;
+    name: string;
+    roomName: string | null;
+    kind: string;
+    main: { id: string } | null;
+    more: readonly { id: string }[];
+  }[],
+): { value: string; name: string; room: string | null }[] {
+  return rows.flatMap((row) => {
+    if (row.kind !== 'blind' && row.kind !== 'power') return [];
+    const ids = [row.main, ...row.more].flatMap((v) => (v ? [v.id] : []));
+    const value = ids.find((id) => (row.kind === 'blind' ? /\.(position|move)$/ : /\.on$/).test(id));
+    return value ? [{ value, name: row.name, room: row.roomName }] : [];
+  });
+}

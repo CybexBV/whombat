@@ -22,6 +22,7 @@ import Sprout from 'lucide-react-native/icons/sprout';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useHomeAlarmPlace } from '../../../homeBoxApp/alarmHere';
+import { HomeWeatherRow } from '../../../homeBoxApp/HomeConnectRows';
 import { useHomeBoxScope } from '../../../homeBoxApp/here';
 import { useAppNavigation } from '../../../navigation/appNavigation';
 import { Text } from '../../../theme/Text';
@@ -276,13 +277,20 @@ function WeatherCard({ widget, ctx }: { widget: DashboardSection; ctx: DashCtx }
   const o = ctx.o;
   const w = useMemo(() => dashOutdoorWords(o.locale).weather, [o.locale]);
   const now = useMinute();
-  const view = useMemo(() => dashWeatherView(ctx.view.forecast, now, o), [ctx.view.forecast, now, o]);
+  const here = useHomeBoxScope();
+  const api = here?.state.phase === 'open' ? here.state.api : here?.version;
+  const minor = api?.major === 2 ? api.minor : null;
+  const view = useMemo(
+    () => dashWeatherView(ctx.view.forecast, now, o, minor),
+    [ctx.view.forecast, now, o, minor],
+  );
   const title = titleOf(widget, w.title);
   const side = view.source ? <Side>{view.source}</Side> : null;
   if (view.state !== 'shown')
     return (
       <Card kind="weather" icon={CloudSun} title={title} side={side}>
         <Quiet testID={`dash-weather-${view.state}`}>{view.text}</Quiet>
+        {view.state === 'none' ? <HomeWeatherRow small /> : null}
       </Card>
     );
   const Now = SKY_ICON[view.sky];

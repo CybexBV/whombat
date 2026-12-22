@@ -33,8 +33,9 @@ import Tally5 from 'lucide-react-native/icons/tally-5';
 import Timer from 'lucide-react-native/icons/timer';
 import Type from 'lucide-react-native/icons/type';
 import Webhook from 'lucide-react-native/icons/webhook';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Platform, View } from 'react-native';
+import { HomeEventsSetup } from '../../homeBoxApp/HomeEventsSetup';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { useI18n } from '../../i18n';
 import { Text } from '../../theme/Text';
@@ -111,6 +112,7 @@ export function HomeWorkshopHelpers({ timeZone }: { timeZone?: string | undefine
       values={values}
       minor={last.current?.api.major === 2 ? last.current.api.minor : null}
       offline={scope.state.phase !== 'open'}
+      setup={<HomeEventsSetup here={scope} o={{ locale: rawLocale, ...(timeZone ? { timeZone } : {}) }} />}
       {...(timeZone ? { timeZone } : {})}
     />
   );
@@ -125,6 +127,7 @@ export function HomeWorkshopHelpersPanel({
   timeZone,
   minor = null,
   offline = false,
+  setup = null,
 }: {
   app: HomeAppApi;
   locale: string;
@@ -136,6 +139,8 @@ export function HomeWorkshopHelpersPanel({
   minor?: number | null;
   /** The session is away now: nothing can be sent. */
   offline?: boolean;
+  /** What the owner sets up to start a routine (2.60), above who may hear it. */
+  setup?: ReactNode;
 }) {
   const h = useHomeWorkshopHelpers(app, {
     locale,
@@ -156,6 +161,7 @@ export function HomeWorkshopHelpersPanel({
       <Outcome h={h} />
       <Helpers h={h} />
       {h.imported ? <ImportedHelpers h={h} imported={h.imported} /> : null}
+      {setup}
       <Sources h={h} />
     </View>
   );

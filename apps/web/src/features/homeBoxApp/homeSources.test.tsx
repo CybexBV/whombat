@@ -1,0 +1,326 @@
+/**
+ * Connecting cameras, players and brokers, Weather and routine triggers on the web (Home API 2.60), through the app's
+ * own pages over the made-up home. Also: a login or key is only ever in its field and in the one call that needs it.
+ */
+import type { QueryClient } from '@tanstack/react-query';
+import * as query from '@tanstack/react-query';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import {
+  connectionsWords,
+  connectorDirectoryWords,
+  eventsSetupWords,
+  fillWords,
+  homeBoxPath,
+  weatherWords,
+} from '@whombat/client/home-box-app';
+import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
+import { fixtureServices, renderApp } from '../../test/renderApp';
+
+const path = homeBoxPath(FAKE_HOME_BOX.key);
+const w = connectionsWords('en');
+const d = connectorDirectoryWords('en');
+const e = eventsSetupWords('en');
+const weather = weatherWords('en');
+const KEY = 'made-up-key-for-examples';
+const story = 'whombat:fixture-home-sources';
+afterEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  vi.restoreAllMocks();
+});
+
+function home(sources: string | null = null, as: 'owner' | 'admin' = 'owner', api: string | null = null) {
+  if (sources) localStorage.setItem(story, sources);
+  if (api) localStorage.setItem('whombat:fixture-home-api', api);
+  const services = fixtureServices({ homeBoxes: as });
+  const { app } = services.homeBoxes as ReturnType<typeof fixtureHomeBoxHub>;
+  const calls = vi.spyOn(app.session, 'call');
+  const sent = (call: string) => calls.mock.calls.filter(([c]) => c === call).map(([, input]) => input);
+  return { services, app, calls, sent };
+}
+const button = (name: string | RegExp) => screen.findByRole('button', { name });
+const press = async (name: string | RegExp) => fireEvent.click(await button(name));
+const type = async (label: string, value: string) =>
+  fireEvent.change(await screen.findByLabelText(label), { target: { value } });
+const at = (selector: string) =>
+  waitFor(() => {
+    const el = document.querySelector<HTMLElement>(selector);
+    if (!el) throw new Error(selector);
+    return el;
+  });
+/** A family's row, by the title a person reads on it. */
+const inBrowse = (title: string) =>
+  waitFor(() => {
+    const rows = document.querySelectorAll<HTMLElement>('[data-home-connector-list="browse"] button');
+    const row = [...rows].find((r) => r.querySelector('b')?.textContent === title);
+    if (!row) throw new Error(title);
+    return row;
+  });
+async function openFamily(title: string) {
+  await press(d.inventory.addConnector);
+  fireEvent.change(await screen.findByRole('searchbox', { name: d.search }), { target: { value: title } });
+  fireEvent.click(await inBrowse(title));
+  await press(w.add);
+}
+
+describe('Connectors', () => {
+  it('connects a camera console: who answers, the key, which cameras, the check, and undo', async () => {
+    const { services, sent } = home();
+    const caches: QueryClient[] = [];
+    const real = query.QueryClient.prototype.mount;
+    vi.spyOn(query.QueryClient.prototype, 'mount').mockImplementation(function (this: QueryClient) {
+      caches.push(this);
+      return real.call(this);
+    });
+    const logged = [vi.spyOn(console, 'error'), vi.spyOn(console, 'warn'), vi.spyOn(console, 'log')];
+    const view = renderApp(`${path}/connectors`, services);
+    await openFamily(w.family.unifi_protect);
+    await screen.findByText('Porch cameras');
+    await type(w.where.address, '8.8.8.8');
+    fireEvent.click((await screen.findAllByRole('button', { name: w.where.look })).at(-1) as HTMLElement);
+    expect(await screen.findByText(w.where.badAddress)).toBeTruthy();
+    expect(sent('connections.setup').some((i) => (i as { action: string }).action === 'begin')).toBe(false);
+
+    await type(w.where.address, '192.168.4.2');
+    fireEvent.click((await screen.findAllByRole('button', { name: w.where.look })).at(-1) as HTMLElement);
+    await screen.findByText('Camera console');
+    await press(w.identity.show);
+    expect(document.body.textContent).toContain('A7:A7:A7:A7 A7:A7:A7:A7');
+    await press(w.identity.yes);
+
+    const field = (await screen.findByLabelText(w.login.apiKey)) as HTMLInputElement;
+    expect(field).toMatchObject({ type: 'password', autocomplete: 'off' });
+    expect(field.name).toBe('');
+    // Going out of sight empties it, and says so.
+    fireEvent.change(field, { target: { value: KEY } });
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    hidden.mockRestore();
+    expect(field.value).toBe('');
+    expect(await screen.findByText(w.login.cleared)).toBeTruthy();
+
+    fireEvent.change(field, { target: { value: 'the wrong one' } });
+    await press(w.login.send);
+    expect(await screen.findByText(fillWords(w.login.tries, { count: '4' }))).toBeTruthy();
+    expect(field.value).toBe('');
+    fireEvent.change(field, { target: { value: KEY } });
+    await press(w.login.send);
+
+    const items = await at('[data-home-connection-items]');
+    const ticks = within(items).getAllByRole('checkbox') as HTMLInputElement[];
+    expect(ticks).toHaveLength(3);
+    expect(ticks.some((t) => t.checked)).toBe(false);
+    await press(w.check.review);
+    expect(await screen.findByText(w.choose.needOne)).toBeTruthy();
+    fireEvent.click(ticks[0] as HTMLElement);
+    await press(w.check.review);
+    expect(
+      await screen.findByText(fillWords(w.check.network, { address: '192.168.4.2', port: '443' })),
+    ).toBeTruthy();
+    await press(w.save);
+    await button(w.next.access);
+
+    const withKey = sent('connections.setup').filter((i) => JSON.stringify(i).includes(KEY));
+    expect(withKey).toMatchObject([{ action: 'signIn' }]);
+    const kept = [
+      ...caches.flatMap((qc) => [
+        ...qc
+          .getQueryCache()
+          .getAll()
+          .map((x) => [x.queryKey, x.state]),
+        ...qc
+          .getMutationCache()
+          .getAll()
+          .map((x) => x.state),
+      ]),
+      { ...localStorage },
+      { ...sessionStorage },
+      view.location(),
+      window.location.href,
+      window.history.state,
+      document.documentElement.outerHTML,
+      logged.flatMap((l) => l.mock.calls.map(String)),
+    ];
+    expect(caches.length).toBeGreaterThan(0);
+    expect(JSON.stringify(kept)).not.toContain(KEY);
+    expect(JSON.stringify(kept)).not.toContain('the wrong one');
+
+    await press(w.undo);
+    expect((await screen.findAllByText(w.undone)).length).toBeGreaterThan(0);
+  });
+
+  it('says what an unencrypted broker with a login means, and saves only after “I understand”', async () => {
+    const { services, sent } = home();
+    renderApp(`${path}/connectors`, services);
+    await openFamily('MQTT');
+    await type(w.where.address, '192.168.4.5');
+    fireEvent.click(await screen.findByLabelText(new RegExp(`^${w.where.tls.replace(/[()]/g, '\\$&')}`)));
+    expect(((await screen.findByLabelText(w.where.port)) as HTMLInputElement).value).toBe('1883');
+    fireEvent.click((await screen.findAllByRole('button', { name: w.where.look })).at(-1) as HTMLElement);
+    await type(w.login.username, 'home');
+    await type(w.login.password, 'made-up-password');
+    await press(w.login.send);
+    await press(w.check.review);
+    expect(await screen.findByText(w.check.limitsPlain)).toBeTruthy();
+    expect(screen.queryByText(w.check.limitsOpen)).toBeNull();
+    expect(((await button(w.save)) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(await screen.findByLabelText(w.check.understood));
+    await waitFor(async () => expect(((await button(w.save)) as HTMLButtonElement).disabled).toBe(false));
+    await press(w.save);
+    await button(w.next.devices);
+    expect(sent('connections.setup')).toContainEqual(
+      expect.objectContaining({ change: expect.objectContaining({ kind: 'save', understood: true }) }),
+    );
+  });
+
+  it('brings back what a restore held with one press', async () => {
+    const { services, sent } = home('held');
+    renderApp(`${path}/connectors`, services);
+    const card = await at('[data-home-connections-held]');
+    expect(card.textContent).toContain('Porch cameras');
+    fireEvent.click(within(card).getByRole('button', { name: w.held.use }));
+    await waitFor(() => expect(within(card).getAllByRole('button', { name: w.held.use })).toHaveLength(1));
+    await at('[data-home-connection-preview="resume"]');
+    fireEvent.click(within(card).getByRole('button', { name: w.held.use }));
+    expect(await screen.findByText(w.changed)).toBeTruthy();
+    expect(sent('connections.setup')).toContainEqual(expect.objectContaining({ action: 'confirm' }));
+  });
+
+  it('says so when an older file didn’t read', async () => {
+    const { services } = home('refused');
+    renderApp(`${path}/connectors`, services);
+    expect(await screen.findByText(w.older.refused)).toBeTruthy();
+  });
+
+  it.each([
+    [null, false],
+    ['onvif', true],
+  ])('offers other cameras only where the box does (%s)', async (sources, there) => {
+    const { services } = home(sources);
+    renderApp(`${path}/connectors`, services);
+    await press(d.inventory.addConnector);
+    fireEvent.click(await screen.findByRole('button', { name: d.category.media }));
+    await inBrowse(w.family.frigate);
+    expect(!!screen.queryByText(w.family.onvif)).toBe(there);
+  });
+
+  it('shows an admin the families, asks nothing for them, and an older box none', async () => {
+    const admin = home(null, 'admin');
+    const view = renderApp(`${path}/connectors`, admin.services);
+    await press(d.inventory.addConnector);
+    fireEvent.click(await inBrowse(w.family.frigate));
+    expect(await screen.findByText(d.note.owner)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: w.add })).toBeNull();
+    expect(admin.sent('connections.setup')).toEqual([]);
+    view.unmount();
+    const older = home('seeded', 'owner', '2.59');
+    renderApp(`${path}/connectors`, older.services);
+    await press(d.inventory.addConnector);
+    await inBrowse('MQTT');
+    expect(screen.queryByText(w.family.frigate)).toBeNull();
+    expect(screen.queryByRole('button', { name: d.category.media })).toBeNull();
+    expect(older.sent('connections.setup')).toEqual([]);
+  });
+});
+
+describe('Weather', () => {
+  it('shows what the panels would make while they are edited, and saves exactly that', async () => {
+    const { services, sent } = home('seeded');
+    renderApp(`${path}/settings?section=weather`, services);
+    const before = (await at('[data-home-weather-solar]')).textContent;
+    const [first] = await screen.findAllByLabelText(weather.kWp);
+    fireEvent.change(first as HTMLElement, { target: { value: '8,4' } });
+    const save = (await button(weather.save)) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    await waitFor(() => expect(save.disabled).toBe(false), { timeout: 3000 });
+    expect((await at('[data-home-weather-solar]')).textContent).not.toBe(before);
+    fireEvent.click(save);
+    expect(await screen.findByText(weather.saved)).toBeTruthy();
+    const previews = sent('weather.setup').filter((i) => (i as { action: string }).action === 'preview');
+    expect(previews.at(-1)).toMatchObject({
+      change: { settings: { panels: [{ kWp: 8.4 }, {}] } },
+    });
+    expect(screen.getByRole('link', { name: 'Contains modified ECMWF open data' })).toBeTruthy();
+  });
+
+  it('asks for the home’s place before the forecast', async () => {
+    const { services } = home('noPlace');
+    renderApp(`${path}/settings?section=weather`, services);
+    expect(await screen.findByText(weather.place)).toBeTruthy();
+    expect(((await screen.findByRole('switch')) as HTMLButtonElement).disabled).toBe(true);
+    expect(await at('[data-home-place-edit]')).toBeTruthy();
+  });
+
+  it('isn’t there on an older box, or for an admin', async () => {
+    for (const [as, api] of [
+      ['owner', '2.59'],
+      ['admin', null],
+    ] as const) {
+      const { services, sent } = home('seeded', as, api);
+      const view = renderApp(`${path}/settings`, services);
+      await at('[data-setting="rooms"]');
+      expect(document.querySelector('[data-setting="weather"]')).toBeNull();
+      expect(sent('weather.setup')).toEqual([]);
+      view.unmount();
+    }
+  });
+});
+
+describe('What can start a routine', () => {
+  it('shows a webhook’s key once, and nowhere after', async () => {
+    const { services, sent, calls } = home('seeded');
+    renderApp(`${path}/automations`, services);
+    const setup = within(await at('[data-home-events-setup]'));
+    fireEvent.click(await setup.findByRole('button', { name: e.add }));
+    fireEvent.click(await setup.findByLabelText(new RegExp(`^${e.webhook}`)));
+    fireEvent.change(await setup.findByLabelText(e.name), { target: { value: 'Bélen aan de deur' } });
+    expect((setup.getByLabelText(e.word) as HTMLInputElement).value).toBe('belen-aan-de-deur');
+    fireEvent.click(setup.getByRole('button', { name: e.check }));
+    fireEvent.click(await setup.findByRole('button', { name: e.save }));
+    const once = await at('[data-home-event-once]');
+    const saved = (await Promise.all(calls.mock.results.map((r) => r.value))).find(
+      (out) => (out as { once?: unknown }).once,
+    ) as unknown as { once: { secret: string } };
+    expect(once.textContent).toContain(saved.once.secret);
+    // Leaving without it takes a second look.
+    fireEvent.click(within(once).getByRole('button', { name: e.leave }));
+    expect(within(once).getByText(e.leaveWarn)).toBeTruthy();
+    fireEvent.click(within(once).getByRole('button', { name: e.copied }));
+    await waitFor(() => expect(document.querySelector('[data-home-event-once]')).toBeNull());
+    expect(document.documentElement.outerHTML).not.toContain(saved.once.secret);
+    expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toContain(saved.once.secret);
+    expect(sent('events.setup')).toContainEqual(expect.objectContaining({ action: 'confirm' }));
+  });
+
+  it('reads a calendar file here and sends only its times', async () => {
+    const { services, sent } = home();
+    renderApp(`${path}/automations`, services);
+    const setup = within(await at('[data-home-events-setup]'));
+    fireEvent.click(await setup.findByRole('button', { name: e.add }));
+    fireEvent.click(await setup.findByLabelText(e.calendar));
+    fireEvent.change(await setup.findByLabelText(e.name), { target: { value: 'Bins' } });
+    fireEvent.click(await setup.findByLabelText(e.file));
+    const start = new Date(Date.now() + 86_400_000).toISOString().replace(/[-:]|\.\d+/g, '');
+    const text = `BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:x@example.com\nSUMMARY:Paper bin at number 12\nDTSTART:${start}\nEND:VEVENT\nEND:VCALENDAR`;
+    fireEvent.change(setup.getByLabelText(e.pickFile), {
+      target: { files: [new File([text], 'bins.ics', { type: 'text/calendar' })] },
+    });
+    await setup.findByText(/^1 times/);
+    fireEvent.click(setup.getByRole('button', { name: e.check }));
+    fireEvent.click(await setup.findByRole('button', { name: e.save }));
+    await setup.findByText(e.savedDone);
+    const inputs = JSON.stringify(sent('events.setup'));
+    expect(inputs).toContain('"from":"file"');
+    expect(inputs).not.toMatch(/Paper bin|x@example/);
+  });
+
+  it('listens for a message without starting anything', async () => {
+    const { services } = home('seeded');
+    renderApp(`${path}/automations`, services);
+    fireEvent.click(await button(`${e.listen} · Letterbox`));
+    expect(await screen.findByText(e.listening)).toBeTruthy();
+    expect(await screen.findByText(/^Received at/, {}, { timeout: 4000 })).toBeTruthy();
+  });
+});

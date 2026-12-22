@@ -22,10 +22,13 @@ import {
   type ConnectionItem,
   type ConnectionRow,
   type ConnectionSettings,
+  type ConnectionsWords,
   type ConnectionWhere,
   connectionChoiceOf,
   connectionFoundOf,
   connectionNeedsUnderstood,
+  connectionProblemText,
+  connectionRefusalText,
   connectionSavedChoice,
   connectionSettingsToSend,
   connectionTargetOf,
@@ -66,6 +69,34 @@ export interface ConnectionGuideState {
   change: SetupChangeState<'connections.setup'>;
 }
 
+/** What a step's problem says; a wrong address or port is said at its own field. */
+export function connectionGuideProblemText(
+  { problem }: Pick<ConnectionGuideState, 'problem'>,
+  family: ConnectionFamily,
+  w: ConnectionsWords,
+): string | null {
+  switch (problem?.is) {
+    case undefined:
+    case 'where':
+      return null;
+    case 'problem':
+      return connectionProblemText(problem.problem, family, w, problem.triesLeft);
+    case 'refused':
+      return connectionRefusalText(problem.why, w);
+    case 'expired':
+      return w.draftExpired;
+    default:
+      return w.access.failed;
+  }
+}
+
+/** What a guide leaves for its next one when the session ended under it. Nothing secret: it never has a login. */
+export interface ConnectionKeepsake {
+  where: ConnectionWhere;
+  name: string | null;
+  choices: ReadonlyMap<string, ItemChoice>;
+}
+
 /** 32 items at 16 a page; more pages than that means the box changed under us. */
 const ITEM_PAGES = 4;
 const BLANK: ConnectionSettings = { name: '', on: true, items: [] };
@@ -79,6 +110,8 @@ export function createConnectionGuide(
     familyName: string;
     onState: () => void;
     onSaved?: () => void;
+    /** From a guide whose session ended before it was done. */
+    keepsake?: ConnectionKeepsake | null;
   },
 ) {
   const saved = start.kind === 'add' ? null : start.connection;
@@ -97,8 +130,8 @@ export function createConnectionGuide(
   let turn = 0;
   let closed = false;
   /** Choices of an earlier draft by the thing's name at its source, for when the box has to be asked again. */
-  let kept = new Map<string, ItemChoice>();
-  let keptName: string | null = null;
+  let kept = new Map(options.keepsake?.choices);
+  let keptName = options.keepsake?.name ?? null;
   let state: ConnectionGuideState = {
     step: 'where',
     busy: null,
@@ -108,7 +141,7 @@ export function createConnectionGuide(
           ...(saved.port ? { port: String(saved.port) } : {}),
           tls: saved.protection === 'pinned',
         }
-      : connectionWhere(family, start.kind === 'add' ? start.address : ''),
+      : (options.keepsake?.where ?? connectionWhere(family, start.kind === 'add' ? start.address : '')),
     saved,
     draft: null,
     found: [],
@@ -374,6 +407,11 @@ export function createConnectionGuide(
       turn++;
       if (state.busy) put({ busy: null });
       if (state.draft) startOver({ is: 'expired' });
+    },
+    /** For the next guide of this family, when this one is cut off by its session. */
+    keepsake(): ConnectionKeepsake {
+      keep();
+      return { where: state.where, name: keptName, choices: new Map(kept) };
     },
     close() {
       if (closed) return;

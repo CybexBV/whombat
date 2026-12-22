@@ -33,6 +33,7 @@ import {
   youView,
 } from '@whombat/client/home-box-app';
 import {
+  useEventsSetup,
   useHomeInviteChanges,
   useHomeInvites,
   useHomeJoins,
@@ -68,6 +69,7 @@ import { useWebI18n } from '../../i18n/provider';
 import { useHomeAlarmPlace } from '../homeBox/HomeAlarm';
 import { PeoplePhoto } from '../homeDashboards/PeoplePhoto';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
+import { HomePresenceSetup } from './HomeEventsSetup';
 import s from './HomePeoplePage.module.css';
 
 type Words = ReturnType<typeof homeBoxAppWords>;
@@ -120,6 +122,9 @@ function People({ here }: { here: HomeBoxHere }) {
   const mine = useHomeMeChanges(here.app);
   const theirs = useHomePeopleChanges(here.app);
   const asked = useHomeInviteChanges(here.app);
+
+  // Which device may say someone is home (2.60). Only the owner's own reads, and nothing on an older box.
+  const events = useEventsSetup(role === 'owner' ? here : null);
 
   const [renaming, setRenaming] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -272,6 +277,11 @@ function People({ here }: { here: HomeBoxHere }) {
                 setRemovingWay({ way, person: p, name: p.name, last: top && (p.ways ?? []).length === 1 })
               }
               onJobs={(way, job, on) => setJobs(way, job, on)}
+              presence={
+                events.ready ? (
+                  <HomePresenceSetup here={here} setup={events} person={p.person} name={p.name} />
+                ) : null
+              }
             />
           ))}
         </div>
@@ -568,6 +578,7 @@ function PersonRow({
   onRemove,
   onRemoveWay,
   onJobs,
+  presence,
 }: {
   person: PersonView;
   w: Words;
@@ -577,6 +588,7 @@ function PersonRow({
   /** `top`: one of the person's own ways, not a phone or browser listed under their passkey. */
   onRemoveWay: (way: WayRowView, top: boolean) => void;
   onJobs: (way: WayRowView, job: LinkJob, on: boolean) => void;
+  presence: ReactNode;
 }) {
   const nameId = useId();
   // The person's own ways show under You.
@@ -633,6 +645,7 @@ function PersonRow({
           ))}
         </ul>
       ) : null}
+      {presence ? <div className={s.presence}>{presence}</div> : null}
     </div>
   );
 }

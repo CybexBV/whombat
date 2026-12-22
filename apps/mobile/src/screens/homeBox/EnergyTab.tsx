@@ -20,6 +20,7 @@ import { useHomeDevice, useHomeEnergy, useHomeHistory } from '@whombat/client/ho
 import { useState } from 'react';
 import { View } from 'react-native';
 import { type HomeChartLine, homeChartPlan, homeFill } from '../../data/homeSection';
+import { HomeWeatherRow } from '../../homeBoxApp/HomeConnectRows';
 import { useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
@@ -111,6 +112,7 @@ export function EnergyTab({
     <>
       {!periods || e.victron ? <HomeTiles tiles={view.tiles} icons={{ sun: Sun }} /> : null}
       <EnergyNowCard o={o} back={w.section.backToHome} open={open} />
+      <HomeWeatherRow />
       {periods ? <EnergyPeriodPart app={periods.app} admin={periods.admin && !periods.prices} o={o} /> : null}
       {flowIds.length ? (
         <HomeCard>

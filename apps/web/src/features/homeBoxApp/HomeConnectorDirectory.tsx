@@ -298,7 +298,7 @@ export function ConnectorIndex(props: View & { open: (f: Family) => void }) {
             kind="browse"
             title={w.browse}
             rows={d.browse}
-            limit={16}
+            limit={24}
             render={(family) => <Browse key={family.id} family={family} open={open} />}
           />
           {!d.legacy && <Tools {...props} />}

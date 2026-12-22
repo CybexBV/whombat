@@ -320,6 +320,8 @@ export type RootStackParamList = DashParams & {
     box: string;
     back?: string;
     addHomeDevice?: boolean;
+    /** Home’s empty Cameras and Players go straight to what brings them. */
+    addHomeMedia?: boolean;
     section?: import('./homeBoxPlaces').HomeSettingsSection;
   };
   HomeAlert: { box: string; ref: string }; // an incident alert, opened by its push's ref

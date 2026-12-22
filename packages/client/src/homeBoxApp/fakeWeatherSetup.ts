@@ -138,8 +138,13 @@ export function createFakeWeatherSetup(
           losesMore: 0,
         });
       }
-      case 'confirm':
-        return changes.confirm(person, input);
+      case 'confirm': {
+        const out = changes.confirm(person, input);
+        if (out.status !== 'saved') return out;
+        // Its own status carries the revision here.
+        const { revision: _revision, ...saved } = out;
+        return saved;
+      }
       case 'undo': {
         const out = changes.undo(person, input.undo);
         return out.status === 'undone' ? { status: 'undone', weather: status() } : out;

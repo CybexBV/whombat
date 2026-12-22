@@ -1,9 +1,10 @@
 /** The choice, its exact equipment and any Chat review belong only to this visit and this open session. */
 import { Link, useLocation, useNavigate } from '@tanstack/react-router';
 import { HOME_SOURCE_MAKERS, homeBoxSettingsRows, homeBoxWords } from '@whombat/client/home-box';
-import { useHomeBoxSettings, useHomeOverview } from '@whombat/client/home-box/react';
+import { useHomeBoxSettings, useHomeDevices, useHomeOverview } from '@whombat/client/home-box/react';
 import {
   type ConnectorDirectoryAction as Action,
+  connectionScreens,
   connectorDirectoryWords,
   type ConnectorDirectoryFamily as Family,
   type HomeConnectorDraft,
@@ -33,6 +34,8 @@ import { TeachingStage } from '../homeBox/HomeTeaching';
 import { BackLink, homePath } from '../homeBox/homeParts';
 import { Button, useHouseholdOptions } from '../homeBox/householdParts';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
+import { HomeConnection, HomeConnectionsAttention } from './HomeConnection';
+import { type ConnectionNext, HomeConnectionGuide } from './HomeConnectionGuide';
 import { useHomeConnectorChatDraft } from './HomeConnectorChatDraft';
 import { ConnectorDetail, ConnectorIndex, Equipment } from './HomeConnectorDirectory';
 import { HomeConnectorInventory } from './HomeConnectorInventory';
@@ -49,6 +52,8 @@ declare module '@tanstack/react-router' {
   interface HistoryState {
     /** Add devices opens the catalogue. Settings opens the installed brands. */
     addHomeDevice?: boolean;
+    /** Home’s empty Cameras and Players go straight to what brings them. */
+    addHomeMedia?: boolean;
   }
 }
 
@@ -125,7 +130,7 @@ function Directory({ here, advanced, banner }: { here: HomeBoxHere; advanced: bo
 
 type FormAction = Extract<
   Action,
-  { kind: 'hue' | 'resume' | 'knx' | 'push' | 'device' | 'sources' | 'discovery' }
+  { kind: 'hue' | 'resume' | 'knx' | 'push' | 'connection' | 'device' | 'sources' | 'discovery' }
 >;
 interface Choice {
   action: FormAction;
@@ -154,6 +159,13 @@ function Ready({
   const w = connectorDirectoryWords(tag);
   const navigate = useNavigate();
   const adding = useLocation({ select: (location) => location.state.addHomeDevice === true });
+  const media = useLocation({ select: (location) => location.state.addHomeMedia === true });
+  const { setCategory } = d;
+  const wanted = useRef(media);
+  useEffect(() => {
+    if (wanted.current) setCategory('media');
+    wanted.current = false;
+  }, [setCategory]);
   const inventory = useConnectorInventory(here, d, tag, adding);
   const manager = useConnectorManage(here, tag);
   const teaching = availableTeaching(here, useHomeTeaching(here.app, here.state, tag, true));
@@ -316,6 +328,16 @@ function Ready({
             <HomeKnxSetup here={here} discovery={action.discovery} openDevice={openDevice} />
           ) : action.kind === 'push' ? (
             <PushSetup family={action.family} ctx={{ here, o, cw: homeChannelsWords(tag) }} />
+          ) : action.kind === 'connection' ? (
+            <Connect
+              key={choice.key}
+              here={here}
+              d={d}
+              action={action}
+              rooms={rooms}
+              close={close}
+              choose={choose}
+            />
           ) : action.kind === 'sources' ? (
             <Sources here={here} maker={action.maker} refresh={d.refresh} />
           ) : action.item ? (
@@ -367,6 +389,9 @@ function Ready({
     content = (
       <>
         {back}
+        {family || inventory.inspected ? null : (
+          <HomeConnectionsAttention here={here} summary={d.connections ?? null} />
+        )}
         {selected === undefined && d.staleDraft && (
           <p className={s.notice} role="status">
             {w.stale}
@@ -406,6 +431,61 @@ function Ready({
         )}
       </TeachingStage>
     </div>
+  );
+}
+
+/** A new connection opens its guide, a saved one its page. Both go on to where people use it. */
+function Connect({
+  here,
+  d,
+  action,
+  rooms,
+  close,
+  choose,
+}: {
+  here: HomeBoxHere;
+  d: ConnectorDirectory;
+  action: Extract<Action, { kind: 'connection' }>;
+  rooms: { id: string; name: string }[];
+  close: () => void;
+  choose: (action: Action) => void;
+}) {
+  const navigate = useNavigate();
+  const { family, target } = action;
+  const devices = useHomeDevices(here.api, { limit: 200 }, family === 'home_screen');
+  const choices = {
+    rooms,
+    screens: connectionScreens(devices.data?.rows ?? []),
+    brokers: d.connections?.connections.filter((c) => c.family === 'mqtt') ?? [],
+  };
+  const go = (to: string, search?: object) =>
+    void navigate({ to: `${here.base}${to}`, ...(search && { search }) } as never);
+  const next: ConnectionNext = {
+    access: () => go('/settings', { section: 'security' }),
+    routine: () => go('/automations'),
+    player: () => go(''),
+    devices: (push) => choose({ kind: 'push', family: push, label: action.label }),
+    broker: () => choose({ kind: 'connection', family: 'mqtt', target: null, label: action.label }),
+  };
+  if (target && 'connection' in target)
+    return (
+      <HomeConnection
+        here={here}
+        connection={target.connection}
+        choices={choices}
+        next={next}
+        close={close}
+      />
+    );
+  return (
+    <HomeConnectionGuide
+      here={here}
+      family={family}
+      start={{ kind: 'add', ...(target && { address: target.address }) }}
+      choices={choices}
+      next={next}
+      close={close}
+    />
   );
 }
 

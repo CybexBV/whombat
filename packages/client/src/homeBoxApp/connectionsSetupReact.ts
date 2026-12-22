@@ -9,7 +9,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
 import type { HomeAppApi } from './api';
-import { type ConnectionGuideStart, createConnectionGuide } from './connectionsGuide';
+import type { HomeConnection } from './connection';
+import {
+  type ConnectionGuideStart,
+  type ConnectionKeepsake,
+  createConnectionGuide,
+} from './connectionsGuide';
 import type {
   ConnectionFamily,
   ConnectionItem,
@@ -32,6 +37,7 @@ import { homeAppQueryKey } from './reactBase';
 export interface SourcesHere extends SourcesAsker {
   app: HomeAppApi | null;
   box: string;
+  connection: HomeConnection;
 }
 export const CONNECTIONS_KEY = homeAppQueryKey('connections.setup', { action: 'summary' });
 const retry = (count: number, error: unknown) => !(error instanceof HomeBoxV2Error) && count < 1;
@@ -107,6 +113,7 @@ export function useConnections(here: SourcesHere | null, enabled: boolean) {
 }
 
 export interface ConnectionDetail {
+  revision: number;
   connection: ConnectionRow;
   settings: Extract<Out, { status: 'connection' }>['settings'];
   items: ConnectionItem[];
@@ -127,7 +134,12 @@ export function useConnection(here: SourcesHere | null, connection: string | nul
           ),
         (p) => p.items,
       );
-      return { connection: first.connection, settings: first.settings, items: rows };
+      return {
+        revision: first.revision,
+        connection: first.connection,
+        settings: first.settings,
+        items: rows,
+      };
     },
   });
 }
@@ -249,6 +261,12 @@ export function useConnectionTest(here: SourcesHere | null, connection: string) 
 
 /* The guide --------------------------------------------------------------------------------------------------------- */
 
+/**
+ * What a guide had when its session ended, by the box's connection and the person. It holds no login, lives in memory
+ * and goes as soon as the next guide takes it.
+ */
+const keepsakes = new WeakMap<object, Map<string, ConnectionKeepsake>>();
+
 export function useConnectionGuide(
   here: SourcesHere,
   family: ConnectionFamily,
@@ -260,13 +278,20 @@ export function useConnectionGuide(
   const [, redraw] = useState(0);
   now.current = { app: here.app, again, tell: () => redraw((n) => n + 1) };
   // One guide a mount; the screen is keyed by what it is for. StrictMode mounts twice, so a closed one is made anew.
-  const make = () =>
-    createConnectionGuide(family, start, {
+  const { connection } = here;
+  const person = here.state.phase === 'open' ? here.state.you.person : null;
+  const drawer = `${person}|${family}`;
+  const make = () => {
+    const mine = start.kind === 'add' && !start.address ? keepsakes.get(connection)?.get(drawer) : null;
+    if (mine) keepsakes.get(connection)?.delete(drawer);
+    return createConnectionGuide(family, start, {
+      keepsake: mine ?? null,
       api: () => now.current.app,
       familyName: connectionFamilyName(family, locale),
       onState: () => now.current.tell(),
       onSaved: () => now.current.again(),
     });
+  };
   const [guide, setGuide] = useState(make);
   const closed = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: made once for this mount
@@ -278,8 +303,15 @@ export function useConnectionGuide(
       setGuide(mine);
     }
     void mine.open();
+    const still = connection.session();
     return () => {
       closed.current = true;
+      // The page went because the session did: the next one starts with what was filled in here.
+      const cut = connection.session() !== still && start.kind === 'add' && mine.state().step !== 'done';
+      if (cut) {
+        const all = keepsakes.get(connection) ?? new Map<string, ConnectionKeepsake>();
+        keepsakes.set(connection, all.set(drawer, mine.keepsake()));
+      }
       mine.close();
     };
   }, []);

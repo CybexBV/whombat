@@ -22,6 +22,7 @@ import type {
   WorkflowsOutput,
   WorkflowsSummary,
 } from '@whombat/home-api/v2';
+import { HOME_SOURCES_SETUP_MINOR } from '@whombat/home-api/v2';
 import { type HomeViewOptions, homeClock } from '../homeBox/when';
 import { type DashOutdoorWords, dashOutdoorWords } from '../i18n/messages/dashOutdoor';
 import { type HomeAlarmAccess, homeAlarmFresh, homeAlarmView, homeAlarmWords } from './alarm';
@@ -112,16 +113,20 @@ function percent(n: number, o: HomeViewOptions): string {
 
 /**
  * The forecast as the card draws it at `now`: `undefined` is a Home box older than 2.38, `null` one without a forecast
- * to share. Hours already over are left out.
+ * to share. Hours already over are left out. `minor`: from 2.60 the owner switches it on in Settings.
  */
 export function dashWeatherView(
   forecast: DashForecast | null | undefined,
   now: number,
   o: HomeViewOptions,
+  minor: number | null = null,
 ): DashWeatherView {
   const w = dashOutdoorWords(o.locale).weather;
   if (forecast === undefined) return { state: 'older', text: w.older, source: null };
-  if (forecast === null) return { state: 'none', text: w.none, source: null };
+  if (forecast === null) {
+    const text = minor !== null && minor >= HOME_SOURCES_SETUP_MINOR ? w.noneYet : w.none;
+    return { state: 'none', text, source: null };
+  }
   const hours = [...forecast.hours]
     .filter((h) => Number.isFinite(Date.parse(h.at)) && Date.parse(h.at) + HOUR_MS > now)
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));

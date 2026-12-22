@@ -37,7 +37,9 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useHomeAlarmPlace } from '../homeBox/HomeAlarm';
+import { useHomeMinor } from '../homeBox/householdParts';
 import { useHomeBase } from '../homeBoxApp/context';
+import { HomeWeatherOn } from '../homeBoxApp/HomeConnectRows';
 import type { DashCtx } from './dashboardSections';
 import s from './OutdoorWidgets.module.css';
 
@@ -123,7 +125,11 @@ function WeatherCard({ widget, ctx }: { widget: DashboardSection; ctx: DashCtx }
   const o = ctx.o;
   const w = useMemo(() => dashOutdoorWords(o.locale).weather, [o.locale]);
   const now = useMinute();
-  const view = useMemo(() => dashWeatherView(ctx.view.forecast, now, o), [ctx.view.forecast, now, o]);
+  const minor = useHomeMinor();
+  const view = useMemo(
+    () => dashWeatherView(ctx.view.forecast, now, o, minor),
+    [ctx.view.forecast, now, o, minor],
+  );
   const title = titleOf(widget, w.title);
   if (view.state !== 'shown')
     return (
@@ -131,6 +137,7 @@ function WeatherCard({ widget, ctx }: { widget: DashboardSection; ctx: DashCtx }
         <p className={s.quiet} data-dash-weather={view.state}>
           {view.text}
         </p>
+        {view.state === 'none' ? <HomeWeatherOn /> : null}
       </Card>
     );
   return (

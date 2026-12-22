@@ -5,7 +5,10 @@
  * A webhook's key comes in one answer and is shown once; `eventsSetupReact.ts` holds it only while its card is open.
  * A calendar server's login goes into one preview and isn't kept in the form that is sent.
  */
+
+import { formatLocaleOf } from '@whombat/core/i18n';
 import {
+  CAMERA_EVENT_KINDS,
   type EventSetupRow,
   EventSourceSpec,
   type EventsChange,
@@ -15,7 +18,7 @@ import {
   type WebhookOnce,
 } from '@whombat/home-api/v2';
 import type { z } from 'zod';
-import { type HomeViewOptions, homeSince } from '../homeBox/when';
+import { type HomeViewOptions, homeClock, homeSince } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
 import { HOME_EVENTS_SETUP_WORDS } from '../i18n/messages/homeEventsSetup';
 import { homeCamerasWords } from './cameras';
@@ -35,6 +38,8 @@ export const EVENT_KINDS = ['calendar', 'webhook', 'mqtt', 'camera'] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 export const EVENT_AUTHS = ['signed', 'key', 'address'] as const;
 export const EVENT_AREAS = ['view', 'zone', 'line', 'loiter'] as const;
+/** Every kind a camera may report. The box says when this one can't. */
+export const EVENT_CAMERA_KINDS = CAMERA_EVENT_KINDS;
 export type EventArea = (typeof EVENT_AREAS)[number];
 
 export interface EventForm {
@@ -287,6 +292,34 @@ export function eventHeardFields(
     }),
   );
 }
+
+/** What a listened message said, in a line. */
+export function eventHeardText(
+  heard: { at: string; fields: Parameters<typeof eventHeardFields>[0] },
+  w: EventsSetupWords,
+  o: HomeViewOptions,
+): string {
+  return [fillWords(w.heard, { time: homeClock(heard.at, o) }), ...eventHeardFields(heard.fields, w)].join(
+    ' ',
+  );
+}
+
+/** A calendar's next times, to see it is the right one: “Thu 11 Dec, 07:00 · …”. */
+export function eventNextText(next: readonly { start: string }[], o: HomeViewOptions): string {
+  const format = new Intl.DateTimeFormat(formatLocaleOf(o.locale), {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    ...(o.timeZone ? { timeZone: o.timeZone } : {}),
+  });
+  return next.map((n) => format.format(new Date(n.start))).join(' · ');
+}
+
+/** When a calendar file has to be added again. */
+export const icsAgainText = (file: IcsTimes, o: HomeViewOptions) =>
+  fillWords(eventsSetupWords(o.locale).fileLead, { date: connectionDay(file.until, o) });
 
 /* Who is home -------------------------------------------------------------------------------------------------------- */
 

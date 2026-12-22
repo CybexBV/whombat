@@ -32,6 +32,7 @@ const SHARED_SETTINGS = [
   'details',
   'rooms',
   'connectors',
+  'weather',
   'security',
   'control',
   'connections',

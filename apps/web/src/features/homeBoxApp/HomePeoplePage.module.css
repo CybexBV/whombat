@@ -536,3 +536,8 @@
     min-height: 44px;
   }
 }
+
+/* A person's devices that say they are home, under their row (2.60). */
+.presence {
+  padding: 0 18px;
+}

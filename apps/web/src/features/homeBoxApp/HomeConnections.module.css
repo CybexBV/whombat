@@ -1,0 +1,340 @@
+/*
+ * Connecting something, a saved connection, the Weather page and what can start a routine: the fields, choices and
+ * outcomes they share, inside the household cards (Household.module.css). Tokens only; every control is 44px high.
+ */
+
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+
+.body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 0 0 12px;
+}
+
+.body p,
+.body ul {
+  margin: 0;
+  max-width: 68ch;
+  line-height: 1.5;
+}
+
+.body h3 {
+  margin: 6px 0 0;
+  font: var(--type-name);
+}
+
+.hint {
+  color: var(--mut);
+  font: var(--type-small);
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.error {
+  color: var(--bad);
+  font: var(--type-small);
+  line-height: 1.45;
+}
+
+.field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  max-width: 34rem;
+}
+
+.field > label,
+.legend {
+  padding: 0;
+  font: var(--type-small);
+  font-weight: 600;
+}
+
+.field select,
+.field input,
+.secret input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  font: 400 1rem / 1.3 var(--font-sans);
+}
+
+.field select {
+  padding: 9px 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button-large);
+  background: var(--sf);
+  color: var(--ink);
+  text-overflow: ellipsis;
+}
+
+.field input[type="range"] {
+  accent-color: var(--brand);
+}
+
+.group > .option:first-of-type {
+  margin-top: 4px;
+}
+
+.field select:focus-visible,
+.tick:has(input:focus-visible),
+.option:has(input:focus-visible),
+.fold:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.secret {
+  display: flex;
+  gap: 8px;
+}
+
+.secret input {
+  flex: 1;
+}
+
+.group {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ticks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+
+/* A tick, or one of several: the whole line is the target. */
+.tick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  border-radius: var(--radius-button-small);
+  cursor: pointer;
+}
+
+.tick input,
+.option input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--brand);
+}
+
+.tick span,
+.option span {
+  min-width: 0;
+}
+
+.tick small,
+.option small {
+  display: block;
+  color: var(--mut);
+  font: var(--type-small);
+  font-weight: 400;
+}
+
+.options {
+  display: grid;
+  gap: 8px;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-card);
+  cursor: pointer;
+}
+
+.option:has(input:checked) {
+  border-color: var(--brand);
+}
+
+.option b,
+.item b {
+  font-weight: 600;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* A camera or player: ticked at the left, its options behind one button. */
+.body .items {
+  max-width: none;
+}
+
+.items {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  gap: 4px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+
+.itemHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.itemHead > .tick {
+  flex: 1 1 11rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.itemBody {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 14px 20px;
+  padding: 6px 0 14px 30px;
+}
+
+.itemBody > .wide {
+  grid-column: 1 / -1;
+}
+
+.fold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: var(--radius-button-small);
+  background: none;
+  color: var(--mut);
+  cursor: pointer;
+}
+
+.fold:hover {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+/* Who answered: old and new side by side when they differ. */
+.identities {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 12px;
+}
+
+.identity {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-card);
+}
+
+.fingerprint {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  font: 400 0.84rem / 1.6 var(--font-mono);
+}
+
+.facts {
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+
+.facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 16px;
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+}
+
+.facts dt {
+  color: var(--mut);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.uses {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.mono {
+  overflow-wrap: anywhere;
+  font: 400 0.875rem / 1.5 var(--font-mono);
+}
+
+.code {
+  max-height: 260px;
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf2);
+  font: 400 0.84rem / 1.6 var(--font-mono);
+}
+
+.warn {
+  color: var(--warn-text);
+}
+
+.title:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.link {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+@container household (max-width: 520px) {
+  .actions > button,
+  .actions > a {
+    flex: 1 1 auto;
+  }
+
+  .itemBody {
+    padding-left: 0;
+  }
+}
+
+.break {
+  overflow-wrap: anywhere;
+}
