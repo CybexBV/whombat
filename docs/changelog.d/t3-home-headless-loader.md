@@ -1,1 +1,0 @@
-- [Home] Fixed the Android app crashing after an update when it shares who’s home or your live location.
