@@ -43,6 +43,7 @@ import { Button, IconButton } from '../components/Button';
 import { cx } from '../components/cx';
 import { Icon } from '../components/Icon';
 import { StatusDot } from '../components/StatusDot';
+import { forgetHomeKept } from '../features/homeBoxApp/homeKept';
 import { disableHomeWebPush } from '../features/homeBoxApp/homeNotify';
 import { HOME_LIST_PATH } from '../features/homeBoxApp/homeOnlyPath';
 import unifiedStyles from '../features/unified/unified.module.css';
@@ -959,7 +960,10 @@ export function HomeFlow({
           const box = home.box;
           if (box)
             homeReach.forget(box, {
-              remove: () => own.store.remove(box),
+              remove: () => {
+                own.store.remove(box);
+                forgetHomeKept(box);
+              },
               tidy: (api) => disableHomeWebPush(api, box),
             });
         }}

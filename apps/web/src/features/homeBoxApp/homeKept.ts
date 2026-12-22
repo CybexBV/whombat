@@ -1,7 +1,9 @@
 /**
  * The small things a person leaves as they are in a home's pages, in this browser only: which floors are folded, which lines
- * a dashboard hides. A floor's id can be made from its name, so all of it goes when the home does (`hub.ts`).
+ * a dashboard hides. A floor's id can be made from its name, so all of it goes when the home does.
  */
+import { webHomeAgentLinks } from './agentLinks';
+
 const KINDS = ['floors', 'notice'] as const;
 
 const keyOf = (kind: (typeof KINDS)[number], box: string) => `whombat:home:${kind}:${box}`;
@@ -23,8 +25,12 @@ export function keepForHome(kind: (typeof KINDS)[number], box: string, text: str
   }
 }
 
-/** Forgets what is kept for a home this browser no longer has. */
+/**
+ * What goes from this browser with a home's record, on its own pages (`hub.ts`) and in the list of homes alike: folds,
+ * hidden lines and the assistant someone picked for it.
+ */
 export function forgetHomeKept(box: string): void {
+  webHomeAgentLinks().forgetHome(box);
   try {
     for (const kind of KINDS) localStorage.removeItem(keyOf(kind, box));
   } catch {

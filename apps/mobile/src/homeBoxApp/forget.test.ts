@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HomeDevice } from './device';
 import { forgetHomeOnPhone } from './forget';
 import type { HomePhonePush } from './notify';
+import { tidyPhoneHome } from './phoneHomes';
 import { homePhoneLocation } from './phoneLocation';
 import { memoryHomeIdentityStore } from './stores';
 
@@ -22,12 +23,17 @@ const phone = vi.hoisted(() => ({
   ask: vi.fn(),
   drop: vi.fn(),
   kept: vi.fn(),
+  assistant: vi.fn(),
 }));
 vi.mock('../../modules/whombat-live', () => ({ WhombatLive: { clearHomeWidget: phone.widget } }));
 vi.mock('./notify', () => ({ forgetHomePhonePush: phone.push }));
-vi.mock('./held', () => ({ dropHomeBox: phone.drop }));
+vi.mock('./held', () => ({ dropHomeBox: phone.drop, holdHomeBox: vi.fn() }));
+// The list's own ways to a home reach the phone's keys and network, which a test doesn't have.
+vi.mock('./native', () => ({ nativeHomeDevice: vi.fn() }));
+vi.mock('./scope', () => ({ connectHomeBox: vi.fn() }));
 vi.mock('../homePresence/live', () => ({ forgetLive: phone.stopLive }));
 vi.mock('../screens/homeBox/homeKept', () => ({ forgetHomeKept: phone.kept }));
+vi.mock('./agentLinks', () => ({ phoneHomeAgentLinks: () => ({ forgetHome: phone.assistant }) }));
 vi.mock('../homePresence/runtime', () => ({
   homeGeofence: () => ({ stop: phone.stop, start: phone.start }),
 }));
@@ -83,6 +89,7 @@ describe('forgetting a home', () => {
     expect(phone.drop).toHaveBeenCalledWith(BOX, device);
     // What was folded or hidden on its pages goes too, as in any home.
     expect(phone.kept).toHaveBeenCalledWith(BOX);
+    expect(phone.assistant).not.toHaveBeenCalled();
     expect(phone.widget).not.toHaveBeenCalled();
     expect(phone.push).not.toHaveBeenCalled();
     expect(phone.stop).not.toHaveBeenCalled();
@@ -103,6 +110,19 @@ describe('forgetting a home', () => {
     expect(device.own.list().map((h) => h.box)).toEqual([]);
     expect(phone.kept).toHaveBeenCalledWith(BOX);
     expect(phone.drop).toHaveBeenCalledWith(BOX, device);
+  });
+});
+
+describe('forgetting a home in the list of homes', () => {
+  it('takes along what its own Forget does, and lets its session go last', async () => {
+    const device = deviceOf(false);
+    await tidyPhoneHome(BOX, null, device);
+    expect(phone.widget).toHaveBeenCalledWith(BOX);
+    expect(phone.kept).toHaveBeenCalledWith(BOX);
+    expect(phone.assistant).toHaveBeenCalledWith(BOX);
+    expect(phone.push).toHaveBeenCalledWith(device.push, null, BOX);
+    expect(phone.stopLive).toHaveBeenCalledWith(BOX, undefined, null);
+    expect(phone.drop).toHaveBeenCalledWith(BOX);
   });
 });
 

@@ -9,10 +9,13 @@ import type { HeldHomeSession } from '@whombat/client/managed/react';
 import { WhombatLive } from '../../modules/whombat-live';
 import { forgetPlaceChoice } from '../homePresence/file';
 import { forgetLive } from '../homePresence/live';
+import { forgetHomeKept } from '../screens/homeBox/homeKept';
+import { phoneHomeAgentLinks } from './agentLinks';
 import type { HomeDevice } from './device';
 import { dropHomeBox, holdHomeBox } from './held';
 import { nativeHomeDevice } from './native';
 import { forgetHomePhonePush } from './notify';
+import { homePhoneLocation } from './phoneLocation';
 import { connectHomeBox } from './scope';
 
 /**
@@ -35,8 +38,9 @@ export function holdPhoneHome(
 }
 
 /**
- * What forgetting a home stops on this phone besides its record, as the home's own Forget does: its widget, who's home
- * from this phone and its messages (told to the home while the session still answers, else marked to tell it later).
+ * What forgetting a home stops on this phone besides its record, as the home's own Forget does: its widget, what was
+ * folded, hidden or picked for it, who's home from this phone and its messages (told to the home while the session still
+ * answers, else marked to tell it later).
  * The session goes last.
  */
 export async function tidyPhoneHome(
@@ -45,10 +49,12 @@ export async function tidyPhoneHome(
   device: HomeDevice = nativeHomeDevice(),
 ): Promise<void> {
   forgetPlaceChoice(box);
+  // Nobody's assistant choice, folds or hidden lines for a home this phone no longer keeps stay behind.
+  if (!device.demo) phoneHomeAgentLinks().forgetHome(box);
+  forgetHomeKept(box);
   void WhombatLive.clearHomeWidget(box).catch(() => {});
-  // Loaded only now: it brings in the phone's location.
-  void (require('../homePresence/runtime') as typeof import('../homePresence/runtime'))
-    .homeGeofence()
+  // The phone's geofencing loads only now: it brings in location modules.
+  void homePhoneLocation(device)
     .stop(box)
     .catch(() => {});
   try {

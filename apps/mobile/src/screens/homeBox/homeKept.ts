@@ -1,7 +1,7 @@
 /**
  * The small things a person leaves as they are in a home's pages, on this phone only: which floors are folded, which lines
  * a dashboard hides. Each is read once from the phone's store and then known at once on every page. A floor's id can be
- * made from its name, so all of it goes when the home does (`homeBoxApp/forget.ts`).
+ * made from its name, so all of it goes when the home does (`homeBoxApp/forget.ts`, `homeBoxApp/phoneHomes.ts`).
  */
 import { useEffect, useRef, useState } from 'react';
 import type { KeyValueStore } from '../../lib/kv';
@@ -21,6 +21,13 @@ export function homeKeptStore(): KeyValueStore | null {
 }
 
 const known = new Map<string, unknown>();
+/** How often a home was forgotten: what was still being read for it then comes too late. */
+const forgotten = new Map<string, number>();
+/** One write at a time, in the order they were asked, so forgetting a home is never overtaken by an older write. */
+let writing: Promise<unknown> = Promise.resolve();
+const write = (work: () => Promise<unknown> | undefined) => {
+  writing = writing.then(work).catch(() => {});
+};
 
 /** What is kept for this home, null until it is read, and how to keep something else. */
 export function useHomeKept<T>(
@@ -35,7 +42,9 @@ export function useHomeKept<T>(
   useEffect(() => {
     if (known.has(key)) return;
     let alive = true;
+    const times = forgotten.get(box);
     const read = (text: string | null) => {
+      if (forgotten.get(box) !== times) return;
       // What was pressed while it was being read is newer.
       if (!known.has(key)) known.set(key, at.parse(text));
       if (alive) changed((n) => n + 1);
@@ -45,20 +54,21 @@ export function useHomeKept<T>(
     return () => {
       alive = false;
     };
-  }, [key, at]);
+  }, [key, box, at]);
   const keep = (next: T, text: string) => {
     known.set(key, next);
     changed((n) => n + 1);
-    void at.store?.set(key, text).catch(() => {});
+    write(() => at.store?.set(key, text));
   };
   return { kept: (known.get(key) as T | undefined) ?? null, keep };
 }
 
 /** Forgets what is kept for a home this phone no longer has. */
 export function forgetHomeKept(box: string, store: KeyValueStore | null = homeKeptStore()): void {
+  forgotten.set(box, (forgotten.get(box) ?? 0) + 1);
   for (const kind of KINDS) {
     known.delete(keyOf(kind, box));
-    void store?.remove(keyOf(kind, box)).catch(() => {});
+    write(() => store?.remove(keyOf(kind, box)));
   }
 }
 
