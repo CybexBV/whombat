@@ -18,7 +18,15 @@ import { letters, session, start } from './fakeWorldTestSession';
 
 const guide = 'connectors.guide';
 const directory = 'connectors.directory';
-const flags = { directory: true, hue: true, knx: true, connections: true, weather: true, events: true };
+const flags = {
+  directory: true,
+  hue: true,
+  knx: true,
+  connections: true,
+  weather: true,
+  events: true,
+  address: true,
+};
 const downstairs = '10.100.20.81';
 const begin = (target: Extract<ConnectorsGuideInput, { action: 'start' }>['target']) =>
   ({ action: 'start', family: HUE_FAMILY, target }) as const;

@@ -9,6 +9,7 @@ import {
   directoryScope,
 } from './connectorDirectoryReact';
 import { connectorDirectoryWords } from './connectorDirectorySearch';
+import { connectorMove } from './connectorDirectoryView';
 import {
   type ConnectorGrouping,
   connectorGroups,
@@ -80,8 +81,10 @@ export function useConnectorInventory(
   // Don't skip the choice between discovered devices or an unfinished pairing.
   const setup =
     family && !family.found.length && !family.pending.length
-      ? family.actions.find((a) => a.kind !== 'sources' && a.kind !== 'manage')
+      ? family.actions.find((a) => !['sources', 'manage', 'link'].includes(a.kind))
       : null;
+  // Two ways to add one: the family's page shows both.
+  const choice = setup?.kind === 'found' && !!family?.actions.some((a) => a.kind === 'address');
   const issues = groups.flatMap((g) => g.devices.filter(deviceIssue));
   const connections = groups.flatMap((g) =>
     g.families.flatMap((f) =>
@@ -133,12 +136,14 @@ export function useConnectorInventory(
       choose: (action: ConnectorDirectoryAction, f: ConnectorDirectoryFamily) => void,
     ) => {
       if (!family) setCatalogue(true);
-      else if (setup) choose(setup, family);
+      else if (setup && !choice) choose(setup, family);
       else show(family);
     },
     back,
     inspect: setDevice,
     inspected,
+    /** The open device's "Change address", where the box can move it. */
+    move: inspected ? connectorMove(d.families, inspected, locale) : null,
     loading: loaded.isLoading,
     failed:
       loaded.isError || (!loaded.isFetching && group !== undefined && group.devices.length < group.count),

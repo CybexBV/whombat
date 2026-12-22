@@ -3,7 +3,7 @@ import type { HomeViewOptions } from '@whombat/client/home-box';
 import { type ConnectionsWords, connectionsWords, connectionUndoText } from '@whombat/client/home-box-app';
 import type { LoginFieldsHook } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { AppState, View } from 'react-native';
+import { AccessibilityInfo, AppState, findNodeHandle, View } from 'react-native';
 import { HomeCard, HomeCardHead } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -371,4 +371,19 @@ export function ChangeOutcome({
       ) : null}
     </View>
   );
+}
+
+/** A screen reader starts a step at its title, never at a button that saves. */
+export function useStepFocus(step: string) {
+  const start = useRef<View>(null);
+  const before = useRef(step);
+  useEffect(() => {
+    if (before.current === step) return;
+    before.current = step;
+    void AccessibilityInfo.isScreenReaderEnabled().then((on) => {
+      const node = on && start.current ? findNodeHandle(start.current) : null;
+      if (node) AccessibilityInfo.setAccessibilityFocus(node);
+    });
+  }, [step]);
+  return start;
 }

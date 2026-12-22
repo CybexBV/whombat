@@ -20,8 +20,17 @@ import {
   isConnectionRef,
 } from './connectionsSetup';
 import { sourcesSetupAccess } from './connectionsSetupChange';
+import {
+  type AddressTarget,
+  type AddressWhere,
+  addressLinkText,
+  addressTargetOf,
+  connectorAddressSupported,
+  connectorAddressWords,
+} from './connectorAddress';
 import type { ConnectorDirectoryData } from './connectorDirectoryRead';
 import { connectorDirectoryWords, type DirectoryEntry } from './connectorDirectorySearch';
+import { connectorManageWords } from './connectorManage';
 import { homeChannelSetupMayAsk, homeChannelSetupSpoken } from './deviceChannels';
 import { homeDeviceSetupSpoken, homeDeviceSetupWords } from './deviceSetup';
 import {
@@ -59,6 +68,14 @@ export type ConnectorDirectoryAction = { label: string } & (
       /** A device Home found, a saved connection, or a new one. */
       target: { address: string } | { connection: string } | null;
     }
+  | {
+      kind: 'address';
+      target: AddressTarget;
+      /** Typed before: the person starts again after a step that failed. */
+      where?: AddressWhere;
+    }
+  /** The box's own Link, which the owner turns on in Settings. */
+  | { kind: 'link' }
   | { kind: 'found' }
   | { kind: 'install'; item: DiscoveredDevice }
   | { kind: 'manage'; connector: string }
@@ -84,6 +101,8 @@ export function directoryActions(data: ConnectorDirectoryData, locale?: string |
   const families = new Set(data.connections?.limits.map((l) => l.family));
   const mayConnect =
     setUpHere && sourcesSetupAccess({ role, state: { phase: 'open', api, route } as never }) === 'ready';
+  const byAddress = connectorAddressSupported(api, connectors, role);
+  const aw = connectorAddressWords(locale);
   const bridges = directory?.connections.filter((c) => c.family === HUE_FAMILY).length ?? 0;
   const full = bridges >= HUE_BRIDGES_MAX;
 
@@ -159,6 +178,15 @@ export function directoryActions(data: ConnectorDirectoryData, locale?: string |
         note = w.note.match;
         if (discover) actions.push({ kind: 'found', label: w.action.found });
       }
+      const target = byAddress && entry.family ? addressTargetOf(entry.family, entry.title) : null;
+      if (target?.by.state === 'not_yet') note = aw.note.notYet;
+      else if (target?.by.state === 'needs_link') {
+        note = addressLinkText(role, aw);
+        if (role === 'owner') actions.push({ kind: 'link', label: connectorManageWords(locale).settings });
+      } else if (target) {
+        actions.push({ kind: 'address', target, label: aw.add });
+        note = null;
+      }
     } else if (maker === 'hue') {
       if (full) note = w.note.full;
       else if (devices && (!hue || offers('connectors.guide'))) actions.push(bridge(null));
@@ -231,5 +259,9 @@ export function directoryActions(data: ConnectorDirectoryData, locale?: string |
     return { action, note: note ?? (action ? null : w.note.unsupported) };
   }
 
-  return { family, found, connected, shortcuts, hue, canTeach, discover };
+  /** The box can read this one at another address. */
+  const movable = (entry: DirectoryEntry, connection: ConnectorConnection) =>
+    byAddress && !!entry.family && !!connection.deviceIds[0] && connection.port !== undefined;
+
+  return { family, found, connected, shortcuts, movable, hue, canTeach, discover };
 }

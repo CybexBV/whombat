@@ -14,6 +14,7 @@ export * from './camerasReact';
 export * from './channelSetupReact';
 export * from './chargerReact';
 export * from './connectionsSetupReact';
+export * from './connectorAddressReact';
 export * from './connectorDirectoryReact';
 export * from './connectorInventoryReact';
 export * from './connectorManageReact';

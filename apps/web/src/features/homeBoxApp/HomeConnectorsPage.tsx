@@ -4,8 +4,10 @@ import { HOME_SOURCE_MAKERS, homeBoxSettingsRows, homeBoxWords } from '@whombat/
 import { useHomeBoxSettings, useHomeDevices, useHomeOverview } from '@whombat/client/home-box/react';
 import {
   type ConnectorDirectoryAction as Action,
+  addressMovedTo,
   connectionScreens,
   connectorDirectoryWords,
+  connectorMove,
   type ConnectorDirectoryFamily as Family,
   type HomeConnectorDraft,
   type HomeTeaching,
@@ -37,6 +39,7 @@ import { Button, useHouseholdOptions } from '../homeBox/householdParts';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import { HomeConnection, HomeConnectionsAttention } from './HomeConnection';
 import { type ConnectionNext, HomeConnectionGuide } from './HomeConnectionGuide';
+import { HomeConnectorAddress } from './HomeConnectorAddress';
 import { useHomeConnectorChatDraft } from './HomeConnectorChatDraft';
 import { ConnectorDetail, ConnectorIndex, Equipment } from './HomeConnectorDirectory';
 import { HomeConnectorInventory } from './HomeConnectorInventory';
@@ -135,7 +138,9 @@ function Directory({ here, advanced, banner }: { here: HomeBoxHere; advanced: bo
 
 type FormAction = Extract<
   Action,
-  { kind: 'hue' | 'resume' | 'knx' | 'push' | 'connection' | 'device' | 'sources' | 'discovery' }
+  {
+    kind: 'hue' | 'resume' | 'knx' | 'push' | 'connection' | 'address' | 'device' | 'sources' | 'discovery';
+  }
 >;
 interface Choice {
   action: FormAction;
@@ -207,6 +212,8 @@ function Ready({
   }, [panel, d]);
   const openDevice = (device: string) =>
     void navigate(homePath({ kind: 'device', device }, here.base) as never);
+  const linkSettings = () =>
+    void navigate({ to: `${here.base}/settings` as never, search: { section: 'connections' } as never });
   const close = () => {
     setButton(null);
     setChoice(null);
@@ -229,6 +236,9 @@ function Ready({
         return;
       case 'manage':
         void manager?.manage(action.connector);
+        return;
+      case 'link':
+        linkSettings();
         return;
       case 'install':
         manager?.install(action.item);
@@ -323,9 +333,7 @@ function Ready({
         manager={manager}
         openDevice={openDevice}
         learning={teaching ? () => teaching.settings.run() : null}
-        settings={() =>
-          void navigate({ to: `${here.base}/settings` as never, search: { section: 'connections' } as never })
-        }
+        settings={linkSettings}
       />
     );
   } else if (choice && action && action.kind !== 'device') {
@@ -355,6 +363,34 @@ function Ready({
               rooms={rooms}
               close={close}
               choose={choose}
+            />
+          ) : action.kind === 'address' ? (
+            <HomeConnectorAddress
+              here={here}
+              target={action.target}
+              where={action.where}
+              rooms={rooms}
+              close={close}
+              next={{
+                openDevice,
+                settings: linkSettings,
+                actions: (connector) => {
+                  close();
+                  void manager?.manage(connector);
+                },
+                move: (device) => {
+                  const known = connectorMove(d.families, device, tag);
+                  const own = known?.action.target.device;
+                  return known && own
+                    ? (typed) =>
+                        choose({ ...known.action, where: addressMovedTo(typed, own.at) }, known.family)
+                    : null;
+                },
+                setup: (setup, name, where) => {
+                  setChoice(null);
+                  manager?.resume(setup, name, () => choose({ ...action, where }, source));
+                },
+              }}
             />
           ) : action.kind === 'sources' ? (
             <Sources here={here} maker={action.maker} refresh={d.refresh} />

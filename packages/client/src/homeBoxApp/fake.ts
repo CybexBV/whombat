@@ -131,6 +131,7 @@ export {
   FAKE_ASSISTANT_HOST_CODE,
   fakeAssistantHostStatus,
 } from './assistantHostFake';
+export { FAKE_ADDRESSES } from './fakeConnectorAddress';
 export { FAKE_TWO_CHANNEL_DASHBOARD, FAKE_TWO_CHANNEL_DASHBOARD_2_15 } from './fakeDashboardChannels';
 export { FAKE_MOVE_AI_SAFETY_NOW } from './fakeMoveAi';
 

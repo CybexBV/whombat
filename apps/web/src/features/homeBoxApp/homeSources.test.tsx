@@ -366,8 +366,12 @@ describe('from the places that show it', () => {
     if (there) {
       const row = await at('[data-home-add-media="cameras"]');
       expect(row.textContent).toContain(w.empty.cameras);
-      fireEvent.click(row);
-      const media = await screen.findByRole('button', { name: d.category.media });
+      // Home draws its page again while it loads, so press the row that is there now.
+      const media = await waitFor(() => {
+        const now = document.querySelector('[data-home-add-media="cameras"]');
+        if (now) fireEvent.click(now);
+        return screen.getByRole('button', { name: d.category.media });
+      });
       await waitFor(() => expect(media.getAttribute('aria-pressed')).toBe('true'));
     } else {
       await at('[data-household-place="home"]');

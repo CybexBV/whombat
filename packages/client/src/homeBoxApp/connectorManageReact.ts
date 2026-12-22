@@ -47,6 +47,9 @@ import { fillWords } from './words';
 type Words = ReturnType<typeof connectorManageWords>;
 type Page = ConnectorManagePanel;
 type Step = Extract<Page, { kind: 'step' }>;
+/** What a setup is for: a device Home found, or one at an address the person typed. */
+type Origin = { item: DiscoveredDevice } | { item: null; name: string; again: () => void };
+const nameOf = (origin: Origin) => (origin.item ? origin.item.name : origin.name);
 
 // Home's catalogue expires its setup after 30 minutes. A button can run out much sooner.
 const SETUP_MS = 30 * 60_000;
@@ -54,7 +57,7 @@ const WAIT_MS = 1000;
 let sequence = 0;
 const nextKey = () => String(++sequence);
 
-function invalidate(qc: QueryClient) {
+export function invalidateConnectors(qc: QueryClient) {
   for (const call of [
     'connectors',
     'connectors.directory',
@@ -179,7 +182,7 @@ function createForm(
     for (const notify of listeners) notify();
   }
 
-  function failed(detail: string, restart?: DiscoveredDevice, settings = false) {
+  function failed(detail: string, restart?: Origin, settings = false) {
     const key = nextKey();
     publish({
       key,
@@ -189,7 +192,10 @@ function createForm(
       settings,
       again: restart
         ? () => {
-            if (current(key)) offer(restart);
+            if (!current(key)) return;
+            if (restart.item) return offer(restart.item);
+            publish(null);
+            restart.again();
           }
         : null,
     });
@@ -239,7 +245,7 @@ function createForm(
         settings,
       );
     } finally {
-      if (sent && !anotherStep) invalidate(qc);
+      if (sent && !anotherStep) invalidateConnectors(qc);
     }
   }
 
@@ -261,26 +267,21 @@ function createForm(
           if (!(await discoveryStillMatches(home, item))) return () => failed(w.changed);
           const expires = Date.now() + SETUP_MS;
           const answer = await home.call('connectors.install', input.data);
-          return () => receive(item, null, answer, expires);
+          return () => receive({ item }, null, answer, expires);
         });
       },
     });
   }
 
-  function receive(
-    item: DiscoveredDevice,
-    previous: SetupPrompt | null,
-    raw: ConnectorSetup,
-    expires: number,
-  ) {
+  function receive(origin: Origin, previous: SetupPrompt | null, raw: ConnectorSetup, expires: number) {
     const answer = ConnectorSetup.parse(raw);
     if (!nextSetup(previous, answer)) return failed(w.lost);
-    if (answer.state === 'failed') return failed(w.setupProblem[answer.problem], item);
+    if (answer.state === 'failed') return failed(w.setupProblem[answer.problem], origin);
     if (answer.state === 'done') {
       publish({
         key: nextKey(),
         kind: 'added',
-        title: fillWords(w.added, { device: answer.added[0]?.name ?? item.name }),
+        title: fillWords(w.added, { device: answer.added[0]?.name ?? nameOf(origin) }),
         devices: answer.added.map(({ id, name }) => ({ id, name })),
       });
       return;
@@ -289,11 +290,11 @@ function createForm(
       answer.step.kind === 'press_button'
         ? Math.min(expires, Date.now() + answer.step.waitSeconds * 1000)
         : expires;
-    showStep(item, answer, expires, until);
+    showStep(origin, answer, expires, until);
   }
 
   function showStep(
-    item: DiscoveredDevice,
+    origin: Origin,
     setup: SetupPrompt,
     expires: number,
     until: number,
@@ -301,7 +302,7 @@ function createForm(
   ) {
     const key = nextKey();
     const { step, index, of } = setup;
-    const timeOut = () => failed(step.kind === 'press_button' ? w.setupProblem.timed_out : w.ended, item);
+    const timeOut = () => failed(step.kind === 'press_button' ? w.setupProblem.timed_out : w.ended, origin);
     const expired = () => {
       if (Date.now() < until) return false;
       timeOut();
@@ -313,15 +314,15 @@ function createForm(
       if (!current(key) || expired()) return;
       const input = ConnectorsSetupStepInput.safeParse({ setup: setup.setup, answers });
       if (!input.success || !validAnswers(setup, input.data.answers))
-        return showStep(item, setup, expires, until, w.badInput);
+        return showStep(origin, setup, expires, until, w.badInput);
       return run(key, w.sending, async (home) => {
         // Home holds the original target for this setup. Do not send credentials to an obsolete endpoint.
         // Keep listening for a newer prompt until we actually send the answer.
         prompt = setup;
-        if (!(await discoveryStillMatches(home, item))) return () => failed(w.changed);
+        if (origin.item && !(await discoveryStillMatches(home, origin.item))) return () => failed(w.changed);
         if (Date.now() >= until) return timeOut;
         const result = await home.call('connectors.setup.step', input.data);
-        return () => receive(item, setup, result, expires);
+        return () => receive(origin, setup, result, expires);
       });
     }
 
@@ -529,6 +530,9 @@ function createForm(
       offer(found.data);
     },
     manage: (connector: string) => load(connector, null),
+    resume(setup: ConnectorSetup, name: string, again: () => void) {
+      if (current(null)) receive({ item: null, name, again }, null, setup, Date.now() + SETUP_MS);
+    },
     close: (key: string) => {
       if (current(key)) publish(null);
     },
@@ -559,6 +563,7 @@ export function useConnectorManage(
         busy: panel?.kind === 'busy',
         install: form.install,
         manage: form.manage,
+        resume: form.resume,
         close: () => {
           if (panel) form.close(panel.key);
         },

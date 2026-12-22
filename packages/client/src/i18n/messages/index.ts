@@ -49,6 +49,7 @@ import { HOME_CAMERAS_WORDS } from './homeCameras';
 import { HOME_CHANNELS_WORDS } from './homeChannels';
 import { HOME_CHARGER_WORDS } from './homeCharger';
 import { HOME_CONNECTIONS_WORDS } from './homeConnections';
+import { HOME_CONNECTOR_ADDRESS_WORDS } from './homeConnectorAddress';
 import { HOME_CONNECTOR_DIRECTORY_WORDS } from './homeConnectorDirectory';
 import { HOME_CONNECTOR_MANAGE_WORDS } from './homeConnectorManage';
 import { HOME_DASHBOARDS_WORDS } from './homeDashboards';
@@ -184,6 +185,7 @@ const AREAS = [
   HOME_ROOM_WORDS,
   HOME_HOUSEHOLD_WORDS,
   HOME_CONNECTIONS_WORDS,
+  HOME_CONNECTOR_ADDRESS_WORDS,
   HOME_WEATHER_WORDS,
   HOME_EVENTS_SETUP_WORDS,
   HOME_CONNECTOR_DIRECTORY_WORDS,

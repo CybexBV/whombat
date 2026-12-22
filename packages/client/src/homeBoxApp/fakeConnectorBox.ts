@@ -6,6 +6,7 @@ import type {
   ConnectorsDirectoryInput,
   ConnectorsGuideInput,
   ConnectorsList,
+  DeviceRow,
   HomeCallName,
   HomeCallOutput,
   HomeError,
@@ -24,6 +25,7 @@ import type { FakeHomeBox } from '../homeBox/fake';
 import { createFakeDeviceSetup, FAKE_NEW_HOME_JOINERS } from '../homeBox/fakeDeviceSetup';
 import { buildDeviceRow } from '../homeBox/fakeHome';
 import { createFakeSetupState, setFakeSources } from '../homeBox/fakeSetup';
+import { createFakeConnectorAddress, type FakeAddressOptions } from './fakeConnectorAddress';
 import { createFakeConnectorDirectory } from './fakeConnectorDirectory';
 import { createFakeHueGuide } from './fakeConnectorGuide';
 import { type FakeConnectorReferences, fakeConnectorImpact } from './fakeConnectorImpact';
@@ -42,6 +44,8 @@ export interface FakeConnectorOptions {
   knxFeedbackMs?: number | null;
   /** A strip whose owner already confirmed three uses under Ask me. */
   wledConfirmedUses?: 0 | 3;
+  /** Adding a device by its address (2.61). */
+  address?: FakeAddressOptions;
 }
 
 export interface ConnectorActor {
@@ -96,6 +100,7 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
           connections: true,
           weather: true,
           events: true,
+          address: true,
         } as const));
   const legacy = createFakeDeviceSetup({
     home: state,
@@ -249,6 +254,13 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
   });
   const hue = createFakeHueGuide({ state, settings, discovery, emit, options: config });
   const signed = createFakeSignedConnector(state, discovery, link, emit, config);
+  const byAddress = createFakeConnectorAddress(state, {
+    link,
+    emit,
+    offered: setup?.address === true,
+    address: config.address,
+    sources: () => [{ address: settings().knx.interface, name: 'KNX' }],
+  });
 
   function sources(): HomeSources {
     const result = structuredClone(inventory.sources);
@@ -287,6 +299,7 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
     onvif: options.onvif === true,
     hue,
     signed,
+    byAddress,
   });
   let learning = false;
   const status = (): BuilderStatus => ({
@@ -359,7 +372,7 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
         return ok({ deleted: true });
       }
     }
-    const result = signed.answer(call, input, actor);
+    const result = (await byAddress.answer(call, input, actor)) ?? signed.answer(call, input, actor);
     if (result) return result;
     if (isConnectorCall(call)) return unsupported(call);
     const existing = await legacy.answer(call, input);
@@ -374,18 +387,19 @@ export function createFakeConnectorBox(home: FakeHomeBox, options: Options) {
   }
 
   function decorate(call: HomeCallName, output: unknown) {
-    if (!signed.row()) return legacy.withVoice(call, output);
+    if (!signed.row() && !byAddress.rows().length) return legacy.withVoice(call, output);
+    const named = (row: DeviceRow) => byAddress.decorate(signed.decorate(row));
     if (call === 'devices') {
       const list = output as HomeCallOutput<'devices'>;
-      return { ...list, rows: list.rows.map(signed.decorate) };
+      return { ...list, rows: list.rows.map(named) };
     }
     if (call === 'device') {
       const page = output as HomeCallOutput<'device'>;
-      return legacy.withVoice(call, { ...page, device: signed.decorate(page.device) });
+      return legacy.withVoice(call, { ...page, device: named(page.device) });
     }
     if (call === 'room') {
       const room = output as HomeCallOutput<'room'>;
-      return { ...room, groups: room.groups.map((g) => ({ ...g, devices: g.devices.map(signed.decorate) })) };
+      return { ...room, groups: room.groups.map((g) => ({ ...g, devices: g.devices.map(named) })) };
     }
     return output;
   }

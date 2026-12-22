@@ -285,6 +285,12 @@ function connectorFixture() {
       typeof localStorage !== 'undefined' && localStorage.getItem('whombat:fixture-home-connectors');
     if (scenario === 'empty') return { empty: true };
     if (scenario === 'legacy') return { connectors: { setup: false as const } };
+    // The box may fetch connectors, and a look takes a moment, so its waiting page can be seen.
+    if (scenario === 'address') {
+      const families = ['nibe-s-series', 'nibe-modbus-40', 'solaredge', 'orcon', 'motion-blinds'];
+      const states = Object.fromEntries(families.map((f) => [`c-${f}`, 'download' as const]));
+      return { connectors: { address: { lookMs: 400, states } } };
+    }
   } catch {
     // A browser can refuse access to local storage.
   }

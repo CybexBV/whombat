@@ -42,8 +42,8 @@ import {
   useConnectionsFound,
   useLoginFields,
 } from '@whombat/client/home-box-app/react';
-import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, findNodeHandle, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { View } from 'react-native';
 import { DashSlider } from '../screens/homeBox/dashboards/parts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -61,6 +61,7 @@ import {
   TickList,
   TickRow,
   useHidden,
+  useStepFocus,
 } from './HomeConnectionParts';
 import type { HomeBoxHere } from './here';
 import { FieldLabel, foldIcon, PlainButton } from './parts';
@@ -94,21 +95,6 @@ interface Step extends Props {
   g: ConnectionGuideHook;
   w: ConnectionsWords;
   busy: boolean;
-}
-
-/** A screen reader starts a step at its title, never at a button that saves. */
-function useStepFocus(step: string) {
-  const start = useRef<View>(null);
-  const before = useRef(step);
-  useEffect(() => {
-    if (before.current === step) return;
-    before.current = step;
-    void AccessibilityInfo.isScreenReaderEnabled().then((on) => {
-      const node = on && start.current ? findNodeHandle(start.current) : null;
-      if (node) AccessibilityInfo.setAccessibilityFocus(node);
-    });
-  }, [step]);
-  return start;
 }
 
 export function HomeConnectionGuide(props: Props) {

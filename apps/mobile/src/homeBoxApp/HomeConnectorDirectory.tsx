@@ -3,10 +3,12 @@ import { StackActions, useIsFocused, usePreventRemove } from '@react-navigation/
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import { useHomeDevices, useHomeOverview } from '@whombat/client/home-box/react';
 import {
+  addressMovedTo,
   type ConnectorDirectoryAction,
   type ConnectorDirectoryFamily,
   connectionScreens,
   connectorDirectoryWords,
+  connectorMove,
   homeChannelsWords,
   homeDeviceSetupWords,
   type KnxButtonStart,
@@ -36,6 +38,7 @@ import { Button } from '../ui/primitives';
 import { HomeConnectionLine } from './ConnectionLine';
 import { HomeConnection, HomeConnectionsAttention } from './HomeConnection';
 import { type ConnectionNext, HomeConnectionGuide } from './HomeConnectionGuide';
+import { HomeConnectorAddress } from './HomeConnectorAddress';
 import { HomeConnectorInventory } from './HomeConnectorInventory';
 import { ConnectorDetail, ConnectorPicker, type DirectoryControls } from './HomeConnectorList';
 import { HomeConnectorManage } from './HomeConnectorManage';
@@ -50,7 +53,10 @@ type Family = ConnectorDirectoryFamily;
 type Form =
   | { action: Extract<Action, { kind: 'hue' | 'resume' }>; family: Family }
   | {
-      action: Extract<Action, { kind: 'knx' | 'discovery' | 'sources' | 'device' | 'push' | 'connection' }>;
+      action: Extract<
+        Action,
+        { kind: 'knx' | 'discovery' | 'sources' | 'device' | 'push' | 'connection' | 'address' }
+      >;
       family?: never;
     };
 
@@ -268,6 +274,8 @@ function DirectoryVisit({
       case 'sources':
       case 'push':
       case 'connection':
+      case 'address':
+        if (next.kind === 'address') setChoice((n) => n + 1);
         if (next.kind === 'discovery' && !next.item && !next.maker) {
           // The advanced list includes unmatched and signed devices even after a narrow search.
           filter.current = { query: d.query, category: d.category };
@@ -282,6 +290,9 @@ function DirectoryVisit({
         return;
       case 'manage':
         void manager?.manage(next.connector);
+        return;
+      case 'link':
+        settings();
         return;
       case 'teach':
         teaching?.ask(next.item);
@@ -324,14 +335,16 @@ function DirectoryVisit({
             : action.label
           : action?.kind === 'device'
             ? homeDeviceSetupWords(locale)[action.maker].title
-            : action?.kind === 'push' || action?.kind === 'connection' || action?.kind === 'sources'
-              ? action.label
-              : (form?.family?.title ??
-                family?.title ??
-                (inventory.adding ? w.inventory.addConnector : null) ??
-                inventory.inspected?.name ??
-                inventory.group?.title ??
-                w.title);
+            : action?.kind === 'address'
+              ? action.target.title
+              : action?.kind === 'push' || action?.kind === 'connection' || action?.kind === 'sources'
+                ? action.label
+                : (form?.family?.title ??
+                  family?.title ??
+                  (inventory.adding ? w.inventory.addConnector : null) ??
+                  inventory.inspected?.name ??
+                  inventory.group?.title ??
+                  w.title);
   const parent =
     (reviewing ? tools?.label : origin?.label) ??
     (reviewing || action
@@ -386,6 +399,19 @@ function DirectoryVisit({
         <HomeConnectorSources here={here} maker={action.maker} close={close} />
       ) : action?.kind === 'connection' ? (
         <Connect key={choice} here={here} d={d} action={action} o={o} close={close} choose={choose} />
+      ) : action?.kind === 'address' ? (
+        <Address
+          key={choice}
+          here={here}
+          d={d}
+          action={action}
+          o={o}
+          close={close}
+          choose={choose}
+          openDevice={openDevice}
+          settings={settings}
+          manager={manager}
+        />
       ) : action?.kind === 'push' ? (
         <PushSetup ctx={{ here, o, cw: homeChannelsWords(locale) }} family={action.family} />
       ) : action?.kind === 'discovery' && action.item ? (
@@ -502,6 +528,61 @@ function Connect({
       next={next}
       o={o}
       close={close}
+    />
+  );
+}
+
+/** A device by its address. Every way on closes this form first, or opens another one in its place. */
+function Address({
+  here,
+  d,
+  action,
+  o,
+  close,
+  choose,
+  openDevice,
+  settings,
+  manager,
+}: {
+  here: HomeBoxHere;
+  d: ConnectorDirectory;
+  action: Extract<Action, { kind: 'address' }>;
+  o: HomeViewOptions;
+  close: () => void;
+  choose: (next: Action) => void;
+  openDevice: (device: string) => void;
+  settings: () => void;
+  manager: ReturnType<typeof useConnectorManage>;
+}) {
+  const overview = useHomeOverview(here.api);
+  const rooms = (overview.data?.floors ?? []).flatMap((f) =>
+    f.rooms.map((r) => ({ id: r.id, name: r.name })),
+  );
+  return (
+    <HomeConnectorAddress
+      here={here}
+      target={action.target}
+      where={action.where}
+      rooms={rooms}
+      o={o}
+      close={close}
+      next={{
+        openDevice,
+        settings,
+        actions: (connector) => {
+          close();
+          void manager?.manage(connector);
+        },
+        move: (device) => {
+          const known = connectorMove(d.families, device, o.locale)?.action;
+          const own = known?.target.device;
+          return known && own ? (typed) => choose({ ...known, where: addressMovedTo(typed, own.at) }) : null;
+        },
+        setup: (setup, name, where) => {
+          close();
+          manager?.resume(setup, name, () => choose({ ...action, where }));
+        },
+      }}
     />
   );
 }

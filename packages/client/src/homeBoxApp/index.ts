@@ -109,6 +109,7 @@ export * from './connection';
 export * from './connectionsGuide';
 export * from './connectionsSetup';
 export * from './connectionsSetupChange';
+export * from './connectorAddress';
 export * from './connectorDirectory';
 export * from './connectorInventory';
 export * from './connectorManage';

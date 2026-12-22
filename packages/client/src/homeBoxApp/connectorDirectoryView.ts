@@ -7,6 +7,7 @@ import {
   roleMay,
 } from '@whombat/home-api/v2';
 import { connectionFamilyOf } from './connectionsSetup';
+import { addressTargetOf, connectorAddressWords } from './connectorAddress';
 import { type ConnectorDirectoryAction, directoryActions } from './connectorDirectoryActions';
 import type { ConnectorDirectoryData, ConnectorDirectoryPending } from './connectorDirectoryRead';
 import {
@@ -33,6 +34,8 @@ export interface ConnectorDirectoryFound {
 export type ConnectorDirectoryConnection = ConnectorConnection & {
   status: string;
   attention: boolean;
+  /** Its address can be changed from its device's page. */
+  movable: boolean;
   action: ConnectorDirectoryAction | null;
 };
 export type ConnectorDirectorySetup = ConnectorDirectoryPending & {
@@ -191,6 +194,7 @@ export function connectorDirectoryView(
       ...c,
       status: w.status[state],
       attention: state !== 'reading',
+      movable: routes.movable(entry, c),
       action: routes.connected(entry, c),
     });
   }
@@ -263,6 +267,25 @@ export function connectorDirectoryView(
     scanning: data.discovery?.scanning ?? false,
     discoveryFailed: routes.discover && !data.discovery,
   };
+}
+
+/** "Change address" for one connected device, with the family whose page it goes back to; null where it can't move. */
+export function connectorMove(
+  families: readonly ConnectorDirectoryFamily[],
+  device: { id: string; name: string },
+  locale?: string | null,
+) {
+  for (const family of families) {
+    const connection = family.connections.find((c) => c.movable && c.deviceIds.includes(device.id));
+    const target =
+      connection && family.family && addressTargetOf(family.family, family.title, { device, connection });
+    if (target)
+      return {
+        family,
+        action: { kind: 'address', target, label: connectorAddressWords(locale).change } as const,
+      };
+  }
+  return null;
 }
 
 export type ConnectorDirectoryView = ReturnType<typeof connectorDirectoryView>;

@@ -27,6 +27,7 @@ import { memoryStore, STORAGE_KEYS } from '../lib/kv';
 import { renderOnPhone } from '../test/render';
 import { ThemeProvider, useTheme } from '../theme/theme';
 import { HomeAlertPage } from './AlertPage';
+import { HomeDeviceContext } from './device';
 import { useHomePhoneTaps } from './HomeNotification';
 import { type HomeBoxHere, HomeBoxHereContext } from './here';
 import { HomeNotifyPart } from './NotifyPart';
@@ -509,6 +510,73 @@ describe('quiet hours on the phone', () => {
       expect(box.of('notify.settings.set')[0]?.input.quiet).toMatchObject({ from: '22:00', to: '07:00' });
     } finally {
       await screen.unmount();
+    }
+  });
+});
+
+describe('testing this phone', () => {
+  const NW = homeNotifyWords('en');
+  const drawTest = async (minor: number, answer: unknown) => {
+    const box = homeBox({
+      'notify.devices': () => ({ devices: [], link: true }),
+      'notify.settings': () => ({ rules: true, link: true, quiet: null }),
+      'notify.test': () => answer,
+    });
+    const enable = vi.fn();
+    const notify = { state: { status: 'off' }, enable, disable: vi.fn(), openSettings: vi.fn() };
+    const here = {
+      ...hereOf(box.app, { minor }),
+      box: `box-test-${minor}-${testBoxes++}`,
+      notify,
+    } as HomeBoxHere;
+    const listeners: ((ref: string | undefined) => void)[] = [];
+    const push = {
+      onArrived: (l: (ref: string | undefined) => void) => {
+        listeners.push(l);
+        return () => undefined;
+      },
+    };
+    const screen = await draw(
+      'light',
+      <HomeDeviceContext.Provider value={{ push } as never}>
+        <HomeNotifyPart here={here} part="phone" />
+      </HomeDeviceContext.Provider>,
+      here,
+    );
+    return { screen, box, enable, arrive: (ref: string) => act(async () => listeners.at(-1)?.(ref)) };
+  };
+  let testBoxes = 0;
+
+  it('asks whether it rang, and says it arrived only once its own message did', async () => {
+    const ref = 'dGVzdC1vZi10aGlzLXBob2';
+    const { screen, arrive } = await drawTest(59, { status: 'sent', ref });
+    try {
+      await press(screen, NW.test.go);
+      await until(screen, () => screen.texts().join(' ').includes(NW.test.sent));
+      await arrive('YW5vdGhlci1tZXNzYWdlLWI');
+      expect(screen.texts().join(' ')).not.toContain(NW.test.arrived.phone);
+      await arrive(ref);
+      expect(screen.texts().join(' ')).toContain(NW.test.arrived.phone);
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it('offers to turn messages on where this phone gets none, and isn’t there on an older Home box', async () => {
+    const { screen, enable } = await drawTest(59, { status: 'refused', why: 'not_registered' });
+    try {
+      await press(screen, NW.test.go);
+      await until(screen, () => !!button(screen, NW.test.turnOn));
+      await press(screen, NW.test.turnOn);
+      expect(enable).toHaveBeenCalledTimes(1);
+    } finally {
+      await screen.unmount();
+    }
+    const older = await drawTest(58, null);
+    try {
+      expect(hasId(older.screen, 'homebox-notify-test')).toBe(false);
+    } finally {
+      await older.screen.unmount();
     }
   });
 });

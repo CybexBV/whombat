@@ -106,7 +106,14 @@ function Usage({ here, o, device }: { here: HomeBoxHere; o: HomeViewOptions; dev
     </>
   );
 }
-function Inspect({ here, o, id }: { here: HomeBoxHere; o: HomeViewOptions; id: string }) {
+interface One {
+  here: HomeBoxHere;
+  o: HomeViewOptions;
+  id: string;
+  /** "Change address", where the box can move this device. */
+  move: { label: string; run: () => void } | null;
+}
+function Inspect({ here, o, id, move }: One) {
   const w = connectorDirectoryWords(o.locale),
     a = w.inventory;
   const q = useHomeDevice(here.api, id);
@@ -168,6 +175,16 @@ function Inspect({ here, o, id }: { here: HomeBoxHere; o: HomeViewOptions; id: s
         )}
         <Fold icon={Activity} title={a.details}>
           <Fields rows={info.facts} />
+          {move && (
+            <button
+              type="button"
+              className={cx(hs.button, s.action)}
+              data-home-connector-action="address"
+              onClick={move.run}
+            >
+              {move.label}
+            </button>
+          )}
           {info.history.length > 1 && (
             <details>
               <summary>{a.history}</summary>
@@ -195,7 +212,7 @@ function Inspect({ here, o, id }: { here: HomeBoxHere; o: HomeViewOptions; id: s
   );
 }
 
-function Device({ here, o, id }: { here: HomeBoxHere; o: HomeViewOptions; id: string }) {
+function Device({ here, o, id, move }: One) {
   const status = useHomeBoxStatus(here.api);
   const overview = useHomeOverview(here.api);
   const w = connectorDirectoryWords(o.locale);
@@ -216,7 +233,7 @@ function Device({ here, o, id }: { here: HomeBoxHere; o: HomeViewOptions; id: st
     return <p role="status">{w.access.loading}</p>;
   return (
     <HomeControlsProvider box={status.data} pause={overview.data.pause} me={here.state.you.name} o={o}>
-      <Inspect here={here} id={id} o={o} />
+      <Inspect here={here} id={id} o={o} move={move} />
     </HomeControlsProvider>
   );
 }
@@ -224,6 +241,7 @@ export function HomeConnectorInventory({ here, inventory: v, o, open, pending, c
   const w = connectorDirectoryWords(o.locale),
     a = w.inventory;
   const g = v.group;
+  const { move } = v;
   const device = (d: DeviceRow) => {
     const issue = deviceIssue(d);
     return (
@@ -253,7 +271,12 @@ export function HomeConnectorInventory({ here, inventory: v, o, open, pending, c
   return (
     <div className={s.inventory} data-connector-inventory="">
       {v.inspected ? (
-        <Device here={here} o={o} id={v.inspected.id} />
+        <Device
+          here={here}
+          o={o}
+          id={v.inspected.id}
+          move={move && { label: move.action.label, run: () => choose(move.action, move.family) }}
+        />
       ) : (
         <>
           <header className={s.header}>

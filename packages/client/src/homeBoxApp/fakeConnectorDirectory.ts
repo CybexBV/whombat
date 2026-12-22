@@ -13,6 +13,7 @@ import {
   type PushEndpointRow,
 } from '@whombat/home-api/v2';
 import type { FakeDeviceSpec, FakeHomeState } from '../homeBox/fakeHome';
+import type { createFakeConnectorAddress } from './fakeConnectorAddress';
 import type { ConnectorActor } from './fakeConnectorBox';
 import { MADE_UP_FAMILIES } from './fakeConnectorFamilies';
 import type { createFakeHueGuide } from './fakeConnectorGuide';
@@ -27,6 +28,7 @@ interface Equipment {
   onvif: boolean;
   hue: ReturnType<typeof createFakeHueGuide>;
   signed: ReturnType<typeof createFakeSignedConnector>;
+  byAddress: ReturnType<typeof createFakeConnectorAddress>;
 }
 
 function connections(home: Equipment, actor?: ConnectorActor) {
@@ -142,6 +144,8 @@ function connections(home: Equipment, actor?: ConnectorActor) {
     }
   }
 
+  result.push(...home.byAddress.connections());
+
   if (actor?.role === 'owner' && channelSetupRouteAllowed(actor.route)) {
     for (const e of home.endpoints(actor)) {
       result.push({
@@ -189,12 +193,18 @@ export function createFakeConnectorDirectory(home: Equipment) {
     }
     const installed = home.signed.row();
     if (installed) connectors.push(installed);
+    connectors.push(...home.byAddress.rows());
     return { ...(home.setup && { setup: home.setup }), connectors, code: { used: 0, max: 8 } };
   }
 
   function directory({ after }: ConnectorsDirectoryInput, actor: ConnectorActor): ConnectorsDirectoryOutput {
     const families = MADE_UP_FAMILIES.filter((f) => f.id !== 'c-onvif' || home.onvif);
-    const rows = [...families, home.signed.family(), ...connections(home, actor)];
+    const rows = [
+      ...families,
+      home.signed.family(),
+      ...home.byAddress.families(),
+      ...connections(home, actor),
+    ];
     const start = after ? Number(after.slice(1)) : 0;
     const page = rows.slice(start, start + 64);
     const answer = {

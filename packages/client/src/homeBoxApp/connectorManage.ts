@@ -1,5 +1,5 @@
 /** The same form on web and phone. Only the form holds answers, until its one submission. */
-import type { ActionPermission, DiscoveredDevice, HomeRole } from '@whombat/home-api/v2';
+import type { ActionPermission, ConnectorSetup, DiscoveredDevice, HomeRole } from '@whombat/home-api/v2';
 import { clientTree } from '../i18n/catalog';
 import { HOME_CONNECTOR_MANAGE_WORDS } from '../i18n/messages/homeConnectorManage';
 import type { HomeConnection } from './connection';
@@ -115,5 +115,9 @@ export interface ConnectorManage {
   install: (item: DiscoveredDevice) => void;
   /** Reads the installed ConnectorRow by id. */
   manage: (connector: string) => Promise<void>;
+  /**
+   * Goes on with a setup the box already started, from an address the person typed. `again` opens that form filled in.
+   */
+  resume: (setup: ConnectorSetup, name: string, again: () => void) => void;
   close: () => void;
 }

@@ -267,6 +267,7 @@ function show(panel: ConnectorManagePanel) {
     busy: panel.kind === 'busy',
     install: vi.fn(),
     manage: vi.fn(),
+    resume: vi.fn(),
     close,
   };
   const draw = (next: ConnectorManagePanel) => (
