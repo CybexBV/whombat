@@ -11,6 +11,9 @@
  *   the address, for devices that can only call one, and anyone who learns that address can start its routines.
  * - **A webhook works on the home network only**, at the Home box's own address and app port, never through a Whombat, the
  *   box's own Link or the internet.
+ * - **A calendar server's login goes to who the owner checked.** A `preview` with a login and no `identity` sends no login:
+ *   it says who answers there (`answers`). The app shows that, and that a login goes unencrypted when the identity is
+ *   `plain`. A second `preview` with that `identity` sends the login, to it alone.
  * - **A calendar brings times, not texts.** Titles, places and guests stay in the app that read the file.
  * - **Presence needs the person's own yes** (`presence.inputs`), whoever sets the input up.
  */
@@ -20,7 +23,13 @@ import { RequestId, ValueWord } from '../control.js';
 import { HomeNetworkAddress } from '../setup.js';
 import { type HomeCallSpec, read } from './call-spec.js';
 import { CAMERA_AREAS, CameraEventKind, CameraKey, CameraSourceKey } from './cameras.js';
-import { BrokerRef, ConnectionPort, HOME_SOURCES_SETUP_MINOR } from './connections-setup.js';
+import {
+  BrokerRef,
+  ConnectionIdentity,
+  ConnectionPort,
+  ConnectionProblem,
+  HOME_SOURCES_SETUP_MINOR,
+} from './connections-setup.js';
 import { DashboardId } from './dashboards.js';
 import { SetupConfirm, SetupRevision } from './device-channels.js';
 import { PersonId } from './people.js';
@@ -69,6 +78,8 @@ export const CalendarFrom = z.discriminatedUnion('from', [
     login: z
       .strictObject({ username: z.string().min(1).max(64), password: z.string().min(1).max(256) })
       .nullable(),
+    /** Who the owner checked, copied from `answers`: a login goes to nobody else, and without this it isn't sent. */
+    identity: ConnectionIdentity.optional(),
   }),
 ]);
 
@@ -277,6 +288,18 @@ export const EventsSetupOutput = z
       /** A calendar's next times, to check it is the right one. */
       next: z.array(z.strictObject({ start: Timestamp, end: Timestamp })).max(3),
     }),
+    /**
+     * Instead of a preview of a calendar server with a login: who answers there now, and no login was sent. `identity`
+     * null: nobody does, or it can't be trusted (`problem`). `changed`: another one than the `identity` given.
+     */
+    z
+      .strictObject({
+        status: z.literal('answers'),
+        revision: SetupRevision,
+        identity: ConnectionIdentity.nullable(),
+        problem: ConnectionProblem.nullable(),
+      })
+      .refine((a) => a.identity !== null || a.problem !== null, 'who, or why not'),
     z.strictObject({
       status: z.literal('saved'),
       request: RequestId,

@@ -287,6 +287,29 @@ export const EVENTS_SETUP_EXAMPLES = {
       next: [],
     },
   },
+  whoHasTheCalendar: {
+    input: {
+      action: 'preview',
+      revision: 6,
+      change: {
+        kind: 'add',
+        name: 'Holidays',
+        word: 'holidays',
+        fields: [],
+        spec: {
+          kind: 'calendar',
+          calendar: {
+            from: 'server',
+            address: '192.168.4.60',
+            port: 443,
+            path: '/calendars/holidays.ics',
+            login: { username: 'home', password: 'made-up-0004' },
+          },
+        },
+      },
+    },
+    output: { status: 'answers', revision: 6, identity, problem: null },
+  },
   confirmWebhook: {
     input: { action: 'confirm', confirm, request: 'save-0003-letterbox' },
     output: {

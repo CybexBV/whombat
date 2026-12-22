@@ -94,6 +94,13 @@ export const HOME_EVENTS_SETUP_WORDS = treeCatalogs(
     path: 'Path to the file',
     loginOptional: 'Login, if it needs one',
     loginAgain: 'Fill in the login again. Home never shows it.',
+    who: {
+      lead: 'This is who answers at {address}. Your login goes only there, and only after you agree.',
+      plain:
+        'Your login goes over your home network without encryption, so others on it can read it. Use a login you use nowhere else.',
+      agree: 'Send the login',
+      changed: 'Something else answers here now. Your login wasn’t sent.',
+    },
     authTitle: 'How does Home know it’s the right device?',
     authHint: {
       signed: 'The device signs each message with a secret key.',
@@ -244,6 +251,13 @@ export const HOME_EVENTS_SETUP_WORDS = treeCatalogs(
     path: 'Pad naar het bestand',
     loginOptional: 'Login, als die nodig is',
     loginAgain: 'Vul de login opnieuw in. Home toont die nooit.',
+    who: {
+      lead: 'Dit antwoordt op {address}. Je login gaat alleen daarheen, en pas als je akkoord gaat.',
+      plain:
+        'Je login gaat zonder versleuteling over je thuisnetwerk, dus anderen daarop kunnen hem lezen. Gebruik een login die je nergens anders gebruikt.',
+      agree: 'Login versturen',
+      changed: 'Hier antwoordt nu iets anders. Je login is niet verstuurd.',
+    },
     authTitle: 'Hoe weet Home dat het het juiste apparaat is?',
     authHint: {
       signed: 'Het apparaat ondertekent elk bericht met een geheime sleutel.',
