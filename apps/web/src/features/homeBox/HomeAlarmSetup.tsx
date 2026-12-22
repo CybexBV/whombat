@@ -6,7 +6,9 @@
  * person's rights, every right its own. What is still to add is said apart from what is wrong. Home reviews the change
  * exactly as a save will and the owner saves it,
  * always switched off; undo previews going back once. The saved setup rehearses in shadow or is switched off. Nothing
- * here connects an output: no siren, lock or gate is ever driven. Every change names the revision the owner saw; a
+ * here connects an output: no siren, lock or gate is ever driven. From 2.59 the setup has more parts
+ * (`HomeAlarmSetupMore.tsx`), and the steps to a live alarm open in its place (`HomeAlarmSteps.tsx`), the only way to
+ * one. Every change names the revision the owner saw; a
  * refusal or a lost answer reads the setup again and nothing is sent again by itself.
  */
 import type { HomeViewOptions } from '@whombat/client/home-box';
@@ -24,13 +26,17 @@ import {
   homeAlarmAccess,
   homeAlarmAddPartition,
   homeAlarmAddSiren,
+  homeAlarmAddSounder,
   homeAlarmAddZone,
   homeAlarmClock,
   homeAlarmDraftChanged,
   homeAlarmDraftOf,
   homeAlarmDraftProblems,
+  homeAlarmFitText,
   homeAlarmGrantRemove,
   homeAlarmGrantSet,
+  homeAlarmLikelyWords,
+  homeAlarmLiveWords,
   homeAlarmPartitionSet,
   homeAlarmPreviewView,
   homeAlarmRemove,
@@ -43,6 +49,7 @@ import {
 } from '@whombat/client/home-box-app';
 import {
   type HomeAlarmSetupChange,
+  useHomeAlarm,
   useHomeAlarmDevices,
   useHomeAlarmSetup,
   useHomeAlarmSetupChange,
@@ -61,11 +68,13 @@ import {
   UserRound,
   WifiOff,
 } from 'lucide-react';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
 import { type HomeAlarmPlace, useHomeAlarmPlace } from './HomeAlarm';
 import a from './HomeAlarm.module.css';
 import { AccessSheet } from './HomeAlarmSetupAccess';
+import { MoreParts, PartitionLive, PersonCode, SounderSheet, WordChoices } from './HomeAlarmSetupMore';
 import { PartitionMore, SirenSheet, WholeField, ZoneSheet } from './HomeAlarmSetupSheets';
+import { HomeAlarmSteps } from './HomeAlarmSteps';
 import hs from './Household.module.css';
 import {
   Announcer,
@@ -91,6 +100,9 @@ type Open =
   | { kind: 'partition'; id: string | null }
   | { kind: 'zone' }
   | { kind: 'siren' }
+  | { kind: 'sounder' }
+  | { kind: 'sounderEdit'; id: string }
+  | { kind: 'steps' }
   | { kind: 'zoneEdit'; id: string }
   | { kind: 'sirenEdit'; id: string }
   /** A lock or gate to change, or null for a new one. */
@@ -123,6 +135,10 @@ export function HomeAlarmSetup({ place, o }: { place: HomeAlarmPlace; o: HomeVie
   const access = homeAlarmAccess(place.version, place);
   const shown = access.view === 'shown' && access.owner;
   const may = access.view === 'shown' && access.setup;
+  const more = access.view === 'shown' && access.more;
+  const wl = homeAlarmLiveWords(o.locale);
+  // How far Home trusts each saved sensor comes with the alarm's own answer.
+  const alarm = useHomeAlarm(place.app, { ...place, enabled: shown && may && more });
   const read = useHomeAlarmSetup(place.app, shown && may);
   const people = useHomePeople(place.app, shown && may);
   const change = useHomeAlarmSetupChange(place.app, { box: place.box, session: place.session });
@@ -170,12 +186,48 @@ export function HomeAlarmSetup({ place, o }: { place: HomeAlarmPlace; o: HomeVie
   };
   const setup = read.setup;
   const operation = setup?.operation ?? 'off';
+  const live = operation === 'live';
+  const zones = alarm.status?.status === 'alarm' ? alarm.status.zones : [];
+  if (open?.kind === 'steps')
+    return (
+      <div className={hs.root} data-home-alarm-setup="steps">
+        <HomeAlarmSteps
+          place={place}
+          access={access}
+          setup={saved}
+          people={names}
+          onFix={(part) =>
+            setOpen(
+              !part
+                ? null
+                : part.kind === 'person'
+                  ? { kind: 'rights', person: part.id }
+                  : part.kind === 'zone'
+                    ? { kind: 'zoneEdit', id: part.id }
+                    : part.kind === 'siren'
+                      ? { kind: 'sirenEdit', id: part.id }
+                      : part.kind === 'sounder'
+                        ? { kind: 'sounderEdit', id: part.id }
+                        : part.kind === 'partition'
+                          ? { kind: 'partition', id: part.id }
+                          : null,
+            )
+          }
+          onClose={() => setOpen(null)}
+          o={o}
+        />
+      </div>
+    );
   return (
     // In Settings as the household cards are: in the household's own box, so its type and narrow layout apply.
     <div className={hs.root} data-home-alarm-setup="">
-      <Card title={ws.title} data="alarm-setup" extra={<Tag tone="lilac">{w.rehearsal.tag}</Tag>}>
+      <Card
+        title={ws.title}
+        data="alarm-setup"
+        extra={live ? <Tag tone="sage">{wl.tag.on}</Tag> : <Tag tone="lilac">{w.rehearsal.tag}</Tag>}
+      >
         <Notice icon={Unplug} data="alarm-setup-rehearsal">
-          {operation === 'shadow' ? w.rehearsal.shadow : w.rehearsal.off}
+          {live ? wl.lead.live : operation === 'shadow' ? w.rehearsal.shadow : w.rehearsal.off}
         </Notice>
         {!access.connected ? (
           <Notice icon={WifiOff} role="status" data="alarm-setup-offline">
@@ -209,8 +261,8 @@ export function HomeAlarmSetup({ place, o }: { place: HomeAlarmPlace; o: HomeVie
             {setup.setup ? (
               <Row
                 icon={Power}
-                tone={operation === 'shadow' ? 'sage' : null}
-                title={operation === 'shadow' ? ws.shadow : ws.off}
+                tone={operation === 'off' ? null : 'sage'}
+                title={live ? wl.tag.on : operation === 'shadow' ? ws.shadow : ws.off}
                 detail={
                   setup.savedAt
                     ? fillWords(ws.savedAt, { time: homeAlarmClock(setup.savedAt, o) })
@@ -225,19 +277,26 @@ export function HomeAlarmSetup({ place, o }: { place: HomeAlarmPlace; o: HomeVie
                         void change.operation(
                           setup.revision,
                           setup.digest as string,
-                          operation === 'shadow' ? 'off' : 'shadow',
+                          operation === 'off' ? 'shadow' : 'off',
                         )
                       }
                     >
                       {change.state.status === 'sending' && change.state.kind === 'operation'
                         ? ws.switching
-                        : operation === 'shadow'
-                          ? ws.toOff
-                          : ws.toShadow}
+                        : operation === 'off'
+                          ? ws.toShadow
+                          : ws.toOff}
                     </Button>
                   ) : undefined
                 }
               />
+            ) : null}
+            {more && setup.setup && !changed && operation !== 'off' ? (
+              <div className={a.actions}>
+                <Button disabled={!access.connected} onClick={() => setOpen({ kind: 'steps' })}>
+                  {wl.steps.open}
+                </Button>
+              </div>
             ) : null}
             {!view ? (
               <Notice
@@ -255,6 +314,23 @@ export function HomeAlarmSetup({ place, o }: { place: HomeAlarmPlace; o: HomeVie
               <SetupParts
                 view={view}
                 w={w}
+                fit={(id) => {
+                  const z = zones.find((x) => x.id === id);
+                  return z ? homeAlarmFitText(z, o) : null;
+                }}
+                more={
+                  more ? (
+                    <MoreParts
+                      place={place}
+                      current={current as HomeAlarmDraft}
+                      busy={busy}
+                      onAddSounder={() => setOpen({ kind: 'sounder' })}
+                      onSounder={(id) => setOpen({ kind: 'sounderEdit', id })}
+                      onEdit={edit}
+                      o={o}
+                    />
+                  ) : null
+                }
                 busy={busy}
                 current={current as HomeAlarmDraft}
                 onOpen={setOpen}
@@ -266,6 +342,11 @@ export function HomeAlarmSetup({ place, o }: { place: HomeAlarmPlace; o: HomeVie
                 <Notice icon={CircleAlert} data="alarm-setup-changed">
                   {ws.draft}
                 </Notice>
+                {live ? (
+                  <Notice icon={CircleAlert} tone="bad" data="alarm-setup-goes-off">
+                    {wl.changed}
+                  </Notice>
+                ) : null}
                 {gaps.length ? (
                   <>
                     <h3 className={a.label}>{ws.toAdd}</h3>
@@ -317,11 +398,22 @@ export function HomeAlarmSetup({ place, o }: { place: HomeAlarmPlace; o: HomeVie
         )}
       </Card>
       {open?.kind === 'partition' ? (
-        <PartitionSheet id={open.id} current={current} w={w} onEdit={edit} onClose={() => setOpen(null)} />
+        <PartitionSheet
+          id={open.id}
+          current={current}
+          w={w}
+          live={more ? { locale: o.locale } : null}
+          onEdit={edit}
+          onClose={() => setOpen(null)}
+        />
       ) : null}
-      {(open?.kind === 'zone' || open?.kind === 'siren') && current ? (
+      {open?.kind === 'sounderEdit' && current ? (
+        <SounderSheet id={open.id} current={current} onEdit={edit} onClose={() => setOpen(null)} o={o} />
+      ) : null}
+      {(open?.kind === 'zone' || open?.kind === 'siren' || open?.kind === 'sounder') && current ? (
         <PickSheet
           kind={open.kind}
+          more={more}
           place={place}
           current={current}
           w={w}
@@ -344,6 +436,7 @@ export function HomeAlarmSetup({ place, o }: { place: HomeAlarmPlace; o: HomeVie
       {open?.kind === 'zoneEdit' && current ? (
         <ZoneSheet
           id={open.id}
+          more={more}
           place={place}
           current={current}
           w={w}
@@ -361,11 +454,22 @@ export function HomeAlarmSetup({ place, o }: { place: HomeAlarmPlace; o: HomeVie
           name={view.people.find((p) => p.person === open.person)?.name ?? ws.rights.gone}
           current={current}
           w={w}
+          code={
+            more ? (
+              <PersonCode
+                place={place}
+                person={open.person}
+                name={names.get(open.person) ?? ws.rights.gone}
+                o={o}
+              />
+            ) : null
+          }
           onEdit={edit}
           onClose={() => setOpen(null)}
         />
       ) : null}
       <ReviewSheet
+        note={live ? wl.changed : null}
         open={open?.kind === 'review'}
         change={change}
         saved={saved}
@@ -387,9 +491,15 @@ function SetupParts({
   w,
   busy,
   current,
+  fit,
+  more,
   onOpen,
   onEdit,
 }: {
+  /** From 2.59: how far Home trusts a saved sensor. */
+  fit: (zone: string) => string | null;
+  /** From 2.59: the parts after the sirens. */
+  more: ReactNode;
   view: ReturnType<typeof homeAlarmSetupView>;
   w: HomeAlarmWords;
   busy: boolean;
@@ -435,7 +545,12 @@ function SetupParts({
         // Its two buttons go under it, where long words and large text can wrap.
         return (
           <div key={z.id} className={a.group}>
-            <Row icon={Radar} title={z.name} detail={z.detail} data={`alarm-setup-zone:${z.id}`} />
+            <Row
+              icon={Radar}
+              title={z.name}
+              detail={[z.detail, fit(z.id)].filter(Boolean).join(' · ')}
+              data={`alarm-setup-zone:${z.id}`}
+            />
             <div className={`${a.under} ${a.actions}`}>
               <Button label={of(ws.change, z.name)} onClick={() => onOpen({ kind: 'zoneEdit', id: z.id })}>
                 {ws.change}
@@ -483,7 +598,9 @@ function SetupParts({
           {ws.add.siren}
         </MoreButton>
       ) : null}
-      <h3 className={a.sub}>{ws.access}</h3>
+      {more}
+      {/* From 2.59 a door is the home's own: the alarm's list only shows while an old setup still has one. */}
+      {more && !view.access.length ? null : <h3 className={a.sub}>{ws.access}</h3>}
       {view.access.map((d) => (
         <Row
           key={d.id}
@@ -498,7 +615,7 @@ function SetupParts({
           }
         />
       ))}
-      {view.access.length < HOME_ALARM_BOUNDS.accessMax ? (
+      {!more && view.access.length < HOME_ALARM_BOUNDS.accessMax ? (
         <MoreButton onClick={() => onOpen({ kind: 'access', id: null })} disabled={busy}>
           {ws.add.access}
         </MoreButton>
@@ -531,12 +648,15 @@ function PartitionSheet({
   id,
   current,
   w,
+  live,
   onEdit,
   onClose,
 }: {
   id: string | null;
   current: HomeAlarmDraft | null;
   w: HomeAlarmWords;
+  /** From 2.59: the proof, panic and automations. */
+  live: { locale: string | null | undefined } | null;
   onEdit: (draft: HomeAlarmDraft) => void;
   onClose: () => void;
 }) {
@@ -668,6 +788,7 @@ function PartitionSheet({
         />
         {ws.remoteDisarm}
       </label>
+      {live ? <PartitionLive id={p.id} current={draft} onEdit={onEdit} locale={live.locale} /> : null}
       <PartitionMore id={p.id} current={draft} w={w} onEdit={onEdit} />
     </Sheet>
   );
@@ -675,6 +796,7 @@ function PartitionSheet({
 
 function PickSheet({
   kind,
+  more,
   place,
   current,
   w,
@@ -682,7 +804,9 @@ function PickSheet({
   onEdit,
   onClose,
 }: {
-  kind: 'zone' | 'siren';
+  kind: 'zone' | 'siren' | 'sounder';
+  /** From 2.59: sensors that report words. */
+  more: boolean;
   place: HomeAlarmPlace;
   current: HomeAlarmDraft;
   w: HomeAlarmWords;
@@ -691,11 +815,16 @@ function PickSheet({
   onClose: () => void;
 }) {
   const ws = w.setup;
+  const wl = homeAlarmLiveWords(o.locale).setup;
   const devices = useHomeAlarmDevices(place.app, true);
   const choices = useMemo(
-    () => (devices.rows ? homeAlarmValueChoices(devices.rows, current, kind, o) : null),
-    [devices.rows, current, kind, o],
+    () =>
+      devices.rows
+        ? homeAlarmValueChoices(devices.rows, current, kind === 'zone' ? 'zone' : 'siren', o, more)
+        : null,
+    [devices.rows, current, kind, o, more],
   );
+  const [words, setWords] = useState<readonly string[]>([]);
   const one = current.partitions.length === 1 ? (current.partitions[0]?.id ?? null) : null;
   const [partition, setPartition] = useState<string | null>(one);
   const [type, setType] = useState<AlarmZoneType | null>(null);
@@ -708,10 +837,11 @@ function PickSheet({
     type: kind === 'zone' && !type,
     value: !value,
     name: !name.trim(),
+    words: !!value?.states && !words.length,
   };
   const add = () => {
     setTried(true);
-    if (!value || missing.name || missing.partition || missing.type) return;
+    if (!value || missing.name || missing.partition || missing.type || missing.words) return;
     onEdit(
       kind === 'zone'
         ? homeAlarmAddZone(current, {
@@ -719,8 +849,11 @@ function PickSheet({
             name,
             type: type as AlarmZoneType,
             value,
+            ...(value.states && { activeWhen: words }),
           })
-        : homeAlarmAddSiren(current, { name, value }),
+        : kind === 'siren'
+          ? homeAlarmAddSiren(current, { name, value })
+          : homeAlarmAddSounder(current, { name, value }),
     );
     onClose();
   };
@@ -733,7 +866,7 @@ function PickSheet({
     <Sheet
       open
       onClose={onClose}
-      title={kind === 'zone' ? ws.pick.zoneTitle : ws.pick.sirenTitle}
+      title={kind === 'zone' ? ws.pick.zoneTitle : kind === 'siren' ? ws.pick.sirenTitle : wl.sounderAdd}
       data={`alarm-setup-pick-${kind}`}
       actions={
         <>
@@ -744,10 +877,12 @@ function PickSheet({
         </>
       }
     >
-      <p className={a.note}>{kind === 'zone' ? ws.pick.lead : ws.pick.sirenLead}</p>
+      <p className={a.note}>
+        {kind === 'zone' ? ws.pick.lead : kind === 'siren' ? ws.pick.sirenLead : wl.sounderLead}
+      </p>
       <fieldset className={a.fields} aria-labelledby={ids.value}>
         <legend id={ids.value} className={a.legend}>
-          {kind === 'zone' ? ws.zones : ws.sirens}
+          {kind === 'zone' ? ws.zones : kind === 'siren' ? ws.sirens : wl.sounders}
         </legend>
         {devices.error ? (
           <p className={a.problem}>{homeAppErrorText(devices.error, o)}</p>
@@ -764,6 +899,7 @@ function PickSheet({
                 checked={value?.valueId === c.valueId}
                 onChange={() => {
                   setValue(c);
+                  setWords(c.states ? homeAlarmLikelyWords(c.states, false) : []);
                   if (!name.trim()) setName(c.label.slice(0, 48));
                 }}
               />
@@ -784,6 +920,16 @@ function PickSheet({
         ) : null}
       </fieldset>
       {tried && missing.value ? problem(ws.pick.choose) : null}
+      {value?.states ? (
+        <WordChoices
+          legend={wl.words}
+          states={value.states}
+          chosen={words}
+          onChange={setWords}
+          locale={o.locale}
+        />
+      ) : null}
+      {tried && missing.words ? problem(wl.wordsNone) : null}
       <label className={a.field}>
         {ws.name}
         <input value={name} maxLength={48} onChange={(e) => setName(e.currentTarget.value)} />
@@ -838,11 +984,14 @@ function RightsSheet({
   name,
   current,
   w,
+  code,
   onEdit,
   onClose,
 }: {
   person: string;
   name: string;
+  /** From 2.59: whether they have a code, and taking it away. */
+  code: ReactNode;
   current: HomeAlarmDraft;
   w: HomeAlarmWords;
   onEdit: (draft: HomeAlarmDraft) => void;
@@ -901,6 +1050,7 @@ function RightsSheet({
       {group('arm', ws.rights.arm, current.partitions)}
       {group('disarm', ws.rights.disarm, current.partitions)}
       {group('access', ws.rights.release, current.access)}
+      {code}
     </Sheet>
   );
 }
@@ -912,9 +1062,12 @@ function ReviewSheet({
   names,
   w,
   o,
+  note,
   onClose,
 }: {
   open: boolean;
+  /** What saving over a live alarm does first. */
+  note: string | null;
   change: ReturnType<typeof useHomeAlarmSetupChange>;
   saved: HomeAlarmDraft | null;
   names: ReadonlyMap<string, string>;
@@ -975,6 +1128,11 @@ function ReviewSheet({
       {v ? (
         <>
           <p className={a.note}>{v.change}</p>
+          {note ? (
+            <Notice icon={CircleAlert} tone="bad" data="alarm-review-goes-off">
+              {note}
+            </Notice>
+          ) : null}
           {section(wp.notReady, v.issues, 'issues')}
           {section(wp.notes, v.notes, 'notes')}
           {section(wp.owns, v.owns, 'owns')}
