@@ -1,12 +1,17 @@
 /**
  * The rooms of Home's built-in start with the one lamp each may have, so a bulb there is that lamp's switch as on a
- * dashboard. The start has no rows of lights: a room names its lamp once the app read the room's own page, and nothing
- * is read for it here. A tap that didn't go says so once.
+ * dashboard. The start has no rows of lights: a room with one light names its lamp once the app read the room's own page,
+ * which is then kept current here; a room nobody opened isn't read for its bulb. A tap that didn't go says so once.
  */
-import { useQueries } from '@tanstack/react-query';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { type HomeViewOptions, homeBoxWords } from '@whombat/client/home-box';
 import { homeBoxQueryKey } from '@whombat/client/home-box/react';
-import { type DashRoomGroup, dashRoomPageLamp, homeDashboardWords } from '@whombat/client/home-box-app';
+import {
+  type DashRoomGroup,
+  dashRoomPageCurrent,
+  dashRoomPageLamp,
+  homeDashboardWords,
+} from '@whombat/client/home-box-app';
 import { useHomeDashboardAct } from '@whombat/client/home-box-app/react';
 import { useEffect, useMemo, useRef } from 'react';
 import { showToast } from '../../../data/toast';
@@ -21,7 +26,11 @@ export function useRoomLamps(
   const here = useHomeBoxScope();
   const api = here?.api ?? null;
   const { act, press } = useHomeDashboardAct(allowed ? (here?.app ?? null) : null);
-  const rooms = useMemo(() => groups.flatMap((g) => g.rooms.map((r) => r.room)), [groups]);
+  const cache = useQueryClient();
+  const rooms = useMemo(
+    () => groups.flatMap((g) => g.rooms.flatMap((r) => (r.lightsOf === 1 ? [r.room] : []))),
+    [groups],
+  );
   const pages = useQueries({
     queries: rooms.map((room) => ({
       queryKey: homeBoxQueryKey('room', { room }),
@@ -29,9 +38,10 @@ export function useRoomLamps(
         if (!api) throw new Error('no home open');
         return api.call('room', { room: room as never });
       },
-      enabled: false,
+      staleTime: 60_000,
+      enabled: allowed && api !== null && cache.getQueryData(homeBoxQueryKey('room', { room })) !== undefined,
     })),
-    combine: (read) => read.map((r) => r.data),
+    combine: (read) => read.map((r) => (dashRoomPageCurrent(r) ? r.data : undefined)),
   });
   const named = useMemo(() => {
     const pageOf = new Map(rooms.map((room, i) => [room, pages[i]]));

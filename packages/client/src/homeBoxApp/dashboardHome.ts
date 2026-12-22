@@ -24,6 +24,7 @@ export function dashHomeGroups(overview: Pick<Overview, 'floors'>, o: HomeViewOp
           room.id,
           {
             lightsOn: fact?.of ? fact.on : null,
+            lightsOf: fact?.of ?? 0,
             blindPosition: room.facts.find((f) => f.fact === 'blinds')?.closed,
           },
         ] as const;
@@ -134,21 +135,36 @@ export interface DashRoomLampView {
 
 /**
  * The switch a room's bulb is: only for a room with one light that can be set from here. Null for any other room, whose
- * bulb opens its lights. It says on or off as the card itself does, so the bulb and the card never disagree.
+ * bulb opens its lights. It says on or off as the card itself does, so the bulb and the card never disagree, and it goes
+ * by the card's own count: a lamp read a moment ago may not be the only one any more.
  */
 export function dashRoomLamp(
-  room: Pick<DashRoomCardView, 'name' | 'lightsOn' | 'lamp'>,
+  room: Pick<DashRoomCardView, 'name' | 'lightsOn' | 'lightsOf' | 'lamp'>,
 ): DashRoomLampView | null {
   const { lamp } = room;
-  if (!lamp || room.lightsOn === null) return null;
+  if (!lamp || room.lightsOn === null || room.lightsOf !== 1) return null;
   const on = room.lightsOn > 0;
   const set = dashLightToggle(lamp, !on);
   return set ? { key: lamp.key, on, label: `${lamp.name}, ${room.name}`, set } : null;
 }
 
 /**
+ * Whether a room's own page may name its lamp now: read since this screen opened, or moments before, and not on its way
+ * again. An older one may name a lamp that has moved to another room since.
+ */
+export function dashRoomPageCurrent(read: {
+  isFetchedAfterMount: boolean;
+  isStale: boolean;
+  isFetching: boolean;
+  isError: boolean;
+}): boolean {
+  return !read.isFetching && !read.isError && (read.isFetchedAfterMount || !read.isStale);
+}
+
+/**
  * The one lamp of a room, from the room's own page: Home's built-in start has no rows of lights, so its bulb is a switch
- * only where the app already read the room. Null for a room with more lights, or a lamp whose switch isn't clear.
+ * only where the app already read the room. Null for a room with more lights, a lamp whose switch isn't clear, or one
+ * that hasn't said whether it is on.
  */
 export function dashRoomPageLamp(page: RoomPage | undefined, o: HomeViewOptions): DashLightView | null {
   const rows = page?.groups.find((g) => g.group === 'lights')?.devices ?? [];
@@ -170,7 +186,7 @@ export function dashRoomPageLamp(page: RoomPage | undefined, o: HomeViewOptions)
     return { device, control: v.id.slice(device.length + 1), value: v.id };
   };
   const main = sw ?? level;
-  if (!main) return null;
+  if (!main || main.reading?.kind !== (sw ? 'on' : 'number')) return null;
   const percent = level?.reading?.kind === 'number' ? Math.round(level.reading.value) : null;
   const on = sw ? sw.reading?.kind === 'on' && sw.reading.on : (percent ?? 0) > 0;
   const words = homeDashboardWords(o.locale).values;

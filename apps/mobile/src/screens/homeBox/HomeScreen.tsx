@@ -119,8 +119,10 @@ export function HomeScreen({ navigation, route, root }: Props) {
     (t) => compare || t.id !== 'compare',
   );
   const named = household ? homeHouseholdTabOf(route.params?.tab) : homeTabOf(route.params?.tab);
-  // The automations are the first part of Routines there: a link that names them opens Routines.
-  const asked = household && named === 'automations' ? 'routines' : named;
+  // The automations are the first part of Routines there: a link that names them opens Routines. One to Compare opens
+  // Rooms once the home has none, as the bar says.
+  const asked =
+    household && named === 'automations' ? 'routines' : named === 'compare' && !compare ? 'rooms' : named;
   const tab: HomeHouseholdTab = tabs.some((x) => x.id === asked) ? asked : household ? 'home' : 'rooms';
   // The bar under the page has the five places, so the row keeps only the parts of Rooms.
   const row = household

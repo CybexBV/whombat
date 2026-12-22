@@ -6,7 +6,7 @@
  * neutral labels only. A Home box below 2.13 keeps today's frame and pages. Words come from the shared catalogs, so
  * rewording doesn't mean editing these.
  */
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { homeBoxWords } from '@whombat/client/home-box';
 import { homeBoxAppWords, homeBoxPath, homeHouseholdWords } from '@whombat/client/home-box-app';
@@ -110,6 +110,46 @@ describe('Whombat Home on a Home box at 2.13', () => {
     expect(named()).not.toContain('dashboards.save');
     expect(named()).not.toContain('dashboards.start.set');
     expect(named()).not.toContain('lights.off');
+  });
+
+  it('makes the bulb of a room it read the switch of its one lamp, and stops once there are more or another', async () => {
+    const user = userEvent.setup();
+    const { hub, calls } = open('calm', `${BASE}/rooms/bedroom`, 'owner');
+    await screen.findByRole('switch', { name: 'Bedside lamp' });
+    const places = screen.getByRole('navigation', { name: W.nav.label });
+    await user.click(within(places).getByRole('link', { name: w.nav.home }));
+    const bulb = (room: string) =>
+      document.querySelector<HTMLElement>(`[data-dash-room="${room}"] button`)?.dataset.dashLamp;
+    await waitFor(() => expect(bulb('bedroom')).toBe('bedroom-lamp.on'));
+    // The study has one lamp too, but nobody opened it: its bulb opens its lights, and it isn't read for that.
+    const study = document.querySelector('[data-dash-room="study"] button');
+    expect(study?.getAttribute('aria-haspopup')).toBe('dialog');
+    await user.click(screen.getByRole('switch', { name: 'Bedside lamp, Bedroom' }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.name === 'control').map((c) => c.input)).toMatchObject([
+        { device: 'bedroom-lamp', value: true },
+      ]),
+    );
+
+    const told = () => act(async () => hub.app.emit({ kind: 'changed', what: ['devices', 'rooms'] }));
+    const things = hub.app.home.homeState?.devices ?? [];
+    const at = things.findIndex((x) => x.id === 'bedroom-lamp');
+    const lamp = things[at];
+    if (!lamp) throw new Error('no bedside lamp');
+    things.push({
+      ...lamp,
+      id: 'bedroom-shelf',
+      name: 'Shelf light',
+      mainId: 'bedroom-shelf.on',
+      values: lamp.values.map((v) => ({ ...v, id: 'bedroom-shelf.on' })),
+    });
+    await told();
+    await waitFor(() => expect(bulb('bedroom')).toBeUndefined());
+    // The bedside lamp went to another room: the room's one lamp is the other one now.
+    things[at] = { ...lamp, room: 'hall' };
+    await told();
+    await waitFor(() => expect(bulb('bedroom')).toBe('bedroom-shelf.on'));
+    expect(calls.filter((c) => c.name === 'room').map((c) => c.input)).not.toContainEqual({ room: 'study' });
   });
 
   it('keeps rooms readable with control paused, without a switch or all-off action', async () => {

@@ -5,6 +5,7 @@ import {
   dashLightSummary,
   dashRoomIcon,
   dashRoomLamp,
+  dashRoomPageCurrent,
   dashRoomPageLamp,
   dashRoomReadings,
 } from './dashboardHome';
@@ -41,6 +42,7 @@ describe('Home’s default dashboard', () => {
     );
     expect(groups).toHaveLength(1);
     expect(groups[0]?.rooms.map((r) => r.lightsOn)).toEqual([1, 0, null, 1]);
+    expect(groups[0]?.rooms.map((r) => r.lightsOf)).toEqual([2, 2, 0, 2]);
     expect(groups[0]?.rooms[0]).toMatchObject({ name: 'Kitchen', temperature: '21,5 °C', page: null });
   });
   it('links the lit rooms, never attributing the home total to a partial set', () => {
@@ -128,17 +130,19 @@ describe('a room card’s bulb', () => {
     groups: devices.length ? [{ group: 'lights', devices }] : [],
   });
   const o = { locale: 'en' };
+  /** The study's card while its one light is on. */
+  const one = { name: 'Study', lightsOn: 1, lightsOf: 1 };
 
   it('switches the room’s one lamp, named after the lamp and the room', () => {
     const lamp = dashRoomPageLamp(page([lampRow('desk')]), o);
-    expect(dashRoomLamp({ name: 'Study', lightsOn: 1, lamp })).toEqual({
+    expect(dashRoomLamp({ ...one, lamp })).toEqual({
       key: 'desk.on',
       on: true,
       label: 'Desk lamp, Study',
       set: { target: { device: 'desk', control: 'on', value: 'desk.on' }, value: false },
     });
     // It follows the card's own count, so the bulb and the card never disagree.
-    expect(dashRoomLamp({ name: 'Study', lightsOn: 0, lamp })).toMatchObject({
+    expect(dashRoomLamp({ ...one, lightsOn: 0, lamp })).toMatchObject({
       on: false,
       set: { value: true },
     });
@@ -152,7 +156,7 @@ describe('a room card’s bulb', () => {
     };
     const lamp = dashRoomPageLamp(page([lampRow('desk', { main: level })]), o);
     expect(lamp).toMatchObject({ on: true, level: 40, switch: null });
-    expect(dashRoomLamp({ name: 'Study', lightsOn: 1, lamp })?.set).toMatchObject({
+    expect(dashRoomLamp({ ...one, lamp })?.set).toMatchObject({
       target: { value: 'desk.level' },
       value: 0,
     });
@@ -163,7 +167,35 @@ describe('a room card’s bulb', () => {
     expect(dashRoomPageLamp(page([]), o)).toBeNull();
     expect(dashRoomPageLamp(undefined, o)).toBeNull();
     const read = dashRoomPageLamp(page([lampRow('desk', { main: value('desk.on', true, false) })]), o);
-    expect(dashRoomLamp({ name: 'Study', lightsOn: 1, lamp: read })).toBeNull();
-    expect(dashRoomLamp({ name: 'Study', lightsOn: 1 })).toBeNull();
+    expect(dashRoomLamp({ ...one, lamp: read })).toBeNull();
+    expect(dashRoomLamp(one)).toBeNull();
+  });
+
+  it('is no switch once the card counts another light, whatever was read of its room before', () => {
+    const lamp = dashRoomPageLamp(page([lampRow('desk')]), o);
+    expect(dashRoomLamp({ ...one, lightsOf: 2, lamp })).toBeNull();
+    expect(dashRoomLamp({ name: 'Study', lightsOn: 1, lamp })).toBeNull();
+  });
+
+  it('is no switch for a lamp that hasn’t said whether it is on', () => {
+    const quiet = { ...value('desk.on', false), reading: null };
+    expect(dashRoomPageLamp(page([lampRow('desk', { main: quiet })]), o)).toBeNull();
+    const level = {
+      ...quiet,
+      id: 'desk.level',
+      range: { kind: 'number' as const, min: 0, max: 100, step: 1, unit: '%' as const },
+    };
+    expect(dashRoomPageLamp(page([lampRow('desk', { main: level })]), o)).toBeNull();
+  });
+
+  it('goes by the room’s own page only while that is current', () => {
+    const read = { isFetchedAfterMount: true, isStale: false, isFetching: false, isError: false };
+    expect(dashRoomPageCurrent(read)).toBe(true);
+    // Read a moment before this screen opened.
+    expect(dashRoomPageCurrent({ ...read, isFetchedAfterMount: false })).toBe(true);
+    // Read long before, on its way again, or not answered.
+    expect(dashRoomPageCurrent({ ...read, isFetchedAfterMount: false, isStale: true })).toBe(false);
+    expect(dashRoomPageCurrent({ ...read, isFetching: true })).toBe(false);
+    expect(dashRoomPageCurrent({ ...read, isError: true })).toBe(false);
   });
 });

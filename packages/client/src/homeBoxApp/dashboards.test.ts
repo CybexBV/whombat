@@ -1003,10 +1003,19 @@ describe('a room with one lamp', () => {
     })[0];
     return section?.kind === 'rooms' ? section.rooms[0] : undefined;
   };
-  const lamp = { value: 'study-desk-lamp.on', name: 'Desk lamp', room: 'study', on: true };
+  const lamp = { value: 'study-desk-lamp.on', name: 'Desk lamp', room: 'study', on: true, control: true };
 
   it('names its lamp from the answer’s own rows', () => {
-    expect(card([lamp])?.lamp).toMatchObject({ key: lamp.value, switch: { value: lamp.value } });
+    expect(card([lamp])).toMatchObject({
+      lightsOf: 1,
+      lamp: { key: lamp.value, switch: { value: lamp.value } },
+    });
+  });
+
+  it('names none that can’t be set from here, or of which an older Home box doesn’t say so', () => {
+    expect(card([{ ...lamp, control: false }])?.lamp).toBeNull();
+    const { control: _control, ...older } = lamp;
+    expect(card([older])?.lamp).toBeNull();
   });
 
   it('names none for a room with more lights, or one whose lamp the answer leaves out', () => {

@@ -1,13 +1,20 @@
 /** A view of the same room sections on a saved dashboard and on Home's built-in start. */
+import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { type HomeViewOptions, homeRoomPageView } from '@whombat/client/home-box';
-import { useHomeBoxStatus, useHomeOverview, useHomeRoom } from '@whombat/client/home-box/react';
+import {
+  homeBoxQueryKey,
+  useHomeBoxStatus,
+  useHomeOverview,
+  useHomeRoom,
+} from '@whombat/client/home-box/react';
 import {
   type DashRoomCardView,
   type DashRoomGroup,
   type DashRoomIcon,
   dashRoomIcon,
   dashRoomLamp,
+  dashRoomPageCurrent,
   dashRoomPageLamp,
   dashRoomReadings,
   homeDashboardWords,
@@ -371,9 +378,15 @@ export function DashboardGroup({ group }: { group: DashRoomGroup }) {
 function Room({ room: r, list }: { room: DashRoomCardView; list: boolean }) {
   const { nav, display, showLights, taps, o } = useRoomDisplay();
   const base = useHomeBase();
-  // Home's built-in start has no rows of lights. A room the app already read names its lamp; nothing is read for it.
-  const read = useHomeRoom(useHomeApi(), r.lamp === undefined ? r.room : null, false);
-  const lamp = dashRoomLamp(r.lamp === undefined ? { ...r, lamp: dashRoomPageLamp(read.data, o) } : r);
+  // Home's built-in start has no rows of lights. A room with one light that the app already read names its lamp, and is
+  // kept current for it; a room nobody opened isn't read for its bulb.
+  const cache = useQueryClient();
+  const names = !!taps && r.lamp === undefined && r.lightsOf === 1;
+  const known = names && cache.getQueryData(homeBoxQueryKey('room', { room: r.room })) !== undefined;
+  const read = useHomeRoom(useHomeApi(), names ? r.room : null, known);
+  const lamp = dashRoomLamp(
+    names ? { ...r, lamp: dashRoomPageCurrent(read) ? dashRoomPageLamp(read.data, o) : null } : r,
+  );
   const page = r.page && nav ? nav.link(r.page) : null;
   const glyph = dashRoomIcon(r.name);
   const lit = !!r.lightsOn;

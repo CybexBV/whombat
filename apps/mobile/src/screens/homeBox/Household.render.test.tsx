@@ -6,6 +6,7 @@
  * keeps today's tabs. Words come from the catalogs, so these check facts (labels, values, calls), not sentences.
  */
 
+import { useQueryClient } from '@tanstack/react-query';
 import { homeBoxWords } from '@whombat/client/home-box';
 import { useHomeRoom } from '@whombat/client/home-box/react';
 import {
@@ -27,8 +28,9 @@ import {
   type FakeHomePerson,
   type FakeHouseholdScenario,
 } from '@whombat/client/home-box-app/fake';
+import { useHomeLive } from '@whombat/client/home-box-app/react';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
-import type { ComponentProps, ReactNode } from 'react';
+import { type ComponentProps, type ReactNode, useEffect, useState } from 'react';
 import { Alert, Linking, StyleSheet } from 'react-native';
 import { act, type ReactTestInstance } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
@@ -139,7 +141,7 @@ function hereFor(
     powers: homePowers(as),
     forget: () => {},
   };
-  return { here, calls };
+  return { here, calls, fake };
 }
 
 function navigationStub() {
@@ -295,6 +297,20 @@ describe('a Home box at 2.13 on the phone', () => {
     }
   });
 
+  it('opens Rooms from a link to Compare once the home has none', async () => {
+    for (const [minor, part] of [
+      [21, W.tabs.compare],
+      [23, W.tabs.rooms],
+    ] as const) {
+      const { here } = hereFor('ready', 'member', { minor });
+      const home = await drawHome({ ...here, version: { major: 2, minor } }, 'compare');
+      await home.until(() => tabLabels(home).length > 0);
+      const open = home.pressables('tab').filter((t) => t.props.accessibilityState?.selected);
+      expect(open.map((t) => String(t.props.accessibilityLabel).split(',')[0])).toEqual([part]);
+      await home.screen.unmount();
+    }
+  });
+
   it('keeps today’s tabs on an older Home box', async () => {
     const { here } = hereFor('ready', 'member', { minor: 12 });
     const home = await drawHome(here);
@@ -382,6 +398,52 @@ describe('Home’s default dashboard for someone without a start, at 2.13', () =
       'HomeRoom',
       expect.objectContaining({ room: 'living-room' }),
     );
+    await home.screen.unmount();
+  });
+
+  it('goes by the lamp the room has now, also after another came or its own left', async () => {
+    const { here, fake } = hereFor('ready', 'owner');
+    /** The app hears what the home says; the person looked at the bedroom before and left it. */
+    const Heard = () => {
+      useHomeLive(here.connection, useQueryClient());
+      const [left, setLeft] = useState(false);
+      const read = useHomeRoom(here.api, left ? null : 'bedroom');
+      useEffect(() => {
+        if (read.data) setLeft(true);
+      }, [read.data]);
+      return null;
+    };
+    const home = await draw(
+      here,
+      <>
+        <Heard />
+        <HomeScreen
+          navigation={navigationStub() as unknown as ComponentProps<typeof HomeScreen>['navigation']}
+          route={{ key: 'home', name: 'Home', params: { back: 'Chat' } }}
+        />
+      </>,
+    );
+    const bulb = () =>
+      home.screen.all('Pressable').find((n) => n.props.testID === 'dash-room-lights-bedroom')?.props;
+    await home.until(() => bulb()?.accessibilityLabel === 'Bedside lamp, Bedroom');
+    const told = () => act(async () => fake.emit({ kind: 'changed', what: ['devices', 'rooms'] }));
+    const things = fake.home.homeState?.devices ?? [];
+    const at = things.findIndex((x) => x.id === 'bedroom-lamp');
+    const lamp = things[at];
+    if (!lamp) throw new Error('no bedside lamp');
+    things.push({
+      ...lamp,
+      id: 'bedroom-shelf',
+      name: 'Shelf light',
+      mainId: 'bedroom-shelf.on',
+      values: lamp.values.map((v) => ({ ...v, id: 'bedroom-shelf.on' })),
+    });
+    await told();
+    await home.until(() => bulb()?.accessibilityRole === 'button');
+    things[at] = { ...lamp, room: 'hall' };
+    await told();
+    await home.until(() => bulb()?.accessibilityLabel === 'Shelf light, Bedroom');
+    expect(bulb()?.accessibilityRole).toBe('switch');
     await home.screen.unmount();
   });
 

@@ -820,10 +820,11 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
           name: row.name,
           room: row.room,
           on: lightOn(rowValues(row), row.id),
-          // With All lights each light of the home draws its own slider, so its row carries what that needs.
-          ...(everyLight
+          // Whether it can be set, for a room with one lamp. With All lights each light draws its own slider, so its
+          // row has the level too, as one always has that is switched by its level.
+          control: Boolean(main?.writable && main.range),
+          ...(everyLight || !sw
             ? {
-                control: Boolean(main?.writable && main.range),
                 level: level
                   ? {
                       value: level.id,
