@@ -180,6 +180,7 @@ decision gets a row in the section it belongs to.
 | OPK-01…OPK-17 | Your own passkey under app.whombat.com (keeping whombat.app for older passkeys) opens every Whombat you own or joined; each checks it itself, and holds the backup key. (`one-passkey.md`) |
 | OPK-18 | Every refused passkey ceremony logs one structured line with closed-set site, passkey kind, route, op and reason, with no names, IDs, hosts or raw origins. (`one-passkey.md`) |
 | OPK-19 | A member moves only their own sign-in passkey to app.whombat.com: a one-time device link from the old address, then their passkey made there. (`one-passkey.md`) |
+| OPK-20 | Personal sign-in can show the names of Whombats that sent the passkey list themselves. Names grant no access. (`one-passkey.md`) |
 | RH-* | **Remote help** is the person's to grant and stop; every step lands in their record. (`remote-help.md`) |
 | DK-101…DK-125 | The desk screen is a calm glance the person shapes. (`desk-display.md`) |
 | DK-126…DK-150 | Every screen is a grid of widgets the person arranges. (`desk-display.md`) |

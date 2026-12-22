@@ -5,6 +5,7 @@ import {
   OwnerPasskeyHandle,
   OwnerPasskeyRecord,
   PasskeyNonce,
+  PERSONAL_PASSKEY_PLACES_MAX,
   PERSONAL_PASSKEY_RP_IDS,
   PeerIdString,
   PersonalPasskeyList,
@@ -236,12 +237,25 @@ export const PersonalPasskeyVerify = z.strictObject({
   response: WebAuthnJson,
 });
 /**
+ * Display hints returned directly to an app after a verified touch. Only boxes that sent this passkey’s list
+ * themselves can supply a name. Keep names outside the signed record and the list exchanged with devices.
+ * An absent field means the service gave no name information. An empty array clears older names.
+ */
+export const PersonalSignInList = PersonalPasskeyList.extend({
+  names: z
+    .array(z.object({ appliance: PeerIdString, name: DisplayName }))
+    .max(PERSONAL_PASSKEY_PLACES_MAX)
+    .optional(),
+});
+export type PersonalSignInList = z.infer<typeof PersonalSignInList>;
+
+/**
  * A touch control checked against the list's public key (the apps' origins, the RP ID, user verification, the
- * challenge): the list and its places. It signs nobody in to an account: each Whombat of the list lets the device in
+ * challenge): the list, addresses and display names. It signs nobody in to an account: each Whombat of the list lets the device in
  * with the same touch (Whombat one-passkey.md OPK-16).
  */
 export const PersonalPasskeyVerified = z.object({
-  list: PersonalPasskeyList,
+  list: PersonalSignInList,
 });
 export type PersonalPasskeyVerified = z.infer<typeof PersonalPasskeyVerified>;
 
@@ -261,7 +275,7 @@ export const PasskeyAuthenticateVerify = z.strictObject({
  */
 export const PasskeySignInResult = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('account'), session: CloudSession }),
-  z.object({ kind: z.literal('personal'), list: PersonalPasskeyList }),
+  z.object({ kind: z.literal('personal'), list: PersonalSignInList }),
 ]);
 export type PasskeySignInResult = z.infer<typeof PasskeySignInResult>;
 
@@ -513,7 +527,7 @@ export const authApi = {
     path: '/auth/personal-passkey/verify',
     auth: 'none',
     summary:
-      'Check a touch of your passkey against its list’s public key (the apps’ origins only) and answer the list and its places (no account session). `passkey_unknown` (404) for a passkey control keeps no list of.',
+      'Check a touch of your passkey against its list’s public key (the apps’ origins only) and answer the list with addresses and display names (no account session). `passkey_unknown` (404) for a passkey control keeps no list of.',
     body: PersonalPasskeyVerify,
     response: PersonalPasskeyVerified,
   }),
