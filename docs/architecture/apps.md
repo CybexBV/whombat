@@ -704,7 +704,8 @@ A separate opt-in in People & locations starts a native location task for this m
 fix through a sealed phone session to `presence.live` only when the box advertises `liveLocation`. Both personal
 dashboards read directly while visible and expire pins using box time. The box keeps one point in memory per person
 and a separate list of recipients chosen for that source (HOM-317).
-After Show map, the personal dashboard projects those same live rows locally. Only the visible area’s raster
+After Show map, the person’s map follows their latest authorized pin and shows its age and accuracy below it.
+The app draws the pin locally. Only the visible area’s raster
 tiles come from OpenStreetMap. The app remembers a display choice per home, person and device (HOM-318).
 A screen's Scenes widget is a Room widget with `opts.part: scenes`; its buttons send `screen.scene`, which the Whombat
 asks the Home box as `scenes.apply` for that screen (`@whombat/screen` `homeScenes.ts`). Each setting is on one

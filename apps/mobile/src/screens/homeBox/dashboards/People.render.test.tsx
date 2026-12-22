@@ -568,6 +568,15 @@ describe('Live location on a personal Home phone', () => {
     const tile = screen.all('ExpoImage')[0]?.props;
     expect(tile?.source.uri).toMatch(/^https:\/\/tile\.openstreetmap\.org\/15\//);
     expect(tile?.source.headers['User-Agent']).toContain('WhombatHome');
+    expect(screen.texts()).toContain(w.liveLabel);
+    expect(screen.buttons().map((button) => button.label)).not.toContain('Open map');
+    data.live = {
+      locations: [{ ...fix, point: { ...point, longitude: 0.1, accuracyM: 5 }, ageMinutes: 0 }],
+      recipients: [],
+    };
+    await screen.rerender(page());
+    expect(screen.all('ExpoImage')[0]?.props.source.uri).not.toBe(tile?.source.uri);
+    expect(screen.texts()).toContain([w.liveNow, fillWords(w.accuracy, { n: '5' })].join(' · '));
     expect([...phone.map.values()]).toEqual(['on']);
     await press(screen, w.mapIn);
     expect(screen.all('ExpoImage')[0]?.props.source.uri).toContain('/16/');
@@ -591,23 +600,23 @@ describe('Live location on a personal Home phone', () => {
     await screen.unmount();
   });
 
-  it('discloses a live map only on tap and removes it when the fix expires', async () => {
-    const open = vi.spyOn(Linking, 'openURL').mockRejectedValueOnce(new Error());
+  it('keeps the age and accuracy while hidden and removes the map when the fix expires', async () => {
+    const open = vi.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     data.live = { locations: [{ ...fix, person: other.person }], recipients: [] };
     const screen = await renderOnPhone(page());
     await openPerson(screen, other.name);
     expect(screen.texts().join(' ')).toContain(fillWords(w.liveAge, { n: '2' }));
     expect(screen.texts().join(' ')).toContain(fillWords(w.accuracy, { n: '12' }));
-    expect(screen.texts()).toContain(w.mapNote);
+    expect(screen.texts()).toContain(w.mapConsent);
+    await press(screen, w.mapShow);
+    expect(screen.texts()).toContain(w.mapHide);
+    expect(screen.texts().filter((text) => text === w.liveLabel)).toHaveLength(1);
+    expect(screen.buttons().map((button) => button.label)).not.toContain('Open map');
     expect(open).not.toHaveBeenCalled();
-    await press(screen, w.map);
-    expect(open).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/^https:\/\/www\.openstreetmap\.org\/\?mlat=51\.5&mlon=-0\.1#/),
-    );
-    expect(screen.texts()).toContain(w.mapError);
     data.live = { locations: [], recipients: [] };
     await screen.rerender(page());
-    expect(screen.texts()).not.toContain(w.map);
+    expect(screen.texts()).not.toContain(w.liveLabel);
+    expect(screen.texts()).not.toContain(w.mapHide);
     await screen.unmount();
   });
 });

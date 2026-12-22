@@ -14,6 +14,7 @@ import {
 import { usePeopleMap } from '@whombat/client/home-box-app/react';
 import { Image } from 'expo-image';
 import LocateFixed from 'lucide-react-native/icons/locate-fixed';
+import type { ReactNode } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { HumanAvatar } from '../../../avatars/HumanAvatar';
 
@@ -40,6 +41,7 @@ type MapProps = {
   pin: PeopleMapPin;
   centre: string;
   photo?: string | undefined;
+  caption?: ReactNode;
   radius?: number;
   waitingForPin?: boolean;
   move?: (point: { latitude: number; longitude: number }) => void;
@@ -56,6 +58,7 @@ function MapPanel({
   w,
   centre,
   photo,
+  caption,
   radius,
   waitingForPin,
   move,
@@ -68,6 +71,7 @@ function MapPanel({
   if (!shown)
     return (
       <View style={[line, { paddingHorizontal: 16, paddingVertical: 12, gap: 10 }]}>
+        {caption}
         <Text size={13.5} color={c.ink2} lh={1.45}>
           {w.mapConsent}
         </Text>
@@ -249,14 +253,17 @@ function MapPanel({
           flexDirection: 'row',
           alignItems: 'center',
           gap: 8,
-          paddingVertical: 4,
+          paddingVertical: 8,
+          justifyContent: 'space-between',
           paddingLeft: 6,
           paddingRight: 14,
         }}
       >
-        <Text size={13} color={c.mut} style={{ flex: 1 }}>
-          {pin.label}
-        </Text>
+        {caption ?? (
+          <Text size={13} color={c.mut} style={{ flex: 1 }}>
+            {pin.label}
+          </Text>
+        )}
         <Touchable
           accessibilityLabel={w.mapHide}
           style={{ minHeight: 44, justifyContent: 'center' }}

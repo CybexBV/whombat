@@ -113,7 +113,15 @@ export function PersonDetails({
         </View>
       )}
       {pin && box && data.person ? (
-        <PeopleMap box={box} viewer={data.person} pin={pin} photo={row.photo} w={w} centre={m.centre} />
+        <PeopleMap
+          box={box}
+          viewer={data.person}
+          pin={pin}
+          photo={row.photo}
+          w={w}
+          centre={m.centre}
+          caption={<LivePoint fix={pin} w={w} />}
+        />
       ) : area && box && data.person ? (
         <PeopleMap
           box={box}
@@ -131,7 +139,6 @@ export function PersonDetails({
           }}
         />
       ) : null}
-      {fix ? <LivePoint fix={fix} w={w} /> : null}
       {status.kind === 'left' ? (
         <Note
           icon={Clock3}
@@ -139,7 +146,7 @@ export function PersonDetails({
             row.you ? words.detail.waitingYou : fillWords(words.detail.waiting, { name: firstName(row.name) })
           }
         />
-      ) : peopleElsewhere(row, data.places) ? (
+      ) : !fix && peopleElsewhere(row, data.places) ? (
         <Note icon={MapPin} text={words.detail.noPlace} />
       ) : null}
       <Phone row={row} o={o} m={m} w={w} />

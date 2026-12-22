@@ -1,5 +1,5 @@
 /** The phone reports for one person. Only a fresh read from Home tells us who can see that point. */
-import { fillWords } from '@whombat/client/home-box-app';
+import { fillWords, peopleMapPins } from '@whombat/client/home-box-app';
 import type { useDashPeople } from '@whombat/client/home-box-app/react';
 import { useLayoutEffect, useState } from 'react';
 import { AppState, Linking, View } from 'react-native';
@@ -7,10 +7,11 @@ import { startLive, stopLive } from '../../../homePresence/live';
 import { Text } from '../../../theme/Text';
 import { useTheme } from '../../../theme/theme';
 import { FormMessage } from '../../../ui/formField';
-import { ChevronRight, ExternalLink, Lock, Radio } from '../../../ui/icons';
+import { ChevronRight, Lock, Radio } from '../../../ui/icons';
 import { Button } from '../../../ui/primitives';
 
 import { Touchable } from '../../../ui/Touchable';
+import { PeopleMap } from './PeopleMap';
 import { Recipient } from './PeopleSheet';
 import type { DashCtx } from './sections';
 
@@ -80,51 +81,19 @@ export function PeopleLiveRow({ data, w, enabled, open }: Props & { open: () => 
   );
 }
 
-export function MapAction({ point, w }: { point: Fix['point']; w: Words }) {
-  const { colors } = useTheme();
-  const [failed, setFailed] = useState(false);
-  const open = async () => {
-    if (AppState.currentState !== 'active') return;
-    setFailed(false);
-    try {
-      await Linking.openURL(
-        `https://www.openstreetmap.org/?mlat=${point.latitude}&mlon=${point.longitude}#map=16/${point.latitude}/${point.longitude}`,
-      );
-    } catch {
-      setFailed(true);
-    }
-  };
-  return (
-    <View style={{ gap: 9 }}>
-      <Text size={13.5} color={colors.mut} lh={1.45}>
-        {w.mapNote}
-      </Text>
-      <Button
-        icon={ExternalLink}
-        label={w.map}
-        variant="secondary"
-        accessibilityHint={w.mapNote}
-        onPress={() => void open()}
-      />
-      <FormMessage text={failed ? w.mapError : null} />
-    </View>
-  );
-}
-
 export function LivePoint({ fix, w }: { fix: Fix; w: Words }) {
   const { colors } = useTheme();
   return (
-    <View style={{ gap: 8, padding: 14, borderRadius: 14, backgroundColor: colors.sf2 }}>
-      <View style={{ flexDirection: 'row', gap: 7, alignItems: 'center' }}>
-        <Radio size={17} color={colors.ink2} strokeWidth={1.75} />
-        <Text weight={600} style={{ flex: 1 }}>
+    <View style={{ flexShrink: 1, gap: 2 }}>
+      <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+        <Radio size={16} color={colors.ink2} strokeWidth={1.75} />
+        <Text size={14} weight={600} style={{ flexShrink: 1 }}>
           {w.liveLabel}
         </Text>
       </View>
       <Text size={13.5} color={colors.ink2}>
         {[liveAge(fix, w), fillWords(w.accuracy, { n: String(Math.ceil(fix.point.accuracyM)) })].join(' · ')}
       </Text>
-      <MapAction point={fix.point} w={w} />
     </View>
   );
 }
@@ -224,11 +193,13 @@ export function usePeopleLiveForm({
   w,
   enabled,
   phone,
+  centre,
   open,
   available,
   close,
 }: Props & {
   phone: Phone | null;
+  centre: string;
   open: boolean;
   available: boolean;
   close: () => void;
@@ -273,6 +244,7 @@ export function usePeopleLiveForm({
     }
   }, [open, busy]);
   if (!available) return { busy, content: null };
+  const pin = mine && peopleMapPins(data, w.you).find((p) => p.person === mine.person);
   return {
     busy,
     content: (
@@ -311,8 +283,16 @@ export function usePeopleLiveForm({
             <FormMessage text={w.liveError} />
             <Button label={w.retry} variant="secondary" onPress={data.refresh} disabled={disabled} />
           </>
-        ) : mine ? (
-          <LivePoint fix={mine} w={w} />
+        ) : pin && phone ? (
+          <PeopleMap
+            box={phone.box}
+            viewer={phone.person}
+            pin={pin}
+            photo={data.rows.find((row) => row.you)?.photo}
+            centre={centre}
+            w={w}
+            caption={<LivePoint fix={pin} w={w} />}
+          />
         ) : enabled ? (
           <Text size={14} color={colors.mut} accessibilityLiveRegion="polite">
             {w.liveWaiting}

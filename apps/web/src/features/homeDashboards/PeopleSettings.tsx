@@ -11,9 +11,10 @@ import { ToggleRow } from '../../components/Toggle';
 import { useWebI18n } from '../../i18n/provider';
 import { useHomeAlarmPlace } from '../homeBox/HomeAlarm';
 import s from './DashboardPeople.module.css';
+import { LivePin } from './DashboardPeopleMap';
 import { PeoplePhoto } from './PeoplePhoto';
 import { PeoplePlaces, Visits } from './PeoplePlaces';
-import { LivePin, OutRow, type PeopleProps, type PeopleWords, Portrait } from './peopleParts';
+import { OutRow, type PeopleProps, type PeopleWords, Portrait } from './peopleParts';
 
 type Mode = 'place' | 'home' | 'nothing';
 
@@ -22,7 +23,13 @@ function privacy(read: DashPeople, w: PeopleWords) {
   return names.length ? fillWords(w.sharedWith, { names: names.join(', ') }) : w.livePrivate;
 }
 
-export function PeopleSettings({ read, ctx, box, close }: PeopleProps & { close?: () => void }) {
+export function PeopleSettings({
+  read,
+  ctx,
+  box,
+  ownDetails = false,
+  close,
+}: PeopleProps & { ownDetails?: boolean; close?: () => void }) {
   const { t } = useWebI18n();
   const w = ctx.w.people;
   const words = peopleCardWords(ctx.o.locale);
@@ -74,10 +81,14 @@ export function PeopleSettings({ read, ctx, box, close }: PeopleProps & { close?
     },
     { mode: 'nothing', label: words.settings.nothing, hint: words.settings.nothingHint },
   ];
+  const map = fix ? (
+    <LivePin person={fix.person} read={read} box={box} ctx={ctx} photo={self?.photo} />
+  ) : null;
   const visits = settings?.history && read.places?.visits.length ? read.places : null;
   return (
     <>
       {settled ? <Preview read={read} ctx={ctx} self={self} photo={self?.photo ?? personal?.photo} /> : null}
+      {ownDetails ? map : null}
       <fieldset className={s.choices} aria-label={words.settings.title} aria-busy={busy}>
         {options.map((option) => (
           <label key={option.mode}>
@@ -172,7 +183,7 @@ export function PeopleSettings({ read, ctx, box, close }: PeopleProps & { close?
       </div>
       {fix && audience ? (
         <>
-          <LivePin fix={fix} read={read} box={box} ctx={ctx} photo={self?.photo} />
+          {ownDetails ? null : map}
           <LiveAudience
             key={JSON.stringify([read.live?.recipients, read.rows.map((r) => r.person)])}
             read={read}

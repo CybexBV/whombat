@@ -676,18 +676,10 @@ button.setting:enabled {
   margin: 0;
   accent-color: var(--brand);
 }
-.map,
 .stack {
   display: grid;
   gap: 12px;
   min-width: 0;
-}
-.map {
-  gap: 8px;
-}
-.map p {
-  color: var(--mut);
-  font-size: 0.84375rem;
 }
 .dialog input {
   min-width: 0;

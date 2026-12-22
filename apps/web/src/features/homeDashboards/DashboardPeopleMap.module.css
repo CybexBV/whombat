@@ -19,6 +19,25 @@
   gap: 10px;
   color: var(--ink2);
 }
+.caption {
+  color: var(--ink2);
+  font-size: 0.84375rem;
+  padding-block: 4px;
+}
+.caption > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.caption strong {
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+.invite .caption {
+  flex-basis: 100%;
+}
 .invite p {
   flex: 1 1 190px;
   margin: 0;
@@ -139,6 +158,7 @@
   font-weight: 550;
 }
 .bar .hide {
+  flex: none;
   font-size: 0.8125rem;
   color: var(--mut);
   font-weight: 450;
